@@ -1,0 +1,15 @@
+# Local brainstorming companion state
+.superpowers/
+
+# Build and test output
+/bin/
+/coverage.out
+
+# Local configuration and secrets
+.env
+*.local.yaml
+
+# Editor and OS metadata
+.idea/
+.vscode/
+.DS_Store
