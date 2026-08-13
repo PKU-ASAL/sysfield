@@ -13,12 +13,23 @@ type createTopologyRequest struct {
 	Name string `json:"name"`
 	HCL  string `json:"hcl"`
 }
+type createTopologyResponse struct {
+	Name string `json:"name"`
+}
 
 type storedPlan struct {
-	ID       string       `json:"id"`
-	Revision string       `json:"revision,omitempty"`
-	Status   string       `json:"status,omitempty"`
-	Actions  []planAction `json:"actions"`
+	ID          string          `json:"id"`
+	Revision    string          `json:"revision,omitempty"`
+	Status      string          `json:"status,omitempty"`
+	Actions     []planAction    `json:"actions"`
+	Fingerprint planFingerprint `json:"fingerprint"`
+}
+
+type planFingerprint struct {
+	ConfigSHA256 string `json:"config_sha256"`
+}
+type plansResponse struct {
+	Plans []storedPlan `json:"plans"`
 }
 
 type planAction struct {
@@ -63,4 +74,5 @@ type providerHandle struct {
 	AgentID  string `json:"agent_id,omitempty"`
 	Phase    string `json:"phase,omitempty"`
 	Digest   string `json:"digest,omitempty"`
+	Revision string `json:"revision,omitempty"`
 }

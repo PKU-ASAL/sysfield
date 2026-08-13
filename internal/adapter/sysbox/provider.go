@@ -26,7 +26,7 @@ func NewProvider(baseURL string, httpClient *http.Client, agentID string) (*Prov
 	if err != nil {
 		return nil, err
 	}
-	if agentID == "" || !safeSegment.MatchString(agentID) {
+	if agentID != "" && !safeSegment.MatchString(agentID) {
 		return nil, fmt.Errorf("%w: invalid agent ID", ErrPermanent)
 	}
 	return &Provider{client: client, agentID: agentID}, nil
@@ -34,17 +34,18 @@ func NewProvider(baseURL string, httpClient *http.Client, agentID string) (*Prov
 
 func (p *Provider) Provision(ctx context.Context, req core.ProvisionRequest) (core.ProviderOperation, error) {
 	topology := fmt.Sprintf("cf-%s-g%d", req.SandboxID, req.Generation)
-	handleValue := providerHandle{Topology: topology, Phase: "create", Digest: req.Revision.Digest}
+	if req.Generation < 1 || !safeSegment.MatchString(topology) || req.Revision.Provider != "sysbox" || len(req.Revision.Digest) != 64 {
+		return core.ProviderOperation{}, fmt.Errorf("%w: invalid provision request or unsafe topology name %q", ErrPermanent, topology)
+	}
+	revision := req.Revision.Digest[:12]
+	handleValue := providerHandle{Topology: topology, Phase: "create", Digest: req.Revision.Digest, Revision: revision, AgentID: p.agentID}
 	handle, handleErr := newHandle(handleValue)
 	if handleErr != nil {
 		return core.ProviderOperation{}, handleErr
 	}
 	op := core.ProviderOperation{ExternalID: "provision:" + topology, InstanceKey: topology, Status: core.OperationPending, Handle: handle}
-	if req.Generation < 1 || !safeSegment.MatchString(topology) || req.Revision.Provider != "sysbox" || req.Revision.Digest == "" {
-		return core.ProviderOperation{}, fmt.Errorf("%w: invalid provision request or unsafe topology name %q", ErrPermanent, topology)
-	}
-
-	err := p.client.request(ctx, http.MethodPost, "/v1/topologies", createTopologyRequest{Name: topology, HCL: string(req.Revision.Content())}, nil, true)
+	var created createTopologyResponse
+	err := p.client.request(ctx, http.MethodPost, "/v1/topologies", createTopologyRequest{Name: topology, HCL: string(req.Revision.Content())}, &created, true)
 	if err != nil {
 		if errors.Is(err, errAmbiguous) {
 			return op, fmt.Errorf("%w: create topology %q: %v", core.ErrAmbiguousOperation, topology, err)
@@ -61,32 +62,12 @@ func (p *Provider) Provision(ctx context.Context, req core.ProvisionRequest) (co
 			return core.ProviderOperation{}, fmt.Errorf("%w: %w: topology %q has different HCL", ErrPermanent, ErrTopologyConflict, topology)
 		}
 	}
-
-	var plan storedPlan
-	if err := p.client.request(ctx, http.MethodPost, "/v1/topologies/"+topology+"/plans", nil, &plan, true); err != nil {
-		return ambiguousOrError(op, "plan", req.Revision.Digest, err)
+	if err == nil && created.Name != topology {
+		return op, fmt.Errorf("%w: create response topology mismatch", core.ErrAmbiguousOperation)
 	}
-	if plan.ID == "" || !safeSegment.MatchString(plan.ID) {
-		return core.ProviderOperation{}, fmt.Errorf("%w: plan response has invalid id", ErrProtocol)
-	}
-
-	var applied applyResponse
-	if err := p.client.request(ctx, http.MethodPost, "/v1/topologies/"+topology+"/apply", applyRequest{PlanID: plan.ID, AgentID: p.agentID}, &applied, true); err != nil {
-		if errors.Is(err, errAmbiguous) {
-			h, _ := newHandle(providerHandle{Topology: topology, PlanID: plan.ID, AgentID: p.agentID, Phase: "apply", Digest: req.Revision.Digest})
-			op.Handle = h
-			return op, fmt.Errorf("%w: apply mutation outcome unknown: %v", core.ErrAmbiguousOperation, err)
-		}
-		return core.ProviderOperation{}, err
-	}
-	if applied.RunID == "" || !safeSegment.MatchString(applied.RunID) {
-		return core.ProviderOperation{}, fmt.Errorf("%w: apply response has invalid run_id", ErrProtocol)
-	}
-	handle, err = newHandle(providerHandle{Topology: topology, RunID: applied.RunID, Phase: "apply", Digest: req.Revision.Digest})
-	if err != nil {
-		return core.ProviderOperation{}, err
-	}
-	return core.ProviderOperation{ExternalID: applied.RunID, InstanceKey: topology, Status: core.OperationRunning, Handle: handle}, nil
+	handle, _ = newHandle(providerHandle{Topology: topology, Phase: "plan", Digest: req.Revision.Digest, Revision: revision, AgentID: p.agentID})
+	op.Handle = handle
+	return op, nil
 }
 
 func (p *Provider) ObserveOperation(ctx context.Context, operation core.ProviderOperation) (core.ProviderOperation, error) {
@@ -94,8 +75,60 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation core.Provider
 	if err != nil || h.Topology == "" || operation.InstanceKey != h.Topology {
 		return operation, fmt.Errorf("%w: invalid or mismatched provider handle", ErrPermanent)
 	}
-	if h.RunID == "" {
-		if h.Phase == "apply" && h.PlanID != "" {
+	switch h.Phase {
+	case "create":
+		return p.resolveCreate(ctx, operation, h)
+	case "plan":
+		var plan storedPlan
+		if err := p.client.request(ctx, http.MethodPost, "/v1/topologies/"+h.Topology+"/plans", nil, &plan, true); err != nil {
+			if errors.Is(err, errAmbiguous) {
+				h.Phase = "plan_ambiguous"
+				operation.Handle, _ = newHandle(h)
+				return operation, fmt.Errorf("%w: plan mutation outcome unknown: %v", core.ErrAmbiguousOperation, err)
+			}
+			return operation, err
+		}
+		return advancePlan(operation, h, plan)
+	case "apply":
+		if h.RunID == "" && h.PlanID != "" {
+			var applied applyResponse
+			if err := p.client.request(ctx, http.MethodPost, "/v1/topologies/"+h.Topology+"/apply", applyRequest{PlanID: h.PlanID, AgentID: h.AgentID}, &applied, true); err != nil {
+				if errors.Is(err, errAmbiguous) {
+					h.Phase = "apply_ambiguous"
+					operation.Handle, _ = newHandle(h)
+					return operation, fmt.Errorf("%w: apply mutation outcome unknown: %v", core.ErrAmbiguousOperation, err)
+				}
+				return operation, err
+			}
+			if applied.RunID == "" || !safeSegment.MatchString(applied.RunID) {
+				return operation, fmt.Errorf("%w: invalid run id", ErrProtocol)
+			}
+			h.RunID, h.Phase = applied.RunID, "run"
+			operation.ExternalID = applied.RunID
+			operation.Status = core.OperationRunning
+			operation.Handle, _ = newHandle(h)
+			return operation, nil
+		}
+	case "plan_ambiguous":
+		var response plansResponse
+		if err := p.client.request(ctx, http.MethodGet, "/v1/topologies/"+h.Topology+"/plans", nil, &response, false); err != nil {
+			return operation, err
+		}
+		matches := []storedPlan{}
+		for _, plan := range response.Plans {
+			if plan.Revision == h.Revision && plan.Fingerprint.ConfigSHA256 == h.Digest {
+				matches = append(matches, plan)
+			}
+		}
+		if len(matches) == 0 {
+			return operation, fmt.Errorf("%w: plan lookup found no match", core.ErrAmbiguousOperation)
+		}
+		if len(matches) > 1 {
+			return operation, fmt.Errorf("%w: %w: plan lookup found multiple matches", ErrPermanent, core.ErrConflict)
+		}
+		return advancePlan(operation, h, matches[0])
+	case "apply_ambiguous":
+		if h.PlanID != "" {
 			var response runsResponse
 			path := "/v1/runs?topology=" + h.Topology
 			if getErr := p.client.request(ctx, http.MethodGet, path, nil, &response, false); getErr != nil {
@@ -108,25 +141,17 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation core.Provider
 				}
 			}
 			if len(matches) == 1 && matches[0].ID != "" && safeSegment.MatchString(matches[0].ID) {
-				h.RunID = matches[0].ID
-				resolvedHandle, _ := newHandle(h)
+				h.RunID, h.Phase = matches[0].ID, "run"
+				operation.Handle, _ = newHandle(h)
 				operation.ExternalID = h.RunID
-				operation.Handle = resolvedHandle
 				return mapRun(operation, matches[0])
 			}
 			return operation, fmt.Errorf("%w: apply lookup found %d matching runs", core.ErrAmbiguousOperation, len(matches))
 		}
-		// A mutation without a returned run ID cannot be proven successful. Confirming
-		// topology identity makes a subsequent workflow retry safe, but is not success.
-		existing, getErr := p.client.getText(ctx, "/v1/topologies/"+h.Topology+"/hcl")
-		if getErr != nil {
-			return operation, getErr
-		}
-		digest := sha256.Sum256(existing)
-		if hex.EncodeToString(digest[:]) != h.Digest {
-			return operation, fmt.Errorf("%w: %w: ambiguous topology differs", ErrPermanent, ErrTopologyConflict)
-		}
-		return operation, fmt.Errorf("%w: topology exists but %s outcome lacks external run identity", core.ErrAmbiguousOperation, h.Phase)
+	case "run", "":
+		// Observe the persisted external run below.
+	default:
+		return operation, fmt.Errorf("%w: unknown phase %q", ErrProtocol, h.Phase)
 	}
 	if operation.ExternalID != h.RunID {
 		return operation, fmt.Errorf("%w: operation ID does not match handle", ErrPermanent)
@@ -139,6 +164,29 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation core.Provider
 		return operation, fmt.Errorf("%w: run identity does not match operation scope", ErrProtocol)
 	}
 	return mapRun(operation, run)
+}
+
+func (p *Provider) resolveCreate(ctx context.Context, operation core.ProviderOperation, h providerHandle) (core.ProviderOperation, error) {
+	existing, err := p.client.getText(ctx, "/v1/topologies/"+h.Topology+"/hcl")
+	if err != nil {
+		return operation, err
+	}
+	digest := sha256.Sum256(existing)
+	if hex.EncodeToString(digest[:]) != h.Digest {
+		return operation, fmt.Errorf("%w: %w: topology differs", ErrPermanent, ErrTopologyConflict)
+	}
+	h.Phase = "plan"
+	operation.Handle, _ = newHandle(h)
+	return operation, nil
+}
+
+func advancePlan(operation core.ProviderOperation, h providerHandle, plan storedPlan) (core.ProviderOperation, error) {
+	if plan.ID == "" || !safeSegment.MatchString(plan.ID) || plan.Revision != h.Revision || plan.Fingerprint.ConfigSHA256 != h.Digest {
+		return operation, fmt.Errorf("%w: plan identity mismatch", ErrProtocol)
+	}
+	h.PlanID, h.Phase = plan.ID, "apply"
+	operation.Handle, _ = newHandle(h)
+	return operation, nil
 }
 
 func mapRun(operation core.ProviderOperation, run runResponse) (core.ProviderOperation, error) {
@@ -198,15 +246,6 @@ func decodeHandle(handle core.ProviderHandle) (providerHandle, error) {
 		return providerHandle{}, core.ErrInvalidProviderHandle
 	}
 	return value, nil
-}
-
-func ambiguousOrError(op core.ProviderOperation, phase, digest string, err error) (core.ProviderOperation, error) {
-	if !errors.Is(err, errAmbiguous) {
-		return core.ProviderOperation{}, err
-	}
-	h, _ := newHandle(providerHandle{Topology: op.InstanceKey, Phase: phase, Digest: digest})
-	op.Handle = h
-	return op, fmt.Errorf("%w: %s mutation outcome unknown: %v", core.ErrAmbiguousOperation, phase, err)
 }
 
 func isHTTPConflict(err error) bool {

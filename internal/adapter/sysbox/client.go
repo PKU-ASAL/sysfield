@@ -73,9 +73,15 @@ func (c *Client) request(ctx context.Context, method, path string, input, output
 	limited := io.LimitReader(resp.Body, maxResponseBytes+1)
 	data, readErr := io.ReadAll(limited)
 	if readErr != nil {
+		if mutation {
+			return fmt.Errorf("%w: %w: read response: %v", errAmbiguous, ErrTransient, readErr)
+		}
 		return fmt.Errorf("%w: read response: %v", ErrTransient, readErr)
 	}
 	if len(data) > maxResponseBytes {
+		if mutation {
+			return fmt.Errorf("%w: %w: response exceeds %d bytes", errAmbiguous, ErrProtocol, maxResponseBytes)
+		}
 		return fmt.Errorf("%w: response exceeds %d bytes", ErrProtocol, maxResponseBytes)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -85,9 +91,15 @@ func (c *Client) request(ctx context.Context, method, path string, input, output
 		return nil
 	}
 	if len(data) == 0 {
+		if mutation {
+			return fmt.Errorf("%w: %w: empty response", errAmbiguous, ErrProtocol)
+		}
 		return fmt.Errorf("%w: empty response", ErrProtocol)
 	}
 	if err := json.Unmarshal(data, output); err != nil {
+		if mutation {
+			return fmt.Errorf("%w: %w: decode response: %v", errAmbiguous, ErrProtocol, err)
+		}
 		return fmt.Errorf("%w: decode response: %v", ErrProtocol, err)
 	}
 	return nil

@@ -3,6 +3,7 @@ package sysbox
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -150,12 +151,76 @@ func TestObserveAmbiguousApplyFindsOneScopedRun(t *testing.T) {
 	defer server.Close()
 	provider, err := NewProvider(server.URL, server.Client(), "host")
 	require.NoError(t, err)
-	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", PlanID: "plan-1", AgentID: "host", Phase: "apply", Digest: "digest"})
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", PlanID: "plan-1", AgentID: "host", Phase: "apply_ambiguous", Digest: "digest"})
 	require.NoError(t, err)
 	op, err := provider.ObserveOperation(context.Background(), core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle})
 	require.NoError(t, err)
 	require.Equal(t, "run-1", op.ExternalID)
 	require.Equal(t, core.OperationRunning, op.Status)
+}
+
+func TestPlanAmbiguityResolutionRequiresUniqueStableMatch(t *testing.T) {
+	for _, tc := range []struct {
+		name, plans string
+		wantErr     error
+	}{
+		{"zero", `[]`, core.ErrAmbiguousOperation},
+		{"one", `[{"id":"plan-1","revision":"abcdef123456","fingerprint":{"config_sha256":"abcdef1234567890"}}]`, nil},
+		{"multiple", `[{"id":"plan-1","revision":"abcdef123456","fingerprint":{"config_sha256":"abcdef1234567890"}},{"id":"plan-2","revision":"abcdef123456","fingerprint":{"config_sha256":"abcdef1234567890"}}]`, core.ErrConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, http.MethodGet, r.Method)
+				_, _ = fmt.Fprintf(w, `{"plans":%s}`, tc.plans)
+			}))
+			defer server.Close()
+			provider, err := NewProvider(server.URL, server.Client(), "")
+			require.NoError(t, err)
+			handle, _ := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "plan_ambiguous", Digest: "abcdef1234567890", Revision: "abcdef123456"})
+			op, err := provider.ObserveOperation(context.Background(), core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle})
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			var got providerHandle
+			require.NoError(t, json.Unmarshal(op.Handle.RawMessage(), &got))
+			require.Equal(t, "apply", got.Phase)
+			require.Equal(t, "plan-1", got.PlanID)
+		})
+	}
+}
+
+func TestMutationDecodeFailureReturnsPersistableAmbiguousPhase(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/topologies":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"name":"cf-box-g1"}`))
+		case strings.HasSuffix(r.URL.Path, "/plans"):
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{`))
+		}
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "")
+	require.NoError(t, err)
+	rev := testRevision(t, "same")
+	op, err := provider.Provision(context.Background(), core.ProvisionRequest{SandboxID: "box", Revision: rev, Generation: 1})
+	require.NoError(t, err)
+	_, err = provider.ObserveOperation(context.Background(), op)
+	require.ErrorIs(t, err, core.ErrAmbiguousOperation)
+}
+
+func TestCreateMutationReadFailureIsAmbiguous(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusCreated, Header: make(http.Header), Body: &trackingBody{Reader: failingReader{}}}, nil
+	})}
+	provider, err := NewProvider("http://sysbox.invalid", client, "")
+	require.NoError(t, err)
+	op, err := provider.Provision(context.Background(), core.ProvisionRequest{SandboxID: "box", Revision: testRevision(t, "same"), Generation: 1})
+	require.ErrorIs(t, err, core.ErrAmbiguousOperation)
+	require.True(t, op.Handle.Valid())
 }
 
 func TestClientClosesAndLimitsResponseBodies(t *testing.T) {
@@ -212,6 +277,10 @@ type trackingBody struct {
 	io.Reader
 	closed bool
 }
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("read timeout") }
 
 func (b *trackingBody) Close() error {
 	b.closed = true
