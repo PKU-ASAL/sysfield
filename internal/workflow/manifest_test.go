@@ -45,3 +45,20 @@ func TestValidatePlaybookSecretTasksRequireNoLog(t *testing.T) {
   connection_plugins: ./plugin
 `)))
 }
+
+func TestValidatePlaybookLogGuardCoversAllTaskShapes(t *testing.T) {
+	for _, task := range []string{`debug: {msg: "{{ cyberfield_values.web_proof }}"}`, `set_fact: {proof: "{{ cyberfield_values.web_proof }}"}`, `custom_module: {value: "{{ cyberfield_values.web_proof }}"}`} {
+		raw := []byte("- hosts: all\n  tasks:\n    - " + task + "\n")
+		require.ErrorContains(t, ValidateInitializationPlaybook(raw), "no_log")
+	}
+	raw := []byte(`- hosts: all
+  tasks:
+    - name: guarded block
+      no_log: true
+      block:
+        - debug: {msg: safe}
+      rescue:
+        - set_fact: {proof: "{{ cyberfield_values.web_proof }}"}
+`)
+	require.ErrorContains(t, ValidateInitializationPlaybook(raw), "no_log")
+}

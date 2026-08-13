@@ -36,7 +36,7 @@ func ValidateInitializationPlaybook(raw []byte) error {
 	if err := yaml.Unmarshal(raw, &document); err != nil {
 		return err
 	}
-	return inspectPlaybook(document)
+	return inspectPlaybook(document, false)
 }
 
 func validateYAMLDocument(raw []byte) error {
@@ -78,11 +78,14 @@ func validateYAMLDocument(raw []byte) error {
 	}
 	return walk(&root, 0)
 }
-func inspectPlaybook(value any) error {
+
+var taskContainers = map[string]bool{"tasks": true, "pre_tasks": true, "post_tasks": true, "handlers": true, "block": true, "rescue": true, "always": true}
+
+func inspectPlaybook(value any, task bool) error {
 	switch node := value.(type) {
 	case []any:
 		for _, item := range node {
-			if err := inspectPlaybook(item); err != nil {
+			if err := inspectPlaybook(item, task); err != nil {
 				return err
 			}
 		}
@@ -96,34 +99,19 @@ func inspectPlaybook(value any) error {
 				return fmt.Errorf("dynamic task inclusion is forbidden")
 			}
 		}
-		if isPlaybookTask(node) && containsSecretReference(node) {
+		if task && containsSecretReference(node) {
 			noLog, ok := node["no_log"].(bool)
 			if !ok || !noLog {
 				return fmt.Errorf("task referencing cyberfield_values requires no_log: true")
 			}
 		}
-		for _, child := range node {
-			if err := inspectPlaybook(child); err != nil {
+		for key, child := range node {
+			if err := inspectPlaybook(child, taskContainers[key]); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
-}
-func isPlaybookTask(node map[string]any) bool {
-	_, isPlay := node["hosts"]
-	if isPlay {
-		return false
-	}
-	for key := range node {
-		if key == "tasks" || key == "handlers" || key == "pre_tasks" || key == "post_tasks" {
-			return false
-		}
-		if strings.Contains(key, ".") || key == "copy" || key == "template" || key == "shell" || key == "command" {
-			return true
-		}
-	}
-	return false
 }
 func containsSecretReference(value any) bool {
 	switch node := value.(type) {
