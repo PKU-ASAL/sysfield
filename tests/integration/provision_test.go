@@ -84,7 +84,9 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.PrepareSandboxes(ctx, []core.Sandbox{box}))
 	provider := &integrationProvider{}
-	provisioner := workflow.NewProvisioner(store, store, provider).WithRetryAfter(10 * time.Millisecond)
+	operationPersisted := make(chan struct{})
+	workflowStore := &operationSignalStore{Store: store, persisted: operationPersisted}
+	provisioner := workflow.NewProvisioner(store, workflowStore, provider).WithRetryAfter(10 * time.Millisecond)
 	workers := river.NewWorkers()
 	river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle))
 	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}}, Workers: workers})
@@ -94,24 +96,41 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, dispatched)
 	require.NoError(t, client.Start(ctx))
-	require.Eventually(t, func() bool {
-		persisted, getErr := store.GetSandbox(ctx, box.ID())
-		return getErr == nil && persisted.State() == core.SandboxReady
-	}, 5*time.Second, 20*time.Millisecond)
+	select {
+	case <-operationPersisted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("provider operation was not persisted")
+	}
 	require.NoError(t, client.Stop(ctx))
 	require.Equal(t, 1, provider.provisionCount())
+	require.Equal(t, 0, provider.observeCount())
+	persisted, err := store.GetSandbox(ctx, box.ID())
+	require.NoError(t, err)
+	require.Equal(t, "operation-a", persisted.ProviderOperation().ExternalID)
+	require.Equal(t, core.SandboxProvisioning, persisted.State())
 
-	// A restarted worker sees no undispatched intent and cannot duplicate mutation.
-	restarted, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}}, Workers: workers})
+	restartedWorkers := river.NewWorkers()
+	restartedProvisioner := workflow.NewProvisioner(store, store, provider).WithRetryAfter(10 * time.Millisecond)
+	river.AddWorker(restartedWorkers, jobs.NewProvisionWorker(restartedProvisioner.Handle))
+	restarted, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}}, Workers: restartedWorkers})
 	require.NoError(t, err)
 	require.NoError(t, restarted.Start(ctx))
+	require.Eventually(t, func() bool {
+		current, getErr := store.GetSandbox(ctx, box.ID())
+		return getErr == nil && current.State() == core.SandboxReady
+	}, 5*time.Second, 20*time.Millisecond)
 	require.NoError(t, restarted.Stop(ctx))
 	require.Equal(t, 1, provider.provisionCount())
+	require.GreaterOrEqual(t, provider.observeCount(), 1)
+	readyEvents, err := store.CountDomainEventsForTest(ctx, box.ID(), core.EventSandboxReady)
+	require.NoError(t, err)
+	require.Equal(t, 1, readyEvents)
 }
 
 type integrationProvider struct {
 	mu         sync.Mutex
 	provisions int
+	observes   int
 }
 
 func (p *integrationProvider) Provision(context.Context, core.ProvisionRequest) (core.ProviderOperation, error) {
@@ -121,7 +140,10 @@ func (p *integrationProvider) Provision(context.Context, core.ProvisionRequest) 
 	h, _ := core.NewProviderHandle(json.RawMessage(`{"topology":"box-a"}`))
 	return core.ProviderOperation{ExternalID: "operation-a", InstanceKey: "box-a", Status: core.OperationRunning, Handle: h}, nil
 }
-func (*integrationProvider) ObserveOperation(_ context.Context, op core.ProviderOperation) (core.ProviderOperation, error) {
+func (p *integrationProvider) ObserveOperation(_ context.Context, op core.ProviderOperation) (core.ProviderOperation, error) {
+	p.mu.Lock()
+	p.observes++
+	p.mu.Unlock()
 	op.Status = core.OperationSucceeded
 	return op, nil
 }
@@ -132,4 +154,24 @@ func (p *integrationProvider) provisionCount() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.provisions
+}
+
+func (p *integrationProvider) observeCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.observes
+}
+
+type operationSignalStore struct {
+	*postgres.Store
+	persisted chan struct{}
+	once      sync.Once
+}
+
+func (s *operationSignalStore) UpdateSandbox(ctx context.Context, box core.Sandbox, expected int64) error {
+	err := s.Store.UpdateSandbox(ctx, box, expected)
+	if err == nil && box.ProviderOperation().ExternalID != "" {
+		s.once.Do(func() { close(s.persisted) })
+	}
+	return err
 }

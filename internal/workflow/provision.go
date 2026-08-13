@@ -78,6 +78,9 @@ func (p *Provisioner) Handle(ctx context.Context, job core.ProvisionJob) error {
 				return err
 			}
 		}
+		if errors.Is(providerErr, core.ErrAmbiguousOperation) && !usableProviderOperation(returned) {
+			return p.quarantine(ctx, box.ID(), "ambiguous result did not include a stable provider operation with usable handle")
+		}
 		return p.classifyProviderError(ctx, box.ID(), providerErr, "provision failed")
 	}
 
@@ -203,6 +206,9 @@ func (p *Provisioner) convergedFinal(ctx context.Context, id string, state core.
 
 func sameOperation(a, b core.ProviderOperation) bool {
 	return a.ExternalID == b.ExternalID && a.InstanceKey == b.InstanceKey && a.Status == b.Status && a.Error == b.Error && string(a.Handle.RawMessage()) == string(b.Handle.RawMessage())
+}
+func usableProviderOperation(operation core.ProviderOperation) bool {
+	return operation.ExternalID != "" && operation.InstanceKey != "" && operation.Handle.Valid()
 }
 func errOr(err error, fallback string) error {
 	if err != nil {

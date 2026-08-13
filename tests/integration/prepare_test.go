@@ -1,0 +1,61 @@
+package integration
+
+import (
+	"context"
+	"os"
+	"sync"
+	"testing"
+
+	"github.com/pku-asal/cyberfield/internal/core"
+	"github.com/pku-asal/cyberfield/internal/infra/postgres"
+	"github.com/pku-asal/cyberfield/internal/workflow"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPrepareScenarioConcurrentCallsConverge(t *testing.T) {
+	dsn := os.Getenv("CYBERFIELD_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("CYBERFIELD_TEST_DATABASE_URL is not set; skipping PostgreSQL integration test")
+	}
+	ctx := context.Background()
+	store, err := postgres.Open(ctx, dsn)
+	require.NoError(t, err)
+	t.Cleanup(store.Close)
+	require.NoError(t, store.ResetForTest(ctx))
+	revision, err := core.NewScenarioRevision("concurrent-campus", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, revision))
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	ids := make(chan []string, 2)
+	var ready sync.WaitGroup
+	ready.Add(2)
+	for range 2 {
+		go func() {
+			service := workflow.NewService(store, store)
+			ready.Done()
+			<-start
+			got, prepareErr := service.PrepareScenario(ctx, revision.ID, 2)
+			ids <- got
+			errs <- prepareErr
+		}()
+	}
+	ready.Wait()
+	close(start)
+	first, second := <-ids, <-ids
+	require.NoError(t, <-errs)
+	require.NoError(t, <-errs)
+	require.Equal(t, first, second)
+	sandboxes, err := store.ListSandboxes(ctx)
+	require.NoError(t, err)
+	require.Len(t, sandboxes, 2)
+	intentCount, err := store.CountJobIntentsForTest(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, intentCount)
+	for _, box := range sandboxes {
+		count, countErr := store.CountDomainEventsForTest(ctx, box.ID(), core.EventSandboxProvisionRequested)
+		require.NoError(t, countErr)
+		require.Equal(t, 1, count)
+	}
+}

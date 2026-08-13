@@ -160,6 +160,12 @@ func (s *Store) CountDomainEventsForTest(ctx context.Context, aggregateID string
 	return count, err
 }
 
+func (s *Store) CountJobIntentsForTest(ctx context.Context) (int, error) {
+	var count int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM job_intents`).Scan(&count)
+	return count, err
+}
+
 func mapError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return core.ErrNotFound
