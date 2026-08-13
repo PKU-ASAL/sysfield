@@ -2,6 +2,7 @@ package core
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -12,46 +13,89 @@ func TestSandboxProvisionLifecycle(t *testing.T) {
 	handle, err := NewProviderHandle([]byte(`{"topology_id":"topology-1"}`))
 	require.NoError(t, err)
 
-	require.Equal(t, SandboxPending, box.State)
-	require.Equal(t, int64(0), box.Version)
+	require.Equal(t, SandboxPending, box.State())
+	require.Equal(t, int64(0), box.Version())
 	require.NoError(t, box.MarkProvisioning())
 	require.NoError(t, box.MarkProviderRun(ProviderOperation{
 		ExternalID: "run-1",
 		Status:     OperationSucceeded,
 		Handle:     handle,
 	}))
-	require.NoError(t, box.MarkReady())
+	require.NoError(t, box.MarkReady(HealthObservation{Status: HealthHealthy}))
 
-	require.Equal(t, SandboxReady, box.State)
-	require.Equal(t, int64(3), box.Version)
-	require.Equal(t, "run-1", box.ProviderOperation.ExternalID)
-	require.Equal(t, OperationSucceeded, box.ProviderOperation.Status)
-	require.JSONEq(t, `{"topology_id":"topology-1"}`, string(box.ProviderHandle.RawMessage()))
+	require.Equal(t, SandboxReady, box.State())
+	require.Equal(t, int64(3), box.Version())
+	require.Equal(t, "run-1", box.ProviderOperation().ExternalID)
+	require.Equal(t, OperationSucceeded, box.ProviderOperation().Status)
+	require.JSONEq(t, `{"topology_id":"topology-1"}`, string(box.ProviderHandle().RawMessage()))
+}
+
+func TestSandboxReadyRequiresHealthyObservation(t *testing.T) {
+	for _, status := range []HealthStatus{"", HealthUnknown, HealthUnhealthy} {
+		box := newTestSandbox(t)
+		require.NoError(t, box.MarkProvisioning())
+		require.NoError(t, box.MarkProviderRun(successfulOperation(t)))
+		require.Error(t, box.MarkReady(HealthObservation{Status: status}))
+		require.Equal(t, SandboxProvisioning, box.State())
+	}
+}
+
+func TestRehydrateSandboxValidatesSnapshot(t *testing.T) {
+	valid := SandboxSnapshot{ID: "box-a", RevisionID: "rev-a", Provider: "sysbox", Generation: 1, State: SandboxPending, Version: 0, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	box, err := RehydrateSandbox(valid)
+	require.NoError(t, err)
+	require.Equal(t, valid, box.Snapshot())
+
+	invalid := valid
+	invalid.State = SandboxReady
+	_, err = RehydrateSandbox(invalid)
+	require.Error(t, err)
+	invalid = valid
+	invalid.Version = -1
+	_, err = RehydrateSandbox(invalid)
+	require.Error(t, err)
+}
+
+func TestSandboxSnapshotDefensivelyCopiesProviderData(t *testing.T) {
+	box := newTestSandbox(t)
+	require.NoError(t, box.MarkProvisioning())
+	require.NoError(t, box.MarkProviderRun(successfulOperation(t)))
+
+	snapshot := box.Snapshot()
+	raw := snapshot.ProviderHandle.RawMessage()
+	raw[0] = 'X'
+	require.JSONEq(t, `{"topology_id":"topology-1"}`, string(box.ProviderHandle().RawMessage()))
+
+	restored, err := RehydrateSandbox(snapshot)
+	require.NoError(t, err)
+	restoredRaw := snapshot.ProviderOperation.Handle.RawMessage()
+	restoredRaw[0] = 'Y'
+	require.JSONEq(t, `{"topology_id":"topology-1"}`, string(restored.ProviderOperation().Handle.RawMessage()))
 }
 
 func TestSandboxRejectsInvalidTransitions(t *testing.T) {
 	t.Run("pending cannot become ready", func(t *testing.T) {
 		box := newTestSandbox(t)
-		require.ErrorIs(t, box.MarkReady(), ErrInvalidTransition)
-		require.Equal(t, SandboxPending, box.State)
-		require.Equal(t, int64(0), box.Version)
+		require.ErrorIs(t, box.MarkReady(HealthObservation{Status: HealthHealthy}), ErrInvalidTransition)
+		require.Equal(t, SandboxPending, box.State())
+		require.Equal(t, int64(0), box.Version())
 	})
 
 	t.Run("provider run requires provisioning", func(t *testing.T) {
 		box := newTestSandbox(t)
 		err := box.MarkProviderRun(ProviderOperation{ExternalID: "run-1", Status: OperationRunning})
 		require.ErrorIs(t, err, ErrInvalidTransition)
-		require.Equal(t, int64(0), box.Version)
+		require.Equal(t, int64(0), box.Version())
 	})
 
 	t.Run("ready cannot return to provisioning", func(t *testing.T) {
 		box := newTestSandbox(t)
 		require.NoError(t, box.MarkProvisioning())
 		require.NoError(t, box.MarkProviderRun(successfulOperation(t)))
-		require.NoError(t, box.MarkReady())
+		require.NoError(t, box.MarkReady(HealthObservation{Status: HealthHealthy}))
 		require.ErrorIs(t, box.MarkProvisioning(), ErrInvalidTransition)
-		require.Equal(t, SandboxReady, box.State)
-		require.Equal(t, int64(3), box.Version)
+		require.Equal(t, SandboxReady, box.State())
+		require.Equal(t, int64(3), box.Version())
 	})
 }
 
@@ -75,8 +119,8 @@ func TestSandboxReadyRequiresSuccessfulOperationAndHandle(t *testing.T) {
 				require.NoError(t, box.MarkProviderRun(tt.operation))
 			}
 
-			require.Error(t, box.MarkReady())
-			require.Equal(t, SandboxProvisioning, box.State)
+			require.Error(t, box.MarkReady(HealthObservation{Status: HealthHealthy}))
+			require.Equal(t, SandboxProvisioning, box.State())
 		})
 	}
 }
@@ -142,7 +186,7 @@ func TestSandboxQuarantineFromAllowedStates(t *testing.T) {
 		{name: "ready", setup: func(box *Sandbox) {
 			require.NoError(t, box.MarkProvisioning())
 			require.NoError(t, box.MarkProviderRun(successfulOperation(t)))
-			require.NoError(t, box.MarkReady())
+			require.NoError(t, box.MarkReady(HealthObservation{Status: HealthHealthy}))
 		}, want: 4},
 	}
 
@@ -152,9 +196,9 @@ func TestSandboxQuarantineFromAllowedStates(t *testing.T) {
 			tt.setup(&box)
 
 			require.NoError(t, box.Quarantine("health check failed"))
-			require.Equal(t, SandboxQuarantined, box.State)
-			require.Equal(t, "health check failed", box.QuarantineReason)
-			require.Equal(t, tt.want, box.Version)
+			require.Equal(t, SandboxQuarantined, box.State())
+			require.Equal(t, "health check failed", box.QuarantineReason())
+			require.Equal(t, tt.want, box.Version())
 		})
 	}
 }
@@ -165,8 +209,8 @@ func TestSandboxQuarantineRequiresReason(t *testing.T) {
 	err := box.Quarantine("")
 
 	require.ErrorIs(t, err, ErrQuarantineReasonRequired)
-	require.Equal(t, SandboxPending, box.State)
-	require.Equal(t, int64(0), box.Version)
+	require.Equal(t, SandboxPending, box.State())
+	require.Equal(t, int64(0), box.Version())
 }
 
 func TestSandboxCannotTransitionAfterQuarantine(t *testing.T) {
@@ -174,9 +218,9 @@ func TestSandboxCannotTransitionAfterQuarantine(t *testing.T) {
 	require.NoError(t, box.Quarantine("invalid provider configuration"))
 
 	require.ErrorIs(t, box.MarkProvisioning(), ErrInvalidTransition)
-	require.ErrorIs(t, box.MarkReady(), ErrInvalidTransition)
+	require.ErrorIs(t, box.MarkReady(HealthObservation{Status: HealthHealthy}), ErrInvalidTransition)
 	require.ErrorIs(t, box.Quarantine("another reason"), ErrInvalidTransition)
-	require.Equal(t, int64(1), box.Version)
+	require.Equal(t, int64(1), box.Version())
 }
 
 func newTestSandbox(t *testing.T) Sandbox {

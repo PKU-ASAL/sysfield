@@ -16,6 +16,7 @@ var (
 	ErrInvalidSandbox           = errors.New("invalid sandbox")
 	ErrInvalidProviderOperation = errors.New("invalid provider operation")
 	ErrInvalidProviderHandle    = errors.New("invalid provider handle")
+	ErrUnhealthySandbox         = errors.New("sandbox health is not healthy")
 )
 
 type SandboxState string
@@ -63,6 +64,20 @@ type ProviderOperation struct {
 }
 
 type Sandbox struct {
+	id                string
+	revisionID        string
+	provider          string
+	generation        int64
+	state             SandboxState
+	providerHandle    ProviderHandle
+	providerOperation ProviderOperation
+	quarantineReason  string
+	version           int64
+	createdAt         time.Time
+	updatedAt         time.Time
+}
+
+type SandboxSnapshot struct {
 	ID                string
 	RevisionID        string
 	Provider          string
@@ -82,18 +97,90 @@ func NewSandbox(id, revisionID, provider string) (Sandbox, error) {
 	}
 	now := time.Now().UTC()
 	return Sandbox{
-		ID:         id,
-		RevisionID: revisionID,
-		Provider:   provider,
-		Generation: 1,
-		State:      SandboxPending,
-		CreatedAt:  now,
-		UpdatedAt:  now,
+		id:         id,
+		revisionID: revisionID,
+		provider:   provider,
+		generation: 1,
+		state:      SandboxPending,
+		createdAt:  now,
+		updatedAt:  now,
 	}, nil
 }
 
+func RehydrateSandbox(snapshot SandboxSnapshot) (Sandbox, error) {
+	if snapshot.ID == "" || snapshot.RevisionID == "" || snapshot.Provider == "" || snapshot.Generation < 1 || snapshot.Version < 0 || snapshot.CreatedAt.IsZero() || snapshot.UpdatedAt.IsZero() {
+		return Sandbox{}, ErrInvalidSandbox
+	}
+	if err := validateSnapshotState(snapshot); err != nil {
+		return Sandbox{}, err
+	}
+	return Sandbox{
+		id: snapshot.ID, revisionID: snapshot.RevisionID, provider: snapshot.Provider,
+		generation: snapshot.Generation, state: snapshot.State,
+		providerHandle: cloneProviderHandle(snapshot.ProviderHandle), providerOperation: cloneProviderOperation(snapshot.ProviderOperation),
+		quarantineReason: snapshot.QuarantineReason, version: snapshot.Version,
+		createdAt: snapshot.CreatedAt, updatedAt: snapshot.UpdatedAt,
+	}, nil
+}
+
+func validateSnapshotState(snapshot SandboxSnapshot) error {
+	hasOperation := snapshot.ProviderOperation.ExternalID != ""
+	hasHandle := snapshot.ProviderHandle.Valid()
+	if hasOperation {
+		if err := validateProviderOperation(snapshot.ProviderOperation); err != nil {
+			return ErrInvalidSandbox
+		}
+		if snapshot.ProviderOperation.Handle.Valid() != hasHandle {
+			return ErrInvalidSandbox
+		}
+	}
+	switch snapshot.State {
+	case SandboxPending:
+		if snapshot.Version != 0 || hasOperation || hasHandle || snapshot.QuarantineReason != "" {
+			return ErrInvalidSandbox
+		}
+	case SandboxProvisioning:
+		if snapshot.Version < 1 || snapshot.QuarantineReason != "" {
+			return ErrInvalidSandbox
+		}
+	case SandboxReady:
+		if snapshot.Version < 3 || !hasOperation || snapshot.ProviderOperation.Status != OperationSucceeded || !hasHandle || snapshot.QuarantineReason != "" {
+			return ErrInvalidSandbox
+		}
+	case SandboxQuarantined:
+		if snapshot.Version < 1 || snapshot.QuarantineReason == "" {
+			return ErrInvalidSandbox
+		}
+	default:
+		return ErrInvalidSandbox
+	}
+	return nil
+}
+
+func (s Sandbox) ID() string                     { return s.id }
+func (s Sandbox) RevisionID() string             { return s.revisionID }
+func (s Sandbox) Provider() string               { return s.provider }
+func (s Sandbox) Generation() int64              { return s.generation }
+func (s Sandbox) State() SandboxState            { return s.state }
+func (s Sandbox) Version() int64                 { return s.version }
+func (s Sandbox) QuarantineReason() string       { return s.quarantineReason }
+func (s Sandbox) CreatedAt() time.Time           { return s.createdAt }
+func (s Sandbox) UpdatedAt() time.Time           { return s.updatedAt }
+func (s Sandbox) ProviderHandle() ProviderHandle { return cloneProviderHandle(s.providerHandle) }
+func (s Sandbox) ProviderOperation() ProviderOperation {
+	return cloneProviderOperation(s.providerOperation)
+}
+
+func (s Sandbox) Snapshot() SandboxSnapshot {
+	return SandboxSnapshot{
+		ID: s.id, RevisionID: s.revisionID, Provider: s.provider, Generation: s.generation,
+		State: s.state, ProviderHandle: cloneProviderHandle(s.providerHandle), ProviderOperation: cloneProviderOperation(s.providerOperation),
+		QuarantineReason: s.quarantineReason, Version: s.version, CreatedAt: s.createdAt, UpdatedAt: s.updatedAt,
+	}
+}
+
 func (s *Sandbox) MarkProvisioning() error {
-	if s.State != SandboxPending {
+	if s.state != SandboxPending {
 		return ErrInvalidTransition
 	}
 
@@ -102,33 +189,36 @@ func (s *Sandbox) MarkProvisioning() error {
 }
 
 func (s *Sandbox) MarkProviderRun(operation ProviderOperation) error {
-	if s.State != SandboxProvisioning {
+	if s.state != SandboxProvisioning {
 		return ErrInvalidTransition
 	}
 	if err := validateProviderOperation(operation); err != nil {
 		return err
 	}
-	current := s.ProviderOperation
+	current := s.providerOperation
 	if current.ExternalID != "" {
 		if operation.ExternalID != current.ExternalID || !validOperationAdvance(current.Status, operation.Status) {
 			return ErrInvalidProviderOperation
 		}
 	}
 
-	s.ProviderOperation = cloneProviderOperation(operation)
+	s.providerOperation = cloneProviderOperation(operation)
 	if operation.Handle.Valid() {
-		s.ProviderHandle = cloneProviderHandle(operation.Handle)
+		s.providerHandle = cloneProviderHandle(operation.Handle)
 	}
 	s.touch()
 	return nil
 }
 
-func (s *Sandbox) MarkReady() error {
-	if s.State != SandboxProvisioning {
+func (s *Sandbox) MarkReady(health HealthObservation) error {
+	if s.state != SandboxProvisioning {
 		return ErrInvalidTransition
 	}
-	if s.ProviderOperation.Status != OperationSucceeded || !s.ProviderOperation.Handle.Valid() {
+	if s.providerOperation.Status != OperationSucceeded || !s.providerOperation.Handle.Valid() {
 		return ErrInvalidProviderOperation
+	}
+	if health.Status != HealthHealthy {
+		return ErrUnhealthySandbox
 	}
 
 	s.transition(SandboxReady)
@@ -176,21 +266,21 @@ func (s *Sandbox) Quarantine(reason string) error {
 	if reason == "" {
 		return ErrQuarantineReasonRequired
 	}
-	if s.State != SandboxPending && s.State != SandboxProvisioning && s.State != SandboxReady {
+	if s.state != SandboxPending && s.state != SandboxProvisioning && s.state != SandboxReady {
 		return ErrInvalidTransition
 	}
 
-	s.QuarantineReason = reason
+	s.quarantineReason = reason
 	s.transition(SandboxQuarantined)
 	return nil
 }
 
 func (s *Sandbox) transition(state SandboxState) {
-	s.State = state
+	s.state = state
 	s.touch()
 }
 
 func (s *Sandbox) touch() {
-	s.Version++
-	s.UpdatedAt = time.Now().UTC()
+	s.version++
+	s.updatedAt = time.Now().UTC()
 }
