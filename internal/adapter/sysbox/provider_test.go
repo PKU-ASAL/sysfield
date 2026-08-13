@@ -1,0 +1,219 @@
+package sysbox
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/pku-asal/cyberfield/internal/core"
+	"github.com/stretchr/testify/require"
+)
+
+func testRevision(t *testing.T, hcl string) core.ScenarioRevision {
+	t.Helper()
+	revision, err := core.NewScenarioRevision("scenario", "sysbox", "topology.hcl", []byte(hcl))
+	require.NoError(t, err)
+	return revision
+}
+
+func TestProvisionConflictRequiresMatchingHCLDigest(t *testing.T) {
+	for _, tc := range []struct {
+		name, existing string
+		wantErr        error
+	}{
+		{name: "matching", existing: "same"},
+		{name: "mismatching", existing: "different", wantErr: ErrTopologyConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/topologies":
+					w.WriteHeader(http.StatusConflict)
+					_, _ = w.Write([]byte(`{"error":"already exists"}`))
+				case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/hcl"):
+					_, _ = w.Write([]byte(tc.existing))
+				case strings.HasSuffix(r.URL.Path, "/plans"):
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"id":"plan"}`))
+				case strings.HasSuffix(r.URL.Path, "/apply"):
+					w.WriteHeader(http.StatusAccepted)
+					_, _ = w.Write([]byte(`{"run_id":"run"}`))
+				default:
+					t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			provider, err := NewProvider(server.URL, server.Client(), "host")
+			require.NoError(t, err)
+			_, err = provider.Provision(context.Background(), core.ProvisionRequest{SandboxID: "box", Revision: testRevision(t, "same"), Generation: 1})
+			if tc.wantErr == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tc.wantErr)
+				require.ErrorIs(t, err, ErrPermanent)
+			}
+		})
+	}
+}
+
+func TestStatusClassification(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   error
+	}{
+		{http.StatusUnprocessableEntity, ErrPermanent},
+		{http.StatusBadRequest, ErrPermanent},
+		{http.StatusServiceUnavailable, ErrTransient},
+		{http.StatusTooManyRequests, ErrTransient},
+	} {
+		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(`{"error":"classified"}`))
+			}))
+			defer server.Close()
+			provider, err := NewProvider(server.URL, server.Client(), "host")
+			require.NoError(t, err)
+			_, err = provider.Provision(context.Background(), core.ProvisionRequest{SandboxID: "box", Revision: testRevision(t, "same"), Generation: 1})
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+}
+
+func TestObserveRunAndHealthMapping(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		want   core.OperationStatus
+	}{
+		{"queued", core.OperationPending}, {"assigned", core.OperationRunning}, {"running", core.OperationRunning},
+		{"done", core.OperationSucceeded}, {"failed", core.OperationFailed}, {"cancelled", core.OperationFailed},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			provider, op := providerForObservation(t, fmt.Sprintf(`{"id":"run","topology":"cf-box-g1","status":%q,"error":"boom"}`, tc.status), `{"status":"healthy"}`)
+			got, err := provider.ObserveOperation(context.Background(), op)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got.Status)
+			if tc.want == core.OperationFailed {
+				require.NotEmpty(t, got.Error)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		status string
+		want   core.HealthStatus
+	}{
+		{"healthy", core.HealthHealthy}, {"drifted", core.HealthUnhealthy}, {"unknown", core.HealthUnknown},
+	} {
+		t.Run("health-"+tc.status, func(t *testing.T) {
+			provider, op := providerForObservation(t, `{"id":"run","topology":"cf-box-g1","status":"done"}`, fmt.Sprintf(`{"status":%q}`, tc.status))
+			health, err := provider.Health(context.Background(), op.Handle)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, health.Status)
+		})
+	}
+}
+
+func TestProtocolAndValidationFailures(t *testing.T) {
+	provider, op := providerForObservation(t, `{`, `{"status":"healthy"}`)
+	_, err := provider.ObserveOperation(context.Background(), op)
+	require.ErrorIs(t, err, ErrProtocol)
+
+	_, err = provider.Provision(context.Background(), core.ProvisionRequest{SandboxID: "bad/id", Revision: testRevision(t, "same"), Generation: 1})
+	require.ErrorIs(t, err, ErrPermanent)
+}
+
+func TestMutationTransportFailureIsAmbiguous(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("connection reset")
+	})}
+	provider, err := NewProvider("http://sysbox.invalid", client, "host")
+	require.NoError(t, err)
+	op, err := provider.Provision(context.Background(), core.ProvisionRequest{SandboxID: "box", Revision: testRevision(t, "same"), Generation: 1})
+	require.ErrorIs(t, err, core.ErrAmbiguousOperation)
+	require.Equal(t, "cf-box-g1", op.InstanceKey)
+	require.True(t, op.Handle.Valid())
+}
+
+func TestObserveAmbiguousApplyFindsOneScopedRun(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/v1/runs", r.URL.Path)
+		require.Equal(t, "cf-box-g1", r.URL.Query().Get("topology"))
+		_, _ = w.Write([]byte(`{"runs":[{"id":"other","topology":"cf-other-g1","plan_id":"plan-1","agent_id":"host","status":"done"},{"id":"run-1","topology":"cf-box-g1","plan_id":"plan-1","agent_id":"host","status":"running"}]}`))
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", PlanID: "plan-1", AgentID: "host", Phase: "apply", Digest: "digest"})
+	require.NoError(t, err)
+	op, err := provider.ObserveOperation(context.Background(), core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle})
+	require.NoError(t, err)
+	require.Equal(t, "run-1", op.ExternalID)
+	require.Equal(t, core.OperationRunning, op.Status)
+}
+
+func TestClientClosesAndLimitsResponseBodies(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body []byte
+		want error
+	}{
+		{name: "success", body: []byte(`{"id":"run","topology":"cf-box-g1","status":"done"}`)},
+		{name: "oversize", body: bytes.Repeat([]byte("x"), maxResponseBytes+1), want: ErrProtocol},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := &trackingBody{Reader: bytes.NewReader(tc.body)}
+			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: body, Header: make(http.Header)}, nil
+			})}
+			provider, err := NewProvider("http://sysbox.invalid", client, "host")
+			require.NoError(t, err)
+			handle, err := newHandle(providerHandle{Topology: "cf-box-g1", RunID: "run"})
+			require.NoError(t, err)
+			_, err = provider.ObserveOperation(context.Background(), core.ProviderOperation{ExternalID: "run", InstanceKey: "cf-box-g1", Status: core.OperationRunning, Handle: handle})
+			if tc.want == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tc.want)
+			}
+			require.True(t, body.closed)
+		})
+	}
+}
+
+func providerForObservation(t *testing.T, run, health string) (*Provider, core.ProviderOperation) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/runs/") {
+			_, _ = w.Write([]byte(run))
+			return
+		}
+		_, _ = w.Write([]byte(health))
+	}))
+	t.Cleanup(server.Close)
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", RunID: "run"})
+	require.NoError(t, err)
+	return provider, core.ProviderOperation{ExternalID: "run", InstanceKey: "cf-box-g1", Status: core.OperationRunning, Handle: handle}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type trackingBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *trackingBody) Close() error {
+	b.closed = true
+	return nil
+}

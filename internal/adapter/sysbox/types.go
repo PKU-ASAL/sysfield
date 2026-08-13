@@ -1,0 +1,66 @@
+package sysbox
+
+import "errors"
+
+var (
+	ErrTransient        = errors.New("transient sysbox error")
+	ErrPermanent        = errors.New("permanent sysbox error")
+	ErrProtocol         = errors.New("invalid sysbox protocol response")
+	ErrTopologyConflict = errors.New("sysbox topology content conflict")
+)
+
+type createTopologyRequest struct {
+	Name string `json:"name"`
+	HCL  string `json:"hcl"`
+}
+
+type storedPlan struct {
+	ID       string       `json:"id"`
+	Revision string       `json:"revision,omitempty"`
+	Status   string       `json:"status,omitempty"`
+	Actions  []planAction `json:"actions"`
+}
+
+type planAction struct {
+	Resource string `json:"resource,omitempty"`
+	Action   string `json:"action,omitempty"`
+}
+
+type applyRequest struct {
+	PlanID  string `json:"plan_id"`
+	AgentID string `json:"agent_id,omitempty"`
+}
+
+type applyResponse struct {
+	RunID   string `json:"run_id"`
+	AgentID string `json:"agent_id,omitempty"`
+}
+
+type runResponse struct {
+	ID       string `json:"id"`
+	Topology string `json:"topology"`
+	Status   string `json:"status"`
+	Error    string `json:"error,omitempty"`
+	PlanID   string `json:"plan_id,omitempty"`
+	AgentID  string `json:"agent_id,omitempty"`
+}
+
+type runsResponse struct {
+	Runs []runResponse `json:"runs"`
+}
+
+type healthResponse struct {
+	Status  string `json:"status"`
+	Healthy int    `json:"healthy,omitempty"`
+	Drifted int    `json:"drifted,omitempty"`
+	Unknown int    `json:"unknown,omitempty"`
+}
+
+type providerHandle struct {
+	Topology string `json:"topology"`
+	RunID    string `json:"run_id,omitempty"`
+	PlanID   string `json:"plan_id,omitempty"`
+	AgentID  string `json:"agent_id,omitempty"`
+	Phase    string `json:"phase,omitempty"`
+	Digest   string `json:"digest,omitempty"`
+}
