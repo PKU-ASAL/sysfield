@@ -17,6 +17,14 @@ type ScenarioRevision struct {
 	Digest     string
 	content    []byte
 	CreatedAt  time.Time
+	Bundle     *BundleDescriptor
+}
+
+type BundleDescriptor struct {
+	Digest          string
+	Ref             string
+	Size            int64
+	ManifestVersion int
 }
 
 type ScenarioRevisionSnapshot struct {
@@ -27,6 +35,7 @@ type ScenarioRevisionSnapshot struct {
 	Digest     string
 	Content    []byte
 	CreatedAt  time.Time
+	Bundle     *BundleDescriptor
 }
 
 func NewScenarioRevision(scenarioID, provider, source string, content []byte) (ScenarioRevision, error) {
@@ -48,8 +57,29 @@ func NewScenarioRevision(scenarioID, provider, source string, content []byte) (S
 	}, nil
 }
 
+func NewScenarioRevisionWithBundle(scenarioID, provider, source string, content []byte, bundle BundleDescriptor) (ScenarioRevision, error) {
+	revision, err := NewScenarioRevision(scenarioID, provider, source, content)
+	if err != nil {
+		return ScenarioRevision{}, err
+	}
+	if bundle.Digest == "" || bundle.Ref == "" || bundle.Size <= 0 || bundle.ManifestVersion <= 0 {
+		return ScenarioRevision{}, ErrInvalidScenarioRevision
+	}
+	revision.Bundle = &bundle
+	return revision, nil
+}
+
 func (r ScenarioRevision) Content() []byte {
 	return append([]byte(nil), r.content...)
+}
+
+func (r ScenarioRevision) Snapshot() ScenarioRevisionSnapshot {
+	var bundle *BundleDescriptor
+	if r.Bundle != nil {
+		copy := *r.Bundle
+		bundle = &copy
+	}
+	return ScenarioRevisionSnapshot{ID: r.ID, ScenarioID: r.ScenarioID, Provider: r.Provider, Source: r.Source, Digest: r.Digest, Content: r.Content(), CreatedAt: r.CreatedAt, Bundle: bundle}
 }
 
 func RehydrateScenarioRevision(snapshot ScenarioRevisionSnapshot) (ScenarioRevision, error) {
@@ -61,9 +91,17 @@ func RehydrateScenarioRevision(snapshot ScenarioRevisionSnapshot) (ScenarioRevis
 	if snapshot.Digest != digest || snapshot.ID != snapshot.ScenarioID+"-"+digest[:12] {
 		return ScenarioRevision{}, ErrInvalidScenarioRevision
 	}
+	var bundle *BundleDescriptor
+	if snapshot.Bundle != nil {
+		if snapshot.Bundle.Digest == "" || snapshot.Bundle.Ref == "" || snapshot.Bundle.Size <= 0 || snapshot.Bundle.ManifestVersion <= 0 {
+			return ScenarioRevision{}, ErrInvalidScenarioRevision
+		}
+		copy := *snapshot.Bundle
+		bundle = &copy
+	}
 	return ScenarioRevision{
 		ID: snapshot.ID, ScenarioID: snapshot.ScenarioID, Provider: snapshot.Provider,
 		Source: snapshot.Source, Digest: snapshot.Digest,
-		content: append([]byte(nil), snapshot.Content...), CreatedAt: snapshot.CreatedAt,
+		content: append([]byte(nil), snapshot.Content...), CreatedAt: snapshot.CreatedAt, Bundle: bundle,
 	}, nil
 }

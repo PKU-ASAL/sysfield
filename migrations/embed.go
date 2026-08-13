@@ -26,3 +26,8 @@ var JobIntentClaimToken string
 //
 //go:embed 005_job_intent_failure.sql
 var JobIntentFailure string
+
+// ScenarioBundles adds optional immutable Bundle metadata to revisions.
+//
+//go:embed 006_scenario_bundles.sql
+var ScenarioBundles string

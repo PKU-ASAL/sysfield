@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"testing"
@@ -41,6 +43,20 @@ func TestRevisionRoundTrip(t *testing.T) {
 	byDigest, err := store.FindRevisionByDigest(context.Background(), revision.ScenarioID, revision.Digest)
 	require.NoError(t, err)
 	require.Equal(t, revision.ID, byDigest.ID)
+}
+
+func TestBundleRevisionRoundTrip(t *testing.T) {
+	store := testStore(t)
+	content := []byte("bundle topology")
+	sum := sha256.Sum256(content)
+	digest := hex.EncodeToString(sum[:])
+	bundle := core.BundleDescriptor{Digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Ref: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Size: 123, ManifestVersion: 1}
+	revision, err := core.RehydrateScenarioRevision(core.ScenarioRevisionSnapshot{ID: "campus-bundle-" + digest[:12], ScenarioID: "campus-bundle", Provider: "sysbox", Source: "topology.hcl", Digest: digest, Content: content, Bundle: &bundle, CreatedAt: time.Now().UTC()})
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	got, err := store.GetRevision(context.Background(), revision.ID)
+	require.NoError(t, err)
+	require.Equal(t, bundle, *got.Bundle)
 }
 
 func TestCreateSandboxesIsAtomicAndListsByID(t *testing.T) {

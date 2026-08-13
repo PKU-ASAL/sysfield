@@ -84,3 +84,26 @@ func TestRehydrateScenarioRevisionRejectsDigestMismatch(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrInvalidScenarioRevision)
 }
+
+func TestScenarioRevisionRoundTripsOptionalBundle(t *testing.T) {
+	content := []byte("topology")
+	sum := sha256.Sum256(content)
+	digest := hex.EncodeToString(sum[:])
+	bundle := BundleDescriptor{Digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Ref: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Size: 42, ManifestVersion: 1}
+	revision, err := RehydrateScenarioRevision(ScenarioRevisionSnapshot{ID: "campus-" + digest[:12], ScenarioID: "campus", Provider: "sysbox", Source: "topology.hcl", Digest: digest, Content: content, Bundle: &bundle, CreatedAt: time.Now().UTC()})
+	require.NoError(t, err)
+	require.Equal(t, bundle, *revision.Bundle)
+	bundle.Ref = "changed"
+	require.NotEqual(t, bundle.Ref, revision.Snapshot().Bundle.Ref)
+}
+
+func TestNewScenarioRevisionWithBundleKeepsLegacyTopologyIdentity(t *testing.T) {
+	content := []byte("topology")
+	bundle := BundleDescriptor{Digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Ref: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Size: 42, ManifestVersion: 1}
+	revision, err := NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", content, bundle)
+	require.NoError(t, err)
+	legacy, err := NewScenarioRevision("campus", "sysbox", "topology.hcl", content)
+	require.NoError(t, err)
+	require.Equal(t, legacy.ID, revision.ID)
+	require.Equal(t, bundle, *revision.Bundle)
+}
