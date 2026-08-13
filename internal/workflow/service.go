@@ -45,11 +45,14 @@ func (s *Service) PublishScenario(ctx context.Context, scenarioID, provider, sou
 }
 
 func (s *Service) PrepareScenario(ctx context.Context, revisionID string, count int) ([]string, error) {
-	if count < 1 || count > 1000 {
-		return nil, fmt.Errorf("instance count must be between 1 and 1000")
+	if count < 1 || count > 254 {
+		return nil, fmt.Errorf("instance count must be between 1 and 254")
 	}
 	revision, err := s.scenarios.GetRevision(ctx, revisionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := ValidateInstanceTemplate(revision); err != nil {
 		return nil, err
 	}
 	ids := make([]string, count)

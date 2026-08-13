@@ -114,6 +114,10 @@ func (p *Provisioner) handle(ctx context.Context, job core.ProvisionJob) error {
 		if err != nil {
 			return err
 		}
+		revision, err = RenderInstanceRevision(revision, box.ID())
+		if err != nil {
+			return p.quarantine(ctx, box.ID(), err.Error())
+		}
 		returned, providerErr := p.provider.Provision(ctx, core.ProvisionRequest{SandboxID: box.ID(), Revision: revision, Generation: box.Generation()})
 		if returned.ExternalID != "" {
 			if err := p.persistOperation(ctx, box, returned); err != nil {

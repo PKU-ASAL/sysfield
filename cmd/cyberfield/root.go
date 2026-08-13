@@ -1,0 +1,87 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+
+	"github.com/spf13/cobra"
+)
+
+type apiClient struct {
+	base string
+	http *http.Client
+}
+
+func execute(args []string, out io.Writer) error {
+	return executeWithClient(args, out, http.DefaultClient)
+}
+
+func executeWithClient(args []string, out io.Writer, httpClient *http.Client) error {
+	client := &apiClient{http: httpClient}
+	root := &cobra.Command{Use: "cyberfield", SilenceUsage: true, SilenceErrors: true}
+	root.SetOut(out)
+	root.PersistentFlags().StringVar(&client.base, "api", "http://127.0.0.1:9880", "CyberField API URL")
+	root.AddCommand(scenarioCommand(client, out), sandboxCommand(client, out))
+	root.SetArgs(args)
+	if err := root.Execute(); err != nil {
+		return err
+	}
+	parsed, err := url.Parse(client.base)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("--api must be an HTTP(S) URL")
+	}
+	return nil
+}
+
+func (c *apiClient) do(method, path string, input, output any) error {
+	var body io.Reader
+	if input != nil {
+		encoded, err := json.Marshal(input)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(encoded)
+	}
+	parsed, err := url.Parse(c.base)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("--api must be an HTTP(S) URL")
+	}
+	req, err := http.NewRequest(method, strings.TrimRight(c.base, "/")+path, body)
+	if err != nil {
+		return err
+	}
+	if input != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var apiErr struct {
+			Message string `json:"message"`
+		}
+		if json.NewDecoder(resp.Body).Decode(&apiErr) == nil && apiErr.Message != "" {
+			return fmt.Errorf("API: %s", apiErr.Message)
+		}
+		return fmt.Errorf("API returned %s", resp.Status)
+	}
+	if output != nil {
+		return json.NewDecoder(resp.Body).Decode(output)
+	}
+	return nil
+}
+
+type sandboxView struct{ ID, State string }
+
+func sortedSandboxes(items []sandboxView) []sandboxView {
+	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	return items
+}

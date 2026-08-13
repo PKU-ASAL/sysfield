@@ -1,0 +1,51 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestSandboxCommandsUseAPI(t *testing.T) {
+	client := &http.Client{Transport: clientFunc(func(r *http.Request) (*http.Response, error) {
+		require.Equal(t, "/v1/sandboxes", r.URL.Path)
+		return response(200, `{"sandboxes":[{"id":"box-b","state":"pending"},{"id":"box-a","state":"ready"}]}`), nil
+	})}
+	var out strings.Builder
+	err := executeWithClient([]string{"--api", "http://api", "sandbox", "list"}, &out, client)
+	require.NoError(t, err)
+	require.Equal(t, "box-a\tready\nbox-b\tpending\n", out.String())
+}
+
+func TestScenarioPublishReadsManifestAndCallsAPI(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus-easy\nprovider: sysbox\nsource: topology.hcl\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte("topology-content"), 0o600))
+	client := &http.Client{Transport: clientFunc(func(r *http.Request) (*http.Response, error) {
+		require.Equal(t, "/v1/scenarios/campus-easy/revisions", r.URL.Path)
+		return response(http.StatusCreated, `{"id":"campus-rev","scenario_id":"campus-easy","provider":"sysbox","source":"topology.hcl","digest":"abc"}`), nil
+	})}
+	var out strings.Builder
+	require.NoError(t, executeWithClient([]string{"--api", "http://api", "scenario", "publish", dir}, &out, client))
+	require.Equal(t, "campus-rev\n", out.String())
+}
+
+func TestCLIReportsAPIError(t *testing.T) {
+	client := &http.Client{Transport: clientFunc(func(*http.Request) (*http.Response, error) {
+		return response(http.StatusBadRequest, `{"code":"invalid_request","message":"bad instances","details":null}`), nil
+	})}
+	err := executeWithClient([]string{"--api", "http://api", "scenario", "prepare", "rev", "--instances", "2"}, &strings.Builder{}, client)
+	require.ErrorContains(t, err, "bad instances")
+}
+
+type clientFunc func(*http.Request) (*http.Response, error)
+
+func (f clientFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func response(status int, body string) *http.Response {
+	return &http.Response{StatusCode: status, Status: http.StatusText(status), Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
+}

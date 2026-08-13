@@ -22,7 +22,7 @@ func TestPublishScenarioIsIdempotentByDigest(t *testing.T) {
 func TestPrepareScenarioCreatesSandboxesAndIntentsAtomically(t *testing.T) {
 	store := newMemoryStore()
 	service := NewService(store, store)
-	revision, err := service.PublishScenario(context.Background(), "campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := service.PublishScenario(context.Background(), "campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR}`))
 	require.NoError(t, err)
 
 	ids, err := service.PrepareScenario(context.Background(), revision.ID, 2)
@@ -39,7 +39,7 @@ func TestPrepareScenarioCreatesSandboxesAndIntentsAtomically(t *testing.T) {
 
 func TestPrepareScenarioRejectsInvalidCount(t *testing.T) {
 	service := NewService(newMemoryStore(), newMemoryStore())
-	for _, count := range []int{0, 1001} {
+	for _, count := range []int{0, 255} {
 		_, err := service.PrepareScenario(context.Background(), "revision", count)
 		require.Error(t, err)
 	}

@@ -203,7 +203,7 @@ components:
       additionalProperties: false
       required: [instances]
       properties:
-        instances: {type: integer, minimum: 1, maximum: 1000}
+        instances: {type: integer, minimum: 1, maximum: 254}
     PrepareResponse:
       type: object
       additionalProperties: false

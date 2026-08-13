@@ -24,7 +24,7 @@ func TestPrepareScenarioConcurrentCallsConverge(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(store.Close)
 	require.NoError(t, store.ResetForTest(ctx))
-	revision, err := core.NewScenarioRevision("concurrent-campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := core.NewScenarioRevision("concurrent-campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR}`))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 
