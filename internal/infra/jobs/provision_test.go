@@ -9,6 +9,7 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/workflow"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,6 +19,21 @@ func TestProvisionArgsAreUniqueBySandboxAndGeneration(t *testing.T) {
 	require.True(t, opts.UniqueOpts.ByArgs)
 	require.Equal(t, "provision_sandbox", args.Kind())
 	require.Equal(t, 25, opts.MaxAttempts)
+}
+
+func TestTerminalErrorHandlerFinalizesOnlyExhaustedProvisionJob(t *testing.T) {
+	var finalized []core.ProvisionJob
+	h := NewTerminalErrorHandler(func(_ context.Context, job core.ProvisionJob, _ error) error {
+		finalized = append(finalized, job)
+		return nil
+	})
+	encoded, _ := json.Marshal(ProvisionArgs{SandboxID: "box-a", Generation: 1})
+	row := &rivertype.JobRow{Kind: "provision_sandbox", EncodedArgs: encoded, Attempt: 2, MaxAttempts: 3}
+	h.HandleError(context.Background(), row, errors.New("persistent"))
+	require.Empty(t, finalized)
+	row.Attempt = 3
+	h.HandleError(context.Background(), row, errors.New("persistent"))
+	require.Equal(t, []core.ProvisionJob{{SandboxID: "box-a", Generation: 1}}, finalized)
 }
 
 func TestDispatcherInsertsThenAcknowledgesClaim(t *testing.T) {
@@ -41,6 +57,21 @@ func TestDispatcherDoesNotAcknowledgeFailedInsert(t *testing.T) {
 	require.Empty(t, store.acks)
 }
 
+func TestDispatcherDeadLettersPoisonAndContinuesBatch(t *testing.T) {
+	valid, _ := json.Marshal(core.ProvisionJob{SandboxID: "box-a", Generation: 1})
+	store := &intentStore{intents: []core.JobIntent{
+		{Key: "bad-type", Type: "unknown", Payload: []byte(`{}`), ClaimToken: "a"},
+		{Key: "bad-json", Type: "provision_sandbox", Payload: []byte(`{`), ClaimToken: "b"},
+		{Key: "valid", Type: "provision_sandbox", Payload: valid, ClaimToken: "c"},
+	}}
+	inserter := &recordingInserter{}
+	n, err := NewDispatcher(store, inserter, time.Minute).Dispatch(context.Background(), 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Len(t, store.failures, 2)
+	require.Equal(t, []string{"valid:c"}, store.acks)
+}
+
 func TestWorkerMapsRetryAndDiscard(t *testing.T) {
 	worker := NewProvisionWorker(func(context.Context, core.ProvisionJob) error {
 		return &workflow.RetryAfterError{After: 3 * time.Second, Cause: errors.New("pending")}
@@ -55,8 +86,14 @@ func TestWorkerMapsRetryAndDiscard(t *testing.T) {
 }
 
 type intentStore struct {
-	intents []core.JobIntent
-	acks    []string
+	intents  []core.JobIntent
+	acks     []string
+	failures []string
+}
+
+func (s *intentStore) MarkJobIntentFailed(_ context.Context, key, token, reason string) error {
+	s.failures = append(s.failures, key+":"+token+":"+reason)
+	return nil
 }
 
 func (s *intentStore) ClaimJobIntents(context.Context, int, time.Duration) ([]core.JobIntent, error) {

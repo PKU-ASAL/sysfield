@@ -10,11 +10,34 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/workflow"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 )
 
 type ProvisionArgs struct {
 	SandboxID  string `json:"sandbox_id" river:"unique"`
 	Generation int64  `json:"generation" river:"unique"`
+}
+
+type TerminalErrorHandler struct {
+	finalize func(context.Context, core.ProvisionJob, error) error
+}
+
+func NewTerminalErrorHandler(finalize func(context.Context, core.ProvisionJob, error) error) *TerminalErrorHandler {
+	return &TerminalErrorHandler{finalize: finalize}
+}
+func (h *TerminalErrorHandler) HandleError(ctx context.Context, row *rivertype.JobRow, jobErr error) *river.ErrorHandlerResult {
+	if row.Kind != (ProvisionArgs{}).Kind() || row.Attempt < row.MaxAttempts {
+		return nil
+	}
+	var args ProvisionArgs
+	if json.Unmarshal(row.EncodedArgs, &args) != nil {
+		return nil
+	}
+	_ = h.finalize(ctx, core.ProvisionJob{SandboxID: args.SandboxID, Generation: args.Generation}, jobErr)
+	return nil
+}
+func (h *TerminalErrorHandler) HandlePanic(ctx context.Context, row *rivertype.JobRow, value any, trace string) *river.ErrorHandlerResult {
+	return h.HandleError(ctx, row, fmt.Errorf("panic: %v", value))
 }
 
 func (ProvisionArgs) Kind() string { return "provision_sandbox" }
@@ -44,11 +67,23 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 	dispatched := 0
 	for _, intent := range intents {
 		if intent.Type != (ProvisionArgs{}).Kind() {
-			return dispatched, fmt.Errorf("unsupported job intent type %q", intent.Type)
+			if err := d.store.MarkJobIntentFailed(ctx, intent.Key, intent.ClaimToken, fmt.Sprintf("unsupported job intent type %q", intent.Type)); err != nil {
+				return dispatched, err
+			}
+			continue
 		}
 		var job core.ProvisionJob
 		if err := json.Unmarshal(intent.Payload, &job); err != nil {
-			return dispatched, fmt.Errorf("decode intent %q: %w", intent.Key, err)
+			if failErr := d.store.MarkJobIntentFailed(ctx, intent.Key, intent.ClaimToken, fmt.Sprintf("malformed payload: %v", err)); failErr != nil {
+				return dispatched, failErr
+			}
+			continue
+		}
+		if job.SandboxID == "" || job.Generation < 1 {
+			if err := d.store.MarkJobIntentFailed(ctx, intent.Key, intent.ClaimToken, "invalid provision job payload"); err != nil {
+				return dispatched, err
+			}
+			continue
 		}
 		args := ProvisionArgs{SandboxID: job.SandboxID, Generation: job.Generation}
 		if err := d.inserter.InsertProvision(ctx, args); err != nil {

@@ -58,6 +58,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{2, migrations.ProviderInstanceKey, "be45247d4614872156552724dc6baa333ccb0d80292ac9e94acdb18c08096a8a"},
 		{3, migrations.PersistenceContracts, "1105c98ae941d55a812b9fb6e43076d33167b87ec6c9086bf1f948398237b77c"},
 		{4, migrations.JobIntentClaimToken, "ed44c875c119aaea3e1a061afae4a3cfacc6ca5b80c876288ec9bab24f87cbcb"},
+		{5, migrations.JobIntentFailure, "e4b6e57cea9a7c00f9b844d069d522b19b71e5b87fcf5c0b83a4cd9e294fb63b"},
 	} {
 		checksumBytes := sha256.Sum256([]byte(migration.sql))
 		checksum := hex.EncodeToString(checksumBytes[:])
@@ -103,7 +104,7 @@ func (s *Store) ClaimJobIntents(ctx context.Context, limit int, lease time.Durat
 	defer tx.Rollback(ctx)
 	claimToken := randomID()
 	rows, err := tx.Query(ctx, `SELECT job_key, job_type, payload FROM job_intents
-		WHERE dispatched_at IS NULL AND (claimed_until IS NULL OR claimed_until < now())
+		WHERE dispatched_at IS NULL AND failed_at IS NULL AND (claimed_until IS NULL OR claimed_until < now())
 		ORDER BY created_at, job_key FOR UPDATE SKIP LOCKED LIMIT $1`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("select job intents: %w", err)
@@ -132,6 +133,21 @@ func (s *Store) ClaimJobIntents(ctx context.Context, limit int, lease time.Durat
 		return nil, err
 	}
 	return intents, nil
+}
+
+func (s *Store) MarkJobIntentFailed(ctx context.Context, key, claimToken, failure string) error {
+	if key == "" || claimToken == "" || failure == "" {
+		return core.ErrConflict
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE job_intents SET failed_at=now(), error=$3, claimed_until=NULL, claim_token=NULL
+		WHERE job_key=$1 AND claim_token=$2 AND claimed_until >= now() AND dispatched_at IS NULL AND failed_at IS NULL`, key, claimToken, failure)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return core.ErrConflict
+	}
+	return nil
 }
 
 func (s *Store) MarkJobIntentDispatched(ctx context.Context, key, claimToken string) error {

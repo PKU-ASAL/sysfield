@@ -72,4 +72,5 @@ type JobIntent struct {
 type JobIntentStore interface {
 	ClaimJobIntents(context.Context, int, time.Duration) ([]JobIntent, error)
 	MarkJobIntentDispatched(context.Context, string, string) error
+	MarkJobIntentFailed(context.Context, string, string, string) error
 }

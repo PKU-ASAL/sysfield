@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core"
+	"github.com/pku-asal/cyberfield/internal/testdb"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,10 +18,10 @@ func testStore(t *testing.T) *Store {
 	if dsn == "" {
 		t.Skip("CYBERFIELD_TEST_DATABASE_URL is not set; skipping PostgreSQL integration test")
 	}
+	dsn = testdb.IsolatedDSN(t, dsn)
 	store, err := Open(context.Background(), dsn)
 	require.NoError(t, err)
 	t.Cleanup(store.Close)
-	require.NoError(t, store.ResetForTest(context.Background()))
 	return store
 }
 

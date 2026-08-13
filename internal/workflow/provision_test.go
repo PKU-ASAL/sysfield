@@ -98,6 +98,38 @@ func TestProvisionerQuarantinesPermanentObservationFailure(t *testing.T) {
 	require.Equal(t, core.SandboxQuarantined, persisted.State())
 }
 
+func TestProvisionerFinalizesExhaustedUnclassifiedFailure(t *testing.T) {
+	store, _, box := provisionFixture(t)
+	h := NewProvisioner(store, store, &scriptedProvider{})
+	require.NoError(t, h.FinalizeFailure(context.Background(), core.ProvisionJob{SandboxID: box.ID(), Generation: 1}, errors.New("persistent unknown error")))
+	persisted, _ := store.GetSandbox(context.Background(), box.ID())
+	require.Equal(t, core.SandboxQuarantined, persisted.State())
+	require.Equal(t, []core.EventType{core.EventSandboxQuarantined}, store.events)
+}
+
+func TestConcurrentProvisionHandlersMutateProviderOnce(t *testing.T) {
+	store, _, box := provisionFixture(t)
+	require.NoError(t, box.MarkProvisioning())
+	store.sandboxes[box.ID()] = box
+	provider := &scriptedProvider{}
+	a := NewProvisioner(store, store, provider)
+	b := NewProvisioner(store, store, provider)
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	for _, h := range []*Provisioner{a, b} {
+		go func(h *Provisioner) {
+			<-start
+			errs <- h.Handle(context.Background(), core.ProvisionJob{SandboxID: box.ID(), Generation: 1})
+		}(h)
+	}
+	close(start)
+	require.ErrorIs(t, <-errs, ErrRetry)
+	require.ErrorIs(t, <-errs, ErrRetry)
+	require.Equal(t, 1, provider.provisionCalls)
+	persisted, _ := store.GetSandbox(context.Background(), box.ID())
+	require.Equal(t, "op-a", persisted.ProviderOperation().ExternalID)
+}
+
 func provisionFixture(t *testing.T) (*workflowMemoryStore, core.ScenarioRevision, core.Sandbox) {
 	t.Helper()
 	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))

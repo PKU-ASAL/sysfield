@@ -21,3 +21,8 @@ var PersistenceContracts string
 //
 //go:embed 004_job_intent_claim_token.sql
 var JobIntentClaimToken string
+
+// JobIntentFailure records terminal dispatch failures.
+//
+//go:embed 005_job_intent_failure.sql
+var JobIntentFailure string

@@ -8,6 +8,7 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/infra/postgres"
+	"github.com/pku-asal/cyberfield/internal/testdb"
 	"github.com/pku-asal/cyberfield/internal/workflow"
 	"github.com/stretchr/testify/require"
 )
@@ -18,6 +19,7 @@ func TestPrepareScenarioConcurrentCallsConverge(t *testing.T) {
 		t.Skip("CYBERFIELD_TEST_DATABASE_URL is not set; skipping PostgreSQL integration test")
 	}
 	ctx := context.Background()
+	dsn = testdb.IsolatedDSN(t, dsn)
 	store, err := postgres.Open(ctx, dsn)
 	require.NoError(t, err)
 	t.Cleanup(store.Close)
