@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,7 +51,8 @@ func scenarioCommand(client *apiClient, out io.Writer) *cobra.Command {
 		var response struct {
 			ID string `json:"id"`
 		}
-		if err := client.do(http.MethodPost, "/v1/scenarios/"+url.PathEscape(manifest.Name)+"/revisions", map[string]any{"provider": manifest.Provider, "source": manifest.Source, "bundle": base64.StdEncoding.EncodeToString(bundle), "bundle_digest": descriptor.Digest, "bundle_size": descriptor.Size, "manifest_version": descriptor.ManifestVersion}, &response); err != nil {
+		_ = descriptor
+		if err := client.doRaw(http.MethodPut, "/v1/scenarios/"+url.PathEscape(manifest.Name)+"/revisions/bundle", bundle, "application/gzip", &response); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintln(out, response.ID)

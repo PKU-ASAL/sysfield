@@ -10,7 +10,7 @@ func validInitializationManifest() InitializationManifest {
 	return InitializationManifest{
 		Version: 1, Adapter: "ansible", Playbook: "initialize/playbook.yaml", TimeoutSeconds: 300,
 		Values:        []GeneratedValueDefinition{{Key: "web_proof", Purpose: "canary", Generator: RandomTokenGenerator{Type: "random_token", Bytes: 24, Format: "flag{%s}"}, ExposeAs: "WEB_PROOF"}},
-		Verifications: []VerificationDefinition{{Key: "web_proof", Node: "service", Command: []string{"sha256sum", "/flag"}}},
+		Verifications: []VerificationDefinition{{Key: "web_proof", Type: "command_digest", Node: "service", Argv: []string{"sha256sum", "/flag"}}},
 	}
 }
 

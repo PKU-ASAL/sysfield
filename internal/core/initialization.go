@@ -27,9 +27,10 @@ type RandomTokenGenerator struct {
 	Format string `yaml:"format"`
 }
 type VerificationDefinition struct {
-	Key     string   `yaml:"key"`
-	Node    string   `yaml:"node"`
-	Command []string `yaml:"command"`
+	Key  string   `yaml:"key"`
+	Type string   `yaml:"type"`
+	Node string   `yaml:"node"`
+	Argv []string `yaml:"argv"`
 }
 
 var safeInitializationName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -53,7 +54,7 @@ func (m InitializationManifest) Validate(nodes []string) error {
 		if v.Purpose != "canary" && v.Purpose != "credential" && v.Purpose != "token" {
 			return fmt.Errorf("invalid generated value purpose")
 		}
-		if v.Generator.Type != "random_token" || v.Generator.Bytes < 1 || strings.Count(v.Generator.Format, "%s") > 1 {
+		if v.Generator.Type != "random_token" || v.Generator.Bytes < 24 || v.Generator.Bytes > 1024 || len(v.Generator.Format) > 256 || strings.Count(v.Generator.Format, "%s") > 1 || strings.Contains(strings.ReplaceAll(v.Generator.Format, "%s", ""), "%") {
 			return fmt.Errorf("invalid random token generator")
 		}
 		if v.Generator.Format != "" && strings.Count(v.Generator.Format, "%s") != 1 {
@@ -68,7 +69,7 @@ func (m InitializationManifest) Validate(nodes []string) error {
 	}
 	verified := map[string]bool{}
 	for _, v := range m.Verifications {
-		if !keys[v.Key] || !nodeSet[v.Node] || len(v.Command) == 0 || v.Command[0] == "" {
+		if v.Type != "command_digest" || !keys[v.Key] || !nodeSet[v.Node] || len(v.Argv) == 0 || v.Argv[0] == "" || verified[v.Key] {
 			return fmt.Errorf("invalid verification")
 		}
 		verified[v.Key] = true

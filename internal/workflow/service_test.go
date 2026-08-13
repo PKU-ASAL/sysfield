@@ -44,6 +44,25 @@ func TestPublishScenarioBundleStoresAndUsesBundleIdentity(t *testing.T) {
 	require.True(t, bytes.Equal(raw, saved))
 }
 
+func TestPublishRawBundleRejectsBeforeArtifactPut(t *testing.T) {
+	store := newMemoryStore()
+	artifacts := &countingArtifactStore{}
+	service := NewServiceWithArtifacts(store, store, artifacts)
+	_, err := service.PublishRawScenarioBundle(context.Background(), "campus", []byte("invalid"))
+	require.Error(t, err)
+	require.Zero(t, artifacts.puts)
+}
+
+type countingArtifactStore struct{ puts int }
+
+func (s *countingArtifactStore) Put(context.Context, io.Reader) (artifact.Descriptor, error) {
+	s.puts++
+	return artifact.Descriptor{}, nil
+}
+func (s *countingArtifactStore) Open(context.Context, artifact.Descriptor) (io.ReadCloser, error) {
+	return nil, core.ErrNotFound
+}
+
 func TestPrepareScenarioCreatesSandboxesAndIntentsAtomically(t *testing.T) {
 	store := newMemoryStore()
 	service := NewService(store, store)

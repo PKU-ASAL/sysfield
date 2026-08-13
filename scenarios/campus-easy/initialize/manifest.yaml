@@ -12,5 +12,6 @@ values:
     expose_as: WEB_PROOF
 verifications:
   - key: web_proof
+    type: command_digest
     node: service
-    command: [sha256sum, /opt/cyberfield/web-proof]
+    argv: [sha256sum, /opt/cyberfield/web-proof]

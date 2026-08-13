@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
 	cfapi "github.com/pku-asal/cyberfield/internal/api"
+	"github.com/pku-asal/cyberfield/internal/infra/artifact"
 	"github.com/pku-asal/cyberfield/internal/infra/config"
 	"github.com/pku-asal/cyberfield/internal/infra/jobs"
 	"github.com/pku-asal/cyberfield/internal/infra/postgres"
@@ -52,7 +53,7 @@ func run(parent context.Context, args []string) error {
 		return err
 	}
 	defer store.Close()
-	app := workflow.NewService(store, store)
+	app := workflow.NewServiceWithArtifacts(store, store, artifact.NewLocalStore(cfg.ArtifactDirectory))
 	errCh := make(chan error, 3)
 	var client *river.Client[pgx.Tx]
 	if cfg.Mode == "worker" || cfg.Mode == "all" {

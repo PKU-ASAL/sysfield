@@ -2,22 +2,18 @@ package api
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/core"
 )
 
 type publishScenarioRequest struct {
-	Provider        string `json:"provider"`
-	Source          string `json:"source"`
-	Content         string `json:"content"`
-	Bundle          string `json:"bundle,omitempty"`
-	BundleDigest    string `json:"bundle_digest,omitempty"`
-	BundleSize      int64  `json:"bundle_size,omitempty"`
-	ManifestVersion int    `json:"manifest_version,omitempty"`
+	Provider string `json:"provider"`
+	Source   string `json:"source"`
+	Content  string `json:"content"`
 }
 
 type scenarioRevisionResponse struct {
@@ -29,8 +25,28 @@ type scenarioRevisionResponse struct {
 	Bundle     *core.BundleDescriptor `json:"bundle,omitempty"`
 }
 
-type bundlePublisher interface {
-	PublishScenarioBundle(context.Context, string, string, string, []byte, core.BundleDescriptor) (core.ScenarioRevision, error)
+type rawBundlePublisher interface {
+	PublishRawScenarioBundle(context.Context, string, []byte) (core.ScenarioRevision, error)
+}
+
+func (s *server) publishScenarioBundle(w http.ResponseWriter, r *http.Request) {
+	publisher, ok := s.application.(rawBundlePublisher)
+	if !ok {
+		writeError(w, fmt.Errorf("bundle publication is not configured"))
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 128<<20)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		decodeError(w, err)
+		return
+	}
+	revision, err := publisher.PublishRawScenarioBundle(r.Context(), r.PathValue("scenario"), raw)
+	if err != nil {
+		writeError(w, NewRequestValidationError(err.Error(), nil))
+		return
+	}
+	writeJSON(w, http.StatusCreated, revisionResponse(revision))
 }
 
 func (s *server) publishScenario(w http.ResponseWriter, r *http.Request) {
@@ -39,24 +55,7 @@ func (s *server) publishScenario(w http.ResponseWriter, r *http.Request) {
 		decodeError(w, err)
 		return
 	}
-	var revision core.ScenarioRevision
-	var err error
-	if request.Bundle != "" {
-		raw, decodeErr := base64.StdEncoding.DecodeString(request.Bundle)
-		if decodeErr != nil {
-			writeInvalid(w, "bundle must be base64")
-			return
-		}
-		publisher, ok := s.application.(bundlePublisher)
-		if !ok {
-			writeError(w, fmt.Errorf("bundle publication is not configured"))
-			return
-		}
-		descriptor := core.BundleDescriptor{Digest: request.BundleDigest, Ref: "sha256:" + request.BundleDigest, Size: request.BundleSize, ManifestVersion: request.ManifestVersion}
-		revision, err = publisher.PublishScenarioBundle(r.Context(), r.PathValue("scenario"), request.Provider, request.Source, raw, descriptor)
-	} else {
-		revision, err = s.application.PublishScenario(r.Context(), r.PathValue("scenario"), request.Provider, request.Source, []byte(request.Content))
-	}
+	revision, err := s.application.PublishScenario(r.Context(), r.PathValue("scenario"), request.Provider, request.Source, []byte(request.Content))
 	if err != nil {
 		if errors.Is(err, core.ErrInvalidScenarioRevision) {
 			err = NewRequestValidationError(err.Error(), nil)

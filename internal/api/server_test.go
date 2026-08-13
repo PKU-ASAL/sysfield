@@ -20,33 +20,30 @@ type applicationStub struct {
 	prepare func(context.Context, string, int) ([]string, error)
 }
 
-type bundleApplicationStub struct {
+type rawBundleApplicationStub struct {
 	applicationStub
-	publishBundle func(context.Context, string, string, string, []byte, core.BundleDescriptor) (core.ScenarioRevision, error)
+	publishRaw func(context.Context, string, []byte) (core.ScenarioRevision, error)
 }
 
-func (s bundleApplicationStub) PublishScenarioBundle(ctx context.Context, id, provider, source string, raw []byte, d core.BundleDescriptor) (core.ScenarioRevision, error) {
-	return s.publishBundle(ctx, id, provider, source, raw, d)
+func (s rawBundleApplicationStub) PublishRawScenarioBundle(ctx context.Context, id string, raw []byte) (core.ScenarioRevision, error) {
+	return s.publishRaw(ctx, id, raw)
 }
-
-func TestPublishScenarioBundleUsesBundleCapability(t *testing.T) {
-	called := false
-	app := bundleApplicationStub{applicationStub: applicationStub{publish: func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error) {
-		t.Fatal("legacy publish called")
-		return core.ScenarioRevision{}, nil
-	}}, publishBundle: func(_ context.Context, id, provider, source string, raw []byte, d core.BundleDescriptor) (core.ScenarioRevision, error) {
-		called = true
-		require.Equal(t, []byte("bundle"), raw)
-		return core.NewScenarioRevisionWithBundle(id, provider, source, []byte("topology"), d)
+func TestRawBundleEndpointPassesOnlyPathIdentityAndBytes(t *testing.T) {
+	app := rawBundleApplicationStub{applicationStub: applicationStub{}, publishRaw: func(_ context.Context, id string, raw []byte) (core.ScenarioRevision, error) {
+		require.Equal(t, "campus", id)
+		require.Equal(t, []byte("raw"), raw)
+		return core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
 	}}
-	handler := api.NewServer(api.Dependencies{Application: app, Sandboxes: queryStub{}})
-	body := `{"provider":"sysbox","source":"topology.hcl","bundle":"YnVuZGxl","bundle_digest":"` + strings.Repeat("a", 64) + `","bundle_size":6,"manifest_version":1}`
-	request := httptest.NewRequest(http.MethodPost, "/v1/scenarios/campus/revisions", strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
+	app.publish = func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error) {
+		return core.ScenarioRevision{}, nil
+	}
+	app.prepare = func(context.Context, string, int) ([]string, error) { return nil, nil }
+	handler := api.NewServer(api.Dependencies{Application: app, Sandboxes: queryStub{get: func(context.Context, string) (core.Sandbox, error) { return core.Sandbox{}, core.ErrNotFound }, list: func(context.Context) ([]core.Sandbox, error) { return nil, nil }}})
+	request := httptest.NewRequest(http.MethodPut, "/v1/scenarios/campus/revisions/bundle", strings.NewReader("raw"))
+	request.Header.Set("Content-Type", "application/gzip")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
-	require.True(t, called)
 }
 
 func (s applicationStub) PublishScenario(ctx context.Context, scenarioID, provider, source string, content []byte) (core.ScenarioRevision, error) {

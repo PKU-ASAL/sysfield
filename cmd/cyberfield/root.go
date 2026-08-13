@@ -88,6 +88,40 @@ func (c *apiClient) do(method, path string, input, output any) error {
 	return nil
 }
 
+func (c *apiClient) doRaw(method, path string, input []byte, contentType string, output any) error {
+	parsed, err := url.Parse(c.base)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("--api must be an HTTP(S) URL")
+	}
+	req, err := http.NewRequest(method, strings.TrimRight(c.base, "/")+path, bytes.NewReader(input))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", contentType)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, readErr := readResponse(resp.Body)
+	if readErr != nil {
+		return readErr
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var apiErr struct {
+			Message string `json:"message"`
+		}
+		if decodeSingleJSON(raw, &apiErr) == nil && apiErr.Message != "" {
+			return fmt.Errorf("API: %s", apiErr.Message)
+		}
+		return fmt.Errorf("API returned %s", resp.Status)
+	}
+	if output != nil {
+		return decodeSingleJSON(raw, output)
+	}
+	return nil
+}
+
 func readResponse(body io.Reader) ([]byte, error) {
 	raw, err := io.ReadAll(io.LimitReader(body, (2<<20)+1))
 	if err != nil {

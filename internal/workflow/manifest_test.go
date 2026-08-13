@@ -17,8 +17,9 @@ values:
     expose_as: WEB_PROOF
 verifications:
   - key: web_proof
+    type: command_digest
     node: service
-    command: [sha256sum, /flag]
+    argv: [sha256sum, /flag]
 `)
 	got, err := ParseInitializationManifest(raw, []string{"service"})
 	require.NoError(t, err)

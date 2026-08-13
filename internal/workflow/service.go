@@ -3,10 +3,15 @@ package workflow
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"gopkg.in/yaml.v3"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core"
@@ -30,6 +35,65 @@ func NewServiceWithArtifacts(scenarios core.ScenarioRepository, sandboxes interf
 }
 
 func (s *Service) PublishScenarioBundle(ctx context.Context, scenarioID, provider, source string, raw []byte, descriptor core.BundleDescriptor) (core.ScenarioRevision, error) {
+	return s.publishValidatedBundle(ctx, scenarioID, provider, source, raw, descriptor)
+}
+
+func (s *Service) PublishRawScenarioBundle(ctx context.Context, scenarioID string, raw []byte) (core.ScenarioRevision, error) {
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	descriptor := core.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: int64(len(raw)), ManifestVersion: 1}
+	parent, err := os.MkdirTemp("", "cyberfield-bundle-validate-")
+	if err != nil {
+		return core.ScenarioRevision{}, err
+	}
+	defer os.RemoveAll(parent)
+	root := filepath.Join(parent, "bundle")
+	if err := artifact.ExtractBundle(bytes.NewReader(raw), root); err != nil {
+		return core.ScenarioRevision{}, err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(root, "scenario.yaml"))
+	if err != nil {
+		return core.ScenarioRevision{}, fmt.Errorf("scenario.yaml: %w", err)
+	}
+	var manifest struct {
+		Name           string `yaml:"name"`
+		Provider       string `yaml:"provider"`
+		Source         string `yaml:"source"`
+		Initialization string `yaml:"initialization"`
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(manifestRaw))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&manifest); err != nil {
+		return core.ScenarioRevision{}, err
+	}
+	if manifest.Name != scenarioID || manifest.Provider == "" || !safeBundleReference(manifest.Source) {
+		return core.ScenarioRevision{}, core.ErrInvalidScenarioRevision
+	}
+	if manifest.Initialization != "" {
+		if !safeBundleReference(manifest.Initialization) {
+			return core.ScenarioRevision{}, core.ErrInvalidScenarioRevision
+		}
+		initRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Initialization)))
+		if err != nil {
+			return core.ScenarioRevision{}, err
+		}
+		nodes := topologyLogicalNodes(filepath.Join(root, filepath.FromSlash(manifest.Source)))
+		parsed, err := ParseInitializationManifest(initRaw, nodes)
+		if err != nil {
+			return core.ScenarioRevision{}, err
+		}
+		playbookRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(parsed.Playbook)))
+		if err != nil {
+			return core.ScenarioRevision{}, err
+		}
+		if err := ValidateInitializationPlaybook(playbookRaw); err != nil {
+			return core.ScenarioRevision{}, err
+		}
+	}
+	return s.publishValidatedBundle(ctx, scenarioID, manifest.Provider, manifest.Source, raw, descriptor)
+}
+
+func (s *Service) publishValidatedBundle(ctx context.Context, scenarioID, provider, source string, raw []byte, descriptor core.BundleDescriptor) (core.ScenarioRevision, error) {
 	if s.artifacts == nil {
 		return core.ScenarioRevision{}, fmt.Errorf("artifact store is not configured")
 	}
@@ -68,6 +132,22 @@ func (s *Service) PublishScenarioBundle(ctx context.Context, scenarioID, provide
 		return core.ScenarioRevision{}, err
 	}
 	return revision, nil
+}
+
+func safeBundleReference(v string) bool {
+	return v != "" && !filepath.IsAbs(v) && filepath.ToSlash(filepath.Clean(v)) == v && v != ".." && !strings.HasPrefix(v, "../")
+}
+func topologyLogicalNodes(name string) []string {
+	raw, err := os.ReadFile(name)
+	if err != nil {
+		return nil
+	}
+	re := regexp.MustCompile(`resource\s+"sysbox_(?:node|router)"\s+"([A-Za-z0-9_-]+)"`)
+	var out []string
+	for _, m := range re.FindAllSubmatch(raw, -1) {
+		out = append(out, string(m[1]))
+	}
+	return out
 }
 
 func NewService(scenarios core.ScenarioRepository, sandboxes interface {

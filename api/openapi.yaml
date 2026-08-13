@@ -48,6 +48,25 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/InternalError"
+  /v1/scenarios/{scenario}/revisions/bundle:
+    put:
+      operationId: publishScenarioBundle
+      parameters:
+        - $ref: "#/components/parameters/ScenarioID"
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: Immutable validated Scenario Bundle published.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ScenarioRevision"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "413": {$ref: "#/components/responses/RequestTooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
   /v1/scenario-revisions/{revision}/prepare:
     post:
       operationId: prepareScenarioRevision
@@ -188,10 +207,6 @@ components:
         provider: {type: string, minLength: 1}
         source: {type: string, minLength: 1}
         content: {type: string, minLength: 1}
-        bundle: {type: string, format: byte}
-        bundle_digest: {type: string, pattern: "^[0-9a-f]{64}$"}
-        bundle_size: {type: integer, minimum: 1}
-        manifest_version: {type: integer, const: 1}
     ScenarioRevision:
       type: object
       additionalProperties: false

@@ -16,19 +16,23 @@ type Config struct {
 	Mode              string
 	HTTPTimeout       time.Duration
 	WorkerConcurrency int
+	ArtifactDirectory string
 }
 
 func Load(modeOverride string) (Config, error) {
 	cfg := Config{
 		DatabaseURL: os.Getenv("CYBERFIELD_DATABASE_URL"), SysboxURL: os.Getenv("CYBERFIELD_SYSBOX_URL"),
 		SysboxAgentID: os.Getenv("CYBERFIELD_SYSBOX_AGENT_ID"), ListenAddress: envOr("CYBERFIELD_LISTEN_ADDRESS", "127.0.0.1:9880"),
-		Mode: envOr("CYBERFIELD_MODE", "all"), HTTPTimeout: 30 * time.Second, WorkerConcurrency: 4,
+		Mode: envOr("CYBERFIELD_MODE", "all"), HTTPTimeout: 30 * time.Second, WorkerConcurrency: 4, ArtifactDirectory: envOr("CYBERFIELD_ARTIFACT_DIRECTORY", "./data/artifacts"),
 	}
 	if modeOverride != "" {
 		cfg.Mode = modeOverride
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("CYBERFIELD_DATABASE_URL is required")
+	}
+	if cfg.ArtifactDirectory == "" {
+		return Config{}, fmt.Errorf("CYBERFIELD_ARTIFACT_DIRECTORY is required")
 	}
 	var err error
 	if raw := os.Getenv("CYBERFIELD_HTTP_TIMEOUT"); raw != "" {
