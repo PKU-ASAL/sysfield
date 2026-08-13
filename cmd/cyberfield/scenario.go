@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pku-asal/cyberfield/internal/infra/artifact"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -43,14 +45,14 @@ func scenarioCommand(client *apiClient, out io.Writer) *cobra.Command {
 		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 			return fmt.Errorf("scenario source must stay within its directory")
 		}
-		content, err := os.ReadFile(source)
+		bundle, descriptor, err := artifact.BuildBundle(root)
 		if err != nil {
 			return err
 		}
 		var response struct {
 			ID string `json:"id"`
 		}
-		if err := client.do(http.MethodPost, "/v1/scenarios/"+url.PathEscape(manifest.Name)+"/revisions", map[string]any{"provider": manifest.Provider, "source": manifest.Source, "content": string(content)}, &response); err != nil {
+		if err := client.do(http.MethodPost, "/v1/scenarios/"+url.PathEscape(manifest.Name)+"/revisions", map[string]any{"provider": manifest.Provider, "source": manifest.Source, "bundle": base64.StdEncoding.EncodeToString(bundle), "bundle_digest": descriptor.Digest, "bundle_size": descriptor.Size, "manifest_version": descriptor.ManifestVersion}, &response); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintln(out, response.ID)

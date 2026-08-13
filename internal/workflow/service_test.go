@@ -1,10 +1,15 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/pku-asal/cyberfield/internal/core"
+	"github.com/pku-asal/cyberfield/internal/infra/artifact"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,6 +22,26 @@ func TestPublishScenarioIsIdempotentByDigest(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, first.ID, second.ID)
 	require.Len(t, store.revisions, 1)
+}
+
+func TestPublishScenarioBundleStoresAndUsesBundleIdentity(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\n"), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte("topology"), 0644))
+	raw, desc, err := artifact.BuildBundle(dir)
+	require.NoError(t, err)
+	store := newMemoryStore()
+	service := NewServiceWithArtifacts(store, store, artifact.NewLocalStore(t.TempDir()))
+	revision, err := service.PublishScenarioBundle(context.Background(), "campus", "sysbox", "topology.hcl", raw, desc)
+	require.NoError(t, err)
+	require.Equal(t, desc.Digest, revision.Digest)
+	require.Equal(t, []byte("topology"), revision.Content())
+	opened, err := service.artifacts.Open(context.Background(), desc)
+	require.NoError(t, err)
+	defer opened.Close()
+	saved, err := io.ReadAll(opened)
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(raw, saved))
 }
 
 func TestPrepareScenarioCreatesSandboxesAndIntentsAtomically(t *testing.T) {

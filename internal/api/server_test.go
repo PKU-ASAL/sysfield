@@ -20,6 +20,35 @@ type applicationStub struct {
 	prepare func(context.Context, string, int) ([]string, error)
 }
 
+type bundleApplicationStub struct {
+	applicationStub
+	publishBundle func(context.Context, string, string, string, []byte, core.BundleDescriptor) (core.ScenarioRevision, error)
+}
+
+func (s bundleApplicationStub) PublishScenarioBundle(ctx context.Context, id, provider, source string, raw []byte, d core.BundleDescriptor) (core.ScenarioRevision, error) {
+	return s.publishBundle(ctx, id, provider, source, raw, d)
+}
+
+func TestPublishScenarioBundleUsesBundleCapability(t *testing.T) {
+	called := false
+	app := bundleApplicationStub{applicationStub: applicationStub{publish: func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error) {
+		t.Fatal("legacy publish called")
+		return core.ScenarioRevision{}, nil
+	}}, publishBundle: func(_ context.Context, id, provider, source string, raw []byte, d core.BundleDescriptor) (core.ScenarioRevision, error) {
+		called = true
+		require.Equal(t, []byte("bundle"), raw)
+		return core.NewScenarioRevisionWithBundle(id, provider, source, []byte("topology"), d)
+	}}
+	handler := api.NewServer(api.Dependencies{Application: app, Sandboxes: queryStub{}})
+	body := `{"provider":"sysbox","source":"topology.hcl","bundle":"YnVuZGxl","bundle_digest":"` + strings.Repeat("a", 64) + `","bundle_size":6,"manifest_version":1}`
+	request := httptest.NewRequest(http.MethodPost, "/v1/scenarios/campus/revisions", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	require.True(t, called)
+}
+
 func (s applicationStub) PublishScenario(ctx context.Context, scenarioID, provider, source string, content []byte) (core.ScenarioRevision, error) {
 	return s.publish(ctx, scenarioID, provider, source, content)
 }

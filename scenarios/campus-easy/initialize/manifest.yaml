@@ -1,0 +1,16 @@
+version: 1
+adapter: ansible
+playbook: initialize/playbook.yaml
+timeout_seconds: 300
+values:
+  - key: web_proof
+    purpose: canary
+    generator:
+      type: random_token
+      bytes: 24
+      format: "flag{%s}"
+    expose_as: WEB_PROOF
+verifications:
+  - key: web_proof
+    node: service
+    command: [sha256sum, /opt/cyberfield/web-proof]

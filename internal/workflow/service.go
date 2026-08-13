@@ -1,12 +1,16 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core"
+	"github.com/pku-asal/cyberfield/internal/infra/artifact"
 )
 
 type Service struct {
@@ -15,6 +19,55 @@ type Service struct {
 		core.SandboxRepository
 		core.SandboxPreparationStore
 	}
+	artifacts artifact.Store
+}
+
+func NewServiceWithArtifacts(scenarios core.ScenarioRepository, sandboxes interface {
+	core.SandboxRepository
+	core.SandboxPreparationStore
+}, artifacts artifact.Store) *Service {
+	return &Service{scenarios: scenarios, sandboxes: sandboxes, artifacts: artifacts}
+}
+
+func (s *Service) PublishScenarioBundle(ctx context.Context, scenarioID, provider, source string, raw []byte, descriptor core.BundleDescriptor) (core.ScenarioRevision, error) {
+	if s.artifacts == nil {
+		return core.ScenarioRevision{}, fmt.Errorf("artifact store is not configured")
+	}
+	stored, err := s.artifacts.Put(ctx, bytes.NewReader(raw))
+	if err != nil {
+		return core.ScenarioRevision{}, err
+	}
+	if stored.Digest != descriptor.Digest || stored.Size != descriptor.Size || stored.Ref != descriptor.Ref {
+		return core.ScenarioRevision{}, fmt.Errorf("bundle descriptor mismatch")
+	}
+	parent, err := os.MkdirTemp("", "cyberfield-bundle-")
+	if err != nil {
+		return core.ScenarioRevision{}, err
+	}
+	defer os.RemoveAll(parent)
+	root := filepath.Join(parent, "bundle")
+	if err := artifact.ExtractBundle(bytes.NewReader(raw), root); err != nil {
+		return core.ScenarioRevision{}, err
+	}
+	content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(source)))
+	if err != nil {
+		return core.ScenarioRevision{}, err
+	}
+	revision, err := core.NewScenarioRevisionWithBundle(scenarioID, provider, source, content, stored)
+	if err != nil {
+		return core.ScenarioRevision{}, err
+	}
+	existing, err := s.scenarios.FindRevisionByDigest(ctx, scenarioID, revision.Digest)
+	if err == nil {
+		return existing, nil
+	}
+	if !errors.Is(err, core.ErrNotFound) {
+		return core.ScenarioRevision{}, err
+	}
+	if err := s.scenarios.SaveRevision(ctx, revision); err != nil {
+		return core.ScenarioRevision{}, err
+	}
+	return revision, nil
 }
 
 func NewService(scenarios core.ScenarioRepository, sandboxes interface {

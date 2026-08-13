@@ -1,3 +1,4 @@
 name: campus-easy
 provider: sysbox
 source: topology.hcl
+initialization: initialize/manifest.yaml

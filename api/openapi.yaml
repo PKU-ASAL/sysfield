@@ -183,11 +183,15 @@ components:
     PublishScenarioRequest:
       type: object
       additionalProperties: false
-      required: [provider, source, content]
+      required: [provider, source]
       properties:
         provider: {type: string, minLength: 1}
         source: {type: string, minLength: 1}
         content: {type: string, minLength: 1}
+        bundle: {type: string, format: byte}
+        bundle_digest: {type: string, pattern: "^[0-9a-f]{64}$"}
+        bundle_size: {type: integer, minimum: 1}
+        manifest_version: {type: integer, const: 1}
     ScenarioRevision:
       type: object
       additionalProperties: false
@@ -198,6 +202,15 @@ components:
         provider: {type: string}
         source: {type: string}
         digest: {type: string, pattern: "^[0-9a-f]{64}$"}
+        bundle:
+          type: object
+          additionalProperties: false
+          required: [Digest, Ref, Size, ManifestVersion]
+          properties:
+            Digest: {type: string, pattern: "^[0-9a-f]{64}$"}
+            Ref: {type: string}
+            Size: {type: integer, minimum: 1}
+            ManifestVersion: {type: integer, const: 1}
     PrepareRequest:
       type: object
       additionalProperties: false

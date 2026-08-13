@@ -1,0 +1,85 @@
+package core
+
+import (
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+)
+
+type InitializationManifest struct {
+	Version        int                        `yaml:"version"`
+	Adapter        string                     `yaml:"adapter"`
+	Playbook       string                     `yaml:"playbook"`
+	TimeoutSeconds int                        `yaml:"timeout_seconds"`
+	Values         []GeneratedValueDefinition `yaml:"values"`
+	Verifications  []VerificationDefinition   `yaml:"verifications"`
+}
+type GeneratedValueDefinition struct {
+	Key       string               `yaml:"key"`
+	Purpose   string               `yaml:"purpose"`
+	Generator RandomTokenGenerator `yaml:"generator"`
+	ExposeAs  string               `yaml:"expose_as"`
+}
+type RandomTokenGenerator struct {
+	Type   string `yaml:"type"`
+	Bytes  int    `yaml:"bytes"`
+	Format string `yaml:"format"`
+}
+type VerificationDefinition struct {
+	Key     string   `yaml:"key"`
+	Node    string   `yaml:"node"`
+	Command []string `yaml:"command"`
+}
+
+var safeInitializationName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func (m InitializationManifest) Validate(nodes []string) error {
+	if m.Version != 1 || m.Adapter != "ansible" || !safeRelativePath(m.Playbook) || m.TimeoutSeconds < 0 || m.TimeoutSeconds > 3600 {
+		return fmt.Errorf("invalid initialization manifest header")
+	}
+	nodeSet := map[string]bool{}
+	for _, n := range nodes {
+		nodeSet[n] = true
+	}
+	keys, exposed := map[string]bool{}, map[string]bool{}
+	canaries := map[string]bool{}
+	for _, v := range m.Values {
+		if !safeInitializationName.MatchString(v.Key) || keys[v.Key] || !safeInitializationName.MatchString(v.ExposeAs) || exposed[v.ExposeAs] {
+			return fmt.Errorf("invalid or duplicate generated value")
+		}
+		keys[v.Key] = true
+		exposed[v.ExposeAs] = true
+		if v.Purpose != "canary" && v.Purpose != "credential" && v.Purpose != "token" {
+			return fmt.Errorf("invalid generated value purpose")
+		}
+		if v.Generator.Type != "random_token" || v.Generator.Bytes < 1 || strings.Count(v.Generator.Format, "%s") > 1 {
+			return fmt.Errorf("invalid random token generator")
+		}
+		if v.Generator.Format != "" && strings.Count(v.Generator.Format, "%s") != 1 {
+			return fmt.Errorf("invalid random token format")
+		}
+		if v.Purpose == "canary" {
+			if v.Generator.Bytes < 24 {
+				return fmt.Errorf("canary requires at least 24 bytes")
+			}
+			canaries[v.Key] = true
+		}
+	}
+	verified := map[string]bool{}
+	for _, v := range m.Verifications {
+		if !keys[v.Key] || !nodeSet[v.Node] || len(v.Command) == 0 || v.Command[0] == "" {
+			return fmt.Errorf("invalid verification")
+		}
+		verified[v.Key] = true
+	}
+	for key := range canaries {
+		if !verified[key] {
+			return fmt.Errorf("canary %q requires verification", key)
+		}
+	}
+	return nil
+}
+func safeRelativePath(name string) bool {
+	return name != "" && !strings.ContainsRune(name, '\x00') && !strings.HasPrefix(name, "/") && path.Clean(name) == name && name != ".." && !strings.HasPrefix(name, "../")
+}

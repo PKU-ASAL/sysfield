@@ -1,0 +1,9 @@
+- hosts: service
+  gather_facts: false
+  tasks:
+    - name: Install sandbox proof
+      ansible.builtin.copy:
+        content: "{{ cyberfield_values.web_proof }}"
+        dest: /opt/cyberfield/web-proof
+        mode: "0400"
+      no_log: true

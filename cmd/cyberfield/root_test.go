@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -28,6 +29,11 @@ func TestScenarioPublishReadsManifestAndCallsAPI(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte("topology-content"), 0o600))
 	client := &http.Client{Transport: clientFunc(func(r *http.Request) (*http.Response, error) {
 		require.Equal(t, "/v1/scenarios/campus-easy/revisions", r.URL.Path)
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		require.NotEmpty(t, body["bundle"])
+		require.NotEmpty(t, body["bundle_digest"])
+		require.Nil(t, body["content"])
 		return response(http.StatusCreated, `{"id":"campus-rev","scenario_id":"campus-easy","provider":"sysbox","source":"topology.hcl","digest":"abc"}`), nil
 	})}
 	var out strings.Builder
