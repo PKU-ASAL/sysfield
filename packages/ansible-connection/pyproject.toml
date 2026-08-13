@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cyberfield-ansible-connection"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["ansible-core>=2.16"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = true
