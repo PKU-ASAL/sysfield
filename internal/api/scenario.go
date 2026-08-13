@@ -52,8 +52,8 @@ func (s *server) prepareScenario(w http.ResponseWriter, r *http.Request) {
 		decodeError(w, err)
 		return
 	}
-	if request.Instances < 1 || request.Instances > 1000 {
-		writeInvalid(w, "instances must be between 1 and 1000")
+	if request.Instances < 1 || request.Instances > 254 {
+		writeInvalid(w, "instances must be between 1 and 254")
 		return
 	}
 	ids, err := s.application.PrepareScenario(r.Context(), r.PathValue("revision"), request.Instances)
