@@ -50,6 +50,15 @@ func TestBuildBundleRejectsNonRegularEntries(t *testing.T) {
 	require.ErrorContains(t, err, "regular")
 }
 
+func TestBuildBundleRejectsHardlinks(t *testing.T) {
+	root := t.TempDir()
+	first := filepath.Join(root, "a")
+	require.NoError(t, os.WriteFile(first, []byte("x"), 0644))
+	require.NoError(t, os.Link(first, filepath.Join(root, "b")))
+	_, _, err := BuildBundle(root)
+	require.ErrorContains(t, err, "hardlink")
+}
+
 func TestExtractBundleRejectsUnsafeArchives(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -68,9 +77,30 @@ func TestExtractBundleRejectsUnsafeArchives(t *testing.T) {
 			}
 			require.NoError(t, tw.Close())
 			require.NoError(t, gz.Close())
-			require.Error(t, ExtractBundle(bytes.NewReader(buf.Bytes()), t.TempDir()))
+			require.Error(t, ExtractBundle(bytes.NewReader(buf.Bytes()), filepath.Join(t.TempDir(), "out")))
 		})
 	}
+}
+
+func TestExtractBundleRequiresAbsentDestinationAndCleansFailure(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "bundle")
+	require.NoError(t, os.Mkdir(dest, 0700))
+	require.ErrorContains(t, ExtractBundle(bytes.NewReader(nil), dest), "exist")
+	require.NoError(t, os.Remove(dest))
+	require.Error(t, ExtractBundle(bytes.NewReader([]byte("invalid")), dest))
+	_, err := os.Stat(dest)
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestExtractBundleRejectsNonCanonicalPath(t *testing.T) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	require.NoError(t, tw.WriteHeader(&tar.Header{Name: "dir/../file", Mode: 0644, Size: 1}))
+	_, _ = tw.Write([]byte("x"))
+	require.NoError(t, tw.Close())
+	require.NoError(t, gz.Close())
+	require.ErrorContains(t, ExtractBundle(bytes.NewReader(buf.Bytes()), filepath.Join(t.TempDir(), "out")), "canonical")
 }
 
 func TestExtractBundleRejectsLimits(t *testing.T) {
@@ -83,7 +113,7 @@ func TestExtractBundleRejectsLimits(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tw.Close())
 	require.NoError(t, gz.Close())
-	require.ErrorContains(t, ExtractBundle(bytes.NewReader(buf.Bytes()), t.TempDir()), "size")
+	require.ErrorContains(t, ExtractBundle(bytes.NewReader(buf.Bytes()), filepath.Join(t.TempDir(), "out")), "size")
 }
 
 type zeroReader struct{}

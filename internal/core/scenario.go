@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"regexp"
 	"time"
 )
 
@@ -25,6 +26,12 @@ type BundleDescriptor struct {
 	Ref             string
 	Size            int64
 	ManifestVersion int
+}
+
+var bundleDigestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+func validBundleDescriptor(bundle BundleDescriptor) bool {
+	return bundleDigestPattern.MatchString(bundle.Digest) && bundle.Ref == "sha256:"+bundle.Digest && bundle.Size > 0 && bundle.ManifestVersion == 1
 }
 
 type ScenarioRevisionSnapshot struct {
@@ -62,9 +69,11 @@ func NewScenarioRevisionWithBundle(scenarioID, provider, source string, content 
 	if err != nil {
 		return ScenarioRevision{}, err
 	}
-	if bundle.Digest == "" || bundle.Ref == "" || bundle.Size <= 0 || bundle.ManifestVersion <= 0 {
+	if !validBundleDescriptor(bundle) {
 		return ScenarioRevision{}, ErrInvalidScenarioRevision
 	}
+	revision.Digest = bundle.Digest
+	revision.ID = scenarioID + "-" + bundle.Digest[:12]
 	revision.Bundle = &bundle
 	return revision, nil
 }
@@ -88,14 +97,17 @@ func RehydrateScenarioRevision(snapshot ScenarioRevisionSnapshot) (ScenarioRevis
 	}
 	digestBytes := sha256.Sum256(snapshot.Content)
 	digest := hex.EncodeToString(digestBytes[:])
+	if snapshot.Bundle != nil {
+		if !validBundleDescriptor(*snapshot.Bundle) {
+			return ScenarioRevision{}, ErrInvalidScenarioRevision
+		}
+		digest = snapshot.Bundle.Digest
+	}
 	if snapshot.Digest != digest || snapshot.ID != snapshot.ScenarioID+"-"+digest[:12] {
 		return ScenarioRevision{}, ErrInvalidScenarioRevision
 	}
 	var bundle *BundleDescriptor
 	if snapshot.Bundle != nil {
-		if snapshot.Bundle.Digest == "" || snapshot.Bundle.Ref == "" || snapshot.Bundle.Size <= 0 || snapshot.Bundle.ManifestVersion <= 0 {
-			return ScenarioRevision{}, ErrInvalidScenarioRevision
-		}
 		copy := *snapshot.Bundle
 		bundle = &copy
 	}

@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,22 +89,43 @@ func TestRehydrateScenarioRevisionRejectsDigestMismatch(t *testing.T) {
 func TestScenarioRevisionRoundTripsOptionalBundle(t *testing.T) {
 	content := []byte("topology")
 	sum := sha256.Sum256(content)
-	digest := hex.EncodeToString(sum[:])
+	_ = hex.EncodeToString(sum[:])
 	bundle := BundleDescriptor{Digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Ref: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Size: 42, ManifestVersion: 1}
-	revision, err := RehydrateScenarioRevision(ScenarioRevisionSnapshot{ID: "campus-" + digest[:12], ScenarioID: "campus", Provider: "sysbox", Source: "topology.hcl", Digest: digest, Content: content, Bundle: &bundle, CreatedAt: time.Now().UTC()})
+	revision, err := RehydrateScenarioRevision(ScenarioRevisionSnapshot{ID: "campus-" + bundle.Digest[:12], ScenarioID: "campus", Provider: "sysbox", Source: "topology.hcl", Digest: bundle.Digest, Content: content, Bundle: &bundle, CreatedAt: time.Now().UTC()})
 	require.NoError(t, err)
 	require.Equal(t, bundle, *revision.Bundle)
 	bundle.Ref = "changed"
 	require.NotEqual(t, bundle.Ref, revision.Snapshot().Bundle.Ref)
 }
 
-func TestNewScenarioRevisionWithBundleKeepsLegacyTopologyIdentity(t *testing.T) {
+func TestNewScenarioRevisionWithBundleKeepsLegacyTopologyContent(t *testing.T) {
 	content := []byte("topology")
 	bundle := BundleDescriptor{Digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Ref: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Size: 42, ManifestVersion: 1}
 	revision, err := NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", content, bundle)
 	require.NoError(t, err)
 	legacy, err := NewScenarioRevision("campus", "sysbox", "topology.hcl", content)
 	require.NoError(t, err)
-	require.Equal(t, legacy.ID, revision.ID)
+	require.NotEqual(t, legacy.ID, revision.ID)
+	require.Equal(t, legacy.Content(), revision.Content())
 	require.Equal(t, bundle, *revision.Bundle)
+}
+
+func TestBundleRevisionIdentityUsesBundleDigest(t *testing.T) {
+	content := []byte("same topology")
+	a := BundleDescriptor{Digest: strings.Repeat("a", 64), Ref: "sha256:" + strings.Repeat("a", 64), Size: 42, ManifestVersion: 1}
+	b := BundleDescriptor{Digest: strings.Repeat("b", 64), Ref: "sha256:" + strings.Repeat("b", 64), Size: 43, ManifestVersion: 1}
+	first, err := NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", content, a)
+	require.NoError(t, err)
+	second, err := NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", content, b)
+	require.NoError(t, err)
+	require.NotEqual(t, first.ID, second.ID)
+	require.Equal(t, a.Digest, first.Digest)
+}
+
+func TestBundleDescriptorRequiresCanonicalSHA256AndVersionOne(t *testing.T) {
+	content := []byte("topology")
+	for _, bundle := range []BundleDescriptor{{Digest: "abc", Ref: "sha256:abc", Size: 1, ManifestVersion: 1}, {Digest: strings.Repeat("A", 64), Ref: "sha256:" + strings.Repeat("A", 64), Size: 1, ManifestVersion: 1}, {Digest: strings.Repeat("a", 64), Ref: "other", Size: 1, ManifestVersion: 1}, {Digest: strings.Repeat("a", 64), Ref: "sha256:" + strings.Repeat("a", 64), Size: 1, ManifestVersion: 2}} {
+		_, err := NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", content, bundle)
+		require.ErrorIs(t, err, ErrInvalidScenarioRevision)
+	}
 }

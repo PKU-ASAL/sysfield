@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core"
@@ -43,7 +44,7 @@ func BuildBundle(root string) ([]byte, core.BundleDescriptor, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		info, err := entry.Info()
+		info, err := os.Lstat(name)
 		if err != nil {
 			return err
 		}
@@ -52,6 +53,9 @@ func BuildBundle(root string) ([]byte, core.BundleDescriptor, error) {
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("bundle entry %q must be regular", rel)
+		}
+		if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Nlink != 1 {
+			return fmt.Errorf("bundle entry %q is a hardlink", rel)
 		}
 		if info.Size() > maxFileSize {
 			return fmt.Errorf("bundle entry %q exceeds file size limit", rel)
@@ -74,19 +78,25 @@ func BuildBundle(root string) ([]byte, core.BundleDescriptor, error) {
 	var total int64
 	for _, name := range names {
 		host := filepath.Join(root, filepath.FromSlash(name))
-		info, err := os.Stat(host)
+		before, err := os.Lstat(host)
 		if err != nil {
 			return nil, core.BundleDescriptor{}, err
 		}
-		total += info.Size()
+		if err != nil || !before.Mode().IsRegular() {
+			return nil, core.BundleDescriptor{}, fmt.Errorf("bundle entry %q changed", name)
+		}
+		if stat, ok := before.Sys().(*syscall.Stat_t); ok && stat.Nlink != 1 {
+			return nil, core.BundleDescriptor{}, fmt.Errorf("bundle entry %q is a hardlink", name)
+		}
+		total += before.Size()
 		if total > maxBundleSize {
 			return nil, core.BundleDescriptor{}, fmt.Errorf("bundle exceeds total size limit")
 		}
 		mode := int64(0644)
-		if info.Mode()&0111 != 0 {
+		if before.Mode()&0111 != 0 {
 			mode = 0755
 		}
-		h := &tar.Header{Name: name, Mode: mode, Size: info.Size(), Typeflag: tar.TypeReg, ModTime: time.Unix(0, 0), AccessTime: time.Time{}, ChangeTime: time.Time{}, Uid: 0, Gid: 0, Uname: "", Gname: "", Format: tar.FormatUSTAR}
+		h := &tar.Header{Name: name, Mode: mode, Size: before.Size(), Typeflag: tar.TypeReg, ModTime: time.Unix(0, 0), AccessTime: time.Time{}, ChangeTime: time.Time{}, Uid: 0, Gid: 0, Uname: "", Gname: "", Format: tar.FormatUSTAR}
 		if err := tw.WriteHeader(h); err != nil {
 			return nil, core.BundleDescriptor{}, err
 		}
@@ -94,13 +104,25 @@ func BuildBundle(root string) ([]byte, core.BundleDescriptor, error) {
 		if err != nil {
 			return nil, core.BundleDescriptor{}, err
 		}
-		_, copyErr := io.Copy(tw, f)
+		after, err := f.Stat()
+		if err != nil || !os.SameFile(before, after) || after.Size() != before.Size() || !after.Mode().IsRegular() {
+			f.Close()
+			return nil, core.BundleDescriptor{}, fmt.Errorf("bundle entry %q changed", name)
+		}
+		if stat, ok := after.Sys().(*syscall.Stat_t); ok && stat.Nlink != 1 {
+			f.Close()
+			return nil, core.BundleDescriptor{}, fmt.Errorf("bundle entry %q is a hardlink", name)
+		}
+		written, copyErr := io.CopyN(tw, f, before.Size())
 		closeErr := f.Close()
 		if copyErr != nil {
 			return nil, core.BundleDescriptor{}, copyErr
 		}
 		if closeErr != nil {
 			return nil, core.BundleDescriptor{}, closeErr
+		}
+		if written != before.Size() {
+			return nil, core.BundleDescriptor{}, fmt.Errorf("bundle entry %q changed", name)
 		}
 	}
 	if err := tw.Close(); err != nil {
@@ -116,14 +138,30 @@ func BuildBundle(root string) ([]byte, core.BundleDescriptor, error) {
 }
 
 func ExtractBundle(reader io.Reader, destination string) error {
+	if _, err := os.Lstat(destination); err == nil {
+		return fmt.Errorf("bundle destination already exists")
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	parent := filepath.Dir(destination)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return err
+	}
+	temp, err := os.MkdirTemp(parent, ".bundle-extract-")
+	if err != nil {
+		return err
+	}
+	complete := false
+	defer func() {
+		if !complete {
+			_ = os.RemoveAll(temp)
+		}
+	}()
 	gz, err := gzip.NewReader(reader)
 	if err != nil {
 		return fmt.Errorf("open bundle: %w", err)
 	}
 	defer gz.Close()
-	if err := os.MkdirAll(destination, 0700); err != nil {
-		return err
-	}
 	tr := tar.NewReader(gz)
 	seen := map[string]struct{}{}
 	var count int
@@ -158,8 +196,8 @@ func ExtractBundle(reader io.Reader, destination string) error {
 		if total > maxBundleSize {
 			return fmt.Errorf("bundle exceeds total size limit")
 		}
-		target := filepath.Join(destination, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		target := filepath.Join(temp, filepath.FromSlash(name))
+		if err := safeMkdirParents(temp, filepath.Dir(target)); err != nil {
 			return err
 		}
 		mode := os.FileMode(0644)
@@ -182,6 +220,10 @@ func ExtractBundle(reader io.Reader, destination string) error {
 			return closeErr
 		}
 	}
+	if err := os.Rename(temp, destination); err != nil {
+		return err
+	}
+	complete = true
 	return nil
 }
 
@@ -189,9 +231,41 @@ func safeArchivePath(name string) (string, error) {
 	if name == "" || strings.ContainsRune(name, '\x00') || strings.HasPrefix(name, "/") {
 		return "", fmt.Errorf("unsafe bundle path")
 	}
-	clean := path.Clean(strings.ReplaceAll(name, "\\", "/"))
+	normalized := strings.ReplaceAll(name, "\\", "/")
+	clean := path.Clean(normalized)
+	if clean != normalized {
+		return "", fmt.Errorf("bundle path %q is not canonical", name)
+	}
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
 		return "", fmt.Errorf("unsafe bundle path %q", name)
 	}
 	return clean, nil
+}
+
+func safeMkdirParents(root, dir string) error {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return err
+	}
+	current := root
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if part == "." || part == "" {
+			continue
+		}
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if os.IsNotExist(err) {
+			if err := os.Mkdir(current, 0700); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("unsafe extraction directory")
+		}
+	}
+	return nil
 }

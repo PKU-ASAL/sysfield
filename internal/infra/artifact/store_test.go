@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -31,4 +32,16 @@ func TestLocalStoreOpenRejectsInvalidReference(t *testing.T) {
 	store := NewLocalStore(t.TempDir())
 	_, err := store.Open(context.Background(), Descriptor{Digest: "abc", Ref: "../../secret"})
 	require.Error(t, err)
+}
+
+func TestLocalStoreRejectsOversizeAndCorruption(t *testing.T) {
+	root := t.TempDir()
+	store := NewLocalStore(root)
+	_, err := store.Put(context.Background(), io.LimitReader(zeroReader{}, maxArchiveSize+1))
+	require.ErrorContains(t, err, "size")
+	desc, err := store.Put(context.Background(), bytes.NewReader([]byte("bundle")))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(root, desc.Digest+".tar.gz"), []byte("changed"), 0600))
+	_, err = store.Open(context.Background(), desc)
+	require.ErrorContains(t, err, "integrity")
 }
