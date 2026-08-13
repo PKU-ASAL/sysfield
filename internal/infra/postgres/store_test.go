@@ -10,6 +10,7 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/testdb"
+	"github.com/pku-asal/cyberfield/migrations"
 	"github.com/stretchr/testify/require"
 )
 
@@ -64,7 +65,7 @@ func TestGeneratedValueEnsureAndRetireRoundTrip(t *testing.T) {
 	box, err := core.NewSandbox("box-values", revision.ID, "sysbox")
 	require.NoError(t, err)
 	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{box}))
-	candidate := core.GeneratedValueInstance{ID: "value-a", SandboxID: box.ID(), Generation: 1, DefinitionKey: "proof", Purpose: "canary", SecretRef: "ref-a", Digest: strings.Repeat("a", 64), State: core.GeneratedValueActive, CreatedAt: time.Now().UTC()}
+	candidate := core.GeneratedValueInstance{ID: "value-a", SandboxID: box.ID(), Generation: 1, DefinitionKey: "proof", Purpose: "canary", SecretRef: "ref-a", Digest: strings.Repeat("a", 64), DefinitionDigest: strings.Repeat("b", 64), State: core.GeneratedValueActive, CreatedAt: time.Now().UTC()}
 	first, created, err := store.EnsureGeneratedValue(context.Background(), candidate)
 	require.NoError(t, err)
 	require.True(t, created)
@@ -78,6 +79,66 @@ func TestGeneratedValueEnsureAndRetireRoundTrip(t *testing.T) {
 	retired, err := store.RetireGeneratedValue(context.Background(), first.ID)
 	require.NoError(t, err)
 	require.Equal(t, core.GeneratedValueRetired, retired.State)
+}
+
+func TestGeneratedValueClaimsLegacyNullDefinitionDigestOnce(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("legacy-values", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	box, err := core.NewSandbox("box-legacy-values", revision.ID, "sysbox")
+	require.NoError(t, err)
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{box}))
+	_, err = store.Pool().Exec(context.Background(), `INSERT INTO generated_value_instances(id,sandbox_id,generation,definition_key,purpose,secret_ref,digest,definition_digest,state,created_at) VALUES('legacy',$1,1,'proof','canary','ref',repeat('a',64),NULL,'active',now())`, box.ID())
+	require.NoError(t, err)
+	candidate := core.GeneratedValueInstance{ID: "candidate", SandboxID: box.ID(), Generation: 1, DefinitionKey: "proof", Purpose: "canary", SecretRef: "candidate-ref", Digest: strings.Repeat("b", 64), DefinitionDigest: strings.Repeat("c", 64), State: core.GeneratedValueActive, CreatedAt: time.Now().UTC()}
+	winner, created, err := store.EnsureGeneratedValue(context.Background(), candidate)
+	require.NoError(t, err)
+	require.False(t, created)
+	require.Equal(t, candidate.DefinitionDigest, winner.DefinitionDigest)
+	drift := candidate
+	drift.DefinitionDigest = strings.Repeat("d", 64)
+	_, _, err = store.EnsureGeneratedValue(context.Background(), drift)
+	require.ErrorIs(t, err, core.ErrConflict)
+}
+
+func TestInitializationRoundTripUsesOptimisticVersion(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("initialization", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	box, err := core.NewSandbox("box-initialization", revision.ID, "sysbox")
+	require.NoError(t, err)
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{box}))
+	now := time.Now().UTC()
+	initial := core.Initialization{ID: "init-1", SandboxID: box.ID(), Generation: 1, RevisionID: revision.ID, BundleDigest: strings.Repeat("a", 64), State: "pending", Version: 0, CreatedAt: now, UpdatedAt: now}
+	require.NoError(t, store.SaveInitialization(context.Background(), initial))
+	got, err := store.GetInitialization(context.Background(), box.ID(), 1)
+	require.NoError(t, err)
+	require.Equal(t, initial.ID, got.ID)
+	stale := got
+	got.State = "running"
+	got.Version = 1
+	got.UpdatedAt = now.Add(time.Second)
+	require.NoError(t, store.UpdateInitialization(context.Background(), got, 0))
+	require.ErrorIs(t, store.UpdateInitialization(context.Background(), stale, 0), core.ErrConflict)
+	for _, mutate := range []func(*core.Initialization){func(v *core.Initialization) { v.ID = "other" }, func(v *core.Initialization) { v.RevisionID = "other" }, func(v *core.Initialization) { v.BundleDigest = strings.Repeat("b", 64) }} {
+		bad := got
+		bad.Version = 2
+		mutate(&bad)
+		require.ErrorIs(t, store.UpdateInitialization(context.Background(), bad, 1), core.ErrConflict)
+	}
+}
+
+func TestInitializationIntegrityMigrationBackfillsBundleDigestBeforeNotNull(t *testing.T) {
+	sql := migrations.InitializationIntegrity
+	add := strings.Index(sql, "ADD COLUMN bundle_digest text,")
+	backfill := strings.Index(sql, "UPDATE initializations")
+	notNull := strings.Index(sql, "ALTER COLUMN bundle_digest SET NOT NULL")
+	require.GreaterOrEqual(t, add, 0)
+	require.Greater(t, backfill, add)
+	require.Greater(t, notNull, backfill)
+	require.Contains(t, sql, "COALESCE(revision.bundle_digest, revision.digest)")
 }
 
 func TestCreateSandboxesIsAtomicAndListsByID(t *testing.T) {

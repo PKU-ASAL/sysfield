@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -63,4 +64,28 @@ func TestNewLocalStoreRejectsInvalidMasterKey(t *testing.T) {
 	require.Error(t, err)
 	_, err = DecodeMasterKey(base64.StdEncoding.EncodeToString(testKey()))
 	require.NoError(t, err)
+}
+
+func TestLocalStoreGetRejectsSymlinkAndOversizeEnvelope(t *testing.T) {
+	root := t.TempDir()
+	store, _ := NewLocalStore(root, testKey())
+	ref := strings.Repeat("a", 32) + ".secret"
+	require.NoError(t, os.Symlink(filepath.Join(root, "outside"), filepath.Join(root, ref)))
+	_, err := store.Get(context.Background(), "aad", ref)
+	require.Error(t, err)
+	require.NoError(t, os.Remove(filepath.Join(root, ref)))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ref), make([]byte, maxEnvelopeSize+1), 0600))
+	_, err = store.Get(context.Background(), "aad", ref)
+	require.ErrorContains(t, err, "size")
+}
+func TestLocalStorePutEnvelopeBoundary(t *testing.T) {
+	store, _ := NewLocalStore(t.TempDir(), testKey())
+	maxPlain := int(maxEnvelopeSize) - 1 - store.aead.NonceSize() - store.aead.Overhead()
+	ref, err := store.Put(context.Background(), "aad", make([]byte, maxPlain))
+	require.NoError(t, err)
+	got, err := store.Get(context.Background(), "aad", ref)
+	require.NoError(t, err)
+	require.Len(t, got, maxPlain)
+	_, err = store.Put(context.Background(), "aad", make([]byte, maxPlain+1))
+	require.ErrorContains(t, err, "size")
 }

@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/stretchr/testify/require"
@@ -42,10 +43,11 @@ func (r *valueRepoFake) RetireGeneratedValue(_ context.Context, id string) (core
 }
 
 type secretFake struct {
-	mu      sync.Mutex
-	values  map[string][]byte
-	deleted []string
-	next    int
+	mu        sync.Mutex
+	values    map[string][]byte
+	deleted   []string
+	next      int
+	deleteErr error
 }
 
 func (s *secretFake) Put(_ context.Context, _ string, v []byte) (string, error) {
@@ -62,9 +64,78 @@ func (s *secretFake) Get(_ context.Context, _, ref string) ([]byte, error) {
 func (s *secretFake) Delete(_ context.Context, ref string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.deleteErr != nil {
+		return s.deleteErr
+	}
 	delete(s.values, ref)
 	s.deleted = append(s.deleted, ref)
 	return nil
+}
+
+func TestGeneratedValueRejectsInvalidDefinitionBeforeAllocation(t *testing.T) {
+	repo := &valueRepoFake{items: map[string]core.GeneratedValueInstance{}}
+	secrets := &secretFake{values: map[string][]byte{}}
+	bad := generatedDefinition()
+	bad.Generator.Bytes = -1
+	_, _, err := NewGeneratedValueService(repo, secrets).Ensure(context.Background(), "box", 1, bad)
+	require.Error(t, err)
+	require.Zero(t, secrets.next)
+}
+func TestGeneratedValueReportsCompensationDeleteFailure(t *testing.T) {
+	repo := &valueRepoFake{items: map[string]core.GeneratedValueInstance{}, fail: true}
+	secrets := &secretFake{values: map[string][]byte{}, deleteErr: errors.New("delete failed")}
+	_, _, err := NewGeneratedValueService(repo, secrets).Ensure(context.Background(), "box", 1, generatedDefinition())
+	require.ErrorContains(t, err, "delete failed")
+	require.ErrorContains(t, err, "conflict")
+}
+func TestGeneratedValueRetireRetriesSecretDeletion(t *testing.T) {
+	repo := &valueRepoFake{items: map[string]core.GeneratedValueInstance{}}
+	secrets := &secretFake{values: map[string][]byte{}}
+	svc := NewGeneratedValueService(repo, secrets)
+	value, _, err := svc.Ensure(context.Background(), "box", 1, generatedDefinition())
+	require.NoError(t, err)
+	secrets.deleteErr = errors.New("temporary")
+	require.Error(t, svc.Retire(context.Background(), value.ID))
+	secrets.deleteErr = nil
+	require.NoError(t, svc.Retire(context.Background(), value.ID))
+	_, exists := secrets.values[value.SecretRef]
+	require.False(t, exists)
+}
+func TestGeneratedValueIDRandomFailureReportsCleanupFailure(t *testing.T) {
+	original := readValueRandom
+	t.Cleanup(func() { readValueRandom = original })
+	calls := 0
+	readValueRandom = func(p []byte) (int, error) {
+		calls++
+		if calls == 2 {
+			return 0, errors.New("rng failed")
+		}
+		for i := range p {
+			p[i] = 1
+		}
+		return len(p), nil
+	}
+	repo := &valueRepoFake{items: map[string]core.GeneratedValueInstance{}}
+	secrets := &secretFake{values: map[string][]byte{}, deleteErr: errors.New("cleanup failed")}
+	_, _, err := NewGeneratedValueService(repo, secrets).Ensure(context.Background(), "box", 1, generatedDefinition())
+	require.ErrorContains(t, err, "rng failed")
+	require.ErrorContains(t, err, "cleanup failed")
+}
+
+type ambiguousRepo struct{}
+
+func (ambiguousRepo) EnsureGeneratedValue(context.Context, core.GeneratedValueInstance) (core.GeneratedValueInstance, bool, error) {
+	return core.GeneratedValueInstance{}, false, &core.GeneratedValuePersistenceError{Err: errors.New("commit unknown"), CandidateMayBeCommitted: true}
+}
+func (ambiguousRepo) RetireGeneratedValue(context.Context, string) (core.GeneratedValueInstance, error) {
+	return core.GeneratedValueInstance{}, core.ErrNotFound
+}
+func TestGeneratedValueDoesNotDeleteSecretWhenCommitIsAmbiguous(t *testing.T) {
+	secrets := &secretFake{values: map[string][]byte{}}
+	_, _, err := NewGeneratedValueService(ambiguousRepo{}, secrets).Ensure(context.Background(), "box", 1, generatedDefinition())
+	require.ErrorContains(t, err, "commit unknown")
+	require.Empty(t, secrets.deleted)
+	require.Len(t, secrets.values, 1)
 }
 func generatedDefinition() core.GeneratedValueDefinition {
 	return core.GeneratedValueDefinition{Key: "proof", Purpose: "canary", Generator: core.RandomTokenGenerator{Type: "random_token", Bytes: 24, Format: "flag{%s}"}, ExposeAs: "PROOF"}

@@ -84,3 +84,16 @@ type GeneratedValueRepository interface {
 	EnsureGeneratedValue(context.Context, GeneratedValueInstance) (GeneratedValueInstance, bool, error)
 	RetireGeneratedValue(context.Context, string) (GeneratedValueInstance, error)
 }
+type GeneratedValuePersistenceError struct {
+	Err                     error
+	CandidateMayBeCommitted bool
+}
+
+func (e *GeneratedValuePersistenceError) Error() string { return e.Err.Error() }
+func (e *GeneratedValuePersistenceError) Unwrap() error { return e.Err }
+
+type InitializationRepository interface {
+	SaveInitialization(context.Context, Initialization) error
+	GetInitialization(context.Context, string, int64) (Initialization, error)
+	UpdateInitialization(context.Context, Initialization, int64) error
+}

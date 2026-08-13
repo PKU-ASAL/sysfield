@@ -28,9 +28,29 @@ func TestInitializationManifestValidation(t *testing.T) {
 	}
 }
 
+func TestGeneratedValueDefinitionAcceptsOpaqueAndRejectsTokenPurpose(t *testing.T) {
+	definition := GeneratedValueDefinition{Key: "correlation", Purpose: "opaque", Generator: RandomTokenGenerator{Type: "random_token", Bytes: 24}, ExposeAs: "CORRELATION"}
+	require.NoError(t, definition.Validate())
+	definition.Purpose = "token"
+	require.Error(t, definition.Validate())
+}
+
 func TestInitializationManifestRejectsUnsafeOrDuplicateFields(t *testing.T) {
 	m := validInitializationManifest()
 	m.Playbook = "../playbook.yaml"
 	m.Values = append(m.Values, GeneratedValueDefinition{Key: "other", Purpose: "credential", Generator: RandomTokenGenerator{Type: "random_token", Bytes: 24}, ExposeAs: "WEB_PROOF"})
 	require.Error(t, m.Validate([]string{"service"}))
+}
+
+func TestGeneratedValueDefinitionDigestIsStableAndSensitive(t *testing.T) {
+	a := validInitializationManifest().Values[0]
+	first, err := a.Digest()
+	require.NoError(t, err)
+	second, err := a.Digest()
+	require.NoError(t, err)
+	require.Equal(t, first, second)
+	a.Generator.Bytes++
+	changed, err := a.Digest()
+	require.NoError(t, err)
+	require.NotEqual(t, first, changed)
 }

@@ -36,3 +36,8 @@ var ScenarioBundles string
 //
 //go:embed 007_initializations.sql
 var Initializations string
+
+// InitializationIntegrity strengthens initialization identity and value definitions.
+//
+//go:embed 008_initialization_integrity.sql
+var InitializationIntegrity string
