@@ -30,6 +30,7 @@ func TestValidateRejectsMissingRequiredResponsesAndBodyLimit(t *testing.T) {
 		wantMessage string
 	}{
 		{"publish 413", "        \"413\":\n          $ref: \"#/components/responses/RequestTooLarge\"\n", "", "413"},
+		{"publish 415", "        \"415\":\n          $ref: \"#/components/responses/UnsupportedMediaType\"\n", "", "415"},
 		{"list 500", "        \"500\":\n          $ref: \"#/components/responses/InternalError\"\n", "", "500"},
 		{"body limit", "        description: Request body is limited to 2097152 bytes (2 MiB).\n", "", "2097152 bytes"},
 	}
@@ -40,6 +41,23 @@ func TestValidateRejectsMissingRequiredResponsesAndBodyLimit(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "openapi.yaml")
 			require.NoError(t, os.WriteFile(path, []byte(modified), 0o600))
 			require.ErrorContains(t, validate(path), test.wantMessage)
+		})
+	}
+}
+
+func TestValidateRejectsMalformedStructuresWithoutPanicking(t *testing.T) {
+	tests := []struct {
+		name, document string
+	}{
+		{"scalar operation", "openapi: 3.1.0\ninfo: {title: test, version: v1}\npaths: {'/v1/health': {get: broken}}\ncomponents: {schemas: {}}\n"},
+		{"scalar responses", "openapi: 3.1.0\ninfo: {title: test, version: v1}\npaths: {'/v1/health': {get: {responses: broken}}}\ncomponents: {schemas: {}}\n"},
+		{"scalar schema", "openapi: 3.1.0\ninfo: {title: test, version: v1}\npaths: {'/v1/health': {get: {responses: {}}}, '/v1/scenarios/{scenario}/revisions': {post: {responses: {}}}, '/v1/scenario-revisions/{revision}/prepare': {post: {responses: {}}}, '/v1/sandboxes': {get: {responses: {}}}, '/v1/sandboxes/{sandbox}': {get: {responses: {}}}}\ncomponents: {schemas: {Error: broken}}\n"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "openapi.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(test.document), 0o600))
+			require.NotPanics(t, func() { require.Error(t, validate(path)) })
 		})
 	}
 }

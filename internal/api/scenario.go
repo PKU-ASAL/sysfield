@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/core"
@@ -28,6 +29,9 @@ func (s *server) publishScenario(w http.ResponseWriter, r *http.Request) {
 	}
 	revision, err := s.application.PublishScenario(r.Context(), r.PathValue("scenario"), request.Provider, request.Source, []byte(request.Content))
 	if err != nil {
+		if errors.Is(err, core.ErrInvalidScenarioRevision) {
+			err = NewRequestValidationError(err.Error(), nil)
+		}
 		writeError(w, err)
 		return
 	}

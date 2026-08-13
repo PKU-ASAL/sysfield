@@ -44,6 +44,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/RequestTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/InternalError"
   /v1/scenario-revisions/{revision}/prepare:
@@ -79,6 +81,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/RequestTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
         "500":
           $ref: "#/components/responses/InternalError"
   /v1/sandboxes:
@@ -156,6 +160,15 @@ components:
           example:
             code: request_too_large
             message: request body exceeds 2 MiB
+            details: null
+    UnsupportedMediaType:
+      description: Request Content-Type is not application/json.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example:
+            code: unsupported_media_type
+            message: Content-Type must be application/json
             details: null
     InternalError:
       description: An unexpected server error occurred.

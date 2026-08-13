@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/core"
@@ -32,6 +33,17 @@ type server struct {
 	application Application
 	sandboxes   SandboxQueries
 }
+
+type RequestValidationError struct {
+	message string
+	details any
+}
+
+func NewRequestValidationError(message string, details any) error {
+	return &RequestValidationError{message: message, details: details}
+}
+
+func (e *RequestValidationError) Error() string { return e.message }
 
 func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
@@ -64,8 +76,11 @@ func writeError(w http.ResponseWriter, err error) {
 		status, body = http.StatusNotFound, errorEnvelope{Code: "not_found", Message: "resource not found", Details: nil}
 	case errors.Is(err, core.ErrAlreadyExists), errors.Is(err, core.ErrConflict):
 		status, body = http.StatusConflict, errorEnvelope{Code: "conflict", Message: "resource conflict", Details: nil}
-	case errors.Is(err, core.ErrInvalidScenarioRevision), errors.Is(err, core.ErrInvalidSandbox):
-		status, body = http.StatusBadRequest, errorEnvelope{Code: "invalid_request", Message: err.Error(), Details: nil}
+	default:
+		var validation *RequestValidationError
+		if errors.As(err, &validation) {
+			status, body = http.StatusBadRequest, errorEnvelope{Code: "invalid_request", Message: validation.message, Details: validation.details}
+		}
 	}
 	writeJSON(w, status, body)
 }
@@ -81,6 +96,10 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return errUnsupportedMediaType
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -97,7 +116,13 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	return nil
 }
 
+var errUnsupportedMediaType = errors.New("unsupported media type")
+
 func decodeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errUnsupportedMediaType) {
+		writeJSON(w, http.StatusUnsupportedMediaType, errorEnvelope{Code: "unsupported_media_type", Message: "Content-Type must be application/json", Details: nil})
+		return
+	}
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		writeJSON(w, http.StatusRequestEntityTooLarge, errorEnvelope{Code: "request_too_large", Message: "request body exceeds 2 MiB", Details: nil})

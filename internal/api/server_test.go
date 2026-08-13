@@ -79,6 +79,7 @@ func TestPublishScenarioUsesApplicationAndRequestContext(t *testing.T) {
 		return core.NewScenarioRevision(scenarioID, provider, source, content)
 	}}
 	req := httptest.NewRequest(http.MethodPost, "/v1/scenarios/campus-easy/revisions", strings.NewReader(`{"provider":"sysbox","source":"topology.hcl","content":"resource {}"}`))
+	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(context.WithValue(req.Context(), key, "present"))
 	recorder := httptest.NewRecorder()
 	newServer(app, queryStub{}).ServeHTTP(recorder, req)
@@ -98,7 +99,9 @@ func TestPrepareScenarioReturnsAccepted(t *testing.T) {
 		return []string{"campus-easy-abc-001", "campus-easy-abc-002"}, nil
 	}}
 	recorder := httptest.NewRecorder()
-	newServer(app, queryStub{}).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/campus-easy-abc/prepare", strings.NewReader(`{"instances":2}`)))
+	req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/campus-easy-abc/prepare", strings.NewReader(`{"instances":2}`))
+	req.Header.Set("Content-Type", "application/json")
+	newServer(app, queryStub{}).ServeHTTP(recorder, req)
 	require.Equal(t, http.StatusAccepted, recorder.Code)
 	require.JSONEq(t, `{"sandbox_ids":["campus-easy-abc-001","campus-easy-abc-002"]}`, recorder.Body.String())
 }
@@ -133,14 +136,16 @@ func TestStableErrorMappings(t *testing.T) {
 		{"not found", core.ErrNotFound, http.StatusNotFound, "not_found"},
 		{"conflict", core.ErrConflict, http.StatusConflict, "conflict"},
 		{"already exists", core.ErrAlreadyExists, http.StatusConflict, "conflict"},
-		{"invalid", core.ErrInvalidScenarioRevision, http.StatusBadRequest, "invalid_request"},
+		{"invalid", api.NewRequestValidationError("invalid request", nil), http.StatusBadRequest, "invalid_request"},
 		{"internal", errors.New("database unavailable"), http.StatusInternalServerError, "internal_error"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			app := applicationStub{prepare: func(context.Context, string, int) ([]string, error) { return nil, test.err }}
 			recorder := httptest.NewRecorder()
-			newServer(app, queryStub{}).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/rev-a/prepare", strings.NewReader(`{"instances":2}`)))
+			req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/rev-a/prepare", strings.NewReader(`{"instances":2}`))
+			req.Header.Set("Content-Type", "application/json")
+			newServer(app, queryStub{}).ServeHTTP(recorder, req)
 			require.Equal(t, test.status, recorder.Code)
 			var body struct {
 				Code, Message string
@@ -151,6 +156,55 @@ func TestStableErrorMappings(t *testing.T) {
 			require.NotEmpty(t, body.Message)
 			if test.status == http.StatusInternalServerError {
 				require.NotContains(t, recorder.Body.String(), "database unavailable")
+			}
+		})
+	}
+}
+
+func TestInvalidStoredSandboxIsSanitizedInternalError(t *testing.T) {
+	queries := queryStub{get: func(context.Context, string) (core.Sandbox, error) {
+		return core.Sandbox{}, errors.Join(core.ErrInvalidSandbox, errors.New("corrupt provider payload secret"))
+	}}
+	recorder := httptest.NewRecorder()
+	newServer(applicationStub{}, queries).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/sandboxes/box-a", nil))
+	require.Equal(t, http.StatusInternalServerError, recorder.Code)
+	require.JSONEq(t, `{"code":"internal_error","message":"internal server error","details":null}`, recorder.Body.String())
+	require.NotContains(t, recorder.Body.String(), "secret")
+}
+
+func TestWorkflowClientValidationMapsToBadRequest(t *testing.T) {
+	app := applicationStub{prepare: func(context.Context, string, int) ([]string, error) {
+		return nil, api.NewRequestValidationError("instances are invalid", map[string]string{"instances": "out of range"})
+	}}
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/rev-a/prepare", strings.NewReader(`{"instances":2}`))
+	req.Header.Set("Content-Type", "application/json")
+	newServer(app, queryStub{}).ServeHTTP(recorder, req)
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+	require.Contains(t, recorder.Body.String(), "instances are invalid")
+}
+
+func TestPostRequiresJSONContentType(t *testing.T) {
+	tests := []struct {
+		name, contentType string
+		want              int
+	}{
+		{"missing", "", http.StatusUnsupportedMediaType},
+		{"plain text", "text/plain", http.StatusUnsupportedMediaType},
+		{"json", "application/json", http.StatusAccepted},
+		{"json charset", "application/json; charset=utf-8", http.StatusAccepted},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/rev-a/prepare", strings.NewReader(`{"instances":2}`))
+			if test.contentType != "" {
+				req.Header.Set("Content-Type", test.contentType)
+			}
+			newServer(applicationStub{}, queryStub{}).ServeHTTP(recorder, req)
+			require.Equal(t, test.want, recorder.Code)
+			if test.want == http.StatusUnsupportedMediaType {
+				require.JSONEq(t, `{"code":"unsupported_media_type","message":"Content-Type must be application/json","details":null}`, recorder.Body.String())
 			}
 		})
 	}
@@ -169,7 +223,9 @@ func TestJSONRequestsAreStrictAndLimited(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
-			newServer(applicationStub{}, queryStub{}).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/rev-a/prepare", bytes.NewBufferString(test.body)))
+			req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/rev-a/prepare", bytes.NewBufferString(test.body))
+			req.Header.Set("Content-Type", "application/json")
+			newServer(applicationStub{}, queryStub{}).ServeHTTP(recorder, req)
 			require.Equal(t, test.status, recorder.Code)
 			require.Contains(t, recorder.Header().Get("Content-Type"), "application/json")
 		})

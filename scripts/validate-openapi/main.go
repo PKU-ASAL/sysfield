@@ -31,8 +31,10 @@ type responseRequirement struct {
 
 var requiredResponses = []responseRequirement{
 	{"/v1/scenarios/{scenario}/revisions", "post", "413", "#/components/responses/RequestTooLarge"},
+	{"/v1/scenarios/{scenario}/revisions", "post", "415", "#/components/responses/UnsupportedMediaType"},
 	{"/v1/scenarios/{scenario}/revisions", "post", "500", "#/components/responses/InternalError"},
 	{"/v1/scenario-revisions/{revision}/prepare", "post", "413", "#/components/responses/RequestTooLarge"},
+	{"/v1/scenario-revisions/{revision}/prepare", "post", "415", "#/components/responses/UnsupportedMediaType"},
 	{"/v1/scenario-revisions/{revision}/prepare", "post", "500", "#/components/responses/InternalError"},
 	{"/v1/sandboxes", "get", "500", "#/components/responses/InternalError"},
 	{"/v1/sandboxes/{sandbox}", "get", "500", "#/components/responses/InternalError"},
@@ -65,13 +67,15 @@ func validate(path string) error {
 		return errors.New("info.title and info.version are required")
 	}
 	for _, required := range requiredOperations {
-		operation, ok := doc.Paths[required.path][required.method]
-		if !ok || operation == nil {
+		if _, err := operationAt(doc, required.path, required.method); err != nil {
 			return fmt.Errorf("required operation %s %s is missing", required.method, required.path)
 		}
 	}
 	for _, required := range requiredResponses {
-		operation := doc.Paths[required.path][required.method].(map[string]any)
+		operation, err := operationAt(doc, required.path, required.method)
+		if err != nil {
+			return err
+		}
 		responses, ok := operation["responses"].(map[string]any)
 		if !ok {
 			return fmt.Errorf("responses for %s %s are missing", required.method, required.path)
@@ -82,16 +86,39 @@ func validate(path string) error {
 		}
 	}
 	for _, required := range requiredOperations[1:3] {
-		operation := doc.Paths[required.path][required.method].(map[string]any)
+		operation, err := operationAt(doc, required.path, required.method)
+		if err != nil {
+			return err
+		}
 		body, ok := operation["requestBody"].(map[string]any)
 		if !ok || body["description"] != "Request body is limited to 2097152 bytes (2 MiB)." {
 			return fmt.Errorf("request body for %s %s must document the 2097152 bytes limit", required.method, required.path)
 		}
 	}
 	for _, schema := range []string{"Error", "Sandbox", "ScenarioRevision", "PrepareResponse"} {
-		if doc.Components.Schemas[schema] == nil {
+		raw, ok := doc.Components.Schemas[schema]
+		if !ok || raw == nil {
 			return fmt.Errorf("required schema %s is missing", schema)
+		}
+		if _, ok := raw.(map[string]any); !ok {
+			return fmt.Errorf("required schema %s must be an object", schema)
 		}
 	}
 	return nil
+}
+
+func operationAt(doc document, path, method string) (map[string]any, error) {
+	pathItem, ok := doc.Paths[path]
+	if !ok || pathItem == nil {
+		return nil, fmt.Errorf("path %s must be an object", path)
+	}
+	raw, ok := pathItem[method]
+	if !ok {
+		return nil, fmt.Errorf("operation %s %s is missing", method, path)
+	}
+	operation, ok := raw.(map[string]any)
+	if !ok || operation == nil {
+		return nil, fmt.Errorf("operation %s %s must be an object", method, path)
+	}
+	return operation, nil
 }
