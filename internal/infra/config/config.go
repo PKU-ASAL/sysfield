@@ -18,11 +18,14 @@ type Config struct {
 	WorkerConcurrency int
 }
 
-func Load() (Config, error) {
+func Load(modeOverride string) (Config, error) {
 	cfg := Config{
 		DatabaseURL: os.Getenv("CYBERFIELD_DATABASE_URL"), SysboxURL: os.Getenv("CYBERFIELD_SYSBOX_URL"),
 		SysboxAgentID: os.Getenv("CYBERFIELD_SYSBOX_AGENT_ID"), ListenAddress: envOr("CYBERFIELD_LISTEN_ADDRESS", "127.0.0.1:9880"),
 		Mode: envOr("CYBERFIELD_MODE", "all"), HTTPTimeout: 30 * time.Second, WorkerConcurrency: 4,
+	}
+	if modeOverride != "" {
+		cfg.Mode = modeOverride
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("CYBERFIELD_DATABASE_URL is required")

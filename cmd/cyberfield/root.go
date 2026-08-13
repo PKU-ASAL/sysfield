@@ -66,16 +66,46 @@ func (c *apiClient) do(method, path string, input, output any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		raw, err := readResponse(resp.Body)
+		if err != nil {
+			return err
+		}
 		var apiErr struct {
 			Message string `json:"message"`
 		}
-		if json.NewDecoder(resp.Body).Decode(&apiErr) == nil && apiErr.Message != "" {
+		if decodeSingleJSON(raw, &apiErr) == nil && apiErr.Message != "" {
 			return fmt.Errorf("API: %s", apiErr.Message)
 		}
 		return fmt.Errorf("API returned %s", resp.Status)
 	}
 	if output != nil {
-		return json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(output)
+		raw, err := readResponse(resp.Body)
+		if err != nil {
+			return err
+		}
+		return decodeSingleJSON(raw, output)
+	}
+	return nil
+}
+
+func readResponse(body io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, (2<<20)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > 2<<20 {
+		return nil, fmt.Errorf("API response exceeds 2 MiB")
+	}
+	return raw, nil
+}
+
+func decodeSingleJSON(raw []byte, output any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if err := decoder.Decode(output); err != nil {
+		return err
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("API response contains trailing JSON")
 	}
 	return nil
 }

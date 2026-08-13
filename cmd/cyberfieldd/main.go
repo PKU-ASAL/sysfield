@@ -34,12 +34,13 @@ func run(parent context.Context, args []string) error {
 	if len(args) > 1 {
 		return fmt.Errorf("usage: cyberfieldd [api|worker|all]")
 	}
-	cfg, err := config.Load()
+	mode := ""
+	if len(args) == 1 {
+		mode = args[0]
+	}
+	cfg, err := config.Load(mode)
 	if err != nil {
 		return err
-	}
-	if len(args) == 1 {
-		cfg.Mode = args[0]
 	}
 	if cfg.Mode != "api" && cfg.Mode != "worker" && cfg.Mode != "all" {
 		return fmt.Errorf("mode must be api, worker, or all")

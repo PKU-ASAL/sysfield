@@ -43,6 +43,19 @@ func TestCLIReportsAPIError(t *testing.T) {
 	require.ErrorContains(t, err, "bad instances")
 }
 
+func TestCLIRejectsOversizedAndTrailingResponses(t *testing.T) {
+	for name, body := range map[string]string{
+		"oversized": strings.Repeat("x", (2<<20)+1),
+		"trailing":  `{"sandboxes":[]} {}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := &http.Client{Transport: clientFunc(func(*http.Request) (*http.Response, error) { return response(http.StatusOK, body), nil })}
+			err := executeWithClient([]string{"--api", "http://api", "sandbox", "list"}, &strings.Builder{}, client)
+			require.Error(t, err)
+		})
+	}
+}
+
 func TestScenarioPublishRejectsSymlinkOutsideDirectory(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "topology.hcl")
