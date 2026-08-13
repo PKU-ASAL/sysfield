@@ -1,0 +1,113 @@
+package workflow
+
+import (
+	"context"
+	"testing"
+
+	"github.com/pku-asal/cyberfield/internal/core"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPublishScenarioIsIdempotentByDigest(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store, store)
+	first, err := service.PublishScenario(context.Background(), "campus", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	second, err := service.PublishScenario(context.Background(), "campus", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.Equal(t, first.ID, second.ID)
+	require.Len(t, store.revisions, 1)
+}
+
+func TestPrepareScenarioCreatesSandboxesAndIntentsAtomically(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store, store)
+	revision, err := service.PublishScenario(context.Background(), "campus", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+
+	ids, err := service.PrepareScenario(context.Background(), revision.ID, 2)
+	require.NoError(t, err)
+	require.Equal(t, []string{revision.ID + "-001", revision.ID + "-002"}, ids)
+	require.Equal(t, 1, store.prepareCalls)
+	require.Len(t, store.sandboxes, 2)
+
+	again, err := service.PrepareScenario(context.Background(), revision.ID, 2)
+	require.NoError(t, err)
+	require.Equal(t, ids, again)
+	require.Equal(t, 1, store.prepareCalls)
+}
+
+func TestPrepareScenarioRejectsInvalidCount(t *testing.T) {
+	service := NewService(newMemoryStore(), newMemoryStore())
+	for _, count := range []int{0, 1001} {
+		_, err := service.PrepareScenario(context.Background(), "revision", count)
+		require.Error(t, err)
+	}
+}
+
+type memoryStore struct {
+	revisions    map[string]core.ScenarioRevision
+	sandboxes    map[string]core.Sandbox
+	prepareCalls int
+}
+
+func newMemoryStore() *memoryStore {
+	return &memoryStore{revisions: map[string]core.ScenarioRevision{}, sandboxes: map[string]core.Sandbox{}}
+}
+
+func (m *memoryStore) SaveRevision(_ context.Context, revision core.ScenarioRevision) error {
+	if _, exists := m.revisions[revision.ID]; exists {
+		return core.ErrAlreadyExists
+	}
+	m.revisions[revision.ID] = revision
+	return nil
+}
+func (m *memoryStore) GetRevision(_ context.Context, id string) (core.ScenarioRevision, error) {
+	revision, ok := m.revisions[id]
+	if !ok {
+		return core.ScenarioRevision{}, core.ErrNotFound
+	}
+	return revision, nil
+}
+func (m *memoryStore) FindRevisionByDigest(_ context.Context, scenarioID, digest string) (core.ScenarioRevision, error) {
+	for _, revision := range m.revisions {
+		if revision.ScenarioID == scenarioID && revision.Digest == digest {
+			return revision, nil
+		}
+	}
+	return core.ScenarioRevision{}, core.ErrNotFound
+}
+func (m *memoryStore) PrepareSandboxes(_ context.Context, sandboxes []core.Sandbox) error {
+	for _, box := range sandboxes {
+		if _, exists := m.sandboxes[box.ID()]; exists {
+			return core.ErrAlreadyExists
+		}
+	}
+	for _, box := range sandboxes {
+		m.sandboxes[box.ID()] = box
+	}
+	m.prepareCalls++
+	return nil
+}
+func (m *memoryStore) CreateSandboxes(ctx context.Context, sandboxes []core.Sandbox) error {
+	return m.PrepareSandboxes(ctx, sandboxes)
+}
+func (m *memoryStore) GetSandbox(_ context.Context, id string) (core.Sandbox, error) {
+	box, ok := m.sandboxes[id]
+	if !ok {
+		return core.Sandbox{}, core.ErrNotFound
+	}
+	return box, nil
+}
+func (m *memoryStore) ListSandboxes(context.Context) ([]core.Sandbox, error) { return nil, nil }
+func (m *memoryStore) UpdateSandbox(_ context.Context, box core.Sandbox, expected int64) error {
+	current, ok := m.sandboxes[box.ID()]
+	if !ok {
+		return core.ErrNotFound
+	}
+	if current.Version() != expected {
+		return core.ErrConflict
+	}
+	m.sandboxes[box.ID()] = box
+	return nil
+}

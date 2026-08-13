@@ -1,11 +1,16 @@
 package sysbox
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+
+	"github.com/pku-asal/cyberfield/internal/core"
+)
 
 var (
-	ErrTransient        = errors.New("transient sysbox error")
-	ErrPermanent        = errors.New("permanent sysbox error")
-	ErrProtocol         = errors.New("invalid sysbox protocol response")
+	ErrTransient        = core.ErrProviderTransient
+	ErrPermanent        = core.ErrProviderPermanent
+	ErrProtocol         = fmt.Errorf("%w: invalid sysbox protocol response", core.ErrProviderPermanent)
 	ErrTopologyConflict = errors.New("sysbox topology content conflict")
 )
 

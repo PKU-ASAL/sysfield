@@ -109,6 +109,17 @@ func (s *Store) ListSandboxes(ctx context.Context) ([]core.Sandbox, error) {
 }
 
 func (s *Store) UpdateSandbox(ctx context.Context, box core.Sandbox, expectedVersion int64) error {
+	return s.updateSandbox(ctx, box, expectedVersion, "", nil)
+}
+
+func (s *Store) UpdateSandboxWithEvent(ctx context.Context, box core.Sandbox, expectedVersion int64, eventType core.EventType, payload []byte) error {
+	if eventType == "" {
+		return fmt.Errorf("event type is required")
+	}
+	return s.updateSandbox(ctx, box, expectedVersion, eventType, payload)
+}
+
+func (s *Store) updateSandbox(ctx context.Context, box core.Sandbox, expectedVersion int64, eventType core.EventType, payload []byte) error {
 	snapshot := box.Snapshot()
 	if snapshot.Version != expectedVersion+1 {
 		return core.ErrConflict
@@ -134,6 +145,15 @@ func (s *Store) UpdateSandbox(ctx context.Context, box core.Sandbox, expectedVer
 	}
 	if err := upsertProviderOperation(ctx, tx, snapshot, operation); err != nil {
 		return fmt.Errorf("update provider operation: %w", mapError(err))
+	}
+	if eventType != "" {
+		if len(payload) == 0 || !json.Valid(payload) {
+			return fmt.Errorf("event payload must be valid JSON")
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO domain_events (id, event_type, aggregate_id, aggregate_type, occurred_at, payload)
+			VALUES ($1,$2,$3,$4,$5,$6)`, randomID(), eventType, snapshot.ID, "sandbox", snapshot.UpdatedAt.UTC(), payload); err != nil {
+			return fmt.Errorf("insert sandbox event: %w", mapError(err))
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit update sandbox: %w", mapError(err))

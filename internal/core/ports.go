@@ -44,6 +44,11 @@ type SandboxRepository interface {
 	UpdateSandbox(context.Context, Sandbox, int64) error
 }
 
+type SandboxWorkflowStore interface {
+	SandboxRepository
+	UpdateSandboxWithEvent(context.Context, Sandbox, int64, EventType, []byte) error
+}
+
 type ProvisionJob struct {
 	SandboxID  string
 	Generation int64
@@ -58,12 +63,13 @@ type SandboxPreparationStore interface {
 }
 
 type JobIntent struct {
-	Key     string
-	Type    string
-	Payload []byte
+	Key        string
+	Type       string
+	Payload    []byte
+	ClaimToken string
 }
 
 type JobIntentStore interface {
 	ClaimJobIntents(context.Context, int, time.Duration) ([]JobIntent, error)
-	MarkJobIntentDispatched(context.Context, string) error
+	MarkJobIntentDispatched(context.Context, string, string) error
 }

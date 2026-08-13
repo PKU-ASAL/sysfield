@@ -1,0 +1,212 @@
+package workflow
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/core"
+)
+
+var (
+	ErrRetry   = errors.New("workflow step should be retried")
+	ErrDiscard = errors.New("workflow job is terminal")
+)
+
+type RetryAfterError struct {
+	After time.Duration
+	Cause error
+}
+
+func (e *RetryAfterError) Error() string { return fmt.Sprintf("retry after %s: %v", e.After, e.Cause) }
+func (e *RetryAfterError) Unwrap() error { return ErrRetry }
+
+type Provisioner struct {
+	revisions  core.ScenarioRepository
+	store      core.SandboxWorkflowStore
+	provider   core.SandboxProvider
+	retryAfter time.Duration
+}
+
+func NewProvisioner(revisions core.ScenarioRepository, store core.SandboxWorkflowStore, provider core.SandboxProvider) *Provisioner {
+	return &Provisioner{revisions: revisions, store: store, provider: provider, retryAfter: time.Second}
+}
+
+func (p *Provisioner) WithRetryAfter(delay time.Duration) *Provisioner {
+	if delay > 0 {
+		p.retryAfter = delay
+	}
+	return p
+}
+
+func (p *Provisioner) Handle(ctx context.Context, job core.ProvisionJob) error {
+	box, err := p.store.GetSandbox(ctx, job.SandboxID)
+	if err != nil {
+		return err
+	}
+	if box.Generation() != job.Generation {
+		return ErrDiscard
+	}
+	switch box.State() {
+	case core.SandboxReady, core.SandboxQuarantined:
+		return nil
+	case core.SandboxPending:
+		expected := box.Version()
+		if err := box.MarkProvisioning(); err != nil {
+			return err
+		}
+		if err := p.persistOrConverge(ctx, box, expected); err != nil {
+			return err
+		}
+		return &RetryAfterError{After: p.retryAfter, Cause: errors.New("sandbox entered provisioning")}
+	case core.SandboxProvisioning:
+	default:
+		return ErrDiscard
+	}
+
+	operation := box.ProviderOperation()
+	if operation.ExternalID == "" {
+		revision, err := p.revisions.GetRevision(ctx, box.RevisionID())
+		if err != nil {
+			return err
+		}
+		returned, providerErr := p.provider.Provision(ctx, core.ProvisionRequest{SandboxID: box.ID(), Revision: revision, Generation: box.Generation()})
+		if returned.ExternalID != "" {
+			if err := p.persistOperation(ctx, box, returned); err != nil {
+				return err
+			}
+		}
+		return p.classifyProviderError(ctx, box.ID(), providerErr, "provision failed")
+	}
+
+	if operation.Status == core.OperationPending || operation.Status == core.OperationRunning {
+		observed, providerErr := p.provider.ObserveOperation(ctx, operation)
+		if observed.ExternalID != "" && !sameOperation(operation, observed) {
+			if err := p.persistOperation(ctx, box, observed); err != nil {
+				return err
+			}
+			operation = observed
+		}
+		if providerErr != nil {
+			return p.classifyProviderError(ctx, box.ID(), providerErr, "observe failed")
+		}
+		if operation.Status == core.OperationFailed {
+			return p.quarantine(ctx, box.ID(), operation.Error)
+		}
+		return &RetryAfterError{After: p.retryAfter, Cause: errors.New("provider operation not complete")}
+	}
+	if operation.Status == core.OperationFailed {
+		return p.quarantine(ctx, box.ID(), operation.Error)
+	}
+
+	health, providerErr := p.provider.Health(ctx, operation.Handle)
+	if providerErr != nil {
+		return p.classifyProviderError(ctx, box.ID(), providerErr, "health check failed")
+	}
+	if health.Status == core.HealthUnknown {
+		return &RetryAfterError{After: p.retryAfter, Cause: core.ErrUnhealthySandbox}
+	}
+	if health.Status != core.HealthHealthy {
+		return p.quarantine(ctx, box.ID(), health.Details)
+	}
+	expected := box.Version()
+	if err := box.MarkReady(health); err != nil {
+		return err
+	}
+	payload, _ := json.Marshal(map[string]any{"generation": box.Generation(), "health": health.Status})
+	if err := p.store.UpdateSandboxWithEvent(ctx, box, expected, core.EventSandboxReady, payload); err != nil {
+		if errors.Is(err, core.ErrConflict) {
+			return p.convergedFinal(ctx, box.ID(), core.SandboxReady)
+		}
+		return err
+	}
+	return nil
+}
+
+func (p *Provisioner) persistOperation(ctx context.Context, box core.Sandbox, operation core.ProviderOperation) error {
+	expected := box.Version()
+	if err := box.MarkProviderRun(operation); err != nil {
+		return err
+	}
+	if err := p.store.UpdateSandbox(ctx, box, expected); err != nil {
+		if errors.Is(err, core.ErrConflict) {
+			current, loadErr := p.store.GetSandbox(ctx, box.ID())
+			if loadErr == nil && sameOperation(current.ProviderOperation(), operation) {
+				return nil
+			}
+		}
+		return err
+	}
+	return nil
+}
+
+func (p *Provisioner) persistOrConverge(ctx context.Context, box core.Sandbox, expected int64) error {
+	if err := p.store.UpdateSandbox(ctx, box, expected); err != nil {
+		if errors.Is(err, core.ErrConflict) {
+			current, loadErr := p.store.GetSandbox(ctx, box.ID())
+			if loadErr == nil && current.State() != core.SandboxPending {
+				return nil
+			}
+		}
+		return err
+	}
+	return nil
+}
+
+func (p *Provisioner) classifyProviderError(ctx context.Context, sandboxID string, err error, fallback string) error {
+	if err == nil || errors.Is(err, core.ErrAmbiguousOperation) || errors.Is(err, core.ErrProviderTransient) {
+		return &RetryAfterError{After: p.retryAfter, Cause: errOr(err, fallback)}
+	}
+	if errors.Is(err, core.ErrProviderPermanent) {
+		return p.quarantine(ctx, sandboxID, err.Error())
+	}
+	return err
+}
+
+func (p *Provisioner) quarantine(ctx context.Context, sandboxID, reason string) error {
+	if reason == "" {
+		reason = "provider operation failed"
+	}
+	box, err := p.store.GetSandbox(ctx, sandboxID)
+	if err != nil {
+		return err
+	}
+	if box.State() == core.SandboxQuarantined {
+		return ErrDiscard
+	}
+	expected := box.Version()
+	if err := box.Quarantine(reason); err != nil {
+		return err
+	}
+	payload, _ := json.Marshal(map[string]any{"generation": box.Generation(), "reason": reason})
+	if err := p.store.UpdateSandboxWithEvent(ctx, box, expected, core.EventSandboxQuarantined, payload); err != nil {
+		if errors.Is(err, core.ErrConflict) {
+			return p.convergedFinal(ctx, sandboxID, core.SandboxQuarantined)
+		}
+		return err
+	}
+	return ErrDiscard
+}
+
+func (p *Provisioner) convergedFinal(ctx context.Context, id string, state core.SandboxState) error {
+	current, err := p.store.GetSandbox(ctx, id)
+	if err == nil && current.State() == state {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return core.ErrConflict
+}
+
+func sameOperation(a, b core.ProviderOperation) bool {
+	return a.ExternalID == b.ExternalID && a.InstanceKey == b.InstanceKey && a.Status == b.Status && a.Error == b.Error && string(a.Handle.RawMessage()) == string(b.Handle.RawMessage())
+}
+func errOr(err error, fallback string) error {
+	if err != nil {
+		return err
+	}
+	return errors.New(fallback)
+}

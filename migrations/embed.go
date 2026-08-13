@@ -16,3 +16,8 @@ var ProviderInstanceKey string
 //
 //go:embed 003_persistence_contracts.sql
 var PersistenceContracts string
+
+// JobIntentClaimToken adds ownership fencing to durable dispatch claims.
+//
+//go:embed 004_job_intent_claim_token.sql
+var JobIntentClaimToken string

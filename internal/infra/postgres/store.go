@@ -57,6 +57,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{1, migrations.Initial, "701822161d832cff59fcb176e6c882974a4e94c8e18296ace0be3f68899287e9"},
 		{2, migrations.ProviderInstanceKey, "be45247d4614872156552724dc6baa333ccb0d80292ac9e94acdb18c08096a8a"},
 		{3, migrations.PersistenceContracts, "1105c98ae941d55a812b9fb6e43076d33167b87ec6c9086bf1f948398237b77c"},
+		{4, migrations.JobIntentClaimToken, "ed44c875c119aaea3e1a061afae4a3cfacc6ca5b80c876288ec9bab24f87cbcb"},
 	} {
 		checksumBytes := sha256.Sum256([]byte(migration.sql))
 		checksum := hex.EncodeToString(checksumBytes[:])
@@ -100,6 +101,7 @@ func (s *Store) ClaimJobIntents(ctx context.Context, limit int, lease time.Durat
 		return nil, fmt.Errorf("begin claim job intents: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	claimToken := randomID()
 	rows, err := tx.Query(ctx, `SELECT job_key, job_type, payload FROM job_intents
 		WHERE dispatched_at IS NULL AND (claimed_until IS NULL OR claimed_until < now())
 		ORDER BY created_at, job_key FOR UPDATE SKIP LOCKED LIMIT $1`, limit)
@@ -114,6 +116,7 @@ func (s *Store) ClaimJobIntents(ctx context.Context, limit int, lease time.Durat
 			return nil, err
 		}
 		intent.Payload = append([]byte(nil), intent.Payload...)
+		intent.ClaimToken = claimToken
 		intents = append(intents, intent)
 	}
 	rows.Close()
@@ -121,7 +124,7 @@ func (s *Store) ClaimJobIntents(ctx context.Context, limit int, lease time.Durat
 		return nil, err
 	}
 	for _, intent := range intents {
-		if _, err := tx.Exec(ctx, `UPDATE job_intents SET claimed_until=now()+$1::interval WHERE job_key=$2`, lease.String(), intent.Key); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE job_intents SET claimed_until=now()+$1::interval, claim_token=$2 WHERE job_key=$3`, lease.String(), claimToken, intent.Key); err != nil {
 			return nil, err
 		}
 	}
@@ -131,13 +134,17 @@ func (s *Store) ClaimJobIntents(ctx context.Context, limit int, lease time.Durat
 	return intents, nil
 }
 
-func (s *Store) MarkJobIntentDispatched(ctx context.Context, key string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE job_intents SET dispatched_at=now(), claimed_until=NULL WHERE job_key=$1 AND dispatched_at IS NULL`, key)
+func (s *Store) MarkJobIntentDispatched(ctx context.Context, key, claimToken string) error {
+	if key == "" || claimToken == "" {
+		return core.ErrConflict
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE job_intents SET dispatched_at=now(), claimed_until=NULL, claim_token=NULL
+		WHERE job_key=$1 AND claim_token=$2 AND claimed_until >= now() AND dispatched_at IS NULL`, key, claimToken)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return core.ErrNotFound
+		return core.ErrConflict
 	}
 	return nil
 }
@@ -145,6 +152,12 @@ func (s *Store) MarkJobIntentDispatched(ctx context.Context, key string) error {
 func (s *Store) ResetForTest(ctx context.Context) error {
 	_, err := s.pool.Exec(ctx, `TRUNCATE job_intents, domain_events, provider_operations, sandboxes, scenario_revisions CASCADE`)
 	return err
+}
+
+func (s *Store) CountDomainEventsForTest(ctx context.Context, aggregateID string, eventType core.EventType) (int, error) {
+	var count int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM domain_events WHERE aggregate_id=$1 AND event_type=$2`, aggregateID, eventType).Scan(&count)
+	return count, err
 }
 
 func mapError(err error) error {

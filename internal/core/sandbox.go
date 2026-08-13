@@ -18,6 +18,8 @@ var (
 	ErrInvalidProviderOperation = errors.New("invalid provider operation")
 	ErrInvalidProviderHandle    = errors.New("invalid provider handle")
 	ErrUnhealthySandbox         = errors.New("sandbox health is not healthy")
+	ErrProviderTransient        = errors.New("transient provider error")
+	ErrProviderPermanent        = errors.New("permanent provider error")
 )
 
 type SandboxState string

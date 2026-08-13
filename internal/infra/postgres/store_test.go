@@ -189,11 +189,67 @@ func TestJobIntentsCanBeClaimedAndAcknowledged(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, claimed, 1)
 	require.Equal(t, "provision:box-a:1", claimed[0].Key)
+	require.NotEmpty(t, claimed[0].ClaimToken)
 	again, err := store.ClaimJobIntents(context.Background(), 10, time.Minute)
 	require.NoError(t, err)
 	require.Empty(t, again)
-	require.NoError(t, store.MarkJobIntentDispatched(context.Background(), claimed[0].Key))
-	require.ErrorIs(t, store.MarkJobIntentDispatched(context.Background(), claimed[0].Key), core.ErrNotFound)
+	require.NoError(t, store.MarkJobIntentDispatched(context.Background(), claimed[0].Key, claimed[0].ClaimToken))
+	require.ErrorIs(t, store.MarkJobIntentDispatched(context.Background(), claimed[0].Key, claimed[0].ClaimToken), core.ErrConflict)
+}
+
+func TestJobIntentConcurrentClaimersReceiveDisjointWork(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	for _, id := range []string{"box-a", "box-b"} {
+		box, newErr := core.NewSandbox(id, revision.ID, revision.Provider)
+		require.NoError(t, newErr)
+		require.NoError(t, store.PrepareSandboxes(context.Background(), []core.Sandbox{box}))
+	}
+
+	start := make(chan struct{})
+	results := make(chan []core.JobIntent, 2)
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			<-start
+			claimed, claimErr := store.ClaimJobIntents(context.Background(), 1, time.Minute)
+			results <- claimed
+			errs <- claimErr
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	require.NoError(t, <-errs)
+	require.NoError(t, <-errs)
+	require.Len(t, first, 1)
+	require.Len(t, second, 1)
+	require.NotEqual(t, first[0].Key, second[0].Key)
+}
+
+func TestExpiredJobIntentClaimCannotBeAcknowledgedByOldOwner(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	box, err := core.NewSandbox("box-a", revision.ID, revision.Provider)
+	require.NoError(t, err)
+	require.NoError(t, store.PrepareSandboxes(context.Background(), []core.Sandbox{box}))
+
+	oldClaim, err := store.ClaimJobIntents(context.Background(), 1, time.Millisecond)
+	require.NoError(t, err)
+	require.Len(t, oldClaim, 1)
+	require.Eventually(t, func() bool {
+		newClaim, claimErr := store.ClaimJobIntents(context.Background(), 1, time.Minute)
+		if claimErr != nil || len(newClaim) != 1 {
+			return false
+		}
+		require.NotEqual(t, oldClaim[0].ClaimToken, newClaim[0].ClaimToken)
+		require.ErrorIs(t, store.MarkJobIntentDispatched(context.Background(), oldClaim[0].Key, oldClaim[0].ClaimToken), core.ErrConflict)
+		require.NoError(t, store.MarkJobIntentDispatched(context.Background(), newClaim[0].Key, newClaim[0].ClaimToken))
+		return true
+	}, time.Second, 5*time.Millisecond)
 }
 
 func TestSandboxProviderMustMatchRevisionProvider(t *testing.T) {
