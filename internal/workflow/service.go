@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core"
 )
@@ -56,45 +57,65 @@ func (s *Service) PrepareScenario(ctx context.Context, revisionID string, count 
 		return nil, err
 	}
 	ids := make([]string, count)
-	boxes := make([]core.Sandbox, count)
-	allExist := true
 	for i := range count {
 		ids[i] = fmt.Sprintf("%s-%03d", revision.ID, i+1)
-		box, getErr := s.sandboxes.GetSandbox(ctx, ids[i])
-		if getErr == nil {
-			if box.RevisionID() != revision.ID || box.Provider() != revision.Provider {
-				return nil, core.ErrConflict
+	}
+	for attempt := 0; attempt < 8; attempt++ {
+		boxes := make([]core.Sandbox, count)
+		allExist := true
+		partial := false
+		for i := range count {
+			box, getErr := s.sandboxes.GetSandbox(ctx, ids[i])
+			if getErr == nil {
+				if box.RevisionID() != revision.ID || box.Provider() != revision.Provider {
+					return nil, core.ErrConflict
+				}
+				continue
+			}
+			if !errors.Is(getErr, core.ErrNotFound) {
+				return nil, getErr
+			}
+			allExist = false
+			boxes[i], err = core.NewSandboxForRevision(ids[i], revision)
+			if err != nil {
+				return nil, err
+			}
+		}
+		for i := range boxes {
+			if boxes[i].ID() == "" {
+				partial = true
+			}
+		}
+		if allExist {
+			return ids, nil
+		}
+		if partial {
+			if err := waitPrepareRetry(ctx, attempt); err != nil {
+				return nil, err
 			}
 			continue
 		}
-		if !errors.Is(getErr, core.ErrNotFound) {
-			return nil, getErr
-		}
-		allExist = false
-		boxes[i], err = core.NewSandboxForRevision(ids[i], revision)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if allExist {
-		return ids, nil
-	}
-	// A partial pre-existing set is inconsistent with atomic preparation.
-	for i := range boxes {
-		if boxes[i].ID() == "" {
-			return nil, core.ErrConflict
-		}
-	}
-	if err := s.sandboxes.PrepareSandboxes(ctx, boxes); err != nil {
-		if errors.Is(err, core.ErrAlreadyExists) {
-			for _, id := range ids {
-				if _, getErr := s.sandboxes.GetSandbox(ctx, id); getErr != nil {
+		if err := s.sandboxes.PrepareSandboxes(ctx, boxes); err != nil {
+			if errors.Is(err, core.ErrAlreadyExists) {
+				if err := waitPrepareRetry(ctx, attempt); err != nil {
 					return nil, err
 				}
+				continue
 			}
-			return ids, nil
+			return nil, err
 		}
-		return nil, err
+		return ids, nil
 	}
-	return ids, nil
+	return nil, core.ErrConflict
+}
+
+func waitPrepareRetry(ctx context.Context, attempt int) error {
+	timer := time.NewTimer(time.Duration(attempt+1) * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }

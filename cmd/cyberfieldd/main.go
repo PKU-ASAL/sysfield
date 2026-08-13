@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
 	cfapi "github.com/pku-asal/cyberfield/internal/api"
 	"github.com/pku-asal/cyberfield/internal/infra/config"
@@ -51,30 +52,29 @@ func run(parent context.Context, args []string) error {
 	}
 	defer store.Close()
 	app := workflow.NewService(store, store)
-
-	provider, err := sysbox.NewProvider(cfg.SysboxURL, &http.Client{Timeout: cfg.HTTPTimeout}, cfg.SysboxAgentID)
-	if err != nil {
-		return err
-	}
-	provisioner := workflow.NewProvisioner(store, store, provider)
-	driver := riverpgxv5.New(store.Pool())
-	migrator, err := rivermigrate.New(driver, nil)
-	if err != nil {
-		return err
-	}
-	if _, err = migrator.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
-		return fmt.Errorf("migrate river: %w", err)
-	}
-	workers := river.NewWorkers()
-	river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
-	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.WorkerConcurrency}}, Workers: workers})
-	if err != nil {
-		return err
-	}
-	dispatcher := jobs.NewDispatcher(store, jobs.NewRiverInserter(client), time.Minute)
-
 	errCh := make(chan error, 3)
+	var client *river.Client[pgx.Tx]
 	if cfg.Mode == "worker" || cfg.Mode == "all" {
+		provider, err := sysbox.NewProvider(cfg.SysboxURL, &http.Client{Timeout: cfg.HTTPTimeout}, cfg.SysboxAgentID)
+		if err != nil {
+			return err
+		}
+		provisioner := workflow.NewProvisioner(store, store, provider)
+		driver := riverpgxv5.New(store.Pool())
+		migrator, err := rivermigrate.New(driver, nil)
+		if err != nil {
+			return err
+		}
+		if _, err = migrator.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
+			return fmt.Errorf("migrate river: %w", err)
+		}
+		workers := river.NewWorkers()
+		river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
+		client, err = river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.WorkerConcurrency}}, Workers: workers})
+		if err != nil {
+			return err
+		}
+		dispatcher := jobs.NewDispatcher(store, jobs.NewRiverInserter(client), time.Minute)
 		if err := client.Start(parent); err != nil {
 			return err
 		}

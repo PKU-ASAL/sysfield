@@ -27,10 +27,7 @@ func Load() (Config, error) {
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("CYBERFIELD_DATABASE_URL is required")
 	}
-	parsed, err := url.Parse(cfg.SysboxURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return Config{}, fmt.Errorf("CYBERFIELD_SYSBOX_URL must be an HTTP(S) URL")
-	}
+	var err error
 	if raw := os.Getenv("CYBERFIELD_HTTP_TIMEOUT"); raw != "" {
 		cfg.HTTPTimeout, err = time.ParseDuration(raw)
 		if err != nil || cfg.HTTPTimeout <= 0 {
@@ -45,6 +42,12 @@ func Load() (Config, error) {
 	}
 	if cfg.Mode != "api" && cfg.Mode != "worker" && cfg.Mode != "all" {
 		return Config{}, fmt.Errorf("CYBERFIELD_MODE must be api, worker, or all")
+	}
+	if cfg.Mode != "api" {
+		parsed, parseErr := url.Parse(cfg.SysboxURL)
+		if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return Config{}, fmt.Errorf("CYBERFIELD_SYSBOX_URL must be an HTTP(S) URL")
+		}
 	}
 	return cfg, nil
 }

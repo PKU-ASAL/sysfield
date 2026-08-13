@@ -68,6 +68,14 @@ func TestProvisionWorkerFinalAttemptRetriesUntilFinalizationPersists(t *testing.
 	require.Equal(t, 2, finalizeAttempts)
 }
 
+func TestProvisionWorkerFinalizesPanicOnLastAttempt(t *testing.T) {
+	var cause error
+	worker := NewProvisionWorker(func(context.Context, core.ProvisionJob) error { panic("boom") }).WithFinalizer(func(_ context.Context, _ core.ProvisionJob, err error) error { cause = err; return nil })
+	job := &river.Job[ProvisionArgs]{JobRow: &rivertype.JobRow{Attempt: 3, MaxAttempts: 3}, Args: ProvisionArgs{SandboxID: "box-a", Generation: 1}}
+	require.NoError(t, worker.Work(context.Background(), job))
+	require.ErrorContains(t, cause, "panic: boom")
+}
+
 func TestDispatcherInsertsThenAcknowledgesClaim(t *testing.T) {
 	payload, _ := json.Marshal(core.ProvisionJob{SandboxID: "box-a", Generation: 1})
 	store := &intentStore{intents: []core.JobIntent{{Key: "provision:box-a:1", Type: "provision_sandbox", Payload: payload, ClaimToken: "owner-a"}}}

@@ -18,6 +18,14 @@ func TestLoadDefaults(t *testing.T) {
 	require.Equal(t, 4, cfg.WorkerConcurrency)
 }
 
+func TestAPIModeDoesNotRequireSysbox(t *testing.T) {
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_SYSBOX_URL", "")
+	t.Setenv("CYBERFIELD_MODE", "api")
+	_, err := Load()
+	require.NoError(t, err)
+}
+
 func TestLoadValidatesRequiredAndUnsafeValues(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")

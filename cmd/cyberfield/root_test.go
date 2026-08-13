@@ -43,6 +43,16 @@ func TestCLIReportsAPIError(t *testing.T) {
 	require.ErrorContains(t, err, "bad instances")
 }
 
+func TestScenarioPublishRejectsSymlinkOutsideDirectory(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "topology.hcl")
+	require.NoError(t, os.WriteFile(outside, []byte("secret"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\n"), 0o600))
+	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "topology.hcl")))
+	err := executeWithClient([]string{"--api", "http://api", "scenario", "publish", dir}, &strings.Builder{}, &http.Client{Transport: clientFunc(func(*http.Request) (*http.Response, error) { t.Fatal("HTTP must not be called"); return nil, nil })})
+	require.ErrorContains(t, err, "stay within")
+}
+
 type clientFunc func(*http.Request) (*http.Response, error)
 
 func (f clientFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -31,7 +31,19 @@ func scenarioCommand(client *apiClient, out io.Writer) *cobra.Command {
 		if filepath.IsAbs(cleanSource) || cleanSource == ".." || strings.HasPrefix(cleanSource, ".."+string(filepath.Separator)) {
 			return fmt.Errorf("scenario source must stay within its directory")
 		}
-		content, err := os.ReadFile(filepath.Join(args[0], cleanSource))
+		root, err := filepath.EvalSymlinks(args[0])
+		if err != nil {
+			return err
+		}
+		source, err := filepath.EvalSymlinks(filepath.Join(root, cleanSource))
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(root, source)
+		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("scenario source must stay within its directory")
+		}
+		content, err := os.ReadFile(source)
 		if err != nil {
 			return err
 		}

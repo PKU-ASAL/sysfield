@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -19,7 +20,7 @@ type apiClient struct {
 }
 
 func execute(args []string, out io.Writer) error {
-	return executeWithClient(args, out, http.DefaultClient)
+	return executeWithClient(args, out, &http.Client{Timeout: 30 * time.Second})
 }
 
 func executeWithClient(args []string, out io.Writer, httpClient *http.Client) error {
@@ -74,7 +75,7 @@ func (c *apiClient) do(method, path string, input, output any) error {
 		return fmt.Errorf("API returned %s", resp.Status)
 	}
 	if output != nil {
-		return json.NewDecoder(resp.Body).Decode(output)
+		return json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(output)
 	}
 	return nil
 }

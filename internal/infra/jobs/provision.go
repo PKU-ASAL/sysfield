@@ -136,8 +136,20 @@ func (w *ProvisionWorker) WithFinalizer(f func(context.Context, core.ProvisionJo
 	return w
 }
 
-func (w *ProvisionWorker) Work(ctx context.Context, job *river.Job[ProvisionArgs]) error {
-	err := w.run(ctx, job.Args)
+func (w *ProvisionWorker) Work(ctx context.Context, job *river.Job[ProvisionArgs]) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("provision worker panic: %v", recovered)
+			if w.finalize != nil && job.JobRow != nil && job.Attempt >= job.MaxAttempts {
+				if finalizeErr := w.finalize(ctx, core.ProvisionJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation}, err); finalizeErr != nil {
+					err = river.JobSnooze(time.Second)
+					return
+				}
+				err = nil
+			}
+		}
+	}()
+	err = w.run(ctx, job.Args)
 	if err != nil && w.finalize != nil && job.JobRow != nil && job.Attempt >= job.MaxAttempts {
 		if finalizeErr := w.finalize(ctx, core.ProvisionJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation}, err); finalizeErr != nil {
 			return river.JobSnooze(time.Second)
