@@ -164,7 +164,7 @@ func TestPlanAmbiguityResolutionRequiresUniqueStableMatch(t *testing.T) {
 		name, plans string
 		wantErr     error
 	}{
-		{"zero", `[]`, core.ErrAmbiguousOperation},
+		{"zero", `[]`, nil},
 		{"one", `[{"id":"plan-1","revision":"abcdef123456","fingerprint":{"config_sha256":"abcdef1234567890"}}]`, nil},
 		{"multiple", `[{"id":"plan-1","revision":"abcdef123456","fingerprint":{"config_sha256":"abcdef1234567890"}},{"id":"plan-2","revision":"abcdef123456","fingerprint":{"config_sha256":"abcdef1234567890"}}]`, core.ErrConflict},
 	} {
@@ -185,10 +185,82 @@ func TestPlanAmbiguityResolutionRequiresUniqueStableMatch(t *testing.T) {
 			require.NoError(t, err)
 			var got providerHandle
 			require.NoError(t, json.Unmarshal(op.Handle.RawMessage(), &got))
-			require.Equal(t, "apply", got.Phase)
-			require.Equal(t, "plan-1", got.PlanID)
+			if tc.name == "zero" {
+				require.Equal(t, "plan", got.Phase)
+				require.Empty(t, got.PlanID)
+			} else {
+				require.Equal(t, "apply", got.Phase)
+				require.Equal(t, "plan-1", got.PlanID)
+			}
 		})
 	}
+}
+
+func TestCreateAmbiguityRecovery(t *testing.T) {
+	t.Run("absent becomes safe retry without same-call mutation", func(t *testing.T) {
+		posts := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+				return
+			}
+			posts++
+			_, _ = w.Write([]byte(`{"name":"cf-box-g1"}`))
+		}))
+		defer server.Close()
+		provider, _ := NewProvider(server.URL, server.Client(), "")
+		rev := testRevision(t, "same")
+		handle, _ := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "create", Digest: rev.Digest, Revision: rev.Digest[:12]})
+		op, err := provider.ObserveOperation(context.Background(), core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle})
+		require.NoError(t, err)
+		require.Zero(t, posts)
+		var got providerHandle
+		require.NoError(t, json.Unmarshal(op.Handle.RawMessage(), &got))
+		require.Equal(t, "create", got.Phase)
+
+		op, err = provider.Provision(context.Background(), core.ProvisionRequest{SandboxID: "box", Revision: rev, Generation: 1})
+		require.NoError(t, err)
+		require.Equal(t, 1, posts)
+		require.NoError(t, json.Unmarshal(op.Handle.RawMessage(), &got))
+		require.Equal(t, "plan", got.Phase)
+	})
+
+	t.Run("matching HCL advances", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("same")) }))
+		defer server.Close()
+		provider, _ := NewProvider(server.URL, server.Client(), "")
+		rev := testRevision(t, "same")
+		handle, _ := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "create", Digest: rev.Digest, Revision: rev.Digest[:12]})
+		op, err := provider.ObserveOperation(context.Background(), core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle})
+		require.NoError(t, err)
+		var got providerHandle
+		require.NoError(t, json.Unmarshal(op.Handle.RawMessage(), &got))
+		require.Equal(t, "plan", got.Phase)
+	})
+}
+
+func TestApplyMalformedMutationResponseResolvesFromRunList(t *testing.T) {
+	step := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		step++
+		if step == 1 {
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{`))
+			return
+		}
+		require.Equal(t, "/v1/runs", r.URL.Path)
+		_, _ = w.Write([]byte(`{"runs":[{"id":"run-1","topology":"cf-box-g1","plan_id":"plan-1","status":"running"}]}`))
+	}))
+	defer server.Close()
+	provider, _ := NewProvider(server.URL, server.Client(), "")
+	handle, _ := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "apply", PlanID: "plan-1", Digest: "digest", Revision: "revision"})
+	op := core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle}
+	op, err := provider.ObserveOperation(context.Background(), op)
+	require.ErrorIs(t, err, core.ErrAmbiguousOperation)
+	op, err = provider.ObserveOperation(context.Background(), op)
+	require.NoError(t, err)
+	require.Equal(t, "run-1", op.ExternalID)
+	require.Equal(t, core.OperationRunning, op.Status)
 }
 
 func TestMutationDecodeFailureReturnsPersistableAmbiguousPhase(t *testing.T) {

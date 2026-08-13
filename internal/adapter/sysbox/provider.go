@@ -121,7 +121,9 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation core.Provider
 			}
 		}
 		if len(matches) == 0 {
-			return operation, fmt.Errorf("%w: plan lookup found no match", core.ErrAmbiguousOperation)
+			h.Phase = "plan"
+			operation.Handle, _ = newHandle(h)
+			return operation, nil
 		}
 		if len(matches) > 1 {
 			return operation, fmt.Errorf("%w: %w: plan lookup found multiple matches", ErrPermanent, core.ErrConflict)
@@ -169,6 +171,12 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation core.Provider
 func (p *Provider) resolveCreate(ctx context.Context, operation core.ProviderOperation, h providerHandle) (core.ProviderOperation, error) {
 	existing, err := p.client.getText(ctx, "/v1/topologies/"+h.Topology+"/hcl")
 	if err != nil {
+		var responseErr *responseError
+		if errors.As(err, &responseErr) && responseErr.Status == http.StatusNotFound {
+			h.Phase = "create"
+			operation.Handle, _ = newHandle(h)
+			return operation, nil
+		}
 		return operation, err
 	}
 	digest := sha256.Sum256(existing)
