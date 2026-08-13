@@ -99,6 +99,75 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	fake.mu.Unlock()
 }
 
+func TestProvisionRecoveryObservesPersistedRunWithoutRepeatingMutations(t *testing.T) {
+	dsn := os.Getenv("CYBERFIELD_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("CYBERFIELD_TEST_DATABASE_URL is not set")
+	}
+	dsn = testdb.IsolatedDSN(t, dsn)
+	ctx := context.Background()
+	store, err := postgres.Open(ctx, dsn)
+	require.NoError(t, err)
+	t.Cleanup(store.Close)
+	fake := newFakeSysbox(t)
+	provider, err := sysbox.NewProvider(fake.URL, fake.Client(), "host-a")
+	require.NoError(t, err)
+	handler := cfapi.NewServer(cfapi.Dependencies{Application: workflow.NewService(store, store), Sandboxes: store})
+
+	revisionID := publishFixture(t, handler)
+	sandboxIDs := prepare(t, handler, revisionID)
+	first := startWorkers(t, ctx, dsn, store, workflow.NewProvisioner(store, store, provider).WithRetryAfter(5*time.Second))
+	require.Eventually(t, func() bool {
+		for _, id := range sandboxIDs {
+			box, loadErr := store.GetSandbox(ctx, id)
+			if loadErr != nil || box.ProviderOperation().Status != core.OperationRunning {
+				return false
+			}
+		}
+		return true
+	}, 30*time.Second, 20*time.Millisecond, "apply result should be persisted before run observation")
+	stopCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	require.NoError(t, first.Stop(stopCtx))
+	cancel()
+
+	fake.mu.Lock()
+	require.Len(t, fake.hcl, 2)
+	require.Len(t, fake.plans, 2)
+	require.Len(t, fake.applies, 2)
+	require.Empty(t, fake.runGets)
+	for name := range fake.hcl {
+		require.Equal(t, 1, fake.topologyCreates[name])
+		require.Equal(t, 1, fake.planCreates[name])
+	}
+	fake.mu.Unlock()
+
+	second := startWorkersWithoutDispatch(t, ctx, dsn, workflow.NewProvisioner(store, store, provider).WithRetryAfter(5*time.Millisecond))
+	require.Eventually(t, func() bool {
+		for _, id := range sandboxIDs {
+			box, loadErr := store.GetSandbox(ctx, id)
+			if loadErr != nil || box.State() != core.SandboxReady {
+				return false
+			}
+		}
+		return true
+	}, 8*time.Second, 20*time.Millisecond)
+	stopCtx, cancel = context.WithTimeout(ctx, 3*time.Second)
+	require.NoError(t, second.Stop(stopCtx))
+	cancel()
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Len(t, fake.hcl, 2, "restart must not create another topology")
+	require.Len(t, fake.plans, 2, "restart must not create another plan")
+	for name, count := range fake.applies {
+		require.Equal(t, 1, fake.topologyCreates[name], "restart repeated topology create for %s", name)
+		require.Equal(t, 1, fake.planCreates[name], "restart repeated plan create for %s", name)
+		require.Equal(t, 1, count, "restart repeated apply for %s", name)
+		runID := "run-" + name
+		require.GreaterOrEqual(t, fake.runGets[runID], 1, "restart did not observe persisted run %s", runID)
+	}
+}
+
 func publishFixture(t *testing.T, handler http.Handler) string {
 	t.Helper()
 	directory := filepath.Join("..", "..", "scenarios", "campus-easy")
@@ -156,17 +225,37 @@ func startWorkers(t *testing.T, ctx context.Context, dsn string, store *postgres
 	return client
 }
 
+func startWorkersWithoutDispatch(t *testing.T, ctx context.Context, dsn string, provisioner *workflow.Provisioner) *river.Client[pgx.Tx] {
+	t.Helper()
+	pool, err := pgxpool.New(ctx, dsn)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	driver := riverpgxv5.New(pool)
+	workers := river.NewWorkers()
+	river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
+	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}}, Workers: workers})
+	require.NoError(t, err)
+	require.NoError(t, client.Start(ctx))
+	return client
+}
+
 type fakeSysbox struct {
 	*httptest.Server
-	mu      sync.Mutex
-	hcl     map[string]string
-	plans   map[string]string
-	runs    map[string]string
-	applies map[string]int
+	mu              sync.Mutex
+	hcl             map[string]string
+	plans           map[string]string
+	runs            map[string]string
+	topologyCreates map[string]int
+	planCreates     map[string]int
+	applies         map[string]int
+	runGets         map[string]int
 }
 
 func newFakeSysbox(t *testing.T) *fakeSysbox {
-	f := &fakeSysbox{hcl: map[string]string{}, plans: map[string]string{}, runs: map[string]string{}, applies: map[string]int{}}
+	f := &fakeSysbox{
+		hcl: map[string]string{}, plans: map[string]string{}, runs: map[string]string{},
+		topologyCreates: map[string]int{}, planCreates: map[string]int{}, applies: map[string]int{}, runGets: map[string]int{},
+	}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f
@@ -184,11 +273,13 @@ func (f *fakeSysbox) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		f.hcl[req.Name] = req.HCL
+		f.topologyCreates[req.Name]++
 		_ = json.NewEncoder(w).Encode(map[string]string{"name": req.Name})
 	case r.Method == http.MethodPost && len(parts) == 4 && parts[3] == "plans":
 		name := parts[2]
 		plan := "plan-" + name
 		f.plans[name] = plan
+		f.planCreates[name]++
 		digest := digest(f.hcl[name])
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": plan, "revision": digest[:12], "status": "planned", "actions": []any{}, "fingerprint": map[string]string{"config_sha256": digest}})
 	case r.Method == http.MethodPost && len(parts) == 4 && parts[3] == "apply":
@@ -199,6 +290,7 @@ func (f *fakeSysbox) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"run_id": run, "agent_id": "host-a"})
 	case r.Method == http.MethodGet && len(parts) == 3 && parts[1] == "runs":
 		run := parts[2]
+		f.runGets[run]++
 		name := f.runs[run]
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": run, "topology": name, "plan_id": f.plans[name], "agent_id": "host-a", "status": "done"})
 	case r.Method == http.MethodGet && len(parts) == 4 && parts[3] == "health":

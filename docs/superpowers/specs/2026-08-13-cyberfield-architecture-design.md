@@ -466,3 +466,28 @@ two statically prepared competition instances
 ```
 
 The core invariants remain: one active exclusive lease owns one sandbox instance; an instance serves leases sequentially; and an explicit run-lease link records every sandbox used by a run. External observation systems remain independent throughout this evolution.
+
+## 17. Implementation Status
+
+### Completed: Scenario Provisioning Milestone
+
+The first runnable vertical slice is implemented and verified:
+
+- publish an immutable Sysbox scenario revision through the CyberField API or CLI;
+- prepare two independently rendered sandbox instances with deterministic, non-overlapping CIDRs;
+- persist sandbox state, domain events, and durable provision intents in PostgreSQL;
+- execute provisioning asynchronously with River;
+- recover after a Worker stops after Sysbox accepts apply by observing the same persisted run without repeating topology, plan, or apply mutations;
+- mark a sandbox `Ready` only after the provider operation succeeds and topology health is healthy;
+- quarantine permanent failures and exhausted jobs through the authoritative provision-worker finalizer; and
+- inspect sandbox identity and state through the API-backed CLI, with additional revision, generation, version, and operation status/error diagnostics available through the public API.
+
+This milestone intentionally does not alter the approved domain or network-policy contracts in this document.
+
+### Subsequent Plans
+
+The next implementation plans remain separate milestones:
+
+1. **Lease and Ingress:** exclusive sandbox allocation, expiry/renewal, access grants, and revocation.
+2. **Observation and Manifest:** external Gateway/EDR references, weak and strong Run association, completeness, and immutable manifests.
+3. **Reset and Reconciliation:** release workflow, reset and residue checks, pool return, manual retry/quarantine controls, and periodic convergence.

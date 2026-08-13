@@ -22,36 +22,6 @@ func TestProvisionArgsAreUniqueBySandboxAndGeneration(t *testing.T) {
 	require.Equal(t, 25, opts.MaxAttempts)
 }
 
-func TestTerminalErrorHandlerFinalizesOnlyExhaustedProvisionJob(t *testing.T) {
-	var finalized []FinalizeProvisionFailureArgs
-	h := NewTerminalErrorHandler(func(_ context.Context, job FinalizeProvisionFailureArgs) error {
-		finalized = append(finalized, job)
-		return nil
-	})
-	encoded, _ := json.Marshal(ProvisionArgs{SandboxID: "box-a", Generation: 1})
-	row := &rivertype.JobRow{Kind: "provision_sandbox", EncodedArgs: encoded, Attempt: 2, MaxAttempts: 3}
-	h.HandleError(context.Background(), row, errors.New("persistent"))
-	require.Empty(t, finalized)
-	row.Attempt = 3
-	h.HandleError(context.Background(), row, errors.New("persistent"))
-	require.Equal(t, []FinalizeProvisionFailureArgs{{SandboxID: "box-a", Generation: 1, Reason: "persistent"}}, finalized)
-}
-
-func TestFinalizeWorkerRetriesTransientFailureThenConverges(t *testing.T) {
-	attempts := 0
-	w := NewFinalizeWorker(func(context.Context, core.ProvisionJob, error) error {
-		attempts++
-		if attempts == 1 {
-			return core.ErrProviderTransient
-		}
-		return nil
-	})
-	job := &river.Job[FinalizeProvisionFailureArgs]{Args: FinalizeProvisionFailureArgs{SandboxID: "box-a", Generation: 1, Reason: "failed"}}
-	require.Error(t, w.Work(context.Background(), job))
-	require.NoError(t, w.Work(context.Background(), job))
-	require.Equal(t, 2, attempts)
-}
-
 func TestProvisionWorkerFinalAttemptRetriesUntilFinalizationPersists(t *testing.T) {
 	finalizeAttempts := 0
 	w := NewProvisionWorker(func(context.Context, core.ProvisionJob) error { return errors.New("persistent") }).WithFinalizer(func(context.Context, core.ProvisionJob, error) error {

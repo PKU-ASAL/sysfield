@@ -10,57 +10,11 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/workflow"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/rivertype"
 )
 
 type ProvisionArgs struct {
 	SandboxID  string `json:"sandbox_id" river:"unique"`
 	Generation int64  `json:"generation" river:"unique"`
-}
-
-type TerminalErrorHandler struct {
-	enqueue func(context.Context, FinalizeProvisionFailureArgs) error
-}
-
-func NewTerminalErrorHandler(enqueue func(context.Context, FinalizeProvisionFailureArgs) error) *TerminalErrorHandler {
-	return &TerminalErrorHandler{enqueue: enqueue}
-}
-func (h *TerminalErrorHandler) HandleError(ctx context.Context, row *rivertype.JobRow, jobErr error) *river.ErrorHandlerResult {
-	if row.Kind != (ProvisionArgs{}).Kind() || row.Attempt < row.MaxAttempts {
-		return nil
-	}
-	var args ProvisionArgs
-	if json.Unmarshal(row.EncodedArgs, &args) != nil {
-		return nil
-	}
-	_ = h.enqueue(ctx, FinalizeProvisionFailureArgs{SandboxID: args.SandboxID, Generation: args.Generation, Reason: jobErr.Error()})
-	return nil
-}
-
-type FinalizeProvisionFailureArgs struct {
-	SandboxID  string `json:"sandbox_id" river:"unique"`
-	Generation int64  `json:"generation" river:"unique"`
-	Reason     string `json:"reason"`
-}
-
-func (FinalizeProvisionFailureArgs) Kind() string { return "finalize_provision_failure" }
-func (FinalizeProvisionFailureArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{MaxAttempts: 100, UniqueOpts: river.UniqueOpts{ByArgs: true}}
-}
-
-type FinalizeWorker struct {
-	river.WorkerDefaults[FinalizeProvisionFailureArgs]
-	finalize func(context.Context, core.ProvisionJob, error) error
-}
-
-func NewFinalizeWorker(f func(context.Context, core.ProvisionJob, error) error) *FinalizeWorker {
-	return &FinalizeWorker{finalize: f}
-}
-func (w *FinalizeWorker) Work(ctx context.Context, j *river.Job[FinalizeProvisionFailureArgs]) error {
-	return w.finalize(ctx, core.ProvisionJob{SandboxID: j.Args.SandboxID, Generation: j.Args.Generation}, errors.New(j.Args.Reason))
-}
-func (h *TerminalErrorHandler) HandlePanic(ctx context.Context, row *rivertype.JobRow, value any, trace string) *river.ErrorHandlerResult {
-	return h.HandleError(ctx, row, fmt.Errorf("panic: %v", value))
 }
 
 func (ProvisionArgs) Kind() string { return "provision_sandbox" }
