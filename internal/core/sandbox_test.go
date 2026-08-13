@@ -56,6 +56,27 @@ func TestRehydrateSandboxValidatesSnapshot(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestRehydrateSandboxRejectsInconsistentProviderHandles(t *testing.T) {
+	now := time.Now()
+	operation := successfulOperation(t)
+	differentHandle, err := NewProviderHandle([]byte(`{"topology_id":"topology-2"}`))
+	require.NoError(t, err)
+
+	_, err = RehydrateSandbox(SandboxSnapshot{
+		ID: "box-a", RevisionID: "rev-a", Provider: "sysbox", Generation: 1,
+		State: SandboxProvisioning, Version: 2, CreatedAt: now, UpdatedAt: now,
+		ProviderOperation: operation, ProviderHandle: differentHandle,
+	})
+	require.ErrorIs(t, err, ErrInvalidSandbox)
+
+	_, err = RehydrateSandbox(SandboxSnapshot{
+		ID: "box-a", RevisionID: "rev-a", Provider: "sysbox", Generation: 1,
+		State: SandboxQuarantined, Version: 1, CreatedAt: now, UpdatedAt: now,
+		ProviderHandle: differentHandle, QuarantineReason: "provision failed",
+	})
+	require.ErrorIs(t, err, ErrInvalidSandbox)
+}
+
 func TestSandboxSnapshotDefensivelyCopiesProviderData(t *testing.T) {
 	box := newTestSandbox(t)
 	require.NoError(t, box.MarkProvisioning())

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"time"
@@ -130,9 +131,12 @@ func validateSnapshotState(snapshot SandboxSnapshot) error {
 		if err := validateProviderOperation(snapshot.ProviderOperation); err != nil {
 			return ErrInvalidSandbox
 		}
-		if snapshot.ProviderOperation.Handle.Valid() != hasHandle {
+		if snapshot.ProviderOperation.Handle.Valid() != hasHandle ||
+			!bytes.Equal(snapshot.ProviderOperation.Handle.RawMessage(), snapshot.ProviderHandle.RawMessage()) {
 			return ErrInvalidSandbox
 		}
+	} else if hasHandle {
+		return ErrInvalidSandbox
 	}
 	switch snapshot.State {
 	case SandboxPending:
