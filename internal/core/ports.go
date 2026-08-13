@@ -52,3 +52,18 @@ type ProvisionJob struct {
 type JobEnqueuer interface {
 	EnqueueProvision(context.Context, ProvisionJob) error
 }
+
+type SandboxPreparationStore interface {
+	PrepareSandboxes(context.Context, []Sandbox) error
+}
+
+type JobIntent struct {
+	Key     string
+	Type    string
+	Payload []byte
+}
+
+type JobIntentStore interface {
+	ClaimJobIntents(context.Context, int, time.Duration) ([]JobIntent, error)
+	MarkJobIntentDispatched(context.Context, string) error
+}

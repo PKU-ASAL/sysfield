@@ -111,6 +111,17 @@ func NewSandbox(id, revisionID, provider string) (Sandbox, error) {
 	}, nil
 }
 
+func NewSandboxForRevision(id string, revision ScenarioRevision) (Sandbox, error) {
+	return NewSandbox(id, revision.ID, revision.Provider)
+}
+
+func ValidateSandboxRevision(sandbox Sandbox, revision ScenarioRevision) error {
+	if sandbox.RevisionID() != revision.ID || sandbox.Provider() != revision.Provider {
+		return ErrInvalidSandbox
+	}
+	return nil
+}
+
 func RehydrateSandbox(snapshot SandboxSnapshot) (Sandbox, error) {
 	if snapshot.ID == "" || snapshot.RevisionID == "" || snapshot.Provider == "" || snapshot.Generation < 1 || snapshot.Version < 0 || snapshot.CreatedAt.IsZero() || snapshot.UpdatedAt.IsZero() {
 		return Sandbox{}, ErrInvalidSandbox

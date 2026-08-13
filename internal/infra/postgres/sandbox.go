@@ -19,12 +19,27 @@ type operationJSON struct {
 }
 
 func (s *Store) CreateSandboxes(ctx context.Context, sandboxes []core.Sandbox) error {
+	return s.createSandboxes(ctx, sandboxes, false)
+}
+
+func (s *Store) PrepareSandboxes(ctx context.Context, sandboxes []core.Sandbox) error {
+	return s.createSandboxes(ctx, sandboxes, true)
+}
+
+func (s *Store) createSandboxes(ctx context.Context, sandboxes []core.Sandbox, createJobIntents bool) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin create sandboxes: %w", err)
 	}
 	defer tx.Rollback(ctx)
 	for _, box := range sandboxes {
+		revision, err := scanRevision(tx.QueryRow(ctx, `SELECT id, scenario_id, provider, source, digest, content, created_at FROM scenario_revisions WHERE id=$1`, box.RevisionID()))
+		if err != nil {
+			return fmt.Errorf("load sandbox revision %q: %w", box.RevisionID(), err)
+		}
+		if err := core.ValidateSandboxRevision(box, revision); err != nil {
+			return err
+		}
 		if err := insertSandbox(ctx, tx, box); err != nil {
 			return fmt.Errorf("create sandbox %q: %w", box.ID(), mapError(err))
 		}
@@ -34,6 +49,16 @@ func (s *Store) CreateSandboxes(ctx context.Context, sandboxes []core.Sandbox) e
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO domain_events (id, event_type, aggregate_id, aggregate_type, occurred_at, payload) VALUES ($1,$2,$3,$4,$5,$6)`, randomID(), core.EventSandboxProvisionRequested, box.ID(), "sandbox", box.CreatedAt().UTC(), payload); err != nil {
 			return fmt.Errorf("create sandbox event: %w", mapError(err))
+		}
+		if createJobIntents {
+			jobPayload, err := json.Marshal(core.ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()})
+			if err != nil {
+				return fmt.Errorf("marshal provision job: %w", err)
+			}
+			jobKey := fmt.Sprintf("provision:%s:%d", box.ID(), box.Generation())
+			if _, err := tx.Exec(ctx, `INSERT INTO job_intents (job_key, job_type, payload, created_at) VALUES ($1,$2,$3,$4)`, jobKey, "provision_sandbox", jobPayload, box.CreatedAt().UTC()); err != nil {
+				return fmt.Errorf("create provision job intent: %w", mapError(err))
+			}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -181,10 +206,10 @@ func upsertProviderOperation(ctx context.Context, tx pgx.Tx, snapshot core.Sandb
 	if operation.ExternalID == "" {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO provider_operations (sandbox_id, external_id, status, payload, updated_at)
-		VALUES ($1,$2,$3,$4,$5)
+	_, err := tx.Exec(ctx, `INSERT INTO provider_operations (sandbox_id, provider, external_id, status, payload, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6)
 		ON CONFLICT (sandbox_id, external_id) DO UPDATE SET status=EXCLUDED.status, payload=EXCLUDED.payload, updated_at=EXCLUDED.updated_at`,
-		snapshot.ID, operation.ExternalID, operation.Status, payload, snapshot.UpdatedAt.UTC())
+		snapshot.ID, snapshot.Provider, operation.ExternalID, operation.Status, payload, snapshot.UpdatedAt.UTC())
 	return err
 }
 

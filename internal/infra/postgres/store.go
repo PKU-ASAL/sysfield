@@ -2,8 +2,11 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -43,21 +46,42 @@ func (s *Store) migrate(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version bigint PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
 		return fmt.Errorf("create migration table: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS checksum text`); err != nil {
+		return fmt.Errorf("add migration checksum: %w", err)
+	}
 	for _, migration := range []struct {
-		version int64
-		sql     string
-	}{{1, migrations.Initial}, {2, migrations.ProviderInstanceKey}} {
-		var applied bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)`, migration.version).Scan(&applied); err != nil {
+		version  int64
+		sql      string
+		checksum string
+	}{
+		{1, migrations.Initial, "701822161d832cff59fcb176e6c882974a4e94c8e18296ace0be3f68899287e9"},
+		{2, migrations.ProviderInstanceKey, "be45247d4614872156552724dc6baa333ccb0d80292ac9e94acdb18c08096a8a"},
+		{3, migrations.PersistenceContracts, "1105c98ae941d55a812b9fb6e43076d33167b87ec6c9086bf1f948398237b77c"},
+	} {
+		checksumBytes := sha256.Sum256([]byte(migration.sql))
+		checksum := hex.EncodeToString(checksumBytes[:])
+		if checksum != migration.checksum {
+			return fmt.Errorf("embedded migration %d checksum mismatch", migration.version)
+		}
+		var storedChecksum *string
+		err := tx.QueryRow(ctx, `SELECT checksum FROM schema_migrations WHERE version = $1`, migration.version).Scan(&storedChecksum)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read migration version %d: %w", migration.version, err)
 		}
-		if applied {
+		if err == nil {
+			if storedChecksum == nil {
+				if _, err := tx.Exec(ctx, `UPDATE schema_migrations SET checksum=$1 WHERE version=$2 AND checksum IS NULL`, checksum, migration.version); err != nil {
+					return fmt.Errorf("backfill migration checksum %d: %w", migration.version, err)
+				}
+			} else if *storedChecksum != checksum {
+				return fmt.Errorf("migration %d checksum mismatch", migration.version)
+			}
 			continue
 		}
 		if _, err := tx.Exec(ctx, migration.sql); err != nil {
 			return fmt.Errorf("apply migration %d: %w", migration.version, err)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, migration.version); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)`, migration.version, checksum); err != nil {
 			return fmt.Errorf("record migration %d: %w", migration.version, err)
 		}
 	}
@@ -67,8 +91,59 @@ func (s *Store) migrate(ctx context.Context) error {
 	return nil
 }
 
+func (s *Store) ClaimJobIntents(ctx context.Context, limit int, lease time.Duration) ([]core.JobIntent, error) {
+	if limit < 1 || lease <= 0 {
+		return nil, fmt.Errorf("invalid job intent claim")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin claim job intents: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `SELECT job_key, job_type, payload FROM job_intents
+		WHERE dispatched_at IS NULL AND (claimed_until IS NULL OR claimed_until < now())
+		ORDER BY created_at, job_key FOR UPDATE SKIP LOCKED LIMIT $1`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("select job intents: %w", err)
+	}
+	var intents []core.JobIntent
+	for rows.Next() {
+		var intent core.JobIntent
+		if err := rows.Scan(&intent.Key, &intent.Type, &intent.Payload); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		intent.Payload = append([]byte(nil), intent.Payload...)
+		intents = append(intents, intent)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, intent := range intents {
+		if _, err := tx.Exec(ctx, `UPDATE job_intents SET claimed_until=now()+$1::interval WHERE job_key=$2`, lease.String(), intent.Key); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return intents, nil
+}
+
+func (s *Store) MarkJobIntentDispatched(ctx context.Context, key string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE job_intents SET dispatched_at=now(), claimed_until=NULL WHERE job_key=$1 AND dispatched_at IS NULL`, key)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return core.ErrNotFound
+	}
+	return nil
+}
+
 func (s *Store) ResetForTest(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, `TRUNCATE domain_events, provider_operations, sandboxes, scenario_revisions CASCADE`)
+	_, err := s.pool.Exec(ctx, `TRUNCATE job_intents, domain_events, provider_operations, sandboxes, scenario_revisions CASCADE`)
 	return err
 }
 

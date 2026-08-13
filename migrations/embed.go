@@ -11,3 +11,8 @@ var Initial string
 //
 //go:embed 002_provider_instance_key.sql
 var ProviderInstanceKey string
+
+// PersistenceContracts tightens provider identity and adds durable job intents.
+//
+//go:embed 003_persistence_contracts.sql
+var PersistenceContracts string

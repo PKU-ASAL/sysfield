@@ -162,6 +162,80 @@ func TestProviderInstanceKeyConstraintAppliesOnUpdateAndAllowsNulls(t *testing.T
 	require.Equal(t, core.SandboxProvisioning, persisted.State())
 }
 
+func TestProviderOperationExternalIDIsScopedByProvider(t *testing.T) {
+	store := testStore(t)
+	sysboxRevision, err := core.NewScenarioRevision("sysbox-scenario", "sysbox", "topology.hcl", []byte("sysbox"))
+	require.NoError(t, err)
+	k8sRevision, err := core.NewScenarioRevision("k8s-scenario", "kubernetes", "manifest.yaml", []byte("k8s"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), sysboxRevision))
+	require.NoError(t, store.SaveRevision(context.Background(), k8sRevision))
+	a := sandboxWithOperation(t, "box-a", sysboxRevision.ID, "sysbox", "shared-run")
+	b := sandboxWithOperation(t, "box-b", k8sRevision.ID, "kubernetes", "shared-run")
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{a, b}))
+	sameProvider := sandboxWithOperation(t, "box-c", sysboxRevision.ID, "sysbox", "shared-run")
+	require.ErrorIs(t, store.CreateSandboxes(context.Background(), []core.Sandbox{sameProvider}), core.ErrAlreadyExists)
+}
+
+func TestJobIntentsCanBeClaimedAndAcknowledged(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	box, _ := core.NewSandbox("box-a", revision.ID, "sysbox")
+	require.NoError(t, store.PrepareSandboxes(context.Background(), []core.Sandbox{box}))
+
+	claimed, err := store.ClaimJobIntents(context.Background(), 10, time.Minute)
+	require.NoError(t, err)
+	require.Len(t, claimed, 1)
+	require.Equal(t, "provision:box-a:1", claimed[0].Key)
+	again, err := store.ClaimJobIntents(context.Background(), 10, time.Minute)
+	require.NoError(t, err)
+	require.Empty(t, again)
+	require.NoError(t, store.MarkJobIntentDispatched(context.Background(), claimed[0].Key))
+	require.ErrorIs(t, store.MarkJobIntentDispatched(context.Background(), claimed[0].Key), core.ErrNotFound)
+}
+
+func TestSandboxProviderMustMatchRevisionProvider(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	box, err := core.NewSandbox("box-a", revision.ID, "kubernetes")
+	require.NoError(t, err)
+	require.Error(t, store.CreateSandboxes(context.Background(), []core.Sandbox{box}))
+}
+
+func TestPrepareSandboxesAtomicallyCreatesEventsAndJobIntents(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	a, _ := core.NewSandbox("box-a", revision.ID, "sysbox")
+	b, _ := core.NewSandbox("box-b", revision.ID, "sysbox")
+	require.NoError(t, store.PrepareSandboxes(context.Background(), []core.Sandbox{a, b}))
+	var events, intents int
+	require.NoError(t, store.pool.QueryRow(context.Background(), `SELECT count(*) FROM domain_events`).Scan(&events))
+	require.NoError(t, store.pool.QueryRow(context.Background(), `SELECT count(*) FROM job_intents`).Scan(&intents))
+	require.Equal(t, 2, events)
+	require.Equal(t, 2, intents)
+
+	c, _ := core.NewSandbox("box-c", revision.ID, "sysbox")
+	require.ErrorIs(t, store.PrepareSandboxes(context.Background(), []core.Sandbox{c, a}), core.ErrAlreadyExists)
+	require.ErrorIs(t, func() error { _, err := store.GetSandbox(context.Background(), c.ID()); return err }(), core.ErrNotFound)
+	require.NoError(t, store.pool.QueryRow(context.Background(), `SELECT count(*) FROM job_intents`).Scan(&intents))
+	require.Equal(t, 2, intents)
+}
+
+func sandboxWithOperation(t *testing.T, id, revisionID, provider, externalID string) core.Sandbox {
+	t.Helper()
+	box, err := core.NewSandbox(id, revisionID, provider)
+	require.NoError(t, err)
+	require.NoError(t, box.MarkProvisioning())
+	require.NoError(t, box.MarkProviderRun(providerOperationWithInstanceKey(t, externalID, id+"-instance")))
+	return box
+}
+
 func providerOperationWithInstanceKey(t *testing.T, externalID, key string) core.ProviderOperation {
 	t.Helper()
 	handle, err := core.NewProviderHandle(json.RawMessage(`{"resource":"opaque"}`))
