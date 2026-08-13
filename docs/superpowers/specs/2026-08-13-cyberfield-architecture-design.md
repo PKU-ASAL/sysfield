@@ -132,14 +132,16 @@ Competition objects compose teams, challenges, scenario revisions, and long-live
 
 ## 6. State Machines
 
-Sandbox instance:
+Sandbox instance (target lifecycle after the initialization milestone):
 
 ```text
-Provisioning -> Ready -> Leased -> Resetting -> Ready
-      |           |        |          |
-      +-----------+--------+----------+-> Quarantined
-                                           |
-                                           `-> Destroying -> Destroyed
+Provisioning -> Initializing -> Verifying -> Ready -> Leased -> Resetting
+      |              |             |          |        |          |
+      +--------------+-------------+----------+--------+----------+-> Quarantined
+                                                                     |
+                                                                     `-> Destroying -> Destroyed
+Resetting -> Initializing starts a new sandbox generation. Only successful
+initialization and verification return it to Ready.
 ```
 
 Lease:
@@ -199,7 +201,7 @@ The Host Gateway and Sysbox topology must use separate network namespaces and po
 
 The first delivery uses non-overlapping instance CIDRs. Interfaces must not assume global CIDR uniqueness forever; large-scale rollout may use per-instance namespace, VRF, or VNI routing domains and repeated template CIDRs.
 
-Public egress defaults to deny and is configurable through revision policy. Initial allow rules use fixed services or CIDR, protocol, and port. Domain-name allowlisting is not implemented by periodically resolving names into firewall rules. When required later, it uses controlled DNS and an explicit proxy, with direct DNS, DoH, and arbitrary HTTPS blocked.
+Public egress defaults to deny and is configurable through revision policy. Initial allow rules use fixed services or CIDR, protocol, and port. The first practical domain allowlist uses controlled DNS and TTL-bound dynamic address sets; direct external DNS remains blocked. This supports package repositories and external services but is not presented as strict layer-7 hostname enforcement because shared CDN addresses remain possible. A proxy-based adapter is reserved for scenarios that require stronger hostname controls and HTTP-level audit.
 
 ### 7.2 Fidelity and protection
 
@@ -210,6 +212,22 @@ Routers, DNS, NAT, and firewalls that are part of the simulated campus or enterp
 Future providers implement capabilities rather than pretending to be equivalent. A plain Kubernetes namespace may satisfy service-oriented sandboxes but not a routed multi-NIC VM topology. KubeVirt, Multus, Cilium, Kata, or gVisor may be required depending on declared isolation and fidelity requirements.
 
 Core events and objects use sandbox terminology, not Sysbox or Kubernetes implementation terms. A Kubernetes provider may map ingress to a tunnel/gateway, topology policy to CNI policy and workload resources, and egress to cluster/host guardrails. High-risk sandboxes must not share production nodes merely because a namespace exists.
+
+### 7.4 Initialization boundary
+
+Sandbox topology lifecycle and guest content initialization are separate capabilities:
+
+```text
+SandboxProvider    -> topology lifecycle through Sysbox
+GuestExecutor      -> generic node exec and file transfer
+Initializer        -> scenario initialization lifecycle
+Ansible Adapter    -> playbook execution
+Connection Plugin  -> Ansible operations over the public Sysbox API
+```
+
+Sysbox remains unaware of flags, teams, leases, matches, judging, and Ansible. CyberField does not import Sysbox Go internals or interpret provider-private node handles. Initialization addresses nodes by public topology name and logical node name.
+
+Dynamic values bind to a sandbox generation when installed. A separate assignment binds that generation's flag instance to an allocation and subject for judging. The first allocation type is a Lease; a future Match may own multiple participants without weakening the sandbox's single top-level allocation invariant.
 
 ## 8. Observability
 
