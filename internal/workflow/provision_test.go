@@ -107,6 +107,20 @@ func TestProvisionerFinalizesExhaustedUnclassifiedFailure(t *testing.T) {
 	require.Equal(t, []core.EventType{core.EventSandboxQuarantined}, store.events)
 }
 
+func TestProvisionerIgnoresStaleGenerationFinalization(t *testing.T) {
+	store, _, box := provisionFixture(t)
+	snapshot := box.Snapshot()
+	snapshot.Generation = 2
+	newer, err := core.RehydrateSandbox(snapshot)
+	require.NoError(t, err)
+	store.sandboxes[box.ID()] = newer
+	h := NewProvisioner(store, store, &scriptedProvider{})
+	require.NoError(t, h.FinalizeFailure(context.Background(), core.ProvisionJob{SandboxID: box.ID(), Generation: 1}, errors.New("old")))
+	persisted, _ := store.GetSandbox(context.Background(), box.ID())
+	require.Equal(t, core.SandboxPending, persisted.State())
+	require.Empty(t, store.events)
+}
+
 func TestConcurrentProvisionHandlersMutateProviderOnce(t *testing.T) {
 	store, _, box := provisionFixture(t)
 	require.NoError(t, box.MarkProvisioning())

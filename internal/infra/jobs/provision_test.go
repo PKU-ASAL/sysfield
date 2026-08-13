@@ -9,6 +9,7 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/workflow"
+	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 )
@@ -22,8 +23,8 @@ func TestProvisionArgsAreUniqueBySandboxAndGeneration(t *testing.T) {
 }
 
 func TestTerminalErrorHandlerFinalizesOnlyExhaustedProvisionJob(t *testing.T) {
-	var finalized []core.ProvisionJob
-	h := NewTerminalErrorHandler(func(_ context.Context, job core.ProvisionJob, _ error) error {
+	var finalized []FinalizeProvisionFailureArgs
+	h := NewTerminalErrorHandler(func(_ context.Context, job FinalizeProvisionFailureArgs) error {
 		finalized = append(finalized, job)
 		return nil
 	})
@@ -33,7 +34,38 @@ func TestTerminalErrorHandlerFinalizesOnlyExhaustedProvisionJob(t *testing.T) {
 	require.Empty(t, finalized)
 	row.Attempt = 3
 	h.HandleError(context.Background(), row, errors.New("persistent"))
-	require.Equal(t, []core.ProvisionJob{{SandboxID: "box-a", Generation: 1}}, finalized)
+	require.Equal(t, []FinalizeProvisionFailureArgs{{SandboxID: "box-a", Generation: 1, Reason: "persistent"}}, finalized)
+}
+
+func TestFinalizeWorkerRetriesTransientFailureThenConverges(t *testing.T) {
+	attempts := 0
+	w := NewFinalizeWorker(func(context.Context, core.ProvisionJob, error) error {
+		attempts++
+		if attempts == 1 {
+			return core.ErrProviderTransient
+		}
+		return nil
+	})
+	job := &river.Job[FinalizeProvisionFailureArgs]{Args: FinalizeProvisionFailureArgs{SandboxID: "box-a", Generation: 1, Reason: "failed"}}
+	require.Error(t, w.Work(context.Background(), job))
+	require.NoError(t, w.Work(context.Background(), job))
+	require.Equal(t, 2, attempts)
+}
+
+func TestProvisionWorkerFinalAttemptRetriesUntilFinalizationPersists(t *testing.T) {
+	finalizeAttempts := 0
+	w := NewProvisionWorker(func(context.Context, core.ProvisionJob) error { return errors.New("persistent") }).WithFinalizer(func(context.Context, core.ProvisionJob, error) error {
+		finalizeAttempts++
+		if finalizeAttempts == 1 {
+			return errors.New("db transient")
+		}
+		return nil
+	})
+	job := &river.Job[ProvisionArgs]{JobRow: &rivertype.JobRow{Attempt: 3, MaxAttempts: 3}, Args: ProvisionArgs{SandboxID: "box-a", Generation: 1}}
+	require.Error(t, w.Work(context.Background(), job))
+	job.Attempt = 4
+	require.NoError(t, w.Work(context.Background(), job))
+	require.Equal(t, 2, finalizeAttempts)
 }
 
 func TestDispatcherInsertsThenAcknowledgesClaim(t *testing.T) {

@@ -11,7 +11,40 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core"
 )
 
-var sandboxExecutionLocks sync.Map
+var sandboxExecutionLocks keyedLocks
+
+type keyedLocks struct {
+	mu      sync.Mutex
+	entries map[string]*lockEntry
+}
+type lockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func (k *keyedLocks) acquire(key string) func() {
+	k.mu.Lock()
+	if k.entries == nil {
+		k.entries = map[string]*lockEntry{}
+	}
+	e := k.entries[key]
+	if e == nil {
+		e = &lockEntry{}
+		k.entries[key] = e
+	}
+	e.refs++
+	k.mu.Unlock()
+	e.mu.Lock()
+	return func() {
+		e.mu.Unlock()
+		k.mu.Lock()
+		e.refs--
+		if e.refs == 0 {
+			delete(k.entries, key)
+		}
+		k.mu.Unlock()
+	}
+}
 
 var (
 	ErrRetry   = errors.New("workflow step should be retried")
@@ -45,10 +78,8 @@ func (p *Provisioner) WithRetryAfter(delay time.Duration) *Provisioner {
 }
 
 func (p *Provisioner) Handle(ctx context.Context, job core.ProvisionJob) error {
-	lockValue, _ := sandboxExecutionLocks.LoadOrStore(job.SandboxID, &sync.Mutex{})
-	lock := lockValue.(*sync.Mutex)
-	lock.Lock()
-	defer lock.Unlock()
+	release := sandboxExecutionLocks.acquire(job.SandboxID)
+	defer release()
 	return p.handle(ctx, job)
 }
 
@@ -140,11 +171,18 @@ func (p *Provisioner) handle(ctx context.Context, job core.ProvisionJob) error {
 }
 
 func (p *Provisioner) FinalizeFailure(ctx context.Context, job core.ProvisionJob, cause error) error {
+	box, err := p.store.GetSandbox(ctx, job.SandboxID)
+	if err != nil {
+		return err
+	}
+	if box.Generation() != job.Generation || box.State() == core.SandboxReady || box.State() == core.SandboxQuarantined {
+		return nil
+	}
 	reason := "provision job exhausted retries"
 	if cause != nil {
 		reason += ": " + cause.Error()
 	}
-	err := p.quarantine(ctx, job.SandboxID, reason)
+	err = p.quarantine(ctx, job.SandboxID, reason)
 	if errors.Is(err, ErrDiscard) {
 		return nil
 	}
