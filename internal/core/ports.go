@@ -1,0 +1,54 @@
+package core
+
+import (
+	"context"
+	"time"
+)
+
+type ProvisionRequest struct {
+	SandboxID  string
+	Revision   ScenarioRevision
+	Generation int64
+}
+
+type HealthStatus string
+
+const (
+	HealthUnknown   HealthStatus = "unknown"
+	HealthHealthy   HealthStatus = "healthy"
+	HealthUnhealthy HealthStatus = "unhealthy"
+)
+
+type HealthObservation struct {
+	Status     HealthStatus
+	ObservedAt time.Time
+	Details    string
+}
+
+type SandboxProvider interface {
+	Provision(context.Context, ProvisionRequest) (ProviderOperation, error)
+	ObserveOperation(context.Context, ProviderOperation) (ProviderOperation, error)
+	Health(context.Context, ProviderHandle) (HealthObservation, error)
+}
+
+type ScenarioRepository interface {
+	SaveRevision(context.Context, ScenarioRevision) error
+	GetRevision(context.Context, string) (ScenarioRevision, error)
+	FindRevisionByDigest(context.Context, string, string) (ScenarioRevision, error)
+}
+
+type SandboxRepository interface {
+	CreateSandboxes(context.Context, []Sandbox) error
+	GetSandbox(context.Context, string) (Sandbox, error)
+	ListSandboxes(context.Context) ([]Sandbox, error)
+	UpdateSandbox(context.Context, Sandbox, int64) error
+}
+
+type ProvisionJob struct {
+	SandboxID  string
+	Generation int64
+}
+
+type JobEnqueuer interface {
+	EnqueueProvision(context.Context, ProvisionJob) error
+}
