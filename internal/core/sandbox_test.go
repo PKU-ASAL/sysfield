@@ -161,6 +161,21 @@ func TestMarkProviderRunValidatesIdentityAndMonotonicStatus(t *testing.T) {
 	require.Error(t, box.MarkProviderRun(providerOperation(t, "run-1", OperationFailed)))
 }
 
+func TestProviderInstanceKeyIsOpaqueAndCannotChange(t *testing.T) {
+	box := newTestSandbox(t)
+	require.NoError(t, box.MarkProvisioning())
+	operation := providerOperation(t, "run-1", OperationRunning)
+	operation.InstanceKey = "workspace/team-a/easy"
+	require.NoError(t, box.MarkProviderRun(operation))
+	require.Equal(t, "workspace/team-a/easy", box.ProviderInstanceKey())
+	require.Equal(t, "workspace/team-a/easy", box.Snapshot().ProviderInstanceKey)
+
+	operation.Status = OperationSucceeded
+	operation.InstanceKey = "workspace/changed"
+	require.ErrorIs(t, box.MarkProviderRun(operation), ErrInvalidProviderOperation)
+	require.Equal(t, "workspace/team-a/easy", box.ProviderInstanceKey())
+}
+
 func TestProviderHandleCopiesRawJSON(t *testing.T) {
 	raw := []byte(`{"topology_id":"topology-1"}`)
 	handle, err := NewProviderHandle(raw)

@@ -111,3 +111,69 @@ func TestSandboxRoundTripPreservesOpaqueProviderJSONDefensively(t *testing.T) {
 	returned[0] = 'X'
 	require.True(t, got.ProviderHandle().Valid())
 }
+
+func TestProviderInstanceKeyIsUniqueWithinProvider(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+
+	first := sandboxWithInstanceKey(t, "box-a", revision.ID, "sysbox", "workspace-1")
+	duplicate := sandboxWithInstanceKey(t, "box-b", revision.ID, "sysbox", "workspace-1")
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{first}))
+	require.ErrorIs(t, store.CreateSandboxes(context.Background(), []core.Sandbox{duplicate}), core.ErrAlreadyExists)
+
+	otherProviderRevision, err := core.NewScenarioRevision("campus-easy-k8s", "kubernetes", "manifests.yaml", []byte("k8s topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), otherProviderRevision))
+	otherProvider := sandboxWithInstanceKey(t, "box-c", otherProviderRevision.ID, "kubernetes", "workspace-1")
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{otherProvider}))
+
+	got, err := store.GetSandbox(context.Background(), first.ID())
+	require.NoError(t, err)
+	require.Equal(t, "workspace-1", got.ProviderInstanceKey())
+}
+
+func TestProviderInstanceKeyConstraintAppliesOnUpdateAndAllowsNulls(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	first, err := core.NewSandbox("box-a", revision.ID, "sysbox")
+	require.NoError(t, err)
+	second, err := core.NewSandbox("box-b", revision.ID, "sysbox")
+	require.NoError(t, err)
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{first, second}))
+
+	for _, box := range []*core.Sandbox{&first, &second} {
+		require.NoError(t, box.MarkProvisioning())
+		require.NoError(t, store.UpdateSandbox(context.Background(), *box, 0))
+	}
+	firstOperation := providerOperationWithInstanceKey(t, "run-a", "workspace-1")
+	require.NoError(t, first.MarkProviderRun(firstOperation))
+	require.NoError(t, store.UpdateSandbox(context.Background(), first, 1))
+	secondOperation := providerOperationWithInstanceKey(t, "run-b", "workspace-1")
+	require.NoError(t, second.MarkProviderRun(secondOperation))
+	require.ErrorIs(t, store.UpdateSandbox(context.Background(), second, 1), core.ErrAlreadyExists)
+
+	persisted, err := store.GetSandbox(context.Background(), second.ID())
+	require.NoError(t, err)
+	require.Empty(t, persisted.ProviderInstanceKey())
+	require.Equal(t, core.SandboxProvisioning, persisted.State())
+}
+
+func providerOperationWithInstanceKey(t *testing.T, externalID, key string) core.ProviderOperation {
+	t.Helper()
+	handle, err := core.NewProviderHandle(json.RawMessage(`{"resource":"opaque"}`))
+	require.NoError(t, err)
+	return core.ProviderOperation{ExternalID: externalID, InstanceKey: key, Status: core.OperationRunning, Handle: handle}
+}
+
+func sandboxWithInstanceKey(t *testing.T, id, revisionID, provider, key string) core.Sandbox {
+	t.Helper()
+	box, err := core.NewSandbox(id, revisionID, provider)
+	require.NoError(t, err)
+	require.NoError(t, box.MarkProvisioning())
+	require.NoError(t, box.MarkProviderRun(providerOperationWithInstanceKey(t, id+"-run", key)))
+	return box
+}

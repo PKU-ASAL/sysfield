@@ -49,10 +49,10 @@ func insertSandbox(ctx context.Context, tx pgx.Tx, box core.Sandbox) error {
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO sandboxes
-		(id, revision_id, provider, generation, state, provider_handle, provider_operation, quarantine_reason, version, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		(id, revision_id, provider, generation, state, provider_handle, provider_operation, provider_instance_key, quarantine_reason, version, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),$9,$10,$11,$12)`,
 		snapshot.ID, snapshot.RevisionID, snapshot.Provider, snapshot.Generation, snapshot.State,
-		handle, operation, snapshot.QuarantineReason, snapshot.Version, snapshot.CreatedAt.UTC(), snapshot.UpdatedAt.UTC())
+		handle, operation, snapshot.ProviderInstanceKey, snapshot.QuarantineReason, snapshot.Version, snapshot.CreatedAt.UTC(), snapshot.UpdatedAt.UTC())
 	if err != nil {
 		return err
 	}
@@ -98,8 +98,8 @@ func (s *Store) UpdateSandbox(ctx context.Context, box core.Sandbox, expectedVer
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `UPDATE sandboxes SET state=$1, provider_handle=$2, provider_operation=$3,
-		quarantine_reason=$4, version=$5, updated_at=$6
-		WHERE id=$7 AND version=$8`, snapshot.State, handle, operation,
+		provider_instance_key=NULLIF($4,''), quarantine_reason=$5, version=$6, updated_at=$7
+		WHERE id=$8 AND version=$9`, snapshot.State, handle, operation, snapshot.ProviderInstanceKey,
 		snapshot.QuarantineReason, snapshot.Version, snapshot.UpdatedAt.UTC(), snapshot.ID, expectedVersion)
 	if err != nil {
 		return fmt.Errorf("update sandbox: %w", mapError(err))
@@ -117,7 +117,7 @@ func (s *Store) UpdateSandbox(ctx context.Context, box core.Sandbox, expectedVer
 }
 
 const sandboxSelect = `SELECT id, revision_id, provider, generation, state, provider_handle, provider_operation,
-	quarantine_reason, version, created_at, updated_at FROM sandboxes`
+	COALESCE(provider_instance_key, ''), quarantine_reason, version, created_at, updated_at FROM sandboxes`
 
 type rowScanner interface{ Scan(...any) error }
 
@@ -125,7 +125,7 @@ func scanSandbox(row rowScanner) (core.Sandbox, error) {
 	var snapshot core.SandboxSnapshot
 	var handleRaw, operationRaw []byte
 	if err := row.Scan(&snapshot.ID, &snapshot.RevisionID, &snapshot.Provider, &snapshot.Generation,
-		&snapshot.State, &handleRaw, &operationRaw, &snapshot.QuarantineReason, &snapshot.Version,
+		&snapshot.State, &handleRaw, &operationRaw, &snapshot.ProviderInstanceKey, &snapshot.QuarantineReason, &snapshot.Version,
 		&snapshot.CreatedAt, &snapshot.UpdatedAt); err != nil {
 		return core.Sandbox{}, fmt.Errorf("scan sandbox: %w", mapError(err))
 	}
@@ -151,7 +151,7 @@ func scanSandbox(row rowScanner) (core.Sandbox, error) {
 				return core.Sandbox{}, fmt.Errorf("decode operation handle: %w", err)
 			}
 		}
-		snapshot.ProviderOperation = core.ProviderOperation{ExternalID: stored.ExternalID, Status: stored.Status, Handle: handle, Error: stored.Error}
+		snapshot.ProviderOperation = core.ProviderOperation{ExternalID: stored.ExternalID, InstanceKey: snapshot.ProviderInstanceKey, Status: stored.Status, Handle: handle, Error: stored.Error}
 	}
 	box, err := core.RehydrateSandbox(snapshot)
 	if err != nil {

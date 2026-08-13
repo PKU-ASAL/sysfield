@@ -58,38 +58,41 @@ func (h ProviderHandle) Valid() bool {
 }
 
 type ProviderOperation struct {
-	ExternalID string
-	Status     OperationStatus
-	Handle     ProviderHandle
-	Error      string
+	ExternalID  string
+	InstanceKey string
+	Status      OperationStatus
+	Handle      ProviderHandle
+	Error       string
 }
 
 type Sandbox struct {
-	id                string
-	revisionID        string
-	provider          string
-	generation        int64
-	state             SandboxState
-	providerHandle    ProviderHandle
-	providerOperation ProviderOperation
-	quarantineReason  string
-	version           int64
-	createdAt         time.Time
-	updatedAt         time.Time
+	id                  string
+	revisionID          string
+	provider            string
+	generation          int64
+	state               SandboxState
+	providerHandle      ProviderHandle
+	providerInstanceKey string
+	providerOperation   ProviderOperation
+	quarantineReason    string
+	version             int64
+	createdAt           time.Time
+	updatedAt           time.Time
 }
 
 type SandboxSnapshot struct {
-	ID                string
-	RevisionID        string
-	Provider          string
-	Generation        int64
-	State             SandboxState
-	ProviderHandle    ProviderHandle
-	ProviderOperation ProviderOperation
-	QuarantineReason  string
-	Version           int64
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	ID                  string
+	RevisionID          string
+	Provider            string
+	Generation          int64
+	State               SandboxState
+	ProviderHandle      ProviderHandle
+	ProviderInstanceKey string
+	ProviderOperation   ProviderOperation
+	QuarantineReason    string
+	Version             int64
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 func NewSandbox(id, revisionID, provider string) (Sandbox, error) {
@@ -118,7 +121,7 @@ func RehydrateSandbox(snapshot SandboxSnapshot) (Sandbox, error) {
 	return Sandbox{
 		id: snapshot.ID, revisionID: snapshot.RevisionID, provider: snapshot.Provider,
 		generation: snapshot.Generation, state: snapshot.State,
-		providerHandle: cloneProviderHandle(snapshot.ProviderHandle), providerOperation: cloneProviderOperation(snapshot.ProviderOperation),
+		providerHandle: cloneProviderHandle(snapshot.ProviderHandle), providerInstanceKey: snapshot.ProviderInstanceKey, providerOperation: cloneProviderOperation(snapshot.ProviderOperation),
 		quarantineReason: snapshot.QuarantineReason, version: snapshot.Version,
 		createdAt: snapshot.CreatedAt, updatedAt: snapshot.UpdatedAt,
 	}, nil
@@ -135,7 +138,10 @@ func validateSnapshotState(snapshot SandboxSnapshot) error {
 			!bytes.Equal(snapshot.ProviderOperation.Handle.RawMessage(), snapshot.ProviderHandle.RawMessage()) {
 			return ErrInvalidSandbox
 		}
-	} else if hasHandle {
+		if snapshot.ProviderOperation.InstanceKey != snapshot.ProviderInstanceKey {
+			return ErrInvalidSandbox
+		}
+	} else if hasHandle || snapshot.ProviderInstanceKey != "" {
 		return ErrInvalidSandbox
 	}
 	switch snapshot.State {
@@ -171,6 +177,7 @@ func (s Sandbox) QuarantineReason() string       { return s.quarantineReason }
 func (s Sandbox) CreatedAt() time.Time           { return s.createdAt }
 func (s Sandbox) UpdatedAt() time.Time           { return s.updatedAt }
 func (s Sandbox) ProviderHandle() ProviderHandle { return cloneProviderHandle(s.providerHandle) }
+func (s Sandbox) ProviderInstanceKey() string    { return s.providerInstanceKey }
 func (s Sandbox) ProviderOperation() ProviderOperation {
 	return cloneProviderOperation(s.providerOperation)
 }
@@ -178,7 +185,7 @@ func (s Sandbox) ProviderOperation() ProviderOperation {
 func (s Sandbox) Snapshot() SandboxSnapshot {
 	return SandboxSnapshot{
 		ID: s.id, RevisionID: s.revisionID, Provider: s.provider, Generation: s.generation,
-		State: s.state, ProviderHandle: cloneProviderHandle(s.providerHandle), ProviderOperation: cloneProviderOperation(s.providerOperation),
+		State: s.state, ProviderHandle: cloneProviderHandle(s.providerHandle), ProviderInstanceKey: s.providerInstanceKey, ProviderOperation: cloneProviderOperation(s.providerOperation),
 		QuarantineReason: s.quarantineReason, Version: s.version, CreatedAt: s.createdAt, UpdatedAt: s.updatedAt,
 	}
 }
@@ -201,12 +208,15 @@ func (s *Sandbox) MarkProviderRun(operation ProviderOperation) error {
 	}
 	current := s.providerOperation
 	if current.ExternalID != "" {
-		if operation.ExternalID != current.ExternalID || !validOperationAdvance(current.Status, operation.Status) {
+		if operation.ExternalID != current.ExternalID || !validOperationAdvance(current.Status, operation.Status) || (s.providerInstanceKey != "" && operation.InstanceKey != s.providerInstanceKey) {
 			return ErrInvalidProviderOperation
 		}
 	}
 
 	s.providerOperation = cloneProviderOperation(operation)
+	if operation.InstanceKey != "" {
+		s.providerInstanceKey = operation.InstanceKey
+	}
 	if operation.Handle.Valid() {
 		s.providerHandle = cloneProviderHandle(operation.Handle)
 	}

@@ -43,17 +43,22 @@ func (s *Store) migrate(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version bigint PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
 		return fmt.Errorf("create migration table: %w", err)
 	}
-	var applied bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = 1)`).Scan(&applied)
-	if err != nil {
-		return fmt.Errorf("read migration version: %w", err)
-	}
-	if !applied {
-		if _, err := tx.Exec(ctx, migrations.Initial); err != nil {
-			return fmt.Errorf("apply migration 1: %w", err)
+	for _, migration := range []struct {
+		version int64
+		sql     string
+	}{{1, migrations.Initial}, {2, migrations.ProviderInstanceKey}} {
+		var applied bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)`, migration.version).Scan(&applied); err != nil {
+			return fmt.Errorf("read migration version %d: %w", migration.version, err)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES (1)`); err != nil {
-			return fmt.Errorf("record migration 1: %w", err)
+		if applied {
+			continue
+		}
+		if _, err := tx.Exec(ctx, migration.sql); err != nil {
+			return fmt.Errorf("apply migration %d: %w", migration.version, err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, migration.version); err != nil {
+			return fmt.Errorf("record migration %d: %w", migration.version, err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
