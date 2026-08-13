@@ -45,3 +45,21 @@ func TestLocalStoreRejectsOversizeAndCorruption(t *testing.T) {
 	_, err = store.Open(context.Background(), desc)
 	require.ErrorContains(t, err, "integrity")
 }
+
+func TestLocalStoreOpenValidatesAndReturnsSameFileDescriptor(t *testing.T) {
+	root := t.TempDir()
+	store := NewLocalStore(root)
+	desc, err := store.Put(context.Background(), bytes.NewReader([]byte("bundle")))
+	require.NoError(t, err)
+	original := openArtifactFile
+	t.Cleanup(func() { openArtifactFile = original })
+	calls := 0
+	openArtifactFile = func(name string) (*os.File, error) { calls++; return os.Open(name) }
+	r, err := store.Open(context.Background(), desc)
+	require.NoError(t, err)
+	defer r.Close()
+	require.Equal(t, 1, calls)
+	got, err := io.ReadAll(r)
+	require.NoError(t, err)
+	require.Equal(t, []byte("bundle"), got)
+}

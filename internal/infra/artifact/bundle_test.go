@@ -116,6 +116,23 @@ func TestExtractBundleRejectsLimits(t *testing.T) {
 	require.ErrorContains(t, ExtractBundle(bytes.NewReader(buf.Bytes()), filepath.Join(t.TempDir(), "out")), "size")
 }
 
+func TestExtractBundleSyncsFileAndDirectories(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	require.NoError(t, os.Mkdir(src, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(src, "file"), []byte("x"), 0644))
+	raw, _, err := BuildBundle(src)
+	require.NoError(t, err)
+	original := syncArtifactPath
+	t.Cleanup(func() { syncArtifactPath = original })
+	var synced []string
+	syncArtifactPath = func(name string) error { synced = append(synced, name); return nil }
+	dest := filepath.Join(root, "out")
+	require.NoError(t, ExtractBundle(bytes.NewReader(raw), dest))
+	require.GreaterOrEqual(t, len(synced), 2)
+	require.Equal(t, filepath.Dir(dest), synced[len(synced)-1])
+}
+
 type zeroReader struct{}
 
 func (zeroReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }

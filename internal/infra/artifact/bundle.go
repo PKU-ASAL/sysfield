@@ -26,6 +26,15 @@ const (
 	maxBundleSize int64 = 256 << 20
 )
 
+var syncArtifactPath = func(name string) error {
+	f, err := os.Open(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
+}
+
 func BuildBundle(root string) ([]byte, core.BundleDescriptor, error) {
 	info, err := os.Stat(root)
 	if err != nil || !info.IsDir() {
@@ -209,6 +218,7 @@ func ExtractBundle(reader io.Reader, destination string) error {
 			return err
 		}
 		written, copyErr := io.CopyN(f, tr, h.Size)
+		syncErr := f.Sync()
 		closeErr := f.Close()
 		if copyErr != nil {
 			return copyErr
@@ -216,14 +226,46 @@ func ExtractBundle(reader io.Reader, destination string) error {
 		if written != h.Size {
 			return fmt.Errorf("short bundle entry")
 		}
+		if syncErr != nil {
+			return syncErr
+		}
 		if closeErr != nil {
 			return closeErr
 		}
 	}
+	if err := syncDirectoryTree(temp); err != nil {
+		return err
+	}
 	if err := os.Rename(temp, destination); err != nil {
 		return err
 	}
+	if err := syncArtifactPath(parent); err != nil {
+		return err
+	}
 	complete = true
+	return nil
+}
+
+func syncDirectoryTree(root string) error {
+	var dirs []string
+	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			dirs = append(dirs, name)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+	for _, dir := range dirs {
+		if err := syncArtifactPath(dir); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

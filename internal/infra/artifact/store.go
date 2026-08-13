@@ -25,6 +25,7 @@ const maxArchiveSize int64 = 128 << 20
 func NewLocalStore(root string) *LocalStore { return &LocalStore{root: root} }
 
 var digestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var openArtifactFile = os.Open
 
 func (s *LocalStore) Put(ctx context.Context, r io.Reader) (Descriptor, error) {
 	if err := os.MkdirAll(s.root, 0700); err != nil {
@@ -95,24 +96,26 @@ func (s *LocalStore) Open(ctx context.Context, d Descriptor) (io.ReadCloser, err
 		return nil, fmt.Errorf("invalid bundle reference")
 	}
 	path := filepath.Join(s.root, d.Digest+".tar.gz")
-	info, err := os.Stat(path)
+	f, err := openArtifactFile(path)
 	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
 		return nil, err
 	}
 	if info.Size() != d.Size || info.Size() > maxArchiveSize {
+		f.Close()
 		return nil, fmt.Errorf("bundle integrity mismatch")
 	}
-	verify, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	actual, err := hashReader(&contextReader{ctx: ctx, r: verify}, maxArchiveSize)
-	verify.Close()
+	actual, err := hashReader(&contextReader{ctx: ctx, r: f}, maxArchiveSize)
 	if err != nil || actual != d.Digest {
+		f.Close()
 		return nil, fmt.Errorf("bundle integrity mismatch")
 	}
-	f, err := os.Open(path)
-	if err != nil {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		f.Close()
 		return nil, err
 	}
 	return f, nil
