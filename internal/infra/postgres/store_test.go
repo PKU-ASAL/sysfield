@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +54,30 @@ func TestBundleRevisionRoundTrip(t *testing.T) {
 	got, err := store.GetRevision(context.Background(), revision.ID)
 	require.NoError(t, err)
 	require.Equal(t, bundle, *got.Bundle)
+}
+
+func TestGeneratedValueEnsureAndRetireRoundTrip(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("values", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	box, err := core.NewSandbox("box-values", revision.ID, "sysbox")
+	require.NoError(t, err)
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{box}))
+	candidate := core.GeneratedValueInstance{ID: "value-a", SandboxID: box.ID(), Generation: 1, DefinitionKey: "proof", Purpose: "canary", SecretRef: "ref-a", Digest: strings.Repeat("a", 64), State: core.GeneratedValueActive, CreatedAt: time.Now().UTC()}
+	first, created, err := store.EnsureGeneratedValue(context.Background(), candidate)
+	require.NoError(t, err)
+	require.True(t, created)
+	other := candidate
+	other.ID = "value-b"
+	other.SecretRef = "ref-b"
+	winner, created, err := store.EnsureGeneratedValue(context.Background(), other)
+	require.NoError(t, err)
+	require.False(t, created)
+	require.Equal(t, first.ID, winner.ID)
+	retired, err := store.RetireGeneratedValue(context.Background(), first.ID)
+	require.NoError(t, err)
+	require.Equal(t, core.GeneratedValueRetired, retired.State)
 }
 
 func TestCreateSandboxesIsAtomicAndListsByID(t *testing.T) {

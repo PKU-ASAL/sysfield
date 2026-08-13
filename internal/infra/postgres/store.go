@@ -62,6 +62,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{4, migrations.JobIntentClaimToken, "ed44c875c119aaea3e1a061afae4a3cfacc6ca5b80c876288ec9bab24f87cbcb"},
 		{5, migrations.JobIntentFailure, "e4b6e57cea9a7c00f9b844d069d522b19b71e5b87fcf5c0b83a4cd9e294fb63b"},
 		{6, migrations.ScenarioBundles, "5baf7ff3813008109398bc830a2fed84d5b0f80b78a709613fbe1d486c474b49"},
+		{7, migrations.Initializations, "9cba5faad9fe419b376498aff77c353348cee5b23f95ce60968e7006f000d40d"},
 	} {
 		checksumBytes := sha256.Sum256([]byte(migration.sql))
 		checksum := hex.EncodeToString(checksumBytes[:])
@@ -169,7 +170,7 @@ func (s *Store) MarkJobIntentDispatched(ctx context.Context, key, claimToken str
 }
 
 func (s *Store) ResetForTest(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, `TRUNCATE job_intents, domain_events, provider_operations, sandboxes, scenario_revisions CASCADE`)
+	_, err := s.pool.Exec(ctx, `TRUNCATE generated_value_instances, initializations, job_intents, domain_events, provider_operations, sandboxes, scenario_revisions CASCADE`)
 	return err
 }
 

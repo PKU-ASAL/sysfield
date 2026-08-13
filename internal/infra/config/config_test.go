@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"encoding/base64"
 	"testing"
 	"time"
 
@@ -10,6 +12,8 @@ import (
 func TestLoadDefaults(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
+	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	cfg, err := Load("")
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.1:9880", cfg.ListenAddress)
@@ -29,6 +33,8 @@ func TestAPIModeDoesNotRequireSysbox(t *testing.T) {
 func TestLoadValidatesRequiredAndUnsafeValues(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
+	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	_, err := Load("")
 	require.ErrorContains(t, err, "CYBERFIELD_DATABASE_URL")
 
@@ -50,6 +56,23 @@ func TestModeOverridePrecedesModeSpecificValidation(t *testing.T) {
 	cfg, err := Load("api")
 	require.NoError(t, err)
 	require.Equal(t, "api", cfg.Mode)
+	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	_, err = Load("worker")
 	require.ErrorContains(t, err, "CYBERFIELD_SYSBOX_URL")
+}
+
+func TestWorkerRequiresSecretConfigurationButAPIDoesNot(t *testing.T) {
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
+	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", "")
+	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", "")
+	_, err := Load("api")
+	require.NoError(t, err)
+	_, err = Load("worker")
+	require.ErrorContains(t, err, "SECRET_DIRECTORY")
+	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", "bad")
+	_, err = Load("worker")
+	require.ErrorContains(t, err, "SECRET_MASTER_KEY")
 }

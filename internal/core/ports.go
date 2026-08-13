@@ -74,3 +74,13 @@ type JobIntentStore interface {
 	MarkJobIntentDispatched(context.Context, string, string) error
 	MarkJobIntentFailed(context.Context, string, string, string) error
 }
+
+type SecretStore interface {
+	Put(context.Context, string, []byte) (string, error)
+	Get(context.Context, string, string) ([]byte, error)
+	Delete(context.Context, string) error
+}
+type GeneratedValueRepository interface {
+	EnsureGeneratedValue(context.Context, GeneratedValueInstance) (GeneratedValueInstance, bool, error)
+	RetireGeneratedValue(context.Context, string) (GeneratedValueInstance, error)
+}

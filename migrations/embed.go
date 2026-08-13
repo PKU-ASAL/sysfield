@@ -31,3 +31,8 @@ var JobIntentFailure string
 //
 //go:embed 006_scenario_bundles.sql
 var ScenarioBundles string
+
+// Initializations stores generation-scoped initialization metadata and value references.
+//
+//go:embed 007_initializations.sql
+var Initializations string

@@ -5,7 +5,42 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"time"
 )
+
+type GeneratedValueState string
+
+const (
+	GeneratedValueActive  GeneratedValueState = "active"
+	GeneratedValueRetired GeneratedValueState = "retired"
+)
+
+type GeneratedValueInstance struct {
+	ID            string
+	SandboxID     string
+	Generation    int64
+	DefinitionKey string
+	Purpose       string
+	SecretRef     string
+	Digest        string
+	State         GeneratedValueState
+	CreatedAt     time.Time
+	RetiredAt     time.Time
+}
+
+func (v GeneratedValueInstance) TupleKey() string {
+	return fmt.Sprintf("%s/%d/%s", v.SandboxID, v.Generation, v.DefinitionKey)
+}
+
+type Initialization struct {
+	ID         string
+	SandboxID  string
+	Generation int64
+	RevisionID string
+	State      string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
 
 type InitializationManifest struct {
 	Version        int                        `yaml:"version"`
