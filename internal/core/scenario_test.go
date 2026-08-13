@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -59,4 +60,27 @@ func TestNewScenarioRevisionRejectsMissingFields(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestRehydrateScenarioRevisionPreservesPersistedData(t *testing.T) {
+	createdAt := time.Date(2026, time.August, 13, 9, 30, 0, 0, time.UTC)
+	content := []byte("persisted topology")
+	digestBytes := sha256.Sum256(content)
+	digest := hex.EncodeToString(digestBytes[:])
+	revision, err := RehydrateScenarioRevision(ScenarioRevisionSnapshot{
+		ID: "campus-easy-" + digest[:12], ScenarioID: "campus-easy", Provider: "sysbox",
+		Source: "topology.hcl", Digest: digest, Content: content, CreatedAt: createdAt,
+	})
+	require.NoError(t, err)
+	content[0] = 'X'
+	require.Equal(t, createdAt, revision.CreatedAt)
+	require.Equal(t, []byte("persisted topology"), revision.Content())
+}
+
+func TestRehydrateScenarioRevisionRejectsDigestMismatch(t *testing.T) {
+	_, err := RehydrateScenarioRevision(ScenarioRevisionSnapshot{
+		ID: "campus-easy-0123456789ab", ScenarioID: "campus-easy", Provider: "sysbox",
+		Source: "topology.hcl", Digest: "0123456789abcdef", Content: []byte("persisted topology"), CreatedAt: time.Now().UTC(),
+	})
+	require.ErrorIs(t, err, ErrInvalidScenarioRevision)
 }

@@ -1,0 +1,197 @@
+package postgres
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/pku-asal/cyberfield/internal/core"
+)
+
+type operationJSON struct {
+	ExternalID string               `json:"external_id"`
+	Status     core.OperationStatus `json:"status"`
+	Handle     json.RawMessage      `json:"handle,omitempty"`
+	Error      string               `json:"error,omitempty"`
+}
+
+func (s *Store) CreateSandboxes(ctx context.Context, sandboxes []core.Sandbox) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin create sandboxes: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	for _, box := range sandboxes {
+		if err := insertSandbox(ctx, tx, box); err != nil {
+			return fmt.Errorf("create sandbox %q: %w", box.ID(), mapError(err))
+		}
+		payload, err := json.Marshal(map[string]any{"revision_id": box.RevisionID(), "generation": box.Generation()})
+		if err != nil {
+			return fmt.Errorf("marshal sandbox event: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO domain_events (id, event_type, aggregate_id, aggregate_type, occurred_at, payload) VALUES ($1,$2,$3,$4,$5,$6)`, randomID(), core.EventSandboxProvisionRequested, box.ID(), "sandbox", box.CreatedAt().UTC(), payload); err != nil {
+			return fmt.Errorf("create sandbox event: %w", mapError(err))
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit create sandboxes: %w", mapError(err))
+	}
+	return nil
+}
+
+func insertSandbox(ctx context.Context, tx pgx.Tx, box core.Sandbox) error {
+	snapshot := box.Snapshot()
+	handle, operation, err := encodeProviderData(snapshot)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO sandboxes
+		(id, revision_id, provider, generation, state, provider_handle, provider_operation, quarantine_reason, version, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		snapshot.ID, snapshot.RevisionID, snapshot.Provider, snapshot.Generation, snapshot.State,
+		handle, operation, snapshot.QuarantineReason, snapshot.Version, snapshot.CreatedAt.UTC(), snapshot.UpdatedAt.UTC())
+	if err != nil {
+		return err
+	}
+	return upsertProviderOperation(ctx, tx, snapshot, operation)
+}
+
+func (s *Store) GetSandbox(ctx context.Context, id string) (core.Sandbox, error) {
+	return scanSandbox(s.pool.QueryRow(ctx, sandboxSelect+` WHERE id = $1`, id))
+}
+
+func (s *Store) ListSandboxes(ctx context.Context) ([]core.Sandbox, error) {
+	rows, err := s.pool.Query(ctx, sandboxSelect+` ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("list sandboxes: %w", err)
+	}
+	defer rows.Close()
+	result := make([]core.Sandbox, 0)
+	for rows.Next() {
+		box, err := scanSandbox(rows)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, box)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list sandboxes: %w", err)
+	}
+	return result, nil
+}
+
+func (s *Store) UpdateSandbox(ctx context.Context, box core.Sandbox, expectedVersion int64) error {
+	snapshot := box.Snapshot()
+	if snapshot.Version != expectedVersion+1 {
+		return core.ErrConflict
+	}
+	handle, operation, err := encodeProviderData(snapshot)
+	if err != nil {
+		return err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin update sandbox: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE sandboxes SET state=$1, provider_handle=$2, provider_operation=$3,
+		quarantine_reason=$4, version=$5, updated_at=$6
+		WHERE id=$7 AND version=$8`, snapshot.State, handle, operation,
+		snapshot.QuarantineReason, snapshot.Version, snapshot.UpdatedAt.UTC(), snapshot.ID, expectedVersion)
+	if err != nil {
+		return fmt.Errorf("update sandbox: %w", mapError(err))
+	}
+	if tag.RowsAffected() == 0 {
+		return core.ErrConflict
+	}
+	if err := upsertProviderOperation(ctx, tx, snapshot, operation); err != nil {
+		return fmt.Errorf("update provider operation: %w", mapError(err))
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit update sandbox: %w", mapError(err))
+	}
+	return nil
+}
+
+const sandboxSelect = `SELECT id, revision_id, provider, generation, state, provider_handle, provider_operation,
+	quarantine_reason, version, created_at, updated_at FROM sandboxes`
+
+type rowScanner interface{ Scan(...any) error }
+
+func scanSandbox(row rowScanner) (core.Sandbox, error) {
+	var snapshot core.SandboxSnapshot
+	var handleRaw, operationRaw []byte
+	if err := row.Scan(&snapshot.ID, &snapshot.RevisionID, &snapshot.Provider, &snapshot.Generation,
+		&snapshot.State, &handleRaw, &operationRaw, &snapshot.QuarantineReason, &snapshot.Version,
+		&snapshot.CreatedAt, &snapshot.UpdatedAt); err != nil {
+		return core.Sandbox{}, fmt.Errorf("scan sandbox: %w", mapError(err))
+	}
+	snapshot.CreatedAt = snapshot.CreatedAt.UTC()
+	snapshot.UpdatedAt = snapshot.UpdatedAt.UTC()
+	if len(handleRaw) > 0 {
+		handle, err := core.NewProviderHandle(append(json.RawMessage(nil), handleRaw...))
+		if err != nil {
+			return core.Sandbox{}, fmt.Errorf("decode provider handle: %w", err)
+		}
+		snapshot.ProviderHandle = handle
+	}
+	if len(operationRaw) > 0 {
+		var stored operationJSON
+		if err := json.Unmarshal(operationRaw, &stored); err != nil {
+			return core.Sandbox{}, fmt.Errorf("decode provider operation: %w", err)
+		}
+		var handle core.ProviderHandle
+		if len(stored.Handle) > 0 {
+			var err error
+			handle, err = core.NewProviderHandle(append(json.RawMessage(nil), stored.Handle...))
+			if err != nil {
+				return core.Sandbox{}, fmt.Errorf("decode operation handle: %w", err)
+			}
+		}
+		snapshot.ProviderOperation = core.ProviderOperation{ExternalID: stored.ExternalID, Status: stored.Status, Handle: handle, Error: stored.Error}
+	}
+	box, err := core.RehydrateSandbox(snapshot)
+	if err != nil {
+		return core.Sandbox{}, fmt.Errorf("rehydrate sandbox: %w", err)
+	}
+	return box, nil
+}
+
+func encodeProviderData(snapshot core.SandboxSnapshot) ([]byte, []byte, error) {
+	var handle []byte
+	if snapshot.ProviderHandle.Valid() {
+		handle = append([]byte(nil), snapshot.ProviderHandle.RawMessage()...)
+	}
+	var operation []byte
+	if snapshot.ProviderOperation.ExternalID != "" {
+		encoded, err := json.Marshal(operationJSON{ExternalID: snapshot.ProviderOperation.ExternalID, Status: snapshot.ProviderOperation.Status, Handle: snapshot.ProviderOperation.Handle.RawMessage(), Error: snapshot.ProviderOperation.Error})
+		if err != nil {
+			return nil, nil, fmt.Errorf("encode provider operation: %w", err)
+		}
+		operation = encoded
+	}
+	return handle, operation, nil
+}
+
+func upsertProviderOperation(ctx context.Context, tx pgx.Tx, snapshot core.SandboxSnapshot, payload []byte) error {
+	operation := snapshot.ProviderOperation
+	if operation.ExternalID == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO provider_operations (sandbox_id, external_id, status, payload, updated_at)
+		VALUES ($1,$2,$3,$4,$5)
+		ON CONFLICT (sandbox_id, external_id) DO UPDATE SET status=EXCLUDED.status, payload=EXCLUDED.payload, updated_at=EXCLUDED.updated_at`,
+		snapshot.ID, operation.ExternalID, operation.Status, payload, snapshot.UpdatedAt.UTC())
+	return err
+}
+
+func randomID() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		panic("crypto/rand unavailable: " + err.Error())
+	}
+	return hex.EncodeToString(raw[:])
+}
