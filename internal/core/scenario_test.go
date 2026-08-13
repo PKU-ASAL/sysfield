@@ -31,8 +31,12 @@ func TestNewScenarioRevisionCopiesContent(t *testing.T) {
 
 	content[0] = 'X'
 
-	require.NotEqual(t, content, revision.Content)
-	require.Equal(t, []byte("resource \"sysbox_network\" \"lab\" {}"), revision.Content)
+	require.NotEqual(t, content, revision.Content())
+	require.Equal(t, []byte("resource \"sysbox_network\" \"lab\" {}"), revision.Content())
+
+	returned := revision.Content()
+	returned[0] = 'Y'
+	require.Equal(t, []byte("resource \"sysbox_network\" \"lab\" {}"), revision.Content())
 }
 
 func TestNewScenarioRevisionRejectsMissingFields(t *testing.T) {

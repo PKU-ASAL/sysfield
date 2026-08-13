@@ -19,5 +19,13 @@ type DomainEvent struct {
 	AggregateID   string
 	AggregateType string
 	OccurredAt    time.Time
-	Payload       json.RawMessage
+	payload       json.RawMessage
+}
+
+func NewDomainEvent(id string, eventType EventType, aggregateID, aggregateType string, occurredAt time.Time, payload json.RawMessage) DomainEvent {
+	return DomainEvent{ID: id, Type: eventType, AggregateID: aggregateID, AggregateType: aggregateType, OccurredAt: occurredAt, payload: append(json.RawMessage(nil), payload...)}
+}
+
+func (e DomainEvent) Payload() json.RawMessage {
+	return append(json.RawMessage(nil), e.payload...)
 }

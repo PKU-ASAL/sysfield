@@ -15,7 +15,7 @@ type ScenarioRevision struct {
 	Provider   string
 	Source     string
 	Digest     string
-	Content    []byte
+	content    []byte
 	CreatedAt  time.Time
 }
 
@@ -33,7 +33,11 @@ func NewScenarioRevision(scenarioID, provider, source string, content []byte) (S
 		Provider:   provider,
 		Source:     source,
 		Digest:     digest,
-		Content:    append([]byte(nil), content...),
+		content:    append([]byte(nil), content...),
 		CreatedAt:  time.Now().UTC(),
 	}, nil
+}
+
+func (r ScenarioRevision) Content() []byte {
+	return append([]byte(nil), r.content...)
 }
