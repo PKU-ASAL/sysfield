@@ -26,6 +26,7 @@ paths:
         - $ref: "#/components/parameters/ScenarioID"
       requestBody:
         required: true
+        description: Request body is limited to 2097152 bytes (2 MiB).
         content:
           application/json:
             schema:
@@ -41,6 +42,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "409":
           $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/RequestTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /v1/scenario-revisions/{revision}/prepare:
     post:
       operationId: prepareScenarioRevision
@@ -48,6 +53,7 @@ paths:
         - $ref: "#/components/parameters/RevisionID"
       requestBody:
         required: true
+        description: Request body is limited to 2097152 bytes (2 MiB).
         content:
           application/json:
             schema:
@@ -71,6 +77,10 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/RequestTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /v1/sandboxes:
     get:
       operationId: listSandboxes
@@ -87,6 +97,8 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/Sandbox"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /v1/sandboxes/{sandbox}:
     get:
       operationId: getSandbox
@@ -101,6 +113,8 @@ paths:
                 $ref: "#/components/schemas/Sandbox"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   parameters:
     ScenarioID:
@@ -134,6 +148,24 @@ components:
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
+    RequestTooLarge:
+      description: Request body exceeds the 2097152-byte (2 MiB) limit.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example:
+            code: request_too_large
+            message: request body exceeds 2 MiB
+            details: null
+    InternalError:
+      description: An unexpected server error occurred.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+          example:
+            code: internal_error
+            message: internal server error
+            details: null
   schemas:
     PublishScenarioRequest:
       type: object
@@ -142,7 +174,7 @@ components:
       properties:
         provider: {type: string, minLength: 1}
         source: {type: string, minLength: 1}
-        content: {type: string, minLength: 1, maxLength: 2097152}
+        content: {type: string, minLength: 1}
     ScenarioRevision:
       type: object
       additionalProperties: false

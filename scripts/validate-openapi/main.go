@@ -25,6 +25,19 @@ type document struct {
 	} `yaml:"components"`
 }
 
+type responseRequirement struct {
+	path, method, status, ref string
+}
+
+var requiredResponses = []responseRequirement{
+	{"/v1/scenarios/{scenario}/revisions", "post", "413", "#/components/responses/RequestTooLarge"},
+	{"/v1/scenarios/{scenario}/revisions", "post", "500", "#/components/responses/InternalError"},
+	{"/v1/scenario-revisions/{revision}/prepare", "post", "413", "#/components/responses/RequestTooLarge"},
+	{"/v1/scenario-revisions/{revision}/prepare", "post", "500", "#/components/responses/InternalError"},
+	{"/v1/sandboxes", "get", "500", "#/components/responses/InternalError"},
+	{"/v1/sandboxes/{sandbox}", "get", "500", "#/components/responses/InternalError"},
+}
+
 func main() {
 	if len(os.Args) != 2 {
 		fmt.Fprintln(os.Stderr, "usage: validate-openapi <path>")
@@ -55,6 +68,24 @@ func validate(path string) error {
 		operation, ok := doc.Paths[required.path][required.method]
 		if !ok || operation == nil {
 			return fmt.Errorf("required operation %s %s is missing", required.method, required.path)
+		}
+	}
+	for _, required := range requiredResponses {
+		operation := doc.Paths[required.path][required.method].(map[string]any)
+		responses, ok := operation["responses"].(map[string]any)
+		if !ok {
+			return fmt.Errorf("responses for %s %s are missing", required.method, required.path)
+		}
+		response, ok := responses[required.status].(map[string]any)
+		if !ok || response["$ref"] != required.ref {
+			return fmt.Errorf("response %s for %s %s must reference %s", required.status, required.method, required.path, required.ref)
+		}
+	}
+	for _, required := range requiredOperations[1:3] {
+		operation := doc.Paths[required.path][required.method].(map[string]any)
+		body, ok := operation["requestBody"].(map[string]any)
+		if !ok || body["description"] != "Request body is limited to 2097152 bytes (2 MiB)." {
+			return fmt.Errorf("request body for %s %s must document the 2097152 bytes limit", required.method, required.path)
 		}
 	}
 	for _, schema := range []string{"Error", "Sandbox", "ScenarioRevision", "PrepareResponse"} {
