@@ -24,6 +24,8 @@
 
 ### Task 1: Durable Sysbox Guest Execution Contract
 
+Status: completed (`8e082cd`)
+
 **Files:**
 - Modify: `../sysbox/pkg/controlplane/model.go`
 - Modify: `../sysbox/pkg/api/api_store_interfaces.go`
@@ -111,6 +113,8 @@ git -C ../sysbox commit -m "feat: add durable guest execution API"
 
 ### Task 2: Agent Guest Execution And File Write
 
+Status: completed (`f135008`, hardened by `e54ce1c`)
+
 **Files:**
 - Modify: `../sysbox/pkg/controlplane/model.go`
 - Modify: `../sysbox/pkg/agentexec/agent.go`
@@ -167,6 +171,8 @@ git -C ../sysbox commit -m "feat: execute guest operations through agents"
 
 ### Task 3: CyberField Standalone Guest Execution Probe
 
+Status: completed (`036ef18`)
+
 **Files:**
 - Create: `tools/guestexec-probe/main.go`
 - Create: `tools/guestexec-probe/client.go`
@@ -212,6 +218,9 @@ git commit -m "feat: add Sysbox guest execution probe"
 ```
 
 ### Task 4: Contract, Docker E2E, And Documentation
+
+Status: completed. The Docker E2E is gated and skipped on this host because no
+live owning Sysbox Agent was available.
 
 **Files:**
 - Modify: `../sysbox/docs/reference/api.md`
@@ -267,4 +276,3 @@ git -C ../sysbox commit -m "test: verify guest operations end to end"
 git add tests/contract docs/investigations README.md docs/superpowers/plans/2026-08-13-sysbox-guest-execution-probe.md
 git commit -m "docs: record guest execution probe milestone"
 ```
-

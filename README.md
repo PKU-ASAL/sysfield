@@ -2,6 +2,12 @@
 
 CyberField is a lightweight sandbox control plane. This first milestone publishes an immutable Sysbox scenario and durably provisions independent sandbox instances through PostgreSQL and River.
 
+The Sysbox guest-operation boundary is also proven: a standalone diagnostic
+client can execute commands and install files by topology and logical node over
+the public Sysbox API. This is infrastructure for the upcoming initializer; it
+does not yet make dynamic Flag injection a CyberField product feature. See
+`docs/investigations/sysbox-guest-execution.md`.
+
 ## Local startup
 
 ```bash
@@ -29,4 +35,8 @@ Use `--api http://host:9880` when the API is not local. Each prepared instance r
 
 ## Scope
 
-This milestone covers scenario publication, durable provisioning, health gating, API queries, and an API-only CLI. It does not yet implement leases, ingress/egress policy, reset, observations, competitions, agent runners, Kubernetes, or a web UI.
+Completed milestones cover scenario publication, durable provisioning, health
+gating, API queries, an API-only CLI, and the standalone Sysbox guest-execution
+probe. Initialization/Ansible, dynamic Flags, leases, ingress/egress policy,
+reset, observations, competitions, agent runners, Kubernetes, and a web UI are
+not yet implemented.
