@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
@@ -43,8 +45,8 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	service := workflow.NewService(store, store)
 	handler := cfapi.NewServer(cfapi.Dependencies{Application: service, Sandboxes: store})
 
-	revisionID := publish(t, handler)
-	prepare(t, handler, revisionID)
+	revisionID := publishFixture(t, handler)
+	sandboxIDs := prepare(t, handler, revisionID)
 	client := startWorkers(t, ctx, dsn, store, workflow.NewProvisioner(store, store, provider).WithRetryAfter(5*time.Millisecond))
 	require.Eventually(t, func() bool {
 		boxes, listErr := store.ListSandboxes(ctx)
@@ -56,12 +58,19 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 
 	fake.mu.Lock()
 	require.Len(t, fake.hcl, 2)
-	var combined string
-	for _, hcl := range fake.hcl {
-		combined += hcl
+	for name, hcl := range fake.hcl {
+		require.Contains(t, hcl, `substrate "docker"`)
+		require.Contains(t, hcl, `source       = "alpine:3.22"`)
+		require.NotContains(t, hcl, "${CYBERFIELD_")
+		if strings.HasSuffix(name, "-001-g1") {
+			require.Contains(t, hcl, "10.200.1.0/24")
+			require.Contains(t, hcl, "10.200.1.10/24")
+		}
+		if strings.HasSuffix(name, "-002-g1") {
+			require.Contains(t, hcl, "10.200.2.0/24")
+			require.Contains(t, hcl, "10.200.2.10/24")
+		}
 	}
-	require.Contains(t, combined, "10.200.1.0/24")
-	require.Contains(t, combined, "10.200.2.0/24")
 	require.Len(t, fake.applies, 2)
 	for _, count := range fake.applies {
 		require.Equal(t, 1, count)
@@ -73,16 +82,35 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	restarted.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/sandboxes", nil))
 	require.Equal(t, http.StatusOK, recorder.Code)
+	var listed struct {
+		Sandboxes []struct {
+			ID    string            `json:"id"`
+			State core.SandboxState `json:"state"`
+		} `json:"sandboxes"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &listed))
+	require.Len(t, listed.Sandboxes, 2)
+	require.ElementsMatch(t, sandboxIDs, []string{listed.Sandboxes[0].ID, listed.Sandboxes[1].ID})
+	for _, box := range listed.Sandboxes {
+		require.Equal(t, core.SandboxReady, box.State)
+	}
 	fake.mu.Lock()
 	require.Len(t, fake.applies, 2)
 	fake.mu.Unlock()
 }
 
-func publish(t *testing.T, handler http.Handler) string {
+func publishFixture(t *testing.T, handler http.Handler) string {
 	t.Helper()
-	body, err := json.Marshal(map[string]string{"provider": "sysbox", "source": "topology.hcl", "content": `cidr = "${CYBERFIELD_INSTANCE_CIDR}"`})
+	directory := filepath.Join("..", "..", "scenarios", "campus-easy")
+	manifestBytes, err := os.ReadFile(filepath.Join(directory, "scenario.yaml"))
 	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/v1/scenarios/campus/revisions", strings.NewReader(string(body)))
+	var manifest struct{ Name, Provider, Source string }
+	require.NoError(t, yaml.Unmarshal(manifestBytes, &manifest))
+	content, err := os.ReadFile(filepath.Join(directory, manifest.Source))
+	require.NoError(t, err)
+	body, err := json.Marshal(map[string]string{"provider": manifest.Provider, "source": manifest.Source, "content": string(content)})
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "/v1/scenarios/"+manifest.Name+"/revisions", strings.NewReader(string(body)))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -93,13 +121,18 @@ func publish(t *testing.T, handler http.Handler) string {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
 	return response.ID
 }
-func prepare(t *testing.T, handler http.Handler, revision string) {
+func prepare(t *testing.T, handler http.Handler, revision string) []string {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/"+revision+"/prepare", strings.NewReader(`{"instances":2}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	var response struct {
+		IDs []string `json:"sandbox_ids"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	return response.IDs
 }
 
 func startWorkers(t *testing.T, ctx context.Context, dsn string, store *postgres.Store, provisioner *workflow.Provisioner) *river.Client[pgx.Tx] {

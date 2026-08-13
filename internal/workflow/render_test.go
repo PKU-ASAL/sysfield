@@ -29,3 +29,9 @@ func TestRenderInstanceRevisionRejectsUnsafeTemplatesAndOrdinals(t *testing.T) {
 	_, err = RenderInstanceRevision(valid, "campus-255")
 	require.ErrorContains(t, err, "ordinal")
 }
+
+func TestValidateInstanceTemplateRejectsUnknownCyberFieldToken(t *testing.T) {
+	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR} ${CYBERFIELD_UNKNOWN}`))
+	require.NoError(t, err)
+	require.ErrorContains(t, ValidateInstanceTemplate(revision), "unsupported")
+}

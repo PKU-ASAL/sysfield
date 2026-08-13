@@ -106,6 +106,15 @@ func TestPrepareScenarioReturnsAccepted(t *testing.T) {
 	require.JSONEq(t, `{"sandbox_ids":["campus-easy-abc-001","campus-easy-abc-002"]}`, recorder.Body.String())
 }
 
+func TestPrepareScenarioRejectsInstanceCountAboveCIDRCapacity(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/rev-a/prepare", strings.NewReader(`{"instances":255}`))
+	req.Header.Set("Content-Type", "application/json")
+	newServer(applicationStub{}, queryStub{}).ServeHTTP(recorder, req)
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+	require.Contains(t, recorder.Body.String(), "between 1 and 254")
+}
+
 func TestListAndGetSandboxes(t *testing.T) {
 	a, err := core.NewSandbox("box-a", "rev-a", "sysbox")
 	require.NoError(t, err)

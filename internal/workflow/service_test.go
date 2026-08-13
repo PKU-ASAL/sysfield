@@ -45,6 +45,17 @@ func TestPrepareScenarioRejectsInvalidCount(t *testing.T) {
 	}
 }
 
+func TestPrepareScenarioRejectsUnknownTemplateBeforePersistence(t *testing.T) {
+	store := newMemoryStore()
+	service := NewService(store, store)
+	revision, err := service.PublishScenario(context.Background(), "campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR} ${CYBERFIELD_UNKNOWN}`))
+	require.NoError(t, err)
+	_, err = service.PrepareScenario(context.Background(), revision.ID, 2)
+	require.ErrorContains(t, err, "unsupported")
+	require.Empty(t, store.sandboxes)
+	require.Zero(t, store.prepareCalls)
+}
+
 type memoryStore struct {
 	revisions    map[string]core.ScenarioRevision
 	sandboxes    map[string]core.Sandbox

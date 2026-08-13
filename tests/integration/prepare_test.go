@@ -61,3 +61,25 @@ func TestPrepareScenarioConcurrentCallsConverge(t *testing.T) {
 		require.Equal(t, 1, count)
 	}
 }
+
+func TestPrepareRejectsUnknownPlaceholderWithoutPersistingWork(t *testing.T) {
+	dsn := os.Getenv("CYBERFIELD_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("CYBERFIELD_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	store, err := postgres.Open(ctx, testdb.IsolatedDSN(t, dsn))
+	require.NoError(t, err)
+	t.Cleanup(store.Close)
+	revision, err := core.NewScenarioRevision("invalid-campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR} ${CYBERFIELD_UNKNOWN}`))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, revision))
+	_, err = workflow.NewService(store, store).PrepareScenario(ctx, revision.ID, 2)
+	require.ErrorContains(t, err, "unsupported")
+	boxes, err := store.ListSandboxes(ctx)
+	require.NoError(t, err)
+	require.Empty(t, boxes)
+	jobs, err := store.CountJobIntentsForTest(ctx)
+	require.NoError(t, err)
+	require.Zero(t, jobs)
+}

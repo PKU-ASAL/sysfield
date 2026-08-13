@@ -13,6 +13,7 @@ const instanceCIDRPlaceholder = "${CYBERFIELD_INSTANCE_CIDR}"
 const instanceIPPlaceholder = "${CYBERFIELD_INSTANCE_IP}"
 
 var sandboxOrdinal = regexp.MustCompile(`-(\d{3})$`)
+var cyberFieldToken = regexp.MustCompile(`\$\{CYBERFIELD_[A-Za-z0-9_]+\}`)
 
 func RenderInstanceRevision(revision core.ScenarioRevision, sandboxID string) (core.ScenarioRevision, error) {
 	content := string(revision.Content())
@@ -36,8 +37,14 @@ func RenderInstanceRevision(revision core.ScenarioRevision, sandboxID string) (c
 }
 
 func ValidateInstanceTemplate(revision core.ScenarioRevision) error {
-	if !strings.Contains(string(revision.Content()), instanceCIDRPlaceholder) {
+	content := string(revision.Content())
+	if !strings.Contains(content, instanceCIDRPlaceholder) {
 		return fmt.Errorf("topology is missing %s placeholder", instanceCIDRPlaceholder)
+	}
+	for _, token := range cyberFieldToken.FindAllString(content, -1) {
+		if token != instanceCIDRPlaceholder && token != instanceIPPlaceholder {
+			return fmt.Errorf("topology contains unsupported CyberField placeholder %s", token)
+		}
 	}
 	return nil
 }
