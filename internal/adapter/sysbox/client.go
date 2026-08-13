@@ -85,7 +85,11 @@ func (c *Client) request(ctx context.Context, method, path string, input, output
 		return fmt.Errorf("%w: response exceeds %d bytes", ErrProtocol, maxResponseBytes)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return statusError(resp.StatusCode, data)
+		statusErr := statusError(resp.StatusCode, data)
+		if mutation && (resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500) {
+			return fmt.Errorf("%w: %w", errAmbiguous, statusErr)
+		}
+		return statusErr
 	}
 	if output == nil {
 		return nil

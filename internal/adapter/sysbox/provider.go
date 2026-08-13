@@ -103,8 +103,13 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation core.Provider
 			if applied.RunID == "" || !safeSegment.MatchString(applied.RunID) {
 				return operation, fmt.Errorf("%w: invalid run id", ErrProtocol)
 			}
+			if h.AgentID != "" && applied.AgentID != h.AgentID {
+				return operation, fmt.Errorf("%w: apply response agent mismatch", ErrProtocol)
+			}
+			if h.AgentID == "" {
+				h.AgentID = applied.AgentID
+			}
 			h.RunID, h.Phase = applied.RunID, "run"
-			operation.ExternalID = applied.RunID
 			operation.Status = core.OperationRunning
 			operation.Handle, _ = newHandle(h)
 			return operation, nil
@@ -144,8 +149,10 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation core.Provider
 			}
 			if len(matches) == 1 && matches[0].ID != "" && safeSegment.MatchString(matches[0].ID) {
 				h.RunID, h.Phase = matches[0].ID, "run"
+				if h.AgentID == "" {
+					h.AgentID = matches[0].AgentID
+				}
 				operation.Handle, _ = newHandle(h)
-				operation.ExternalID = h.RunID
 				return mapRun(operation, matches[0])
 			}
 			return operation, fmt.Errorf("%w: apply lookup found %d matching runs", core.ErrAmbiguousOperation, len(matches))
@@ -155,15 +162,18 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation core.Provider
 	default:
 		return operation, fmt.Errorf("%w: unknown phase %q", ErrProtocol, h.Phase)
 	}
-	if operation.ExternalID != h.RunID {
-		return operation, fmt.Errorf("%w: operation ID does not match handle", ErrPermanent)
-	}
 	var run runResponse
 	if err := p.client.request(ctx, http.MethodGet, "/v1/runs/"+h.RunID, nil, &run, false); err != nil {
 		return operation, err
 	}
 	if run.ID != h.RunID || run.Topology != h.Topology {
 		return operation, fmt.Errorf("%w: run identity does not match operation scope", ErrProtocol)
+	}
+	if h.PlanID != "" && run.PlanID != h.PlanID {
+		return operation, fmt.Errorf("%w: run plan identity mismatch", ErrProtocol)
+	}
+	if h.AgentID != "" && run.AgentID != h.AgentID {
+		return operation, fmt.Errorf("%w: run agent identity mismatch", ErrProtocol)
 	}
 	return mapRun(operation, run)
 }

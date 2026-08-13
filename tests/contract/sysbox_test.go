@@ -45,7 +45,7 @@ func TestSysboxProvisionContract(t *testing.T) {
 		case 4:
 			require.Equal(t, http.MethodGet, r.Method)
 			require.Equal(t, "/v1/runs/run-1", r.URL.Path)
-			_, _ = w.Write([]byte(`{"id":"run-1","topology":"cf-box-a-g1","status":"done"}`))
+			_, _ = w.Write([]byte(`{"id":"run-1","topology":"cf-box-a-g1","plan_id":"plan-1","agent_id":"host-a","status":"done"}`))
 		case 5:
 			require.Equal(t, http.MethodGet, r.Method)
 			require.Equal(t, "/v1/topologies/cf-box-a-g1/health", r.URL.Path)
@@ -68,7 +68,7 @@ func TestSysboxProvisionContract(t *testing.T) {
 	require.NoError(t, err)
 	op, err = provider.ObserveOperation(context.Background(), op)
 	require.NoError(t, err)
-	require.Equal(t, "run-1", op.ExternalID)
+	require.Equal(t, "provision:cf-box-a-g1", op.ExternalID)
 	op, err = provider.ObserveOperation(context.Background(), op)
 	require.NoError(t, err)
 	require.Equal(t, core.OperationSucceeded, op.Status)

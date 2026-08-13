@@ -70,8 +70,8 @@ func TestStatusClassification(t *testing.T) {
 	}{
 		{http.StatusUnprocessableEntity, ErrPermanent},
 		{http.StatusBadRequest, ErrPermanent},
-		{http.StatusServiceUnavailable, ErrTransient},
-		{http.StatusTooManyRequests, ErrTransient},
+		{http.StatusServiceUnavailable, core.ErrAmbiguousOperation},
+		{http.StatusTooManyRequests, core.ErrAmbiguousOperation},
 	} {
 		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -155,7 +155,7 @@ func TestObserveAmbiguousApplyFindsOneScopedRun(t *testing.T) {
 	require.NoError(t, err)
 	op, err := provider.ObserveOperation(context.Background(), core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle})
 	require.NoError(t, err)
-	require.Equal(t, "run-1", op.ExternalID)
+	require.Equal(t, "provision:cf-box-g1", op.ExternalID)
 	require.Equal(t, core.OperationRunning, op.Status)
 }
 
@@ -259,8 +259,143 @@ func TestApplyMalformedMutationResponseResolvesFromRunList(t *testing.T) {
 	require.ErrorIs(t, err, core.ErrAmbiguousOperation)
 	op, err = provider.ObserveOperation(context.Background(), op)
 	require.NoError(t, err)
-	require.Equal(t, "run-1", op.ExternalID)
+	require.Equal(t, "provision:cf-box-g1", op.ExternalID)
 	require.Equal(t, core.OperationRunning, op.Status)
+}
+
+func TestProviderOperationIdentityStaysStableAcrossSandboxLifecycle(t *testing.T) {
+	rev := testRevision(t, "same")
+	step := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		step++
+		switch step {
+		case 1:
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"name":"cf-box-g1"}`))
+		case 2:
+			w.WriteHeader(http.StatusCreated)
+			_, _ = fmt.Fprintf(w, `{"id":"plan-1","revision":%q,"fingerprint":{"config_sha256":%q}}`, rev.Digest[:12], rev.Digest)
+		case 3:
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"run_id":"run-1","agent_id":"host"}`))
+		case 4:
+			_, _ = w.Write([]byte(`{"id":"run-1","topology":"cf-box-g1","plan_id":"plan-1","agent_id":"host","status":"done"}`))
+		case 5:
+			_, _ = w.Write([]byte(`{"status":"healthy"}`))
+		}
+	}))
+	defer server.Close()
+	provider, _ := NewProvider(server.URL, server.Client(), "host")
+	box, err := core.NewSandbox("box", rev.ID, "sysbox")
+	require.NoError(t, err)
+	require.NoError(t, box.MarkProvisioning())
+	op, err := provider.Provision(context.Background(), core.ProvisionRequest{SandboxID: "box", Revision: rev, Generation: 1})
+	require.NoError(t, err)
+	require.NoError(t, box.MarkProviderRun(op))
+	for i := 0; i < 3; i++ {
+		op, err = provider.ObserveOperation(context.Background(), op)
+		require.NoError(t, err)
+		require.Equal(t, "provision:cf-box-g1", op.ExternalID)
+		require.NoError(t, box.MarkProviderRun(op))
+	}
+	health, err := provider.Health(context.Background(), op.Handle)
+	require.NoError(t, err)
+	require.NoError(t, box.MarkReady(health))
+}
+
+func TestApplyAndRunIdentityValidation(t *testing.T) {
+	t.Run("apply agent mismatch", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"run_id":"run","agent_id":"other"}`))
+		}))
+		defer server.Close()
+		provider, _ := NewProvider(server.URL, server.Client(), "host")
+		handle, _ := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "apply", PlanID: "plan", AgentID: "host"})
+		_, err := provider.ObserveOperation(context.Background(), core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle})
+		require.ErrorIs(t, err, ErrProtocol)
+	})
+
+	t.Run("empty configured agent binds selected agent", func(t *testing.T) {
+		step := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			step++
+			if step == 1 {
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"run_id":"run","agent_id":"selected"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"run","topology":"cf-box-g1","plan_id":"plan","agent_id":"selected","status":"running"}`))
+		}))
+		defer server.Close()
+		provider, _ := NewProvider(server.URL, server.Client(), "")
+		handle, _ := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "apply", PlanID: "plan"})
+		op, err := provider.ObserveOperation(context.Background(), core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle})
+		require.NoError(t, err)
+		var bound providerHandle
+		require.NoError(t, json.Unmarshal(op.Handle.RawMessage(), &bound))
+		require.Equal(t, "selected", bound.AgentID)
+		_, err = provider.ObserveOperation(context.Background(), op)
+		require.NoError(t, err)
+	})
+
+	for _, tc := range []struct{ name, plan, agent string }{
+		{"run plan mismatch", "other", "host"}, {"run agent mismatch", "plan", "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider, op := providerForObservation(t, fmt.Sprintf(`{"id":"run","topology":"cf-box-g1","plan_id":%q,"agent_id":%q,"status":"running"}`, tc.plan, tc.agent), `{"status":"healthy"}`)
+			handle, _ := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "run", RunID: "run", PlanID: "plan", AgentID: "host"})
+			op.Handle, op.ExternalID = handle, "provision:cf-box-g1"
+			_, err := provider.ObserveOperation(context.Background(), op)
+			require.ErrorIs(t, err, ErrProtocol)
+		})
+	}
+}
+
+func TestMutationServerErrorRecoversByPhaseObservation(t *testing.T) {
+	t.Run("plan committed before 500", func(t *testing.T) {
+		step := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			step++
+			if step == 1 {
+				http.Error(w, "late failure", http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte(`{"plans":[{"id":"plan","revision":"revision","fingerprint":{"config_sha256":"digest"}}]}`))
+		}))
+		defer server.Close()
+		provider, _ := NewProvider(server.URL, server.Client(), "")
+		handle, _ := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "plan", Digest: "digest", Revision: "revision"})
+		op := core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle}
+		op, err := provider.ObserveOperation(context.Background(), op)
+		require.ErrorIs(t, err, core.ErrAmbiguousOperation)
+		op, err = provider.ObserveOperation(context.Background(), op)
+		require.NoError(t, err)
+		var got providerHandle
+		require.NoError(t, json.Unmarshal(op.Handle.RawMessage(), &got))
+		require.Equal(t, "apply", got.Phase)
+	})
+
+	t.Run("apply committed before 503", func(t *testing.T) {
+		step := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			step++
+			if step == 1 {
+				http.Error(w, "late failure", http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = w.Write([]byte(`{"runs":[{"id":"run","topology":"cf-box-g1","plan_id":"plan","status":"running"}]}`))
+		}))
+		defer server.Close()
+		provider, _ := NewProvider(server.URL, server.Client(), "")
+		handle, _ := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "apply", PlanID: "plan"})
+		op := core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle}
+		op, err := provider.ObserveOperation(context.Background(), op)
+		require.ErrorIs(t, err, core.ErrAmbiguousOperation)
+		op, err = provider.ObserveOperation(context.Background(), op)
+		require.NoError(t, err)
+		require.Equal(t, core.OperationRunning, op.Status)
+	})
 }
 
 func TestMutationDecodeFailureReturnsPersistableAmbiguousPhase(t *testing.T) {
