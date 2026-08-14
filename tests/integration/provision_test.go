@@ -52,10 +52,22 @@ func TestProvisionResumesAfterWorkerRestart(t *testing.T) {
 	require.Equal(t, 1, provider.provisionCount())
 	persisted, err = store.GetSandbox(ctx, box.ID())
 	require.NoError(t, err)
-	require.Equal(t, core.SandboxReady, persisted.State())
-	count, err := store.CountDomainEventsForTest(ctx, box.ID(), core.EventSandboxReady)
+	require.Equal(t, core.SandboxInitializing, persisted.State())
+	initializer := workflow.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
+	require.NoError(t, initializer.Handle(ctx, core.InitializationJob{SandboxID: box.ID(), Generation: box.Generation()}))
+	persisted, err = store.GetSandbox(ctx, box.ID())
 	require.NoError(t, err)
-	require.Equal(t, 1, count)
+	require.Equal(t, core.SandboxVerifying, persisted.State())
+	verifier := workflow.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
+	require.NoError(t, verifier.Handle(ctx, core.VerificationJob{SandboxID: box.ID(), Generation: box.Generation()}))
+	persisted, err = store.GetSandbox(ctx, box.ID())
+	require.NoError(t, err)
+	require.Equal(t, core.SandboxReady, persisted.State())
+	for _, eventType := range []core.EventType{core.EventSandboxInitializing, core.EventSandboxVerifying, core.EventSandboxReady} {
+		count, countErr := store.CountDomainEventsForTest(ctx, box.ID(), eventType)
+		require.NoError(t, countErr)
+		require.Equal(t, 1, count, eventType)
+	}
 }
 
 func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
@@ -99,12 +111,33 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, dispatched)
 	require.NoError(t, client.Start(ctx))
+	var firstStopMu sync.Mutex
+	firstStopped := false
+	stopFirst := func(stopCtx context.Context) error {
+		firstStopMu.Lock()
+		defer firstStopMu.Unlock()
+		if firstStopped {
+			return nil
+		}
+		stopErr := client.Stop(stopCtx)
+		if stopErr == nil {
+			firstStopped = true
+		}
+		return stopErr
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cleanupCancel()
+		if cleanupErr := stopFirst(cleanupCtx); cleanupErr != nil {
+			t.Errorf("stop first provision client: %v", cleanupErr)
+		}
+	})
 	select {
 	case <-operationPersisted:
 	case <-time.After(5 * time.Second):
 		t.Fatal("provider operation was not persisted")
 	}
-	require.NoError(t, client.Stop(ctx))
+	require.NoError(t, stopFirst(ctx))
 	require.Equal(t, 1, provider.provisionCount())
 	require.Equal(t, 0, provider.observeCount())
 	persisted, err := store.GetSandbox(ctx, box.ID())
@@ -115,19 +148,25 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	restartedWorkers := river.NewWorkers()
 	restartedProvisioner := workflow.NewProvisioner(store, store, provider).WithRetryAfter(10 * time.Millisecond)
 	river.AddWorker(restartedWorkers, jobs.NewProvisionWorker(restartedProvisioner.Handle))
+	initializer := workflow.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
+	verifier := workflow.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
+	river.AddWorker(restartedWorkers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
+	river.AddWorker(restartedWorkers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
 	restarted, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}}, Workers: restartedWorkers})
 	require.NoError(t, err)
-	require.NoError(t, restarted.Start(ctx))
+	restartedRuntime := startInitializationRuntime(t, ctx, store, restarted)
 	require.Eventually(t, func() bool {
 		current, getErr := store.GetSandbox(ctx, box.ID())
 		return getErr == nil && current.State() == core.SandboxReady
 	}, 5*time.Second, 20*time.Millisecond)
-	require.NoError(t, restarted.Stop(ctx))
+	require.NoError(t, restartedRuntime.Stop(ctx))
 	require.Equal(t, 1, provider.provisionCount())
 	require.GreaterOrEqual(t, provider.observeCount(), 1)
-	readyEvents, err := store.CountDomainEventsForTest(ctx, box.ID(), core.EventSandboxReady)
-	require.NoError(t, err)
-	require.Equal(t, 1, readyEvents)
+	for _, eventType := range []core.EventType{core.EventSandboxInitializing, core.EventSandboxVerifying, core.EventSandboxReady} {
+		count, countErr := store.CountDomainEventsForTest(ctx, box.ID(), eventType)
+		require.NoError(t, countErr)
+		require.Equal(t, 1, count, eventType)
+	}
 }
 
 type integrationProvider struct {

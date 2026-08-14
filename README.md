@@ -10,13 +10,16 @@ verifies command digests without exposing plaintext through jobs or APIs.
 
 ```bash
 make up
+make init-dirs
 
 export CYBERFIELD_DATABASE_URL='postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable'
 export CYBERFIELD_SYSBOX_URL='http://127.0.0.1:8080'
 export CYBERFIELD_SYSBOX_AGENT_ID='host-a'
 export CYBERFIELD_SYSBOX_TOKEN='replace-with-sysbox-token'
+export CYBERFIELD_ARTIFACT_DIRECTORY="$PWD/data/artifacts"
 export CYBERFIELD_SECRET_DIRECTORY="$PWD/data/secrets"
-export CYBERFIELD_SECRET_MASTER_KEY="$(printf '0123456789abcdef0123456789abcdef' | base64)"
+export CYBERFIELD_ANSIBLE_TEMP_DIRECTORY="$PWD/data/ansible-runs"
+export CYBERFIELD_SECRET_MASTER_KEY="$(make --no-print-directory generate-master-key)"
 
 go run ./cmd/cyberfieldd all
 ```
@@ -32,6 +35,8 @@ Each run executes from a private Bundle snapshot. Startup removes only
 CyberField-prefixed temporary directories older than the configured maximum
 run timeout plus a five-minute grace period; newer run directories are left
 intact, and prefixed symlinks are unlinked without following their targets.
+See `docs/operations/sandbox-initialization.md` for Bundle authoring, recovery,
+master-key rotation, privileged E2E prerequisites, and current limitations.
 
 ## First scenario
 

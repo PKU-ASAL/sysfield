@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -141,7 +142,7 @@ func TestProvisionRecoveryObservesPersistedRunWithoutRepeatingMutations(t *testi
 	}
 	fake.mu.Unlock()
 
-	second := startWorkersWithoutDispatch(t, ctx, dsn, workflow.NewProvisioner(store, store, provider).WithRetryAfter(5*time.Millisecond))
+	second := startWorkersWithoutDispatch(t, ctx, dsn, store, workflow.NewProvisioner(store, store, provider).WithRetryAfter(5*time.Millisecond))
 	require.Eventually(t, func() bool {
 		for _, id := range sandboxIDs {
 			box, loadErr := store.GetSandbox(ctx, id)
@@ -204,7 +205,7 @@ func prepare(t *testing.T, handler http.Handler, revision string) []string {
 	return response.IDs
 }
 
-func startWorkers(t *testing.T, ctx context.Context, dsn string, store *postgres.Store, provisioner *workflow.Provisioner) *river.Client[pgx.Tx] {
+func startWorkers(t *testing.T, ctx context.Context, dsn string, store *postgres.Store, provisioner *workflow.Provisioner) *workerRuntime {
 	t.Helper()
 	pool, err := pgxpool.New(ctx, dsn)
 	require.NoError(t, err)
@@ -216,16 +217,28 @@ func startWorkers(t *testing.T, ctx context.Context, dsn string, store *postgres
 	require.NoError(t, err)
 	workers := river.NewWorkers()
 	river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
+	initializer := workflow.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
+	verifier := workflow.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
+	river.AddWorker(workers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
+	river.AddWorker(workers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
 	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}}, Workers: workers})
 	require.NoError(t, err)
 	dispatched, err := jobs.NewDispatcher(store, jobs.NewRiverInserter(client), time.Minute).Dispatch(ctx, 10)
 	require.NoError(t, err)
 	require.Equal(t, 2, dispatched)
 	require.NoError(t, client.Start(ctx))
-	return client
+	runtime := newWorkerRuntime(ctx, store, jobs.NewRiverInserter(client), client)
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := runtime.Stop(cleanupCtx); err != nil {
+			t.Errorf("stop E2E workers: %v", err)
+		}
+	})
+	return runtime
 }
 
-func startWorkersWithoutDispatch(t *testing.T, ctx context.Context, dsn string, provisioner *workflow.Provisioner) *river.Client[pgx.Tx] {
+func startWorkersWithoutDispatch(t *testing.T, ctx context.Context, dsn string, store *postgres.Store, provisioner *workflow.Provisioner) *workerRuntime {
 	t.Helper()
 	pool, err := pgxpool.New(ctx, dsn)
 	require.NoError(t, err)
@@ -233,10 +246,71 @@ func startWorkersWithoutDispatch(t *testing.T, ctx context.Context, dsn string, 
 	driver := riverpgxv5.New(pool)
 	workers := river.NewWorkers()
 	river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
+	initializer := workflow.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
+	verifier := workflow.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
+	river.AddWorker(workers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
+	river.AddWorker(workers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
 	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}}, Workers: workers})
 	require.NoError(t, err)
 	require.NoError(t, client.Start(ctx))
-	return client
+	runtime := newWorkerRuntime(ctx, store, jobs.NewRiverInserter(client), client)
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := runtime.Stop(cleanupCtx); err != nil {
+			t.Errorf("stop E2E workers: %v", err)
+		}
+	})
+	return runtime
+}
+
+type workerRuntime struct {
+	client     *river.Client[pgx.Tx]
+	cancel     context.CancelFunc
+	done       <-chan struct{}
+	cancelOnce sync.Once
+	stopMu     sync.Mutex
+	stopped    bool
+}
+
+func newWorkerRuntime(parent context.Context, store core.JobIntentStore, inserter jobs.JobInserter, client *river.Client[pgx.Tx]) *workerRuntime {
+	ctx, cancel := context.WithCancel(parent)
+	dispatcher := jobs.NewDispatcher(store, inserter, time.Minute)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			_, _ = dispatcher.Dispatch(ctx, 100)
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return &workerRuntime{client: client, cancel: cancel, done: done}
+}
+
+func (r *workerRuntime) Stop(ctx context.Context) error {
+	r.stopMu.Lock()
+	defer r.stopMu.Unlock()
+	if r.stopped {
+		return nil
+	}
+	r.cancelOnce.Do(r.cancel)
+	var joinErr error
+	select {
+	case <-r.done:
+	case <-ctx.Done():
+		joinErr = ctx.Err()
+	}
+	stopErr := r.client.Stop(ctx)
+	if stopErr == nil {
+		r.stopped = true
+	}
+	return errors.Join(joinErr, stopErr)
 }
 
 type fakeSysbox struct {
