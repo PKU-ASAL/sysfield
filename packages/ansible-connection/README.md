@@ -5,6 +5,9 @@ logical node. It uses only the public Sysbox guest execution and file upload
 APIs; provider handles, container IDs, VM IDs, Agent identities, and host paths
 are not part of the connection protocol.
 
+The supported runtime is `ansible-core 2.21.x`. The package dependency and the
+CyberField Worker startup check intentionally enforce the same minor release.
+
 Configure inventory variables:
 
 ```yaml

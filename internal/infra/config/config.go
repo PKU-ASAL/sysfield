@@ -5,21 +5,27 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 )
 
 type Config struct {
-	DatabaseURL       string
-	SysboxURL         string
-	SysboxAgentID     string
-	ListenAddress     string
-	Mode              string
-	HTTPTimeout       time.Duration
-	WorkerConcurrency int
-	ArtifactDirectory string
-	SecretDirectory   string
-	SecretMasterKey   []byte
+	DatabaseURL            string
+	SysboxURL              string
+	SysboxAgentID          string
+	ListenAddress          string
+	Mode                   string
+	HTTPTimeout            time.Duration
+	WorkerConcurrency      int
+	ArtifactDirectory      string
+	SecretDirectory        string
+	SecretMasterKey        []byte
+	AnsiblePlaybook        string
+	AnsiblePluginDirectory string
+	AnsibleTempDirectory   string
+	AnsibleTimeout         time.Duration
+	AnsibleMaxOutputBytes  int64
 }
 
 func Load(modeOverride string) (Config, error) {
@@ -67,6 +73,34 @@ func Load(modeOverride string) (Config, error) {
 		parsed, parseErr := url.Parse(cfg.SysboxURL)
 		if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 			return Config{}, fmt.Errorf("CYBERFIELD_SYSBOX_URL must be an HTTP(S) URL")
+		}
+		cfg.AnsiblePlaybook = envOr("CYBERFIELD_ANSIBLE_PLAYBOOK", "ansible-playbook")
+		cfg.AnsibleTimeout = 15 * time.Minute
+		cfg.AnsibleMaxOutputBytes = 1 << 20
+		pluginDefault, _ := filepath.Abs("packages/ansible-connection/src/cyberfield_ansible/plugins/connection")
+		tempDefault, _ := filepath.Abs("data/ansible-runs")
+		cfg.AnsiblePluginDirectory = envOr("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", pluginDefault)
+		cfg.AnsibleTempDirectory = envOr("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", tempDefault)
+		if cfg.AnsiblePlaybook == "" {
+			return Config{}, fmt.Errorf("CYBERFIELD_ANSIBLE_PLAYBOOK is required")
+		}
+		if !filepath.IsAbs(cfg.AnsiblePluginDirectory) {
+			return Config{}, fmt.Errorf("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY must be absolute")
+		}
+		if !filepath.IsAbs(cfg.AnsibleTempDirectory) {
+			return Config{}, fmt.Errorf("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY must be absolute")
+		}
+		if raw := os.Getenv("CYBERFIELD_ANSIBLE_TIMEOUT"); raw != "" {
+			cfg.AnsibleTimeout, err = time.ParseDuration(raw)
+		}
+		if err != nil || cfg.AnsibleTimeout <= 0 || cfg.AnsibleTimeout > time.Hour {
+			return Config{}, fmt.Errorf("CYBERFIELD_ANSIBLE_TIMEOUT must be positive and at most 1h")
+		}
+		if raw := os.Getenv("CYBERFIELD_ANSIBLE_MAX_OUTPUT_BYTES"); raw != "" {
+			cfg.AnsibleMaxOutputBytes, err = strconv.ParseInt(raw, 10, 64)
+		}
+		if err != nil || cfg.AnsibleMaxOutputBytes < 1024 || cfg.AnsibleMaxOutputBytes > 16<<20 {
+			return Config{}, fmt.Errorf("CYBERFIELD_ANSIBLE_MAX_OUTPUT_BYTES must be between 1024 and 16777216")
 		}
 	}
 	return cfg, nil

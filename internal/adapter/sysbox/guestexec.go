@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pku-asal/cyberfield/internal/core"
 )
 
 const (
@@ -28,28 +30,16 @@ var (
 	ErrGuestProtocol  = errors.New("invalid sysbox guest operation response")
 )
 
-type GuestTerminalStatus string
+type GuestTerminalStatus = core.GuestExecutionStatus
 
 const (
-	GuestCompleted GuestTerminalStatus = "completed"
-	GuestFailed    GuestTerminalStatus = "failed"
-	GuestCancelled GuestTerminalStatus = "cancelled"
+	GuestCompleted GuestTerminalStatus = core.GuestExecutionCompleted
+	GuestFailed    GuestTerminalStatus = core.GuestExecutionFailed
+	GuestCancelled GuestTerminalStatus = core.GuestExecutionCancelled
 )
 
-type GuestExecRequest struct {
-	Argv             []string          `json:"argv"`
-	Environment      map[string]string `json:"environment,omitempty"`
-	WorkingDirectory string            `json:"working_directory,omitempty"`
-	TimeoutSeconds   int               `json:"timeout_seconds,omitempty"`
-}
-
-type GuestExecResult struct {
-	Status    GuestTerminalStatus
-	ExitCode  int
-	Stdout    []byte
-	Stderr    []byte
-	Truncated bool
-}
+type GuestExecRequest = core.GuestExecutionRequest
+type GuestExecResult = core.GuestExecutionResult
 
 type GuestExecutor struct {
 	base         *url.URL

@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/base64"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -75,4 +76,68 @@ func TestWorkerRequiresSecretConfigurationButAPIDoesNot(t *testing.T) {
 	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", "bad")
 	_, err = Load("worker")
 	require.ErrorContains(t, err, "SECRET_MASTER_KEY")
+}
+
+func TestWorkerLoadsBoundedAnsibleRuntimeConfiguration(t *testing.T) {
+	setWorkerEnvironment(t)
+	plugin := t.TempDir()
+	work := t.TempDir()
+	t.Setenv("CYBERFIELD_ANSIBLE_PLAYBOOK", "/opt/cyberfield/bin/ansible-playbook")
+	t.Setenv("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", plugin)
+	t.Setenv("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", work)
+	t.Setenv("CYBERFIELD_ANSIBLE_TIMEOUT", "2m")
+	t.Setenv("CYBERFIELD_ANSIBLE_MAX_OUTPUT_BYTES", "65536")
+	cfg, err := Load("worker")
+	require.NoError(t, err)
+	require.Equal(t, "/opt/cyberfield/bin/ansible-playbook", cfg.AnsiblePlaybook)
+	require.Equal(t, plugin, cfg.AnsiblePluginDirectory)
+	require.Equal(t, work, cfg.AnsibleTempDirectory)
+	require.Equal(t, 2*time.Minute, cfg.AnsibleTimeout)
+	require.EqualValues(t, 65536, cfg.AnsibleMaxOutputBytes)
+}
+
+func TestWorkerRejectsUnsafeOrUnboundedAnsibleConfiguration(t *testing.T) {
+	setWorkerEnvironment(t)
+	absPlugin := t.TempDir()
+	absTemp := t.TempDir()
+	t.Setenv("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", "relative/plugin")
+	t.Setenv("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", absTemp)
+	_, err := Load("worker")
+	require.ErrorContains(t, err, "PLUGIN_DIRECTORY")
+	t.Setenv("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", absPlugin)
+	t.Setenv("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", "relative/temp")
+	_, err = Load("worker")
+	require.ErrorContains(t, err, "TEMP_DIRECTORY")
+	t.Setenv("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", absTemp)
+	for name, value := range map[string]string{
+		"CYBERFIELD_ANSIBLE_TIMEOUT":          "0s",
+		"CYBERFIELD_ANSIBLE_MAX_OUTPUT_BYTES": "999999999",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("CYBERFIELD_ANSIBLE_TIMEOUT", "1m")
+			t.Setenv("CYBERFIELD_ANSIBLE_MAX_OUTPUT_BYTES", "65536")
+			t.Setenv(name, value)
+			_, loadErr := Load("worker")
+			require.Error(t, loadErr)
+		})
+	}
+	require.True(t, filepath.IsAbs(absPlugin))
+}
+
+func TestAPIModeDoesNotRequireAnsibleRuntimeConfiguration(t *testing.T) {
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", "")
+	t.Setenv("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", "")
+	_, err := Load("api")
+	require.NoError(t, err)
+}
+
+func setWorkerEnvironment(t *testing.T) {
+	t.Helper()
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
+	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	t.Setenv("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", t.TempDir())
 }

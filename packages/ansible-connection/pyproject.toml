@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "cyberfield-ansible-connection"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["ansible-core>=2.16"]
+dependencies = ["ansible-core>=2.21,<2.22"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

@@ -22,6 +22,16 @@ go run ./cmd/cyberfieldd all
 
 `all` runs API and workers in one process. For split deployment, run `cyberfieldd api` and `cyberfieldd worker` against the same database. API mode persists job intents but does not execute them; worker mode dispatches and executes them.
 
+Initialization workers use the deployment-owned `ansible-core 2.21.x` runtime
+and Connection Plugin configured by `CYBERFIELD_ANSIBLE_PLAYBOOK`,
+`CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY`, and
+`CYBERFIELD_ANSIBLE_TEMP_DIRECTORY`. The plugin and temporary root must be
+trusted local directories: they cannot be symlinks or group/world writable.
+Each run executes from a private Bundle snapshot. Startup removes only
+CyberField-prefixed temporary directories older than the configured maximum
+run timeout plus a five-minute grace period; newer run directories are left
+intact, and prefixed symlinks are unlinked without following their targets.
+
 ## First scenario
 
 ```bash

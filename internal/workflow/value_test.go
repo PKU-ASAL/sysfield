@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/core"
-	"github.com/stretchr/testify/require"
 	"sync"
 	"testing"
+
+	"github.com/pku-asal/cyberfield/internal/core"
+	"github.com/stretchr/testify/require"
 )
 
 type valueRepoFake struct {
@@ -59,6 +60,8 @@ func (s *secretFake) Put(_ context.Context, _ string, v []byte) (string, error) 
 	return ref, nil
 }
 func (s *secretFake) Get(_ context.Context, _, ref string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return append([]byte(nil), s.values[ref]...), nil
 }
 func (s *secretFake) Delete(_ context.Context, ref string) error {
@@ -70,6 +73,31 @@ func (s *secretFake) Delete(_ context.Context, ref string) error {
 	delete(s.values, ref)
 	s.deleted = append(s.deleted, ref)
 	return nil
+}
+
+func (s *secretFake) setDeleteError(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.deleteErr = err
+}
+
+func (s *secretFake) has(ref string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.values[ref]
+	return ok
+}
+
+func (s *secretFake) counts() (values, deleted int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.values), len(s.deleted)
+}
+
+func (r *valueRepoFake) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.items)
 }
 
 func TestGeneratedValueRejectsInvalidDefinitionBeforeAllocation(t *testing.T) {
@@ -94,12 +122,11 @@ func TestGeneratedValueRetireRetriesSecretDeletion(t *testing.T) {
 	svc := NewGeneratedValueService(repo, secrets)
 	value, _, err := svc.Ensure(context.Background(), "box", 1, generatedDefinition())
 	require.NoError(t, err)
-	secrets.deleteErr = errors.New("temporary")
+	secrets.setDeleteError(errors.New("temporary"))
 	require.Error(t, svc.Retire(context.Background(), value.ID))
-	secrets.deleteErr = nil
+	secrets.setDeleteError(nil)
 	require.NoError(t, svc.Retire(context.Background(), value.ID))
-	_, exists := secrets.values[value.SecretRef]
-	require.False(t, exists)
+	require.False(t, secrets.has(value.SecretRef))
 }
 func TestGeneratedValueIDRandomFailureReportsCleanupFailure(t *testing.T) {
 	original := readValueRandom
@@ -134,8 +161,9 @@ func TestGeneratedValueDoesNotDeleteSecretWhenCommitIsAmbiguous(t *testing.T) {
 	secrets := &secretFake{values: map[string][]byte{}}
 	_, _, err := NewGeneratedValueService(ambiguousRepo{}, secrets).Ensure(context.Background(), "box", 1, generatedDefinition())
 	require.ErrorContains(t, err, "commit unknown")
-	require.Empty(t, secrets.deleted)
-	require.Len(t, secrets.values, 1)
+	values, deleted := secrets.counts()
+	require.Zero(t, deleted)
+	require.Equal(t, 1, values)
 }
 func generatedDefinition() core.GeneratedValueDefinition {
 	return core.GeneratedValueDefinition{Key: "proof", Purpose: "canary", Generator: core.RandomTokenGenerator{Type: "random_token", Bytes: 24, Format: "flag{%s}"}, ExposeAs: "PROOF"}
@@ -151,7 +179,7 @@ func TestGeneratedValueEnsureReusesAndDoesNotPersistPlaintext(t *testing.T) {
 	require.Equal(t, first.ID, second.ID)
 	require.Equal(t, plain, again)
 	require.NotContains(t, fmt.Sprintf("%+v", first), string(plain))
-	require.Len(t, repo.items, 1)
+	require.Equal(t, 1, repo.count())
 }
 func TestGeneratedValueEnsureConcurrentReturnsOneInstance(t *testing.T) {
 	repo := &valueRepoFake{items: map[string]core.GeneratedValueInstance{}}
@@ -177,15 +205,17 @@ func TestGeneratedValueEnsureConcurrentReturnsOneInstance(t *testing.T) {
 		}
 		require.Equal(t, id, got)
 	}
-	require.Len(t, repo.items, 1)
-	require.NotEmpty(t, secrets.deleted)
+	require.Equal(t, 1, repo.count())
+	_, deleted := secrets.counts()
+	require.NotZero(t, deleted)
 }
 func TestGeneratedValueCompensatesSecretOnRepositoryFailure(t *testing.T) {
 	repo := &valueRepoFake{items: map[string]core.GeneratedValueInstance{}, fail: true}
 	secrets := &secretFake{values: map[string][]byte{}}
 	_, _, err := NewGeneratedValueService(repo, secrets).Ensure(context.Background(), "box", 1, generatedDefinition())
 	require.Error(t, err)
-	require.Len(t, secrets.deleted, 1)
+	_, deleted := secrets.counts()
+	require.Equal(t, 1, deleted)
 }
 func TestGeneratedValueRetireDeletesSecret(t *testing.T) {
 	repo := &valueRepoFake{items: map[string]core.GeneratedValueInstance{}}
@@ -194,5 +224,5 @@ func TestGeneratedValueRetireDeletesSecret(t *testing.T) {
 	value, _, err := svc.Ensure(context.Background(), "box", 1, generatedDefinition())
 	require.NoError(t, err)
 	require.NoError(t, svc.Retire(context.Background(), value.ID))
-	require.Contains(t, secrets.deleted, value.SecretRef)
+	require.False(t, secrets.has(value.SecretRef))
 }

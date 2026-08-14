@@ -5,6 +5,53 @@ import (
 	"time"
 )
 
+type GuestExecutionStatus string
+
+const (
+	GuestExecutionCompleted GuestExecutionStatus = "completed"
+	GuestExecutionFailed    GuestExecutionStatus = "failed"
+	GuestExecutionCancelled GuestExecutionStatus = "cancelled"
+)
+
+type GuestExecutionRequest struct {
+	Argv             []string          `json:"argv"`
+	Environment      map[string]string `json:"environment,omitempty"`
+	WorkingDirectory string            `json:"working_directory,omitempty"`
+	TimeoutSeconds   int               `json:"timeout_seconds,omitempty"`
+}
+
+type GuestExecutionResult struct {
+	Status    GuestExecutionStatus
+	ExitCode  int
+	Stdout    []byte
+	Stderr    []byte
+	Truncated bool
+}
+
+type GuestExecutor interface {
+	Exec(context.Context, string, string, GuestExecutionRequest) (GuestExecutionResult, error)
+}
+
+type AnsibleRunRequest struct {
+	BundleDir string
+	Playbook  string
+	SysboxURL string
+	Topology  string
+	Nodes     []string
+	Values    map[string][]byte
+	Timeout   time.Duration
+}
+
+type AnsibleRunResult struct {
+	ExitCode    int
+	Duration    time.Duration
+	Diagnostics string
+}
+
+type AnsibleExecutor interface {
+	Run(context.Context, AnsibleRunRequest) (AnsibleRunResult, error)
+}
+
 type ProvisionRequest struct {
 	SandboxID  string
 	Revision   ScenarioRevision
