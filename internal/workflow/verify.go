@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/pku-asal/cyberfield/internal/core"
 )
+
+var ErrDigestMismatch = errors.New("digest verification mismatch")
 
 type ValueVerifier struct {
 	guest core.GuestExecutor
@@ -38,7 +41,7 @@ func (v *ValueVerifier) VerifyEnvironment(ctx context.Context, topology string, 
 		return fmt.Errorf("invalid digest evidence")
 	}
 	if subtle.ConstantTimeCompare(expected, actual) != 1 {
-		return fmt.Errorf("digest verification mismatch")
+		return ErrDigestMismatch
 	}
 	return nil
 }

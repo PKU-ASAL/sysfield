@@ -58,6 +58,17 @@ func TestValueVerifierRejectsInvalidEvidence(t *testing.T) {
 	}
 }
 
+func TestValueVerifierTypesOnlyValidDigestDifferenceAsMismatch(t *testing.T) {
+	digest := strings.Repeat("ab", 32)
+	mismatch := &verificationGuestFake{result: core.GuestExecutionResult{Status: core.GuestExecutionCompleted, Stdout: []byte(strings.Repeat("cd", 32))}}
+	err := NewValueVerifier(mismatch).VerifyEnvironment(context.Background(), "campus-1", core.VerificationDefinition{Type: "command_digest", Node: "web", Argv: []string{"digest"}}, digest)
+	require.ErrorIs(t, err, ErrDigestMismatch)
+	transport := &verificationGuestFake{err: errors.New("transport unavailable")}
+	err = NewValueVerifier(transport).VerifyEnvironment(context.Background(), "campus-1", core.VerificationDefinition{Type: "command_digest", Node: "web", Argv: []string{"digest"}}, digest)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrDigestMismatch)
+}
+
 func TestValueVerifierRejectsInvalidDefinitionOrStoredDigestBeforeGuestCall(t *testing.T) {
 	guest := &verificationGuestFake{}
 	verifier := NewValueVerifier(guest)
