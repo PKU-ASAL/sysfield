@@ -300,7 +300,9 @@ func TestProviderOperationIdentityStaysStableAcrossSandboxLifecycle(t *testing.T
 	}
 	health, err := provider.Health(context.Background(), op.Handle)
 	require.NoError(t, err)
-	require.NoError(t, box.MarkReady(health))
+	require.NoError(t, box.MarkInitializing(health, box.Generation()))
+	require.NoError(t, box.MarkVerifying(box.Generation()))
+	require.NoError(t, box.MarkReady(health, box.Generation()))
 }
 
 func TestApplyAndRunIdentityValidation(t *testing.T) {

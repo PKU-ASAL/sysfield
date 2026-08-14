@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pku-asal/cyberfield/internal/adapter/ansible"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
 	cfapi "github.com/pku-asal/cyberfield/internal/api"
 	"github.com/pku-asal/cyberfield/internal/infra/artifact"
 	"github.com/pku-asal/cyberfield/internal/infra/config"
 	"github.com/pku-asal/cyberfield/internal/infra/jobs"
 	"github.com/pku-asal/cyberfield/internal/infra/postgres"
+	"github.com/pku-asal/cyberfield/internal/infra/secret"
 	"github.com/pku-asal/cyberfield/internal/workflow"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -53,15 +55,38 @@ func run(parent context.Context, args []string) error {
 		return err
 	}
 	defer store.Close()
-	app := workflow.NewServiceWithArtifacts(store, store, artifact.NewLocalStore(cfg.ArtifactDirectory))
+	artifacts := artifact.NewLocalStore(cfg.ArtifactDirectory)
+	app := workflow.NewServiceWithArtifacts(store, store, artifacts)
 	errCh := make(chan error, 3)
 	var client *river.Client[pgx.Tx]
-	if cfg.Mode == "worker" || cfg.Mode == "all" {
+	if runsWorkers(cfg.Mode) {
 		provider, err := sysbox.NewProvider(cfg.SysboxURL, &http.Client{Timeout: cfg.HTTPTimeout}, cfg.SysboxAgentID)
 		if err != nil {
 			return err
 		}
 		provisioner := workflow.NewProvisioner(store, store, provider)
+		secretStore, err := secret.NewLocalStore(cfg.SecretDirectory, cfg.SecretMasterKey)
+		if err != nil {
+			return fmt.Errorf("initialize secret store: %w", err)
+		}
+		ansibleExecutor, err := ansible.NewHostExecutor(ansible.Config{
+			Binary:         cfg.AnsiblePlaybook,
+			PluginPath:     cfg.AnsiblePluginDirectory,
+			WorkRoot:       cfg.AnsibleTempDirectory,
+			SysboxToken:    cfg.SysboxToken,
+			MaxOutputBytes: int(cfg.AnsibleMaxOutputBytes),
+			MaxTimeout:     cfg.AnsibleTimeout,
+		})
+		if err != nil {
+			return fmt.Errorf("initialize Ansible executor: %w", err)
+		}
+		guestExecutor, err := sysbox.NewGuestExecutor(cfg.SysboxURL, &http.Client{Timeout: cfg.HTTPTimeout}, cfg.SysboxToken, 250*time.Millisecond, 240)
+		if err != nil {
+			return fmt.Errorf("initialize guest executor: %w", err)
+		}
+		values := workflow.NewGeneratedValueService(store, secretStore)
+		initializer := workflow.NewInitializer(store, store, artifacts, values, ansibleExecutor, cfg.SysboxURL, 3)
+		verifier := workflow.NewInitializationVerifier(store, store, artifacts, workflow.NewValueVerifier(guestExecutor), cfg.SysboxURL, 3)
 		driver := riverpgxv5.New(store.Pool())
 		migrator, err := rivermigrate.New(driver, nil)
 		if err != nil {
@@ -72,6 +97,8 @@ func run(parent context.Context, args []string) error {
 		}
 		workers := river.NewWorkers()
 		river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
+		river.AddWorker(workers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
+		river.AddWorker(workers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
 		client, err = river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.WorkerConcurrency}}, Workers: workers})
 		if err != nil {
 			return err
@@ -105,13 +132,15 @@ func run(parent context.Context, args []string) error {
 			runErr = err
 		}
 	}
-	if cfg.Mode == "worker" || cfg.Mode == "all" {
+	if runsWorkers(cfg.Mode) {
 		if err := client.Stop(shutdown); err != nil && runErr == nil {
 			runErr = err
 		}
 	}
 	return runErr
 }
+
+func runsWorkers(mode string) bool { return mode == "worker" || mode == "all" }
 
 func dispatchLoop(ctx context.Context, dispatcher *jobs.Dispatcher, errCh chan<- error) {
 	ticker := time.NewTicker(250 * time.Millisecond)

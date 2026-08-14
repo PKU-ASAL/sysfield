@@ -109,17 +109,24 @@ func (s *Store) ListSandboxes(ctx context.Context) ([]core.Sandbox, error) {
 }
 
 func (s *Store) UpdateSandbox(ctx context.Context, box core.Sandbox, expectedVersion int64) error {
-	return s.updateSandbox(ctx, box, expectedVersion, "", nil)
+	return s.updateSandbox(ctx, box, expectedVersion, "", nil, nil)
 }
 
 func (s *Store) UpdateSandboxWithEvent(ctx context.Context, box core.Sandbox, expectedVersion int64, eventType core.EventType, payload []byte) error {
 	if eventType == "" {
 		return fmt.Errorf("event type is required")
 	}
-	return s.updateSandbox(ctx, box, expectedVersion, eventType, payload)
+	return s.updateSandbox(ctx, box, expectedVersion, eventType, payload, nil)
 }
 
-func (s *Store) updateSandbox(ctx context.Context, box core.Sandbox, expectedVersion int64, eventType core.EventType, payload []byte) error {
+func (s *Store) UpdateSandboxWithEventAndJobIntent(ctx context.Context, box core.Sandbox, expectedVersion int64, eventType core.EventType, payload []byte, intent core.JobIntent) error {
+	if eventType == "" || intent.Key == "" || intent.Type == "" || !json.Valid(intent.Payload) {
+		return fmt.Errorf("event and job intent are required")
+	}
+	return s.updateSandbox(ctx, box, expectedVersion, eventType, payload, &intent)
+}
+
+func (s *Store) updateSandbox(ctx context.Context, box core.Sandbox, expectedVersion int64, eventType core.EventType, payload []byte, intent *core.JobIntent) error {
 	snapshot := box.Snapshot()
 	if snapshot.Version != expectedVersion+1 {
 		return core.ErrConflict
@@ -153,6 +160,13 @@ func (s *Store) updateSandbox(ctx context.Context, box core.Sandbox, expectedVer
 		if _, err := tx.Exec(ctx, `INSERT INTO domain_events (id, event_type, aggregate_id, aggregate_type, occurred_at, payload)
 			VALUES ($1,$2,$3,$4,$5,$6)`, randomID(), eventType, snapshot.ID, "sandbox", snapshot.UpdatedAt.UTC(), payload); err != nil {
 			return fmt.Errorf("insert sandbox event: %w", mapError(err))
+		}
+	}
+	if intent != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO job_intents (job_key, job_type, payload, created_at) VALUES ($1,$2,$3,$4)
+			ON CONFLICT (job_key) DO UPDATE SET job_type=EXCLUDED.job_type, payload=EXCLUDED.payload,
+			created_at=EXCLUDED.created_at, claimed_until=NULL, claim_token=NULL, dispatched_at=NULL, failed_at=NULL, error=NULL`, intent.Key, intent.Type, intent.Payload, snapshot.UpdatedAt.UTC()); err != nil {
+			return fmt.Errorf("insert job intent: %w", mapError(err))
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

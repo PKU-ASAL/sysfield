@@ -21,21 +21,23 @@ func TestSandboxProvisionLifecycle(t *testing.T) {
 		Status:     OperationSucceeded,
 		Handle:     handle,
 	}))
-	require.NoError(t, box.MarkReady(HealthObservation{Status: HealthHealthy}))
+	require.NoError(t, box.MarkInitializing(HealthObservation{Status: HealthHealthy}, 1))
+	require.NoError(t, box.MarkVerifying(1))
+	require.NoError(t, box.MarkReady(HealthObservation{Status: HealthHealthy}, 1))
 
 	require.Equal(t, SandboxReady, box.State())
-	require.Equal(t, int64(3), box.Version())
+	require.Equal(t, int64(5), box.Version())
 	require.Equal(t, "run-1", box.ProviderOperation().ExternalID)
 	require.Equal(t, OperationSucceeded, box.ProviderOperation().Status)
 	require.JSONEq(t, `{"topology_id":"topology-1"}`, string(box.ProviderHandle().RawMessage()))
 }
 
-func TestSandboxReadyRequiresHealthyObservation(t *testing.T) {
+func TestSandboxInitializingRequiresHealthyObservation(t *testing.T) {
 	for _, status := range []HealthStatus{"", HealthUnknown, HealthUnhealthy} {
 		box := newTestSandbox(t)
 		require.NoError(t, box.MarkProvisioning())
 		require.NoError(t, box.MarkProviderRun(successfulOperation(t)))
-		require.Error(t, box.MarkReady(HealthObservation{Status: status}))
+		require.Error(t, box.MarkInitializing(HealthObservation{Status: status}, 1))
 		require.Equal(t, SandboxProvisioning, box.State())
 	}
 }
@@ -97,7 +99,7 @@ func TestSandboxSnapshotDefensivelyCopiesProviderData(t *testing.T) {
 func TestSandboxRejectsInvalidTransitions(t *testing.T) {
 	t.Run("pending cannot become ready", func(t *testing.T) {
 		box := newTestSandbox(t)
-		require.ErrorIs(t, box.MarkReady(HealthObservation{Status: HealthHealthy}), ErrInvalidTransition)
+		require.ErrorIs(t, box.MarkReady(HealthObservation{Status: HealthHealthy}, 1), ErrInvalidTransition)
 		require.Equal(t, SandboxPending, box.State())
 		require.Equal(t, int64(0), box.Version())
 	})
@@ -113,14 +115,16 @@ func TestSandboxRejectsInvalidTransitions(t *testing.T) {
 		box := newTestSandbox(t)
 		require.NoError(t, box.MarkProvisioning())
 		require.NoError(t, box.MarkProviderRun(successfulOperation(t)))
-		require.NoError(t, box.MarkReady(HealthObservation{Status: HealthHealthy}))
+		require.NoError(t, box.MarkInitializing(HealthObservation{Status: HealthHealthy}, 1))
+		require.NoError(t, box.MarkVerifying(1))
+		require.NoError(t, box.MarkReady(HealthObservation{Status: HealthHealthy}, 1))
 		require.ErrorIs(t, box.MarkProvisioning(), ErrInvalidTransition)
 		require.Equal(t, SandboxReady, box.State())
-		require.Equal(t, int64(3), box.Version())
+		require.Equal(t, int64(5), box.Version())
 	})
 }
 
-func TestSandboxReadyRequiresSuccessfulOperationAndHandle(t *testing.T) {
+func TestSandboxInitializingRequiresSuccessfulOperationAndHandle(t *testing.T) {
 	tests := []struct {
 		name      string
 		operation ProviderOperation
@@ -140,7 +144,7 @@ func TestSandboxReadyRequiresSuccessfulOperationAndHandle(t *testing.T) {
 				require.NoError(t, box.MarkProviderRun(tt.operation))
 			}
 
-			require.Error(t, box.MarkReady(HealthObservation{Status: HealthHealthy}))
+			require.Error(t, box.MarkInitializing(HealthObservation{Status: HealthHealthy}, 1))
 			require.Equal(t, SandboxProvisioning, box.State())
 		})
 	}
@@ -219,11 +223,17 @@ func TestSandboxQuarantineFromAllowedStates(t *testing.T) {
 		{name: "provisioning", setup: func(box *Sandbox) {
 			require.NoError(t, box.MarkProvisioning())
 		}, want: 2},
-		{name: "ready", setup: func(box *Sandbox) {
+		{name: "initializing", setup: func(box *Sandbox) {
 			require.NoError(t, box.MarkProvisioning())
 			require.NoError(t, box.MarkProviderRun(successfulOperation(t)))
-			require.NoError(t, box.MarkReady(HealthObservation{Status: HealthHealthy}))
+			require.NoError(t, box.MarkInitializing(HealthObservation{Status: HealthHealthy}, 1))
 		}, want: 4},
+		{name: "verifying", setup: func(box *Sandbox) {
+			require.NoError(t, box.MarkProvisioning())
+			require.NoError(t, box.MarkProviderRun(successfulOperation(t)))
+			require.NoError(t, box.MarkInitializing(HealthObservation{Status: HealthHealthy}, 1))
+			require.NoError(t, box.MarkVerifying(1))
+		}, want: 5},
 	}
 
 	for _, tt := range tests {
@@ -254,9 +264,48 @@ func TestSandboxCannotTransitionAfterQuarantine(t *testing.T) {
 	require.NoError(t, box.Quarantine("invalid provider configuration"))
 
 	require.ErrorIs(t, box.MarkProvisioning(), ErrInvalidTransition)
-	require.ErrorIs(t, box.MarkReady(HealthObservation{Status: HealthHealthy}), ErrInvalidTransition)
+	require.ErrorIs(t, box.MarkReady(HealthObservation{Status: HealthHealthy}, 1), ErrInvalidTransition)
 	require.ErrorIs(t, box.Quarantine("another reason"), ErrInvalidTransition)
 	require.Equal(t, int64(1), box.Version())
+}
+
+func TestSandboxInitializationTransitionsRequireCurrentGeneration(t *testing.T) {
+	box := newTestSandbox(t)
+	require.NoError(t, box.MarkProvisioning())
+	require.NoError(t, box.MarkProviderRun(successfulOperation(t)))
+	for _, generation := range []int64{0, 2} {
+		require.ErrorIs(t, box.MarkInitializing(HealthObservation{Status: HealthHealthy}, generation), ErrGenerationMismatch)
+	}
+	require.NoError(t, box.MarkInitializing(HealthObservation{Status: HealthHealthy}, 1))
+	require.ErrorIs(t, box.MarkVerifying(2), ErrGenerationMismatch)
+	require.NoError(t, box.MarkVerifying(1))
+	require.ErrorIs(t, box.MarkReady(HealthObservation{Status: HealthHealthy}, 2), ErrGenerationMismatch)
+	require.NoError(t, box.MarkReady(HealthObservation{Status: HealthHealthy}, 1))
+}
+
+func TestSandboxVerificationCanReturnToInitializationForBoundedRepair(t *testing.T) {
+	box := newTestSandbox(t)
+	require.NoError(t, box.MarkProvisioning())
+	require.NoError(t, box.MarkProviderRun(successfulOperation(t)))
+	require.NoError(t, box.MarkInitializing(HealthObservation{Status: HealthHealthy}, 1))
+	require.NoError(t, box.MarkVerifying(1))
+	require.ErrorIs(t, box.MarkReinitializing(2), ErrGenerationMismatch)
+	require.NoError(t, box.MarkReinitializing(1))
+	require.Equal(t, SandboxInitializing, box.State())
+}
+
+func TestRehydrateSandboxAcceptsLegacyReadySnapshotAndNewActiveStates(t *testing.T) {
+	now := time.Now()
+	op := successfulOperation(t)
+	for _, snapshot := range []SandboxSnapshot{
+		{ID: "legacy", RevisionID: "rev", Provider: "sysbox", Generation: 1, State: SandboxReady, ProviderHandle: op.Handle, ProviderOperation: op, Version: 3, CreatedAt: now, UpdatedAt: now},
+		{ID: "initializing", RevisionID: "rev", Provider: "sysbox", Generation: 1, State: SandboxInitializing, ProviderHandle: op.Handle, ProviderOperation: op, Version: 3, CreatedAt: now, UpdatedAt: now},
+		{ID: "verifying", RevisionID: "rev", Provider: "sysbox", Generation: 1, State: SandboxVerifying, ProviderHandle: op.Handle, ProviderOperation: op, Version: 4, CreatedAt: now, UpdatedAt: now},
+	} {
+		box, err := RehydrateSandbox(snapshot)
+		require.NoError(t, err)
+		require.Equal(t, snapshot.State, box.State())
+	}
 }
 
 func newTestSandbox(t *testing.T) Sandbox {

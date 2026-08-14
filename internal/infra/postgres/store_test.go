@@ -79,6 +79,38 @@ func TestGeneratedValueEnsureAndRetireRoundTrip(t *testing.T) {
 	retired, err := store.RetireGeneratedValue(context.Background(), first.ID)
 	require.NoError(t, err)
 	require.Equal(t, core.GeneratedValueRetired, retired.State)
+	metadata, err := store.ListGeneratedValueMetadata(context.Background(), box.ID(), 1)
+	require.NoError(t, err)
+	require.Len(t, metadata, 1)
+	require.Equal(t, first.ID, metadata[0].ID)
+	require.Equal(t, candidate.DefinitionKey, metadata[0].DefinitionKey)
+	require.Equal(t, candidate.Digest, metadata[0].Digest)
+}
+
+func TestSandboxLifecycleMigrationAllowsInitializationStates(t *testing.T) {
+	sql := migrations.SandboxInitializationLifecycle
+	require.Contains(t, sql, "DROP CONSTRAINT IF EXISTS sandboxes_state_check")
+	require.Contains(t, sql, "'initializing'")
+	require.Contains(t, sql, "'verifying'")
+	require.Contains(t, sql, "'quarantined'")
+	require.Contains(t, sql, "'verified'")
+	require.Contains(t, sql, "generated_value_instances_state_check")
+}
+
+func TestSandboxLifecycleMigrationAcceptsInitializationStatesInPostgres(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("lifecycle", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	box, err := core.NewSandbox("box-lifecycle", revision.ID, "sysbox")
+	require.NoError(t, err)
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{box}))
+	for _, state := range []string{"initializing", "verifying"} {
+		_, err = store.Pool().Exec(context.Background(), `UPDATE sandboxes SET state=$1 WHERE id=$2`, state, box.ID())
+		require.NoError(t, err)
+	}
+	_, err = store.Pool().Exec(context.Background(), `UPDATE sandboxes SET state='invalid' WHERE id=$1`, box.ID())
+	require.Error(t, err)
 }
 
 func TestGeneratedValueClaimsLegacyNullDefinitionDigestOnce(t *testing.T) {
@@ -128,6 +160,87 @@ func TestInitializationRoundTripUsesOptimisticVersion(t *testing.T) {
 		mutate(&bad)
 		require.ErrorIs(t, store.UpdateInitialization(context.Background(), bad, 1), core.ErrConflict)
 	}
+}
+
+func TestCompleteInitializationRequiresEveryExpectedActiveValue(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("complete", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	box, err := core.NewSandbox("box-complete", revision.ID, revision.Provider)
+	require.NoError(t, err)
+	require.NoError(t, box.MarkProvisioning())
+	handle, err := core.NewProviderHandle(json.RawMessage(`{"topology":"box-complete"}`))
+	require.NoError(t, err)
+	require.NoError(t, box.MarkProviderRun(core.ProviderOperation{ExternalID: "op-complete", InstanceKey: "box-complete", Status: core.OperationSucceeded, Handle: handle}))
+	require.NoError(t, box.MarkInitializing(core.HealthObservation{Status: core.HealthHealthy}, 1))
+	require.NoError(t, box.MarkVerifying(1))
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{box}))
+	initialization, err := core.NewInitialization("init-complete", box.ID(), 1, revision.ID, revision.Digest)
+	require.NoError(t, err)
+	require.NoError(t, initialization.MarkRunning(1))
+	require.NoError(t, initialization.MarkVerifying(1))
+	require.NoError(t, store.SaveInitialization(context.Background(), initialization))
+	value := core.GeneratedValueInstance{ID: "value-complete", SandboxID: box.ID(), Generation: 1, DefinitionKey: "proof", Purpose: "canary", SecretRef: "secret", Digest: strings.Repeat("a", 64), DefinitionDigest: strings.Repeat("b", 64), State: core.GeneratedValueActive, CreatedAt: time.Now().UTC()}
+	_, _, err = store.EnsureGeneratedValue(context.Background(), value)
+	require.NoError(t, err)
+	expectedInitialization, expectedSandbox := initialization.Version, box.Version()
+	require.NoError(t, initialization.MarkVerified(1))
+	require.NoError(t, box.MarkReady(core.HealthObservation{Status: core.HealthHealthy}, 1))
+	payload := []byte(`{"generation":1}`)
+	require.ErrorIs(t, store.CompleteInitialization(context.Background(), initialization, expectedInitialization, box, expectedSandbox, []string{"missing"}, core.EventSandboxReady, payload), core.ErrConflict)
+	unchanged, err := store.GetSandbox(context.Background(), box.ID())
+	require.NoError(t, err)
+	require.Equal(t, core.SandboxVerifying, unchanged.State())
+	metadata, err := store.ListGeneratedValueMetadata(context.Background(), box.ID(), 1)
+	require.NoError(t, err)
+	require.Equal(t, core.GeneratedValueActive, metadata[0].State)
+	require.NoError(t, store.CompleteInitialization(context.Background(), initialization, expectedInitialization, box, expectedSandbox, []string{"proof"}, core.EventSandboxReady, payload))
+	ready, err := store.GetSandbox(context.Background(), box.ID())
+	require.NoError(t, err)
+	require.Equal(t, core.SandboxReady, ready.State())
+	metadata, err = store.ListGeneratedValueMetadata(context.Background(), box.ID(), 1)
+	require.NoError(t, err)
+	require.Equal(t, core.GeneratedValueVerified, metadata[0].State)
+}
+
+func TestHandoffInitializationAtomicallyMovesBothStatesAndCreatesIntent(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("handoff", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	box, err := core.NewSandbox("box-handoff", revision.ID, revision.Provider)
+	require.NoError(t, err)
+	require.NoError(t, box.MarkProvisioning())
+	handle, err := core.NewProviderHandle(json.RawMessage(`{"topology":"box-handoff"}`))
+	require.NoError(t, err)
+	require.NoError(t, box.MarkProviderRun(core.ProviderOperation{ExternalID: "op-handoff", InstanceKey: "box-handoff", Status: core.OperationSucceeded, Handle: handle}))
+	require.NoError(t, box.MarkInitializing(core.HealthObservation{Status: core.HealthHealthy}, 1))
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{box}))
+	initialization, err := core.NewInitialization("init-handoff", box.ID(), 1, revision.ID, revision.Digest)
+	require.NoError(t, err)
+	require.NoError(t, initialization.MarkRunning(1))
+	require.NoError(t, store.SaveInitialization(context.Background(), initialization))
+	expectedInitialization, expectedSandbox := initialization.Version, box.Version()
+	require.NoError(t, initialization.MarkVerifying(1))
+	require.NoError(t, box.MarkVerifying(1))
+	jobPayload := []byte(`{"sandbox_id":"box-handoff","generation":1}`)
+	intent := core.JobIntent{Key: "verify:box-handoff:1", Type: "verify_sandbox", Payload: jobPayload}
+	payload := []byte(`{"generation":1}`)
+	require.ErrorIs(t, store.HandoffInitialization(context.Background(), initialization, expectedInitialization+1, box, expectedSandbox, core.EventSandboxVerifying, payload, intent), core.ErrConflict)
+	unchanged, err := store.GetSandbox(context.Background(), box.ID())
+	require.NoError(t, err)
+	require.Equal(t, core.SandboxInitializing, unchanged.State())
+	require.NoError(t, store.HandoffInitialization(context.Background(), initialization, expectedInitialization, box, expectedSandbox, core.EventSandboxVerifying, payload, intent))
+	verifying, err := store.GetSandbox(context.Background(), box.ID())
+	require.NoError(t, err)
+	require.Equal(t, core.SandboxVerifying, verifying.State())
+	storedInitialization, err := store.GetInitialization(context.Background(), box.ID(), 1)
+	require.NoError(t, err)
+	require.Equal(t, core.InitializationVerifying, storedInitialization.State)
+	var intents int
+	require.NoError(t, store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM job_intents WHERE job_key=$1`, intent.Key).Scan(&intents))
+	require.Equal(t, 1, intents)
 }
 
 func TestInitializationIntegrityMigrationBackfillsBundleDigestBeforeNotNull(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func TestProvisionerPersistsEachProviderPhaseBeforeRetry(t *testing.T) {
 	require.Equal(t, revision.ID, persisted.RevisionID())
 }
 
-func TestProvisionerHealthGatesReadyAndEmitsEvent(t *testing.T) {
+func TestProvisionerHealthHandsOffToDurableInitialization(t *testing.T) {
 	store, _, box := provisionFixture(t)
 	provider := &scriptedProvider{observeSucceeded: true, healthy: true}
 	handler := NewProvisioner(store, store, provider)
@@ -43,8 +44,12 @@ func TestProvisionerHealthGatesReadyAndEmitsEvent(t *testing.T) {
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.NoError(t, handler.Handle(context.Background(), job))
 	persisted, _ := store.GetSandbox(context.Background(), box.ID())
-	require.Equal(t, core.SandboxReady, persisted.State())
-	require.Equal(t, []core.EventType{core.EventSandboxReady}, store.events)
+	require.Equal(t, core.SandboxInitializing, persisted.State())
+	require.Equal(t, []core.EventType{core.EventSandboxInitializing}, store.events)
+	require.Len(t, store.intents, 1)
+	require.Equal(t, "initialize:box-a:1", store.intents[0].Key)
+	require.Equal(t, "initialize_sandbox", store.intents[0].Type)
+	require.JSONEq(t, `{"sandbox_id":"box-a","generation":1}`, string(store.intents[0].Payload))
 }
 
 func TestProvisionerPersistsAmbiguousOperationBeforeObserving(t *testing.T) {
@@ -155,7 +160,13 @@ func provisionFixture(t *testing.T) (*workflowMemoryStore, core.ScenarioRevision
 
 type workflowMemoryStore struct {
 	memoryStore
-	events []core.EventType
+	events          []core.EventType
+	intents         []core.JobIntent
+	initializations map[string]core.Initialization
+	generated       map[string]core.GeneratedValueInstance
+	completeCalls   int
+	failCalls       int
+	handoffCalls    int
 }
 
 func (m *workflowMemoryStore) UpdateSandboxWithEvent(ctx context.Context, box core.Sandbox, expected int64, event core.EventType, payload []byte) error {
@@ -167,6 +178,57 @@ func (m *workflowMemoryStore) UpdateSandboxWithEvent(ctx context.Context, box co
 	}
 	m.events = append(m.events, event)
 	return nil
+}
+
+func (m *workflowMemoryStore) UpdateSandboxWithEventAndJobIntent(ctx context.Context, box core.Sandbox, expected int64, event core.EventType, payload []byte, intent core.JobIntent) error {
+	if intent.Key == "" || intent.Type == "" || !json.Valid(intent.Payload) {
+		return errors.New("invalid job intent")
+	}
+	if err := m.UpdateSandboxWithEvent(ctx, box, expected, event, payload); err != nil {
+		return err
+	}
+	m.intents = append(m.intents, intent)
+	return nil
+}
+
+func (m *workflowMemoryStore) CompleteInitialization(ctx context.Context, initialization core.Initialization, expectedInitialization int64, box core.Sandbox, expectedSandbox int64, keys []string, event core.EventType, payload []byte) error {
+	m.completeCalls++
+	if initialization.Version == expectedInitialization {
+		current, err := m.GetInitialization(ctx, initialization.SandboxID, initialization.Generation)
+		if err != nil || current.Version != expectedInitialization || current.State != core.InitializationVerified {
+			return core.ErrConflict
+		}
+	} else {
+		if err := m.UpdateInitialization(ctx, initialization, expectedInitialization); err != nil {
+			return err
+		}
+	}
+	for _, definitionKey := range keys {
+		key := fmt.Sprintf("%s/%d/%s", box.ID(), box.Generation(), definitionKey)
+		value, ok := m.generated[key]
+		if !ok || value.State != core.GeneratedValueActive {
+			return core.ErrConflict
+		}
+		value.State = core.GeneratedValueVerified
+		m.generated[key] = value
+	}
+	return m.UpdateSandboxWithEvent(ctx, box, expectedSandbox, event, payload)
+}
+
+func (m *workflowMemoryStore) FailInitialization(ctx context.Context, initialization core.Initialization, expectedInitialization int64, box core.Sandbox, expectedSandbox int64, event core.EventType, payload []byte) error {
+	m.failCalls++
+	if err := m.UpdateInitialization(ctx, initialization, expectedInitialization); err != nil {
+		return err
+	}
+	return m.UpdateSandboxWithEvent(ctx, box, expectedSandbox, event, payload)
+}
+
+func (m *workflowMemoryStore) HandoffInitialization(ctx context.Context, initialization core.Initialization, expectedInitialization int64, box core.Sandbox, expectedSandbox int64, event core.EventType, payload []byte, intent core.JobIntent) error {
+	m.handoffCalls++
+	if err := m.UpdateInitialization(ctx, initialization, expectedInitialization); err != nil {
+		return err
+	}
+	return m.UpdateSandboxWithEventAndJobIntent(ctx, box, expectedSandbox, event, payload, intent)
 }
 
 type scriptedProvider struct {

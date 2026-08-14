@@ -20,6 +20,7 @@ var (
 	ErrUnhealthySandbox         = errors.New("sandbox health is not healthy")
 	ErrProviderTransient        = errors.New("transient provider error")
 	ErrProviderPermanent        = errors.New("permanent provider error")
+	ErrGenerationMismatch       = errors.New("sandbox generation mismatch")
 )
 
 type SandboxState string
@@ -27,6 +28,8 @@ type SandboxState string
 const (
 	SandboxPending      SandboxState = "pending"
 	SandboxProvisioning SandboxState = "provisioning"
+	SandboxInitializing SandboxState = "initializing"
+	SandboxVerifying    SandboxState = "verifying"
 	SandboxReady        SandboxState = "ready"
 	SandboxQuarantined  SandboxState = "quarantined"
 )
@@ -166,7 +169,7 @@ func validateSnapshotState(snapshot SandboxSnapshot) error {
 		if snapshot.Version < 1 || snapshot.QuarantineReason != "" {
 			return ErrInvalidSandbox
 		}
-	case SandboxReady:
+	case SandboxInitializing, SandboxVerifying, SandboxReady:
 		if snapshot.Version < 3 || !hasOperation || snapshot.ProviderOperation.Status != OperationSucceeded || !hasHandle || snapshot.QuarantineReason != "" {
 			return ErrInvalidSandbox
 		}
@@ -237,9 +240,12 @@ func (s *Sandbox) MarkProviderRun(operation ProviderOperation) error {
 	return nil
 }
 
-func (s *Sandbox) MarkReady(health HealthObservation) error {
+func (s *Sandbox) MarkInitializing(health HealthObservation, generation int64) error {
 	if s.state != SandboxProvisioning {
 		return ErrInvalidTransition
+	}
+	if generation != s.generation {
+		return ErrGenerationMismatch
 	}
 	if s.providerOperation.Status != OperationSucceeded || !s.providerOperation.Handle.Valid() {
 		return ErrInvalidProviderOperation
@@ -248,6 +254,42 @@ func (s *Sandbox) MarkReady(health HealthObservation) error {
 		return ErrUnhealthySandbox
 	}
 
+	s.transition(SandboxInitializing)
+	return nil
+}
+
+func (s *Sandbox) MarkVerifying(generation int64) error {
+	if s.state != SandboxInitializing {
+		return ErrInvalidTransition
+	}
+	if generation != s.generation {
+		return ErrGenerationMismatch
+	}
+	s.transition(SandboxVerifying)
+	return nil
+}
+
+func (s *Sandbox) MarkReinitializing(generation int64) error {
+	if s.state != SandboxVerifying {
+		return ErrInvalidTransition
+	}
+	if generation != s.generation {
+		return ErrGenerationMismatch
+	}
+	s.transition(SandboxInitializing)
+	return nil
+}
+
+func (s *Sandbox) MarkReady(health HealthObservation, generation int64) error {
+	if s.state != SandboxVerifying {
+		return ErrInvalidTransition
+	}
+	if generation != s.generation {
+		return ErrGenerationMismatch
+	}
+	if health.Status != HealthHealthy {
+		return ErrUnhealthySandbox
+	}
 	s.transition(SandboxReady)
 	return nil
 }
@@ -293,7 +335,7 @@ func (s *Sandbox) Quarantine(reason string) error {
 	if reason == "" {
 		return ErrQuarantineReasonRequired
 	}
-	if s.state != SandboxPending && s.state != SandboxProvisioning && s.state != SandboxReady {
+	if s.state != SandboxPending && s.state != SandboxProvisioning && s.state != SandboxInitializing && s.state != SandboxVerifying && s.state != SandboxReady {
 		return ErrInvalidTransition
 	}
 

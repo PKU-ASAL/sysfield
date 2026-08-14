@@ -41,3 +41,9 @@ var Initializations string
 //
 //go:embed 008_initialization_integrity.sql
 var InitializationIntegrity string
+
+// SandboxInitializationLifecycle permits the initialization phases in the
+// persisted Sandbox lifecycle.
+//
+//go:embed 009_sandbox_initialization_lifecycle.sql
+var SandboxInitializationLifecycle string

@@ -24,6 +24,11 @@ type SandboxQueries interface {
 	ListSandboxes(context.Context) ([]core.Sandbox, error)
 }
 
+type initializationProjectionQueries interface {
+	GetInitialization(context.Context, string, int64) (core.Initialization, error)
+	ListGeneratedValueMetadata(context.Context, string, int64) ([]core.GeneratedValueMetadata, error)
+}
+
 type Dependencies struct {
 	Application Application
 	Sandboxes   SandboxQueries

@@ -4,11 +4,25 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
 	"strings"
 	"time"
+)
+
+var (
+	ErrInvalidInitialization           = errors.New("invalid initialization")
+	ErrInvalidInitializationTransition = errors.New("invalid initialization transition")
+)
+
+const (
+	InitializationPending   = "pending"
+	InitializationRunning   = "running"
+	InitializationVerifying = "verifying"
+	InitializationVerified  = "verified"
+	InitializationFailed    = "failed"
 )
 
 func (d GeneratedValueDefinition) Digest() (string, error) {
@@ -27,8 +41,9 @@ func (d GeneratedValueDefinition) Digest() (string, error) {
 type GeneratedValueState string
 
 const (
-	GeneratedValueActive  GeneratedValueState = "active"
-	GeneratedValueRetired GeneratedValueState = "retired"
+	GeneratedValueActive   GeneratedValueState = "active"
+	GeneratedValueVerified GeneratedValueState = "verified"
+	GeneratedValueRetired  GeneratedValueState = "retired"
 )
 
 type GeneratedValueInstance struct {
@@ -38,6 +53,21 @@ type GeneratedValueInstance struct {
 	DefinitionKey    string
 	Purpose          string
 	SecretRef        string
+	Digest           string
+	DefinitionDigest string
+	State            GeneratedValueState
+	CreatedAt        time.Time
+	RetiredAt        time.Time
+}
+
+// GeneratedValueMetadata is the safe, read-only projection of a generated
+// value. It intentionally cannot carry the backing secret reference.
+type GeneratedValueMetadata struct {
+	ID               string
+	SandboxID        string
+	Generation       int64
+	DefinitionKey    string
+	Purpose          string
 	Digest           string
 	DefinitionDigest string
 	State            GeneratedValueState
@@ -62,6 +92,89 @@ type Initialization struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }
+
+func NewInitialization(id, sandboxID string, generation int64, revisionID, bundleDigest string) (Initialization, error) {
+	now := time.Now().UTC()
+	v := Initialization{ID: id, SandboxID: sandboxID, Generation: generation, RevisionID: revisionID, BundleDigest: bundleDigest, State: InitializationPending, CreatedAt: now, UpdatedAt: now}
+	if err := v.Validate(); err != nil {
+		return Initialization{}, err
+	}
+	return v, nil
+}
+
+func (v Initialization) Validate() error {
+	if v.ID == "" || v.SandboxID == "" || v.Generation < 1 || v.RevisionID == "" || !bundleDigestPattern.MatchString(v.BundleDigest) || v.Version < 0 || v.Attempt < 0 || v.CreatedAt.IsZero() || v.UpdatedAt.IsZero() {
+		return ErrInvalidInitialization
+	}
+	switch v.State {
+	case InitializationPending:
+		if v.Version != 0 || v.Attempt != 0 || v.LastErrorClass != "" {
+			return ErrInvalidInitialization
+		}
+	case InitializationRunning, InitializationVerifying:
+		if v.Attempt < 1 || v.Version < 1 || v.LastErrorClass != "" {
+			return ErrInvalidInitialization
+		}
+	case InitializationVerified:
+		if v.Attempt < 1 || v.Version < 3 || v.LastErrorClass != "" {
+			return ErrInvalidInitialization
+		}
+	case InitializationFailed:
+		if v.Attempt < 1 || v.Version < 2 || v.LastErrorClass == "" {
+			return ErrInvalidInitialization
+		}
+	default:
+		return ErrInvalidInitialization
+	}
+	return nil
+}
+
+func (v *Initialization) MarkRunning(generation int64) error {
+	if generation != v.Generation {
+		return ErrGenerationMismatch
+	}
+	if v.State != InitializationPending && v.State != InitializationRunning && v.State != InitializationVerifying {
+		return ErrInvalidInitializationTransition
+	}
+	v.State, v.LastErrorClass = InitializationRunning, ""
+	v.Attempt++
+	v.touch()
+	return nil
+}
+func (v *Initialization) MarkVerifying(generation int64) error {
+	if generation != v.Generation {
+		return ErrGenerationMismatch
+	}
+	if v.State != InitializationRunning {
+		return ErrInvalidInitializationTransition
+	}
+	v.State = InitializationVerifying
+	v.touch()
+	return nil
+}
+func (v *Initialization) MarkVerified(generation int64) error {
+	if generation != v.Generation {
+		return ErrGenerationMismatch
+	}
+	if v.State != InitializationVerifying {
+		return ErrInvalidInitializationTransition
+	}
+	v.State = InitializationVerified
+	v.touch()
+	return nil
+}
+func (v *Initialization) MarkFailed(generation int64, class string) error {
+	if generation != v.Generation {
+		return ErrGenerationMismatch
+	}
+	if v.State != InitializationRunning && v.State != InitializationVerifying || class == "" {
+		return ErrInvalidInitializationTransition
+	}
+	v.State, v.LastErrorClass = InitializationFailed, class
+	v.touch()
+	return nil
+}
+func (v *Initialization) touch() { v.Version++; v.UpdatedAt = time.Now().UTC() }
 
 type InitializationManifest struct {
 	Version        int                        `yaml:"version"`

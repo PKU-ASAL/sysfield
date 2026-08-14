@@ -19,3 +19,13 @@ func (i *RiverInserter) InsertProvision(ctx context.Context, args ProvisionArgs)
 	_, err := i.client.Insert(ctx, args, nil)
 	return err
 }
+
+func (i *RiverInserter) InsertInitialize(ctx context.Context, args InitializeArgs) error {
+	_, err := i.client.Insert(ctx, args, nil)
+	return err
+}
+
+func (i *RiverInserter) InsertVerify(ctx context.Context, args VerifyArgs) error {
+	_, err := i.client.Insert(ctx, args, nil)
+	return err
+}

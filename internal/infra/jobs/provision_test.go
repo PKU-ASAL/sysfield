@@ -38,12 +38,13 @@ func TestProvisionWorkerFinalAttemptRetriesUntilFinalizationPersists(t *testing.
 	require.Equal(t, 2, finalizeAttempts)
 }
 
-func TestProvisionWorkerFinalizesPanicOnLastAttempt(t *testing.T) {
+func TestProvisionWorkerFinalizesPanicWithoutRecoveredValue(t *testing.T) {
 	var cause error
-	worker := NewProvisionWorker(func(context.Context, core.ProvisionJob) error { panic("boom") }).WithFinalizer(func(_ context.Context, _ core.ProvisionJob, err error) error { cause = err; return nil })
+	worker := NewProvisionWorker(func(context.Context, core.ProvisionJob) error { panic("super-secret-panic-value") }).WithFinalizer(func(_ context.Context, _ core.ProvisionJob, err error) error { cause = err; return nil })
 	job := &river.Job[ProvisionArgs]{JobRow: &rivertype.JobRow{Attempt: 3, MaxAttempts: 3}, Args: ProvisionArgs{SandboxID: "box-a", Generation: 1}}
 	require.NoError(t, worker.Work(context.Background(), job))
-	require.ErrorContains(t, cause, "panic: boom")
+	require.EqualError(t, cause, "provision worker panic")
+	require.NotContains(t, cause.Error(), "super-secret-panic-value")
 }
 
 func TestDispatcherInsertsThenAcknowledgesClaim(t *testing.T) {
@@ -115,11 +116,23 @@ func (s *intentStore) MarkJobIntentDispatched(_ context.Context, key, token stri
 }
 
 type recordingInserter struct {
-	args []ProvisionArgs
-	err  error
+	args           []ProvisionArgs
+	initializeArgs []InitializeArgs
+	verifyArgs     []VerifyArgs
+	err            error
 }
 
 func (i *recordingInserter) InsertProvision(_ context.Context, args ProvisionArgs) error {
 	i.args = append(i.args, args)
+	return i.err
+}
+
+func (i *recordingInserter) InsertInitialize(_ context.Context, args InitializeArgs) error {
+	i.initializeArgs = append(i.initializeArgs, args)
+	return i.err
+}
+
+func (i *recordingInserter) InsertVerify(_ context.Context, args VerifyArgs) error {
+	i.verifyArgs = append(i.verifyArgs, args)
 	return i.err
 }

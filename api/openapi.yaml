@@ -252,11 +252,46 @@ components:
         generation: {type: integer, minimum: 1}
         state:
           type: string
-          enum: [pending, provisioning, ready, quarantined]
+          enum: [pending, provisioning, initializing, verifying, ready, quarantined]
         version: {type: integer, minimum: 0}
         quarantine_reason: {type: string}
         operation:
           $ref: "#/components/schemas/ProviderOperation"
+        initialization:
+          $ref: "#/components/schemas/InitializationProjection"
+    InitializationProjection:
+      type: object
+      additionalProperties: false
+      required: [state, generation, attempt, bundle_digest, last_error_class, generated_values]
+      properties:
+        state:
+          type: string
+          enum: [pending, running, verifying, verified, failed]
+        generation: {type: integer, minimum: 1}
+        attempt: {type: integer, minimum: 0}
+        bundle_digest: {type: string, pattern: "^[0-9a-f]{64}$"}
+        last_error_class: {type: string}
+        generated_values:
+          type: array
+          items:
+            $ref: "#/components/schemas/GeneratedValueMetadata"
+    GeneratedValueMetadata:
+      type: object
+      additionalProperties: false
+      required: [id, definition_key, purpose, digest, state, created_at]
+      properties:
+        id: {type: string}
+        definition_key: {type: string}
+        purpose:
+          type: string
+          enum: [canary, credential, opaque]
+        digest: {type: string, pattern: "^[0-9a-f]{64}$"}
+        definition_digest: {type: string, pattern: "^[0-9a-f]{64}$"}
+        state:
+          type: string
+          enum: [active, verified, retired]
+        created_at: {type: string, format: date-time}
+        retired_at: {type: string, format: date-time}
     ProviderOperation:
       type: object
       additionalProperties: false

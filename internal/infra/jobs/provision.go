@@ -1,10 +1,12 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core"
@@ -22,17 +24,19 @@ func (ProvisionArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{MaxAttempts: 25, UniqueOpts: river.UniqueOpts{ByArgs: true}}
 }
 
-type ProvisionInserter interface {
+type JobInserter interface {
 	InsertProvision(context.Context, ProvisionArgs) error
+	InsertInitialize(context.Context, InitializeArgs) error
+	InsertVerify(context.Context, VerifyArgs) error
 }
 
 type Dispatcher struct {
 	store    core.JobIntentStore
-	inserter ProvisionInserter
+	inserter JobInserter
 	lease    time.Duration
 }
 
-func NewDispatcher(store core.JobIntentStore, inserter ProvisionInserter, lease time.Duration) *Dispatcher {
+func NewDispatcher(store core.JobIntentStore, inserter JobInserter, lease time.Duration) *Dispatcher {
 	return &Dispatcher{store: store, inserter: inserter, lease: lease}
 }
 
@@ -43,28 +47,45 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 	}
 	dispatched := 0
 	for _, intent := range intents {
-		if intent.Type != (ProvisionArgs{}).Kind() {
+		switch intent.Type {
+		case (ProvisionArgs{}).Kind():
+			var job core.ProvisionJob
+			if err := decodeJobPayload(intent.Payload, &job); err != nil || job.SandboxID == "" || job.Generation < 1 {
+				if err := d.failIntent(ctx, intent, "invalid provision job payload", err); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			if err := d.inserter.InsertProvision(ctx, ProvisionArgs{SandboxID: job.SandboxID, Generation: job.Generation}); err != nil {
+				return dispatched, err
+			}
+		case (InitializeArgs{}).Kind():
+			var job core.InitializationJob
+			if err := decodeJobPayload(intent.Payload, &job); err != nil || job.SandboxID == "" || job.Generation < 1 {
+				if err := d.failIntent(ctx, intent, "invalid initialize job payload", err); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			if err := d.inserter.InsertInitialize(ctx, InitializeArgs{SandboxID: job.SandboxID, Generation: job.Generation}); err != nil {
+				return dispatched, err
+			}
+		case (VerifyArgs{}).Kind():
+			var job core.VerificationJob
+			if err := decodeJobPayload(intent.Payload, &job); err != nil || job.SandboxID == "" || job.Generation < 1 {
+				if err := d.failIntent(ctx, intent, "invalid verify job payload", err); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			if err := d.inserter.InsertVerify(ctx, VerifyArgs{SandboxID: job.SandboxID, Generation: job.Generation}); err != nil {
+				return dispatched, err
+			}
+		default:
 			if err := d.store.MarkJobIntentFailed(ctx, intent.Key, intent.ClaimToken, fmt.Sprintf("unsupported job intent type %q", intent.Type)); err != nil {
 				return dispatched, err
 			}
 			continue
-		}
-		var job core.ProvisionJob
-		if err := json.Unmarshal(intent.Payload, &job); err != nil {
-			if failErr := d.store.MarkJobIntentFailed(ctx, intent.Key, intent.ClaimToken, fmt.Sprintf("malformed payload: %v", err)); failErr != nil {
-				return dispatched, failErr
-			}
-			continue
-		}
-		if job.SandboxID == "" || job.Generation < 1 {
-			if err := d.store.MarkJobIntentFailed(ctx, intent.Key, intent.ClaimToken, "invalid provision job payload"); err != nil {
-				return dispatched, err
-			}
-			continue
-		}
-		args := ProvisionArgs{SandboxID: job.SandboxID, Generation: job.Generation}
-		if err := d.inserter.InsertProvision(ctx, args); err != nil {
-			return dispatched, err
 		}
 		if err := d.store.MarkJobIntentDispatched(ctx, intent.Key, intent.ClaimToken); err != nil {
 			return dispatched, err
@@ -72,6 +93,25 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 		dispatched++
 	}
 	return dispatched, nil
+}
+
+func decodeJobPayload(payload []byte, dst any) error {
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
+		return err
+	}
+	if decoder.Decode(&struct{}{}) != io.EOF {
+		return errors.New("payload contains trailing data")
+	}
+	return nil
+}
+
+func (d *Dispatcher) failIntent(ctx context.Context, intent core.JobIntent, message string, cause error) error {
+	if cause != nil {
+		message = fmt.Sprintf("%s: %v", message, cause)
+	}
+	return d.store.MarkJobIntentFailed(ctx, intent.Key, intent.ClaimToken, message)
 }
 
 type provisionHandler func(context.Context, core.ProvisionJob) error
@@ -93,7 +133,7 @@ func (w *ProvisionWorker) WithFinalizer(f func(context.Context, core.ProvisionJo
 func (w *ProvisionWorker) Work(ctx context.Context, job *river.Job[ProvisionArgs]) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("provision worker panic: %v", recovered)
+			err = errors.New("provision worker panic")
 			if w.finalize != nil && job.JobRow != nil && job.Attempt >= job.MaxAttempts {
 				if finalizeErr := w.finalize(ctx, core.ProvisionJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation}, err); finalizeErr != nil {
 					err = river.JobSnooze(time.Second)

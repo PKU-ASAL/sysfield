@@ -14,6 +14,7 @@ type Config struct {
 	DatabaseURL            string
 	SysboxURL              string
 	SysboxAgentID          string
+	SysboxToken            string
 	ListenAddress          string
 	Mode                   string
 	HTTPTimeout            time.Duration
@@ -73,6 +74,10 @@ func Load(modeOverride string) (Config, error) {
 		parsed, parseErr := url.Parse(cfg.SysboxURL)
 		if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 			return Config{}, fmt.Errorf("CYBERFIELD_SYSBOX_URL must be an HTTP(S) URL")
+		}
+		cfg.SysboxToken = os.Getenv("CYBERFIELD_SYSBOX_TOKEN")
+		if cfg.SysboxToken == "" {
+			return Config{}, fmt.Errorf("CYBERFIELD_SYSBOX_TOKEN is required")
 		}
 		cfg.AnsiblePlaybook = envOr("CYBERFIELD_ANSIBLE_PLAYBOOK", "ansible-playbook")
 		cfg.AnsibleTimeout = 15 * time.Minute

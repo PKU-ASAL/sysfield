@@ -94,11 +94,25 @@ type SandboxRepository interface {
 type SandboxWorkflowStore interface {
 	SandboxRepository
 	UpdateSandboxWithEvent(context.Context, Sandbox, int64, EventType, []byte) error
+	UpdateSandboxWithEventAndJobIntent(context.Context, Sandbox, int64, EventType, []byte, JobIntent) error
+	CompleteInitialization(context.Context, Initialization, int64, Sandbox, int64, []string, EventType, []byte) error
+	FailInitialization(context.Context, Initialization, int64, Sandbox, int64, EventType, []byte) error
+	HandoffInitialization(context.Context, Initialization, int64, Sandbox, int64, EventType, []byte, JobIntent) error
 }
 
 type ProvisionJob struct {
 	SandboxID  string
 	Generation int64
+}
+
+type InitializationJob struct {
+	SandboxID  string `json:"sandbox_id"`
+	Generation int64  `json:"generation"`
+}
+
+type VerificationJob struct {
+	SandboxID  string `json:"sandbox_id"`
+	Generation int64  `json:"generation"`
 }
 
 type JobEnqueuer interface {

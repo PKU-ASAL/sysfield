@@ -92,7 +92,7 @@ func (p *Provisioner) handle(ctx context.Context, job core.ProvisionJob) error {
 		return ErrDiscard
 	}
 	switch box.State() {
-	case core.SandboxReady, core.SandboxQuarantined:
+	case core.SandboxInitializing, core.SandboxVerifying, core.SandboxReady, core.SandboxQuarantined:
 		return nil
 	case core.SandboxPending:
 		expected := box.Version()
@@ -161,13 +161,15 @@ func (p *Provisioner) handle(ctx context.Context, job core.ProvisionJob) error {
 		return p.quarantine(ctx, box.ID(), health.Details)
 	}
 	expected := box.Version()
-	if err := box.MarkReady(health); err != nil {
+	if err := box.MarkInitializing(health, job.Generation); err != nil {
 		return err
 	}
 	payload, _ := json.Marshal(map[string]any{"generation": box.Generation(), "health": health.Status})
-	if err := p.store.UpdateSandboxWithEvent(ctx, box, expected, core.EventSandboxReady, payload); err != nil {
+	jobPayload, _ := json.Marshal(core.InitializationJob{SandboxID: box.ID(), Generation: box.Generation()})
+	intent := core.JobIntent{Key: fmt.Sprintf("initialize:%s:%d", box.ID(), box.Generation()), Type: "initialize_sandbox", Payload: jobPayload}
+	if err := p.store.UpdateSandboxWithEventAndJobIntent(ctx, box, expected, core.EventSandboxInitializing, payload, intent); err != nil {
 		if errors.Is(err, core.ErrConflict) {
-			return p.convergedFinal(ctx, box.ID(), core.SandboxReady)
+			return p.convergedFinal(ctx, box.ID(), core.SandboxInitializing)
 		}
 		return err
 	}

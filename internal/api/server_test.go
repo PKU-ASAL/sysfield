@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/api"
 	"github.com/pku-asal/cyberfield/internal/core"
@@ -57,6 +58,20 @@ func (s applicationStub) PrepareScenario(ctx context.Context, revisionID string,
 type queryStub struct {
 	get  func(context.Context, string) (core.Sandbox, error)
 	list func(context.Context) ([]core.Sandbox, error)
+}
+
+type initializationQueryStub struct {
+	queryStub
+	getInitialization   func(context.Context, string, int64) (core.Initialization, error)
+	listGeneratedValues func(context.Context, string, int64) ([]core.GeneratedValueMetadata, error)
+}
+
+func (s initializationQueryStub) GetInitialization(ctx context.Context, sandbox string, generation int64) (core.Initialization, error) {
+	return s.getInitialization(ctx, sandbox, generation)
+}
+
+func (s initializationQueryStub) ListGeneratedValueMetadata(ctx context.Context, sandbox string, generation int64) ([]core.GeneratedValueMetadata, error) {
+	return s.listGeneratedValues(ctx, sandbox, generation)
 }
 
 func (s queryStub) GetSandbox(ctx context.Context, id string) (core.Sandbox, error) {
@@ -159,6 +174,54 @@ func TestListAndGetSandboxes(t *testing.T) {
 	newServer(applicationStub{}, queries).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/sandboxes/box-a", nil))
 	require.Equal(t, http.StatusOK, recorder.Code)
 	require.JSONEq(t, `{"id":"box-a","revision_id":"rev-a","provider":"sysbox","generation":1,"state":"pending","version":0}`, recorder.Body.String())
+}
+
+func TestGetSandboxExposesSafeInitializationProjection(t *testing.T) {
+	box, err := core.NewSandbox("box-a", "rev-a", "sysbox")
+	require.NoError(t, err)
+	now := time.Date(2026, time.August, 14, 8, 0, 0, 0, time.UTC)
+	queries := initializationQueryStub{
+		queryStub: queryStub{get: func(context.Context, string) (core.Sandbox, error) { return box, nil }},
+		getInitialization: func(_ context.Context, sandbox string, generation int64) (core.Initialization, error) {
+			require.Equal(t, box.ID(), sandbox)
+			require.Equal(t, box.Generation(), generation)
+			return core.Initialization{SandboxID: sandbox, Generation: generation, State: core.InitializationVerifying, Attempt: 2, BundleDigest: strings.Repeat("a", 64)}, nil
+		},
+		listGeneratedValues: func(_ context.Context, sandbox string, generation int64) ([]core.GeneratedValueMetadata, error) {
+			return []core.GeneratedValueMetadata{{ID: "value-a", SandboxID: sandbox, Generation: generation, DefinitionKey: "proof", Purpose: "canary", Digest: strings.Repeat("b", 64), DefinitionDigest: strings.Repeat("c", 64), State: core.GeneratedValueActive, CreatedAt: now}}, nil
+		},
+	}
+	handler := api.NewServer(api.Dependencies{Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error) {
+		return core.ScenarioRevision{}, nil
+	}, prepare: func(context.Context, string, int) ([]string, error) { return nil, nil }}, Sandboxes: queries})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/sandboxes/box-a", nil))
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.JSONEq(t, `{"id":"box-a","revision_id":"rev-a","provider":"sysbox","generation":1,"state":"pending","version":0,"initialization":{"state":"verifying","generation":1,"attempt":2,"bundle_digest":"`+strings.Repeat("a", 64)+`","last_error_class":"","generated_values":[{"id":"value-a","definition_key":"proof","purpose":"canary","digest":"`+strings.Repeat("b", 64)+`","definition_digest":"`+strings.Repeat("c", 64)+`","state":"active","created_at":"2026-08-14T08:00:00Z"}]}}`, recorder.Body.String())
+	require.NotContains(t, recorder.Body.String(), "secret_ref")
+	require.NotContains(t, recorder.Body.String(), "plaintext")
+}
+
+func TestGetSandboxOmitsInitializationForLegacySnapshot(t *testing.T) {
+	box, err := core.NewSandbox("box-a", "rev-a", "sysbox")
+	require.NoError(t, err)
+	queries := initializationQueryStub{
+		queryStub: queryStub{get: func(context.Context, string) (core.Sandbox, error) { return box, nil }},
+		getInitialization: func(context.Context, string, int64) (core.Initialization, error) {
+			return core.Initialization{}, core.ErrNotFound
+		},
+		listGeneratedValues: func(context.Context, string, int64) ([]core.GeneratedValueMetadata, error) {
+			t.Fatal("values must not be queried without initialization")
+			return nil, nil
+		},
+	}
+	handler := api.NewServer(api.Dependencies{Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error) {
+		return core.ScenarioRevision{}, nil
+	}, prepare: func(context.Context, string, int) ([]string, error) { return nil, nil }}, Sandboxes: queries})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/sandboxes/box-a", nil))
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.NotContains(t, recorder.Body.String(), "initialization")
 }
 
 func TestStableErrorMappings(t *testing.T) {

@@ -1,12 +1,10 @@
 # CyberField
 
-CyberField is a lightweight sandbox control plane. This first milestone publishes an immutable Sysbox scenario and durably provisions independent sandbox instances through PostgreSQL and River.
+CyberField is a lightweight sandbox control plane. It publishes immutable Sysbox scenarios, durably provisions independent sandbox instances through PostgreSQL and River, and initializes them through Ansible before they become ready.
 
-The Sysbox guest-operation boundary is also proven: a standalone diagnostic
-client can execute commands and install files by topology and logical node over
-the public Sysbox API. This is infrastructure for the upcoming initializer; it
-does not yet make dynamic Flag injection a CyberField product feature. See
-`docs/investigations/sysbox-guest-execution.md`.
+The initializer generates encrypted, generation-scoped values, applies a
+Scenario-owned Playbook through the public Sysbox guest-operation API, and
+verifies command digests without exposing plaintext through jobs or APIs.
 
 ## Local startup
 
@@ -16,6 +14,9 @@ make up
 export CYBERFIELD_DATABASE_URL='postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable'
 export CYBERFIELD_SYSBOX_URL='http://127.0.0.1:8080'
 export CYBERFIELD_SYSBOX_AGENT_ID='host-a'
+export CYBERFIELD_SYSBOX_TOKEN='replace-with-sysbox-token'
+export CYBERFIELD_SECRET_DIRECTORY="$PWD/data/secrets"
+export CYBERFIELD_SECRET_MASTER_KEY="$(printf '0123456789abcdef0123456789abcdef' | base64)"
 
 go run ./cmd/cyberfieldd all
 ```
@@ -45,8 +46,8 @@ Use `--api http://host:9880` when the API is not local. Each prepared instance r
 
 ## Scope
 
-Completed milestones cover scenario publication, durable provisioning, health
-gating, API queries, an API-only CLI, and the standalone Sysbox guest-execution
-probe. Initialization/Ansible, dynamic Flags, leases, ingress/egress policy,
-reset, observations, competitions, agent runners, Kubernetes, and a web UI are
-not yet implemented.
+Completed milestones cover Scenario Bundle publication, durable provisioning,
+health gating, Ansible initialization, encrypted generated values, digest
+verification, API queries, an API-only CLI, and the Sysbox guest-operation
+boundary. Competition semantics, leases, ingress/egress policy, reset,
+observations, agent runners, Kubernetes, and a web UI are not yet implemented.

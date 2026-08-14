@@ -15,6 +15,7 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
 	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	t.Setenv("CYBERFIELD_SYSBOX_TOKEN", "test-token")
 	cfg, err := Load("")
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.1:9880", cfg.ListenAddress)
@@ -132,10 +133,27 @@ func TestAPIModeDoesNotRequireAnsibleRuntimeConfiguration(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestWorkerRequiresSysboxTokenButAPIDoesNot(t *testing.T) {
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://db")
+	t.Setenv("CYBERFIELD_ARTIFACT_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox.test")
+	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	t.Setenv("CYBERFIELD_SYSBOX_TOKEN", "")
+
+	_, err := Load("worker")
+	require.ErrorContains(t, err, "CYBERFIELD_SYSBOX_TOKEN")
+
+	cfg, err := Load("api")
+	require.NoError(t, err)
+	require.Empty(t, cfg.SysboxToken)
+}
+
 func setWorkerEnvironment(t *testing.T) {
 	t.Helper()
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
+	t.Setenv("CYBERFIELD_SYSBOX_TOKEN", "test-token")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
 	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	t.Setenv("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", t.TempDir())

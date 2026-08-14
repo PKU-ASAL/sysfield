@@ -9,6 +9,8 @@ type EventType string
 
 const (
 	EventSandboxProvisionRequested EventType = "SandboxProvisionRequested"
+	EventSandboxInitializing       EventType = "SandboxInitializing"
+	EventSandboxVerifying          EventType = "SandboxVerifying"
 	EventSandboxReady              EventType = "SandboxReady"
 	EventSandboxQuarantined        EventType = "SandboxQuarantined"
 )
