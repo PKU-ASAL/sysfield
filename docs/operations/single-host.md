@@ -7,7 +7,8 @@ retained two-Sandbox milestone, not as a production deployment mechanism.
 ## Prerequisites
 
 - Go and Docker with Compose v2;
-- `curl`, `openssl`, and `ss`;
+- `ansible-playbook`, `curl`, `cut`, `getent`, `id`, `install`, `nohup`,
+  `openssl`, `setsid`, and `ss`;
 - the Sysbox repository at `../sysbox`;
 - a working Docker daemon;
 - `ansible-playbook` 2.21.x before running initialization workloads.
@@ -25,7 +26,7 @@ make single-host-up
 make single-host-status
 ```
 
-The launcher builds private runtime binaries when necessary, starts the owned
+The launcher always builds private runtime binaries from the current workspaces, starts the owned
 Compose PostgreSQL service, creates an isolated `sysbox` database, starts a
 Sysbox API and Docker-capable Agent, then starts `cyberfieldd all`. Readiness is
 verified through PostgreSQL, Sysbox HTTP plus online Agent inventory, and
@@ -43,6 +44,12 @@ data/runtime/sysbox-api.pid
 data/runtime/sysbox-agent.pid
 data/runtime/logs
 ```
+
+Executable Ansible inputs use a separate trusted root because development
+workspaces are commonly group-writable. By default it is the current account's
+`.cyberfield-single-host` directory (mode `0700`) and contains only a private
+Ansible entrypoint copy, the connection plugin copy, and Ansible work files.
+Override it with an absolute `CYBERFIELD_SINGLE_HOST_TRUSTED_ROOT` when needed.
 
 `cyberfield.env` is mode `0600` and contains generated local credentials. Do
 not publish it or paste it into diagnostics. Source it only in a trusted shell
@@ -85,13 +92,18 @@ Compose label is a blocking error that requires operator inspection.
 
 ## Required Initialization Gates
 
-After the runtime is ready, export the live test variables documented by the
-PostgreSQL/River integration test and privileged Sysbox/Ansible E2E test, then
-run:
+After the runtime is ready, source its private environment and run:
 
 ```bash
+. data/runtime/cyberfield.env
 make single-host-verify
 ```
+
+The generated environment includes the database, Sysbox, trusted Ansible, and
+default `cyberfield-gate/service` fixture variables required by both gates.
+Override `CYBERFIELD_SINGLE_HOST_E2E_TOPOLOGY` and
+`CYBERFIELD_SINGLE_HOST_E2E_NODE` before startup when using another retained
+fixture.
 
 This command runs only the two required initialization tests with `-count=1`.
 It fails when either test is skipped, fails, exits without an exact test PASS

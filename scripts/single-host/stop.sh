@@ -6,7 +6,10 @@ repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
 runtime_root=${CYBERFIELD_SINGLE_HOST_RUNTIME:-$repo_root/data/runtime}
 compose_file=$repo_root/deployments/compose/compose.yaml
 compose_project=${CYBERFIELD_SINGLE_HOST_COMPOSE_PROJECT:-cyberfield-single-host}
+stop_timeout=${CYBERFIELD_SINGLE_HOST_STOP_TIMEOUT:-5}
 failed=0
+
+case "$stop_timeout" in ''|*[!0-9]*) printf 'single-host: invalid stop timeout\n' >&2; exit 1 ;; esac
 
 case "$runtime_root" in /*) ;; *) printf 'single-host: runtime root must be absolute\n' >&2; exit 1 ;; esac
 if [ "$runtime_root" = / ] || [ -L "$runtime_root" ] || [ -L "$(dirname -- "$runtime_root")" ]; then
@@ -40,7 +43,36 @@ stop_pid() {
 		*) printf 'single-host: refusing to stop %s: PID %s identity mismatch\n' "$service" "$pid" >&2; failed=1; return ;;
 	esac
 	if kill -TERM "$pid" 2>/dev/null; then
-		printf 'single-host: stopped owned %s (PID %s)\n' "$service" "$pid"
+		remaining=$stop_timeout
+		while [ -r "/proc/$pid/cmdline" ] && [ "$remaining" -gt 0 ]; do
+			sleep 1
+			remaining=$((remaining - 1))
+		done
+		if [ -r "/proc/$pid/cmdline" ]; then
+			cmdline=$(tr '\000' ' ' <"/proc/$pid/cmdline")
+			case "$cmdline" in
+				*"$marker"*) ;;
+				*) printf 'single-host: refusing to force-stop %s: PID %s identity changed\n' "$service" "$pid" >&2; failed=1; return ;;
+			esac
+			if ! kill -KILL "$pid" 2>/dev/null; then
+				printf 'single-host: failed to force-stop owned %s (PID %s)\n' "$service" "$pid" >&2
+				failed=1
+				return
+			fi
+			remaining=5
+			while [ -r "/proc/$pid/cmdline" ] && [ "$remaining" -gt 0 ]; do
+				sleep 1
+				remaining=$((remaining - 1))
+			done
+			if [ -r "/proc/$pid/cmdline" ]; then
+				printf 'single-host: owned %s PID %s did not exit after SIGKILL\n' "$service" "$pid" >&2
+				failed=1
+				return
+			fi
+			printf 'single-host: force-stopped owned %s (PID %s)\n' "$service" "$pid"
+		else
+			printf 'single-host: stopped owned %s (PID %s)\n' "$service" "$pid"
+		fi
 		rm -f -- "$file"
 	else
 		printf 'single-host: failed to stop owned %s (PID %s)\n' "$service" "$pid" >&2

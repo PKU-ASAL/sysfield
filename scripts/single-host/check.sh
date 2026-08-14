@@ -98,7 +98,7 @@ record_container() {
 
 check_prerequisites() {
 	require_runtime_root
-	for command in curl docker go openssl ss; do
+	for command in ansible-playbook curl cut docker getent go id install nohup openssl setsid ss; do
 		command -v "$command" >/dev/null 2>&1 || fail "required command not found: $command"
 	done
 	docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is required"

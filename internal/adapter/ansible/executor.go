@@ -129,10 +129,23 @@ func NewHostExecutor(cfg Config) (*HostExecutor, error) {
 }
 
 func (e *HostExecutor) checkVersion() error {
+	config, err := os.CreateTemp(e.workRoot, ".cyberfield-version-*.cfg")
+	if err != nil {
+		return fmt.Errorf("create Ansible version config: %w", err)
+	}
+	configPath := config.Name()
+	defer os.Remove(configPath)
+	if _, err := config.WriteString("[defaults]\n"); err != nil {
+		_ = config.Close()
+		return fmt.Errorf("write Ansible version config: %w", err)
+	}
+	if err := config.Close(); err != nil {
+		return fmt.Errorf("close Ansible version config: %w", err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, e.binary, "--version")
-	cmd.Env = []string{"HOME=" + e.workRoot, "PATH=" + os.Getenv("PATH"), "ANSIBLE_CONFIG=/dev/null", "ANSIBLE_NOCOLOR=1"}
+	cmd.Env = []string{"HOME=" + e.workRoot, "PATH=" + os.Getenv("PATH"), "ANSIBLE_CONFIG=" + configPath, "ANSIBLE_LOCAL_TEMP=" + e.workRoot, "ANSIBLE_NOCOLOR=1"}
 	configureProcessGroup(cmd)
 	var output limitedBuffer
 	output.limit = 4096
@@ -217,7 +230,7 @@ func (e *HostExecutor) Run(ctx context.Context, req core.AnsibleRunRequest) (cor
 	configureProcessGroup(cmd)
 	env := map[string]string{
 		"HOME": dir, "PATH": os.Getenv("PATH"), "ANSIBLE_CONFIG": configPath,
-		"ANSIBLE_CONNECTION_PLUGINS": e.pluginPath, "ANSIBLE_NOCOLOR": "1",
+		"ANSIBLE_CONNECTION_PLUGINS": e.pluginPath, "ANSIBLE_LOCAL_TEMP": e.workRoot, "ANSIBLE_NOCOLOR": "1",
 		"CYBERFIELD_SYSBOX_TOKEN": e.sysboxToken,
 	}
 	cmd.Env = sortedEnv(env)

@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+umask 077
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
@@ -32,14 +33,29 @@ done
 mkdir -p "$repo_root/data/artifacts" "$repo_root/data/secrets" "$repo_root/data/ansible-runs" "$runtime_root/bin" "$runtime_root/sysbox/workspaces" "$runtime_root/sysbox/runs" "$runtime_root/logs"
 chmod 700 "$repo_root/data/artifacts" "$repo_root/data/secrets" "$repo_root/data/ansible-runs" "$runtime_root" "$runtime_root/sysbox" "$runtime_root/sysbox/workspaces" "$runtime_root/sysbox/runs" "$runtime_root/logs"
 
-if [ ! -x "$sysbox_binary" ]; then
-	printf 'single-host: building Sysbox binary\n'
-	(cd "$sysbox_root" && go build -o "$sysbox_binary" ./cmd/sysbox)
-fi
-if [ ! -x "$cyberfield_binary" ]; then
-	printf 'single-host: building CyberField daemon\n'
-	(cd "$repo_root" && go build -o "$cyberfield_binary" ./cmd/cyberfieldd)
-fi
+account_dir=$(getent passwd "$(id -u)" | cut -d: -f6)
+[ -n "$account_dir" ] || { printf 'single-host: cannot resolve current account directory\n' >&2; exit 1; }
+trusted_root=${CYBERFIELD_SINGLE_HOST_TRUSTED_ROOT:-$account_dir/.cyberfield-single-host}
+case "$trusted_root" in /*) ;; *) printf 'single-host: trusted root must be absolute\n' >&2; exit 1 ;; esac
+[ "$trusted_root" != / ] && [ ! -L "$trusted_root" ] || { printf 'single-host: refusing unsafe trusted root: %s\n' "$trusted_root" >&2; exit 1; }
+plugin_root=$trusted_root/plugins/connection
+plugin_binary=$plugin_root/cyberfield_sysbox.py
+ansible_work_root=$trusted_root/ansible-runs
+ansible_binary=$trusted_root/bin/ansible-playbook
+install -d -m 0700 "$trusted_root" "$trusted_root/bin" "$trusted_root/plugins" "$plugin_root" "$ansible_work_root"
+
+printf 'single-host: building current Sysbox and CyberField binaries\n'
+(cd "$sysbox_root" && go build -o "$sysbox_binary" ./cmd/sysbox)
+(cd "$repo_root" && go build -o "$cyberfield_binary" ./cmd/cyberfieldd)
+ansible_source=${CYBERFIELD_SINGLE_HOST_ANSIBLE_SOURCE:-$(command -v ansible-playbook)}
+plugin_source=$repo_root/packages/ansible-connection/src/cyberfield_ansible/plugins/connection/cyberfield_sysbox.py
+install -m 0700 "$ansible_source" "$ansible_binary"
+install -m 0600 "$plugin_source" "$plugin_binary"
+
+for log in sysbox-api.log sysbox-agent.log cyberfieldd.log; do
+	: >"$runtime_root/logs/$log"
+	chmod 600 "$runtime_root/logs/$log"
+done
 
 started=1
 postgres_port=$("$check" port "${CYBERFIELD_SINGLE_HOST_POSTGRES_PORT:-5432}" 5532)
@@ -72,6 +88,8 @@ cyberfield_url=http://127.0.0.1:$cyberfield_port
 sysbox_token=$(openssl rand -hex 24)
 master_key=$(openssl rand -base64 32)
 agent_id=${CYBERFIELD_SINGLE_HOST_AGENT_ID:-cyberfield-single-host}
+e2e_topology=${CYBERFIELD_SINGLE_HOST_E2E_TOPOLOGY:-cyberfield-gate}
+e2e_node=${CYBERFIELD_SINGLE_HOST_E2E_NODE:-service}
 database_url=${CYBERFIELD_SINGLE_HOST_DATABASE_URL:-postgres://cyberfield:cyberfield@127.0.0.1:$postgres_port/cyberfield?sslmode=disable}
 sysbox_database_url=${CYBERFIELD_SINGLE_HOST_SYSBOX_DATABASE_URL:-postgres://cyberfield:cyberfield@127.0.0.1:$postgres_port/sysbox?sslmode=disable\&topology=\{topology\}}
 
@@ -107,7 +125,7 @@ providers:
 EOF
 chmod 600 "$runtime_root/sysbox.yaml"
 
-SYSBOX_API_TOKEN=$sysbox_token SYSBOX_STATE_BACKEND=$sysbox_database_url "$sysbox_binary" serve --config "$runtime_root/sysbox.yaml" >"$runtime_root/logs/sysbox-api.log" 2>&1 &
+SYSBOX_API_TOKEN=$sysbox_token SYSBOX_STATE_BACKEND=$sysbox_database_url nohup setsid "$sysbox_binary" serve --config "$runtime_root/sysbox.yaml" </dev/null >"$runtime_root/logs/sysbox-api.log" 2>&1 &
 sysbox_pid=$!
 "$check" record sysbox-api "$sysbox_pid" "$sysbox_binary serve"
 attempt=0
@@ -117,8 +135,8 @@ until CYBERFIELD_SINGLE_HOST_HTTP_TOKEN=$sysbox_token "$check" http "$sysbox_url
 done
 
 identity=$runtime_root/sysbox/agent-identity.json
-"$sysbox_binary" agent register --api "$sysbox_url" --token "$sysbox_token" --id "$agent_id" --name "CyberField single host" --capabilities docker,network --identity "$identity" >/dev/null
-SYSBOX_API_TOKEN=$sysbox_token SYSBOX_STATE_BACKEND=$sysbox_database_url "$sysbox_binary" agent start --identity "$identity" --config "$runtime_root/sysbox.yaml" >"$runtime_root/logs/sysbox-agent.log" 2>&1 &
+"$sysbox_binary" agent register --api "$sysbox_url" --token "$sysbox_token" --id "$agent_id" --name "CyberField single host" --capabilities docker,network,veth --identity "$identity" >/dev/null
+SYSBOX_API_TOKEN=$sysbox_token SYSBOX_STATE_BACKEND=$sysbox_database_url nohup setsid "$sysbox_binary" agent start --identity "$identity" --config "$runtime_root/sysbox.yaml" </dev/null >"$runtime_root/logs/sysbox-agent.log" 2>&1 &
 agent_pid=$!
 "$check" record sysbox-agent "$agent_pid" "$sysbox_binary agent start"
 attempt=0
@@ -128,15 +146,24 @@ until CYBERFIELD_SINGLE_HOST_HTTP_TOKEN=$sysbox_token "$check" agent "$sysbox_ur
 done
 
 cat >"$runtime_root/cyberfield.env" <<EOF
-CYBERFIELD_API_URL='$cyberfield_url'
-CYBERFIELD_DATABASE_URL='$database_url'
-CYBERFIELD_SYSBOX_URL='$sysbox_url'
-CYBERFIELD_SYSBOX_AGENT_ID='$agent_id'
-CYBERFIELD_SYSBOX_TOKEN='$sysbox_token'
-SYSBOX_API_TOKEN='$sysbox_token'
-CYBERFIELD_SECRET_MASTER_KEY='$master_key'
-CYBERFIELD_SINGLE_HOST_COMPOSE_PROJECT='$compose_project'
-CYBERFIELD_POSTGRES_HOST_PORT='$postgres_port'
+export CYBERFIELD_API_URL='$cyberfield_url'
+export CYBERFIELD_DATABASE_URL='$database_url'
+export CYBERFIELD_SYSBOX_URL='$sysbox_url'
+export CYBERFIELD_SYSBOX_AGENT_ID='$agent_id'
+export CYBERFIELD_SYSBOX_TOKEN='$sysbox_token'
+export SYSBOX_API_TOKEN='$sysbox_token'
+export CYBERFIELD_SECRET_MASTER_KEY='$master_key'
+export CYBERFIELD_SINGLE_HOST_COMPOSE_PROJECT='$compose_project'
+export CYBERFIELD_POSTGRES_HOST_PORT='$postgres_port'
+export CYBERFIELD_TEST_DATABASE_URL='$database_url'
+export CYBERFIELD_INITIALIZATION_E2E='1'
+export CYBERFIELD_INITIALIZATION_E2E_SYSBOX_URL='$sysbox_url'
+export CYBERFIELD_INITIALIZATION_E2E_SYSBOX_TOKEN='$sysbox_token'
+export CYBERFIELD_INITIALIZATION_E2E_AGENT_ID='$agent_id'
+export CYBERFIELD_INITIALIZATION_E2E_TOPOLOGY='$e2e_topology'
+export CYBERFIELD_INITIALIZATION_E2E_NODE='$e2e_node'
+export CYBERFIELD_INITIALIZATION_E2E_TRUSTED_ROOT='$trusted_root'
+export CYBERFIELD_ANSIBLE_PLAYBOOK='$ansible_binary'
 EOF
 chmod 600 "$runtime_root/cyberfield.env"
 
@@ -148,9 +175,10 @@ CYBERFIELD_LISTEN_ADDRESS=127.0.0.1:$cyberfield_port \
 CYBERFIELD_ARTIFACT_DIRECTORY=$repo_root/data/artifacts \
 CYBERFIELD_SECRET_DIRECTORY=$repo_root/data/secrets \
 CYBERFIELD_SECRET_MASTER_KEY=$master_key \
-CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY=$repo_root/packages/ansible-connection/src/cyberfield_ansible/plugins/connection \
-CYBERFIELD_ANSIBLE_TEMP_DIRECTORY=$repo_root/data/ansible-runs \
-"$cyberfield_binary" all >"$runtime_root/logs/cyberfieldd.log" 2>&1 &
+CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY=$plugin_root \
+CYBERFIELD_ANSIBLE_TEMP_DIRECTORY=$ansible_work_root \
+CYBERFIELD_ANSIBLE_PLAYBOOK=$ansible_binary \
+nohup setsid "$cyberfield_binary" all </dev/null >"$runtime_root/logs/cyberfieldd.log" 2>&1 &
 cyberfield_pid=$!
 "$check" record cyberfieldd "$cyberfield_pid" "$cyberfield_binary all"
 attempt=0

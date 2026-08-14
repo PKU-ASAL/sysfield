@@ -36,6 +36,20 @@ fi
 	}
 }
 
+func TestNewHostExecutorPinsVersionCheckLocalTempToWorkRoot(t *testing.T) {
+	root := t.TempDir()
+	binary := writeExecutable(t, filepath.Join(root, "ansible-with-local-temp-check"), `#!/bin/sh
+case "$ANSIBLE_CONFIG" in *.cfg) ;; *) exit 8 ;; esac
+if [ "$1" = "--version" ] && [ "$ANSIBLE_LOCAL_TEMP" = "`+root+`" ] && [ -f "$ANSIBLE_CONFIG" ]; then
+  printf 'ansible-playbook [core 2.21.2]\n'
+  exit 0
+fi
+exit 9
+`)
+	_, err := NewHostExecutor(Config{Binary: binary, PluginPath: makePluginDir(t, root), WorkRoot: root, SysboxToken: "api-token"})
+	require.NoError(t, err)
+}
+
 func TestNewHostExecutorRejectsUntrustedDeploymentPaths(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.Chmod(root, 0o700))
@@ -165,6 +179,7 @@ PY
 	require.Contains(t, got.Config, "host_key_checking = False")
 	require.Equal(t, "api-token", got.Env["CYBERFIELD_SYSBOX_TOKEN"])
 	require.Equal(t, executor.pluginPath, got.Env["ANSIBLE_CONNECTION_PLUGINS"])
+	require.Equal(t, executor.workRoot, got.Env["ANSIBLE_LOCAL_TEMP"])
 	require.NotEmpty(t, got.Env["ANSIBLE_CONFIG"])
 	require.NotContains(t, strings.Join(got.Argv, " "), "secret-value")
 	require.NotContains(t, strings.Join(envPairs(got.Env), " "), "secret-value")

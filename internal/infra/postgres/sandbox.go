@@ -33,7 +33,9 @@ func (s *Store) createSandboxes(ctx context.Context, sandboxes []core.Sandbox, c
 	}
 	defer tx.Rollback(ctx)
 	for _, box := range sandboxes {
-		revision, err := scanRevision(tx.QueryRow(ctx, `SELECT id, scenario_id, provider, source, digest, content, created_at FROM scenario_revisions WHERE id=$1`, box.RevisionID()))
+		revision, err := scanRevision(tx.QueryRow(ctx, `
+			SELECT id, scenario_id, provider, source, digest, content, created_at, bundle_digest, bundle_ref, bundle_size, manifest_version
+			FROM scenario_revisions WHERE id=$1`, box.RevisionID()))
 		if err != nil {
 			return fmt.Errorf("load sandbox revision %q: %w", box.RevisionID(), err)
 		}

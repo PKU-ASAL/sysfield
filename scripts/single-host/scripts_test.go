@@ -62,6 +62,53 @@ func TestStartSelectsAndPropagatesPostgresHostPort(t *testing.T) {
 	require.Contains(t, script, `CYBERFIELD_SINGLE_HOST_OWNER=$compose_owner`)
 }
 
+func TestStartUsesPrivateTrustedAnsibleEntrypoint(t *testing.T) {
+	raw, err := os.ReadFile("start.sh")
+	require.NoError(t, err)
+	script := string(raw)
+	require.Contains(t, script, "umask 077")
+	require.Contains(t, script, `CYBERFIELD_SINGLE_HOST_TRUSTED_ROOT`)
+	require.Contains(t, script, `install -m 0600 "$plugin_source" "$plugin_binary"`)
+	require.Contains(t, script, `install -m 0700 "$ansible_source" "$ansible_binary"`)
+	require.Contains(t, script, `CYBERFIELD_ANSIBLE_PLAYBOOK=$ansible_binary`)
+	require.Contains(t, script, `CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY=$plugin_root`)
+	require.Contains(t, script, `CYBERFIELD_ANSIBLE_TEMP_DIRECTORY=$ansible_work_root`)
+	require.Contains(t, script, `export CYBERFIELD_ANSIBLE_PLAYBOOK='$ansible_binary'`)
+	require.Contains(t, script, `export CYBERFIELD_INITIALIZATION_E2E_TRUSTED_ROOT='$trusted_root'`)
+	require.Contains(t, script, `export CYBERFIELD_TEST_DATABASE_URL='$database_url'`)
+}
+
+func TestVerifyWritesPrivateGateLogs(t *testing.T) {
+	raw, err := os.ReadFile("verify.sh")
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "umask 077")
+	require.Contains(t, string(raw), `chmod 600 "$log"`)
+}
+
+func TestStartBuildsCurrentWorkspaceBinaries(t *testing.T) {
+	raw, err := os.ReadFile("start.sh")
+	require.NoError(t, err)
+	script := string(raw)
+	require.NotContains(t, script, `if [ ! -x "$sysbox_binary" ]`)
+	require.NotContains(t, script, `if [ ! -x "$cyberfield_binary" ]`)
+	require.Contains(t, script, `go build -o "$sysbox_binary" ./cmd/sysbox`)
+	require.Contains(t, script, `go build -o "$cyberfield_binary" ./cmd/cyberfieldd`)
+}
+
+func TestStartDetachesLongRunningServicesFromLauncherSession(t *testing.T) {
+	raw, err := os.ReadFile("start.sh")
+	require.NoError(t, err)
+	script := string(raw)
+	require.Equal(t, 3, strings.Count(script, `nohup setsid`))
+	require.Equal(t, 3, strings.Count(script, `</dev/null >"$runtime_root/logs/`))
+}
+
+func TestStartAdvertisesDockerNetworkCapabilities(t *testing.T) {
+	raw, err := os.ReadFile("start.sh")
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `--capabilities docker,network,veth`)
+}
+
 func TestRecordWritesPrivateOwnershipState(t *testing.T) {
 	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
 	result := runScript(t, "check.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot}, "record", "cyberfieldd", strconv.Itoa(os.Getpid()), "scripts-test-owner")
@@ -188,17 +235,38 @@ func TestStopSignalsOwnedPID(t *testing.T) {
 	process := exec.Command("bash", "-c", "exec -a cyberfield-single-host-test sleep 30")
 	require.NoError(t, process.Start())
 	t.Cleanup(func() { _ = process.Process.Kill(); _, _ = process.Process.Wait() })
+	done := make(chan error, 1)
+	go func() { done <- process.Wait() }()
 	require.NoError(t, os.WriteFile(filepath.Join(runtimeRoot, "cyberfieldd.pid"), []byte(fmt.Sprintf("%d\tcyberfield-single-host-test\n", process.Process.Pid)), 0o600))
 
 	result := runScript(t, "stop.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot})
 	require.NoError(t, result.err, result.output)
-	done := make(chan error, 1)
-	go func() { done <- process.Wait() }()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("owned process was not stopped")
 	}
+}
+
+func TestStopForceKillsOwnedPIDThatIgnoresTerm(t *testing.T) {
+	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
+	require.NoError(t, os.MkdirAll(runtimeRoot, 0o700))
+	process := exec.Command("bash", "-c", "exec -a cyberfield-ignore-term bash -c 'trap \"\" TERM; while :; do sleep 1; done'")
+	require.NoError(t, process.Start())
+	t.Cleanup(func() { _ = process.Process.Kill(); _, _ = process.Process.Wait() })
+	done := make(chan error, 1)
+	go func() { done <- process.Wait() }()
+	require.NoError(t, os.WriteFile(filepath.Join(runtimeRoot, "sysbox-api.pid"), []byte(fmt.Sprintf("%d\tcyberfield-ignore-term\n", process.Process.Pid)), 0o600))
+
+	result := runScript(t, "stop.sh", map[string]string{
+		"CYBERFIELD_SINGLE_HOST_RUNTIME":      runtimeRoot,
+		"CYBERFIELD_SINGLE_HOST_STOP_TIMEOUT": "1",
+	})
+	require.NoError(t, result.err, result.output)
+	require.Contains(t, result.output, "force-stopped owned sysbox-api")
+	<-done
+	_, err := os.Stat(filepath.Join(runtimeRoot, "sysbox-api.pid"))
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 type scriptResult struct {

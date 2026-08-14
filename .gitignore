@@ -4,6 +4,7 @@
 # Build and test output
 /bin/
 /coverage.out
+/data/
 
 # Local configuration and secrets
 .env

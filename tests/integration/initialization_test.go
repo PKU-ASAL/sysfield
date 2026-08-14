@@ -123,7 +123,13 @@ func initializationBundle(t *testing.T) []byte {
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, "initialize"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "scenario.yaml"), []byte("name: recovery-campus\nprovider: sysbox\nsource: topology.hcl\ninitialization: initialize/manifest.yaml\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "topology.hcl"), []byte(`resource "sysbox_node" "service" {}`), 0o600))
+	topology := `resource "sysbox_network" "sandbox" {
+  cidr = "${CYBERFIELD_INSTANCE_CIDR}"
+}
+
+resource "sysbox_node" "service" {}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(root, "topology.hcl"), []byte(topology), 0o600))
 	manifest := "version: 1\nadapter: ansible\nplaybook: initialize/playbook.yaml\ntimeout_seconds: 30\nvalues:\n  - key: web_proof\n    purpose: canary\n    generator: {type: random_token, bytes: 24}\n    expose_as: WEB_PROOF\nverifications:\n  - key: web_proof\n    type: command_digest\n    node: service\n    argv: [sha256sum, /proof]\n"
 	require.NoError(t, os.WriteFile(filepath.Join(root, "initialize", "manifest.yaml"), []byte(manifest), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "initialize", "playbook.yaml"), []byte("- hosts: service\n  tasks: []\n"), 0o600))

@@ -66,7 +66,12 @@ func TestPrivilegedSandboxInitialization(t *testing.T) {
 	store, err := postgres.Open(ctx, dsn)
 	require.NoError(t, err)
 	t.Cleanup(store.Close)
-	trustedRoot, err := os.MkdirTemp(".", ".cyberfield-init-e2e-")
+	trustedParent := "."
+	if configured := os.Getenv("CYBERFIELD_INITIALIZATION_E2E_TRUSTED_ROOT"); configured != "" {
+		require.True(t, filepath.IsAbs(configured), "CYBERFIELD_INITIALIZATION_E2E_TRUSTED_ROOT must be absolute")
+		trustedParent = configured
+	}
+	trustedRoot, err := os.MkdirTemp(trustedParent, ".cyberfield-init-e2e-")
 	require.NoError(t, err)
 	trustedRoot, err = filepath.Abs(trustedRoot)
 	require.NoError(t, err)
@@ -108,8 +113,13 @@ func TestPrivilegedSandboxInitialization(t *testing.T) {
 	require.NoError(t, err)
 	secrets, err := secret.NewLocalStore(filepath.Join(trustedRoot, "secrets"), masterKey)
 	require.NoError(t, err)
-	pluginPath, err := filepath.Abs(filepath.Join("..", "..", "packages", "ansible-connection", "src", "cyberfield_ansible", "plugins", "connection"))
+	pluginSource, err := filepath.Abs(filepath.Join("..", "..", "packages", "ansible-connection", "src", "cyberfield_ansible", "plugins", "connection", "cyberfield_sysbox.py"))
 	require.NoError(t, err)
+	pluginPath := filepath.Join(trustedRoot, "plugins", "connection")
+	require.NoError(t, os.MkdirAll(pluginPath, 0o700))
+	pluginRaw, err := os.ReadFile(pluginSource)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(pluginPath, "cyberfield_sysbox.py"), pluginRaw, 0o600))
 	ansibleExecutor, err := ansible.NewHostExecutor(ansible.Config{Binary: ansibleBinary, PluginPath: pluginPath, WorkRoot: filepath.Join(trustedRoot, "ansible"), SysboxToken: token, MaxTimeout: 3 * time.Minute})
 	if err != nil {
 		if strings.Contains(err.Error(), "ansible-playbook version") || strings.Contains(err.Error(), "unsupported ansible-core version") {

@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+umask 077
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
@@ -34,6 +35,7 @@ run_gate() {
 	printf 'single-host: running %s gate (%s)\n' "$label" "$test_name"
 	status=0
 	"$go_command" test -json "$package" -run "^$test_name$" -count=1 >"$log" 2>&1 || status=$?
+	chmod 600 "$log"
 	cat "$log"
 
 	if has_action "$log" "$test_name" skip; then
@@ -58,4 +60,3 @@ run_gate() {
 cd "$repo_root"
 run_gate postgres-river ./tests/integration "$postgres_test" "$log_dir/postgres-river.json"
 run_gate sysbox-ansible ./tests/e2e "$sysbox_test" "$log_dir/sysbox-ansible.json"
-
