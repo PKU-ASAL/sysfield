@@ -82,3 +82,25 @@ CYBERFIELD_SINGLE_HOST_RUNTIME=/absolute/private/path make single-host-up
 The scripts do not delete, recreate, or stop containers and processes whose
 ownership cannot be established. A port conflict, identity mismatch, or foreign
 Compose label is a blocking error that requires operator inspection.
+
+## Required Initialization Gates
+
+After the runtime is ready, export the live test variables documented by the
+PostgreSQL/River integration test and privileged Sysbox/Ansible E2E test, then
+run:
+
+```bash
+make single-host-verify
+```
+
+This command runs only the two required initialization tests with `-count=1`.
+It fails when either test is skipped, fails, exits without an exact test PASS
+event, or cannot run. Machine-readable `go test -json` logs are retained at:
+
+```text
+data/runtime/logs/postgres-river.json
+data/runtime/logs/sysbox-ansible.json
+```
+
+The verifier does not turn missing infrastructure into a passing result. Start
+or repair the prerequisite service and rerun the same gate.

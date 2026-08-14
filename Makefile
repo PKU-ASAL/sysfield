@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-python test-integration test-initialization-e2e verify init-dirs generate-master-key up down fmt single-host-check single-host-up single-host-status single-host-stop
+.PHONY: build test test-race test-python test-integration test-initialization-e2e verify init-dirs generate-master-key up down fmt single-host-check single-host-up single-host-status single-host-stop single-host-verify
 
 build:
 	go build ./cmd/cyberfield ./cmd/cyberfieldd ./tools/guestexec-probe
@@ -48,3 +48,6 @@ single-host-status:
 
 single-host-stop:
 	sh ./scripts/single-host/stop.sh
+
+single-host-verify:
+	sh ./scripts/single-host/verify.sh
