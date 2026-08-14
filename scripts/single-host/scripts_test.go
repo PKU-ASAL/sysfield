@@ -1,0 +1,232 @@
+package singlehost_test
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestCheckRejectsSymlinkRuntimeRoot(t *testing.T) {
+	realRoot := t.TempDir()
+	link := filepath.Join(t.TempDir(), "runtime")
+	require.NoError(t, os.Symlink(realRoot, link))
+
+	result := runScript(t, "check.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": link}, "runtime")
+	require.Error(t, result.err)
+	require.Contains(t, result.output, "symbolic link")
+}
+
+func TestHTTPReadinessRejectsListeningButUnhealthyService(t *testing.T) {
+	tools := fakeTools(t)
+	writeExecutable(t, filepath.Join(tools, "curl"), "#!/bin/sh\nexit 22\n")
+
+	result := runScript(t, "check.sh", map[string]string{"PATH": tools + ":" + os.Getenv("PATH")}, "http", "http://127.0.0.1:1/v1/health")
+	require.Error(t, result.err)
+	require.Contains(t, result.output, "not ready")
+}
+
+func TestHTTPReadinessAcceptsHealthyService(t *testing.T) {
+	tools := fakeTools(t)
+	writeExecutable(t, filepath.Join(tools, "curl"), "#!/bin/sh\nprintf '%s' '{\"status\":\"ok\"}'\n")
+
+	result := runScript(t, "check.sh", map[string]string{"PATH": tools + ":" + os.Getenv("PATH")}, "http", "http://127.0.0.1:1/v1/health")
+	require.NoError(t, result.err, result.output)
+}
+
+func TestSelectPortSkipsExistingListener(t *testing.T) {
+	tools := fakeTools(t)
+	writeExecutable(t, filepath.Join(tools, "ss"), "#!/bin/sh\nprintf '%s\\n' 'LISTEN 0 4096 127.0.0.1:9880 0.0.0.0:*'\n")
+
+	result := runScript(t, "check.sh", map[string]string{"PATH": tools + ":" + os.Getenv("PATH")}, "port", "9880", "9882")
+	require.NoError(t, result.err, result.output)
+	require.Equal(t, "9881", strings.TrimSpace(result.output))
+}
+
+func TestStartSelectsAndPropagatesPostgresHostPort(t *testing.T) {
+	raw, err := os.ReadFile("start.sh")
+	require.NoError(t, err)
+	script := string(raw)
+	require.Contains(t, script, `postgres_port=$("$check" port`)
+	require.Contains(t, script, `CYBERFIELD_POSTGRES_HOST_PORT=$postgres_port docker compose`)
+	require.Contains(t, script, `127.0.0.1:$postgres_port/cyberfield`)
+	require.Contains(t, script, `127.0.0.1:$postgres_port/sysbox`)
+	require.Contains(t, script, `record-container pending "$compose_project" postgres "$compose_owner"`)
+	require.Contains(t, script, `CYBERFIELD_SINGLE_HOST_OWNER=$compose_owner`)
+}
+
+func TestRecordWritesPrivateOwnershipState(t *testing.T) {
+	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
+	result := runScript(t, "check.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot}, "record", "cyberfieldd", strconv.Itoa(os.Getpid()), "scripts-test-owner")
+	require.NoError(t, result.err, result.output)
+	raw, err := os.ReadFile(filepath.Join(runtimeRoot, "cyberfieldd.pid"))
+	require.NoError(t, err)
+	require.Equal(t, fmt.Sprintf("%d\tscripts-test-owner\n", os.Getpid()), string(raw))
+	info, err := os.Stat(filepath.Join(runtimeRoot, "cyberfieldd.pid"))
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+func TestAgentReadinessRequiresMatchingFreshInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		inventory string
+		wantError bool
+	}{
+		{name: "matching fresh", inventory: `{"agent_id":"host-a","status":"fresh","stale":false}`},
+		{name: "stale", inventory: `{"agent_id":"host-a","status":"stale","stale":true}`, wantError: true},
+		{name: "wrong agent", inventory: `{"agent_id":"host-b","status":"fresh","stale":false}`, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := fakeTools(t)
+			curl := "#!/bin/sh\ncase \"$*\" in *'/inventory') printf '%s' '" + tc.inventory + "' ;; *) printf '%s' '{\"id\":\"host-a\",\"status\":\"online\"}' ;; esac\n"
+			writeExecutable(t, filepath.Join(tools, "curl"), curl)
+			result := runScript(t, "check.sh", map[string]string{"PATH": tools + ":" + os.Getenv("PATH"), "CYBERFIELD_SINGLE_HOST_HTTP_TOKEN": "token"}, "agent", "http://sysbox", "host-a")
+			if tc.wantError {
+				require.Error(t, result.err, result.output)
+			} else {
+				require.NoError(t, result.err, result.output)
+			}
+		})
+	}
+}
+
+func TestStartRefusesAnyExistingOwnershipRecord(t *testing.T) {
+	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
+	require.NoError(t, os.MkdirAll(runtimeRoot, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(runtimeRoot, "sysbox-api.pid"), []byte("1\towned\n"), 0o600))
+	result := runScript(t, "start.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot})
+	require.Error(t, result.err)
+	require.Contains(t, result.output, "ownership state already exists")
+}
+
+func TestContainerOwnershipIsRecordedAndStopUsesExactIdentity(t *testing.T) {
+	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
+	tools := fakeTools(t)
+	logPath := filepath.Join(t.TempDir(), "docker.log")
+	docker := `#!/bin/sh
+printf '%s\n' "$*" >>"$DOCKER_TEST_LOG"
+case "$*" in
+  "inspect -f {{ index .Config.Labels \"com.docker.compose.project\" }} pg-123") printf '%s' 'cyberfield-single-host' ;;
+  "inspect -f {{ index .Config.Labels \"com.docker.compose.service\" }} pg-123") printf '%s' 'postgres' ;;
+  "inspect -f {{ index .Config.Labels \"io.cyberfield.single-host.owner\" }} pg-123") printf '%s' 'owner-123' ;;
+esac
+`
+	writeExecutable(t, filepath.Join(tools, "docker"), docker)
+	record := runScript(t, "check.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot}, "record-container", "pg-123", "cyberfield-single-host", "postgres", "owner-123")
+	require.NoError(t, record.err, record.output)
+	result := runScript(t, "stop.sh", map[string]string{"PATH": tools + ":" + os.Getenv("PATH"), "DOCKER_TEST_LOG": logPath, "CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot})
+	require.NoError(t, result.err, result.output)
+	raw, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "stop pg-123")
+	require.Contains(t, string(raw), "rm pg-123")
+	require.NotContains(t, string(raw), "compose -p")
+}
+
+func TestStopResolvesPendingContainerOnlyByUniqueOwner(t *testing.T) {
+	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
+	tools := fakeTools(t)
+	logPath := filepath.Join(t.TempDir(), "docker.log")
+	docker := `#!/bin/sh
+printf '%s\n' "$*" >>"$DOCKER_TEST_LOG"
+case "$*" in
+  "ps -aq --filter label=com.docker.compose.project=cyberfield-single-host --filter label=com.docker.compose.service=postgres --filter label=io.cyberfield.single-host.owner=owner-pending") printf '%s' 'pg-pending' ;;
+  "inspect -f {{ index .Config.Labels \"com.docker.compose.project\" }} pg-pending") printf '%s' 'cyberfield-single-host' ;;
+  "inspect -f {{ index .Config.Labels \"com.docker.compose.service\" }} pg-pending") printf '%s' 'postgres' ;;
+  "inspect -f {{ index .Config.Labels \"io.cyberfield.single-host.owner\" }} pg-pending") printf '%s' 'owner-pending' ;;
+esac
+`
+	writeExecutable(t, filepath.Join(tools, "docker"), docker)
+	record := runScript(t, "check.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot}, "record-container", "pending", "cyberfield-single-host", "postgres", "owner-pending")
+	require.NoError(t, record.err, record.output)
+	result := runScript(t, "stop.sh", map[string]string{"PATH": tools + ":" + os.Getenv("PATH"), "DOCKER_TEST_LOG": logPath, "CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot})
+	require.NoError(t, result.err, result.output)
+	raw, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "stop pg-pending")
+	require.Contains(t, string(raw), "rm pg-pending")
+}
+
+func TestStopPreservesPendingOwnershipWhenDockerQueryFails(t *testing.T) {
+	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
+	tools := fakeTools(t)
+	writeExecutable(t, filepath.Join(tools, "docker"), "#!/bin/sh\nexit 1\n")
+	record := runScript(t, "check.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot}, "record-container", "pending", "cyberfield-single-host", "postgres", "owner-pending")
+	require.NoError(t, record.err, record.output)
+	result := runScript(t, "stop.sh", map[string]string{"PATH": tools + ":" + os.Getenv("PATH"), "CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot})
+	require.Error(t, result.err)
+	require.Contains(t, result.output, "cannot query pending PostgreSQL container")
+	_, err := os.Stat(filepath.Join(runtimeRoot, "postgres.container"))
+	require.NoError(t, err, "the unique owner intent must survive an infrastructure query failure")
+}
+
+func TestStopDoesNotSignalPIDWhoseIdentityChanged(t *testing.T) {
+	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
+	require.NoError(t, os.MkdirAll(runtimeRoot, 0o700))
+	process := exec.Command("sleep", "30")
+	require.NoError(t, process.Start())
+	t.Cleanup(func() { _ = process.Process.Kill(); _, _ = process.Process.Wait() })
+	require.NoError(t, os.WriteFile(filepath.Join(runtimeRoot, "cyberfieldd.pid"), []byte(fmt.Sprintf("%d\tnot-the-command\n", process.Process.Pid)), 0o600))
+
+	result := runScript(t, "stop.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot})
+	require.Error(t, result.err)
+	require.Contains(t, result.output, "identity mismatch")
+	require.NoError(t, process.Process.Signal(syscall.Signal(0)))
+}
+
+func TestStopSignalsOwnedPID(t *testing.T) {
+	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
+	require.NoError(t, os.MkdirAll(runtimeRoot, 0o700))
+	process := exec.Command("bash", "-c", "exec -a cyberfield-single-host-test sleep 30")
+	require.NoError(t, process.Start())
+	t.Cleanup(func() { _ = process.Process.Kill(); _, _ = process.Process.Wait() })
+	require.NoError(t, os.WriteFile(filepath.Join(runtimeRoot, "cyberfieldd.pid"), []byte(fmt.Sprintf("%d\tcyberfield-single-host-test\n", process.Process.Pid)), 0o600))
+
+	result := runScript(t, "stop.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot})
+	require.NoError(t, result.err, result.output)
+	done := make(chan error, 1)
+	go func() { done <- process.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("owned process was not stopped")
+	}
+}
+
+type scriptResult struct {
+	output string
+	err    error
+}
+
+func runScript(t *testing.T, name string, env map[string]string, args ...string) scriptResult {
+	t.Helper()
+	path, err := filepath.Abs(filepath.Join(".", name))
+	require.NoError(t, err)
+	cmd := exec.Command("sh", append([]string{path}, args...)...)
+	cmd.Env = os.Environ()
+	for key, value := range env {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+	output, runErr := cmd.CombinedOutput()
+	return scriptResult{output: string(output), err: runErr}
+}
+
+func fakeTools(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeExecutable(t, filepath.Join(dir, "dirname"), "#!/bin/sh\n/usr/bin/dirname \"$@\"\n")
+	return dir
+}
+
+func writeExecutable(t *testing.T, path, content string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o700))
+}

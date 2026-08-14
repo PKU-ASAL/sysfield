@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-python test-integration test-initialization-e2e verify init-dirs generate-master-key up down fmt
+.PHONY: build test test-race test-python test-integration test-initialization-e2e verify init-dirs generate-master-key up down fmt single-host-check single-host-up single-host-status single-host-stop
 
 build:
 	go build ./cmd/cyberfield ./cmd/cyberfieldd ./tools/guestexec-probe
@@ -36,3 +36,15 @@ down:
 
 fmt:
 	gofmt -w cmd internal tests
+
+single-host-check:
+	sh ./scripts/single-host/check.sh
+
+single-host-up:
+	sh ./scripts/single-host/start.sh
+
+single-host-status:
+	sh ./scripts/single-host/status.sh
+
+single-host-stop:
+	sh ./scripts/single-host/stop.sh

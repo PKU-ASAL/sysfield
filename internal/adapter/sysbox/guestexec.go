@@ -276,6 +276,7 @@ func (e *GuestExecutor) request(ctx context.Context, method, path string, body i
 		}
 	}
 	req.Header.Set("Authorization", "Bearer "+e.token)
+	req.Header.Set("X-Sysbox-Roles", "admin")
 	resp, err := e.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

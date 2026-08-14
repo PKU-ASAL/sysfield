@@ -138,6 +138,7 @@ def test_exec_command_uses_inventory_target_env_token_and_binary_result(monkeypa
     assert method == "POST"
     assert path == "/v1/topologies/campus%2Fteam%201/nodes/web%2Fapi/executions"
     assert headers["Authorization"] == f"Bearer {TOKEN}"
+    assert headers["X-Sysbox-Roles"] == "admin"
     assert json.loads(body) == {
         "argv": ["/bin/sh", "-c", "printf 'hello world'"],
         "timeout_seconds": 1,
@@ -294,6 +295,7 @@ def test_put_file_uploads_raw_binary_digest_and_octal_mode(tmp_path, monkeypatch
     assert parsed.path == "/v1/topologies/campus%2Fteam%201/nodes/web%2Fapi/files"
     assert parse_qs(parsed.query) == {"path": ["/etc/cyber field/flag"], "mode": ["0640"]}
     assert headers["Content-Type"] == "application/octet-stream"
+    assert headers["X-Sysbox-Roles"] == "admin"
     normalized_headers = {key.lower(): value for key, value in headers.items()}
     assert normalized_headers["x-content-sha256"] == hashlib.sha256(content).hexdigest()
     assert body == content

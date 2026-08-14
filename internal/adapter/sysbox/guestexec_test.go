@@ -25,6 +25,7 @@ func TestGuestExecutorExecAuthenticatesEscapesAndDecodesBinaryResult(t *testing.
 	var polls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "Bearer secret-token", r.Header.Get("Authorization"))
+		require.Equal(t, "admin", r.Header.Get("X-Sysbox-Roles"))
 		switch {
 		case r.Method == http.MethodPost && r.URL.EscapedPath() == "/v1/topologies/campus%2Fwest/nodes/web%20one/executions":
 			require.Equal(t, "application/json", r.Header.Get("Content-Type"))
@@ -189,6 +190,7 @@ func TestGuestExecutorPutFileUsesRawBodyDigestAndOctalMode(t *testing.T) {
 			require.Equal(t, "0400", r.URL.Query().Get("mode"))
 			require.Equal(t, "application/octet-stream", r.Header.Get("Content-Type"))
 			require.Equal(t, "Bearer token", r.Header.Get("Authorization"))
+			require.Equal(t, "admin", r.Header.Get("X-Sysbox-Roles"))
 			digest := sha256Hex(payload)
 			require.Equal(t, digest, r.Header.Get("X-Content-SHA256"))
 			body, err := io.ReadAll(r.Body)

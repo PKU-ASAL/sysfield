@@ -113,6 +113,7 @@ class Connection(ConnectionBase):
         request_headers = {
             "Authorization": f"Bearer {token}",
             "Accept": "application/json",
+            "X-Sysbox-Roles": "admin",
         }
         if body is not None:
             request_headers["Content-Type"] = content_type
