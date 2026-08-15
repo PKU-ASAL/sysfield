@@ -65,6 +65,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{7, migrations.Initializations, "9cba5faad9fe419b376498aff77c353348cee5b23f95ce60968e7006f000d40d"},
 		{8, migrations.InitializationIntegrity, "6e690de4f44577a66a19a2666ccae3b2170e65d80994ede16cc498d5383c256e"},
 		{9, migrations.SandboxInitializationLifecycle, "2145939c975bccb592cd8d3c35cc87001f32c08b45bf2ca3ad58e150ee18cbca"},
+		{10, migrations.NetworkLeases, "b49730fefbca0f825ef2c8a03f741d8ddca34003a7ff8c5d8d79dfb76f4fae7b"},
 	} {
 		checksumBytes := sha256.Sum256([]byte(migration.sql))
 		checksum := hex.EncodeToString(checksumBytes[:])

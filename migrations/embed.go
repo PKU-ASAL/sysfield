@@ -47,3 +47,8 @@ var InitializationIntegrity string
 //
 //go:embed 009_sandbox_initialization_lifecycle.sql
 var SandboxInitializationLifecycle string
+
+// NetworkLeases stores generation-scoped Sandbox network reservations.
+//
+//go:embed 010_network_leases.sql
+var NetworkLeases string

@@ -34,14 +34,14 @@
 - Produces: `core.NetworkLease`, `core.NetworkLeaseState`, `core.ErrNetworkCapacity`, and `NetworkLeaseRepository.GetNetworkLease(context.Context, string, int64)` / `ReleaseNetworkLease(context.Context, string, int64, time.Time, time.Duration)`.
 - Produces table uniqueness on `(provider, address_space, subnet_cidr)` and identity on `(sandbox_id, generation)`.
 
-- [ ] **Step 1: Write failing model tests** for valid active/cooling leases, invalid CIDRs and invalid lifecycle timestamps.
-- [ ] **Step 2: Run `go test ./internal/core -run NetworkLease -count=1`** and verify failure because the model is absent.
-- [ ] **Step 3: Implement the immutable model** using `net/netip.Prefix`; snapshots contain `SandboxID`, `Generation`, `Provider`, `AddressSpace`, `SubnetCIDR`, `State`, `CreatedAt`, and optional `ReleasedAt`/`ReusableAt`.
-- [ ] **Step 4: Add migration 010** with foreign key `(sandbox_id) REFERENCES sandboxes(id) ON DELETE RESTRICT`, checks for valid state/timestamps, and both unique constraints; embed it and register its SHA-256 checksum.
-- [ ] **Step 5: Add PostgreSQL round-trip tests** that insert an active lease, reject a duplicate CIDR and transition it to cooling with an exact reusable time.
-- [ ] **Step 6: Implement `GetNetworkLease` and `ReleaseNetworkLease`** in a focused `internal/infra/postgres/network.go`; release must be idempotent for the same generation and never make a lease immediately reusable.
-- [ ] **Step 7: Run `go test ./internal/core ./internal/infra/postgres -count=1`** and verify all tests pass.
-- [ ] **Step 8: Commit** with `feat: add persistent network lease model`.
+- [x] **Step 1: Write failing model tests** for valid active/cooling leases, invalid CIDRs and invalid lifecycle timestamps.
+- [x] **Step 2: Run `go test ./internal/core -run NetworkLease -count=1`** and verify failure because the model is absent.
+- [x] **Step 3: Implement the immutable model** using `net/netip.Prefix`; snapshots contain `SandboxID`, `Generation`, `Provider`, `AddressSpace`, `SubnetCIDR`, `State`, `CreatedAt`, and optional `ReleasedAt`/`ReusableAt`.
+- [x] **Step 4: Add migration 010** with foreign key `(sandbox_id) REFERENCES sandboxes(id) ON DELETE RESTRICT`, checks for valid state/timestamps, and both unique constraints; embed it and register its SHA-256 checksum.
+- [x] **Step 5: Add PostgreSQL round-trip tests** that insert an active lease, reject a duplicate CIDR and transition it to cooling with an exact reusable time.
+- [x] **Step 6: Implement `GetNetworkLease` and `ReleaseNetworkLease`** in a focused `internal/infra/postgres/network.go`; release must be idempotent for the same generation and never make a lease immediately reusable.
+- [x] **Step 7: Run `go test ./internal/core ./internal/infra/postgres -count=1`** and verify all tests pass.
+- [x] **Step 8: Commit** with `feat: add persistent network lease model`.
 
 ### Task 2: Atomic address allocation and legacy registration
 
@@ -151,4 +151,3 @@
 - [ ] **Step 4: Run `make e2e`** and verify two retained Sandbox topologies are Ready, distinct leased CIDRs are persisted, canary digests remain distinct, and no secret appears in API output or logs.
 - [ ] **Step 5: Re-run the milestone** and verify it resolves/revalidates the retained Revision without creating a new Revision.
 - [ ] **Step 6: Inspect `git diff`, migration state and live Sandbox records**, then commit any narrowly scoped gate fixes with `test: verify leased single-host sandboxes`.
-

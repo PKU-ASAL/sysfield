@@ -495,6 +495,62 @@ func TestPrepareSandboxesAtomicallyCreatesEventsAndJobIntents(t *testing.T) {
 	require.Equal(t, 2, intents)
 }
 
+func TestNetworkLeaseMigrationDefinesIdentityAndCIDRUniqueness(t *testing.T) {
+	sql := migrations.NetworkLeases
+	require.Contains(t, sql, "PRIMARY KEY (sandbox_id, generation)")
+	require.Contains(t, sql, "UNIQUE (provider, address_space, subnet_cidr)")
+	require.Contains(t, sql, "ON DELETE RESTRICT")
+	require.Contains(t, sql, "state IN ('active','cooling')")
+}
+
+func TestNetworkLeaseRoundTripRejectsDuplicateCIDRAndReleasesToCooling(t *testing.T) {
+	store := testStore(t)
+	revision, err := core.NewScenarioRevision("network", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	first, _ := core.NewSandbox("network-a", revision.ID, revision.Provider)
+	second, _ := core.NewSandbox("network-b", revision.ID, revision.Provider)
+	require.NoError(t, store.CreateSandboxes(context.Background(), []core.Sandbox{first, second}))
+
+	createdAt := time.Date(2026, 8, 15, 10, 0, 0, 123000000, time.UTC)
+	_, err = store.Pool().Exec(context.Background(), `INSERT INTO network_leases
+		(sandbox_id,generation,provider,address_space,subnet_cidr,state,created_at)
+		VALUES($1,1,'sysbox','10.0.0.0/8','10.23.41.0/24','active',$2)`, first.ID(), createdAt)
+	require.NoError(t, err)
+
+	lease, err := store.GetNetworkLease(context.Background(), first.ID(), 1)
+	require.NoError(t, err)
+	require.Equal(t, "10.23.41.0/24", lease.Snapshot().SubnetCIDR.String())
+	require.WithinDuration(t, createdAt, lease.Snapshot().CreatedAt, time.Microsecond)
+
+	_, err = store.Pool().Exec(context.Background(), `INSERT INTO network_leases
+		(sandbox_id,generation,provider,address_space,subnet_cidr,state,created_at)
+		VALUES($1,1,'sysbox','10.0.0.0/8','10.23.41.0/24','active',$2)`, second.ID(), createdAt)
+	require.Error(t, err)
+
+	releasedAt := createdAt.Add(time.Hour)
+	cooldown := 10 * time.Minute
+	released, err := store.ReleaseNetworkLease(context.Background(), first.ID(), 1, releasedAt, cooldown)
+	require.NoError(t, err)
+	require.Equal(t, core.NetworkLeaseCooling, released.Snapshot().State)
+	require.Equal(t, releasedAt, *released.Snapshot().ReleasedAt)
+	require.Equal(t, releasedAt.Add(cooldown), *released.Snapshot().ReusableAt)
+	_, err = store.Pool().Exec(context.Background(), `INSERT INTO network_leases
+		(sandbox_id,generation,provider,address_space,subnet_cidr,state,created_at)
+		VALUES($1,1,'sysbox','10.0.0.0/8','10.23.41.0/24','active',$2)`, second.ID(), releasedAt)
+	require.Error(t, err, "a cooling CIDR must remain reserved")
+
+	idempotent, err := store.ReleaseNetworkLease(context.Background(), first.ID(), 1, releasedAt.Add(time.Hour), time.Hour)
+	require.NoError(t, err)
+	require.Equal(t, released.Snapshot(), idempotent.Snapshot())
+}
+
+func TestReleaseNetworkLeaseRejectsNonPositiveCooldown(t *testing.T) {
+	store := testStore(t)
+	_, err := store.ReleaseNetworkLease(context.Background(), "missing", 1, time.Now().UTC(), 0)
+	require.ErrorIs(t, err, core.ErrConflict)
+}
+
 func sandboxWithOperation(t *testing.T, id, revisionID, provider, externalID string) core.Sandbox {
 	t.Helper()
 	box, err := core.NewSandbox(id, revisionID, provider)

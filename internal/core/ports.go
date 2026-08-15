@@ -91,6 +91,11 @@ type SandboxRepository interface {
 	UpdateSandbox(context.Context, Sandbox, int64) error
 }
 
+type NetworkLeaseRepository interface {
+	GetNetworkLease(context.Context, string, int64) (NetworkLease, error)
+	ReleaseNetworkLease(context.Context, string, int64, time.Time, time.Duration) (NetworkLease, error)
+}
+
 type SandboxWorkflowStore interface {
 	SandboxRepository
 	UpdateSandboxWithEvent(context.Context, Sandbox, int64, EventType, []byte) error
