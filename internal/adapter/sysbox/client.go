@@ -15,8 +15,11 @@ import (
 const maxResponseBytes = 4 << 20
 
 type Client struct {
-	base *url.URL
-	http *http.Client
+	base  *url.URL
+	http  *http.Client
+	token string
+	user  string
+	roles string
 }
 
 type responseError struct {
@@ -61,6 +64,7 @@ func (c *Client) request(ctx context.Context, method, path string, input, output
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
+	c.authorize(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if mutation {
@@ -116,6 +120,7 @@ func (c *Client) getText(ctx context.Context, path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: build request: %v", ErrPermanent, err)
 	}
+	c.authorize(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrTransient, err)
@@ -132,6 +137,18 @@ func (c *Client) getText(ctx context.Context, path string) ([]byte, error) {
 		return nil, statusError(resp.StatusCode, data)
 	}
 	return data, nil
+}
+
+func (c *Client) authorize(req *http.Request) {
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	if c.user != "" {
+		req.Header.Set("X-Sysbox-User", c.user)
+	}
+	if c.roles != "" {
+		req.Header.Set("X-Sysbox-Roles", c.roles)
+	}
 }
 
 func setTargetPath(target *url.URL, basePath, path string) {

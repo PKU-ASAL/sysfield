@@ -47,6 +47,21 @@ agent_ready() {
 	fi
 }
 
+require_no_process() {
+	marker=$1
+	[ -n "$marker" ] || fail "process marker cannot be empty"
+	for cmdline in /proc/[0-9]*/cmdline; do
+		[ -r "$cmdline" ] || continue
+		pid=${cmdline#/proc/}
+		pid=${pid%/cmdline}
+		[ "$pid" != "$$" ] || continue
+		command=$(tr '\000' ' ' <"$cmdline" 2>/dev/null) || continue
+		case "$command" in
+			*"$marker"*) fail "managed process is already running without an ownership record: PID $pid" ;;
+		esac
+	done
+}
+
 port_in_use() {
 	port=$1
 	ss -ltn 2>/dev/null | awk -v wanted=":$port" '{ if ($4 ~ (wanted "$")) found=1 } END { exit !found }'
@@ -110,6 +125,7 @@ case "${1:-check}" in
 	runtime) require_runtime_root ;;
 	http) [ "$#" -eq 2 ] || fail "usage: check.sh http URL"; http_ready "$2" ;;
 	agent) [ "$#" -eq 3 ] || fail "usage: check.sh agent URL AGENT_ID"; agent_ready "$2" "$3" ;;
+	no-process) [ "$#" -eq 2 ] || fail "usage: check.sh no-process MARKER"; require_no_process "$2" ;;
 	port) [ "$#" -eq 3 ] || fail "usage: check.sh port FIRST LAST"; select_port "$2" "$3" ;;
 	record) [ "$#" -eq 4 ] || fail "usage: check.sh record SERVICE PID MARKER"; record_pid "$2" "$3" "$4" ;;
 	record-container) [ "$#" -eq 5 ] || fail "usage: check.sh record-container ID PROJECT SERVICE OWNER"; record_container "$2" "$3" "$4" "$5" ;;

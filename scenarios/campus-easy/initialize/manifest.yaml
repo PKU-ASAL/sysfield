@@ -13,5 +13,5 @@ values:
 verifications:
   - key: web_proof
     type: command_digest
-    node: service
-    argv: [sha256sum, /opt/cyberfield/web-proof]
+    node: web
+    argv: [sha256sum, /srv/www/canary]

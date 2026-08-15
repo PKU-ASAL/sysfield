@@ -116,3 +116,28 @@ data/runtime/logs/sysbox-ansible.json
 
 The verifier does not turn missing infrastructure into a passing result. Start
 or repair the prerequisite service and rerun the same gate.
+
+## Retained Campus Milestone
+
+With the runtime and the `cyberfield-gate/service` verification fixture ready,
+publish the campus scenario and retain exactly two initialized instances:
+
+```bash
+make single-host-milestone
+```
+
+The command waits for both Sandboxes to reach `ready`, verifies that their
+topology identities and canary digests differ, and writes a private redacted
+record to `data/runtime/milestone.json`. It leaves both topologies running. An
+existing record for another immutable Revision is never overwritten.
+
+If the bounded wait expires but the same two Sandboxes later reach `ready`,
+record those existing instances without allocating replacements:
+
+```bash
+CYBERFIELD_SINGLE_HOST_RETAIN_SANDBOXES='sandbox-a sandbox-b' \
+  make single-host-milestone
+```
+
+The script applies the same Revision, state, topology identity, digest, and
+redaction checks before accepting explicitly retained Sandbox IDs.

@@ -109,6 +109,41 @@ func TestStartAdvertisesDockerNetworkCapabilities(t *testing.T) {
 	require.Contains(t, string(raw), `--capabilities docker,network,veth`)
 }
 
+func TestStartRefreshesAgentIdentityBeforeRegistration(t *testing.T) {
+	raw, err := os.ReadFile("start.sh")
+	require.NoError(t, err)
+	script := string(raw)
+	refresh := `rm -f -- "$identity"`
+	register := `"$sysbox_binary" agent register`
+	require.Contains(t, script, refresh)
+	require.Less(t, strings.Index(script, refresh), strings.Index(script, register))
+}
+
+func TestProcessGuardRejectsMatchingOrphan(t *testing.T) {
+	marker := "cyberfield-orphan-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	process := exec.Command("bash", "-c", "exec -a '"+marker+"' sleep 30")
+	require.NoError(t, process.Start())
+	t.Cleanup(func() { _ = process.Process.Kill(); _, _ = process.Process.Wait() })
+
+	result := runScript(t, "check.sh", nil, "no-process", marker)
+	require.Error(t, result.err)
+	require.Contains(t, result.output, "managed process is already running")
+}
+
+func TestProcessGuardAllowsUnrelatedProcesses(t *testing.T) {
+	result := runScript(t, "check.sh", nil, "no-process", "cyberfield-absent-process-marker")
+	require.NoError(t, result.err, result.output)
+}
+
+func TestStartRejectsOrphansFromTheSameRuntime(t *testing.T) {
+	raw, err := os.ReadFile("start.sh")
+	require.NoError(t, err)
+	script := string(raw)
+	require.Contains(t, script, `"$check" no-process "$sysbox_binary serve --config $runtime_root/sysbox.yaml"`)
+	require.Contains(t, script, `"$check" no-process "$sysbox_binary agent start --identity $runtime_root/sysbox/agent-identity.json"`)
+	require.Contains(t, script, `"$check" no-process "$cyberfield_binary all"`)
+}
+
 func TestRecordWritesPrivateOwnershipState(t *testing.T) {
 	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
 	result := runScript(t, "check.sh", map[string]string{"CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot}, "record", "cyberfieldd", strconv.Itoa(os.Getpid()), "scripts-test-owner")

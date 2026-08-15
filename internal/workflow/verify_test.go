@@ -32,6 +32,20 @@ func TestValueVerifierAcceptsExactlyOneMatchingDigest(t *testing.T) {
 	require.Equal(t, []string{"sha256sum", "/flag"}, guest.got.Argv)
 }
 
+func TestValueVerifierAcceptsStandardSHA256SumOutput(t *testing.T) {
+	digest := strings.Repeat("ab", 32)
+	guest := &verificationGuestFake{result: core.GuestExecutionResult{
+		Status: core.GuestExecutionCompleted,
+		Stdout: []byte(digest + "  /srv/www/canary\n"),
+	}}
+
+	err := NewValueVerifier(guest).VerifyEnvironment(context.Background(), "campus-1", core.VerificationDefinition{
+		Key: "proof", Type: "command_digest", Node: "web", Argv: []string{"sha256sum", "/srv/www/canary"},
+	}, digest)
+
+	require.NoError(t, err)
+}
+
 func TestValueVerifierRejectsInvalidEvidence(t *testing.T) {
 	digest := strings.Repeat("ab", 32)
 	tests := []struct {

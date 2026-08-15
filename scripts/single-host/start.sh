@@ -28,6 +28,9 @@ for ownership in cyberfield.env cyberfieldd.pid sysbox-api.pid sysbox-agent.pid 
 		exit 1
 	fi
 done
+"$check" no-process "$sysbox_binary serve --config $runtime_root/sysbox.yaml"
+"$check" no-process "$sysbox_binary agent start --identity $runtime_root/sysbox/agent-identity.json"
+"$check" no-process "$cyberfield_binary all"
 "$check"
 
 mkdir -p "$repo_root/data/artifacts" "$repo_root/data/secrets" "$repo_root/data/ansible-runs" "$runtime_root/bin" "$runtime_root/sysbox/workspaces" "$runtime_root/sysbox/runs" "$runtime_root/logs"
@@ -135,6 +138,7 @@ until CYBERFIELD_SINGLE_HOST_HTTP_TOKEN=$sysbox_token "$check" http "$sysbox_url
 done
 
 identity=$runtime_root/sysbox/agent-identity.json
+rm -f -- "$identity"
 "$sysbox_binary" agent register --api "$sysbox_url" --token "$sysbox_token" --id "$agent_id" --name "CyberField single host" --capabilities docker,network,veth --identity "$identity" >/dev/null
 SYSBOX_API_TOKEN=$sysbox_token SYSBOX_STATE_BACKEND=$sysbox_database_url nohup setsid "$sysbox_binary" agent start --identity "$identity" --config "$runtime_root/sysbox.yaml" </dev/null >"$runtime_root/logs/sysbox-agent.log" 2>&1 &
 agent_pid=$!

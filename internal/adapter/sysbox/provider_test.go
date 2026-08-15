@@ -23,6 +23,21 @@ func testRevision(t *testing.T, hcl string) core.ScenarioRevision {
 	return revision
 }
 
+func TestAuthenticatedProviderSendsControlPlaneIdentity(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "Bearer secret-token", r.Header.Get("Authorization"))
+		require.Equal(t, "cyberfield", r.Header.Get("X-Sysbox-User"))
+		require.Equal(t, "admin", r.Header.Get("X-Sysbox-Roles"))
+		_, _ = w.Write([]byte(`{"name":"cf-box-g1"}`))
+	}))
+	defer server.Close()
+	provider, err := NewAuthenticatedProvider(server.URL, server.Client(), "host", "secret-token")
+	require.NoError(t, err)
+
+	_, err = provider.Provision(context.Background(), core.ProvisionRequest{SandboxID: "box", Revision: testRevision(t, "same"), Generation: 1})
+	require.NoError(t, err)
+}
+
 func TestProvisionConflictRequiresMatchingHCLDigest(t *testing.T) {
 	for _, tc := range []struct {
 		name, existing string

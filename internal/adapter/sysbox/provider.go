@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core"
@@ -30,6 +31,20 @@ func NewProvider(baseURL string, httpClient *http.Client, agentID string) (*Prov
 		return nil, fmt.Errorf("%w: invalid agent ID", ErrPermanent)
 	}
 	return &Provider{client: client, agentID: agentID}, nil
+}
+
+func NewAuthenticatedProvider(baseURL string, httpClient *http.Client, agentID, token string) (*Provider, error) {
+	if token == "" || strings.ContainsAny(token, "\r\n") {
+		return nil, fmt.Errorf("%w: invalid API token", ErrPermanent)
+	}
+	provider, err := NewProvider(baseURL, httpClient, agentID)
+	if err != nil {
+		return nil, err
+	}
+	provider.client.token = token
+	provider.client.user = "cyberfield"
+	provider.client.roles = "admin"
+	return provider, nil
 }
 
 func (p *Provider) Provision(ctx context.Context, req core.ProvisionRequest) (core.ProviderOperation, error) {

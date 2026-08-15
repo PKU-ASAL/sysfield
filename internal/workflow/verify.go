@@ -36,7 +36,15 @@ func (v *ValueVerifier) VerifyEnvironment(ctx context.Context, topology string, 
 	if result.Status != core.GuestExecutionCompleted || result.ExitCode != 0 || result.Truncated || len(result.Stderr) != 0 {
 		return fmt.Errorf("digest verification command failed")
 	}
-	actual, err := decodeDigest(strings.TrimSpace(string(result.Stdout)))
+	evidence := strings.TrimSpace(string(result.Stdout))
+	if strings.ContainsAny(evidence, "\r\n") {
+		return fmt.Errorf("invalid digest evidence")
+	}
+	fields := strings.Fields(evidence)
+	if len(fields) == 0 {
+		return fmt.Errorf("invalid digest evidence")
+	}
+	actual, err := decodeDigest(fields[0])
 	if err != nil {
 		return fmt.Errorf("invalid digest evidence")
 	}
