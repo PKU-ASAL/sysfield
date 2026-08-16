@@ -114,6 +114,12 @@ type AccessLeaseRepository interface {
 	ListExpiredAccessLeases(context.Context, time.Time, int) ([]AccessLease, error)
 }
 
+type AccessJob struct {
+	LeaseID    string `json:"lease_id"`
+	SandboxID  string `json:"sandbox_id"`
+	Generation int64  `json:"generation"`
+}
+
 type SandboxWorkflowStore interface {
 	SandboxRepository
 	UpdateSandboxWithEvent(context.Context, Sandbox, int64, EventType, []byte) error

@@ -34,3 +34,11 @@ func (i *RiverInserter) InsertDestroy(ctx context.Context, args DestroyArgs) err
 	_, err := i.client.Insert(ctx, args, nil)
 	return err
 }
+func (i *RiverInserter) InsertAccessApply(ctx context.Context, args AccessApplyArgs) error {
+	_, err := i.client.Insert(ctx, args, nil)
+	return err
+}
+func (i *RiverInserter) InsertAccessRevoke(ctx context.Context, args AccessRevokeArgs) error {
+	_, err := i.client.Insert(ctx, args, nil)
+	return err
+}

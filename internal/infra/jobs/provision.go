@@ -32,6 +32,29 @@ type JobInserter interface {
 type DestroyJobInserter interface {
 	InsertDestroy(context.Context, DestroyArgs) error
 }
+type AccessJobInserter interface {
+	InsertAccessApply(context.Context, AccessApplyArgs) error
+	InsertAccessRevoke(context.Context, AccessRevokeArgs) error
+}
+type AccessApplyArgs struct {
+	LeaseID    string `json:"lease_id" river:"unique"`
+	SandboxID  string `json:"sandbox_id" river:"unique"`
+	Generation int64  `json:"generation" river:"unique"`
+}
+
+func (AccessApplyArgs) Kind() string { return "access_apply" }
+func (AccessApplyArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 25, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+}
+
+type AccessRevokeArgs struct {
+	LeaseID string `json:"lease_id" river:"unique"`
+}
+
+func (AccessRevokeArgs) Kind() string { return "access_revoke" }
+func (AccessRevokeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 25, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+}
 
 type DestroyArgs struct {
 	SandboxID       string `json:"sandbox_id" river:"unique"`
@@ -112,6 +135,30 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 			}
 			if err := inserter.InsertDestroy(ctx, DestroyArgs{SandboxID: job.SandboxID, Generation: job.Generation, LeaseGeneration: job.LeaseGeneration}); err != nil {
 				return dispatched, err
+			}
+		case (AccessApplyArgs{}).Kind(), (AccessRevokeArgs{}).Kind():
+			inserter, ok := d.inserter.(AccessJobInserter)
+			if !ok {
+				if err := d.failIntent(ctx, intent, "access jobs are not supported", nil); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			var job core.AccessJob
+			if err := decodeJobPayload(intent.Payload, &job); err != nil || job.LeaseID == "" {
+				if err := d.failIntent(ctx, intent, "invalid access job payload", err); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			if intent.Type == (AccessApplyArgs{}).Kind() {
+				if err := inserter.InsertAccessApply(ctx, AccessApplyArgs{LeaseID: job.LeaseID, SandboxID: job.SandboxID, Generation: job.Generation}); err != nil {
+					return dispatched, err
+				}
+			} else {
+				if err := inserter.InsertAccessRevoke(ctx, AccessRevokeArgs{LeaseID: job.LeaseID}); err != nil {
+					return dispatched, err
+				}
 			}
 		default:
 			if err := d.store.MarkJobIntentFailed(ctx, intent.Key, intent.ClaimToken, fmt.Sprintf("unsupported job intent type %q", intent.Type)); err != nil {
