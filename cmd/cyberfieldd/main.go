@@ -50,7 +50,11 @@ func run(parent context.Context, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	store, err := postgres.Open(ctx, cfg.DatabaseURL)
+	store, err := postgres.Open(ctx, cfg.DatabaseURL, postgres.WithNetworkConfig(postgres.NetworkConfig{
+		AddressSpace: cfg.NetworkAddressSpace,
+		SubnetBits:   cfg.NetworkSubnetBits,
+		Cooldown:     cfg.NetworkLeaseCooldown,
+	}))
 	if err != nil {
 		return err
 	}

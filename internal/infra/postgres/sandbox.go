@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -32,6 +33,24 @@ func (s *Store) createSandboxes(ctx context.Context, sandboxes []core.Sandbox, c
 		return fmt.Errorf("begin create sandboxes: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	if createJobIntents {
+		existing := 0
+		for _, box := range sandboxes {
+			retry, err := preparedSandboxExists(ctx, tx, box)
+			if err != nil {
+				return err
+			}
+			if retry {
+				existing++
+			}
+		}
+		if existing == len(sandboxes) {
+			return nil
+		}
+		if existing > 0 {
+			return core.ErrAlreadyExists
+		}
+	}
 	for _, box := range sandboxes {
 		revision, err := scanRevision(tx.QueryRow(ctx, `
 			SELECT id, scenario_id, provider, source, digest, content, created_at, bundle_digest, bundle_ref, bundle_size, manifest_version
@@ -44,6 +63,11 @@ func (s *Store) createSandboxes(ctx context.Context, sandboxes []core.Sandbox, c
 		}
 		if err := insertSandbox(ctx, tx, box); err != nil {
 			return fmt.Errorf("create sandbox %q: %w", box.ID(), mapError(err))
+		}
+		if createJobIntents {
+			if _, err := s.allocateNetworkLease(ctx, tx, box); err != nil {
+				return fmt.Errorf("allocate network for sandbox %q: %w", box.ID(), err)
+			}
 		}
 		payload, err := json.Marshal(map[string]any{"revision_id": box.RevisionID(), "generation": box.Generation()})
 		if err != nil {
@@ -67,6 +91,29 @@ func (s *Store) createSandboxes(ctx context.Context, sandboxes []core.Sandbox, c
 		return fmt.Errorf("commit create sandboxes: %w", mapError(err))
 	}
 	return nil
+}
+
+func preparedSandboxExists(ctx context.Context, tx pgx.Tx, box core.Sandbox) (bool, error) {
+	var revisionID, provider string
+	var generation int64
+	err := tx.QueryRow(ctx, `SELECT revision_id,provider,generation FROM sandboxes WHERE id=$1`, box.ID()).Scan(&revisionID, &provider, &generation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check prepared sandbox %q: %w", box.ID(), err)
+	}
+	if revisionID != box.RevisionID() || provider != box.Provider() || generation != box.Generation() {
+		return false, core.ErrAlreadyExists
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM network_leases WHERE sandbox_id=$1 AND generation=$2)`, box.ID(), box.Generation()).Scan(&exists); err != nil {
+		return false, fmt.Errorf("check network lease for sandbox %q: %w", box.ID(), err)
+	}
+	if !exists {
+		return false, fmt.Errorf("sandbox %q exists without network lease: %w", box.ID(), core.ErrConflict)
+	}
+	return true, nil
 }
 
 func insertSandbox(ctx context.Context, tx pgx.Tx, box core.Sandbox) error {

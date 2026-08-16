@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/base64"
+	"net/netip"
 	"path/filepath"
 	"testing"
 	"time"
@@ -22,6 +23,41 @@ func TestLoadDefaults(t *testing.T) {
 	require.Equal(t, "all", cfg.Mode)
 	require.Equal(t, 30*time.Second, cfg.HTTPTimeout)
 	require.Equal(t, 4, cfg.WorkerConcurrency)
+	require.Equal(t, netip.MustParsePrefix("10.0.0.0/8"), cfg.NetworkAddressSpace)
+	require.Equal(t, 24, cfg.NetworkSubnetBits)
+	require.Equal(t, 10*time.Minute, cfg.NetworkLeaseCooldown)
+}
+
+func TestLoadNetworkConfiguration(t *testing.T) {
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_MODE", "api")
+	t.Setenv("CYBERFIELD_NETWORK_ADDRESS_SPACE", "10.23.0.0/16")
+	t.Setenv("CYBERFIELD_NETWORK_SUBNET_BITS", "24")
+	t.Setenv("CYBERFIELD_NETWORK_LEASE_COOLDOWN", "20m")
+	cfg, err := Load("api")
+	require.NoError(t, err)
+	require.Equal(t, netip.MustParsePrefix("10.23.0.0/16"), cfg.NetworkAddressSpace)
+	require.Equal(t, 24, cfg.NetworkSubnetBits)
+	require.Equal(t, 20*time.Minute, cfg.NetworkLeaseCooldown)
+}
+
+func TestLoadRejectsInvalidNetworkConfiguration(t *testing.T) {
+	for name, test := range map[string]struct{ key, value string }{
+		"invalid address space": {"CYBERFIELD_NETWORK_ADDRESS_SPACE", "not-a-prefix"},
+		"ipv6 address space":    {"CYBERFIELD_NETWORK_ADDRESS_SPACE", "fd00::/64"},
+		"host address":          {"CYBERFIELD_NETWORK_ADDRESS_SPACE", "10.0.0.1/8"},
+		"wrong subnet bits":     {"CYBERFIELD_NETWORK_SUBNET_BITS", "25"},
+		"non-specific subnet":   {"CYBERFIELD_NETWORK_ADDRESS_SPACE", "10.0.0.0/24"},
+		"zero cooldown":         {"CYBERFIELD_NETWORK_LEASE_COOLDOWN", "0s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+			t.Setenv("CYBERFIELD_MODE", "api")
+			t.Setenv(test.key, test.value)
+			_, err := Load("api")
+			require.Error(t, err)
+		})
+	}
 }
 
 func TestAPIModeDoesNotRequireSysbox(t *testing.T) {

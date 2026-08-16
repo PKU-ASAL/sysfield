@@ -59,14 +59,14 @@
 - Produces: `postgres.NetworkConfig{AddressSpace netip.Prefix, SubnetBits int, Cooldown time.Duration}` and `postgres.WithNetworkConfig` option; defaults are `10.0.0.0/8`, `/24`, ten minutes.
 - Produces: `PrepareSandboxes` atomically inserts leases, Sandboxes, events and job intents.
 
-- [ ] **Step 1: Write failing integration tests** proving two concurrent prepares across different Revisions receive distinct CIDRs, retry returns the original CIDR, cooling leases are skipped, expired cooling leases are reusable, and an exhausted test pool returns `core.ErrNetworkCapacity` without partial Sandbox rows.
-- [ ] **Step 2: Run `go test ./internal/infra/postgres -run 'Network|Prepare' -count=1`** and verify the new assertions fail.
-- [ ] **Step 3: Implement allocation inside the existing preparation transaction** by taking a PostgreSQL transaction advisory lock scoped to provider/address space, selecting existing or expired slots, and relying on the unique index as the final concurrency fence.
-- [ ] **Step 4: Add configuration** for `CYBERFIELD_NETWORK_ADDRESS_SPACE`, `CYBERFIELD_NETWORK_SUBNET_BITS`, and `CYBERFIELD_NETWORK_LEASE_COOLDOWN`, validating that the subnet prefix is more specific than the pool and cooldown is positive.
-- [ ] **Step 5: Implement startup legacy registration** after migration: enumerate Sandboxes missing leases, calculate their old hash-derived CIDR exactly once, insert it as active, and fail startup on collision. Never alter a live topology or substitute another CIDR.
-- [ ] **Step 6: Extend reset fixtures** so `ResetForTest` truncates `network_leases` and add a regression test that existing Ready Sandboxes keep their registered old CIDR.
-- [ ] **Step 7: Run `go test ./internal/infra/config ./internal/infra/postgres ./cmd/cyberfieldd -count=1`** and verify all tests pass.
-- [ ] **Step 8: Commit** with `feat: allocate sandbox networks transactionally`.
+- [x] **Step 1: Write failing integration tests** proving two concurrent prepares across different Revisions receive distinct CIDRs, retry returns the original CIDR, cooling leases are skipped, expired cooling leases are reusable, and an exhausted test pool returns `core.ErrNetworkCapacity` without partial Sandbox rows.
+- [x] **Step 2: Run `go test ./internal/infra/postgres -run 'Network|Prepare' -count=1`** and verify the new assertions fail.
+- [x] **Step 3: Implement allocation inside the existing preparation transaction** by taking a PostgreSQL transaction advisory lock scoped to provider/address space, selecting existing or expired slots, and relying on the unique index as the final concurrency fence.
+- [x] **Step 4: Add configuration** for `CYBERFIELD_NETWORK_ADDRESS_SPACE`, `CYBERFIELD_NETWORK_SUBNET_BITS`, and `CYBERFIELD_NETWORK_LEASE_COOLDOWN`, validating that the subnet prefix is more specific than the pool and cooldown is positive.
+- [x] **Step 5: Implement startup legacy registration** after migration: enumerate Sandboxes missing leases, calculate their old hash-derived CIDR exactly once, insert it as active, and fail startup on collision. Never alter a live topology or substitute another CIDR.
+- [x] **Step 6: Extend reset fixtures** so `ResetForTest` truncates `network_leases` and add a regression test that existing Ready Sandboxes keep their registered old CIDR.
+- [x] **Step 7: Run `go test ./internal/infra/config ./internal/infra/postgres ./cmd/cyberfieldd -count=1`** and verify all tests pass.
+- [x] **Step 8: Commit** with `feat: allocate sandbox networks transactionally`.
 
 ### Task 3: Lease-driven topology rendering
 

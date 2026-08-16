@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/base64"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,14 +28,19 @@ type Config struct {
 	AnsibleTempDirectory   string
 	AnsibleTimeout         time.Duration
 	AnsibleMaxOutputBytes  int64
+	NetworkAddressSpace    netip.Prefix
+	NetworkSubnetBits      int
+	NetworkLeaseCooldown   time.Duration
 }
 
 func Load(modeOverride string) (Config, error) {
+	var err error
 	cfg := Config{
 		DatabaseURL: os.Getenv("CYBERFIELD_DATABASE_URL"), SysboxURL: os.Getenv("CYBERFIELD_SYSBOX_URL"),
 		SysboxAgentID: os.Getenv("CYBERFIELD_SYSBOX_AGENT_ID"), ListenAddress: envOr("CYBERFIELD_LISTEN_ADDRESS", "127.0.0.1:9880"),
 		Mode: envOr("CYBERFIELD_MODE", "all"), HTTPTimeout: 30 * time.Second, WorkerConcurrency: 4, ArtifactDirectory: envOr("CYBERFIELD_ARTIFACT_DIRECTORY", "./data/artifacts"),
-		SecretDirectory: os.Getenv("CYBERFIELD_SECRET_DIRECTORY"),
+		SecretDirectory:     os.Getenv("CYBERFIELD_SECRET_DIRECTORY"),
+		NetworkAddressSpace: netip.MustParsePrefix("10.0.0.0/8"), NetworkSubnetBits: 24, NetworkLeaseCooldown: 10 * time.Minute,
 	}
 	if modeOverride != "" {
 		cfg.Mode = modeOverride
@@ -45,7 +51,24 @@ func Load(modeOverride string) (Config, error) {
 	if cfg.ArtifactDirectory == "" {
 		return Config{}, fmt.Errorf("CYBERFIELD_ARTIFACT_DIRECTORY is required")
 	}
-	var err error
+	if raw := os.Getenv("CYBERFIELD_NETWORK_ADDRESS_SPACE"); raw != "" {
+		cfg.NetworkAddressSpace, err = netip.ParsePrefix(raw)
+	}
+	if err != nil || !cfg.NetworkAddressSpace.IsValid() || !cfg.NetworkAddressSpace.Addr().Is4() || cfg.NetworkAddressSpace != cfg.NetworkAddressSpace.Masked() {
+		return Config{}, fmt.Errorf("CYBERFIELD_NETWORK_ADDRESS_SPACE must be a masked IPv4 prefix")
+	}
+	if raw := os.Getenv("CYBERFIELD_NETWORK_SUBNET_BITS"); raw != "" {
+		cfg.NetworkSubnetBits, err = strconv.Atoi(raw)
+	}
+	if err != nil || cfg.NetworkSubnetBits != 24 || cfg.NetworkSubnetBits <= cfg.NetworkAddressSpace.Bits() {
+		return Config{}, fmt.Errorf("CYBERFIELD_NETWORK_SUBNET_BITS must be 24 and more specific than the address space")
+	}
+	if raw := os.Getenv("CYBERFIELD_NETWORK_LEASE_COOLDOWN"); raw != "" {
+		cfg.NetworkLeaseCooldown, err = time.ParseDuration(raw)
+	}
+	if err != nil || cfg.NetworkLeaseCooldown <= 0 {
+		return Config{}, fmt.Errorf("CYBERFIELD_NETWORK_LEASE_COOLDOWN must be positive")
+	}
 	if raw := os.Getenv("CYBERFIELD_HTTP_TIMEOUT"); raw != "" {
 		cfg.HTTPTimeout, err = time.ParseDuration(raw)
 		if err != nil || cfg.HTTPTimeout <= 0 {

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,18 +17,53 @@ import (
 )
 
 type Store struct {
-	pool *pgxpool.Pool
+	pool          *pgxpool.Pool
+	networkConfig NetworkConfig
 }
 
-func Open(ctx context.Context, dsn string) (*Store, error) {
+type Option func(*Store) error
+
+type NetworkConfig struct {
+	AddressSpace netip.Prefix
+	SubnetBits   int
+	Cooldown     time.Duration
+}
+
+var defaultNetworkConfig = NetworkConfig{
+	AddressSpace: netip.MustParsePrefix("10.0.0.0/8"),
+	SubnetBits:   24,
+	Cooldown:     10 * time.Minute,
+}
+
+func WithNetworkConfig(config NetworkConfig) Option {
+	return func(store *Store) error {
+		if err := validateNetworkConfig(config); err != nil {
+			return err
+		}
+		store.networkConfig = config
+		return nil
+	}
+}
+
+func Open(ctx context.Context, dsn string, options ...Option) (*Store, error) {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
-	store := &Store{pool: pool}
+	store := &Store{pool: pool, networkConfig: defaultNetworkConfig}
+	for _, option := range options {
+		if err := option(store); err != nil {
+			pool.Close()
+			return nil, fmt.Errorf("configure postgres store: %w", err)
+		}
+	}
 	if err := store.migrate(ctx); err != nil {
 		pool.Close()
 		return nil, err
+	}
+	if err := store.RegisterLegacyNetworkLeases(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("register legacy network leases: %w", err)
 	}
 	return store, nil
 }
@@ -173,7 +209,11 @@ func (s *Store) MarkJobIntentDispatched(ctx context.Context, key, claimToken str
 }
 
 func (s *Store) ResetForTest(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, `TRUNCATE generated_value_instances, initializations, job_intents, domain_events, provider_operations, sandboxes, scenario_revisions CASCADE`)
+	_, err := s.pool.Exec(ctx, `TRUNCATE network_leases, generated_value_instances, initializations, job_intents, domain_events, provider_operations, sandboxes, scenario_revisions CASCADE`)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `DELETE FROM network_lease_backfills`)
 	return err
 }
 

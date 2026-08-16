@@ -2,9 +2,13 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,16 +19,177 @@ import (
 )
 
 func testStore(t *testing.T) *Store {
+	return testStoreWithOptions(t)
+}
+
+func testStoreWithOptions(t *testing.T, options ...Option) *Store {
 	t.Helper()
 	dsn := os.Getenv("CYBERFIELD_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("CYBERFIELD_TEST_DATABASE_URL is not set; skipping PostgreSQL integration test")
 	}
 	dsn = testdb.IsolatedDSN(t, dsn)
-	store, err := Open(context.Background(), dsn)
+	store, err := Open(context.Background(), dsn, options...)
 	require.NoError(t, err)
 	t.Cleanup(store.Close)
 	return store
+}
+
+func TestPrepareSandboxesAllocatesDistinctNetworksAcrossRevisionsConcurrently(t *testing.T) {
+	store := testStoreWithOptions(t, WithNetworkConfig(NetworkConfig{AddressSpace: netip.MustParsePrefix("10.200.0.0/22"), SubnetBits: 24, Cooldown: 10 * time.Minute}))
+	ctx := context.Background()
+	revisions := make([]core.ScenarioRevision, 2)
+	boxes := make([]core.Sandbox, 2)
+	for i := range revisions {
+		var err error
+		revisions[i], err = core.NewScenarioRevision(fmt.Sprintf("concurrent-%d", i), "sysbox", "topology.hcl", []byte("topology"))
+		require.NoError(t, err)
+		require.NoError(t, store.SaveRevision(ctx, revisions[i]))
+		boxes[i], err = core.NewSandbox(fmt.Sprintf("concurrent-%d-001", i), revisions[i].ID, "sysbox")
+		require.NoError(t, err)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range boxes {
+		wg.Add(1)
+		go func(i int) { defer wg.Done(); errs[i] = store.PrepareSandboxes(ctx, []core.Sandbox{boxes[i]}) }(i)
+	}
+	wg.Wait()
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	first, err := store.GetNetworkLease(ctx, boxes[0].ID(), 1)
+	require.NoError(t, err)
+	second, err := store.GetNetworkLease(ctx, boxes[1].ID(), 1)
+	require.NoError(t, err)
+	require.NotEqual(t, first.Snapshot().SubnetCIDR, second.Snapshot().SubnetCIDR)
+}
+
+func TestPrepareSandboxesRetryReturnsOriginalNetwork(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	revision, err := core.NewScenarioRevision("retry-network", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, revision))
+	box, err := core.NewSandbox("retry-network-001", revision.ID, "sysbox")
+	require.NoError(t, err)
+	require.NoError(t, store.PrepareSandboxes(ctx, []core.Sandbox{box}))
+	first, err := store.GetNetworkLease(ctx, box.ID(), 1)
+	require.NoError(t, err)
+	require.NoError(t, store.PrepareSandboxes(ctx, []core.Sandbox{box}))
+	second, err := store.GetNetworkLease(ctx, box.ID(), 1)
+	require.NoError(t, err)
+	require.Equal(t, first.Snapshot(), second.Snapshot())
+}
+
+func TestPrepareSandboxesSkipsCoolingAndReusesExpiredNetworks(t *testing.T) {
+	store := testStoreWithOptions(t, WithNetworkConfig(NetworkConfig{AddressSpace: netip.MustParsePrefix("10.201.0.0/23"), SubnetBits: 24, Cooldown: 10 * time.Minute}))
+	ctx := context.Background()
+	revision, err := core.NewScenarioRevision("cooling-network", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, revision))
+	first, _ := core.NewSandbox("cooling-001", revision.ID, "sysbox")
+	second, _ := core.NewSandbox("cooling-002", revision.ID, "sysbox")
+	require.NoError(t, store.PrepareSandboxes(ctx, []core.Sandbox{first}))
+	firstLease, err := store.GetNetworkLease(ctx, first.ID(), 1)
+	require.NoError(t, err)
+	_, err = store.ReleaseNetworkLease(ctx, first.ID(), 1, time.Now().UTC(), 10*time.Minute)
+	require.NoError(t, err)
+	require.NoError(t, store.PrepareSandboxes(ctx, []core.Sandbox{second}))
+	secondLease, err := store.GetNetworkLease(ctx, second.ID(), 1)
+	require.NoError(t, err)
+	require.NotEqual(t, firstLease.Snapshot().SubnetCIDR, secondLease.Snapshot().SubnetCIDR)
+
+	third, _ := core.NewSandbox("cooling-003", revision.ID, "sysbox")
+	_, err = store.pool.Exec(ctx, `UPDATE network_leases
+		SET created_at=now()-interval '20 minutes', released_at=now()-interval '15 minutes', reusable_at=now()-interval '5 minutes'
+		WHERE sandbox_id=$1`, first.ID())
+	require.NoError(t, err)
+	require.NoError(t, store.PrepareSandboxes(ctx, []core.Sandbox{third}))
+	thirdLease, err := store.GetNetworkLease(ctx, third.ID(), 1)
+	require.NoError(t, err)
+	require.Equal(t, firstLease.Snapshot().SubnetCIDR, thirdLease.Snapshot().SubnetCIDR)
+}
+
+func TestPrepareSandboxesCapacityFailureIsAtomic(t *testing.T) {
+	store := testStoreWithOptions(t, WithNetworkConfig(NetworkConfig{AddressSpace: netip.MustParsePrefix("10.202.0.0/23"), SubnetBits: 24, Cooldown: 10 * time.Minute}))
+	ctx := context.Background()
+	revision, err := core.NewScenarioRevision("capacity-network", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, revision))
+	boxes := make([]core.Sandbox, 3)
+	for i := range boxes {
+		boxes[i], _ = core.NewSandbox(fmt.Sprintf("capacity-%03d", i+1), revision.ID, "sysbox")
+	}
+	require.ErrorIs(t, store.PrepareSandboxes(ctx, boxes), core.ErrNetworkCapacity)
+	for _, box := range boxes {
+		_, err := store.GetSandbox(ctx, box.ID())
+		require.ErrorIs(t, err, core.ErrNotFound)
+	}
+}
+
+func TestRegisterLegacyNetworkLeasesPreservesOldMappingAndFailsOnCollision(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	revision, err := core.NewScenarioRevision("legacy-network", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, revision))
+	// The real startup path claims this marker during Open. Reset it here to
+	// exercise the first-run backfill and its collision behavior directly.
+	_, err = store.pool.Exec(ctx, `DROP TABLE IF EXISTS network_lease_backfills`)
+	require.NoError(t, err)
+	first, _ := core.NewSandbox("legacy-network-revision-001", revision.ID, "sysbox")
+	second, _ := core.NewSandbox("legacy-network-revision-002", revision.ID, "sysbox")
+	require.NoError(t, store.CreateSandboxes(ctx, []core.Sandbox{first, second}))
+	require.NoError(t, store.RegisterLegacyNetworkLeases(ctx))
+	digest := sha256.Sum256([]byte("legacy-network-revision"))
+	base := uint32(digest[0])<<8 | uint32(digest[1])
+	for i, box := range []core.Sandbox{first, second} {
+		lease, err := store.GetNetworkLease(ctx, box.ID(), 1)
+		require.NoError(t, err)
+		index := (base + uint32(i+1)) & 0xffff
+		require.Equal(t, fmt.Sprintf("10.%d.%d.0/24", index>>8, index&0xff), lease.Snapshot().SubnetCIDR.String())
+	}
+
+	left, right := oldHashCollision()
+	leftBox, _ := core.NewSandbox(left+"-001", revision.ID, "sysbox")
+	rightBox, _ := core.NewSandbox(right+"-001", revision.ID, "sysbox")
+	require.NoError(t, store.CreateSandboxes(ctx, []core.Sandbox{leftBox, rightBox}))
+	_, err = store.pool.Exec(ctx, `DROP TABLE IF EXISTS network_lease_backfills`)
+	require.NoError(t, err)
+	require.Error(t, store.RegisterLegacyNetworkLeases(ctx), "legacy CIDR collisions must fail instead of moving a live network")
+}
+
+func TestLegacyBackfillMarkerPreventsRestartReRegistrationAfterExpiredLease(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	revision, err := core.NewScenarioRevision("restart-network", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, revision))
+	box, _ := core.NewSandbox("restart-network-001", revision.ID, "sysbox")
+	require.NoError(t, store.CreateSandboxes(ctx, []core.Sandbox{box}))
+	_, err = store.pool.Exec(ctx, `DROP TABLE IF EXISTS network_lease_backfills`)
+	require.NoError(t, err)
+	require.NoError(t, store.RegisterLegacyNetworkLeases(ctx))
+	_, err = store.pool.Exec(ctx, `DELETE FROM network_leases WHERE sandbox_id=$1`, box.ID())
+	require.NoError(t, err)
+	// A later startup sees the durable marker and must not reinterpret this
+	// intentionally removed lease as an un-migrated legacy network.
+	require.NoError(t, store.RegisterLegacyNetworkLeases(ctx))
+	_, err = store.GetNetworkLease(ctx, box.ID(), 1)
+	require.ErrorIs(t, err, core.ErrNotFound)
+}
+
+func oldHashCollision() (string, string) {
+	seen := make(map[[2]byte]string)
+	for i := 0; ; i++ {
+		identity := fmt.Sprintf("collision-%d", i)
+		digest := sha256.Sum256([]byte(identity))
+		key := [2]byte{digest[0], digest[1]}
+		if previous := seen[key]; previous != "" {
+			return previous, identity
+		}
+		seen[key] = identity
+	}
 }
 
 func TestRevisionRoundTrip(t *testing.T) {
