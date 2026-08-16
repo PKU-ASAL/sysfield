@@ -223,9 +223,9 @@ func (s *Store) updateSandbox(ctx context.Context, box core.Sandbox, expectedVer
 		return fmt.Errorf("begin update sandbox: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `UPDATE sandboxes SET state=$1, provider_handle=$2, provider_operation=$3,
-		provider_instance_key=NULLIF($4,''), quarantine_reason=$5, version=$6, updated_at=$7
-		WHERE id=$8 AND version=$9`, snapshot.State, handle, operation, snapshot.ProviderInstanceKey,
+	tag, err := tx.Exec(ctx, `UPDATE sandboxes SET generation=$1, state=$2, provider_handle=$3, provider_operation=$4,
+		provider_instance_key=NULLIF($5,''), quarantine_reason=$6, version=$7, updated_at=$8
+		WHERE id=$9 AND version=$10`, snapshot.Generation, snapshot.State, handle, operation, snapshot.ProviderInstanceKey,
 		snapshot.QuarantineReason, snapshot.Version, snapshot.UpdatedAt.UTC(), snapshot.ID, expectedVersion)
 	if err != nil {
 		return fmt.Errorf("update sandbox: %w", mapError(err))

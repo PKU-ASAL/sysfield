@@ -52,3 +52,8 @@ var SandboxInitializationLifecycle string
 //
 //go:embed 010_network_leases.sql
 var NetworkLeases string
+
+// SandboxDestroyLifecycle permits asynchronous destroy terminal states.
+//
+//go:embed 011_sandbox_destroy_lifecycle.sql
+var SandboxDestroyLifecycle string
