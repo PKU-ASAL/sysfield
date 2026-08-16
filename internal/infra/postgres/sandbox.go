@@ -198,7 +198,7 @@ func (s *Store) RequestDestroy(ctx context.Context, id string, retry bool) (core
 	if err != nil {
 		return core.Sandbox{}, err
 	}
-	jobPayload, err := json.Marshal(core.DestroyJob{SandboxID: box.ID(), Generation: box.Generation()})
+	jobPayload, err := json.Marshal(core.DestroyJob{SandboxID: box.ID(), Generation: box.Generation(), LeaseGeneration: box.Generation() - 1})
 	if err != nil {
 		return core.Sandbox{}, err
 	}

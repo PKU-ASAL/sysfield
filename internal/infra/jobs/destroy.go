@@ -27,9 +27,9 @@ func (w *DestroyWorker) Work(ctx context.Context, job *river.Job[DestroyArgs]) (
 			err = errors.New("destroy worker panic")
 		}
 	}()
-	err = w.handle(ctx, core.DestroyJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation})
+	err = w.handle(ctx, core.DestroyJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation, LeaseGeneration: job.Args.LeaseGeneration})
 	if err != nil && w.finalize != nil && job.JobRow != nil && job.Attempt >= job.MaxAttempts {
-		if finalErr := w.finalize(ctx, core.DestroyJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation}, err); finalErr != nil {
+		if finalErr := w.finalize(ctx, core.DestroyJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation, LeaseGeneration: job.Args.LeaseGeneration}, err); finalErr != nil {
 			return river.JobSnooze(time.Second)
 		}
 		return nil

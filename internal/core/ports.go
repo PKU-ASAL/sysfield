@@ -135,8 +135,9 @@ type VerificationJob struct {
 }
 
 type DestroyJob struct {
-	SandboxID  string `json:"sandbox_id"`
-	Generation int64  `json:"generation"`
+	SandboxID       string `json:"sandbox_id"`
+	Generation      int64  `json:"generation"`
+	LeaseGeneration int64  `json:"lease_generation"`
 }
 
 type JobEnqueuer interface {

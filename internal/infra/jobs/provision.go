@@ -34,8 +34,9 @@ type DestroyJobInserter interface {
 }
 
 type DestroyArgs struct {
-	SandboxID  string `json:"sandbox_id" river:"unique"`
-	Generation int64  `json:"generation" river:"unique"`
+	SandboxID       string `json:"sandbox_id" river:"unique"`
+	Generation      int64  `json:"generation" river:"unique"`
+	LeaseGeneration int64  `json:"lease_generation" river:"unique"`
 }
 
 func (DestroyArgs) Kind() string { return "destroy_sandbox" }
@@ -109,7 +110,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 				}
 				continue
 			}
-			if err := inserter.InsertDestroy(ctx, DestroyArgs{SandboxID: job.SandboxID, Generation: job.Generation}); err != nil {
+			if err := inserter.InsertDestroy(ctx, DestroyArgs{SandboxID: job.SandboxID, Generation: job.Generation, LeaseGeneration: job.LeaseGeneration}); err != nil {
 				return dispatched, err
 			}
 		default:

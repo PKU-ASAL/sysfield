@@ -69,7 +69,11 @@ func (d *Destroyer) Handle(ctx context.Context, job core.DestroyJob) error {
 			return &RetryAfterError{After: d.retryAfter, Cause: errors.New("destroy operation not complete")}
 		}
 	}
-	if _, err := d.leases.ReleaseNetworkLease(ctx, box.ID(), job.Generation, time.Now().UTC(), 10*time.Minute); err != nil {
+	leaseGeneration := job.LeaseGeneration
+	if leaseGeneration < 1 {
+		leaseGeneration = job.Generation - 1
+	}
+	if _, err := d.leases.ReleaseNetworkLease(ctx, box.ID(), leaseGeneration, time.Now().UTC(), 10*time.Minute); err != nil {
 		return err
 	}
 	expected := box.Version()
