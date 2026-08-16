@@ -13,26 +13,29 @@ import (
 )
 
 type Config struct {
-	DatabaseURL            string
-	SysboxURL              string
-	SysboxAgentID          string
-	SysboxToken            string
-	ListenAddress          string
-	Mode                   string
-	HTTPTimeout            time.Duration
-	WorkerConcurrency      int
-	ArtifactDirectory      string
-	SecretDirectory        string
-	SecretMasterKey        []byte
-	AnsiblePlaybook        string
-	AnsiblePluginDirectory string
-	AnsibleTempDirectory   string
-	AnsibleTimeout         time.Duration
-	AnsibleMaxOutputBytes  int64
-	NetworkAddressSpace    netip.Prefix
-	NetworkSubnetBits      int
-	NetworkLeaseCooldown   time.Duration
-	NetworkReservedCIDRs   []netip.Prefix
+	DatabaseURL             string
+	SysboxURL               string
+	SysboxAgentID           string
+	SysboxToken             string
+	ListenAddress           string
+	Mode                    string
+	HTTPTimeout             time.Duration
+	WorkerConcurrency       int
+	ArtifactDirectory       string
+	SecretDirectory         string
+	SecretMasterKey         []byte
+	AnsiblePlaybook         string
+	AnsiblePluginDirectory  string
+	AnsibleTempDirectory    string
+	AnsibleTimeout          time.Duration
+	AnsibleMaxOutputBytes   int64
+	NetworkAddressSpace     netip.Prefix
+	NetworkSubnetBits       int
+	NetworkLeaseCooldown    time.Duration
+	NetworkReservedCIDRs    []netip.Prefix
+	IngressInterface        string
+	IngressEndpoint         string
+	IngressGatewayPublicKey string
 }
 
 func Load(modeOverride string) (Config, error) {
@@ -43,6 +46,7 @@ func Load(modeOverride string) (Config, error) {
 		Mode: envOr("CYBERFIELD_MODE", "all"), HTTPTimeout: 30 * time.Second, WorkerConcurrency: 4, ArtifactDirectory: envOr("CYBERFIELD_ARTIFACT_DIRECTORY", "./data/artifacts"),
 		SecretDirectory:     os.Getenv("CYBERFIELD_SECRET_DIRECTORY"),
 		NetworkAddressSpace: netip.MustParsePrefix("10.0.0.0/8"), NetworkSubnetBits: 24, NetworkLeaseCooldown: 10 * time.Minute,
+		IngressInterface: envOr("CYBERFIELD_INGRESS_INTERFACE", "wg-cyberfield"), IngressEndpoint: os.Getenv("CYBERFIELD_INGRESS_ENDPOINT"), IngressGatewayPublicKey: os.Getenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY"),
 	}
 	if modeOverride != "" {
 		cfg.Mode = modeOverride

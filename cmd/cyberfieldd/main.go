@@ -20,6 +20,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/infra/jobs"
 	"github.com/pku-asal/cyberfield/internal/infra/postgres"
 	"github.com/pku-asal/cyberfield/internal/infra/secret"
+	"github.com/pku-asal/cyberfield/internal/ingress"
 	"github.com/pku-asal/cyberfield/internal/workflow"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -61,6 +62,7 @@ func run(parent context.Context, args []string) error {
 	defer store.Close()
 	artifacts := artifact.NewLocalStore(cfg.ArtifactDirectory)
 	app := workflow.NewServiceWithArtifacts(store, store, artifacts, workflow.WithNetworkPreflight(cfg.NetworkAddressSpace, cfg.NetworkReservedCIDRs))
+	ingressService := &ingress.Service{Sandboxes: store, Networks: store, Leases: store, Helper: &ingress.LinuxHelper{Runner: ingress.OSCommandRunner{}, Interface: cfg.IngressInterface}, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint}
 	errCh := make(chan error, 3)
 	var client *river.Client[pgx.Tx]
 	if runsWorkers(cfg.Mode) {
@@ -117,7 +119,7 @@ func run(parent context.Context, args []string) error {
 	}
 	var server *http.Server
 	if cfg.Mode == "api" || cfg.Mode == "all" {
-		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store}), ReadHeaderTimeout: 5 * time.Second}
+		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService}), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
 			if serveErr := server.ListenAndServe(); !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- serveErr
