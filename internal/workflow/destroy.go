@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/core"
+	"strings"
 	"time"
 )
 
@@ -39,7 +40,7 @@ func (d *Destroyer) Handle(ctx context.Context, job core.DestroyJob) error {
 		return errors.New("sandbox destroy provider unavailable")
 	}
 	op := box.ProviderOperation()
-	if op.ExternalID == "" {
+	if op.ExternalID == "" || !strings.HasPrefix(op.ExternalID, "destroy:") {
 		op, err = d.provider.Destroy(ctx, core.DestroyRequest{SandboxID: box.ID(), ProviderHandle: box.ProviderHandle(), Generation: job.Generation})
 		if op.ExternalID != "" {
 			if e := d.persistOperation(ctx, box, op); e != nil {
