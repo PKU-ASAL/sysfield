@@ -95,3 +95,21 @@ func (s *Service) Revoke(ctx context.Context, id string) (core.AccessLease, erro
 	err = s.Leases.UpdateAccessLease(ctx, lease, lease.Version()-1)
 	return lease, err
 }
+
+func (s *Service) ReconcileExpired(ctx context.Context, limit int) (int, error) {
+	if limit < 1 {
+		limit = 100
+	}
+	leases, err := s.Leases.ListExpiredAccessLeases(ctx, time.Now().UTC(), limit)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, lease := range leases {
+		if _, err := s.Revoke(ctx, lease.ID()); err != nil {
+			return count, err
+		}
+		count++
+	}
+	return count, nil
+}

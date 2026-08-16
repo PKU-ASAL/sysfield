@@ -116,6 +116,7 @@ func run(parent context.Context, args []string) error {
 			return err
 		}
 		go dispatchLoop(ctx, dispatcher, errCh)
+		go ingressReconcileLoop(ctx, ingressService, errCh)
 	}
 	var server *http.Server
 	if cfg.Mode == "api" || cfg.Mode == "all" {
@@ -146,6 +147,22 @@ func run(parent context.Context, args []string) error {
 		}
 	}
 	return runErr
+}
+
+func ingressReconcileLoop(ctx context.Context, service *ingress.Service, errCh chan<- error) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := service.ReconcileExpired(ctx, 100); err != nil {
+				errCh <- fmt.Errorf("reconcile ingress leases: %w", err)
+				return
+			}
+		}
+	}
 }
 
 func runsWorkers(mode string) bool { return mode == "worker" || mode == "all" }

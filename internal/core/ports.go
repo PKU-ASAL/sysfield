@@ -111,6 +111,7 @@ type AccessLeaseRepository interface {
 	GetAccessLease(context.Context, string) (AccessLease, error)
 	UpdateAccessLease(context.Context, AccessLease, int64) error
 	ListAccessLeasesForSandbox(context.Context, string, int64) ([]AccessLease, error)
+	ListExpiredAccessLeases(context.Context, time.Time, int) ([]AccessLease, error)
 }
 
 type SandboxWorkflowStore interface {

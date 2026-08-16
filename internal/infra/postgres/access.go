@@ -46,6 +46,22 @@ func (s *Store) ListAccessLeasesForSandbox(ctx context.Context, id string, gener
 	}
 	return out, rows.Err()
 }
+func (s *Store) ListExpiredAccessLeases(ctx context.Context, now time.Time, limit int) ([]core.AccessLease, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id,sandbox_id,sandbox_generation,client_public_key,key_fingerprint,client_address::text,sandbox_cidr::text,state,expires_at,revoked_at,helper_operation,version,created_at,updated_at FROM access_leases WHERE expires_at <= $1 AND state IN ('requested','configuring','active','revoking') ORDER BY expires_at,id LIMIT $2`, now, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []core.AccessLease
+	for rows.Next() {
+		v, e := scanAccessLease(rows)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
 
 type accessScanner interface{ Scan(...any) error }
 
