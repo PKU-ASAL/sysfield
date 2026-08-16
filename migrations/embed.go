@@ -62,3 +62,8 @@ var SandboxDestroyLifecycle string
 //
 //go:embed 012_access_leases.sql
 var AccessLeases string
+
+// AccessProfiles stores one-time profile delivery records without the token.
+//
+//go:embed 013_access_profiles.sql
+var AccessProfiles string

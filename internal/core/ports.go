@@ -120,6 +120,11 @@ type AccessJob struct {
 	Generation int64  `json:"generation"`
 }
 
+type AccessProfileStore interface {
+	PutAccessProfile(context.Context, string, string, string, time.Time) error
+	ConsumeAccessProfile(context.Context, string, string, time.Time) (string, error)
+}
+
 type SandboxWorkflowStore interface {
 	SandboxRepository
 	UpdateSandboxWithEvent(context.Context, Sandbox, int64, EventType, []byte) error
