@@ -30,7 +30,10 @@ func (d *Destroyer) WithAccessLeases(access core.AccessLeaseRepository) *Destroy
 }
 func (d *Destroyer) WithAccessHelper(helper interface {
 	Revoke(context.Context, string) (core.AccessLease, error)
-}) *Destroyer { d.accessHelper = helper; return d }
+}) *Destroyer {
+	d.accessHelper = helper
+	return d
+}
 func (d *Destroyer) Handle(ctx context.Context, job core.DestroyJob) error {
 	release := sandboxExecutionLocks.acquire(job.SandboxID)
 	defer release()

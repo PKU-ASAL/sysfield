@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
 
@@ -120,9 +121,17 @@ type AccessJob struct {
 	Generation int64  `json:"generation"`
 }
 
+func (j AccessJob) Intent() JobIntent {
+	payload, _ := json.Marshal(j)
+	return JobIntent{Key: "access_apply:" + j.LeaseID, Type: "access_apply", Payload: payload}
+}
+
 type AccessProfileStore interface {
 	PutAccessProfile(context.Context, string, string, string, time.Time) error
 	ConsumeAccessProfile(context.Context, string, string, time.Time) (string, error)
+}
+type AccessIntentWriter interface {
+	PutAccessIntent(context.Context, AccessJob) error
 }
 
 type SandboxWorkflowStore interface {

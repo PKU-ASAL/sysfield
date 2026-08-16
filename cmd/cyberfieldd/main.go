@@ -15,6 +15,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/ansible"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
 	cfapi "github.com/pku-asal/cyberfield/internal/api"
+	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/infra/artifact"
 	"github.com/pku-asal/cyberfield/internal/infra/config"
 	"github.com/pku-asal/cyberfield/internal/infra/jobs"
@@ -62,7 +63,7 @@ func run(parent context.Context, args []string) error {
 	defer store.Close()
 	artifacts := artifact.NewLocalStore(cfg.ArtifactDirectory)
 	app := workflow.NewServiceWithArtifacts(store, store, artifacts, workflow.WithNetworkPreflight(cfg.NetworkAddressSpace, cfg.NetworkReservedCIDRs))
-	ingressService := &ingress.Service{Sandboxes: store, Networks: store, Leases: store, Helper: &ingress.LinuxHelper{Runner: ingress.OSCommandRunner{}, Interface: cfg.IngressInterface}, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint}
+	ingressService := &ingress.Service{Sandboxes: store, Networks: store, Leases: store, Intents: store, Helper: &ingress.LinuxHelper{Runner: ingress.OSCommandRunner{}, Interface: cfg.IngressInterface}, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint}
 	if cfg.IngressEndpoint != "" && cfg.IngressGatewayPublicKey != "" {
 		if helper, ok := ingressService.Helper.(*ingress.LinuxHelper); ok {
 			if err := helper.EnsureInterface(ctx); err != nil {
@@ -113,6 +114,13 @@ func run(parent context.Context, args []string) error {
 		river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
 		river.AddWorker(workers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
 		river.AddWorker(workers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
+		river.AddWorker(workers, &jobs.AccessApplyWorker{Handle: func(ctx context.Context, job core.AccessJob) error {
+			return ingressService.ApplyLease(ctx, job.LeaseID)
+		}})
+		river.AddWorker(workers, &jobs.AccessRevokeWorker{Handle: func(ctx context.Context, job core.AccessJob) error {
+			_, err := ingressService.Revoke(ctx, job.LeaseID)
+			return err
+		}})
 		river.AddWorker(workers, jobs.NewDestroyWorker(destroyer.Handle).WithFinalizer(destroyer.FinalizeFailure))
 		client, err = river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.WorkerConcurrency}}, Workers: workers})
 		if err != nil {

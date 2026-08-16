@@ -23,7 +23,14 @@ func (s *server) createAccessLease(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errors.New("ingress unavailable"))
 		return
 	}
-	lease, _, profile, err := s.ingress.Create(r.Context(), r.PathValue("sandbox"))
+	var lease core.AccessLease
+	var profile string
+	var err error
+	if s.ingress.Intents != nil {
+		lease, profile, err = s.ingress.CreateAsync(r.Context(), r.PathValue("sandbox"))
+	} else {
+		lease, _, profile, err = s.ingress.Create(r.Context(), r.PathValue("sandbox"))
+	}
 	if err != nil {
 		writeError(w, err)
 		return
