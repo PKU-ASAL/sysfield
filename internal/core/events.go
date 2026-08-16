@@ -13,6 +13,9 @@ const (
 	EventSandboxVerifying          EventType = "SandboxVerifying"
 	EventSandboxReady              EventType = "SandboxReady"
 	EventSandboxQuarantined        EventType = "SandboxQuarantined"
+	EventSandboxDestroyRequested   EventType = "SandboxDestroyRequested"
+	EventSandboxDestroyed          EventType = "SandboxDestroyed"
+	EventSandboxDestroyFailed      EventType = "SandboxDestroyFailed"
 )
 
 type DomainEvent struct {

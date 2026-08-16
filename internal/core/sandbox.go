@@ -26,12 +26,15 @@ var (
 type SandboxState string
 
 const (
-	SandboxPending      SandboxState = "pending"
-	SandboxProvisioning SandboxState = "provisioning"
-	SandboxInitializing SandboxState = "initializing"
-	SandboxVerifying    SandboxState = "verifying"
-	SandboxReady        SandboxState = "ready"
-	SandboxQuarantined  SandboxState = "quarantined"
+	SandboxPending       SandboxState = "pending"
+	SandboxProvisioning  SandboxState = "provisioning"
+	SandboxInitializing  SandboxState = "initializing"
+	SandboxVerifying     SandboxState = "verifying"
+	SandboxReady         SandboxState = "ready"
+	SandboxQuarantined   SandboxState = "quarantined"
+	SandboxDestroying    SandboxState = "destroying"
+	SandboxDestroyed     SandboxState = "destroyed"
+	SandboxDestroyFailed SandboxState = "destroy_failed"
 )
 
 type OperationStatus string
@@ -175,6 +178,14 @@ func validateSnapshotState(snapshot SandboxSnapshot) error {
 		}
 	case SandboxQuarantined:
 		if snapshot.Version < 1 || snapshot.QuarantineReason == "" {
+			return ErrInvalidSandbox
+		}
+	case SandboxDestroying, SandboxDestroyFailed:
+		if snapshot.Version < 1 {
+			return ErrInvalidSandbox
+		}
+	case SandboxDestroyed:
+		if snapshot.Version < 1 {
 			return ErrInvalidSandbox
 		}
 	default:
@@ -341,6 +352,46 @@ func (s *Sandbox) Quarantine(reason string) error {
 
 	s.quarantineReason = reason
 	s.transition(SandboxQuarantined)
+	return nil
+}
+
+// BeginDestroy fences all previously queued lifecycle work by advancing the
+// generation before entering the asynchronous cleanup state.
+func (s *Sandbox) BeginDestroy() (int64, error) {
+	switch s.state {
+	case SandboxPending, SandboxProvisioning, SandboxInitializing, SandboxVerifying, SandboxReady, SandboxQuarantined:
+		s.generation++
+		s.transition(SandboxDestroying)
+		return s.generation, nil
+	case SandboxDestroying, SandboxDestroyed, SandboxDestroyFailed:
+		return s.generation, ErrInvalidTransition
+	default:
+		return s.generation, ErrInvalidTransition
+	}
+}
+
+func (s *Sandbox) MarkDestroyed(generation int64) error {
+	if s.state != SandboxDestroying || generation != s.generation {
+		if generation != s.generation {
+			return ErrGenerationMismatch
+		}
+		return ErrInvalidTransition
+	}
+	s.transition(SandboxDestroyed)
+	return nil
+}
+
+func (s *Sandbox) MarkDestroyFailed(generation int64, reason string) error {
+	if generation != s.generation {
+		return ErrGenerationMismatch
+	}
+	if s.state != SandboxDestroying {
+		return ErrInvalidTransition
+	}
+	if reason != "" {
+		s.quarantineReason = reason
+	}
+	s.transition(SandboxDestroyFailed)
 	return nil
 }
 
