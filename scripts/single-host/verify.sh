@@ -11,6 +11,9 @@ postgres_test=TestInitializationRecoversThroughPostgresAndRiverWithoutPlaintextL
 sysbox_test=TestPrivilegedSandboxInitialization
 
 "$script_dir/check.sh" runtime
+env_file=$runtime_root/cyberfield.env
+[ -f "$env_file" ] && [ ! -L "$env_file" ] || { printf 'single-host: runtime environment is unavailable or unsafe\n' >&2; exit 1; }
+. "$env_file"
 log_dir=$runtime_root/logs
 mkdir -p -- "$log_dir"
 chmod 700 "$log_dir"

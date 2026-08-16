@@ -57,6 +57,7 @@ func TestVerifyRunsExactGatesAndPreservesLogs(t *testing.T) {
 	require.Contains(t, commands, "-json ./tests/integration -run ^"+postgresGate+"$ -count=1")
 	require.Contains(t, commands, "-json ./tests/e2e -run ^"+sysboxGate+"$ -count=1")
 	require.Equal(t, 2, strings.Count(commands, "-count=1"))
+	require.Contains(t, commands, "db=postgres://test/cyberfield e2e=1")
 
 	for _, name := range []string{"postgres-river.json", "sysbox-ansible.json"} {
 		raw, readErr := os.ReadFile(filepath.Join(runtimeRoot, "logs", name))
@@ -68,9 +69,12 @@ func TestVerifyRunsExactGatesAndPreservesLogs(t *testing.T) {
 func runVerifier(t *testing.T, events map[string]string) (scriptResult, string) {
 	t.Helper()
 	runtimeRoot := filepath.Join(t.TempDir(), "runtime")
+	require.NoError(t, os.MkdirAll(runtimeRoot, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(runtimeRoot, "cyberfield.env"), []byte("export CYBERFIELD_TEST_DATABASE_URL='postgres://test/cyberfield'\nexport CYBERFIELD_INITIALIZATION_E2E='1'\n"), 0o600))
 	tools := fakeTools(t)
 	goScript := `#!/bin/sh
 printf '%s\n' "$*" >>"$CYBERFIELD_VERIFY_INVOCATIONS"
+printf 'db=%s e2e=%s\n' "${CYBERFIELD_TEST_DATABASE_URL:-}" "${CYBERFIELD_INITIALIZATION_E2E:-}" >>"$CYBERFIELD_VERIFY_INVOCATIONS"
 case "$*" in
   *TestInitializationRecoversThroughPostgresAndRiverWithoutPlaintextLeaks*) printf '%s\n' "$CYBERFIELD_VERIFY_POSTGRES_EVENT" ;;
   *TestPrivilegedSandboxInitialization*) printf '%s\n' "$CYBERFIELD_VERIFY_SYSBOX_EVENT" ;;

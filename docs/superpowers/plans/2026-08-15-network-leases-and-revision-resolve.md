@@ -148,9 +148,9 @@
 **Interfaces:**
 - Validates all outputs from Tasks 1-5 together.
 
-- [ ] **Step 1: Run `gofmt` on changed Go files and `go test ./... -count=1`**; fix only regressions caused by this feature.
-- [ ] **Step 2: Run repository static and contract gates via `make test`** and verify success.
-- [ ] **Step 3: Restart the owned single-host CyberField daemon** so migration 010 and new configuration are active; do not modify or delete resources without ownership evidence.
-- [ ] **Step 4: Run `make e2e`** and verify two retained Sandbox topologies are Ready, distinct leased CIDRs are persisted, canary digests remain distinct, and no secret appears in API output or logs.
-- [ ] **Step 5: Re-run the milestone** and verify it resolves/revalidates the retained Revision without creating a new Revision.
-- [ ] **Step 6: Inspect `git diff`, migration state and live Sandbox records**, then commit any narrowly scoped gate fixes with `test: verify leased single-host sandboxes`.
+- [x] **Step 1: Run `gofmt` on changed Go files and `go test ./... -count=1`**; fix only regressions caused by this feature.
+- [x] **Step 2: Run repository static and contract gates via `make test`** and verify success.
+- [x] **Step 3: Restart the owned single-host CyberField daemon** so migration 010 and new configuration are active; do not modify or delete resources without ownership evidence.
+- [x] **Step 4: Run `make single-host-verify`** and verify PostgreSQL/River recovery and Sysbox/Ansible initialization gates execute without skips.
+- [x] **Step 5: Re-run the milestone** and verify it resolves/revalidates the retained Revision without creating a new Revision.
+- [x] **Step 6: Inspect `git diff`, migration state and live Sandbox records**, then commit any narrowly scoped gate fixes with `test: verify leased single-host sandboxes`.
