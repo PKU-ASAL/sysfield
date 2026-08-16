@@ -53,13 +53,12 @@ func (h *LinuxHelper) Observe(ctx context.Context, id string) (Operation, error)
 	}
 	return Operation{ID: id, State: OperationApplied, PeerPresent: strings.TrimSpace(string(out)) != ""}, nil
 }
-func (h *LinuxHelper) Revoke(ctx context.Context, id string) (Operation, error) {
+func (h *LinuxHelper) Revoke(ctx context.Context, id, publicKey string) (Operation, error) {
 	if h.Runner == nil {
 		return Operation{}, ErrHelperUnavailable
 	}
 	h.mu.Lock()
-	publicKey := id
-	if h.peers != nil && h.peers[id] != "" {
+	if publicKey == "" && h.peers != nil && h.peers[id] != "" {
 		publicKey = h.peers[id]
 	}
 	h.mu.Unlock()

@@ -13,7 +13,7 @@ func TestFakeHelperApplyAndRevoke(t *testing.T) {
 	if err != nil || !op.PeerPresent || !op.RulesPresent {
 		t.Fatalf("apply: %+v %v", op, err)
 	}
-	gone, err := h.Revoke(context.Background(), op.ID)
+	gone, err := h.Revoke(context.Background(), op.ID, "")
 	if err != nil || gone.PeerPresent || gone.RulesPresent {
 		t.Fatalf("revoke: %+v %v", gone, err)
 	}

@@ -31,7 +31,7 @@ type Operation struct {
 type Helper interface {
 	Apply(context.Context, ApplyRequest) (Operation, error)
 	Observe(context.Context, string) (Operation, error)
-	Revoke(context.Context, string) (Operation, error)
+	Revoke(context.Context, string, string) (Operation, error)
 }
 
 type FakeHelper struct{ Operations map[string]Operation }
@@ -52,7 +52,7 @@ func (f *FakeHelper) Observe(_ context.Context, id string) (Operation, error) {
 	}
 	return op, nil
 }
-func (f *FakeHelper) Revoke(_ context.Context, id string) (Operation, error) {
+func (f *FakeHelper) Revoke(_ context.Context, id, _ string) (Operation, error) {
 	op, ok := f.Operations[id]
 	if !ok {
 		return Operation{}, ErrHelperUnavailable

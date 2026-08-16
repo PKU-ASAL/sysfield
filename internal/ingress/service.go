@@ -86,7 +86,7 @@ func (s *Service) Revoke(ctx context.Context, id string) (core.AccessLease, erro
 	if err = lease.BeginRevoke(); err != nil {
 		return lease, err
 	}
-	if _, err = s.Helper.Revoke(ctx, lease.HelperOperation()); err != nil {
+	if _, err = s.Helper.Revoke(ctx, lease.ID(), lease.ClientPublicKey()); err != nil {
 		return lease, err
 	}
 	if err = lease.Revoke(); err != nil {
