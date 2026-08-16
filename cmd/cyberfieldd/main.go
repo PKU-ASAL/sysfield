@@ -63,8 +63,12 @@ func run(parent context.Context, args []string) error {
 	defer store.Close()
 	artifacts := artifact.NewLocalStore(cfg.ArtifactDirectory)
 	app := workflow.NewServiceWithArtifacts(store, store, artifacts, workflow.WithNetworkPreflight(cfg.NetworkAddressSpace, cfg.NetworkReservedCIDRs))
-	ingressService := &ingress.Service{Sandboxes: store, Networks: store, Leases: store, Intents: store, Helper: &ingress.LinuxHelper{Runner: ingress.OSCommandRunner{}, Interface: cfg.IngressInterface}, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint}
-	if cfg.IngressEndpoint != "" && cfg.IngressGatewayPublicKey != "" {
+	var helper ingress.Helper = &ingress.LinuxHelper{Runner: ingress.OSCommandRunner{}, Interface: cfg.IngressInterface}
+	if cfg.IngressHelperSocket != "" {
+		helper = ingress.UnixClient{Path: cfg.IngressHelperSocket}
+	}
+	ingressService := &ingress.Service{Sandboxes: store, Networks: store, Leases: store, Intents: store, Helper: helper, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint}
+	if cfg.IngressEndpoint != "" && cfg.IngressGatewayPublicKey != "" && cfg.IngressHelperSocket == "" {
 		if helper, ok := ingressService.Helper.(*ingress.LinuxHelper); ok {
 			if err := helper.EnsureInterface(ctx); err != nil {
 				return fmt.Errorf("initialize ingress interface: %w", err)

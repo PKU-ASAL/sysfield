@@ -36,6 +36,7 @@ type Config struct {
 	IngressInterface        string
 	IngressEndpoint         string
 	IngressGatewayPublicKey string
+	IngressHelperSocket     string
 }
 
 func Load(modeOverride string) (Config, error) {
@@ -47,6 +48,7 @@ func Load(modeOverride string) (Config, error) {
 		SecretDirectory:     os.Getenv("CYBERFIELD_SECRET_DIRECTORY"),
 		NetworkAddressSpace: netip.MustParsePrefix("10.0.0.0/8"), NetworkSubnetBits: 24, NetworkLeaseCooldown: 10 * time.Minute,
 		IngressInterface: envOr("CYBERFIELD_INGRESS_INTERFACE", "wg-cyberfield"), IngressEndpoint: os.Getenv("CYBERFIELD_INGRESS_ENDPOINT"), IngressGatewayPublicKey: os.Getenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY"),
+		IngressHelperSocket: os.Getenv("CYBERFIELD_INGRESS_HELPER_SOCKET"),
 	}
 	if modeOverride != "" {
 		cfg.Mode = modeOverride
