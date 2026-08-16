@@ -91,6 +91,7 @@ func run(parent context.Context, args []string) error {
 		values := workflow.NewGeneratedValueService(store, secretStore)
 		initializer := workflow.NewInitializer(store, store, artifacts, values, ansibleExecutor, cfg.SysboxURL, 3)
 		verifier := workflow.NewInitializationVerifier(store, store, artifacts, workflow.NewValueVerifier(guestExecutor), cfg.SysboxURL, 3)
+		destroyer := workflow.NewDestroyer(store, store, provider)
 		driver := riverpgxv5.New(store.Pool())
 		migrator, err := rivermigrate.New(driver, nil)
 		if err != nil {
@@ -103,6 +104,7 @@ func run(parent context.Context, args []string) error {
 		river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
 		river.AddWorker(workers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
 		river.AddWorker(workers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
+		river.AddWorker(workers, jobs.NewDestroyWorker(destroyer.Handle).WithFinalizer(destroyer.FinalizeFailure))
 		client, err = river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.WorkerConcurrency}}, Workers: workers})
 		if err != nil {
 			return err

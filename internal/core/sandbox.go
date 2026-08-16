@@ -227,7 +227,7 @@ func (s *Sandbox) MarkProvisioning() error {
 }
 
 func (s *Sandbox) MarkProviderRun(operation ProviderOperation) error {
-	if s.state != SandboxProvisioning {
+	if s.state != SandboxProvisioning && s.state != SandboxDestroying {
 		return ErrInvalidTransition
 	}
 	if err := validateProviderOperation(operation); err != nil {
