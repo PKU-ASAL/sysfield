@@ -57,3 +57,6 @@ single-host-milestone:
 
 single-host-destroy:
 	sh ./scripts/single-host/destroy-gate.sh
+
+single-host-ingress:
+	sh ./scripts/single-host/ingress-gate.sh
