@@ -10,12 +10,6 @@ import (
 	"time"
 )
 
-type profileEntry struct {
-	LeaseID   string
-	Profile   string
-	ExpiresAt time.Time
-}
-
 type accessResponse struct {
 	ID           string                `json:"id"`
 	SandboxID    string                `json:"sandbox_id"`
@@ -40,29 +34,33 @@ func (s *server) createAccessLease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw[:])
-	s.profileMu.Lock()
-	s.profiles[token] = profileEntry{LeaseID: lease.ID(), Profile: profile, ExpiresAt: lease.ExpiresAt()}
-	s.profileMu.Unlock()
+	if s.profileStore == nil {
+		writeError(w, errors.New("profile store unavailable"))
+		return
+	}
+	if err := s.profileStore.PutAccessProfile(r.Context(), token, lease.ID(), profile, lease.ExpiresAt()); err != nil {
+		writeError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusAccepted, accessResponse{ID: lease.ID(), SandboxID: lease.SandboxID(), State: lease.State(), ExpiresAt: lease.ExpiresAt().UTC().Format("2006-01-02T15:04:05Z07:00"), ProfileToken: token})
 }
 
 func (s *server) downloadAccessProfile(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
 	leaseID := r.PathValue("lease")
-	s.profileMu.Lock()
-	entry, ok := s.profiles[token]
-	if ok {
-		delete(s.profiles, token)
+	if s.profileStore == nil {
+		writeError(w, errors.New("profile store unavailable"))
+		return
 	}
-	s.profileMu.Unlock()
-	if !ok || entry.LeaseID != leaseID || time.Now().After(entry.ExpiresAt) {
+	profile, err := s.profileStore.ConsumeAccessProfile(r.Context(), leaseID, token, time.Now().UTC())
+	if err != nil {
 		writeJSON(w, http.StatusGone, errorEnvelope{Code: "profile_unavailable", Message: "profile is expired or already consumed"})
 		return
 	}
 	w.Header().Set("Content-Type", "application/wireguard")
 	w.Header().Set("Content-Disposition", "attachment; filename=cyberfield.conf")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(entry.Profile))
+	_, _ = w.Write([]byte(profile))
 }
 func (s *server) getAccessLease(w http.ResponseWriter, r *http.Request) {
 	if s.ingress == nil {

@@ -8,7 +8,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"sync"
 
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/ingress"
@@ -32,19 +31,19 @@ type initializationProjectionQueries interface {
 }
 
 type Dependencies struct {
-	Application Application
-	Sandboxes   SandboxQueries
-	Destroyer   core.SandboxDestroyRequestStore
-	Ingress     *ingress.Service
+	Application  Application
+	Sandboxes    SandboxQueries
+	Destroyer    core.SandboxDestroyRequestStore
+	Ingress      *ingress.Service
+	ProfileStore core.AccessProfileStore
 }
 
 type server struct {
-	application Application
-	sandboxes   SandboxQueries
-	destroyer   core.SandboxDestroyRequestStore
-	ingress     *ingress.Service
-	profileMu   sync.Mutex
-	profiles    map[string]profileEntry
+	application  Application
+	sandboxes    SandboxQueries
+	destroyer    core.SandboxDestroyRequestStore
+	ingress      *ingress.Service
+	profileStore core.AccessProfileStore
 }
 
 type RequestValidationError struct {
@@ -62,7 +61,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profiles: make(map[string]profileEntry)}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("POST /v1/scenarios/{scenario}/revisions", s.publishScenario)
