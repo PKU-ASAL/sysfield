@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 )
 
 type CommandRunner interface {
@@ -20,6 +21,8 @@ func (OSCommandRunner) Run(ctx context.Context, name string, args ...string) ([]
 type LinuxHelper struct {
 	Runner                      CommandRunner
 	Interface, GatewayPublicKey string
+	mu                          sync.Mutex
+	peers                       map[string]string
 }
 
 func (h *LinuxHelper) Apply(ctx context.Context, req ApplyRequest) (Operation, error) {
@@ -32,6 +35,12 @@ func (h *LinuxHelper) Apply(ctx context.Context, req ApplyRequest) (Operation, e
 	if _, err := h.Runner.Run(ctx, "nft", "add", "element", "inet", "cyberfield", "sandbox_cidrs", "{", req.SandboxCIDR.String(), "}"); err != nil {
 		return Operation{}, fmt.Errorf("configure nftables rule: %w", err)
 	}
+	h.mu.Lock()
+	if h.peers == nil {
+		h.peers = make(map[string]string)
+	}
+	h.peers[req.LeaseID] = req.ClientPublicKey
+	h.mu.Unlock()
 	return Operation{ID: "wg-" + hex.EncodeToString([]byte(req.LeaseID)), State: OperationApplied, PeerPresent: true, RulesPresent: true}, nil
 }
 func (h *LinuxHelper) Observe(ctx context.Context, id string) (Operation, error) {
@@ -48,9 +57,18 @@ func (h *LinuxHelper) Revoke(ctx context.Context, id string) (Operation, error) 
 	if h.Runner == nil {
 		return Operation{}, ErrHelperUnavailable
 	}
-	if _, err := h.Runner.Run(ctx, "wg", "set", h.Interface, "peer", id, "remove"); err != nil {
+	h.mu.Lock()
+	publicKey := id
+	if h.peers != nil && h.peers[id] != "" {
+		publicKey = h.peers[id]
+	}
+	h.mu.Unlock()
+	if _, err := h.Runner.Run(ctx, "wg", "set", h.Interface, "peer", publicKey, "remove"); err != nil {
 		return Operation{}, err
 	}
+	h.mu.Lock()
+	delete(h.peers, id)
+	h.mu.Unlock()
 	return Operation{ID: id, State: OperationApplied}, nil
 }
 
