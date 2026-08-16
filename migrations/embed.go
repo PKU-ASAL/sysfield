@@ -57,3 +57,8 @@ var NetworkLeases string
 //
 //go:embed 011_sandbox_destroy_lifecycle.sql
 var SandboxDestroyLifecycle string
+
+// AccessLeases stores generation-scoped WireGuard ingress leases.
+//
+//go:embed 012_access_leases.sql
+var AccessLeases string

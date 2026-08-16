@@ -16,6 +16,10 @@ const (
 	EventSandboxDestroyRequested   EventType = "SandboxDestroyRequested"
 	EventSandboxDestroyed          EventType = "SandboxDestroyed"
 	EventSandboxDestroyFailed      EventType = "SandboxDestroyFailed"
+	EventAccessLeaseRequested      EventType = "AccessLeaseRequested"
+	EventAccessLeaseActive         EventType = "AccessLeaseActive"
+	EventAccessLeaseRevoked        EventType = "AccessLeaseRevoked"
+	EventAccessLeaseFailed         EventType = "AccessLeaseFailed"
 )
 
 type DomainEvent struct {
