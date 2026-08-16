@@ -110,6 +110,7 @@ type SandboxWorkflowStore interface {
 	CompleteInitialization(context.Context, Initialization, int64, Sandbox, int64, []string, EventType, []byte) error
 	FailInitialization(context.Context, Initialization, int64, Sandbox, int64, EventType, []byte) error
 	HandoffInitialization(context.Context, Initialization, int64, Sandbox, int64, EventType, []byte, JobIntent) error
+	RequestDestroy(context.Context, string, bool) (Sandbox, error)
 }
 
 type ProvisionJob struct {
@@ -123,6 +124,11 @@ type InitializationJob struct {
 }
 
 type VerificationJob struct {
+	SandboxID  string `json:"sandbox_id"`
+	Generation int64  `json:"generation"`
+}
+
+type DestroyJob struct {
 	SandboxID  string `json:"sandbox_id"`
 	Generation int64  `json:"generation"`
 }

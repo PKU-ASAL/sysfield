@@ -175,6 +175,40 @@ func (s *Store) UpdateSandboxWithEventAndJobIntent(ctx context.Context, box core
 	return s.updateSandbox(ctx, box, expectedVersion, eventType, payload, &intent)
 }
 
+// RequestDestroy performs the lifecycle transition and durable destroy intent.
+// The optimistic version check makes concurrent requests safe and idempotent.
+func (s *Store) RequestDestroy(ctx context.Context, id string, retry bool) (core.Sandbox, error) {
+	box, err := s.GetSandbox(ctx, id)
+	if err != nil {
+		return core.Sandbox{}, err
+	}
+	if retry {
+		if _, err = box.RetryDestroy(); err != nil {
+			return box, err
+		}
+	} else {
+		if box.State() == core.SandboxDestroying || box.State() == core.SandboxDestroyed || box.State() == core.SandboxDestroyFailed {
+			return box, nil
+		}
+		if _, err = box.BeginDestroy(); err != nil {
+			return box, err
+		}
+	}
+	payload, err := json.Marshal(map[string]any{"generation": box.Generation(), "retry": retry})
+	if err != nil {
+		return core.Sandbox{}, err
+	}
+	jobPayload, err := json.Marshal(core.DestroyJob{SandboxID: box.ID(), Generation: box.Generation()})
+	if err != nil {
+		return core.Sandbox{}, err
+	}
+	intent := core.JobIntent{Key: fmt.Sprintf("destroy:%s:%d", box.ID(), box.Generation()), Type: "destroy_sandbox", Payload: jobPayload}
+	if err := s.UpdateSandboxWithEventAndJobIntent(ctx, box, box.Version()-1, core.EventSandboxDestroyRequested, payload, intent); err != nil {
+		return core.Sandbox{}, err
+	}
+	return box, nil
+}
+
 func (s *Store) updateSandbox(ctx context.Context, box core.Sandbox, expectedVersion int64, eventType core.EventType, payload []byte, intent *core.JobIntent) error {
 	snapshot := box.Snapshot()
 	if snapshot.Version != expectedVersion+1 {

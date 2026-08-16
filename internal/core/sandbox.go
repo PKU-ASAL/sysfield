@@ -370,6 +370,15 @@ func (s *Sandbox) BeginDestroy() (int64, error) {
 	}
 }
 
+func (s *Sandbox) RetryDestroy() (int64, error) {
+	if s.state != SandboxDestroyFailed {
+		return s.generation, ErrInvalidTransition
+	}
+	s.generation++
+	s.transition(SandboxDestroying)
+	return s.generation, nil
+}
+
 func (s *Sandbox) MarkDestroyed(generation int64) error {
 	if s.state != SandboxDestroying || generation != s.generation {
 		if generation != s.generation {
