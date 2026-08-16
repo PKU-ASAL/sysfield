@@ -23,6 +23,22 @@ type LinuxHelper struct {
 	Interface, GatewayPublicKey string
 	mu                          sync.Mutex
 	peers                       map[string]string
+	cidrs                       map[string]string
+}
+
+func (h *LinuxHelper) EnsureInterface(ctx context.Context) error {
+	if h.Runner == nil || h.Interface == "" {
+		return ErrHelperUnavailable
+	}
+	if _, err := h.Runner.Run(ctx, "wg", "show", h.Interface); err != nil {
+		if _, createErr := h.Runner.Run(ctx, "ip", "link", "add", "dev", h.Interface, "type", "wireguard"); createErr != nil {
+			return fmt.Errorf("create wireguard interface: %w", createErr)
+		}
+		if _, upErr := h.Runner.Run(ctx, "ip", "link", "set", "dev", h.Interface, "up"); upErr != nil {
+			return fmt.Errorf("enable wireguard interface: %w", upErr)
+		}
+	}
+	return nil
 }
 
 func (h *LinuxHelper) Apply(ctx context.Context, req ApplyRequest) (Operation, error) {
@@ -39,7 +55,11 @@ func (h *LinuxHelper) Apply(ctx context.Context, req ApplyRequest) (Operation, e
 	if h.peers == nil {
 		h.peers = make(map[string]string)
 	}
+	if h.cidrs == nil {
+		h.cidrs = make(map[string]string)
+	}
 	h.peers[req.LeaseID] = req.ClientPublicKey
+	h.cidrs[req.LeaseID] = req.SandboxCIDR.String()
 	h.mu.Unlock()
 	return Operation{ID: "wg-" + hex.EncodeToString([]byte(req.LeaseID)), State: OperationApplied, PeerPresent: true, RulesPresent: true}, nil
 }
@@ -66,7 +86,17 @@ func (h *LinuxHelper) Revoke(ctx context.Context, id, publicKey string) (Operati
 		return Operation{}, err
 	}
 	h.mu.Lock()
+	cidr := id
+	if h.cidrs != nil && h.cidrs[id] != "" {
+		cidr = h.cidrs[id]
+	}
+	h.mu.Unlock()
+	if _, err := h.Runner.Run(ctx, "nft", "delete", "element", "inet", "cyberfield", "sandbox_cidrs", "{", cidr, "}"); err != nil {
+		return Operation{}, fmt.Errorf("remove nftables lease rule: %w", err)
+	}
+	h.mu.Lock()
 	delete(h.peers, id)
+	delete(h.cidrs, id)
 	h.mu.Unlock()
 	return Operation{ID: id, State: OperationApplied}, nil
 }
