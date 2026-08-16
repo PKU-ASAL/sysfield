@@ -132,6 +132,7 @@ type AccessProfileStore interface {
 }
 type AccessIntentWriter interface {
 	PutAccessIntent(context.Context, AccessJob) error
+	PutAccessRevokeIntent(context.Context, string) error
 }
 
 type SandboxWorkflowStore interface {

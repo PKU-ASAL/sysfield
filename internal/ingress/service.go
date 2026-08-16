@@ -141,6 +141,29 @@ func (s *Service) Revoke(ctx context.Context, id string) (core.AccessLease, erro
 	return lease, err
 }
 
+func (s *Service) RevokeAsync(ctx context.Context, id string) (core.AccessLease, error) {
+	lease, err := s.Leases.GetAccessLease(ctx, id)
+	if err != nil {
+		return lease, err
+	}
+	if lease.State() == core.AccessRevoked {
+		return lease, nil
+	}
+	if err = lease.BeginRevoke(); err != nil {
+		return lease, err
+	}
+	if err = s.Leases.UpdateAccessLease(ctx, lease, lease.Version()-1); err != nil {
+		return lease, err
+	}
+	if s.Intents == nil {
+		return lease, nil
+	}
+	if err = s.Intents.PutAccessRevokeIntent(ctx, lease.ID()); err != nil {
+		return lease, err
+	}
+	return lease, nil
+}
+
 func (s *Service) ApplyLease(ctx context.Context, id string) error {
 	lease, err := s.Leases.GetAccessLease(ctx, id)
 	if err != nil {

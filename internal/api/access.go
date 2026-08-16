@@ -86,7 +86,13 @@ func (s *server) revokeAccessLease(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errors.New("ingress unavailable"))
 		return
 	}
-	lease, err := s.ingress.Revoke(r.Context(), r.PathValue("lease"))
+	var lease core.AccessLease
+	var err error
+	if s.ingress.Intents != nil {
+		lease, err = s.ingress.RevokeAsync(r.Context(), r.PathValue("lease"))
+	} else {
+		lease, err = s.ingress.Revoke(r.Context(), r.PathValue("lease"))
+	}
 	if err != nil {
 		writeError(w, err)
 		return
