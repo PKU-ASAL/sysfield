@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 func TestProvisionerPersistsEachProviderPhaseBeforeRetry(t *testing.T) {
 	store, revision, box := provisionFixture(t)
 	provider := &scriptedProvider{}
-	handler := NewProvisioner(store, store, provider)
+	handler := NewProvisioner(store, store, store, provider)
 	job := core.ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()}
 
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry) // pending -> provisioning
@@ -34,10 +35,43 @@ func TestProvisionerPersistsEachProviderPhaseBeforeRetry(t *testing.T) {
 	require.Equal(t, revision.ID, persisted.RevisionID())
 }
 
+func TestProvisionerPassesGenerationLeaseCIDRToProvider(t *testing.T) {
+	store, _, box := provisionFixture(t)
+	provider := &scriptedProvider{}
+	handler := NewProvisioner(store, store, store, provider)
+	job := core.ProvisionJob{SandboxID: box.ID(), Generation: 1}
+	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
+	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
+	require.Contains(t, string(provider.provisionRevision.Content()), "10.23.41.0/24")
+}
+
+func TestProvisionerQuarantinesCoolingLeaseWithoutCallingProvider(t *testing.T) {
+	store, _, box := provisionFixture(t)
+	released := time.Now().UTC()
+	reusable := released.Add(10 * time.Minute)
+	cooling, err := core.RehydrateNetworkLease(core.NetworkLeaseSnapshot{
+		SandboxID: box.ID(), Generation: box.Generation(), Provider: box.Provider(),
+		AddressSpace: netip.MustParsePrefix("10.0.0.0/8"), SubnetCIDR: netip.MustParsePrefix("10.23.41.0/24"),
+		State: core.NetworkLeaseCooling, CreatedAt: released.Add(-time.Minute), ReleasedAt: &released, ReusableAt: &reusable,
+	})
+	require.NoError(t, err)
+	store.leases[fmt.Sprintf("%s/%d", box.ID(), box.Generation())] = cooling
+	provider := &scriptedProvider{}
+	handler := NewProvisioner(store, store, store, provider)
+
+	job := core.ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()}
+	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
+	require.Error(t, handler.Handle(context.Background(), job))
+	require.Equal(t, 0, provider.provisionCalls)
+	quarantined, err := store.GetSandbox(context.Background(), box.ID())
+	require.NoError(t, err)
+	require.Equal(t, core.SandboxQuarantined, quarantined.State())
+}
+
 func TestProvisionerHealthHandsOffToDurableInitialization(t *testing.T) {
 	store, _, box := provisionFixture(t)
 	provider := &scriptedProvider{observeSucceeded: true, healthy: true}
-	handler := NewProvisioner(store, store, provider)
+	handler := NewProvisioner(store, store, store, provider)
 	job := core.ProvisionJob{SandboxID: box.ID(), Generation: 1}
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
@@ -55,7 +89,7 @@ func TestProvisionerHealthHandsOffToDurableInitialization(t *testing.T) {
 func TestProvisionerPersistsAmbiguousOperationBeforeObserving(t *testing.T) {
 	store, _, box := provisionFixture(t)
 	provider := &scriptedProvider{provisionErr: core.ErrAmbiguousOperation}
-	handler := NewProvisioner(store, store, provider)
+	handler := NewProvisioner(store, store, store, provider)
 	job := core.ProvisionJob{SandboxID: box.ID(), Generation: 1}
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
@@ -69,7 +103,7 @@ func TestProvisionerPersistsAmbiguousOperationBeforeObserving(t *testing.T) {
 func TestProvisionerQuarantinesAmbiguousResultWithoutStableOperation(t *testing.T) {
 	store, _, box := provisionFixture(t)
 	provider := &scriptedProvider{provisionErr: core.ErrAmbiguousOperation, returnNoOperation: true}
-	handler := NewProvisioner(store, store, provider)
+	handler := NewProvisioner(store, store, store, provider)
 	job := core.ProvisionJob{SandboxID: box.ID(), Generation: 1}
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	err := handler.Handle(context.Background(), job)
@@ -82,7 +116,7 @@ func TestProvisionerQuarantinesAmbiguousResultWithoutStableOperation(t *testing.
 func TestProvisionerQuarantinesPermanentFailure(t *testing.T) {
 	store, _, box := provisionFixture(t)
 	provider := &scriptedProvider{provisionErr: core.ErrProviderPermanent, returnNoOperation: true}
-	handler := NewProvisioner(store, store, provider)
+	handler := NewProvisioner(store, store, store, provider)
 	job := core.ProvisionJob{SandboxID: box.ID(), Generation: 1}
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrDiscard)
@@ -94,7 +128,7 @@ func TestProvisionerQuarantinesPermanentFailure(t *testing.T) {
 func TestProvisionerQuarantinesPermanentObservationFailure(t *testing.T) {
 	store, _, box := provisionFixture(t)
 	provider := &scriptedProvider{observeErr: core.ErrProviderPermanent}
-	handler := NewProvisioner(store, store, provider)
+	handler := NewProvisioner(store, store, store, provider)
 	job := core.ProvisionJob{SandboxID: box.ID(), Generation: 1}
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
@@ -105,7 +139,7 @@ func TestProvisionerQuarantinesPermanentObservationFailure(t *testing.T) {
 
 func TestProvisionerFinalizesExhaustedUnclassifiedFailure(t *testing.T) {
 	store, _, box := provisionFixture(t)
-	h := NewProvisioner(store, store, &scriptedProvider{})
+	h := NewProvisioner(store, store, store, &scriptedProvider{})
 	require.NoError(t, h.FinalizeFailure(context.Background(), core.ProvisionJob{SandboxID: box.ID(), Generation: 1}, errors.New("persistent unknown error")))
 	persisted, _ := store.GetSandbox(context.Background(), box.ID())
 	require.Equal(t, core.SandboxQuarantined, persisted.State())
@@ -119,7 +153,7 @@ func TestProvisionerIgnoresStaleGenerationFinalization(t *testing.T) {
 	newer, err := core.RehydrateSandbox(snapshot)
 	require.NoError(t, err)
 	store.sandboxes[box.ID()] = newer
-	h := NewProvisioner(store, store, &scriptedProvider{})
+	h := NewProvisioner(store, store, store, &scriptedProvider{})
 	require.NoError(t, h.FinalizeFailure(context.Background(), core.ProvisionJob{SandboxID: box.ID(), Generation: 1}, errors.New("old")))
 	persisted, _ := store.GetSandbox(context.Background(), box.ID())
 	require.Equal(t, core.SandboxPending, persisted.State())
@@ -131,8 +165,8 @@ func TestConcurrentProvisionHandlersMutateProviderOnce(t *testing.T) {
 	require.NoError(t, box.MarkProvisioning())
 	store.sandboxes[box.ID()] = box
 	provider := &scriptedProvider{}
-	a := NewProvisioner(store, store, provider)
-	b := NewProvisioner(store, store, provider)
+	a := NewProvisioner(store, store, store, provider)
+	b := NewProvisioner(store, store, store, provider)
 	start := make(chan struct{})
 	errs := make(chan error, 2)
 	for _, h := range []*Provisioner{a, b} {
@@ -151,11 +185,13 @@ func TestConcurrentProvisionHandlersMutateProviderOnce(t *testing.T) {
 
 func provisionFixture(t *testing.T) (*workflowMemoryStore, core.ScenarioRevision, core.Sandbox) {
 	t.Helper()
-	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology ${CYBERFIELD_INSTANCE_CIDR}"))
 	require.NoError(t, err)
 	box, err := core.NewSandbox("box-a", revision.ID, revision.Provider)
 	require.NoError(t, err)
-	return &workflowMemoryStore{memoryStore: memoryStore{revisions: map[string]core.ScenarioRevision{revision.ID: revision}, sandboxes: map[string]core.Sandbox{box.ID(): box}}}, revision, box
+	lease, err := core.RehydrateNetworkLease(core.NetworkLeaseSnapshot{SandboxID: box.ID(), Generation: box.Generation(), Provider: box.Provider(), AddressSpace: netip.MustParsePrefix("10.0.0.0/8"), SubnetCIDR: netip.MustParsePrefix("10.23.41.0/24"), State: core.NetworkLeaseActive, CreatedAt: time.Now().UTC()})
+	require.NoError(t, err)
+	return &workflowMemoryStore{memoryStore: memoryStore{revisions: map[string]core.ScenarioRevision{revision.ID: revision}, sandboxes: map[string]core.Sandbox{box.ID(): box}, leases: map[string]core.NetworkLease{fmt.Sprintf("%s/%d", box.ID(), box.Generation()): lease}}}, revision, box
 }
 
 type workflowMemoryStore struct {
@@ -238,11 +274,13 @@ type scriptedProvider struct {
 	observeSucceeded                                 bool
 	observeErr                                       error
 	healthy                                          bool
+	provisionRevision                                core.ScenarioRevision
 }
 
-func (p *scriptedProvider) Provision(context.Context, core.ProvisionRequest) (core.ProviderOperation, error) {
+func (p *scriptedProvider) Provision(_ context.Context, request core.ProvisionRequest) (core.ProviderOperation, error) {
 	p.calls++
 	p.provisionCalls++
+	p.provisionRevision = request.Revision
 	if p.returnNoOperation {
 		return core.ProviderOperation{}, p.provisionErr
 	}

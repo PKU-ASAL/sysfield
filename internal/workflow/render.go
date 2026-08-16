@@ -1,8 +1,8 @@
 package workflow
 
 import (
-	"crypto/sha256"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -13,30 +13,20 @@ import (
 const instanceCIDRPlaceholder = "${CYBERFIELD_INSTANCE_CIDR}"
 const instanceIPPlaceholder = "${CYBERFIELD_INSTANCE_IP}"
 
-var sandboxOrdinal = regexp.MustCompile(`-(\d{3})$`)
 var cyberFieldToken = regexp.MustCompile(`\$\{CYBERFIELD_[A-Za-z0-9_]+\}`)
 var instanceHostPlaceholder = regexp.MustCompile(`^\$\{CYBERFIELD_INSTANCE_IP_([0-9]{1,3})\}$`)
 
-func RenderInstanceRevision(revision core.ScenarioRevision, sandboxID string) (core.ScenarioRevision, error) {
+func RenderInstanceRevision(revision core.ScenarioRevision, subnet netip.Prefix) (core.ScenarioRevision, error) {
 	content := string(revision.Content())
 	if !strings.Contains(content, instanceCIDRPlaceholder) {
 		return revision, nil
 	}
-	match := sandboxOrdinal.FindStringSubmatch(sandboxID)
-	if len(match) != 2 {
-		return core.ScenarioRevision{}, fmt.Errorf("sandbox ID has no three-digit ordinal")
+	if !subnet.IsValid() || subnet.Addr().Is6() || subnet.Bits() != 24 {
+		return core.ScenarioRevision{}, fmt.Errorf("instance subnet must be a valid IPv4 /24")
 	}
-	ordinal, _ := strconv.Atoi(match[1])
-	if ordinal < 1 || ordinal > 254 {
-		return core.ScenarioRevision{}, fmt.Errorf("sandbox ordinal must be between 1 and 254")
-	}
-	revisionIdentity := strings.TrimSuffix(sandboxID, match[0])
-	digest := sha256.Sum256([]byte(revisionIdentity))
-	base := uint32(digest[0])<<8 | uint32(digest[1])
-	index := (base + uint32(ordinal)) & 0xffff
-	prefix := fmt.Sprintf("10.%d.%d", index>>8, index&0xff)
-	content = strings.ReplaceAll(content, instanceCIDRPlaceholder, prefix+".0/24")
-	content = strings.ReplaceAll(content, instanceIPPlaceholder, prefix+".10/24")
+	subnet = subnet.Masked()
+	content = strings.ReplaceAll(content, instanceCIDRPlaceholder, subnet.String())
+	content = strings.ReplaceAll(content, instanceIPPlaceholder, fmt.Sprintf("%s/24", netip.AddrFrom4([4]byte{subnet.Addr().As4()[0], subnet.Addr().As4()[1], subnet.Addr().As4()[2], 10})))
 	var hostErr error
 	content = cyberFieldToken.ReplaceAllStringFunc(content, func(token string) string {
 		host, ok := instanceHost(token)
@@ -47,7 +37,8 @@ func RenderInstanceRevision(revision core.ScenarioRevision, sandboxID string) (c
 			hostErr = fmt.Errorf("instance IP host must be between 1 and 254")
 			return token
 		}
-		return fmt.Sprintf("%s.%d/24", prefix, host)
+		base := subnet.Addr().As4()
+		return fmt.Sprintf("%d.%d.%d.%d/24", base[0], base[1], base[2], host)
 	})
 	if hostErr != nil {
 		return core.ScenarioRevision{}, hostErr

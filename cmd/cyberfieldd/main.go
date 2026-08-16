@@ -68,7 +68,7 @@ func run(parent context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		provisioner := workflow.NewProvisioner(store, store, provider)
+		provisioner := workflow.NewProvisioner(store, store, store, provider)
 		secretStore, err := secret.NewLocalStore(cfg.SecretDirectory, cfg.SecretMasterKey)
 		if err != nil {
 			return fmt.Errorf("initialize secret store: %w", err)

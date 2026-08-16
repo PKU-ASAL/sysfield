@@ -48,7 +48,7 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 
 	revisionID := publishFixture(t, handler)
 	sandboxIDs := prepare(t, handler, revisionID)
-	client := startWorkers(t, ctx, dsn, store, workflow.NewProvisioner(store, store, provider).WithRetryAfter(5*time.Millisecond))
+	client := startWorkers(t, ctx, dsn, store, workflow.NewProvisioner(store, store, store, provider).WithRetryAfter(5*time.Millisecond))
 	require.Eventually(t, func() bool {
 		boxes, listErr := store.ListSandboxes(ctx)
 		return listErr == nil && len(boxes) == 2 && boxes[0].State() == core.SandboxReady && boxes[1].State() == core.SandboxReady
@@ -117,7 +117,7 @@ func TestProvisionRecoveryObservesPersistedRunWithoutRepeatingMutations(t *testi
 
 	revisionID := publishFixture(t, handler)
 	sandboxIDs := prepare(t, handler, revisionID)
-	first := startWorkers(t, ctx, dsn, store, workflow.NewProvisioner(store, store, provider).WithRetryAfter(5*time.Second))
+	first := startWorkers(t, ctx, dsn, store, workflow.NewProvisioner(store, store, store, provider).WithRetryAfter(5*time.Second))
 	require.Eventually(t, func() bool {
 		for _, id := range sandboxIDs {
 			box, loadErr := store.GetSandbox(ctx, id)
@@ -142,7 +142,7 @@ func TestProvisionRecoveryObservesPersistedRunWithoutRepeatingMutations(t *testi
 	}
 	fake.mu.Unlock()
 
-	second := startWorkersWithoutDispatch(t, ctx, dsn, store, workflow.NewProvisioner(store, store, provider).WithRetryAfter(5*time.Millisecond))
+	second := startWorkersWithoutDispatch(t, ctx, dsn, store, workflow.NewProvisioner(store, store, store, provider).WithRetryAfter(5*time.Millisecond))
 	require.Eventually(t, func() bool {
 		for _, id := range sandboxIDs {
 			box, loadErr := store.GetSandbox(ctx, id)

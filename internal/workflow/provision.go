@@ -62,12 +62,13 @@ func (e *RetryAfterError) Unwrap() error { return ErrRetry }
 type Provisioner struct {
 	revisions  core.ScenarioRepository
 	store      core.SandboxWorkflowStore
+	leases     core.NetworkLeaseRepository
 	provider   core.SandboxProvider
 	retryAfter time.Duration
 }
 
-func NewProvisioner(revisions core.ScenarioRepository, store core.SandboxWorkflowStore, provider core.SandboxProvider) *Provisioner {
-	return &Provisioner{revisions: revisions, store: store, provider: provider, retryAfter: time.Second}
+func NewProvisioner(revisions core.ScenarioRepository, store core.SandboxWorkflowStore, leases core.NetworkLeaseRepository, provider core.SandboxProvider) *Provisioner {
+	return &Provisioner{revisions: revisions, store: store, leases: leases, provider: provider, retryAfter: time.Second}
 }
 
 func (p *Provisioner) WithRetryAfter(delay time.Duration) *Provisioner {
@@ -114,7 +115,19 @@ func (p *Provisioner) handle(ctx context.Context, job core.ProvisionJob) error {
 		if err != nil {
 			return err
 		}
-		revision, err = RenderInstanceRevision(revision, box.ID())
+		lease, leaseErr := p.leases.GetNetworkLease(ctx, box.ID(), box.Generation())
+		if leaseErr != nil {
+			return p.quarantine(ctx, box.ID(), fmt.Sprintf("network lease unavailable: %v", leaseErr))
+		}
+		leaseSnapshot := lease.Snapshot()
+		if leaseSnapshot.State != core.NetworkLeaseActive {
+			return p.quarantine(ctx, box.ID(), "network lease is not active")
+		}
+		subnet := leaseSnapshot.SubnetCIDR
+		if !subnet.IsValid() || subnet.Addr().Is6() || subnet.Bits() != 24 {
+			return p.quarantine(ctx, box.ID(), "network lease has invalid IPv4 /24 subnet")
+		}
+		revision, err = RenderInstanceRevision(revision, subnet)
 		if err != nil {
 			return p.quarantine(ctx, box.ID(), err.Error())
 		}

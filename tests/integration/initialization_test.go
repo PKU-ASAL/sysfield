@@ -68,7 +68,7 @@ func TestInitializationRecoversThroughPostgresAndRiverWithoutPlaintextLeaks(t *t
 	values := workflow.NewGeneratedValueService(store, secretStore)
 	initializer := workflow.NewInitializer(store, store, artifactStore, values, ansible, "http://sysbox.test", 3)
 	verifier := workflow.NewInitializationVerifier(store, store, artifactStore, workflow.NewValueVerifier(&capturedDigestGuest{ansible: ansible}), "http://sysbox.test", 3)
-	provisioner := workflow.NewProvisioner(store, store, provider).WithRetryAfter(10 * time.Millisecond)
+	provisioner := workflow.NewProvisioner(store, store, store, provider).WithRetryAfter(10 * time.Millisecond)
 	retainedLogs := &lockedBuffer{}
 
 	first := newInitializationRiverClient(t, driver, provisioner, initializer, verifier, retainedLogs)

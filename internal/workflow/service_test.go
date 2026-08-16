@@ -3,10 +3,12 @@ package workflow
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/infra/artifact"
@@ -104,10 +106,22 @@ type memoryStore struct {
 	revisions    map[string]core.ScenarioRevision
 	sandboxes    map[string]core.Sandbox
 	prepareCalls int
+	leases       map[string]core.NetworkLease
 }
 
 func newMemoryStore() *memoryStore {
-	return &memoryStore{revisions: map[string]core.ScenarioRevision{}, sandboxes: map[string]core.Sandbox{}}
+	return &memoryStore{revisions: map[string]core.ScenarioRevision{}, sandboxes: map[string]core.Sandbox{}, leases: map[string]core.NetworkLease{}}
+}
+
+func (m *memoryStore) GetNetworkLease(_ context.Context, sandboxID string, generation int64) (core.NetworkLease, error) {
+	lease, ok := m.leases[fmt.Sprintf("%s/%d", sandboxID, generation)]
+	if !ok {
+		return core.NetworkLease{}, core.ErrNotFound
+	}
+	return lease, nil
+}
+func (m *memoryStore) ReleaseNetworkLease(context.Context, string, int64, time.Time, time.Duration) (core.NetworkLease, error) {
+	return core.NetworkLease{}, core.ErrNotFound
 }
 
 func (m *memoryStore) SaveRevision(_ context.Context, revision core.ScenarioRevision) error {

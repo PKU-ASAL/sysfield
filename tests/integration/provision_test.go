@@ -39,14 +39,14 @@ func TestProvisionResumesAfterWorkerRestart(t *testing.T) {
 	require.NoError(t, store.PrepareSandboxes(ctx, []core.Sandbox{box}))
 	provider := &integrationProvider{}
 	job := core.ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()}
-	firstWorker := workflow.NewProvisioner(store, store, provider)
+	firstWorker := workflow.NewProvisioner(store, store, store, provider)
 	require.ErrorIs(t, firstWorker.Handle(ctx, job), workflow.ErrRetry)
 	require.ErrorIs(t, firstWorker.Handle(ctx, job), workflow.ErrRetry)
 	persisted, err := store.GetSandbox(ctx, box.ID())
 	require.NoError(t, err)
 	require.NotEmpty(t, persisted.ProviderOperation().ExternalID)
 
-	secondWorker := workflow.NewProvisioner(store, store, provider)
+	secondWorker := workflow.NewProvisioner(store, store, store, provider)
 	require.ErrorIs(t, secondWorker.Handle(ctx, job), workflow.ErrRetry)
 	require.NoError(t, secondWorker.Handle(ctx, job))
 	require.Equal(t, 1, provider.provisionCount())
@@ -101,7 +101,7 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	provider := &integrationProvider{}
 	operationPersisted := make(chan struct{})
 	workflowStore := &operationSignalStore{Store: store, persisted: operationPersisted}
-	provisioner := workflow.NewProvisioner(store, workflowStore, provider).WithRetryAfter(10 * time.Millisecond)
+	provisioner := workflow.NewProvisioner(store, workflowStore, store, provider).WithRetryAfter(10 * time.Millisecond)
 	workers := river.NewWorkers()
 	river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle))
 	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}}, Workers: workers})
@@ -146,7 +146,7 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	require.Equal(t, core.SandboxProvisioning, persisted.State())
 
 	restartedWorkers := river.NewWorkers()
-	restartedProvisioner := workflow.NewProvisioner(store, store, provider).WithRetryAfter(10 * time.Millisecond)
+	restartedProvisioner := workflow.NewProvisioner(store, store, store, provider).WithRetryAfter(10 * time.Millisecond)
 	river.AddWorker(restartedWorkers, jobs.NewProvisionWorker(restartedProvisioner.Handle))
 	initializer := workflow.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
 	verifier := workflow.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)

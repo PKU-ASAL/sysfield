@@ -82,14 +82,14 @@
 - Produces: `RenderInstanceRevision(revision core.ScenarioRevision, subnet netip.Prefix)`; no Sandbox-ID hashing remains in the renderer.
 - Produces: `NewProvisioner(revisions, store, leases, provider)`.
 
-- [ ] **Step 1: Replace renderer tests** with cases that inject `10.23.41.0/24` and assert CIDR, default host `.10/24`, numbered hosts, invalid prefix sizes and unresolved placeholders.
-- [ ] **Step 2: Add a failing provision test** asserting the provisioner fetches the generation-scoped lease and passes its exact CIDR to the provider revision.
-- [ ] **Step 3: Run `go test ./internal/workflow -run 'Render|Provision' -count=1`** and verify signature/behavior failures.
-- [ ] **Step 4: Remove hash and ordinal address derivation**, validate the leased prefix is IPv4 `/24`, and retain placeholder validation.
-- [ ] **Step 5: Load the lease immediately before first provider provision**; missing or mismatched leases quarantine the Sandbox rather than calculating a fallback address.
-- [ ] **Step 6: Update daemon wiring and workflow test stores** to provide the lease repository.
-- [ ] **Step 7: Run `go test ./internal/workflow ./cmd/cyberfieldd -count=1`** and verify all tests pass.
-- [ ] **Step 8: Commit** with `feat: render topologies from network leases`.
+- [x] **Step 1: Replace renderer tests** with cases that inject `10.23.41.0/24` and assert CIDR, default host `.10/24`, numbered hosts, invalid prefix sizes and unresolved placeholders.
+- [x] **Step 2: Add a failing provision test** asserting the provisioner fetches the generation-scoped lease and passes its exact CIDR to the provider revision.
+- [x] **Step 3: Run `go test ./internal/workflow -run 'Render|Provision' -count=1`** and verify signature/behavior failures.
+- [x] **Step 4: Remove hash and ordinal address derivation**, validate the leased prefix is IPv4 `/24`, and retain placeholder validation.
+- [x] **Step 5: Load the lease immediately before first provider provision**; missing or mismatched leases quarantine the Sandbox rather than calculating a fallback address.
+- [x] **Step 6: Update daemon wiring and workflow test stores** to provide the lease repository.
+- [x] **Step 7: Run `go test ./internal/workflow ./cmd/cyberfieldd -count=1`** and verify all tests pass.
+- [x] **Step 8: Commit** with `feat: render topologies from network leases`.
 
 ### Task 4: Read-only bundle resolution
 
