@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"sync"
 
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/ingress"
@@ -42,6 +43,8 @@ type server struct {
 	sandboxes   SandboxQueries
 	destroyer   core.SandboxDestroyRequestStore
 	ingress     *ingress.Service
+	profileMu   sync.Mutex
+	profiles    map[string]profileEntry
 }
 
 type RequestValidationError struct {
@@ -59,7 +62,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profiles: make(map[string]profileEntry)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("POST /v1/scenarios/{scenario}/revisions", s.publishScenario)
@@ -73,6 +76,7 @@ func NewServer(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /v1/sandboxes/{sandbox}/access-leases", s.createAccessLease)
 	mux.HandleFunc("GET /v1/access-leases/{lease}", s.getAccessLease)
 	mux.HandleFunc("POST /v1/access-leases/{lease}/revoke", s.revokeAccessLease)
+	mux.HandleFunc("GET /v1/access-leases/{lease}/profile/{token}", s.downloadAccessProfile)
 	return mux
 }
 
