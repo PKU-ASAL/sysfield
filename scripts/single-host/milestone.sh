@@ -26,16 +26,24 @@ if [ ! -x "$cli" ]; then
 	(cd "$repo_root" && go build -o "$cli" ./cmd/cyberfield)
 fi
 
-revision_id=$("$cli" --api "$CYBERFIELD_API_URL" scenario publish "$repo_root/scenarios/campus-easy")
-[ -n "$revision_id" ] || fail "scenario publication returned no Revision ID"
 existing_record=0
 if [ -e "$state_file" ] || [ -L "$state_file" ]; then
 	[ -f "$state_file" ] && [ ! -L "$state_file" ] || fail "unsafe milestone state file"
 	existing_revision=$(jq -er '.revision_id' "$state_file") || fail "invalid existing milestone state"
-	[ "$existing_revision" = "$revision_id" ] || fail "milestone state belongs to revision $existing_revision, refusing revision $revision_id"
 	jq -e 'type == "object" and keys == ["api_url","created_at","digests","revision_id","sandbox_ids","topology_identities"] and (.sandbox_ids | length == 2) and (.topology_identities | length == 2) and (.digests | length == 2)' "$state_file" >/dev/null || fail "invalid existing milestone state"
 	retained=$(jq -er '.sandbox_ids | join(" ")' "$state_file") || fail "invalid existing milestone state"
 	existing_record=1
+fi
+
+resolved_revision=$("$cli" --api "$CYBERFIELD_API_URL" scenario resolve "$repo_root/scenarios/campus-easy")
+[ -n "$resolved_revision" ] || fail "scenario resolution returned no Revision ID"
+if [ "$existing_record" -eq 1 ]; then
+	[ "$existing_revision" = "$resolved_revision" ] || fail "milestone state belongs to revision $existing_revision, refusing revision $resolved_revision"
+	revision_id=$resolved_revision
+else
+	revision_id=$("$cli" --api "$CYBERFIELD_API_URL" scenario publish "$repo_root/scenarios/campus-easy")
+	[ -n "$revision_id" ] || fail "scenario publication returned no Revision ID"
+	[ "$revision_id" = "$resolved_revision" ] || fail "scenario publication returned revision $revision_id, expected $resolved_revision"
 fi
 
 retained=${retained:-${CYBERFIELD_SINGLE_HOST_RETAIN_SANDBOXES:-}}

@@ -36,6 +36,20 @@ func TestScenarioPublishReadsManifestAndCallsAPI(t *testing.T) {
 	require.Equal(t, "campus-rev\n", out.String())
 }
 
+func TestScenarioResolveReadsManifestAndCallsOnlyResolveAPI(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus-easy\nprovider: sysbox\nsource: topology.hcl\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte("topology-content"), 0o600))
+	client := &http.Client{Transport: clientFunc(func(r *http.Request) (*http.Response, error) {
+		require.Equal(t, "/v1/scenarios/campus-easy/revisions/bundle/resolve", r.URL.Path)
+		require.Equal(t, "application/gzip", r.Header.Get("Content-Type"))
+		return response(http.StatusOK, `{"id":"campus-rev","exists":false}`), nil
+	})}
+	var out strings.Builder
+	require.NoError(t, executeWithClient([]string{"--api", "http://api", "scenario", "resolve", dir}, &out, client))
+	require.Equal(t, "campus-rev\n", out.String())
+}
+
 func TestCLIReportsAPIError(t *testing.T) {
 	client := &http.Client{Transport: clientFunc(func(*http.Request) (*http.Response, error) {
 		return response(http.StatusBadRequest, `{"code":"invalid_request","message":"bad instances","details":null}`), nil

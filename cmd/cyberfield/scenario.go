@@ -16,43 +16,73 @@ import (
 
 func scenarioCommand(client *apiClient, out io.Writer) *cobra.Command {
 	cmd := &cobra.Command{Use: "scenario"}
-	cmd.AddCommand(&cobra.Command{Use: "publish <directory>", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-		manifestBytes, err := os.ReadFile(filepath.Join(args[0], "scenario.yaml"))
+	load := func(directory string) (string, []byte, error) {
+		manifestBytes, err := os.ReadFile(filepath.Join(directory, "scenario.yaml"))
 		if err != nil {
-			return err
+			return "", nil, err
 		}
 		var manifest struct{ Name, Provider, Source string }
 		if err := yaml.Unmarshal(manifestBytes, &manifest); err != nil {
-			return err
+			return "", nil, err
 		}
 		if manifest.Name == "" || manifest.Provider == "" || manifest.Source == "" {
-			return fmt.Errorf("scenario manifest requires name, provider, and source")
+			return "", nil, fmt.Errorf("scenario manifest requires name, provider, and source")
 		}
 		cleanSource := filepath.Clean(manifest.Source)
 		if filepath.IsAbs(cleanSource) || cleanSource == ".." || strings.HasPrefix(cleanSource, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("scenario source must stay within its directory")
+			return "", nil, fmt.Errorf("scenario source must stay within its directory")
 		}
-		root, err := filepath.EvalSymlinks(args[0])
+		root, err := filepath.EvalSymlinks(directory)
 		if err != nil {
-			return err
+			return "", nil, err
 		}
 		source, err := filepath.EvalSymlinks(filepath.Join(root, cleanSource))
 		if err != nil {
-			return err
+			return "", nil, err
 		}
 		relative, err := filepath.Rel(root, source)
 		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("scenario source must stay within its directory")
+			return "", nil, fmt.Errorf("scenario source must stay within its directory")
 		}
-		bundle, descriptor, err := artifact.BuildBundle(root)
+		bundle, _, err := artifact.BuildBundle(root)
+		if err != nil {
+			return "", nil, err
+		}
+		return manifest.Name, bundle, nil
+	}
+	resolve := func(directory string) (string, error) {
+		name, bundle, err := load(directory)
+		if err != nil {
+			return "", err
+		}
+		var response struct {
+			ID string `json:"id"`
+		}
+		if err := client.doRaw(http.MethodPut, "/v1/scenarios/"+url.PathEscape(name)+"/revisions/bundle/resolve", bundle, "application/gzip", &response); err != nil {
+			return "", err
+		}
+		if response.ID == "" {
+			return "", fmt.Errorf("scenario resolution returned no Revision ID")
+		}
+		return response.ID, nil
+	}
+	cmd.AddCommand(&cobra.Command{Use: "resolve <directory>", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
+		id, err := resolve(args[0])
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(out, id)
+		return err
+	}})
+	cmd.AddCommand(&cobra.Command{Use: "publish <directory>", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
+		name, bundle, err := load(args[0])
 		if err != nil {
 			return err
 		}
 		var response struct {
 			ID string `json:"id"`
 		}
-		_ = descriptor
-		if err := client.doRaw(http.MethodPut, "/v1/scenarios/"+url.PathEscape(manifest.Name)+"/revisions/bundle", bundle, "application/gzip", &response); err != nil {
+		if err := client.doRaw(http.MethodPut, "/v1/scenarios/"+url.PathEscape(name)+"/revisions/bundle", bundle, "application/gzip", &response); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintln(out, response.ID)

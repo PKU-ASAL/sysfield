@@ -131,14 +131,14 @@
 - Produces: `cyberfield scenario resolve <directory>` printing only the prospective Revision ID on stdout.
 - Produces milestone order: resolve, compare existing state, publish if allowed, assert identity, prepare/revalidate.
 
-- [ ] **Step 1: Add failing CLI tests** that resolve builds the canonical bundle, calls only the resolve endpoint and prints its Revision ID.
-- [ ] **Step 2: Add a failing milestone regression test** whose fake CLI records invocations and proves a mismatched existing state invokes `resolve` but never `publish` or `prepare`.
-- [ ] **Step 3: Run `go test ./cmd/cyberfield ./scripts/single-host -run 'Resolve|Milestone' -count=1`** and verify failure.
-- [ ] **Step 4: Extract the CLI bundle loader** shared by publish and resolve so manifest validation and canonical bundle bytes cannot drift.
-- [ ] **Step 5: Reorder milestone logic** to validate the state file, resolve, compare, then publish only when state is absent; assert publish output equals resolved output before preparing.
-- [ ] **Step 6: Update all fake CLIs** to support resolve and assert repeat execution revalidates without publishing.
-- [ ] **Step 7: Run `go test ./cmd/cyberfield ./scripts/single-host -count=1`** and verify all tests pass.
-- [ ] **Step 8: Commit** with `fix: preflight milestone revision before publish`.
+- [x] **Step 1: Add failing CLI tests** that resolve builds the canonical bundle, calls only the resolve endpoint and prints its Revision ID.
+- [x] **Step 2: Add a failing milestone regression test** whose fake CLI records invocations and proves a mismatched existing state invokes `resolve` but never `publish` or `prepare`.
+- [x] **Step 3: Run `go test ./cmd/cyberfield ./scripts/single-host -run 'Resolve|Milestone' -count=1`** and verify failure.
+- [x] **Step 4: Extract the CLI bundle loader** shared by publish and resolve so manifest validation and canonical bundle bytes cannot drift.
+- [x] **Step 5: Reorder milestone logic** to validate the state file, resolve, compare, then publish only when state is absent; assert publish output equals resolved output before preparing.
+- [x] **Step 6: Update all fake CLIs** to support resolve and assert repeat execution revalidates without publishing.
+- [x] **Step 7: Run `go test ./cmd/cyberfield ./scripts/single-host -count=1`** and verify all tests pass.
+- [x] **Step 8: Commit** with `fix: preflight milestone revision before publish`.
 
 ### Task 6: Full regression and real single-host gate
 

@@ -37,22 +37,38 @@ func TestMilestoneRetainsTwoDistinctReadySandboxesWithoutSecrets(t *testing.T) {
 
 func TestMilestoneRefusesToOverwriteAnotherRevision(t *testing.T) {
 	runtimeRoot, tools := milestoneFixture(t)
-	require.NoError(t, os.WriteFile(filepath.Join(runtimeRoot, "milestone.json"), []byte(`{"revision_id":"rev-other"}`), 0o600))
+	callLog := filepath.Join(runtimeRoot, "cli-calls.log")
+	writeExecutable(t, filepath.Join(tools, "cyberfield"), `#!/bin/sh
+printf '%s\n' "$*" >> "$CYBERFIELD_CLI_CALL_LOG"
+case "$*" in
+  *"scenario resolve"*) printf '%s\n' rev-a ;;
+  *"scenario publish"*|*"scenario prepare"*) exit 9 ;;
+  *) exit 2 ;;
+esac
+`)
+	require.NoError(t, os.WriteFile(filepath.Join(runtimeRoot, "milestone.json"), []byte(`{"api_url":"http://cyberfield.test","created_at":"2026-01-01T00:00:00Z","digests":["a","b"],"revision_id":"rev-other","sandbox_ids":["box-a","box-b"],"topology_identities":["cf-box-a-g1","cf-box-b-g1"]}`), 0o600))
 	result := runScript(t, "milestone.sh", map[string]string{
 		"PATH": tools + ":" + os.Getenv("PATH"), "CYBERFIELD_SINGLE_HOST_RUNTIME": runtimeRoot,
 		"CYBERFIELD_SINGLE_HOST_CLI": filepath.Join(tools, "cyberfield"), "CYBERFIELD_SINGLE_HOST_POLL_INTERVAL": "0",
+		"CYBERFIELD_CLI_CALL_LOG": callLog,
 	})
 	require.Error(t, result.err)
 	require.Contains(t, result.output, "belongs to revision rev-other")
 	raw, err := os.ReadFile(filepath.Join(runtimeRoot, "milestone.json"))
 	require.NoError(t, err)
-	require.JSONEq(t, `{"revision_id":"rev-other"}`, string(raw))
+	require.JSONEq(t, `{"api_url":"http://cyberfield.test","created_at":"2026-01-01T00:00:00Z","digests":["a","b"],"revision_id":"rev-other","sandbox_ids":["box-a","box-b"],"topology_identities":["cf-box-a-g1","cf-box-b-g1"]}`, string(raw))
+	calls, err := os.ReadFile(callLog)
+	require.NoError(t, err)
+	require.Contains(t, string(calls), "scenario resolve")
+	require.NotContains(t, string(calls), "scenario publish")
+	require.NotContains(t, string(calls), "scenario prepare")
 }
 
 func TestMilestoneCanRecordTwoSpecifiedExistingSandboxes(t *testing.T) {
 	runtimeRoot, tools := milestoneFixture(t)
 	cli := `#!/bin/sh
 case "$*" in
+  *"scenario resolve"*) printf '%s\n' rev-a ;;
   *"scenario publish"*) printf '%s\n' rev-a ;;
   *"scenario prepare"*) exit 9 ;;
   *) exit 2 ;;
@@ -136,6 +152,7 @@ func milestoneFixture(t *testing.T) (string, string) {
 	tools := fakeTools(t)
 	cli := `#!/bin/sh
 case "$*" in
+  *"scenario resolve"*) printf '%s\n' rev-a ;;
   *"scenario publish"*) printf '%s\n' rev-a ;;
   *"scenario prepare"*) printf '%s\n' box-a box-b ;;
   *) exit 2 ;;
