@@ -78,6 +78,32 @@ func (s *server) getSandbox(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
+func (s *server) destroySandbox(w http.ResponseWriter, r *http.Request) {
+	s.requestDestroy(w, r, false)
+}
+
+func (s *server) retryDestroySandbox(w http.ResponseWriter, r *http.Request) {
+	s.requestDestroy(w, r, true)
+}
+
+func (s *server) requestDestroy(w http.ResponseWriter, r *http.Request, retry bool) {
+	if s.destroyer == nil {
+		writeError(w, errors.New("destroy capability unavailable"))
+		return
+	}
+	box, err := s.destroyer.RequestDestroy(r.Context(), r.PathValue("sandbox"), retry)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	view, err := s.sandboxView(r.Context(), box)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, view)
+}
+
 func (s *server) sandboxView(ctx context.Context, box core.Sandbox) (sandboxResponse, error) {
 	view := sandboxResponse{
 		ID: box.ID(), RevisionID: box.RevisionID(), Provider: box.Provider(), Generation: box.Generation(),

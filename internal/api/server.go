@@ -32,11 +32,13 @@ type initializationProjectionQueries interface {
 type Dependencies struct {
 	Application Application
 	Sandboxes   SandboxQueries
+	Destroyer   core.SandboxDestroyRequestStore
 }
 
 type server struct {
 	application Application
 	sandboxes   SandboxQueries
+	destroyer   core.SandboxDestroyRequestStore
 }
 
 type RequestValidationError struct {
@@ -54,7 +56,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("POST /v1/scenarios/{scenario}/revisions", s.publishScenario)
@@ -63,6 +65,8 @@ func NewServer(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /v1/scenario-revisions/{revision}/prepare", s.prepareScenario)
 	mux.HandleFunc("GET /v1/sandboxes", s.listSandboxes)
 	mux.HandleFunc("GET /v1/sandboxes/{sandbox}", s.getSandbox)
+	mux.HandleFunc("POST /v1/sandboxes/{sandbox}/destroy", s.destroySandbox)
+	mux.HandleFunc("POST /v1/sandboxes/{sandbox}/destroy/retry", s.retryDestroySandbox)
 	return mux
 }
 
