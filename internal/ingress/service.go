@@ -69,7 +69,7 @@ func (s *Service) Create(ctx context.Context, sandboxID string) (core.AccessLeas
 	if err = lease.Activate(op.ID); err != nil {
 		return lease, kp, "", err
 	}
-	if err = s.Leases.UpdateAccessLease(ctx, lease, 0); err != nil {
+	if err = s.Leases.UpdateAccessLease(ctx, lease, lease.Version()-1); err != nil {
 		return lease, kp, "", err
 	}
 	profile, err := RenderProfile(ProfileInput{PrivateKey: kp.PrivateKey, GatewayPublicKey: s.GatewayPublicKey, Endpoint: s.Endpoint, ClientAddress: addr, SandboxCIDR: lease.SandboxCIDR(), ExpiresAt: lease.ExpiresAt().Format(time.RFC3339)})
