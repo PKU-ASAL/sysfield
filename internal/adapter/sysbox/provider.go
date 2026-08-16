@@ -124,6 +124,14 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation core.Provider
 		if err := p.client.request(ctx, http.MethodDelete, "/v1/topologies/"+h.Topology, nil, nil, true); err != nil {
 			return mapped, err
 		}
+		if _, err := p.client.getText(ctx, "/v1/topologies/"+h.Topology+"/hcl"); err == nil {
+			return mapped, fmt.Errorf("%w: topology metadata %q still exists after delete", ErrTransient, h.Topology)
+		} else {
+			var responseErr *responseError
+			if !errors.As(err, &responseErr) || responseErr.Status != http.StatusNotFound {
+				return mapped, fmt.Errorf("verify deleted topology %q: %w", h.Topology, err)
+			}
+		}
 		return mapped, nil
 	case "create":
 		return p.resolveCreate(ctx, operation, h)

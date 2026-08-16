@@ -50,6 +50,8 @@ func TestDestroyObservesRunBeforeDeletingTopologyMetadata(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":"destroy-run","topology":"cf-box-g1","status":"done"}`))
 		case "/v1/topologies/cf-box-g1":
 			w.WriteHeader(http.StatusNoContent)
+		case "/v1/topologies/cf-box-g1/hcl":
+			w.WriteHeader(http.StatusNotFound)
 		default:
 			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
 		}
@@ -65,7 +67,7 @@ func TestDestroyObservesRunBeforeDeletingTopologyMetadata(t *testing.T) {
 	op, err = provider.ObserveOperation(context.Background(), op)
 	require.NoError(t, err)
 	require.Equal(t, core.OperationSucceeded, op.Status)
-	require.Equal(t, []string{"POST /v1/topologies/cf-box-g1/destroy", "GET /v1/runs/destroy-run", "DELETE /v1/topologies/cf-box-g1"}, paths)
+	require.Equal(t, []string{"POST /v1/topologies/cf-box-g1/destroy", "GET /v1/runs/destroy-run", "DELETE /v1/topologies/cf-box-g1", "GET /v1/topologies/cf-box-g1/hcl"}, paths)
 }
 
 func TestProvisionConflictRequiresMatchingHCLDigest(t *testing.T) {
