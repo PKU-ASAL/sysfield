@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"gopkg.in/yaml.v3"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,14 +25,26 @@ type Service struct {
 		core.SandboxRepository
 		core.SandboxPreparationStore
 	}
-	artifacts artifact.Store
+	artifacts        artifact.Store
+	networkPool      netip.Prefix
+	reservedNetworks []netip.Prefix
+}
+
+type ServiceOption func(*Service)
+
+func WithNetworkPreflight(pool netip.Prefix, reserved []netip.Prefix) ServiceOption {
+	return func(s *Service) { s.networkPool = pool; s.reservedNetworks = append([]netip.Prefix(nil), reserved...) }
 }
 
 func NewServiceWithArtifacts(scenarios core.ScenarioRepository, sandboxes interface {
 	core.SandboxRepository
 	core.SandboxPreparationStore
-}, artifacts artifact.Store) *Service {
-	return &Service{scenarios: scenarios, sandboxes: sandboxes, artifacts: artifacts}
+}, artifacts artifact.Store, options ...ServiceOption) *Service {
+	s := &Service{scenarios: scenarios, sandboxes: sandboxes, artifacts: artifacts, networkPool: netip.MustParsePrefix("10.0.0.0/8")}
+	for _, option := range options {
+		option(s)
+	}
+	return s
 }
 
 func (s *Service) PublishScenarioBundle(ctx context.Context, scenarioID, provider, source string, raw []byte, descriptor core.BundleDescriptor) (core.ScenarioRevision, error) {
@@ -39,21 +52,34 @@ func (s *Service) PublishScenarioBundle(ctx context.Context, scenarioID, provide
 }
 
 func (s *Service) PublishRawScenarioBundle(ctx context.Context, scenarioID string, raw []byte) (core.ScenarioRevision, error) {
+	parsed, err := s.validateRawScenarioBundle(scenarioID, raw)
+	if err != nil {
+		return core.ScenarioRevision{}, err
+	}
+	return s.publishValidatedBundle(ctx, scenarioID, parsed.provider, parsed.source, raw, parsed.descriptor)
+}
+
+type parsedBundle struct {
+	provider, source string
+	descriptor       core.BundleDescriptor
+}
+
+func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (parsedBundle, error) {
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
 	descriptor := core.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: int64(len(raw)), ManifestVersion: 1}
 	parent, err := os.MkdirTemp("", "cyberfield-bundle-validate-")
 	if err != nil {
-		return core.ScenarioRevision{}, err
+		return parsedBundle{}, err
 	}
 	defer os.RemoveAll(parent)
 	root := filepath.Join(parent, "bundle")
 	if err := artifact.ExtractBundle(bytes.NewReader(raw), root); err != nil {
-		return core.ScenarioRevision{}, err
+		return parsedBundle{}, err
 	}
 	manifestRaw, err := os.ReadFile(filepath.Join(root, "scenario.yaml"))
 	if err != nil {
-		return core.ScenarioRevision{}, fmt.Errorf("scenario.yaml: %w", err)
+		return parsedBundle{}, fmt.Errorf("scenario.yaml: %w", err)
 	}
 	var manifest struct {
 		Name           string `yaml:"name"`
@@ -64,33 +90,73 @@ func (s *Service) PublishRawScenarioBundle(ctx context.Context, scenarioID strin
 	decoder := yaml.NewDecoder(bytes.NewReader(manifestRaw))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&manifest); err != nil {
-		return core.ScenarioRevision{}, err
+		return parsedBundle{}, err
 	}
 	if manifest.Name != scenarioID || manifest.Provider == "" || !safeBundleReference(manifest.Source) {
-		return core.ScenarioRevision{}, core.ErrInvalidScenarioRevision
+		return parsedBundle{}, core.ErrInvalidScenarioRevision
+	}
+	content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Source)))
+	if err != nil {
+		return parsedBundle{}, err
+	}
+	if err := s.validateTopologyContent(manifest.Provider, content); err != nil {
+		return parsedBundle{}, err
 	}
 	if manifest.Initialization != "" {
 		if !safeBundleReference(manifest.Initialization) {
-			return core.ScenarioRevision{}, core.ErrInvalidScenarioRevision
+			return parsedBundle{}, core.ErrInvalidScenarioRevision
 		}
 		initRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Initialization)))
 		if err != nil {
-			return core.ScenarioRevision{}, err
+			return parsedBundle{}, err
 		}
 		nodes := topologyLogicalNodes(filepath.Join(root, filepath.FromSlash(manifest.Source)))
 		parsed, err := ParseInitializationManifest(initRaw, nodes)
 		if err != nil {
-			return core.ScenarioRevision{}, err
+			return parsedBundle{}, err
 		}
 		playbookRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(parsed.Playbook)))
 		if err != nil {
-			return core.ScenarioRevision{}, err
+			return parsedBundle{}, err
 		}
 		if err := ValidateInitializationPlaybook(playbookRaw); err != nil {
-			return core.ScenarioRevision{}, err
+			return parsedBundle{}, err
 		}
 	}
-	return s.publishValidatedBundle(ctx, scenarioID, manifest.Provider, manifest.Source, raw, descriptor)
+	return parsedBundle{provider: manifest.Provider, source: manifest.Source, descriptor: descriptor}, nil
+}
+
+func (s *Service) ResolveRawScenarioBundle(ctx context.Context, scenarioID string, raw []byte) (core.ScenarioResolution, error) {
+	parsed, err := s.validateRawScenarioBundle(scenarioID, raw)
+	if err != nil {
+		return core.ScenarioResolution{}, err
+	}
+	parent, err := os.MkdirTemp("", "cyberfield-bundle-resolve-")
+	if err != nil {
+		return core.ScenarioResolution{}, err
+	}
+	defer os.RemoveAll(parent)
+	root := filepath.Join(parent, "bundle")
+	if err := artifact.ExtractBundle(bytes.NewReader(raw), root); err != nil {
+		return core.ScenarioResolution{}, err
+	}
+	content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(parsed.source)))
+	if err != nil {
+		return core.ScenarioResolution{}, err
+	}
+	desc := parsed.descriptor
+	revision, err := core.NewScenarioRevisionWithBundle(scenarioID, parsed.provider, parsed.source, content, desc)
+	if err != nil {
+		return core.ScenarioResolution{}, err
+	}
+	existing, findErr := s.scenarios.FindRevisionByDigest(ctx, scenarioID, revision.Digest)
+	if findErr == nil {
+		return core.ScenarioResolution{Revision: existing, Exists: true}, nil
+	}
+	if !errors.Is(findErr, core.ErrNotFound) {
+		return core.ScenarioResolution{}, findErr
+	}
+	return core.ScenarioResolution{Revision: revision}, nil
 }
 
 func (s *Service) publishValidatedBundle(ctx context.Context, scenarioID, provider, source string, raw []byte, descriptor core.BundleDescriptor) (core.ScenarioRevision, error) {
@@ -158,6 +224,9 @@ func NewService(scenarios core.ScenarioRepository, sandboxes interface {
 }
 
 func (s *Service) PublishScenario(ctx context.Context, scenarioID, provider, source string, content []byte) (core.ScenarioRevision, error) {
+	if err := s.validateTopologyContent(provider, content); err != nil {
+		return core.ScenarioRevision{}, err
+	}
 	revision, err := core.NewScenarioRevision(scenarioID, provider, source, content)
 	if err != nil {
 		return core.ScenarioRevision{}, err
@@ -176,6 +245,14 @@ func (s *Service) PublishScenario(ctx context.Context, scenarioID, provider, sou
 		return core.ScenarioRevision{}, err
 	}
 	return revision, nil
+}
+
+func (s *Service) validateTopologyContent(provider string, content []byte) error {
+	if provider != "sysbox" || !s.networkPool.IsValid() {
+		return nil
+	}
+	_, err := ValidateTopologyNetworks(content, s.networkPool, s.reservedNetworks)
+	return err
 }
 
 func (s *Service) PrepareScenario(ctx context.Context, revisionID string, count int) ([]string, error) {

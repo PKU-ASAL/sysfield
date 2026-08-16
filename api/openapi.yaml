@@ -67,6 +67,31 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "413": {$ref: "#/components/responses/RequestTooLarge"}
         "500": {$ref: "#/components/responses/InternalError"}
+  /v1/scenarios/{scenario}/revisions/bundle/resolve:
+    put:
+      operationId: resolveScenarioBundle
+      parameters:
+        - $ref: "#/components/parameters/ScenarioID"
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: Prospective revision identity without persistence.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ScenarioRevision"
+                  - type: object
+                    required: [exists]
+                    properties:
+                      exists: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "413": {$ref: "#/components/responses/RequestTooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
   /v1/scenario-revisions/{revision}/prepare:
     post:
       operationId: prepareScenarioRevision

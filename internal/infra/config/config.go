@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,7 @@ type Config struct {
 	NetworkAddressSpace    netip.Prefix
 	NetworkSubnetBits      int
 	NetworkLeaseCooldown   time.Duration
+	NetworkReservedCIDRs   []netip.Prefix
 }
 
 func Load(modeOverride string) (Config, error) {
@@ -65,6 +67,18 @@ func Load(modeOverride string) (Config, error) {
 	}
 	if raw := os.Getenv("CYBERFIELD_NETWORK_LEASE_COOLDOWN"); raw != "" {
 		cfg.NetworkLeaseCooldown, err = time.ParseDuration(raw)
+	}
+	if raw := os.Getenv("CYBERFIELD_NETWORK_RESERVED_CIDRS"); raw != "" {
+		for _, item := range strings.Split(raw, ",") {
+			p, parseErr := netip.ParsePrefix(strings.TrimSpace(item))
+			if parseErr != nil || !p.IsValid() || !p.Addr().Is4() || p != p.Masked() {
+				return Config{}, fmt.Errorf("CYBERFIELD_NETWORK_RESERVED_CIDRS contains invalid prefix")
+			}
+			if p.Overlaps(cfg.NetworkAddressSpace) {
+				return Config{}, fmt.Errorf("CYBERFIELD_NETWORK_RESERVED_CIDRS overlaps network address space")
+			}
+			cfg.NetworkReservedCIDRs = append(cfg.NetworkReservedCIDRs, p)
+		}
 	}
 	if err != nil || cfg.NetworkLeaseCooldown <= 0 {
 		return Config{}, fmt.Errorf("CYBERFIELD_NETWORK_LEASE_COOLDOWN must be positive")

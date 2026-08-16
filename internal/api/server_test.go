@@ -24,10 +24,34 @@ type applicationStub struct {
 type rawBundleApplicationStub struct {
 	applicationStub
 	publishRaw func(context.Context, string, []byte) (core.ScenarioRevision, error)
+	resolveRaw func(context.Context, string, []byte) (core.ScenarioResolution, error)
 }
 
 func (s rawBundleApplicationStub) PublishRawScenarioBundle(ctx context.Context, id string, raw []byte) (core.ScenarioRevision, error) {
 	return s.publishRaw(ctx, id, raw)
+}
+func (s rawBundleApplicationStub) ResolveRawScenarioBundle(ctx context.Context, id string, raw []byte) (core.ScenarioResolution, error) {
+	return s.resolveRaw(ctx, id, raw)
+}
+
+func TestRawBundleResolveEndpointReturnsRevisionExistence(t *testing.T) {
+	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	app := rawBundleApplicationStub{applicationStub: applicationStub{}, resolveRaw: func(_ context.Context, id string, raw []byte) (core.ScenarioResolution, error) {
+		require.Equal(t, "campus", id)
+		require.Equal(t, []byte("raw"), raw)
+		return core.ScenarioResolution{Revision: revision, Exists: true}, nil
+	}}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPut, "/v1/scenarios/campus/revisions/bundle/resolve", strings.NewReader("raw"))
+	request.Header.Set("Content-Type", "application/gzip")
+	app.publish = func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error) {
+		return core.ScenarioRevision{}, nil
+	}
+	app.prepare = func(context.Context, string, int) ([]string, error) { return nil, nil }
+	api.NewServer(api.Dependencies{Application: app, Sandboxes: queryStub{get: func(context.Context, string) (core.Sandbox, error) { return core.Sandbox{}, core.ErrNotFound }, list: func(context.Context) ([]core.Sandbox, error) { return nil, nil }}}).ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.JSONEq(t, `{"id":"`+revision.ID+`","scenario_id":"campus","provider":"sysbox","source":"topology.hcl","digest":"`+revision.Digest+`","exists":true}`, recorder.Body.String())
 }
 func TestRawBundleEndpointPassesOnlyPathIdentityAndBytes(t *testing.T) {
 	app := rawBundleApplicationStub{applicationStub: applicationStub{}, publishRaw: func(_ context.Context, id string, raw []byte) (core.ScenarioRevision, error) {

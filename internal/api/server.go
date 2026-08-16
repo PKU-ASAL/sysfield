@@ -59,6 +59,7 @@ func NewServer(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("POST /v1/scenarios/{scenario}/revisions", s.publishScenario)
 	mux.HandleFunc("PUT /v1/scenarios/{scenario}/revisions/bundle", s.publishScenarioBundle)
+	mux.HandleFunc("PUT /v1/scenarios/{scenario}/revisions/bundle/resolve", s.resolveScenarioBundle)
 	mux.HandleFunc("POST /v1/scenario-revisions/{revision}/prepare", s.prepareScenario)
 	mux.HandleFunc("GET /v1/sandboxes", s.listSandboxes)
 	mux.HandleFunc("GET /v1/sandboxes/{sandbox}", s.getSandbox)

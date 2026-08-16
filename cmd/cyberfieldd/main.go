@@ -60,7 +60,7 @@ func run(parent context.Context, args []string) error {
 	}
 	defer store.Close()
 	artifacts := artifact.NewLocalStore(cfg.ArtifactDirectory)
-	app := workflow.NewServiceWithArtifacts(store, store, artifacts)
+	app := workflow.NewServiceWithArtifacts(store, store, artifacts, workflow.WithNetworkPreflight(cfg.NetworkAddressSpace, cfg.NetworkReservedCIDRs))
 	errCh := make(chan error, 3)
 	var client *river.Client[pgx.Tx]
 	if runsWorkers(cfg.Mode) {

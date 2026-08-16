@@ -28,6 +28,33 @@ type scenarioRevisionResponse struct {
 type rawBundlePublisher interface {
 	PublishRawScenarioBundle(context.Context, string, []byte) (core.ScenarioRevision, error)
 }
+type rawBundleResolver interface {
+	ResolveRawScenarioBundle(context.Context, string, []byte) (core.ScenarioResolution, error)
+}
+
+func (s *server) resolveScenarioBundle(w http.ResponseWriter, r *http.Request) {
+	resolver, ok := s.application.(rawBundleResolver)
+	if !ok {
+		writeError(w, fmt.Errorf("bundle resolution is not configured"))
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 128<<20)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		decodeError(w, err)
+		return
+	}
+	resolution, err := resolver.ResolveRawScenarioBundle(r.Context(), r.PathValue("scenario"), raw)
+	if err != nil {
+		writeError(w, NewRequestValidationError(err.Error(), nil))
+		return
+	}
+	response := revisionResponse(resolution.Revision)
+	writeJSON(w, http.StatusOK, struct {
+		scenarioRevisionResponse
+		Exists bool `json:"exists"`
+	}{response, resolution.Exists})
+}
 
 func (s *server) publishScenarioBundle(w http.ResponseWriter, r *http.Request) {
 	publisher, ok := s.application.(rawBundlePublisher)

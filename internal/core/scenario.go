@@ -21,6 +21,11 @@ type ScenarioRevision struct {
 	Bundle     *BundleDescriptor
 }
 
+type ScenarioResolution struct {
+	Revision ScenarioRevision
+	Exists   bool
+}
+
 type BundleDescriptor struct {
 	Digest          string
 	Ref             string

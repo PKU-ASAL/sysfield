@@ -55,6 +55,31 @@ func TestPublishRawBundleRejectsBeforeArtifactPut(t *testing.T) {
 	require.Zero(t, artifacts.puts)
 }
 
+func TestResolveRawBundleIsReadOnlyAndMatchesBundleIdentity(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\n"), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte("resource \"sysbox_network\" \"campus\" { cidr = \"${CYBERFIELD_INSTANCE_CIDR}\" }"), 0644))
+	raw, desc, err := artifact.BuildBundle(dir)
+	require.NoError(t, err)
+	store := newMemoryStore()
+	artifacts := &countingArtifactStore{}
+	service := NewServiceWithArtifacts(store, store, artifacts)
+	resolution, err := service.ResolveRawScenarioBundle(context.Background(), "campus", raw)
+	require.NoError(t, err)
+	require.Equal(t, "campus-"+desc.Digest[:12], resolution.Revision.ID)
+	require.Equal(t, desc.Digest, resolution.Revision.Digest)
+	require.False(t, resolution.Exists)
+	require.Zero(t, artifacts.puts)
+	require.Empty(t, store.revisions)
+
+	require.NoError(t, store.SaveRevision(context.Background(), resolution.Revision))
+	existing, err := service.ResolveRawScenarioBundle(context.Background(), "campus", raw)
+	require.NoError(t, err)
+	require.True(t, existing.Exists)
+	require.Equal(t, resolution.Revision.ID, existing.Revision.ID)
+	require.Zero(t, artifacts.puts)
+}
+
 type countingArtifactStore struct{ puts int }
 
 func (s *countingArtifactStore) Put(context.Context, io.Reader) (artifact.Descriptor, error) {

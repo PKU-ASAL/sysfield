@@ -110,13 +110,13 @@
 - Produces: `PUT /v1/scenarios/{scenario}/revisions/bundle/resolve`, returning identity, descriptor and `exists` with HTTP 200.
 - Produces: shared HCL network preflight rejecting static/dynamic/preserved CIDR overlap in both resolve and publish.
 
-- [ ] **Step 1: Write failing topology and workflow tests** asserting static HCL CIDRs are parsed, overlaps with each other/the allocation pool/reserved CIDRs are rejected, unsupported expressions fail closed, and resolve returns the same prospective ID/digests as publish without writes.
-- [ ] **Step 2: Run `go test ./internal/workflow -run Resolve -count=1`** and verify failure.
-- [ ] **Step 3: Factor bundle parsing/validation into a pure helper** that returns manifest, descriptor, topology content and prospective Revision; publish then stores the artifact/revision, while resolve only queries `FindRevisionByDigest`.
-- [ ] **Step 4: Write failing API/OpenAPI tests** for the resolve route, response schema and 128 MiB request limit.
-- [ ] **Step 5: Implement the route and OpenAPI contract**, mapping malformed bundles to `invalid_request` and repository failures through existing error handling.
-- [ ] **Step 6: Run `go test ./internal/workflow ./internal/api ./scripts/validate-openapi -count=1`** and verify all tests pass.
-- [ ] **Step 7: Commit** with `feat: add read-only scenario resolution`.
+- [x] **Step 1: Write failing topology and workflow tests** asserting static HCL CIDRs are parsed, overlaps with each other/the allocation pool/reserved CIDRs are rejected, unsupported expressions fail closed, and resolve returns the same prospective ID/digests as publish without writes.
+- [x] **Step 2: Run `go test ./internal/workflow -run Resolve -count=1`** and verify failure.
+- [x] **Step 3: Factor bundle parsing/validation into a pure helper** that returns manifest, descriptor, topology content and prospective Revision; publish then stores the artifact/revision, while resolve only queries `FindRevisionByDigest`.
+- [x] **Step 4: Write failing API/OpenAPI tests** for the resolve route, response schema and 128 MiB request limit.
+- [x] **Step 5: Implement the route and OpenAPI contract**, mapping malformed bundles to `invalid_request` and repository failures through existing error handling.
+- [x] **Step 6: Run `go test ./internal/workflow ./internal/api ./scripts/validate-openapi -count=1`** and verify all tests pass.
+- [x] **Step 7: Commit** with `feat: add read-only scenario resolution`.
 
 ### Task 5: CLI resolve and safe milestone ordering
 
