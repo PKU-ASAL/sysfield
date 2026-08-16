@@ -211,7 +211,7 @@ func (s *Store) MarkJobIntentDispatched(ctx context.Context, key, claimToken str
 }
 
 func (s *Store) ResetForTest(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, `TRUNCATE network_leases, generated_value_instances, initializations, job_intents, domain_events, provider_operations, sandboxes, scenario_revisions CASCADE`)
+	_, err := s.pool.Exec(ctx, `TRUNCATE access_leases, network_leases, generated_value_instances, initializations, job_intents, domain_events, provider_operations, sandboxes, scenario_revisions CASCADE`)
 	if err != nil {
 		return err
 	}
