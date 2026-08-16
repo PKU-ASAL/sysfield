@@ -93,7 +93,7 @@ func run(parent context.Context, args []string) error {
 		values := workflow.NewGeneratedValueService(store, secretStore)
 		initializer := workflow.NewInitializer(store, store, artifacts, values, ansibleExecutor, cfg.SysboxURL, 3)
 		verifier := workflow.NewInitializationVerifier(store, store, artifacts, workflow.NewValueVerifier(guestExecutor), cfg.SysboxURL, 3)
-		destroyer := workflow.NewDestroyer(store, store, provider)
+		destroyer := workflow.NewDestroyer(store, store, provider).WithAccessLeases(store).WithAccessHelper(ingressService)
 		driver := riverpgxv5.New(store.Pool())
 		migrator, err := rivermigrate.New(driver, nil)
 		if err != nil {

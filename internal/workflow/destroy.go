@@ -11,15 +11,26 @@ import (
 )
 
 type Destroyer struct {
-	store      core.SandboxWorkflowStore
-	leases     core.NetworkLeaseRepository
-	provider   core.SandboxDestroyer
-	retryAfter time.Duration
+	store        core.SandboxWorkflowStore
+	leases       core.NetworkLeaseRepository
+	provider     core.SandboxDestroyer
+	retryAfter   time.Duration
+	access       core.AccessLeaseRepository
+	accessHelper interface {
+		Revoke(context.Context, string) (core.AccessLease, error)
+	}
 }
 
 func NewDestroyer(store core.SandboxWorkflowStore, leases core.NetworkLeaseRepository, provider core.SandboxDestroyer) *Destroyer {
 	return &Destroyer{store: store, leases: leases, provider: provider, retryAfter: time.Second}
 }
+func (d *Destroyer) WithAccessLeases(access core.AccessLeaseRepository) *Destroyer {
+	d.access = access
+	return d
+}
+func (d *Destroyer) WithAccessHelper(helper interface {
+	Revoke(context.Context, string) (core.AccessLease, error)
+}) *Destroyer { d.accessHelper = helper; return d }
 func (d *Destroyer) Handle(ctx context.Context, job core.DestroyJob) error {
 	release := sandboxExecutionLocks.acquire(job.SandboxID)
 	defer release()
@@ -35,6 +46,23 @@ func (d *Destroyer) Handle(ctx context.Context, job core.DestroyJob) error {
 	}
 	if box.State() != core.SandboxDestroying {
 		return ErrDiscard
+	}
+	if d.access != nil && d.accessHelper != nil {
+		leaseGeneration := job.LeaseGeneration
+		if leaseGeneration < 1 {
+			leaseGeneration = box.Generation() - 1
+		}
+		leases, listErr := d.access.ListAccessLeasesForSandbox(ctx, box.ID(), leaseGeneration)
+		if listErr != nil {
+			return listErr
+		}
+		for _, lease := range leases {
+			if lease.State() == core.AccessActive || lease.State() == core.AccessConfiguring || lease.State() == core.AccessRevoking {
+				if _, revokeErr := d.accessHelper.Revoke(ctx, lease.ID()); revokeErr != nil {
+					return revokeErr
+				}
+			}
+		}
 	}
 	if d.provider == nil {
 		return errors.New("sandbox destroy provider unavailable")
