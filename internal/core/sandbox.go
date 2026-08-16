@@ -234,7 +234,7 @@ func (s *Sandbox) MarkProviderRun(operation ProviderOperation) error {
 		return err
 	}
 	current := s.providerOperation
-	if current.ExternalID != "" {
+	if current.ExternalID != "" && s.state != SandboxDestroying {
 		if operation.ExternalID != current.ExternalID || !validOperationAdvance(current.Status, operation.Status) || (s.providerInstanceKey != "" && operation.InstanceKey != s.providerInstanceKey) {
 			return ErrInvalidProviderOperation
 		}
