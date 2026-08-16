@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-python test-integration test-initialization-e2e verify init-dirs generate-master-key up down fmt single-host-check single-host-up single-host-status single-host-stop single-host-verify single-host-milestone
+.PHONY: build test test-race test-python test-integration test-initialization-e2e verify init-dirs generate-master-key up down fmt single-host-check single-host-up single-host-status single-host-stop single-host-verify single-host-milestone single-host-destroy
 
 build:
 	go build ./cmd/cyberfield ./cmd/cyberfieldd ./tools/guestexec-probe
@@ -54,3 +54,6 @@ single-host-verify:
 
 single-host-milestone:
 	sh ./scripts/single-host/milestone.sh
+
+single-host-destroy:
+	sh ./scripts/single-host/destroy-gate.sh
