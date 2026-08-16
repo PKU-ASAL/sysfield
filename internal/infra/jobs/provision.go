@@ -29,6 +29,19 @@ type JobInserter interface {
 	InsertInitialize(context.Context, InitializeArgs) error
 	InsertVerify(context.Context, VerifyArgs) error
 }
+type DestroyJobInserter interface {
+	InsertDestroy(context.Context, DestroyArgs) error
+}
+
+type DestroyArgs struct {
+	SandboxID  string `json:"sandbox_id" river:"unique"`
+	Generation int64  `json:"generation" river:"unique"`
+}
+
+func (DestroyArgs) Kind() string { return "destroy_sandbox" }
+func (DestroyArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 25, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+}
 
 type Dispatcher struct {
 	store    core.JobIntentStore
@@ -79,6 +92,24 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 				continue
 			}
 			if err := d.inserter.InsertVerify(ctx, VerifyArgs{SandboxID: job.SandboxID, Generation: job.Generation}); err != nil {
+				return dispatched, err
+			}
+		case (DestroyArgs{}).Kind():
+			inserter, ok := d.inserter.(DestroyJobInserter)
+			if !ok {
+				if err := d.failIntent(ctx, intent, "destroy jobs are not supported", nil); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			var job core.DestroyJob
+			if err := decodeJobPayload(intent.Payload, &job); err != nil || job.SandboxID == "" || job.Generation < 1 {
+				if err := d.failIntent(ctx, intent, "invalid destroy job payload", err); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			if err := inserter.InsertDestroy(ctx, DestroyArgs{SandboxID: job.SandboxID, Generation: job.Generation}); err != nil {
 				return dispatched, err
 			}
 		default:

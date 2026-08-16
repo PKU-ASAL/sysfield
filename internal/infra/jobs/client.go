@@ -29,3 +29,8 @@ func (i *RiverInserter) InsertVerify(ctx context.Context, args VerifyArgs) error
 	_, err := i.client.Insert(ctx, args, nil)
 	return err
 }
+
+func (i *RiverInserter) InsertDestroy(ctx context.Context, args DestroyArgs) error {
+	_, err := i.client.Insert(ctx, args, nil)
+	return err
+}
