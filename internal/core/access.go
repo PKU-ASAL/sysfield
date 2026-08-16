@@ -20,6 +20,12 @@ const (
 )
 
 type AccessLease struct{ snapshot AccessLeaseSnapshot }
+
+func NewAccessLease(id, sandboxID, publicKey, fingerprint string, generation int64, clientAddress netip.Addr, sandboxCIDR netip.Prefix, expiresAt time.Time) (AccessLease, error) {
+	now := time.Now().UTC()
+	return RehydrateAccessLease(AccessLeaseSnapshot{ID: id, SandboxID: sandboxID, SandboxGeneration: generation, ClientPublicKey: publicKey, KeyFingerprint: fingerprint, ClientAddress: clientAddress, SandboxCIDR: sandboxCIDR, State: AccessRequested, ExpiresAt: expiresAt, CreatedAt: now, UpdatedAt: now})
+}
+
 type AccessLeaseSnapshot struct {
 	ID                string
 	SandboxID         string

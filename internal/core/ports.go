@@ -106,6 +106,13 @@ type NetworkLeaseRepository interface {
 	ReleaseNetworkLease(context.Context, string, int64, time.Time, time.Duration) (NetworkLease, error)
 }
 
+type AccessLeaseRepository interface {
+	CreateAccessLease(context.Context, AccessLease) error
+	GetAccessLease(context.Context, string) (AccessLease, error)
+	UpdateAccessLease(context.Context, AccessLease, int64) error
+	ListAccessLeasesForSandbox(context.Context, string, int64) ([]AccessLease, error)
+}
+
 type SandboxWorkflowStore interface {
 	SandboxRepository
 	UpdateSandboxWithEvent(context.Context, Sandbox, int64, EventType, []byte) error
