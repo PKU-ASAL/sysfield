@@ -58,6 +58,12 @@ type ProvisionRequest struct {
 	Generation int64
 }
 
+type DestroyRequest struct {
+	SandboxID      string
+	ProviderHandle ProviderHandle
+	Generation     int64
+}
+
 type HealthStatus string
 
 const (
@@ -74,6 +80,7 @@ type HealthObservation struct {
 
 type SandboxProvider interface {
 	Provision(context.Context, ProvisionRequest) (ProviderOperation, error)
+	Destroy(context.Context, DestroyRequest) (ProviderOperation, error)
 	ObserveOperation(context.Context, ProviderOperation) (ProviderOperation, error)
 	Health(context.Context, ProviderHandle) (HealthObservation, error)
 }

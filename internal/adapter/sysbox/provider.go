@@ -85,12 +85,46 @@ func (p *Provider) Provision(ctx context.Context, req core.ProvisionRequest) (co
 	return op, nil
 }
 
+func (p *Provider) Destroy(ctx context.Context, req core.DestroyRequest) (core.ProviderOperation, error) {
+	h, err := decodeHandle(req.ProviderHandle)
+	if err != nil || h.Topology == "" || req.Generation < 1 {
+		return core.ProviderOperation{}, fmt.Errorf("%w: invalid destroy request", ErrPermanent)
+	}
+	var response struct {
+		RunID string `json:"run_id"`
+	}
+	if err := p.client.request(ctx, http.MethodPost, "/v1/topologies/"+h.Topology+"/destroy", nil, &response, true); err != nil {
+		return core.ProviderOperation{}, fmt.Errorf("destroy topology %q: %w", h.Topology, err)
+	}
+	if response.RunID == "" || !safeSegment.MatchString(response.RunID) {
+		return core.ProviderOperation{}, fmt.Errorf("%w: invalid destroy run id", ErrProtocol)
+	}
+	destroyHandle, _ := newHandle(providerHandle{Topology: h.Topology, Phase: "destroy", RunID: response.RunID, AgentID: p.agentID})
+	return core.ProviderOperation{ExternalID: "destroy:" + h.Topology, InstanceKey: h.Topology, Status: core.OperationRunning, Handle: destroyHandle}, nil
+}
+
 func (p *Provider) ObserveOperation(ctx context.Context, operation core.ProviderOperation) (core.ProviderOperation, error) {
 	h, err := decodeHandle(operation.Handle)
 	if err != nil || h.Topology == "" || operation.InstanceKey != h.Topology {
 		return operation, fmt.Errorf("%w: invalid or mismatched provider handle", ErrPermanent)
 	}
 	switch h.Phase {
+	case "destroy":
+		var run runResponse
+		if err := p.client.request(ctx, http.MethodGet, "/v1/runs/"+h.RunID, nil, &run, false); err != nil {
+			return operation, err
+		}
+		if run.ID != h.RunID || run.Topology != h.Topology {
+			return operation, fmt.Errorf("%w: destroy run identity mismatch", ErrProtocol)
+		}
+		mapped, err := mapRun(operation, run)
+		if err != nil || mapped.Status != core.OperationSucceeded {
+			return mapped, err
+		}
+		if err := p.client.request(ctx, http.MethodDelete, "/v1/topologies/"+h.Topology, nil, nil, true); err != nil {
+			return mapped, err
+		}
+		return mapped, nil
 	case "create":
 		return p.resolveCreate(ctx, operation, h)
 	case "plan":

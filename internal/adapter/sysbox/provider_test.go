@@ -38,6 +38,36 @@ func TestAuthenticatedProviderSendsControlPlaneIdentity(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestDestroyObservesRunBeforeDeletingTopologyMetadata(t *testing.T) {
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/v1/topologies/cf-box-g1/destroy":
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"run_id":"destroy-run"}`))
+		case "/v1/runs/destroy-run":
+			_, _ = w.Write([]byte(`{"id":"destroy-run","topology":"cf-box-g1","status":"done"}`))
+		case "/v1/topologies/cf-box-g1":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "plan"})
+	require.NoError(t, err)
+	op, err := provider.Destroy(context.Background(), core.DestroyRequest{SandboxID: "box", ProviderHandle: handle, Generation: 1})
+	require.NoError(t, err)
+	require.Equal(t, core.OperationRunning, op.Status)
+	op, err = provider.ObserveOperation(context.Background(), op)
+	require.NoError(t, err)
+	require.Equal(t, core.OperationSucceeded, op.Status)
+	require.Equal(t, []string{"POST /v1/topologies/cf-box-g1/destroy", "GET /v1/runs/destroy-run", "DELETE /v1/topologies/cf-box-g1"}, paths)
+}
+
 func TestProvisionConflictRequiresMatchingHCLDigest(t *testing.T) {
 	for _, tc := range []struct {
 		name, existing string
