@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/core"
+	"github.com/pku-asal/cyberfield/internal/ingress"
 )
 
 const maxRequestBody = 2 << 20
@@ -33,12 +34,14 @@ type Dependencies struct {
 	Application Application
 	Sandboxes   SandboxQueries
 	Destroyer   core.SandboxDestroyRequestStore
+	Ingress     *ingress.Service
 }
 
 type server struct {
 	application Application
 	sandboxes   SandboxQueries
 	destroyer   core.SandboxDestroyRequestStore
+	ingress     *ingress.Service
 }
 
 type RequestValidationError struct {
@@ -56,7 +59,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("POST /v1/scenarios/{scenario}/revisions", s.publishScenario)
@@ -67,6 +70,9 @@ func NewServer(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /v1/sandboxes/{sandbox}", s.getSandbox)
 	mux.HandleFunc("POST /v1/sandboxes/{sandbox}/destroy", s.destroySandbox)
 	mux.HandleFunc("POST /v1/sandboxes/{sandbox}/destroy/retry", s.retryDestroySandbox)
+	mux.HandleFunc("POST /v1/sandboxes/{sandbox}/access-leases", s.createAccessLease)
+	mux.HandleFunc("GET /v1/access-leases/{lease}", s.getAccessLease)
+	mux.HandleFunc("POST /v1/access-leases/{lease}/revoke", s.revokeAccessLease)
 	return mux
 }
 
