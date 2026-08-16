@@ -121,7 +121,7 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation core.Provider
 		if err != nil || mapped.Status != core.OperationSucceeded {
 			return mapped, err
 		}
-		if err := p.client.request(ctx, http.MethodDelete, "/v1/topologies/"+h.Topology, nil, nil, true); err != nil {
+		if err := p.client.request(ctx, http.MethodDelete, "/v1/topologies/"+h.Topology+"?force=true", nil, nil, true); err != nil {
 			return mapped, err
 		}
 		if _, err := p.client.getText(ctx, "/v1/topologies/"+h.Topology+"/hcl"); err == nil {
