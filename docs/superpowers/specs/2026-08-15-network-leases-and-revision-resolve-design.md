@@ -38,6 +38,19 @@ canonicalization and validation as publication, computes the prospective
 scenario ID, source/bundle digests and Revision ID, and reports whether that
 Revision already exists. It does not write a Revision or any related state.
 
+Resolution and publication also perform a topology network preflight. The
+preflight reads only `sysbox_network` CIDR declarations from HCL: the
+`${CYBERFIELD_INSTANCE_CIDR}` value is the dynamic CyberField network, while
+literal CIDRs are static topology networks. Static networks must be valid IPv4
+prefixes, must not overlap one another, the CyberField allocation pool, or a
+configured list of platform-reserved CIDRs. Unsupported CIDR expressions fail
+closed; CyberField does not reimplement Sysbox's broader HCL semantics.
+
+The allocation pool and reserved CIDRs are platform configuration, not
+scenario data. This keeps CyberField responsible for cross-Sandbox leases,
+Sysbox responsible for executing one rendered topology, and HCL responsible
+for describing that topology.
+
 Expose this through the API and CLI as `scenario resolve <bundle-dir>`. The
 existing publish operation remains authoritative and idempotent. The
 single-host milestone flow becomes:
