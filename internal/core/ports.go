@@ -80,9 +80,12 @@ type HealthObservation struct {
 
 type SandboxProvider interface {
 	Provision(context.Context, ProvisionRequest) (ProviderOperation, error)
-	Destroy(context.Context, DestroyRequest) (ProviderOperation, error)
 	ObserveOperation(context.Context, ProviderOperation) (ProviderOperation, error)
 	Health(context.Context, ProviderHandle) (HealthObservation, error)
+}
+
+type SandboxDestroyer interface {
+	Destroy(context.Context, DestroyRequest) (ProviderOperation, error)
 }
 
 type ScenarioRepository interface {
@@ -110,6 +113,9 @@ type SandboxWorkflowStore interface {
 	CompleteInitialization(context.Context, Initialization, int64, Sandbox, int64, []string, EventType, []byte) error
 	FailInitialization(context.Context, Initialization, int64, Sandbox, int64, EventType, []byte) error
 	HandoffInitialization(context.Context, Initialization, int64, Sandbox, int64, EventType, []byte, JobIntent) error
+}
+
+type SandboxDestroyRequestStore interface {
 	RequestDestroy(context.Context, string, bool) (Sandbox, error)
 }
 
