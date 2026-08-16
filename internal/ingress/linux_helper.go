@@ -38,6 +38,16 @@ func (h *LinuxHelper) EnsureInterface(ctx context.Context) error {
 			return fmt.Errorf("enable wireguard interface: %w", upErr)
 		}
 	}
+	for _, cmd := range [][]string{
+		{"sysctl", "-w", "net.ipv4.ip_forward=1"},
+		{"nft", "add", "table", "inet", "cyberfield"},
+		{"nft", "add", "chain", "inet", "cyberfield", "forward"},
+		{"nft", "add", "set", "inet", "cyberfield", "sandbox_cidrs", "{", "type", "ipv4_addr", ";", "flags", "interval", ";", "}"},
+	} {
+		if _, err := h.Runner.Run(ctx, cmd[0], cmd[1:]...); err != nil && !strings.Contains(err.Error(), "exists") {
+			return fmt.Errorf("initialize ingress firewall: %w", err)
+		}
+	}
 	return nil
 }
 

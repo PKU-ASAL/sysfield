@@ -37,3 +37,17 @@ func TestLinuxHelperUsesWireguardAndNftables(t *testing.T) {
 		t.Fatalf("calls=%v", f.calls)
 	}
 }
+
+func TestLinuxHelperInitializesForwardingAndFirewall(t *testing.T) {
+	f := &commandFake{}
+	h := &LinuxHelper{Runner: f, Interface: "wg-cyberfield"}
+	if err := h.EnsureInterface(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(f.calls, "\n")
+	for _, want := range []string{"sysctl -w net.ipv4.ip_forward=1", "nft add table inet cyberfield", "nft add set inet cyberfield sandbox_cidrs"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in %s", want, joined)
+		}
+	}
+}
