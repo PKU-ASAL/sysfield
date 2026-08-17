@@ -8,19 +8,20 @@ import (
 )
 
 var (
-	ErrAlreadyExists            = errors.New("already exists")
-	ErrConflict                 = errors.New("conflict")
-	ErrNotFound                 = errors.New("not found")
-	ErrInvalidTransition        = errors.New("invalid sandbox transition")
-	ErrQuarantineReasonRequired = errors.New("quarantine reason is required")
-	ErrAmbiguousOperation       = errors.New("provider operation outcome is ambiguous")
-	ErrInvalidSandbox           = errors.New("invalid sandbox")
-	ErrInvalidProviderOperation = errors.New("invalid provider operation")
-	ErrInvalidProviderHandle    = errors.New("invalid provider handle")
-	ErrUnhealthySandbox         = errors.New("sandbox health is not healthy")
-	ErrProviderTransient        = errors.New("transient provider error")
-	ErrProviderPermanent        = errors.New("permanent provider error")
-	ErrGenerationMismatch       = errors.New("sandbox generation mismatch")
+	ErrAlreadyExists             = errors.New("already exists")
+	ErrConflict                  = errors.New("conflict")
+	ErrNotFound                  = errors.New("not found")
+	ErrInvalidTransition         = errors.New("invalid sandbox transition")
+	ErrQuarantineReasonRequired  = errors.New("quarantine reason is required")
+	ErrAmbiguousOperation        = errors.New("provider operation outcome is ambiguous")
+	ErrProviderOperationNotFound = errors.New("provider operation was confirmed absent")
+	ErrInvalidSandbox            = errors.New("invalid sandbox")
+	ErrInvalidProviderOperation  = errors.New("invalid provider operation")
+	ErrInvalidProviderHandle     = errors.New("invalid provider handle")
+	ErrUnhealthySandbox          = errors.New("sandbox health is not healthy")
+	ErrProviderTransient         = errors.New("transient provider error")
+	ErrProviderPermanent         = errors.New("permanent provider error")
+	ErrGenerationMismatch        = errors.New("sandbox generation mismatch")
 )
 
 type SandboxState string
@@ -247,6 +248,20 @@ func (s *Sandbox) MarkProviderRun(operation ProviderOperation) error {
 	if operation.Handle.Valid() {
 		s.providerHandle = cloneProviderHandle(operation.Handle)
 	}
+	s.touch()
+	return nil
+}
+
+func (s *Sandbox) ClearPendingProviderOperationForRetry() error {
+	if s.state != SandboxProvisioning {
+		return ErrInvalidTransition
+	}
+	if s.providerOperation.ExternalID == "" || s.providerOperation.Status != OperationPending {
+		return ErrInvalidProviderOperation
+	}
+	s.providerOperation = ProviderOperation{}
+	s.providerHandle = ProviderHandle{}
+	s.providerInstanceKey = ""
 	s.touch()
 	return nil
 }

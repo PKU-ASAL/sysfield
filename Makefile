@@ -1,7 +1,7 @@
-.PHONY: build test test-race test-python test-integration test-initialization-e2e verify init-dirs generate-master-key up down fmt single-host-check single-host-up single-host-status single-host-stop single-host-verify single-host-milestone single-host-destroy
+.PHONY: build test test-race test-python test-integration test-initialization-e2e verify init-dirs generate-master-key up down compose-env-from-running compose-up compose-down compose-status release-gate fmt ingress-agent-up ingress-agent-down ingress-agent-status single-host-check single-host-up single-host-status single-host-stop single-host-verify single-host-milestone single-host-destroy
 
 build:
-	go build ./cmd/cyberfield ./cmd/cyberfieldd ./tools/guestexec-probe
+	go build ./cmd/cyberfield ./cmd/cyberfieldd ./tools/guestexec-probe ./tools/compose-env
 
 test:
 	go test ./...
@@ -33,6 +33,32 @@ up:
 
 down:
 	docker compose -f deployments/compose/compose.yaml down
+
+compose-env-from-running:
+	go run ./tools/compose-env -project $${CYBERFIELD_COMPOSE_PROJECT:-cyberfield-prod} -output deployments/compose/.env
+
+compose-up:
+	sh ./scripts/cyberfield-up.sh
+
+compose-down:
+	sh ./scripts/cyberfield-down.sh
+
+compose-status:
+	sh ./scripts/cyberfield-status.sh
+
+release-gate: verify
+	go test ./tests/contract ./tests/e2e ./tests/integration -count=1
+	sh -n scripts/cyberfield-up.sh scripts/cyberfield-down.sh scripts/cyberfield-status.sh
+	docker compose -f deployments/compose/compose.yaml --env-file deployments/compose/.env.example --profile control-plane --profile ingress config >/dev/null
+
+ingress-agent-up:
+	docker compose -f deployments/compose/compose.yaml --profile ingress up -d --build ingress-agent
+
+ingress-agent-down:
+	docker compose -f deployments/compose/compose.yaml --profile ingress stop ingress-agent
+
+ingress-agent-status:
+	docker compose -f deployments/compose/compose.yaml --profile ingress ps ingress-agent
 
 fmt:
 	gofmt -w cmd internal tests

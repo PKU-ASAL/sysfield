@@ -16,6 +16,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type healthProbeStub struct{ err error }
+
+func (s healthProbeStub) Health(context.Context) error { return s.err }
+
+func TestHealthReportsDependencyFailure(t *testing.T) {
+	server := api.NewServer(api.Dependencies{Application: applicationStub{}, Sandboxes: queryStub{}, Health: healthProbeStub{err: errors.New("database unavailable")}})
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/health", nil))
+	require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+	require.JSONEq(t, `{"status":"unavailable","component":"database"}`, recorder.Body.String())
+}
+
 type applicationStub struct {
 	publish func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error)
 	prepare func(context.Context, string, int) ([]string, error)
@@ -49,7 +61,7 @@ func TestRawBundleResolveEndpointReturnsRevisionExistence(t *testing.T) {
 		return core.ScenarioRevision{}, nil
 	}
 	app.prepare = func(context.Context, string, int) ([]string, error) { return nil, nil }
-	api.NewServer(api.Dependencies{Application: app, Sandboxes: queryStub{get: func(context.Context, string) (core.Sandbox, error) { return core.Sandbox{}, core.ErrNotFound }, list: func(context.Context) ([]core.Sandbox, error) { return nil, nil }}}).ServeHTTP(recorder, request)
+	newAdminServer(api.Dependencies{Application: app, Sandboxes: queryStub{get: func(context.Context, string) (core.Sandbox, error) { return core.Sandbox{}, core.ErrNotFound }, list: func(context.Context) ([]core.Sandbox, error) { return nil, nil }}}).ServeHTTP(recorder, request)
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	require.JSONEq(t, `{"id":"`+revision.ID+`","scenario_id":"campus","provider":"sysbox","source":"topology.hcl","digest":"`+revision.Digest+`","exists":true}`, recorder.Body.String())
 }
@@ -63,7 +75,7 @@ func TestRawBundleEndpointPassesOnlyPathIdentityAndBytes(t *testing.T) {
 		return core.ScenarioRevision{}, nil
 	}
 	app.prepare = func(context.Context, string, int) ([]string, error) { return nil, nil }
-	handler := api.NewServer(api.Dependencies{Application: app, Sandboxes: queryStub{get: func(context.Context, string) (core.Sandbox, error) { return core.Sandbox{}, core.ErrNotFound }, list: func(context.Context) ([]core.Sandbox, error) { return nil, nil }}})
+	handler := newAdminServer(api.Dependencies{Application: app, Sandboxes: queryStub{get: func(context.Context, string) (core.Sandbox, error) { return core.Sandbox{}, core.ErrNotFound }, list: func(context.Context) ([]core.Sandbox, error) { return nil, nil }}})
 	request := httptest.NewRequest(http.MethodPut, "/v1/scenarios/campus/revisions/bundle", strings.NewReader("raw"))
 	request.Header.Set("Content-Type", "application/gzip")
 	response := httptest.NewRecorder()
@@ -121,7 +133,16 @@ func newServer(app applicationStub, queries queryStub) http.Handler {
 	if queries.list == nil {
 		queries.list = func(context.Context) ([]core.Sandbox, error) { return nil, nil }
 	}
-	return api.NewServer(api.Dependencies{Application: app, Sandboxes: queries})
+	return newAdminServer(api.Dependencies{Application: app, Sandboxes: queries})
+}
+
+func newAdminServer(deps api.Dependencies) http.Handler {
+	deps.AdminToken = "test-admin-token"
+	next := api.NewServer(deps)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Authorization", "Bearer test-admin-token")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func TestHealth(t *testing.T) {
@@ -215,7 +236,7 @@ func TestGetSandboxExposesSafeInitializationProjection(t *testing.T) {
 			return []core.GeneratedValueMetadata{{ID: "value-a", SandboxID: sandbox, Generation: generation, DefinitionKey: "proof", Purpose: "canary", Digest: strings.Repeat("b", 64), DefinitionDigest: strings.Repeat("c", 64), State: core.GeneratedValueActive, CreatedAt: now}}, nil
 		},
 	}
-	handler := api.NewServer(api.Dependencies{Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error) {
+	handler := newAdminServer(api.Dependencies{Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error) {
 		return core.ScenarioRevision{}, nil
 	}, prepare: func(context.Context, string, int) ([]string, error) { return nil, nil }}, Sandboxes: queries})
 	recorder := httptest.NewRecorder()
@@ -239,7 +260,7 @@ func TestGetSandboxOmitsInitializationForLegacySnapshot(t *testing.T) {
 			return nil, nil
 		},
 	}
-	handler := api.NewServer(api.Dependencies{Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error) {
+	handler := newAdminServer(api.Dependencies{Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (core.ScenarioRevision, error) {
 		return core.ScenarioRevision{}, nil
 	}, prepare: func(context.Context, string, int) ([]string, error) { return nil, nil }}, Sandboxes: queries})
 	recorder := httptest.NewRecorder()

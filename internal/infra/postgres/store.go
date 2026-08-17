@@ -21,18 +21,27 @@ type Store struct {
 	networkConfig NetworkConfig
 }
 
+func (s *Store) Health(ctx context.Context) error {
+	if s == nil || s.pool == nil {
+		return fmt.Errorf("postgres store is not initialized")
+	}
+	return s.pool.Ping(ctx)
+}
+
 type Option func(*Store) error
 
 type NetworkConfig struct {
-	AddressSpace netip.Prefix
-	SubnetBits   int
-	Cooldown     time.Duration
+	AddressSpace  netip.Prefix
+	SubnetBits    int
+	Cooldown      time.Duration
+	ReservedCIDRs []netip.Prefix
 }
 
 var defaultNetworkConfig = NetworkConfig{
-	AddressSpace: netip.MustParsePrefix("10.0.0.0/8"),
-	SubnetBits:   24,
-	Cooldown:     10 * time.Minute,
+	AddressSpace:  netip.MustParsePrefix("10.0.0.0/8"),
+	SubnetBits:    24,
+	Cooldown:      10 * time.Minute,
+	ReservedCIDRs: []netip.Prefix{netip.MustParsePrefix("10.250.0.0/24")},
 }
 
 func WithNetworkConfig(config NetworkConfig) Option {
@@ -105,6 +114,11 @@ func (s *Store) migrate(ctx context.Context) error {
 		{11, migrations.SandboxDestroyLifecycle, "4d32b46b3d532b2d0db9d0616bda19cfb807717ad14e015119937a6d586f3d12"},
 		{12, migrations.AccessLeases, "744a3bd206cf5a8a7c7a515f43f464a5cd2332f1574c337ccbfa79a8876bea5b"},
 		{13, migrations.AccessProfiles, "38ff915ca0a16f0c6a4746b3166734aa486b13f040be33cb1f2ddfc31c3198b1"},
+		{14, migrations.CompetitionConnections, "1d48142c4bb81d2f4933d36e7ea15445ce7cdc33539e05e3c09b1aa8f4075a9f"},
+		{15, migrations.EncryptedAccessProfiles, "40bee82529576f273286002c5617cf6b41d83418b19e5deac2821528b161e89e"},
+		{16, migrations.AccessClientAddressUniqueness, "d5c3b43db9e59c21518ae48128c96e20431a23bd60f66b051c46dafb0b207191"},
+		{17, migrations.ConnectionOperations, "bd6943a7e24c1f7c13a59dfbef3191f4e3dff2d06c5316010732ec1c104fd69f"},
+		{18, migrations.AccessProfileCleanups, "bc315c1b1e39e8c73b5182c23eb0b441a5d49e13375fa864943f522b57607bf1"},
 	} {
 		checksumBytes := sha256.Sum256([]byte(migration.sql))
 		checksum := hex.EncodeToString(checksumBytes[:])

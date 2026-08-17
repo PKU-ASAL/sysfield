@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: CyberField API
-  version: 0.1.0
-  description: Asynchronous sandbox provisioning control plane.
+  version: 0.2.0
+  description: Asynchronous sandbox provisioning and competition connection control plane.
 paths:
   /v1/health:
     get:
@@ -19,9 +19,19 @@ paths:
                   status:
                     type: string
                     const: ok
+  /metrics:
+    get:
+      operationId: getPrometheusMetrics
+      responses:
+        "200":
+          description: Prometheus text exposition for Sandbox, initialization, Connection, Lease, intent, and River states.
+          content:
+            text/plain:
+              schema: {type: string}
   /v1/scenarios/{scenario}/revisions:
     post:
       operationId: publishScenarioRevision
+      security: [{AdminBearer: []}]
       parameters:
         - $ref: "#/components/parameters/ScenarioID"
       requestBody:
@@ -51,6 +61,7 @@ paths:
   /v1/scenarios/{scenario}/revisions/bundle:
     put:
       operationId: publishScenarioBundle
+      security: [{AdminBearer: []}]
       parameters:
         - $ref: "#/components/parameters/ScenarioID"
       requestBody:
@@ -70,6 +81,7 @@ paths:
   /v1/scenarios/{scenario}/revisions/bundle/resolve:
     put:
       operationId: resolveScenarioBundle
+      security: [{AdminBearer: []}]
       parameters:
         - $ref: "#/components/parameters/ScenarioID"
       requestBody:
@@ -95,6 +107,7 @@ paths:
   /v1/scenario-revisions/{revision}/prepare:
     post:
       operationId: prepareScenarioRevision
+      security: [{AdminBearer: []}]
       parameters:
         - $ref: "#/components/parameters/RevisionID"
       requestBody:
@@ -132,6 +145,7 @@ paths:
   /v1/sandboxes:
     get:
       operationId: listSandboxes
+      security: [{AdminBearer: []}]
       responses:
         "200":
           description: Sandboxes ordered by identifier.
@@ -150,6 +164,7 @@ paths:
   /v1/sandboxes/{sandbox}:
     get:
       operationId: getSandbox
+      security: [{AdminBearer: []}]
       parameters:
         - $ref: "#/components/parameters/SandboxID"
       responses:
@@ -163,7 +178,319 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+  /v1/sandboxes/{sandbox}/destroy:
+    post:
+      operationId: destroySandbox
+      security: [{AdminBearer: []}]
+      parameters: [{$ref: "#/components/parameters/SandboxID"}]
+      responses:
+        "202":
+          description: Durable Sandbox destruction accepted.
+          content: {application/json: {schema: {$ref: "#/components/schemas/Sandbox"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /v1/sandboxes/{sandbox}/destroy/retry:
+    post:
+      operationId: retryDestroySandbox
+      security: [{AdminBearer: []}]
+      parameters: [{$ref: "#/components/parameters/SandboxID"}]
+      responses:
+        "202":
+          description: Retry of a failed Sandbox destruction accepted.
+          content: {application/json: {schema: {$ref: "#/components/schemas/Sandbox"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /v1/sandboxes/{sandbox}/access-leases:
+    post:
+      operationId: createAccessLease
+      security: [{AdminBearer: []}]
+      parameters: [{$ref: "#/components/parameters/SandboxID"}]
+      responses:
+        "202":
+          description: Low-level Access Lease accepted; profile_token is returned only in this response.
+          headers:
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+            Pragma: {$ref: "#/components/headers/NoCache"}
+            Referrer-Policy: {$ref: "#/components/headers/NoReferrer"}
+          content: {application/json: {schema: {$ref: "#/components/schemas/AccessLeaseWithProfileToken"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /v1/access-leases/{lease}:
+    get:
+      operationId: getAccessLease
+      security: [{AdminBearer: []}]
+      parameters: [{$ref: "#/components/parameters/AccessLeaseID"}]
+      responses:
+        "200":
+          description: Low-level Access Lease state.
+          content: {application/json: {schema: {$ref: "#/components/schemas/AccessLease"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /v1/access-leases/{lease}/revoke:
+    post:
+      operationId: revokeAccessLease
+      security: [{AdminBearer: []}]
+      parameters: [{$ref: "#/components/parameters/AccessLeaseID"}]
+      responses:
+        "202":
+          description: Durable low-level Access Lease revocation accepted.
+          content: {application/json: {schema: {$ref: "#/components/schemas/AccessLease"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /v1/access-leases/{lease}/profile:
+    post:
+      operationId: consumeAccessLeaseProfile
+      security: [{AdminBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/AccessLeaseID"}
+        - {$ref: "#/components/parameters/ProfileTokenHeader"}
+      responses:
+        "200": {$ref: "#/components/responses/OneTimeWireGuardProfile"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "410": {$ref: "#/components/responses/ProfileGone"}
+  /v1/access-leases/{lease}/profile/{token}:
+    get:
+      operationId: downloadAccessLeaseProfileLegacy
+      deprecated: true
+      description: Compatibility endpoint. New clients use POST so the token is not placed in a URL.
+      security: [{AdminBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/AccessLeaseID"}
+        - {$ref: "#/components/parameters/ProfileTokenPath"}
+      responses:
+        "200": {$ref: "#/components/responses/OneTimeWireGuardProfile"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "410": {$ref: "#/components/responses/ProfileGone"}
+  /v1/admin/teams:
+    post:
+      operationId: createTeam
+      security: [{AdminBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateTeamRequest"}
+      responses:
+        "201":
+          description: Team created; access_token is returned only in this response.
+          headers:
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+            Pragma: {$ref: "#/components/headers/NoCache"}
+            Referrer-Policy: {$ref: "#/components/headers/NoReferrer"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamCreated"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/challenges:
+    post:
+      operationId: createChallenge
+      security: [{AdminBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateChallengeRequest"}
+      responses:
+        "201": {description: Challenge created.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/assignments:
+    post:
+      operationId: createAssignment
+      security: [{AdminBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateAssignmentRequest"}
+      responses:
+        "201":
+          description: Assignment binds one Team and Challenge to one existing Sandbox.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Assignment"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+    get:
+      operationId: listAssignments
+      security: [{AdminBearer: []}]
+      responses:
+        "200":
+          description: All competition assignments.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assignments]
+                properties:
+                  assignments: {type: array, items: {$ref: "#/components/schemas/Assignment"}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /v1/admin/connections:
+    get:
+      operationId: listConnections
+      security: [{AdminBearer: []}]
+      responses:
+        "200":
+          description: All stable user Connections and their observed lifecycle state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connections]
+                properties:
+                  connections: {type: array, items: {$ref: "#/components/schemas/Connection"}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /v1/admin/connections/{connection}/retry:
+    post:
+      operationId: retryConnection
+      security: [{AdminBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/ConnectionID"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "202":
+          description: Failed pending Lease replaced without changing the Assignment or Sandbox. The same Idempotency-Key recovers that replacement and its unconsumed token; after consumption the retry conflicts.
+          headers:
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+            Pragma: {$ref: "#/components/headers/NoCache"}
+            Referrer-Policy: {$ref: "#/components/headers/NoReferrer"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConnectionWithProfileToken"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/connections/{connection}/revoke:
+    post:
+      operationId: revokeConnectionAsAdmin
+      security: [{AdminBearer: []}]
+      parameters: [{$ref: "#/components/parameters/ConnectionID"}]
+      responses:
+        "202":
+          description: Durable revocation accepted.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Connection"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /v1/assignments/{assignment}/connection:
+    post:
+      operationId: createConnection
+      security: [{TeamBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/AssignmentID"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "202":
+          description: Connection and pending Access Lease created. Retrying with the same Idempotency-Key returns the same unconsumed profile_token; after consumption the retry conflicts.
+          headers:
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+            Pragma: {$ref: "#/components/headers/NoCache"}
+            Referrer-Policy: {$ref: "#/components/headers/NoReferrer"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConnectionWithProfileToken"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/connections/{connection}:
+    get:
+      operationId: getConnection
+      security: [{TeamBearer: []}]
+      parameters: [{$ref: "#/components/parameters/ConnectionID"}]
+      responses:
+        "200":
+          description: Stable Connection state. The Sandbox identity is unchanged by rotation.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Connection"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /v1/connections/{connection}/rotate:
+    post:
+      operationId: rotateConnection
+      security: [{TeamBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/ConnectionID"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "202":
+          description: Replacement Lease requested. The same Idempotency-Key recovers that replacement and its unconsumed token instead of creating another Lease.
+          headers:
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+            Pragma: {$ref: "#/components/headers/NoCache"}
+            Referrer-Policy: {$ref: "#/components/headers/NoReferrer"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConnectionWithProfileToken"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/connections/{connection}/revoke:
+    post:
+      operationId: revokeConnection
+      security: [{TeamBearer: []}]
+      parameters: [{$ref: "#/components/parameters/ConnectionID"}]
+      responses:
+        "202":
+          description: Durable revocation accepted.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Connection"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /v1/connections/{connection}/profile:
+    post:
+      operationId: consumeConnectionProfile
+      security: [{TeamBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/ConnectionID"}
+        - {$ref: "#/components/parameters/ProfileTokenHeader"}
+      responses:
+        "200": {$ref: "#/components/responses/OneTimeWireGuardProfile"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "410": {$ref: "#/components/responses/ProfileGone"}
+  /v1/connections/{connection}/profile/{token}:
+    get:
+      operationId: downloadConnectionProfileLegacy
+      deprecated: true
+      description: Compatibility endpoint. Competition clients use POST so the token is not placed in a URL.
+      security: [{TeamBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/ConnectionID"}
+        - {$ref: "#/components/parameters/ProfileTokenPath"}
+      responses:
+        "200": {$ref: "#/components/responses/OneTimeWireGuardProfile"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "410": {$ref: "#/components/responses/ProfileGone"}
 components:
+  securitySchemes:
+    AdminBearer:
+      type: http
+      scheme: bearer
+      description: Deployment administrator token.
+    TeamBearer:
+      type: http
+      scheme: bearer
+      description: Team token returned once when the administrator creates the Team.
   parameters:
     ScenarioID:
       name: scenario
@@ -180,6 +507,48 @@ components:
       in: path
       required: true
       schema: {type: string, minLength: 1}
+    AssignmentID:
+      name: assignment
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    ConnectionID:
+      name: connection
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    AccessLeaseID:
+      name: lease
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    ProfileTokenHeader:
+      name: X-CyberField-Profile-Token
+      in: header
+      required: true
+      description: One-time profile token returned by Connection creation, rotation, or retry.
+      schema: {type: string, minLength: 1}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Stable client-generated key. Retrying the same operation with the same key returns the original Connection and unconsumed profile token.
+      schema: {type: string, minLength: 1, maxLength: 256}
+    ProfileTokenPath:
+      name: token
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+  headers:
+    NoStore:
+      description: Prevents storage of a secret-bearing response.
+      schema: {type: string, const: no-store}
+    NoCache:
+      description: Compatibility cache prevention for HTTP/1.0 intermediaries.
+      schema: {type: string, const: no-cache}
+    NoReferrer:
+      description: Prevents the response context from being included in referrer data.
+      schema: {type: string, const: no-referrer}
   responses:
     BadRequest:
       description: Request validation failed.
@@ -196,6 +565,36 @@ components:
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
+    Unauthorized:
+      description: Administrator authentication is missing or invalid.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Forbidden:
+      description: The authenticated Team does not own this resource.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    ProfileGone:
+      description: Profile token expired, was consumed, or no longer belongs to the current Lease.
+      headers:
+        Cache-Control: {$ref: "#/components/headers/NoStore"}
+        Pragma: {$ref: "#/components/headers/NoCache"}
+        Referrer-Policy: {$ref: "#/components/headers/NoReferrer"}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    OneTimeWireGuardProfile:
+      description: Complete WireGuard profile. This response can succeed only once.
+      headers:
+        Content-Disposition:
+          schema: {type: string}
+        Cache-Control: {$ref: "#/components/headers/NoStore"}
+        Pragma: {$ref: "#/components/headers/NoCache"}
+        Referrer-Policy: {$ref: "#/components/headers/NoReferrer"}
+      content:
+        application/wireguard:
+          schema: {type: string}
     RequestTooLarge:
       description: Request body exceeds the 2097152-byte (2 MiB) limit.
       content:
@@ -224,6 +623,96 @@ components:
             message: internal server error
             details: null
   schemas:
+    CreateTeamRequest:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: {type: string, minLength: 1}
+        name: {type: string, minLength: 1}
+    TeamCreated:
+      type: object
+      additionalProperties: false
+      required: [id, name, access_token]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        access_token: {type: string, minLength: 1}
+    CreateChallengeRequest:
+      type: object
+      additionalProperties: false
+      required: [id, name, revision_id]
+      properties:
+        id: {type: string, minLength: 1}
+        name: {type: string, minLength: 1}
+        revision_id: {type: string, minLength: 1}
+    CreateAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required: [id, team_id, challenge_id, sandbox_id]
+      properties:
+        id: {type: string, minLength: 1}
+        team_id: {type: string, minLength: 1}
+        challenge_id: {type: string, minLength: 1}
+        sandbox_id: {type: string, minLength: 1}
+    Assignment:
+      type: object
+      additionalProperties: false
+      required: [id, team_id, challenge_id, sandbox_id, created_at]
+      properties:
+        id: {type: string}
+        team_id: {type: string}
+        challenge_id: {type: string}
+        sandbox_id: {type: string}
+        created_at: {type: string, format: date-time}
+    Connection:
+      type: object
+      additionalProperties: false
+      required: [id, assignment_id, sandbox_id, state, expires_at]
+      properties:
+        id: {type: string}
+        assignment_id: {type: string}
+        sandbox_id: {type: string}
+        state:
+          type: string
+          enum: [configuring, active, rotating, revoking, revoked, failed]
+        expires_at: {type: string, format: date-time}
+    ConnectionWithProfileToken:
+      type: object
+      additionalProperties: false
+      required: [id, assignment_id, sandbox_id, state, expires_at, profile_token]
+      properties:
+        id: {type: string}
+        assignment_id: {type: string}
+        sandbox_id: {type: string}
+        state:
+          type: string
+          enum: [configuring, active, rotating, revoking, revoked, failed]
+        expires_at: {type: string, format: date-time}
+        profile_token: {type: string, minLength: 1}
+    AccessLease:
+      type: object
+      additionalProperties: false
+      required: [id, sandbox_id, state, expires_at]
+      properties:
+        id: {type: string}
+        sandbox_id: {type: string}
+        state:
+          type: string
+          enum: [requested, configuring, active, revoking, revoked, failed]
+        expires_at: {type: string, format: date-time}
+    AccessLeaseWithProfileToken:
+      type: object
+      additionalProperties: false
+      required: [id, sandbox_id, state, expires_at, profile_token]
+      properties:
+        id: {type: string}
+        sandbox_id: {type: string}
+        state:
+          type: string
+          enum: [requested, configuring, active, revoking, revoked, failed]
+        expires_at: {type: string, format: date-time}
+        profile_token: {type: string, minLength: 1}
     PublishScenarioRequest:
       type: object
       additionalProperties: false

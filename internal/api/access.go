@@ -1,13 +1,18 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/core"
-	"github.com/pku-asal/cyberfield/internal/ingress"
+	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/pku-asal/cyberfield/internal/core"
+	"github.com/pku-asal/cyberfield/internal/ingress"
 )
 
 type accessResponse struct {
@@ -23,38 +28,88 @@ func (s *server) createAccessLease(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errors.New("ingress unavailable"))
 		return
 	}
-	var lease core.AccessLease
-	var profile string
-	var err error
-	if s.ingress.Intents != nil {
-		lease, profile, err = s.ingress.CreateAsync(r.Context(), r.PathValue("sandbox"))
-	} else {
-		lease, _, profile, err = s.ingress.Create(r.Context(), r.PathValue("sandbox"))
-	}
+	lease, token, err := s.createAtomicAccessLease(r.Context(), r.PathValue("sandbox"))
 	if err != nil {
 		writeError(w, err)
 		return
 	}
+	writeSecretJSON(w, http.StatusAccepted, accessResponse{ID: lease.ID(), SandboxID: lease.SandboxID(), State: lease.State(), ExpiresAt: lease.ExpiresAt().UTC().Format("2006-01-02T15:04:05Z07:00"), ProfileToken: token})
+}
+
+func (s *server) createAtomicAccessLease(ctx context.Context, sandboxID string) (core.AccessLease, string, error) {
+	if s.profileStore == nil {
+		return core.AccessLease{}, "", errors.New("profile store unavailable")
+	}
+	profiles, ok := s.profileStore.(core.StagedAccessProfileStore)
+	if !ok || s.ingress.Requests == nil {
+		return core.AccessLease{}, "", errors.New("atomic access profile storage unavailable")
+	}
+	requests, ok := s.ingress.Requests.(core.AccessLeaseProfileRequestStore)
+	if !ok {
+		return core.AccessLease{}, "", errors.New("atomic access request storage unavailable")
+	}
+	for attempt := 0; attempt < 64; attempt++ {
+		lease, profile, err := s.ingress.PrepareAsync(ctx, sandboxID)
+		if err != nil {
+			return core.AccessLease{}, "", err
+		}
+		token, err := newAccessProfileToken()
+		if err != nil {
+			return core.AccessLease{}, "", err
+		}
+		secretRef, err := profiles.StageAccessProfile(ctx, lease.ID(), token, profile)
+		if err != nil {
+			return core.AccessLease{}, "", err
+		}
+		request := core.AccessLeaseProfileRequest{
+			Lease: lease,
+			Job:   core.AccessJob{LeaseID: lease.ID(), SandboxID: lease.SandboxID(), Generation: lease.SandboxGeneration()},
+			Profile: core.AccessProfileMetadata{
+				TokenHash: accessProfileTokenHash(token), SecretRef: secretRef, ExpiresAt: lease.ExpiresAt(),
+			},
+		}
+		writeErr := requests.CreateAccessLeaseProfileWithIntent(ctx, request)
+		if writeErr == nil {
+			return lease, token, nil
+		}
+		recovered, metadata, available, queryErr := requests.GetAccessLeaseProfile(ctx, lease.ID())
+		if queryErr == nil && available && metadata.TokenHash == request.Profile.TokenHash && metadata.SecretRef == secretRef {
+			return recovered, token, nil
+		}
+		if queryErr != nil && !errors.Is(queryErr, core.ErrNotFound) {
+			return core.AccessLease{}, "", errors.Join(writeErr, fmt.Errorf("verify ambiguous access request: %w", queryErr))
+		}
+		if deleteErr := profiles.DeleteAccessProfileSecret(ctx, secretRef); deleteErr != nil {
+			return core.AccessLease{}, "", errors.Join(writeErr, deleteErr)
+		}
+		if !errors.Is(writeErr, core.ErrAlreadyExists) {
+			return core.AccessLease{}, "", writeErr
+		}
+	}
+	return core.AccessLease{}, "", core.ErrConflict
+}
+
+func newAccessProfileToken() (string, error) {
 	var raw [24]byte
 	if _, err := rand.Read(raw[:]); err != nil {
-		writeError(w, err)
-		return
+		return "", err
 	}
-	token := base64.RawURLEncoding.EncodeToString(raw[:])
-	if s.profileStore == nil {
-		writeError(w, errors.New("profile store unavailable"))
-		return
-	}
-	if err := s.profileStore.PutAccessProfile(r.Context(), token, lease.ID(), profile, lease.ExpiresAt()); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, accessResponse{ID: lease.ID(), SandboxID: lease.SandboxID(), State: lease.State(), ExpiresAt: lease.ExpiresAt().UTC().Format("2006-01-02T15:04:05Z07:00"), ProfileToken: token})
+	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
+}
+
+func accessProfileTokenHash(token string) string {
+	digest := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(digest[:])
 }
 
 func (s *server) downloadAccessProfile(w http.ResponseWriter, r *http.Request) {
-	token := r.PathValue("token")
+	setSecretResponseHeaders(w)
+	token := profileToken(r)
 	leaseID := r.PathValue("lease")
+	if token == "" {
+		writeInvalid(w, profileTokenHeader+" header is required")
+		return
+	}
 	if s.profileStore == nil {
 		writeError(w, errors.New("profile store unavailable"))
 		return

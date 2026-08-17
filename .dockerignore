@@ -1,0 +1,8 @@
+.git
+data
+tmp
+*.log
+*.out
+cyberfield
+cyberfieldd
+cyberfield-ingress

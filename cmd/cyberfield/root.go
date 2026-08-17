@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -15,8 +16,9 @@ import (
 )
 
 type apiClient struct {
-	base string
-	http *http.Client
+	base       string
+	adminToken string
+	http       *http.Client
 }
 
 func execute(args []string, out io.Writer) error {
@@ -28,6 +30,7 @@ func executeWithClient(args []string, out io.Writer, httpClient *http.Client) er
 	root := &cobra.Command{Use: "cyberfield", SilenceUsage: true, SilenceErrors: true}
 	root.SetOut(out)
 	root.PersistentFlags().StringVar(&client.base, "api", "http://127.0.0.1:9880", "CyberField API URL")
+	root.PersistentFlags().StringVar(&client.adminToken, "admin-token", os.Getenv("CYBERFIELD_ADMIN_TOKEN"), "CyberField administrator token")
 	root.AddCommand(scenarioCommand(client, out), sandboxCommand(client, out))
 	root.SetArgs(args)
 	if err := root.Execute(); err != nil {
@@ -60,6 +63,7 @@ func (c *apiClient) do(method, path string, input, output any) error {
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	c.authenticate(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -98,6 +102,7 @@ func (c *apiClient) doRaw(method, path string, input []byte, contentType string,
 		return err
 	}
 	req.Header.Set("Content-Type", contentType)
+	c.authenticate(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -120,6 +125,12 @@ func (c *apiClient) doRaw(method, path string, input []byte, contentType string,
 		return decodeSingleJSON(raw, output)
 	}
 	return nil
+}
+
+func (c *apiClient) authenticate(req *http.Request) {
+	if c.adminToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.adminToken)
+	}
 }
 
 func readResponse(body io.Reader) ([]byte, error) {

@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -37,6 +38,8 @@ type Config struct {
 	IngressEndpoint         string
 	IngressGatewayPublicKey string
 	IngressHelperSocket     string
+	IngressRunnerClientPool netip.Prefix
+	AdminToken              string
 }
 
 func Load(modeOverride string) (Config, error) {
@@ -48,7 +51,8 @@ func Load(modeOverride string) (Config, error) {
 		SecretDirectory:     os.Getenv("CYBERFIELD_SECRET_DIRECTORY"),
 		NetworkAddressSpace: netip.MustParsePrefix("10.0.0.0/8"), NetworkSubnetBits: 24, NetworkLeaseCooldown: 10 * time.Minute,
 		IngressInterface: envOr("CYBERFIELD_INGRESS_INTERFACE", "wg-cyberfield"), IngressEndpoint: os.Getenv("CYBERFIELD_INGRESS_ENDPOINT"), IngressGatewayPublicKey: os.Getenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY"),
-		IngressHelperSocket: os.Getenv("CYBERFIELD_INGRESS_HELPER_SOCKET"),
+		IngressHelperSocket: os.Getenv("CYBERFIELD_INGRESS_HELPER_SOCKET"), IngressRunnerClientPool: netip.MustParsePrefix("10.250.0.0/24"),
+		AdminToken: os.Getenv("CYBERFIELD_ADMIN_TOKEN"),
 	}
 	if modeOverride != "" {
 		cfg.Mode = modeOverride
@@ -71,6 +75,12 @@ func Load(modeOverride string) (Config, error) {
 	if err != nil || cfg.NetworkSubnetBits != 24 || cfg.NetworkSubnetBits <= cfg.NetworkAddressSpace.Bits() {
 		return Config{}, fmt.Errorf("CYBERFIELD_NETWORK_SUBNET_BITS must be 24 and more specific than the address space")
 	}
+	if raw := os.Getenv("CYBERFIELD_INGRESS_RUNNER_CLIENT_POOL"); raw != "" {
+		cfg.IngressRunnerClientPool, err = netip.ParsePrefix(raw)
+	}
+	if err != nil || !cfg.IngressRunnerClientPool.IsValid() || !cfg.IngressRunnerClientPool.Addr().Is4() || cfg.IngressRunnerClientPool != cfg.IngressRunnerClientPool.Masked() || cfg.IngressRunnerClientPool.Bits() < 16 || cfg.IngressRunnerClientPool.Bits() > 30 {
+		return Config{}, fmt.Errorf("CYBERFIELD_INGRESS_RUNNER_CLIENT_POOL must be a masked IPv4 prefix between /16 and /30")
+	}
 	if raw := os.Getenv("CYBERFIELD_NETWORK_LEASE_COOLDOWN"); raw != "" {
 		cfg.NetworkLeaseCooldown, err = time.ParseDuration(raw)
 	}
@@ -80,12 +90,10 @@ func Load(modeOverride string) (Config, error) {
 			if parseErr != nil || !p.IsValid() || !p.Addr().Is4() || p != p.Masked() {
 				return Config{}, fmt.Errorf("CYBERFIELD_NETWORK_RESERVED_CIDRS contains invalid prefix")
 			}
-			if p.Overlaps(cfg.NetworkAddressSpace) {
-				return Config{}, fmt.Errorf("CYBERFIELD_NETWORK_RESERVED_CIDRS overlaps network address space")
-			}
-			cfg.NetworkReservedCIDRs = append(cfg.NetworkReservedCIDRs, p)
+			cfg.NetworkReservedCIDRs = appendUniquePrefix(cfg.NetworkReservedCIDRs, p)
 		}
 	}
+	cfg.NetworkReservedCIDRs = appendUniquePrefix(cfg.NetworkReservedCIDRs, cfg.IngressRunnerClientPool)
 	if err != nil || cfg.NetworkLeaseCooldown <= 0 {
 		return Config{}, fmt.Errorf("CYBERFIELD_NETWORK_LEASE_COOLDOWN must be positive")
 	}
@@ -104,16 +112,44 @@ func Load(modeOverride string) (Config, error) {
 	if cfg.Mode != "api" && cfg.Mode != "worker" && cfg.Mode != "all" {
 		return Config{}, fmt.Errorf("CYBERFIELD_MODE must be api, worker, or all")
 	}
+	if (cfg.Mode == "api" || cfg.Mode == "all") && (cfg.AdminToken == "" || cfg.AdminToken == "change-me") {
+		return Config{}, fmt.Errorf("CYBERFIELD_ADMIN_TOKEN is required for API mode")
+	}
+	if raw := os.Getenv("CYBERFIELD_SECRET_MASTER_KEY"); raw != "" || cfg.SecretDirectory != "" {
+		decoded, decodeErr := base64.StdEncoding.DecodeString(raw)
+		if cfg.SecretDirectory == "" || decodeErr != nil || len(decoded) != 32 {
+			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_DIRECTORY and a padded base64 CYBERFIELD_SECRET_MASTER_KEY are required together")
+		}
+		cfg.SecretMasterKey = decoded
+	}
+	ingressConfigured := cfg.IngressEndpoint != "" || cfg.IngressGatewayPublicKey != "" || cfg.IngressHelperSocket != ""
+	if ingressConfigured && (cfg.IngressEndpoint == "" || cfg.IngressGatewayPublicKey == "") {
+		return Config{}, fmt.Errorf("CYBERFIELD_INGRESS_ENDPOINT and CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY must be configured together")
+	}
+	if ingressConfigured && cfg.Mode != "api" && cfg.IngressHelperSocket == "" {
+		return Config{}, fmt.Errorf("CYBERFIELD_INGRESS_HELPER_SOCKET is required for worker ingress operations")
+	}
+	if ingressConfigured {
+		if err := validateIngressEndpoint(cfg.IngressEndpoint); err != nil {
+			return Config{}, err
+		}
+		if err := validateIngressGatewayPublicKey(cfg.IngressGatewayPublicKey); err != nil {
+			return Config{}, err
+		}
+		if cfg.SecretDirectory == "" {
+			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_DIRECTORY is required for encrypted access profiles")
+		}
+		if len(cfg.SecretMasterKey) != 32 {
+			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_MASTER_KEY must be padded base64 encoding of 32 bytes")
+		}
+	}
 	if cfg.Mode != "api" {
 		if cfg.SecretDirectory == "" {
 			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_DIRECTORY is required")
 		}
-		raw := os.Getenv("CYBERFIELD_SECRET_MASTER_KEY")
-		decoded, decodeErr := base64.StdEncoding.DecodeString(raw)
-		if decodeErr != nil || len(decoded) != 32 {
+		if len(cfg.SecretMasterKey) != 32 {
 			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_MASTER_KEY must be padded base64 encoding of 32 bytes")
 		}
-		cfg.SecretMasterKey = decoded
 		parsed, parseErr := url.Parse(cfg.SysboxURL)
 		if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 			return Config{}, fmt.Errorf("CYBERFIELD_SYSBOX_URL must be an HTTP(S) URL")
@@ -152,6 +188,35 @@ func Load(modeOverride string) (Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+func appendUniquePrefix(prefixes []netip.Prefix, value netip.Prefix) []netip.Prefix {
+	for _, prefix := range prefixes {
+		if prefix == value {
+			return prefixes
+		}
+	}
+	return append(prefixes, value)
+}
+
+func validateIngressEndpoint(endpoint string) error {
+	host, portText, err := net.SplitHostPort(endpoint)
+	if err != nil || host == "" || host != strings.TrimSpace(host) || endpoint != strings.TrimSpace(endpoint) {
+		return fmt.Errorf("CYBERFIELD_INGRESS_ENDPOINT must be host:port")
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("CYBERFIELD_INGRESS_ENDPOINT port must be between 1 and 65535")
+	}
+	return nil
+}
+
+func validateIngressGatewayPublicKey(publicKey string) error {
+	decoded, err := base64.StdEncoding.Strict().DecodeString(publicKey)
+	if err != nil || len(decoded) != 32 || base64.StdEncoding.EncodeToString(decoded) != publicKey {
+		return fmt.Errorf("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY must be padded base64 encoding of 32 bytes")
+	}
+	return nil
 }
 
 func envOr(key, fallback string) string {

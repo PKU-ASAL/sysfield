@@ -67,3 +67,29 @@ var AccessLeases string
 //
 //go:embed 013_access_profiles.sql
 var AccessProfiles string
+
+// CompetitionConnections stores competition ownership and stable user connections.
+//
+//go:embed 014_competition_connections.sql
+var CompetitionConnections string
+
+// EncryptedAccessProfiles moves profile payloads to the encrypted SecretStore.
+//
+//go:embed 015_encrypted_access_profiles.sql
+var EncryptedAccessProfiles string
+
+// AccessClientAddressUniqueness prevents two live WireGuard peers from owning
+// the same address while allowing addresses to be reused after revocation.
+//
+//go:embed 016_access_client_address_uniqueness.sql
+var AccessClientAddressUniqueness string
+
+// ConnectionOperations stores idempotent ownership of Connection access mutations.
+//
+//go:embed 017_connection_operations.sql
+var ConnectionOperations string
+
+// AccessProfileCleanups stores durable external-secret deletion work.
+//
+//go:embed 018_access_profile_cleanups.sql
+var AccessProfileCleanups string

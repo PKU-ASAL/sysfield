@@ -1,0 +1,97 @@
+#!/bin/sh
+set -eu
+umask 077
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+compose_file=${CYBERFIELD_COMPOSE_FILE:-$repo_root/deployments/compose/compose.yaml}
+env_file=${CYBERFIELD_COMPOSE_ENV_FILE:-$repo_root/deployments/compose/.env}
+
+fail() { printf 'cyberfield-up: %s\n' "$*" >&2; exit 1; }
+load_env() {
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key=${line%%=*}
+    [ "$key" != "$line" ] || fail "invalid environment line in $env_file"
+    case "$key" in CYBERFIELD_*) ;; *) fail "unsupported environment key: $key" ;; esac
+    case "$key" in *[!A-Z0-9_]*) fail "invalid environment key: $key" ;; esac
+    value=${line#*=}
+    export "$key=$value"
+  done <"$env_file"
+}
+verify_project_ownership() {
+  containers=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
+  for container in $containers; do
+    actual=$(docker inspect -f '{{index .Config.Labels "io.cyberfield.deployment"}}' "$container" 2>/dev/null || true)
+    [ "$actual" = "$deployment_id" ] || fail "Compose project $project contains a container from a different deployment"
+  done
+}
+
+for command in docker flock id mkdir python3 stat; do
+  command -v "$command" >/dev/null 2>&1 || fail "required command not found: $command"
+done
+docker compose version >/dev/null 2>&1 || fail 'Docker Compose v2 is required'
+[ -e /dev/net/tun ] || fail '/dev/net/tun is unavailable; load the host tun module'
+[ -f "$env_file" ] && [ ! -L "$env_file" ] || fail "environment file must be a regular non-symbolic file: $env_file"
+env_mode=$(stat -c '%a' "$env_file" 2>/dev/null || true)
+case "$env_mode" in 600|400) ;; *) fail "environment file contains secrets and must be mode 0600 or 0400: $env_file" ;; esac
+env_owner=$(stat -c '%u' "$env_file" 2>/dev/null || true)
+case "$env_owner" in 0|"$(id -u)") ;; *) fail "environment file must be owned by root or the current user: $env_file" ;; esac
+load_env
+project=${CYBERFIELD_COMPOSE_PROJECT:-cyberfield-prod}
+case "$project" in ''|*[!A-Za-z0-9_.-]*) fail 'Compose project must contain only letters, digits, dot, underscore, or hyphen' ;; esac
+deployment_id=${CYBERFIELD_DEPLOYMENT_ID:-}
+[ -n "$deployment_id" ] || fail 'CYBERFIELD_DEPLOYMENT_ID is required'
+lock_directory=$repo_root/data/runtime
+mkdir -p "$lock_directory"
+exec 9>"$lock_directory/compose-$project.lock"
+flock -x 9
+verify_project_ownership
+key_file=${CYBERFIELD_INGRESS_PRIVATE_KEY_FILE:-$repo_root/data/runtime/ingress-gateway-private.key}
+[ -f "$key_file" ] && [ ! -L "$key_file" ] || fail "WireGuard gateway private key must be a regular non-symbolic file: $key_file"
+mode=$(stat -c '%a' "$key_file" 2>/dev/null || true)
+case "$mode" in 600|640|400) ;; *) fail "WireGuard private key must be mode 0600, 0640, or 0400: $key_file" ;; esac
+
+sysbox_url=${CYBERFIELD_SYSBOX_URL:-}
+[ -n "$sysbox_url" ] || fail 'CYBERFIELD_SYSBOX_URL is required in the environment file'
+sysbox_health_url=${CYBERFIELD_SYSBOX_HEALTH_URL:-$sysbox_url}
+sysbox_token=${CYBERFIELD_SYSBOX_TOKEN:-}
+agent_id=${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
+[ -n "$sysbox_token" ] || fail 'CYBERFIELD_SYSBOX_TOKEN is required in the environment file'
+
+CYBERFIELD_SYSBOX_URL="$sysbox_health_url" "$repo_root/deployments/compose/healthcheck-sysbox.sh" \
+  || fail "Sysbox API, Agent, or inventory is not ready from the host: $sysbox_health_url"
+
+docker compose --project-name "$project" --env-file "$env_file" --file "$compose_file" config >/dev/null \
+  || fail 'Compose configuration validation failed'
+printf 'cyberfield-up: starting project %s\n' "$project"
+docker compose --project-name "$project" --env-file "$env_file" --file "$compose_file" \
+  --profile control-plane --profile ingress up -d --build
+verify_project_ownership
+
+wait_healthy() {
+  service=$1
+  attempts=0
+  id=''
+  while [ "$attempts" -lt 60 ]; do
+    id=$(docker compose --project-name "$project" --env-file "$env_file" --file "$compose_file" ps -q "$service" 2>/dev/null || true)
+    if [ -n "$id" ]; then
+      state=$(docker inspect -f '{{.State.Status}}' "$id" 2>/dev/null || true)
+      health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id" 2>/dev/null || true)
+      if [ "$state" = running ] && [ "$health" = healthy ]; then return 0; fi
+      if [ "$state" = exited ] || [ "$state" = dead ]; then
+        docker compose --project-name "$project" --env-file "$env_file" --file "$compose_file" logs --tail 40 "$service" >&2 || true
+        fail "$service exited before becoming healthy"
+      fi
+    fi
+    attempts=$((attempts + 1)); sleep 2
+  done
+  docker compose --project-name "$project" --env-file "$env_file" --file "$compose_file" logs --tail 40 "$service" >&2 || true
+  fail "$service did not become healthy within 120 seconds"
+}
+
+wait_healthy postgres
+wait_healthy ingress-agent
+wait_healthy cyberfield-api
+wait_healthy cyberfield-worker
+printf 'cyberfield-up: all services are healthy\n'

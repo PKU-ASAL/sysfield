@@ -21,6 +21,11 @@ type ApplyRequest struct {
 	ClientAddress, SandboxCIDR          netip.Prefix
 	ExpiresAt                           string
 }
+type RevokeRequest struct {
+	LeaseID, ClientPublicKey   string
+	ClientAddress, SandboxCIDR netip.Prefix
+	PreserveSandboxCIDR        bool
+}
 type Operation struct {
 	ID           string
 	State        OperationState
@@ -31,7 +36,7 @@ type Operation struct {
 type Helper interface {
 	Apply(context.Context, ApplyRequest) (Operation, error)
 	Observe(context.Context, string) (Operation, error)
-	Revoke(context.Context, string, string) (Operation, error)
+	Revoke(context.Context, RevokeRequest) (Operation, error)
 }
 
 type FakeHelper struct{ Operations map[string]Operation }
@@ -52,14 +57,14 @@ func (f *FakeHelper) Observe(_ context.Context, id string) (Operation, error) {
 	}
 	return op, nil
 }
-func (f *FakeHelper) Revoke(_ context.Context, id, _ string) (Operation, error) {
-	op, ok := f.Operations[id]
+func (f *FakeHelper) Revoke(_ context.Context, req RevokeRequest) (Operation, error) {
+	op, ok := f.Operations[req.LeaseID]
 	if !ok {
 		return Operation{}, ErrHelperUnavailable
 	}
 	op.State = OperationApplied
 	op.PeerPresent = false
 	op.RulesPresent = false
-	f.Operations[id] = op
+	f.Operations[req.LeaseID] = op
 	return op, nil
 }

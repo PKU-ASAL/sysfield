@@ -240,9 +240,7 @@ func (p *Provider) resolveCreate(ctx context.Context, operation core.ProviderOpe
 	if err != nil {
 		var responseErr *responseError
 		if errors.As(err, &responseErr) && responseErr.Status == http.StatusNotFound {
-			h.Phase = "create"
-			operation.Handle, _ = newHandle(h)
-			return operation, nil
+			return operation, core.ErrProviderOperationNotFound
 		}
 		return operation, err
 	}

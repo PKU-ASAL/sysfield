@@ -189,6 +189,25 @@ func TestMutationTransportFailureIsAmbiguous(t *testing.T) {
 	require.True(t, op.Handle.Valid())
 }
 
+func TestObserveAmbiguousCreateReportsConfirmedAbsence(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodGet, r.Method)
+		require.Equal(t, "/v1/topologies/cf-box-g1/hcl", r.URL.Path)
+		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "create", Digest: "digest", Revision: "revision", AgentID: "host"})
+	require.NoError(t, err)
+	op := core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle}
+
+	got, err := provider.ObserveOperation(context.Background(), op)
+	require.ErrorIs(t, err, core.ErrProviderOperationNotFound)
+	require.Equal(t, op.ExternalID, got.ExternalID)
+	require.Equal(t, op.InstanceKey, got.InstanceKey)
+}
+
 func TestObserveAmbiguousApplyFindsOneScopedRun(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/v1/runs", r.URL.Path)
@@ -259,7 +278,7 @@ func TestCreateAmbiguityRecovery(t *testing.T) {
 		rev := testRevision(t, "same")
 		handle, _ := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "create", Digest: rev.Digest, Revision: rev.Digest[:12]})
 		op, err := provider.ObserveOperation(context.Background(), core.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: core.OperationPending, Handle: handle})
-		require.NoError(t, err)
+		require.ErrorIs(t, err, core.ErrProviderOperationNotFound)
 		require.Zero(t, posts)
 		var got providerHandle
 		require.NoError(t, json.Unmarshal(op.Handle.RawMessage(), &got))

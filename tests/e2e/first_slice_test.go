@@ -30,6 +30,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const testAdminToken = "e2e-admin-token"
+
 func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	dsn := os.Getenv("CYBERFIELD_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -44,7 +46,7 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	provider, err := sysbox.NewProvider(fake.URL, fake.Client(), "host-a")
 	require.NoError(t, err)
 	service := workflow.NewService(store, store)
-	handler := cfapi.NewServer(cfapi.Dependencies{Application: service, Sandboxes: store})
+	handler := cfapi.NewServer(cfapi.Dependencies{Application: service, Sandboxes: store, AdminToken: testAdminToken})
 
 	revisionID := publishFixture(t, handler)
 	sandboxIDs := prepare(t, handler, revisionID)
@@ -56,21 +58,28 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	stopCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	require.NoError(t, client.Stop(stopCtx))
+	expectedNetworks := make(map[string]struct{ cidr, web string }, len(sandboxIDs))
+	for _, sandboxID := range sandboxIDs {
+		lease, leaseErr := store.GetNetworkLease(ctx, sandboxID, 1)
+		require.NoError(t, leaseErr)
+		prefix := lease.Snapshot().SubnetCIDR
+		webAddress := prefix.Addr().As4()
+		webAddress[3] = 10
+		expectedNetworks[sandboxID] = struct{ cidr, web string }{cidr: prefix.String(), web: fmt.Sprintf("%d.%d.%d.%d/24", webAddress[0], webAddress[1], webAddress[2], webAddress[3])}
+	}
+	require.NotEqual(t, expectedNetworks[sandboxIDs[0]].cidr, expectedNetworks[sandboxIDs[1]].cidr)
 
 	fake.mu.Lock()
 	require.Len(t, fake.hcl, 2)
 	for name, hcl := range fake.hcl {
 		require.Contains(t, hcl, `substrate "docker"`)
-		require.Contains(t, hcl, `source       = "alpine:3.22"`)
+		require.Contains(t, hcl, `source       = "docker.1ms.run/library/python@sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93"`)
 		require.NotContains(t, hcl, "${CYBERFIELD_")
-		if strings.HasSuffix(name, "-001-g1") {
-			require.Contains(t, hcl, "10.200.1.0/24")
-			require.Contains(t, hcl, "10.200.1.10/24")
-		}
-		if strings.HasSuffix(name, "-002-g1") {
-			require.Contains(t, hcl, "10.200.2.0/24")
-			require.Contains(t, hcl, "10.200.2.10/24")
-		}
+		sandboxID := strings.TrimPrefix(strings.TrimSuffix(name, "-g1"), "cf-")
+		expected, ok := expectedNetworks[sandboxID]
+		require.True(t, ok, "unexpected Sysbox instance %s", name)
+		require.Contains(t, hcl, expected.cidr)
+		require.Contains(t, hcl, expected.web)
 	}
 	require.Len(t, fake.applies, 2)
 	for _, count := range fake.applies {
@@ -79,9 +88,11 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	fake.mu.Unlock()
 
 	// API reconstruction reads durable state and causes no external mutations.
-	restarted := cfapi.NewServer(cfapi.Dependencies{Application: workflow.NewService(store, store), Sandboxes: store})
+	restarted := cfapi.NewServer(cfapi.Dependencies{Application: workflow.NewService(store, store), Sandboxes: store, AdminToken: testAdminToken})
 	recorder := httptest.NewRecorder()
-	restarted.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/sandboxes", nil))
+	request := httptest.NewRequest(http.MethodGet, "/v1/sandboxes", nil)
+	request.Header.Set("Authorization", "Bearer "+testAdminToken)
+	restarted.ServeHTTP(recorder, request)
 	require.Equal(t, http.StatusOK, recorder.Code)
 	var listed struct {
 		Sandboxes []struct {
@@ -113,7 +124,7 @@ func TestProvisionRecoveryObservesPersistedRunWithoutRepeatingMutations(t *testi
 	fake := newFakeSysbox(t)
 	provider, err := sysbox.NewProvider(fake.URL, fake.Client(), "host-a")
 	require.NoError(t, err)
-	handler := cfapi.NewServer(cfapi.Dependencies{Application: workflow.NewService(store, store), Sandboxes: store})
+	handler := cfapi.NewServer(cfapi.Dependencies{Application: workflow.NewService(store, store), Sandboxes: store, AdminToken: testAdminToken})
 
 	revisionID := publishFixture(t, handler)
 	sandboxIDs := prepare(t, handler, revisionID)
@@ -182,6 +193,7 @@ func publishFixture(t *testing.T, handler http.Handler) string {
 	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/v1/scenarios/"+manifest.Name+"/revisions", strings.NewReader(string(body)))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+testAdminToken)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -195,6 +207,7 @@ func prepare(t *testing.T, handler http.Handler, revision string) []string {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/"+revision+"/prepare", strings.NewReader(`{"instances":2}`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+testAdminToken)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())

@@ -1,14 +1,31 @@
+x-control-plane-environment: &control-plane-environment
+  CYBERFIELD_DATABASE_URL: postgres://cyberfield:${CYBERFIELD_POSTGRES_PASSWORD:?set CYBERFIELD_POSTGRES_PASSWORD}@postgres:5432/cyberfield?sslmode=disable
+  CYBERFIELD_LISTEN_ADDRESS: 0.0.0.0:9880
+  CYBERFIELD_ARTIFACT_DIRECTORY: /var/lib/cyberfield/artifacts
+  CYBERFIELD_SECRET_DIRECTORY: /var/lib/cyberfield/secrets
+  CYBERFIELD_SECRET_MASTER_KEY: ${CYBERFIELD_SECRET_MASTER_KEY:?set CYBERFIELD_SECRET_MASTER_KEY}
+  CYBERFIELD_INGRESS_ENDPOINT: ${CYBERFIELD_INGRESS_ENDPOINT:?set the externally reachable WireGuard endpoint}
+  CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY: ${CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY:?set CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY}
+  CYBERFIELD_INGRESS_RUNNER_CLIENT_POOL: ${CYBERFIELD_INGRESS_RUNNER_CLIENT_POOL:-10.250.0.0/24}
+  CYBERFIELD_NETWORK_ADDRESS_SPACE: ${CYBERFIELD_NETWORK_ADDRESS_SPACE:-10.0.0.0/8}
+  CYBERFIELD_NETWORK_SUBNET_BITS: ${CYBERFIELD_NETWORK_SUBNET_BITS:-24}
+  CYBERFIELD_NETWORK_RESERVED_CIDRS: ${CYBERFIELD_NETWORK_RESERVED_CIDRS:-}
+
+x-deployment-labels: &deployment-labels
+  io.cyberfield.deployment: ${CYBERFIELD_DEPLOYMENT_ID:?set CYBERFIELD_DEPLOYMENT_ID}
+
 services:
   postgres:
     image: postgres:16
     labels:
+      <<: *deployment-labels
       io.cyberfield.single-host.owner: ${CYBERFIELD_SINGLE_HOST_OWNER:-manual}
     environment:
       POSTGRES_DB: cyberfield
       POSTGRES_USER: cyberfield
-      POSTGRES_PASSWORD: cyberfield
+      POSTGRES_PASSWORD: ${CYBERFIELD_POSTGRES_PASSWORD:?set CYBERFIELD_POSTGRES_PASSWORD}
     ports:
-      - "${CYBERFIELD_POSTGRES_HOST_ADDR:-0.0.0.0}:${CYBERFIELD_POSTGRES_HOST_PORT:-5432}:5432"
+      - "${CYBERFIELD_POSTGRES_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_POSTGRES_HOST_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cyberfield -d cyberfield"]
       interval: 2s
@@ -17,5 +34,124 @@ services:
     volumes:
       - cyberfield-postgres:/var/lib/postgresql/data
 
+  ingress-agent:
+    profiles: ["ingress", "control-plane"]
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile.ingress
+    labels: *deployment-labels
+    network_mode: host
+    user: "10002:10001"
+    cap_drop: ["ALL"]
+    cap_add: ["NET_ADMIN"]
+    environment:
+      XTABLES_LOCKFILE: /run/cyberfield/xtables.lock
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/cyberfield-ingress", "-health-check", "-socket", "/run/cyberfield/ingress.sock", "-health-timeout", "1s"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+      start_period: 5s
+    command:
+      - -socket
+      - /run/cyberfield/ingress.sock
+      - -socket-mode
+      - "0660"
+      - -socket-group
+      - cyberfield
+      - -interface
+      - ${CYBERFIELD_INGRESS_INTERFACE:-wg-cyberfield}
+      - -gateway-address
+      - ${CYBERFIELD_INGRESS_GATEWAY_ADDRESS:-10.250.0.1/24}
+      - -runner-client-pool
+      - ${CYBERFIELD_INGRESS_RUNNER_CLIENT_POOL:-10.250.0.0/24}
+      - -sandbox-address-space
+      - ${CYBERFIELD_NETWORK_ADDRESS_SPACE:-10.0.0.0/8}
+      - -sandbox-prefix-bits
+      - ${CYBERFIELD_NETWORK_SUBNET_BITS:-24}
+      - -reconcile-interval
+      - ${CYBERFIELD_INGRESS_RECONCILE_INTERVAL:-30s}
+      - -private-key-file
+      - /run/secrets/ingress.key
+      - -ownership-state-file
+      - /var/lib/cyberfield/ingress-ownership.json
+      - -listen-port
+      - ${CYBERFIELD_INGRESS_LISTEN_PORT:-51820}
+    volumes:
+      - cyberfield-ingress-runtime:/run/cyberfield
+      - cyberfield-ingress-state:/var/lib/cyberfield
+      - ${CYBERFIELD_INGRESS_PRIVATE_KEY_FILE:-../../data/runtime/ingress-gateway-private.key}:/run/secrets/ingress.key:ro
+
+  cyberfield-api:
+    profiles: ["control-plane"]
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile.control-plane
+    labels: *deployment-labels
+    command: ["api"]
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9880/v1/health', timeout=2).read()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    environment:
+      <<: *control-plane-environment
+      CYBERFIELD_ADMIN_TOKEN: ${CYBERFIELD_ADMIN_TOKEN:?set CYBERFIELD_ADMIN_TOKEN}
+    ports: ["${CYBERFIELD_API_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_API_PORT:-9880}:9880"]
+    volumes:
+      - cyberfield-artifacts:/var/lib/cyberfield/artifacts
+      - cyberfield-secrets:/var/lib/cyberfield/secrets
+
+  cyberfield-worker:
+    profiles: ["control-plane"]
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile.control-plane
+    labels: *deployment-labels
+    user: "10001:10001"
+    command: ["worker"]
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres: {condition: service_healthy}
+      ingress-agent: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/local/bin/cyberfield-sysbox-healthcheck && /usr/local/bin/cyberfield-worker-healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    environment:
+      <<: *control-plane-environment
+      CYBERFIELD_SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:9876}
+      CYBERFIELD_SYSBOX_AGENT_ID: ${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
+      CYBERFIELD_SYSBOX_TOKEN: ${CYBERFIELD_SYSBOX_TOKEN:?set CYBERFIELD_SYSBOX_TOKEN}
+      CYBERFIELD_SECRET_DIRECTORY: /var/lib/cyberfield/secrets
+      CYBERFIELD_SECRET_MASTER_KEY: ${CYBERFIELD_SECRET_MASTER_KEY:?set CYBERFIELD_SECRET_MASTER_KEY}
+      CYBERFIELD_ANSIBLE_PLAYBOOK: ansible-playbook
+      CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY: /opt/cyberfield/plugins/connection
+      CYBERFIELD_ANSIBLE_TEMP_DIRECTORY: /var/lib/cyberfield/ansible-runs
+      CYBERFIELD_INGRESS_HELPER_SOCKET: /run/cyberfield/ingress.sock
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - cyberfield-artifacts:/var/lib/cyberfield/artifacts
+      - cyberfield-secrets:/var/lib/cyberfield/secrets
+      - cyberfield-ansible-runs:/var/lib/cyberfield/ansible-runs
+      - cyberfield-ingress-runtime:/run/cyberfield:ro
+
 volumes:
   cyberfield-postgres:
+  cyberfield-artifacts:
+  cyberfield-secrets:
+  cyberfield-ansible-runs:
+  cyberfield-ingress-runtime:
+    name: ${CYBERFIELD_INGRESS_RUNTIME_VOLUME:-cyberfield-prod-ingress-runtime}
+  cyberfield-ingress-state:
+    name: ${CYBERFIELD_INGRESS_STATE_VOLUME:-cyberfield-prod-ingress-state}

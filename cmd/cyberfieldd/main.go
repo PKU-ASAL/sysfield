@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +17,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/ansible"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
 	cfapi "github.com/pku-asal/cyberfield/internal/api"
+	"github.com/pku-asal/cyberfield/internal/connection"
 	"github.com/pku-asal/cyberfield/internal/core"
 	"github.com/pku-asal/cyberfield/internal/infra/artifact"
 	"github.com/pku-asal/cyberfield/internal/infra/config"
@@ -22,6 +25,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/infra/postgres"
 	"github.com/pku-asal/cyberfield/internal/infra/secret"
 	"github.com/pku-asal/cyberfield/internal/ingress"
+	profilestore "github.com/pku-asal/cyberfield/internal/profile"
 	"github.com/pku-asal/cyberfield/internal/workflow"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -52,29 +56,41 @@ func run(parent context.Context, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	ingressClient := ingress.UnixClient{Path: cfg.IngressHelperSocket}
+	if runsWorkers(cfg.Mode) {
+		readinessCtx, cancel := context.WithTimeout(ctx, cfg.HTTPTimeout)
+		err = ensureIngressAgentReady(readinessCtx, ingressClient, cfg.IngressInterface, cfg.IngressGatewayPublicKey)
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
 	store, err := postgres.Open(ctx, cfg.DatabaseURL, postgres.WithNetworkConfig(postgres.NetworkConfig{
-		AddressSpace: cfg.NetworkAddressSpace,
-		SubnetBits:   cfg.NetworkSubnetBits,
-		Cooldown:     cfg.NetworkLeaseCooldown,
+		AddressSpace:  cfg.NetworkAddressSpace,
+		SubnetBits:    cfg.NetworkSubnetBits,
+		Cooldown:      cfg.NetworkLeaseCooldown,
+		ReservedCIDRs: cfg.NetworkReservedCIDRs,
 	}))
 	if err != nil {
 		return err
 	}
 	defer store.Close()
+	var profileStore core.AccessProfileStore
+	var profileCleanup *profilestore.Service
+	var secretStore *secret.LocalStore
+	if len(cfg.SecretMasterKey) == 32 {
+		secretStore, err = secret.NewLocalStore(cfg.SecretDirectory, cfg.SecretMasterKey)
+		if err != nil {
+			return fmt.Errorf("initialize secret store: %w", err)
+		}
+		profileCleanup = &profilestore.Service{Records: store, Secrets: secretStore}
+		profileStore = profileCleanup
+	}
 	artifacts := artifact.NewLocalStore(cfg.ArtifactDirectory)
 	app := workflow.NewServiceWithArtifacts(store, store, artifacts, workflow.WithNetworkPreflight(cfg.NetworkAddressSpace, cfg.NetworkReservedCIDRs))
-	var helper ingress.Helper = &ingress.LinuxHelper{Runner: ingress.OSCommandRunner{}, Interface: cfg.IngressInterface}
-	if cfg.IngressHelperSocket != "" {
-		helper = ingress.UnixClient{Path: cfg.IngressHelperSocket}
-	}
-	ingressService := &ingress.Service{Sandboxes: store, Networks: store, Leases: store, Intents: store, Helper: helper, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint}
-	if cfg.IngressEndpoint != "" && cfg.IngressGatewayPublicKey != "" && cfg.IngressHelperSocket == "" {
-		if helper, ok := ingressService.Helper.(*ingress.LinuxHelper); ok {
-			if err := helper.EnsureInterface(ctx); err != nil {
-				return fmt.Errorf("initialize ingress interface: %w", err)
-			}
-		}
-	}
+	var helper ingress.Helper = ingressClient
+	ingressService := &ingress.Service{Sandboxes: store, Networks: store, Leases: store, Requests: store, Intents: store, Helper: helper, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint, RunnerClientPool: cfg.IngressRunnerClientPool}
+	connectionService := &connection.Service{Store: store, Profiles: profileStore, Ingress: ingressService}
 	errCh := make(chan error, 3)
 	var client *river.Client[pgx.Tx]
 	if runsWorkers(cfg.Mode) {
@@ -83,9 +99,8 @@ func run(parent context.Context, args []string) error {
 			return err
 		}
 		provisioner := workflow.NewProvisioner(store, store, store, provider)
-		secretStore, err := secret.NewLocalStore(cfg.SecretDirectory, cfg.SecretMasterKey)
-		if err != nil {
-			return fmt.Errorf("initialize secret store: %w", err)
+		if secretStore == nil {
+			return fmt.Errorf("initialize secret store: unavailable")
 		}
 		ansibleExecutor, err := ansible.NewHostExecutor(ansible.Config{
 			Binary:         cfg.AnsiblePlaybook,
@@ -118,13 +133,17 @@ func run(parent context.Context, args []string) error {
 		river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
 		river.AddWorker(workers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
 		river.AddWorker(workers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
-		river.AddWorker(workers, &jobs.AccessApplyWorker{Handle: func(ctx context.Context, job core.AccessJob) error {
+		river.AddWorker(workers, (&jobs.AccessApplyWorker{Handle: func(ctx context.Context, job core.AccessJob) error {
 			return ingressService.ApplyLease(ctx, job.LeaseID)
-		}})
-		river.AddWorker(workers, &jobs.AccessRevokeWorker{Handle: func(ctx context.Context, job core.AccessJob) error {
+		}}).WithFinalizer(func(ctx context.Context, job core.AccessJob, _ error) error {
+			return finalizeAccessApplyFailure(ctx, ingressService, job)
+		}))
+		river.AddWorker(workers, (&jobs.AccessRevokeWorker{Handle: func(ctx context.Context, job core.AccessJob) error {
 			_, err := ingressService.Revoke(ctx, job.LeaseID)
 			return err
-		}})
+		}}).WithFinalizer(func(ctx context.Context, job core.AccessJob, _ error) error {
+			return finalizeAccessRevokeFailure(ctx, store, job)
+		}))
 		river.AddWorker(workers, jobs.NewDestroyWorker(destroyer.Handle).WithFinalizer(destroyer.FinalizeFailure))
 		client, err = river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.WorkerConcurrency}}, Workers: workers})
 		if err != nil {
@@ -135,11 +154,13 @@ func run(parent context.Context, args []string) error {
 			return err
 		}
 		go dispatchLoop(ctx, dispatcher, errCh)
-		go ingressReconcileLoop(ctx, ingressService, errCh)
+		go ingressReconcileLoop(ctx, ingressService)
+		go connectionReconcileLoop(ctx, connectionService)
+		go profileCleanupLoop(ctx, profileCleanup)
 	}
 	var server *http.Server
 	if cfg.Mode == "api" || cfg.Mode == "all" {
-		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: store}), ReadHeaderTimeout: 5 * time.Second}
+		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, Connections: connectionService, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
 			if serveErr := server.ListenAndServe(); !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- serveErr
@@ -168,23 +189,106 @@ func run(parent context.Context, args []string) error {
 	return runErr
 }
 
-func ingressReconcileLoop(ctx context.Context, service *ingress.Service, errCh chan<- error) {
+type ingressReconciler interface {
+	ReconcileActive(context.Context, int) (int, error)
+	ReconcileExpired(context.Context, int) (int, error)
+}
+
+func ingressReconcileLoop(ctx context.Context, service ingressReconciler) {
 	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		if _, err := service.ReconcileActive(ctx, 1000); err != nil && !errors.Is(err, context.Canceled) {
+			slog.Warn("reconcile active ingress leases failed; retrying next interval", "error", err)
+		}
+		if _, err := service.ReconcileExpired(ctx, 100); err != nil && !errors.Is(err, context.Canceled) {
+			slog.Warn("reconcile expired ingress leases failed; retrying next interval", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func connectionReconcileLoop(ctx context.Context, service *connection.Service) {
+	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if _, err := service.ReconcileExpired(ctx, 100); err != nil {
-				errCh <- fmt.Errorf("reconcile ingress leases: %w", err)
-				return
+			if _, err := service.Reconcile(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Warn("reconcile connections failed; retrying", "error", err)
 			}
 		}
 	}
 }
 
+type profileCleanupReconciler interface {
+	ReconcileAccessProfileCleanups(context.Context, int) (int, error)
+}
+
+func profileCleanupLoop(ctx context.Context, service profileCleanupReconciler) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		if _, err := service.ReconcileAccessProfileCleanups(ctx, 100); err != nil && !errors.Is(err, context.Canceled) {
+			slog.Warn("reconcile access profile cleanup failed; retrying next interval", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 func runsWorkers(mode string) bool { return mode == "worker" || mode == "all" }
+
+type ingressReadiness interface {
+	Readiness(context.Context) (ingress.AgentHealth, error)
+}
+
+func ensureIngressAgentReady(ctx context.Context, client ingressReadiness, expectedInterface, expectedPublicKey string) error {
+	health, err := client.Readiness(ctx)
+	if err != nil {
+		return fmt.Errorf("ingress agent readiness: %w", err)
+	}
+	if !health.Ready {
+		return fmt.Errorf("ingress agent is not ready")
+	}
+	if health.Interface != expectedInterface {
+		return fmt.Errorf("ingress agent interface does not match configured interface")
+	}
+	expected, expectedErr := base64.StdEncoding.Strict().DecodeString(expectedPublicKey)
+	actual, actualErr := base64.StdEncoding.Strict().DecodeString(health.PublicKey)
+	if expectedErr != nil || actualErr != nil || len(expected) != 32 || len(actual) != 32 || subtle.ConstantTimeCompare(expected, actual) != 1 {
+		return fmt.Errorf("ingress agent public key does not match configured gateway public key")
+	}
+	return nil
+}
+
+func finalizeAccessApplyFailure(ctx context.Context, service *ingress.Service, job core.AccessJob) error {
+	_, err := service.RevokeAsync(ctx, job.LeaseID)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+func finalizeAccessRevokeFailure(ctx context.Context, leases core.AccessLeaseRepository, job core.AccessJob) error {
+	lease, err := leases.GetAccessLease(ctx, job.LeaseID)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("access lease %s cleanup is still pending", lease.ID())
+}
 
 func dispatchLoop(ctx context.Context, dispatcher *jobs.Dispatcher, errCh chan<- error) {
 	ticker := time.NewTicker(250 * time.Millisecond)

@@ -145,6 +145,12 @@ func (p *Provisioner) handle(ctx context.Context, job core.ProvisionJob) error {
 
 	if operation.Status == core.OperationPending || operation.Status == core.OperationRunning {
 		observed, providerErr := p.provider.ObserveOperation(ctx, operation)
+		if errors.Is(providerErr, core.ErrProviderOperationNotFound) {
+			if err := p.clearPendingOperation(ctx, box); err != nil {
+				return err
+			}
+			return &RetryAfterError{After: p.retryAfter, Cause: providerErr}
+		}
 		if observed.ExternalID != "" && !sameOperation(operation, observed) {
 			if err := p.persistOperation(ctx, box, observed); err != nil {
 				return err
@@ -183,6 +189,23 @@ func (p *Provisioner) handle(ctx context.Context, job core.ProvisionJob) error {
 	if err := p.store.UpdateSandboxWithEventAndJobIntent(ctx, box, expected, core.EventSandboxInitializing, payload, intent); err != nil {
 		if errors.Is(err, core.ErrConflict) {
 			return p.convergedFinal(ctx, box.ID(), core.SandboxInitializing)
+		}
+		return err
+	}
+	return nil
+}
+
+func (p *Provisioner) clearPendingOperation(ctx context.Context, box core.Sandbox) error {
+	expected := box.Version()
+	if err := box.ClearPendingProviderOperationForRetry(); err != nil {
+		return err
+	}
+	if err := p.store.UpdateSandbox(ctx, box, expected); err != nil {
+		if errors.Is(err, core.ErrConflict) {
+			current, loadErr := p.store.GetSandbox(ctx, box.ID())
+			if loadErr == nil && current.ProviderOperation().ExternalID == "" {
+				return nil
+			}
 		}
 		return err
 	}

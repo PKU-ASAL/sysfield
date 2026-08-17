@@ -107,9 +107,11 @@ func TestInitializationRecoversThroughPostgresAndRiverWithoutPlaintextLeaks(t *t
 	require.Equal(t, core.GeneratedValueVerified, metadata[0].State)
 
 	assertNoKnownPlaintextInDatabase(t, ctx, pool, knownPlaintext)
+	const adminToken = "integration-admin-token"
 	request := httptest.NewRequest(http.MethodGet, "/v1/sandboxes/"+sandboxID, nil)
+	request.Header.Set("Authorization", "Bearer "+adminToken)
 	response := httptest.NewRecorder()
-	api.NewServer(api.Dependencies{Application: service, Sandboxes: store}).ServeHTTP(response, request)
+	api.NewServer(api.Dependencies{Application: service, Sandboxes: store, AdminToken: adminToken}).ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code)
 	require.NotContains(t, response.Body.String(), knownPlaintext)
 	require.NotContains(t, response.Body.String(), firstRef)

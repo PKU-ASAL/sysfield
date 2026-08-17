@@ -26,6 +26,11 @@ func validateNetworkConfig(config NetworkConfig) error {
 	if config.Cooldown <= 0 {
 		return fmt.Errorf("network lease cooldown must be positive")
 	}
+	for _, reserved := range config.ReservedCIDRs {
+		if !reserved.IsValid() || !reserved.Addr().Is4() || reserved != reserved.Masked() {
+			return fmt.Errorf("reserved network must be a masked IPv4 prefix")
+		}
+	}
 	return nil
 }
 
@@ -85,6 +90,16 @@ func firstFreeSubnet(config NetworkConfig, used map[netip.Prefix]struct{}) (neti
 		value := baseValue + index*step
 		addr := netip.AddrFrom4([4]byte{byte(value >> 24), byte(value >> 16), byte(value >> 8), byte(value)})
 		prefix := netip.PrefixFrom(addr, config.SubnetBits)
+		reserved := false
+		for _, carveOut := range config.ReservedCIDRs {
+			if prefix.Overlaps(carveOut) {
+				reserved = true
+				break
+			}
+		}
+		if reserved {
+			continue
+		}
 		if _, exists := used[prefix]; !exists {
 			return prefix, true
 		}

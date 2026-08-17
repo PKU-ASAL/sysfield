@@ -22,6 +22,13 @@ resource "sysbox_network" "mgmt" { cidr = "172.30.0.0/24" }`), pool, nil)
 		_, err := ValidateTopologyNetworks([]byte(`resource "sysbox_network" "x" { cidr = "10.2.0.0/16" }`), pool, nil)
 		require.Error(t, err)
 	})
+	t.Run("reserved carve-out inside pool", func(t *testing.T) {
+		r, err := ValidateTopologyNetworks([]byte(`resource "sysbox_network" "campus" { cidr = "${CYBERFIELD_INSTANCE_CIDR}" }`), pool, []netip.Prefix{
+			netip.MustParsePrefix("10.250.0.0/24"),
+		})
+		require.NoError(t, err)
+		require.True(t, r.Dynamic)
+	})
 	t.Run("unsupported expression", func(t *testing.T) {
 		_, err := ValidateTopologyNetworks([]byte(`variable "x" { default = "172.1.0.0/24" }
 resource "sysbox_network" "x" { cidr = var.x }`), pool, nil)

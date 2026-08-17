@@ -1,0 +1,36 @@
+[Unit]
+Description=CyberField privileged ingress agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cyberfield-ingress
+Group=cyberfield
+RuntimeDirectory=cyberfield
+RuntimeDirectoryMode=0750
+UMask=0007
+Environment=XTABLES_LOCKFILE=/run/cyberfield/xtables.lock
+ExecStart=/usr/local/bin/cyberfield-ingress \
+  -socket /run/cyberfield/ingress.sock \
+  -socket-mode 0660 \
+  -interface wg-cyberfield \
+  -gateway-address 10.250.0.1/24 \
+  -runner-client-pool 10.250.0.0/24 \
+  -sandbox-address-space 10.0.0.0/8 \
+  -sandbox-prefix-bits 24 \
+  -reconcile-interval 30s \
+  -private-key-file /etc/cyberfield/ingress.key \
+  -listen-port 51820
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/cyberfield
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

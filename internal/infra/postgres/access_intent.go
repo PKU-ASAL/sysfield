@@ -16,7 +16,8 @@ func (s *Store) PutAccessRevokeIntent(ctx context.Context, leaseID string) error
 		return core.ErrConflict
 	}
 	p, _ := json.Marshal(core.AccessJob{LeaseID: leaseID})
-	_, err := s.pool.Exec(ctx, `INSERT INTO job_intents(job_key,job_type,payload,created_at) VALUES($1,'access_revoke',$2,now()) ON CONFLICT (job_key) DO NOTHING`, `access_revoke:`+leaseID, p)
+	_, err := s.pool.Exec(ctx, `INSERT INTO job_intents(job_key,job_type,payload,created_at) VALUES($1,'access_revoke',$2,now())
+		ON CONFLICT (job_key) DO UPDATE SET payload=EXCLUDED.payload,created_at=EXCLUDED.created_at,claimed_until=NULL,claim_token=NULL,dispatched_at=NULL,failed_at=NULL,error=NULL`, `access_revoke:`+leaseID, p)
 	return err
 }
 

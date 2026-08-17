@@ -100,6 +100,24 @@ func TestProvisionerPersistsAmbiguousOperationBeforeObserving(t *testing.T) {
 	require.Equal(t, 1, provider.observeCalls)
 }
 
+func TestProvisionerRetriesCreateAfterProviderConfirmsAmbiguousOperationAbsent(t *testing.T) {
+	store, _, box := provisionFixture(t)
+	provider := &scriptedProvider{provisionErr: core.ErrAmbiguousOperation, observeErr: core.ErrProviderOperationNotFound}
+	handler := NewProvisioner(store, store, store, provider)
+	job := core.ProvisionJob{SandboxID: box.ID(), Generation: 1}
+
+	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
+	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
+	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
+	persisted, err := store.GetSandbox(context.Background(), box.ID())
+	require.NoError(t, err)
+	require.Empty(t, persisted.ProviderOperation().ExternalID)
+
+	provider.provisionErr = nil
+	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
+	require.Equal(t, 2, provider.provisionCalls)
+}
+
 func TestProvisionerQuarantinesAmbiguousResultWithoutStableOperation(t *testing.T) {
 	store, _, box := provisionFixture(t)
 	provider := &scriptedProvider{provisionErr: core.ErrAmbiguousOperation, returnNoOperation: true}

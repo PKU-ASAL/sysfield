@@ -86,7 +86,8 @@ docker compose -p "$compose_project" -f "$compose_file" exec -T postgres sh -c "
 
 sysbox_port=$("$check" port "${CYBERFIELD_SINGLE_HOST_SYSBOX_PORT:-9876}" 9976)
 cyberfield_port=$("$check" port "${CYBERFIELD_SINGLE_HOST_CYBERFIELD_PORT:-9880}" 9980)
-sysbox_url=http://127.0.0.1:$sysbox_port
+sysbox_listen_address=${CYBERFIELD_SINGLE_HOST_SYSBOX_LISTEN_ADDRESS:-127.0.0.1}
+sysbox_url=${CYBERFIELD_SINGLE_HOST_SYSBOX_URL:-http://$sysbox_listen_address:$sysbox_port}
 cyberfield_url=http://127.0.0.1:$cyberfield_port
 sysbox_token=$(openssl rand -hex 24)
 master_key=$(openssl rand -base64 32)
@@ -99,7 +100,7 @@ sysbox_database_url=${CYBERFIELD_SINGLE_HOST_SYSBOX_DATABASE_URL:-postgres://cyb
 cat >"$runtime_root/sysbox.yaml" <<EOF
 version: 1
 api:
-  listen: "127.0.0.1:$sysbox_port"
+  listen: "$sysbox_listen_address:$sysbox_port"
   token: "$sysbox_token"
 agent:
   lease:

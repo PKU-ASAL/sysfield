@@ -165,6 +165,26 @@ func TestMarkProviderRunValidatesIdentityAndMonotonicStatus(t *testing.T) {
 	require.Error(t, box.MarkProviderRun(providerOperation(t, "run-1", OperationFailed)))
 }
 
+func TestClearPendingProviderOperationForRetry(t *testing.T) {
+	box := newTestSandbox(t)
+	require.NoError(t, box.MarkProvisioning())
+	require.NoError(t, box.MarkProviderRun(providerOperation(t, "run-1", OperationPending)))
+
+	require.NoError(t, box.ClearPendingProviderOperationForRetry())
+	require.Empty(t, box.ProviderOperation().ExternalID)
+	require.Empty(t, box.ProviderInstanceKey())
+	require.False(t, box.ProviderHandle().Valid())
+	require.Equal(t, SandboxProvisioning, box.State())
+}
+
+func TestClearPendingProviderOperationRejectsUnsafeStates(t *testing.T) {
+	box := newTestSandbox(t)
+	require.ErrorIs(t, box.ClearPendingProviderOperationForRetry(), ErrInvalidTransition)
+	require.NoError(t, box.MarkProvisioning())
+	require.NoError(t, box.MarkProviderRun(providerOperation(t, "run-1", OperationRunning)))
+	require.ErrorIs(t, box.ClearPendingProviderOperationForRetry(), ErrInvalidProviderOperation)
+}
+
 func TestProviderInstanceKeyIsOpaqueAndCannotChange(t *testing.T) {
 	box := newTestSandbox(t)
 	require.NoError(t, box.MarkProvisioning())

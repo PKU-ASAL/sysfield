@@ -26,9 +26,6 @@ func ValidateTopologyNetworks(raw []byte, pool netip.Prefix, reserved []netip.Pr
 		if !prefix.IsValid() || !prefix.Addr().Is4() || prefix != prefix.Masked() {
 			return TopologyNetworkReport{}, fmt.Errorf("invalid reserved platform network %s", prefix)
 		}
-		if prefix.Overlaps(pool) {
-			return TopologyNetworkReport{}, fmt.Errorf("reserved platform network %s overlaps CyberField address pool %s", prefix, pool)
-		}
 	}
 	file, diags := hclsyntax.ParseConfig(raw, "topology.hcl", hcl.Pos{Line: 1, Column: 1})
 	if diags.HasErrors() {

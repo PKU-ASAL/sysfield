@@ -13,6 +13,7 @@ import (
 
 func TestLoadDefaults(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
 	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
@@ -26,10 +27,49 @@ func TestLoadDefaults(t *testing.T) {
 	require.Equal(t, netip.MustParsePrefix("10.0.0.0/8"), cfg.NetworkAddressSpace)
 	require.Equal(t, 24, cfg.NetworkSubnetBits)
 	require.Equal(t, 10*time.Minute, cfg.NetworkLeaseCooldown)
+	require.Equal(t, netip.MustParsePrefix("10.250.0.0/24"), cfg.IngressRunnerClientPool)
+	require.Contains(t, cfg.NetworkReservedCIDRs, cfg.IngressRunnerClientPool)
+}
+
+func TestLoadAddsRunnerClientPoolToReservedNetworksOnce(t *testing.T) {
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
+	t.Setenv("CYBERFIELD_MODE", "api")
+	t.Setenv("CYBERFIELD_INGRESS_RUNNER_CLIENT_POOL", "10.23.250.0/24")
+	t.Setenv("CYBERFIELD_NETWORK_ADDRESS_SPACE", "10.23.0.0/16")
+	t.Setenv("CYBERFIELD_NETWORK_RESERVED_CIDRS", "10.23.250.0/24,192.0.2.0/24")
+
+	cfg, err := Load("api")
+	require.NoError(t, err)
+	require.Equal(t, netip.MustParsePrefix("10.23.250.0/24"), cfg.IngressRunnerClientPool)
+	require.Equal(t, []netip.Prefix{
+		netip.MustParsePrefix("10.23.250.0/24"),
+		netip.MustParsePrefix("192.0.2.0/24"),
+	}, cfg.NetworkReservedCIDRs)
+}
+
+func TestLoadRejectsInvalidRunnerClientPool(t *testing.T) {
+	for name, value := range map[string]string{
+		"malformed":  "not-a-prefix",
+		"IPv6":       "fd00::/64",
+		"unmasked":   "10.250.0.1/24",
+		"no clients": "10.250.0.0/31",
+		"too broad":  "10.0.0.0/15",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+			t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
+			t.Setenv("CYBERFIELD_MODE", "api")
+			t.Setenv("CYBERFIELD_INGRESS_RUNNER_CLIENT_POOL", value)
+			_, err := Load("api")
+			require.ErrorContains(t, err, "CYBERFIELD_INGRESS_RUNNER_CLIENT_POOL")
+		})
+	}
 }
 
 func TestLoadNetworkConfiguration(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_MODE", "api")
 	t.Setenv("CYBERFIELD_NETWORK_ADDRESS_SPACE", "10.23.0.0/16")
 	t.Setenv("CYBERFIELD_NETWORK_SUBNET_BITS", "24")
@@ -53,6 +93,7 @@ func TestLoadRejectsInvalidNetworkConfiguration(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
 			t.Setenv("CYBERFIELD_MODE", "api")
+			t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 			t.Setenv(test.key, test.value)
 			_, err := Load("api")
 			require.Error(t, err)
@@ -64,8 +105,91 @@ func TestAPIModeDoesNotRequireSysbox(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "")
 	t.Setenv("CYBERFIELD_MODE", "api")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	_, err := Load("api")
 	require.NoError(t, err)
+}
+
+func TestAPIModeRequiresAdminToken(t *testing.T) {
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "")
+
+	_, err := Load("api")
+	require.ErrorContains(t, err, "CYBERFIELD_ADMIN_TOKEN")
+}
+
+func TestIngressProductConfigurationRequiresAdminAndEncryptedProfiles(t *testing.T) {
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_INGRESS_ENDPOINT", "gateway.example:51820")
+	t.Setenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY", validGatewayPublicKey())
+	t.Setenv("CYBERFIELD_INGRESS_HELPER_SOCKET", "/run/cyberfield/ingress.sock")
+	_, err := Load("api")
+	require.ErrorContains(t, err, "CYBERFIELD_ADMIN_TOKEN")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
+	_, err = Load("api")
+	require.ErrorContains(t, err, "CYBERFIELD_SECRET_DIRECTORY")
+	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
+	_, err = Load("api")
+	require.NoError(t, err)
+}
+
+func TestAPIIngressProductDoesNotRequireAgentSocket(t *testing.T) {
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_INGRESS_ENDPOINT", "gateway.example:51820")
+	t.Setenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY", validGatewayPublicKey())
+	t.Setenv("CYBERFIELD_INGRESS_HELPER_SOCKET", "")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
+	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
+
+	cfg, err := Load("api")
+	require.NoError(t, err)
+	require.Empty(t, cfg.IngressHelperSocket)
+}
+
+func TestWorkerIngressRequiresAgentSocket(t *testing.T) {
+	setWorkerEnvironment(t)
+	t.Setenv("CYBERFIELD_INGRESS_ENDPOINT", "gateway.example:51820")
+	t.Setenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY", validGatewayPublicKey())
+	t.Setenv("CYBERFIELD_INGRESS_HELPER_SOCKET", "")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
+
+	_, err := Load("worker")
+	require.ErrorContains(t, err, "CYBERFIELD_INGRESS_HELPER_SOCKET")
+}
+
+func TestLoadRejectsInvalidIngressEndpoint(t *testing.T) {
+	for name, endpoint := range map[string]string{
+		"missing port": "gateway.example",
+		"missing host": ":51820",
+		"zero port":    "gateway.example:0",
+		"large port":   "gateway.example:65536",
+		"url":          "https://gateway.example:51820",
+	} {
+		t.Run(name, func(t *testing.T) {
+			setIngressAPIEnvironment(t)
+			t.Setenv("CYBERFIELD_INGRESS_ENDPOINT", endpoint)
+			_, err := Load("api")
+			require.ErrorContains(t, err, "CYBERFIELD_INGRESS_ENDPOINT")
+		})
+	}
+}
+
+func TestLoadRejectsInvalidIngressGatewayPublicKey(t *testing.T) {
+	for name, publicKey := range map[string]string{
+		"malformed": "not-base64",
+		"31 bytes":  base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 31)),
+		"33 bytes":  base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 33)),
+		"unpadded":  base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			setIngressAPIEnvironment(t)
+			t.Setenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY", publicKey)
+			_, err := Load("api")
+			require.ErrorContains(t, err, "CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY")
+		})
+	}
 }
 
 func TestLoadValidatesRequiredAndUnsafeValues(t *testing.T) {
@@ -77,6 +201,7 @@ func TestLoadValidatesRequiredAndUnsafeValues(t *testing.T) {
 	require.ErrorContains(t, err, "CYBERFIELD_DATABASE_URL")
 
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "file:///tmp/sysbox")
 	_, err = Load("")
 	require.ErrorContains(t, err, "HTTP")
@@ -89,6 +214,7 @@ func TestLoadValidatesRequiredAndUnsafeValues(t *testing.T) {
 
 func TestModeOverridePrecedesModeSpecificValidation(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "")
 	t.Setenv("CYBERFIELD_MODE", "all")
 	cfg, err := Load("api")
@@ -102,6 +228,7 @@ func TestModeOverridePrecedesModeSpecificValidation(t *testing.T) {
 
 func TestWorkerRequiresSecretConfigurationButAPIDoesNot(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", "")
 	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", "")
@@ -163,6 +290,7 @@ func TestWorkerRejectsUnsafeOrUnboundedAnsibleConfiguration(t *testing.T) {
 
 func TestAPIModeDoesNotRequireAnsibleRuntimeConfiguration(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", "")
 	t.Setenv("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", "")
 	_, err := Load("api")
@@ -171,6 +299,7 @@ func TestAPIModeDoesNotRequireAnsibleRuntimeConfiguration(t *testing.T) {
 
 func TestWorkerRequiresSysboxTokenButAPIDoesNot(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://db")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_ARTIFACT_DIRECTORY", t.TempDir())
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox.test")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
@@ -194,4 +323,18 @@ func setWorkerEnvironment(t *testing.T) {
 	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	t.Setenv("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", t.TempDir())
 	t.Setenv("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", t.TempDir())
+}
+
+func setIngressAPIEnvironment(t *testing.T) {
+	t.Helper()
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
+	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
+	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	t.Setenv("CYBERFIELD_INGRESS_ENDPOINT", "gateway.example:51820")
+	t.Setenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY", validGatewayPublicKey())
+}
+
+func validGatewayPublicKey() string {
+	return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))
 }
