@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/core"
-	"github.com/pku-asal/cyberfield/internal/ingress"
+	"github.com/pku-asal/cyberfield/internal/access"
+	ingressclient "github.com/pku-asal/cyberfield/internal/adapters/ingress/client"
 	"github.com/stretchr/testify/require"
 )
 
@@ -100,19 +100,19 @@ func TestProfileCleanupLoopReconcilesImmediatelyAndStopsWithContext(t *testing.T
 }
 
 type ingressReadinessStub struct {
-	health ingress.AgentHealth
+	health ingressclient.Health
 	err    error
 	calls  int
 }
 
-func (s *ingressReadinessStub) Readiness(context.Context) (ingress.AgentHealth, error) {
+func (s *ingressReadinessStub) Readiness(context.Context) (ingressclient.Health, error) {
 	s.calls++
 	return s.health, s.err
 }
 
 func TestEnsureIngressAgentReadyAcceptsMatchingIdentityAcrossNAT(t *testing.T) {
 	publicKey := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))
-	client := &ingressReadinessStub{health: ingress.AgentHealth{
+	client := &ingressReadinessStub{health: ingressclient.Health{
 		Ready: true, Interface: "wg-cyberfield", PublicKey: publicKey, ListenPort: 42084,
 	}}
 
@@ -126,9 +126,9 @@ func TestEnsureIngressAgentReadyRejectsUnavailableOrWrongIdentity(t *testing.T) 
 	otherKey := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{4}, 32))
 	for name, client := range map[string]*ingressReadinessStub{
 		"readiness error": {err: errors.New("socket unavailable")},
-		"not ready":       {health: ingress.AgentHealth{Ready: false, Interface: "wg-cyberfield", PublicKey: expectedKey}},
-		"interface":       {health: ingress.AgentHealth{Ready: true, Interface: "wg-other", PublicKey: expectedKey}},
-		"public key":      {health: ingress.AgentHealth{Ready: true, Interface: "wg-cyberfield", PublicKey: otherKey}},
+		"not ready":       {health: ingressclient.Health{Ready: false, Interface: "wg-cyberfield", PublicKey: expectedKey}},
+		"interface":       {health: ingressclient.Health{Ready: true, Interface: "wg-other", PublicKey: expectedKey}},
+		"public key":      {health: ingressclient.Health{Ready: true, Interface: "wg-cyberfield", PublicKey: otherKey}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := ensureIngressAgentReady(context.Background(), client, "wg-cyberfield", expectedKey)
@@ -139,29 +139,31 @@ func TestEnsureIngressAgentReadyRejectsUnavailableOrWrongIdentity(t *testing.T) 
 }
 
 type accessFailureStoreStub struct {
-	lease          core.AccessLease
+	lease          access.AccessLease
 	expected       int64
 	revokeRequests int
 }
 
-func (*accessFailureStoreStub) CreateAccessLease(context.Context, core.AccessLease) error { return nil }
-func (s *accessFailureStoreStub) GetAccessLease(context.Context, string) (core.AccessLease, error) {
+func (*accessFailureStoreStub) CreateAccessLease(context.Context, access.AccessLease) error {
+	return nil
+}
+func (s *accessFailureStoreStub) GetAccessLease(context.Context, string) (access.AccessLease, error) {
 	return s.lease, nil
 }
-func (s *accessFailureStoreStub) UpdateAccessLease(_ context.Context, lease core.AccessLease, expected int64) error {
+func (s *accessFailureStoreStub) UpdateAccessLease(_ context.Context, lease access.AccessLease, expected int64) error {
 	s.lease, s.expected = lease, expected
 	return nil
 }
-func (*accessFailureStoreStub) ListAccessLeasesForSandbox(context.Context, string, int64) ([]core.AccessLease, error) {
+func (*accessFailureStoreStub) ListAccessLeasesForSandbox(context.Context, string, int64) ([]access.AccessLease, error) {
 	return nil, nil
 }
-func (*accessFailureStoreStub) ListExpiredAccessLeases(context.Context, time.Time, time.Time, string, int) ([]core.AccessLease, error) {
+func (*accessFailureStoreStub) ListExpiredAccessLeases(context.Context, time.Time, time.Time, string, int) ([]access.AccessLease, error) {
 	return nil, nil
 }
 
-func (s *accessFailureStoreStub) RequestAccessLeaseRevoke(context.Context, string) (core.AccessLease, error) {
+func (s *accessFailureStoreStub) RequestAccessLeaseRevoke(context.Context, string) (access.AccessLease, error) {
 	s.revokeRequests++
-	if s.lease.State() != core.AccessRevoking && s.lease.State() != core.AccessRevoked {
+	if s.lease.State() != access.AccessRevoking && s.lease.State() != access.AccessRevoked {
 		if err := s.lease.BeginRevoke(); err != nil {
 			return s.lease, err
 		}
@@ -170,41 +172,41 @@ func (s *accessFailureStoreStub) RequestAccessLeaseRevoke(context.Context, strin
 }
 
 func TestFinalizeAccessApplyFailureDurablyRequestsCleanup(t *testing.T) {
-	lease, err := core.NewAccessLease("lease-apply", "sandbox-a", "public", "fingerprint", 1, netip.MustParseAddr("10.250.0.2"), netip.MustParsePrefix("10.1.0.0/24"), time.Now().UTC().Add(time.Hour))
+	lease, err := access.NewAccessLease("lease-apply", "sandbox-a", "public", "fingerprint", 1, netip.MustParseAddr("10.250.0.2"), netip.MustParsePrefix("10.1.0.0/24"), time.Now().UTC().Add(time.Hour))
 	require.NoError(t, err)
 	require.NoError(t, lease.BeginConfigure())
 	store := &accessFailureStoreStub{lease: lease}
-	service := &ingress.Service{Leases: store}
+	service := &access.Service{Leases: store}
 
-	require.NoError(t, finalizeAccessApplyFailure(context.Background(), service, core.AccessJob{LeaseID: lease.ID()}))
+	require.NoError(t, finalizeAccessApplyFailure(context.Background(), service, access.AccessJob{LeaseID: lease.ID()}))
 	require.Equal(t, 1, store.revokeRequests)
-	require.Equal(t, core.AccessRevoking, store.lease.State())
+	require.Equal(t, access.AccessRevoking, store.lease.State())
 	require.Zero(t, store.expected, "apply cleanup must use the atomic revoke state-and-intent store")
 }
 
 func TestFinalizeAccessRevokeFailureKeepsLeaseRevokingForDurableRetry(t *testing.T) {
-	lease, err := core.NewAccessLease("lease-a", "sandbox-a", "public", "fingerprint", 1, netip.MustParseAddr("10.250.0.2"), netip.MustParsePrefix("10.1.0.0/24"), time.Now().UTC().Add(time.Hour))
+	lease, err := access.NewAccessLease("lease-a", "sandbox-a", "public", "fingerprint", 1, netip.MustParseAddr("10.250.0.2"), netip.MustParsePrefix("10.1.0.0/24"), time.Now().UTC().Add(time.Hour))
 	require.NoError(t, err)
 	require.NoError(t, lease.BeginConfigure())
 	require.NoError(t, lease.BeginRevoke())
 	store := &accessFailureStoreStub{lease: lease}
 
-	require.Error(t, finalizeAccessRevokeFailure(context.Background(), store, core.AccessJob{LeaseID: lease.ID()}))
-	require.Equal(t, core.AccessRevoking, store.lease.State())
+	require.Error(t, finalizeAccessRevokeFailure(context.Background(), store, access.AccessJob{LeaseID: lease.ID()}))
+	require.Equal(t, access.AccessRevoking, store.lease.State())
 	require.Zero(t, store.expected, "a failed helper cleanup must not become a terminal lease state")
 }
 
 func TestFinalizeAccessRevokeFailureRetriesEvenAfterLeaseIsRevoked(t *testing.T) {
-	lease, err := core.NewAccessLease("lease-a", "sandbox-a", "public", "fingerprint", 1, netip.MustParseAddr("10.250.0.2"), netip.MustParsePrefix("10.1.0.0/24"), time.Now().UTC().Add(time.Hour))
+	lease, err := access.NewAccessLease("lease-a", "sandbox-a", "public", "fingerprint", 1, netip.MustParseAddr("10.250.0.2"), netip.MustParsePrefix("10.1.0.0/24"), time.Now().UTC().Add(time.Hour))
 	require.NoError(t, err)
 	require.NoError(t, lease.BeginConfigure())
 	require.NoError(t, lease.BeginRevoke())
 	require.NoError(t, lease.Revoke())
 	store := &accessFailureStoreStub{lease: lease, expected: -1}
 
-	require.Error(t, finalizeAccessRevokeFailure(context.Background(), store, core.AccessJob{LeaseID: lease.ID()}))
+	require.Error(t, finalizeAccessRevokeFailure(context.Background(), store, access.AccessJob{LeaseID: lease.ID()}))
 	require.EqualValues(t, -1, store.expected)
 }
 
-var _ core.AccessLeaseRepository = (*accessFailureStoreStub)(nil)
-var _ core.AccessLeaseRevokeStore = (*accessFailureStoreStub)(nil)
+var _ access.AccessLeaseRepository = (*accessFailureStoreStub)(nil)
+var _ access.AccessLeaseRevokeStore = (*accessFailureStoreStub)(nil)

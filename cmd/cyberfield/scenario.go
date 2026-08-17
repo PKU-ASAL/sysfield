@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/pku-asal/cyberfield/internal/infra/artifact"
+	"github.com/pku-asal/cyberfield/internal/catalog"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -44,7 +44,7 @@ func scenarioCommand(client *apiClient, out io.Writer) *cobra.Command {
 		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 			return "", nil, fmt.Errorf("scenario source must stay within its directory")
 		}
-		bundle, _, err := artifact.BuildBundle(root)
+		bundle, _, err := catalog.BuildBundle(root)
 		if err != nil {
 			return "", nil, err
 		}

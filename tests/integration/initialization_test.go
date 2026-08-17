@@ -17,14 +17,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/api"
-	"github.com/pku-asal/cyberfield/internal/core"
-	"github.com/pku-asal/cyberfield/internal/infra/artifact"
-	"github.com/pku-asal/cyberfield/internal/infra/jobs"
-	"github.com/pku-asal/cyberfield/internal/infra/postgres"
-	"github.com/pku-asal/cyberfield/internal/infra/secret"
-	"github.com/pku-asal/cyberfield/internal/testdb"
-	"github.com/pku-asal/cyberfield/internal/workflow"
+	"github.com/pku-asal/cyberfield/internal/adapters/artifact"
+	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
+	riveradapter "github.com/pku-asal/cyberfield/internal/adapters/river"
+	"github.com/pku-asal/cyberfield/internal/adapters/secret"
+	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
+	"github.com/pku-asal/cyberfield/internal/transport/httpapi"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
@@ -54,7 +55,7 @@ func TestInitializationRecoversThroughPostgresAndRiverWithoutPlaintextLeaks(t *t
 
 	artifactStore := artifact.NewLocalStore(t.TempDir())
 	raw := initializationBundle(t)
-	service := workflow.NewServiceWithArtifacts(store, store, artifactStore)
+	service := catalog.NewServiceWithArtifacts(store, sandbox.NewService(store, store), artifactStore, catalog.WithInitializationValidator(initialization.BundleValidator{}))
 	revision, err := service.PublishRawScenarioBundle(ctx, "recovery-campus", raw)
 	require.NoError(t, err)
 	sandboxIDs, err := service.PrepareScenario(ctx, revision.ID, 1)
@@ -65,10 +66,10 @@ func TestInitializationRecoversThroughPostgresAndRiverWithoutPlaintextLeaks(t *t
 	require.NoError(t, err)
 	ansible := newFailOnceAnsible()
 	provider := &initializationProvider{topology: sandboxID}
-	values := workflow.NewGeneratedValueService(store, secretStore)
-	initializer := workflow.NewInitializer(store, store, artifactStore, values, ansible, "http://sysbox.test", 3)
-	verifier := workflow.NewInitializationVerifier(store, store, artifactStore, workflow.NewValueVerifier(&capturedDigestGuest{ansible: ansible}), "http://sysbox.test", 3)
-	provisioner := workflow.NewProvisioner(store, store, store, provider).WithRetryAfter(10 * time.Millisecond)
+	values := initialization.NewGeneratedValueService(store, secretStore)
+	initializer := initialization.NewInitializer(store, store, artifactStore, values, ansible, "http://sysbox.test", 3)
+	verifier := initialization.NewInitializationVerifier(store, store, artifactStore, initialization.NewValueVerifier(&capturedDigestGuest{ansible: ansible}), "http://sysbox.test", 3)
+	provisioner := sandbox.NewProvisioner(store, store, store, provider).WithRetryAfter(10 * time.Millisecond)
 	retainedLogs := &lockedBuffer{}
 
 	first := newInitializationRiverClient(t, driver, provisioner, initializer, verifier, retainedLogs)
@@ -79,13 +80,13 @@ func TestInitializationRecoversThroughPostgresAndRiverWithoutPlaintextLeaks(t *t
 	require.NoError(t, firstRuntime.Stop(ctx))
 	box, err := store.GetSandbox(ctx, sandboxID)
 	require.NoError(t, err)
-	require.Equal(t, core.SandboxInitializing, box.State())
+	require.Equal(t, sandbox.SandboxInitializing, box.State())
 
 	restarted := newInitializationRiverClient(t, riverpgxv5.New(pool), provisioner, initializer, verifier, retainedLogs)
 	restartedRuntime := startInitializationRuntime(t, ctx, store, restarted)
 	require.Eventually(t, func() bool {
 		current, getErr := store.GetSandbox(ctx, sandboxID)
-		return getErr == nil && current.State() == core.SandboxReady
+		return getErr == nil && current.State() == sandbox.SandboxReady
 	}, 10*time.Second, 20*time.Millisecond)
 	require.NoError(t, restartedRuntime.Stop(ctx))
 
@@ -97,21 +98,21 @@ func TestInitializationRecoversThroughPostgresAndRiverWithoutPlaintextLeaks(t *t
 	knownPlaintext := ansible.plaintexts()[0]
 	require.NotEmpty(t, knownPlaintext)
 
-	initialization, err := store.GetInitialization(ctx, sandboxID, 1)
+	initializationRecord, err := store.GetInitialization(ctx, sandboxID, 1)
 	require.NoError(t, err)
-	require.Equal(t, core.InitializationVerified, initialization.State)
-	require.Equal(t, 2, initialization.Attempt)
+	require.Equal(t, initialization.InitializationVerified, initializationRecord.State)
+	require.Equal(t, 2, initializationRecord.Attempt)
 	metadata, err := store.ListGeneratedValueMetadata(ctx, sandboxID, 1)
 	require.NoError(t, err)
 	require.Len(t, metadata, 1)
-	require.Equal(t, core.GeneratedValueVerified, metadata[0].State)
+	require.Equal(t, initialization.GeneratedValueVerified, metadata[0].State)
 
 	assertNoKnownPlaintextInDatabase(t, ctx, pool, knownPlaintext)
 	const adminToken = "integration-admin-token"
 	request := httptest.NewRequest(http.MethodGet, "/v1/sandboxes/"+sandboxID, nil)
 	request.Header.Set("Authorization", "Bearer "+adminToken)
 	response := httptest.NewRecorder()
-	api.NewServer(api.Dependencies{Application: service, Sandboxes: store, AdminToken: adminToken}).ServeHTTP(response, request)
+	httpapi.NewServer(httpapi.Dependencies{Application: service, Sandboxes: store, AdminToken: adminToken}).ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code)
 	require.NotContains(t, response.Body.String(), knownPlaintext)
 	require.NotContains(t, response.Body.String(), firstRef)
@@ -135,7 +136,7 @@ resource "sysbox_node" "service" {}
 	manifest := "version: 1\nadapter: ansible\nplaybook: initialize/playbook.yaml\ntimeout_seconds: 30\nvalues:\n  - key: web_proof\n    purpose: canary\n    generator: {type: random_token, bytes: 24}\n    expose_as: WEB_PROOF\nverifications:\n  - key: web_proof\n    type: command_digest\n    node: service\n    argv: [sha256sum, /proof]\n"
 	require.NoError(t, os.WriteFile(filepath.Join(root, "initialize", "manifest.yaml"), []byte(manifest), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "initialize", "playbook.yaml"), []byte("- hosts: service\n  tasks: []\n"), 0o600))
-	raw, _, err := artifact.BuildBundle(root)
+	raw, _, err := catalog.BuildBundle(root)
 	require.NoError(t, err)
 	return raw
 }
@@ -151,15 +152,15 @@ func newFailOnceAnsible() *failOnceAnsible {
 	return &failOnceAnsible{diagnostic: "ansible execution failed"}
 }
 
-func (a *failOnceAnsible) Run(_ context.Context, request core.AnsibleRunRequest) (core.AnsibleRunResult, error) {
+func (a *failOnceAnsible) Run(_ context.Context, request initialization.AnsibleRunRequest) (initialization.AnsibleRunResult, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls++
 	a.values = append(a.values, string(request.Values["web_proof"]))
 	if a.calls == 1 {
-		return core.AnsibleRunResult{ExitCode: 2, Diagnostics: a.diagnostic}, errors.New("ansible execution failed")
+		return initialization.AnsibleRunResult{ExitCode: 2, Diagnostics: a.diagnostic}, errors.New("ansible execution failed")
 	}
-	return core.AnsibleRunResult{ExitCode: 0, Diagnostics: "ansible execution completed"}, nil
+	return initialization.AnsibleRunResult{ExitCode: 0, Diagnostics: "ansible execution completed"}, nil
 }
 
 func (a *failOnceAnsible) callCount() int {
@@ -182,36 +183,36 @@ func (a *failOnceAnsible) diagnostics() string {
 
 type capturedDigestGuest struct{ ansible *failOnceAnsible }
 
-func (g *capturedDigestGuest) Exec(context.Context, string, string, core.GuestExecutionRequest) (core.GuestExecutionResult, error) {
+func (g *capturedDigestGuest) Exec(context.Context, string, string, initialization.GuestExecutionRequest) (initialization.GuestExecutionResult, error) {
 	values := g.ansible.plaintexts()
 	if len(values) == 0 {
-		return core.GuestExecutionResult{}, errors.New("proof is unavailable")
+		return initialization.GuestExecutionResult{}, errors.New("proof is unavailable")
 	}
 	digest := sha256.Sum256([]byte(values[len(values)-1]))
-	return core.GuestExecutionResult{Status: core.GuestExecutionCompleted, ExitCode: 0, Stdout: []byte(hex.EncodeToString(digest[:]) + "\n")}, nil
+	return initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted, ExitCode: 0, Stdout: []byte(hex.EncodeToString(digest[:]) + "\n")}, nil
 }
 
 type initializationProvider struct{ topology string }
 
-func (p *initializationProvider) Provision(context.Context, core.ProvisionRequest) (core.ProviderOperation, error) {
-	handle, _ := core.NewProviderHandle(json.RawMessage(`{"topology":"` + p.topology + `"}`))
-	return core.ProviderOperation{ExternalID: "initialization-operation", InstanceKey: p.topology, Status: core.OperationSucceeded, Handle: handle}, nil
+func (p *initializationProvider) Provision(context.Context, sandbox.ProvisionRequest) (sandbox.ProviderOperation, error) {
+	handle, _ := sandbox.NewProviderHandle(json.RawMessage(`{"topology":"` + p.topology + `"}`))
+	return sandbox.ProviderOperation{ExternalID: "initialization-operation", InstanceKey: p.topology, Status: sandbox.OperationSucceeded, Handle: handle}, nil
 }
 
-func (*initializationProvider) ObserveOperation(_ context.Context, operation core.ProviderOperation) (core.ProviderOperation, error) {
+func (*initializationProvider) ObserveOperation(_ context.Context, operation sandbox.ProviderOperation) (sandbox.ProviderOperation, error) {
 	return operation, nil
 }
 
-func (*initializationProvider) Health(context.Context, core.ProviderHandle) (core.HealthObservation, error) {
-	return core.HealthObservation{Status: core.HealthHealthy, ObservedAt: time.Now().UTC()}, nil
+func (*initializationProvider) Health(context.Context, sandbox.ProviderHandle) (sandbox.HealthObservation, error) {
+	return sandbox.HealthObservation{Status: sandbox.HealthHealthy, ObservedAt: time.Now().UTC()}, nil
 }
 
-func newInitializationRiverClient(t *testing.T, driver *riverpgxv5.Driver, provisioner *workflow.Provisioner, initializer *workflow.Initializer, verifier *workflow.InitializationVerifier, retainedLogs *lockedBuffer) *river.Client[pgx.Tx] {
+func newInitializationRiverClient(t *testing.T, driver *riverpgxv5.Driver, provisioner *sandbox.Provisioner, initializer *initialization.Initializer, verifier *initialization.InitializationVerifier, retainedLogs *lockedBuffer) *river.Client[pgx.Tx] {
 	t.Helper()
 	workers := river.NewWorkers()
-	river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
-	river.AddWorker(workers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
-	river.AddWorker(workers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
+	river.AddWorker(workers, riveradapter.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
+	river.AddWorker(workers, riveradapter.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
+	river.AddWorker(workers, riveradapter.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
 	client, err := river.NewClient(driver, &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}},
 		Workers: workers,
@@ -292,7 +293,7 @@ func (b *lockedBuffer) String() string {
 
 func runInitializationDispatcher(ctx context.Context, store *postgres.Store, client *river.Client[pgx.Tx]) <-chan error {
 	done := make(chan error, 1)
-	dispatcher := jobs.NewDispatcher(store, jobs.NewRiverInserter(client), 100*time.Millisecond)
+	dispatcher := riveradapter.NewDispatcher(store, riveradapter.NewRiverInserter(client), 100*time.Millisecond)
 	go func() {
 		defer close(done)
 		ticker := time.NewTicker(10 * time.Millisecond)

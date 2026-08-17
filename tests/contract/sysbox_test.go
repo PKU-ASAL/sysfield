@@ -7,14 +7,15 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
-	"github.com/pku-asal/cyberfield/internal/core"
+	"github.com/pku-asal/cyberfield/internal/adapters/sysbox"
+	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/stretchr/testify/require"
 )
 
 func TestSysboxProvisionContract(t *testing.T) {
 	hcl := []byte(`resource "sysbox_network" "lab" { cidr = "10.0.0.0/24" }`)
-	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", hcl)
+	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", hcl)
 	require.NoError(t, err)
 
 	step := 0
@@ -58,11 +59,11 @@ func TestSysboxProvisionContract(t *testing.T) {
 
 	provider, err := sysbox.NewProvider(server.URL, server.Client(), "host-a")
 	require.NoError(t, err)
-	op, err := provider.Provision(context.Background(), core.ProvisionRequest{SandboxID: "box-a", Revision: revision, Generation: 1})
+	op, err := provider.Provision(context.Background(), sandbox.ProvisionRequest{SandboxID: "box-a", Revision: revision, Generation: 1})
 	require.NoError(t, err)
 	require.Equal(t, "provision:cf-box-a-g1", op.ExternalID)
 	require.Equal(t, "cf-box-a-g1", op.InstanceKey)
-	require.Equal(t, core.OperationPending, op.Status)
+	require.Equal(t, sandbox.OperationPending, op.Status)
 
 	op, err = provider.ObserveOperation(context.Background(), op)
 	require.NoError(t, err)
@@ -71,10 +72,10 @@ func TestSysboxProvisionContract(t *testing.T) {
 	require.Equal(t, "provision:cf-box-a-g1", op.ExternalID)
 	op, err = provider.ObserveOperation(context.Background(), op)
 	require.NoError(t, err)
-	require.Equal(t, core.OperationSucceeded, op.Status)
+	require.Equal(t, sandbox.OperationSucceeded, op.Status)
 
 	health, err := provider.Health(context.Background(), op.Handle)
 	require.NoError(t, err)
-	require.Equal(t, core.HealthHealthy, health.Status)
+	require.Equal(t, sandbox.HealthHealthy, health.Status)
 	require.Equal(t, 5, step)
 }

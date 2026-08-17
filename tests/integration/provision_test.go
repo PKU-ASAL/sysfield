@@ -9,11 +9,12 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/core"
-	"github.com/pku-asal/cyberfield/internal/infra/jobs"
-	"github.com/pku-asal/cyberfield/internal/infra/postgres"
-	"github.com/pku-asal/cyberfield/internal/testdb"
-	"github.com/pku-asal/cyberfield/internal/workflow"
+	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
+	riveradapter "github.com/pku-asal/cyberfield/internal/adapters/river"
+	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
@@ -31,39 +32,39 @@ func TestProvisionResumesAfterWorkerRestart(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(store.Close)
 	require.NoError(t, store.ResetForTest(ctx))
-	revision, err := core.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
-	box, err := core.NewSandbox("box-a", revision.ID, revision.Provider)
+	box, err := sandbox.NewSandbox("box-a", revision.ID, revision.Provider)
 	require.NoError(t, err)
-	require.NoError(t, store.PrepareSandboxes(ctx, []core.Sandbox{box}))
+	require.NoError(t, store.PrepareSandboxes(ctx, []sandbox.Sandbox{box}))
 	provider := &integrationProvider{}
-	job := core.ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()}
-	firstWorker := workflow.NewProvisioner(store, store, store, provider)
-	require.ErrorIs(t, firstWorker.Handle(ctx, job), workflow.ErrRetry)
-	require.ErrorIs(t, firstWorker.Handle(ctx, job), workflow.ErrRetry)
+	job := sandbox.ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()}
+	firstWorker := sandbox.NewProvisioner(store, store, store, provider)
+	require.ErrorIs(t, firstWorker.Handle(ctx, job), sandbox.ErrRetry)
+	require.ErrorIs(t, firstWorker.Handle(ctx, job), sandbox.ErrRetry)
 	persisted, err := store.GetSandbox(ctx, box.ID())
 	require.NoError(t, err)
 	require.NotEmpty(t, persisted.ProviderOperation().ExternalID)
 
-	secondWorker := workflow.NewProvisioner(store, store, store, provider)
-	require.ErrorIs(t, secondWorker.Handle(ctx, job), workflow.ErrRetry)
+	secondWorker := sandbox.NewProvisioner(store, store, store, provider)
+	require.ErrorIs(t, secondWorker.Handle(ctx, job), sandbox.ErrRetry)
 	require.NoError(t, secondWorker.Handle(ctx, job))
 	require.Equal(t, 1, provider.provisionCount())
 	persisted, err = store.GetSandbox(ctx, box.ID())
 	require.NoError(t, err)
-	require.Equal(t, core.SandboxInitializing, persisted.State())
-	initializer := workflow.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
-	require.NoError(t, initializer.Handle(ctx, core.InitializationJob{SandboxID: box.ID(), Generation: box.Generation()}))
+	require.Equal(t, sandbox.SandboxInitializing, persisted.State())
+	initializer := initialization.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
+	require.NoError(t, initializer.Handle(ctx, initialization.InitializationJob{SandboxID: box.ID(), Generation: box.Generation()}))
 	persisted, err = store.GetSandbox(ctx, box.ID())
 	require.NoError(t, err)
-	require.Equal(t, core.SandboxVerifying, persisted.State())
-	verifier := workflow.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
-	require.NoError(t, verifier.Handle(ctx, core.VerificationJob{SandboxID: box.ID(), Generation: box.Generation()}))
+	require.Equal(t, sandbox.SandboxVerifying, persisted.State())
+	verifier := initialization.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
+	require.NoError(t, verifier.Handle(ctx, initialization.VerificationJob{SandboxID: box.ID(), Generation: box.Generation()}))
 	persisted, err = store.GetSandbox(ctx, box.ID())
 	require.NoError(t, err)
-	require.Equal(t, core.SandboxReady, persisted.State())
-	for _, eventType := range []core.EventType{core.EventSandboxInitializing, core.EventSandboxVerifying, core.EventSandboxReady} {
+	require.Equal(t, sandbox.SandboxReady, persisted.State())
+	for _, eventType := range []sandbox.EventType{sandbox.EventSandboxInitializing, sandbox.EventSandboxVerifying, sandbox.EventSandboxReady} {
 		count, countErr := store.CountDomainEventsForTest(ctx, box.ID(), eventType)
 		require.NoError(t, countErr)
 		require.Equal(t, 1, count, eventType)
@@ -92,21 +93,21 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	_, err = pool.Exec(ctx, `DELETE FROM river_job`)
 	require.NoError(t, err)
 
-	revision, err := core.NewScenarioRevision("river-campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := catalog.NewScenarioRevision("river-campus", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
-	box, err := core.NewSandbox("river-box", revision.ID, revision.Provider)
+	box, err := sandbox.NewSandbox("river-box", revision.ID, revision.Provider)
 	require.NoError(t, err)
-	require.NoError(t, store.PrepareSandboxes(ctx, []core.Sandbox{box}))
+	require.NoError(t, store.PrepareSandboxes(ctx, []sandbox.Sandbox{box}))
 	provider := &integrationProvider{}
 	operationPersisted := make(chan struct{})
 	workflowStore := &operationSignalStore{Store: store, persisted: operationPersisted}
-	provisioner := workflow.NewProvisioner(store, workflowStore, store, provider).WithRetryAfter(10 * time.Millisecond)
+	provisioner := sandbox.NewProvisioner(store, workflowStore, store, provider).WithRetryAfter(10 * time.Millisecond)
 	workers := river.NewWorkers()
-	river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle))
+	river.AddWorker(workers, riveradapter.NewProvisionWorker(provisioner.Handle))
 	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}}, Workers: workers})
 	require.NoError(t, err)
-	dispatcher := jobs.NewDispatcher(store, jobs.NewRiverInserter(client), time.Minute)
+	dispatcher := riveradapter.NewDispatcher(store, riveradapter.NewRiverInserter(client), time.Minute)
 	dispatched, err := dispatcher.Dispatch(ctx, 10)
 	require.NoError(t, err)
 	require.Equal(t, 1, dispatched)
@@ -143,26 +144,26 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	persisted, err := store.GetSandbox(ctx, box.ID())
 	require.NoError(t, err)
 	require.Equal(t, "operation-a", persisted.ProviderOperation().ExternalID)
-	require.Equal(t, core.SandboxProvisioning, persisted.State())
+	require.Equal(t, sandbox.SandboxProvisioning, persisted.State())
 
 	restartedWorkers := river.NewWorkers()
-	restartedProvisioner := workflow.NewProvisioner(store, store, store, provider).WithRetryAfter(10 * time.Millisecond)
-	river.AddWorker(restartedWorkers, jobs.NewProvisionWorker(restartedProvisioner.Handle))
-	initializer := workflow.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
-	verifier := workflow.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
-	river.AddWorker(restartedWorkers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
-	river.AddWorker(restartedWorkers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
+	restartedProvisioner := sandbox.NewProvisioner(store, store, store, provider).WithRetryAfter(10 * time.Millisecond)
+	river.AddWorker(restartedWorkers, riveradapter.NewProvisionWorker(restartedProvisioner.Handle))
+	initializer := initialization.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
+	verifier := initialization.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
+	river.AddWorker(restartedWorkers, riveradapter.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
+	river.AddWorker(restartedWorkers, riveradapter.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
 	restarted, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}}, Workers: restartedWorkers})
 	require.NoError(t, err)
 	restartedRuntime := startInitializationRuntime(t, ctx, store, restarted)
 	require.Eventually(t, func() bool {
 		current, getErr := store.GetSandbox(ctx, box.ID())
-		return getErr == nil && current.State() == core.SandboxReady
+		return getErr == nil && current.State() == sandbox.SandboxReady
 	}, 5*time.Second, 20*time.Millisecond)
 	require.NoError(t, restartedRuntime.Stop(ctx))
 	require.Equal(t, 1, provider.provisionCount())
 	require.GreaterOrEqual(t, provider.observeCount(), 1)
-	for _, eventType := range []core.EventType{core.EventSandboxInitializing, core.EventSandboxVerifying, core.EventSandboxReady} {
+	for _, eventType := range []sandbox.EventType{sandbox.EventSandboxInitializing, sandbox.EventSandboxVerifying, sandbox.EventSandboxReady} {
 		count, countErr := store.CountDomainEventsForTest(ctx, box.ID(), eventType)
 		require.NoError(t, countErr)
 		require.Equal(t, 1, count, eventType)
@@ -175,22 +176,22 @@ type integrationProvider struct {
 	observes   int
 }
 
-func (p *integrationProvider) Provision(context.Context, core.ProvisionRequest) (core.ProviderOperation, error) {
+func (p *integrationProvider) Provision(context.Context, sandbox.ProvisionRequest) (sandbox.ProviderOperation, error) {
 	p.mu.Lock()
 	p.provisions++
 	p.mu.Unlock()
-	h, _ := core.NewProviderHandle(json.RawMessage(`{"topology":"box-a"}`))
-	return core.ProviderOperation{ExternalID: "operation-a", InstanceKey: "box-a", Status: core.OperationRunning, Handle: h}, nil
+	h, _ := sandbox.NewProviderHandle(json.RawMessage(`{"topology":"box-a"}`))
+	return sandbox.ProviderOperation{ExternalID: "operation-a", InstanceKey: "box-a", Status: sandbox.OperationRunning, Handle: h}, nil
 }
-func (p *integrationProvider) ObserveOperation(_ context.Context, op core.ProviderOperation) (core.ProviderOperation, error) {
+func (p *integrationProvider) ObserveOperation(_ context.Context, op sandbox.ProviderOperation) (sandbox.ProviderOperation, error) {
 	p.mu.Lock()
 	p.observes++
 	p.mu.Unlock()
-	op.Status = core.OperationSucceeded
+	op.Status = sandbox.OperationSucceeded
 	return op, nil
 }
-func (*integrationProvider) Health(context.Context, core.ProviderHandle) (core.HealthObservation, error) {
-	return core.HealthObservation{Status: core.HealthHealthy, ObservedAt: time.Now()}, nil
+func (*integrationProvider) Health(context.Context, sandbox.ProviderHandle) (sandbox.HealthObservation, error) {
+	return sandbox.HealthObservation{Status: sandbox.HealthHealthy, ObservedAt: time.Now()}, nil
 }
 func (p *integrationProvider) provisionCount() int {
 	p.mu.Lock()
@@ -210,7 +211,7 @@ type operationSignalStore struct {
 	once      sync.Once
 }
 
-func (s *operationSignalStore) UpdateSandbox(ctx context.Context, box core.Sandbox, expected int64) error {
+func (s *operationSignalStore) UpdateSandbox(ctx context.Context, box sandbox.Sandbox, expected int64) error {
 	err := s.Store.UpdateSandbox(ctx, box, expected)
 	if err == nil && box.ProviderOperation().ExternalID != "" {
 		s.once.Do(func() { close(s.persisted) })

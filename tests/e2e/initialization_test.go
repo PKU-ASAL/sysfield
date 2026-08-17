@@ -20,14 +20,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/ansible"
-	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
-	"github.com/pku-asal/cyberfield/internal/core"
-	"github.com/pku-asal/cyberfield/internal/infra/artifact"
-	"github.com/pku-asal/cyberfield/internal/infra/postgres"
-	"github.com/pku-asal/cyberfield/internal/infra/secret"
-	"github.com/pku-asal/cyberfield/internal/testdb"
-	"github.com/pku-asal/cyberfield/internal/workflow"
+	"github.com/pku-asal/cyberfield/internal/adapters/ansible"
+	"github.com/pku-asal/cyberfield/internal/adapters/artifact"
+	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
+	"github.com/pku-asal/cyberfield/internal/adapters/secret"
+	"github.com/pku-asal/cyberfield/internal/adapters/sysbox"
+	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
 	"github.com/stretchr/testify/require"
 )
 
@@ -90,23 +91,23 @@ func TestPrivilegedSandboxInitialization(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(bundleRoot, "initialize", "manifest.yaml"), []byte(manifest), 0o600))
 	playbook := fmt.Sprintf("- hosts: %s\n  gather_facts: false\n  tasks:\n    - ansible.builtin.copy:\n        content: \"{{ cyberfield_values.proof }}\"\n        dest: %s\n        mode: \"0400\"\n      no_log: true\n", node, destination)
 	require.NoError(t, os.WriteFile(filepath.Join(bundleRoot, "initialize", "playbook.yaml"), []byte(playbook), 0o600))
-	raw, descriptor, err := artifact.BuildBundle(bundleRoot)
+	raw, descriptor, err := catalog.BuildBundle(bundleRoot)
 	require.NoError(t, err)
 	artifacts := artifact.NewLocalStore(filepath.Join(trustedRoot, "artifacts"))
 	stored, err := artifacts.Put(ctx, bytes.NewReader(raw))
 	require.NoError(t, err)
 	require.Equal(t, descriptor.Digest, stored.Digest)
-	revision, err := core.NewScenarioRevisionWithBundle("privileged-e2e", "sysbox", "topology.hcl", []byte(fmt.Sprintf("resource \"sysbox_node\" %q {}\n", node)), descriptor)
+	revision, err := catalog.NewScenarioRevisionWithBundle("privileged-e2e", "sysbox", "topology.hcl", []byte(fmt.Sprintf("resource \"sysbox_node\" %q {}\n", node)), descriptor)
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
-	box, err := core.NewSandbox("privileged-e2e-box", revision.ID, revision.Provider)
+	box, err := sandbox.NewSandbox("privileged-e2e-box", revision.ID, revision.Provider)
 	require.NoError(t, err)
 	require.NoError(t, box.MarkProvisioning())
-	handle, err := core.NewProviderHandle(json.RawMessage(fmt.Sprintf(`{"topology":%q,"agent_id":%q}`, topology, agentID)))
+	handle, err := sandbox.NewProviderHandle(json.RawMessage(fmt.Sprintf(`{"topology":%q,"agent_id":%q}`, topology, agentID)))
 	require.NoError(t, err)
-	require.NoError(t, box.MarkProviderRun(core.ProviderOperation{ExternalID: "privileged-e2e-existing", InstanceKey: topology, Status: core.OperationSucceeded, Handle: handle}))
-	require.NoError(t, box.MarkInitializing(core.HealthObservation{Status: core.HealthHealthy}, 1))
-	require.NoError(t, store.CreateSandboxes(ctx, []core.Sandbox{box}))
+	require.NoError(t, box.MarkProviderRun(sandbox.ProviderOperation{ExternalID: "privileged-e2e-existing", InstanceKey: topology, Status: sandbox.OperationSucceeded, Handle: handle}))
+	require.NoError(t, box.MarkInitializing(sandbox.HealthObservation{Status: sandbox.HealthHealthy}, 1))
+	require.NoError(t, store.CreateSandboxes(ctx, []sandbox.Sandbox{box}))
 
 	masterKey := make([]byte, 32)
 	_, err = rand.Read(masterKey)
@@ -132,19 +133,19 @@ func TestPrivilegedSandboxInitialization(t *testing.T) {
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 35*time.Second)
 		defer cleanupCancel()
-		result, cleanupErr := guest.Exec(cleanupCtx, topology, node, core.GuestExecutionRequest{Argv: []string{"rm", "-f", destination}, TimeoutSeconds: 30})
+		result, cleanupErr := guest.Exec(cleanupCtx, topology, node, initialization.GuestExecutionRequest{Argv: []string{"rm", "-f", destination}, TimeoutSeconds: 30})
 		if cleanupErr != nil || result.ExitCode != 0 {
 			t.Errorf("remove privileged E2E proof: status=%s exit=%d err=%v", result.Status, result.ExitCode, cleanupErr)
 		}
 	})
-	values := workflow.NewGeneratedValueService(store, secrets)
-	initializer := workflow.NewInitializer(store, store, artifacts, values, ansibleExecutor, sysboxURL, 3)
-	verifier := workflow.NewInitializationVerifier(store, store, artifacts, workflow.NewValueVerifier(guest), sysboxURL, 3)
-	require.NoError(t, initializer.Handle(ctx, core.InitializationJob{SandboxID: box.ID(), Generation: 1}))
-	require.NoError(t, verifier.Handle(ctx, core.VerificationJob{SandboxID: box.ID(), Generation: 1}))
+	values := initialization.NewGeneratedValueService(store, secrets)
+	initializer := initialization.NewInitializer(store, store, artifacts, values, ansibleExecutor, sysboxURL, 3)
+	verifier := initialization.NewInitializationVerifier(store, store, artifacts, initialization.NewValueVerifier(guest), sysboxURL, 3)
+	require.NoError(t, initializer.Handle(ctx, initialization.InitializationJob{SandboxID: box.ID(), Generation: 1}))
+	require.NoError(t, verifier.Handle(ctx, initialization.VerificationJob{SandboxID: box.ID(), Generation: 1}))
 	ready, err := store.GetSandbox(ctx, box.ID())
 	require.NoError(t, err)
-	require.Equal(t, core.SandboxReady, ready.State())
+	require.Equal(t, sandbox.SandboxReady, ready.State())
 }
 
 func requireE2EEnv(t *testing.T, key, description string) string {

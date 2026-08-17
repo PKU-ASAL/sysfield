@@ -14,7 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/ingress"
+	"github.com/pku-asal/cyberfield/internal/adapters/ingress/agent"
+	"github.com/pku-asal/cyberfield/internal/adapters/ingress/client"
 )
 
 func main() {
@@ -47,7 +48,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	if *healthCheck {
 		healthCtx, cancel := context.WithTimeout(ctx, *healthTimeout)
 		defer cancel()
-		health, err := (ingress.UnixClient{Path: *socket}).Readiness(healthCtx)
+		health, err := (client.UnixClient{Path: *socket}).Readiness(healthCtx)
 		if err != nil {
 			return fmt.Errorf("ingress Agent is not ready: %w", err)
 		}
@@ -81,8 +82,8 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 			return fmt.Errorf("parse socket group ID: %w", err)
 		}
 	}
-	helper := &ingress.LinuxHelper{
-		Runner:              ingress.OSCommandRunner{},
+	helper := &agent.LinuxHelper{
+		Runner:              agent.OSCommandRunner{},
 		Interface:           *iface,
 		GatewayAddress:      *address,
 		RunnerClientPool:    *clientPool,
@@ -101,7 +102,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	reconcileCtx, stopReconcile := context.WithCancel(ctx)
 	defer stopReconcile()
 	go reconcileInterface(reconcileCtx, *reconcileInterval, helper.EnsureInterface)
-	return ingress.ServeUnixWithOptions(ctx, *socket, helper, ingress.UnixServerOptions{Mode: os.FileMode(mode), GID: gid})
+	return agent.ServeUnixWithOptions(ctx, *socket, helper, agent.UnixServerOptions{Mode: os.FileMode(mode), GID: gid})
 }
 
 func validateSocketMode(mode uint64) error {

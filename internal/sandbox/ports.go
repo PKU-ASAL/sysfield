@@ -1,0 +1,98 @@
+package sandbox
+
+import (
+	"context"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/catalog"
+)
+
+type ProvisionRequest struct {
+	SandboxID  string
+	Revision   catalog.ScenarioRevision
+	Generation int64
+}
+
+type DestroyRequest struct {
+	SandboxID      string
+	ProviderHandle ProviderHandle
+	Generation     int64
+}
+
+type HealthStatus string
+
+const (
+	HealthUnknown   HealthStatus = "unknown"
+	HealthHealthy   HealthStatus = "healthy"
+	HealthUnhealthy HealthStatus = "unhealthy"
+)
+
+type HealthObservation struct {
+	Status     HealthStatus
+	ObservedAt time.Time
+	Details    string
+}
+
+type SandboxProvider interface {
+	Provision(context.Context, ProvisionRequest) (ProviderOperation, error)
+	ObserveOperation(context.Context, ProviderOperation) (ProviderOperation, error)
+	Health(context.Context, ProviderHandle) (HealthObservation, error)
+}
+
+type SandboxDestroyer interface {
+	Destroy(context.Context, DestroyRequest) (ProviderOperation, error)
+}
+
+type SandboxRepository interface {
+	CreateSandboxes(context.Context, []Sandbox) error
+	GetSandbox(context.Context, string) (Sandbox, error)
+	ListSandboxes(context.Context) ([]Sandbox, error)
+	UpdateSandbox(context.Context, Sandbox, int64) error
+}
+
+type NetworkLeaseRepository interface {
+	GetNetworkLease(context.Context, string, int64) (NetworkLease, error)
+	ReleaseNetworkLease(context.Context, string, int64, time.Time, time.Duration) (NetworkLease, error)
+}
+
+type SandboxWorkflowStore interface {
+	SandboxRepository
+	UpdateSandboxWithEvent(context.Context, Sandbox, int64, EventType, []byte) error
+	UpdateSandboxWithEventAndJobIntent(context.Context, Sandbox, int64, EventType, []byte, JobIntent) error
+}
+
+type SandboxDestroyRequestStore interface {
+	RequestDestroy(context.Context, string, bool) (Sandbox, error)
+}
+
+type ProvisionJob struct {
+	SandboxID  string
+	Generation int64
+}
+
+type DestroyJob struct {
+	SandboxID       string `json:"sandbox_id"`
+	Generation      int64  `json:"generation"`
+	LeaseGeneration int64  `json:"lease_generation"`
+}
+
+type JobEnqueuer interface {
+	EnqueueProvision(context.Context, ProvisionJob) error
+}
+
+type SandboxPreparationStore interface {
+	PrepareSandboxes(context.Context, []Sandbox) error
+}
+
+type JobIntent struct {
+	Key        string
+	Type       string
+	Payload    []byte
+	ClaimToken string
+}
+
+type JobIntentStore interface {
+	ClaimJobIntents(context.Context, int, time.Duration) ([]JobIntent, error)
+	MarkJobIntentDispatched(context.Context, string, string) error
+	MarkJobIntentFailed(context.Context, string, string, string) error
+}

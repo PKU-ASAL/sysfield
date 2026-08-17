@@ -16,13 +16,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
-	cfapi "github.com/pku-asal/cyberfield/internal/api"
-	"github.com/pku-asal/cyberfield/internal/core"
-	"github.com/pku-asal/cyberfield/internal/infra/jobs"
-	"github.com/pku-asal/cyberfield/internal/infra/postgres"
-	"github.com/pku-asal/cyberfield/internal/testdb"
-	"github.com/pku-asal/cyberfield/internal/workflow"
+	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
+	riveradapter "github.com/pku-asal/cyberfield/internal/adapters/river"
+	"github.com/pku-asal/cyberfield/internal/adapters/sysbox"
+	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
+	cfapi "github.com/pku-asal/cyberfield/internal/transport/httpapi"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
@@ -45,15 +46,15 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	fake := newFakeSysbox(t)
 	provider, err := sysbox.NewProvider(fake.URL, fake.Client(), "host-a")
 	require.NoError(t, err)
-	service := workflow.NewService(store, store)
+	service := catalog.NewService(store, sandbox.NewService(store, store))
 	handler := cfapi.NewServer(cfapi.Dependencies{Application: service, Sandboxes: store, AdminToken: testAdminToken})
 
 	revisionID := publishFixture(t, handler)
 	sandboxIDs := prepare(t, handler, revisionID)
-	client := startWorkers(t, ctx, dsn, store, workflow.NewProvisioner(store, store, store, provider).WithRetryAfter(5*time.Millisecond))
+	client := startWorkers(t, ctx, dsn, store, sandbox.NewProvisioner(store, store, store, provider).WithRetryAfter(5*time.Millisecond))
 	require.Eventually(t, func() bool {
 		boxes, listErr := store.ListSandboxes(ctx)
-		return listErr == nil && len(boxes) == 2 && boxes[0].State() == core.SandboxReady && boxes[1].State() == core.SandboxReady
+		return listErr == nil && len(boxes) == 2 && boxes[0].State() == sandbox.SandboxReady && boxes[1].State() == sandbox.SandboxReady
 	}, 8*time.Second, 20*time.Millisecond)
 	stopCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -88,7 +89,7 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	fake.mu.Unlock()
 
 	// API reconstruction reads durable state and causes no external mutations.
-	restarted := cfapi.NewServer(cfapi.Dependencies{Application: workflow.NewService(store, store), Sandboxes: store, AdminToken: testAdminToken})
+	restarted := cfapi.NewServer(cfapi.Dependencies{Application: catalog.NewService(store, sandbox.NewService(store, store)), Sandboxes: store, AdminToken: testAdminToken})
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/v1/sandboxes", nil)
 	request.Header.Set("Authorization", "Bearer "+testAdminToken)
@@ -96,15 +97,15 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code)
 	var listed struct {
 		Sandboxes []struct {
-			ID    string            `json:"id"`
-			State core.SandboxState `json:"state"`
+			ID    string               `json:"id"`
+			State sandbox.SandboxState `json:"state"`
 		} `json:"sandboxes"`
 	}
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &listed))
 	require.Len(t, listed.Sandboxes, 2)
 	require.ElementsMatch(t, sandboxIDs, []string{listed.Sandboxes[0].ID, listed.Sandboxes[1].ID})
 	for _, box := range listed.Sandboxes {
-		require.Equal(t, core.SandboxReady, box.State)
+		require.Equal(t, sandbox.SandboxReady, box.State)
 	}
 	fake.mu.Lock()
 	require.Len(t, fake.applies, 2)
@@ -124,15 +125,15 @@ func TestProvisionRecoveryObservesPersistedRunWithoutRepeatingMutations(t *testi
 	fake := newFakeSysbox(t)
 	provider, err := sysbox.NewProvider(fake.URL, fake.Client(), "host-a")
 	require.NoError(t, err)
-	handler := cfapi.NewServer(cfapi.Dependencies{Application: workflow.NewService(store, store), Sandboxes: store, AdminToken: testAdminToken})
+	handler := cfapi.NewServer(cfapi.Dependencies{Application: catalog.NewService(store, sandbox.NewService(store, store)), Sandboxes: store, AdminToken: testAdminToken})
 
 	revisionID := publishFixture(t, handler)
 	sandboxIDs := prepare(t, handler, revisionID)
-	first := startWorkers(t, ctx, dsn, store, workflow.NewProvisioner(store, store, store, provider).WithRetryAfter(5*time.Second))
+	first := startWorkers(t, ctx, dsn, store, sandbox.NewProvisioner(store, store, store, provider).WithRetryAfter(5*time.Second))
 	require.Eventually(t, func() bool {
 		for _, id := range sandboxIDs {
 			box, loadErr := store.GetSandbox(ctx, id)
-			if loadErr != nil || box.ProviderOperation().Status != core.OperationRunning {
+			if loadErr != nil || box.ProviderOperation().Status != sandbox.OperationRunning {
 				return false
 			}
 		}
@@ -153,11 +154,11 @@ func TestProvisionRecoveryObservesPersistedRunWithoutRepeatingMutations(t *testi
 	}
 	fake.mu.Unlock()
 
-	second := startWorkersWithoutDispatch(t, ctx, dsn, store, workflow.NewProvisioner(store, store, store, provider).WithRetryAfter(5*time.Millisecond))
+	second := startWorkersWithoutDispatch(t, ctx, dsn, store, sandbox.NewProvisioner(store, store, store, provider).WithRetryAfter(5*time.Millisecond))
 	require.Eventually(t, func() bool {
 		for _, id := range sandboxIDs {
 			box, loadErr := store.GetSandbox(ctx, id)
-			if loadErr != nil || box.State() != core.SandboxReady {
+			if loadErr != nil || box.State() != sandbox.SandboxReady {
 				return false
 			}
 		}
@@ -218,7 +219,7 @@ func prepare(t *testing.T, handler http.Handler, revision string) []string {
 	return response.IDs
 }
 
-func startWorkers(t *testing.T, ctx context.Context, dsn string, store *postgres.Store, provisioner *workflow.Provisioner) *workerRuntime {
+func startWorkers(t *testing.T, ctx context.Context, dsn string, store *postgres.Store, provisioner *sandbox.Provisioner) *workerRuntime {
 	t.Helper()
 	pool, err := pgxpool.New(ctx, dsn)
 	require.NoError(t, err)
@@ -229,18 +230,18 @@ func startWorkers(t *testing.T, ctx context.Context, dsn string, store *postgres
 	_, err = migrator.Migrate(ctx, rivermigrate.DirectionUp, nil)
 	require.NoError(t, err)
 	workers := river.NewWorkers()
-	river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
-	initializer := workflow.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
-	verifier := workflow.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
-	river.AddWorker(workers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
-	river.AddWorker(workers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
+	river.AddWorker(workers, riveradapter.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
+	initializer := initialization.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
+	verifier := initialization.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
+	river.AddWorker(workers, riveradapter.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
+	river.AddWorker(workers, riveradapter.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
 	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}}, Workers: workers})
 	require.NoError(t, err)
-	dispatched, err := jobs.NewDispatcher(store, jobs.NewRiverInserter(client), time.Minute).Dispatch(ctx, 10)
+	dispatched, err := riveradapter.NewDispatcher(store, riveradapter.NewRiverInserter(client), time.Minute).Dispatch(ctx, 10)
 	require.NoError(t, err)
 	require.Equal(t, 2, dispatched)
 	require.NoError(t, client.Start(ctx))
-	runtime := newWorkerRuntime(ctx, store, jobs.NewRiverInserter(client), client)
+	runtime := newWorkerRuntime(ctx, store, riveradapter.NewRiverInserter(client), client)
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -251,22 +252,22 @@ func startWorkers(t *testing.T, ctx context.Context, dsn string, store *postgres
 	return runtime
 }
 
-func startWorkersWithoutDispatch(t *testing.T, ctx context.Context, dsn string, store *postgres.Store, provisioner *workflow.Provisioner) *workerRuntime {
+func startWorkersWithoutDispatch(t *testing.T, ctx context.Context, dsn string, store *postgres.Store, provisioner *sandbox.Provisioner) *workerRuntime {
 	t.Helper()
 	pool, err := pgxpool.New(ctx, dsn)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	driver := riverpgxv5.New(pool)
 	workers := river.NewWorkers()
-	river.AddWorker(workers, jobs.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
-	initializer := workflow.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
-	verifier := workflow.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
-	river.AddWorker(workers, jobs.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
-	river.AddWorker(workers, jobs.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
+	river.AddWorker(workers, riveradapter.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
+	initializer := initialization.NewInitializer(store, store, nil, nil, nil, "http://unused", 3)
+	verifier := initialization.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
+	river.AddWorker(workers, riveradapter.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
+	river.AddWorker(workers, riveradapter.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
 	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}}, Workers: workers})
 	require.NoError(t, err)
 	require.NoError(t, client.Start(ctx))
-	runtime := newWorkerRuntime(ctx, store, jobs.NewRiverInserter(client), client)
+	runtime := newWorkerRuntime(ctx, store, riveradapter.NewRiverInserter(client), client)
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -286,9 +287,9 @@ type workerRuntime struct {
 	stopped    bool
 }
 
-func newWorkerRuntime(parent context.Context, store core.JobIntentStore, inserter jobs.JobInserter, client *river.Client[pgx.Tx]) *workerRuntime {
+func newWorkerRuntime(parent context.Context, store sandbox.JobIntentStore, inserter riveradapter.JobInserter, client *river.Client[pgx.Tx]) *workerRuntime {
 	ctx, cancel := context.WithCancel(parent)
-	dispatcher := jobs.NewDispatcher(store, inserter, time.Minute)
+	dispatcher := riveradapter.NewDispatcher(store, inserter, time.Minute)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -387,6 +388,6 @@ func (f *fakeSysbox) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func digest(value string) string {
-	rev, _ := core.NewScenarioRevision("x", "sysbox", "x", []byte(value))
+	rev, _ := catalog.NewScenarioRevision("x", "sysbox", "x", []byte(value))
 	return rev.Digest
 }

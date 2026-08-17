@@ -11,13 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/ingress"
+	"github.com/pku-asal/cyberfield/internal/adapters/ingress/agent"
+	"github.com/pku-asal/cyberfield/internal/adapters/ingress/client"
 )
 
 type healthyHelper struct{}
 
-func (healthyHelper) Readiness(context.Context) (ingress.AgentHealth, error) {
-	return ingress.AgentHealth{Ready: true, Interface: "wg-cyberfield", Address: "10.250.0.1/24", PublicKey: "gateway-key", ListenPort: 51820}, nil
+func (healthyHelper) Readiness(context.Context) (agent.AgentHealth, error) {
+	return agent.AgentHealth{Ready: true, Interface: "wg-cyberfield", Address: "10.250.0.1/24", PublicKey: "gateway-key", ListenPort: 51820}, nil
 }
 
 type healingCommandRunner struct {
@@ -60,7 +61,7 @@ func (r *healingCommandRunner) state() (bool, int) {
 
 func TestReconcileInterfaceRetriesAndRepairsDownLink(t *testing.T) {
 	runner := &healingCommandRunner{}
-	helper := &ingress.LinuxHelper{
+	helper := &agent.LinuxHelper{
 		Runner: runner, Interface: "wg-cyberfield", PrivateKeyFile: "/run/key", ListenPort: 51820,
 		SandboxPrefixBits: 24,
 	}
@@ -98,14 +99,14 @@ func requireNoError(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
-func (healthyHelper) Apply(context.Context, ingress.ApplyRequest) (ingress.Operation, error) {
-	return ingress.Operation{}, nil
+func (healthyHelper) Apply(context.Context, agent.ApplyRequest) (agent.Operation, error) {
+	return agent.Operation{}, nil
 }
-func (healthyHelper) Observe(context.Context, string) (ingress.Operation, error) {
-	return ingress.Operation{}, nil
+func (healthyHelper) Observe(context.Context, string) (agent.Operation, error) {
+	return agent.Operation{}, nil
 }
-func (healthyHelper) Revoke(context.Context, ingress.RevokeRequest) (ingress.Operation, error) {
-	return ingress.Operation{}, nil
+func (healthyHelper) Revoke(context.Context, agent.RevokeRequest) (agent.Operation, error) {
+	return agent.Operation{}, nil
 }
 
 func TestRunHealthCheckUsesAgentProtocolWithoutPrivateKey(t *testing.T) {
@@ -113,10 +114,10 @@ func TestRunHealthCheckUsesAgentProtocolWithoutPrivateKey(t *testing.T) {
 	defer cancel()
 	socket := filepath.Join(t.TempDir(), "ingress.sock")
 	serverDone := make(chan error, 1)
-	go func() { serverDone <- ingress.ServeUnix(ctx, socket, healthyHelper{}) }()
+	go func() { serverDone <- agent.ServeUnix(ctx, socket, healthyHelper{}) }()
 	deadline := time.Now().Add(time.Second)
 	for {
-		if err := (ingress.UnixClient{Path: socket}).Health(context.Background()); err == nil {
+		if err := (client.UnixClient{Path: socket}).Health(context.Background()); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {

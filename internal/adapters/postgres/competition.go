@@ -1,0 +1,276 @@
+package postgres
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/pku-asal/cyberfield/internal/access"
+	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+)
+
+func (s *Store) CreateTeam(ctx context.Context, team competition.Team) error {
+	if team.ID == "" || team.Name == "" || len(team.TokenHash) != 32 {
+		return competition.ErrInvalidCompetitionResource
+	}
+	return s.competitionMutation(ctx, team.ID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO teams(id,name,token_hash) VALUES($1,$2,$3)`, team.ID, team.Name, team.TokenHash)
+		return mapError(err)
+	})
+}
+
+func (s *Store) GetTeamByTokenHash(ctx context.Context, hash []byte) (competition.Team, error) {
+	var t competition.Team
+	err := s.pool.QueryRow(ctx, `SELECT id,name,token_hash FROM teams WHERE token_hash=$1`, hash).Scan(&t.ID, &t.Name, &t.TokenHash)
+	if err == pgx.ErrNoRows {
+		return t, sandbox.ErrNotFound
+	}
+	return t, mapError(err)
+}
+
+func (s *Store) CreateChallenge(ctx context.Context, challenge competition.Challenge) error {
+	if challenge.ID == "" || challenge.Name == "" || challenge.RevisionID == "" {
+		return competition.ErrInvalidCompetitionResource
+	}
+	return s.competitionMutation(ctx, challenge.ID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO challenges(id,name,revision_id) VALUES($1,$2,$3)`, challenge.ID, challenge.Name, challenge.RevisionID)
+		return mapError(err)
+	})
+}
+
+func (s *Store) CreateAssignment(ctx context.Context, assignment competition.Assignment) error {
+	if assignment.ID == "" || assignment.TeamID == "" || assignment.ChallengeID == "" || assignment.SandboxID == "" {
+		return competition.ErrInvalidCompetitionResource
+	}
+	return s.competitionMutation(ctx, assignment.ID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO assignments(id,team_id,challenge_id,sandbox_id) VALUES($1,$2,$3,$4)`, assignment.ID, assignment.TeamID, assignment.ChallengeID, assignment.SandboxID)
+		return mapError(err)
+	})
+}
+
+func (s *Store) GetAssignment(ctx context.Context, id string) (competition.Assignment, error) {
+	var a competition.Assignment
+	err := s.pool.QueryRow(ctx, `SELECT id,team_id,challenge_id,sandbox_id,created_at FROM assignments WHERE id=$1`, id).Scan(&a.ID, &a.TeamID, &a.ChallengeID, &a.SandboxID, &a.CreatedAt)
+	return a, mapError(err)
+}
+
+func (s *Store) GetAssignmentTarget(ctx context.Context, id string) (access.AssignmentTarget, error) {
+	var target access.AssignmentTarget
+	err := s.pool.QueryRow(ctx, `SELECT id,sandbox_id FROM assignments WHERE id=$1`, id).Scan(&target.ID, &target.SandboxID)
+	return target, mapError(err)
+}
+
+func (s *Store) ListAssignments(ctx context.Context) ([]competition.Assignment, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id,team_id,challenge_id,sandbox_id,created_at FROM assignments ORDER BY id`)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	var out []competition.Assignment
+	for rows.Next() {
+		var a competition.Assignment
+		if err := rows.Scan(&a.ID, &a.TeamID, &a.ChallengeID, &a.SandboxID, &a.CreatedAt); err != nil {
+			return nil, mapError(err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CreateConnection(ctx context.Context, c access.Connection) error {
+	_, err := access.RehydrateConnection(c)
+	if err != nil {
+		return err
+	}
+	return s.competitionMutation(ctx, c.ID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO connections(id,assignment_id,sandbox_id,current_lease_id,pending_lease_id,state,expires_at,version,created_at,updated_at) VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,$7,$8,$9,$10)`, c.ID, c.AssignmentID, c.SandboxID, c.CurrentLeaseID, c.PendingLeaseID, c.State, c.ExpiresAt, c.Version, c.CreatedAt, c.UpdatedAt)
+		return mapError(err)
+	})
+}
+
+func (s *Store) GetConnection(ctx context.Context, id string) (access.Connection, error) {
+	return scanConnection(s.pool.QueryRow(ctx, connectionSelect+` WHERE id=$1`, id))
+}
+
+func (s *Store) GetConnectionByAssignment(ctx context.Context, id string) (access.Connection, error) {
+	return scanConnection(s.pool.QueryRow(ctx, connectionSelect+` WHERE assignment_id=$1`, id))
+}
+
+func (s *Store) UpdateConnection(ctx context.Context, c access.Connection, expected int64) error {
+	if _, err := access.RehydrateConnection(c); err != nil {
+		return err
+	}
+	return s.competitionMutation(ctx, c.ID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE connections SET current_lease_id=NULLIF($1,''),pending_lease_id=NULLIF($2,''),state=$3,expires_at=$4,version=$5,updated_at=$6 WHERE id=$7 AND version=$8`, c.CurrentLeaseID, c.PendingLeaseID, c.State, c.ExpiresAt, c.Version, c.UpdatedAt, c.ID, expected)
+		if err != nil {
+			return mapError(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return sandbox.ErrConflict
+		}
+		return nil
+	})
+}
+
+func (s *Store) PromoteConnectionWithLeaseRevoke(ctx context.Context, c access.Connection, expected int64, oldLeaseID string) error {
+	if oldLeaseID == "" || oldLeaseID == c.CurrentLeaseID || c.State != access.ConnectionActive || c.CurrentLeaseID == "" || c.PendingLeaseID != "" {
+		return sandbox.ErrConflict
+	}
+	if _, err := access.RehydrateConnection(c); err != nil {
+		return err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var replacementState access.AccessLeaseState
+	if err = tx.QueryRow(ctx, `SELECT state FROM access_leases WHERE id=$1 FOR UPDATE`, c.CurrentLeaseID).Scan(&replacementState); err != nil {
+		if err == pgx.ErrNoRows {
+			return sandbox.ErrConflict
+		}
+		return mapError(err)
+	}
+	if replacementState != access.AccessActive {
+		return sandbox.ErrConflict
+	}
+	tag, err := tx.Exec(ctx, `UPDATE connections SET current_lease_id=$1,pending_lease_id=NULL,state=$2,expires_at=$3,version=$4,updated_at=$5 WHERE id=$6 AND version=$7 AND current_lease_id=$8 AND pending_lease_id=$1`, c.CurrentLeaseID, c.State, c.ExpiresAt, c.Version, c.UpdatedAt, c.ID, expected, oldLeaseID)
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return sandbox.ErrConflict
+	}
+	if _, err = requestAccessLeaseRevokeTx(ctx, tx, oldLeaseID); err != nil {
+		return err
+	}
+	if err = queueAccessProfileCleanupsTx(ctx, tx, oldLeaseID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) ListConnections(ctx context.Context) ([]access.Connection, error) {
+	rows, err := s.pool.Query(ctx, connectionSelect+` ORDER BY id`)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	var out []access.Connection
+	for rows.Next() {
+		c, err := scanConnection(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListConnectionsPage(ctx context.Context, afterID string, limit int) ([]access.Connection, error) {
+	if limit < 1 {
+		limit = 1000
+	}
+	rows, err := s.pool.Query(ctx, connectionSelect+` WHERE id>$1 ORDER BY id LIMIT $2`, afterID, limit)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	var out []access.Connection
+	for rows.Next() {
+		connection, scanErr := scanConnection(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, connection)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CompensateConnectionTimeout(ctx context.Context, c access.Connection, expected int64, pendingLeaseID string) error {
+	if pendingLeaseID == "" || c.Version != expected+1 {
+		return sandbox.ErrConflict
+	}
+	if _, err := access.RehydrateConnection(c); err != nil {
+		return err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE connections SET current_lease_id=NULLIF($1,''),pending_lease_id=NULLIF($2,''),state=$3,expires_at=$4,version=$5,updated_at=$6 WHERE id=$7 AND version=$8 AND pending_lease_id=$9`, c.CurrentLeaseID, c.PendingLeaseID, c.State, c.ExpiresAt, c.Version, c.UpdatedAt, c.ID, expected, pendingLeaseID)
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return sandbox.ErrConflict
+	}
+	if _, err = requestAccessLeaseRevokeTx(ctx, tx, pendingLeaseID); err != nil {
+		return err
+	}
+	if err = queueAccessProfileCleanupsTx(ctx, tx, pendingLeaseID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func queueAccessProfileCleanupsTx(ctx context.Context, tx pgx.Tx, leaseID string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO access_profile_cleanups(secret_ref,lease_id)
+		SELECT secret_ref,lease_id FROM access_profiles WHERE lease_id=$1 AND secret_ref IS NOT NULL
+		ON CONFLICT (secret_ref) DO NOTHING`, leaseID)
+	return mapError(err)
+}
+
+const connectionSelect = `SELECT id,assignment_id,sandbox_id,COALESCE(current_lease_id,''),COALESCE(pending_lease_id,''),state,expires_at,version,created_at,updated_at FROM connections`
+
+type competitionScanner interface{ Scan(...any) error }
+
+func scanConnection(row competitionScanner) (access.Connection, error) {
+	var c access.Connection
+	if err := row.Scan(&c.ID, &c.AssignmentID, &c.SandboxID, &c.CurrentLeaseID, &c.PendingLeaseID, &c.State, &c.ExpiresAt, &c.Version, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err == pgx.ErrNoRows {
+			return c, sandbox.ErrNotFound
+		}
+		return c, mapError(err)
+	}
+	c.ExpiresAt = c.ExpiresAt.UTC()
+	c.CreatedAt = c.CreatedAt.UTC()
+	c.UpdatedAt = c.UpdatedAt.UTC()
+	return access.RehydrateConnection(c)
+}
+
+func (s *Store) AppendAuditEvent(ctx context.Context, actorType, actorID, action, resourceType, resourceID string) error {
+	if actorType == "" || actorID == "" || action == "" || resourceType == "" || resourceID == "" {
+		return sandbox.ErrConflict
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO audit_events(actor_type,actor_id,action,resource_type,resource_id) VALUES($1,$2,$3,$4,$5)`, actorType, actorID, action, resourceType, resourceID)
+	return mapError(err)
+}
+
+func (s *Store) competitionMutation(ctx context.Context, resourceID string, mutation func(pgx.Tx) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := mutation(tx); err != nil {
+		return err
+	}
+	if metadata, ok := competition.AuditMetadataFromContext(ctx); ok {
+		if metadata.ResourceID == "" {
+			metadata.ResourceID = resourceID
+		}
+		if metadata.ActorType == "" || metadata.ActorID == "" || metadata.Action == "" || metadata.ResourceType == "" || metadata.ResourceID == "" {
+			return sandbox.ErrConflict
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO audit_events(actor_type,actor_id,action,resource_type,resource_id) VALUES($1,$2,$3,$4,$5)`, metadata.ActorType, metadata.ActorID, metadata.Action, metadata.ResourceType, metadata.ResourceID); err != nil {
+			return mapError(err)
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+var _ competition.CompetitionRepository = (*Store)(nil)
+var _ access.ConnectionPromotionStore = (*Store)(nil)
+var _ access.ConnectionReconcileStore = (*Store)(nil)
