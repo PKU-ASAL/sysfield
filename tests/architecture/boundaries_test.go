@@ -1,9 +1,11 @@
 package architecture_test
 
 import (
+	"bufio"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -15,44 +17,150 @@ import (
 
 const module = "github.com/pku-asal/cyberfield"
 
-func TestCoreDomainHasNoInfrastructureDependencies(t *testing.T) {
-	for path, imports := range packageImports(t, "internal/core") {
-		for _, imported := range imports {
-			require.Falsef(t, strings.HasPrefix(imported, module+"/"), "%s imports internal package %s", path, imported)
-			require.NotContainsf(t, imported, ".", "%s imports third-party package %s", path, imported)
+var forbiddenLegacyDirectories = []string{
+	"internal/core",
+	"internal/workflow",
+	"internal/api",
+	"internal/infra",
+	"internal/adapter",
+	"internal/connection",
+	"internal/profile",
+	"internal/ingress",
+}
+
+var allowedDomainImports = map[string]map[string]bool{
+	"catalog":        {},
+	"sandbox":        {"catalog": true},
+	"initialization": {"catalog": true, "sandbox": true},
+	"access":         {"sandbox": true},
+	"competition":    {"catalog": true, "sandbox": true, "initialization": true, "access": true},
+	"observation":    {"catalog": true, "sandbox": true, "competition": true},
+}
+
+func TestLegacyDirectoriesAreAbsent(t *testing.T) {
+	root := repositoryRoot(t)
+	for _, relative := range forbiddenLegacyDirectories {
+		_, err := os.Stat(filepath.Join(root, relative))
+		require.ErrorIsf(t, err, fs.ErrNotExist, "%s must be removed", relative)
+	}
+}
+
+func TestTargetDomainDependencies(t *testing.T) {
+	for domain, allowed := range allowedDomainImports {
+		for path, imports := range packageImports(t, filepath.Join("internal", domain)) {
+			for _, imported := range imports {
+				require.NotEqualf(t, "os/exec", imported, "%s must execute commands through an adapter", path)
+				require.Falsef(t, strings.HasPrefix(imported, "github.com/jackc/pgx"), "%s imports pgx", path)
+				require.Falsef(t, strings.HasPrefix(imported, "github.com/riverqueue/river"), "%s imports River", path)
+
+				internal := internalPackage(imported)
+				if internal == "" || internal == domain {
+					continue
+				}
+				require.Truef(t, allowed[internal], "%s imports disallowed internal domain %s", path, internal)
+			}
 		}
 	}
 }
 
-func TestOnlyHostAdaptersExecuteExternalCommands(t *testing.T) {
-	allowed := map[string]bool{
-		"internal/adapter/ansible": true,
-		"internal/ingress":         true,
+func TestHTTPTransportHasNoConcreteInfrastructureDependency(t *testing.T) {
+	for path, imports := range packageImports(t, "internal/transport/httpapi") {
+		for _, imported := range imports {
+			for _, forbidden := range []string{
+				module + "/internal/adapters/postgres",
+				module + "/internal/adapters/river",
+				module + "/internal/adapters/sysbox",
+				module + "/internal/adapters/ansible",
+				module + "/internal/adapters/ingress/agent",
+			} {
+				require.Falsef(t, strings.HasPrefix(imported, forbidden), "%s imports concrete adapter %s", path, imported)
+			}
+		}
 	}
+}
+
+func TestInfrastructureLibrariesStayInTheirAdapters(t *testing.T) {
 	for path, imports := range packageImports(t, "internal") {
-		if allowed[filepath.ToSlash(filepath.Dir(path))] {
-			continue
+		directory := filepath.ToSlash(filepath.Dir(path))
+		for _, imported := range imports {
+			if strings.HasPrefix(imported, "github.com/jackc/pgx") {
+				require.Truef(t, strings.HasPrefix(directory, "internal/adapters/postgres") || strings.HasPrefix(directory, "internal/testkit/postgres"), "%s imports pgx", path)
+			}
+			if strings.HasPrefix(imported, "github.com/riverqueue/river") {
+				require.Truef(t, strings.HasPrefix(directory, "internal/adapters/river"), "%s imports River", path)
+			}
+			if imported == "os/exec" {
+				allowed := strings.HasPrefix(directory, "internal/adapters/ansible") || strings.HasPrefix(directory, "internal/adapters/ingress/agent")
+				require.Truef(t, allowed, "%s executes host commands outside an approved adapter", path)
+			}
 		}
-		require.NotContainsf(t, imports, "os/exec", "%s must use a port instead of executing host commands", path)
 	}
 }
 
-func TestHTTPAPIHasNoInfrastructureAdapterDependency(t *testing.T) {
-	for path, imports := range packageImports(t, "internal/api") {
-		for _, imported := range imports {
-			require.Falsef(t, strings.HasPrefix(imported, module+"/internal/adapter/"), "%s imports adapter %s", path, imported)
-			require.Falsef(t, strings.HasPrefix(imported, module+"/internal/infra/"), "%s imports infrastructure %s", path, imported)
-		}
+func TestIngressAgentDoesNotImportCompetition(t *testing.T) {
+	for path, imports := range packageImports(t, "internal/adapters/ingress/agent") {
+		require.NotContainsf(t, imports, module+"/internal/competition", "%s imports competition", path)
 	}
+}
+
+func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
+	root := repositoryRoot(t)
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		relative, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+		if strings.HasPrefix(filepath.ToSlash(relative), "vendor/") || generatedGoFile(path) {
+			return nil
+		}
+		file, openErr := os.Open(path)
+		if openErr != nil {
+			return openErr
+		}
+		defer file.Close()
+
+		lines := 0
+		scanner := bufio.NewScanner(file)
+		for scanner.Scan() {
+			lines++
+		}
+		if scanErr := scanner.Err(); scanErr != nil {
+			return scanErr
+		}
+		require.LessOrEqualf(t, lines, 700, "%s has %d lines; production files may not exceed 700", filepath.ToSlash(relative), lines)
+		return nil
+	})
+	require.NoError(t, err)
+}
+
+func internalPackage(imported string) string {
+	prefix := module + "/internal/"
+	if !strings.HasPrefix(imported, prefix) {
+		return ""
+	}
+	remainder := strings.TrimPrefix(imported, prefix)
+	return strings.SplitN(remainder, "/", 2)[0]
+}
+
+func generatedGoFile(path string) bool {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(raw), "Code generated") && strings.Contains(string(raw), "DO NOT EDIT")
 }
 
 func packageImports(t *testing.T, relative string) map[string][]string {
 	t.Helper()
-	_, current, _, ok := runtime.Caller(0)
-	require.True(t, ok)
-	root := filepath.Clean(filepath.Join(filepath.Dir(current), "..", ".."))
+	root := repositoryRoot(t)
 	base := filepath.Join(root, relative)
 	result := make(map[string][]string)
+	if _, err := os.Stat(base); errorsIsNotExist(err) {
+		return result
+	}
 	err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
@@ -76,4 +184,15 @@ func packageImports(t *testing.T, relative string) map[string][]string {
 	})
 	require.NoError(t, err)
 	return result
+}
+
+func errorsIsNotExist(err error) bool {
+	return err != nil && os.IsNotExist(err)
+}
+
+func repositoryRoot(t *testing.T) string {
+	t.Helper()
+	_, current, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	return filepath.Clean(filepath.Join(filepath.Dir(current), "..", ".."))
 }
