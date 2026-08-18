@@ -320,6 +320,31 @@ func (s *Store) UpdatePreparationItem(ctx context.Context, item competition.Prep
 	return tx.Commit(ctx)
 }
 
+func (s *Store) RequestPreparationReplacement(ctx context.Context, competitionID, preparationID, itemID string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var stage competition.PreparationStage
+	var attempt int
+	if err := tx.QueryRow(ctx, `SELECT pi.stage,pi.attempt FROM preparation_items pi JOIN preparations p ON p.id=pi.preparation_id WHERE pi.id=$1 AND pi.preparation_id=$2 AND p.competition_id=$3 FOR UPDATE`, itemID, preparationID, competitionID).Scan(&stage, &attempt); err != nil {
+		return mapError(err)
+	}
+	if stage != competition.StageFailed {
+		return sandbox.ErrConflict
+	}
+	payload, err := json.Marshal(map[string]any{"competition_id": competitionID, "preparation_id": preparationID, "item_id": itemID, "attempt": attempt + 1})
+	if err != nil {
+		return err
+	}
+	key := fmt.Sprintf("competition_replace:%s:%d", itemID, attempt+1)
+	if _, err := tx.Exec(ctx, `INSERT INTO job_intents(job_key,job_type,payload,created_at) VALUES($1,'replace_competition_item',$2,now()) ON CONFLICT (job_key) DO NOTHING`, key, payload); err != nil {
+		return mapError(err)
+	}
+	return tx.Commit(ctx)
+}
+
 func (s *Store) CommitPreparationReady(ctx context.Context, p competition.Preparation, c competition.Competition, expectedCompetitionVersion int64) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

@@ -63,6 +63,11 @@ type PreparationItem struct {
 	UpdatedAt         time.Time        `json:"updated_at"`
 }
 
+type PreparationView struct {
+	Preparation Preparation       `json:"preparation"`
+	Items       []PreparationItem `json:"items"`
+}
+
 func NewPreparation(id, competitionID string, frozenVersion int64, expectedItems int, preflightID string, now time.Time) (Preparation, error) {
 	if id == "" || competitionID == "" || frozenVersion < 1 || expectedItems < 1 || preflightID == "" || now.IsZero() {
 		return Preparation{}, ErrInvalidPreparation

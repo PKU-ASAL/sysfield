@@ -40,6 +40,40 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}:
+    get:
+      operationId: getCompetition
+      security: [{AdminBearer: []}]
+      parameters: [{$ref: "#/components/parameters/CompetitionID"}]
+      responses:
+        "200": {description: Competition detail, content: {application/json: {schema: {$ref: "#/components/schemas/Competition"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /v1/admin/competitions/{competition}/preparations/{preparation}:
+    get:
+      operationId: getCompetitionPreparation
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/PreparationID"
+      responses:
+        "200": {description: Preparation matrix, content: {application/json: {schema: {$ref: "#/components/schemas/PreparationView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /v1/admin/competitions/{competition}/preparations/{preparation}/items/{item}/replace:
+    post:
+      operationId: replaceCompetitionPreparationItem
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/PreparationID"
+        - $ref: "#/components/parameters/PreparationItemID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202": {description: Durable replacement requested}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /v1/admin/competitions/{competition}/preflight:
     post:
       operationId: saveCompetitionPreflight
@@ -750,6 +784,16 @@ components:
       in: path
       required: true
       schema: {type: string, minLength: 1}
+    PreparationID:
+      name: preparation
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    PreparationItemID:
+      name: item
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
     ProfileTokenHeader:
       name: X-CyberField-Profile-Token
       in: header
@@ -930,6 +974,43 @@ components:
         challenge_id: {type: string}
         state: {type: string, enum: [accepted, invalid, duplicate]}
         created_at: {type: string, format: date-time}
+    PreparationView:
+      type: object
+      additionalProperties: false
+      required: [preparation, items]
+      properties:
+        preparation: {$ref: "#/components/schemas/Preparation"}
+        items: {type: array, items: {$ref: "#/components/schemas/PreparationItem"}}
+    Preparation:
+      type: object
+      required: [id, competition_id, frozen_version, state, version, preflight_id, expected_items, created_at, updated_at]
+      properties:
+        id: {type: string}
+        competition_id: {type: string}
+        frozen_version: {type: integer, minimum: 1}
+        state: {type: string, enum: [pending, running, ready, failed, ended]}
+        version: {type: integer, minimum: 1}
+        preflight_id: {type: string}
+        expected_items: {type: integer, minimum: 1}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    PreparationItem:
+      type: object
+      required: [id, preparation_id, team_id, challenge_id, stage, attempt, version, created_at, updated_at]
+      properties:
+        id: {type: string}
+        preparation_id: {type: string}
+        team_id: {type: string}
+        challenge_id: {type: string}
+        sandbox_id: {type: string}
+        sandbox_generation: {type: integer, minimum: 1}
+        stage: {type: string, enum: [pending, provisioning, initializing, verifying, ready, failed, replacing, destroyed]}
+        failure_class: {type: string}
+        failure_message: {type: string}
+        attempt: {type: integer, minimum: 0}
+        version: {type: integer, minimum: 1}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
     CreateTeamRequest:
       type: object
       additionalProperties: false

@@ -130,11 +130,16 @@ type recordingInserter struct {
 	initializeArgs  []InitializeArgs
 	verifyArgs      []VerifyArgs
 	competitionArgs []PrepareCompetitionArgs
+	replacementArgs []ReplaceCompetitionArgs
 	err             error
 }
 
 func (i *recordingInserter) EnqueuePreparationItem(_ context.Context, competitionID, preparationID, itemID string) error {
 	i.competitionArgs = append(i.competitionArgs, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID})
+	return i.err
+}
+func (i *recordingInserter) EnqueuePreparationReplacement(_ context.Context, competitionID, preparationID, itemID string, attempt int) error {
+	i.replacementArgs = append(i.replacementArgs, ReplaceCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID, Attempt: attempt})
 	return i.err
 }
 

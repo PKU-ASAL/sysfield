@@ -51,3 +51,8 @@ func (i *RiverInserter) EnqueuePreparationItem(ctx context.Context, competitionI
 	_, err := i.client.Insert(ctx, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID}, nil)
 	return err
 }
+
+func (i *RiverInserter) EnqueuePreparationReplacement(ctx context.Context, competitionID, preparationID, itemID string, attempt int) error {
+	_, err := i.client.Insert(ctx, ReplaceCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID, Attempt: attempt}, nil)
+	return err
+}

@@ -48,6 +48,49 @@ func (s *Service) Create(ctx context.Context, id, name string) (Competition, err
 	return c, nil
 }
 
+func (s *Service) Get(ctx context.Context, id string) (Competition, error) {
+	return s.Store.GetCompetition(ctx, id)
+}
+
+func (s *Service) GetPreparationView(ctx context.Context, competitionID, preparationID string) (PreparationView, error) {
+	p, err := s.Store.GetPreparation(ctx, preparationID)
+	if err != nil {
+		return PreparationView{}, err
+	}
+	if p.CompetitionID != competitionID {
+		return PreparationView{}, ErrVersionConflict
+	}
+	items, err := s.Store.ListPreparationItems(ctx, preparationID)
+	if err != nil {
+		return PreparationView{}, err
+	}
+	return PreparationView{Preparation: p, Items: items}, nil
+}
+
+func (s *Service) RequestReplacement(ctx context.Context, competitionID, preparationID, itemID string) error {
+	c, err := s.Store.GetCompetition(ctx, competitionID)
+	if err != nil {
+		return err
+	}
+	if c.State != CompetitionPreparing {
+		return ErrVersionConflict
+	}
+	p, err := s.Store.GetPreparation(ctx, preparationID)
+	if err != nil {
+		return err
+	}
+	if p.CompetitionID != competitionID || p.State != PreparationRunning {
+		return ErrVersionConflict
+	}
+	requester, ok := s.Store.(interface {
+		RequestPreparationReplacement(context.Context, string, string, string) error
+	})
+	if !ok {
+		return ErrInvalidCompetitionResource
+	}
+	return requester.RequestPreparationReplacement(ctx, competitionID, preparationID, itemID)
+}
+
 func (s *Service) Freeze(ctx context.Context, id string, expectedVersion int64) (Competition, error) {
 	c, err := s.Store.GetCompetition(ctx, id)
 	if err != nil {

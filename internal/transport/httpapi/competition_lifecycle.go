@@ -114,6 +114,37 @@ func (s *server) createCompetition(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, c)
 }
 
+func (s *server) getCompetition(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	c, err := s.competitionLifecycle.Get(r.Context(), r.PathValue("competition"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+func (s *server) getCompetitionPreparation(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	view, err := s.competitionLifecycle.GetPreparationView(r.Context(), r.PathValue("competition"), r.PathValue("preparation"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *server) replaceCompetitionPreparationItem(w http.ResponseWriter, r *http.Request) {
+	s.lifecycleCommand(w, r, "competition.preparation.replace", func(ctx context.Context) (any, error) {
+		result := map[string]string{"competition_id": r.PathValue("competition"), "preparation_id": r.PathValue("preparation"), "item_id": r.PathValue("item")}
+		return result, s.competitionLifecycle.RequestReplacement(ctx, result["competition_id"], result["preparation_id"], result["item_id"])
+	})
+}
+
 func (s *server) freezeCompetition(w http.ResponseWriter, r *http.Request) {
 	var body competitionVersionRequest
 	if err := decodeJSON(w, r, &body); err != nil {

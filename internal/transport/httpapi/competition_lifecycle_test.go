@@ -20,6 +20,14 @@ type lifecycleStub struct {
 	creates int
 }
 
+func (s *lifecycleStub) Get(context.Context, string) (competition.Competition, error) {
+	return s.created, nil
+}
+func (*lifecycleStub) GetPreparationView(context.Context, string, string) (competition.PreparationView, error) {
+	return competition.PreparationView{}, nil
+}
+func (*lifecycleStub) RequestReplacement(context.Context, string, string, string) error { return nil }
+
 func (s *lifecycleStub) Create(_ context.Context, id, name string) (competition.Competition, error) {
 	c, err := competition.NewCompetition(id, name, time.Now().UTC())
 	s.created = c

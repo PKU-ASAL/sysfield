@@ -39,6 +39,7 @@ type AccessJobInserter interface {
 }
 type CompetitionJobInserter interface {
 	EnqueuePreparationItem(context.Context, string, string, string) error
+	EnqueuePreparationReplacement(context.Context, string, string, string, int) error
 }
 type AccessApplyArgs struct {
 	LeaseID    string `json:"lease_id" river:"unique"`
@@ -180,6 +181,24 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 				continue
 			}
 			if err := inserter.EnqueuePreparationItem(ctx, job.CompetitionID, job.PreparationID, job.ItemID); err != nil {
+				return dispatched, err
+			}
+		case (ReplaceCompetitionArgs{}).Kind():
+			inserter, ok := d.inserter.(CompetitionJobInserter)
+			if !ok {
+				if err := d.failIntent(ctx, intent, "competition jobs are not supported", nil); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			var job ReplaceCompetitionArgs
+			if err := decodeJobPayload(intent.Payload, &job); err != nil || job.CompetitionID == "" || job.PreparationID == "" || job.ItemID == "" || job.Attempt < 1 {
+				if err := d.failIntent(ctx, intent, "invalid competition replacement payload", err); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			if err := inserter.EnqueuePreparationReplacement(ctx, job.CompetitionID, job.PreparationID, job.ItemID, job.Attempt); err != nil {
 				return dispatched, err
 			}
 		default:
