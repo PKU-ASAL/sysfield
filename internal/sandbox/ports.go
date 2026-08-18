@@ -43,6 +43,13 @@ type SandboxDestroyer interface {
 	Destroy(context.Context, DestroyRequest) (ProviderOperation, error)
 }
 
+// ProviderMutationLocker serializes provider side effects for one Sandbox
+// across worker processes. Implementations must hold the lock for the entire
+// callback, including the provider call and its durable handoff.
+type ProviderMutationLocker interface {
+	WithProviderMutationLock(context.Context, string, func(context.Context) error) error
+}
+
 type SandboxRepository interface {
 	CreateSandboxes(context.Context, []Sandbox) error
 	GetSandbox(context.Context, string) (Sandbox, error)
@@ -59,6 +66,11 @@ type SandboxWorkflowStore interface {
 	SandboxRepository
 	UpdateSandboxWithEvent(context.Context, Sandbox, int64, EventType, []byte) error
 	UpdateSandboxWithEventAndJobIntent(context.Context, Sandbox, int64, EventType, []byte, JobIntent) error
+}
+
+type SandboxProviderWorkflowStore interface {
+	SandboxWorkflowStore
+	ProviderMutationLocker
 }
 
 type SandboxDestroyRequestStore interface {

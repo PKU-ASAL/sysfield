@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,6 +16,7 @@ type workflowMemoryStore struct {
 	items                map[string]PreparationItem
 	updatePreparationErr error
 	listCalls            int
+	allocateCalls        int
 }
 
 func (s *workflowMemoryStore) GetPreparation(context.Context, string) (Preparation, error) {
@@ -47,15 +49,37 @@ func (s *workflowMemoryStore) UpdatePreparationItem(_ context.Context, item Prep
 	return nil
 }
 
+func (s *workflowMemoryStore) AllocatePreparationReplacement(_ context.Context, item PreparationItem, expected int64) (PreparationItem, error) {
+	current, ok := s.items[item.ID]
+	if !ok || current.Version != expected || current.Stage != StageFailed {
+		return PreparationItem{}, ErrVersionConflict
+	}
+	s.allocateCalls++
+	current.Attempt++
+	var err error
+	current.SandboxID, err = PreparationAttemptSandboxID(s.preparation.ID, current.ID, current.Attempt)
+	if err != nil {
+		return PreparationItem{}, err
+	}
+	current.SandboxGeneration = 1
+	current.Stage = StageProvisioning
+	current.FailureClass = ""
+	current.FailureMessage = ""
+	current.Version++
+	s.items[item.ID] = current
+	return current, nil
+}
+
 type workflowRunner struct {
 	provision, initialize, canary, service, network, retired int
 	failStage                                                string
 	failOnce                                                 bool
+	retireErr                                                error
 }
 
 func (r *workflowRunner) Retire(context.Context, PreparationItem) error {
 	r.retired++
-	return nil
+	return r.retireErr
 }
 
 func (r *workflowRunner) maybeFail(stage string) error {
@@ -67,12 +91,12 @@ func (r *workflowRunner) maybeFail(stage string) error {
 	}
 	return nil
 }
-func (r *workflowRunner) Provision(context.Context, PreparationItem) (string, int64, error) {
+func (r *workflowRunner) Provision(_ context.Context, item PreparationItem) (string, int64, error) {
 	r.provision++
 	if err := r.maybeFail("provision"); err != nil {
 		return "", 0, err
 	}
-	return fmt.Sprintf("sandbox-%d", r.provision), int64(r.provision), nil
+	return item.SandboxID, item.SandboxGeneration, nil
 }
 func (r *workflowRunner) Initialize(context.Context, PreparationItem) error {
 	r.initialize++
@@ -99,14 +123,15 @@ func newWorkflowFixture(t *testing.T) (*workflowMemoryStore, *workflowRunner, *P
 	require.NoError(t, p.Start(now.Add(time.Minute)))
 	store := &workflowMemoryStore{preparation: p, items: make(map[string]PreparationItem)}
 	for n, pair := range [][2]string{{"team-a", "challenge-a"}, {"team-a", "challenge-b"}, {"team-b", "challenge-a"}, {"team-b", "challenge-b"}} {
-		item, itemErr := NewPreparationItem(p.ID, p.CompetitionID, p.FrozenVersion, pair[0], pair[1], "", 0, now)
-		// NewPreparationItem requires a generation because it is also used by
-		// the persisted adapter. A pending preparation has no sandbox yet, so
-		// normalize the identity after construction for this domain test.
-		if itemErr != nil {
-			item = PreparationItem{ID: PreparationItemID(p.CompetitionID, p.FrozenVersion, pair[0], pair[1]), PreparationID: p.ID, TeamID: pair[0], ChallengeID: pair[1], Stage: StagePending, Version: 1, CreatedAt: now, UpdatedAt: now}
-		}
-		item.ID = fmt.Sprintf("item-%d", n+1)
+		itemID := fmt.Sprintf("item-%d", n+1)
+		sandboxID, sandboxErr := PreparationAttemptSandboxID(p.ID, itemID, 1)
+		require.NoError(t, sandboxErr)
+		item, itemErr := NewPreparationItem(p.ID, p.CompetitionID, p.FrozenVersion, pair[0], pair[1], sandboxID, 1, now)
+		require.NoError(t, itemErr)
+		item.ID = itemID
+		item.SandboxID = sandboxID
+		item.Attempt = 1
+		item.Stage = StageProvisioning
 		store.items[item.ID] = item
 	}
 	runner := &workflowRunner{}
@@ -174,7 +199,10 @@ func TestPreparationWorkflowFailureAndReplacementOnlyTouchOneItem(t *testing.T) 
 		}
 	}
 	before := runner.provision
+	oldSandboxID := store.items[failedID].SandboxID
 	require.NoError(t, workflow.ReplaceItem(context.Background(), store.preparation.ID, failedID))
+	require.Equal(t, 1, store.allocateCalls)
+	require.NotEqual(t, oldSandboxID, store.items[failedID].SandboxID)
 	require.NoError(t, workflow.RunItem(context.Background(), store.preparation.ID, failedID))
 	require.Equal(t, before+1, runner.provision)
 	require.Equal(t, 1, runner.retired)
@@ -189,6 +217,42 @@ func TestPreparationWorkflowFailureAndReplacementOnlyTouchOneItem(t *testing.T) 
 			require.Equal(t, 1, item.Attempt, id)
 		}
 	}
+}
+
+func TestPreparationReplacementWaitsForOldSandboxCleanupBeforeAllocation(t *testing.T) {
+	store, runner, workflow := newWorkflowFixture(t)
+	failedID := "item-1"
+	item := store.items[failedID]
+	item.Stage = StageFailed
+	item.FailureClass = "service"
+	item.Version++
+	store.items[failedID] = item
+	runner.retireErr = &sandbox.RetryAfterError{After: time.Second, Cause: errors.New("destroying")}
+
+	err := workflow.ReplaceItem(context.Background(), store.preparation.ID, failedID)
+	require.Error(t, err)
+	require.Zero(t, store.allocateCalls)
+	require.Equal(t, item.SandboxID, store.items[failedID].SandboxID)
+	require.Equal(t, item.Attempt, store.items[failedID].Attempt)
+
+	runner.retireErr = nil
+	require.NoError(t, workflow.ReplaceItem(context.Background(), store.preparation.ID, failedID))
+	require.Equal(t, 1, store.allocateCalls)
+	require.NotEqual(t, item.SandboxID, store.items[failedID].SandboxID)
+}
+
+func TestPreparationWorkflowRejectsUnallocatedItemBeforeRunnerSideEffect(t *testing.T) {
+	store, runner, workflow := newWorkflowFixture(t)
+	item := store.items["item-1"]
+	item.SandboxID = ""
+	item.SandboxGeneration = 0
+	item.Attempt = 0
+	item.Stage = StagePending
+	store.items[item.ID] = item
+
+	err := workflow.RunItem(context.Background(), store.preparation.ID, item.ID)
+	require.ErrorIs(t, err, ErrInvalidPreparationItem)
+	require.Zero(t, runner.provision)
 }
 
 func TestPreparationWorkflowResumesFromPersistedStageAfterRestart(t *testing.T) {

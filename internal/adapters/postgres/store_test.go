@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/access"
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres/migrations"
 	"github.com/pku-asal/cyberfield/internal/adapters/secret"
@@ -68,6 +69,44 @@ func TestPrepareSandboxesAllocatesDistinctNetworksAcrossRevisionsConcurrently(t 
 	second, err := store.GetNetworkLease(ctx, boxes[1].ID(), 1)
 	require.NoError(t, err)
 	require.NotEqual(t, first.Snapshot().SubnetCIDR, second.Snapshot().SubnetCIDR)
+}
+
+func TestProviderMutationLockSerializesIndependentStores(t *testing.T) {
+	first := testStore(t)
+	secondPool, err := pgxpool.New(context.Background(), first.Pool().Config().ConnString())
+	require.NoError(t, err)
+	t.Cleanup(secondPool.Close)
+	second := &Store{pool: secondPool, networkConfig: first.networkConfig}
+
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- first.WithProviderMutationLock(context.Background(), "lock-box", func(context.Context) error {
+			close(firstEntered)
+			<-releaseFirst
+			return nil
+		})
+	}()
+	<-firstEntered
+
+	secondEntered := false
+	waitCtx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	err = second.WithProviderMutationLock(waitCtx, "lock-box", func(context.Context) error {
+		secondEntered = true
+		return nil
+	})
+	cancel()
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.False(t, secondEntered)
+
+	close(releaseFirst)
+	require.NoError(t, <-firstDone)
+	require.NoError(t, second.WithProviderMutationLock(context.Background(), "lock-box", func(context.Context) error {
+		secondEntered = true
+		return nil
+	}))
+	require.True(t, secondEntered)
 }
 
 func TestPrepareSandboxesRetryReturnsOriginalNetwork(t *testing.T) {

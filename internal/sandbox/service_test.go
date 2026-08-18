@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,6 +56,7 @@ type memoryStore struct {
 	sandboxes    map[string]Sandbox
 	leases       map[string]NetworkLease
 	prepareCalls int
+	mutationMu   sync.Mutex
 }
 
 func newPreparationStore() *memoryStore {
@@ -113,6 +115,12 @@ func (s *memoryStore) UpdateSandbox(_ context.Context, box Sandbox, _ int64) err
 	return nil
 }
 
+func (s *memoryStore) WithProviderMutationLock(ctx context.Context, _ string, fn func(context.Context) error) error {
+	s.mutationMu.Lock()
+	defer s.mutationMu.Unlock()
+	return fn(ctx)
+}
+
 func (s *memoryStore) GetNetworkLease(_ context.Context, sandboxID string, generation int64) (NetworkLease, error) {
 	lease, ok := s.leases[fmt.Sprintf("%s/%d", sandboxID, generation)]
 	if !ok {
@@ -121,6 +129,24 @@ func (s *memoryStore) GetNetworkLease(_ context.Context, sandboxID string, gener
 	return lease, nil
 }
 
-func (s *memoryStore) ReleaseNetworkLease(context.Context, string, int64, time.Time, time.Duration) (NetworkLease, error) {
-	return NetworkLease{}, ErrNotFound
+func (s *memoryStore) ReleaseNetworkLease(_ context.Context, sandboxID string, generation int64, releasedAt time.Time, cooldown time.Duration) (NetworkLease, error) {
+	key := fmt.Sprintf("%s/%d", sandboxID, generation)
+	lease, ok := s.leases[key]
+	if !ok {
+		return NetworkLease{}, ErrNotFound
+	}
+	snapshot := lease.Snapshot()
+	if snapshot.State == NetworkLeaseCooling {
+		return lease, nil
+	}
+	reusableAt := releasedAt.Add(cooldown)
+	snapshot.State = NetworkLeaseCooling
+	snapshot.ReleasedAt = &releasedAt
+	snapshot.ReusableAt = &reusableAt
+	released, err := RehydrateNetworkLease(snapshot)
+	if err != nil {
+		return NetworkLease{}, err
+	}
+	s.leases[key] = released
+	return released, nil
 }

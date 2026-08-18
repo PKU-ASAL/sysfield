@@ -207,7 +207,10 @@ func (s Sandbox) QuarantineReason() string       { return s.quarantineReason }
 func (s Sandbox) CreatedAt() time.Time           { return s.createdAt }
 func (s Sandbox) UpdatedAt() time.Time           { return s.updatedAt }
 func (s Sandbox) ProviderHandle() ProviderHandle { return cloneProviderHandle(s.providerHandle) }
-func (s Sandbox) ProviderInstanceKey() string    { return s.providerInstanceKey }
+func (s Sandbox) ProviderCleanupRequired() bool {
+	return s.providerHandle.Valid() || s.providerInstanceKey != "" || s.providerOperation.ExternalID != ""
+}
+func (s Sandbox) ProviderInstanceKey() string { return s.providerInstanceKey }
 func (s Sandbox) ProviderOperation() ProviderOperation {
 	return cloneProviderOperation(s.providerOperation)
 }

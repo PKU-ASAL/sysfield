@@ -186,7 +186,7 @@ func (s *Store) CreatePreparation(ctx context.Context, p competition.Preparation
 	if preflightVersion != p.FrozenVersion {
 		return sandbox.ErrConflict
 	}
-	if err := createPreparationTx(ctx, tx, p, teams, challenges); err != nil {
+	if err := s.createPreparationTx(ctx, tx, p, teams, challenges, false); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -208,13 +208,13 @@ func (s *Store) BeginCompetitionPreparation(ctx context.Context, c competition.C
 	if tag.RowsAffected() != 1 {
 		return sandbox.ErrConflict
 	}
-	if err := createPreparationTx(ctx, tx, p, teams, challenges); err != nil {
+	if err := s.createPreparationTx(ctx, tx, p, teams, challenges, true); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
-func createPreparationTx(ctx context.Context, tx pgx.Tx, p competition.Preparation, teams []competition.Team, challenges []competition.Challenge) error {
+func (s *Store) createPreparationTx(ctx context.Context, tx pgx.Tx, p competition.Preparation, teams []competition.Team, challenges []competition.Challenge, allocateAttempts bool) error {
 	if len(teams) != 2 || len(challenges) != 2 || p.ExpectedItems != 4 {
 		return competition.ErrInvalidPreparation
 	}
@@ -228,18 +228,83 @@ func createPreparationTx(ctx context.Context, tx pgx.Tx, p competition.Preparati
 				TeamID: team.ID, ChallengeID: challenge.ID, Stage: competition.StagePending,
 				Version: 1, CreatedAt: p.CreatedAt, UpdatedAt: p.CreatedAt,
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO preparation_items(id,preparation_id,team_id,challenge_id,stage,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, item.ID, p.ID, item.TeamID, item.ChallengeID, item.Stage, item.Version, item.CreatedAt, item.UpdatedAt); err != nil {
+			if allocateAttempts {
+				sandboxID, err := competition.PreparationAttemptSandboxID(p.ID, item.ID, 1)
+				if err != nil {
+					return err
+				}
+				item.SandboxID = sandboxID
+				item.SandboxGeneration = 1
+				item.Attempt = 1
+				item.Stage = competition.StageProvisioning
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO preparation_items(id,preparation_id,team_id,challenge_id,sandbox_id,sandbox_generation,stage,attempt,version,created_at,updated_at) VALUES($1,$2,$3,$4,NULLIF($5,''),NULLIF($6,0),$7,$8,$9,$10,$11)`, item.ID, p.ID, item.TeamID, item.ChallengeID, item.SandboxID, item.SandboxGeneration, item.Stage, item.Attempt, item.Version, item.CreatedAt, item.UpdatedAt); err != nil {
 				return mapError(err)
+			}
+			if allocateAttempts {
+				if err := s.insertPreparationAttemptTx(ctx, tx, p, item, challenge); err != nil {
+					return err
+				}
 			}
 			payload, err := json.Marshal(map[string]string{"competition_id": p.CompetitionID, "preparation_id": p.ID, "item_id": item.ID})
 			if err != nil {
 				return err
 			}
 			jobKey := "competition_prepare:" + item.ID
+			if allocateAttempts {
+				jobKey = fmt.Sprintf("%s:%d", jobKey, item.Attempt)
+			}
 			if _, err := tx.Exec(ctx, `INSERT INTO job_intents(job_key,job_type,payload,created_at) VALUES($1,'prepare_competition_item',$2,$3)`, jobKey, payload, p.CreatedAt); err != nil {
 				return mapError(err)
 			}
 		}
+	}
+	return nil
+}
+
+func (s *Store) insertPreparationAttemptTx(ctx context.Context, tx pgx.Tx, p competition.Preparation, item competition.PreparationItem, challenge competition.Challenge) error {
+	if item.SandboxID == "" || item.SandboxGeneration < 1 || item.Attempt < 1 || challenge.RevisionID == "" {
+		return competition.ErrInvalidPreparationItem
+	}
+	revision, err := scanRevision(tx.QueryRow(ctx, `
+		SELECT id,scenario_id,provider,source,digest,content,created_at,bundle_digest,bundle_ref,bundle_size,manifest_version
+		FROM scenario_revisions WHERE id=$1`, challenge.RevisionID))
+	if err != nil {
+		return fmt.Errorf("load preparation revision %q: %w", challenge.RevisionID, err)
+	}
+	box, err := sandbox.NewSandboxForRevision(item.SandboxID, revision)
+	if err != nil {
+		return err
+	}
+	if box.Generation() != item.SandboxGeneration {
+		return competition.ErrInvalidPreparationItem
+	}
+	if err := insertSandbox(ctx, tx, box); err != nil {
+		return fmt.Errorf("create attempt sandbox %q: %w", box.ID(), mapError(err))
+	}
+	if _, err := s.allocateNetworkLease(ctx, tx, box); err != nil {
+		return fmt.Errorf("allocate attempt network %q: %w", box.ID(), err)
+	}
+	eventPayload, err := json.Marshal(map[string]any{"revision_id": box.RevisionID(), "generation": box.Generation()})
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO domain_events(id,event_type,aggregate_id,aggregate_type,occurred_at,payload) VALUES($1,$2,$3,'sandbox',$4,$5)`, randomID(), sandbox.EventSandboxProvisionRequested, box.ID(), box.CreatedAt().UTC(), eventPayload); err != nil {
+		return fmt.Errorf("create attempt sandbox event: %w", mapError(err))
+	}
+	provisionPayload, err := json.Marshal(sandbox.ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()})
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO job_intents(job_key,job_type,payload,created_at) VALUES($1,'provision_sandbox',$2,$3)`, fmt.Sprintf("provision:%s:%d", box.ID(), box.Generation()), provisionPayload, box.CreatedAt().UTC()); err != nil {
+		return fmt.Errorf("create attempt provision intent: %w", mapError(err))
+	}
+	attemptID := fmt.Sprintf("%s/attempt-%d", item.ID, item.Attempt)
+	if _, err := tx.Exec(ctx, `INSERT INTO preparation_attempts(id,preparation_item_id,attempt,sandbox_id,sandbox_generation,state,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, attemptID, item.ID, item.Attempt, box.ID(), box.Generation(), item.Stage, item.UpdatedAt); err != nil {
+		return fmt.Errorf("create preparation attempt: %w", mapError(err))
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO preparation_cleanup_targets(id,preparation_id,preparation_item_id,attempt_id,sandbox_id,sandbox_generation,state,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$7)`, "cleanup:"+attemptID, p.ID, item.ID, attemptID, box.ID(), box.Generation(), item.UpdatedAt); err != nil {
+		return fmt.Errorf("create preparation cleanup target: %w", mapError(err))
 	}
 	return nil
 }
@@ -343,6 +408,110 @@ func (s *Store) RequestPreparationReplacement(ctx context.Context, competitionID
 		return mapError(err)
 	}
 	return tx.Commit(ctx)
+}
+
+// AllocatePreparationReplacement is the ownership handoff after CyberField's
+// generic destroy state and network lease prove the previous attempt is gone.
+// Exhaustive provider and Ingress residue proof belongs to the later terminal
+// cleanup workflow. The new Sandbox, address lease, attempt, cleanup target,
+// and both job intents become visible in one commit; no provider worker can
+// observe a partially owned attempt.
+func (s *Store) AllocatePreparationReplacement(ctx context.Context, requested competition.PreparationItem, expected int64) (competition.PreparationItem, error) {
+	if requested.ID == "" || requested.PreparationID == "" || requested.Stage != competition.StageFailed || requested.SandboxID == "" || requested.SandboxGeneration < 1 || requested.Attempt < 1 || requested.Version != expected {
+		return competition.PreparationItem{}, competition.ErrInvalidPreparationItem
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return competition.PreparationItem{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var current competition.PreparationItem
+	var p competition.Preparation
+	var revisionID string
+	err = tx.QueryRow(ctx, `SELECT
+		pi.id,pi.preparation_id,pi.team_id,pi.challenge_id,COALESCE(pi.sandbox_id,''),COALESCE(pi.sandbox_generation,0),pi.stage,
+		COALESCE(pi.failure_class,''),COALESCE(pi.failure_message,''),pi.attempt,pi.version,pi.created_at,pi.updated_at,
+		p.id,p.competition_id,p.frozen_version,p.state,p.version,p.preflight_id,p.expected_items,p.created_at,p.updated_at,
+		c.revision_id
+		FROM preparation_items pi
+		JOIN preparations p ON p.id=pi.preparation_id
+		JOIN challenges c ON c.id=pi.challenge_id
+		WHERE pi.id=$1 AND pi.preparation_id=$2
+		FOR UPDATE OF pi,p`, requested.ID, requested.PreparationID).Scan(
+		&current.ID, &current.PreparationID, &current.TeamID, &current.ChallengeID, &current.SandboxID, &current.SandboxGeneration, &current.Stage,
+		&current.FailureClass, &current.FailureMessage, &current.Attempt, &current.Version, &current.CreatedAt, &current.UpdatedAt,
+		&p.ID, &p.CompetitionID, &p.FrozenVersion, &p.State, &p.Version, &p.PreflightID, &p.ExpectedItems, &p.CreatedAt, &p.UpdatedAt,
+		&revisionID,
+	)
+	if err != nil {
+		return competition.PreparationItem{}, mapError(err)
+	}
+	if p.State != competition.PreparationRunning || current.Version != expected || current.Stage != competition.StageFailed ||
+		current.SandboxID != requested.SandboxID || current.SandboxGeneration != requested.SandboxGeneration || current.Attempt != requested.Attempt {
+		return competition.PreparationItem{}, sandbox.ErrConflict
+	}
+	var oldSandboxState sandbox.SandboxState
+	if err := tx.QueryRow(ctx, `SELECT state FROM sandboxes WHERE id=$1`, current.SandboxID).Scan(&oldSandboxState); err != nil {
+		return competition.PreparationItem{}, mapError(err)
+	}
+	var oldLeaseState sandbox.NetworkLeaseState
+	if err := tx.QueryRow(ctx, `SELECT state FROM network_leases WHERE sandbox_id=$1 AND generation=$2`, current.SandboxID, current.SandboxGeneration).Scan(&oldLeaseState); err != nil {
+		return competition.PreparationItem{}, mapError(err)
+	}
+	if oldSandboxState != sandbox.SandboxDestroyed || oldLeaseState != sandbox.NetworkLeaseCooling {
+		return competition.PreparationItem{}, sandbox.ErrConflict
+	}
+
+	now := time.Now().UTC()
+	oldAttemptID := fmt.Sprintf("%s/attempt-%d", current.ID, current.Attempt)
+	attemptTag, err := tx.Exec(ctx, `UPDATE preparation_attempts SET state=$1,retired_at=$2 WHERE id=$3 AND preparation_item_id=$4 AND sandbox_id=$5 AND sandbox_generation=$6 AND retired_at IS NULL`, competition.StageDestroyed, now, oldAttemptID, current.ID, current.SandboxID, current.SandboxGeneration)
+	if err != nil {
+		return competition.PreparationItem{}, mapError(err)
+	}
+	if attemptTag.RowsAffected() != 1 {
+		return competition.PreparationItem{}, sandbox.ErrConflict
+	}
+	cleanupTag, err := tx.Exec(ctx, `UPDATE preparation_cleanup_targets SET state='cleaned',updated_at=$1,completed_at=$1 WHERE attempt_id=$2 AND preparation_item_id=$3 AND sandbox_id=$4 AND sandbox_generation=$5 AND state IN ('pending','cleaning','blocked')`, now, oldAttemptID, current.ID, current.SandboxID, current.SandboxGeneration)
+	if err != nil {
+		return competition.PreparationItem{}, mapError(err)
+	}
+	if cleanupTag.RowsAffected() != 1 {
+		return competition.PreparationItem{}, sandbox.ErrConflict
+	}
+
+	current.Attempt++
+	current.SandboxID, err = competition.PreparationAttemptSandboxID(p.ID, current.ID, current.Attempt)
+	if err != nil {
+		return competition.PreparationItem{}, err
+	}
+	current.SandboxGeneration = 1
+	current.Stage = competition.StageProvisioning
+	current.FailureClass = ""
+	current.FailureMessage = ""
+	current.Version++
+	current.UpdatedAt = now
+	tag, err := tx.Exec(ctx, `UPDATE preparation_items SET sandbox_id=$1,sandbox_generation=$2,stage=$3,failure_class=NULL,failure_message=NULL,attempt=$4,version=$5,updated_at=$6 WHERE id=$7 AND version=$8 AND stage=$9`, current.SandboxID, current.SandboxGeneration, current.Stage, current.Attempt, current.Version, current.UpdatedAt, current.ID, expected, competition.StageFailed)
+	if err != nil {
+		return competition.PreparationItem{}, mapError(err)
+	}
+	if tag.RowsAffected() != 1 {
+		return competition.PreparationItem{}, sandbox.ErrConflict
+	}
+	if err := s.insertPreparationAttemptTx(ctx, tx, p, current, competition.Challenge{ID: current.ChallengeID, RevisionID: revisionID}); err != nil {
+		return competition.PreparationItem{}, err
+	}
+	payload, err := json.Marshal(map[string]any{"competition_id": p.CompetitionID, "preparation_id": p.ID, "item_id": current.ID, "attempt": current.Attempt})
+	if err != nil {
+		return competition.PreparationItem{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO job_intents(job_key,job_type,payload,created_at) VALUES($1,'prepare_competition_item',$2,$3)`, fmt.Sprintf("competition_prepare:%s:%d", current.ID, current.Attempt), payload, now); err != nil {
+		return competition.PreparationItem{}, mapError(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return competition.PreparationItem{}, mapError(err)
+	}
+	return current, nil
 }
 
 func (s *Store) CommitPreparationReady(ctx context.Context, p competition.Preparation, c competition.Competition, expectedCompetitionVersion int64) error {

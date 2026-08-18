@@ -4,21 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
 
-type ScenarioPreparer interface {
-	PrepareScenario(context.Context, string, int) ([]string, error)
-}
-
 type Store interface {
-	GetPreparation(context.Context, string) (competition.Preparation, error)
-	ListCompetitionTeams(context.Context, string) ([]competition.Team, error)
-	ListCompetitionChallenges(context.Context, string) ([]competition.Challenge, error)
 	GetSandbox(context.Context, string) (sandbox.Sandbox, error)
 	RequestDestroy(context.Context, string, bool) (sandbox.Sandbox, error)
 }
@@ -27,55 +19,23 @@ type Store interface {
 // Sandbox instance and observes the existing generic Sandbox workflow. It does
 // not execute Sysbox or Ansible itself.
 type Runner struct {
-	Store   Store
-	Prepare ScenarioPreparer
-	Retry   time.Duration
+	Store Store
+	Retry time.Duration
 }
 
 func (r *Runner) Provision(ctx context.Context, item competition.PreparationItem) (string, int64, error) {
-	if r == nil || r.Store == nil || r.Prepare == nil {
+	if r == nil || r.Store == nil {
 		return "", 0, errors.New("competition preparation runner unavailable")
 	}
-	p, err := r.Store.GetPreparation(ctx, item.PreparationID)
-	if err != nil {
-		return "", 0, err
-	}
-	teams, err := r.Store.ListCompetitionTeams(ctx, p.CompetitionID)
-	if err != nil {
-		return "", 0, err
-	}
-	challenges, err := r.Store.ListCompetitionChallenges(ctx, p.CompetitionID)
-	if err != nil {
-		return "", 0, err
-	}
-	sort.Slice(teams, func(i, j int) bool { return teams[i].ID < teams[j].ID })
-	teamIndex := -1
-	for i := range teams {
-		if teams[i].ID == item.TeamID {
-			teamIndex = i
-			break
-		}
-	}
-	var revisionID string
-	for _, challenge := range challenges {
-		if challenge.ID == item.ChallengeID {
-			revisionID = challenge.RevisionID
-			break
-		}
-	}
-	if teamIndex < 0 || revisionID == "" || len(teams) < 1 {
+	if item.PreparationID == "" || item.TeamID == "" || item.ChallengeID == "" || item.SandboxID == "" || item.SandboxGeneration < 1 || item.Attempt < 1 {
 		return "", 0, competition.ErrInvalidPreparationItem
 	}
-	ids, err := r.Prepare.PrepareScenario(ctx, revisionID, len(teams))
+	box, err := r.Store.GetSandbox(ctx, item.SandboxID)
 	if err != nil {
 		return "", 0, err
 	}
-	if teamIndex >= len(ids) {
-		return "", 0, competition.ErrInvalidPreparationItem
-	}
-	box, err := r.Store.GetSandbox(ctx, ids[teamIndex])
-	if err != nil {
-		return "", 0, err
+	if box.Generation() != item.SandboxGeneration {
+		return "", 0, sandbox.ErrGenerationMismatch
 	}
 	return box.ID(), box.Generation(), nil
 }
@@ -105,10 +65,16 @@ func (r *Runner) Retire(ctx context.Context, item competition.PreparationItem) e
 		return err
 	}
 	if box.State() == sandbox.SandboxDestroyed || box.State() == sandbox.SandboxDestroying {
-		return nil
+		if box.State() == sandbox.SandboxDestroyed {
+			return nil
+		}
+		return &sandbox.RetryAfterError{After: r.retryAfter(), Cause: fmt.Errorf("sandbox %s cleanup is %s", box.ID(), box.State())}
 	}
 	_, err = r.Store.RequestDestroy(ctx, item.SandboxID, box.State() == sandbox.SandboxDestroyFailed)
-	return err
+	if err != nil {
+		return err
+	}
+	return &sandbox.RetryAfterError{After: r.retryAfter(), Cause: fmt.Errorf("sandbox %s cleanup requested", box.ID())}
 }
 
 func (r *Runner) requireReady(ctx context.Context, item competition.PreparationItem) error {

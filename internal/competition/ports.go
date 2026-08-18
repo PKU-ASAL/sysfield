@@ -43,6 +43,7 @@ type CompetitionLifecycleStore interface {
 	UpdatePreparation(context.Context, Preparation, int64) error
 	ListPreparationItems(context.Context, string) ([]PreparationItem, error)
 	UpdatePreparationItem(context.Context, PreparationItem, int64) error
+	AllocatePreparationReplacement(context.Context, PreparationItem, int64) (PreparationItem, error)
 	CommitPreparationReady(context.Context, Preparation, Competition, int64) error
 }
 

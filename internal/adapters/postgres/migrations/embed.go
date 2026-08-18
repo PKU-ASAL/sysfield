@@ -105,3 +105,9 @@ var CompetitionPilot string
 //
 //go:embed 020_observation_sources.sql
 var ObservationSources string
+
+// PilotRecovery owns every attempt-scoped Sandbox before its generic
+// provision intent is visible and preserves an exhaustive cleanup target.
+//
+//go:embed 021_pilot_recovery.sql
+var PilotRecovery string

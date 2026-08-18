@@ -58,12 +58,25 @@ func (s *workflowWorkerStore) UpdatePreparationItem(_ context.Context, item comp
 	s.items[item.ID] = item
 	return nil
 }
+func (s *workflowWorkerStore) AllocatePreparationReplacement(_ context.Context, item competition.PreparationItem, expected int64) (competition.PreparationItem, error) {
+	current := s.items[item.ID]
+	if current.Version != expected || current.Stage != competition.StageFailed {
+		return competition.PreparationItem{}, fmt.Errorf("version conflict")
+	}
+	current.Attempt++
+	current.SandboxID = fmt.Sprintf("sandbox-attempt-%d", current.Attempt)
+	current.SandboxGeneration = 1
+	current.Stage = competition.StageProvisioning
+	current.Version++
+	s.items[item.ID] = current
+	return current, nil
+}
 
 type workflowWorkerRunner struct{ calls int }
 
-func (r *workflowWorkerRunner) Provision(context.Context, competition.PreparationItem) (string, int64, error) {
+func (r *workflowWorkerRunner) Provision(_ context.Context, item competition.PreparationItem) (string, int64, error) {
 	r.calls++
-	return "sandbox-worker", 1, nil
+	return item.SandboxID, item.SandboxGeneration, nil
 }
 func (r *workflowWorkerRunner) Initialize(context.Context, competition.PreparationItem) error {
 	return nil
@@ -83,7 +96,7 @@ func TestPreparationWorkflowWorkerActuallyRunsPersistedWorkflow(t *testing.T) {
 	p, err := competition.NewPreparation("p", "c", 1, 1, "preflight", now)
 	require.NoError(t, err)
 	require.NoError(t, p.Start(now.Add(time.Second)))
-	item := competition.PreparationItem{ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch", Stage: competition.StagePending, Version: 1, CreatedAt: now, UpdatedAt: now}
+	item := competition.PreparationItem{ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch", SandboxID: "sandbox-worker", SandboxGeneration: 1, Stage: competition.StageProvisioning, Attempt: 1, Version: 1, CreatedAt: now, UpdatedAt: now}
 	store := &workflowWorkerStore{p: p, items: map[string]competition.PreparationItem{"i": item}}
 	runner := &workflowWorkerRunner{}
 	workflow := &competition.PreparationWorkflow{Store: store, Runner: runner, Now: func() time.Time { return now.Add(2 * time.Second) }}

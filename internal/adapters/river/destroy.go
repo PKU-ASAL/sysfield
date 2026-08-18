@@ -29,6 +29,13 @@ func (w *DestroyWorker) Work(ctx context.Context, job *river.Job[DestroyArgs]) (
 		}
 	}()
 	err = w.handle(ctx, sandbox.DestroyJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation, LeaseGeneration: job.Args.LeaseGeneration})
+	if errors.Is(err, sandbox.ErrDiscard) {
+		return nil
+	}
+	var retry *sandbox.RetryAfterError
+	if errors.As(err, &retry) {
+		return river.JobSnooze(retry.After)
+	}
 	if err != nil && w.finalize != nil && job.JobRow != nil && job.Attempt >= job.MaxAttempts {
 		if finalErr := w.finalize(ctx, sandbox.DestroyJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation, LeaseGeneration: job.Args.LeaseGeneration}, err); finalErr != nil {
 			return river.JobSnooze(time.Second)

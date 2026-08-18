@@ -90,6 +90,13 @@ func (p *Provider) Destroy(ctx context.Context, req sandbox.DestroyRequest) (san
 	if err != nil || h.Topology == "" || req.Generation < 1 {
 		return sandbox.ProviderOperation{}, fmt.Errorf("%w: invalid destroy request", ErrPermanent)
 	}
+	if providerHandleIsMetadataOnly(h) {
+		if err := p.deleteTopologyMetadata(ctx, h.Topology); err != nil {
+			return sandbox.ProviderOperation{}, err
+		}
+		destroyHandle, _ := newHandle(providerHandle{Topology: h.Topology, Phase: "destroy_metadata"})
+		return sandbox.ProviderOperation{ExternalID: "destroy:" + h.Topology, InstanceKey: h.Topology, Status: sandbox.OperationSucceeded, Handle: destroyHandle}, nil
+	}
 	var response struct {
 		RunID string `json:"run_id"`
 	}
@@ -101,6 +108,34 @@ func (p *Provider) Destroy(ctx context.Context, req sandbox.DestroyRequest) (san
 	}
 	destroyHandle, _ := newHandle(providerHandle{Topology: h.Topology, Phase: "destroy", RunID: response.RunID, AgentID: p.agentID})
 	return sandbox.ProviderOperation{ExternalID: "destroy:" + h.Topology, InstanceKey: h.Topology, Status: sandbox.OperationRunning, Handle: destroyHandle}, nil
+}
+
+func providerHandleIsMetadataOnly(handle providerHandle) bool {
+	switch handle.Phase {
+	case "create", "plan", "plan_ambiguous":
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *Provider) deleteTopologyMetadata(ctx context.Context, topology string) error {
+	err := p.client.request(ctx, http.MethodDelete, "/v1/topologies/"+topology, nil, nil, true)
+	if err != nil {
+		var responseErr *responseError
+		if !errors.As(err, &responseErr) || responseErr.Status != http.StatusNotFound {
+			return fmt.Errorf("delete topology metadata %q: %w", topology, err)
+		}
+	}
+	if _, err := p.client.getText(ctx, "/v1/topologies/"+topology+"/hcl"); err == nil {
+		return fmt.Errorf("%w: topology metadata %q still exists after delete", ErrTransient, topology)
+	} else {
+		var responseErr *responseError
+		if !errors.As(err, &responseErr) || responseErr.Status != http.StatusNotFound {
+			return fmt.Errorf("verify deleted topology %q: %w", topology, err)
+		}
+	}
+	return nil
 }
 
 func (p *Provider) ObserveOperation(ctx context.Context, operation sandbox.ProviderOperation) (sandbox.ProviderOperation, error) {
@@ -121,16 +156,8 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation sandbox.Provi
 		if err != nil || mapped.Status != sandbox.OperationSucceeded {
 			return mapped, err
 		}
-		if err := p.client.request(ctx, http.MethodDelete, "/v1/topologies/"+h.Topology+"?force=true", nil, nil, true); err != nil {
+		if err := p.deleteTopologyMetadata(ctx, h.Topology); err != nil {
 			return mapped, err
-		}
-		if _, err := p.client.getText(ctx, "/v1/topologies/"+h.Topology+"/hcl"); err == nil {
-			return mapped, fmt.Errorf("%w: topology metadata %q still exists after delete", ErrTransient, h.Topology)
-		} else {
-			var responseErr *responseError
-			if !errors.As(err, &responseErr) || responseErr.Status != http.StatusNotFound {
-				return mapped, fmt.Errorf("verify deleted topology %q: %w", h.Topology, err)
-			}
 		}
 		return mapped, nil
 	case "create":

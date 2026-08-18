@@ -178,6 +178,16 @@ func (s *Store) UpdateSandboxWithEventAndJobIntent(ctx context.Context, box sand
 // RequestDestroy performs the lifecycle transition and durable destroy intent.
 // The optimistic version check makes concurrent requests safe and idempotent.
 func (s *Store) RequestDestroy(ctx context.Context, id string, retry bool) (sandbox.Sandbox, error) {
+	var result sandbox.Sandbox
+	err := s.WithProviderMutationLock(ctx, id, func(lockCtx context.Context) error {
+		var requestErr error
+		result, requestErr = s.requestDestroy(lockCtx, id, retry)
+		return requestErr
+	})
+	return result, err
+}
+
+func (s *Store) requestDestroy(ctx context.Context, id string, retry bool) (sandbox.Sandbox, error) {
 	box, err := s.GetSandbox(ctx, id)
 	if err != nil {
 		return sandbox.Sandbox{}, err

@@ -1,9 +1,12 @@
 package competition
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"time"
 )
 
@@ -86,6 +89,18 @@ func NewPreparationItem(preparationID, competitionID string, frozenVersion int64
 
 func PreparationItemID(competitionID string, frozenVersion int64, teamID, challengeID string) string {
 	return fmt.Sprintf("%s-v%d:%s:%s", competitionID, frozenVersion, teamID, challengeID)
+}
+
+// PreparationAttemptSandboxID returns the provider-safe identity owned by one
+// immutable preparation item attempt. The readable attempt suffix guarantees
+// replacement attempts cannot reuse the previous Sandbox identity, while the
+// digest scopes the identity to the Preparation and matrix item.
+func PreparationAttemptSandboxID(preparationID, itemID string, attempt int) (string, error) {
+	if preparationID == "" || itemID == "" || attempt < 1 {
+		return "", ErrInvalidPreparationItem
+	}
+	digest := sha256.Sum256([]byte(preparationID + "\x00" + itemID))
+	return "cfp-" + hex.EncodeToString(digest[:16]) + "-a" + strconv.Itoa(attempt), nil
 }
 
 func SortItems(items []PreparationItem) {

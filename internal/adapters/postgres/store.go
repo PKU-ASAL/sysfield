@@ -28,6 +28,22 @@ func (s *Store) Health(ctx context.Context) error {
 	return s.pool.Ping(ctx)
 }
 
+func (s *Store) WithProviderMutationLock(ctx context.Context, sandboxID string, fn func(context.Context) error) error {
+	if s == nil || s.pool == nil || sandboxID == "" || fn == nil {
+		return fmt.Errorf("invalid provider mutation lock request")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin provider mutation lock: %w", err)
+	}
+	defer tx.Rollback(context.Background())
+	lockKey := "cyberfield:provider-mutation:" + sandboxID
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
+		return fmt.Errorf("acquire provider mutation lock: %w", err)
+	}
+	return fn(ctx)
+}
+
 type Option func(*Store) error
 
 type NetworkConfig struct {
@@ -121,6 +137,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{18, migrations.AccessProfileCleanups, "bc315c1b1e39e8c73b5182c23eb0b441a5d49e13375fa864943f522b57607bf1"},
 		{19, migrations.CompetitionPilot, "26bbc24c4c27c012ab183dbd2283ea128cbdc16b8a2b1b735e68b88b5b687eb5"},
 		{20, migrations.ObservationSources, "a3e6fc37976f07c05e840cd652284ed0bee4336632bb27bcb1e9158227adf0f7"},
+		{21, migrations.PilotRecovery, "9000402774856476cc36439c80898d701633b621b18f1e58da893f971cdf5df6"},
 	} {
 		checksumBytes := sha256.Sum256([]byte(migration.sql))
 		checksum := hex.EncodeToString(checksumBytes[:])

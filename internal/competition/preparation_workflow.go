@@ -17,6 +17,7 @@ type PreparationWorkflowStore interface {
 	UpdatePreparation(context.Context, Preparation, int64) error
 	ListPreparationItems(context.Context, string) ([]PreparationItem, error)
 	UpdatePreparationItem(context.Context, PreparationItem, int64) error
+	AllocatePreparationReplacement(context.Context, PreparationItem, int64) (PreparationItem, error)
 }
 
 // PreparationItemRunner contains the provider-specific side effects. The
@@ -150,7 +151,7 @@ func (w *PreparationWorkflow) replaceItem(ctx context.Context, competitionID, pr
 	if !ok {
 		return ErrPreparationItemNotFound
 	}
-	if item.Stage == StageReady || item.Stage == StageReplacing {
+	if item.Stage == StageReady || (item.Stage == StageProvisioning && item.Attempt > 1) {
 		return nil
 	}
 	if item.Stage != StageFailed {
@@ -165,13 +166,8 @@ func (w *PreparationWorkflow) replaceItem(ctx context.Context, competitionID, pr
 			return err
 		}
 	}
-	item.Stage = StageReplacing
-	item.SandboxID = ""
-	item.SandboxGeneration = 0
-	item.FailureClass = ""
-	item.FailureMessage = ""
-	item.Attempt++
-	return w.saveItem(ctx, &item)
+	_, err = w.Store.AllocatePreparationReplacement(ctx, item, item.Version)
+	return err
 }
 
 func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationItem) error {
@@ -181,13 +177,13 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 	if item.Stage == StageFailed {
 		return ErrPreparationItemFailed
 	}
+	if item.SandboxID == "" || item.SandboxGeneration < 1 || item.Attempt < 1 {
+		return ErrInvalidPreparationItem
+	}
 	// A crash between the side effect and the state write leaves the stage at
 	// the previous value. Re-running the stage is intentional and requires the
 	// provider adapter to converge on its durable identity.
 	if item.Stage == StagePending || item.Stage == StageReplacing || item.Stage == StageProvisioning {
-		if item.Attempt < 1 {
-			item.Attempt = 1
-		}
 		if item.Stage != StageProvisioning {
 			item.Stage = StageProvisioning
 			if err := w.saveItem(ctx, &item); err != nil {
@@ -201,11 +197,9 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 			}
 			return w.fail(ctx, item, "provision", err)
 		}
-		if sandboxID == "" || generation < 1 {
-			return w.fail(ctx, item, "provision_invalid_result", errors.New("provision returned invalid sandbox identity"))
+		if sandboxID != item.SandboxID || generation != item.SandboxGeneration {
+			return w.fail(ctx, item, "provision_identity_mismatch", errors.New("provision observation returned mismatched sandbox identity"))
 		}
-		item.SandboxID = sandboxID
-		item.SandboxGeneration = generation
 		item.Stage = StageInitializing
 		item.FailureClass = ""
 		item.FailureMessage = ""

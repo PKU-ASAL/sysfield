@@ -5,46 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/catalog"
 )
-
-var sandboxExecutionLocks keyedLocks
-
-type keyedLocks struct {
-	mu      sync.Mutex
-	entries map[string]*lockEntry
-}
-type lockEntry struct {
-	mu   sync.Mutex
-	refs int
-}
-
-func (k *keyedLocks) acquire(key string) func() {
-	k.mu.Lock()
-	if k.entries == nil {
-		k.entries = map[string]*lockEntry{}
-	}
-	e := k.entries[key]
-	if e == nil {
-		e = &lockEntry{}
-		k.entries[key] = e
-	}
-	e.refs++
-	k.mu.Unlock()
-	e.mu.Lock()
-	return func() {
-		e.mu.Unlock()
-		k.mu.Lock()
-		e.refs--
-		if e.refs == 0 {
-			delete(k.entries, key)
-		}
-		k.mu.Unlock()
-	}
-}
 
 var (
 	ErrRetry   = errors.New("workflow step should be retried")
@@ -61,13 +25,13 @@ func (e *RetryAfterError) Unwrap() error { return ErrRetry }
 
 type Provisioner struct {
 	revisions  catalog.ScenarioRepository
-	store      SandboxWorkflowStore
+	store      SandboxProviderWorkflowStore
 	leases     NetworkLeaseRepository
 	provider   SandboxProvider
 	retryAfter time.Duration
 }
 
-func NewProvisioner(revisions catalog.ScenarioRepository, store SandboxWorkflowStore, leases NetworkLeaseRepository, provider SandboxProvider) *Provisioner {
+func NewProvisioner(revisions catalog.ScenarioRepository, store SandboxProviderWorkflowStore, leases NetworkLeaseRepository, provider SandboxProvider) *Provisioner {
 	return &Provisioner{revisions: revisions, store: store, leases: leases, provider: provider, retryAfter: time.Second}
 }
 
@@ -79,9 +43,9 @@ func (p *Provisioner) WithRetryAfter(delay time.Duration) *Provisioner {
 }
 
 func (p *Provisioner) Handle(ctx context.Context, job ProvisionJob) error {
-	release := sandboxExecutionLocks.acquire(job.SandboxID)
-	defer release()
-	return p.handle(ctx, job)
+	return p.store.WithProviderMutationLock(ctx, job.SandboxID, func(lockCtx context.Context) error {
+		return p.handle(lockCtx, job)
+	})
 }
 
 func (p *Provisioner) handle(ctx context.Context, job ProvisionJob) error {

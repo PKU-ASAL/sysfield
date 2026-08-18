@@ -10,7 +10,7 @@ import (
 )
 
 type Destroyer struct {
-	store      SandboxWorkflowStore
+	store      SandboxProviderWorkflowStore
 	leases     NetworkLeaseRepository
 	provider   SandboxDestroyer
 	retryAfter time.Duration
@@ -21,7 +21,7 @@ type SandboxAccessRevoker interface {
 	RevokeSandboxAccess(context.Context, string, int64) error
 }
 
-func NewDestroyer(store SandboxWorkflowStore, leases NetworkLeaseRepository, provider SandboxDestroyer) *Destroyer {
+func NewDestroyer(store SandboxProviderWorkflowStore, leases NetworkLeaseRepository, provider SandboxDestroyer) *Destroyer {
 	return &Destroyer{store: store, leases: leases, provider: provider, retryAfter: time.Second}
 }
 func (d *Destroyer) WithAccessRevoker(access SandboxAccessRevoker) *Destroyer {
@@ -29,8 +29,12 @@ func (d *Destroyer) WithAccessRevoker(access SandboxAccessRevoker) *Destroyer {
 	return d
 }
 func (d *Destroyer) Handle(ctx context.Context, job DestroyJob) error {
-	release := sandboxExecutionLocks.acquire(job.SandboxID)
-	defer release()
+	return d.store.WithProviderMutationLock(ctx, job.SandboxID, func(lockCtx context.Context) error {
+		return d.handle(lockCtx, job)
+	})
+}
+
+func (d *Destroyer) handle(ctx context.Context, job DestroyJob) error {
 	box, err := d.store.GetSandbox(ctx, job.SandboxID)
 	if err != nil {
 		return err
@@ -52,6 +56,9 @@ func (d *Destroyer) Handle(ctx context.Context, job DestroyJob) error {
 		if err := d.access.RevokeSandboxAccess(ctx, box.ID(), leaseGeneration); err != nil {
 			return err
 		}
+	}
+	if !box.ProviderCleanupRequired() {
+		return d.complete(ctx, box, job)
 	}
 	if d.provider == nil {
 		return errors.New("sandbox destroy provider unavailable")
@@ -87,6 +94,10 @@ func (d *Destroyer) Handle(ctx context.Context, job DestroyJob) error {
 			return &RetryAfterError{After: d.retryAfter, Cause: errors.New("destroy operation not complete")}
 		}
 	}
+	return d.complete(ctx, box, job)
+}
+
+func (d *Destroyer) complete(ctx context.Context, box Sandbox, job DestroyJob) error {
 	leaseGeneration := job.LeaseGeneration
 	if leaseGeneration < 1 {
 		leaseGeneration = job.Generation - 1

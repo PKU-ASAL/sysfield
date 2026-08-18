@@ -137,7 +137,7 @@ func run(parent context.Context, args []string) error {
 			return fmt.Errorf("migrate river: %w", err)
 		}
 		workers := river.NewWorkers()
-		preparationRunner := &competitionrunner.Runner{Store: store, Prepare: sandboxService}
+		preparationRunner := &competitionrunner.Runner{Store: store}
 		preparationWorkflow := &competition.PreparationWorkflow{Store: store, Runner: preparationRunner, OnItemReady: func(ctx context.Context, preparationID string) error {
 			p, err := store.GetPreparation(ctx, preparationID)
 			if err != nil {
