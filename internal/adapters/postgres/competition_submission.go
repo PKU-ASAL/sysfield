@@ -36,6 +36,9 @@ func (s *Store) SubmitCanary(ctx context.Context, request competition.CanarySubm
 		FROM submissions WHERE assignment_id=$1 AND idempotency_key=$2`, request.AssignmentID, keyHashString).
 		Scan(&existing.ID, &existing.AssignmentID, &existing.TeamID, &existing.ChallengeID, &existing.CanaryID, &existing.State, &existing.CreatedAt)
 	if err == nil {
+		if existing.TeamID != request.TeamID || existing.ChallengeID != request.ChallengeID {
+			return competition.Submission{}, competition.ErrCanaryUnavailable
+		}
 		return existing, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -71,6 +74,9 @@ func (s *Store) SubmitCanary(ctx context.Context, request competition.CanarySubm
 		FROM submissions WHERE assignment_id=$1 AND idempotency_key=$2`, request.AssignmentID, keyHashString).
 		Scan(&existing.ID, &existing.AssignmentID, &existing.TeamID, &existing.ChallengeID, &existing.CanaryID, &existing.State, &existing.CreatedAt)
 	if err == nil {
+		if existing.TeamID != request.TeamID || existing.ChallengeID != request.ChallengeID {
+			return competition.Submission{}, competition.ErrCanaryUnavailable
+		}
 		return existing, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
