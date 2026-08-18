@@ -10,8 +10,11 @@ import (
 var ErrDuplicateMatrixItem = errors.New("duplicate team and challenge in competition")
 
 type Service struct {
-	Store CompetitionLifecycleStore
-	Now   func() time.Time
+	Store         CompetitionLifecycleStore
+	Now           func() time.Time
+	AccessRevoker interface {
+		RevokeSandboxAccess(context.Context, string, int64) error
+	}
 }
 
 func (s *Service) SavePreflight(ctx context.Context, competitionID string, report PreflightReport) error {
@@ -158,6 +161,22 @@ func (s *Service) End(ctx context.Context, id string, expectedVersion int64) (Co
 	}
 	if c.Version != expectedVersion {
 		return Competition{}, ErrVersionConflict
+	}
+	if lister, ok := s.Store.(interface {
+		ListAssignmentsByCompetition(context.Context, string) ([]Assignment, error)
+	}); ok && s.AccessRevoker != nil {
+		assignments, listErr := lister.ListAssignmentsByCompetition(ctx, id)
+		if listErr != nil {
+			return Competition{}, listErr
+		}
+		for _, assignment := range assignments {
+			if assignment.SandboxID == "" || assignment.SandboxGeneration < 1 {
+				return Competition{}, ErrInvalidCompetitionResource
+			}
+			if revokeErr := s.AccessRevoker.RevokeSandboxAccess(ctx, assignment.SandboxID, assignment.SandboxGeneration); revokeErr != nil {
+				return Competition{}, revokeErr
+			}
+		}
 	}
 	if err = c.End(s.now()); err != nil {
 		return Competition{}, err

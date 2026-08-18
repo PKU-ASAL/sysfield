@@ -36,9 +36,10 @@ type Challenge struct {
 }
 
 type Assignment struct {
-	ID          string    `json:"id"`
-	TeamID      string    `json:"team_id"`
-	ChallengeID string    `json:"challenge_id"`
-	SandboxID   string    `json:"sandbox_id"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID                string    `json:"id"`
+	TeamID            string    `json:"team_id"`
+	ChallengeID       string    `json:"challenge_id"`
+	SandboxID         string    `json:"sandbox_id"`
+	SandboxGeneration int64     `json:"sandbox_generation,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
 }

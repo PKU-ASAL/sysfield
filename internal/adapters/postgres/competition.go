@@ -50,8 +50,25 @@ func (s *Store) CreateAssignment(ctx context.Context, assignment competition.Ass
 
 func (s *Store) GetAssignment(ctx context.Context, id string) (competition.Assignment, error) {
 	var a competition.Assignment
-	err := s.pool.QueryRow(ctx, `SELECT id,team_id,challenge_id,sandbox_id,created_at FROM assignments WHERE id=$1`, id).Scan(&a.ID, &a.TeamID, &a.ChallengeID, &a.SandboxID, &a.CreatedAt)
+	err := s.pool.QueryRow(ctx, `SELECT id,team_id,challenge_id,sandbox_id,COALESCE(sandbox_generation,0),created_at FROM assignments WHERE id=$1`, id).Scan(&a.ID, &a.TeamID, &a.ChallengeID, &a.SandboxID, &a.SandboxGeneration, &a.CreatedAt)
 	return a, mapError(err)
+}
+
+func (s *Store) ListAssignmentsByCompetition(ctx context.Context, competitionID string) ([]competition.Assignment, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id,team_id,challenge_id,sandbox_id,COALESCE(sandbox_generation,0),created_at FROM assignments WHERE competition_id=$1 ORDER BY id`, competitionID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	var out []competition.Assignment
+	for rows.Next() {
+		var a competition.Assignment
+		if err := rows.Scan(&a.ID, &a.TeamID, &a.ChallengeID, &a.SandboxID, &a.SandboxGeneration, &a.CreatedAt); err != nil {
+			return nil, mapError(err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) GetCompetitionForAssignment(ctx context.Context, id string) (competition.Competition, error) {
@@ -76,7 +93,7 @@ func (s *Store) GetAssignmentTarget(ctx context.Context, id string) (access.Assi
 }
 
 func (s *Store) ListAssignments(ctx context.Context) ([]competition.Assignment, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id,team_id,challenge_id,sandbox_id,created_at FROM assignments ORDER BY id`)
+	rows, err := s.pool.Query(ctx, `SELECT id,team_id,challenge_id,sandbox_id,COALESCE(sandbox_generation,0),created_at FROM assignments ORDER BY id`)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -84,7 +101,7 @@ func (s *Store) ListAssignments(ctx context.Context) ([]competition.Assignment, 
 	var out []competition.Assignment
 	for rows.Next() {
 		var a competition.Assignment
-		if err := rows.Scan(&a.ID, &a.TeamID, &a.ChallengeID, &a.SandboxID, &a.CreatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.TeamID, &a.ChallengeID, &a.SandboxID, &a.SandboxGeneration, &a.CreatedAt); err != nil {
 			return nil, mapError(err)
 		}
 		out = append(out, a)
