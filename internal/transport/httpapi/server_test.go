@@ -49,7 +49,8 @@ func (s rawBundleApplicationStub) ResolveRawScenarioBundle(ctx context.Context, 
 }
 
 func TestRawBundleResolveEndpointReturnsRevisionExistence(t *testing.T) {
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	digest := strings.Repeat("a", 64)
+	revision, err := catalog.NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", []byte("topology"), catalog.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: 3, ManifestVersion: 1})
 	require.NoError(t, err)
 	app := rawBundleApplicationStub{applicationStub: applicationStub{}, resolveRaw: func(_ context.Context, id string, raw []byte) (catalog.ScenarioResolution, error) {
 		require.Equal(t, "campus", id)
@@ -65,13 +66,14 @@ func TestRawBundleResolveEndpointReturnsRevisionExistence(t *testing.T) {
 	app.prepare = func(context.Context, string, int) ([]string, error) { return nil, nil }
 	newAdminServer(httpapi.Dependencies{Application: app, Sandboxes: queryStub{get: func(context.Context, string) (sandbox.Sandbox, error) { return sandbox.Sandbox{}, sandbox.ErrNotFound }, list: func(context.Context) ([]sandbox.Sandbox, error) { return nil, nil }}}).ServeHTTP(recorder, request)
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
-	require.JSONEq(t, `{"id":"`+revision.ID+`","scenario_id":"campus","provider":"sysbox","source":"topology.hcl","digest":"`+revision.Digest+`","exists":true}`, recorder.Body.String())
+	require.JSONEq(t, `{"id":"`+revision.ID+`","scenario_id":"campus","provider":"sysbox","source":"topology.hcl","digest":"`+revision.Digest+`","bundle":{"Digest":"`+digest+`","Ref":"sha256:`+digest+`","Size":3,"ManifestVersion":1},"competition_eligible":true,"exists":true}`, recorder.Body.String())
 }
 func TestRawBundleEndpointPassesOnlyPathIdentityAndBytes(t *testing.T) {
 	app := rawBundleApplicationStub{applicationStub: applicationStub{}, publishRaw: func(_ context.Context, id string, raw []byte) (catalog.ScenarioRevision, error) {
 		require.Equal(t, "campus", id)
 		require.Equal(t, []byte("raw"), raw)
-		return catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+		digest := strings.Repeat("b", 64)
+		return catalog.NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", []byte("topology"), catalog.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: 3, ManifestVersion: 1})
 	}}
 	app.publish = func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error) {
 		return catalog.ScenarioRevision{}, nil
@@ -83,6 +85,9 @@ func TestRawBundleEndpointPassesOnlyPathIdentityAndBytes(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Equal(t, true, body["competition_eligible"])
 }
 
 func (s applicationStub) PublishScenario(ctx context.Context, scenarioID, provider, source string, content []byte) (catalog.ScenarioRevision, error) {
@@ -178,6 +183,7 @@ func TestPublishScenarioUsesApplicationAndRequestContext(t *testing.T) {
 	require.Equal(t, "sysbox", body["provider"])
 	require.NotEmpty(t, body["id"])
 	require.NotEmpty(t, body["digest"])
+	require.Equal(t, false, body["competition_eligible"])
 }
 
 func TestPrepareScenarioReturnsAccepted(t *testing.T) {

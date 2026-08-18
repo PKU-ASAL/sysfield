@@ -28,6 +28,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/platform/config"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/scenarioverify"
 	cfapi "github.com/pku-asal/cyberfield/internal/transport/httpapi"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -93,11 +94,12 @@ func run(parent context.Context, args []string) error {
 	app := catalog.NewServiceWithArtifacts(store, sandboxService, artifacts,
 		catalog.WithNetworkPreflight(cfg.NetworkAddressSpace, cfg.NetworkReservedCIDRs),
 		catalog.WithInitializationValidator(initialization.BundleValidator{}),
+		catalog.WithScenarioVerificationValidator(scenarioverify.BundleValidator{}),
 	)
 	var helper access.Helper = ingressClient
 	ingressService := &access.Service{Sandboxes: store, Networks: store, Leases: store, Requests: store, Intents: store, Helper: helper, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint, RunnerClientPool: cfg.IngressRunnerClientPool}
 	connectionService := &access.ConnectionService{Store: store, Profiles: profileStore, Ingress: ingressService}
-	competitionService := &competition.Service{Store: store, AccessRevoker: ingressService}
+	competitionService := &competition.Service{Store: store, Revisions: app, AccessRevoker: ingressService}
 	errCh := make(chan error, 3)
 	var client *river.Client[pgx.Tx]
 	if runsWorkers(cfg.Mode) {

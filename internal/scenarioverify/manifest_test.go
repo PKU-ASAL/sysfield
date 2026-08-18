@@ -1,6 +1,7 @@
 package scenarioverify
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -35,6 +36,7 @@ network_checks:
     argv: [nc, -zvw2, "${TARGET_ADDRESS}", "5432"]
     expected_exit_code: 1
     timeout_seconds: 5
+    failure_matcher: {stream: stderr, contains: policy-denied}
   - name: db-local
     source_node: db
     target_node: db
@@ -81,6 +83,26 @@ network_checks: []
 service_checks: []
 network_checks:
 - {name: denied, source_node: client, target_node: db, expectation: deny, argv: [false], expected_exit_code: 1, timeout_seconds: 5}
+`,
+		"deny without failure matcher": `version: 1
+service_checks:
+- {name: db-local, node: db, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
+network_checks:
+- {name: denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, argv: [nc, "${TARGET_ADDRESS}"], expected_exit_code: 1, timeout_seconds: 5}
+`,
+		"unbounded failure matcher": `version: 1
+service_checks:
+- {name: db-local, node: db, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
+network_checks:
+- name: denied
+  source_node: client
+  target_node: db
+  target_service: db-local
+  expectation: deny
+  argv: [nc, "${TARGET_ADDRESS}"]
+  expected_exit_code: 1
+  timeout_seconds: 5
+  failure_matcher: {stream: stderr, contains: "` + strings.Repeat("x", 257) + `"}
 `,
 		"network without address placeholder": `version: 1
 service_checks:

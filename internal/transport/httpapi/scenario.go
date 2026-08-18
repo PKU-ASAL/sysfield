@@ -17,12 +17,13 @@ type publishScenarioRequest struct {
 }
 
 type scenarioRevisionResponse struct {
-	ID         string                    `json:"id"`
-	ScenarioID string                    `json:"scenario_id"`
-	Provider   string                    `json:"provider"`
-	Source     string                    `json:"source"`
-	Digest     string                    `json:"digest"`
-	Bundle     *catalog.BundleDescriptor `json:"bundle,omitempty"`
+	ID                  string                    `json:"id"`
+	ScenarioID          string                    `json:"scenario_id"`
+	Provider            string                    `json:"provider"`
+	Source              string                    `json:"source"`
+	Digest              string                    `json:"digest"`
+	Bundle              *catalog.BundleDescriptor `json:"bundle,omitempty"`
+	CompetitionEligible bool                      `json:"competition_eligible"`
 }
 
 type rawBundlePublisher interface {
@@ -49,7 +50,7 @@ func (s *server) resolveScenarioBundle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, NewRequestValidationError(err.Error(), nil))
 		return
 	}
-	response := revisionResponse(resolution.Revision)
+	response := revisionResponse(resolution.Revision, true)
 	writeJSON(w, http.StatusOK, struct {
 		scenarioRevisionResponse
 		Exists bool `json:"exists"`
@@ -73,7 +74,7 @@ func (s *server) publishScenarioBundle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, NewRequestValidationError(err.Error(), nil))
 		return
 	}
-	writeJSON(w, http.StatusCreated, revisionResponse(revision))
+	writeJSON(w, http.StatusCreated, revisionResponse(revision, true))
 }
 
 func (s *server) publishScenario(w http.ResponseWriter, r *http.Request) {
@@ -90,11 +91,11 @@ func (s *server) publishScenario(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, revisionResponse(revision))
+	writeJSON(w, http.StatusCreated, revisionResponse(revision, false))
 }
 
-func revisionResponse(revision catalog.ScenarioRevision) scenarioRevisionResponse {
-	return scenarioRevisionResponse{ID: revision.ID, ScenarioID: revision.ScenarioID, Provider: revision.Provider, Source: revision.Source, Digest: revision.Digest, Bundle: revision.Bundle}
+func revisionResponse(revision catalog.ScenarioRevision, competitionEligible bool) scenarioRevisionResponse {
+	return scenarioRevisionResponse{ID: revision.ID, ScenarioID: revision.ScenarioID, Provider: revision.Provider, Source: revision.Source, Digest: revision.Digest, Bundle: revision.Bundle, CompetitionEligible: competitionEligible}
 }
 
 type prepareScenarioRequest struct {

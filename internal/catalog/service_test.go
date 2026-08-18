@@ -39,14 +39,16 @@ func TestPublishScenarioIsIdempotentByDigest(t *testing.T) {
 
 func TestPublishScenarioBundleStoresAndUsesBundleIdentity(t *testing.T) {
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\n"), 0644))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "verification"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\nverification: verification/checks.yaml\n"), 0644))
 	topology := []byte(`resource "sysbox_node" "web" {}`)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), topology, 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "verification", "checks.yaml"), []byte("checks"), 0o644))
 	raw, desc, err := BuildBundle(dir)
 	require.NoError(t, err)
 	store := newMemoryStore()
 	artifacts := &memoryBundleStore{}
-	service := NewServiceWithArtifacts(store, nil, artifacts)
+	service := NewServiceWithArtifacts(store, nil, artifacts, WithScenarioVerificationValidator(&verificationValidatorFake{}))
 	revision, err := service.PublishScenarioBundle(context.Background(), "campus", "sysbox", "topology.hcl", raw, desc)
 	require.NoError(t, err)
 	require.Equal(t, desc.Digest, revision.Digest)
@@ -57,6 +59,56 @@ func TestPublishScenarioBundleStoresAndUsesBundleIdentity(t *testing.T) {
 	saved, err := io.ReadAll(opened)
 	require.NoError(t, err)
 	require.True(t, bytes.Equal(raw, saved))
+}
+
+func TestPublishBundleRequiresVerificationAndRejectsTrailingScenarioDocument(t *testing.T) {
+	for name, scenario := range map[string]string{
+		"omitted verification": "name: campus\nprovider: sysbox\nsource: topology.hcl\n",
+		"trailing document":    "name: campus\nprovider: sysbox\nsource: topology.hcl\nverification: verification/checks.yaml\n---\nname: shadow\n",
+		"unknown field":        "name: campus\nprovider: sysbox\nsource: topology.hcl\nverification: verification/checks.yaml\nshadow: true\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "verification"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(scenario), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte(`resource "sysbox_node" "web" {}`), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "verification", "checks.yaml"), []byte("checks"), 0o644))
+			raw, _, err := BuildBundle(dir)
+			require.NoError(t, err)
+			artifacts := &countingArtifactStore{}
+			service := NewServiceWithArtifacts(newMemoryStore(), nil, artifacts, WithScenarioVerificationValidator(&verificationValidatorFake{}))
+
+			_, err = service.PublishRawScenarioBundle(context.Background(), "campus", raw)
+			require.ErrorIs(t, err, ErrInvalidScenarioRevision)
+			require.Zero(t, artifacts.puts)
+		})
+	}
+}
+
+func TestCompetitionEligibilityRevalidatesImmutableBundleAndRejectsLegacyRevision(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "verification"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\nverification: verification/checks.yaml\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte(`resource "sysbox_node" "web" {}`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "verification", "checks.yaml"), []byte("checks"), 0o644))
+	raw, _, err := BuildBundle(dir)
+	require.NoError(t, err)
+	store := newMemoryStore()
+	artifacts := &memoryBundleStore{}
+	service := NewServiceWithArtifacts(store, nil, artifacts, WithScenarioVerificationValidator(&verificationValidatorFake{}))
+	verified, err := service.PublishRawScenarioBundle(ctx, "campus", raw)
+	require.NoError(t, err)
+
+	eligible, err := service.IsCompetitionEligibleRevision(ctx, verified.ID)
+	require.NoError(t, err)
+	require.True(t, eligible)
+
+	legacy, err := service.PublishScenario(ctx, "legacy", "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "web" {}`))
+	require.NoError(t, err)
+	eligible, err = service.IsCompetitionEligibleRevision(ctx, legacy.ID)
+	require.NoError(t, err)
+	require.False(t, eligible)
 }
 
 func TestPublishScenarioBundleCannotBypassVerificationValidation(t *testing.T) {
@@ -87,13 +139,15 @@ func TestPublishRawBundleRejectsBeforeArtifactPut(t *testing.T) {
 
 func TestResolveRawBundleIsReadOnlyAndMatchesBundleIdentity(t *testing.T) {
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\n"), 0644))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "verification"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\nverification: verification/checks.yaml\n"), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte("resource \"sysbox_network\" \"campus\" { cidr = \"${CYBERFIELD_INSTANCE_CIDR}\" }"), 0644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "verification", "checks.yaml"), []byte("checks"), 0o644))
 	raw, desc, err := BuildBundle(dir)
 	require.NoError(t, err)
 	store := newMemoryStore()
 	artifacts := &countingArtifactStore{}
-	service := NewServiceWithArtifacts(store, nil, artifacts)
+	service := NewServiceWithArtifacts(store, nil, artifacts, WithScenarioVerificationValidator(&verificationValidatorFake{}))
 	resolution, err := service.ResolveRawScenarioBundle(context.Background(), "campus", raw)
 	require.NoError(t, err)
 	require.Equal(t, "campus-"+desc.Digest[:12], resolution.Revision.ID)

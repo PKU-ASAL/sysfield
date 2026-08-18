@@ -7,10 +7,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -103,9 +103,13 @@ func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (pars
 	decoder := yaml.NewDecoder(bytes.NewReader(manifestRaw))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&manifest); err != nil {
-		return parsedBundle{}, err
+		return parsedBundle{}, fmt.Errorf("%w: invalid scenario manifest", ErrInvalidScenarioRevision)
 	}
-	if manifest.Name != scenarioID || manifest.Provider == "" || !SafeBundleReference(manifest.Source) {
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return parsedBundle{}, ErrInvalidScenarioRevision
+	}
+	if manifest.Name != scenarioID || manifest.Provider == "" || !SafeBundleReference(manifest.Source) || !SafeBundleReference(manifest.Verification) {
 		return parsedBundle{}, ErrInvalidScenarioRevision
 	}
 	content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Source)))
@@ -115,7 +119,10 @@ func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (pars
 	if err := s.validateTopologyContent(manifest.Provider, content); err != nil {
 		return parsedBundle{}, err
 	}
-	nodes := TopologyLogicalNodes(filepath.Join(root, filepath.FromSlash(manifest.Source)))
+	nodes, err := ParseTopologyLogicalNodes(content)
+	if err != nil {
+		return parsedBundle{}, err
+	}
 	if manifest.Initialization != "" {
 		if !SafeBundleReference(manifest.Initialization) {
 			return parsedBundle{}, ErrInvalidScenarioRevision
@@ -139,20 +146,15 @@ func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (pars
 			return parsedBundle{}, err
 		}
 	}
-	if manifest.Verification != "" {
-		if !SafeBundleReference(manifest.Verification) {
-			return parsedBundle{}, ErrInvalidScenarioRevision
-		}
-		verificationRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Verification)))
-		if err != nil {
-			return parsedBundle{}, fmt.Errorf("%w: verification manifest unavailable", ErrInvalidScenarioRevision)
-		}
-		if s.verification == nil {
-			return parsedBundle{}, errors.New("verification validator is not configured")
-		}
-		if err := s.verification.ValidateScenarioVerification(verificationRaw, nodes); err != nil {
-			return parsedBundle{}, err
-		}
+	verificationRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Verification)))
+	if err != nil {
+		return parsedBundle{}, fmt.Errorf("%w: verification manifest unavailable", ErrInvalidScenarioRevision)
+	}
+	if s.verification == nil {
+		return parsedBundle{}, errors.New("verification validator is not configured")
+	}
+	if err := s.verification.ValidateScenarioVerification(verificationRaw, nodes); err != nil {
+		return parsedBundle{}, err
 	}
 	return parsedBundle{provider: manifest.Provider, source: manifest.Source, descriptor: descriptor}, nil
 }
@@ -204,6 +206,42 @@ func (s *Service) ResolveRawScenarioBundle(ctx context.Context, scenarioID strin
 	return ScenarioResolution{Revision: revision}, nil
 }
 
+// IsCompetitionEligibleRevision revalidates the immutable Bundle instead of
+// trusting mutable metadata. Legacy topology-only revisions remain valid for
+// generic Sandbox use but are not eligible for Competition Challenges.
+func (s *Service) IsCompetitionEligibleRevision(ctx context.Context, revisionID string) (bool, error) {
+	if s == nil || s.scenarios == nil || revisionID == "" {
+		return false, ErrInvalidScenarioRevision
+	}
+	revision, err := s.scenarios.GetRevision(ctx, revisionID)
+	if err != nil {
+		return false, err
+	}
+	if revision.Bundle == nil {
+		return false, nil
+	}
+	if s.artifacts == nil || s.verification == nil {
+		return false, ErrInvalidScenarioRevision
+	}
+	reader, err := s.artifacts.Open(ctx, *revision.Bundle)
+	if err != nil {
+		return false, fmt.Errorf("%w: bundle unavailable", ErrInvalidScenarioRevision)
+	}
+	defer reader.Close()
+	raw, err := io.ReadAll(reader)
+	if err != nil {
+		return false, fmt.Errorf("%w: bundle unavailable", ErrInvalidScenarioRevision)
+	}
+	parsed, err := s.validateRawScenarioBundle(revision.ScenarioID, raw)
+	if err != nil {
+		return false, err
+	}
+	if parsed.provider != revision.Provider || parsed.source != revision.Source || parsed.descriptor != *revision.Bundle {
+		return false, ErrInvalidScenarioRevision
+	}
+	return true, nil
+}
+
 func (s *Service) publishValidatedBundle(ctx context.Context, scenarioID, provider, source string, raw []byte, descriptor BundleDescriptor) (ScenarioRevision, error) {
 	if s.artifacts == nil {
 		return ScenarioRevision{}, fmt.Errorf("artifact store is not configured")
@@ -253,12 +291,11 @@ func TopologyLogicalNodes(name string) []string {
 	if err != nil {
 		return nil
 	}
-	re := regexp.MustCompile(`resource\s+"sysbox_(?:node|router)"\s+"([A-Za-z0-9_-]+)"`)
-	var out []string
-	for _, m := range re.FindAllSubmatch(raw, -1) {
-		out = append(out, string(m[1]))
+	nodes, err := ParseTopologyLogicalNodes(raw)
+	if err != nil {
+		return nil
 	}
-	return out
+	return nodes
 }
 
 func NewService(scenarios ScenarioRepository, preparer SandboxPreparer) *Service {

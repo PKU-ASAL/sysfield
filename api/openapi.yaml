@@ -295,7 +295,7 @@ paths:
               $ref: "#/components/schemas/PublishScenarioRequest"
       responses:
         "201":
-          description: Immutable scenario revision published.
+          description: Immutable topology-only revision published for generic Sandbox use; competition_eligible is false.
           content:
             application/json:
               schema:
@@ -323,7 +323,7 @@ paths:
             schema: {type: string, format: binary}
       responses:
         "201":
-          description: Immutable validated Scenario Bundle published.
+          description: Immutable validated Scenario Bundle with required verification manifest published; competition_eligible is true.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ScenarioRevision"}
@@ -1113,13 +1113,16 @@ components:
     ScenarioRevision:
       type: object
       additionalProperties: false
-      required: [id, scenario_id, provider, source, digest]
+      required: [id, scenario_id, provider, source, digest, competition_eligible]
       properties:
         id: {type: string}
         scenario_id: {type: string}
         provider: {type: string}
         source: {type: string}
         digest: {type: string, pattern: "^[0-9a-f]{64}$"}
+        competition_eligible:
+          type: boolean
+          description: Publication-time eligibility hint; Competition freeze revalidates the immutable Bundle.
         bundle:
           type: object
           additionalProperties: false

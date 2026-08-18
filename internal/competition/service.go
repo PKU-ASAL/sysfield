@@ -11,8 +11,17 @@ import (
 
 var ErrDuplicateMatrixItem = errors.New("duplicate team and challenge in competition")
 
+type RevisionEligibility interface {
+	IsCompetitionEligibleRevision(context.Context, string) (bool, error)
+}
+
+type CompetitionFreezer interface {
+	FreezeCompetition(context.Context, Competition, int64, []Challenge) error
+}
+
 type Service struct {
 	Store         CompetitionLifecycleStore
+	Revisions     RevisionEligibility
 	Now           func() time.Time
 	AccessRevoker interface {
 		RevokeSandboxAccess(context.Context, string, int64) error
@@ -99,10 +108,33 @@ func (s *Service) Freeze(ctx context.Context, id string, expectedVersion int64) 
 	if c.Version != expectedVersion {
 		return Competition{}, ErrVersionConflict
 	}
+	if s.Revisions == nil {
+		return Competition{}, ErrInvalidCompetitionResource
+	}
+	challenges, err := s.Store.ListCompetitionChallenges(ctx, id)
+	if err != nil {
+		return Competition{}, err
+	}
+	if len(challenges) == 0 {
+		return Competition{}, ErrInvalidCompetitionResource
+	}
+	for _, challenge := range challenges {
+		eligible, err := s.Revisions.IsCompetitionEligibleRevision(ctx, challenge.RevisionID)
+		if err != nil {
+			return Competition{}, err
+		}
+		if !eligible {
+			return Competition{}, ErrInvalidCompetitionResource
+		}
+	}
 	if err = c.Freeze(s.now()); err != nil {
 		return Competition{}, err
 	}
-	if err = s.Store.UpdateCompetition(ctx, c, expectedVersion); err != nil {
+	freezer, ok := s.Store.(CompetitionFreezer)
+	if !ok {
+		return Competition{}, ErrInvalidCompetitionResource
+	}
+	if err = freezer.FreezeCompetition(ctx, c, expectedVersion, challenges); err != nil {
 		return Competition{}, err
 	}
 	return c, nil

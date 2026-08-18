@@ -1,0 +1,51 @@
+package postgres
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/stretchr/testify/require"
+)
+
+func TestFreezeCompetitionAtomicallyRejectsMembershipAddedAfterEligibilitySnapshot(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, time.August, 18, 15, 30, 0, 0, time.UTC)
+	c, err := competition.NewCompetition("freeze-eligibility", "Freeze eligibility", now)
+	require.NoError(t, err)
+	require.NoError(t, store.CreateCompetition(ctx, c))
+
+	createChallenge := func(id string) competition.Challenge {
+		revision, createErr := catalog.NewScenarioRevision(id, "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "web" {}`))
+		require.NoError(t, createErr)
+		require.NoError(t, store.SaveRevision(ctx, revision))
+		challenge := competition.Challenge{ID: id, Name: id, RevisionID: revision.ID}
+		require.NoError(t, store.CreateChallenge(ctx, challenge))
+		require.NoError(t, store.AddChallengeToCompetition(ctx, c.ID, challenge.ID))
+		return challenge
+	}
+	first := createChallenge("freeze-challenge-a")
+	validatedSnapshot := []competition.Challenge{first}
+
+	// This is the critical interleaving: membership changes after the service
+	// completed external Bundle validation but before the freeze transaction.
+	createChallenge("freeze-challenge-b")
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	err = store.FreezeCompetition(ctx, c, 1, validatedSnapshot)
+	require.ErrorIs(t, err, sandbox.ErrConflict)
+	persisted, err := store.GetCompetition(ctx, c.ID)
+	require.NoError(t, err)
+	require.Equal(t, competition.CompetitionDraft, persisted.State)
+
+	current, err := store.ListCompetitionChallenges(ctx, c.ID)
+	require.NoError(t, err)
+	err = store.FreezeCompetition(ctx, c, 1, current)
+	require.NoError(t, err)
+	persisted, err = store.GetCompetition(ctx, c.ID)
+	require.NoError(t, err)
+	require.Equal(t, competition.CompetitionFrozen, persisted.State)
+}

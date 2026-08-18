@@ -24,6 +24,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/catalog"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/scenarioverify"
 	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
 	"github.com/pku-asal/cyberfield/internal/transport/httpapi"
 	"github.com/riverqueue/river"
@@ -55,7 +56,7 @@ func TestInitializationRecoversThroughPostgresAndRiverWithoutPlaintextLeaks(t *t
 
 	artifactStore := artifact.NewLocalStore(t.TempDir())
 	raw := initializationBundle(t)
-	service := catalog.NewServiceWithArtifacts(store, sandbox.NewService(store, store), artifactStore, catalog.WithInitializationValidator(initialization.BundleValidator{}))
+	service := catalog.NewServiceWithArtifacts(store, sandbox.NewService(store, store), artifactStore, catalog.WithInitializationValidator(initialization.BundleValidator{}), catalog.WithScenarioVerificationValidator(scenarioverify.BundleValidator{}))
 	revision, err := service.PublishRawScenarioBundle(ctx, "recovery-campus", raw)
 	require.NoError(t, err)
 	sandboxIDs, err := service.PrepareScenario(ctx, revision.ID, 1)
@@ -125,7 +126,8 @@ func initializationBundle(t *testing.T) []byte {
 	t.Helper()
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, "initialize"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "scenario.yaml"), []byte("name: recovery-campus\nprovider: sysbox\nsource: topology.hcl\ninitialization: initialize/manifest.yaml\n"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "verification"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "scenario.yaml"), []byte("name: recovery-campus\nprovider: sysbox\nsource: topology.hcl\ninitialization: initialize/manifest.yaml\nverification: verification/checks.yaml\n"), 0o600))
 	topology := `resource "sysbox_network" "sandbox" {
   cidr = "${CYBERFIELD_INSTANCE_CIDR}"
 }
@@ -136,6 +138,13 @@ resource "sysbox_node" "service" {}
 	manifest := "version: 1\nadapter: ansible\nplaybook: initialize/playbook.yaml\ntimeout_seconds: 30\nvalues:\n  - key: web_proof\n    purpose: canary\n    generator: {type: random_token, bytes: 24}\n    expose_as: WEB_PROOF\nverifications:\n  - key: web_proof\n    type: command_digest\n    node: service\n    argv: [sha256sum, /proof]\n"
 	require.NoError(t, os.WriteFile(filepath.Join(root, "initialize", "manifest.yaml"), []byte(manifest), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "initialize", "playbook.yaml"), []byte("- hosts: service\n  tasks: []\n"), 0o600))
+	checks := `version: 1
+service_checks:
+  - {name: service-local, node: service, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
+network_checks:
+  - {name: service-self, source_node: service, target_node: service, target_service: service-local, expectation: allow, argv: [ping, -c, "1", "${TARGET_ADDRESS}"], expected_exit_code: 0, timeout_seconds: 5}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(root, "verification", "checks.yaml"), []byte(checks), 0o600))
 	raw, _, err := catalog.BuildBundle(root)
 	require.NoError(t, err)
 	return raw

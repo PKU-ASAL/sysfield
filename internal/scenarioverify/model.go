@@ -26,6 +26,7 @@ const (
 	maxArgumentBytes         = 1024
 	maxArgvBytes             = 8192
 	maxTimeoutSeconds        = 120
+	maxMatcherBytes          = 256
 )
 
 var identityPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -45,14 +46,20 @@ type ServiceCheck struct {
 }
 
 type NetworkCheck struct {
-	Name             string   `yaml:"name"`
-	SourceNode       string   `yaml:"source_node"`
-	TargetNode       string   `yaml:"target_node"`
-	TargetService    string   `yaml:"target_service"`
-	Expectation      string   `yaml:"expectation"`
-	Argv             []string `yaml:"argv"`
-	ExpectedExitCode int      `yaml:"expected_exit_code"`
-	TimeoutSeconds   int      `yaml:"timeout_seconds"`
+	Name             string          `yaml:"name"`
+	SourceNode       string          `yaml:"source_node"`
+	TargetNode       string          `yaml:"target_node"`
+	TargetService    string          `yaml:"target_service"`
+	Expectation      string          `yaml:"expectation"`
+	Argv             []string        `yaml:"argv"`
+	ExpectedExitCode int             `yaml:"expected_exit_code"`
+	TimeoutSeconds   int             `yaml:"timeout_seconds"`
+	FailureMatcher   *FailureMatcher `yaml:"failure_matcher,omitempty"`
+}
+
+type FailureMatcher struct {
+	Stream   string `yaml:"stream"`
+	Contains string `yaml:"contains"`
 }
 
 func (m Manifest) Validate() error {
@@ -81,6 +88,12 @@ func (m Manifest) Validate() error {
 		if (check.Expectation == ExpectationAllow && check.ExpectedExitCode != 0) || (check.Expectation == ExpectationDeny && check.ExpectedExitCode == 0) {
 			return ErrInvalidManifest
 		}
+		if check.Expectation == ExpectationAllow && check.FailureMatcher != nil {
+			return ErrInvalidManifest
+		}
+		if check.Expectation == ExpectationDeny && !validFailureMatcher(check.FailureMatcher) {
+			return ErrInvalidManifest
+		}
 		if _, exists := names[check.Name]; exists {
 			return ErrInvalidManifest
 		}
@@ -91,6 +104,13 @@ func (m Manifest) Validate() error {
 		}
 	}
 	return nil
+}
+
+func validFailureMatcher(matcher *FailureMatcher) bool {
+	if matcher == nil || (matcher.Stream != "stdout" && matcher.Stream != "stderr") {
+		return false
+	}
+	return matcher.Contains != "" && len(matcher.Contains) <= maxMatcherBytes && strings.IndexByte(matcher.Contains, 0) < 0
 }
 
 func (m Manifest) ValidateNodes(nodes []string) error {

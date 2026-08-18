@@ -47,17 +47,7 @@ func (v *Verifier) VerifyNetwork(ctx context.Context, topology string, manifest 
 	if err := manifest.Validate(); err != nil {
 		return err
 	}
-	services := make(map[string]ServiceCheck, len(manifest.ServiceChecks))
-	for _, check := range manifest.ServiceChecks {
-		services[check.Name] = check
-	}
 	for _, check := range manifest.NetworkChecks {
-		if check.Expectation == ExpectationDeny {
-			target := services[check.TargetService]
-			if err := v.execute(ctx, topology, target.Node, target.Argv, target.ExpectedExitCode, target.TimeoutSeconds); err != nil {
-				return fmt.Errorf("%w: %s: %v", ErrTargetServiceUnhealthy, check.Name, err)
-			}
-		}
 		address, err := v.addresses.ResolveNodeAddress(ctx, topology, check.TargetNode)
 		if err != nil {
 			return fmt.Errorf("%w: %s", ErrNodeAddressUnavailable, check.Name)
@@ -67,25 +57,58 @@ func (v *Verifier) VerifyNetwork(ctx context.Context, topology string, manifest 
 			return fmt.Errorf("%w: %s", ErrNodeAddressUnavailable, check.Name)
 		}
 		argv := replaceTargetAddress(check.Argv, parsed.String())
-		if err := v.execute(ctx, topology, check.SourceNode, argv, check.ExpectedExitCode, check.TimeoutSeconds); err != nil {
-			return fmt.Errorf("%w: %s: %v", ErrNetworkCheckFailed, check.Name, err)
+		if check.Expectation == ExpectationDeny {
+			if err := v.execute(ctx, topology, check.TargetNode, argv, 0, check.TimeoutSeconds); err != nil {
+				return fmt.Errorf("%w: %s: %v", ErrTargetServiceUnhealthy, check.Name, err)
+			}
+		}
+		result, err := v.run(ctx, topology, check.SourceNode, argv, check.TimeoutSeconds)
+		if err != nil {
+			return fmt.Errorf("%w: %s: %w", ErrNetworkCheckFailed, check.Name, err)
+		}
+		if result.ExitCode != check.ExpectedExitCode {
+			return fmt.Errorf("%w: %s: declared exit code did not match", ErrNetworkCheckFailed, check.Name)
+		}
+		if !matchesFailure(result, check.FailureMatcher) {
+			return fmt.Errorf("%w: %s: declared failure evidence did not match", ErrNetworkCheckFailed, check.Name)
 		}
 	}
 	return nil
 }
 
 func (v *Verifier) execute(ctx context.Context, topology, node string, argv []string, expectedExitCode, timeoutSeconds int) error {
+	result, err := v.run(ctx, topology, node, argv, timeoutSeconds)
+	if err != nil {
+		return err
+	}
+	if result.ExitCode != expectedExitCode {
+		return fmt.Errorf("guest execution did not produce the declared outcome")
+	}
+	return nil
+}
+
+func (v *Verifier) run(ctx context.Context, topology, node string, argv []string, timeoutSeconds int) (initialization.GuestExecutionResult, error) {
 	result, err := v.guest.Exec(ctx, topology, node, initialization.GuestExecutionRequest{
 		Argv:           append([]string(nil), argv...),
 		TimeoutSeconds: timeoutSeconds,
 	})
 	if err != nil {
-		return fmt.Errorf("guest execution unavailable: %w", err)
+		return initialization.GuestExecutionResult{}, fmt.Errorf("guest execution unavailable: %w", err)
 	}
-	if result.Status != initialization.GuestExecutionCompleted || result.ExitCode != expectedExitCode || result.Truncated {
-		return fmt.Errorf("guest execution did not produce the declared outcome")
+	if result.Status != initialization.GuestExecutionCompleted || result.Truncated {
+		return initialization.GuestExecutionResult{}, fmt.Errorf("guest execution did not produce the declared outcome")
 	}
-	return nil
+	return result, nil
+}
+
+func matchesFailure(result initialization.GuestExecutionResult, matcher *FailureMatcher) bool {
+	if matcher == nil {
+		return true
+	}
+	if matcher.Stream == "stdout" {
+		return strings.Contains(string(result.Stdout), matcher.Contains)
+	}
+	return strings.Contains(string(result.Stderr), matcher.Contains)
 }
 
 func replaceTargetAddress(argv []string, address string) []string {

@@ -3,6 +3,7 @@ package scenarioverify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/pku-asal/cyberfield/internal/initialization"
@@ -49,6 +50,10 @@ func (r *addressResolverFake) ResolveNodeAddress(_ context.Context, topology, no
 
 func completed(exitCode int) initialization.GuestExecutionResult {
 	return initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted, ExitCode: exitCode}
+}
+
+func completedWithStderr(exitCode int, stderr string) initialization.GuestExecutionResult {
+	return initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted, ExitCode: exitCode, Stderr: []byte(stderr)}
 }
 
 func TestNewRejectsMissingDependencies(t *testing.T) {
@@ -115,10 +120,10 @@ func TestVerifyNetworkChecksDenyTargetLocallyBeforePolicyProbe(t *testing.T) {
 service_checks:
 - {name: db-local, node: db, argv: [nc, -zvw2, 127.0.0.1, "5432"], expected_exit_code: 0, timeout_seconds: 3}
 network_checks:
-- {name: client-denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, argv: [nc, -zvw2, "${TARGET_ADDRESS}", "5432"], expected_exit_code: 1, timeout_seconds: 4}
+- {name: client-denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, argv: [nc, -zvw2, "${TARGET_ADDRESS}", "5432"], expected_exit_code: 1, timeout_seconds: 4, failure_matcher: {stream: stderr, contains: policy-denied}}
 `))
 	require.NoError(t, err)
-	guest := &guestFake{results: []initialization.GuestExecutionResult{completed(0), completed(1)}}
+	guest := &guestFake{results: []initialization.GuestExecutionResult{completed(0), completedWithStderr(1, "policy-denied")}}
 	verifier, err := New(guest, &addressResolverFake{addresses: map[string]string{"db": "10.42.0.10"}})
 	require.NoError(t, err)
 
@@ -126,6 +131,7 @@ network_checks:
 	require.NoError(t, err)
 	require.Len(t, guest.calls, 2)
 	require.Equal(t, "db", guest.calls[0].node)
+	require.Equal(t, []string{"nc", "-zvw2", "10.42.0.10", "5432"}, guest.calls[0].request.Argv)
 	require.Equal(t, "client", guest.calls[1].node)
 
 	guest = &guestFake{results: []initialization.GuestExecutionResult{completed(1)}}
@@ -144,6 +150,53 @@ network_checks:
 	err = verifier.VerifyNetwork(context.Background(), "sandbox-1", manifest)
 	require.ErrorIs(t, err, ErrNetworkCheckFailed)
 	require.Len(t, guest.calls, 2)
+}
+
+func TestVerifyNetworkDenyRejectsFalsePolicyEvidence(t *testing.T) {
+	tests := map[string]struct {
+		expected int
+		result   initialization.GuestExecutionResult
+	}{
+		"source tool missing":  {expected: 127, result: completedWithStderr(127, "nc: not found")},
+		"wrong failure reason": {expected: 1, result: completedWithStderr(1, "connection refused")},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			raw := fmt.Sprintf(`version: 1
+service_checks:
+- {name: db-local, node: db, argv: [true], expected_exit_code: 0, timeout_seconds: 3}
+network_checks:
+- {name: client-denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, argv: [nc, "${TARGET_ADDRESS}", "5432"], expected_exit_code: %d, timeout_seconds: 4, failure_matcher: {stream: stderr, contains: policy-denied}}
+`, test.expected)
+			manifest, err := ParseManifest([]byte(raw))
+			require.NoError(t, err)
+			guest := &guestFake{results: []initialization.GuestExecutionResult{completed(0), test.result}}
+			verifier, err := New(guest, &addressResolverFake{addresses: map[string]string{"db": "10.42.0.10"}})
+			require.NoError(t, err)
+
+			err = verifier.VerifyNetwork(context.Background(), "sandbox", manifest)
+			require.ErrorIs(t, err, ErrNetworkCheckFailed)
+		})
+	}
+}
+
+func TestVerifyNetworkDenyRejectsTargetBoundOnlyToLoopback(t *testing.T) {
+	manifest, err := ParseManifest([]byte(`version: 1
+service_checks:
+- {name: db-local, node: db, argv: [true], expected_exit_code: 0, timeout_seconds: 3}
+network_checks:
+- {name: client-denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, argv: [nc, "${TARGET_ADDRESS}", "5432"], expected_exit_code: 1, timeout_seconds: 4, failure_matcher: {stream: stderr, contains: policy-denied}}
+`))
+	require.NoError(t, err)
+	guest := &guestFake{results: []initialization.GuestExecutionResult{completedWithStderr(1, "connection refused")}}
+	verifier, err := New(guest, &addressResolverFake{addresses: map[string]string{"db": "10.42.0.10"}})
+	require.NoError(t, err)
+
+	err = verifier.VerifyNetwork(context.Background(), "sandbox", manifest)
+	require.ErrorIs(t, err, ErrTargetServiceUnhealthy)
+	require.Len(t, guest.calls, 1)
+	require.Equal(t, "db", guest.calls[0].node)
+	require.Equal(t, []string{"nc", "10.42.0.10", "5432"}, guest.calls[0].request.Argv)
 }
 
 func TestVerifyNetworkRejectsWrongPolicyOutcomeAndResolverFailure(t *testing.T) {
