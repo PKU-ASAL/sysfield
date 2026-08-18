@@ -77,12 +77,6 @@ func (r *Runner) Provision(ctx context.Context, item competition.PreparationItem
 	if err != nil {
 		return "", 0, err
 	}
-	if box.State() != sandbox.SandboxReady {
-		if box.State() == sandbox.SandboxQuarantined || box.State() == sandbox.SandboxDestroyFailed || box.State() == sandbox.SandboxDestroyed {
-			return "", 0, fmt.Errorf("sandbox %s reached %s", box.ID(), box.State())
-		}
-		return "", 0, &sandbox.RetryAfterError{After: r.retryAfter(), Cause: fmt.Errorf("sandbox %s is %s", box.ID(), box.State())}
-	}
 	return box.ID(), box.Generation(), nil
 }
 
@@ -127,6 +121,10 @@ func (r *Runner) requireReady(ctx context.Context, item competition.PreparationI
 	}
 	if box.State() == sandbox.SandboxReady {
 		return nil
+	}
+	switch box.State() {
+	case sandbox.SandboxQuarantined, sandbox.SandboxDestroyFailed, sandbox.SandboxDestroyed:
+		return fmt.Errorf("sandbox %s reached %s", box.ID(), box.State())
 	}
 	return &sandbox.RetryAfterError{After: r.retryAfter(), Cause: fmt.Errorf("sandbox %s is %s", box.ID(), box.State())}
 }
