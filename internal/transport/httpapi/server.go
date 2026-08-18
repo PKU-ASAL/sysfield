@@ -174,6 +174,8 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/admin/connections/{connection}/retry", s.retryConnectionAsAdmin)
 		mux.HandleFunc("POST /v1/admin/connections/{connection}/revoke", s.revokeConnectionAsAdmin)
 		mux.HandleFunc("POST /v1/assignments/{assignment}/connection", s.createConnection)
+		mux.HandleFunc("GET /v1/me/assignments", s.listMyAssignments)
+		mux.HandleFunc("GET /v1/me/assignments/{assignment}", s.getMyAssignment)
 		mux.HandleFunc("GET /v1/connections/{connection}", s.getConnection)
 		mux.HandleFunc("POST /v1/connections/{connection}/rotate", s.rotateConnection)
 		mux.HandleFunc("POST /v1/connections/{connection}/revoke", s.revokeConnection)

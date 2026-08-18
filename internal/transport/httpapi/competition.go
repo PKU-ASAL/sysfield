@@ -120,6 +120,48 @@ func (s *server) listAssignments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"assignments": items})
 }
 
+func (s *server) listMyAssignments(w http.ResponseWriter, r *http.Request) {
+	team, ok := s.authenticateTeam(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.competition.ListAssignments(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]competition.Assignment, 0, len(items))
+	for _, assignment := range items {
+		if assignment.TeamID != team.ID {
+			continue
+		}
+		c, stateErr := s.competitionState.GetCompetitionForAssignment(r.Context(), assignment.ID)
+		if stateErr != nil {
+			writeError(w, stateErr)
+			return
+		}
+		if c.State == competition.CompetitionRunning {
+			out = append(out, assignment)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"assignments": out})
+}
+
+func (s *server) getMyAssignment(w http.ResponseWriter, r *http.Request) {
+	assignment, err := s.competition.GetAssignment(r.Context(), r.PathValue("assignment"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !s.requireTeam(w, r, assignment.TeamID) {
+		return
+	}
+	if !s.requireCompetitionRunning(w, r, assignment.ID) {
+		return
+	}
+	writeJSON(w, http.StatusOK, assignment)
+}
+
 func (s *server) createConnection(w http.ResponseWriter, r *http.Request) {
 	assignment, err := s.competition.GetAssignment(r.Context(), r.PathValue("assignment"))
 	if err != nil {

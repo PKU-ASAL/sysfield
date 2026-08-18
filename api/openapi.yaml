@@ -196,6 +196,32 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /v1/me/assignments:
+    get:
+      operationId: listMyAssignments
+      security: [{TeamBearer: []}]
+      responses:
+        "200":
+          description: Running Competition assignments owned by the authenticated Team.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assignments]
+                properties:
+                  assignments: {type: array, items: {$ref: "#/components/schemas/Assignment"}}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /v1/me/assignments/{assignment}:
+    get:
+      operationId: getMyAssignment
+      security: [{TeamBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/AssignmentID"
+      responses:
+        "200": {description: Owned running Assignment, content: {application/json: {schema: {$ref: "#/components/schemas/Assignment"}}}}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /v1/health:
     get:
       operationId: getHealth
@@ -945,6 +971,7 @@ components:
         team_id: {type: string}
         challenge_id: {type: string}
         sandbox_id: {type: string}
+        sandbox_generation: {type: integer, minimum: 1}
         created_at: {type: string, format: date-time}
     Connection:
       type: object

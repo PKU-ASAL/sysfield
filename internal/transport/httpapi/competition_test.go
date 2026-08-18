@@ -212,6 +212,16 @@ func TestParticipantConnectionRequiresRunningCompetition(t *testing.T) {
 	require.Empty(t, manager.createKey)
 }
 
+func TestParticipantListsOnlyOwnedRunningAssignments(t *testing.T) {
+	handler, _, _, token := competitionServerComponents(t, nil)
+	request := httptest.NewRequest(http.MethodGet, "/v1/me/assignments", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), `"id":"assignment-a"`)
+}
+
 func TestConnectionProfileIsConsumedByPOSTHeaderAndNotCacheable(t *testing.T) {
 	profiles := &accessProfileStoreStub{wantLease: "lease-a", wantToken: "one-time-token", profile: "[Interface]\nPrivateKey = secret\n"}
 	handler, _, token := competitionServerWithProfiles(t, profiles)
