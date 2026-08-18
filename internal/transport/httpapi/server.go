@@ -51,6 +51,8 @@ type Dependencies struct {
 	CompetitionLifecycle interface {
 		Create(context.Context, string, string) (competition.Competition, error)
 		Freeze(context.Context, string, int64) (competition.Competition, error)
+		AddTeam(context.Context, string, string, int64) error
+		AddChallenge(context.Context, string, string, int64) error
 		SavePreflight(context.Context, string, competition.PreflightReport) error
 		BeginPreparation(context.Context, string, int64, string) (competition.Preparation, error)
 		MarkPreparationReady(context.Context, string, string, int64) (competition.Competition, error)
@@ -94,6 +96,8 @@ type server struct {
 	competitionLifecycle interface {
 		Create(context.Context, string, string) (competition.Competition, error)
 		Freeze(context.Context, string, int64) (competition.Competition, error)
+		AddTeam(context.Context, string, string, int64) error
+		AddChallenge(context.Context, string, string, int64) error
 		SavePreflight(context.Context, string, competition.PreflightReport) error
 		BeginPreparation(context.Context, string, int64, string) (competition.Preparation, error)
 		MarkPreparationReady(context.Context, string, string, int64) (competition.Competition, error)
@@ -149,6 +153,8 @@ func NewServer(deps Dependencies) http.Handler {
 	if s.competitionLifecycle != nil {
 		mux.HandleFunc("POST /v1/admin/competitions", s.createCompetition)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/freeze", s.freezeCompetition)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/teams", s.addCompetitionTeam)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/challenges", s.addCompetitionChallenge)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/preflight", s.saveCompetitionPreflight)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/prepare", s.beginCompetitionPreparation)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/ready", s.markCompetitionReady)

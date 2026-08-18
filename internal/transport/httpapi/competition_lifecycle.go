@@ -13,6 +13,10 @@ type competitionCreateRequest struct{ ID, Name string }
 type competitionVersionRequest struct {
 	ExpectedVersion int64 `json:"expected_version"`
 }
+type competitionMemberRequest struct {
+	ID              string `json:"id"`
+	ExpectedVersion int64  `json:"expected_version"`
+}
 type competitionPrepareRequest struct {
 	ExpectedVersion int64  `json:"expected_version"`
 	PreflightID     string `json:"preflight_id"`
@@ -118,6 +122,28 @@ func (s *server) freezeCompetition(w http.ResponseWriter, r *http.Request) {
 	}
 	s.lifecycleCommand(w, r, "competition.freeze", func(ctx context.Context) (any, error) {
 		return s.competitionLifecycle.Freeze(ctx, r.PathValue("competition"), body.ExpectedVersion)
+	})
+}
+
+func (s *server) addCompetitionTeam(w http.ResponseWriter, r *http.Request) {
+	var body competitionMemberRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	s.lifecycleCommand(w, r, "competition.team.add", func(ctx context.Context) (any, error) {
+		return map[string]any{"competition_id": r.PathValue("competition"), "team_id": body.ID}, s.competitionLifecycle.AddTeam(ctx, r.PathValue("competition"), body.ID, body.ExpectedVersion)
+	})
+}
+
+func (s *server) addCompetitionChallenge(w http.ResponseWriter, r *http.Request) {
+	var body competitionMemberRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	s.lifecycleCommand(w, r, "competition.challenge.add", func(ctx context.Context) (any, error) {
+		return map[string]any{"competition_id": r.PathValue("competition"), "challenge_id": body.ID}, s.competitionLifecycle.AddChallenge(ctx, r.PathValue("competition"), body.ID, body.ExpectedVersion)
 	})
 }
 

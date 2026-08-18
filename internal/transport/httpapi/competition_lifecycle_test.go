@@ -45,6 +45,8 @@ func (s *lifecycleStub) Freeze(_ context.Context, _ string, _ int64) (competitio
 	_ = c.Freeze(time.Now().UTC())
 	return c, nil
 }
+func (*lifecycleStub) AddTeam(context.Context, string, string, int64) error      { return nil }
+func (*lifecycleStub) AddChallenge(context.Context, string, string, int64) error { return nil }
 func (*lifecycleStub) SavePreflight(context.Context, string, competition.PreflightReport) error {
 	return nil
 }

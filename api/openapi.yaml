@@ -4,6 +4,183 @@ info:
   version: 0.2.0
   description: Asynchronous sandbox provisioning and competition connection control plane.
 paths:
+  /v1/admin/competitions:
+    post:
+      operationId: createCompetition
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, name]
+              properties:
+                id: {type: string, minLength: 1, maxLength: 128}
+                name: {type: string, minLength: 1, maxLength: 256}
+      responses:
+        "201": {description: Competition created, content: {application/json: {schema: {$ref: "#/components/schemas/Competition"}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/freeze:
+    post:
+      operationId: freezeCompetition
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ExpectedVersionRequest"}}}
+      responses:
+        "202": {description: Competition frozen, content: {application/json: {schema: {$ref: "#/components/schemas/Competition"}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/preflight:
+    post:
+      operationId: saveCompetitionPreflight
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/PreflightReport"}}}
+      responses:
+        "202": {description: Preflight recorded}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/teams:
+    post:
+      operationId: addCompetitionTeam
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/CompetitionMemberRequest"}}}
+      responses:
+        "202": {description: Team added to Competition}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/challenges:
+    post:
+      operationId: addCompetitionChallenge
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/CompetitionMemberRequest"}}}
+      responses:
+        "202": {description: Challenge added to Competition}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/prepare:
+    post:
+      operationId: prepareCompetition
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/PrepareCompetitionRequest"}}}
+      responses:
+        "202": {description: Preparation started}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/ready:
+    post:
+      operationId: markCompetitionReady
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ReadyCompetitionRequest"}}}
+      responses:
+        "202": {description: Competition ready}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/open:
+    post:
+      operationId: openCompetition
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ExpectedVersionRequest"}}}
+      responses:
+        "202": {description: Competition opened}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/end:
+    post:
+      operationId: endCompetition
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ExpectedVersionRequest"}}}
+      responses:
+        "202": {description: Competition ended}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/archive:
+    post:
+      operationId: archiveCompetition
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ArchiveCompetitionRequest"}}}
+      responses:
+        "202": {description: Competition archived}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/me/challenges/{challenge}/submissions:
+    post:
+      operationId: submitCanary
+      security: [{TeamBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/ChallengeID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [candidate]
+              properties:
+                candidate: {type: string, minLength: 1, maxLength: 65536, writeOnly: true}
+      responses:
+        "200": {description: Submission outcome, content: {application/json: {schema: {$ref: "#/components/schemas/Submission"}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /v1/health:
     get:
       operationId: getHealth
@@ -522,6 +699,16 @@ components:
       in: path
       required: true
       schema: {type: string, minLength: 1}
+    CompetitionID:
+      name: competition
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    ChallengeID:
+      name: challenge
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
     ProfileTokenHeader:
       name: X-CyberField-Profile-Token
       in: header
@@ -623,6 +810,85 @@ components:
             message: internal server error
             details: null
   schemas:
+    Competition:
+      type: object
+      additionalProperties: false
+      required: [id, name, state, version, created_at, updated_at]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        state: {type: string, enum: [draft, frozen, preparing, ready, running, ended, archived, failed]}
+        version: {type: integer, minimum: 1}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        frozen_at: {type: string, format: date-time}
+        opened_at: {type: string, format: date-time}
+        ended_at: {type: string, format: date-time}
+        retain_until: {type: string, format: date-time}
+    ExpectedVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, minimum: 1}
+    PreflightReport:
+      type: object
+      additionalProperties: false
+      required: [id, frozen_version, checks, created_at]
+      properties:
+        id: {type: string}
+        frozen_version: {type: integer, minimum: 1}
+        created_at: {type: string, format: date-time}
+        checks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, state]
+            properties:
+              name: {type: string}
+              state: {type: string}
+              class: {type: string}
+              challenge_id: {type: string}
+              action: {type: string}
+    PrepareCompetitionRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, preflight_id]
+      properties:
+        expected_version: {type: integer, minimum: 1}
+        preflight_id: {type: string, minLength: 1}
+    ReadyCompetitionRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, preparation_id]
+      properties:
+        expected_version: {type: integer, minimum: 1}
+        preparation_id: {type: string, minLength: 1}
+    ArchiveCompetitionRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, clean]
+      properties:
+        expected_version: {type: integer, minimum: 1}
+        clean: {type: boolean}
+    CompetitionMemberRequest:
+      type: object
+      additionalProperties: false
+      required: [id, expected_version]
+      properties:
+        id: {type: string, minLength: 1}
+        expected_version: {type: integer, minimum: 1}
+    Submission:
+      type: object
+      additionalProperties: false
+      required: [id, assignment_id, challenge_id, state, created_at]
+      properties:
+        id: {type: string}
+        assignment_id: {type: string}
+        challenge_id: {type: string}
+        state: {type: string, enum: [accepted, invalid, duplicate]}
+        created_at: {type: string, format: date-time}
     CreateTeamRequest:
       type: object
       additionalProperties: false

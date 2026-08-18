@@ -66,6 +66,28 @@ func (s *Service) Freeze(ctx context.Context, id string, expectedVersion int64) 
 	return c, nil
 }
 
+func (s *Service) AddTeam(ctx context.Context, competitionID, teamID string, expectedVersion int64) error {
+	c, err := s.Store.GetCompetition(ctx, competitionID)
+	if err != nil {
+		return err
+	}
+	if c.Version != expectedVersion || c.State != CompetitionDraft {
+		return ErrVersionConflict
+	}
+	return s.Store.AddTeamToCompetition(ctx, competitionID, teamID)
+}
+
+func (s *Service) AddChallenge(ctx context.Context, competitionID, challengeID string, expectedVersion int64) error {
+	c, err := s.Store.GetCompetition(ctx, competitionID)
+	if err != nil {
+		return err
+	}
+	if c.Version != expectedVersion || c.State != CompetitionDraft {
+		return ErrVersionConflict
+	}
+	return s.Store.AddChallengeToCompetition(ctx, competitionID, challengeID)
+}
+
 func (s *Service) BeginPreparation(ctx context.Context, id string, expectedVersion int64, preflightID string) (Preparation, error) {
 	c, err := s.Store.GetCompetition(ctx, id)
 	if err != nil {
