@@ -1,0 +1,135 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/pku-asal/cyberfield/internal/competition"
+)
+
+type competitionCreateRequest struct{ ID, Name string }
+type competitionVersionRequest struct {
+	ExpectedVersion int64 `json:"expected_version"`
+}
+type competitionPrepareRequest struct {
+	ExpectedVersion int64  `json:"expected_version"`
+	PreflightID     string `json:"preflight_id"`
+}
+type competitionReadyRequest struct {
+	ExpectedVersion int64  `json:"expected_version"`
+	PreparationID   string `json:"preparation_id"`
+}
+type competitionArchiveRequest struct {
+	ExpectedVersion int64 `json:"expected_version"`
+	Clean           bool  `json:"clean"`
+}
+
+func (s *server) lifecycleCommand(w http.ResponseWriter, r *http.Request, action string, fn func(context.Context) (any, error)) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	if strings.TrimSpace(r.Header.Get(idempotencyKeyHeader)) == "" {
+		writeInvalid(w, idempotencyKeyHeader+" header is required")
+		return
+	}
+	result, err := fn(competition.WithAuditMetadata(r.Context(), competition.AuditMetadata{ActorType: "admin", ActorID: "admin", Action: action, ResourceType: "competition", ResourceID: r.PathValue("competition")}))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, result)
+}
+
+func (s *server) createCompetition(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	if strings.TrimSpace(r.Header.Get(idempotencyKeyHeader)) == "" {
+		writeInvalid(w, idempotencyKeyHeader+" header is required")
+		return
+	}
+	var body competitionCreateRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	c, err := s.competitionLifecycle.Create(r.Context(), body.ID, body.Name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, c)
+}
+
+func (s *server) freezeCompetition(w http.ResponseWriter, r *http.Request) {
+	var body competitionVersionRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	s.lifecycleCommand(w, r, "competition.freeze", func(ctx context.Context) (any, error) {
+		return s.competitionLifecycle.Freeze(ctx, r.PathValue("competition"), body.ExpectedVersion)
+	})
+}
+
+func (s *server) saveCompetitionPreflight(w http.ResponseWriter, r *http.Request) {
+	var report competition.PreflightReport
+	if err := decodeJSON(w, r, &report); err != nil {
+		decodeError(w, err)
+		return
+	}
+	s.lifecycleCommand(w, r, "competition.preflight", func(ctx context.Context) (any, error) {
+		return map[string]any{"id": report.ID, "passed": report.Passed()}, s.competitionLifecycle.SavePreflight(ctx, r.PathValue("competition"), report)
+	})
+}
+
+func (s *server) beginCompetitionPreparation(w http.ResponseWriter, r *http.Request) {
+	var body competitionPrepareRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	s.lifecycleCommand(w, r, "competition.prepare", func(ctx context.Context) (any, error) {
+		return s.competitionLifecycle.BeginPreparation(ctx, r.PathValue("competition"), body.ExpectedVersion, body.PreflightID)
+	})
+}
+
+func (s *server) markCompetitionReady(w http.ResponseWriter, r *http.Request) {
+	var body competitionReadyRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	s.lifecycleCommand(w, r, "competition.ready", func(ctx context.Context) (any, error) {
+		return s.competitionLifecycle.MarkPreparationReady(ctx, r.PathValue("competition"), body.PreparationID, body.ExpectedVersion)
+	})
+}
+
+func (s *server) openCompetition(w http.ResponseWriter, r *http.Request) {
+	s.versionLifecycle(w, r, "competition.open", s.competitionLifecycle.Open)
+}
+func (s *server) endCompetition(w http.ResponseWriter, r *http.Request) {
+	s.versionLifecycle(w, r, "competition.end", s.competitionLifecycle.End)
+}
+func (s *server) versionLifecycle(w http.ResponseWriter, r *http.Request, action string, fn func(context.Context, string, int64) (competition.Competition, error)) {
+	var body competitionVersionRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	s.lifecycleCommand(w, r, action, func(ctx context.Context) (any, error) {
+		return fn(ctx, r.PathValue("competition"), body.ExpectedVersion)
+	})
+}
+
+func (s *server) archiveCompetition(w http.ResponseWriter, r *http.Request) {
+	var body competitionArchiveRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	s.lifecycleCommand(w, r, "competition.archive", func(ctx context.Context) (any, error) {
+		return s.competitionLifecycle.Archive(ctx, r.PathValue("competition"), body.ExpectedVersion, body.Clean)
+	})
+}

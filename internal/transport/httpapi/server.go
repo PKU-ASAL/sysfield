@@ -37,12 +37,22 @@ type initializationProjectionQueries interface {
 }
 
 type Dependencies struct {
-	Application       Application
-	Sandboxes         SandboxQueries
-	Destroyer         sandbox.SandboxDestroyRequestStore
-	Ingress           *access.Service
-	ProfileStore      access.AccessProfileStore
-	Competition       competition.CompetitionRepository
+	Application          Application
+	Sandboxes            SandboxQueries
+	Destroyer            sandbox.SandboxDestroyRequestStore
+	Ingress              *access.Service
+	ProfileStore         access.AccessProfileStore
+	Competition          competition.CompetitionRepository
+	CompetitionLifecycle interface {
+		Create(context.Context, string, string) (competition.Competition, error)
+		Freeze(context.Context, string, int64) (competition.Competition, error)
+		SavePreflight(context.Context, string, competition.PreflightReport) error
+		BeginPreparation(context.Context, string, int64, string) (competition.Preparation, error)
+		MarkPreparationReady(context.Context, string, string, int64) (competition.Competition, error)
+		Open(context.Context, string, int64) (competition.Competition, error)
+		End(context.Context, string, int64) (competition.Competition, error)
+		Archive(context.Context, string, int64, bool) (competition.Competition, error)
+	}
 	Connections       connectionManager
 	ConnectionQueries connectionQueries
 	AdminToken        string
@@ -67,12 +77,22 @@ type connectionQueries interface {
 }
 
 type server struct {
-	application       Application
-	sandboxes         SandboxQueries
-	destroyer         sandbox.SandboxDestroyRequestStore
-	ingress           *access.Service
-	profileStore      access.AccessProfileStore
-	competition       competition.CompetitionRepository
+	application          Application
+	sandboxes            SandboxQueries
+	destroyer            sandbox.SandboxDestroyRequestStore
+	ingress              *access.Service
+	profileStore         access.AccessProfileStore
+	competition          competition.CompetitionRepository
+	competitionLifecycle interface {
+		Create(context.Context, string, string) (competition.Competition, error)
+		Freeze(context.Context, string, int64) (competition.Competition, error)
+		SavePreflight(context.Context, string, competition.PreflightReport) error
+		BeginPreparation(context.Context, string, int64, string) (competition.Preparation, error)
+		MarkPreparationReady(context.Context, string, string, int64) (competition.Competition, error)
+		Open(context.Context, string, int64) (competition.Competition, error)
+		End(context.Context, string, int64) (competition.Competition, error)
+		Archive(context.Context, string, int64, bool) (competition.Competition, error)
+	}
 	connections       connectionManager
 	connectionQueries connectionQueries
 	adminToken        string
@@ -99,7 +119,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionLifecycle: deps.CompetitionLifecycle, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /metrics", s.serveMetrics)
@@ -116,6 +136,16 @@ func NewServer(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /v1/access-leases/{lease}/revoke", s.adminOnly(s.revokeAccessLease))
 	mux.HandleFunc("POST /v1/access-leases/{lease}/profile", s.adminOnly(s.downloadAccessProfile))
 	mux.HandleFunc("GET /v1/access-leases/{lease}/profile/{token}", s.adminOnly(s.downloadAccessProfile))
+	if s.competitionLifecycle != nil {
+		mux.HandleFunc("POST /v1/admin/competitions", s.createCompetition)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/freeze", s.freezeCompetition)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/preflight", s.saveCompetitionPreflight)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/prepare", s.beginCompetitionPreparation)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/ready", s.markCompetitionReady)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/open", s.openCompetition)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/end", s.endCompetition)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/archive", s.archiveCompetition)
+	}
 	if s.competition != nil && s.connections != nil && s.connectionQueries != nil {
 		mux.HandleFunc("POST /v1/admin/teams", s.createTeam)
 		mux.HandleFunc("POST /v1/admin/challenges", s.createChallenge)

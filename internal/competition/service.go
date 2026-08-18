@@ -14,6 +14,17 @@ type Service struct {
 	Now   func() time.Time
 }
 
+func (s *Service) SavePreflight(ctx context.Context, competitionID string, report PreflightReport) error {
+	current, err := s.Store.GetCompetition(ctx, competitionID)
+	if err != nil {
+		return err
+	}
+	if current.State != CompetitionFrozen || current.Version != report.FrozenVersion {
+		return ErrVersionConflict
+	}
+	return s.Store.SavePreflight(ctx, competitionID, report)
+}
+
 func (s *Service) now() time.Time {
 	if s.Now != nil {
 		return s.Now().UTC()
