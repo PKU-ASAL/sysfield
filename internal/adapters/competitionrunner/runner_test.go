@@ -3,6 +3,7 @@ package competitionrunner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -18,6 +19,22 @@ type runnerStore struct {
 	box          sandbox.Sandbox
 	requestedID  string
 	destroyCalls int
+}
+
+type scenarioVerifierFake struct {
+	serviceCalls []string
+	networkCalls []string
+	err          error
+}
+
+func (v *scenarioVerifierFake) VerifyServices(_ context.Context, sandboxID string, generation int64) error {
+	v.serviceCalls = append(v.serviceCalls, fmt.Sprintf("%s/%d", sandboxID, generation))
+	return v.err
+}
+
+func (v *scenarioVerifierFake) VerifyNetwork(_ context.Context, sandboxID string, generation int64) error {
+	v.networkCalls = append(v.networkCalls, fmt.Sprintf("%s/%d", sandboxID, generation))
+	return v.err
 }
 
 func (s *runnerStore) GetPreparation(context.Context, string) (competition.Preparation, error) {
@@ -81,6 +98,47 @@ func TestInitializeTreatsQuarantinedSandboxAsTerminal(t *testing.T) {
 	require.Error(t, err)
 	var retry *sandbox.RetryAfterError
 	require.False(t, errors.As(err, &retry))
+}
+
+func TestReadySandboxStillRunsScenarioServiceAndNetworkVerification(t *testing.T) {
+	box := readyRunnerSandbox(t, "sandbox-verified", "revision-1", "topology-verified")
+	verifier := &scenarioVerifierFake{err: errors.New("declared service is unhealthy")}
+	runner := &Runner{Store: &runnerStore{box: box}, Verifier: verifier}
+	item := competition.PreparationItem{SandboxID: box.ID(), SandboxGeneration: box.Generation()}
+
+	require.ErrorContains(t, runner.VerifyServices(context.Background(), item), "declared service is unhealthy")
+	require.Equal(t, []string{"sandbox-verified/1"}, verifier.serviceCalls)
+	require.ErrorContains(t, runner.VerifyNetwork(context.Background(), item), "declared service is unhealthy")
+	require.Equal(t, []string{"sandbox-verified/1"}, verifier.networkCalls)
+}
+
+func TestScenarioVerificationFailsClosedWithoutVerifier(t *testing.T) {
+	box := readyRunnerSandbox(t, "sandbox-no-verifier", "revision-1", "topology-no-verifier")
+	runner := &Runner{Store: &runnerStore{box: box}}
+	item := competition.PreparationItem{SandboxID: box.ID(), SandboxGeneration: box.Generation()}
+
+	require.Error(t, runner.VerifyServices(context.Background(), item))
+	require.Error(t, runner.VerifyNetwork(context.Background(), item))
+}
+
+func readyRunnerSandbox(t *testing.T, id, revisionID, topology string) sandbox.Sandbox {
+	t.Helper()
+	now := time.Now().UTC()
+	handle, err := sandbox.NewProviderHandle([]byte(`{"topology":"` + topology + `"}`))
+	require.NoError(t, err)
+	return mustRehydrateSandbox(t, sandbox.SandboxSnapshot{
+		ID: id, RevisionID: revisionID, Provider: "sysbox", Generation: 1, State: sandbox.SandboxReady,
+		ProviderHandle: handle, ProviderInstanceKey: topology,
+		ProviderOperation: sandbox.ProviderOperation{ExternalID: "run-1", InstanceKey: topology, Status: sandbox.OperationSucceeded, Handle: handle},
+		Version:           3, CreatedAt: now, UpdatedAt: now,
+	})
+}
+
+func mustRehydrateSandbox(t *testing.T, snapshot sandbox.SandboxSnapshot) sandbox.Sandbox {
+	t.Helper()
+	box, err := sandbox.RehydrateSandbox(snapshot)
+	require.NoError(t, err)
+	return box
 }
 
 func TestRetireWaitsForDurableSandboxCleanup(t *testing.T) {

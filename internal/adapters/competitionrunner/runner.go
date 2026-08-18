@@ -15,12 +15,18 @@ type Store interface {
 	RequestDestroy(context.Context, string, bool) (sandbox.Sandbox, error)
 }
 
+type ScenarioVerifier interface {
+	VerifyServices(context.Context, string, int64) error
+	VerifyNetwork(context.Context, string, int64) error
+}
+
 // Runner maps each frozen Team/Challenge matrix item to one deterministic
 // Sandbox instance and observes the existing generic Sandbox workflow. It does
 // not execute Sysbox or Ansible itself.
 type Runner struct {
-	Store Store
-	Retry time.Duration
+	Store    Store
+	Verifier ScenarioVerifier
+	Retry    time.Duration
 }
 
 func (r *Runner) Provision(ctx context.Context, item competition.PreparationItem) (string, int64, error) {
@@ -47,10 +53,27 @@ func (r *Runner) VerifyCanary(ctx context.Context, item competition.PreparationI
 	return r.requireReady(ctx, item)
 }
 func (r *Runner) VerifyServices(ctx context.Context, item competition.PreparationItem) error {
-	return r.requireReady(ctx, item)
+	return r.verify(ctx, item, func(ctx context.Context, sandboxID string, generation int64) error {
+		return r.Verifier.VerifyServices(ctx, sandboxID, generation)
+	})
 }
 func (r *Runner) VerifyNetwork(ctx context.Context, item competition.PreparationItem) error {
-	return r.requireReady(ctx, item)
+	return r.verify(ctx, item, func(ctx context.Context, sandboxID string, generation int64) error {
+		return r.Verifier.VerifyNetwork(ctx, sandboxID, generation)
+	})
+}
+
+func (r *Runner) verify(ctx context.Context, item competition.PreparationItem, run func(context.Context, string, int64) error) error {
+	if r == nil || r.Store == nil || r.Verifier == nil || run == nil {
+		return errors.New("competition scenario verifier unavailable")
+	}
+	if item.SandboxID == "" || item.SandboxGeneration < 1 {
+		return competition.ErrInvalidPreparationItem
+	}
+	if err := r.requireReady(ctx, item); err != nil {
+		return err
+	}
+	return run(ctx, item.SandboxID, item.SandboxGeneration)
 }
 
 func (r *Runner) Retire(ctx context.Context, item competition.PreparationItem) error {

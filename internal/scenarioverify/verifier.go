@@ -119,5 +119,5 @@ func httpProbeArgv(address string, port int, path string, timeoutSeconds int) []
 		host = "[" + host + "]"
 	}
 	target := url.URL{Scheme: "http", Host: host + ":" + strconv.Itoa(port), Path: path}
-	return []string{"/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", strconv.Itoa(timeoutSeconds), target.String()}
+	return []string{"/usr/bin/curl", "--noproxy", "*", "--fail", "--silent", "--show-error", "--max-time", strconv.Itoa(timeoutSeconds), target.String()}
 }

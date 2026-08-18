@@ -145,5 +145,5 @@ func validHTTPProbe(port int, path string, timeout int) bool {
 		return false
 	}
 	parsed, err := url.ParseRequestURI(path)
-	return err == nil && parsed.IsAbs() == false && parsed.Host == "" && strings.HasPrefix(path, "/")
+	return err == nil && !parsed.IsAbs() && parsed.Host == "" && parsed.RawQuery == "" && parsed.Fragment == "" && strings.HasPrefix(path, "/")
 }

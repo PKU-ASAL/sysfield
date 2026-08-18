@@ -119,6 +119,12 @@ service_checks:
 network_checks:
 - {name: allowed, source_node: client, target_node: web, target_service: web-local, expectation: allow, port: 80, path: health, timeout_seconds: 5}
 `,
+		"query is not a path": `version: 1
+service_checks:
+- {name: web-local, node: web, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
+network_checks:
+- {name: allowed, source_node: client, target_node: web, target_service: web-local, expectation: allow, port: 80, path: "/health?ready=1", timeout_seconds: 5}
+`,
 		"timeout too large": `version: 1
 service_checks:
 - {name: web-local, node: web, argv: [true], expected_exit_code: 0, timeout_seconds: 121}

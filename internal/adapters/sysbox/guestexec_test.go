@@ -157,6 +157,14 @@ func TestGuestExecutorStopsAfterBoundedPolling(t *testing.T) {
 	}
 }
 
+func TestGuestExecutorPollBudgetCoversDeclaredCommandTimeout(t *testing.T) {
+	executor := &GuestExecutor{pollInterval: 250 * time.Millisecond, maxPolls: 240}
+
+	require.Equal(t, 240, executor.pollLimit(5))
+	require.GreaterOrEqual(t, executor.pollLimit(120), 500)
+	require.LessOrEqual(t, executor.pollLimit(3600), 15000)
+}
+
 func TestGuestExecutorCompletedRequiresExitResultClass(t *testing.T) {
 	t.Parallel()
 	for _, resultClass := range []string{"", "transport"} {

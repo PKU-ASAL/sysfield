@@ -110,7 +110,7 @@ network_checks:
 	err = verifier.VerifyNetwork(context.Background(), "sandbox-1", manifest)
 	require.NoError(t, err)
 	require.Equal(t, []string{"sandbox-1/web"}, resolver.calls)
-	require.Equal(t, []string{"/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "4", "http://10.42.0.9:8080/health"}, guest.calls[0].request.Argv)
+	require.Equal(t, []string{"/usr/bin/curl", "--noproxy", "*", "--fail", "--silent", "--show-error", "--max-time", "4", "http://10.42.0.9:8080/health"}, guest.calls[0].request.Argv)
 	require.Equal(t, 6, guest.calls[0].request.TimeoutSeconds)
 	require.Equal(t, "client", guest.calls[0].node)
 }
@@ -131,7 +131,7 @@ network_checks:
 	require.NoError(t, err)
 	require.Len(t, guest.calls, 2)
 	require.Equal(t, "db", guest.calls[0].node)
-	require.Equal(t, []string{"/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "4", "http://10.42.0.10:5432/health"}, guest.calls[0].request.Argv)
+	require.Equal(t, []string{"/usr/bin/curl", "--noproxy", "*", "--fail", "--silent", "--show-error", "--max-time", "4", "http://10.42.0.10:5432/health"}, guest.calls[0].request.Argv)
 	require.Equal(t, "client", guest.calls[1].node)
 
 	guest = &guestFake{results: []initialization.GuestExecutionResult{completed(1)}}
@@ -192,7 +192,7 @@ network_checks:
 	require.ErrorIs(t, err, ErrTargetServiceUnhealthy)
 	require.Len(t, guest.calls, 1)
 	require.Equal(t, "db", guest.calls[0].node)
-	require.Equal(t, []string{"/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "4", "http://10.42.0.10:5432/health"}, guest.calls[0].request.Argv)
+	require.Equal(t, []string{"/usr/bin/curl", "--noproxy", "*", "--fail", "--silent", "--show-error", "--max-time", "4", "http://10.42.0.10:5432/health"}, guest.calls[0].request.Argv)
 }
 
 func TestVerifyNetworkRejectsWrongPolicyOutcomeAndResolverFailure(t *testing.T) {

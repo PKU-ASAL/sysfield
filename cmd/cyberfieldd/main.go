@@ -126,6 +126,14 @@ func run(parent context.Context, args []string) error {
 		if err != nil {
 			return fmt.Errorf("initialize guest executor: %w", err)
 		}
+		nodeAddresses, err := sysbox.NewNodeAddressResolver(cfg.SysboxURL, &http.Client{Timeout: cfg.HTTPTimeout}, cfg.SysboxToken)
+		if err != nil {
+			return fmt.Errorf("initialize node address resolver: %w", err)
+		}
+		scenarioVerifier, err := competitionrunner.NewRuntimeVerifier(store, store, artifacts, guestExecutor, nodeAddresses)
+		if err != nil {
+			return fmt.Errorf("initialize competition scenario verifier: %w", err)
+		}
 		values := initialization.NewGeneratedValueService(store, secretStore)
 		initializer := initialization.NewInitializer(store, store, artifacts, values, ansibleExecutor, cfg.SysboxURL, 3)
 		verifier := initialization.NewInitializationVerifier(store, store, artifacts, initialization.NewValueVerifier(guestExecutor), cfg.SysboxURL, 3)
@@ -139,7 +147,7 @@ func run(parent context.Context, args []string) error {
 			return fmt.Errorf("migrate river: %w", err)
 		}
 		workers := river.NewWorkers()
-		preparationRunner := &competitionrunner.Runner{Store: store}
+		preparationRunner := &competitionrunner.Runner{Store: store, Verifier: scenarioVerifier}
 		preparationWorkflow := &competition.PreparationWorkflow{Store: store, Runner: preparationRunner, OnItemReady: func(ctx context.Context, preparationID string) error {
 			p, err := store.GetPreparation(ctx, preparationID)
 			if err != nil {

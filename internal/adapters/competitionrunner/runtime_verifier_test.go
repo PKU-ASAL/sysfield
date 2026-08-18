@@ -1,0 +1,110 @@
+package competitionrunner
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/stretchr/testify/require"
+)
+
+type runtimeRevisionStore struct{ revision catalog.ScenarioRevision }
+
+func (s runtimeRevisionStore) SaveRevision(context.Context, catalog.ScenarioRevision) error {
+	return nil
+}
+func (s runtimeRevisionStore) GetRevision(_ context.Context, id string) (catalog.ScenarioRevision, error) {
+	if id != s.revision.ID {
+		return catalog.ScenarioRevision{}, catalog.ErrNotFound
+	}
+	return s.revision, nil
+}
+func (s runtimeRevisionStore) FindRevisionByDigest(context.Context, string, string) (catalog.ScenarioRevision, error) {
+	return catalog.ScenarioRevision{}, catalog.ErrNotFound
+}
+
+type runtimeBundleStore struct{ raw []byte }
+
+func (s *runtimeBundleStore) Put(context.Context, io.Reader) (catalog.BundleDescriptor, error) {
+	return catalog.BundleDescriptor{}, errors.New("unexpected put")
+}
+func (s *runtimeBundleStore) Open(context.Context, catalog.BundleDescriptor) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader(s.raw)), nil
+}
+
+type runtimeGuest struct {
+	calls  []initialization.GuestExecutionRequest
+	result initialization.GuestExecutionResult
+}
+
+func (g *runtimeGuest) Exec(_ context.Context, topology, node string, request initialization.GuestExecutionRequest) (initialization.GuestExecutionResult, error) {
+	g.calls = append(g.calls, request)
+	return g.result, nil
+}
+
+type runtimeAddresses struct{}
+
+func (runtimeAddresses) ResolveNodeAddress(context.Context, string, string) (string, error) {
+	return "10.42.0.9", nil
+}
+
+func TestRuntimeVerifierLoadsImmutableBundleForReadySandbox(t *testing.T) {
+	box, revision, raw := runtimeVerificationFixture(t)
+	guest := &runtimeGuest{result: initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted, ExitCode: 9}}
+	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw}, guest, runtimeAddresses{})
+	require.NoError(t, err)
+
+	err = verifier.VerifyServices(context.Background(), box.ID(), box.Generation())
+
+	require.Error(t, err, "the immutable manifest expects exit 0, so a bad service must fail")
+	require.Len(t, guest.calls, 1)
+	require.Equal(t, []string{"/usr/bin/test", "-f", "/srv/healthy"}, guest.calls[0].Argv)
+}
+
+func TestRuntimeVerifierRejectsTamperedBundleBeforeGuestExecution(t *testing.T) {
+	box, revision, raw := runtimeVerificationFixture(t)
+	raw[len(raw)-1] ^= 0xff
+	guest := &runtimeGuest{result: initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted}}
+	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw}, guest, runtimeAddresses{})
+	require.NoError(t, err)
+
+	require.Error(t, verifier.VerifyServices(context.Background(), box.ID(), box.Generation()))
+	require.Empty(t, guest.calls)
+}
+
+func TestRuntimeVerifierRejectsSandboxIdentityBeforeLoadingBundle(t *testing.T) {
+	box, revision, raw := runtimeVerificationFixture(t)
+	guest := &runtimeGuest{result: initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted}}
+	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw}, guest, runtimeAddresses{})
+	require.NoError(t, err)
+
+	require.Error(t, verifier.VerifyServices(context.Background(), "different-sandbox", box.Generation()))
+	require.Error(t, verifier.VerifyServices(context.Background(), box.ID(), box.Generation()+1))
+	require.Empty(t, guest.calls)
+}
+
+func runtimeVerificationFixture(t *testing.T) (sandbox.Sandbox, catalog.ScenarioRevision, []byte) {
+	t.Helper()
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "verification"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "scenario.yaml"), []byte("name: runtime\nprovider: sysbox\nsource: topology.hcl\nverification: verification/checks.yaml\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "topology.hcl"), []byte(`resource "sysbox_node" "web" {}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "verification", "checks.yaml"), []byte(`version: 1
+service_checks:
+- {name: web-local, node: web, argv: [/usr/bin/test, -f, /srv/healthy], expected_exit_code: 0, timeout_seconds: 5}
+network_checks:
+- {name: web-self, source_node: web, target_node: web, target_service: web-local, expectation: allow, port: 8080, path: /health, timeout_seconds: 5}
+`), 0o600))
+	raw, descriptor, err := catalog.BuildBundle(root)
+	require.NoError(t, err)
+	revision, err := catalog.NewScenarioRevisionWithBundle("runtime", "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "web" {}`), descriptor)
+	require.NoError(t, err)
+	return readyRunnerSandbox(t, "runtime-sandbox", revision.ID, "runtime-topology"), revision, raw
+}

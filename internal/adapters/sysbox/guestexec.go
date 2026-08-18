@@ -21,8 +21,10 @@ import (
 )
 
 const (
-	maxGuestResponseBytes = 4 << 20
-	maxGuestFileBytes     = 16 << 20
+	maxGuestResponseBytes           = 4 << 20
+	maxGuestFileBytes               = 16 << 20
+	maxGuestExecutionTimeoutSeconds = 3600
+	guestExecutionPollGrace         = 5 * time.Second
 )
 
 var (
@@ -61,7 +63,7 @@ func NewGuestExecutor(baseURL string, httpClient *http.Client, token string, pol
 }
 
 func (e *GuestExecutor) Exec(ctx context.Context, topology, node string, input GuestExecRequest) (GuestExecResult, error) {
-	if !validCoordinate(topology) || !validCoordinate(node) || len(input.Argv) == 0 || input.Argv[0] == "" || input.TimeoutSeconds < 0 {
+	if !validCoordinate(topology) || !validCoordinate(node) || len(input.Argv) == 0 || input.Argv[0] == "" || input.TimeoutSeconds < 0 || input.TimeoutSeconds > maxGuestExecutionTimeoutSeconds {
 		return GuestExecResult{}, fmt.Errorf("%w: invalid execution request", ErrGuestProtocol)
 	}
 	var created guestExecution
@@ -79,7 +81,7 @@ func (e *GuestExecutor) Exec(ctx context.Context, topology, node string, input G
 		}
 	}()
 
-	for poll := 0; poll < e.maxPolls; poll++ {
+	for poll := 0; poll < e.pollLimit(input.TimeoutSeconds); poll++ {
 		if err := waitForPoll(ctx, e.pollInterval); err != nil {
 			return GuestExecResult{}, err
 		}
@@ -116,6 +118,19 @@ func (e *GuestExecutor) Exec(ctx context.Context, topology, node string, input G
 		}
 	}
 	return GuestExecResult{}, ErrGuestPollLimit
+}
+
+func (e *GuestExecutor) pollLimit(timeoutSeconds int) int {
+	limit := e.maxPolls
+	if timeoutSeconds <= 0 || e.pollInterval <= 0 {
+		return limit
+	}
+	budget := time.Duration(timeoutSeconds)*time.Second + guestExecutionPollGrace
+	dynamic := int((budget + e.pollInterval - 1) / e.pollInterval)
+	if dynamic > limit {
+		return dynamic
+	}
+	return limit
 }
 
 func (e *GuestExecutor) PutFile(ctx context.Context, topology, node, guestPath string, mode uint32, content []byte) error {
