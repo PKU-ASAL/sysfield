@@ -15,6 +15,9 @@ type Service struct {
 	AccessRevoker interface {
 		RevokeSandboxAccess(context.Context, string, int64) error
 	}
+	PreparationEnqueuer interface {
+		EnqueuePreparationItem(context.Context, string, string, string) error
+	}
 }
 
 func (s *Service) SavePreflight(ctx context.Context, competitionID string, report PreflightReport) error {
@@ -99,6 +102,16 @@ func (s *Service) BeginPreparation(ctx context.Context, id string, expectedVersi
 	}
 	if err = s.Store.BeginCompetitionPreparation(ctx, c, p, teams, challenges, expectedVersion); err != nil {
 		return Preparation{}, err
+	}
+	if s.PreparationEnqueuer != nil {
+		for _, team := range teams {
+			for _, challenge := range challenges {
+				itemID := PreparationItemID(id, expectedVersion, team.ID, challenge.ID)
+				if enqueueErr := s.PreparationEnqueuer.EnqueuePreparationItem(ctx, id, p.ID, itemID); enqueueErr != nil {
+					return Preparation{}, enqueueErr
+				}
+			}
+		}
 	}
 	return p, nil
 }
