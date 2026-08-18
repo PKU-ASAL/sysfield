@@ -2,8 +2,11 @@ package river
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
+	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/riverqueue/river"
 	"github.com/stretchr/testify/require"
 )
@@ -23,4 +26,78 @@ func TestCompetitionItemWorkerReloadsIdentityAfterRestart(t *testing.T) {
 	job := &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
 	require.NoError(t, worker.Work(context.Background(), job))
 	require.Equal(t, PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}, got)
+}
+
+type workflowWorkerStore struct {
+	p     competition.Preparation
+	items map[string]competition.PreparationItem
+}
+
+func (s *workflowWorkerStore) GetPreparation(context.Context, string) (competition.Preparation, error) {
+	return s.p, nil
+}
+func (s *workflowWorkerStore) ListPreparationItems(context.Context, string) ([]competition.PreparationItem, error) {
+	items := make([]competition.PreparationItem, 0, len(s.items))
+	for _, item := range s.items {
+		items = append(items, item)
+	}
+	return items, nil
+}
+func (s *workflowWorkerStore) UpdatePreparationItem(_ context.Context, item competition.PreparationItem, expected int64) error {
+	current := s.items[item.ID]
+	if current.Version != expected {
+		return fmt.Errorf("version conflict")
+	}
+	s.items[item.ID] = item
+	return nil
+}
+
+type workflowWorkerRunner struct{ calls int }
+
+func (r *workflowWorkerRunner) Provision(context.Context, competition.PreparationItem) (string, int64, error) {
+	r.calls++
+	return "sandbox-worker", 1, nil
+}
+func (r *workflowWorkerRunner) Initialize(context.Context, competition.PreparationItem) error {
+	return nil
+}
+func (r *workflowWorkerRunner) VerifyCanary(context.Context, competition.PreparationItem) error {
+	return nil
+}
+func (r *workflowWorkerRunner) VerifyServices(context.Context, competition.PreparationItem) error {
+	return nil
+}
+func (r *workflowWorkerRunner) VerifyNetwork(context.Context, competition.PreparationItem) error {
+	return nil
+}
+
+func TestPreparationWorkflowWorkerActuallyRunsPersistedWorkflow(t *testing.T) {
+	now := time.Now().UTC()
+	p, err := competition.NewPreparation("p", "c", 1, 1, "preflight", now)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(now.Add(time.Second)))
+	item := competition.PreparationItem{ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch", Stage: competition.StagePending, Version: 1, CreatedAt: now, UpdatedAt: now}
+	store := &workflowWorkerStore{p: p, items: map[string]competition.PreparationItem{"i": item}}
+	runner := &workflowWorkerRunner{}
+	workflow := &competition.PreparationWorkflow{Store: store, Runner: runner, Now: func() time.Time { return now.Add(2 * time.Second) }}
+	worker := NewPreparationWorkflowWorker(workflow)
+	job := &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
+	require.NoError(t, worker.Work(context.Background(), job))
+	require.Equal(t, 1, runner.calls)
+	require.Equal(t, competition.StageReady, store.items["i"].Stage)
+}
+
+func TestPreparationWorkflowWorkerAcknowledgesDurableFailure(t *testing.T) {
+	now := time.Now().UTC()
+	p, err := competition.NewPreparation("p", "c", 1, 1, "preflight", now)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(now.Add(time.Second)))
+	item := competition.PreparationItem{ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch", Stage: competition.StageFailed, FailureClass: "service", FailureMessage: "unhealthy", Attempt: 1, Version: 1, CreatedAt: now, UpdatedAt: now}
+	store := &workflowWorkerStore{p: p, items: map[string]competition.PreparationItem{"i": item}}
+	runner := &workflowWorkerRunner{}
+	workflow := &competition.PreparationWorkflow{Store: store, Runner: runner}
+	worker := NewPreparationWorkflowWorker(workflow)
+	job := &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
+	require.NoError(t, worker.Work(context.Background(), job))
+	require.Equal(t, 0, runner.calls)
 }

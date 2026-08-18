@@ -1,0 +1,162 @@
+package competition
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+type workflowMemoryStore struct {
+	preparation Preparation
+	items       map[string]PreparationItem
+}
+
+func (s *workflowMemoryStore) GetPreparation(context.Context, string) (Preparation, error) {
+	return s.preparation, nil
+}
+func (s *workflowMemoryStore) ListPreparationItems(context.Context, string) ([]PreparationItem, error) {
+	out := make([]PreparationItem, 0, len(s.items))
+	for _, item := range s.items {
+		out = append(out, item)
+	}
+	return out, nil
+}
+func (s *workflowMemoryStore) UpdatePreparationItem(_ context.Context, item PreparationItem, expected int64) error {
+	current, ok := s.items[item.ID]
+	if !ok || current.Version != expected || item.Version != expected+1 {
+		return ErrVersionConflict
+	}
+	s.items[item.ID] = item
+	return nil
+}
+
+type workflowRunner struct {
+	provision, initialize, canary, service, network int
+	failStage                                       string
+	failOnce                                        bool
+}
+
+func (r *workflowRunner) maybeFail(stage string) error {
+	if r.failStage == stage {
+		if r.failOnce {
+			r.failStage = ""
+		}
+		return errors.New(stage + " failed")
+	}
+	return nil
+}
+func (r *workflowRunner) Provision(context.Context, PreparationItem) (string, int64, error) {
+	r.provision++
+	if err := r.maybeFail("provision"); err != nil {
+		return "", 0, err
+	}
+	return fmt.Sprintf("sandbox-%d", r.provision), int64(r.provision), nil
+}
+func (r *workflowRunner) Initialize(context.Context, PreparationItem) error {
+	r.initialize++
+	return r.maybeFail("initialize")
+}
+func (r *workflowRunner) VerifyCanary(context.Context, PreparationItem) error {
+	r.canary++
+	return r.maybeFail("canary")
+}
+func (r *workflowRunner) VerifyServices(context.Context, PreparationItem) error {
+	r.service++
+	return r.maybeFail("service")
+}
+func (r *workflowRunner) VerifyNetwork(context.Context, PreparationItem) error {
+	r.network++
+	return r.maybeFail("network")
+}
+
+func newWorkflowFixture(t *testing.T) (*workflowMemoryStore, *workflowRunner, *PreparationWorkflow) {
+	t.Helper()
+	now := time.Date(2026, time.August, 18, 1, 0, 0, 0, time.UTC)
+	p, err := NewPreparation("prep-1", "competition-1", 1, 4, "preflight-1", now)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(now.Add(time.Minute)))
+	store := &workflowMemoryStore{preparation: p, items: make(map[string]PreparationItem)}
+	for n, pair := range [][2]string{{"team-a", "challenge-a"}, {"team-a", "challenge-b"}, {"team-b", "challenge-a"}, {"team-b", "challenge-b"}} {
+		item, itemErr := NewPreparationItem(p.ID, p.CompetitionID, p.FrozenVersion, pair[0], pair[1], "", 0, now)
+		// NewPreparationItem requires a generation because it is also used by
+		// the persisted adapter. A pending preparation has no sandbox yet, so
+		// normalize the identity after construction for this domain test.
+		if itemErr != nil {
+			item = PreparationItem{ID: PreparationItemID(p.CompetitionID, p.FrozenVersion, pair[0], pair[1]), PreparationID: p.ID, TeamID: pair[0], ChallengeID: pair[1], Stage: StagePending, Version: 1, CreatedAt: now, UpdatedAt: now}
+		}
+		item.ID = fmt.Sprintf("item-%d", n+1)
+		store.items[item.ID] = item
+	}
+	runner := &workflowRunner{}
+	w := &PreparationWorkflow{Store: store, Runner: runner, Now: func() time.Time { return now.Add(2 * time.Minute) }}
+	return store, runner, w
+}
+
+func TestPreparationWorkflowCompletesFourItemsAndReadyReplayIsIdempotent(t *testing.T) {
+	store, runner, workflow := newWorkflowFixture(t)
+	for id := range store.items {
+		require.NoError(t, workflow.RunItem(context.Background(), store.preparation.ID, id))
+	}
+	require.Equal(t, 4, runner.provision)
+	require.Equal(t, 4, runner.initialize)
+	require.Equal(t, 4, runner.canary)
+	require.Equal(t, 4, runner.service)
+	require.Equal(t, 4, runner.network)
+	for id, item := range store.items {
+		require.Equal(t, StageReady, item.Stage, id)
+		require.NoError(t, workflow.RunItem(context.Background(), store.preparation.ID, id))
+	}
+	require.Equal(t, 4, runner.provision)
+	require.Equal(t, 4, runner.network)
+}
+
+func TestPreparationWorkflowFailureAndReplacementOnlyTouchOneItem(t *testing.T) {
+	store, runner, workflow := newWorkflowFixture(t)
+	runner.failStage, runner.failOnce = "service", true
+	failedID := "item-1"
+	require.Error(t, workflow.RunItem(context.Background(), store.preparation.ID, failedID))
+	require.Equal(t, StageFailed, store.items[failedID].Stage)
+	for id := range store.items {
+		if id != failedID {
+			require.NoError(t, workflow.RunItem(context.Background(), store.preparation.ID, id))
+		}
+	}
+	before := runner.provision
+	require.NoError(t, workflow.ReplaceItem(context.Background(), store.preparation.ID, failedID))
+	require.NoError(t, workflow.RunItem(context.Background(), store.preparation.ID, failedID))
+	require.Equal(t, before+1, runner.provision)
+	require.Equal(t, StageReady, store.items[failedID].Stage)
+	require.Equal(t, 2, store.items[failedID].Attempt)
+	// A duplicate replacement delivery after the successful attempt is an
+	// acknowledged no-op, not a third attempt.
+	require.NoError(t, workflow.ReplaceItem(context.Background(), store.preparation.ID, failedID))
+	require.Equal(t, 2, store.items[failedID].Attempt)
+	for id, item := range store.items {
+		if id != failedID {
+			require.Equal(t, 1, item.Attempt, id)
+		}
+	}
+}
+
+func TestPreparationWorkflowResumesFromPersistedStageAfterRestart(t *testing.T) {
+	store, runner, workflow := newWorkflowFixture(t)
+	id := "item-1"
+	item := store.items[id]
+	item.Stage = StageInitializing
+	item.SandboxID = "sandbox-recovered"
+	item.SandboxGeneration = 7
+	item.Attempt = 1
+	item.Version++
+	store.items[id] = item
+
+	// A fresh workflow instance represents a new process after River redelivery.
+	fresh := &PreparationWorkflow{Store: store, Runner: runner, Now: workflow.Now}
+	require.NoError(t, fresh.RunItem(context.Background(), store.preparation.ID, id))
+	require.Equal(t, 0, runner.provision)
+	require.Equal(t, 1, runner.initialize)
+	require.Equal(t, StageReady, store.items[id].Stage)
+}

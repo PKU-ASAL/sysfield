@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/riverqueue/river"
 )
 
@@ -50,5 +51,61 @@ func (w *CompetitionItemWorker) Work(ctx context.Context, job *river.Job[Prepare
 }
 
 func (w *CompetitionItemWorker) NextRetry(job *river.Job[PrepareCompetitionArgs]) time.Time {
+	return time.Now().Add(time.Second * time.Duration(1<<min(job.Attempt-1, 6)))
+}
+
+// PreparationWorkflowWorker is the durable adapter for the competition
+// preparation state machine. It carries only stable IDs; all mutable state is
+// reloaded from the repository by the workflow, so a worker restart cannot
+// resume from stale in-memory state.
+type PreparationWorkflowWorker struct {
+	river.WorkerDefaults[PrepareCompetitionArgs]
+	workflow *competition.PreparationWorkflow
+}
+
+func NewPreparationWorkflowWorker(workflow *competition.PreparationWorkflow) *PreparationWorkflowWorker {
+	return &PreparationWorkflowWorker{workflow: workflow}
+}
+
+func (w *PreparationWorkflowWorker) Work(ctx context.Context, job *river.Job[PrepareCompetitionArgs]) error {
+	if w == nil || w.workflow == nil {
+		return errors.New("preparation workflow is required")
+	}
+	err := w.workflow.RunItemForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID)
+	if errors.Is(err, competition.ErrPreparationItemFailed) {
+		// Failure is durably recorded on the item. A separate replacement job
+		// is required; redelivering the original job must not spin forever.
+		return nil
+	}
+	return err
+}
+
+func (w *PreparationWorkflowWorker) NextRetry(job *river.Job[PrepareCompetitionArgs]) time.Time {
+	return time.Now().Add(time.Second * time.Duration(1<<min(job.Attempt-1, 6)))
+}
+
+// PreparationReplacementWorker starts a replacement attempt and then runs the
+// same convergent state machine. Keeping replacement as a separate River kind
+// makes retries and audit history visible without changing item identity.
+type PreparationReplacementWorker struct {
+	river.WorkerDefaults[ReplaceCompetitionArgs]
+	workflow *competition.PreparationWorkflow
+}
+
+func NewPreparationReplacementWorker(workflow *competition.PreparationWorkflow) *PreparationReplacementWorker {
+	return &PreparationReplacementWorker{workflow: workflow}
+}
+
+func (w *PreparationReplacementWorker) Work(ctx context.Context, job *river.Job[ReplaceCompetitionArgs]) error {
+	if w == nil || w.workflow == nil {
+		return errors.New("preparation workflow is required")
+	}
+	if err := w.workflow.ReplaceItemForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID); err != nil {
+		return err
+	}
+	return w.workflow.RunItemForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID)
+}
+
+func (w *PreparationReplacementWorker) NextRetry(job *river.Job[ReplaceCompetitionArgs]) time.Time {
 	return time.Now().Add(time.Second * time.Duration(1<<min(job.Attempt-1, 6)))
 }

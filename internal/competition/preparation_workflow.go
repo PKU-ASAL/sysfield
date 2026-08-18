@@ -1,0 +1,236 @@
+package competition
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// PreparationWorkflowStore is deliberately narrower than the competition
+// lifecycle store. A worker may be restarted at any point and must reload the
+// current item before deciding which side effect is still required.
+type PreparationWorkflowStore interface {
+	GetPreparation(context.Context, string) (Preparation, error)
+	ListPreparationItems(context.Context, string) ([]PreparationItem, error)
+	UpdatePreparationItem(context.Context, PreparationItem, int64) error
+}
+
+// PreparationItemRunner contains the provider-specific side effects. The
+// runner must make Provision idempotent for (item ID, attempt); all other
+// operations must be safe to repeat for the same sandbox generation.
+type PreparationItemRunner interface {
+	Provision(context.Context, PreparationItem) (sandboxID string, generation int64, err error)
+	Initialize(context.Context, PreparationItem) error
+	VerifyCanary(context.Context, PreparationItem) error
+	VerifyServices(context.Context, PreparationItem) error
+	VerifyNetwork(context.Context, PreparationItem) error
+}
+
+var (
+	ErrPreparationNotRunning   = errors.New("preparation is not running")
+	ErrPreparationItemNotFound = errors.New("preparation item not found")
+	ErrPreparationItemFailed   = errors.New("preparation item has failed; replacement required")
+)
+
+// PreparationWorkflow advances one matrix item. It intentionally does not
+// commit the competition itself; CommitPreparationReady remains the single
+// atomic gate that creates all assignments after every item is ready.
+type PreparationWorkflow struct {
+	Store  PreparationWorkflowStore
+	Runner PreparationItemRunner
+	Now    func() time.Time
+}
+
+func (w *PreparationWorkflow) now() time.Time {
+	if w.Now != nil {
+		return w.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// RunItem resumes an item from its persisted stage. It is safe to invoke
+// repeatedly, including after a process restart or a River redelivery.
+func (w *PreparationWorkflow) RunItem(ctx context.Context, preparationID, itemID string) error {
+	return w.runItem(ctx, "", preparationID, itemID)
+}
+
+// RunItemForCompetition additionally binds the durable message to its
+// competition identity, preventing a stale or malformed job from operating
+// on an item from another competition.
+func (w *PreparationWorkflow) RunItemForCompetition(ctx context.Context, competitionID, preparationID, itemID string) error {
+	return w.runItem(ctx, competitionID, preparationID, itemID)
+}
+
+func (w *PreparationWorkflow) runItem(ctx context.Context, competitionID, preparationID, itemID string) error {
+	if w == nil || w.Store == nil || w.Runner == nil || preparationID == "" || itemID == "" {
+		return ErrInvalidPreparation
+	}
+	p, err := w.Store.GetPreparation(ctx, preparationID)
+	if err != nil {
+		return err
+	}
+	if competitionID != "" && p.CompetitionID != competitionID {
+		return ErrVersionConflict
+	}
+	if p.State != PreparationRunning {
+		return ErrPreparationNotRunning
+	}
+	items, err := w.Store.ListPreparationItems(ctx, preparationID)
+	if err != nil {
+		return err
+	}
+	item, ok := findPreparationItem(items, itemID)
+	if !ok {
+		return ErrPreparationItemNotFound
+	}
+	return w.resumeItem(ctx, item)
+}
+
+// ReplaceItem starts a new durable attempt for a failed item. It only changes
+// the item intent; the following RunItem performs provisioning and can be
+// safely redelivered. Previous sandbox attempts remain in the adapter's
+// preparation_attempts history.
+func (w *PreparationWorkflow) ReplaceItem(ctx context.Context, preparationID, itemID string) error {
+	return w.replaceItem(ctx, "", preparationID, itemID)
+}
+
+func (w *PreparationWorkflow) ReplaceItemForCompetition(ctx context.Context, competitionID, preparationID, itemID string) error {
+	return w.replaceItem(ctx, competitionID, preparationID, itemID)
+}
+
+func (w *PreparationWorkflow) replaceItem(ctx context.Context, competitionID, preparationID, itemID string) error {
+	if w == nil || w.Store == nil || preparationID == "" || itemID == "" {
+		return ErrInvalidPreparation
+	}
+	p, err := w.Store.GetPreparation(ctx, preparationID)
+	if err != nil {
+		return err
+	}
+	if competitionID != "" && p.CompetitionID != competitionID {
+		return ErrVersionConflict
+	}
+	if p.State != PreparationRunning {
+		return ErrPreparationNotRunning
+	}
+	items, err := w.Store.ListPreparationItems(ctx, preparationID)
+	if err != nil {
+		return err
+	}
+	item, ok := findPreparationItem(items, itemID)
+	if !ok {
+		return ErrPreparationItemNotFound
+	}
+	if item.Stage == StageReady || item.Stage == StageReplacing {
+		return nil
+	}
+	if item.Stage != StageFailed {
+		return ErrPreparationItemFailed
+	}
+	item.Stage = StageReplacing
+	item.SandboxID = ""
+	item.SandboxGeneration = 0
+	item.FailureClass = ""
+	item.FailureMessage = ""
+	item.Attempt++
+	return w.saveItem(ctx, &item)
+}
+
+func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationItem) error {
+	if item.Stage == StageReady {
+		return nil
+	}
+	if item.Stage == StageFailed {
+		return ErrPreparationItemFailed
+	}
+	// A crash between the side effect and the state write leaves the stage at
+	// the previous value. Re-running the stage is intentional and requires the
+	// provider adapter to converge on its durable identity.
+	if item.Stage == StagePending || item.Stage == StageReplacing || item.Stage == StageProvisioning {
+		if item.Attempt < 1 {
+			item.Attempt = 1
+		}
+		if item.Stage != StageProvisioning {
+			item.Stage = StageProvisioning
+			if err := w.saveItem(ctx, &item); err != nil {
+				return err
+			}
+		}
+		sandboxID, generation, err := w.Runner.Provision(ctx, item)
+		if err != nil {
+			return w.fail(ctx, item, "provision", err)
+		}
+		if sandboxID == "" || generation < 1 {
+			return w.fail(ctx, item, "provision_invalid_result", errors.New("provision returned invalid sandbox identity"))
+		}
+		item.SandboxID = sandboxID
+		item.SandboxGeneration = generation
+		item.Stage = StageInitializing
+		item.FailureClass = ""
+		item.FailureMessage = ""
+		if err := w.saveItem(ctx, &item); err != nil {
+			return err
+		}
+	}
+	if item.Stage == StageInitializing {
+		if err := w.Runner.Initialize(ctx, item); err != nil {
+			return w.fail(ctx, item, "initialize", err)
+		}
+		item.Stage = StageVerifying
+		if err := w.saveItem(ctx, &item); err != nil {
+			return err
+		}
+	}
+	if item.Stage == StageVerifying {
+		checks := []struct {
+			name string
+			fn   func(context.Context, PreparationItem) error
+		}{
+			{"canary", w.Runner.VerifyCanary},
+			{"service", w.Runner.VerifyServices},
+			{"network", w.Runner.VerifyNetwork},
+		}
+		for _, check := range checks {
+			if err := check.fn(ctx, item); err != nil {
+				return w.fail(ctx, item, check.name, err)
+			}
+		}
+		item.Stage = StageReady
+		if err := w.saveItem(ctx, &item); err != nil {
+			return err
+		}
+	}
+	if item.Stage != StageReady {
+		return fmt.Errorf("unsupported preparation stage %q", item.Stage)
+	}
+	return nil
+}
+
+func (w *PreparationWorkflow) fail(ctx context.Context, item PreparationItem, class string, cause error) error {
+	item.Stage = StageFailed
+	item.FailureClass = class
+	item.FailureMessage = cause.Error()
+	if err := w.saveItem(ctx, &item); err != nil {
+		return err
+	}
+	return cause
+}
+
+func (w *PreparationWorkflow) saveItem(ctx context.Context, item *PreparationItem) error {
+	if item == nil {
+		return ErrInvalidPreparationItem
+	}
+	expected := item.Version
+	item.UpdatedAt = w.now()
+	item.Version++
+	return w.Store.UpdatePreparationItem(ctx, *item, expected)
+}
+
+func findPreparationItem(items []PreparationItem, id string) (PreparationItem, bool) {
+	for _, item := range items {
+		if item.ID == id {
+			return item, true
+		}
+	}
+	return PreparationItem{}, false
+}
