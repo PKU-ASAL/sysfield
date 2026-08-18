@@ -54,6 +54,21 @@ func (s *Store) GetAssignment(ctx context.Context, id string) (competition.Assig
 	return a, mapError(err)
 }
 
+func (s *Store) GetCompetitionForAssignment(ctx context.Context, id string) (competition.Competition, error) {
+	var c competition.Competition
+	err := s.pool.QueryRow(ctx, `
+		SELECT c.id,c.name,c.state,c.version,c.created_at,c.updated_at,c.frozen_at,c.opened_at,c.ended_at,c.retain_until
+		FROM assignments a JOIN competitions c ON c.id=a.competition_id WHERE a.id=$1`, id).
+		Scan(&c.ID, &c.Name, &c.State, &c.Version, &c.CreatedAt, &c.UpdatedAt, &c.FrozenAt, &c.OpenedAt, &c.EndedAt, &c.RetainUntil)
+	if err == pgx.ErrNoRows {
+		return c, sandbox.ErrNotFound
+	}
+	if err != nil {
+		return c, mapError(err)
+	}
+	return c, c.Validate()
+}
+
 func (s *Store) GetAssignmentTarget(ctx context.Context, id string) (access.AssignmentTarget, error) {
 	var target access.AssignmentTarget
 	err := s.pool.QueryRow(ctx, `SELECT id,sandbox_id FROM assignments WHERE id=$1`, id).Scan(&target.ID, &target.SandboxID)

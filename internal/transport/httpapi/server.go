@@ -31,6 +31,10 @@ type SandboxQueries interface {
 	ListSandboxes(context.Context) ([]sandbox.Sandbox, error)
 }
 
+type assignmentCompetitionQueries interface {
+	GetCompetitionForAssignment(context.Context, string) (competition.Competition, error)
+}
+
 type initializationProjectionQueries interface {
 	GetInitialization(context.Context, string, int64) (initialization.Initialization, error)
 	ListGeneratedValueMetadata(context.Context, string, int64) ([]initialization.GeneratedValueMetadata, error)
@@ -43,6 +47,7 @@ type Dependencies struct {
 	Ingress              *access.Service
 	ProfileStore         access.AccessProfileStore
 	Competition          competition.CompetitionRepository
+	CompetitionState     assignmentCompetitionQueries
 	CompetitionLifecycle interface {
 		Create(context.Context, string, string) (competition.Competition, error)
 		Freeze(context.Context, string, int64) (competition.Competition, error)
@@ -84,6 +89,7 @@ type server struct {
 	ingress              *access.Service
 	profileStore         access.AccessProfileStore
 	competition          competition.CompetitionRepository
+	competitionState     assignmentCompetitionQueries
 	competitionLifecycle interface {
 		Create(context.Context, string, string) (competition.Competition, error)
 		Freeze(context.Context, string, int64) (competition.Competition, error)
@@ -121,7 +127,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /metrics", s.serveMetrics)

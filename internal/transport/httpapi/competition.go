@@ -129,6 +129,9 @@ func (s *server) createConnection(w http.ResponseWriter, r *http.Request) {
 	if !s.requireTeam(w, r, assignment.TeamID) {
 		return
 	}
+	if !s.requireCompetitionRunning(w, r, assignment.ID) {
+		return
+	}
 	key := strings.TrimSpace(r.Header.Get(idempotencyKeyHeader))
 	if key == "" || len(key) > 256 {
 		writeInvalid(w, idempotencyKeyHeader+" header is required and must be at most 256 bytes")
@@ -154,6 +157,9 @@ func (s *server) getConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.requireTeam(w, r, assignment.TeamID) {
+		return
+	}
+	if !s.requireCompetitionRunning(w, r, assignment.ID) {
 		return
 	}
 	writeJSON(w, http.StatusOK, presentConnection(c, ""))
@@ -202,6 +208,9 @@ func (s *server) downloadConnectionProfile(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !s.requireTeam(w, r, assignment.TeamID) {
+		return
+	}
+	if !s.requireCompetitionRunning(w, r, assignment.ID) {
 		return
 	}
 	if c.State != access.ConnectionActive {
@@ -315,7 +324,27 @@ func (s *server) authorizeConnection(w http.ResponseWriter, r *http.Request) (ac
 	if !s.requireTeam(w, r, assignment.TeamID) {
 		return access.Connection{}, competition.Assignment{}, false
 	}
+	if !s.requireCompetitionRunning(w, r, assignment.ID) {
+		return access.Connection{}, competition.Assignment{}, false
+	}
 	return c, assignment, true
+}
+
+func (s *server) requireCompetitionRunning(w http.ResponseWriter, r *http.Request, assignmentID string) bool {
+	if s.competitionState == nil {
+		writeError(w, errors.New("competition state unavailable"))
+		return false
+	}
+	c, err := s.competitionState.GetCompetitionForAssignment(r.Context(), assignmentID)
+	if err != nil {
+		writeError(w, err)
+		return false
+	}
+	if c.State != competition.CompetitionRunning {
+		writeError(w, sandbox.ErrConflict)
+		return false
+	}
+	return true
 }
 
 func presentConnection(c access.Connection, token string) connectionResponse {

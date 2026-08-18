@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,12 +14,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type lifecycleStub struct{ created competition.Competition }
+type lifecycleStub struct {
+	created competition.Competition
+	creates int
+}
 
 func (s *lifecycleStub) Create(_ context.Context, id, name string) (competition.Competition, error) {
 	c, err := competition.NewCompetition(id, name, time.Now().UTC())
 	s.created = c
+	s.creates++
 	return c, err
+}
+
+type lifecycleIdempotencyStub struct{ results map[string]json.RawMessage }
+
+func (s *lifecycleIdempotencyStub) GetCompetitionCommand(_ context.Context, action, subject, key string) (json.RawMessage, bool, error) {
+	result, ok := s.results[action+"\x00"+subject+"\x00"+key]
+	return result, ok, nil
+}
+
+func (s *lifecycleIdempotencyStub) SaveCompetitionCommand(_ context.Context, action, subject, key string, result json.RawMessage) error {
+	if s.results == nil {
+		s.results = make(map[string]json.RawMessage)
+	}
+	s.results[action+"\x00"+subject+"\x00"+key] = append(json.RawMessage(nil), result...)
+	return nil
 }
 func (s *lifecycleStub) Freeze(_ context.Context, _ string, _ int64) (competition.Competition, error) {
 	c := s.created
@@ -70,4 +90,30 @@ func TestCompetitionLifecycleAPIRequiresAdminAndIdempotency(t *testing.T) {
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+}
+
+func TestCompetitionCreateReplayDoesNotRunMutationAgain(t *testing.T) {
+	stub := &lifecycleStub{}
+	idempotency := &lifecycleIdempotencyStub{}
+	handler := httpapi.NewServer(httpapi.Dependencies{
+		Application: applicationStub{}, Sandboxes: queryStub{}, CompetitionLifecycle: stub,
+		CompetitionIdempotency: idempotency, AdminToken: "admin",
+	})
+
+	request := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/v1/admin/competitions", strings.NewReader(`{"id":"trial","name":"Trial"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer admin")
+		r.Header.Set("Idempotency-Key", "create-trial")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, r)
+		return response
+	}
+
+	first := request()
+	second := request()
+	require.Equal(t, http.StatusCreated, first.Code, first.Body.String())
+	require.Equal(t, http.StatusCreated, second.Code, second.Body.String())
+	require.JSONEq(t, first.Body.String(), second.Body.String())
+	require.Equal(t, 1, stub.creates)
 }

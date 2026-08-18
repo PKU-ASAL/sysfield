@@ -19,10 +19,18 @@ import (
 )
 
 type competitionRepositoryStub struct {
-	team       competition.Team
-	assignment competition.Assignment
-	connection access.Connection
-	audits     []competition.AuditMetadata
+	team        competition.Team
+	assignment  competition.Assignment
+	connection  access.Connection
+	competition competition.Competition
+	audits      []competition.AuditMetadata
+}
+
+func (s *competitionRepositoryStub) GetCompetitionForAssignment(_ context.Context, id string) (competition.Competition, error) {
+	if id != s.assignment.ID {
+		return competition.Competition{}, sandbox.ErrNotFound
+	}
+	return s.competition, nil
 }
 
 func (s *competitionRepositoryStub) CreateTeam(ctx context.Context, _ competition.Team) error {
@@ -190,6 +198,18 @@ func TestConnectionMutationsRequireAndForwardIdempotencyKey(t *testing.T) {
 	require.Equal(t, "stable-request", manager.createKey)
 	require.Equal(t, "stable-request", manager.rotateKey)
 	require.Equal(t, "stable-request", manager.retryKey)
+}
+
+func TestParticipantConnectionRequiresRunningCompetition(t *testing.T) {
+	handler, manager, repository, token := competitionServerComponents(t, nil)
+	repository.competition.State = competition.CompetitionReady
+	request := httptest.NewRequest(http.MethodPost, "/v1/assignments/assignment-a/connection", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Idempotency-Key", "before-open")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+	require.Empty(t, manager.createKey)
 }
 
 func TestConnectionProfileIsConsumedByPOSTHeaderAndNotCacheable(t *testing.T) {
@@ -384,13 +404,18 @@ func competitionServerComponents(t *testing.T, profiles access.AccessProfileStor
 		assignment: competition.Assignment{ID: "assignment-a", TeamID: "team-a", ChallengeID: "challenge-a", SandboxID: "sandbox-a"},
 		connection: access.Connection{ID: "connection-a", AssignmentID: "assignment-a", SandboxID: "sandbox-a", CurrentLeaseID: "lease-a", State: access.ConnectionActive, ExpiresAt: now.Add(time.Hour), Version: 1, CreatedAt: now, UpdatedAt: now},
 	}
+	repository.competition, _ = competition.NewCompetition("competition-a", "Competition A", now)
+	_ = repository.competition.Freeze(now)
+	_ = repository.competition.BeginPreparation(true, now)
+	_ = repository.competition.MarkReady(4, 4, now)
+	_ = repository.competition.Open(now)
 	manager := &connectionManagerStub{connection: repository.connection}
 	handler := httpapi.NewServer(httpapi.Dependencies{
 		Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error) {
 			return catalog.ScenarioRevision{}, nil
 		}, prepare: func(context.Context, string, int) ([]string, error) { return nil, nil }},
 		Sandboxes:   queryStub{get: func(context.Context, string) (sandbox.Sandbox, error) { return sandbox.Sandbox{}, sandbox.ErrNotFound }, list: func(context.Context) ([]sandbox.Sandbox, error) { return nil, nil }},
-		Competition: repository, Connections: manager, ConnectionQueries: repository, ProfileStore: profiles, AdminToken: "admin-secret",
+		Competition: repository, CompetitionState: repository, Connections: manager, ConnectionQueries: repository, ProfileStore: profiles, AdminToken: "admin-secret",
 	})
 	return handler, manager, repository, token
 }
