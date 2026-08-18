@@ -1,0 +1,9 @@
+- hosts: api
+  gather_facts: false
+  tasks:
+    - name: Install canary
+      ansible.builtin.copy:
+        content: "{{ cyberfield_values.canary }}"
+        dest: /opt/cyberfield/canary
+        mode: "0400"
+      no_log: true

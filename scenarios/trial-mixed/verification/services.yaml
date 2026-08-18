@@ -1,0 +1,10 @@
+services:
+  - name: public
+    node: public
+    port: 80
+  - name: api
+    node: api
+    port: 8080
+  - name: database
+    node: database
+    port: 5432

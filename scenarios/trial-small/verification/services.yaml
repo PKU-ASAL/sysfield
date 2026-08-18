@@ -1,0 +1,10 @@
+services:
+  - name: gateway
+    node: gateway
+    port: 80
+  - name: application
+    node: application
+    port: 8080
+  - name: database
+    node: database
+    port: 5432
