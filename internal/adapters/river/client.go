@@ -47,8 +47,8 @@ func (i *RiverInserter) InsertAccessRevoke(ctx context.Context, args AccessRevok
 	return err
 }
 
-func (i *RiverInserter) EnqueuePreparationItem(ctx context.Context, competitionID, preparationID, itemID string) error {
-	_, err := i.client.Insert(ctx, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID}, nil)
+func (i *RiverInserter) EnqueuePreparationItem(ctx context.Context, competitionID, preparationID, itemID string, attempt int) error {
+	_, err := i.client.Insert(ctx, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID, Attempt: attempt}, nil)
 	return err
 }
 

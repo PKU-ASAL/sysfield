@@ -8,11 +8,12 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 )
 
 func TestCompetitionPreparationJobsUseStableIdentityAndUniqueArgs(t *testing.T) {
-	args := PrepareCompetitionArgs{CompetitionID: "competition-a", PreparationID: "preparation-a", ItemID: "item-a"}
+	args := PrepareCompetitionArgs{CompetitionID: "competition-a", PreparationID: "preparation-a", ItemID: "item-a", Attempt: 2}
 	require.Equal(t, "prepare_competition_item", args.Kind())
 	require.True(t, args.InsertOpts().UniqueOpts.ByArgs)
 	replace := ReplaceCompetitionArgs{CompetitionID: "competition-a", PreparationID: "preparation-a", ItemID: "item-a", Attempt: 2}
@@ -23,14 +24,20 @@ func TestCompetitionPreparationJobsUseStableIdentityAndUniqueArgs(t *testing.T) 
 func TestCompetitionItemWorkerReloadsIdentityAfterRestart(t *testing.T) {
 	var got PrepareCompetitionArgs
 	worker := NewCompetitionItemWorker(func(_ context.Context, args PrepareCompetitionArgs) error { got = args; return nil })
-	job := &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
+	job := &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i", Attempt: 1}}
 	require.NoError(t, worker.Work(context.Background(), job))
-	require.Equal(t, PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}, got)
+	require.Equal(t, PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i", Attempt: 1}, got)
 }
 
 type workflowWorkerStore struct {
-	p     competition.Preparation
-	items map[string]competition.PreparationItem
+	p             competition.Preparation
+	items         map[string]competition.PreparationItem
+	afterAllocate func(*workflowWorkerStore)
+	legacyAttempt int
+}
+
+func (s *workflowWorkerStore) ResolvePreparationAttemptAt(context.Context, string, time.Time) (int, error) {
+	return s.legacyAttempt, nil
 }
 
 func (s *workflowWorkerStore) GetPreparation(context.Context, string) (competition.Preparation, error) {
@@ -69,6 +76,9 @@ func (s *workflowWorkerStore) AllocatePreparationReplacement(_ context.Context, 
 	current.Stage = competition.StageProvisioning
 	current.Version++
 	s.items[item.ID] = current
+	if s.afterAllocate != nil {
+		s.afterAllocate(s)
+	}
 	return current, nil
 }
 
@@ -105,7 +115,7 @@ func TestPreparationWorkflowWorkerActuallyRunsPersistedWorkflow(t *testing.T) {
 	runner := &workflowWorkerRunner{}
 	workflow := &competition.PreparationWorkflow{Store: store, Runner: runner, Now: func() time.Time { return now.Add(2 * time.Second) }}
 	worker := NewPreparationWorkflowWorker(workflow)
-	job := &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
+	job := &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i", Attempt: 1}}
 	require.NoError(t, worker.Work(context.Background(), job))
 	require.Equal(t, 1, runner.calls)
 	require.Equal(t, competition.StageReady, store.items["i"].Stage)
@@ -121,9 +131,55 @@ func TestPreparationWorkflowWorkerAcknowledgesDurableFailure(t *testing.T) {
 	runner := &workflowWorkerRunner{}
 	workflow := &competition.PreparationWorkflow{Store: store, Runner: runner}
 	worker := NewPreparationWorkflowWorker(workflow)
-	job := &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
+	job := &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i", Attempt: 1}}
 	require.NoError(t, worker.Work(context.Background(), job))
 	require.Equal(t, 0, runner.calls)
+}
+
+func TestPreparationWorkflowWorkerAcknowledgesStaleAttemptWithoutAdvancingReplacement(t *testing.T) {
+	now := time.Now().UTC()
+	p, err := competition.NewPreparation("p", "c", 1, 1, "preflight", now)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(now.Add(time.Second)))
+	item := competition.PreparationItem{ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch", SandboxID: "sandbox-attempt-2", SandboxGeneration: 1, Stage: competition.StageProvisioning, Attempt: 2, Version: 3, CreatedAt: now, UpdatedAt: now}
+	store := &workflowWorkerStore{p: p, items: map[string]competition.PreparationItem{"i": item}}
+	runner := &workflowWorkerRunner{}
+	worker := NewPreparationWorkflowWorker(&competition.PreparationWorkflow{Store: store, Runner: runner})
+
+	require.NoError(t, worker.Work(context.Background(), &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i", Attempt: 1}}))
+	require.Zero(t, runner.calls)
+	require.Equal(t, competition.StageProvisioning, store.items["i"].Stage)
+}
+
+func TestPreparationWorkflowWorkerRunsLegacyJobAtOriginalAttempt(t *testing.T) {
+	now := time.Now().UTC()
+	p, err := competition.NewPreparation("p", "c", 1, 1, "preflight", now)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(now.Add(time.Second)))
+	item := competition.PreparationItem{ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch", SandboxID: "sandbox-attempt-1", SandboxGeneration: 1, Stage: competition.StageProvisioning, Attempt: 1, Version: 1, CreatedAt: now, UpdatedAt: now}
+	store := &workflowWorkerStore{p: p, items: map[string]competition.PreparationItem{"i": item}, legacyAttempt: 1}
+	runner := &workflowWorkerRunner{}
+	worker := NewPreparationWorkflowWorker(&competition.PreparationWorkflow{Store: store, Runner: runner})
+	job := &river.Job[PrepareCompetitionArgs]{JobRow: &rivertype.JobRow{CreatedAt: now.Add(2 * time.Second)}, Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
+
+	require.NoError(t, worker.Work(context.Background(), job))
+	require.Equal(t, 1, runner.calls)
+}
+
+func TestPreparationWorkflowWorkerAcknowledgesLegacyJobFromSupersededAttempt(t *testing.T) {
+	now := time.Now().UTC()
+	p, err := competition.NewPreparation("p", "c", 1, 1, "preflight", now)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(now.Add(time.Second)))
+	item := competition.PreparationItem{ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch", SandboxID: "sandbox-attempt-2", SandboxGeneration: 1, Stage: competition.StageProvisioning, Attempt: 2, Version: 3, CreatedAt: now, UpdatedAt: now}
+	store := &workflowWorkerStore{p: p, items: map[string]competition.PreparationItem{"i": item}, legacyAttempt: 1}
+	runner := &workflowWorkerRunner{}
+	worker := NewPreparationWorkflowWorker(&competition.PreparationWorkflow{Store: store, Runner: runner})
+	job := &river.Job[PrepareCompetitionArgs]{JobRow: &rivertype.JobRow{CreatedAt: now.Add(2 * time.Second)}, Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
+
+	require.NoError(t, worker.Work(context.Background(), job))
+	require.Zero(t, runner.calls)
+	require.Equal(t, 2, store.items["i"].Attempt)
 }
 
 func TestPreparationReplacementWorkerDoesNotAllocatePastMessageAttemptAfterTerminalFailure(t *testing.T) {
@@ -147,4 +203,34 @@ func TestPreparationReplacementWorkerDoesNotAllocatePastMessageAttemptAfterTermi
 	require.NoError(t, worker.Work(context.Background(), job))
 	require.Equal(t, 2, store.items["i"].Attempt)
 	require.Equal(t, competition.StageFailed, store.items["i"].Stage)
+}
+
+func TestPreparationReplacementWorkerDoesNotRunAttemptAdvancedConcurrently(t *testing.T) {
+	now := time.Now().UTC()
+	p, err := competition.NewPreparation("p", "c", 1, 1, "preflight", now)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(now.Add(time.Second)))
+	item := competition.PreparationItem{
+		ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch",
+		SandboxID: "sandbox-attempt-1", SandboxGeneration: 1,
+		Stage: competition.StageFailed, FailureClass: "service", FailureMessage: "unhealthy",
+		Attempt: 1, Version: 1, CreatedAt: now, UpdatedAt: now,
+	}
+	store := &workflowWorkerStore{p: p, items: map[string]competition.PreparationItem{"i": item}}
+	store.afterAllocate = func(store *workflowWorkerStore) {
+		advanced := store.items["i"]
+		advanced.Attempt = 3
+		advanced.SandboxID = "sandbox-attempt-3"
+		advanced.Version++
+		store.items["i"] = advanced
+	}
+	runner := &workflowWorkerRunner{}
+	worker := NewPreparationReplacementWorker(&competition.PreparationWorkflow{Store: store, Runner: runner})
+	job := &river.Job[ReplaceCompetitionArgs]{Args: ReplaceCompetitionArgs{
+		CompetitionID: "c", PreparationID: "p", ItemID: "i", Attempt: 2,
+	}}
+
+	require.NoError(t, worker.Work(context.Background(), job))
+	require.Zero(t, runner.calls)
+	require.Equal(t, 3, store.items["i"].Attempt)
 }

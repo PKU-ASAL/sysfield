@@ -16,6 +16,7 @@ type PreparationWorkflowStore interface {
 	GetPreparation(context.Context, string) (Preparation, error)
 	UpdatePreparation(context.Context, Preparation, int64) error
 	ListPreparationItems(context.Context, string) ([]PreparationItem, error)
+	ResolvePreparationAttemptAt(context.Context, string, time.Time) (int, error)
 	UpdatePreparationItem(context.Context, PreparationItem, int64) error
 	AllocatePreparationReplacement(context.Context, PreparationItem, int64) (PreparationItem, error)
 }
@@ -42,6 +43,7 @@ var (
 	ErrPreparationNotRunning   = errors.New("preparation is not running")
 	ErrPreparationItemNotFound = errors.New("preparation item not found")
 	ErrPreparationItemFailed   = errors.New("preparation item has failed; replacement required")
+	ErrPreparationAttemptDone  = errors.New("preparation attempt is already superseded")
 	ErrReplacementAttemptDone  = errors.New("replacement attempt is already terminal")
 )
 
@@ -65,17 +67,38 @@ func (w *PreparationWorkflow) now() time.Time {
 // RunItem resumes an item from its persisted stage. It is safe to invoke
 // repeatedly, including after a process restart or a River redelivery.
 func (w *PreparationWorkflow) RunItem(ctx context.Context, preparationID, itemID string) error {
-	return w.runItem(ctx, "", preparationID, itemID)
+	return w.runItem(ctx, "", preparationID, itemID, 0)
 }
 
 // RunItemForCompetition additionally binds the durable message to its
 // competition identity, preventing a stale or malformed job from operating
 // on an item from another competition.
 func (w *PreparationWorkflow) RunItemForCompetition(ctx context.Context, competitionID, preparationID, itemID string) error {
-	return w.runItem(ctx, competitionID, preparationID, itemID)
+	return w.runItem(ctx, competitionID, preparationID, itemID, 0)
 }
 
-func (w *PreparationWorkflow) runItem(ctx context.Context, competitionID, preparationID, itemID string) error {
+func (w *PreparationWorkflow) RunItemAttemptForCompetition(ctx context.Context, competitionID, preparationID, itemID string, attempt int) error {
+	if attempt < 1 {
+		return ErrInvalidPreparationItem
+	}
+	return w.runItem(ctx, competitionID, preparationID, itemID, attempt)
+}
+
+func (w *PreparationWorkflow) RunLegacyItemForCompetition(ctx context.Context, competitionID, preparationID, itemID string, queuedAt time.Time) error {
+	if w == nil || w.Store == nil || queuedAt.IsZero() {
+		return ErrInvalidPreparationItem
+	}
+	attempt, err := w.Store.ResolvePreparationAttemptAt(ctx, itemID, queuedAt.UTC())
+	if err != nil {
+		return err
+	}
+	if attempt < 1 {
+		return ErrInvalidPreparationItem
+	}
+	return w.runItem(ctx, competitionID, preparationID, itemID, attempt)
+}
+
+func (w *PreparationWorkflow) runItem(ctx context.Context, competitionID, preparationID, itemID string, targetAttempt int) error {
 	if w == nil || w.Store == nil || w.Runner == nil || preparationID == "" || itemID == "" {
 		return ErrInvalidPreparation
 	}
@@ -105,6 +128,14 @@ func (w *PreparationWorkflow) runItem(ctx context.Context, competitionID, prepar
 	item, ok := findPreparationItem(items, itemID)
 	if !ok {
 		return ErrPreparationItemNotFound
+	}
+	if targetAttempt > 0 {
+		if item.Attempt > targetAttempt {
+			return ErrPreparationAttemptDone
+		}
+		if item.Attempt < targetAttempt {
+			return ErrVersionConflict
+		}
 	}
 	if item.Stage == StageReady && (item.SandboxID == "" || item.SandboxGeneration < 1) {
 		return ErrInvalidPreparationItem

@@ -39,10 +39,10 @@ func (s *Store) allocateNetworkLease(ctx context.Context, tx pgx.Tx, box sandbox
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, box.Provider(), config.AddressSpace.String()); err != nil {
 		return sandbox.NetworkLease{}, fmt.Errorf("lock network address space: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM network_leases WHERE provider=$1 AND address_space=$2 AND state='cooling' AND reusable_at <= now()`, box.Provider(), config.AddressSpace.String()); err != nil {
-		return sandbox.NetworkLease{}, fmt.Errorf("expire cooling network leases: %w", err)
+	if _, err := tx.Exec(ctx, `UPDATE network_leases SET state='reusable' WHERE provider=$1 AND address_space=$2 AND state='cooling' AND reusable_at <= now()`, box.Provider(), config.AddressSpace.String()); err != nil {
+		return sandbox.NetworkLease{}, fmt.Errorf("release cooled network leases: %w", err)
 	}
-	rows, err := tx.Query(ctx, `SELECT subnet_cidr::text FROM network_leases WHERE provider=$1 AND address_space=$2`, box.Provider(), config.AddressSpace.String())
+	rows, err := tx.Query(ctx, `SELECT subnet_cidr::text FROM network_leases WHERE provider=$1 AND address_space=$2 AND state IN ('active','cooling')`, box.Provider(), config.AddressSpace.String())
 	if err != nil {
 		return sandbox.NetworkLease{}, fmt.Errorf("list allocated networks: %w", err)
 	}

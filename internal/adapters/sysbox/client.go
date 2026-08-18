@@ -46,6 +46,10 @@ func newClient(baseURL string, httpClient *http.Client) (*Client, error) {
 }
 
 func (c *Client) request(ctx context.Context, method, path string, input, output any, mutation bool) error {
+	return c.requestWithHeaders(ctx, method, path, input, output, mutation, nil)
+}
+
+func (c *Client) requestWithHeaders(ctx context.Context, method, path string, input, output any, mutation bool, headers http.Header) error {
 	var body io.Reader
 	if input != nil {
 		data, err := json.Marshal(input)
@@ -62,6 +66,11 @@ func (c *Client) request(ctx context.Context, method, path string, input, output
 	}
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
 	}
 	req.Header.Set("Accept", "application/json")
 	c.authorize(req)

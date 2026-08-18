@@ -310,6 +310,141 @@ func TestPreparationItemReplacementRetainsAttemptHistory(t *testing.T) {
 	require.Equal(t, 1, itemIntents)
 }
 
+func TestPreparationReplacementUsesFrozenCompetitionRevisionSnapshot(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 4, 47, 0, 0, time.UTC)
+	c, _, challenges := seedCompetitionMatrix(t, store, "pilot-replace-snapshot", now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	report := passingPreflight("preflight-replace-snapshot", c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(3 * time.Minute) }}
+	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
+	require.NoError(t, err)
+	items, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	var first competition.PreparationItem
+	for _, item := range items {
+		if item.ChallengeID == challenges[0].ID {
+			first = item
+			break
+		}
+	}
+	require.NotEmpty(t, first.ID)
+	oldBox, err := store.GetSandbox(ctx, first.SandboxID)
+	require.NoError(t, err)
+	require.Equal(t, challenges[0].RevisionID, oldBox.RevisionID())
+
+	newRevision, err := catalog.NewScenarioRevision("changed-global-challenge", "sysbox", "topology.hcl", []byte("changed"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, newRevision))
+	_, err = store.Pool().Exec(ctx, `UPDATE challenges SET revision_id=$1 WHERE id=$2`, newRevision.ID, first.ChallengeID)
+	require.NoError(t, err)
+	first = failPreparationItemAndCompleteGenericCleanup(t, store, first, now.Add(4*time.Minute))
+
+	replacement, err := store.AllocatePreparationReplacement(ctx, first, first.Version)
+	require.NoError(t, err)
+	replacementBox, err := store.GetSandbox(ctx, replacement.SandboxID)
+	require.NoError(t, err)
+	require.Equal(t, challenges[0].RevisionID, replacementBox.RevisionID())
+	require.NotEqual(t, newRevision.ID, replacementBox.RevisionID())
+}
+
+func TestPreparationReplacementSurvivesNetworkLeaseCooldownReuse(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Add(-2 * time.Hour)
+	c, _, _ := seedCompetitionMatrix(t, store, "pilot-replace-cooldown", now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	report := passingPreflight("preflight-replace-cooldown", c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(3 * time.Minute) }}
+	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
+	require.NoError(t, err)
+	items, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	failed := failPreparationItemAndCompleteGenericCleanup(t, store, items[0], now.Add(4*time.Minute))
+	_, err = store.Pool().Exec(ctx, `UPDATE network_leases
+		SET created_at=now()-interval '3 minutes', released_at=now()-interval '2 minutes', reusable_at=now()-interval '1 minute'
+		WHERE sandbox_id=$1 AND generation=$2`, failed.SandboxID, failed.SandboxGeneration)
+	require.NoError(t, err)
+	var cooldownExpired bool
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT reusable_at <= now() FROM network_leases WHERE sandbox_id=$1 AND generation=$2`, failed.SandboxID, failed.SandboxGeneration).Scan(&cooldownExpired))
+	require.True(t, cooldownExpired)
+
+	owned, err := store.GetSandbox(ctx, items[1].SandboxID)
+	require.NoError(t, err)
+	revision, err := store.GetRevision(ctx, owned.RevisionID())
+	require.NoError(t, err)
+	extra, err := sandbox.NewSandboxForRevision("cooldown-reuse-trigger", revision)
+	require.NoError(t, err)
+	require.NoError(t, store.PrepareSandboxes(ctx, []sandbox.Sandbox{extra}))
+
+	replacement, err := store.AllocatePreparationReplacement(ctx, failed, failed.Version)
+	require.NoError(t, err)
+	require.NotEmpty(t, replacement.SandboxID)
+	var oldLeaseState string
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT state FROM network_leases WHERE sandbox_id=$1 AND generation=$2`, failed.SandboxID, failed.SandboxGeneration).Scan(&oldLeaseState))
+	require.Equal(t, "reusable", oldLeaseState)
+}
+
+func TestReusableLeaseMigrationBackfillsLegacyPreparationJobs(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Add(-time.Hour)
+	c, _, _ := seedCompetitionMatrix(t, store, "legacy-prepare-job-upgrade", now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	report := passingPreflight("preflight-legacy-prepare-job-upgrade", c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(3 * time.Minute) }}
+	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
+	require.NoError(t, err)
+	items, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, items)
+	item := items[0]
+
+	_, err = store.Pool().Exec(ctx, `UPDATE job_intents SET payload=payload-'attempt'
+		WHERE job_type='prepare_competition_item' AND payload->>'item_id'=$1`, item.ID)
+	require.NoError(t, err)
+	_, err = store.Pool().Exec(ctx, `CREATE TABLE river_job (
+		id bigserial PRIMARY KEY, kind text NOT NULL, args jsonb NOT NULL, created_at timestamptz NOT NULL
+	)`)
+	require.NoError(t, err)
+	_, err = store.Pool().Exec(ctx, `INSERT INTO river_job(kind,args,created_at) VALUES(
+		'prepare_competition_item', jsonb_build_object('competition_id',$1::text,'preparation_id',$2::text,'item_id',$3::text), $4
+	)`, c.ID, p.ID, item.ID, item.CreatedAt.Add(time.Minute))
+	require.NoError(t, err)
+
+	_, err = store.Pool().Exec(ctx, `
+		DROP INDEX network_leases_live_subnet_unique;
+		ALTER TABLE network_leases
+			DROP CONSTRAINT network_leases_state_check,
+			DROP CONSTRAINT network_leases_lifecycle_check,
+			ADD CONSTRAINT network_leases_state_check CHECK (state IN ('active','cooling')),
+			ADD CONSTRAINT network_leases_check1 CHECK (
+				(state='active' AND released_at IS NULL AND reusable_at IS NULL) OR
+				(state='cooling' AND released_at IS NOT NULL AND reusable_at IS NOT NULL
+					AND released_at >= created_at AND reusable_at > released_at)
+			),
+			ADD CONSTRAINT network_leases_provider_address_space_subnet_cidr_key UNIQUE(provider,address_space,subnet_cidr);
+		DELETE FROM schema_migrations WHERE version=24;
+	`)
+	require.NoError(t, err)
+
+	require.NoError(t, store.migrate(ctx))
+	var intentAttempt, riverAttempt int
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT (payload->>'attempt')::int FROM job_intents
+		WHERE job_type='prepare_competition_item' AND payload->>'item_id'=$1`, item.ID).Scan(&intentAttempt))
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT (args->>'attempt')::int FROM river_job
+		WHERE kind='prepare_competition_item' AND args->>'item_id'=$1`, item.ID).Scan(&riverAttempt))
+	require.Equal(t, item.Attempt, intentAttempt)
+	require.Equal(t, item.Attempt, riverAttempt)
+}
+
 func TestPreparationReplacementRequiresPersistedCleanupOwnership(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

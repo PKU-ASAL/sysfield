@@ -123,3 +123,9 @@ var CompetitionRevisionSnapshot string
 //
 //go:embed 022_pilot_recovery_corrections.sql
 var PilotRecoveryCorrections string
+
+// ReusableNetworkLeaseHistory retains generation-scoped release evidence while
+// allowing cooled CIDRs to be assigned to another Sandbox.
+//
+//go:embed 024_reusable_network_lease_history.sql
+var ReusableNetworkLeaseHistory string

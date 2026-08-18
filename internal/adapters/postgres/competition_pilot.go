@@ -270,7 +270,7 @@ func (s *Store) createPreparationTx(ctx context.Context, tx pgx.Tx, p competitio
 					return err
 				}
 			}
-			payload, err := json.Marshal(map[string]string{"competition_id": p.CompetitionID, "preparation_id": p.ID, "item_id": item.ID})
+			payload, err := json.Marshal(map[string]any{"competition_id": p.CompetitionID, "preparation_id": p.ID, "item_id": item.ID, "attempt": item.Attempt})
 			if err != nil {
 				return err
 			}
@@ -466,10 +466,10 @@ func (s *Store) AllocatePreparationReplacement(ctx context.Context, requested co
 		pi.id,pi.preparation_id,pi.team_id,pi.challenge_id,COALESCE(pi.sandbox_id,''),COALESCE(pi.sandbox_generation,0),pi.stage,
 		COALESCE(pi.failure_class,''),COALESCE(pi.failure_message,''),pi.attempt,pi.version,pi.created_at,pi.updated_at,
 		p.id,p.competition_id,p.frozen_version,p.state,p.version,p.preflight_id,p.expected_items,p.created_at,p.updated_at,
-		c.revision_id
+		cc.revision_id
 		FROM preparation_items pi
 		JOIN preparations p ON p.id=pi.preparation_id
-		JOIN challenges c ON c.id=pi.challenge_id
+		JOIN competition_challenges cc ON cc.competition_id=p.competition_id AND cc.challenge_id=pi.challenge_id
 		WHERE pi.id=$1 AND pi.preparation_id=$2
 		FOR UPDATE OF pi,p`, requested.ID, requested.PreparationID).Scan(
 		&current.ID, &current.PreparationID, &current.TeamID, &current.ChallengeID, &current.SandboxID, &current.SandboxGeneration, &current.Stage,
@@ -492,7 +492,7 @@ func (s *Store) AllocatePreparationReplacement(ctx context.Context, requested co
 	if err := tx.QueryRow(ctx, `SELECT state FROM network_leases WHERE sandbox_id=$1 AND generation=$2`, current.SandboxID, current.SandboxGeneration).Scan(&oldLeaseState); err != nil {
 		return competition.PreparationItem{}, mapError(err)
 	}
-	if oldSandboxState != sandbox.SandboxDestroyed || oldLeaseState != sandbox.NetworkLeaseCooling {
+	if oldSandboxState != sandbox.SandboxDestroyed || (oldLeaseState != sandbox.NetworkLeaseCooling && oldLeaseState != sandbox.NetworkLeaseReusable) {
 		return competition.PreparationItem{}, sandbox.ErrConflict
 	}
 

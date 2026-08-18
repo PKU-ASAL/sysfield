@@ -38,7 +38,7 @@ type AccessJobInserter interface {
 	InsertAccessRevoke(context.Context, AccessRevokeArgs) error
 }
 type CompetitionJobInserter interface {
-	EnqueuePreparationItem(context.Context, string, string, string) error
+	EnqueuePreparationItem(context.Context, string, string, string, int) error
 	EnqueuePreparationReplacement(context.Context, string, string, string, int) error
 }
 type AccessApplyArgs struct {
@@ -174,13 +174,13 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 				continue
 			}
 			var job PrepareCompetitionArgs
-			if err := decodeJobPayload(intent.Payload, &job); err != nil || job.CompetitionID == "" || job.PreparationID == "" || job.ItemID == "" {
+			if err := decodeJobPayload(intent.Payload, &job); err != nil || job.CompetitionID == "" || job.PreparationID == "" || job.ItemID == "" || job.Attempt < 1 {
 				if err := d.failIntent(ctx, intent, "invalid competition preparation payload", err); err != nil {
 					return dispatched, err
 				}
 				continue
 			}
-			if err := inserter.EnqueuePreparationItem(ctx, job.CompetitionID, job.PreparationID, job.ItemID); err != nil {
+			if err := inserter.EnqueuePreparationItem(ctx, job.CompetitionID, job.PreparationID, job.ItemID, job.Attempt); err != nil {
 				return dispatched, err
 			}
 		case (ReplaceCompetitionArgs{}).Kind():

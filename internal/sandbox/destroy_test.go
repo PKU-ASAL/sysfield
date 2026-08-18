@@ -75,7 +75,7 @@ func TestDestroyerReconcilesHandlelessSandboxWithProviderIdentity(t *testing.T) 
 	})
 
 	require.ErrorIs(t, err, ErrRetry)
-	require.Equal(t, 1, provider.calls)
+	require.Zero(t, provider.calls)
 	persisted, getErr := store.GetSandbox(context.Background(), box.ID())
 	require.NoError(t, getErr)
 	require.Equal(t, SandboxDestroying, persisted.State())
@@ -98,14 +98,46 @@ func TestDestroyerPersistsAmbiguousReconciliationHandleBeforeRetry(t *testing.T)
 	destroyer := NewDestroyer(store, store, provider)
 	job := DestroyJob{SandboxID: box.ID(), Generation: destroyGeneration, LeaseGeneration: leaseGeneration}
 
-	require.ErrorIs(t, destroyer.Handle(context.Background(), job), ErrAmbiguousOperation)
+	require.ErrorIs(t, destroyer.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, destroyer.Handle(context.Background(), job), ErrProviderTransient)
 	persisted, err := store.GetSandbox(context.Background(), box.ID())
 	require.NoError(t, err)
 	require.JSONEq(t, `{"topology":"cf-box-a-g1","phase":"destroy_ambiguous_confirmed_absent"}`, string(persisted.ProviderHandle().RawMessage()))
 }
 
+func TestDestroyerPersistsPreparedDestroyBeforeAnyProviderSideEffect(t *testing.T) {
+	store, _, box := provisionFixture(t)
+	provisionHandle := ProviderHandle{raw: []byte(`{"topology":"cf-box-a-g1","phase":"run"}`)}
+	require.NoError(t, box.BeginProvision(ProviderOperation{
+		ExternalID: "provision:cf-box-a-g1", InstanceKey: "cf-box-a-g1", Status: OperationSucceeded, Handle: provisionHandle,
+	}))
+	leaseGeneration := box.Generation()
+	destroyGeneration, err := box.BeginDestroy()
+	require.NoError(t, err)
+	store.sandboxes[box.ID()] = box
+	provider := &preparedDestroyProvider{store: store}
+	destroyer := NewDestroyer(store, store, provider)
+	job := DestroyJob{SandboxID: box.ID(), Generation: destroyGeneration, LeaseGeneration: leaseGeneration}
+
+	require.ErrorIs(t, destroyer.Handle(context.Background(), job), ErrRetry)
+	require.Zero(t, provider.destroyCalls)
+	persisted, err := store.GetSandbox(context.Background(), box.ID())
+	require.NoError(t, err)
+	require.Equal(t, "destroy:cf-box-a-g1", persisted.ProviderOperation().ExternalID)
+
+	// A fresh worker observes the persisted identity before issuing the one
+	// provider mutation. This is the crash boundary after the first delivery.
+	require.ErrorIs(t, NewDestroyer(store, store, provider).Handle(context.Background(), job), ErrRetry)
+	require.Equal(t, 1, provider.destroyCalls)
+	require.True(t, provider.identityWasDurable)
+}
+
 type recordingDestroyProvider struct{ calls int }
+
+func (p *recordingDestroyProvider) PrepareDestroy(DestroyRequest) (ProviderOperation, error) {
+	handle := ProviderHandle{raw: []byte(`{"topology":"possibly-created-instance","phase":"destroy_prepared"}`)}
+	return ProviderOperation{ExternalID: "destroy:possibly-created-instance", InstanceKey: "possibly-created-instance", Status: OperationPending, Handle: handle}, nil
+}
 
 func (p *recordingDestroyProvider) Destroy(context.Context, DestroyRequest) (ProviderOperation, error) {
 	p.calls++
@@ -113,6 +145,11 @@ func (p *recordingDestroyProvider) Destroy(context.Context, DestroyRequest) (Pro
 }
 
 type ambiguousReconcileDestroyProvider struct{}
+
+func (*ambiguousReconcileDestroyProvider) PrepareDestroy(DestroyRequest) (ProviderOperation, error) {
+	handle := ProviderHandle{raw: []byte(`{"topology":"cf-box-a-g1","phase":"destroy_prepared"}`)}
+	return ProviderOperation{ExternalID: "destroy:cf-box-a-g1", InstanceKey: "cf-box-a-g1", Status: OperationPending, Handle: handle}, nil
+}
 
 func (*ambiguousReconcileDestroyProvider) Destroy(context.Context, DestroyRequest) (ProviderOperation, error) {
 	handle := ProviderHandle{raw: []byte(`{"topology":"cf-box-a-g1","phase":"destroy_ambiguous"}`)}
@@ -122,4 +159,27 @@ func (*ambiguousReconcileDestroyProvider) Destroy(context.Context, DestroyReques
 func (*ambiguousReconcileDestroyProvider) ObserveOperation(context.Context, ProviderOperation) (ProviderOperation, error) {
 	handle := ProviderHandle{raw: []byte(`{"topology":"cf-box-a-g1","phase":"destroy_ambiguous_confirmed_absent"}`)}
 	return ProviderOperation{ExternalID: "destroy:cf-box-a-g1", InstanceKey: "cf-box-a-g1", Status: OperationPending, Handle: handle}, ErrProviderTransient
+}
+
+type preparedDestroyProvider struct {
+	store              *workflowMemoryStore
+	destroyCalls       int
+	identityWasDurable bool
+}
+
+func (*preparedDestroyProvider) PrepareDestroy(DestroyRequest) (ProviderOperation, error) {
+	handle := ProviderHandle{raw: []byte(`{"topology":"cf-box-a-g1","phase":"destroy_prepared"}`)}
+	return ProviderOperation{ExternalID: "destroy:cf-box-a-g1", InstanceKey: "cf-box-a-g1", Status: OperationPending, Handle: handle}, nil
+}
+
+func (p *preparedDestroyProvider) Destroy(ctx context.Context, request DestroyRequest) (ProviderOperation, error) {
+	p.destroyCalls++
+	box, err := p.store.GetSandbox(ctx, request.SandboxID)
+	p.identityWasDurable = err == nil && box.ProviderOperation().ExternalID == "destroy:cf-box-a-g1"
+	handle := ProviderHandle{raw: []byte(`{"topology":"cf-box-a-g1","phase":"destroy"}`)}
+	return ProviderOperation{ExternalID: "destroy:cf-box-a-g1", InstanceKey: "cf-box-a-g1", Status: OperationRunning, Handle: handle}, nil
+}
+
+func (p *preparedDestroyProvider) ObserveOperation(ctx context.Context, operation ProviderOperation) (ProviderOperation, error) {
+	return p.Destroy(ctx, DestroyRequest{SandboxID: "box-a", ProviderHandle: operation.Handle, Generation: 2})
 }

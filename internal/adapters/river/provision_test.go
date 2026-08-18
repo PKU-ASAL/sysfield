@@ -59,13 +59,13 @@ func TestDispatcherInsertsThenAcknowledgesClaim(t *testing.T) {
 }
 
 func TestDispatcherRoutesCompetitionPreparationIntent(t *testing.T) {
-	payload, _ := json.Marshal(PrepareCompetitionArgs{CompetitionID: "trial", PreparationID: "prep-trial-1", ItemID: "trial-v1:team-a:challenge-a"})
+	payload, _ := json.Marshal(PrepareCompetitionArgs{CompetitionID: "trial", PreparationID: "prep-trial-1", ItemID: "trial-v1:team-a:challenge-a", Attempt: 2})
 	store := &intentStore{intents: []sandbox.JobIntent{{Key: "competition_prepare:item", Type: "prepare_competition_item", Payload: payload, ClaimToken: "owner"}}}
 	inserter := &recordingInserter{}
 	n, err := NewDispatcher(store, inserter, time.Minute).Dispatch(context.Background(), 10)
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
-	require.Equal(t, []PrepareCompetitionArgs{{CompetitionID: "trial", PreparationID: "prep-trial-1", ItemID: "trial-v1:team-a:challenge-a"}}, inserter.competitionArgs)
+	require.Equal(t, []PrepareCompetitionArgs{{CompetitionID: "trial", PreparationID: "prep-trial-1", ItemID: "trial-v1:team-a:challenge-a", Attempt: 2}}, inserter.competitionArgs)
 	require.Equal(t, []string{"competition_prepare:item:owner"}, store.acks)
 }
 
@@ -134,8 +134,8 @@ type recordingInserter struct {
 	err             error
 }
 
-func (i *recordingInserter) EnqueuePreparationItem(_ context.Context, competitionID, preparationID, itemID string) error {
-	i.competitionArgs = append(i.competitionArgs, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID})
+func (i *recordingInserter) EnqueuePreparationItem(_ context.Context, competitionID, preparationID, itemID string, attempt int) error {
+	i.competitionArgs = append(i.competitionArgs, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID, Attempt: attempt})
 	return i.err
 }
 func (i *recordingInserter) EnqueuePreparationReplacement(_ context.Context, competitionID, preparationID, itemID string, attempt int) error {

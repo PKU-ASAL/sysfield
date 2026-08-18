@@ -35,6 +35,15 @@ func TestNetworkLeaseRehydratesValidStates(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, reusableAt, *cooling.Snapshot().ReusableAt)
+
+	reusable, err := RehydrateNetworkLease(NetworkLeaseSnapshot{
+		SandboxID: "box-3", Generation: 1, Provider: "sysbox",
+		AddressSpace: addressSpace, SubnetCIDR: netip.MustParsePrefix("10.23.43.0/24"),
+		State: NetworkLeaseReusable, CreatedAt: now,
+		ReleasedAt: &releasedAt, ReusableAt: &reusableAt,
+	})
+	require.NoError(t, err)
+	require.Equal(t, NetworkLeaseReusable, reusable.Snapshot().State)
 }
 
 func TestNetworkLeaseRejectsInvalidCIDRs(t *testing.T) {

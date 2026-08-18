@@ -65,16 +65,17 @@ func (d *Destroyer) handle(ctx context.Context, job DestroyJob) error {
 	}
 	op := box.ProviderOperation()
 	if op.ExternalID == "" || !strings.HasPrefix(op.ExternalID, "destroy:") {
-		op, err = d.provider.Destroy(ctx, DestroyRequest{SandboxID: box.ID(), ProviderHandle: box.ProviderHandle(), Generation: job.Generation})
-		if op.ExternalID != "" {
-			if e := d.persistOperation(ctx, box, op); e != nil {
-				return e
-			}
-		}
+		op, err = d.provider.PrepareDestroy(DestroyRequest{SandboxID: box.ID(), ProviderHandle: box.ProviderHandle(), Generation: job.Generation})
 		if err != nil {
 			return err
 		}
-		return &RetryAfterError{After: d.retryAfter, Cause: errors.New("destroy operation started")}
+		if !usableProviderOperation(op) || !strings.HasPrefix(op.ExternalID, "destroy:") {
+			return ErrInvalidProviderOperation
+		}
+		if e := d.persistOperation(ctx, box, op); e != nil {
+			return e
+		}
+		return &RetryAfterError{After: d.retryAfter, Cause: errors.New("destroy operation prepared")}
 	}
 	if op.Status == OperationPending || op.Status == OperationRunning {
 		observed, observeErr := d.providerObserve(ctx, op)

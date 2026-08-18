@@ -14,8 +14,9 @@ var (
 type NetworkLeaseState string
 
 const (
-	NetworkLeaseActive  NetworkLeaseState = "active"
-	NetworkLeaseCooling NetworkLeaseState = "cooling"
+	NetworkLeaseActive   NetworkLeaseState = "active"
+	NetworkLeaseCooling  NetworkLeaseState = "cooling"
+	NetworkLeaseReusable NetworkLeaseState = "reusable"
 )
 
 type NetworkLease struct {
@@ -60,7 +61,7 @@ func validateNetworkLeaseSnapshot(snapshot NetworkLeaseSnapshot) error {
 		if snapshot.ReleasedAt != nil || snapshot.ReusableAt != nil {
 			return ErrInvalidNetworkLease
 		}
-	case NetworkLeaseCooling:
+	case NetworkLeaseCooling, NetworkLeaseReusable:
 		if snapshot.ReleasedAt == nil || snapshot.ReusableAt == nil || snapshot.ReleasedAt.Before(snapshot.CreatedAt) || !snapshot.ReusableAt.After(*snapshot.ReleasedAt) {
 			return ErrInvalidNetworkLease
 		}

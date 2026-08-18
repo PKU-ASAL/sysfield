@@ -15,6 +15,7 @@ type PrepareCompetitionArgs struct {
 	CompetitionID string `json:"competition_id" river:"unique"`
 	PreparationID string `json:"preparation_id" river:"unique"`
 	ItemID        string `json:"item_id" river:"unique"`
+	Attempt       int    `json:"attempt" river:"unique"`
 }
 
 func (PrepareCompetitionArgs) Kind() string { return "prepare_competition_item" }
@@ -71,8 +72,16 @@ func (w *PreparationWorkflowWorker) Work(ctx context.Context, job *river.Job[Pre
 	if w == nil || w.workflow == nil {
 		return errors.New("preparation workflow is required")
 	}
-	err := w.workflow.RunItemForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID)
-	if errors.Is(err, competition.ErrPreparationItemFailed) {
+	var err error
+	if job.Args.Attempt < 1 {
+		if job.JobRow == nil {
+			return competition.ErrInvalidPreparationItem
+		}
+		err = w.workflow.RunLegacyItemForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID, job.CreatedAt)
+	} else {
+		err = w.workflow.RunItemAttemptForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID, job.Args.Attempt)
+	}
+	if errors.Is(err, competition.ErrPreparationItemFailed) || errors.Is(err, competition.ErrPreparationAttemptDone) {
 		// Failure is durably recorded on the item. A separate replacement job
 		// is required; redelivering the original job must not spin forever.
 		return nil
@@ -106,7 +115,11 @@ func (w *PreparationReplacementWorker) Work(ctx context.Context, job *river.Job[
 		}
 		return err
 	}
-	return w.workflow.RunItemForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID)
+	err := w.workflow.RunItemAttemptForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID, job.Args.Attempt)
+	if errors.Is(err, competition.ErrPreparationAttemptDone) {
+		return nil
+	}
+	return err
 }
 
 func (w *PreparationReplacementWorker) NextRetry(job *river.Job[ReplaceCompetitionArgs]) time.Time {

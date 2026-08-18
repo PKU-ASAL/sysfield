@@ -58,12 +58,53 @@ func TestPrepareProvisionReturnsDeterministicIdentityWithoutCallingSysbox(t *tes
 	require.Zero(t, requests)
 }
 
+func TestPrepareDestroyReturnsDeterministicFullCleanupIdentityWithoutCallingSysbox(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "run", RunID: "apply-run", AgentID: "host"})
+	require.NoError(t, err)
+
+	first, err := provider.PrepareDestroy(sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: handle, Generation: 2})
+	require.NoError(t, err)
+	second, err := provider.PrepareDestroy(sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: handle, Generation: 2})
+	require.NoError(t, err)
+
+	require.Equal(t, first, second)
+	require.Equal(t, "destroy:cf-box-g1", first.ExternalID)
+	require.Equal(t, sandbox.OperationPending, first.Status)
+	prepared, err := decodeHandle(first.Handle)
+	require.NoError(t, err)
+	require.Equal(t, "destroy_prepared", prepared.Phase)
+	require.Zero(t, requests)
+}
+
+func TestPrepareDestroyPreservesMetadataOnlyCleanup(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("prepare destroy must not call Sysbox")
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "plan", AgentID: "host"})
+	require.NoError(t, err)
+
+	op, err := provider.PrepareDestroy(sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: handle, Generation: 2})
+	require.NoError(t, err)
+	prepared, err := decodeHandle(op.Handle)
+	require.NoError(t, err)
+	require.Equal(t, "destroy_metadata_prepared", prepared.Phase)
+}
+
 func TestDestroyObservesRunBeforeDeletingTopologyMetadata(t *testing.T) {
 	var paths []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.Method+" "+r.URL.Path)
 		switch r.URL.Path {
 		case "/v1/topologies/cf-box-g1/destroy":
+			require.Equal(t, "destroy:cf-box-g1", r.Header.Get("Idempotency-Key"))
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"run_id":"destroy-run"}`))
 		case "/v1/runs/destroy-run":
@@ -88,6 +129,41 @@ func TestDestroyObservesRunBeforeDeletingTopologyMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sandbox.OperationSucceeded, op.Status)
 	require.Equal(t, []string{"POST /v1/topologies/cf-box-g1/destroy", "GET /v1/runs/destroy-run", "DELETE /v1/topologies/cf-box-g1", "GET /v1/topologies/cf-box-g1/hcl"}, paths)
+}
+
+func TestDestroyRunKeepsOperationNonTerminalUntilMetadataDeleteSucceeds(t *testing.T) {
+	deleteCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/runs/destroy-run":
+			_, _ = w.Write([]byte(`{"id":"destroy-run","topology":"cf-box-g1","status":"done"}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/topologies/cf-box-g1":
+			deleteCalls++
+			if deleteCalls == 1 {
+				http.Error(w, `{"error":"temporary"}`, http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/topologies/cf-box-g1/hcl":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.RequestURI())
+		}
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "destroy", RunID: "destroy-run"})
+	require.NoError(t, err)
+	op := sandbox.ProviderOperation{ExternalID: "destroy:cf-box-g1", InstanceKey: "cf-box-g1", Status: sandbox.OperationRunning, Handle: handle}
+
+	op, err = provider.ObserveOperation(context.Background(), op)
+	require.Error(t, err)
+	require.Equal(t, sandbox.OperationRunning, op.Status)
+	op, err = provider.ObserveOperation(context.Background(), op)
+	require.NoError(t, err)
+	require.Equal(t, sandbox.OperationSucceeded, op.Status)
+	require.Equal(t, 2, deleteCalls)
 }
 
 func TestDestroyDeletesPlanOnlyTopologyMetadataWithoutSchedulingRun(t *testing.T) {
@@ -175,6 +251,75 @@ func TestDestroyResponseLossReusesExistingRunWithoutSecondPost(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sandbox.OperationRunning, op.Status)
 	require.Equal(t, 1, postCount)
+}
+
+func TestAmbiguousDestroySucceededRunDeletesTopologyMetadata(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.RequestURI())
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/runs":
+			_, _ = w.Write([]byte(`{"runs":[{"id":"destroy-run","topology":"cf-box-g1","op":"destroy","status":"done","agent_id":"host"}]}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/topologies/cf-box-g1":
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/topologies/cf-box-g1/hcl":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.RequestURI())
+		}
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "destroy_ambiguous", AgentID: "host"})
+	require.NoError(t, err)
+	op := sandbox.ProviderOperation{ExternalID: "destroy:cf-box-g1", InstanceKey: "cf-box-g1", Status: sandbox.OperationPending, Handle: handle}
+
+	op, err = provider.ObserveOperation(context.Background(), op)
+	require.NoError(t, err)
+	require.Equal(t, sandbox.OperationSucceeded, op.Status)
+	require.Equal(t, []string{
+		"GET /v1/runs?topology=cf-box-g1",
+		"DELETE /v1/topologies/cf-box-g1",
+		"GET /v1/topologies/cf-box-g1/hcl",
+	}, requests)
+}
+
+func TestAmbiguousDestroyKeepsOperationNonTerminalUntilMetadataVerificationSucceeds(t *testing.T) {
+	verifyCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/runs":
+			_, _ = w.Write([]byte(`{"runs":[{"id":"destroy-run","topology":"cf-box-g1","op":"destroy","status":"done","agent_id":"host"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/runs/destroy-run":
+			_, _ = w.Write([]byte(`{"id":"destroy-run","topology":"cf-box-g1","op":"destroy","status":"done","agent_id":"host"}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/topologies/cf-box-g1":
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/topologies/cf-box-g1/hcl":
+			verifyCalls++
+			if verifyCalls == 1 {
+				http.Error(w, `{"error":"temporary"}`, http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.RequestURI())
+		}
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "destroy_ambiguous", AgentID: "host"})
+	require.NoError(t, err)
+	op := sandbox.ProviderOperation{ExternalID: "destroy:cf-box-g1", InstanceKey: "cf-box-g1", Status: sandbox.OperationPending, Handle: handle}
+
+	op, err = provider.ObserveOperation(context.Background(), op)
+	require.Error(t, err)
+	require.Equal(t, sandbox.OperationPending, op.Status)
+	op, err = provider.ObserveOperation(context.Background(), op)
+	require.NoError(t, err)
+	require.Equal(t, sandbox.OperationSucceeded, op.Status)
+	require.Equal(t, 2, verifyCalls)
 }
 
 func TestDestroyResponseLossRequiresTwoEmptyLookupsBeforeRetryingPost(t *testing.T) {

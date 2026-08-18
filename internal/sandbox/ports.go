@@ -41,6 +41,7 @@ type SandboxProvider interface {
 }
 
 type SandboxDestroyer interface {
+	PrepareDestroy(DestroyRequest) (ProviderOperation, error)
 	Destroy(context.Context, DestroyRequest) (ProviderOperation, error)
 }
 

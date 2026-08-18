@@ -100,6 +100,30 @@ func (p *Provider) PrepareProvision(req sandbox.ProvisionRequest) (sandbox.Provi
 	return op, nil
 }
 
+func (p *Provider) PrepareDestroy(req sandbox.DestroyRequest) (sandbox.ProviderOperation, error) {
+	h, err := decodeHandle(req.ProviderHandle)
+	if err != nil || h.Topology == "" || req.Generation < 1 {
+		return sandbox.ProviderOperation{}, fmt.Errorf("%w: invalid destroy request", ErrPermanent)
+	}
+	if providerHandleIsMetadataOnly(h) {
+		h.Phase = "destroy_metadata_prepared"
+	} else {
+		h.Phase = "destroy_prepared"
+	}
+	h.RunID = ""
+	h.PlanID = ""
+	handle, err := newHandle(h)
+	if err != nil {
+		return sandbox.ProviderOperation{}, err
+	}
+	return sandbox.ProviderOperation{
+		ExternalID:  "destroy:" + h.Topology,
+		InstanceKey: h.Topology,
+		Status:      sandbox.OperationPending,
+		Handle:      handle,
+	}, nil
+}
+
 func (p *Provider) Destroy(ctx context.Context, req sandbox.DestroyRequest) (sandbox.ProviderOperation, error) {
 	h, err := decodeHandle(req.ProviderHandle)
 	if err != nil || h.Topology == "" || req.Generation < 1 {
@@ -115,7 +139,9 @@ func (p *Provider) Destroy(ctx context.Context, req sandbox.DestroyRequest) (san
 	var response struct {
 		RunID string `json:"run_id"`
 	}
-	if err := p.client.request(ctx, http.MethodPost, "/v1/topologies/"+h.Topology+"/destroy", nil, &response, true); err != nil {
+	operationKey := "destroy:" + h.Topology
+	headers := http.Header{"Idempotency-Key": []string{operationKey}}
+	if err := p.client.requestWithHeaders(ctx, http.MethodPost, "/v1/topologies/"+h.Topology+"/destroy", nil, &response, true, headers); err != nil {
 		if errors.Is(err, errAmbiguous) {
 			ambiguousHandle, _ := newHandle(providerHandle{Topology: h.Topology, Phase: "destroy_ambiguous", AgentID: p.agentID})
 			op := sandbox.ProviderOperation{ExternalID: "destroy:" + h.Topology, InstanceKey: h.Topology, Status: sandbox.OperationPending, Handle: ambiguousHandle}
@@ -164,6 +190,16 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation sandbox.Provi
 		return operation, fmt.Errorf("%w: invalid or mismatched provider handle", ErrPermanent)
 	}
 	switch h.Phase {
+	case "destroy_metadata_prepared":
+		if err := p.deleteTopologyMetadata(ctx, h.Topology); err != nil {
+			return operation, err
+		}
+		h.Phase = "destroy_metadata"
+		operation.Handle, _ = newHandle(h)
+		operation.Status = sandbox.OperationSucceeded
+		return operation, nil
+	case "destroy_prepared":
+		return p.reconcileAmbiguousDestroy(ctx, operation, h, false)
 	case "destroy":
 		var run runResponse
 		if err := p.client.request(ctx, http.MethodGet, "/v1/runs/"+h.RunID, nil, &run, false); err != nil {
@@ -177,6 +213,7 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation sandbox.Provi
 			return mapped, err
 		}
 		if err := p.deleteTopologyMetadata(ctx, h.Topology); err != nil {
+			mapped.Status = operation.Status
 			return mapped, err
 		}
 		return mapped, nil
@@ -310,7 +347,15 @@ func (p *Provider) reconcileAmbiguousDestroy(ctx context.Context, operation sand
 	}
 	h.RunID, h.Phase = matches[0].ID, "destroy"
 	operation.Handle, _ = newHandle(h)
-	return mapRun(operation, matches[0])
+	mapped, err := mapRun(operation, matches[0])
+	if err != nil || mapped.Status != sandbox.OperationSucceeded {
+		return mapped, err
+	}
+	if err := p.deleteTopologyMetadata(ctx, h.Topology); err != nil {
+		mapped.Status = operation.Status
+		return mapped, err
+	}
+	return mapped, nil
 }
 
 func (p *Provider) resolveCreate(ctx context.Context, operation sandbox.ProviderOperation, h providerHandle) (sandbox.ProviderOperation, error) {
