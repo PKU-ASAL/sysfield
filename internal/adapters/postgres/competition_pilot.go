@@ -231,6 +231,14 @@ func createPreparationTx(ctx context.Context, tx pgx.Tx, p competition.Preparati
 			if _, err := tx.Exec(ctx, `INSERT INTO preparation_items(id,preparation_id,team_id,challenge_id,stage,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, item.ID, p.ID, item.TeamID, item.ChallengeID, item.Stage, item.Version, item.CreatedAt, item.UpdatedAt); err != nil {
 				return mapError(err)
 			}
+			payload, err := json.Marshal(map[string]string{"competition_id": p.CompetitionID, "preparation_id": p.ID, "item_id": item.ID})
+			if err != nil {
+				return err
+			}
+			jobKey := "competition_prepare:" + item.ID
+			if _, err := tx.Exec(ctx, `INSERT INTO job_intents(job_key,job_type,payload,created_at) VALUES($1,'prepare_competition_item',$2,$3)`, jobKey, payload, p.CreatedAt); err != nil {
+				return mapError(err)
+			}
 		}
 	}
 	return nil

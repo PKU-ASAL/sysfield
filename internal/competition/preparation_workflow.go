@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
 
 // PreparationWorkflowStore is deliberately narrower than the competition
@@ -44,9 +46,10 @@ var (
 // commit the competition itself; CommitPreparationReady remains the single
 // atomic gate that creates all assignments after every item is ready.
 type PreparationWorkflow struct {
-	Store  PreparationWorkflowStore
-	Runner PreparationItemRunner
-	Now    func() time.Time
+	Store       PreparationWorkflowStore
+	Runner      PreparationItemRunner
+	Now         func() time.Time
+	OnItemReady func(context.Context, string) error
 }
 
 func (w *PreparationWorkflow) now() time.Time {
@@ -94,7 +97,13 @@ func (w *PreparationWorkflow) runItem(ctx context.Context, competitionID, prepar
 	if item.Stage == StageReady && (item.SandboxID == "" || item.SandboxGeneration < 1) {
 		return ErrInvalidPreparationItem
 	}
-	return w.resumeItem(ctx, item)
+	if err := w.resumeItem(ctx, item); err != nil {
+		return err
+	}
+	if w.OnItemReady != nil {
+		return w.OnItemReady(ctx, preparationID)
+	}
+	return nil
 }
 
 // ReplaceItem starts a new durable attempt for a failed item. It only changes
@@ -177,6 +186,9 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 		}
 		sandboxID, generation, err := w.Runner.Provision(ctx, item)
 		if err != nil {
+			if retryablePreparationError(err) {
+				return err
+			}
 			return w.fail(ctx, item, "provision", err)
 		}
 		if sandboxID == "" || generation < 1 {
@@ -196,6 +208,9 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 			return w.fail(ctx, item, "sandbox_identity", errors.New("initialization requires sandbox identity"))
 		}
 		if err := w.Runner.Initialize(ctx, item); err != nil {
+			if retryablePreparationError(err) {
+				return err
+			}
 			return w.fail(ctx, item, "initialize", err)
 		}
 		item.Stage = StageVerifying
@@ -217,6 +232,9 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 		}
 		for _, check := range checks {
 			if err := check.fn(ctx, item); err != nil {
+				if retryablePreparationError(err) {
+					return err
+				}
 				return w.fail(ctx, item, check.name, err)
 			}
 		}
@@ -229,6 +247,11 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 		return fmt.Errorf("unsupported preparation stage %q", item.Stage)
 	}
 	return nil
+}
+
+func retryablePreparationError(err error) bool {
+	var retry *sandbox.RetryAfterError
+	return errors.As(err, &retry) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func (w *PreparationWorkflow) fail(ctx context.Context, item PreparationItem, class string, cause error) error {

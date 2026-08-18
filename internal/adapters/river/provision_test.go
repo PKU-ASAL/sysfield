@@ -58,6 +58,17 @@ func TestDispatcherInsertsThenAcknowledgesClaim(t *testing.T) {
 	require.Equal(t, []ProvisionArgs{{SandboxID: "box-a", Generation: 1}}, inserter.args)
 }
 
+func TestDispatcherRoutesCompetitionPreparationIntent(t *testing.T) {
+	payload, _ := json.Marshal(PrepareCompetitionArgs{CompetitionID: "trial", PreparationID: "prep-trial-1", ItemID: "trial-v1:team-a:challenge-a"})
+	store := &intentStore{intents: []sandbox.JobIntent{{Key: "competition_prepare:item", Type: "prepare_competition_item", Payload: payload, ClaimToken: "owner"}}}
+	inserter := &recordingInserter{}
+	n, err := NewDispatcher(store, inserter, time.Minute).Dispatch(context.Background(), 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, []PrepareCompetitionArgs{{CompetitionID: "trial", PreparationID: "prep-trial-1", ItemID: "trial-v1:team-a:challenge-a"}}, inserter.competitionArgs)
+	require.Equal(t, []string{"competition_prepare:item:owner"}, store.acks)
+}
+
 func TestDispatcherDoesNotAcknowledgeFailedInsert(t *testing.T) {
 	payload, _ := json.Marshal(sandbox.ProvisionJob{SandboxID: "box-a", Generation: 1})
 	store := &intentStore{intents: []sandbox.JobIntent{{Key: "k", Type: "provision_sandbox", Payload: payload, ClaimToken: "owner"}}}
@@ -115,10 +126,16 @@ func (s *intentStore) MarkJobIntentDispatched(_ context.Context, key, token stri
 }
 
 type recordingInserter struct {
-	args           []ProvisionArgs
-	initializeArgs []InitializeArgs
-	verifyArgs     []VerifyArgs
-	err            error
+	args            []ProvisionArgs
+	initializeArgs  []InitializeArgs
+	verifyArgs      []VerifyArgs
+	competitionArgs []PrepareCompetitionArgs
+	err             error
+}
+
+func (i *recordingInserter) EnqueuePreparationItem(_ context.Context, competitionID, preparationID, itemID string) error {
+	i.competitionArgs = append(i.competitionArgs, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID})
+	return i.err
 }
 
 func (i *recordingInserter) InsertProvision(_ context.Context, args ProvisionArgs) error {

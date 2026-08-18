@@ -17,6 +17,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/access"
 	"github.com/pku-asal/cyberfield/internal/adapters/ansible"
 	"github.com/pku-asal/cyberfield/internal/adapters/artifact"
+	"github.com/pku-asal/cyberfield/internal/adapters/competitionrunner"
 	ingressclient "github.com/pku-asal/cyberfield/internal/adapters/ingress/client"
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
 	riveradapter "github.com/pku-asal/cyberfield/internal/adapters/river"
@@ -96,11 +97,9 @@ func run(parent context.Context, args []string) error {
 	var helper access.Helper = ingressClient
 	ingressService := &access.Service{Sandboxes: store, Networks: store, Leases: store, Requests: store, Intents: store, Helper: helper, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint, RunnerClientPool: cfg.IngressRunnerClientPool}
 	connectionService := &access.ConnectionService{Store: store, Profiles: profileStore, Ingress: ingressService}
+	competitionService := &competition.Service{Store: store, AccessRevoker: ingressService}
 	errCh := make(chan error, 3)
 	var client *river.Client[pgx.Tx]
-	var preparationEnqueuer interface {
-		EnqueuePreparationItem(context.Context, string, string, string) error
-	}
 	if runsWorkers(cfg.Mode) {
 		provider, err := sysbox.NewAuthenticatedProvider(cfg.SysboxURL, &http.Client{Timeout: cfg.HTTPTimeout}, cfg.SysboxAgentID, cfg.SysboxToken)
 		if err != nil {
@@ -138,6 +137,25 @@ func run(parent context.Context, args []string) error {
 			return fmt.Errorf("migrate river: %w", err)
 		}
 		workers := river.NewWorkers()
+		preparationRunner := &competitionrunner.Runner{Store: store, Prepare: sandboxService}
+		preparationWorkflow := &competition.PreparationWorkflow{Store: store, Runner: preparationRunner, OnItemReady: func(ctx context.Context, preparationID string) error {
+			p, err := store.GetPreparation(ctx, preparationID)
+			if err != nil {
+				return err
+			}
+			c, err := store.GetCompetition(ctx, p.CompetitionID)
+			if err != nil {
+				return err
+			}
+			if c.State != competition.CompetitionPreparing {
+				return nil
+			}
+			_, err = competitionService.MarkPreparationReady(ctx, c.ID, p.ID, c.Version)
+			if errors.Is(err, competition.ErrInvalidPreparation) || errors.Is(err, sandbox.ErrConflict) {
+				return nil
+			}
+			return err
+		}}
 		river.AddWorker(workers, riveradapter.NewProvisionWorker(provisioner.Handle).WithFinalizer(provisioner.FinalizeFailure))
 		river.AddWorker(workers, riveradapter.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
 		river.AddWorker(workers, riveradapter.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
@@ -153,6 +171,8 @@ func run(parent context.Context, args []string) error {
 			return finalizeAccessRevokeFailure(ctx, store, job)
 		}))
 		river.AddWorker(workers, riveradapter.NewDestroyWorker(destroyer.Handle).WithFinalizer(destroyer.FinalizeFailure))
+		river.AddWorker(workers, riveradapter.NewPreparationWorkflowWorker(preparationWorkflow))
+		river.AddWorker(workers, riveradapter.NewPreparationReplacementWorker(preparationWorkflow))
 		client, err = river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.WorkerConcurrency}}, Workers: workers})
 		if err != nil {
 			return err
@@ -161,7 +181,6 @@ func run(parent context.Context, args []string) error {
 		if err := client.Start(parent); err != nil {
 			return err
 		}
-		preparationEnqueuer = riveradapter.NewRiverInserter(client)
 		go dispatchLoop(ctx, dispatcher, errCh)
 		go ingressReconcileLoop(ctx, ingressService)
 		go connectionReconcileLoop(ctx, connectionService)
@@ -169,7 +188,7 @@ func run(parent context.Context, args []string) error {
 	}
 	var server *http.Server
 	if cfg.Mode == "api" || cfg.Mode == "all" {
-		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: &competition.Service{Store: store, AccessRevoker: ingressService, PreparationEnqueuer: preparationEnqueuer}, CompetitionIdempotency: store, CanarySubmissions: store, Connections: connectionService, ConnectionQueries: store, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
+		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: competitionService, CompetitionIdempotency: store, CanarySubmissions: store, Connections: connectionService, ConnectionQueries: store, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
 			if serveErr := server.ListenAndServe(); !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- serveErr

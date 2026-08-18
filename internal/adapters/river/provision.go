@@ -37,6 +37,9 @@ type AccessJobInserter interface {
 	InsertAccessApply(context.Context, AccessApplyArgs) error
 	InsertAccessRevoke(context.Context, AccessRevokeArgs) error
 }
+type CompetitionJobInserter interface {
+	EnqueuePreparationItem(context.Context, string, string, string) error
+}
 type AccessApplyArgs struct {
 	LeaseID    string `json:"lease_id" river:"unique"`
 	SandboxID  string `json:"sandbox_id" river:"unique"`
@@ -160,6 +163,24 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 				if err := inserter.InsertAccessRevoke(ctx, AccessRevokeArgs{LeaseID: job.LeaseID}); err != nil {
 					return dispatched, err
 				}
+			}
+		case (PrepareCompetitionArgs{}).Kind():
+			inserter, ok := d.inserter.(CompetitionJobInserter)
+			if !ok {
+				if err := d.failIntent(ctx, intent, "competition jobs are not supported", nil); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			var job PrepareCompetitionArgs
+			if err := decodeJobPayload(intent.Payload, &job); err != nil || job.CompetitionID == "" || job.PreparationID == "" || job.ItemID == "" {
+				if err := d.failIntent(ctx, intent, "invalid competition preparation payload", err); err != nil {
+					return dispatched, err
+				}
+				continue
+			}
+			if err := inserter.EnqueuePreparationItem(ctx, job.CompetitionID, job.PreparationID, job.ItemID); err != nil {
+				return dispatched, err
 			}
 		default:
 			if err := d.store.MarkJobIntentFailed(ctx, intent.Key, intent.ClaimToken, fmt.Sprintf("unsupported job intent type %q", intent.Type)); err != nil {
