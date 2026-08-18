@@ -18,6 +18,13 @@ type workflowMemoryStore struct {
 func (s *workflowMemoryStore) GetPreparation(context.Context, string) (Preparation, error) {
 	return s.preparation, nil
 }
+func (s *workflowMemoryStore) UpdatePreparation(_ context.Context, preparation Preparation, expected int64) error {
+	if s.preparation.Version != expected || preparation.Version != expected+1 {
+		return ErrVersionConflict
+	}
+	s.preparation = preparation
+	return nil
+}
 func (s *workflowMemoryStore) ListPreparationItems(context.Context, string) ([]PreparationItem, error) {
 	out := make([]PreparationItem, 0, len(s.items))
 	for _, item := range s.items {
@@ -117,6 +124,18 @@ func TestPreparationWorkflowCompletesFourItemsAndReadyReplayIsIdempotent(t *test
 	}
 	require.Equal(t, 4, runner.provision)
 	require.Equal(t, 4, runner.network)
+}
+
+func TestPreparationWorkflowResumesPendingPreparation(t *testing.T) {
+	store, runner, workflow := newWorkflowFixture(t)
+	store.preparation.State = PreparationPending
+	store.preparation.Version = 1
+
+	require.NoError(t, workflow.RunItem(context.Background(), store.preparation.ID, "item-1"))
+	require.Equal(t, PreparationRunning, store.preparation.State)
+	require.Equal(t, int64(2), store.preparation.Version)
+	require.Equal(t, 1, runner.provision)
+	require.Equal(t, StageReady, store.items["item-1"].Stage)
 }
 
 func TestPreparationWorkflowFailureAndReplacementOnlyTouchOneItem(t *testing.T) {

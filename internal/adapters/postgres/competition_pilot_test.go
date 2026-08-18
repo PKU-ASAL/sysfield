@@ -190,6 +190,7 @@ func TestBeginPreparationRequiresPersistedPreflightAndPilotMatrix(t *testing.T) 
 	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
 	require.NoError(t, err)
 	require.Equal(t, 4, p.ExpectedItems)
+	require.Equal(t, competition.PreparationRunning, p.State)
 }
 
 func TestPreparationItemReplacementRetainsAttemptHistory(t *testing.T) {

@@ -36,6 +36,13 @@ type workflowWorkerStore struct {
 func (s *workflowWorkerStore) GetPreparation(context.Context, string) (competition.Preparation, error) {
 	return s.p, nil
 }
+func (s *workflowWorkerStore) UpdatePreparation(_ context.Context, preparation competition.Preparation, expected int64) error {
+	if s.p.Version != expected || preparation.Version != expected+1 {
+		return fmt.Errorf("version conflict")
+	}
+	s.p = preparation
+	return nil
+}
 func (s *workflowWorkerStore) ListPreparationItems(context.Context, string) ([]competition.PreparationItem, error) {
 	items := make([]competition.PreparationItem, 0, len(s.items))
 	for _, item := range s.items {

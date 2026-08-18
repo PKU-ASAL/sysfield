@@ -14,6 +14,7 @@ import (
 // current item before deciding which side effect is still required.
 type PreparationWorkflowStore interface {
 	GetPreparation(context.Context, string) (Preparation, error)
+	UpdatePreparation(context.Context, Preparation, int64) error
 	ListPreparationItems(context.Context, string) ([]PreparationItem, error)
 	UpdatePreparationItem(context.Context, PreparationItem, int64) error
 }
@@ -82,6 +83,15 @@ func (w *PreparationWorkflow) runItem(ctx context.Context, competitionID, prepar
 	}
 	if competitionID != "" && p.CompetitionID != competitionID {
 		return ErrVersionConflict
+	}
+	if p.State == PreparationPending {
+		expected := p.Version
+		if err := p.Start(w.now()); err != nil {
+			return err
+		}
+		if err := w.Store.UpdatePreparation(ctx, p, expected); err != nil {
+			return err
+		}
 	}
 	if p.State != PreparationRunning {
 		return ErrPreparationNotRunning

@@ -164,6 +164,9 @@ func (s *Service) BeginPreparation(ctx context.Context, id string, expectedVersi
 	if err != nil {
 		return Preparation{}, err
 	}
+	if err = p.Start(now); err != nil {
+		return Preparation{}, err
+	}
 	if err = s.Store.BeginCompetitionPreparation(ctx, c, p, teams, challenges, expectedVersion); err != nil {
 		return Preparation{}, err
 	}
