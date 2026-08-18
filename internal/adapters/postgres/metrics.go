@@ -17,6 +17,7 @@ func (s *Store) PrometheusMetrics(ctx context.Context) (string, error) {
 		{"cyberfield_preparations", "Competition preparation count by lifecycle state.", `SELECT state,count(*) FROM preparations GROUP BY state`, "state"},
 		{"cyberfield_preparation_items", "Competition preparation item count by stage.", `SELECT stage,count(*) FROM preparation_items GROUP BY stage`, "stage"},
 		{"cyberfield_assignments", "Competition assignment count.", `SELECT 'all',count(*) FROM assignments WHERE competition_id IS NOT NULL`, "scope"},
+		{"cyberfield_observation_sources", "External observation source count by type and health.", `SELECT source_type||':'||status,count(*) FROM observation_sources GROUP BY source_type,status`, "status"},
 		{"cyberfield_sandboxes", "Sandbox count by lifecycle state.", `SELECT state,count(*) FROM sandboxes GROUP BY state`, "state"},
 		{"cyberfield_connections", "Connection count by lifecycle state.", `SELECT state,count(*) FROM connections GROUP BY state`, "state"},
 		{"cyberfield_access_leases", "Access Lease count by lifecycle state.", `SELECT state,count(*) FROM access_leases GROUP BY state`, "state"},

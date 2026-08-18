@@ -99,3 +99,9 @@ var AccessProfileCleanups string
 //
 //go:embed 019_competition_pilot.sql
 var CompetitionPilot string
+
+// ObservationSources stores bounded correlation and health metadata for
+// external telemetry systems without ingesting their payloads.
+//
+//go:embed 020_observation_sources.sql
+var ObservationSources string
