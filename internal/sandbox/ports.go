@@ -34,6 +34,7 @@ type HealthObservation struct {
 }
 
 type SandboxProvider interface {
+	PrepareProvision(ProvisionRequest) (ProviderOperation, error)
 	Provision(context.Context, ProvisionRequest) (ProviderOperation, error)
 	ObserveOperation(context.Context, ProviderOperation) (ProviderOperation, error)
 	Health(context.Context, ProviderHandle) (HealthObservation, error)

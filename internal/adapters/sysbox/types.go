@@ -53,12 +53,14 @@ type applyResponse struct {
 }
 
 type runResponse struct {
-	ID       string `json:"id"`
-	Topology string `json:"topology"`
-	Status   string `json:"status"`
-	Error    string `json:"error,omitempty"`
-	PlanID   string `json:"plan_id,omitempty"`
-	AgentID  string `json:"agent_id,omitempty"`
+	ID        string `json:"id"`
+	Topology  string `json:"topology"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	PlanID    string `json:"plan_id,omitempty"`
+	AgentID   string `json:"agent_id,omitempty"`
+	Operation string `json:"operation,omitempty"`
+	Op        string `json:"op,omitempty"`
 }
 
 type runsResponse struct {

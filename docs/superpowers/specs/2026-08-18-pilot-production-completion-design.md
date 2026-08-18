@@ -150,11 +150,15 @@ The manifest contains bounded `service_checks` and `network_checks`.
 
 - Service checks execute an argv on the declared target node and require the
   declared exit code.
-- Network checks resolve the target node address through Sysbox
-  `GET /v1/topologies/{topology}/nodes/{node}` and execute from the source node.
+- Network checks declare a bounded HTTP port/path and resolve the target node
+  address through Sysbox `GET /v1/topologies/{topology}/nodes/{node}`. CyberField
+  generates a fixed absolute `/usr/bin/curl` argv; Bundle authors cannot supply
+  the network command, exit code, or arbitrary failure matcher.
 - `allow` succeeds only when the connection and application response succeed.
-- `deny` runs only after the target service passed locally and succeeds only
-  when the source connection fails for the expected policy reason.
+- `deny` runs only after the same HTTP endpoint succeeds against the target's
+  PrimaryIP from the target node. It accepts only the platform-defined curl
+  outcomes `connection_refused` or `timeout`; missing tools and other failures
+  fail closed.
 
 The generic `internal/scenarioverify` package owns parsing and execution. The
 Competition Runner consumes only this interface:

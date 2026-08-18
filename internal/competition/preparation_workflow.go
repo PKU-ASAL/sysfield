@@ -42,6 +42,7 @@ var (
 	ErrPreparationNotRunning   = errors.New("preparation is not running")
 	ErrPreparationItemNotFound = errors.New("preparation item not found")
 	ErrPreparationItemFailed   = errors.New("preparation item has failed; replacement required")
+	ErrReplacementAttemptDone  = errors.New("replacement attempt is already terminal")
 )
 
 // PreparationWorkflow advances one matrix item. It intentionally does not
@@ -125,11 +126,15 @@ func (w *PreparationWorkflow) ReplaceItem(ctx context.Context, preparationID, it
 	return w.replaceItem(ctx, "", preparationID, itemID)
 }
 
-func (w *PreparationWorkflow) ReplaceItemForCompetition(ctx context.Context, competitionID, preparationID, itemID string) error {
-	return w.replaceItem(ctx, competitionID, preparationID, itemID)
+func (w *PreparationWorkflow) ReplaceItemForCompetition(ctx context.Context, competitionID, preparationID, itemID string, targetAttempt int) error {
+	return w.replaceItemAttempt(ctx, competitionID, preparationID, itemID, targetAttempt)
 }
 
 func (w *PreparationWorkflow) replaceItem(ctx context.Context, competitionID, preparationID, itemID string) error {
+	return w.replaceItemAttempt(ctx, competitionID, preparationID, itemID, 0)
+}
+
+func (w *PreparationWorkflow) replaceItemAttempt(ctx context.Context, competitionID, preparationID, itemID string, targetAttempt int) error {
 	if w == nil || w.Store == nil || preparationID == "" || itemID == "" {
 		return ErrInvalidPreparation
 	}
@@ -150,6 +155,17 @@ func (w *PreparationWorkflow) replaceItem(ctx context.Context, competitionID, pr
 	item, ok := findPreparationItem(items, itemID)
 	if !ok {
 		return ErrPreparationItemNotFound
+	}
+	if targetAttempt > 0 {
+		if targetAttempt < 2 || item.Attempt > targetAttempt || (item.Attempt == targetAttempt && (item.Stage == StageFailed || item.Stage == StageReady)) {
+			return ErrReplacementAttemptDone
+		}
+		if item.Attempt == targetAttempt {
+			return nil
+		}
+		if item.Attempt != targetAttempt-1 {
+			return ErrVersionConflict
+		}
 	}
 	if item.Stage == StageReady || (item.Stage == StageProvisioning && item.Attempt > 1) {
 		return nil

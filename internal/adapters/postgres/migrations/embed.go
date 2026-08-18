@@ -111,3 +111,15 @@ var ObservationSources string
 //
 //go:embed 021_pilot_recovery.sql
 var PilotRecovery string
+
+// CompetitionRevisionSnapshot freezes the selected Revision when a Challenge
+// becomes a Competition member.
+//
+//go:embed 023_competition_revision_snapshot.sql
+var CompetitionRevisionSnapshot string
+
+// PilotRecoveryCorrections backfills cleanup ownership for attempts whose
+// Sandbox generation advanced during destroy before migration 021 ran.
+//
+//go:embed 022_pilot_recovery_corrections.sql
+var PilotRecoveryCorrections string

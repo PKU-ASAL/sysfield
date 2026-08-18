@@ -18,6 +18,7 @@ import (
 
 type Store struct {
 	pool          *pgxpool.Pool
+	lockPool      *pgxpool.Pool
 	networkConfig NetworkConfig
 }
 
@@ -32,7 +33,20 @@ func (s *Store) WithProviderMutationLock(ctx context.Context, sandboxID string, 
 	if s == nil || s.pool == nil || sandboxID == "" || fn == nil {
 		return fmt.Errorf("invalid provider mutation lock request")
 	}
-	tx, err := s.pool.Begin(ctx)
+	lockPool := s.lockPool
+	var temporary *pgxpool.Pool
+	if lockPool == nil {
+		config := s.pool.Config().Copy()
+		config.MinConns = 0
+		var err error
+		temporary, err = pgxpool.NewWithConfig(ctx, config)
+		if err != nil {
+			return fmt.Errorf("open provider mutation lock pool: %w", err)
+		}
+		defer temporary.Close()
+		lockPool = temporary
+	}
+	tx, err := lockPool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin provider mutation lock: %w", err)
 	}
@@ -75,25 +89,38 @@ func Open(ctx context.Context, dsn string, options ...Option) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
-	store := &Store{pool: pool, networkConfig: defaultNetworkConfig}
+	lockPool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("open postgres provider lock pool: %w", err)
+	}
+	store := &Store{pool: pool, lockPool: lockPool, networkConfig: defaultNetworkConfig}
 	for _, option := range options {
 		if err := option(store); err != nil {
+			lockPool.Close()
 			pool.Close()
 			return nil, fmt.Errorf("configure postgres store: %w", err)
 		}
 	}
 	if err := store.migrate(ctx); err != nil {
+		lockPool.Close()
 		pool.Close()
 		return nil, err
 	}
 	if err := store.RegisterLegacyNetworkLeases(ctx); err != nil {
+		lockPool.Close()
 		pool.Close()
 		return nil, fmt.Errorf("register legacy network leases: %w", err)
 	}
 	return store, nil
 }
 
-func (s *Store) Close() { s.pool.Close() }
+func (s *Store) Close() {
+	if s.lockPool != nil {
+		s.lockPool.Close()
+	}
+	s.pool.Close()
+}
 
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
@@ -137,7 +164,9 @@ func (s *Store) migrate(ctx context.Context) error {
 		{18, migrations.AccessProfileCleanups, "bc315c1b1e39e8c73b5182c23eb0b441a5d49e13375fa864943f522b57607bf1"},
 		{19, migrations.CompetitionPilot, "26bbc24c4c27c012ab183dbd2283ea128cbdc16b8a2b1b735e68b88b5b687eb5"},
 		{20, migrations.ObservationSources, "a3e6fc37976f07c05e840cd652284ed0bee4336632bb27bcb1e9158227adf0f7"},
-		{21, migrations.PilotRecovery, "9000402774856476cc36439c80898d701633b621b18f1e58da893f971cdf5df6"},
+		{21, migrations.PilotRecovery, "044c4ce605a9b3b5ef8154b690a4fe9b30d46ce82aee9ff797583d5c18597b8c"},
+		{22, migrations.PilotRecoveryCorrections, "8beea7b034a944ea06528c431c0d2f899a1927ec5eeac2985e3ca2dd7f109ee7"},
+		{23, migrations.CompetitionRevisionSnapshot, "84ddf6a4e03466884f0150a4ff78af7dde55d62b4b9a441e76aca4a3bc1947c4"},
 	} {
 		checksumBytes := sha256.Sum256([]byte(migration.sql))
 		checksum := hex.EncodeToString(checksumBytes[:])
@@ -154,7 +183,7 @@ func (s *Store) migrate(ctx context.Context) error {
 				if _, err := tx.Exec(ctx, `UPDATE schema_migrations SET checksum=$1 WHERE version=$2 AND checksum IS NULL`, checksum, migration.version); err != nil {
 					return fmt.Errorf("backfill migration checksum %d: %w", migration.version, err)
 				}
-			} else if *storedChecksum != checksum {
+			} else if *storedChecksum != checksum && !(migration.version == 21 && *storedChecksum == "9000402774856476cc36439c80898d701633b621b18f1e58da893f971cdf5df6") {
 				return fmt.Errorf("migration %d checksum mismatch", migration.version)
 			}
 			continue

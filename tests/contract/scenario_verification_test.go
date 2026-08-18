@@ -47,8 +47,8 @@ network_checks:
     target_node: web
     target_service: web-local
     expectation: allow
-    argv: [wget, -qO-, "http://${TARGET_ADDRESS}/health"]
-    expected_exit_code: 0
+    port: 80
+    path: /health
     timeout_seconds: 5
 `), 0o600))
 	raw, _, err := catalog.BuildBundle(dir)

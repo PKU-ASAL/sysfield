@@ -60,14 +60,6 @@ func (p *Provisioner) handle(ctx context.Context, job ProvisionJob) error {
 	case SandboxInitializing, SandboxVerifying, SandboxReady, SandboxQuarantined:
 		return nil
 	case SandboxPending:
-		expected := box.Version()
-		if err := box.MarkProvisioning(); err != nil {
-			return err
-		}
-		if err := p.persistOrConverge(ctx, box, expected); err != nil {
-			return err
-		}
-		return &RetryAfterError{After: p.retryAfter, Cause: errors.New("sandbox entered provisioning")}
 	case SandboxProvisioning:
 	default:
 		return ErrDiscard
@@ -95,13 +87,29 @@ func (p *Provisioner) handle(ctx context.Context, job ProvisionJob) error {
 		if err != nil {
 			return p.quarantine(ctx, box.ID(), err.Error())
 		}
-		returned, providerErr := p.provider.Provision(ctx, ProvisionRequest{SandboxID: box.ID(), Revision: revision, Generation: box.Generation()})
+		request := ProvisionRequest{SandboxID: box.ID(), Revision: revision, Generation: box.Generation()}
+		identity, identityErr := p.provider.PrepareProvision(request)
+		if identityErr != nil {
+			return p.classifyProviderError(ctx, box.ID(), identityErr, "prepare provider identity failed")
+		}
+		expected := box.Version()
+		if box.State() == SandboxPending {
+			if err := box.BeginProvision(identity); err != nil {
+				return err
+			}
+		} else if err := box.MarkProviderRun(identity); err != nil {
+			return err
+		}
+		if err := p.persistOrConverge(ctx, box, expected); err != nil {
+			return err
+		}
+		returned, providerErr := p.provider.Provision(ctx, request)
 		if returned.ExternalID != "" {
 			if err := p.persistOperation(ctx, box, returned); err != nil {
 				return err
 			}
 		}
-		if errors.Is(providerErr, ErrAmbiguousOperation) && !usableProviderOperation(returned) {
+		if errors.Is(providerErr, ErrAmbiguousOperation) && !usableProviderOperation(returned) && !usableProviderOperation(identity) {
 			return p.quarantine(ctx, box.ID(), "ambiguous result did not include a stable provider operation with usable handle")
 		}
 		return p.classifyProviderError(ctx, box.ID(), providerErr, "provision failed")

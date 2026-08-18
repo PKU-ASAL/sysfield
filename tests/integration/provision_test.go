@@ -176,6 +176,11 @@ type integrationProvider struct {
 	observes   int
 }
 
+func (*integrationProvider) PrepareProvision(sandbox.ProvisionRequest) (sandbox.ProviderOperation, error) {
+	h, _ := sandbox.NewProviderHandle(json.RawMessage(`{"topology":"box-a"}`))
+	return sandbox.ProviderOperation{ExternalID: "operation-a", InstanceKey: "box-a", Status: sandbox.OperationPending, Handle: h}, nil
+}
+
 func (p *integrationProvider) Provision(context.Context, sandbox.ProvisionRequest) (sandbox.ProviderOperation, error) {
 	p.mu.Lock()
 	p.provisions++

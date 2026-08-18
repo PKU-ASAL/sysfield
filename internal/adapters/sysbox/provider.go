@@ -48,19 +48,19 @@ func NewAuthenticatedProvider(baseURL string, httpClient *http.Client, agentID, 
 }
 
 func (p *Provider) Provision(ctx context.Context, req sandbox.ProvisionRequest) (sandbox.ProviderOperation, error) {
-	topology := fmt.Sprintf("cf-%s-g%d", req.SandboxID, req.Generation)
-	if req.Generation < 1 || !safeSegment.MatchString(topology) || req.Revision.Provider != "sysbox" || len(req.Revision.Digest) != 64 {
-		return sandbox.ProviderOperation{}, fmt.Errorf("%w: invalid provision request or unsafe topology name %q", ErrPermanent, topology)
+	op, err := p.PrepareProvision(req)
+	if err != nil {
+		return sandbox.ProviderOperation{}, err
 	}
-	revision := req.Revision.Digest[:12]
-	handleValue := providerHandle{Topology: topology, Phase: "create", Digest: req.Revision.Digest, Revision: revision, AgentID: p.agentID}
-	handle, handleErr := newHandle(handleValue)
-	if handleErr != nil {
-		return sandbox.ProviderOperation{}, handleErr
+	h, err := decodeHandle(op.Handle)
+	if err != nil {
+		return sandbox.ProviderOperation{}, fmt.Errorf("%w: invalid prepared provision identity", ErrPermanent)
 	}
-	op := sandbox.ProviderOperation{ExternalID: "provision:" + topology, InstanceKey: topology, Status: sandbox.OperationPending, Handle: handle}
+	topology := h.Topology
+	revision := h.Revision
+
 	var created createTopologyResponse
-	err := p.client.request(ctx, http.MethodPost, "/v1/topologies", createTopologyRequest{Name: topology, HCL: string(req.Revision.Content())}, &created, true)
+	err = p.client.request(ctx, http.MethodPost, "/v1/topologies", createTopologyRequest{Name: topology, HCL: string(req.Revision.Content())}, &created, true)
 	if err != nil {
 		if errors.Is(err, errAmbiguous) {
 			return op, fmt.Errorf("%w: create topology %q: %v", sandbox.ErrAmbiguousOperation, topology, err)
@@ -80,8 +80,23 @@ func (p *Provider) Provision(ctx context.Context, req sandbox.ProvisionRequest) 
 	if err == nil && created.Name != topology {
 		return op, fmt.Errorf("%w: create response topology mismatch", sandbox.ErrAmbiguousOperation)
 	}
-	handle, _ = newHandle(providerHandle{Topology: topology, Phase: "plan", Digest: req.Revision.Digest, Revision: revision, AgentID: p.agentID})
+	handle, _ := newHandle(providerHandle{Topology: topology, Phase: "plan", Digest: req.Revision.Digest, Revision: revision, AgentID: p.agentID})
 	op.Handle = handle
+	return op, nil
+}
+
+func (p *Provider) PrepareProvision(req sandbox.ProvisionRequest) (sandbox.ProviderOperation, error) {
+	topology := fmt.Sprintf("cf-%s-g%d", req.SandboxID, req.Generation)
+	if req.Generation < 1 || !safeSegment.MatchString(topology) || req.Revision.Provider != "sysbox" || len(req.Revision.Digest) != 64 {
+		return sandbox.ProviderOperation{}, fmt.Errorf("%w: invalid provision request or unsafe topology name %q", ErrPermanent, topology)
+	}
+	revision := req.Revision.Digest[:12]
+	handleValue := providerHandle{Topology: topology, Phase: "create", Digest: req.Revision.Digest, Revision: revision, AgentID: p.agentID}
+	handle, handleErr := newHandle(handleValue)
+	if handleErr != nil {
+		return sandbox.ProviderOperation{}, handleErr
+	}
+	op := sandbox.ProviderOperation{ExternalID: "provision:" + topology, InstanceKey: topology, Status: sandbox.OperationPending, Handle: handle}
 	return op, nil
 }
 
@@ -101,6 +116,11 @@ func (p *Provider) Destroy(ctx context.Context, req sandbox.DestroyRequest) (san
 		RunID string `json:"run_id"`
 	}
 	if err := p.client.request(ctx, http.MethodPost, "/v1/topologies/"+h.Topology+"/destroy", nil, &response, true); err != nil {
+		if errors.Is(err, errAmbiguous) {
+			ambiguousHandle, _ := newHandle(providerHandle{Topology: h.Topology, Phase: "destroy_ambiguous", AgentID: p.agentID})
+			op := sandbox.ProviderOperation{ExternalID: "destroy:" + h.Topology, InstanceKey: h.Topology, Status: sandbox.OperationPending, Handle: ambiguousHandle}
+			return op, fmt.Errorf("%w: destroy topology %q outcome unknown: %v", sandbox.ErrAmbiguousOperation, h.Topology, err)
+		}
 		return sandbox.ProviderOperation{}, fmt.Errorf("destroy topology %q: %w", h.Topology, err)
 	}
 	if response.RunID == "" || !safeSegment.MatchString(response.RunID) {
@@ -160,6 +180,10 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation sandbox.Provi
 			return mapped, err
 		}
 		return mapped, nil
+	case "destroy_ambiguous":
+		return p.reconcileAmbiguousDestroy(ctx, operation, h, false)
+	case "destroy_ambiguous_confirmed_absent":
+		return p.reconcileAmbiguousDestroy(ctx, operation, h, true)
 	case "create":
 		return p.resolveCreate(ctx, operation, h)
 	case "plan":
@@ -260,6 +284,33 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation sandbox.Provi
 		return operation, fmt.Errorf("%w: run agent identity mismatch", ErrProtocol)
 	}
 	return mapRun(operation, run)
+}
+
+func (p *Provider) reconcileAmbiguousDestroy(ctx context.Context, operation sandbox.ProviderOperation, h providerHandle, retryConfirmed bool) (sandbox.ProviderOperation, error) {
+	var response runsResponse
+	if err := p.client.request(ctx, http.MethodGet, "/v1/runs?topology="+h.Topology, nil, &response, false); err != nil {
+		return operation, err
+	}
+	matches := make([]runResponse, 0, 1)
+	for _, run := range response.Runs {
+		if run.Topology == h.Topology && (run.Op == "destroy" || run.Operation == "destroy") && (h.AgentID == "" || run.AgentID == h.AgentID) {
+			matches = append(matches, run)
+		}
+	}
+	if len(matches) == 0 {
+		if retryConfirmed {
+			return p.Destroy(ctx, sandbox.DestroyRequest{SandboxID: h.Topology, ProviderHandle: operation.Handle, Generation: 1})
+		}
+		h.Phase = "destroy_ambiguous_confirmed_absent"
+		operation.Handle, _ = newHandle(h)
+		return operation, fmt.Errorf("%w: destroy run not visible after ambiguous request", sandbox.ErrProviderTransient)
+	}
+	if len(matches) != 1 || matches[0].ID == "" || !safeSegment.MatchString(matches[0].ID) {
+		return operation, fmt.Errorf("%w: destroy lookup found %d matching runs", sandbox.ErrAmbiguousOperation, len(matches))
+	}
+	h.RunID, h.Phase = matches[0].ID, "destroy"
+	operation.Handle, _ = newHandle(h)
+	return mapRun(operation, matches[0])
 }
 
 func (p *Provider) resolveCreate(ctx context.Context, operation sandbox.ProviderOperation, h providerHandle) (sandbox.ProviderOperation, error) {

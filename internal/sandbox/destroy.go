@@ -58,7 +58,7 @@ func (d *Destroyer) handle(ctx context.Context, job DestroyJob) error {
 		}
 	}
 	if !box.ProviderCleanupRequired() {
-		return d.complete(ctx, box, job)
+		return fmt.Errorf("sandbox %q has no durable provider identity; refusing unproven cleanup", box.ID())
 	}
 	if d.provider == nil {
 		return errors.New("sandbox destroy provider unavailable")
@@ -78,7 +78,7 @@ func (d *Destroyer) handle(ctx context.Context, job DestroyJob) error {
 	}
 	if op.Status == OperationPending || op.Status == OperationRunning {
 		observed, observeErr := d.providerObserve(ctx, op)
-		if observed.ExternalID != "" && (observed.Status != op.Status || observed.Error != op.Error) {
+		if observed.ExternalID != "" && !sameOperation(op, observed) {
 			if e := d.persistOperation(ctx, box, observed); e != nil {
 				return e
 			}

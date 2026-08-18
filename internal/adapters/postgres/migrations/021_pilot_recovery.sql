@@ -36,6 +36,6 @@ SELECT
     CASE WHEN s.state = 'destroyed' AND nl.state = 'cooling' THEN now() ELSE NULL END
 FROM preparation_attempts pa
 JOIN preparation_items pi ON pi.id = pa.preparation_item_id
-JOIN sandboxes s ON s.id = pa.sandbox_id AND s.generation = pa.sandbox_generation
+JOIN sandboxes s ON s.id = pa.sandbox_id
 LEFT JOIN network_leases nl ON nl.sandbox_id = pa.sandbox_id AND nl.generation = pa.sandbox_generation
 ON CONFLICT (attempt_id) DO NOTHING;

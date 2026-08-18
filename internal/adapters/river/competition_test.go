@@ -74,6 +74,10 @@ func (s *workflowWorkerStore) AllocatePreparationReplacement(_ context.Context, 
 
 type workflowWorkerRunner struct{ calls int }
 
+func (r *workflowWorkerRunner) Retire(context.Context, competition.PreparationItem) error {
+	return nil
+}
+
 func (r *workflowWorkerRunner) Provision(_ context.Context, item competition.PreparationItem) (string, int64, error) {
 	r.calls++
 	return item.SandboxID, item.SandboxGeneration, nil
@@ -120,4 +124,27 @@ func TestPreparationWorkflowWorkerAcknowledgesDurableFailure(t *testing.T) {
 	job := &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
 	require.NoError(t, worker.Work(context.Background(), job))
 	require.Equal(t, 0, runner.calls)
+}
+
+func TestPreparationReplacementWorkerDoesNotAllocatePastMessageAttemptAfterTerminalFailure(t *testing.T) {
+	now := time.Now().UTC()
+	p, err := competition.NewPreparation("p", "c", 1, 1, "preflight", now)
+	require.NoError(t, err)
+	require.NoError(t, p.Start(now.Add(time.Second)))
+	item := competition.PreparationItem{
+		ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch",
+		SandboxID: "sandbox-attempt-2", SandboxGeneration: 1,
+		Stage: competition.StageFailed, FailureClass: "service", FailureMessage: "unhealthy",
+		Attempt: 2, Version: 3, CreatedAt: now, UpdatedAt: now,
+	}
+	store := &workflowWorkerStore{p: p, items: map[string]competition.PreparationItem{"i": item}}
+	workflow := &competition.PreparationWorkflow{Store: store, Runner: &workflowWorkerRunner{}}
+	worker := NewPreparationReplacementWorker(workflow)
+	job := &river.Job[ReplaceCompetitionArgs]{Args: ReplaceCompetitionArgs{
+		CompetitionID: "c", PreparationID: "p", ItemID: "i", Attempt: 2,
+	}}
+
+	require.NoError(t, worker.Work(context.Background(), job))
+	require.Equal(t, 2, store.items["i"].Attempt)
+	require.Equal(t, competition.StageFailed, store.items["i"].Stage)
 }

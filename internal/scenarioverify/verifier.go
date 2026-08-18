@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"strings"
+	"net/url"
+	"strconv"
 
 	"github.com/pku-asal/cyberfield/internal/initialization"
 )
+
+const httpProbeExecutionGraceSeconds = 2
 
 type NodeAddressResolver interface {
 	ResolveNodeAddress(context.Context, string, string) (string, error)
@@ -56,21 +59,23 @@ func (v *Verifier) VerifyNetwork(ctx context.Context, topology string, manifest 
 		if err != nil || parsed.IsUnspecified() || parsed.IsLoopback() || parsed.IsMulticast() {
 			return fmt.Errorf("%w: %s", ErrNodeAddressUnavailable, check.Name)
 		}
-		argv := replaceTargetAddress(check.Argv, parsed.String())
+		argv := httpProbeArgv(parsed.String(), check.Port, check.Path, check.TimeoutSeconds)
+		executionTimeout := check.TimeoutSeconds + httpProbeExecutionGraceSeconds
 		if check.Expectation == ExpectationDeny {
-			if err := v.execute(ctx, topology, check.TargetNode, argv, 0, check.TimeoutSeconds); err != nil {
+			if err := v.execute(ctx, topology, check.TargetNode, argv, 0, executionTimeout); err != nil {
 				return fmt.Errorf("%w: %s: %v", ErrTargetServiceUnhealthy, check.Name, err)
 			}
 		}
-		result, err := v.run(ctx, topology, check.SourceNode, argv, check.TimeoutSeconds)
+		result, err := v.run(ctx, topology, check.SourceNode, argv, executionTimeout)
 		if err != nil {
 			return fmt.Errorf("%w: %s: %w", ErrNetworkCheckFailed, check.Name, err)
 		}
-		if result.ExitCode != check.ExpectedExitCode {
-			return fmt.Errorf("%w: %s: declared exit code did not match", ErrNetworkCheckFailed, check.Name)
+		expectedExitCode := 0
+		if check.Expectation == ExpectationDeny {
+			expectedExitCode = denyExitCode(check.DenyReason)
 		}
-		if !matchesFailure(result, check.FailureMatcher) {
-			return fmt.Errorf("%w: %s: declared failure evidence did not match", ErrNetworkCheckFailed, check.Name)
+		if result.ExitCode != expectedExitCode {
+			return fmt.Errorf("%w: %s: declared exit code did not match", ErrNetworkCheckFailed, check.Name)
 		}
 	}
 	return nil
@@ -101,20 +106,18 @@ func (v *Verifier) run(ctx context.Context, topology, node string, argv []string
 	return result, nil
 }
 
-func matchesFailure(result initialization.GuestExecutionResult, matcher *FailureMatcher) bool {
-	if matcher == nil {
-		return true
+func denyExitCode(reason string) int {
+	if reason == DenyReasonTimeout {
+		return 28
 	}
-	if matcher.Stream == "stdout" {
-		return strings.Contains(string(result.Stdout), matcher.Contains)
-	}
-	return strings.Contains(string(result.Stderr), matcher.Contains)
+	return 7
 }
 
-func replaceTargetAddress(argv []string, address string) []string {
-	out := make([]string, len(argv))
-	for i, argument := range argv {
-		out[i] = strings.ReplaceAll(argument, TargetAddressPlaceholder, address)
+func httpProbeArgv(address string, port int, path string, timeoutSeconds int) []string {
+	host := netip.MustParseAddr(address).String()
+	if netip.MustParseAddr(address).Is6() {
+		host = "[" + host + "]"
 	}
-	return out
+	target := url.URL{Scheme: "http", Host: host + ":" + strconv.Itoa(port), Path: path}
+	return []string{"/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", strconv.Itoa(timeoutSeconds), target.String()}
 }

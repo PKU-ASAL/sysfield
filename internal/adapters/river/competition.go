@@ -100,7 +100,10 @@ func (w *PreparationReplacementWorker) Work(ctx context.Context, job *river.Job[
 	if w == nil || w.workflow == nil {
 		return errors.New("preparation workflow is required")
 	}
-	if err := w.workflow.ReplaceItemForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID); err != nil {
+	if err := w.workflow.ReplaceItemForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID, job.Args.Attempt); err != nil {
+		if errors.Is(err, competition.ErrReplacementAttemptDone) {
+			return nil
+		}
 		return err
 	}
 	return w.workflow.RunItemForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID)

@@ -3,6 +3,7 @@ package scenarioverify
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -17,16 +18,17 @@ var (
 )
 
 const (
-	ManifestVersion          = 1
-	ExpectationAllow         = "allow"
-	ExpectationDeny          = "deny"
-	TargetAddressPlaceholder = "${TARGET_ADDRESS}"
-	maxChecks                = 128
-	maxArgv                  = 32
-	maxArgumentBytes         = 1024
-	maxArgvBytes             = 8192
-	maxTimeoutSeconds        = 120
-	maxMatcherBytes          = 256
+	ManifestVersion   = 1
+	ExpectationAllow  = "allow"
+	ExpectationDeny   = "deny"
+	DenyReasonRefused = "connection_refused"
+	DenyReasonTimeout = "timeout"
+	maxChecks         = 128
+	maxArgv           = 32
+	maxArgumentBytes  = 1024
+	maxArgvBytes      = 8192
+	maxTimeoutSeconds = 120
+	maxHTTPPathBytes  = 256
 )
 
 var identityPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -46,20 +48,15 @@ type ServiceCheck struct {
 }
 
 type NetworkCheck struct {
-	Name             string          `yaml:"name"`
-	SourceNode       string          `yaml:"source_node"`
-	TargetNode       string          `yaml:"target_node"`
-	TargetService    string          `yaml:"target_service"`
-	Expectation      string          `yaml:"expectation"`
-	Argv             []string        `yaml:"argv"`
-	ExpectedExitCode int             `yaml:"expected_exit_code"`
-	TimeoutSeconds   int             `yaml:"timeout_seconds"`
-	FailureMatcher   *FailureMatcher `yaml:"failure_matcher,omitempty"`
-}
-
-type FailureMatcher struct {
-	Stream   string `yaml:"stream"`
-	Contains string `yaml:"contains"`
+	Name           string `yaml:"name"`
+	SourceNode     string `yaml:"source_node"`
+	TargetNode     string `yaml:"target_node"`
+	TargetService  string `yaml:"target_service"`
+	Expectation    string `yaml:"expectation"`
+	Port           int    `yaml:"port"`
+	Path           string `yaml:"path"`
+	TimeoutSeconds int    `yaml:"timeout_seconds"`
+	DenyReason     string `yaml:"deny_reason,omitempty"`
 }
 
 func (m Manifest) Validate() error {
@@ -79,19 +76,13 @@ func (m Manifest) Validate() error {
 		services[check.Name] = check
 	}
 	for _, check := range m.NetworkChecks {
-		if !validIdentity(check.Name) || !validIdentity(check.SourceNode) || !validIdentity(check.TargetNode) || !validIdentity(check.TargetService) || !validCommand(check.Argv, check.ExpectedExitCode, check.TimeoutSeconds) {
+		if !validIdentity(check.Name) || !validIdentity(check.SourceNode) || !validIdentity(check.TargetNode) || !validIdentity(check.TargetService) || !validHTTPProbe(check.Port, check.Path, check.TimeoutSeconds) {
 			return ErrInvalidManifest
 		}
 		if check.Expectation != ExpectationAllow && check.Expectation != ExpectationDeny {
 			return ErrInvalidManifest
 		}
-		if (check.Expectation == ExpectationAllow && check.ExpectedExitCode != 0) || (check.Expectation == ExpectationDeny && check.ExpectedExitCode == 0) {
-			return ErrInvalidManifest
-		}
-		if check.Expectation == ExpectationAllow && check.FailureMatcher != nil {
-			return ErrInvalidManifest
-		}
-		if check.Expectation == ExpectationDeny && !validFailureMatcher(check.FailureMatcher) {
+		if (check.Expectation == ExpectationAllow && check.DenyReason != "") || (check.Expectation == ExpectationDeny && check.DenyReason != DenyReasonRefused && check.DenyReason != DenyReasonTimeout) {
 			return ErrInvalidManifest
 		}
 		if _, exists := names[check.Name]; exists {
@@ -99,18 +90,11 @@ func (m Manifest) Validate() error {
 		}
 		names[check.Name] = struct{}{}
 		service, exists := services[check.TargetService]
-		if !exists || service.Node != check.TargetNode || !argvContains(check.Argv, TargetAddressPlaceholder) {
+		if !exists || service.Node != check.TargetNode {
 			return ErrInvalidManifest
 		}
 	}
 	return nil
-}
-
-func validFailureMatcher(matcher *FailureMatcher) bool {
-	if matcher == nil || (matcher.Stream != "stdout" && matcher.Stream != "stderr") {
-		return false
-	}
-	return matcher.Contains != "" && len(matcher.Contains) <= maxMatcherBytes && strings.IndexByte(matcher.Contains, 0) < 0
 }
 
 func (m Manifest) ValidateNodes(nodes []string) error {
@@ -156,11 +140,10 @@ func validCommand(argv []string, exitCode, timeout int) bool {
 	return total <= maxArgvBytes
 }
 
-func argvContains(argv []string, value string) bool {
-	for _, argument := range argv {
-		if strings.Contains(argument, value) {
-			return true
-		}
+func validHTTPProbe(port int, path string, timeout int) bool {
+	if port < 1 || port > 65535 || timeout < 1 || timeout > maxTimeoutSeconds || path == "" || len(path) > maxHTTPPathBytes || strings.IndexByte(path, 0) >= 0 {
+		return false
 	}
-	return false
+	parsed, err := url.ParseRequestURI(path)
+	return err == nil && parsed.IsAbs() == false && parsed.Host == "" && strings.HasPrefix(path, "/")
 }

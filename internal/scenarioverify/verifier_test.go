@@ -3,7 +3,6 @@ package scenarioverify
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/pku-asal/cyberfield/internal/initialization"
@@ -100,7 +99,7 @@ func TestVerifyNetworkResolvesAddressAndExecutesAllowProbe(t *testing.T) {
 service_checks:
 - {name: web-local, node: web, argv: [true], expected_exit_code: 0, timeout_seconds: 3}
 network_checks:
-- {name: client-to-web, source_node: client, target_node: web, target_service: web-local, expectation: allow, argv: [wget, -qO-, "http://${TARGET_ADDRESS}:8080/health"], expected_exit_code: 0, timeout_seconds: 4}
+- {name: client-to-web, source_node: client, target_node: web, target_service: web-local, expectation: allow, port: 8080, path: /health, timeout_seconds: 4}
 `))
 	require.NoError(t, err)
 	guest := &guestFake{results: []initialization.GuestExecutionResult{completed(0)}}
@@ -111,7 +110,8 @@ network_checks:
 	err = verifier.VerifyNetwork(context.Background(), "sandbox-1", manifest)
 	require.NoError(t, err)
 	require.Equal(t, []string{"sandbox-1/web"}, resolver.calls)
-	require.Equal(t, []string{"wget", "-qO-", "http://10.42.0.9:8080/health"}, guest.calls[0].request.Argv)
+	require.Equal(t, []string{"/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "4", "http://10.42.0.9:8080/health"}, guest.calls[0].request.Argv)
+	require.Equal(t, 6, guest.calls[0].request.TimeoutSeconds)
 	require.Equal(t, "client", guest.calls[0].node)
 }
 
@@ -120,10 +120,10 @@ func TestVerifyNetworkChecksDenyTargetLocallyBeforePolicyProbe(t *testing.T) {
 service_checks:
 - {name: db-local, node: db, argv: [nc, -zvw2, 127.0.0.1, "5432"], expected_exit_code: 0, timeout_seconds: 3}
 network_checks:
-- {name: client-denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, argv: [nc, -zvw2, "${TARGET_ADDRESS}", "5432"], expected_exit_code: 1, timeout_seconds: 4, failure_matcher: {stream: stderr, contains: policy-denied}}
+- {name: client-denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, port: 5432, path: /health, timeout_seconds: 4, deny_reason: connection_refused}
 `))
 	require.NoError(t, err)
-	guest := &guestFake{results: []initialization.GuestExecutionResult{completed(0), completedWithStderr(1, "policy-denied")}}
+	guest := &guestFake{results: []initialization.GuestExecutionResult{completed(0), completed(7)}}
 	verifier, err := New(guest, &addressResolverFake{addresses: map[string]string{"db": "10.42.0.10"}})
 	require.NoError(t, err)
 
@@ -131,7 +131,7 @@ network_checks:
 	require.NoError(t, err)
 	require.Len(t, guest.calls, 2)
 	require.Equal(t, "db", guest.calls[0].node)
-	require.Equal(t, []string{"nc", "-zvw2", "10.42.0.10", "5432"}, guest.calls[0].request.Argv)
+	require.Equal(t, []string{"/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "4", "http://10.42.0.10:5432/health"}, guest.calls[0].request.Argv)
 	require.Equal(t, "client", guest.calls[1].node)
 
 	guest = &guestFake{results: []initialization.GuestExecutionResult{completed(1)}}
@@ -152,25 +152,21 @@ network_checks:
 	require.Len(t, guest.calls, 2)
 }
 
-func TestVerifyNetworkDenyRejectsFalsePolicyEvidence(t *testing.T) {
-	tests := map[string]struct {
-		expected int
-		result   initialization.GuestExecutionResult
-	}{
-		"source tool missing":  {expected: 127, result: completedWithStderr(127, "nc: not found")},
-		"wrong failure reason": {expected: 1, result: completedWithStderr(1, "connection refused")},
-	}
-	for name, test := range tests {
+func TestVerifyNetworkDenyRejectsSourceToolFailureAndWrongFailureClass(t *testing.T) {
+	for name, result := range map[string]initialization.GuestExecutionResult{
+		"source curl missing":    {Status: initialization.GuestExecutionCompleted, ExitCode: 127, Stderr: []byte("curl: not found")},
+		"timeout is not refused": completed(28),
+	} {
 		t.Run(name, func(t *testing.T) {
-			raw := fmt.Sprintf(`version: 1
+			raw := `version: 1
 service_checks:
 - {name: db-local, node: db, argv: [true], expected_exit_code: 0, timeout_seconds: 3}
 network_checks:
-- {name: client-denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, argv: [nc, "${TARGET_ADDRESS}", "5432"], expected_exit_code: %d, timeout_seconds: 4, failure_matcher: {stream: stderr, contains: policy-denied}}
-`, test.expected)
+- {name: client-denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, port: 5432, path: /health, timeout_seconds: 4, deny_reason: connection_refused}
+`
 			manifest, err := ParseManifest([]byte(raw))
 			require.NoError(t, err)
-			guest := &guestFake{results: []initialization.GuestExecutionResult{completed(0), test.result}}
+			guest := &guestFake{results: []initialization.GuestExecutionResult{completed(0), result}}
 			verifier, err := New(guest, &addressResolverFake{addresses: map[string]string{"db": "10.42.0.10"}})
 			require.NoError(t, err)
 
@@ -185,7 +181,7 @@ func TestVerifyNetworkDenyRejectsTargetBoundOnlyToLoopback(t *testing.T) {
 service_checks:
 - {name: db-local, node: db, argv: [true], expected_exit_code: 0, timeout_seconds: 3}
 network_checks:
-- {name: client-denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, argv: [nc, "${TARGET_ADDRESS}", "5432"], expected_exit_code: 1, timeout_seconds: 4, failure_matcher: {stream: stderr, contains: policy-denied}}
+- {name: client-denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, port: 5432, path: /health, timeout_seconds: 4, deny_reason: connection_refused}
 `))
 	require.NoError(t, err)
 	guest := &guestFake{results: []initialization.GuestExecutionResult{completedWithStderr(1, "connection refused")}}
@@ -196,7 +192,7 @@ network_checks:
 	require.ErrorIs(t, err, ErrTargetServiceUnhealthy)
 	require.Len(t, guest.calls, 1)
 	require.Equal(t, "db", guest.calls[0].node)
-	require.Equal(t, []string{"nc", "10.42.0.10", "5432"}, guest.calls[0].request.Argv)
+	require.Equal(t, []string{"/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "4", "http://10.42.0.10:5432/health"}, guest.calls[0].request.Argv)
 }
 
 func TestVerifyNetworkRejectsWrongPolicyOutcomeAndResolverFailure(t *testing.T) {
@@ -204,7 +200,7 @@ func TestVerifyNetworkRejectsWrongPolicyOutcomeAndResolverFailure(t *testing.T) 
 service_checks:
 - {name: web-local, node: web, argv: [true], expected_exit_code: 0, timeout_seconds: 3}
 network_checks:
-- {name: client-to-web, source_node: client, target_node: web, target_service: web-local, expectation: allow, argv: [nc, "${TARGET_ADDRESS}"], expected_exit_code: 0, timeout_seconds: 4}
+- {name: client-to-web, source_node: client, target_node: web, target_service: web-local, expectation: allow, port: 80, path: /health, timeout_seconds: 4}
 `))
 	require.NoError(t, err)
 	verifier, err := New(&guestFake{results: []initialization.GuestExecutionResult{completed(1)}}, &addressResolverFake{addresses: map[string]string{"web": "10.42.0.9"}})
@@ -218,4 +214,18 @@ network_checks:
 	verifier, err = New(&guestFake{}, &addressResolverFake{addresses: map[string]string{"web": "127.0.0.1"}})
 	require.NoError(t, err)
 	require.ErrorIs(t, verifier.VerifyNetwork(context.Background(), "sandbox", manifest), ErrNodeAddressUnavailable)
+}
+
+func TestVerifyNetworkAcceptsDeclaredTimeoutOnlyForCurlTimeout(t *testing.T) {
+	manifest, err := ParseManifest([]byte(`version: 1
+service_checks:
+- {name: web-local, node: web, argv: [true], expected_exit_code: 0, timeout_seconds: 3}
+network_checks:
+- {name: client-denied, source_node: client, target_node: web, target_service: web-local, expectation: deny, port: 80, path: /health, timeout_seconds: 4, deny_reason: timeout}
+`))
+	require.NoError(t, err)
+	guest := &guestFake{results: []initialization.GuestExecutionResult{completed(0), completed(28)}}
+	verifier, err := New(guest, &addressResolverFake{addresses: map[string]string{"web": "10.42.0.9"}})
+	require.NoError(t, err)
+	require.NoError(t, verifier.VerifyNetwork(context.Background(), "sandbox", manifest))
 }

@@ -19,10 +19,7 @@ func TestProvisionerPersistsEachProviderPhaseBeforeRetry(t *testing.T) {
 	handler := NewProvisioner(store, store, store, provider)
 	job := ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()}
 
-	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry) // pending -> provisioning
-	require.Equal(t, 0, provider.calls)
-
-	err := handler.Handle(context.Background(), job) // provision mutation -> operation persisted
+	err := handler.Handle(context.Background(), job) // identity persisted -> provision mutation
 	require.ErrorIs(t, err, ErrRetry)
 	require.Equal(t, 1, provider.provisionCalls)
 	persisted, _ := store.GetSandbox(context.Background(), box.ID())
@@ -35,12 +32,26 @@ func TestProvisionerPersistsEachProviderPhaseBeforeRetry(t *testing.T) {
 	require.Equal(t, revision.ID, persisted.RevisionID())
 }
 
+func TestProvisionerPersistsDeterministicIdentityBeforeProviderMutation(t *testing.T) {
+	store, _, box := provisionFixture(t)
+	provider := &identityCheckingProvider{store: store}
+	handler := NewProvisioner(store, store, store, provider)
+
+	err := handler.Handle(context.Background(), ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()})
+
+	require.ErrorIs(t, err, ErrRetry)
+	require.True(t, provider.identityWasDurable, "provider mutation crossed the boundary before identity was durable")
+	persisted, getErr := store.GetSandbox(context.Background(), box.ID())
+	require.NoError(t, getErr)
+	require.Equal(t, "op-a", persisted.ProviderOperation().ExternalID)
+	require.Equal(t, "instance-a", persisted.ProviderInstanceKey())
+}
+
 func TestProvisionerPassesGenerationLeaseCIDRToProvider(t *testing.T) {
 	store, _, box := provisionFixture(t)
 	provider := &scriptedProvider{}
 	handler := NewProvisioner(store, store, store, provider)
 	job := ProvisionJob{SandboxID: box.ID(), Generation: 1}
-	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.Contains(t, string(provider.provisionRevision.Content()), "10.23.41.0/24")
 }
@@ -60,7 +71,6 @@ func TestProvisionerQuarantinesCoolingLeaseWithoutCallingProvider(t *testing.T) 
 	handler := NewProvisioner(store, store, store, provider)
 
 	job := ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()}
-	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.Error(t, handler.Handle(context.Background(), job))
 	require.Equal(t, 0, provider.provisionCalls)
 	quarantined, err := store.GetSandbox(context.Background(), box.ID())
@@ -73,7 +83,6 @@ func TestProvisionerHealthHandsOffToDurableInitialization(t *testing.T) {
 	provider := &scriptedProvider{observeSucceeded: true, healthy: true}
 	handler := NewProvisioner(store, store, store, provider)
 	job := ProvisionJob{SandboxID: box.ID(), Generation: 1}
-	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.NoError(t, handler.Handle(context.Background(), job))
@@ -92,7 +101,6 @@ func TestProvisionerPersistsAmbiguousOperationBeforeObserving(t *testing.T) {
 	handler := NewProvisioner(store, store, store, provider)
 	job := ProvisionJob{SandboxID: box.ID(), Generation: 1}
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
-	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	persisted, _ := store.GetSandbox(context.Background(), box.ID())
 	require.NotEmpty(t, persisted.ProviderOperation().ExternalID)
 	require.Equal(t, 0, provider.observeCalls)
@@ -108,7 +116,6 @@ func TestProvisionerRetriesCreateAfterProviderConfirmsAmbiguousOperationAbsent(t
 
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
-	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	persisted, err := store.GetSandbox(context.Background(), box.ID())
 	require.NoError(t, err)
 	require.Empty(t, persisted.ProviderOperation().ExternalID)
@@ -118,17 +125,16 @@ func TestProvisionerRetriesCreateAfterProviderConfirmsAmbiguousOperationAbsent(t
 	require.Equal(t, 2, provider.provisionCalls)
 }
 
-func TestProvisionerQuarantinesAmbiguousResultWithoutStableOperation(t *testing.T) {
+func TestProvisionerUsesPreparedIdentityWhenAmbiguousResultHasNoBody(t *testing.T) {
 	store, _, box := provisionFixture(t)
 	provider := &scriptedProvider{provisionErr: ErrAmbiguousOperation, returnNoOperation: true}
 	handler := NewProvisioner(store, store, store, provider)
 	job := ProvisionJob{SandboxID: box.ID(), Generation: 1}
-	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	err := handler.Handle(context.Background(), job)
-	require.ErrorIs(t, err, ErrDiscard)
+	require.ErrorIs(t, err, ErrRetry)
 	persisted, _ := store.GetSandbox(context.Background(), box.ID())
-	require.Equal(t, SandboxQuarantined, persisted.State())
-	require.Contains(t, persisted.QuarantineReason(), "stable provider operation")
+	require.Equal(t, SandboxProvisioning, persisted.State())
+	require.Equal(t, "op-a", persisted.ProviderOperation().ExternalID)
 }
 
 func TestProvisionerQuarantinesPermanentFailure(t *testing.T) {
@@ -136,7 +142,6 @@ func TestProvisionerQuarantinesPermanentFailure(t *testing.T) {
 	provider := &scriptedProvider{provisionErr: ErrProviderPermanent, returnNoOperation: true}
 	handler := NewProvisioner(store, store, store, provider)
 	job := ProvisionJob{SandboxID: box.ID(), Generation: 1}
-	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrDiscard)
 	persisted, _ := store.GetSandbox(context.Background(), box.ID())
 	require.Equal(t, SandboxQuarantined, persisted.State())
@@ -148,7 +153,6 @@ func TestProvisionerQuarantinesPermanentObservationFailure(t *testing.T) {
 	provider := &scriptedProvider{observeErr: ErrProviderPermanent}
 	handler := NewProvisioner(store, store, store, provider)
 	job := ProvisionJob{SandboxID: box.ID(), Generation: 1}
-	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrRetry)
 	require.ErrorIs(t, handler.Handle(context.Background(), job), ErrDiscard)
 	persisted, _ := store.GetSandbox(context.Background(), box.ID())
@@ -250,6 +254,11 @@ type scriptedProvider struct {
 	provisionRevision                                catalog.ScenarioRevision
 }
 
+func (p *scriptedProvider) PrepareProvision(ProvisionRequest) (ProviderOperation, error) {
+	h, _ := NewProviderHandle(json.RawMessage(`{"resource":"box-a"}`))
+	return ProviderOperation{ExternalID: "op-a", InstanceKey: "instance-a", Status: OperationPending, Handle: h}, nil
+}
+
 func (p *scriptedProvider) Provision(_ context.Context, request ProvisionRequest) (ProviderOperation, error) {
 	p.calls++
 	p.provisionCalls++
@@ -278,4 +287,16 @@ func (p *scriptedProvider) Health(context.Context, ProviderHandle) (HealthObserv
 		status = HealthHealthy
 	}
 	return HealthObservation{Status: status, ObservedAt: time.Now()}, nil
+}
+
+type identityCheckingProvider struct {
+	scriptedProvider
+	store              *workflowMemoryStore
+	identityWasDurable bool
+}
+
+func (p *identityCheckingProvider) Provision(ctx context.Context, request ProvisionRequest) (ProviderOperation, error) {
+	box, err := p.store.GetSandbox(ctx, request.SandboxID)
+	p.identityWasDurable = err == nil && box.ProviderOperation().ExternalID == "op-a" && box.ProviderInstanceKey() == "instance-a"
+	return p.scriptedProvider.Provision(ctx, request)
 }

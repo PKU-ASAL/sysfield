@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
@@ -192,6 +193,9 @@ func (s *Store) requestDestroy(ctx context.Context, id string, retry bool) (sand
 	if err != nil {
 		return sandbox.Sandbox{}, err
 	}
+	if !retry && box.State() == sandbox.SandboxPending && !box.ProviderCleanupRequired() {
+		return s.cancelPendingSandbox(ctx, box, time.Now().UTC(), s.networkConfig.Cooldown)
+	}
 	if retry {
 		if _, err = box.RetryDestroy(); err != nil {
 			return box, err
@@ -215,6 +219,55 @@ func (s *Store) requestDestroy(ctx context.Context, id string, retry bool) (sand
 	intent := sandbox.JobIntent{Key: fmt.Sprintf("destroy:%s:%d", box.ID(), box.Generation()), Type: "destroy_sandbox", Payload: jobPayload}
 	if err := s.UpdateSandboxWithEventAndJobIntent(ctx, box, box.Version()-1, sandbox.EventSandboxDestroyRequested, payload, intent); err != nil {
 		return sandbox.Sandbox{}, err
+	}
+	return box, nil
+}
+
+func (s *Store) cancelPendingSandbox(ctx context.Context, box sandbox.Sandbox, cancelledAt time.Time, cooldown time.Duration) (sandbox.Sandbox, error) {
+	originalGeneration := box.Generation()
+	expectedVersion := box.Version()
+	if _, err := box.CancelPending(); err != nil {
+		return sandbox.Sandbox{}, err
+	}
+	snapshot := box.Snapshot()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return sandbox.Sandbox{}, fmt.Errorf("begin cancel pending sandbox: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE sandboxes SET generation=$1,state=$2,version=$3,updated_at=$4
+		WHERE id=$5 AND version=$6 AND state='pending' AND provider_handle IS NULL AND provider_operation IS NULL AND provider_instance_key IS NULL`,
+		snapshot.Generation, snapshot.State, snapshot.Version, snapshot.UpdatedAt.UTC(), snapshot.ID, expectedVersion)
+	if err != nil {
+		return sandbox.Sandbox{}, fmt.Errorf("cancel pending sandbox: %w", mapError(err))
+	}
+	if tag.RowsAffected() != 1 {
+		return sandbox.Sandbox{}, sandbox.ErrConflict
+	}
+	tag, err = tx.Exec(ctx, `UPDATE network_leases SET state='cooling',released_at=$3::timestamptz,reusable_at=$3::timestamptz+$4::interval
+		WHERE sandbox_id=$1 AND generation=$2 AND state='active'`, box.ID(), originalGeneration, cancelledAt, cooldown.String())
+	if err != nil {
+		return sandbox.Sandbox{}, fmt.Errorf("release cancelled sandbox network: %w", mapError(err))
+	}
+	if tag.RowsAffected() != 1 {
+		return sandbox.Sandbox{}, fmt.Errorf("cancelled sandbox network lease is not active: %w", sandbox.ErrConflict)
+	}
+	_, err = tx.Exec(ctx, `UPDATE job_intents SET failed_at=$4,error='sandbox cancelled before provider provisioning',claimed_until=NULL,claim_token=NULL
+		WHERE dispatched_at IS NULL AND failed_at IS NULL AND job_key IN ($1,$2,$3)`,
+		fmt.Sprintf("provision:%s:%d", box.ID(), originalGeneration),
+		fmt.Sprintf("initialize:%s:%d", box.ID(), originalGeneration),
+		fmt.Sprintf("verify:%s:%d", box.ID(), originalGeneration),
+		cancelledAt)
+	if err != nil {
+		return sandbox.Sandbox{}, fmt.Errorf("close cancelled sandbox intents: %w", mapError(err))
+	}
+	payload, _ := json.Marshal(map[string]any{"generation": box.Generation(), "cancelled_before_provision": true})
+	if _, err := tx.Exec(ctx, `INSERT INTO domain_events (id,event_type,aggregate_id,aggregate_type,occurred_at,payload) VALUES($1,$2,$3,$4,$5,$6)`,
+		randomID(), sandbox.EventSandboxDestroyed, box.ID(), "sandbox", cancelledAt, payload); err != nil {
+		return sandbox.Sandbox{}, fmt.Errorf("record pending sandbox cancellation: %w", mapError(err))
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return sandbox.Sandbox{}, fmt.Errorf("commit pending sandbox cancellation: %w", mapError(err))
 	}
 	return box, nil
 }

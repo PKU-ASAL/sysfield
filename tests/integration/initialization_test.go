@@ -142,7 +142,7 @@ resource "sysbox_node" "service" {}
 service_checks:
   - {name: service-local, node: service, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
 network_checks:
-  - {name: service-self, source_node: service, target_node: service, target_service: service-local, expectation: allow, argv: [ping, -c, "1", "${TARGET_ADDRESS}"], expected_exit_code: 0, timeout_seconds: 5}
+  - {name: service-self, source_node: service, target_node: service, target_service: service-local, expectation: allow, port: 80, path: /health, timeout_seconds: 5}
 `
 	require.NoError(t, os.WriteFile(filepath.Join(root, "verification", "checks.yaml"), []byte(checks), 0o600))
 	raw, _, err := catalog.BuildBundle(root)
@@ -202,6 +202,11 @@ func (g *capturedDigestGuest) Exec(context.Context, string, string, initializati
 }
 
 type initializationProvider struct{ topology string }
+
+func (p *initializationProvider) PrepareProvision(sandbox.ProvisionRequest) (sandbox.ProviderOperation, error) {
+	handle, _ := sandbox.NewProviderHandle(json.RawMessage(`{"topology":"` + p.topology + `"}`))
+	return sandbox.ProviderOperation{ExternalID: "initialization-operation", InstanceKey: p.topology, Status: sandbox.OperationPending, Handle: handle}, nil
+}
 
 func (p *initializationProvider) Provision(context.Context, sandbox.ProvisionRequest) (sandbox.ProviderOperation, error) {
 	handle, _ := sandbox.NewProviderHandle(json.RawMessage(`{"topology":"` + p.topology + `"}`))

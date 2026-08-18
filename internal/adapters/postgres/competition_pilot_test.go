@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/adapters/postgres/migrations"
 	"github.com/pku-asal/cyberfield/internal/catalog"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
@@ -344,6 +345,87 @@ func TestPreparationReplacementRequiresPersistedCleanupOwnership(t *testing.T) {
 	var attempts int
 	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM preparation_attempts WHERE preparation_item_id=$1`, first.ID).Scan(&attempts))
 	require.Equal(t, 1, attempts)
+}
+
+func TestPilotRecoveryFreshInstallBackfillsDestroyedAttemptAfterSandboxGenerationAdvances(t *testing.T) {
+	store := testStore(t)
+	item := seedDestroyedAttemptWithoutCleanupTarget(t, store, "pilot-recovery-fresh")
+
+	backfillAt := strings.Index(migrations.PilotRecovery, "INSERT INTO preparation_cleanup_targets")
+	require.NotEqual(t, -1, backfillAt)
+	_, err := store.Pool().Exec(context.Background(), migrations.PilotRecovery[backfillAt:])
+	require.NoError(t, err)
+
+	var state string
+	require.NoError(t, store.Pool().QueryRow(context.Background(), `SELECT state FROM preparation_cleanup_targets WHERE preparation_item_id=$1`, item.ID).Scan(&state))
+	require.Equal(t, "cleaned", state)
+}
+
+func TestPilotRecoveryCorrectionBackfillsDatabaseThatAlreadyAppliedMigration021(t *testing.T) {
+	store := testStore(t)
+	item := seedDestroyedAttemptWithoutCleanupTarget(t, store, "pilot-recovery-upgrade")
+	ctx := context.Background()
+	_, err := store.Pool().Exec(ctx, `DELETE FROM schema_migrations WHERE version=22`)
+	require.NoError(t, err)
+	_, err = store.Pool().Exec(ctx, `UPDATE schema_migrations SET checksum=$1 WHERE version=21`, "9000402774856476cc36439c80898d701633b621b18f1e58da893f971cdf5df6")
+	require.NoError(t, err)
+
+	require.NoError(t, store.migrate(ctx))
+	require.NoError(t, store.migrate(ctx), "a deployment retry must remain harmless")
+
+	var state string
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT state FROM preparation_cleanup_targets WHERE preparation_item_id=$1`, item.ID).Scan(&state))
+	require.Equal(t, "cleaned", state)
+	var version22 int
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM schema_migrations WHERE version=22`).Scan(&version22))
+	require.Equal(t, 1, version22)
+}
+
+func seedDestroyedAttemptWithoutCleanupTarget(t *testing.T, store *Store, prefix string) competition.PreparationItem {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 4, 55, 0, 0, time.UTC)
+	c, _, _ := seedCompetitionMatrix(t, store, prefix, now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	report := passingPreflight("preflight-"+prefix, c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(3 * time.Minute) }}
+	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
+	require.NoError(t, err)
+	items, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	item := failPreparationItemAndCompleteGenericCleanup(t, store, items[0], now.Add(4*time.Minute))
+	_, err = store.Pool().Exec(ctx, `DELETE FROM preparation_cleanup_targets WHERE preparation_item_id=$1`, item.ID)
+	require.NoError(t, err)
+	return item
+}
+
+func TestUpdatePreparationItemSynchronizesCurrentAttemptState(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 5, 0, 0, 0, time.UTC)
+	c, _, _ := seedCompetitionMatrix(t, store, "pilot-attempt-state", now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	report := passingPreflight("preflight-attempt-state", c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(3 * time.Minute) }}
+	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
+	require.NoError(t, err)
+	items, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	item := items[0]
+	item.Stage = competition.StageFailed
+	item.FailureClass = "service"
+	item.FailureMessage = "unhealthy"
+	item.Version++
+	item.UpdatedAt = now.Add(4 * time.Minute)
+	require.NoError(t, store.UpdatePreparationItem(ctx, item, item.Version-1))
+
+	var state competition.PreparationStage
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT state FROM preparation_attempts WHERE preparation_item_id=$1 AND attempt=$2`, item.ID, item.Attempt).Scan(&state))
+	require.Equal(t, competition.StageFailed, state)
 }
 
 func seedCompetitionMatrix(t *testing.T, store *Store, prefix string, now time.Time) (competition.Competition, []competition.Team, []competition.Challenge) {

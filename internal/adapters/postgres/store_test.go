@@ -109,6 +109,57 @@ func TestProviderMutationLockSerializesIndependentStores(t *testing.T) {
 	require.True(t, secondEntered)
 }
 
+func TestProviderMutationLockDoesNotStarveSingleConnectionDataPool(t *testing.T) {
+	base := testStore(t)
+	config := base.Pool().Config().Copy()
+	config.MaxConns = 1
+	config.MinConns = 0
+	dataPool, err := pgxpool.NewWithConfig(context.Background(), config)
+	require.NoError(t, err)
+	t.Cleanup(dataPool.Close)
+	store := &Store{pool: dataPool, networkConfig: base.networkConfig}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	err = store.WithProviderMutationLock(ctx, "single-connection-box", func(lockCtx context.Context) error {
+		var value int
+		return store.Pool().QueryRow(lockCtx, `SELECT 1`).Scan(&value)
+	})
+
+	require.NoError(t, err)
+}
+
+func TestRequestDestroyAtomicallyCancelsPendingSandbox(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	revision, err := catalog.NewScenarioRevision("cancel-pending", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, revision))
+	box, err := sandbox.NewSandbox("cancel-pending-box", revision.ID, revision.Provider)
+	require.NoError(t, err)
+	require.NoError(t, store.PrepareSandboxes(ctx, []sandbox.Sandbox{box}))
+
+	cancelled, err := store.RequestDestroy(ctx, box.ID(), false)
+
+	require.NoError(t, err)
+	require.Equal(t, sandbox.SandboxDestroyed, cancelled.State())
+	lease, err := store.GetNetworkLease(ctx, box.ID(), 1)
+	require.NoError(t, err)
+	require.Equal(t, sandbox.NetworkLeaseCooling, lease.Snapshot().State)
+	var failedAt *time.Time
+	var failure *string
+	err = store.Pool().QueryRow(ctx, `SELECT failed_at,error FROM job_intents WHERE job_key=$1`, "provision:"+box.ID()+":1").Scan(&failedAt, &failure)
+	require.NoError(t, err)
+	require.NotNil(t, failedAt)
+	require.NotNil(t, failure)
+	var destroyIntentCount int
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM job_intents WHERE job_key LIKE $1`, "destroy:"+box.ID()+":%").Scan(&destroyIntentCount))
+	require.Zero(t, destroyIntentCount)
+	eventCount, err := store.CountDomainEventsForTest(ctx, box.ID(), sandbox.EventSandboxDestroyed)
+	require.NoError(t, err)
+	require.Equal(t, 1, eventCount)
+}
+
 func TestPrepareSandboxesRetryReturnsOriginalNetwork(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

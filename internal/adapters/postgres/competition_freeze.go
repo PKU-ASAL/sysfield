@@ -33,7 +33,7 @@ func (s *Store) FreezeCompetition(ctx context.Context, c competition.Competition
 	if state != competition.CompetitionDraft || version != expected || name != c.Name {
 		return sandbox.ErrConflict
 	}
-	rows, err := tx.Query(ctx, `SELECT challenge.id,challenge.name,challenge.revision_id
+	rows, err := tx.Query(ctx, `SELECT challenge.id,challenge.name,membership.revision_id
 		FROM challenges AS challenge
 		JOIN competition_challenges AS membership ON membership.challenge_id=challenge.id
 		WHERE membership.competition_id=$1 ORDER BY challenge.id`, c.ID)

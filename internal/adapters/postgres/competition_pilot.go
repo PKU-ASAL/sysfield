@@ -73,7 +73,31 @@ func (s *Store) AddTeamToCompetition(ctx context.Context, competitionID, teamID 
 }
 
 func (s *Store) AddChallengeToCompetition(ctx context.Context, competitionID, challengeID string) error {
-	return s.addCompetitionMember(ctx, competitionID, challengeID, "competition_challenges", "challenge_id")
+	return s.addCompetitionChallenge(ctx, competitionID, challengeID)
+}
+
+func (s *Store) addCompetitionChallenge(ctx context.Context, competitionID, challengeID string) error {
+	if competitionID == "" || challengeID == "" {
+		return competition.ErrInvalidCompetitionResource
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var state competition.CompetitionState
+	if err := tx.QueryRow(ctx, `SELECT state FROM competitions WHERE id=$1 FOR UPDATE`, competitionID).Scan(&state); err != nil {
+		return mapError(err)
+	}
+	if state != competition.CompetitionDraft {
+		return sandbox.ErrConflict
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO competition_challenges(competition_id,challenge_id,revision_id)
+		VALUES($1,$2,(SELECT revision_id FROM challenges WHERE id=$2))`, competitionID, challengeID)
+	if err != nil {
+		return mapError(err)
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) addCompetitionMember(ctx context.Context, competitionID, memberID, table, column string) error {
@@ -117,7 +141,7 @@ func (s *Store) ListCompetitionTeams(ctx context.Context, competitionID string) 
 }
 
 func (s *Store) ListCompetitionChallenges(ctx context.Context, competitionID string) ([]competition.Challenge, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,c.revision_id FROM challenges c JOIN competition_challenges cc ON cc.challenge_id=c.id WHERE cc.competition_id=$1 ORDER BY c.id`, competitionID)
+	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,cc.revision_id FROM challenges c JOIN competition_challenges cc ON cc.challenge_id=c.id WHERE cc.competition_id=$1 ORDER BY c.id`, competitionID)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -380,6 +404,15 @@ func (s *Store) UpdatePreparationItem(ctx context.Context, item competition.Prep
 		}
 		if _, err := tx.Exec(ctx, `UPDATE preparation_attempts SET retired_at=$1 WHERE preparation_item_id=$2 AND attempt < $3 AND retired_at IS NULL`, item.UpdatedAt, item.ID, item.Attempt); err != nil {
 			return mapError(err)
+		}
+	}
+	if item.SandboxID != "" {
+		tag, err := tx.Exec(ctx, `UPDATE preparation_attempts SET state=$1 WHERE preparation_item_id=$2 AND attempt=$3 AND sandbox_id=$4 AND sandbox_generation=$5`, item.Stage, item.ID, item.Attempt, item.SandboxID, item.SandboxGeneration)
+		if err != nil {
+			return mapError(err)
+		}
+		if tag.RowsAffected() != 1 {
+			return sandbox.ErrConflict
 		}
 	}
 	return tx.Commit(ctx)

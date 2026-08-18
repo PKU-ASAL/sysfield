@@ -39,6 +39,25 @@ func TestAuthenticatedProviderSendsControlPlaneIdentity(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestPrepareProvisionReturnsDeterministicIdentityWithoutCallingSysbox(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	revision := testRevision(t, "same")
+
+	first, err := provider.PrepareProvision(sandbox.ProvisionRequest{SandboxID: "box", Revision: revision, Generation: 1})
+	require.NoError(t, err)
+	second, err := provider.PrepareProvision(sandbox.ProvisionRequest{SandboxID: "box", Revision: revision, Generation: 1})
+	require.NoError(t, err)
+
+	require.Equal(t, first, second)
+	require.Equal(t, "provision:cf-box-g1", first.ExternalID)
+	require.Equal(t, "cf-box-g1", first.InstanceKey)
+	require.Zero(t, requests)
+}
+
 func TestDestroyObservesRunBeforeDeletingTopologyMetadata(t *testing.T) {
 	var paths []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +146,77 @@ func TestDestroyReconcilesApplyCrashWindowBeforeDeletingMetadata(t *testing.T) {
 	require.Equal(t, []string{
 		"POST /v1/topologies/cf-box-g1/destroy",
 	}, requests)
+}
+
+func TestDestroyResponseLossReusesExistingRunWithoutSecondPost(t *testing.T) {
+	postCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/topologies/cf-box-g1/destroy":
+			postCount++
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/runs":
+			_, _ = w.Write([]byte(`{"runs":[{"id":"destroy-run","topology":"cf-box-g1","op":"destroy","status":"running","agent_id":"host"}]}`))
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.RequestURI())
+		}
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "run", RunID: "provision-run", AgentID: "host"})
+	require.NoError(t, err)
+
+	op, err := provider.Destroy(context.Background(), sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: handle, Generation: 2})
+	require.ErrorIs(t, err, sandbox.ErrAmbiguousOperation)
+	require.NotEmpty(t, op.ExternalID)
+	op, err = provider.ObserveOperation(context.Background(), op)
+	require.NoError(t, err)
+	require.Equal(t, sandbox.OperationRunning, op.Status)
+	require.Equal(t, 1, postCount)
+}
+
+func TestDestroyResponseLossRequiresTwoEmptyLookupsBeforeRetryingPost(t *testing.T) {
+	postCount := 0
+	lookupCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/topologies/cf-box-g1/destroy":
+			postCount++
+			w.WriteHeader(http.StatusAccepted)
+			if postCount == 1 {
+				_, _ = w.Write([]byte(`{`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"run_id":"destroy-run"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/runs":
+			lookupCount++
+			_, _ = w.Write([]byte(`{"runs":[]}`))
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.RequestURI())
+		}
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "run", RunID: "provision-run", AgentID: "host"})
+	require.NoError(t, err)
+
+	op, err := provider.Destroy(context.Background(), sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: handle, Generation: 2})
+	require.ErrorIs(t, err, sandbox.ErrAmbiguousOperation)
+	op, err = provider.ObserveOperation(context.Background(), op)
+	require.ErrorIs(t, err, sandbox.ErrProviderTransient)
+	require.Equal(t, 1, postCount, "one empty lookup cannot prove the original request was not still in flight")
+	prepared, decodeErr := decodeHandle(op.Handle)
+	require.NoError(t, decodeErr)
+	require.Equal(t, "destroy_ambiguous_confirmed_absent", prepared.Phase)
+
+	op, err = provider.ObserveOperation(context.Background(), op)
+	require.NoError(t, err)
+	require.Equal(t, sandbox.OperationRunning, op.Status)
+	require.Equal(t, 2, postCount)
+	require.Equal(t, 2, lookupCount)
 }
 
 func TestProvisionConflictRequiresMatchingHCLDigest(t *testing.T) {

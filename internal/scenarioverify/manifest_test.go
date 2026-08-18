@@ -1,7 +1,6 @@
 package scenarioverify
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,25 +24,25 @@ network_checks:
     target_node: web
     target_service: web-local
     expectation: allow
-    argv: [wget, -qO-, "http://${TARGET_ADDRESS}:8080/health"]
-    expected_exit_code: 0
+    port: 8080
+    path: /health
     timeout_seconds: 5
   - name: db-isolated
     source_node: client
     target_node: db
     target_service: db-loopback
     expectation: deny
-    argv: [nc, -zvw2, "${TARGET_ADDRESS}", "5432"]
-    expected_exit_code: 1
+    port: 5432
+    path: /health
     timeout_seconds: 5
-    failure_matcher: {stream: stderr, contains: policy-denied}
+    deny_reason: connection_refused
   - name: db-local
     source_node: db
     target_node: db
     target_service: db-loopback
     expectation: allow
-    argv: [nc, -zvw2, "${TARGET_ADDRESS}", "5432"]
-    expected_exit_code: 0
+    port: 5432
+    path: /health
     timeout_seconds: 5
 `
 
@@ -82,39 +81,43 @@ network_checks: []
 		"deny without target service": `version: 1
 service_checks: []
 network_checks:
-- {name: denied, source_node: client, target_node: db, expectation: deny, argv: [false], expected_exit_code: 1, timeout_seconds: 5}
+- {name: denied, source_node: client, target_node: db, expectation: deny, port: 80, path: /health, timeout_seconds: 5, deny_reason: timeout}
 `,
-		"deny without failure matcher": `version: 1
+		"deny without reason": `version: 1
 service_checks:
 - {name: db-local, node: db, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
 network_checks:
-- {name: denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, argv: [nc, "${TARGET_ADDRESS}"], expected_exit_code: 1, timeout_seconds: 5}
+- {name: denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, port: 80, path: /health, timeout_seconds: 5}
 `,
-		"unbounded failure matcher": `version: 1
+		"arbitrary deny reason": `version: 1
 service_checks:
 - {name: db-local, node: db, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
 network_checks:
-- name: denied
-  source_node: client
-  target_node: db
-  target_service: db-local
-  expectation: deny
-  argv: [nc, "${TARGET_ADDRESS}"]
-  expected_exit_code: 1
-  timeout_seconds: 5
-  failure_matcher: {stream: stderr, contains: "` + strings.Repeat("x", 257) + `"}
+- {name: denied, source_node: client, target_node: db, target_service: db-local, expectation: deny, port: 80, path: /health, timeout_seconds: 5, deny_reason: policy-denied}
 `,
-		"network without address placeholder": `version: 1
+		"legacy arbitrary argv": `version: 1
 service_checks:
 - {name: web-local, node: web, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
 network_checks:
-- {name: allowed, source_node: client, target_node: web, target_service: web-local, expectation: allow, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
+- {name: allowed, source_node: client, target_node: web, target_service: web-local, expectation: allow, argv: [true], port: 80, path: /health, timeout_seconds: 5}
 `,
 		"bad expectation": `version: 1
 service_checks:
 - {name: web-local, node: web, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
 network_checks:
-- {name: allowed, source_node: client, target_node: web, target_service: web-local, expectation: maybe, argv: [nc, "${TARGET_ADDRESS}"], expected_exit_code: 0, timeout_seconds: 5}
+- {name: allowed, source_node: client, target_node: web, target_service: web-local, expectation: maybe, port: 80, path: /health, timeout_seconds: 5}
+`,
+		"invalid port": `version: 1
+service_checks:
+- {name: web-local, node: web, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
+network_checks:
+- {name: allowed, source_node: client, target_node: web, target_service: web-local, expectation: allow, port: 0, path: /health, timeout_seconds: 5}
+`,
+		"unsafe path": `version: 1
+service_checks:
+- {name: web-local, node: web, argv: [true], expected_exit_code: 0, timeout_seconds: 5}
+network_checks:
+- {name: allowed, source_node: client, target_node: web, target_service: web-local, expectation: allow, port: 80, path: health, timeout_seconds: 5}
 `,
 		"timeout too large": `version: 1
 service_checks:

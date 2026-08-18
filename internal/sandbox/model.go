@@ -232,6 +232,33 @@ func (s *Sandbox) MarkProvisioning() error {
 	return nil
 }
 
+// BeginProvision atomically crosses the provider boundary in durable state:
+// the Sandbox cannot become provisioning without its deterministic identity.
+func (s *Sandbox) BeginProvision(operation ProviderOperation) error {
+	if s.state != SandboxPending {
+		return ErrInvalidTransition
+	}
+	if err := validateProviderOperation(operation); err != nil || operation.InstanceKey == "" || !operation.Handle.Valid() {
+		return ErrInvalidProviderOperation
+	}
+	s.state = SandboxProvisioning
+	s.providerOperation = cloneProviderOperation(operation)
+	s.providerInstanceKey = operation.InstanceKey
+	s.providerHandle = cloneProviderHandle(operation.Handle)
+	s.touch()
+	return nil
+}
+
+// CancelPending proves no provider boundary was crossed and fences all old work.
+func (s *Sandbox) CancelPending() (int64, error) {
+	if s.state != SandboxPending || s.ProviderCleanupRequired() {
+		return s.generation, ErrInvalidTransition
+	}
+	s.generation++
+	s.transition(SandboxDestroyed)
+	return s.generation, nil
+}
+
 func (s *Sandbox) MarkProviderRun(operation ProviderOperation) error {
 	if s.state != SandboxProvisioning && s.state != SandboxDestroying {
 		return ErrInvalidTransition

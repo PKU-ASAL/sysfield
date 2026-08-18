@@ -318,6 +318,11 @@ paths:
         - $ref: "#/components/parameters/ScenarioID"
       requestBody:
         required: true
+        description: >-
+          Immutable gzip Bundle. Its strict verification manifest uses arbitrary argv only for service_checks.
+          Each network_check declares source_node, target_node, target_service, expectation, port, path,
+          timeout_seconds, and, for deny checks, deny_reason connection_refused or timeout. CyberField generates
+          the fixed /usr/bin/curl probe and does not accept caller-defined network commands or failure text.
         content:
           application/gzip:
             schema: {type: string, format: binary}
