@@ -84,6 +84,9 @@ func (w *PreparationWorkflow) runItem(ctx context.Context, competitionID, prepar
 	if !ok {
 		return ErrPreparationItemNotFound
 	}
+	if item.Stage == StageReady && (item.SandboxID == "" || item.SandboxGeneration < 1) {
+		return ErrInvalidPreparationItem
+	}
 	return w.resumeItem(ctx, item)
 }
 
@@ -173,6 +176,9 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 		}
 	}
 	if item.Stage == StageInitializing {
+		if item.SandboxID == "" || item.SandboxGeneration < 1 {
+			return w.fail(ctx, item, "sandbox_identity", errors.New("initialization requires sandbox identity"))
+		}
 		if err := w.Runner.Initialize(ctx, item); err != nil {
 			return w.fail(ctx, item, "initialize", err)
 		}
@@ -182,6 +188,9 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 		}
 	}
 	if item.Stage == StageVerifying {
+		if item.SandboxID == "" || item.SandboxGeneration < 1 {
+			return w.fail(ctx, item, "sandbox_identity", errors.New("verification requires sandbox identity"))
+		}
 		checks := []struct {
 			name string
 			fn   func(context.Context, PreparationItem) error

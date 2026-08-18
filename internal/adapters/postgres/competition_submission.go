@@ -42,13 +42,13 @@ func (s *Store) SubmitCanary(ctx context.Context, request competition.CanarySubm
 		return competition.Submission{}, mapError(err)
 	}
 
-	var teamID, challengeID, sandboxID, canaryID, instanceID, digest string
-	var generation, assignmentGeneration int64
+	var teamID, challengeID, sandboxID, canaryID, canarySandboxID, instanceID, generatedSandboxID, digest string
+	var generation, assignmentGeneration, generatedGeneration int64
 	var competitionState competition.CompetitionState
 	var canaryState initialization.GeneratedValueState
 	err = tx.QueryRow(ctx, `
-		SELECT a.team_id,a.challenge_id,a.sandbox_id,ca.id,ca.instance_id,ca.generation,
-		       COALESCE(a.sandbox_generation,0),
+		SELECT a.team_id,a.challenge_id,a.sandbox_id,ca.id,ca.sandbox_id,ca.instance_id,ca.generation,
+		       COALESCE(a.sandbox_generation,0),g.sandbox_id,g.generation,
 		       g.digest,g.state,c.state
 		FROM assignments a
 		JOIN competitions c ON c.id=a.competition_id
@@ -56,7 +56,7 @@ func (s *Store) SubmitCanary(ctx context.Context, request competition.CanarySubm
 		JOIN generated_value_instances g ON g.id=ca.instance_id
 		WHERE a.id=$1
 		FOR UPDATE OF a`, request.AssignmentID).
-		Scan(&teamID, &challengeID, &sandboxID, &canaryID, &instanceID, &generation, &assignmentGeneration, &digest, &canaryState, &competitionState)
+		Scan(&teamID, &challengeID, &sandboxID, &canaryID, &canarySandboxID, &instanceID, &generation, &assignmentGeneration, &generatedSandboxID, &generatedGeneration, &digest, &canaryState, &competitionState)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return competition.Submission{}, competition.ErrCanaryUnavailable
 	}
@@ -68,7 +68,7 @@ func (s *Store) SubmitCanary(ctx context.Context, request competition.CanarySubm
 	}
 	// Assignment generation and Sandbox identity are checked against the
 	// selected Canary row as well as its generated-value instance.
-	if assignmentGeneration < 1 || assignmentGeneration != generation || sandboxID == "" || instanceID == "" {
+	if assignmentGeneration < 1 || assignmentGeneration != generation || generatedGeneration != generation || sandboxID == "" || canarySandboxID != sandboxID || generatedSandboxID != sandboxID || instanceID == "" {
 		return competition.Submission{}, competition.ErrCanaryUnavailable
 	}
 
