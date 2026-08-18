@@ -119,6 +119,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		{16, migrations.AccessClientAddressUniqueness, "d5c3b43db9e59c21518ae48128c96e20431a23bd60f66b051c46dafb0b207191"},
 		{17, migrations.ConnectionOperations, "bd6943a7e24c1f7c13a59dfbef3191f4e3dff2d06c5316010732ec1c104fd69f"},
 		{18, migrations.AccessProfileCleanups, "bc315c1b1e39e8c73b5182c23eb0b441a5d49e13375fa864943f522b57607bf1"},
+		{19, migrations.CompetitionPilot, "26bbc24c4c27c012ab183dbd2283ea128cbdc16b8a2b1b735e68b88b5b687eb5"},
 	} {
 		checksumBytes := sha256.Sum256([]byte(migration.sql))
 		checksum := hex.EncodeToString(checksumBytes[:])

@@ -1,0 +1,284 @@
+package postgres
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCompetitionPilotPersistsFrozenFourItemMatrix(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 2, 0, 0, 0, time.UTC)
+	c, teams, challenges := seedCompetitionMatrix(t, store, "pilot-matrix", now)
+
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	report := passingPreflight("preflight-matrix", c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	p, err := competition.NewPreparation("prep-matrix", c.ID, c.Version, 4, report.ID, now.Add(3*time.Minute))
+	require.NoError(t, err)
+	require.NoError(t, store.CreatePreparation(ctx, p, teams, challenges))
+
+	items, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	require.Len(t, items, 4)
+	require.Equal(t, []string{
+		"pilot-matrix-v2:pilot-matrix-team-1:pilot-matrix-challenge-1",
+		"pilot-matrix-v2:pilot-matrix-team-1:pilot-matrix-challenge-2",
+		"pilot-matrix-v2:pilot-matrix-team-2:pilot-matrix-challenge-1",
+		"pilot-matrix-v2:pilot-matrix-team-2:pilot-matrix-challenge-2",
+	}, []string{items[0].ID, items[1].ID, items[2].ID, items[3].ID})
+	for _, item := range items {
+		require.Empty(t, item.SandboxID)
+		require.Zero(t, item.SandboxGeneration)
+		require.Equal(t, competition.StagePending, item.Stage)
+	}
+}
+
+func TestCompetitionPilotOptimisticUpdatesRejectStaleVersions(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 3, 0, 0, 0, time.UTC)
+	c, _, _ := seedCompetitionMatrix(t, store, "pilot-conflict", now)
+
+	stale := c
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	require.NoError(t, stale.Freeze(now.Add(2*time.Minute)))
+	require.ErrorIs(t, store.UpdateCompetition(ctx, stale, 1), sandbox.ErrConflict)
+
+	skipped := c
+	skipped.Version = 100
+	require.ErrorIs(t, store.UpdateCompetition(ctx, skipped, c.Version), sandbox.ErrConflict)
+}
+
+func TestCompetitionPilotFreezeRejectsMembershipChanges(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 3, 30, 0, 0, time.UTC)
+	c, _, challenges := seedCompetitionMatrix(t, store, "pilot-frozen", now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+
+	extraTeam := competition.Team{ID: "pilot-frozen-team-3", Name: "Team 3", TokenHash: append([]byte{2}, make([]byte, 31)...)}
+	require.NoError(t, store.CreateTeam(ctx, extraTeam))
+	require.ErrorIs(t, store.AddTeamToCompetition(ctx, c.ID, extraTeam.ID), sandbox.ErrConflict)
+	extraRevision, err := catalog.NewScenarioRevision("pilot-frozen-scenario-3", "sysbox", "topology.hcl", []byte("topology-3"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, extraRevision))
+	extraChallenge := competition.Challenge{ID: "pilot-frozen-challenge-3", Name: "Challenge 3", RevisionID: extraRevision.ID}
+	require.NoError(t, store.CreateChallenge(ctx, extraChallenge))
+	require.ErrorIs(t, store.AddChallengeToCompetition(ctx, c.ID, extraChallenge.ID), sandbox.ErrConflict)
+
+	gotTeams, err := store.ListCompetitionTeams(ctx, c.ID)
+	require.NoError(t, err)
+	require.Len(t, gotTeams, 2)
+	gotChallenges, err := store.ListCompetitionChallenges(ctx, c.ID)
+	require.NoError(t, err)
+	require.Equal(t, challenges, gotChallenges)
+}
+
+func TestCompetitionPilotPreflightIsBoundToFrozenVersion(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 3, 45, 0, 0, time.UTC)
+	first, _, _ := seedCompetitionMatrix(t, store, "pilot-preflight-a", now)
+	second, _, _ := seedCompetitionMatrix(t, store, "pilot-preflight-b", now)
+	for _, current := range []*competition.Competition{&first, &second} {
+		require.NoError(t, current.Freeze(now.Add(time.Minute)))
+		require.NoError(t, store.UpdateCompetition(ctx, *current, 1))
+	}
+	report := passingPreflight("preflight-bound", first.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, first.ID, report))
+
+	_, err := store.GetPreflight(ctx, second.ID, report.ID, second.Version)
+	require.ErrorIs(t, err, sandbox.ErrNotFound)
+	_, err = store.GetPreflight(ctx, first.ID, report.ID, first.Version+1)
+	require.ErrorIs(t, err, sandbox.ErrNotFound)
+	stored, err := store.GetPreflight(ctx, first.ID, report.ID, first.Version)
+	require.NoError(t, err)
+	require.True(t, stored.Passed())
+}
+
+func TestCommitPreparationReadyIsAtomicAndIdempotent(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 4, 0, 0, 0, time.UTC)
+	c, teams, challenges := seedCompetitionMatrix(t, store, "pilot-commit", now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	report := passingPreflight("preflight-commit", c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	p, err := competition.NewPreparation("prep-commit", c.ID, 2, 4, report.ID, now.Add(3*time.Minute))
+	require.NoError(t, err)
+	require.NoError(t, store.CreatePreparation(ctx, p, teams, challenges))
+	require.NoError(t, c.BeginPreparation(true, now.Add(3*time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 2))
+	require.NoError(t, p.Start(now.Add(4*time.Minute)))
+	require.NoError(t, store.UpdatePreparation(ctx, p, 1))
+
+	boxes := createReadyCompetitionSandboxes(t, store, challenges, "pilot-commit", 4)
+	items, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	for index := range items {
+		items[index].SandboxID = boxes[index].ID()
+		items[index].SandboxGeneration = boxes[index].Generation()
+		items[index].Attempt = 1
+		if index < len(items)-1 {
+			items[index].Stage = competition.StageReady
+		}
+		items[index].Version++
+		items[index].UpdatedAt = now.Add(5 * time.Minute)
+		require.NoError(t, store.UpdatePreparationItem(ctx, items[index], 1))
+	}
+
+	readyPreparation := p
+	require.NoError(t, readyPreparation.MarkReady(4, 4, now.Add(6*time.Minute)))
+	readyCompetition := c
+	require.NoError(t, readyCompetition.MarkReady(4, 4, now.Add(6*time.Minute)))
+	require.ErrorIs(t, store.CommitPreparationReady(ctx, readyPreparation, readyCompetition, c.Version), sandbox.ErrConflict)
+	require.Equal(t, 0, countCompetitionAssignments(t, store, c.ID))
+
+	last := items[len(items)-1]
+	last.Stage = competition.StageReady
+	last.Version++
+	last.UpdatedAt = now.Add(7 * time.Minute)
+	require.NoError(t, store.UpdatePreparationItem(ctx, last, 2))
+	require.NoError(t, store.CommitPreparationReady(ctx, readyPreparation, readyCompetition, c.Version))
+	require.Equal(t, 4, countCompetitionAssignments(t, store, c.ID))
+
+	// River may redeliver a job after the transaction committed but before its
+	// acknowledgement. Replaying the exact desired result must be a no-op.
+	require.NoError(t, store.CommitPreparationReady(ctx, readyPreparation, readyCompetition, c.Version))
+	require.Equal(t, 4, countCompetitionAssignments(t, store, c.ID))
+}
+
+func TestBeginPreparationRequiresPersistedPreflightAndPilotMatrix(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 4, 30, 0, 0, time.UTC)
+	c, _, _ := seedCompetitionMatrix(t, store, "pilot-service", now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(3 * time.Minute) }}
+
+	_, err := service.BeginPreparation(ctx, c.ID, c.Version, "fabricated-preflight")
+	require.ErrorIs(t, err, sandbox.ErrNotFound)
+
+	report := passingPreflight("preflight-service", c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
+	require.NoError(t, err)
+	require.Equal(t, 4, p.ExpectedItems)
+}
+
+func TestPreparationItemReplacementRetainsAttemptHistory(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 4, 45, 0, 0, time.UTC)
+	c, teams, challenges := seedCompetitionMatrix(t, store, "pilot-replace", now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	report := passingPreflight("preflight-replace", c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	p, err := competition.NewPreparation("prep-replace", c.ID, c.Version, 4, report.ID, now.Add(3*time.Minute))
+	require.NoError(t, err)
+	require.NoError(t, store.CreatePreparation(ctx, p, teams, challenges))
+	items, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	first := items[0]
+	first.SandboxID = "replacement-old"
+	first.SandboxGeneration = 1
+	first.Attempt = 1
+	first.Stage = competition.StageFailed
+	first.Version++
+	first.UpdatedAt = now.Add(4 * time.Minute)
+	// The attempt table intentionally has a sandbox FK; create two valid
+	// sandboxes through the normal persistence path before binding them.
+	boxes := createReadyCompetitionSandboxes(t, store, challenges, "pilot-replace", 2)
+	first.SandboxID = boxes[0].ID()
+	require.NoError(t, store.UpdatePreparationItem(ctx, first, 1))
+	first.SandboxID = boxes[1].ID()
+	first.Attempt = 2
+	first.Stage = competition.StageReplacing
+	first.Version++
+	first.UpdatedAt = now.Add(5 * time.Minute)
+	require.NoError(t, store.UpdatePreparationItem(ctx, first, 2))
+
+	var total, retired int
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE retired_at IS NOT NULL) FROM preparation_attempts WHERE preparation_item_id=$1`, first.ID).Scan(&total, &retired))
+	require.Equal(t, 2, total)
+	require.Equal(t, 1, retired)
+}
+
+func seedCompetitionMatrix(t *testing.T, store *Store, prefix string, now time.Time) (competition.Competition, []competition.Team, []competition.Challenge) {
+	t.Helper()
+	ctx := context.Background()
+	c, err := competition.NewCompetition(prefix, "Pilot", now)
+	require.NoError(t, err)
+	require.NoError(t, store.CreateCompetition(ctx, c))
+	firstHash := sha256.Sum256([]byte(prefix))
+	secondHash := sha256.Sum256([]byte(prefix + "-second"))
+	teams := []competition.Team{
+		{ID: prefix + "-team-1", Name: "Team 1", TokenHash: firstHash[:]},
+		{ID: prefix + "-team-2", Name: "Team 2", TokenHash: secondHash[:]},
+	}
+	challenges := make([]competition.Challenge, 2)
+	for index := range challenges {
+		revision, revisionErr := catalog.NewScenarioRevision(fmt.Sprintf("%s-scenario-%d", prefix, index+1), "sysbox", "topology.hcl", []byte(fmt.Sprintf("topology-%d", index+1)))
+		require.NoError(t, revisionErr)
+		require.NoError(t, store.SaveRevision(ctx, revision))
+		challenges[index] = competition.Challenge{ID: fmt.Sprintf("%s-challenge-%d", prefix, index+1), Name: fmt.Sprintf("Challenge %d", index+1), RevisionID: revision.ID}
+		require.NoError(t, store.CreateChallenge(ctx, challenges[index]))
+		require.NoError(t, store.AddChallengeToCompetition(ctx, c.ID, challenges[index].ID))
+	}
+	for _, team := range teams {
+		require.NoError(t, store.CreateTeam(ctx, team))
+		require.NoError(t, store.AddTeamToCompetition(ctx, c.ID, team.ID))
+	}
+	return c, teams, challenges
+}
+
+func passingPreflight(id string, frozenVersion int64, now time.Time) competition.PreflightReport {
+	return competition.PreflightReport{ID: id, FrozenVersion: frozenVersion, CreatedAt: now, Checks: []competition.PreflightCheck{{Name: "capacity", State: "passed"}}}
+}
+
+func createReadyCompetitionSandboxes(t *testing.T, store *Store, challenges []competition.Challenge, prefix string, count int) []sandbox.Sandbox {
+	t.Helper()
+	boxes := make([]sandbox.Sandbox, count)
+	for index := range boxes {
+		challenge := challenges[index%len(challenges)]
+		box, err := sandbox.NewSandbox(fmt.Sprintf("%s-sandbox-%d", prefix, index+1), challenge.RevisionID, "sysbox")
+		require.NoError(t, err)
+		require.NoError(t, box.MarkProvisioning())
+		handle, err := sandbox.NewProviderHandle([]byte(fmt.Sprintf(`{"topology_id":"%s-%d"}`, prefix, index+1)))
+		require.NoError(t, err)
+		require.NoError(t, box.MarkProviderRun(sandbox.ProviderOperation{ExternalID: fmt.Sprintf("operation-%d", index+1), Status: sandbox.OperationSucceeded, Handle: handle}))
+		require.NoError(t, box.MarkInitializing(sandbox.HealthObservation{Status: sandbox.HealthHealthy}, 1))
+		require.NoError(t, box.MarkVerifying(1))
+		require.NoError(t, box.MarkReady(sandbox.HealthObservation{Status: sandbox.HealthHealthy}, 1))
+		boxes[index] = box
+	}
+	require.NoError(t, store.CreateSandboxes(context.Background(), boxes))
+	for index, box := range boxes {
+		_, err := store.Pool().Exec(context.Background(), `INSERT INTO generated_value_instances(id,sandbox_id,generation,definition_key,purpose,secret_ref,digest,definition_digest,state,created_at) VALUES($1,$2,1,'pilot_canary','canary',$3,$4,$5,'verified',now())`, fmt.Sprintf("canary-%s-%d", prefix, index+1), box.ID(), "test-secret-ref", strings.Repeat("a", 64), strings.Repeat("b", 64))
+		require.NoError(t, err)
+	}
+	return boxes
+}
+
+func countCompetitionAssignments(t *testing.T, store *Store, competitionID string) int {
+	t.Helper()
+	var count int
+	require.NoError(t, store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM assignments WHERE competition_id=$1`, competitionID).Scan(&count))
+	return count
+}

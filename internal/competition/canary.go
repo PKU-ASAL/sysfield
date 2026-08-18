@@ -1,0 +1,13 @@
+package competition
+
+import "errors"
+
+var ErrCanaryUnavailable = errors.New("canary is unavailable")
+
+type CanaryAssignment struct {
+	ID           string `json:"id"`
+	AssignmentID string `json:"assignment_id"`
+	SandboxID    string `json:"sandbox_id"`
+	Generation   int64  `json:"generation"`
+	InstanceID   string `json:"instance_id"`
+}

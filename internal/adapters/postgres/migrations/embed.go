@@ -93,3 +93,9 @@ var ConnectionOperations string
 //
 //go:embed 018_access_profile_cleanups.sql
 var AccessProfileCleanups string
+
+// CompetitionPilot stores the Competition lifecycle, immutable preparation
+// matrix, atomic Assignments, Canary ownership, and submission idempotency.
+//
+//go:embed 019_competition_pilot.sql
+var CompetitionPilot string

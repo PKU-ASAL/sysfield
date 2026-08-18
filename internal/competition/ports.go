@@ -2,7 +2,12 @@ package competition
 
 import (
 	"context"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
+
+var ErrVersionConflict = sandbox.ErrConflict
 
 type CompetitionRepository interface {
 	CreateTeam(context.Context, Team) error
@@ -12,4 +17,51 @@ type CompetitionRepository interface {
 	GetAssignment(context.Context, string) (Assignment, error)
 	ListAssignments(context.Context) ([]Assignment, error)
 	AppendAuditEvent(context.Context, string, string, string, string, string) error
+}
+
+type CompetitionLifecycleStore interface {
+	CompetitionRepository
+	CreateCompetition(context.Context, Competition) error
+	GetCompetition(context.Context, string) (Competition, error)
+	UpdateCompetition(context.Context, Competition, int64) error
+	AddTeamToCompetition(context.Context, string, string) error
+	AddChallengeToCompetition(context.Context, string, string) error
+	ListCompetitionTeams(context.Context, string) ([]Team, error)
+	ListCompetitionChallenges(context.Context, string) ([]Challenge, error)
+	SavePreflight(context.Context, string, PreflightReport) error
+	GetPreflight(context.Context, string, string, int64) (PreflightReport, error)
+	CreatePreparation(context.Context, Preparation, []Team, []Challenge) error
+	BeginCompetitionPreparation(context.Context, Competition, Preparation, []Team, []Challenge, int64) error
+	GetPreparation(context.Context, string) (Preparation, error)
+	UpdatePreparation(context.Context, Preparation, int64) error
+	ListPreparationItems(context.Context, string) ([]PreparationItem, error)
+	UpdatePreparationItem(context.Context, PreparationItem, int64) error
+	CommitPreparationReady(context.Context, Preparation, Competition, int64) error
+}
+
+type PreflightReport struct {
+	ID            string           `json:"id"`
+	FrozenVersion int64            `json:"frozen_version"`
+	Checks        []PreflightCheck `json:"checks"`
+	CreatedAt     time.Time        `json:"created_at"`
+}
+
+type PreflightCheck struct {
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Class       string `json:"class,omitempty"`
+	ChallengeID string `json:"challenge_id,omitempty"`
+	Action      string `json:"action,omitempty"`
+}
+
+func (r PreflightReport) Passed() bool {
+	if r.ID == "" || r.FrozenVersion < 1 || len(r.Checks) == 0 {
+		return false
+	}
+	for _, check := range r.Checks {
+		if check.State != "passed" {
+			return false
+		}
+	}
+	return true
 }

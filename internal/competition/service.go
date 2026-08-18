@@ -1,0 +1,175 @@
+package competition
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+var ErrDuplicateMatrixItem = errors.New("duplicate team and challenge in competition")
+
+type Service struct {
+	Store CompetitionLifecycleStore
+	Now   func() time.Time
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (s *Service) Create(ctx context.Context, id, name string) (Competition, error) {
+	c, err := NewCompetition(id, name, s.now())
+	if err != nil {
+		return Competition{}, err
+	}
+	if err := s.Store.CreateCompetition(ctx, c); err != nil {
+		return Competition{}, err
+	}
+	return c, nil
+}
+
+func (s *Service) Freeze(ctx context.Context, id string, expectedVersion int64) (Competition, error) {
+	c, err := s.Store.GetCompetition(ctx, id)
+	if err != nil {
+		return Competition{}, err
+	}
+	if c.Version != expectedVersion {
+		return Competition{}, ErrVersionConflict
+	}
+	if err = c.Freeze(s.now()); err != nil {
+		return Competition{}, err
+	}
+	if err = s.Store.UpdateCompetition(ctx, c, expectedVersion); err != nil {
+		return Competition{}, err
+	}
+	return c, nil
+}
+
+func (s *Service) BeginPreparation(ctx context.Context, id string, expectedVersion int64, preflightID string) (Preparation, error) {
+	c, err := s.Store.GetCompetition(ctx, id)
+	if err != nil {
+		return Preparation{}, err
+	}
+	if c.Version != expectedVersion {
+		return Preparation{}, ErrVersionConflict
+	}
+	report, err := s.Store.GetPreflight(ctx, id, preflightID, c.Version)
+	if err != nil {
+		return Preparation{}, err
+	}
+	if !report.Passed() {
+		return Preparation{}, ErrCompetitionNotPreflight
+	}
+	if err = c.BeginPreparation(true, s.now()); err != nil {
+		return Preparation{}, err
+	}
+	teams, err := s.Store.ListCompetitionTeams(ctx, id)
+	if err != nil {
+		return Preparation{}, err
+	}
+	challenges, err := s.Store.ListCompetitionChallenges(ctx, id)
+	if err != nil {
+		return Preparation{}, err
+	}
+	if len(teams) != 2 || len(challenges) != 2 {
+		return Preparation{}, ErrInvalidPreparation
+	}
+	now := s.now()
+	p, err := NewPreparation("prep-"+id+fmt.Sprintf("-%d", expectedVersion), id, expectedVersion, len(teams)*len(challenges), report.ID, now)
+	if err != nil {
+		return Preparation{}, err
+	}
+	if err = s.Store.BeginCompetitionPreparation(ctx, c, p, teams, challenges, expectedVersion); err != nil {
+		return Preparation{}, err
+	}
+	return p, nil
+}
+
+func (s *Service) MarkPreparationReady(ctx context.Context, competitionID, preparationID string, expectedVersion int64) (Competition, error) {
+	c, err := s.Store.GetCompetition(ctx, competitionID)
+	if err != nil {
+		return Competition{}, err
+	}
+	p, err := s.Store.GetPreparation(ctx, preparationID)
+	if err != nil {
+		return Competition{}, err
+	}
+	if c.Version != expectedVersion || p.CompetitionID != c.ID {
+		return Competition{}, ErrVersionConflict
+	}
+	items, err := s.Store.ListPreparationItems(ctx, preparationID)
+	if err != nil {
+		return Competition{}, err
+	}
+	ready := 0
+	for _, item := range items {
+		if item.Stage == StageReady {
+			ready++
+		}
+	}
+	if err = p.MarkReady(ready, p.ExpectedItems, s.now()); err != nil {
+		return Competition{}, err
+	}
+	if err = c.MarkReady(ready, p.ExpectedItems, s.now()); err != nil {
+		return Competition{}, err
+	}
+	if err = s.Store.CommitPreparationReady(ctx, p, c, expectedVersion); err != nil {
+		return Competition{}, err
+	}
+	return c, nil
+}
+
+func (s *Service) Open(ctx context.Context, id string, expectedVersion int64) (Competition, error) {
+	c, err := s.Store.GetCompetition(ctx, id)
+	if err != nil {
+		return Competition{}, err
+	}
+	if c.Version != expectedVersion {
+		return Competition{}, ErrVersionConflict
+	}
+	if err = c.Open(s.now()); err != nil {
+		return Competition{}, err
+	}
+	if err = s.Store.UpdateCompetition(ctx, c, expectedVersion); err != nil {
+		return Competition{}, err
+	}
+	return c, nil
+}
+
+func (s *Service) End(ctx context.Context, id string, expectedVersion int64) (Competition, error) {
+	c, err := s.Store.GetCompetition(ctx, id)
+	if err != nil {
+		return Competition{}, err
+	}
+	if c.Version != expectedVersion {
+		return Competition{}, ErrVersionConflict
+	}
+	if err = c.End(s.now()); err != nil {
+		return Competition{}, err
+	}
+	if err = s.Store.UpdateCompetition(ctx, c, expectedVersion); err != nil {
+		return Competition{}, err
+	}
+	return c, nil
+}
+
+func (s *Service) Archive(ctx context.Context, id string, expectedVersion int64, clean bool) (Competition, error) {
+	c, err := s.Store.GetCompetition(ctx, id)
+	if err != nil {
+		return Competition{}, err
+	}
+	if c.Version != expectedVersion {
+		return Competition{}, ErrVersionConflict
+	}
+	if err = c.Archive(clean, s.now()); err != nil {
+		return Competition{}, err
+	}
+	if err = s.Store.UpdateCompetition(ctx, c, expectedVersion); err != nil {
+		return Competition{}, err
+	}
+	return c, nil
+}

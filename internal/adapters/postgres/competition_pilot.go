@@ -1,0 +1,439 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+)
+
+func (s *Store) CreateCompetition(ctx context.Context, c competition.Competition) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO competitions(id,name,state,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6)`, c.ID, c.Name, c.State, c.Version, c.CreatedAt, c.UpdatedAt)
+	return mapError(err)
+}
+
+func (s *Store) GetCompetition(ctx context.Context, id string) (competition.Competition, error) {
+	var c competition.Competition
+	var frozen, opened, ended, retain *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT id,name,state,version,created_at,updated_at,frozen_at,opened_at,ended_at,retain_until FROM competitions WHERE id=$1`, id).Scan(&c.ID, &c.Name, &c.State, &c.Version, &c.CreatedAt, &c.UpdatedAt, &frozen, &opened, &ended, &retain)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, sandbox.ErrNotFound
+	}
+	c.FrozenAt, c.OpenedAt, c.EndedAt, c.RetainUntil = frozen, opened, ended, retain
+	return c, mapError(err)
+}
+
+func (s *Store) UpdateCompetition(ctx context.Context, c competition.Competition, expected int64) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if c.Version != expected+1 {
+		return sandbox.ErrConflict
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE competitions SET state=$1,version=$2,updated_at=$3,frozen_at=$4,opened_at=$5,ended_at=$6,retain_until=$7 WHERE id=$8 AND version=$9 AND name=$10`, c.State, c.Version, c.UpdatedAt, c.FrozenAt, c.OpenedAt, c.EndedAt, c.RetainUntil, c.ID, expected, c.Name)
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() != 1 {
+		return sandbox.ErrConflict
+	}
+	return nil
+}
+
+func (s *Store) AddTeamToCompetition(ctx context.Context, competitionID, teamID string) error {
+	return s.addCompetitionMember(ctx, competitionID, teamID, "competition_teams", "team_id")
+}
+
+func (s *Store) AddChallengeToCompetition(ctx context.Context, competitionID, challengeID string) error {
+	return s.addCompetitionMember(ctx, competitionID, challengeID, "competition_challenges", "challenge_id")
+}
+
+func (s *Store) addCompetitionMember(ctx context.Context, competitionID, memberID, table, column string) error {
+	if competitionID == "" || memberID == "" {
+		return competition.ErrInvalidCompetitionResource
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var state competition.CompetitionState
+	if err := tx.QueryRow(ctx, `SELECT state FROM competitions WHERE id=$1 FOR UPDATE`, competitionID).Scan(&state); err != nil {
+		return mapError(err)
+	}
+	if state != competition.CompetitionDraft {
+		return sandbox.ErrConflict
+	}
+	query := `INSERT INTO ` + table + `(competition_id,` + column + `) VALUES($1,$2)`
+	if _, err := tx.Exec(ctx, query, competitionID, memberID); err != nil {
+		return mapError(err)
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) ListCompetitionTeams(ctx context.Context, competitionID string) ([]competition.Team, error) {
+	rows, err := s.pool.Query(ctx, `SELECT t.id,t.name,t.token_hash FROM teams t JOIN competition_teams ct ON ct.team_id=t.id WHERE ct.competition_id=$1 ORDER BY t.id`, competitionID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	var out []competition.Team
+	for rows.Next() {
+		var t competition.Team
+		if err := rows.Scan(&t.ID, &t.Name, &t.TokenHash); err != nil {
+			return nil, mapError(err)
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListCompetitionChallenges(ctx context.Context, competitionID string) ([]competition.Challenge, error) {
+	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,c.revision_id FROM challenges c JOIN competition_challenges cc ON cc.challenge_id=c.id WHERE cc.competition_id=$1 ORDER BY c.id`, competitionID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	var out []competition.Challenge
+	for rows.Next() {
+		var c competition.Challenge
+		if err := rows.Scan(&c.ID, &c.Name, &c.RevisionID); err != nil {
+			return nil, mapError(err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SavePreflight(ctx context.Context, competitionID string, report competition.PreflightReport) error {
+	checks, err := json.Marshal(report.Checks)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `INSERT INTO preflight_reports(id,competition_id,frozen_version,passed,checks,created_at)
+		SELECT $1,$2,$3,$4,$5,$6 FROM competitions WHERE id=$2 AND state=$7 AND version=$3`, report.ID, competitionID, report.FrozenVersion, report.Passed(), checks, report.CreatedAt, competition.CompetitionFrozen)
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() != 1 {
+		return sandbox.ErrConflict
+	}
+	return nil
+}
+
+func (s *Store) GetPreflight(ctx context.Context, competitionID, reportID string, frozenVersion int64) (competition.PreflightReport, error) {
+	var report competition.PreflightReport
+	var checks []byte
+	err := s.pool.QueryRow(ctx, `SELECT id,frozen_version,checks,created_at FROM preflight_reports WHERE id=$1 AND competition_id=$2 AND frozen_version=$3`, reportID, competitionID, frozenVersion).Scan(&report.ID, &report.FrozenVersion, &checks, &report.CreatedAt)
+	if err != nil {
+		return report, mapError(err)
+	}
+	if err := json.Unmarshal(checks, &report.Checks); err != nil {
+		return report, err
+	}
+	return report, nil
+}
+
+func (s *Store) CreatePreparation(ctx context.Context, p competition.Preparation, teams []competition.Team, challenges []competition.Challenge) error {
+	if len(teams)*len(challenges) != p.ExpectedItems {
+		return competition.ErrInvalidPreparation
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var competitionState competition.CompetitionState
+	var competitionVersion int64
+	if err := tx.QueryRow(ctx, `SELECT state,version FROM competitions WHERE id=$1 FOR UPDATE`, p.CompetitionID).Scan(&competitionState, &competitionVersion); err != nil {
+		return mapError(err)
+	}
+	if competitionState != competition.CompetitionFrozen || competitionVersion != p.FrozenVersion {
+		return sandbox.ErrConflict
+	}
+	var preflightVersion int64
+	if err := tx.QueryRow(ctx, `SELECT frozen_version FROM preflight_reports WHERE id=$1 AND competition_id=$2`, p.PreflightID, p.CompetitionID).Scan(&preflightVersion); err != nil {
+		return mapError(err)
+	}
+	if preflightVersion != p.FrozenVersion {
+		return sandbox.ErrConflict
+	}
+	if err := createPreparationTx(ctx, tx, p, teams, challenges); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) BeginCompetitionPreparation(ctx context.Context, c competition.Competition, p competition.Preparation, teams []competition.Team, challenges []competition.Challenge, expected int64) error {
+	if c.ID != p.CompetitionID || c.Version != expected+1 || c.State != competition.CompetitionPreparing || p.FrozenVersion != expected {
+		return competition.ErrInvalidPreparation
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE competitions SET state=$1,version=$2,updated_at=$3 WHERE id=$4 AND version=$5 AND state=$6 AND name=$7`, c.State, c.Version, c.UpdatedAt, c.ID, expected, competition.CompetitionFrozen, c.Name)
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() != 1 {
+		return sandbox.ErrConflict
+	}
+	if err := createPreparationTx(ctx, tx, p, teams, challenges); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func createPreparationTx(ctx context.Context, tx pgx.Tx, p competition.Preparation, teams []competition.Team, challenges []competition.Challenge) error {
+	if len(teams) != 2 || len(challenges) != 2 || p.ExpectedItems != 4 {
+		return competition.ErrInvalidPreparation
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO preparations(id,competition_id,frozen_version,preflight_id,state,expected_items,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, p.ID, p.CompetitionID, p.FrozenVersion, p.PreflightID, p.State, p.ExpectedItems, p.Version, p.CreatedAt, p.UpdatedAt); err != nil {
+		return mapError(err)
+	}
+	for _, team := range teams {
+		for _, challenge := range challenges {
+			item := competition.PreparationItem{
+				ID: competition.PreparationItemID(p.CompetitionID, p.FrozenVersion, team.ID, challenge.ID), PreparationID: p.ID,
+				TeamID: team.ID, ChallengeID: challenge.ID, Stage: competition.StagePending,
+				Version: 1, CreatedAt: p.CreatedAt, UpdatedAt: p.CreatedAt,
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO preparation_items(id,preparation_id,team_id,challenge_id,stage,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, item.ID, p.ID, item.TeamID, item.ChallengeID, item.Stage, item.Version, item.CreatedAt, item.UpdatedAt); err != nil {
+				return mapError(err)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) GetPreparation(ctx context.Context, id string) (competition.Preparation, error) {
+	var p competition.Preparation
+	err := s.pool.QueryRow(ctx, `SELECT id,competition_id,frozen_version,state,version,preflight_id,expected_items,created_at,updated_at FROM preparations WHERE id=$1`, id).Scan(&p.ID, &p.CompetitionID, &p.FrozenVersion, &p.State, &p.Version, &p.PreflightID, &p.ExpectedItems, &p.CreatedAt, &p.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p, sandbox.ErrNotFound
+	}
+	return p, mapError(err)
+}
+
+func (s *Store) UpdatePreparation(ctx context.Context, p competition.Preparation, expected int64) error {
+	if p.ID == "" || p.CompetitionID == "" || p.Version != expected+1 || p.UpdatedAt.IsZero() {
+		return competition.ErrInvalidPreparation
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE preparations SET state=$1,version=$2,updated_at=$3 WHERE id=$4 AND version=$5`, p.State, p.Version, p.UpdatedAt, p.ID, expected)
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() != 1 {
+		return sandbox.ErrConflict
+	}
+	return nil
+}
+
+func (s *Store) ListPreparationItems(ctx context.Context, preparationID string) ([]competition.PreparationItem, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id,preparation_id,team_id,challenge_id,COALESCE(sandbox_id,''),COALESCE(sandbox_generation,0),stage,COALESCE(failure_class,''),COALESCE(failure_message,''),attempt,version,created_at,updated_at FROM preparation_items WHERE preparation_id=$1 ORDER BY id`, preparationID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	var out []competition.PreparationItem
+	for rows.Next() {
+		var i competition.PreparationItem
+		if err := rows.Scan(&i.ID, &i.PreparationID, &i.TeamID, &i.ChallengeID, &i.SandboxID, &i.SandboxGeneration, &i.Stage, &i.FailureClass, &i.FailureMessage, &i.Attempt, &i.Version, &i.CreatedAt, &i.UpdatedAt); err != nil {
+			return nil, mapError(err)
+		}
+		out = append(out, i)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) UpdatePreparationItem(ctx context.Context, item competition.PreparationItem, expected int64) error {
+	if item.ID == "" || item.Version != expected+1 {
+		return competition.ErrInvalidPreparationItem
+	}
+	if item.SandboxID != "" && (item.Attempt < 1 || item.SandboxGeneration < 1) {
+		return competition.ErrInvalidPreparationItem
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var previousSandbox string
+	var previousAttempt int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sandbox_id,''),attempt FROM preparation_items WHERE id=$1 AND version=$2 FOR UPDATE`, item.ID, expected).Scan(&previousSandbox, &previousAttempt); err != nil {
+		return mapError(err)
+	}
+	tag, err := tx.Exec(ctx, `UPDATE preparation_items SET sandbox_id=NULLIF($1,''),sandbox_generation=NULLIF($2,0),stage=$3,failure_class=NULLIF($4,''),failure_message=NULLIF($5,''),attempt=$6,version=$7,updated_at=$8 WHERE id=$9 AND version=$10`, item.SandboxID, item.SandboxGeneration, item.Stage, item.FailureClass, item.FailureMessage, item.Attempt, item.Version, item.UpdatedAt, item.ID, expected)
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() != 1 {
+		return sandbox.ErrConflict
+	}
+	if item.SandboxID != "" && (previousSandbox != item.SandboxID || previousAttempt != item.Attempt) {
+		attemptID := fmt.Sprintf("%s/attempt-%d", item.ID, item.Attempt)
+		if _, err := tx.Exec(ctx, `INSERT INTO preparation_attempts(id,preparation_item_id,attempt,sandbox_id,sandbox_generation,state,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, attemptID, item.ID, item.Attempt, item.SandboxID, item.SandboxGeneration, item.Stage, item.UpdatedAt); err != nil {
+			return mapError(err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE preparation_attempts SET retired_at=$1 WHERE preparation_item_id=$2 AND attempt < $3 AND retired_at IS NULL`, item.UpdatedAt, item.ID, item.Attempt); err != nil {
+			return mapError(err)
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) CommitPreparationReady(ctx context.Context, p competition.Preparation, c competition.Competition, expectedCompetitionVersion int64) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if c.Version != expectedCompetitionVersion+1 || p.State != competition.PreparationReady {
+		return sandbox.ErrConflict
+	}
+	var currentVersion int64
+	var currentState competition.CompetitionState
+	if err = tx.QueryRow(ctx, `SELECT state,version FROM competitions WHERE id=$1 FOR UPDATE`, c.ID).Scan(&currentState, &currentVersion); err != nil {
+		return mapError(err)
+	}
+	if currentVersion == c.Version && currentState == c.State {
+		return verifyCommittedPreparation(ctx, tx, p, c)
+	}
+	if currentVersion != expectedCompetitionVersion {
+		return sandbox.ErrConflict
+	}
+	if currentState != competition.CompetitionPreparing {
+		return sandbox.ErrConflict
+	}
+	var preparationState competition.PreparationState
+	var preparationVersion int64
+	if err = tx.QueryRow(ctx, `SELECT state,version FROM preparations WHERE id=$1 AND competition_id=$2 FOR UPDATE`, p.ID, c.ID).Scan(&preparationState, &preparationVersion); err != nil {
+		return mapError(err)
+	}
+	if preparationVersion != p.Version-1 || preparationState != competition.PreparationRunning {
+		return sandbox.ErrConflict
+	}
+	rows, err := tx.Query(ctx, `SELECT id,team_id,challenge_id,sandbox_id,COALESCE(sandbox_generation,0),stage FROM preparation_items WHERE preparation_id=$1 FOR UPDATE`, p.ID)
+	if err != nil {
+		return mapError(err)
+	}
+	type item struct {
+		id, team, challenge, sandbox string
+		generation                   int64
+		stage                        competition.PreparationStage
+	}
+	var items []item
+	for rows.Next() {
+		var i item
+		if err := rows.Scan(&i.id, &i.team, &i.challenge, &i.sandbox, &i.generation, &i.stage); err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, i)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return mapError(err)
+	}
+	if len(items) != p.ExpectedItems {
+		return sandbox.ErrConflict
+	}
+	for _, i := range items {
+		if i.stage != competition.StageReady || i.sandbox == "" || i.generation < 1 {
+			return sandbox.ErrConflict
+		}
+		var state sandbox.SandboxState
+		var generation int64
+		if err := tx.QueryRow(ctx, `SELECT state,generation FROM sandboxes WHERE id=$1 FOR UPDATE`, i.sandbox).Scan(&state, &generation); err != nil {
+			return mapError(err)
+		}
+		if state != sandbox.SandboxReady || generation != i.generation {
+			return sandbox.ErrConflict
+		}
+		var canaryID string
+		if err := tx.QueryRow(ctx, `SELECT id FROM generated_value_instances WHERE sandbox_id=$1 AND generation=$2 AND purpose='canary' AND state IN ('active','verified') ORDER BY created_at DESC LIMIT 1`, i.sandbox, i.generation).Scan(&canaryID); err != nil {
+			return sandbox.ErrConflict
+		}
+		assignmentID := "assignment-" + i.id
+		if _, err := tx.Exec(ctx, `INSERT INTO assignments(id,competition_id,preparation_id,team_id,challenge_id,sandbox_id,sandbox_generation,version) VALUES($1,$2,$3,$4,$5,$6,$7,1)`, assignmentID, c.ID, p.ID, i.team, i.challenge, i.sandbox, i.generation); err != nil {
+			return mapError(err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO canary_assignments(id,assignment_id,sandbox_id,generation,instance_id) VALUES($1,$2,$3,$4,$5)`, "canary-"+assignmentID, assignmentID, i.sandbox, i.generation, canaryID); err != nil {
+			return mapError(err)
+		}
+	}
+	tag, err := tx.Exec(ctx, `UPDATE preparations SET state=$1,version=$2,updated_at=$3 WHERE id=$4 AND version=$5`, p.State, p.Version, p.UpdatedAt, p.ID, p.Version-1)
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() != 1 {
+		return sandbox.ErrConflict
+	}
+	tag, err = tx.Exec(ctx, `UPDATE competitions SET state=$1,version=$2,updated_at=$3 WHERE id=$4 AND version=$5`, c.State, c.Version, c.UpdatedAt, c.ID, expectedCompetitionVersion)
+	if err != nil {
+		return mapError(err)
+	}
+	if tag.RowsAffected() != 1 {
+		return sandbox.ErrConflict
+	}
+	return tx.Commit(ctx)
+}
+
+func verifyCommittedPreparation(ctx context.Context, tx pgx.Tx, p competition.Preparation, c competition.Competition) error {
+	var state competition.PreparationState
+	var version int64
+	if err := tx.QueryRow(ctx, `SELECT state,version FROM preparations WHERE id=$1 AND competition_id=$2`, p.ID, c.ID).Scan(&state, &version); err != nil {
+		return mapError(err)
+	}
+	if state != p.State || version != p.Version {
+		return sandbox.ErrConflict
+	}
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE competition_id=$1 AND preparation_id=$2`, c.ID, p.ID).Scan(&count); err != nil {
+		return mapError(err)
+	}
+	if count != p.ExpectedItems {
+		return sandbox.ErrConflict
+	}
+	var canaries int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM canary_assignments ca JOIN assignments a ON a.id=ca.assignment_id WHERE a.competition_id=$1 AND a.preparation_id=$2`, c.ID, p.ID).Scan(&canaries); err != nil {
+		return mapError(err)
+	}
+	if canaries != p.ExpectedItems {
+		return sandbox.ErrConflict
+	}
+	rows, err := tx.Query(ctx, `SELECT pi.team_id,pi.challenge_id,pi.sandbox_id,pi.sandbox_generation,a.team_id,a.challenge_id,a.sandbox_id,a.sandbox_generation FROM preparation_items pi LEFT JOIN assignments a ON a.preparation_id=pi.preparation_id AND a.team_id=pi.team_id AND a.challenge_id=pi.challenge_id WHERE pi.preparation_id=$1`, p.ID)
+	if err != nil {
+		return mapError(err)
+	}
+	defer rows.Close()
+	seen := 0
+	for rows.Next() {
+		var expectedTeam, expectedChallenge, expectedSandbox, actualTeam, actualChallenge, actualSandbox string
+		var expectedGeneration, actualGeneration int64
+		if err := rows.Scan(&expectedTeam, &expectedChallenge, &expectedSandbox, &expectedGeneration, &actualTeam, &actualChallenge, &actualSandbox, &actualGeneration); err != nil {
+			return mapError(err)
+		}
+		if expectedTeam != actualTeam || expectedChallenge != actualChallenge || expectedSandbox != actualSandbox || expectedGeneration != actualGeneration {
+			return sandbox.ErrConflict
+		}
+		seen++
+	}
+	if err := rows.Err(); err != nil {
+		return mapError(err)
+	}
+	if seen != p.ExpectedItems {
+		return sandbox.ErrConflict
+	}
+	return nil
+}
