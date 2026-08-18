@@ -19,3 +19,14 @@ type Submission struct {
 	State        SubmissionState `json:"state"`
 	CreatedAt    time.Time       `json:"created_at"`
 }
+
+// CanarySubmission is the untrusted participant input used to verify an
+// assignment-owned canary. Candidate is deliberately not part of Submission
+// and must never be persisted or returned by an API.
+type CanarySubmission struct {
+	AssignmentID   string
+	TeamID         string
+	ChallengeID    string
+	Candidate      string
+	IdempotencyKey string
+}

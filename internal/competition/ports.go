@@ -20,6 +20,12 @@ type CompetitionRepository interface {
 	AppendAuditEvent(context.Context, string, string, string, string, string) error
 }
 
+// SubmissionStore owns the atomic, assignment-scoped canary verification
+// operation. Implementations must persist only the result, never Candidate.
+type SubmissionStore interface {
+	SubmitCanary(context.Context, CanarySubmission) (Submission, error)
+}
+
 type CompetitionLifecycleStore interface {
 	CompetitionRepository
 	CreateCompetition(context.Context, Competition) error

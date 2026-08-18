@@ -59,6 +59,7 @@ type Dependencies struct {
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
 	}
 	CompetitionIdempotency competition.IdempotencyStore
+	CanarySubmissions      competition.SubmissionStore
 	Connections            connectionManager
 	ConnectionQueries      connectionQueries
 	AdminToken             string
@@ -101,6 +102,7 @@ type server struct {
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
 	}
 	competitionIdempotency competition.IdempotencyStore
+	canarySubmissions      competition.SubmissionStore
 	connections            connectionManager
 	connectionQueries      connectionQueries
 	adminToken             string
@@ -127,7 +129,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, canarySubmissions: deps.CanarySubmissions, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /metrics", s.serveMetrics)
@@ -168,6 +170,9 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/connections/{connection}/revoke", s.revokeConnection)
 		mux.HandleFunc("POST /v1/connections/{connection}/profile", s.downloadConnectionProfile)
 		mux.HandleFunc("GET /v1/connections/{connection}/profile/{token}", s.downloadConnectionProfile)
+	}
+	if s.competition != nil && s.canarySubmissions != nil {
+		mux.HandleFunc("POST /v1/me/challenges/{challenge}/submissions", s.submitCanary)
 	}
 	return mux
 }
@@ -217,6 +222,10 @@ func writeError(w http.ResponseWriter, err error) {
 		status, body = http.StatusNotFound, errorEnvelope{Code: "not_found", Message: "resource not found", Details: nil}
 	case errors.Is(err, sandbox.ErrAlreadyExists), errors.Is(err, sandbox.ErrConflict):
 		status, body = http.StatusConflict, errorEnvelope{Code: "conflict", Message: "resource conflict", Details: nil}
+	case errors.Is(err, competition.ErrCanaryUnavailable):
+		status, body = http.StatusConflict, errorEnvelope{Code: "canary_unavailable", Message: "canary unavailable", Details: nil}
+	case errors.Is(err, competition.ErrInvalidCanarySubmission):
+		status, body = http.StatusBadRequest, errorEnvelope{Code: "invalid_request", Message: "invalid canary submission", Details: nil}
 	default:
 		var validation *RequestValidationError
 		if errors.As(err, &validation) {

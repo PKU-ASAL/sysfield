@@ -4,6 +4,8 @@ import "errors"
 
 var ErrCanaryUnavailable = errors.New("canary is unavailable")
 
+var ErrInvalidCanarySubmission = errors.New("invalid canary submission")
+
 type CanaryAssignment struct {
 	ID           string `json:"id"`
 	AssignmentID string `json:"assignment_id"`

@@ -98,6 +98,9 @@ func run(parent context.Context, args []string) error {
 	connectionService := &access.ConnectionService{Store: store, Profiles: profileStore, Ingress: ingressService}
 	errCh := make(chan error, 3)
 	var client *river.Client[pgx.Tx]
+	var preparationEnqueuer interface {
+		EnqueuePreparationItem(context.Context, string, string, string) error
+	}
 	if runsWorkers(cfg.Mode) {
 		provider, err := sysbox.NewAuthenticatedProvider(cfg.SysboxURL, &http.Client{Timeout: cfg.HTTPTimeout}, cfg.SysboxAgentID, cfg.SysboxToken)
 		if err != nil {
@@ -158,6 +161,7 @@ func run(parent context.Context, args []string) error {
 		if err := client.Start(parent); err != nil {
 			return err
 		}
+		preparationEnqueuer = riveradapter.NewRiverInserter(client)
 		go dispatchLoop(ctx, dispatcher, errCh)
 		go ingressReconcileLoop(ctx, ingressService)
 		go connectionReconcileLoop(ctx, connectionService)
@@ -165,7 +169,7 @@ func run(parent context.Context, args []string) error {
 	}
 	var server *http.Server
 	if cfg.Mode == "api" || cfg.Mode == "all" {
-		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: &competition.Service{Store: store, AccessRevoker: ingressService}, CompetitionIdempotency: store, Connections: connectionService, ConnectionQueries: store, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
+		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: &competition.Service{Store: store, AccessRevoker: ingressService, PreparationEnqueuer: preparationEnqueuer}, CompetitionIdempotency: store, CanarySubmissions: store, Connections: connectionService, ConnectionQueries: store, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
 			if serveErr := server.ListenAndServe(); !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- serveErr

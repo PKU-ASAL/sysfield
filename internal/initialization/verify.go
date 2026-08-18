@@ -2,6 +2,7 @@ package initialization
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
@@ -10,6 +11,19 @@ import (
 )
 
 var ErrDigestMismatch = errors.New("digest verification mismatch")
+
+// VerifyCandidateDigest compares an untrusted candidate with a persisted
+// generated-value digest without exposing either the expected digest or any
+// information about how close the candidate was. It is shared by guest
+// verification and competition submission adapters.
+func VerifyCandidateDigest(candidate []byte, expectedDigest string) bool {
+	expected, err := decodeDigest(expectedDigest)
+	if err != nil {
+		return false
+	}
+	actual := sha256.Sum256(candidate)
+	return subtle.ConstantTimeCompare(actual[:], expected) == 1
+}
 
 type ValueVerifier struct {
 	guest GuestExecutor
