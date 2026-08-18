@@ -19,3 +19,7 @@ type BundleStore interface {
 type InitializationBundleValidator interface {
 	ValidateInitializationBundle(manifest, playbook []byte, nodes []string) error
 }
+
+type ScenarioVerificationValidator interface {
+	ValidateScenarioVerification(manifest []byte, nodes []string) error
+}

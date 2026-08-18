@@ -25,6 +25,7 @@ type Service struct {
 	preparer         SandboxPreparer
 	artifacts        BundleStore
 	initialization   InitializationBundleValidator
+	verification     ScenarioVerificationValidator
 	networkPool      netip.Prefix
 	reservedNetworks []netip.Prefix
 }
@@ -39,6 +40,10 @@ func WithInitializationValidator(validator InitializationBundleValidator) Servic
 	return func(s *Service) { s.initialization = validator }
 }
 
+func WithScenarioVerificationValidator(validator ScenarioVerificationValidator) ServiceOption {
+	return func(s *Service) { s.verification = validator }
+}
+
 func NewServiceWithArtifacts(scenarios ScenarioRepository, preparer SandboxPreparer, artifacts BundleStore, options ...ServiceOption) *Service {
 	s := &Service{scenarios: scenarios, preparer: preparer, artifacts: artifacts, networkPool: netip.MustParsePrefix("10.0.0.0/8")}
 	for _, option := range options {
@@ -48,6 +53,13 @@ func NewServiceWithArtifacts(scenarios ScenarioRepository, preparer SandboxPrepa
 }
 
 func (s *Service) PublishScenarioBundle(ctx context.Context, scenarioID, provider, source string, raw []byte, descriptor BundleDescriptor) (ScenarioRevision, error) {
+	parsed, err := s.validateRawScenarioBundle(scenarioID, raw)
+	if err != nil {
+		return ScenarioRevision{}, err
+	}
+	if parsed.provider != provider || parsed.source != source || parsed.descriptor != descriptor {
+		return ScenarioRevision{}, fmt.Errorf("bundle descriptor mismatch")
+	}
 	return s.publishValidatedBundle(ctx, scenarioID, provider, source, raw, descriptor)
 }
 
@@ -86,6 +98,7 @@ func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (pars
 		Provider       string `yaml:"provider"`
 		Source         string `yaml:"source"`
 		Initialization string `yaml:"initialization"`
+		Verification   string `yaml:"verification"`
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(manifestRaw))
 	decoder.KnownFields(true)
@@ -102,6 +115,7 @@ func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (pars
 	if err := s.validateTopologyContent(manifest.Provider, content); err != nil {
 		return parsedBundle{}, err
 	}
+	nodes := TopologyLogicalNodes(filepath.Join(root, filepath.FromSlash(manifest.Source)))
 	if manifest.Initialization != "" {
 		if !SafeBundleReference(manifest.Initialization) {
 			return parsedBundle{}, ErrInvalidScenarioRevision
@@ -110,7 +124,6 @@ func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (pars
 		if err != nil {
 			return parsedBundle{}, err
 		}
-		nodes := TopologyLogicalNodes(filepath.Join(root, filepath.FromSlash(manifest.Source)))
 		playbookPath, err := initializationPlaybook(initRaw)
 		if err != nil {
 			return parsedBundle{}, err
@@ -123,6 +136,21 @@ func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (pars
 			return parsedBundle{}, errors.New("initialization validator is not configured")
 		}
 		if err := s.initialization.ValidateInitializationBundle(initRaw, playbookRaw, nodes); err != nil {
+			return parsedBundle{}, err
+		}
+	}
+	if manifest.Verification != "" {
+		if !SafeBundleReference(manifest.Verification) {
+			return parsedBundle{}, ErrInvalidScenarioRevision
+		}
+		verificationRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Verification)))
+		if err != nil {
+			return parsedBundle{}, fmt.Errorf("%w: verification manifest unavailable", ErrInvalidScenarioRevision)
+		}
+		if s.verification == nil {
+			return parsedBundle{}, errors.New("verification validator is not configured")
+		}
+		if err := s.verification.ValidateScenarioVerification(verificationRaw, nodes); err != nil {
 			return parsedBundle{}, err
 		}
 	}
