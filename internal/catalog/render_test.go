@@ -8,12 +8,18 @@ import (
 )
 
 func TestRenderInstanceRevisionUsesLeasedCIDR(t *testing.T) {
-	rev, err := NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte(`cidr = "${CYBERFIELD_INSTANCE_CIDR}" web = "${CYBERFIELD_INSTANCE_IP}" dns = "${CYBERFIELD_INSTANCE_IP_20}"`))
+	rev, err := NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte(`cidr = "${CYBERFIELD_INSTANCE_CIDR}" web = "${CYBERFIELD_INSTANCE_IP}" dns = "${CYBERFIELD_INSTANCE_IP_20}" source = "${CYBERFIELD_INSTANCE_HOST_20}/32"`))
 	require.NoError(t, err)
 	rendered, err := RenderInstanceRevision(rev, netip.MustParsePrefix("10.23.41.0/24"))
 	require.NoError(t, err)
-	require.Equal(t, `cidr = "10.23.41.0/24" web = "10.23.41.10/24" dns = "10.23.41.20/24"`, string(rendered.Content()))
+	require.Equal(t, `cidr = "10.23.41.0/24" web = "10.23.41.10/24" dns = "10.23.41.20/24" source = "10.23.41.20/32"`, string(rendered.Content()))
 	require.NotEqual(t, rev.Digest, rendered.Digest)
+}
+
+func TestValidateInstanceTemplateAcceptsHostAddressPlaceholder(t *testing.T) {
+	revision, err := NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR} ${CYBERFIELD_INSTANCE_HOST_254}`))
+	require.NoError(t, err)
+	require.NoError(t, ValidateInstanceTemplate(revision))
 }
 
 func TestRenderInstanceRevisionUsesInjectedCIDR(t *testing.T) {

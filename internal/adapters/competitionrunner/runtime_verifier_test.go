@@ -30,35 +30,42 @@ func (s runtimeRevisionStore) FindRevisionByDigest(context.Context, string, stri
 	return catalog.ScenarioRevision{}, catalog.ErrNotFound
 }
 
-type runtimeBundleStore struct{ raw []byte }
+type runtimeBundleStore struct {
+	raw []byte
+	err error
+}
 
 func (s *runtimeBundleStore) Put(context.Context, io.Reader) (catalog.BundleDescriptor, error) {
 	return catalog.BundleDescriptor{}, errors.New("unexpected put")
 }
 func (s *runtimeBundleStore) Open(context.Context, catalog.BundleDescriptor) (io.ReadCloser, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
 	return io.NopCloser(bytes.NewReader(s.raw)), nil
 }
 
 type runtimeGuest struct {
 	calls  []initialization.GuestExecutionRequest
 	result initialization.GuestExecutionResult
+	err    error
 }
 
 func (g *runtimeGuest) Exec(_ context.Context, topology, node string, request initialization.GuestExecutionRequest) (initialization.GuestExecutionResult, error) {
 	g.calls = append(g.calls, request)
-	return g.result, nil
+	return g.result, g.err
 }
 
-type runtimeAddresses struct{}
+type runtimeAddresses struct{ err error }
 
-func (runtimeAddresses) ResolveNodeAddress(context.Context, string, string) (string, error) {
-	return "10.42.0.9", nil
+func (r runtimeAddresses) ResolveNodeAddress(context.Context, string, string) (string, error) {
+	return "10.42.0.9", r.err
 }
 
 func TestRuntimeVerifierLoadsImmutableBundleForReadySandbox(t *testing.T) {
 	box, revision, raw := runtimeVerificationFixture(t)
 	guest := &runtimeGuest{result: initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted, ExitCode: 9}}
-	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw}, guest, runtimeAddresses{})
+	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw: raw}, guest, runtimeAddresses{})
 	require.NoError(t, err)
 
 	err = verifier.VerifyServices(context.Background(), box.ID(), box.Generation())
@@ -72,7 +79,7 @@ func TestRuntimeVerifierRejectsTamperedBundleBeforeGuestExecution(t *testing.T) 
 	box, revision, raw := runtimeVerificationFixture(t)
 	raw[len(raw)-1] ^= 0xff
 	guest := &runtimeGuest{result: initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted}}
-	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw}, guest, runtimeAddresses{})
+	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw: raw}, guest, runtimeAddresses{})
 	require.NoError(t, err)
 
 	require.Error(t, verifier.VerifyServices(context.Background(), box.ID(), box.Generation()))
@@ -82,12 +89,57 @@ func TestRuntimeVerifierRejectsTamperedBundleBeforeGuestExecution(t *testing.T) 
 func TestRuntimeVerifierRejectsSandboxIdentityBeforeLoadingBundle(t *testing.T) {
 	box, revision, raw := runtimeVerificationFixture(t)
 	guest := &runtimeGuest{result: initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted}}
-	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw}, guest, runtimeAddresses{})
+	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw: raw}, guest, runtimeAddresses{})
 	require.NoError(t, err)
 
 	require.Error(t, verifier.VerifyServices(context.Background(), "different-sandbox", box.Generation()))
 	require.Error(t, verifier.VerifyServices(context.Background(), box.ID(), box.Generation()+1))
 	require.Empty(t, guest.calls)
+}
+
+func TestRuntimeVerifierRetriesDependencyFailuresButNotProbeFailures(t *testing.T) {
+	box, revision, raw := runtimeVerificationFixture(t)
+	dependencyErr := errors.New("temporary dependency outage")
+
+	for name, test := range map[string]struct {
+		bundles   *runtimeBundleStore
+		guest     *runtimeGuest
+		addresses runtimeAddresses
+	}{
+		"bundle unavailable": {bundles: &runtimeBundleStore{err: dependencyErr}, guest: &runtimeGuest{}},
+		"guest unavailable":  {bundles: &runtimeBundleStore{raw: raw}, guest: &runtimeGuest{err: dependencyErr}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, test.bundles, test.guest, test.addresses)
+			require.NoError(t, err)
+			err = verifier.VerifyServices(context.Background(), box.ID(), box.Generation())
+			var retry *sandbox.RetryAfterError
+			require.ErrorAs(t, err, &retry)
+			require.ErrorIs(t, err, dependencyErr)
+		})
+	}
+
+	guest := &runtimeGuest{result: initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted, ExitCode: 9}}
+	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw: raw}, guest, runtimeAddresses{})
+	require.NoError(t, err)
+	err = verifier.VerifyServices(context.Background(), box.ID(), box.Generation())
+	var retry *sandbox.RetryAfterError
+	require.Error(t, err)
+	require.False(t, errors.As(err, &retry), "a real probe outcome is permanent")
+}
+
+func TestRuntimeVerifierRetriesNodeAddressDependencyFailure(t *testing.T) {
+	box, revision, raw := runtimeVerificationFixture(t)
+	dependencyErr := errors.New("temporary address dependency outage")
+	guest := &runtimeGuest{result: initialization.GuestExecutionResult{Status: initialization.GuestExecutionCompleted}}
+	verifier, err := NewRuntimeVerifier(&runnerStore{box: box}, runtimeRevisionStore{revision}, &runtimeBundleStore{raw: raw}, guest, runtimeAddresses{err: dependencyErr})
+	require.NoError(t, err)
+
+	err = verifier.VerifyNetwork(context.Background(), box.ID(), box.Generation())
+
+	var retry *sandbox.RetryAfterError
+	require.ErrorAs(t, err, &retry)
+	require.ErrorIs(t, err, dependencyErr)
 }
 
 func runtimeVerificationFixture(t *testing.T) (sandbox.Sandbox, catalog.ScenarioRevision, []byte) {

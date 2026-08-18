@@ -15,6 +15,7 @@ var (
 	ErrTargetServiceUnhealthy = errors.New("network target service is unhealthy")
 	ErrNodeAddressUnavailable = errors.New("scenario node address unavailable")
 	ErrVerifierUnavailable    = errors.New("scenario verifier unavailable")
+	ErrDependencyUnavailable  = errors.New("scenario verifier dependency unavailable")
 )
 
 const (

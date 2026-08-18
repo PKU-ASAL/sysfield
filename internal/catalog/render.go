@@ -12,7 +12,8 @@ const instanceCIDRPlaceholder = "${CYBERFIELD_INSTANCE_CIDR}"
 const instanceIPPlaceholder = "${CYBERFIELD_INSTANCE_IP}"
 
 var cyberFieldToken = regexp.MustCompile(`\$\{CYBERFIELD_[A-Za-z0-9_]+\}`)
-var instanceHostPlaceholder = regexp.MustCompile(`^\$\{CYBERFIELD_INSTANCE_IP_([0-9]{1,3})\}$`)
+var instanceIPOrdinalPlaceholder = regexp.MustCompile(`^\$\{CYBERFIELD_INSTANCE_IP_([0-9]{1,3})\}$`)
+var instanceHostPlaceholder = regexp.MustCompile(`^\$\{CYBERFIELD_INSTANCE_HOST_([0-9]{1,3})\}$`)
 
 func RenderInstanceRevision(revision ScenarioRevision, subnet netip.Prefix) (ScenarioRevision, error) {
 	content := string(revision.Content())
@@ -27,7 +28,7 @@ func RenderInstanceRevision(revision ScenarioRevision, subnet netip.Prefix) (Sce
 	content = strings.ReplaceAll(content, instanceIPPlaceholder, fmt.Sprintf("%s/24", netip.AddrFrom4([4]byte{subnet.Addr().As4()[0], subnet.Addr().As4()[1], subnet.Addr().As4()[2], 10})))
 	var hostErr error
 	content = cyberFieldToken.ReplaceAllStringFunc(content, func(token string) string {
-		host, ok := instanceHost(token)
+		host, includePrefix, ok := instanceHost(token)
 		if !ok {
 			return token
 		}
@@ -36,7 +37,11 @@ func RenderInstanceRevision(revision ScenarioRevision, subnet netip.Prefix) (Sce
 			return token
 		}
 		base := subnet.Addr().As4()
-		return fmt.Sprintf("%d.%d.%d.%d/24", base[0], base[1], base[2], host)
+		address := fmt.Sprintf("%d.%d.%d.%d", base[0], base[1], base[2], host)
+		if includePrefix {
+			return address + "/24"
+		}
+		return address
 	})
 	if hostErr != nil {
 		return ScenarioRevision{}, hostErr
@@ -56,7 +61,7 @@ func ValidateInstanceTemplate(revision ScenarioRevision) error {
 		if token == instanceCIDRPlaceholder || token == instanceIPPlaceholder {
 			continue
 		}
-		if host, ok := instanceHost(token); ok {
+		if host, _, ok := instanceHost(token); ok {
 			if host < 1 || host > 254 {
 				return fmt.Errorf("instance IP host must be between 1 and 254")
 			}
@@ -69,11 +74,16 @@ func ValidateInstanceTemplate(revision ScenarioRevision) error {
 	return nil
 }
 
-func instanceHost(token string) (int, bool) {
-	match := instanceHostPlaceholder.FindStringSubmatch(token)
+func instanceHost(token string) (host int, includePrefix bool, ok bool) {
+	match := instanceIPOrdinalPlaceholder.FindStringSubmatch(token)
+	includePrefix = true
 	if len(match) != 2 {
-		return 0, false
+		match = instanceHostPlaceholder.FindStringSubmatch(token)
+		includePrefix = false
+	}
+	if len(match) != 2 {
+		return 0, false, false
 	}
 	host, err := strconv.Atoi(match[1])
-	return host, err == nil
+	return host, includePrefix, err == nil
 }

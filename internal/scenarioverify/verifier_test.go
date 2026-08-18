@@ -38,6 +38,12 @@ type addressResolverFake struct {
 	calls     []string
 }
 
+type failingAddressResolver struct{ err error }
+
+func (r failingAddressResolver) ResolveNodeAddress(context.Context, string, string) (string, error) {
+	return "", r.err
+}
+
 func (r *addressResolverFake) ResolveNodeAddress(_ context.Context, topology, node string) (string, error) {
 	r.calls = append(r.calls, topology+"/"+node)
 	address, ok := r.addresses[node]
@@ -92,6 +98,24 @@ func TestVerifyServicesRejectsFailedOrTruncatedExecution(t *testing.T) {
 			require.ErrorIs(t, err, ErrServiceCheckFailed)
 		})
 	}
+}
+
+func TestVerifierPreservesDependencyFailureCause(t *testing.T) {
+	dependencyErr := errors.New("temporary dependency outage")
+	manifest, err := ParseManifest([]byte(validManifest))
+	require.NoError(t, err)
+	verifier, err := New(&guestFake{errs: []error{dependencyErr}}, &addressResolverFake{})
+	require.NoError(t, err)
+
+	err = verifier.VerifyServices(context.Background(), "sandbox", manifest)
+	require.ErrorIs(t, err, ErrDependencyUnavailable)
+	require.ErrorIs(t, err, dependencyErr)
+
+	verifier, err = New(&guestFake{}, failingAddressResolver{err: dependencyErr})
+	require.NoError(t, err)
+	err = verifier.VerifyNetwork(context.Background(), "sandbox", manifest)
+	require.ErrorIs(t, err, ErrDependencyUnavailable)
+	require.ErrorIs(t, err, dependencyErr)
 }
 
 func TestVerifyNetworkResolvesAddressAndExecutesAllowProbe(t *testing.T) {

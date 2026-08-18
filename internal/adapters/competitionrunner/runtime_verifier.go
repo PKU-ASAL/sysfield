@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/catalog"
 	"github.com/pku-asal/cyberfield/internal/initialization"
@@ -41,7 +42,7 @@ func (v *RuntimeVerifier) VerifyServices(ctx context.Context, sandboxID string, 
 	if err != nil {
 		return err
 	}
-	return v.engine.VerifyServices(ctx, topology, manifest)
+	return retryVerifierDependency(v.engine.VerifyServices(ctx, topology, manifest))
 }
 
 func (v *RuntimeVerifier) VerifyNetwork(ctx context.Context, sandboxID string, generation int64) error {
@@ -49,7 +50,7 @@ func (v *RuntimeVerifier) VerifyNetwork(ctx context.Context, sandboxID string, g
 	if err != nil {
 		return err
 	}
-	return v.engine.VerifyNetwork(ctx, topology, manifest)
+	return retryVerifierDependency(v.engine.VerifyNetwork(ctx, topology, manifest))
 }
 
 func (v *RuntimeVerifier) load(ctx context.Context, sandboxID string, generation int64) (string, scenarioverify.Manifest, error) {
@@ -90,11 +91,14 @@ func (v *RuntimeVerifier) readBundle(ctx context.Context, descriptor catalog.Bun
 	}
 	reader, err := v.bundles.Open(ctx, descriptor)
 	if err != nil {
-		return nil, fmt.Errorf("open immutable scenario bundle: %w", err)
+		return nil, retryAfter(fmt.Errorf("open immutable scenario bundle: %w", err))
 	}
 	defer reader.Close()
 	raw, err := io.ReadAll(io.LimitReader(reader, descriptor.Size+1))
-	if err != nil || int64(len(raw)) != descriptor.Size {
+	if err != nil {
+		return nil, retryAfter(fmt.Errorf("read immutable scenario bundle: %w", err))
+	}
+	if int64(len(raw)) != descriptor.Size {
 		return nil, fmt.Errorf("immutable scenario bundle size mismatch")
 	}
 	digest := sha256.Sum256(raw)
@@ -102,6 +106,20 @@ func (v *RuntimeVerifier) readBundle(ctx context.Context, descriptor catalog.Bun
 		return nil, fmt.Errorf("immutable scenario bundle digest mismatch")
 	}
 	return raw, nil
+}
+
+func retryVerifierDependency(err error) error {
+	if !errors.Is(err, scenarioverify.ErrDependencyUnavailable) {
+		return err
+	}
+	return retryAfter(err)
+}
+
+func retryAfter(err error) error {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return &sandbox.RetryAfterError{After: time.Second, Cause: err}
 }
 
 func runtimeManifest(raw []byte, revision catalog.ScenarioRevision) (scenarioverify.Manifest, error) {

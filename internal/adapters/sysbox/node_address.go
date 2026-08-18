@@ -75,7 +75,6 @@ func (r *NodeAddressResolver) ResolveNodeAddress(ctx context.Context, topology, 
 		UpdatedAt     json.RawMessage            `json:"updated_at,omitempty"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&resource); err != nil {
 		return "", fmt.Errorf("%w: malformed node address response", ErrProtocol)
 	}

@@ -1,11 +1,46 @@
+- hosts: all
+  gather_facts: false
+  vars:
+    service_ports:
+      edge: 8100
+      public: 8101
+      web: 8102
+      api: 8103
+      queue: 8104
+      logging: 8105
+      worker: 8106
+      database: 8107
+      monitor: 8108
+      legacy: 8109
+  tasks:
+    - name: Require HTTP probe dependency from runtime image
+      ansible.builtin.shell: test -x /usr/bin/curl
+      changed_when: false
+    - name: Require Python service runtime
+      ansible.builtin.command: python3 --version
+      changed_when: false
+    - name: Create CyberField service directory
+      ansible.builtin.file:
+        path: /opt/cyberfield/www
+        state: directory
+        mode: "0755"
+    - name: Publish role health document
+      ansible.builtin.copy:
+        content: "{{ inventory_hostname }} ready\n"
+        dest: /opt/cyberfield/www/health
+        mode: "0444"
+    - name: Start inspectable HTTP service
+      ansible.builtin.shell: |
+        if [ -f /opt/cyberfield/http.pid ]; then
+          kill "$(cat /opt/cyberfield/http.pid)" 2>/dev/null || true
+        fi
+        nohup python3 -m http.server {{ service_ports[inventory_hostname] }} --bind 0.0.0.0 --directory /opt/cyberfield/www >/opt/cyberfield/http.log 2>&1 </dev/null &
+        echo $! >/opt/cyberfield/http.pid
+      changed_when: true
+
 - hosts: api
   gather_facts: false
   tasks:
-    - name: Create CyberField directory
-      ansible.builtin.file:
-        path: /opt/cyberfield
-        state: directory
-        mode: "0700"
     - name: Install canary
       ansible.builtin.copy:
         content: "{{ cyberfield_values.canary }}"

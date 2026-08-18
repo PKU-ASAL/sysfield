@@ -16,7 +16,7 @@ resource "sysbox_kernel" "linux" {
 resource "sysbox_image" "docker" {
   substrate = substrate.docker.local
   kind = "oci"
-  source = "python:3.13-alpine"
+  source = "python:3.13-bookworm"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -152,5 +152,29 @@ resource "sysbox_node" "legacy" {
   link "trial" {
     network = sysbox_network.trial.id
     ip = "${CYBERFIELD_INSTANCE_IP_100}"
+  }
+}
+
+resource "sysbox_firewall" "api_input" {
+  attach_to       = sysbox_node.api.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+
+  rule "allow_api_service" {
+    direction         = "input"
+    protocol          = "tcp"
+    source_cidrs      = ["127.0.0.0/8", "${CYBERFIELD_INSTANCE_HOST_30}/32", "${CYBERFIELD_INSTANCE_HOST_40}/32"]
+    destination_ports = ["8103"]
+    states            = ["new"]
+    verdict           = "accept"
   }
 }

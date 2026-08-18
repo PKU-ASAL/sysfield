@@ -21,7 +21,12 @@ type RetryAfterError struct {
 }
 
 func (e *RetryAfterError) Error() string { return fmt.Sprintf("retry after %s: %v", e.After, e.Cause) }
-func (e *RetryAfterError) Unwrap() error { return ErrRetry }
+func (e *RetryAfterError) Unwrap() []error {
+	if e.Cause == nil {
+		return []error{ErrRetry}
+	}
+	return []error{ErrRetry, e.Cause}
+}
 
 type Provisioner struct {
 	revisions  catalog.ScenarioRepository

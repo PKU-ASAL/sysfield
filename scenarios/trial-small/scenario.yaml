@@ -2,3 +2,4 @@ name: trial-small
 provider: sysbox
 source: topology.hcl
 initialization: initialization/manifest.yaml
+verification: verification/services.yaml

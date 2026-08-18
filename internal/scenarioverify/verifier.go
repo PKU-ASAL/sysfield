@@ -37,7 +37,7 @@ func (v *Verifier) VerifyServices(ctx context.Context, topology string, manifest
 	}
 	for _, check := range manifest.ServiceChecks {
 		if err := v.execute(ctx, topology, check.Node, check.Argv, check.ExpectedExitCode, check.TimeoutSeconds); err != nil {
-			return fmt.Errorf("%w: %s: %v", ErrServiceCheckFailed, check.Name, err)
+			return fmt.Errorf("%w: %s: %w", ErrServiceCheckFailed, check.Name, err)
 		}
 	}
 	return nil
@@ -53,7 +53,7 @@ func (v *Verifier) VerifyNetwork(ctx context.Context, topology string, manifest 
 	for _, check := range manifest.NetworkChecks {
 		address, err := v.addresses.ResolveNodeAddress(ctx, topology, check.TargetNode)
 		if err != nil {
-			return fmt.Errorf("%w: %s", ErrNodeAddressUnavailable, check.Name)
+			return fmt.Errorf("%w: %s: %w: %w", ErrNodeAddressUnavailable, check.Name, ErrDependencyUnavailable, err)
 		}
 		parsed, err := netip.ParseAddr(address)
 		if err != nil || parsed.IsUnspecified() || parsed.IsLoopback() || parsed.IsMulticast() {
@@ -63,7 +63,7 @@ func (v *Verifier) VerifyNetwork(ctx context.Context, topology string, manifest 
 		executionTimeout := check.TimeoutSeconds + httpProbeExecutionGraceSeconds
 		if check.Expectation == ExpectationDeny {
 			if err := v.execute(ctx, topology, check.TargetNode, argv, 0, executionTimeout); err != nil {
-				return fmt.Errorf("%w: %s: %v", ErrTargetServiceUnhealthy, check.Name, err)
+				return fmt.Errorf("%w: %s: %w", ErrTargetServiceUnhealthy, check.Name, err)
 			}
 		}
 		result, err := v.run(ctx, topology, check.SourceNode, argv, executionTimeout)
@@ -98,7 +98,7 @@ func (v *Verifier) run(ctx context.Context, topology, node string, argv []string
 		TimeoutSeconds: timeoutSeconds,
 	})
 	if err != nil {
-		return initialization.GuestExecutionResult{}, fmt.Errorf("guest execution unavailable: %w", err)
+		return initialization.GuestExecutionResult{}, fmt.Errorf("%w: guest execution unavailable: %w", ErrDependencyUnavailable, err)
 	}
 	if result.Status != initialization.GuestExecutionCompleted || result.Truncated {
 		return initialization.GuestExecutionResult{}, fmt.Errorf("guest execution did not produce the declared outcome")
