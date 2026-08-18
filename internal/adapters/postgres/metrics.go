@@ -13,6 +13,10 @@ func (s *Store) PrometheusMetrics(ctx context.Context) (string, error) {
 		return "", err
 	}
 	queries := []struct{ name, help, query, label string }{
+		{"cyberfield_competitions", "Competition count by lifecycle state.", `SELECT state,count(*) FROM competitions GROUP BY state`, "state"},
+		{"cyberfield_preparations", "Competition preparation count by lifecycle state.", `SELECT state,count(*) FROM preparations GROUP BY state`, "state"},
+		{"cyberfield_preparation_items", "Competition preparation item count by stage.", `SELECT stage,count(*) FROM preparation_items GROUP BY stage`, "stage"},
+		{"cyberfield_assignments", "Competition assignment count.", `SELECT 'all',count(*) FROM assignments WHERE competition_id IS NOT NULL`, "scope"},
 		{"cyberfield_sandboxes", "Sandbox count by lifecycle state.", `SELECT state,count(*) FROM sandboxes GROUP BY state`, "state"},
 		{"cyberfield_connections", "Connection count by lifecycle state.", `SELECT state,count(*) FROM connections GROUP BY state`, "state"},
 		{"cyberfield_access_leases", "Access Lease count by lifecycle state.", `SELECT state,count(*) FROM access_leases GROUP BY state`, "state"},
@@ -63,6 +67,25 @@ func (s *Store) PrometheusMetrics(ctx context.Context) (string, error) {
 			return "", err
 		}
 		fmt.Fprintf(&b, "cyberfield_initialization_duration_seconds{state=%q} %.3f\n", state, duration)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return "", err
+	}
+	rows.Close()
+	rows, err = s.pool.Query(ctx, `SELECT stage,COALESCE(AVG(EXTRACT(EPOCH FROM updated_at-created_at)),0) FROM preparation_items GROUP BY stage`)
+	if err != nil {
+		return "", err
+	}
+	b.WriteString("# HELP cyberfield_preparation_item_duration_seconds Average preparation item age by stage.\n# TYPE cyberfield_preparation_item_duration_seconds gauge\n")
+	for rows.Next() {
+		var stage string
+		var duration float64
+		if err := rows.Scan(&stage, &duration); err != nil {
+			rows.Close()
+			return "", err
+		}
+		fmt.Fprintf(&b, "cyberfield_preparation_item_duration_seconds{stage=%q} %.3f\n", stage, duration)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
