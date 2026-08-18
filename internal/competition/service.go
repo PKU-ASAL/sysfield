@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
 
 var ErrDuplicateMatrixItem = errors.New("duplicate team and challenge in competition")
@@ -205,6 +207,45 @@ func (s *Service) End(ctx context.Context, id string, expectedVersion int64) (Co
 	}
 	if err = s.Store.UpdateCompetition(ctx, c, expectedVersion); err != nil {
 		return Competition{}, err
+	}
+	return c, nil
+}
+
+func (s *Service) Destroy(ctx context.Context, id string, expectedVersion int64) (Competition, error) {
+	c, err := s.Store.GetCompetition(ctx, id)
+	if err != nil {
+		return Competition{}, err
+	}
+	if c.Version != expectedVersion || c.State != CompetitionEnded {
+		return Competition{}, ErrVersionConflict
+	}
+	lister, ok := s.Store.(interface {
+		ListAssignmentsByCompetition(context.Context, string) ([]Assignment, error)
+	})
+	destroyer, destroyOK := s.Store.(interface {
+		RequestDestroy(context.Context, string, bool) (sandbox.Sandbox, error)
+	})
+	lookup, lookupOK := s.Store.(interface {
+		GetSandbox(context.Context, string) (sandbox.Sandbox, error)
+	})
+	if !ok || !destroyOK || !lookupOK {
+		return Competition{}, ErrInvalidCompetitionResource
+	}
+	assignments, err := lister.ListAssignmentsByCompetition(ctx, id)
+	if err != nil {
+		return Competition{}, err
+	}
+	for _, assignment := range assignments {
+		box, getErr := lookup.GetSandbox(ctx, assignment.SandboxID)
+		if getErr != nil {
+			return Competition{}, getErr
+		}
+		if box.State() == sandbox.SandboxDestroyed || box.State() == sandbox.SandboxDestroying {
+			continue
+		}
+		if _, destroyErr := destroyer.RequestDestroy(ctx, box.ID(), box.State() == sandbox.SandboxDestroyFailed); destroyErr != nil {
+			return Competition{}, destroyErr
+		}
 	}
 	return c, nil
 }

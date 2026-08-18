@@ -160,6 +160,21 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/destroy:
+    post:
+      operationId: destroyCompetitionSandboxes
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ExpectedVersionRequest"}}}
+      responses:
+        "202": {description: Durable Sandbox destruction requested for all Competition assignments}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /v1/me/challenges/{challenge}/submissions:
     post:
       operationId: submitCanary

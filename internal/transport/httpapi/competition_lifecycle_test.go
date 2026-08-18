@@ -62,6 +62,9 @@ func (*lifecycleStub) Open(context.Context, string, int64) (competition.Competit
 func (*lifecycleStub) End(context.Context, string, int64) (competition.Competition, error) {
 	return competition.Competition{}, nil
 }
+func (*lifecycleStub) Destroy(context.Context, string, int64) (competition.Competition, error) {
+	return competition.Competition{}, nil
+}
 func (*lifecycleStub) Archive(context.Context, string, int64, bool) (competition.Competition, error) {
 	return competition.Competition{}, nil
 }

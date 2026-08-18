@@ -58,6 +58,7 @@ type Dependencies struct {
 		MarkPreparationReady(context.Context, string, string, int64) (competition.Competition, error)
 		Open(context.Context, string, int64) (competition.Competition, error)
 		End(context.Context, string, int64) (competition.Competition, error)
+		Destroy(context.Context, string, int64) (competition.Competition, error)
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
 	}
 	CompetitionIdempotency competition.IdempotencyStore
@@ -103,6 +104,7 @@ type server struct {
 		MarkPreparationReady(context.Context, string, string, int64) (competition.Competition, error)
 		Open(context.Context, string, int64) (competition.Competition, error)
 		End(context.Context, string, int64) (competition.Competition, error)
+		Destroy(context.Context, string, int64) (competition.Competition, error)
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
 	}
 	competitionIdempotency competition.IdempotencyStore
@@ -160,6 +162,7 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/ready", s.markCompetitionReady)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/open", s.openCompetition)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/end", s.endCompetition)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/destroy", s.destroyCompetition)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/archive", s.archiveCompetition)
 	}
 	if s.competition != nil && s.connections != nil && s.connectionQueries != nil {

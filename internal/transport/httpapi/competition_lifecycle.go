@@ -186,6 +186,9 @@ func (s *server) openCompetition(w http.ResponseWriter, r *http.Request) {
 func (s *server) endCompetition(w http.ResponseWriter, r *http.Request) {
 	s.versionLifecycle(w, r, "competition.end", s.competitionLifecycle.End)
 }
+func (s *server) destroyCompetition(w http.ResponseWriter, r *http.Request) {
+	s.versionLifecycle(w, r, "competition.destroy", s.competitionLifecycle.Destroy)
+}
 func (s *server) versionLifecycle(w http.ResponseWriter, r *http.Request, action string, fn func(context.Context, string, int64) (competition.Competition, error)) {
 	var body competitionVersionRequest
 	if err := decodeJSON(w, r, &body); err != nil {
