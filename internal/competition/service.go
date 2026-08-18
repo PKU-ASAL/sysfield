@@ -208,6 +208,19 @@ func (s *Service) Archive(ctx context.Context, id string, expectedVersion int64,
 	if c.Version != expectedVersion {
 		return Competition{}, ErrVersionConflict
 	}
+	if clean {
+		if checker, ok := s.Store.(interface {
+			CompetitionSandboxesDestroyed(context.Context, string) (bool, error)
+		}); ok {
+			ready, checkErr := checker.CompetitionSandboxesDestroyed(ctx, id)
+			if checkErr != nil {
+				return Competition{}, checkErr
+			}
+			if !ready {
+				return Competition{}, ErrCompetitionNotReady
+			}
+		}
+	}
 	if err = c.Archive(clean, s.now()); err != nil {
 		return Competition{}, err
 	}

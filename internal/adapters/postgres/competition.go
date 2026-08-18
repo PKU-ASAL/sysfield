@@ -71,6 +71,23 @@ func (s *Store) ListAssignmentsByCompetition(ctx context.Context, competitionID 
 	return out, rows.Err()
 }
 
+func (s *Store) CompetitionSandboxesDestroyed(ctx context.Context, competitionID string) (bool, error) {
+	var assignments, remaining int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE competition_id=$1`, competitionID).Scan(&assignments); err != nil {
+		return false, mapError(err)
+	}
+	if assignments == 0 {
+		return false, nil
+	}
+	if err := s.pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM assignments a JOIN sandboxes s ON s.id=a.sandbox_id
+		WHERE a.competition_id=$1 AND s.state <> $2`, competitionID, sandbox.SandboxDestroyed).Scan(&remaining); err != nil {
+		return false, mapError(err)
+	}
+	return remaining == 0, nil
+}
+
 func (s *Store) GetCompetitionForAssignment(ctx context.Context, id string) (competition.Competition, error) {
 	var c competition.Competition
 	err := s.pool.QueryRow(ctx, `
