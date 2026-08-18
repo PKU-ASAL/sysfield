@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -121,4 +122,34 @@ func TestCompetitionCreateReplayDoesNotRunMutationAgain(t *testing.T) {
 	require.Equal(t, http.StatusCreated, second.Code, second.Body.String())
 	require.JSONEq(t, first.Body.String(), second.Body.String())
 	require.Equal(t, 1, stub.creates)
+}
+
+func TestCompetitionLifecycleRoutesRemainAPIOnlyAndIdempotent(t *testing.T) {
+	stub := &lifecycleStub{}
+	handler := httpapi.NewServer(httpapi.Dependencies{Application: applicationStub{}, Sandboxes: queryStub{}, CompetitionLifecycle: stub, CompetitionIdempotency: &lifecycleIdempotencyStub{}, AdminToken: "admin"})
+	tests := []struct {
+		path, body string
+		status     int
+	}{
+		{"/v1/admin/competitions", `{"id":"pilot","name":"Pilot"}`, http.StatusCreated},
+		{"/v1/admin/competitions/pilot/teams", `{"id":"team-a","expected_version":1}`, http.StatusAccepted},
+		{"/v1/admin/competitions/pilot/challenges", `{"id":"challenge-a","expected_version":1}`, http.StatusAccepted},
+		{"/v1/admin/competitions/pilot/freeze", `{"expected_version":1}`, http.StatusAccepted},
+		{"/v1/admin/competitions/pilot/preflight", `{"id":"preflight","frozen_version":2,"checks":[{"name":"all","state":"passed"}],"created_at":"2026-08-18T00:00:00Z"}`, http.StatusAccepted},
+		{"/v1/admin/competitions/pilot/prepare", `{"expected_version":2,"preflight_id":"preflight"}`, http.StatusAccepted},
+		{"/v1/admin/competitions/pilot/ready", `{"expected_version":3,"preparation_id":"prep-pilot-2"}`, http.StatusAccepted},
+		{"/v1/admin/competitions/pilot/open", `{"expected_version":4}`, http.StatusAccepted},
+		{"/v1/admin/competitions/pilot/end", `{"expected_version":5}`, http.StatusAccepted},
+		{"/v1/admin/competitions/pilot/destroy", `{"expected_version":6}`, http.StatusAccepted},
+		{"/v1/admin/competitions/pilot/archive", `{"expected_version":6,"clean":true}`, http.StatusAccepted},
+	}
+	for i, test := range tests {
+		request := httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(test.body))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Authorization", "Bearer admin")
+		request.Header.Set("Idempotency-Key", fmt.Sprintf("step-%d", i))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		require.Equal(t, test.status, response.Code, "%s: %s", test.path, response.Body.String())
+	}
 }
