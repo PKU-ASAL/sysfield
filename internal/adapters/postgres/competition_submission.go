@@ -63,6 +63,19 @@ func (s *Store) SubmitCanary(ctx context.Context, request competition.CanarySubm
 	if err != nil {
 		return competition.Submission{}, mapError(err)
 	}
+	// The Assignment lock above serializes concurrent submissions. Re-read the
+	// idempotency record after acquiring it so a concurrent first request is
+	// replayed rather than surfacing a unique-constraint error.
+	err = tx.QueryRow(ctx, `
+		SELECT id,assignment_id,team_id,challenge_id,canary_id,state,created_at
+		FROM submissions WHERE assignment_id=$1 AND idempotency_key=$2`, request.AssignmentID, keyHashString).
+		Scan(&existing.ID, &existing.AssignmentID, &existing.TeamID, &existing.ChallengeID, &existing.CanaryID, &existing.State, &existing.CreatedAt)
+	if err == nil {
+		return existing, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return competition.Submission{}, mapError(err)
+	}
 	if teamID != request.TeamID || challengeID != request.ChallengeID || competitionState != competition.CompetitionRunning || canaryState != initialization.GeneratedValueActive && canaryState != initialization.GeneratedValueVerified {
 		return competition.Submission{}, competition.ErrCanaryUnavailable
 	}
