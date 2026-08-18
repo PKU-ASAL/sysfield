@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -33,10 +34,34 @@ func (s *server) lifecycleCommand(w http.ResponseWriter, r *http.Request, action
 		writeInvalid(w, idempotencyKeyHeader+" header is required")
 		return
 	}
-	result, err := fn(competition.WithAuditMetadata(r.Context(), competition.AuditMetadata{ActorType: "admin", ActorID: "admin", Action: action, ResourceType: "competition", ResourceID: r.PathValue("competition")}))
+	key := strings.TrimSpace(r.Header.Get(idempotencyKeyHeader))
+	subjectID := r.PathValue("competition")
+	if s.competitionIdempotency != nil {
+		if raw, found, err := s.competitionIdempotency.GetCompetitionCommand(r.Context(), action, subjectID, key); err != nil {
+			writeError(w, err)
+			return
+		} else if found {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write(raw)
+			return
+		}
+	}
+	result, err := fn(competition.WithAuditMetadata(r.Context(), competition.AuditMetadata{ActorType: "admin", ActorID: "admin", Action: action, ResourceType: "competition", ResourceID: subjectID}))
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if s.competitionIdempotency != nil {
+		raw, marshalErr := json.Marshal(result)
+		if marshalErr != nil {
+			writeError(w, marshalErr)
+			return
+		}
+		if saveErr := s.competitionIdempotency.SaveCompetitionCommand(r.Context(), action, subjectID, key, raw); saveErr != nil {
+			writeError(w, saveErr)
+			return
+		}
 	}
 	writeJSON(w, http.StatusAccepted, result)
 }
@@ -54,10 +79,33 @@ func (s *server) createCompetition(w http.ResponseWriter, r *http.Request) {
 		decodeError(w, err)
 		return
 	}
+	key := strings.TrimSpace(r.Header.Get(idempotencyKeyHeader))
+	if s.competitionIdempotency != nil {
+		if raw, found, err := s.competitionIdempotency.GetCompetitionCommand(r.Context(), "competition.create", body.ID, key); err != nil {
+			writeError(w, err)
+			return
+		} else if found {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write(raw)
+			return
+		}
+	}
 	c, err := s.competitionLifecycle.Create(r.Context(), body.ID, body.Name)
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if s.competitionIdempotency != nil {
+		raw, marshalErr := json.Marshal(c)
+		if marshalErr != nil {
+			writeError(w, marshalErr)
+			return
+		}
+		if saveErr := s.competitionIdempotency.SaveCompetitionCommand(r.Context(), "competition.create", body.ID, key, raw); saveErr != nil {
+			writeError(w, saveErr)
+			return
+		}
 	}
 	writeJSON(w, http.StatusCreated, c)
 }

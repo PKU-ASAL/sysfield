@@ -31,6 +31,26 @@ func (s *Store) GetCompetition(ctx context.Context, id string) (competition.Comp
 	return c, mapError(err)
 }
 
+func (s *Store) GetCompetitionCommand(ctx context.Context, subjectType, subjectID, key string) (json.RawMessage, bool, error) {
+	var result []byte
+	err := s.pool.QueryRow(ctx, `SELECT result FROM competition_commands WHERE subject_type=$1 AND subject_id=$2 AND idempotency_key=$3`, subjectType, subjectID, key).Scan(&result)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, mapError(err)
+	}
+	return append(json.RawMessage(nil), result...), true, nil
+}
+
+func (s *Store) SaveCompetitionCommand(ctx context.Context, subjectType, subjectID, key string, result json.RawMessage) error {
+	if subjectType == "" || subjectID == "" || key == "" || !json.Valid(result) {
+		return competition.ErrInvalidCompetitionResource
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO competition_commands(subject_type,subject_id,idempotency_key,result) VALUES($1,$2,$3,$4) ON CONFLICT (subject_type,subject_id,idempotency_key) DO NOTHING`, subjectType, subjectID, key, result)
+	return mapError(err)
+}
+
 func (s *Store) UpdateCompetition(ctx context.Context, c competition.Competition, expected int64) error {
 	if err := c.Validate(); err != nil {
 		return err

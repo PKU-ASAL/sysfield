@@ -53,10 +53,11 @@ type Dependencies struct {
 		End(context.Context, string, int64) (competition.Competition, error)
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
 	}
-	Connections       connectionManager
-	ConnectionQueries connectionQueries
-	AdminToken        string
-	Health            interface {
+	CompetitionIdempotency competition.IdempotencyStore
+	Connections            connectionManager
+	ConnectionQueries      connectionQueries
+	AdminToken             string
+	Health                 interface {
 		Health(context.Context) error
 	}
 	Metrics interface {
@@ -93,10 +94,11 @@ type server struct {
 		End(context.Context, string, int64) (competition.Competition, error)
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
 	}
-	connections       connectionManager
-	connectionQueries connectionQueries
-	adminToken        string
-	healthProbe       interface {
+	competitionIdempotency competition.IdempotencyStore
+	connections            connectionManager
+	connectionQueries      connectionQueries
+	adminToken             string
+	healthProbe            interface {
 		Health(context.Context) error
 	}
 	metrics interface {
@@ -119,7 +121,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionLifecycle: deps.CompetitionLifecycle, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /metrics", s.serveMetrics)

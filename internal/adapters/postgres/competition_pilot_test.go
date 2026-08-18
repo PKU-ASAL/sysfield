@@ -44,6 +44,17 @@ func TestCompetitionPilotPersistsFrozenFourItemMatrix(t *testing.T) {
 	}
 }
 
+func TestCompetitionCommandResultIsDurableAndIdempotent(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	require.NoError(t, store.SaveCompetitionCommand(ctx, "competition.create", "trial-command", "request-1", []byte(`{"id":"trial-command","state":"draft"}`)))
+	require.NoError(t, store.SaveCompetitionCommand(ctx, "competition.create", "trial-command", "request-1", []byte(`{"id":"different"}`)))
+	result, found, err := store.GetCompetitionCommand(ctx, "competition.create", "trial-command", "request-1")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.JSONEq(t, `{"id":"trial-command","state":"draft"}`, string(result))
+}
+
 func TestCompetitionPilotOptimisticUpdatesRejectStaleVersions(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

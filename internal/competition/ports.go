@@ -2,6 +2,7 @@ package competition
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/sandbox"
@@ -37,6 +38,11 @@ type CompetitionLifecycleStore interface {
 	ListPreparationItems(context.Context, string) ([]PreparationItem, error)
 	UpdatePreparationItem(context.Context, PreparationItem, int64) error
 	CommitPreparationReady(context.Context, Preparation, Competition, int64) error
+}
+
+type IdempotencyStore interface {
+	GetCompetitionCommand(context.Context, string, string, string) (json.RawMessage, bool, error)
+	SaveCompetitionCommand(context.Context, string, string, string, json.RawMessage) error
 }
 
 type PreflightReport struct {
