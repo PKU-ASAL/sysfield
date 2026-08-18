@@ -8,7 +8,7 @@ resource "sysbox_network" "trial" {
 resource "sysbox_image" "service" {
   substrate = substrate.docker.local
   kind = "oci"
-  source = "alpine:3.20"
+  source = "python:3.13-alpine"
   architecture = "amd64"
   guest_family = "linux"
 }

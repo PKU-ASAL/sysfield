@@ -11,14 +11,19 @@ import (
 )
 
 type workflowMemoryStore struct {
-	preparation Preparation
-	items       map[string]PreparationItem
+	preparation          Preparation
+	items                map[string]PreparationItem
+	updatePreparationErr error
+	listCalls            int
 }
 
 func (s *workflowMemoryStore) GetPreparation(context.Context, string) (Preparation, error) {
 	return s.preparation, nil
 }
 func (s *workflowMemoryStore) UpdatePreparation(_ context.Context, preparation Preparation, expected int64) error {
+	if s.updatePreparationErr != nil {
+		return s.updatePreparationErr
+	}
 	if s.preparation.Version != expected || preparation.Version != expected+1 {
 		return ErrVersionConflict
 	}
@@ -26,6 +31,7 @@ func (s *workflowMemoryStore) UpdatePreparation(_ context.Context, preparation P
 	return nil
 }
 func (s *workflowMemoryStore) ListPreparationItems(context.Context, string) ([]PreparationItem, error) {
+	s.listCalls++
 	out := make([]PreparationItem, 0, len(s.items))
 	for _, item := range s.items {
 		out = append(out, item)
@@ -136,6 +142,24 @@ func TestPreparationWorkflowResumesPendingPreparation(t *testing.T) {
 	require.Equal(t, int64(2), store.preparation.Version)
 	require.Equal(t, 1, runner.provision)
 	require.Equal(t, StageReady, store.items["item-1"].Stage)
+}
+
+func TestPreparationWorkflowPendingRepairConflictHasNoSideEffects(t *testing.T) {
+	store, runner, workflow := newWorkflowFixture(t)
+	store.preparation.State = PreparationPending
+	store.preparation.Version = 1
+	store.updatePreparationErr = ErrVersionConflict
+	readyCalls := 0
+	workflow.OnItemReady = func(context.Context, string) error {
+		readyCalls++
+		return nil
+	}
+
+	err := workflow.RunItem(context.Background(), store.preparation.ID, "item-1")
+	require.ErrorIs(t, err, ErrVersionConflict)
+	require.Equal(t, 0, store.listCalls)
+	require.Equal(t, 0, runner.provision)
+	require.Equal(t, 0, readyCalls)
 }
 
 func TestPreparationWorkflowFailureAndReplacementOnlyTouchOneItem(t *testing.T) {

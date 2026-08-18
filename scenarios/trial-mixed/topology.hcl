@@ -2,29 +2,35 @@ substrate "docker" { alias = "local" }
 substrate "firecracker" { alias = "local" }
 substrate "libvirt" { alias = "local" }
 
+locals {
+  rootfs_path = env_optional("SYSBOX_ROOTFS") != "" ? env_optional("SYSBOX_ROOTFS") : (env_optional("SYSBOX_CACHE") != "" ? "${env_optional("SYSBOX_CACHE")}/rootfs/ubuntu-24.04.ext4" : "${env_optional("HOME")}/.cache/sysbox/rootfs/ubuntu-24.04.ext4")
+  qcow2_path = env_optional("SYSBOX_QCOW2") != "" ? env_optional("SYSBOX_QCOW2") : (env_optional("SYSBOX_CACHE") != "" ? "${env_optional("SYSBOX_CACHE")}/libvirt/ubuntu-24.04-server-cloudimg-amd64-20260615.img" : "${env_optional("HOME")}/.cache/sysbox/libvirt/ubuntu-24.04-server-cloudimg-amd64-20260615.img")
+}
+
 resource "sysbox_kernel" "linux" {
   substrate = substrate.firecracker.local
-  source = env("SYSBOX_KERNEL")
+  source = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.14/x86_64/vmlinux-5.10.245"
   architecture = "amd64"
+  sha256 = "643096c1fabf0fbbda1d03c100b9e86b4e6965fd5a01d3c6fb9e8c0ecb7fbfc9"
 }
 resource "sysbox_image" "docker" {
   substrate = substrate.docker.local
   kind = "oci"
-  source = "alpine:3.20"
+  source = "python:3.13-alpine"
   architecture = "amd64"
   guest_family = "linux"
 }
 resource "sysbox_image" "microvm" {
   substrate = substrate.firecracker.local
   kind = "rootfs"
-  source = env("SYSBOX_ROOTFS")
+  source = local.rootfs_path
   architecture = "amd64"
   guest_family = "linux"
 }
 resource "sysbox_image" "vm" {
   substrate = substrate.libvirt.local
   kind = "qcow2"
-  source = env("SYSBOX_QCOW2")
+  source = local.qcow2_path
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -35,6 +41,9 @@ resource "sysbox_network" "trial" {
 resource "sysbox_node" "edge" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  provider "docker" {
+    command = ["sh", "-c", "while true; do sleep 3600; done"]
+  }
   link "trial" {
     network = sysbox_network.trial.id
     ip = "${CYBERFIELD_INSTANCE_IP}"
@@ -43,6 +52,9 @@ resource "sysbox_node" "edge" {
 resource "sysbox_node" "public" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  provider "docker" {
+    command = ["sh", "-c", "while true; do sleep 3600; done"]
+  }
   link "trial" {
     network = sysbox_network.trial.id
     ip = "${CYBERFIELD_INSTANCE_IP_20}"
@@ -51,6 +63,9 @@ resource "sysbox_node" "public" {
 resource "sysbox_node" "web" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  provider "docker" {
+    command = ["sh", "-c", "while true; do sleep 3600; done"]
+  }
   link "trial" {
     network = sysbox_network.trial.id
     ip = "${CYBERFIELD_INSTANCE_IP_30}"
@@ -59,6 +74,9 @@ resource "sysbox_node" "web" {
 resource "sysbox_node" "api" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  provider "docker" {
+    command = ["sh", "-c", "while true; do sleep 3600; done"]
+  }
   link "trial" {
     network = sysbox_network.trial.id
     ip = "${CYBERFIELD_INSTANCE_IP_40}"
@@ -67,6 +85,9 @@ resource "sysbox_node" "api" {
 resource "sysbox_node" "queue" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  provider "docker" {
+    command = ["sh", "-c", "while true; do sleep 3600; done"]
+  }
   link "trial" {
     network = sysbox_network.trial.id
     ip = "${CYBERFIELD_INSTANCE_IP_50}"
@@ -75,6 +96,9 @@ resource "sysbox_node" "queue" {
 resource "sysbox_node" "logging" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  provider "docker" {
+    command = ["sh", "-c", "while true; do sleep 3600; done"]
+  }
   link "trial" {
     network = sysbox_network.trial.id
     ip = "${CYBERFIELD_INSTANCE_IP_60}"
@@ -120,10 +144,10 @@ resource "sysbox_node" "legacy" {
   substrate = substrate.libvirt.local
   image = sysbox_image.vm.id
   provider "libvirt" {
-    network_init = "preconfigured"
+    network_init = "cloud_init"
     vcpus = 1
     memory = "1024"
-    ssh_user = "sysbox"
+    ssh_user = "ubuntu"
   }
   link "trial" {
     network = sysbox_network.trial.id

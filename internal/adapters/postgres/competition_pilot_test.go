@@ -191,6 +191,13 @@ func TestBeginPreparationRequiresPersistedPreflightAndPilotMatrix(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, 4, p.ExpectedItems)
 	require.Equal(t, competition.PreparationRunning, p.State)
+	persisted, err := store.GetPreparation(ctx, p.ID)
+	require.NoError(t, err)
+	require.Equal(t, competition.PreparationRunning, persisted.State)
+	require.Equal(t, int64(2), persisted.Version)
+	var intents int
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM job_intents WHERE job_type='prepare_competition_item' AND payload->>'preparation_id'=$1`, p.ID).Scan(&intents))
+	require.Equal(t, 4, intents)
 }
 
 func TestPreparationItemReplacementRetainsAttemptHistory(t *testing.T) {

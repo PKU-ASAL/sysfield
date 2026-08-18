@@ -1,6 +1,11 @@
 - hosts: api
   gather_facts: false
   tasks:
+    - name: Create CyberField directory
+      ansible.builtin.file:
+        path: /opt/cyberfield
+        state: directory
+        mode: "0700"
     - name: Install canary
       ansible.builtin.copy:
         content: "{{ cyberfield_values.canary }}"
