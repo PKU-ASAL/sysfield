@@ -27,6 +27,13 @@ type PreparationItemRunner interface {
 	VerifyNetwork(context.Context, PreparationItem) error
 }
 
+// PreparationItemRetirer is optional so adapters can add provider cleanup
+// without coupling the domain workflow to Sysbox. Retire must be idempotent;
+// replacement may be redelivered after a process restart.
+type PreparationItemRetirer interface {
+	Retire(context.Context, PreparationItem) error
+}
+
 var (
 	ErrPreparationNotRunning   = errors.New("preparation is not running")
 	ErrPreparationItemNotFound = errors.New("preparation item not found")
@@ -129,6 +136,15 @@ func (w *PreparationWorkflow) replaceItem(ctx context.Context, competitionID, pr
 	}
 	if item.Stage != StageFailed {
 		return ErrPreparationItemFailed
+	}
+	if item.SandboxID != "" {
+		retirer, ok := w.Runner.(PreparationItemRetirer)
+		if !ok {
+			return errors.New("preparation runner cannot retire failed sandbox")
+		}
+		if err := retirer.Retire(ctx, item); err != nil {
+			return err
+		}
 	}
 	item.Stage = StageReplacing
 	item.SandboxID = ""

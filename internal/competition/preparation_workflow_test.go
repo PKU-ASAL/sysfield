@@ -35,9 +35,14 @@ func (s *workflowMemoryStore) UpdatePreparationItem(_ context.Context, item Prep
 }
 
 type workflowRunner struct {
-	provision, initialize, canary, service, network int
-	failStage                                       string
-	failOnce                                        bool
+	provision, initialize, canary, service, network, retired int
+	failStage                                                string
+	failOnce                                                 bool
+}
+
+func (r *workflowRunner) Retire(context.Context, PreparationItem) error {
+	r.retired++
+	return nil
 }
 
 func (r *workflowRunner) maybeFail(stage string) error {
@@ -129,6 +134,7 @@ func TestPreparationWorkflowFailureAndReplacementOnlyTouchOneItem(t *testing.T) 
 	require.NoError(t, workflow.ReplaceItem(context.Background(), store.preparation.ID, failedID))
 	require.NoError(t, workflow.RunItem(context.Background(), store.preparation.ID, failedID))
 	require.Equal(t, before+1, runner.provision)
+	require.Equal(t, 1, runner.retired)
 	require.Equal(t, StageReady, store.items[failedID].Stage)
 	require.Equal(t, 2, store.items[failedID].Attempt)
 	// A duplicate replacement delivery after the successful attempt is an
