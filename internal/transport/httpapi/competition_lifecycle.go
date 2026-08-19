@@ -209,6 +209,10 @@ func (s *server) runCompetitionPreflight(w http.ResponseWriter, r *http.Request)
 		decodeError(w, err)
 		return
 	}
+	if body.ExpectedVersion < 1 {
+		writeInvalid(w, "expected_version must be at least 1")
+		return
+	}
 	s.lifecycleCommand(w, r, "competition.preflight.run", func(ctx context.Context) (any, error) {
 		return s.competitionPreflight.Run(ctx, r.PathValue("competition"), body.ExpectedVersion)
 	})
