@@ -76,6 +76,47 @@ func (s *Service) GetPreparationView(ctx context.Context, competitionID, prepara
 	return PreparationView{Preparation: p, Items: items}, nil
 }
 
+func (s *Service) AbortPreparation(ctx context.Context, command AbortPreparationCommand) (AbortPreparationResult, error) {
+	if s == nil || s.Store == nil {
+		return AbortPreparationResult{}, ErrInvalidAbortRequest
+	}
+	command.RequestedAt = s.now()
+	return s.Store.BeginPreparationAbort(ctx, command)
+}
+
+func (s *Service) RetryPreparationAbort(ctx context.Context, command RetryPreparationAbortCommand) (AbortPreparationResult, error) {
+	if s == nil || s.Store == nil {
+		return AbortPreparationResult{}, ErrInvalidAbortRequest
+	}
+	command.RequestedAt = s.now()
+	return s.Store.RetryPreparationAbort(ctx, command)
+}
+
+func (s *Service) GetPreparationAbortStatus(ctx context.Context, competitionID, preparationID, operationID string) (PreparationAbortStatus, error) {
+	if s == nil || s.Store == nil || competitionID == "" || preparationID == "" || operationID == "" {
+		return PreparationAbortStatus{}, ErrInvalidAbortRequest
+	}
+	abortStore, ok := s.Store.(interface {
+		GetPreparationAbortOperation(context.Context, string) (PreparationAbortOperation, error)
+		ListPreparationCleanupTargets(context.Context, string) ([]PreparationCleanupTarget, error)
+	})
+	if !ok {
+		return PreparationAbortStatus{}, ErrInvalidCompetitionResource
+	}
+	operation, err := abortStore.GetPreparationAbortOperation(ctx, operationID)
+	if err != nil {
+		return PreparationAbortStatus{}, err
+	}
+	if operation.CompetitionID != competitionID || operation.PreparationID != preparationID {
+		return PreparationAbortStatus{}, ErrVersionConflict
+	}
+	targets, err := abortStore.ListPreparationCleanupTargets(ctx, operationID)
+	if err != nil {
+		return PreparationAbortStatus{}, err
+	}
+	return PreparationAbortStatus{Operation: operation, Targets: targets}, nil
+}
+
 func (s *Service) RequestReplacement(ctx context.Context, competitionID, preparationID, itemID string) error {
 	c, err := s.Store.GetCompetition(ctx, competitionID)
 	if err != nil {

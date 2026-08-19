@@ -74,9 +74,13 @@ func (s *GeneratedValueService) Ensure(ctx context.Context, sandboxID string, ge
 	return winner, plain, nil
 }
 func (s *GeneratedValueService) Retire(ctx context.Context, id string) error {
-	value, err := s.repo.RetireGeneratedValue(ctx, id)
+	value, err := s.repo.GetGeneratedValueByID(ctx, id)
 	if err != nil {
 		return err
 	}
-	return s.secrets.Delete(ctx, value.SecretRef)
+	if err := s.secrets.Delete(ctx, value.SecretRef); err != nil {
+		return err
+	}
+	_, err = s.repo.RetireGeneratedValue(ctx, id)
+	return err
 }

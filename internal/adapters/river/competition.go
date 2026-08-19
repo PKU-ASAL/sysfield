@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 )
 
 // PrepareCompetitionArgs is deliberately an identity-only durable message.
@@ -28,6 +30,24 @@ type ReplaceCompetitionArgs struct {
 	PreparationID string `json:"preparation_id" river:"unique"`
 	ItemID        string `json:"item_id" river:"unique"`
 	Attempt       int    `json:"attempt" river:"unique"`
+}
+
+type AbortCompetitionArgs struct {
+	CompetitionID    string `json:"competition_id" river:"unique"`
+	PreparationID    string `json:"preparation_id" river:"unique"`
+	OperationID      string `json:"operation_id" river:"unique"`
+	OperationVersion int64  `json:"operation_version" river:"unique"`
+}
+
+func (AbortCompetitionArgs) Kind() string { return "abort_competition_preparation" }
+func (AbortCompetitionArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 100, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
+		rivertype.JobStateAvailable,
+		rivertype.JobStatePending,
+		rivertype.JobStateRetryable,
+		rivertype.JobStateRunning,
+		rivertype.JobStateScheduled,
+	}}}
 }
 
 func (ReplaceCompetitionArgs) Kind() string { return "replace_competition_item" }
@@ -123,5 +143,39 @@ func (w *PreparationReplacementWorker) Work(ctx context.Context, job *river.Job[
 }
 
 func (w *PreparationReplacementWorker) NextRetry(job *river.Job[ReplaceCompetitionArgs]) time.Time {
+	return time.Now().Add(time.Second * time.Duration(1<<min(job.Attempt-1, 6)))
+}
+
+type PreparationAbortRunner interface {
+	Run(context.Context, string) error
+}
+
+type PreparationAbortWorker struct {
+	river.WorkerDefaults[AbortCompetitionArgs]
+	coordinator PreparationAbortRunner
+}
+
+func NewPreparationAbortWorker(coordinator PreparationAbortRunner) *PreparationAbortWorker {
+	return &PreparationAbortWorker{coordinator: coordinator}
+}
+
+func (w *PreparationAbortWorker) Work(ctx context.Context, job *river.Job[AbortCompetitionArgs]) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("preparation abort worker panic")
+		}
+	}()
+	if w == nil || w.coordinator == nil || job == nil || job.Args.CompetitionID == "" || job.Args.PreparationID == "" || job.Args.OperationID == "" || job.Args.OperationVersion < 1 {
+		return errors.New("preparation abort coordinator and identities are required")
+	}
+	err = w.coordinator.Run(ctx, job.Args.OperationID)
+	var retry *sandbox.RetryAfterError
+	if errors.As(err, &retry) {
+		return river.JobSnooze(retry.After)
+	}
+	return err
+}
+
+func (w *PreparationAbortWorker) NextRetry(job *river.Job[AbortCompetitionArgs]) time.Time {
 	return time.Now().Add(time.Second * time.Duration(1<<min(job.Attempt-1, 6)))
 }

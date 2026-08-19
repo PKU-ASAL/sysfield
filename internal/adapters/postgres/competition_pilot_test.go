@@ -563,6 +563,40 @@ func TestUpdatePreparationItemSynchronizesCurrentAttemptState(t *testing.T) {
 	require.Equal(t, competition.StageFailed, state)
 }
 
+func TestUpdatePreparationItemRejectsAbortAfterWorkerRead(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 5, 10, 0, 0, time.UTC)
+	c, _, _ := seedCompetitionMatrix(t, store, "pilot-abort-item-fence", now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	report := passingPreflight("preflight-abort-item-fence", c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(3 * time.Minute) }}
+	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
+	require.NoError(t, err)
+	items, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	item := items[0]
+
+	preparation, err := store.GetPreparation(ctx, p.ID)
+	require.NoError(t, err)
+	require.NoError(t, preparation.BeginAbort(now.Add(4*time.Minute)))
+	require.NoError(t, store.UpdatePreparation(ctx, preparation, preparation.Version-1))
+
+	item.Stage = competition.StageProvisioning
+	item.Version++
+	item.UpdatedAt = now.Add(5 * time.Minute)
+	require.ErrorIs(t, store.UpdatePreparationItem(ctx, item, item.Version-1), sandbox.ErrConflict)
+
+	current, err := store.GetPreparation(ctx, p.ID)
+	require.NoError(t, err)
+	require.Equal(t, competition.PreparationAborting, current.State)
+	unchanged, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	require.Equal(t, items[0].Version, unchanged[0].Version)
+}
+
 func seedCompetitionMatrix(t *testing.T, store *Store, prefix string, now time.Time) (competition.Competition, []competition.Team, []competition.Challenge) {
 	t.Helper()
 	ctx := context.Background()

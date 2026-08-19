@@ -17,3 +17,15 @@ func TestOpenAPIDocumentsSafeInitializationProjection(t *testing.T) {
 	require.NotContains(t, document, "secret_ref")
 	require.NotContains(t, document, "plaintext")
 }
+
+func TestOpenAPIDocumentsDurablePreparationAbort(t *testing.T) {
+	raw, err := os.ReadFile("../../../api/openapi.yaml")
+	require.NoError(t, err)
+	document := string(raw)
+	require.Contains(t, document, "/v1/admin/competitions/{competition}/preparations/{preparation}/abort:")
+	require.Contains(t, document, "/v1/admin/competitions/{competition}/preparations/{preparation}/abort/retry:")
+	require.Contains(t, document, "PreparationAbortRequest:")
+	require.Contains(t, document, "PreparationAbortRetryRequest:")
+	require.Contains(t, document, "PreparationAbortResult:")
+	require.Contains(t, document, "enum: [aborting, blocked, aborted]")
+}

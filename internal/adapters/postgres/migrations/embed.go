@@ -129,3 +129,9 @@ var PilotRecoveryCorrections string
 //
 //go:embed 024_reusable_network_lease_history.sql
 var ReusableNetworkLeaseHistory string
+
+// PreparationAbort adds the durable abort aggregate, request digest fencing,
+// and operation-scoped cleanup target state.
+//
+//go:embed 025_preparation_abort.sql
+var PreparationAbort string

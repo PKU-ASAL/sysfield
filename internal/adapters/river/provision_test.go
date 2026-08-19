@@ -69,6 +69,17 @@ func TestDispatcherRoutesCompetitionPreparationIntent(t *testing.T) {
 	require.Equal(t, []string{"competition_prepare:item:owner"}, store.acks)
 }
 
+func TestDispatcherRoutesCompetitionAbortIntent(t *testing.T) {
+	payload, _ := json.Marshal(AbortCompetitionArgs{CompetitionID: "trial", PreparationID: "prep-trial", OperationID: "abort:prep-trial", OperationVersion: 2})
+	store := &intentStore{intents: []sandbox.JobIntent{{Key: "competition_abort:prep-trial", Type: "abort_competition_preparation", Payload: payload, ClaimToken: "owner"}}}
+	inserter := &recordingInserter{}
+	n, err := NewDispatcher(store, inserter, time.Minute).Dispatch(context.Background(), 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, []AbortCompetitionArgs{{CompetitionID: "trial", PreparationID: "prep-trial", OperationID: "abort:prep-trial", OperationVersion: 2}}, inserter.abortArgs)
+	require.Equal(t, []string{"competition_abort:prep-trial:owner"}, store.acks)
+}
+
 func TestDispatcherDoesNotAcknowledgeFailedInsert(t *testing.T) {
 	payload, _ := json.Marshal(sandbox.ProvisionJob{SandboxID: "box-a", Generation: 1})
 	store := &intentStore{intents: []sandbox.JobIntent{{Key: "k", Type: "provision_sandbox", Payload: payload, ClaimToken: "owner"}}}
@@ -131,7 +142,13 @@ type recordingInserter struct {
 	verifyArgs      []VerifyArgs
 	competitionArgs []PrepareCompetitionArgs
 	replacementArgs []ReplaceCompetitionArgs
+	abortArgs       []AbortCompetitionArgs
 	err             error
+}
+
+func (i *recordingInserter) EnqueuePreparationAbort(_ context.Context, competitionID, preparationID, operationID string, operationVersion int64) error {
+	i.abortArgs = append(i.abortArgs, AbortCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, OperationID: operationID, OperationVersion: operationVersion})
+	return i.err
 }
 
 func (i *recordingInserter) EnqueuePreparationItem(_ context.Context, competitionID, preparationID, itemID string, attempt int) error {

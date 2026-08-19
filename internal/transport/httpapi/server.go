@@ -65,6 +65,7 @@ type Dependencies struct {
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
 	}
 	CompetitionIdempotency competition.IdempotencyStore
+	CompetitionAbort       competitionAbortLifecycle
 	CanarySubmissions      competition.SubmissionStore
 	Connections            connectionManager
 	ConnectionQueries      connectionQueries
@@ -114,6 +115,7 @@ type server struct {
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
 	}
 	competitionIdempotency competition.IdempotencyStore
+	competitionAbort       competitionAbortLifecycle
 	canarySubmissions      competition.SubmissionStore
 	connections            connectionManager
 	connectionQueries      connectionQueries
@@ -141,7 +143,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, canarySubmissions: deps.CanarySubmissions, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, competitionAbort: deps.CompetitionAbort, canarySubmissions: deps.CanarySubmissions, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /metrics", s.serveMetrics)
@@ -174,6 +176,11 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/destroy", s.destroyCompetition)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/archive", s.archiveCompetition)
 	}
+	if s.competitionAbort != nil {
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/preparations/{preparation}/abort", s.abortCompetitionPreparation)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/preparations/{preparation}/abort/retry", s.retryCompetitionPreparationAbort)
+		mux.HandleFunc("GET /v1/admin/competitions/{competition}/preparations/{preparation}/abort/{operation}", s.getCompetitionPreparationAbort)
+	}
 	if s.competition != nil && s.connections != nil && s.connectionQueries != nil {
 		mux.HandleFunc("POST /v1/admin/teams", s.createTeam)
 		mux.HandleFunc("POST /v1/admin/challenges", s.createChallenge)
@@ -195,6 +202,12 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/me/challenges/{challenge}/submissions", s.submitCanary)
 	}
 	return mux
+}
+
+type competitionAbortLifecycle interface {
+	AbortPreparation(context.Context, competition.AbortPreparationCommand) (competition.AbortPreparationResult, error)
+	RetryPreparationAbort(context.Context, competition.RetryPreparationAbortCommand) (competition.AbortPreparationResult, error)
+	GetPreparationAbortStatus(context.Context, string, string, string) (competition.PreparationAbortStatus, error)
 }
 
 func (s *server) adminOnly(next http.HandlerFunc) http.HandlerFunc {
@@ -246,6 +259,8 @@ func writeError(w http.ResponseWriter, err error) {
 		status, body = http.StatusConflict, errorEnvelope{Code: "canary_unavailable", Message: "canary unavailable", Details: nil}
 	case errors.Is(err, competition.ErrInvalidCanarySubmission):
 		status, body = http.StatusBadRequest, errorEnvelope{Code: "invalid_request", Message: "invalid canary submission", Details: nil}
+	case errors.Is(err, competition.ErrInvalidAbortRequest):
+		status, body = http.StatusBadRequest, errorEnvelope{Code: "invalid_request", Message: "invalid preparation abort request", Details: nil}
 	default:
 		var validation *RequestValidationError
 		if errors.As(err, &validation) {

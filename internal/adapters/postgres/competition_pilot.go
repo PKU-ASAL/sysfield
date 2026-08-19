@@ -387,6 +387,13 @@ func (s *Store) UpdatePreparationItem(ctx context.Context, item competition.Prep
 	defer tx.Rollback(ctx)
 	var previousSandbox string
 	var previousAttempt int
+	var preparationState competition.PreparationState
+	if err := tx.QueryRow(ctx, `SELECT p.state FROM preparations p JOIN preparation_items i ON i.preparation_id=p.id WHERE i.id=$1 FOR UPDATE`, item.ID).Scan(&preparationState); err != nil {
+		return mapError(err)
+	}
+	if preparationState != competition.PreparationRunning {
+		return sandbox.ErrConflict
+	}
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(sandbox_id,''),attempt FROM preparation_items WHERE id=$1 AND version=$2 FOR UPDATE`, item.ID, expected).Scan(&previousSandbox, &previousAttempt); err != nil {
 		return mapError(err)
 	}
@@ -424,9 +431,23 @@ func (s *Store) RequestPreparationReplacement(ctx context.Context, competitionID
 		return err
 	}
 	defer tx.Rollback(ctx)
+	var competitionState competition.CompetitionState
+	if err := tx.QueryRow(ctx, `SELECT state FROM competitions WHERE id=$1 FOR UPDATE`, competitionID).Scan(&competitionState); err != nil {
+		return mapError(err)
+	}
+	if competitionState != competition.CompetitionPreparing {
+		return sandbox.ErrConflict
+	}
+	var preparationState competition.PreparationState
+	if err := tx.QueryRow(ctx, `SELECT state FROM preparations WHERE id=$1 AND competition_id=$2 FOR UPDATE`, preparationID, competitionID).Scan(&preparationState); err != nil {
+		return mapError(err)
+	}
+	if preparationState != competition.PreparationRunning {
+		return sandbox.ErrConflict
+	}
 	var stage competition.PreparationStage
 	var attempt int
-	if err := tx.QueryRow(ctx, `SELECT pi.stage,pi.attempt FROM preparation_items pi JOIN preparations p ON p.id=pi.preparation_id WHERE pi.id=$1 AND pi.preparation_id=$2 AND p.competition_id=$3 FOR UPDATE`, itemID, preparationID, competitionID).Scan(&stage, &attempt); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT stage,attempt FROM preparation_items WHERE id=$1 AND preparation_id=$2 FOR UPDATE`, itemID, preparationID).Scan(&stage, &attempt); err != nil {
 		return mapError(err)
 	}
 	if stage != competition.StageFailed {

@@ -358,6 +358,14 @@ func (m *workflowMemoryStore) EnsureGeneratedValue(_ context.Context, v Generate
 func (m *workflowMemoryStore) RetireGeneratedValue(context.Context, string) (GeneratedValueInstance, error) {
 	return GeneratedValueInstance{}, sandbox.ErrNotFound
 }
+func (m *workflowMemoryStore) GetGeneratedValueByID(_ context.Context, id string) (GeneratedValueInstance, error) {
+	for _, value := range m.generated {
+		if value.ID == id {
+			return value, nil
+		}
+	}
+	return GeneratedValueInstance{}, sandbox.ErrNotFound
+}
 func (m *workflowMemoryStore) GetGeneratedValue(_ context.Context, sandboxID string, generation int64, key string) (GeneratedValueInstance, error) {
 	v, ok := m.generated[fmt.Sprintf("%s/%d/%s", sandboxID, generation, key)]
 	if !ok {

@@ -42,6 +42,16 @@ func (r *valueRepoFake) RetireGeneratedValue(_ context.Context, id string) (Gene
 	}
 	return GeneratedValueInstance{}, sandbox.ErrNotFound
 }
+func (r *valueRepoFake) GetGeneratedValueByID(_ context.Context, id string) (GeneratedValueInstance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, v := range r.items {
+		if v.ID == id {
+			return v, nil
+		}
+	}
+	return GeneratedValueInstance{}, sandbox.ErrNotFound
+}
 
 type secretFake struct {
 	mu        sync.Mutex
@@ -124,6 +134,7 @@ func TestGeneratedValueRetireRetriesSecretDeletion(t *testing.T) {
 	require.NoError(t, err)
 	secrets.setDeleteError(errors.New("temporary"))
 	require.Error(t, svc.Retire(context.Background(), value.ID))
+	require.Equal(t, GeneratedValueActive, repo.items[value.TupleKey()].State, "failed external deletion must remain retryable")
 	secrets.setDeleteError(nil)
 	require.NoError(t, svc.Retire(context.Background(), value.ID))
 	require.False(t, secrets.has(value.SecretRef))
@@ -155,6 +166,9 @@ func (ambiguousRepo) EnsureGeneratedValue(context.Context, GeneratedValueInstanc
 	return GeneratedValueInstance{}, false, &GeneratedValuePersistenceError{Err: errors.New("commit unknown"), CandidateMayBeCommitted: true}
 }
 func (ambiguousRepo) RetireGeneratedValue(context.Context, string) (GeneratedValueInstance, error) {
+	return GeneratedValueInstance{}, sandbox.ErrNotFound
+}
+func (ambiguousRepo) GetGeneratedValueByID(context.Context, string) (GeneratedValueInstance, error) {
 	return GeneratedValueInstance{}, sandbox.ErrNotFound
 }
 func TestGeneratedValueDoesNotDeleteSecretWhenCommitIsAmbiguous(t *testing.T) {

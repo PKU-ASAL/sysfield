@@ -37,6 +37,28 @@ func (s *lifecycleStub) Create(_ context.Context, id, name string) (competition.
 
 type lifecycleIdempotencyStub struct{ results map[string]json.RawMessage }
 
+type abortLifecycleStub struct {
+	abortCommand competition.AbortPreparationCommand
+	retryCommand competition.RetryPreparationAbortCommand
+	metadata     []competition.AuditMetadata
+}
+
+func (s *abortLifecycleStub) AbortPreparation(ctx context.Context, command competition.AbortPreparationCommand) (competition.AbortPreparationResult, error) {
+	s.abortCommand = command
+	metadata, _ := competition.AuditMetadataFromContext(ctx)
+	s.metadata = append(s.metadata, metadata)
+	return competition.AbortPreparationResult{Operation: competition.PreparationAbortOperation{ID: "abort:" + command.PreparationID, State: competition.PreparationAbortRunning}}, nil
+}
+func (s *abortLifecycleStub) RetryPreparationAbort(ctx context.Context, command competition.RetryPreparationAbortCommand) (competition.AbortPreparationResult, error) {
+	s.retryCommand = command
+	metadata, _ := competition.AuditMetadataFromContext(ctx)
+	s.metadata = append(s.metadata, metadata)
+	return competition.AbortPreparationResult{Operation: competition.PreparationAbortOperation{ID: command.OperationID, State: competition.PreparationAbortRunning}}, nil
+}
+func (*abortLifecycleStub) GetPreparationAbortStatus(context.Context, string, string, string) (competition.PreparationAbortStatus, error) {
+	return competition.PreparationAbortStatus{Operation: competition.PreparationAbortOperation{ID: "abort:preparation-a", State: competition.PreparationAbortRunning}}, nil
+}
+
 func (s *lifecycleIdempotencyStub) GetCompetitionCommand(_ context.Context, action, subject, key string) (json.RawMessage, bool, error) {
 	result, ok := s.results[action+"\x00"+subject+"\x00"+key]
 	return result, ok, nil
@@ -104,6 +126,59 @@ func TestCompetitionLifecycleAPIRequiresAdminAndIdempotency(t *testing.T) {
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+}
+
+func TestPreparationAbortAndRetryAPIForwardAtomicCommands(t *testing.T) {
+	aborts := &abortLifecycleStub{}
+	handler := httpapi.NewServer(httpapi.Dependencies{Application: applicationStub{}, Sandboxes: queryStub{}, CompetitionAbort: aborts, AdminToken: "admin"})
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/competitions/competition-a/preparations/preparation-a/abort", strings.NewReader(`{"expected_competition_version":3,"expected_preparation_version":2,"reason":"operator cancelled"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Idempotency-Key", "abort-once")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+	require.Equal(t, "competition-a", aborts.abortCommand.CompetitionID)
+	require.Equal(t, "preparation-a", aborts.abortCommand.PreparationID)
+	require.Equal(t, int64(3), aborts.abortCommand.ExpectedCompetitionVersion)
+	require.Equal(t, int64(2), aborts.abortCommand.ExpectedPreparationVersion)
+	require.Equal(t, "abort-once", aborts.abortCommand.IdempotencyKey)
+	require.Equal(t, competition.AuditMetadata{ActorType: "admin", ActorID: "admin", Action: "competition.preparation.abort", ResourceType: "preparation", ResourceID: "preparation-a"}, aborts.metadata[0])
+
+	request = httptest.NewRequest(http.MethodPost, "/v1/admin/competitions/competition-a/preparations/preparation-a/abort/retry", strings.NewReader(`{"operation_id":"abort:preparation-a","expected_competition_version":4,"expected_preparation_version":3,"expected_operation_version":2}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Idempotency-Key", "retry-once")
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+	require.Equal(t, "abort:preparation-a", aborts.retryCommand.OperationID)
+	require.Equal(t, int64(2), aborts.retryCommand.ExpectedOperationVersion)
+	require.Equal(t, competition.AuditMetadata{ActorType: "admin", ActorID: "admin", Action: "competition.preparation.abort.retry", ResourceType: "preparation", ResourceID: "preparation-a"}, aborts.metadata[1])
+
+	request = httptest.NewRequest(http.MethodGet, "/v1/admin/competitions/competition-a/preparations/preparation-a/abort/abort:preparation-a", nil)
+	request.Header.Set("Authorization", "Bearer admin")
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var status competition.PreparationAbortStatus
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &status))
+	require.Equal(t, "abort:preparation-a", status.Operation.ID)
+}
+
+func TestPreparationAbortAPIRejectsOversizedReasonBeforeMutation(t *testing.T) {
+	aborts := &abortLifecycleStub{}
+	handler := httpapi.NewServer(httpapi.Dependencies{Application: applicationStub{}, Sandboxes: queryStub{}, CompetitionAbort: aborts, AdminToken: "admin"})
+	body := fmt.Sprintf(`{"expected_competition_version":3,"expected_preparation_version":2,"reason":%q}`, strings.Repeat("x", competition.MaxAbortReasonBytes+1))
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/competitions/c/preparations/p/abort", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Idempotency-Key", "abort-too-long")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+	require.Empty(t, aborts.abortCommand.CompetitionID)
 }
 
 func TestCompetitionCreateReplayDoesNotRunMutationAgain(t *testing.T) {

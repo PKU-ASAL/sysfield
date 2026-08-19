@@ -138,6 +138,7 @@ func run(parent context.Context, args []string) error {
 		initializer := initialization.NewInitializer(store, store, artifacts, values, ansibleExecutor, cfg.SysboxURL, 3)
 		verifier := initialization.NewInitializationVerifier(store, store, artifacts, initialization.NewValueVerifier(guestExecutor), cfg.SysboxURL, 3)
 		destroyer := sandbox.NewDestroyer(store, store, provider).WithAccessRevoker(ingressService)
+		abortCoordinator := &competition.PreparationAbortCoordinator{Store: store, Destroyer: store, Values: values}
 		driver := riverpgxv5.New(store.Pool())
 		migrator, err := rivermigrate.New(driver, nil)
 		if err != nil {
@@ -183,6 +184,7 @@ func run(parent context.Context, args []string) error {
 		river.AddWorker(workers, riveradapter.NewDestroyWorker(destroyer.Handle).WithFinalizer(destroyer.FinalizeFailure))
 		river.AddWorker(workers, riveradapter.NewPreparationWorkflowWorker(preparationWorkflow))
 		river.AddWorker(workers, riveradapter.NewPreparationReplacementWorker(preparationWorkflow))
+		river.AddWorker(workers, riveradapter.NewPreparationAbortWorker(abortCoordinator))
 		client, err = river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.WorkerConcurrency}}, Workers: workers})
 		if err != nil {
 			return err
@@ -198,7 +200,7 @@ func run(parent context.Context, args []string) error {
 	}
 	var server *http.Server
 	if cfg.Mode == "api" || cfg.Mode == "all" {
-		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: competitionService, CompetitionIdempotency: store, CanarySubmissions: store, Connections: connectionService, ConnectionQueries: store, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
+		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: competitionService, CompetitionIdempotency: store, CompetitionAbort: competitionService, CanarySubmissions: store, Connections: connectionService, ConnectionQueries: store, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
 			if serveErr := server.ListenAndServe(); !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- serveErr

@@ -29,6 +29,17 @@ type competitionArchiveRequest struct {
 	ExpectedVersion int64 `json:"expected_version"`
 	Clean           bool  `json:"clean"`
 }
+type competitionAbortRequest struct {
+	ExpectedCompetitionVersion int64  `json:"expected_competition_version"`
+	ExpectedPreparationVersion int64  `json:"expected_preparation_version"`
+	Reason                     string `json:"reason"`
+}
+type competitionAbortRetryRequest struct {
+	OperationID                string `json:"operation_id"`
+	ExpectedCompetitionVersion int64  `json:"expected_competition_version"`
+	ExpectedPreparationVersion int64  `json:"expected_preparation_version"`
+	ExpectedOperationVersion   int64  `json:"expected_operation_version"`
+}
 
 func (s *server) lifecycleCommand(w http.ResponseWriter, r *http.Request, action string, fn func(context.Context) (any, error)) {
 	if !s.requireAdmin(w, r) {
@@ -240,4 +251,76 @@ func (s *server) archiveCompetition(w http.ResponseWriter, r *http.Request) {
 	s.lifecycleCommand(w, r, "competition.archive", func(ctx context.Context) (any, error) {
 		return s.competitionLifecycle.Archive(ctx, r.PathValue("competition"), body.ExpectedVersion, body.Clean)
 	})
+}
+
+func (s *server) abortCompetitionPreparation(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	key := strings.TrimSpace(r.Header.Get(idempotencyKeyHeader))
+	if key == "" || len(key) > 256 {
+		writeInvalid(w, idempotencyKeyHeader+" header is required and must be at most 256 bytes")
+		return
+	}
+	var body competitionAbortRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	command := competition.AbortPreparationCommand{
+		CompetitionID: r.PathValue("competition"), PreparationID: r.PathValue("preparation"),
+		ExpectedCompetitionVersion: body.ExpectedCompetitionVersion, ExpectedPreparationVersion: body.ExpectedPreparationVersion,
+		Reason: body.Reason, IdempotencyKey: key,
+	}
+	if strings.TrimSpace(command.Reason) == "" || len(strings.TrimSpace(command.Reason)) > competition.MaxAbortReasonBytes {
+		writeInvalid(w, "reason is required and must be at most 512 bytes")
+		return
+	}
+	ctx := competition.WithAuditMetadata(r.Context(), competition.AuditMetadata{ActorType: "admin", ActorID: "admin", Action: "competition.preparation.abort", ResourceType: "preparation", ResourceID: command.PreparationID})
+	result, err := s.competitionAbort.AbortPreparation(ctx, command)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, result)
+}
+
+func (s *server) retryCompetitionPreparationAbort(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	key := strings.TrimSpace(r.Header.Get(idempotencyKeyHeader))
+	if key == "" || len(key) > 256 {
+		writeInvalid(w, idempotencyKeyHeader+" header is required and must be at most 256 bytes")
+		return
+	}
+	var body competitionAbortRetryRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	command := competition.RetryPreparationAbortCommand{
+		CompetitionID: r.PathValue("competition"), PreparationID: r.PathValue("preparation"), OperationID: body.OperationID,
+		ExpectedCompetitionVersion: body.ExpectedCompetitionVersion, ExpectedPreparationVersion: body.ExpectedPreparationVersion,
+		ExpectedOperationVersion: body.ExpectedOperationVersion, IdempotencyKey: key,
+	}
+	ctx := competition.WithAuditMetadata(r.Context(), competition.AuditMetadata{ActorType: "admin", ActorID: "admin", Action: "competition.preparation.abort.retry", ResourceType: "preparation", ResourceID: command.PreparationID})
+	result, err := s.competitionAbort.RetryPreparationAbort(ctx, command)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, result)
+}
+
+func (s *server) getCompetitionPreparationAbort(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	status, err := s.competitionAbort.GetPreparationAbortStatus(r.Context(), r.PathValue("competition"), r.PathValue("preparation"), r.PathValue("operation"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
 }

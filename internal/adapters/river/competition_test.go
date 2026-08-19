@@ -2,12 +2,20 @@ package river
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivermigrate"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 )
@@ -19,6 +27,90 @@ func TestCompetitionPreparationJobsUseStableIdentityAndUniqueArgs(t *testing.T) 
 	replace := ReplaceCompetitionArgs{CompetitionID: "competition-a", PreparationID: "preparation-a", ItemID: "item-a", Attempt: 2}
 	require.Equal(t, "replace_competition_item", replace.Kind())
 	require.True(t, replace.InsertOpts().UniqueOpts.ByArgs)
+}
+
+func TestCompetitionAbortJobUsesStableOperationIdentity(t *testing.T) {
+	args := AbortCompetitionArgs{CompetitionID: "competition-a", PreparationID: "preparation-a", OperationID: "abort:preparation-a", OperationVersion: 2}
+	require.Equal(t, "abort_competition_preparation", args.Kind())
+	require.True(t, args.InsertOpts().UniqueOpts.ByArgs)
+	require.Equal(t, []rivertype.JobState{
+		rivertype.JobStateAvailable,
+		rivertype.JobStatePending,
+		rivertype.JobStateRetryable,
+		rivertype.JobStateRunning,
+		rivertype.JobStateScheduled,
+	}, args.InsertOpts().UniqueOpts.ByState)
+	require.Equal(t, 100, args.InsertOpts().MaxAttempts)
+}
+
+func TestCompletedAbortEpochDoesNotSwallowConcurrentRetryEpoch(t *testing.T) {
+	dsn := os.Getenv("CYBERFIELD_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("CYBERFIELD_TEST_DATABASE_URL is not set; skipping PostgreSQL integration test")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, testdb.IsolatedDSN(t, dsn))
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	driver := riverpgxv5.New(pool)
+	migrator, err := rivermigrate.New(driver, nil)
+	require.NoError(t, err)
+	_, err = migrator.Migrate(ctx, rivermigrate.DirectionUp, nil)
+	require.NoError(t, err)
+	client, err := river.NewClient(driver, &river.Config{})
+	require.NoError(t, err)
+
+	base := AbortCompetitionArgs{CompetitionID: "competition-a", PreparationID: "preparation-a", OperationID: "abort:preparation-a", OperationVersion: 1}
+	first, err := client.Insert(ctx, base, nil)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE river_job SET state='completed',finalized_at=now() WHERE id=$1`, first.Job.ID)
+	require.NoError(t, err)
+
+	retry := base
+	retry.OperationVersion = 2
+	results := make([]*rivertype.JobInsertResult, 2)
+	errs := make([]error, 2)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for index := range results {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			<-start
+			results[index], errs[index] = client.Insert(ctx, retry, nil)
+		}(index)
+	}
+	close(start)
+	wg.Wait()
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	require.NotEqual(t, first.Job.ID, results[0].Job.ID)
+	require.Equal(t, results[0].Job.ID, results[1].Job.ID)
+	require.NotEqual(t, results[0].UniqueSkippedAsDuplicate, results[1].UniqueSkippedAsDuplicate)
+
+	var jobs int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind=$1`, retry.Kind()).Scan(&jobs))
+	require.Equal(t, 2, jobs)
+}
+
+func TestPreparationAbortWorkerSnoozesCoordinatorRetry(t *testing.T) {
+	coordinator := &abortCoordinatorRunnerStub{err: &sandbox.RetryAfterError{After: 2 * time.Second, Cause: errors.New("pending")}}
+	worker := NewPreparationAbortWorker(coordinator)
+	err := worker.Work(context.Background(), &river.Job[AbortCompetitionArgs]{Args: AbortCompetitionArgs{CompetitionID: "competition-a", PreparationID: "preparation-a", OperationID: "abort-a", OperationVersion: 1}})
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, err, &snooze)
+	require.Equal(t, 2*time.Second, snooze.Duration)
+	require.Equal(t, []string{"abort-a"}, coordinator.operations)
+}
+
+type abortCoordinatorRunnerStub struct {
+	operations []string
+	err        error
+}
+
+func (s *abortCoordinatorRunnerStub) Run(_ context.Context, operationID string) error {
+	s.operations = append(s.operations, operationID)
+	return s.err
 }
 
 func TestCompetitionItemWorkerReloadsIdentityAfterRestart(t *testing.T) {

@@ -60,6 +60,53 @@ paths:
         "200": {description: Preparation matrix, content: {application/json: {schema: {$ref: "#/components/schemas/PreparationView"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /v1/admin/competitions/{competition}/preparations/{preparation}/abort:
+    post:
+      operationId: abortCompetitionPreparation
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/PreparationID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/PreparationAbortRequest"}}}
+      responses:
+        "202": {description: Durable preparation abort accepted, content: {application/json: {schema: {$ref: "#/components/schemas/PreparationAbortResult"}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/preparations/{preparation}/abort/retry:
+    post:
+      operationId: retryCompetitionPreparationAbort
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/PreparationID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/PreparationAbortRetryRequest"}}}
+      responses:
+        "202": {description: Blocked preparation cleanup targets re-armed, content: {application/json: {schema: {$ref: "#/components/schemas/PreparationAbortResult"}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/preparations/{preparation}/abort/{operation}:
+    get:
+      operationId: getCompetitionPreparationAbort
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/PreparationID"
+        - name: operation
+          in: path
+          required: true
+          schema: {type: string, minLength: 1}
+      responses:
+        "200": {description: Abort operation and cleanup targets, content: {application/json: {schema: {$ref: "#/components/schemas/PreparationAbortStatus"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /v1/admin/competitions/{competition}/preparations/{preparation}/items/{item}/replace:
     post:
       operationId: replaceCompetitionPreparationItem
@@ -907,7 +954,7 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
-        state: {type: string, enum: [draft, frozen, preparing, ready, running, ended, archived, failed]}
+        state: {type: string, enum: [draft, frozen, preparing, ready, running, ended, archived, failed, aborting, aborted]}
         version: {type: integer, minimum: 1}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -969,6 +1016,75 @@ components:
       properties:
         id: {type: string, minLength: 1}
         expected_version: {type: integer, minimum: 1}
+    PreparationAbortRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_competition_version, expected_preparation_version, reason]
+      properties:
+        expected_competition_version: {type: integer, minimum: 1}
+        expected_preparation_version: {type: integer, minimum: 1}
+        reason: {type: string, minLength: 1, maxLength: 512}
+    PreparationAbortRetryRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, expected_competition_version, expected_preparation_version, expected_operation_version]
+      properties:
+        operation_id: {type: string, minLength: 1}
+        expected_competition_version: {type: integer, minimum: 1}
+        expected_preparation_version: {type: integer, minimum: 1}
+        expected_operation_version: {type: integer, minimum: 1}
+    PreparationAbortResult:
+      type: object
+      additionalProperties: false
+      required: [competition, preparation, operation]
+      properties:
+        competition: {$ref: "#/components/schemas/Competition"}
+        preparation: {$ref: "#/components/schemas/Preparation"}
+        operation: {$ref: "#/components/schemas/PreparationAbortOperation"}
+    PreparationAbortStatus:
+      type: object
+      additionalProperties: false
+      required: [operation, targets]
+      properties:
+        operation: {$ref: "#/components/schemas/PreparationAbortOperation"}
+        targets: {type: array, items: {$ref: "#/components/schemas/PreparationCleanupTarget"}}
+    PreparationCleanupTarget:
+      type: object
+      additionalProperties: false
+      required: [id, abort_operation_id, preparation_id, preparation_item_id, attempt_id, sandbox_id, sandbox_generation, state, created_at, updated_at]
+      properties:
+        id: {type: string}
+        abort_operation_id: {type: string}
+        preparation_id: {type: string}
+        preparation_item_id: {type: string}
+        attempt_id: {type: string}
+        sandbox_id: {type: string}
+        sandbox_generation: {type: integer, minimum: 1}
+        destroy_generation: {type: integer, minimum: 0}
+        retry_destroy: {type: boolean}
+        state: {type: string, enum: [pending, cleaning, cleaned, blocked]}
+        blocked_class: {type: string}
+        blocked_message: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time}
+    PreparationAbortOperation:
+      type: object
+      additionalProperties: false
+      required: [id, competition_id, preparation_id, state, request_digest, reason, target_count, blocked_count, version, created_at, updated_at]
+      properties:
+        id: {type: string}
+        competition_id: {type: string}
+        preparation_id: {type: string}
+        state: {type: string, enum: [aborting, blocked, aborted]}
+        request_digest: {type: string, pattern: "^[0-9a-f]{64}$"}
+        reason: {type: string, minLength: 1, maxLength: 512}
+        target_count: {type: integer, minimum: 1}
+        blocked_count: {type: integer, minimum: 0}
+        version: {type: integer, minimum: 1}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time}
     Submission:
       type: object
       additionalProperties: false
@@ -993,7 +1109,7 @@ components:
         id: {type: string}
         competition_id: {type: string}
         frozen_version: {type: integer, minimum: 1}
-        state: {type: string, enum: [pending, running, ready, failed, ended]}
+        state: {type: string, enum: [pending, running, ready, failed, ended, aborting, aborted]}
         version: {type: integer, minimum: 1}
         preflight_id: {type: string}
         expected_items: {type: integer, minimum: 1}

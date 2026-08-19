@@ -13,11 +13,13 @@ import (
 type PreparationState string
 
 const (
-	PreparationPending PreparationState = "pending"
-	PreparationRunning PreparationState = "running"
-	PreparationReady   PreparationState = "ready"
-	PreparationFailed  PreparationState = "failed"
-	PreparationEnded   PreparationState = "ended"
+	PreparationPending  PreparationState = "pending"
+	PreparationRunning  PreparationState = "running"
+	PreparationReady    PreparationState = "ready"
+	PreparationFailed   PreparationState = "failed"
+	PreparationEnded    PreparationState = "ended"
+	PreparationAborting PreparationState = "aborting"
+	PreparationAborted  PreparationState = "aborted"
 )
 
 type PreparationStage string
@@ -142,6 +144,26 @@ func (p *Preparation) Retry(now time.Time) error {
 		return ErrInvalidPreparation
 	}
 	p.State = PreparationRunning
+	p.Version++
+	p.UpdatedAt = now.UTC()
+	return nil
+}
+
+func (p *Preparation) BeginAbort(now time.Time) error {
+	if (p.State != PreparationPending && p.State != PreparationRunning && p.State != PreparationFailed) || now.IsZero() {
+		return ErrInvalidPreparation
+	}
+	p.State = PreparationAborting
+	p.Version++
+	p.UpdatedAt = now.UTC()
+	return nil
+}
+
+func (p *Preparation) CompleteAbort(now time.Time) error {
+	if p.State != PreparationAborting || now.IsZero() {
+		return ErrInvalidPreparation
+	}
+	p.State = PreparationAborted
 	p.Version++
 	p.UpdatedAt = now.UTC()
 	return nil

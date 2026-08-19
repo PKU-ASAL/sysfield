@@ -45,6 +45,8 @@ type CompetitionLifecycleStore interface {
 	UpdatePreparationItem(context.Context, PreparationItem, int64) error
 	AllocatePreparationReplacement(context.Context, PreparationItem, int64) (PreparationItem, error)
 	CommitPreparationReady(context.Context, Preparation, Competition, int64) error
+	BeginPreparationAbort(context.Context, AbortPreparationCommand) (AbortPreparationResult, error)
+	RetryPreparationAbort(context.Context, RetryPreparationAbortCommand) (AbortPreparationResult, error)
 }
 
 type IdempotencyStore interface {

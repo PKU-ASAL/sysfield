@@ -62,6 +62,7 @@ type SecretStore interface {
 
 type GeneratedValueRepository interface {
 	EnsureGeneratedValue(context.Context, GeneratedValueInstance) (GeneratedValueInstance, bool, error)
+	GetGeneratedValueByID(context.Context, string) (GeneratedValueInstance, error)
 	RetireGeneratedValue(context.Context, string) (GeneratedValueInstance, error)
 }
 

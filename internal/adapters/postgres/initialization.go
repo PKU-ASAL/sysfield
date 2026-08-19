@@ -195,6 +195,15 @@ func (s *Store) GetGeneratedValue(ctx context.Context, sandboxID string, generat
 	return v, err
 }
 
+func (s *Store) GetGeneratedValueByID(ctx context.Context, id string) (initialization.GeneratedValueInstance, error) {
+	var v initialization.GeneratedValueInstance
+	err := s.pool.QueryRow(ctx, `SELECT id,sandbox_id,generation,definition_key,purpose,secret_ref,digest,state,created_at,COALESCE(retired_at,'0001-01-01'::timestamptz) FROM generated_value_instances WHERE id=$1`, id).Scan(&v.ID, &v.SandboxID, &v.Generation, &v.DefinitionKey, &v.Purpose, &v.SecretRef, &v.Digest, &v.State, &v.CreatedAt, &v.RetiredAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return v, sandbox.ErrNotFound
+	}
+	return v, err
+}
+
 func (s *Store) ListGeneratedValueMetadata(ctx context.Context, sandboxID string, generation int64) ([]initialization.GeneratedValueMetadata, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id,sandbox_id,generation,definition_key,purpose,digest,COALESCE(definition_digest,''),state,created_at,COALESCE(retired_at,'0001-01-01'::timestamptz) FROM generated_value_instances WHERE sandbox_id=$1 AND generation=$2 ORDER BY definition_key,id`, sandboxID, generation)
 	if err != nil {
