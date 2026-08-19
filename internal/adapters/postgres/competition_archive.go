@@ -37,7 +37,7 @@ func (s *Store) ArchiveCompetitionWithMetadata(ctx context.Context, competitionI
 	if c.Version != expectedVersion || c.State != competition.CompetitionEnded {
 		return c, sandbox.ErrConflict
 	}
-	if c.RetainUntil != nil && c.RetainUntil.Before(archivedAt) {
+	if c.RetainUntil == nil || c.RetainUntil.Before(archivedAt) {
 		return c, competition.ErrInvalidCompetitionResource
 	}
 

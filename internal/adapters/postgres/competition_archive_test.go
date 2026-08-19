@@ -94,3 +94,37 @@ func TestArchiveCompetitionRetainsObservationAndCanaryMetadataAfterRealDestroyGe
 	require.Equal(t, "deleted-secret-ref", secretRef, "only the opaque reference is retained")
 	require.Equal(t, strings.Repeat("a", 64), digest)
 }
+
+func TestArchiveCompetitionRejectsUnboundedRetention(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
+	c, err := competition.NewCompetition("archive-no-retention", "Archive", now)
+	require.NoError(t, err)
+	c.State = competition.CompetitionEnded
+	c.Version = 2
+	c.UpdatedAt = now
+	require.NoError(t, store.CreateCompetition(ctx, c))
+	_, err = store.ArchiveCompetitionWithMetadata(ctx, c.ID, c.Version, now.Add(time.Hour))
+	require.ErrorIs(t, err, competition.ErrInvalidCompetitionResource)
+	current, err := store.GetCompetition(ctx, c.ID)
+	require.NoError(t, err)
+	require.Equal(t, competition.CompetitionEnded, current.State)
+}
+
+func TestObservationUpsertRejectsArchivedCompetition(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 19, 13, 0, 0, 0, time.UTC)
+	c, err := competition.NewCompetition("archive-observation-closed", "Archive", now)
+	require.NoError(t, err)
+	c.State = competition.CompetitionArchived
+	c.Version = 2
+	c.UpdatedAt = now
+	require.NoError(t, store.CreateCompetition(ctx, c))
+	err = store.UpsertObservationSource(ctx, observation.Source{
+		ID: "closed-observation", CompetitionID: c.ID, AssignmentID: "missing-assignment", SandboxID: "missing-sandbox", Generation: 1,
+		Type: observation.SourceSysArmor, Status: observation.StatusFailed, CorrelationID: "closed-correlation", UpdatedAt: now,
+	})
+	require.ErrorIs(t, err, sandbox.ErrConflict)
+}
