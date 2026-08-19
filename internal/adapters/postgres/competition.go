@@ -72,20 +72,45 @@ func (s *Store) ListAssignmentsByCompetition(ctx context.Context, competitionID 
 }
 
 func (s *Store) CompetitionSandboxesDestroyed(ctx context.Context, competitionID string) (bool, error) {
-	var assignments, remaining int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE competition_id=$1`, competitionID).Scan(&assignments); err != nil {
+	var clean bool
+	err := s.pool.QueryRow(ctx, `
+		WITH owned AS (
+			SELECT a.sandbox_id, COALESCE(a.sandbox_generation, 0) AS generation
+			FROM assignments a WHERE a.competition_id=$1
+			UNION
+			SELECT pa.sandbox_id, pa.sandbox_generation
+			FROM preparation_attempts pa
+			JOIN preparation_items pi ON pi.id=pa.preparation_item_id
+			JOIN preparations p ON p.id=pi.preparation_id
+			WHERE p.competition_id=$1
+		)
+		SELECT EXISTS (SELECT 1 FROM owned)
+			AND NOT EXISTS (
+				SELECT 1 FROM owned o JOIN sandboxes s ON s.id=o.sandbox_id
+				WHERE s.generation <> o.generation OR s.state <> $2
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM owned o JOIN network_leases n ON n.sandbox_id=o.sandbox_id AND n.generation=o.generation
+				WHERE n.state NOT IN ('cooling','reusable')
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM owned o JOIN access_leases l ON l.sandbox_id=o.sandbox_id AND l.sandbox_generation=o.generation
+				WHERE l.state <> 'revoked'
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM owned o JOIN access_profiles ap ON ap.lease_id IN (SELECT l.id FROM access_leases l WHERE l.sandbox_id=o.sandbox_id AND l.sandbox_generation=o.generation)
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM owned o JOIN access_profile_cleanups ap ON ap.lease_id IN (SELECT l.id FROM access_leases l WHERE l.sandbox_id=o.sandbox_id AND l.sandbox_generation=o.generation)
+			)
+			AND NOT EXISTS (
+				SELECT 1 FROM generated_value_instances v JOIN owned o ON o.sandbox_id=v.sandbox_id AND o.generation=v.generation
+				WHERE v.state <> 'retired'
+			)`, competitionID, sandbox.SandboxDestroyed).Scan(&clean)
+	if err != nil {
 		return false, mapError(err)
 	}
-	if assignments == 0 {
-		return false, nil
-	}
-	if err := s.pool.QueryRow(ctx, `
-		SELECT count(*)
-		FROM assignments a JOIN sandboxes s ON s.id=a.sandbox_id
-		WHERE a.competition_id=$1 AND s.state <> $2`, competitionID, sandbox.SandboxDestroyed).Scan(&remaining); err != nil {
-		return false, mapError(err)
-	}
-	return remaining == 0, nil
+	return clean, nil
 }
 
 func (s *Store) GetCompetitionForAssignment(ctx context.Context, id string) (competition.Competition, error) {
