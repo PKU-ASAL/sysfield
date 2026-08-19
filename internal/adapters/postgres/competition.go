@@ -90,8 +90,8 @@ func (s *Store) CompetitionSandboxesDestroyed(ctx context.Context, competitionID
 				WHERE s.generation <> o.generation OR s.state <> $2
 			)
 			AND NOT EXISTS (
-				SELECT 1 FROM owned o JOIN network_leases n ON n.sandbox_id=o.sandbox_id AND n.generation=o.generation
-				WHERE n.state NOT IN ('cooling','reusable')
+				SELECT 1 FROM owned o LEFT JOIN network_leases n ON n.sandbox_id=o.sandbox_id AND n.generation=o.generation
+				WHERE n.sandbox_id IS NULL OR n.state NOT IN ('cooling','reusable')
 			)
 			AND NOT EXISTS (
 				SELECT 1 FROM owned o JOIN access_leases l ON l.sandbox_id=o.sandbox_id AND l.sandbox_generation=o.generation

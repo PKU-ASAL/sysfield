@@ -316,7 +316,13 @@ func (s *Service) End(ctx context.Context, id string, expectedVersion int64) (Co
 			if assignment.SandboxID == "" || assignment.SandboxGeneration < 1 {
 				return Competition{}, ErrInvalidCompetitionResource
 			}
-			if revokeErr := s.AccessRevoker.RevokeSandboxAccess(ctx, assignment.SandboxID, assignment.SandboxGeneration); revokeErr != nil {
+			revoke := s.AccessRevoker.RevokeSandboxAccess
+			if async, ok := s.AccessRevoker.(interface {
+				RevokeSandboxAccessAsync(context.Context, string, int64) error
+			}); ok {
+				revoke = async.RevokeSandboxAccessAsync
+			}
+			if revokeErr := revoke(ctx, assignment.SandboxID, assignment.SandboxGeneration); revokeErr != nil {
 				return Competition{}, revokeErr
 			}
 		}

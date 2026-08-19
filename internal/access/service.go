@@ -228,6 +228,28 @@ func (s *Service) RevokeSandboxAccess(ctx context.Context, sandboxID string, gen
 	return nil
 }
 
+// RevokeSandboxAccessAsync records durable revoke intents for every live lease
+// owned by a Sandbox. The River access worker performs the privileged helper
+// calls after the Competition lifecycle transaction has committed.
+func (s *Service) RevokeSandboxAccessAsync(ctx context.Context, sandboxID string, generation int64) error {
+	if s.Leases == nil {
+		return ErrHelperUnavailable
+	}
+	leases, err := s.Leases.ListAccessLeasesForSandbox(ctx, sandboxID, generation)
+	if err != nil {
+		return err
+	}
+	for _, lease := range leases {
+		switch lease.State() {
+		case AccessActive, AccessConfiguring, AccessRevoking:
+			if _, err := s.RevokeAsync(ctx, lease.ID()); err != nil && !errors.Is(err, sandbox.ErrConflict) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Service) revokeRequest(ctx context.Context, lease AccessLease) (RevokeRequest, error) {
 	request := RevokeRequest{
 		LeaseID: lease.ID(), ClientPublicKey: lease.ClientPublicKey(),
