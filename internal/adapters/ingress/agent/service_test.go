@@ -838,6 +838,15 @@ func TestLinuxHelperReadinessPreservesInspectionFailure(t *testing.T) {
 	}
 }
 
+func TestLinuxHelperObserveIsLeaseScoped(t *testing.T) {
+	runner := &commandFake{}
+	helper := &LinuxHelper{Runner: runner, Interface: "wg-cyberfield"}
+	op, err := helper.Observe(context.Background(), "unknown-lease")
+	if err != nil || op.PeerPresent || op.RulesPresent {
+		t.Fatalf("unknown lease must not observe another peer: %+v %v", op, err)
+	}
+}
+
 func writePrivateKey(t *testing.T, privateKey []byte) string {
 	t.Helper()
 	path := t.TempDir() + "/gateway.key"

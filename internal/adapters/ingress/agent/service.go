@@ -264,14 +264,34 @@ func (h *LinuxHelper) Apply(ctx context.Context, req ApplyRequest) (Operation, e
 	return Operation{ID: "wg-" + hex.EncodeToString([]byte(req.LeaseID)), State: OperationApplied, PeerPresent: true, RulesPresent: true}, nil
 }
 func (h *LinuxHelper) Observe(ctx context.Context, id string) (Operation, error) {
-	if h.Runner == nil {
+	if h.Runner == nil || id == "" {
 		return Operation{}, ErrHelperUnavailable
 	}
-	out, err := h.Runner.Run(ctx, "wg", "show", h.Interface, "peers")
+	h.mu.Lock()
+	publicKey := h.peers[id]
+	client := h.clients[id]
+	cidr := h.cidrs[id]
+	h.mu.Unlock()
+	if publicKey == "" || client == "" || cidr == "" {
+		return Operation{ID: id, State: OperationApplied}, nil
+	}
+	peerOutput, err := h.Runner.Run(ctx, "wg", "show", h.Interface, "peers")
 	if err != nil {
 		return Operation{}, fmt.Errorf("observe wireguard: %w", err)
 	}
-	return Operation{ID: id, State: OperationApplied, PeerPresent: strings.TrimSpace(string(out)) != ""}, nil
+	peerPresent := false
+	for _, line := range strings.Split(string(peerOutput), "\n") {
+		if strings.TrimSpace(line) == publicKey {
+			peerPresent = true
+			break
+		}
+	}
+	comment := "cyberfield:" + id
+	first := []string{"-w", "-C", "CYBERFIELD-INGRESS", "-i", h.Interface, "-s", client, "-d", cidr, "-m", "comment", "--comment", comment, "-j", "ACCEPT"}
+	second := []string{"-w", "-C", "CYBERFIELD-INGRESS", "-o", h.Interface, "-d", client, "-s", cidr, "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-m", "comment", "--comment", comment, "-j", "ACCEPT"}
+	_, firstErr := h.Runner.Run(ctx, "iptables", first...)
+	_, secondErr := h.Runner.Run(ctx, "iptables", second...)
+	return Operation{ID: id, State: OperationApplied, PeerPresent: peerPresent, RulesPresent: firstErr == nil && secondErr == nil}, nil
 }
 func (h *LinuxHelper) Revoke(ctx context.Context, req RevokeRequest) (Operation, error) {
 	h.mutationMu.Lock()
