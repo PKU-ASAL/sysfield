@@ -14,7 +14,12 @@ type abortStoreStub struct {
 	targets      []PreparationCleanupTarget
 	observations map[string]PreparationCleanupObservation
 	valueIDs     map[string][]string
+	leaseIDs     map[string][]string
 	completed    bool
+}
+
+func (s *abortStoreStub) ListPreparationCleanupAccessLeaseIDs(_ context.Context, target PreparationCleanupTarget) ([]string, error) {
+	return append([]string(nil), s.leaseIDs[target.ID]...), nil
 }
 
 func (s *abortStoreStub) GetPreparationAbortOperation(context.Context, string) (PreparationAbortOperation, error) {
@@ -80,6 +85,37 @@ type generatedValueRetirerStub struct{ ids []string }
 func (s *generatedValueRetirerStub) Retire(_ context.Context, id string) error {
 	s.ids = append(s.ids, id)
 	return nil
+}
+
+type ingressCleanupObserverStub struct {
+	present bool
+	calls   []string
+}
+
+func (s *ingressCleanupObserverStub) ObserveCleanupLease(_ context.Context, leaseID string) (bool, bool, error) {
+	s.calls = append(s.calls, leaseID)
+	return s.present, s.present, nil
+}
+
+func TestPreparationAbortWaitsForIngressRuntimeResidue(t *testing.T) {
+	target := PreparationCleanupTarget{ID: "target", AbortOperationID: "abort", SandboxID: "sandbox", SandboxGeneration: 1, DestroyGeneration: 2, State: CleanupTargetCleaning}
+	store := &abortStoreStub{
+		operation:    PreparationAbortOperation{ID: "abort", State: PreparationAbortRunning, TargetCount: 1},
+		targets:      []PreparationCleanupTarget{target},
+		observations: map[string]PreparationCleanupObservation{"target": {SandboxExists: true, SandboxState: sandbox.SandboxDestroyed, SandboxGeneration: 2, NetworkReleased: true, AccessTerminal: true, ProfilesDeleted: true, GeneratedValuesRetired: true}},
+		leaseIDs:     map[string][]string{"target": {"lease-a"}},
+	}
+	observer := &ingressCleanupObserverStub{present: true}
+	coordinator := &PreparationAbortCoordinator{Store: store, Destroyer: &abortDestroyStub{}, Ingress: observer}
+	err := coordinator.Run(context.Background(), "abort")
+	var retry *sandbox.RetryAfterError
+	require.ErrorAs(t, err, &retry)
+	require.False(t, store.completed)
+
+	observer.present = false
+	require.NoError(t, coordinator.Run(context.Background(), "abort"))
+	require.True(t, store.completed)
+	require.Equal(t, []string{"lease-a", "lease-a"}, observer.calls)
 }
 
 func TestPreparationAbortCoordinatorDelegatesToGenericDestroyAndWaitsForEvidence(t *testing.T) {

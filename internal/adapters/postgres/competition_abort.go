@@ -220,6 +220,23 @@ func (s *Store) ObservePreparationCleanupTarget(ctx context.Context, target comp
 	return observation, nil
 }
 
+func (s *Store) ListPreparationCleanupAccessLeaseIDs(ctx context.Context, target competition.PreparationCleanupTarget) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM access_leases WHERE sandbox_id=$1 AND sandbox_generation=$2 ORDER BY id`, target.SandboxID, target.SandboxGeneration)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, mapError(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, mapError(rows.Err())
+}
+
 func (s *Store) ListPreparationCleanupGeneratedValueIDs(ctx context.Context, target competition.PreparationCleanupTarget) ([]string, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id FROM generated_value_instances WHERE sandbox_id=$1 AND generation=$2 AND state<>'retired' ORDER BY id`, target.SandboxID, target.SandboxGeneration)
 	if err != nil {

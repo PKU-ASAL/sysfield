@@ -29,10 +29,15 @@ type GeneratedValueRetirer interface {
 	Retire(context.Context, string) error
 }
 
+type IngressCleanupObserver interface {
+	ObserveCleanupLease(context.Context, string) (peerPresent bool, rulesPresent bool, err error)
+}
+
 type PreparationAbortCoordinator struct {
 	Store      PreparationAbortStore
 	Destroyer  sandbox.SandboxDestroyRequestStore
 	Values     GeneratedValueRetirer
+	Ingress    IngressCleanupObserver
 	Now        func() time.Time
 	RetryAfter time.Duration
 }
@@ -139,6 +144,27 @@ func (c *PreparationAbortCoordinator) finishTarget(ctx context.Context, target P
 	}
 	if observation.SandboxState != sandbox.SandboxDestroyed || !observation.NetworkReleased || !observation.AccessTerminal || !observation.ProfilesDeleted {
 		return false, nil
+	}
+	if c.Ingress != nil {
+		lister, ok := c.Store.(interface {
+			ListPreparationCleanupAccessLeaseIDs(context.Context, PreparationCleanupTarget) ([]string, error)
+		})
+		if !ok {
+			return false, errors.New("ingress cleanup lease evidence is unavailable")
+		}
+		leaseIDs, err := lister.ListPreparationCleanupAccessLeaseIDs(ctx, target)
+		if err != nil {
+			return false, err
+		}
+		for _, leaseID := range leaseIDs {
+			peerPresent, rulesPresent, err := c.Ingress.ObserveCleanupLease(ctx, leaseID)
+			if err != nil {
+				return false, err
+			}
+			if peerPresent || rulesPresent {
+				return false, nil
+			}
+		}
 	}
 	if !observation.GeneratedValuesRetired {
 		if c.Values == nil {

@@ -139,6 +139,7 @@ func run(parent context.Context, args []string) error {
 		verifier := initialization.NewInitializationVerifier(store, store, artifacts, initialization.NewValueVerifier(guestExecutor), cfg.SysboxURL, 3)
 		destroyer := sandbox.NewDestroyer(store, store, provider).WithAccessRevoker(ingressService)
 		abortCoordinator := &competition.PreparationAbortCoordinator{Store: store, Destroyer: store, Values: values}
+		abortCoordinator.Ingress = ingressCleanupObserver{helper: ingressClient}
 		driver := riverpgxv5.New(store.Pool())
 		migrator, err := rivermigrate.New(driver, nil)
 		if err != nil {
@@ -234,6 +235,16 @@ func run(parent context.Context, args []string) error {
 type ingressReconciler interface {
 	ReconcileActive(context.Context, int) (int, error)
 	ReconcileExpired(context.Context, int) (int, error)
+}
+
+type ingressCleanupObserver struct{ helper access.Helper }
+
+func (o ingressCleanupObserver) ObserveCleanupLease(ctx context.Context, leaseID string) (bool, bool, error) {
+	operation, err := o.helper.Observe(ctx, leaseID)
+	if err != nil {
+		return false, false, err
+	}
+	return operation.PeerPresent, operation.RulesPresent, nil
 }
 
 func ingressReconcileLoop(ctx context.Context, service ingressReconciler) {
