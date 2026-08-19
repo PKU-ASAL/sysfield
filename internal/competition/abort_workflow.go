@@ -96,6 +96,10 @@ func (c *PreparationAbortCoordinator) Run(ctx context.Context, operationID strin
 func (c *PreparationAbortCoordinator) startTarget(ctx context.Context, target PreparationCleanupTarget, observation PreparationCleanupObservation) (bool, error) {
 	if !observation.SandboxExists {
 		if observation.SandboxProvedAbsent && cleanupResidueGone(observation) {
+			gone, err := c.ingressResidueGone(ctx, target)
+			if err != nil || !gone {
+				return false, err
+			}
 			return true, c.Store.MarkPreparationCleanupTargetCleaned(ctx, target.ID, c.now())
 		}
 		return true, c.Store.BlockPreparationCleanupTarget(ctx, target.ID, AbortBlockAmbiguousOwnership, "sandbox ownership could not be proved absent", c.now())
@@ -132,6 +136,10 @@ func (c *PreparationAbortCoordinator) startTarget(ctx context.Context, target Pr
 func (c *PreparationAbortCoordinator) finishTarget(ctx context.Context, target PreparationCleanupTarget, observation PreparationCleanupObservation) (bool, error) {
 	if !observation.SandboxExists {
 		if observation.SandboxProvedAbsent && cleanupResidueGone(observation) {
+			gone, err := c.ingressResidueGone(ctx, target)
+			if err != nil || !gone {
+				return false, err
+			}
 			return true, c.Store.MarkPreparationCleanupTargetCleaned(ctx, target.ID, c.now())
 		}
 		return true, c.Store.BlockPreparationCleanupTarget(ctx, target.ID, AbortBlockAmbiguousOwnership, "sandbox ownership could not be proved absent", c.now())
@@ -145,26 +153,8 @@ func (c *PreparationAbortCoordinator) finishTarget(ctx context.Context, target P
 	if observation.SandboxState != sandbox.SandboxDestroyed || !observation.NetworkReleased || !observation.AccessTerminal || !observation.ProfilesDeleted {
 		return false, nil
 	}
-	if c.Ingress != nil {
-		lister, ok := c.Store.(interface {
-			ListPreparationCleanupAccessLeaseIDs(context.Context, PreparationCleanupTarget) ([]string, error)
-		})
-		if !ok {
-			return false, errors.New("ingress cleanup lease evidence is unavailable")
-		}
-		leaseIDs, err := lister.ListPreparationCleanupAccessLeaseIDs(ctx, target)
-		if err != nil {
-			return false, err
-		}
-		for _, leaseID := range leaseIDs {
-			peerPresent, rulesPresent, err := c.Ingress.ObserveCleanupLease(ctx, leaseID)
-			if err != nil {
-				return false, err
-			}
-			if peerPresent || rulesPresent {
-				return false, nil
-			}
-		}
+	if gone, err := c.ingressResidueGone(ctx, target); err != nil || !gone {
+		return false, err
 	}
 	if !observation.GeneratedValuesRetired {
 		if c.Values == nil {
@@ -182,6 +172,32 @@ func (c *PreparationAbortCoordinator) finishTarget(ctx context.Context, target P
 		return false, nil
 	}
 	return true, c.Store.MarkPreparationCleanupTargetCleaned(ctx, target.ID, c.now())
+}
+
+func (c *PreparationAbortCoordinator) ingressResidueGone(ctx context.Context, target PreparationCleanupTarget) (bool, error) {
+	if c.Ingress == nil {
+		return false, errors.New("ingress cleanup evidence is unavailable")
+	}
+	lister, ok := c.Store.(interface {
+		ListPreparationCleanupAccessLeaseIDs(context.Context, PreparationCleanupTarget) ([]string, error)
+	})
+	if !ok {
+		return false, errors.New("ingress cleanup lease evidence is unavailable")
+	}
+	leaseIDs, err := lister.ListPreparationCleanupAccessLeaseIDs(ctx, target)
+	if err != nil {
+		return false, err
+	}
+	for _, leaseID := range leaseIDs {
+		peerPresent, rulesPresent, err := c.Ingress.ObserveCleanupLease(ctx, leaseID)
+		if err != nil {
+			return false, err
+		}
+		if peerPresent || rulesPresent {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (c *PreparationAbortCoordinator) blockMissingTarget(ctx context.Context, targets []PreparationCleanupTarget) error {

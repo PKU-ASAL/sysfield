@@ -118,6 +118,38 @@ func TestPreparationAbortWaitsForIngressRuntimeResidue(t *testing.T) {
 	require.Equal(t, []string{"lease-a", "lease-a"}, observer.calls)
 }
 
+func TestPreparationAbortFailsClosedWithoutIngressObserver(t *testing.T) {
+	target := PreparationCleanupTarget{ID: "target", AbortOperationID: "abort", SandboxID: "sandbox", SandboxGeneration: 1, DestroyGeneration: 2, State: CleanupTargetCleaning}
+	store := &abortStoreStub{
+		operation:    PreparationAbortOperation{ID: "abort", State: PreparationAbortRunning, TargetCount: 1},
+		targets:      []PreparationCleanupTarget{target},
+		observations: map[string]PreparationCleanupObservation{"target": {SandboxExists: true, SandboxState: sandbox.SandboxDestroyed, SandboxGeneration: 2, NetworkReleased: true, AccessTerminal: true, ProfilesDeleted: true, GeneratedValuesRetired: true}},
+	}
+	coordinator := &PreparationAbortCoordinator{Store: store, Destroyer: &abortDestroyStub{}}
+
+	err := coordinator.Run(context.Background(), "abort")
+	require.EqualError(t, err, "ingress cleanup evidence is unavailable")
+	require.False(t, store.completed)
+	require.Equal(t, CleanupTargetCleaning, store.targets[0].State)
+}
+
+func TestPreparationAbortProvedAbsentStillRequiresIngressEvidence(t *testing.T) {
+	target := PreparationCleanupTarget{ID: "target", AbortOperationID: "abort", SandboxID: "sandbox", SandboxGeneration: 1, State: CleanupTargetPending}
+	store := &abortStoreStub{
+		operation: PreparationAbortOperation{ID: "abort", State: PreparationAbortRunning, TargetCount: 1},
+		targets:   []PreparationCleanupTarget{target},
+		observations: map[string]PreparationCleanupObservation{"target": {
+			SandboxProvedAbsent: true, NetworkReleased: true, AccessTerminal: true, ProfilesDeleted: true, GeneratedValuesRetired: true,
+		}},
+	}
+	coordinator := &PreparationAbortCoordinator{Store: store, Destroyer: &abortDestroyStub{}}
+
+	err := coordinator.Run(context.Background(), "abort")
+	require.EqualError(t, err, "ingress cleanup evidence is unavailable")
+	require.False(t, store.completed)
+	require.Equal(t, CleanupTargetPending, store.targets[0].State)
+}
+
 func TestPreparationAbortCoordinatorDelegatesToGenericDestroyAndWaitsForEvidence(t *testing.T) {
 	now := time.Date(2026, 8, 18, 14, 0, 0, 0, time.UTC)
 	target := PreparationCleanupTarget{ID: "target-a", AbortOperationID: "abort-a", SandboxID: "sandbox-a", SandboxGeneration: 1, State: CleanupTargetPending}
@@ -130,7 +162,7 @@ func TestPreparationAbortCoordinatorDelegatesToGenericDestroyAndWaitsForEvidence
 	require.NoError(t, err)
 	destroyer := &abortDestroyStub{box: destroyed}
 	values := &generatedValueRetirerStub{}
-	coordinator := &PreparationAbortCoordinator{Store: store, Destroyer: destroyer, Values: values, Now: func() time.Time { return now }}
+	coordinator := &PreparationAbortCoordinator{Store: store, Destroyer: destroyer, Values: values, Ingress: &ingressCleanupObserverStub{}, Now: func() time.Time { return now }}
 
 	err = coordinator.Run(context.Background(), "abort-a")
 	var retry *sandbox.RetryAfterError
