@@ -298,6 +298,11 @@ func (s *Service) Open(ctx context.Context, id string, expectedVersion int64) (C
 }
 
 func (s *Service) End(ctx context.Context, id string, expectedVersion int64) (Competition, error) {
+	if atomic, ok := s.Store.(interface {
+		EndCompetitionWithAccessRevokes(context.Context, string, int64) (Competition, error)
+	}); ok {
+		return atomic.EndCompetitionWithAccessRevokes(ctx, id, expectedVersion)
+	}
 	c, err := s.Store.GetCompetition(ctx, id)
 	if err != nil {
 		return Competition{}, err

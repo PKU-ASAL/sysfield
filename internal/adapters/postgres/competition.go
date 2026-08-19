@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/access"
@@ -69,6 +71,66 @@ func (s *Store) ListAssignmentsByCompetition(ctx context.Context, competitionID 
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// EndCompetitionWithAccessRevokes atomically fences the lifecycle version and
+// records revoke intents for every live assignment lease. No revoke can be
+// committed if the Competition transition loses its optimistic lock.
+func (s *Store) EndCompetitionWithAccessRevokes(ctx context.Context, competitionID string, expectedVersion int64) (competition.Competition, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return competition.Competition{}, err
+	}
+	defer tx.Rollback(ctx)
+	var c competition.Competition
+	var frozen, opened, ended, retain *time.Time
+	err = tx.QueryRow(ctx, `SELECT id,name,state,version,created_at,updated_at,frozen_at,opened_at,ended_at,retain_until FROM competitions WHERE id=$1 FOR UPDATE`, competitionID).
+		Scan(&c.ID, &c.Name, &c.State, &c.Version, &c.CreatedAt, &c.UpdatedAt, &frozen, &opened, &ended, &retain)
+	if err == pgx.ErrNoRows {
+		return c, sandbox.ErrNotFound
+	}
+	if err != nil {
+		return c, mapError(err)
+	}
+	c.FrozenAt, c.OpenedAt, c.EndedAt, c.RetainUntil = frozen, opened, ended, retain
+	if c.Version != expectedVersion || c.State != competition.CompetitionRunning {
+		return c, sandbox.ErrConflict
+	}
+	now := time.Now().UTC()
+	if err := c.End(now); err != nil {
+		return c, err
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT l.id FROM access_leases l JOIN assignments a ON a.sandbox_id=l.sandbox_id AND COALESCE(a.sandbox_generation,0)=l.sandbox_generation WHERE a.competition_id=$1 AND l.state IN ('active','configuring','revoking') ORDER BY l.id`, competitionID)
+	if err != nil {
+		return c, mapError(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var leaseID string
+		if err := rows.Scan(&leaseID); err != nil {
+			return c, mapError(err)
+		}
+		payload, err := json.Marshal(access.AccessJob{LeaseID: leaseID})
+		if err != nil {
+			return c, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE access_leases SET state='revoking',version=version+1,updated_at=$2 WHERE id=$1 AND state IN ('active','configuring','revoking')`, leaseID, now); err != nil {
+			return c, mapError(err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO job_intents(job_key,job_type,payload,created_at) VALUES($1,'access_revoke',$2,$3) ON CONFLICT (job_key) DO UPDATE SET payload=EXCLUDED.payload,created_at=EXCLUDED.created_at,claimed_until=NULL,claim_token=NULL,dispatched_at=NULL,failed_at=NULL,error=NULL`, "access_revoke:"+leaseID, payload, now); err != nil {
+			return c, mapError(err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return c, mapError(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE competitions SET state=$1,version=$2,updated_at=$3,ended_at=$4 WHERE id=$5 AND version=$6`, c.State, c.Version, c.UpdatedAt, c.EndedAt, c.ID, expectedVersion); err != nil {
+		return c, mapError(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return competition.Competition{}, mapError(err)
+	}
+	return c, nil
 }
 
 func (s *Store) ListCompetitionSandboxIDs(ctx context.Context, competitionID string) ([]string, error) {
