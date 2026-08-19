@@ -21,6 +21,9 @@ type competitionPrepareRequest struct {
 	ExpectedVersion int64  `json:"expected_version"`
 	PreflightID     string `json:"preflight_id"`
 }
+type competitionPreflightRunRequest struct {
+	ExpectedVersion int64 `json:"expected_version"`
+}
 type competitionReadyRequest struct {
 	ExpectedVersion int64  `json:"expected_version"`
 	PreparationID   string `json:"preparation_id"`
@@ -197,6 +200,17 @@ func (s *server) saveCompetitionPreflight(w http.ResponseWriter, r *http.Request
 	}
 	s.lifecycleCommand(w, r, "competition.preflight", func(ctx context.Context) (any, error) {
 		return map[string]any{"id": report.ID, "passed": report.Passed()}, s.competitionLifecycle.SavePreflight(ctx, r.PathValue("competition"), report)
+	})
+}
+
+func (s *server) runCompetitionPreflight(w http.ResponseWriter, r *http.Request) {
+	var body competitionPreflightRunRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		decodeError(w, err)
+		return
+	}
+	s.lifecycleCommand(w, r, "competition.preflight.run", func(ctx context.Context) (any, error) {
+		return s.competitionPreflight.Run(ctx, r.PathValue("competition"), body.ExpectedVersion)
 	})
 }
 

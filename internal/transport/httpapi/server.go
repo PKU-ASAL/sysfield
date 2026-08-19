@@ -40,6 +40,10 @@ type initializationProjectionQueries interface {
 	ListGeneratedValueMetadata(context.Context, string, int64) ([]initialization.GeneratedValueMetadata, error)
 }
 
+type competitionPreflightRunner interface {
+	Run(context.Context, string, int64) (competition.PreflightReport, error)
+}
+
 type Dependencies struct {
 	Application          Application
 	Sandboxes            SandboxQueries
@@ -66,6 +70,7 @@ type Dependencies struct {
 	}
 	CompetitionIdempotency competition.IdempotencyStore
 	CompetitionAbort       competitionAbortLifecycle
+	CompetitionPreflight   competitionPreflightRunner
 	CanarySubmissions      competition.SubmissionStore
 	Connections            connectionManager
 	ConnectionQueries      connectionQueries
@@ -116,6 +121,7 @@ type server struct {
 	}
 	competitionIdempotency competition.IdempotencyStore
 	competitionAbort       competitionAbortLifecycle
+	competitionPreflight   competitionPreflightRunner
 	canarySubmissions      competition.SubmissionStore
 	connections            connectionManager
 	connectionQueries      connectionQueries
@@ -143,7 +149,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, competitionAbort: deps.CompetitionAbort, canarySubmissions: deps.CanarySubmissions, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, competitionAbort: deps.CompetitionAbort, competitionPreflight: deps.CompetitionPreflight, canarySubmissions: deps.CanarySubmissions, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /metrics", s.serveMetrics)
@@ -169,6 +175,9 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/teams", s.addCompetitionTeam)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/challenges", s.addCompetitionChallenge)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/preflight", s.saveCompetitionPreflight)
+		if s.competitionPreflight != nil {
+			mux.HandleFunc("POST /v1/admin/competitions/{competition}/preflight/run", s.runCompetitionPreflight)
+		}
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/prepare", s.beginCompetitionPreparation)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/ready", s.markCompetitionReady)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/open", s.openCompetition)

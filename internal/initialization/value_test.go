@@ -139,6 +139,17 @@ func TestGeneratedValueRetireRetriesSecretDeletion(t *testing.T) {
 	require.NoError(t, svc.Retire(context.Background(), value.ID))
 	require.False(t, secrets.has(value.SecretRef))
 }
+
+func TestGeneratedValueRetireTreatsMissingSecretAsAlreadyDeleted(t *testing.T) {
+	repo := &valueRepoFake{items: map[string]GeneratedValueInstance{}}
+	secrets := &secretFake{values: map[string][]byte{}}
+	svc := NewGeneratedValueService(repo, secrets)
+	value, _, err := svc.Ensure(context.Background(), "box", 1, generatedDefinition())
+	require.NoError(t, err)
+	secrets.setDeleteError(sandbox.ErrNotFound)
+	require.NoError(t, svc.Retire(context.Background(), value.ID))
+	require.Equal(t, GeneratedValueRetired, repo.items[value.TupleKey()].State)
+}
 func TestGeneratedValueIDRandomFailureReportsCleanupFailure(t *testing.T) {
 	original := readValueRandom
 	t.Cleanup(func() { readValueRandom = original })

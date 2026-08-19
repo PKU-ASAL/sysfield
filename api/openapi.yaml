@@ -136,6 +136,21 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/preflight/run:
+    post:
+      operationId: runCompetitionPreflight
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/PreflightRunRequest"}}}
+      responses:
+        "202": {description: Computed preflight report, content: {application/json: {schema: {$ref: "#/components/schemas/PreflightReport"}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /v1/admin/competitions/{competition}/teams:
     post:
       operationId: addCompetitionTeam
@@ -1024,6 +1039,12 @@ components:
         expected_competition_version: {type: integer, minimum: 1}
         expected_preparation_version: {type: integer, minimum: 1}
         reason: {type: string, minLength: 1, maxLength: 512}
+    PreflightRunRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, minimum: 1}
     PreparationAbortRetryRequest:
       type: object
       additionalProperties: false

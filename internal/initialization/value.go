@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
 
 type GeneratedValueService struct {
@@ -78,7 +80,7 @@ func (s *GeneratedValueService) Retire(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.secrets.Delete(ctx, value.SecretRef); err != nil {
+	if err := s.secrets.Delete(ctx, value.SecretRef); err != nil && !errors.Is(err, sandbox.ErrNotFound) {
 		return err
 	}
 	_, err = s.repo.RetireGeneratedValue(ctx, id)

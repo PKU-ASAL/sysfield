@@ -37,6 +37,16 @@ func (s *lifecycleStub) Create(_ context.Context, id, name string) (competition.
 
 type lifecycleIdempotencyStub struct{ results map[string]json.RawMessage }
 
+type preflightRunnerStub struct {
+	calls  int
+	report competition.PreflightReport
+}
+
+func (s *preflightRunnerStub) Run(context.Context, string, int64) (competition.PreflightReport, error) {
+	s.calls++
+	return s.report, nil
+}
+
 type abortLifecycleStub struct {
 	abortCommand competition.AbortPreparationCommand
 	retryCommand competition.RetryPreparationAbortCommand
@@ -235,4 +245,29 @@ func TestCompetitionLifecycleRoutesRemainAPIOnlyAndIdempotent(t *testing.T) {
 		handler.ServeHTTP(response, request)
 		require.Equal(t, test.status, response.Code, "%s: %s", test.path, response.Body.String())
 	}
+}
+
+func TestComputedPreflightAPIDoesNotAcceptUploadedReport(t *testing.T) {
+	stub := &lifecycleStub{}
+	runner := &preflightRunnerStub{report: competition.PreflightReport{ID: "preflight-pilot-v2", FrozenVersion: 2, Checks: []competition.PreflightCheck{{Name: "capacity", State: "passed"}}}}
+	handler := httpapi.NewServer(httpapi.Dependencies{Application: applicationStub{}, Sandboxes: queryStub{}, CompetitionLifecycle: stub, CompetitionPreflight: runner, CompetitionIdempotency: &lifecycleIdempotencyStub{}, AdminToken: "admin"})
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/competitions/pilot/preflight/run", strings.NewReader(`{"expected_version":2}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Idempotency-Key", "preflight-run")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+	require.Equal(t, 1, runner.calls)
+	require.Contains(t, response.Body.String(), "preflight-pilot-v2")
+
+	request = httptest.NewRequest(http.MethodPost, "/v1/admin/competitions/pilot/preflight/run", strings.NewReader(`{"expected_version":2}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Idempotency-Key", "preflight-run")
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+	require.Equal(t, 1, runner.calls, "idempotency replay must not recollect evidence")
 }

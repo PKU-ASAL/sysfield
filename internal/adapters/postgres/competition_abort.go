@@ -635,9 +635,9 @@ func snapshotPersistedPreparationAttempts(ctx context.Context, tx pgx.Tx, prepar
 	_, err := tx.Exec(ctx, `INSERT INTO preparation_cleanup_targets(
 		id,preparation_id,preparation_item_id,attempt_id,sandbox_id,sandbox_generation,state,created_at,updated_at,completed_at)
 		SELECT 'cleanup:'||pa.id,pi.preparation_id,pa.preparation_item_id,pa.id,pa.sandbox_id,pa.sandbox_generation,
-		       CASE WHEN s.state='destroyed' AND nl.state IN ('cooling','reusable') THEN 'cleaned' ELSE 'pending' END,
+		       'pending',
 		       pa.created_at,$2::timestamptz,
-		       CASE WHEN s.state='destroyed' AND nl.state IN ('cooling','reusable') THEN $2::timestamptz ELSE NULL::timestamptz END
+		       NULL::timestamptz
 		FROM preparation_attempts pa
 		JOIN preparation_items pi ON pi.id=pa.preparation_item_id
 		JOIN sandboxes s ON s.id=pa.sandbox_id
