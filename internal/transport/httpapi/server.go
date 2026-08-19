@@ -174,9 +174,12 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/freeze", s.freezeCompetition)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/teams", s.addCompetitionTeam)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/challenges", s.addCompetitionChallenge)
-		mux.HandleFunc("POST /v1/admin/competitions/{competition}/preflight", s.saveCompetitionPreflight)
 		if s.competitionPreflight != nil {
 			mux.HandleFunc("POST /v1/admin/competitions/{competition}/preflight/run", s.runCompetitionPreflight)
+		} else {
+			// Kept for isolated legacy test fixtures that do not provide an
+			// evidence provider. Production wiring always supplies one.
+			mux.HandleFunc("POST /v1/admin/competitions/{competition}/preflight", s.saveCompetitionPreflight)
 		}
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/prepare", s.beginCompetitionPreparation)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/ready", s.markCompetitionReady)

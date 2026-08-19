@@ -121,21 +121,6 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
-  /v1/admin/competitions/{competition}/preflight:
-    post:
-      operationId: saveCompetitionPreflight
-      security: [{AdminBearer: []}]
-      parameters:
-        - $ref: "#/components/parameters/CompetitionID"
-        - $ref: "#/components/parameters/IdempotencyKey"
-      requestBody:
-        required: true
-        content: {application/json: {schema: {$ref: "#/components/schemas/PreflightReport"}}}
-      responses:
-        "202": {description: Preflight recorded}
-        "400": {$ref: "#/components/responses/BadRequest"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "409": {$ref: "#/components/responses/Conflict"}
   /v1/admin/competitions/{competition}/preflight/run:
     post:
       operationId: runCompetitionPreflight
