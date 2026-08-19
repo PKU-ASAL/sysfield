@@ -71,6 +71,30 @@ func (s *Store) ListAssignmentsByCompetition(ctx context.Context, competitionID 
 	return out, rows.Err()
 }
 
+func (s *Store) ListCompetitionSandboxIDs(ctx context.Context, competitionID string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT sandbox_id FROM assignments WHERE competition_id=$1
+		UNION
+		SELECT pa.sandbox_id FROM preparation_attempts pa
+		JOIN preparation_items pi ON pi.id=pa.preparation_item_id
+		JOIN preparations p ON p.id=pi.preparation_id
+		WHERE p.competition_id=$1
+		ORDER BY sandbox_id`, competitionID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, mapError(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, mapError(rows.Err())
+}
+
 func (s *Store) CompetitionSandboxesDestroyed(ctx context.Context, competitionID string) (bool, error) {
 	var clean bool
 	err := s.pool.QueryRow(ctx, `

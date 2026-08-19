@@ -360,8 +360,32 @@ func (s *Service) Destroy(ctx context.Context, id string, expectedVersion int64)
 	if err != nil {
 		return Competition{}, err
 	}
+	ids := make([]string, 0, len(assignments))
+	seen := make(map[string]struct{}, len(assignments))
 	for _, assignment := range assignments {
-		box, getErr := lookup.GetSandbox(ctx, assignment.SandboxID)
+		if assignment.SandboxID != "" {
+			seen[assignment.SandboxID] = struct{}{}
+			ids = append(ids, assignment.SandboxID)
+		}
+	}
+	if historical, ok := s.Store.(interface {
+		ListCompetitionSandboxIDs(context.Context, string) ([]string, error)
+	}); ok {
+		historicalIDs, listErr := historical.ListCompetitionSandboxIDs(ctx, id)
+		if listErr != nil {
+			return Competition{}, listErr
+		}
+		for _, sandboxID := range historicalIDs {
+			if sandboxID != "" {
+				if _, exists := seen[sandboxID]; !exists {
+					seen[sandboxID] = struct{}{}
+					ids = append(ids, sandboxID)
+				}
+			}
+		}
+	}
+	for _, sandboxID := range ids {
+		box, getErr := lookup.GetSandbox(ctx, sandboxID)
 		if getErr != nil {
 			return Competition{}, getErr
 		}
