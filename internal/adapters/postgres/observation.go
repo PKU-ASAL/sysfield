@@ -22,7 +22,7 @@ func (s *Store) UpsertObservationSource(ctx context.Context, v observation.Sourc
 
 func (s *Store) GetObservationSource(ctx context.Context, id string) (observation.Source, error) {
 	var v observation.Source
-	err := s.pool.QueryRow(ctx, observationSelect+` WHERE id=$1`, id).Scan(&v.ID, &v.CompetitionID, &v.TeamID, &v.ChallengeID, &v.AssignmentID, &v.SandboxID, &v.Generation, &v.NodeID, &v.Type, &v.Status, &v.CorrelationID, &v.ExternalRef, &v.FailureClass, &v.WindowStart, &v.WindowEnd, &v.UpdatedAt)
+	err := s.pool.QueryRow(ctx, observationSelect+` WHERE id=$1`, id).Scan(&v.ID, &v.CompetitionID, &v.TeamID, &v.ChallengeID, &v.AssignmentID, &v.SandboxID, &v.Generation, &v.NodeID, &v.Type, &v.Status, &v.CorrelationID, &v.ExternalRef, &v.FailureClass, &v.WindowStart, &v.WindowEnd, &v.UpdatedAt, &v.ArchivedAt, &v.RetainedUntil)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, sandbox.ErrNotFound
 	}
@@ -38,7 +38,7 @@ func (s *Store) ListObservationSources(ctx context.Context, competitionID string
 	var out []observation.Source
 	for rows.Next() {
 		var v observation.Source
-		if err := rows.Scan(&v.ID, &v.CompetitionID, &v.TeamID, &v.ChallengeID, &v.AssignmentID, &v.SandboxID, &v.Generation, &v.NodeID, &v.Type, &v.Status, &v.CorrelationID, &v.ExternalRef, &v.FailureClass, &v.WindowStart, &v.WindowEnd, &v.UpdatedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.CompetitionID, &v.TeamID, &v.ChallengeID, &v.AssignmentID, &v.SandboxID, &v.Generation, &v.NodeID, &v.Type, &v.Status, &v.CorrelationID, &v.ExternalRef, &v.FailureClass, &v.WindowStart, &v.WindowEnd, &v.UpdatedAt, &v.ArchivedAt, &v.RetainedUntil); err != nil {
 			return nil, mapError(err)
 		}
 		out = append(out, v)
@@ -46,7 +46,7 @@ func (s *Store) ListObservationSources(ctx context.Context, competitionID string
 	return out, rows.Err()
 }
 
-const observationSelect = `SELECT id,competition_id,team_id,challenge_id,assignment_id,sandbox_id,generation,node_id,source_type,status,correlation_id,external_ref,failure_class,COALESCE(window_start,'0001-01-01 00:00:00+00'),COALESCE(window_end,'0001-01-01 00:00:00+00'),updated_at FROM observation_sources`
+const observationSelect = `SELECT id,competition_id,team_id,challenge_id,assignment_id,sandbox_id,generation,node_id,source_type,status,correlation_id,external_ref,failure_class,COALESCE(window_start,'0001-01-01 00:00:00+00'),COALESCE(window_end,'0001-01-01 00:00:00+00'),updated_at,archived_at,retained_until FROM observation_sources`
 
 var _ observation.Repository = (*Store)(nil)
 

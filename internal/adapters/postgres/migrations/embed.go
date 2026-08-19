@@ -135,3 +135,9 @@ var ReusableNetworkLeaseHistory string
 //
 //go:embed 025_preparation_abort.sql
 var PreparationAbort string
+
+// CompetitionMetadataRetention marks bounded Observation, Canary assignment,
+// and Submission metadata when the owning Competition is archived.
+//
+//go:embed 026_competition_metadata_retention.sql
+var CompetitionMetadataRetention string

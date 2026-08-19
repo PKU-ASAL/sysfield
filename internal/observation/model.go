@@ -36,6 +36,7 @@ type Source struct {
 	Status                                               Status
 	FailureClass                                         string
 	WindowStart, WindowEnd, UpdatedAt                    time.Time
+	ArchivedAt, RetainedUntil                            *time.Time
 }
 
 func (s Source) Validate() error {
@@ -53,6 +54,9 @@ func (s Source) Validate() error {
 		return ErrInvalidSource
 	}
 	if s.Status == StatusReady && s.ExternalRef == "" {
+		return ErrInvalidSource
+	}
+	if s.RetainedUntil != nil && (s.ArchivedAt == nil || s.RetainedUntil.Before(*s.ArchivedAt)) {
 		return ErrInvalidSource
 	}
 	return nil

@@ -405,6 +405,13 @@ func (s *Service) Destroy(ctx context.Context, id string, expectedVersion int64)
 }
 
 func (s *Service) Archive(ctx context.Context, id string, expectedVersion int64, clean bool) (Competition, error) {
+	if clean {
+		if atomic, ok := s.Store.(interface {
+			ArchiveCompetitionWithMetadata(context.Context, string, int64, time.Time) (Competition, error)
+		}); ok {
+			return atomic.ArchiveCompetitionWithMetadata(ctx, id, expectedVersion, s.now())
+		}
+	}
 	c, err := s.Store.GetCompetition(ctx, id)
 	if err != nil {
 		return Competition{}, err
