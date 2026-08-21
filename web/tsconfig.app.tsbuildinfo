@@ -1,1 +1,0 @@
-{"root":["./src/main.tsx","./src/api/client.ts","./src/api/rooms.ts","./src/api/types.ts","./src/app/App.tsx","./src/app/Login.tsx","./src/app/RoomConsole.tsx","./src/phaser/RoomCanvas.tsx","./src/phaser/TopologyScene.ts","./src/phaser/roomModel.ts","./tests/api.test.ts","./tests/roomModel.test.ts"],"version":"5.9.3"}
