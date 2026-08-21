@@ -5,6 +5,8 @@
 /bin/
 /coverage.out
 /data/
+/web/node_modules/
+/web/dist/
 
 # Local configuration and secrets
 .env

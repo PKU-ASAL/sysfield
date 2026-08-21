@@ -1,0 +1,4 @@
+:root { color-scheme: dark; --bg: #0c1011; --panel: #111719; --panel-2: #182023; --line: #293437; --text: #e5efec; --muted: #94a39f; --accent: #36b37e; --danger: #de5c5c; --radius: 6px; font-family: Geist, "IBM Plex Sans", system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100dvh; background: var(--bg); color: var(--text); }
+button, input { letter-spacing: 0; }
