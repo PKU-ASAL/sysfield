@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -115,19 +116,28 @@ func (s *server) getAdminRoom(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) writeRoom(w http.ResponseWriter, r *http.Request, assignment competition.Assignment, role roomRole) {
-	box, err := s.sandboxes.GetSandbox(r.Context(), assignment.SandboxID)
+	room, err := s.loadRoomSnapshot(r, assignment, role)
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, room)
+}
+
+type contextRequest interface{ Context() context.Context }
+
+func (s *server) loadRoomSnapshot(r contextRequest, assignment competition.Assignment, role roomRole) (RoomSnapshot, error) {
+	box, err := s.sandboxes.GetSandbox(r.Context(), assignment.SandboxID)
+	if err != nil {
+		return RoomSnapshot{}, err
 	}
 	var conn *access.Connection
 	if s.connectionQueries != nil {
 		if item, getErr := s.connectionQueries.GetConnectionByAssignment(r.Context(), assignment.ID); getErr == nil {
 			conn = &item
 		} else if !errors.Is(getErr, sandbox.ErrNotFound) {
-			writeError(w, getErr)
-			return
+			return RoomSnapshot{}, getErr
 		}
 	}
-	writeJSON(w, http.StatusOK, buildRoomSnapshot(assignment, box, conn, role))
+	return buildRoomSnapshot(assignment, box, conn, role), nil
 }

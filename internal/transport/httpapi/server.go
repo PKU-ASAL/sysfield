@@ -209,9 +209,11 @@ func NewServer(deps Dependencies) http.Handler {
 	}
 	if s.competition != nil {
 		mux.HandleFunc("GET /v1/admin/rooms/{assignment}", s.getAdminRoom)
+		mux.HandleFunc("GET /v1/admin/rooms/{assignment}/events", s.streamAdminRoom)
 	}
 	if s.competition != nil && s.competitionState != nil && s.connectionQueries != nil {
 		mux.HandleFunc("GET /v1/me/rooms/{assignment}", s.getTeamRoom)
+		mux.HandleFunc("GET /v1/me/rooms/{assignment}/events", s.streamTeamRoom)
 	}
 	if s.competition != nil && s.canarySubmissions != nil {
 		mux.HandleFunc("POST /v1/me/challenges/{challenge}/submissions", s.submitCanary)

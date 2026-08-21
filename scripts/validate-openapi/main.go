@@ -33,6 +33,8 @@ var requiredOperations = []struct{ path, method string }{
 	{"/v1/assignments/{assignment}/connection", "post"},
 	{"/v1/me/rooms/{assignment}", "get"},
 	{"/v1/admin/rooms/{assignment}", "get"},
+	{"/v1/me/rooms/{assignment}/events", "get"},
+	{"/v1/admin/rooms/{assignment}/events", "get"},
 	{"/v1/connections/{connection}", "get"},
 	{"/v1/connections/{connection}/rotate", "post"},
 	{"/v1/connections/{connection}/revoke", "post"},
@@ -64,6 +66,7 @@ var requiredAdminOperations = []struct{ path, method string }{
 	{"/v1/admin/competitions/{competition}/preparations/{preparation}/abort", "post"},
 	{"/v1/admin/competitions/{competition}/preparations/{preparation}/abort/retry", "post"},
 	{"/v1/admin/rooms/{assignment}", "get"},
+	{"/v1/admin/rooms/{assignment}/events", "get"},
 }
 
 type document struct {

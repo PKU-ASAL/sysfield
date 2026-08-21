@@ -725,6 +725,17 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /v1/me/rooms/{assignment}/events:
+    get:
+      operationId: streamMyRoomEvents
+      security: [{TeamBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/AssignmentID"}
+        - {$ref: "#/components/parameters/LastEventID"}
+      responses:
+        "200": {description: Participant-safe snapshot change stream, content: {text/event-stream: {schema: {type: string}}}}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /v1/admin/rooms/{assignment}:
     get:
       operationId: getAdminRoom
@@ -736,6 +747,17 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/RoomSnapshot"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /v1/admin/rooms/{assignment}/events:
+    get:
+      operationId: streamAdminRoomEvents
+      security: [{AdminBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/AssignmentID"}
+        - {$ref: "#/components/parameters/LastEventID"}
+      responses:
+        "200": {description: Administrator snapshot change stream with bounded observation references, content: {text/event-stream: {schema: {type: string}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
   /v1/connections/{connection}:
@@ -843,6 +865,12 @@ components:
       in: path
       required: true
       schema: {type: string, minLength: 1}
+    LastEventID:
+      name: Last-Event-ID
+      in: header
+      required: false
+      description: Last applied room snapshot event ID used for duplicate suppression after reconnect.
+      schema: {type: string, minLength: 1, maxLength: 128}
     ConnectionID:
       name: connection
       in: path

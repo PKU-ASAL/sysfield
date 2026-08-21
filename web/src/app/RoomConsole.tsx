@@ -4,6 +4,7 @@ import { ArrowClockwise, DownloadSimple, SignOut, Warning } from "@phosphor-icon
 import { ApiError } from "../api/client";
 import { getRoom } from "../api/rooms";
 import type { ConsoleSession, RoomNode, RoomSnapshot } from "../api/types";
+import { useRoomEvents } from "../realtime/useRoomEvents";
 
 const RoomCanvas = lazy(() => import("../phaser/RoomCanvas").then((module) => ({ default: module.RoomCanvas })));
 
@@ -19,6 +20,7 @@ export function RoomConsole({ session, onExit }: { session: ConsoleSession; onEx
     finally { setLoading(false); }
   }, [session]);
   useEffect(() => { void load(); }, [load]);
+  const streamState = useRoomEvents(session, setRoom);
   const node: RoomNode | undefined = room?.topology.nodes.find((item) => item.id === selected) ?? room?.topology.nodes[0];
 
   return <main className="console-shell">
@@ -33,7 +35,7 @@ export function RoomConsole({ session, onExit }: { session: ConsoleSession; onEx
       <section className="scene-panel">
         <div className="scene-heading"><div><small>REVISION</small><strong>{room.revision}</strong></div><Badge color={node?.state === "ready" ? "green" : "amber"}>{node?.state ?? "empty"}</Badge></div>
         <Suspense fallback={<div className="canvas-loading">正在加载拓扑引擎</div>}><RoomCanvas room={room} onSelect={setSelected} /></Suspense>
-        <div className="scene-status"><span>{room.topology.nodes.length} 节点</span><span>{room.topology.links.length} 链路</span><span>观测于 {formatTime(room.last_observed_at)}</span></div>
+        <div className="scene-status"><span className={`stream-${streamState}`}>{streamState === "live" ? "实时" : streamState === "connecting" ? "连接中" : "已降级"}</span><span>{room.topology.nodes.length} 节点</span><span>{room.topology.links.length} 链路</span><span>观测于 {formatTime(room.last_observed_at)}</span></div>
       </section>
       <aside className="detail-panel">
         <section className="node-detail"><small>当前节点</small><h2>{node?.label ?? "暂无节点"}</h2>{node && <dl><div><dt>类型</dt><dd>{node.kind}</dd></div><div><dt>状态</dt><dd>{node.state}</dd></div><div><dt>代次</dt><dd>{node.generation}</dd></div></dl>}</section>
