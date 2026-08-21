@@ -37,6 +37,12 @@ func (failingAnsible) Run(context.Context, AnsibleRunRequest) (AnsibleRunResult,
 	return AnsibleRunResult{ExitCode: 2}, nil
 }
 
+type diagnosticAnsible struct{}
+
+func (diagnosticAnsible) Run(context.Context, AnsibleRunRequest) (AnsibleRunResult, error) {
+	return AnsibleRunResult{ExitCode: 2, Diagnostics: "fatal: guest command timed out"}, nil
+}
+
 type unavailableSecret struct{}
 
 func (unavailableSecret) Put(context.Context, string, []byte) (string, error) {
@@ -215,6 +221,15 @@ func TestInitializerQuarantinesAfterBoundedAnsibleAttempts(t *testing.T) {
 	initialization, err := store.GetInitialization(context.Background(), box.ID(), 1)
 	require.NoError(t, err)
 	require.Equal(t, InitializationFailed, initialization.State)
+}
+
+func TestInitializerReturnsSanitizedAnsibleDiagnosticsForDurableJobHistory(t *testing.T) {
+	store, artifacts, box := bundleInitializationFixture(t)
+	values := NewGeneratedValueService(store, &secretFake{values: map[string][]byte{}})
+	h := NewInitializer(store, store, artifacts, values, diagnosticAnsible{}, "http://sysbox", 3)
+	err := h.Handle(context.Background(), InitializationJob{SandboxID: box.ID(), Generation: 1})
+	require.ErrorIs(t, err, ErrRetry)
+	require.Contains(t, err.Error(), "fatal: guest command timed out")
 }
 
 func TestVerifierRecoversReadyTransitionAfterVerifiedPersistence(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -151,8 +152,8 @@ func (i *recordingInserter) EnqueuePreparationAbort(_ context.Context, competiti
 	return i.err
 }
 
-func (i *recordingInserter) EnqueuePreparationItem(_ context.Context, competitionID, preparationID, itemID string, attempt int) error {
-	i.competitionArgs = append(i.competitionArgs, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID, Attempt: attempt})
+func (i *recordingInserter) EnqueuePreparationItem(_ context.Context, competitionID, preparationID, itemID string, attempt int, lane competition.PreparationLane) error {
+	i.competitionArgs = append(i.competitionArgs, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID, Attempt: attempt, Lane: lane})
 	return i.err
 }
 func (i *recordingInserter) EnqueuePreparationReplacement(_ context.Context, competitionID, preparationID, itemID string, attempt int) error {

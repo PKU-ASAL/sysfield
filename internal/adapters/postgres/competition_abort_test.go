@@ -135,7 +135,7 @@ func TestPreparationAbortCoordinatorCompletesPendingAttemptsThroughGenericDestro
 	c, p := seedRunningPreparation(t, store, "abort-coordinate", now)
 	result, err := store.BeginPreparationAbort(ctx, competition.AbortPreparationCommand{CompetitionID: c.ID, PreparationID: p.ID, ExpectedCompetitionVersion: c.Version, ExpectedPreparationVersion: p.Version, Reason: "cancel", IdempotencyKey: "coordinate", RequestedAt: now.Add(time.Minute)})
 	require.NoError(t, err)
-	coordinator := &competition.PreparationAbortCoordinator{Store: store, Destroyer: store, Values: noOpGeneratedValueRetirer{}, Now: func() time.Time { return now.Add(2 * time.Minute) }}
+	coordinator := &competition.PreparationAbortCoordinator{Store: store, Destroyer: store, Values: noOpGeneratedValueRetirer{}, Ingress: noOpIngressCleanupObserver{}, Now: func() time.Time { return now.Add(2 * time.Minute) }}
 
 	for range 4 {
 		err = coordinator.Run(context.Background(), result.Operation.ID)
@@ -165,6 +165,12 @@ func TestPreparationAbortCoordinatorCompletesPendingAttemptsThroughGenericDestro
 type noOpGeneratedValueRetirer struct{}
 
 func (noOpGeneratedValueRetirer) Retire(context.Context, string) error { return nil }
+
+type noOpIngressCleanupObserver struct{}
+
+func (noOpIngressCleanupObserver) ObserveCleanupLease(context.Context, string) (bool, bool, error) {
+	return false, false, nil
+}
 
 func TestRetryPreparationAbortRearmsOnlyBlockedTargets(t *testing.T) {
 	store := testStore(t)

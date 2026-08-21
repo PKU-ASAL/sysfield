@@ -19,6 +19,8 @@ func TestCompetitionLifecycleRequiresPreflightAndCompletePreparation(t *testing.
 	require.NoError(t, c.MarkReady(4, 4, now.Add(3*time.Minute)))
 	require.NoError(t, c.Open(now.Add(4*time.Minute)))
 	require.NoError(t, c.End(now.Add(5*time.Minute)))
+	require.NotNil(t, c.RetainUntil)
+	require.Equal(t, now.Add(5*time.Minute).Add(90*24*time.Hour), *c.RetainUntil)
 	require.ErrorIs(t, c.Archive(false, now.Add(6*time.Minute)), ErrCompetitionStillRunning)
 	require.NoError(t, c.Archive(true, now.Add(6*time.Minute)))
 	require.Equal(t, CompetitionArchived, c.State)

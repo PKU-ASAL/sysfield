@@ -56,8 +56,14 @@ func TestIngressDeploymentDocumentsPrivateHostPermissions(t *testing.T) {
 	require.Contains(t, compose, "XTABLES_LOCKFILE: /run/cyberfield/xtables.lock")
 	require.Contains(t, compose, `cyberfield-ingress-runtime:/run/cyberfield`)
 	require.Contains(t, compose, `-ownership-state-file`)
-	require.NotContains(t, compose, `$$`)
 	require.NotContains(t, compose, "systempaths=unconfined")
+	var deployment struct {
+		Services map[string]struct {
+			Command []string `yaml:"command"`
+		} `yaml:"services"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(compose), &deployment))
+	require.NotContains(t, strings.Join(deployment.Services["ingress-agent"].Command, " "), `$$`, "Ingress arguments must not interpolate shell variables or private key material")
 
 	unit := readDeploymentFile(t, filepath.Join(root, "deployments", "systemd", "cyberfield-ingress.service"))
 	require.Contains(t, unit, "User=cyberfield-ingress")
@@ -134,6 +140,39 @@ func TestComposeControlPlaneHasActiveHealthDependencies(t *testing.T) {
 	require.Contains(t, compose, "CYBERFIELD_SYSBOX_URL")
 }
 
+func TestComposeOwnsRestartableHeterogeneousSysboxExecutionPlane(t *testing.T) {
+	root := filepath.Join("..", "..")
+	compose := readDeploymentFile(t, filepath.Join(root, "deployments", "compose", "compose.yaml"))
+	require.Contains(t, compose, "restart: unless-stopped", "PostgreSQL and every long-running control-plane service must survive a host reboot")
+	for _, service := range []string{"sysbox-db-init:", "sysbox-api:", "sysbox-register:", "sysbox-agent:"} {
+		require.Contains(t, compose, service)
+	}
+	require.Contains(t, compose, `network_mode: host`)
+	require.Contains(t, compose, `pid: host`, "the Agent must resolve host Docker PIDs when moving veth devices")
+	require.Contains(t, compose, `- /dev/kvm:/dev/kvm`)
+	require.Contains(t, compose, `- /dev/net/tun:/dev/net/tun`)
+	require.Contains(t, compose, `${CYBERFIELD_SYSBOX_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock`)
+	require.Contains(t, compose, `${CYBERFIELD_SYSBOX_LIBVIRT_SOCKET:-/var/run/libvirt/libvirt-sock}:/var/run/libvirt/libvirt-sock`)
+	require.Contains(t, compose, `cap_add: ["NET_ADMIN", "NET_RAW", "SYS_ADMIN", "SYS_PTRACE", "DAC_OVERRIDE"]`)
+	require.Contains(t, compose, `security_opt: ["apparmor=unconfined"]`)
+	require.Contains(t, compose, `/run/netns:/run/netns:rshared`, "named network namespaces must survive an Agent container restart")
+	sysboxDockerfile := readDeploymentFile(t, filepath.Join(root, "..", "sysbox", "Dockerfile"))
+	require.Contains(t, sysboxDockerfile, "qemu-utils", "libvirt image provisioning requires qemu-img")
+	require.Contains(t, sysboxDockerfile, "genisoimage", "libvirt cloud-init requires a NoCloud ISO builder")
+	require.Contains(t, compose, `SYSBOX_PROVIDER_FIRECRACKER_BIN`)
+	require.Contains(t, compose, `SYSBOX_PROVIDER_FIRECRACKER_KERNEL`)
+	require.Contains(t, compose, `SYSBOX_PROVIDER_LIBVIRT_WORKDIR`)
+	require.Contains(t, compose, `${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}:${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}`)
+	require.Contains(t, compose, `${CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY:?set CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY}:${CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY:?set CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY}`)
+	require.Contains(t, compose, `condition: service_completed_successfully`)
+	require.Contains(t, compose, `CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES: ${CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES:-docker,network,tap,veth,firecracker,kvm,libvirt,guest-exec,guest-files}`)
+
+	env := readDeploymentFile(t, filepath.Join(root, "deployments", "compose", ".env.example"))
+	for _, key := range []string{"CYBERFIELD_SYSBOX_SOURCE_DIRECTORY", "CYBERFIELD_SYSBOX_STATE_DIRECTORY", "CYBERFIELD_SYSBOX_CACHE_DIRECTORY", "CYBERFIELD_SYSBOX_FIRECRACKER_BINARY_FILE", "CYBERFIELD_SYSBOX_FIRECRACKER_KERNEL_FILE", "CYBERFIELD_SYSBOX_LIBVIRT_SOCKET", "CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY"} {
+		require.Contains(t, env, key+"=")
+	}
+}
+
 func TestOneCommandComposeLifecycleEntrypointsExist(t *testing.T) {
 	root := filepath.Join("..", "..")
 	for _, name := range []string{"scripts/cyberfield-up.sh", "scripts/cyberfield-down.sh", "scripts/cyberfield-status.sh"} {
@@ -156,6 +195,8 @@ func TestComposeLifecycleDoesNotExecuteEnvironmentFile(t *testing.T) {
 		require.Contains(t, script, `*[!A-Z0-9_]*`, name)
 	}
 	up := readDeploymentFile(t, filepath.Join(root, "scripts", "cyberfield-up.sh"))
+	require.Contains(t, up, `sh "$repo_root/scripts/pilot/heterogeneous-prereq.sh"`, "one-command startup must not depend on checkout executable bits")
+	require.Contains(t, up, `stop sysbox-agent`, "the Agent must stop before sysbox-register can refresh its identity")
 	require.NotContains(t, up, "sudo ")
 	down := readDeploymentFile(t, filepath.Join(root, "scripts", "cyberfield-down.sh"))
 	require.NotContains(t, down, "--remove-orphans")

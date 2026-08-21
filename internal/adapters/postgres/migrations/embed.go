@@ -141,3 +141,27 @@ var PreparationAbort string
 //
 //go:embed 026_competition_metadata_retention.sql
 var CompetitionMetadataRetention string
+
+// InfrastructureEvidence stores bounded, non-secret Sysbox evaluation
+// snapshots collected by the privileged Worker for read-only API preflight.
+//
+//go:embed 027_infrastructure_evidence.sql
+var InfrastructureEvidence string
+
+// InfrastructureCPUPolicy records the physical CPU and explicit overcommit
+// ratio used to derive effective admission capacity.
+//
+//go:embed 028_infrastructure_cpu_policy.sql
+var InfrastructureCPUPolicy string
+
+// CompetitionPreparationLanes freezes durable initialization concurrency per
+// challenge so River can recover queue placement after a worker restart.
+//
+//go:embed 029_competition_preparation_lanes.sql
+var CompetitionPreparationLanes string
+
+// CompetitionEndRetention backfills the bounded retention deadline for
+// Competitions ended before the End transaction persisted retain_until.
+//
+//go:embed 030_competition_end_retention.sql
+var CompetitionEndRetention string

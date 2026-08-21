@@ -15,7 +15,10 @@ import (
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
 
-var safeSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var (
+	safeSegment      = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	safeOperationKey = regexp.MustCompile(`^[A-Za-z0-9:_-]{1,128}$`)
+)
 
 type Provider struct {
 	client  *Client
@@ -112,16 +115,26 @@ func (p *Provider) PrepareDestroy(req sandbox.DestroyRequest) (sandbox.ProviderO
 	}
 	h.RunID = ""
 	h.PlanID = ""
+	h.OperationKey = destroyOperationKey(h.Topology, req.Generation)
 	handle, err := newHandle(h)
 	if err != nil {
 		return sandbox.ProviderOperation{}, err
 	}
 	return sandbox.ProviderOperation{
-		ExternalID:  "destroy:" + h.Topology,
+		ExternalID:  h.OperationKey,
 		InstanceKey: h.Topology,
 		Status:      sandbox.OperationPending,
 		Handle:      handle,
 	}, nil
+}
+
+func destroyOperationKey(topology string, generation int64) string {
+	readable := fmt.Sprintf("destroy:%s:g%d", topology, generation)
+	if len(readable) <= 128 {
+		return readable
+	}
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d", topology, generation)))
+	return "destroy:" + hex.EncodeToString(digest[:])
 }
 
 func (p *Provider) Destroy(ctx context.Context, req sandbox.DestroyRequest) (sandbox.ProviderOperation, error) {
@@ -129,22 +142,33 @@ func (p *Provider) Destroy(ctx context.Context, req sandbox.DestroyRequest) (san
 	if err != nil || h.Topology == "" || req.Generation < 1 {
 		return sandbox.ProviderOperation{}, fmt.Errorf("%w: invalid destroy request", ErrPermanent)
 	}
+	operationKey := h.OperationKey
+	if operationKey == "" {
+		operationKey = destroyOperationKey(h.Topology, req.Generation)
+		h.OperationKey = operationKey
+	}
+	if !safeOperationKey.MatchString(operationKey) {
+		return sandbox.ProviderOperation{}, fmt.Errorf("%w: invalid destroy operation key", ErrPermanent)
+	}
 	if providerHandleIsMetadataOnly(h) {
 		if err := p.deleteTopologyMetadata(ctx, h.Topology); err != nil {
 			return sandbox.ProviderOperation{}, err
 		}
-		destroyHandle, _ := newHandle(providerHandle{Topology: h.Topology, Phase: "destroy_metadata"})
-		return sandbox.ProviderOperation{ExternalID: "destroy:" + h.Topology, InstanceKey: h.Topology, Status: sandbox.OperationSucceeded, Handle: destroyHandle}, nil
+		h.Phase = "destroy_metadata"
+		destroyHandle, _ := newHandle(h)
+		return sandbox.ProviderOperation{ExternalID: operationKey, InstanceKey: h.Topology, Status: sandbox.OperationSucceeded, Handle: destroyHandle}, nil
 	}
 	var response struct {
 		RunID string `json:"run_id"`
 	}
-	operationKey := "destroy:" + h.Topology
 	headers := http.Header{"Idempotency-Key": []string{operationKey}}
 	if err := p.client.requestWithHeaders(ctx, http.MethodPost, "/v1/topologies/"+h.Topology+"/destroy", nil, &response, true, headers); err != nil {
 		if errors.Is(err, errAmbiguous) {
-			ambiguousHandle, _ := newHandle(providerHandle{Topology: h.Topology, Phase: "destroy_ambiguous", AgentID: p.agentID})
-			op := sandbox.ProviderOperation{ExternalID: "destroy:" + h.Topology, InstanceKey: h.Topology, Status: sandbox.OperationPending, Handle: ambiguousHandle}
+			h.Phase = "destroy_ambiguous"
+			h.AgentID = p.agentID
+			h.RunID = ""
+			ambiguousHandle, _ := newHandle(h)
+			op := sandbox.ProviderOperation{ExternalID: operationKey, InstanceKey: h.Topology, Status: sandbox.OperationPending, Handle: ambiguousHandle}
 			return op, fmt.Errorf("%w: destroy topology %q outcome unknown: %v", sandbox.ErrAmbiguousOperation, h.Topology, err)
 		}
 		return sandbox.ProviderOperation{}, fmt.Errorf("destroy topology %q: %w", h.Topology, err)
@@ -152,8 +176,11 @@ func (p *Provider) Destroy(ctx context.Context, req sandbox.DestroyRequest) (san
 	if response.RunID == "" || !safeSegment.MatchString(response.RunID) {
 		return sandbox.ProviderOperation{}, fmt.Errorf("%w: invalid destroy run id", ErrProtocol)
 	}
-	destroyHandle, _ := newHandle(providerHandle{Topology: h.Topology, Phase: "destroy", RunID: response.RunID, AgentID: p.agentID})
-	return sandbox.ProviderOperation{ExternalID: "destroy:" + h.Topology, InstanceKey: h.Topology, Status: sandbox.OperationRunning, Handle: destroyHandle}, nil
+	h.Phase = "destroy"
+	h.RunID = response.RunID
+	h.AgentID = p.agentID
+	destroyHandle, _ := newHandle(h)
+	return sandbox.ProviderOperation{ExternalID: operationKey, InstanceKey: h.Topology, Status: sandbox.OperationRunning, Handle: destroyHandle}, nil
 }
 
 func providerHandleIsMetadataOnly(handle providerHandle) bool {
@@ -188,6 +215,9 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation sandbox.Provi
 	h, err := decodeHandle(operation.Handle)
 	if err != nil || h.Topology == "" || operation.InstanceKey != h.Topology {
 		return operation, fmt.Errorf("%w: invalid or mismatched provider handle", ErrPermanent)
+	}
+	if h.OperationKey != "" && (operation.ExternalID != h.OperationKey || !safeOperationKey.MatchString(h.OperationKey)) {
+		return operation, fmt.Errorf("%w: destroy operation identity mismatch", ErrProtocol)
 	}
 	switch h.Phase {
 	case "destroy_metadata_prepared":
@@ -224,6 +254,9 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation sandbox.Provi
 	case "create":
 		return p.resolveCreate(ctx, operation, h)
 	case "plan":
+		if err := p.confirmTopologyPresent(ctx, h.Topology); err != nil {
+			return operation, err
+		}
 		var plan storedPlan
 		if err := p.client.request(ctx, http.MethodPost, "/v1/topologies/"+h.Topology+"/plans", nil, &plan, true); err != nil {
 			if errors.Is(err, errAmbiguous) {
@@ -323,6 +356,17 @@ func (p *Provider) ObserveOperation(ctx context.Context, operation sandbox.Provi
 	return mapRun(operation, run)
 }
 
+func (p *Provider) confirmTopologyPresent(ctx context.Context, topology string) error {
+	if _, err := p.client.getText(ctx, "/v1/topologies/"+topology+"/hcl"); err != nil {
+		var responseErr *responseError
+		if errors.As(err, &responseErr) && responseErr.Status == http.StatusNotFound {
+			return sandbox.ErrProviderOperationNotFound
+		}
+		return err
+	}
+	return nil
+}
+
 func (p *Provider) reconcileAmbiguousDestroy(ctx context.Context, operation sandbox.ProviderOperation, h providerHandle, retryConfirmed bool) (sandbox.ProviderOperation, error) {
 	var response runsResponse
 	if err := p.client.request(ctx, http.MethodGet, "/v1/runs?topology="+h.Topology, nil, &response, false); err != nil {
@@ -330,7 +374,8 @@ func (p *Provider) reconcileAmbiguousDestroy(ctx context.Context, operation sand
 	}
 	matches := make([]runResponse, 0, 1)
 	for _, run := range response.Runs {
-		if run.Topology == h.Topology && (run.Op == "destroy" || run.Operation == "destroy") && (h.AgentID == "" || run.AgentID == h.AgentID) {
+		identityMatches := h.OperationKey == "" || run.OperationKey == h.OperationKey
+		if run.Topology == h.Topology && (run.Op == "destroy" || run.Operation == "destroy") && (h.AgentID == "" || run.AgentID == h.AgentID) && identityMatches {
 			matches = append(matches, run)
 		}
 	}

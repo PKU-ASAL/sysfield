@@ -14,4 +14,4 @@ verifications:
   - key: canary
     type: command_digest
     node: api
-    argv: [sha256sum, /opt/cyberfield/canary]
+    argv: [sha256sum, /tmp/cyberfield/canary]

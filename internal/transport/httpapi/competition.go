@@ -25,9 +25,10 @@ type teamResponse struct {
 	AccessToken string `json:"access_token,omitempty"`
 }
 type challengeRequest struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	RevisionID string `json:"revision_id"`
+	ID              string                      `json:"id"`
+	Name            string                      `json:"name"`
+	RevisionID      string                      `json:"revision_id"`
+	PreparationLane competition.PreparationLane `json:"preparation_lane,omitempty"`
 }
 type assignmentRequest struct {
 	ID          string `json:"id"`
@@ -79,7 +80,7 @@ func (s *server) createChallenge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := competition.WithAuditMetadata(r.Context(), competition.AuditMetadata{ActorType: "admin", ActorID: "admin", Action: "challenge.create", ResourceType: "challenge", ResourceID: body.ID})
-	err := s.competition.CreateChallenge(ctx, competition.Challenge{ID: body.ID, Name: body.Name, RevisionID: body.RevisionID})
+	err := s.competition.CreateChallenge(ctx, competition.Challenge{ID: body.ID, Name: body.Name, RevisionID: body.RevisionID, PreparationLane: body.PreparationLane})
 	if err != nil {
 		writeError(w, err)
 		return

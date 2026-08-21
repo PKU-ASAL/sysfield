@@ -160,6 +160,48 @@ func TestRequestDestroyAtomicallyCancelsPendingSandbox(t *testing.T) {
 	require.Equal(t, 1, eventCount)
 }
 
+func TestRetryDestroyRetainsOriginalProvisionLeaseGeneration(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	revision, err := catalog.NewScenarioRevision("retry-destroy-lease", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, revision))
+	box, err := sandbox.NewSandbox("retry-destroy-lease-box", revision.ID, revision.Provider)
+	require.NoError(t, err)
+	require.NoError(t, store.PrepareSandboxes(ctx, []sandbox.Sandbox{box}))
+	handle, err := sandbox.NewProviderHandle(json.RawMessage(`{"topology":"cf-retry-destroy-lease-box-g1"}`))
+	require.NoError(t, err)
+	require.NoError(t, box.BeginProvision(sandbox.ProviderOperation{
+		ExternalID: "provision:cf-retry-destroy-lease-box-g1", InstanceKey: "cf-retry-destroy-lease-box-g1", Status: sandbox.OperationSucceeded, Handle: handle,
+	}))
+	require.NoError(t, store.UpdateSandbox(ctx, box, 0))
+
+	firstDestroy, err := store.RequestDestroy(ctx, box.ID(), false)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), firstDestroy.Generation())
+	expected := firstDestroy.Version()
+	require.NoError(t, firstDestroy.MarkProviderRun(sandbox.ProviderOperation{
+		ExternalID: "destroy:cf-retry-destroy-lease-box-g1:g2", InstanceKey: "cf-retry-destroy-lease-box-g1", Status: sandbox.OperationFailed, Handle: handle, Error: "provider cleanup failed",
+	}))
+	require.NoError(t, store.UpdateSandbox(ctx, firstDestroy, expected))
+	expected = firstDestroy.Version()
+	require.NoError(t, firstDestroy.MarkDestroyFailed(firstDestroy.Generation(), "provider cleanup failed"))
+	require.NoError(t, store.UpdateSandbox(ctx, firstDestroy, expected))
+
+	retried, err := store.RequestDestroy(ctx, box.ID(), true)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), retried.Generation())
+	require.Empty(t, retried.ProviderOperation().ExternalID)
+	var providerOperationIsNull bool
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT provider_operation IS NULL FROM sandboxes WHERE id=$1`, box.ID()).Scan(&providerOperationIsNull))
+	require.True(t, providerOperationIsNull)
+	var raw []byte
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT payload FROM job_intents WHERE job_key=$1`, "destroy:"+box.ID()+":3").Scan(&raw))
+	var job sandbox.DestroyJob
+	require.NoError(t, json.Unmarshal(raw, &job))
+	require.Equal(t, int64(1), job.LeaseGeneration)
+}
+
 func TestPrepareSandboxesRetryReturnsOriginalNetwork(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

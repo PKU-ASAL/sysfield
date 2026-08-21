@@ -73,12 +73,46 @@ func TestPrepareDestroyReturnsDeterministicFullCleanupIdentityWithoutCallingSysb
 	require.NoError(t, err)
 
 	require.Equal(t, first, second)
-	require.Equal(t, "destroy:cf-box-g1", first.ExternalID)
+	require.Equal(t, "destroy:cf-box-g1:g2", first.ExternalID)
 	require.Equal(t, sandbox.OperationPending, first.Status)
 	prepared, err := decodeHandle(first.Handle)
 	require.NoError(t, err)
 	require.Equal(t, "destroy_prepared", prepared.Phase)
+	require.Equal(t, first.ExternalID, prepared.OperationKey)
 	require.Zero(t, requests)
+}
+
+func TestPrepareDestroyUsesDifferentIdentityForExplicitRetryGeneration(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("prepare destroy must not call Sysbox")
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "run", RunID: "apply-run", AgentID: "host"})
+	require.NoError(t, err)
+
+	first, err := provider.PrepareDestroy(sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: handle, Generation: 2})
+	require.NoError(t, err)
+	retry, err := provider.PrepareDestroy(sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: handle, Generation: 3})
+	require.NoError(t, err)
+
+	require.Equal(t, "destroy:cf-box-g1:g2", first.ExternalID)
+	require.Equal(t, "destroy:cf-box-g1:g3", retry.ExternalID)
+	require.NotEqual(t, first.ExternalID, retry.ExternalID)
+}
+
+func TestDestroyOperationKeyHashesValuesBeyondSysboxLimit(t *testing.T) {
+	topology := strings.Repeat("a", 120)
+
+	first := destroyOperationKey(topology, 42)
+	second := destroyOperationKey(topology, 42)
+	retry := destroyOperationKey(topology, 43)
+
+	require.Equal(t, first, second)
+	require.NotEqual(t, first, retry)
+	require.LessOrEqual(t, len(first), 128)
+	require.Regexp(t, `^destroy:[0-9a-f]{64}$`, first)
 }
 
 func TestPrepareDestroyPreservesMetadataOnlyCleanup(t *testing.T) {
@@ -104,7 +138,7 @@ func TestDestroyObservesRunBeforeDeletingTopologyMetadata(t *testing.T) {
 		paths = append(paths, r.Method+" "+r.URL.Path)
 		switch r.URL.Path {
 		case "/v1/topologies/cf-box-g1/destroy":
-			require.Equal(t, "destroy:cf-box-g1", r.Header.Get("Idempotency-Key"))
+			require.Equal(t, "destroy:cf-box-g1:g1", r.Header.Get("Idempotency-Key"))
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"run_id":"destroy-run"}`))
 		case "/v1/runs/destroy-run":
@@ -129,6 +163,32 @@ func TestDestroyObservesRunBeforeDeletingTopologyMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sandbox.OperationSucceeded, op.Status)
 	require.Equal(t, []string{"POST /v1/topologies/cf-box-g1/destroy", "GET /v1/runs/destroy-run", "DELETE /v1/topologies/cf-box-g1", "GET /v1/topologies/cf-box-g1/hcl"}, paths)
+}
+
+func TestDestroyExplicitRetryUsesNewGenerationOperationKey(t *testing.T) {
+	var operationKeys []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodPost, r.Method)
+		require.Equal(t, "/v1/topologies/cf-box-g1/destroy", r.URL.Path)
+		operationKeys = append(operationKeys, r.Header.Get("Idempotency-Key"))
+		_, _ = fmt.Fprintf(w, `{"run_id":"run-%d"}`, len(operationKeys))
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	original, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "run", RunID: "apply-run", AgentID: "host"})
+	require.NoError(t, err)
+	first, err := provider.PrepareDestroy(sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: original, Generation: 2})
+	require.NoError(t, err)
+	retry, err := provider.PrepareDestroy(sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: original, Generation: 3})
+	require.NoError(t, err)
+
+	_, err = provider.Destroy(context.Background(), sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: first.Handle, Generation: 2})
+	require.NoError(t, err)
+	_, err = provider.Destroy(context.Background(), sandbox.DestroyRequest{SandboxID: "box", ProviderHandle: retry.Handle, Generation: 3})
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"destroy:cf-box-g1:g2", "destroy:cf-box-g1:g3"}, operationKeys)
 }
 
 func TestDestroyRunKeepsOperationNonTerminalUntilMetadataDeleteSucceeds(t *testing.T) {
@@ -190,7 +250,7 @@ func TestDestroyDeletesPlanOnlyTopologyMetadataWithoutSchedulingRun(t *testing.T
 
 	require.NoError(t, err)
 	require.Equal(t, sandbox.OperationSucceeded, op.Status)
-	require.Equal(t, "destroy:cf-box-g1", op.ExternalID)
+	require.Equal(t, "destroy:cf-box-g1:g2", op.ExternalID)
 	require.Equal(t, []string{
 		"DELETE /v1/topologies/cf-box-g1",
 		"GET /v1/topologies/cf-box-g1/hcl",
@@ -233,7 +293,7 @@ func TestDestroyResponseLossReusesExistingRunWithoutSecondPost(t *testing.T) {
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{`))
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/runs":
-			_, _ = w.Write([]byte(`{"runs":[{"id":"destroy-run","topology":"cf-box-g1","op":"destroy","status":"running","agent_id":"host"}]}`))
+			_, _ = w.Write([]byte(`{"runs":[{"id":"destroy-run","topology":"cf-box-g1","op":"destroy","status":"running","agent_id":"host","operation_key":"destroy:cf-box-g1:g2"}]}`))
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.RequestURI())
 		}
@@ -283,6 +343,51 @@ func TestAmbiguousDestroySucceededRunDeletesTopologyMetadata(t *testing.T) {
 		"DELETE /v1/topologies/cf-box-g1",
 		"GET /v1/topologies/cf-box-g1/hcl",
 	}, requests)
+}
+
+func TestAmbiguousDestroyMatchesOnlyItsGenerationOperationKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/runs":
+			_, _ = w.Write([]byte(`{"runs":[` +
+				`{"id":"old-failed","topology":"cf-box-g1","op":"destroy","status":"failed","agent_id":"host","operation_key":"destroy:cf-box-g1:g2"},` +
+				`{"id":"current-run","topology":"cf-box-g1","op":"destroy","status":"running","agent_id":"host","operation_key":"destroy:cf-box-g1:g3"}` +
+				`]}`))
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.RequestURI())
+		}
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "destroy_ambiguous", AgentID: "host", OperationKey: "destroy:cf-box-g1:g3"})
+	require.NoError(t, err)
+	op := sandbox.ProviderOperation{ExternalID: "destroy:cf-box-g1:g3", InstanceKey: "cf-box-g1", Status: sandbox.OperationPending, Handle: handle}
+
+	op, err = provider.ObserveOperation(context.Background(), op)
+
+	require.NoError(t, err)
+	require.Equal(t, sandbox.OperationRunning, op.Status)
+	resolved, decodeErr := decodeHandle(op.Handle)
+	require.NoError(t, decodeErr)
+	require.Equal(t, "current-run", resolved.RunID)
+	require.Equal(t, "destroy:cf-box-g1:g3", resolved.OperationKey)
+}
+
+func TestObserveDestroyRejectsOperationKeyMismatch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("mismatched durable identity must be rejected before calling Sysbox")
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "destroy_ambiguous", AgentID: "host", OperationKey: "destroy:cf-box-g1:g3"})
+	require.NoError(t, err)
+	op := sandbox.ProviderOperation{ExternalID: "destroy:cf-box-g1:g2", InstanceKey: "cf-box-g1", Status: sandbox.OperationPending, Handle: handle}
+
+	_, err = provider.ObserveOperation(context.Background(), op)
+
+	require.ErrorIs(t, err, ErrProtocol)
 }
 
 func TestAmbiguousDestroyKeepsOperationNonTerminalUntilMetadataVerificationSucceeds(t *testing.T) {
@@ -502,6 +607,30 @@ func TestObserveAmbiguousCreateReportsConfirmedAbsence(t *testing.T) {
 	require.Equal(t, op.InstanceKey, got.InstanceKey)
 }
 
+func TestObservePlanReportsConfirmedTopologyAbsenceBeforeMutation(t *testing.T) {
+	posts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/topologies/cf-box-g1/hcl" {
+			http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+			return
+		}
+		posts++
+		_, _ = w.Write([]byte(`{"id":"plan-1"}`))
+	}))
+	defer server.Close()
+	provider, err := NewProvider(server.URL, server.Client(), "host")
+	require.NoError(t, err)
+	handle, err := newHandle(providerHandle{Topology: "cf-box-g1", Phase: "plan", Digest: "digest", Revision: "revision", AgentID: "host"})
+	require.NoError(t, err)
+	op := sandbox.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: sandbox.OperationPending, Handle: handle}
+
+	got, err := provider.ObserveOperation(context.Background(), op)
+
+	require.ErrorIs(t, err, sandbox.ErrProviderOperationNotFound)
+	require.Equal(t, op.ExternalID, got.ExternalID)
+	require.Zero(t, posts)
+}
+
 func TestObserveAmbiguousApplyFindsOneScopedRun(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/v1/runs", r.URL.Path)
@@ -633,14 +762,16 @@ func TestProviderOperationIdentityStaysStableAcrossSandboxLifecycle(t *testing.T
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"name":"cf-box-g1"}`))
 		case 2:
+			_, _ = w.Write([]byte("same"))
+		case 3:
 			w.WriteHeader(http.StatusCreated)
 			_, _ = fmt.Fprintf(w, `{"id":"plan-1","revision":%q,"fingerprint":{"config_sha256":%q}}`, rev.Digest[:12], rev.Digest)
-		case 3:
+		case 4:
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"run_id":"run-1","agent_id":"host"}`))
-		case 4:
-			_, _ = w.Write([]byte(`{"id":"run-1","topology":"cf-box-g1","plan_id":"plan-1","agent_id":"host","status":"done"}`))
 		case 5:
+			_, _ = w.Write([]byte(`{"id":"run-1","topology":"cf-box-g1","plan_id":"plan-1","agent_id":"host","status":"done"}`))
+		case 6:
 			_, _ = w.Write([]byte(`{"status":"healthy"}`))
 		}
 	}))
@@ -716,10 +847,14 @@ func TestApplyAndRunIdentityValidation(t *testing.T) {
 
 func TestMutationServerErrorRecoversByPhaseObservation(t *testing.T) {
 	t.Run("plan committed before 500", func(t *testing.T) {
-		step := 0
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			step++
-			if step == 1 {
+		posts := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/hcl") {
+				_, _ = w.Write([]byte("topology"))
+				return
+			}
+			if r.Method == http.MethodPost {
+				posts++
 				http.Error(w, "late failure", http.StatusInternalServerError)
 				return
 			}
@@ -731,6 +866,7 @@ func TestMutationServerErrorRecoversByPhaseObservation(t *testing.T) {
 		op := sandbox.ProviderOperation{ExternalID: "provision:cf-box-g1", InstanceKey: "cf-box-g1", Status: sandbox.OperationPending, Handle: handle}
 		op, err := provider.ObserveOperation(context.Background(), op)
 		require.ErrorIs(t, err, sandbox.ErrAmbiguousOperation)
+		require.Equal(t, 1, posts)
 		op, err = provider.ObserveOperation(context.Background(), op)
 		require.NoError(t, err)
 		var got providerHandle

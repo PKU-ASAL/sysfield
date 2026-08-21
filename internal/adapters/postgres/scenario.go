@@ -42,6 +42,38 @@ func (s *Store) FindRevisionByDigest(ctx context.Context, scenarioID, digest str
 		FROM scenario_revisions WHERE scenario_id = $1 AND digest = $2`, scenarioID, digest))
 }
 
+func (s *Store) ListInfrastructureEvidenceCandidates(ctx context.Context) ([]catalog.ScenarioRevision, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT r.id,r.scenario_id,r.provider,r.source,r.digest,r.content,r.created_at,r.bundle_digest,r.bundle_ref,r.bundle_size,r.manifest_version
+		FROM scenario_revisions r
+		JOIN competition_challenges ch ON ch.revision_id=r.id
+		JOIN competitions c ON c.id=ch.competition_id
+		WHERE c.state IN ('frozen','preparing','ready','running') AND r.provider='sysbox'
+		ORDER BY r.id`)
+	if err != nil {
+		return nil, fmt.Errorf("list infrastructure evidence candidates: %w", err)
+	}
+	defer rows.Close()
+	var revisions []catalog.ScenarioRevision
+	for rows.Next() {
+		var snapshot catalog.ScenarioRevisionSnapshot
+		var bundleDigest, bundleRef sql.NullString
+		var bundleSize sql.NullInt64
+		var manifestVersion sql.NullInt32
+		if err := rows.Scan(&snapshot.ID, &snapshot.ScenarioID, &snapshot.Provider, &snapshot.Source, &snapshot.Digest, &snapshot.Content, &snapshot.CreatedAt, &bundleDigest, &bundleRef, &bundleSize, &manifestVersion); err != nil {
+			return nil, fmt.Errorf("scan infrastructure evidence candidate: %w", err)
+		}
+		if bundleDigest.Valid {
+			snapshot.Bundle = &catalog.BundleDescriptor{Digest: bundleDigest.String, Ref: bundleRef.String, Size: bundleSize.Int64, ManifestVersion: int(manifestVersion.Int32)}
+		}
+		revision, err := catalog.RehydrateScenarioRevision(snapshot)
+		if err != nil {
+			return nil, fmt.Errorf("rehydrate infrastructure evidence candidate: %w", err)
+		}
+		revisions = append(revisions, revision)
+	}
+	return revisions, rows.Err()
+}
+
 func scanRevision(row pgx.Row) (catalog.ScenarioRevision, error) {
 	var snapshot catalog.ScenarioRevisionSnapshot
 	var bundleDigest, bundleRef sql.NullString

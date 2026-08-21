@@ -86,7 +86,7 @@ func EvaluatePreflight(input PreflightInput) PreflightReport {
 		valid := challenge.ChallengeID != "" && challenge.RevisionID != "" && len(challenge.RevisionDigest) == 64 && challenge.Published && challenge.Validated && challenge.PlanValid && challenge.ReservedNetworks
 		passFail("challenge."+challenge.ChallengeID, valid, challenge.ChallengeID, "publish and validate the Revision, plan it, and resolve reserved networks")
 	}
-	requiredCaps := []string{"docker", "firecracker", "libvirt", "network", "guest-exec", "guest-file"}
+	requiredCaps := []string{"docker", "firecracker", "libvirt", "network", "tap", "veth", "guest-exec", "guest-files"}
 	capsOK := true
 	for _, capability := range requiredCaps {
 		capsOK = capsOK && input.Agent.Capabilities[capability]

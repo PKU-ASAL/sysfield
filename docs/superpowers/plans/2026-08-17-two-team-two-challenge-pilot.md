@@ -455,3 +455,21 @@ git add docs/operations
 git commit -m "docs: record two-team pilot acceptance"
 ```
 
+### Task 13: Make pilot capacity admission explicit
+
+**Files:**
+- Modify: `../sysbox/pkg/config/service.go`
+- Modify: `../sysbox/pkg/api/evaluation_service.go`
+- Modify: `internal/adapters/sysbox/evaluation.go`
+- Modify: `internal/adapters/postgres/infrastructure_evidence.go`
+- Modify: `deployments/compose/compose.yaml`, `.env.example`
+
+**Interfaces:**
+- Consumes: physical Agent inventory and immutable Revision topology
+- Produces: audited effective vCPU capacity with strict memory/disk admission
+
+- [ ] Add failing config, evaluation, adapter, and persistence tests.
+- [ ] Add a bounded Sysbox server-side CPU overcommit ratio, defaulting to 1.
+- [ ] Exclude pullable OCI references from required local artifact count.
+- [ ] Persist the ratio and effective CPU in CyberField infrastructure evidence.
+- [ ] Set the pilot Compose ratio to 4 and rerun the real four-Sandbox gate.

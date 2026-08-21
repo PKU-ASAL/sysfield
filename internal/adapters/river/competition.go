@@ -14,15 +14,21 @@ import (
 // PrepareCompetitionArgs is deliberately an identity-only durable message.
 // Workers reload the frozen Competition and Preparation item from PostgreSQL.
 type PrepareCompetitionArgs struct {
-	CompetitionID string `json:"competition_id" river:"unique"`
-	PreparationID string `json:"preparation_id" river:"unique"`
-	ItemID        string `json:"item_id" river:"unique"`
-	Attempt       int    `json:"attempt" river:"unique"`
+	CompetitionID string                      `json:"competition_id" river:"unique"`
+	PreparationID string                      `json:"preparation_id" river:"unique"`
+	ItemID        string                      `json:"item_id" river:"unique"`
+	Attempt       int                         `json:"attempt" river:"unique"`
+	Lane          competition.PreparationLane `json:"lane" river:"unique"`
 }
 
 func (PrepareCompetitionArgs) Kind() string { return "prepare_competition_item" }
-func (PrepareCompetitionArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{MaxAttempts: 25, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+func (a PrepareCompetitionArgs) InsertOpts() river.InsertOpts {
+	lane := a.Lane.Normalize()
+	queue := "competition-parallel"
+	if lane == competition.PreparationLaneSerialized {
+		queue = "competition-serialized"
+	}
+	return river.InsertOpts{Queue: queue, MaxAttempts: 25, UniqueOpts: river.UniqueOpts{ByArgs: true}}
 }
 
 type ReplaceCompetitionArgs struct {
@@ -84,6 +90,10 @@ type PreparationWorkflowWorker struct {
 	workflow *competition.PreparationWorkflow
 }
 
+func (*PreparationWorkflowWorker) Timeout(*river.Job[PrepareCompetitionArgs]) time.Duration {
+	return 20 * time.Minute
+}
+
 func NewPreparationWorkflowWorker(workflow *competition.PreparationWorkflow) *PreparationWorkflowWorker {
 	return &PreparationWorkflowWorker{workflow: workflow}
 }
@@ -119,6 +129,10 @@ func (w *PreparationWorkflowWorker) NextRetry(job *river.Job[PrepareCompetitionA
 type PreparationReplacementWorker struct {
 	river.WorkerDefaults[ReplaceCompetitionArgs]
 	workflow *competition.PreparationWorkflow
+}
+
+func (*PreparationReplacementWorker) Timeout(*river.Job[ReplaceCompetitionArgs]) time.Duration {
+	return 20 * time.Minute
 }
 
 func NewPreparationReplacementWorker(workflow *competition.PreparationWorkflow) *PreparationReplacementWorker {

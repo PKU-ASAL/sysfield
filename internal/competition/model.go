@@ -33,6 +33,23 @@ type Challenge struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	RevisionID string `json:"revision_id"`
+	// PreparationLane controls durable initialization concurrency. Empty means
+	// the default parallel lane for backwards-compatible API clients.
+	PreparationLane PreparationLane `json:"preparation_lane,omitempty"`
+}
+
+type PreparationLane string
+
+const (
+	PreparationLaneParallel   PreparationLane = "parallel"
+	PreparationLaneSerialized PreparationLane = "serialized"
+)
+
+func (l PreparationLane) Normalize() PreparationLane {
+	if l == PreparationLaneSerialized {
+		return l
+	}
+	return PreparationLaneParallel
 }
 
 type Assignment struct {

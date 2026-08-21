@@ -11,8 +11,58 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
+
+func (s *Store) PreflightNetworkCapacity(ctx context.Context, runnerPool netip.Prefix) (competition.NetworkPreflight, error) {
+	if s == nil || !runnerPool.IsValid() || !runnerPool.Addr().Is4() || runnerPool != runnerPool.Masked() {
+		return competition.NetworkPreflight{}, fmt.Errorf("invalid preflight network configuration")
+	}
+	totalCIDRs := 0
+	config := s.networkConfig
+	base := config.AddressSpace.Addr().As4()
+	baseValue := uint32(base[0])<<24 | uint32(base[1])<<16 | uint32(base[2])<<8 | uint32(base[3])
+	count := uint32(1) << uint(config.SubnetBits-config.AddressSpace.Bits())
+	step := uint32(1) << uint(32-config.SubnetBits)
+	for index := uint32(0); index < count; index++ {
+		value := baseValue + index*step
+		prefix := netip.PrefixFrom(netip.AddrFrom4([4]byte{byte(value >> 24), byte(value >> 16), byte(value >> 8), byte(value)}), config.SubnetBits)
+		reserved := false
+		for _, carveOut := range config.ReservedCIDRs {
+			if prefix.Overlaps(carveOut) {
+				reserved = true
+				break
+			}
+		}
+		if !reserved {
+			totalCIDRs++
+		}
+	}
+	var usedCIDRs, usedRunner int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM network_leases WHERE provider='sysbox' AND address_space=$1 AND state IN ('active','cooling')`, config.AddressSpace.String()).Scan(&usedCIDRs); err != nil {
+		return competition.NetworkPreflight{}, fmt.Errorf("count active network leases: %w", err)
+	}
+	if err := s.pool.QueryRow(ctx, `SELECT count(DISTINCT client_address) FROM access_leases WHERE state IN ('requested','configuring','active','revoking') AND client_address <<= $1::cidr`, runnerPool.String()).Scan(&usedRunner); err != nil {
+		return competition.NetworkPreflight{}, fmt.Errorf("count active runner addresses: %w", err)
+	}
+	runnerTotal := (1 << uint(32-runnerPool.Bits())) - 3
+	reservedConfigured := false
+	for _, reserved := range config.ReservedCIDRs {
+		if reserved.Contains(runnerPool.Addr()) && reserved.Contains(lastAddress(runnerPool)) {
+			reservedConfigured = true
+			break
+		}
+	}
+	return competition.NetworkPreflight{SandboxCIDRs: max(0, totalCIDRs-usedCIDRs), RunnerClientAddrs: max(0, runnerTotal-usedRunner), ReservedConfigured: reservedConfigured}, nil
+}
+
+func lastAddress(prefix netip.Prefix) netip.Addr {
+	bytes := prefix.Addr().As4()
+	value := uint32(bytes[0])<<24 | uint32(bytes[1])<<16 | uint32(bytes[2])<<8 | uint32(bytes[3])
+	value += uint32((uint64(1) << uint(32-prefix.Bits())) - 1)
+	return netip.AddrFrom4([4]byte{byte(value >> 24), byte(value >> 16), byte(value >> 8), byte(value)})
+}
 
 var legacySandboxOrdinal = regexp.MustCompile(`-(\d{3})$`)
 

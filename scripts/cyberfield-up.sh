@@ -27,7 +27,7 @@ verify_project_ownership() {
   done
 }
 
-for command in docker flock id mkdir python3 stat; do
+for command in docker flock id mkdir python3 realpath stat; do
   command -v "$command" >/dev/null 2>&1 || fail "required command not found: $command"
 done
 docker compose version >/dev/null 2>&1 || fail 'Docker Compose v2 is required'
@@ -58,13 +58,32 @@ sysbox_health_url=${CYBERFIELD_SYSBOX_HEALTH_URL:-$sysbox_url}
 sysbox_token=${CYBERFIELD_SYSBOX_TOKEN:-}
 agent_id=${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
 [ -n "$sysbox_token" ] || fail 'CYBERFIELD_SYSBOX_TOKEN is required in the environment file'
-
-CYBERFIELD_SYSBOX_URL="$sysbox_health_url" "$repo_root/deployments/compose/healthcheck-sysbox.sh" \
-  || fail "Sysbox API, Agent, or inventory is not ready from the host: $sysbox_health_url"
+sysbox_source=${CYBERFIELD_SYSBOX_SOURCE_DIRECTORY:-}
+sysbox_state=${CYBERFIELD_SYSBOX_STATE_DIRECTORY:-}
+sysbox_cache=${CYBERFIELD_SYSBOX_CACHE_DIRECTORY:-}
+for directory in "$sysbox_source" "$sysbox_cache"; do
+  [ -d "$directory" ] && [ ! -L "$directory" ] || fail "required Sysbox directory is unavailable: $directory"
+done
+case "$sysbox_state" in /*) ;; *) fail 'CYBERFIELD_SYSBOX_STATE_DIRECTORY must be absolute' ;; esac
+for path in \
+  "${CYBERFIELD_SYSBOX_DOCKER_SOCKET:-/var/run/docker.sock}" \
+  "${CYBERFIELD_SYSBOX_LIBVIRT_SOCKET:-/var/run/libvirt/libvirt-sock}" \
+  "${CYBERFIELD_SYSBOX_FIRECRACKER_BINARY_FILE:-}" \
+  "${CYBERFIELD_SYSBOX_FIRECRACKER_KERNEL_FILE:-}" \
+  "${CYBERFIELD_SYSBOX_FIRECRACKER_ROOTFS_FILE:-}" \
+  "${CYBERFIELD_SYSBOX_LIBVIRT_IMAGE_FILE:-}"; do
+  [ -e "$path" ] && [ ! -L "$path" ] || fail "required Sysbox host capability is unavailable: $path"
+done
+[ -r /dev/kvm ] && [ -w /dev/kvm ] || fail '/dev/kvm must be readable and writable'
+sh "$repo_root/scripts/compose/render-sysbox-config.sh"
 
 docker compose --project-name "$project" --env-file "$env_file" --file "$compose_file" config >/dev/null \
   || fail 'Compose configuration validation failed'
 printf 'cyberfield-up: starting project %s\n' "$project"
+# Stop the long-running Agent before sysbox-register can rotate its secret.
+# Compose starts it again only after the registration dependency completes.
+docker compose --project-name "$project" --env-file "$env_file" --file "$compose_file" \
+  --profile control-plane stop sysbox-agent
 docker compose --project-name "$project" --env-file "$env_file" --file "$compose_file" \
   --profile control-plane --profile ingress up -d --build
 verify_project_ownership
@@ -91,7 +110,15 @@ wait_healthy() {
 }
 
 wait_healthy postgres
+wait_healthy sysbox-api
+wait_healthy sysbox-agent
 wait_healthy ingress-agent
 wait_healthy cyberfield-api
 wait_healthy cyberfield-worker
+CYBERFIELD_SYSBOX_URL="$sysbox_health_url" \
+CYBERFIELD_PILOT_KVM_DEVICE=/dev/kvm \
+CYBERFIELD_PILOT_FIRECRACKER_KERNEL="$CYBERFIELD_SYSBOX_FIRECRACKER_KERNEL_FILE" \
+CYBERFIELD_PILOT_FIRECRACKER_ROOTFS="$CYBERFIELD_SYSBOX_FIRECRACKER_ROOTFS_FILE" \
+CYBERFIELD_PILOT_LIBVIRT_IMAGE="$CYBERFIELD_SYSBOX_LIBVIRT_IMAGE_FILE" \
+  sh "$repo_root/scripts/pilot/heterogeneous-prereq.sh"
 printf 'cyberfield-up: all services are healthy\n'

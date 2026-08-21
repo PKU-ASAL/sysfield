@@ -79,6 +79,43 @@ func TestRehydrateSandboxRejectsInconsistentProviderHandles(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidSandbox)
 }
 
+func TestRehydrateSandboxAllowsDestroyRetryPendingOperation(t *testing.T) {
+	now := time.Now()
+	handle, err := NewProviderHandle([]byte(`{"topology":"cf-box-a-g1","phase":"destroy","operation_key":"destroy:cf-box-a-g1:g2"}`))
+	require.NoError(t, err)
+
+	box, err := RehydrateSandbox(SandboxSnapshot{
+		ID: "box-a", RevisionID: "rev-a", Provider: "sysbox", Generation: 3,
+		State: SandboxDestroying, Version: 8, CreatedAt: now, UpdatedAt: now,
+		ProviderHandle: handle, ProviderInstanceKey: "cf-box-a-g1",
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, SandboxDestroying, box.State())
+	require.True(t, box.ProviderHandle().Valid())
+	require.Empty(t, box.ProviderOperation().ExternalID)
+}
+
+func TestRehydrateSandboxRejectsPartialDestroyRetryIdentity(t *testing.T) {
+	now := time.Now()
+	handle, err := NewProviderHandle([]byte(`{"topology":"cf-box-a-g1"}`))
+	require.NoError(t, err)
+	base := SandboxSnapshot{
+		ID: "box-a", RevisionID: "rev-a", Provider: "sysbox", Generation: 3,
+		State: SandboxDestroying, Version: 8, CreatedAt: now, UpdatedAt: now,
+	}
+
+	withHandleOnly := base
+	withHandleOnly.ProviderHandle = handle
+	_, err = RehydrateSandbox(withHandleOnly)
+	require.ErrorIs(t, err, ErrInvalidSandbox)
+
+	withInstanceOnly := base
+	withInstanceOnly.ProviderInstanceKey = "cf-box-a-g1"
+	_, err = RehydrateSandbox(withInstanceOnly)
+	require.ErrorIs(t, err, ErrInvalidSandbox)
+}
+
 func TestSandboxSnapshotDefensivelyCopiesProviderData(t *testing.T) {
 	box := newTestSandbox(t)
 	require.NoError(t, box.MarkProvisioning())

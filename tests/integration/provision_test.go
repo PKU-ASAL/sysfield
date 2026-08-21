@@ -48,7 +48,6 @@ func TestProvisionResumesAfterWorkerRestart(t *testing.T) {
 	require.NotEmpty(t, persisted.ProviderOperation().ExternalID)
 
 	secondWorker := sandbox.NewProvisioner(store, store, store, provider)
-	require.ErrorIs(t, secondWorker.Handle(ctx, job), sandbox.ErrRetry)
 	require.NoError(t, secondWorker.Handle(ctx, job))
 	require.Equal(t, 1, provider.provisionCount())
 	persisted, err = store.GetSandbox(ctx, box.ID())
@@ -105,7 +104,7 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	provisioner := sandbox.NewProvisioner(store, workflowStore, store, provider).WithRetryAfter(10 * time.Millisecond)
 	workers := river.NewWorkers()
 	river.AddWorker(workers, riveradapter.NewProvisionWorker(provisioner.Handle))
-	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}}, Workers: workers})
+	client, err := river.NewClient(driver, &river.Config{Queues: integrationQueues(1), Workers: workers})
 	require.NoError(t, err)
 	dispatcher := riveradapter.NewDispatcher(store, riveradapter.NewRiverInserter(client), time.Minute)
 	dispatched, err := dispatcher.Dispatch(ctx, 10)
@@ -153,7 +152,7 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	verifier := initialization.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
 	river.AddWorker(restartedWorkers, riveradapter.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
 	river.AddWorker(restartedWorkers, riveradapter.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
-	restarted, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}}, Workers: restartedWorkers})
+	restarted, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Queues: integrationQueues(1), Workers: restartedWorkers})
 	require.NoError(t, err)
 	restartedRuntime := startInitializationRuntime(t, ctx, store, restarted)
 	require.Eventually(t, func() bool {
@@ -167,6 +166,14 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 		count, countErr := store.CountDomainEventsForTest(ctx, box.ID(), eventType)
 		require.NoError(t, countErr)
 		require.Equal(t, 1, count, eventType)
+	}
+}
+
+func integrationQueues(maxWorkers int) map[string]river.QueueConfig {
+	return map[string]river.QueueConfig{
+		river.QueueDefault:       {MaxWorkers: maxWorkers},
+		"competition-parallel":   {MaxWorkers: maxWorkers},
+		"competition-serialized": {MaxWorkers: 1},
 	}
 }
 

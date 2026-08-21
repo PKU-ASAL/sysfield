@@ -164,7 +164,10 @@ func validateSnapshotState(snapshot SandboxSnapshot) error {
 			return ErrInvalidSandbox
 		}
 	} else if hasHandle || snapshot.ProviderInstanceKey != "" {
-		return ErrInvalidSandbox
+		destroyRetryPending := snapshot.State == SandboxDestroying && hasHandle && snapshot.ProviderInstanceKey != ""
+		if !destroyRetryPending {
+			return ErrInvalidSandbox
+		}
 	}
 	switch snapshot.State {
 	case SandboxPending:
@@ -420,6 +423,9 @@ func (s *Sandbox) BeginDestroy() (int64, error) {
 func (s *Sandbox) RetryDestroy() (int64, error) {
 	if s.state != SandboxDestroyFailed {
 		return s.generation, ErrInvalidTransition
+	}
+	if s.providerOperation.Status == OperationFailed {
+		s.providerOperation = ProviderOperation{}
 	}
 	s.generation++
 	s.transition(SandboxDestroying)

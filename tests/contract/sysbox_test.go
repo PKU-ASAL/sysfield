@@ -31,11 +31,15 @@ func TestSysboxProvisionContract(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"name":"cf-box-a-g1","future_field":true}`))
 		case 2:
+			require.Equal(t, http.MethodGet, r.Method)
+			require.Equal(t, "/v1/topologies/cf-box-a-g1/hcl", r.URL.Path)
+			_, _ = w.Write(hcl)
+		case 3:
 			require.Equal(t, http.MethodPost, r.Method)
 			require.Equal(t, "/v1/topologies/cf-box-a-g1/plans", r.URL.Path)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"id":"plan-1","revision":"` + revision.Digest[:12] + `","status":"planned","fingerprint":{"config_sha256":"` + revision.Digest + `"},"actions":[]}`))
-		case 3:
+		case 4:
 			require.Equal(t, http.MethodPost, r.Method)
 			require.Equal(t, "/v1/topologies/cf-box-a-g1/apply", r.URL.Path)
 			var body map[string]string
@@ -43,11 +47,11 @@ func TestSysboxProvisionContract(t *testing.T) {
 			require.Equal(t, map[string]string{"plan_id": "plan-1", "agent_id": "host-a"}, body)
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"run_id":"run-1","agent_id":"host-a"}`))
-		case 4:
+		case 5:
 			require.Equal(t, http.MethodGet, r.Method)
 			require.Equal(t, "/v1/runs/run-1", r.URL.Path)
 			_, _ = w.Write([]byte(`{"id":"run-1","topology":"cf-box-a-g1","plan_id":"plan-1","agent_id":"host-a","status":"done"}`))
-		case 5:
+		case 6:
 			require.Equal(t, http.MethodGet, r.Method)
 			require.Equal(t, "/v1/topologies/cf-box-a-g1/health", r.URL.Path)
 			_, _ = w.Write([]byte(`{"status":"healthy","healthy":1,"resources":[]}`))
@@ -77,5 +81,5 @@ func TestSysboxProvisionContract(t *testing.T) {
 	health, err := provider.Health(context.Background(), op.Handle)
 	require.NoError(t, err)
 	require.Equal(t, sandbox.HealthHealthy, health.Status)
-	require.Equal(t, 5, step)
+	require.Equal(t, 6, step)
 }

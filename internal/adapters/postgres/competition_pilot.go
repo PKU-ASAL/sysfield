@@ -92,8 +92,9 @@ func (s *Store) addCompetitionChallenge(ctx context.Context, competitionID, chal
 	if state != competition.CompetitionDraft {
 		return sandbox.ErrConflict
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO competition_challenges(competition_id,challenge_id,revision_id)
-		VALUES($1,$2,(SELECT revision_id FROM challenges WHERE id=$2))`, competitionID, challengeID)
+	_, err = tx.Exec(ctx, `INSERT INTO competition_challenges(competition_id,challenge_id,revision_id,preparation_lane)
+		VALUES($1,$2,(SELECT revision_id FROM challenges WHERE id=$2),
+		       (SELECT preparation_lane FROM challenges WHERE id=$2))`, competitionID, challengeID)
 	if err != nil {
 		return mapError(err)
 	}
@@ -141,7 +142,7 @@ func (s *Store) ListCompetitionTeams(ctx context.Context, competitionID string) 
 }
 
 func (s *Store) ListCompetitionChallenges(ctx context.Context, competitionID string) ([]competition.Challenge, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,cc.revision_id FROM challenges c JOIN competition_challenges cc ON cc.challenge_id=c.id WHERE cc.competition_id=$1 ORDER BY c.id`, competitionID)
+	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,cc.revision_id,cc.preparation_lane FROM challenges c JOIN competition_challenges cc ON cc.challenge_id=c.id WHERE cc.competition_id=$1 ORDER BY c.id`, competitionID)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -149,7 +150,7 @@ func (s *Store) ListCompetitionChallenges(ctx context.Context, competitionID str
 	var out []competition.Challenge
 	for rows.Next() {
 		var c competition.Challenge
-		if err := rows.Scan(&c.ID, &c.Name, &c.RevisionID); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.RevisionID, &c.PreparationLane); err != nil {
 			return nil, mapError(err)
 		}
 		out = append(out, c)
@@ -163,7 +164,9 @@ func (s *Store) SavePreflight(ctx context.Context, competitionID string, report 
 		return err
 	}
 	tag, err := s.pool.Exec(ctx, `INSERT INTO preflight_reports(id,competition_id,frozen_version,passed,checks,created_at)
-		SELECT $1,$2,$3,$4,$5,$6 FROM competitions WHERE id=$2 AND state=$7 AND version=$3`, report.ID, competitionID, report.FrozenVersion, report.Passed(), checks, report.CreatedAt, competition.CompetitionFrozen)
+		SELECT $1,$2,$3,$4,$5,$6 FROM competitions WHERE id=$2 AND state=$7 AND version=$3
+		ON CONFLICT (id) DO UPDATE SET passed=EXCLUDED.passed,checks=EXCLUDED.checks,created_at=EXCLUDED.created_at
+		WHERE preflight_reports.competition_id=EXCLUDED.competition_id AND preflight_reports.frozen_version=EXCLUDED.frozen_version`, report.ID, competitionID, report.FrozenVersion, report.Passed(), checks, report.CreatedAt, competition.CompetitionFrozen)
 	if err != nil {
 		return mapError(err)
 	}
@@ -270,7 +273,7 @@ func (s *Store) createPreparationTx(ctx context.Context, tx pgx.Tx, p competitio
 					return err
 				}
 			}
-			payload, err := json.Marshal(map[string]any{"competition_id": p.CompetitionID, "preparation_id": p.ID, "item_id": item.ID, "attempt": item.Attempt})
+			payload, err := json.Marshal(map[string]any{"competition_id": p.CompetitionID, "preparation_id": p.ID, "item_id": item.ID, "attempt": item.Attempt, "lane": challenge.PreparationLane.Normalize()})
 			if err != nil {
 				return err
 			}
@@ -316,7 +319,7 @@ func (s *Store) insertPreparationAttemptTx(ctx context.Context, tx pgx.Tx, p com
 	if _, err := tx.Exec(ctx, `INSERT INTO domain_events(id,event_type,aggregate_id,aggregate_type,occurred_at,payload) VALUES($1,$2,$3,'sandbox',$4,$5)`, randomID(), sandbox.EventSandboxProvisionRequested, box.ID(), box.CreatedAt().UTC(), eventPayload); err != nil {
 		return fmt.Errorf("create attempt sandbox event: %w", mapError(err))
 	}
-	provisionPayload, err := json.Marshal(sandbox.ProvisionJob{SandboxID: box.ID(), Generation: box.Generation()})
+	provisionPayload, err := json.Marshal(sandbox.ProvisionJob{SandboxID: box.ID(), Generation: box.Generation(), ExecutionLane: string(challenge.PreparationLane.Normalize())})
 	if err != nil {
 		return err
 	}
@@ -483,11 +486,12 @@ func (s *Store) AllocatePreparationReplacement(ctx context.Context, requested co
 	var current competition.PreparationItem
 	var p competition.Preparation
 	var revisionID string
+	var lane competition.PreparationLane
 	err = tx.QueryRow(ctx, `SELECT
 		pi.id,pi.preparation_id,pi.team_id,pi.challenge_id,COALESCE(pi.sandbox_id,''),COALESCE(pi.sandbox_generation,0),pi.stage,
 		COALESCE(pi.failure_class,''),COALESCE(pi.failure_message,''),pi.attempt,pi.version,pi.created_at,pi.updated_at,
 		p.id,p.competition_id,p.frozen_version,p.state,p.version,p.preflight_id,p.expected_items,p.created_at,p.updated_at,
-		cc.revision_id
+		cc.revision_id,cc.preparation_lane
 		FROM preparation_items pi
 		JOIN preparations p ON p.id=pi.preparation_id
 		JOIN competition_challenges cc ON cc.competition_id=p.competition_id AND cc.challenge_id=pi.challenge_id
@@ -496,7 +500,7 @@ func (s *Store) AllocatePreparationReplacement(ctx context.Context, requested co
 		&current.ID, &current.PreparationID, &current.TeamID, &current.ChallengeID, &current.SandboxID, &current.SandboxGeneration, &current.Stage,
 		&current.FailureClass, &current.FailureMessage, &current.Attempt, &current.Version, &current.CreatedAt, &current.UpdatedAt,
 		&p.ID, &p.CompetitionID, &p.FrozenVersion, &p.State, &p.Version, &p.PreflightID, &p.ExpectedItems, &p.CreatedAt, &p.UpdatedAt,
-		&revisionID,
+		&revisionID, &lane,
 	)
 	if err != nil {
 		return competition.PreparationItem{}, mapError(err)
@@ -552,10 +556,10 @@ func (s *Store) AllocatePreparationReplacement(ctx context.Context, requested co
 	if tag.RowsAffected() != 1 {
 		return competition.PreparationItem{}, sandbox.ErrConflict
 	}
-	if err := s.insertPreparationAttemptTx(ctx, tx, p, current, competition.Challenge{ID: current.ChallengeID, RevisionID: revisionID}); err != nil {
+	if err := s.insertPreparationAttemptTx(ctx, tx, p, current, competition.Challenge{ID: current.ChallengeID, RevisionID: revisionID, PreparationLane: lane}); err != nil {
 		return competition.PreparationItem{}, err
 	}
-	payload, err := json.Marshal(map[string]any{"competition_id": p.CompetitionID, "preparation_id": p.ID, "item_id": current.ID, "attempt": current.Attempt})
+	payload, err := json.Marshal(map[string]any{"competition_id": p.CompetitionID, "preparation_id": p.ID, "item_id": current.ID, "attempt": current.Attempt, "lane": lane.Normalize()})
 	if err != nil {
 		return competition.PreparationItem{}, err
 	}

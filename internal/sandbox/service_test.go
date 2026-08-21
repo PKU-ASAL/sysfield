@@ -129,6 +129,24 @@ func (s *memoryStore) GetNetworkLease(_ context.Context, sandboxID string, gener
 	return lease, nil
 }
 
+func (s *memoryStore) ResolveActiveNetworkLeaseGeneration(_ context.Context, sandboxID string) (int64, error) {
+	var generation int64
+	for _, lease := range s.leases {
+		snapshot := lease.Snapshot()
+		if snapshot.SandboxID != sandboxID || snapshot.State != NetworkLeaseActive {
+			continue
+		}
+		if generation != 0 {
+			return 0, ErrConflict
+		}
+		generation = snapshot.Generation
+	}
+	if generation == 0 {
+		return 0, ErrNotFound
+	}
+	return generation, nil
+}
+
 func (s *memoryStore) ReleaseNetworkLease(_ context.Context, sandboxID string, generation int64, releasedAt time.Time, cooldown time.Duration) (NetworkLease, error) {
 	key := fmt.Sprintf("%s/%d", sandboxID, generation)
 	lease, ok := s.leases[key]

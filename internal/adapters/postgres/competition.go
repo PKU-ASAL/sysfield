@@ -35,7 +35,7 @@ func (s *Store) CreateChallenge(ctx context.Context, challenge competition.Chall
 		return competition.ErrInvalidCompetitionResource
 	}
 	return s.competitionMutation(ctx, challenge.ID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO challenges(id,name,revision_id) VALUES($1,$2,$3)`, challenge.ID, challenge.Name, challenge.RevisionID)
+		_, err := tx.Exec(ctx, `INSERT INTO challenges(id,name,revision_id,preparation_lane) VALUES($1,$2,$3,$4)`, challenge.ID, challenge.Name, challenge.RevisionID, challenge.PreparationLane.Normalize())
 		return mapError(err)
 	})
 }
@@ -100,16 +100,34 @@ func (s *Store) EndCompetitionWithAccessRevokes(ctx context.Context, competition
 	if err := c.End(now); err != nil {
 		return c, err
 	}
+	if _, err := tx.Exec(ctx, `UPDATE connections c
+		SET state='revoking',version=c.version+1,updated_at=$2
+		FROM assignments a
+		WHERE c.assignment_id=a.id
+		  AND a.competition_id=$1
+		  AND c.state <> 'revoked'
+		  AND (c.current_lease_id IS NOT NULL OR c.pending_lease_id IS NOT NULL)`, competitionID, now); err != nil {
+		return c, mapError(err)
+	}
 	rows, err := tx.Query(ctx, `SELECT DISTINCT l.id FROM access_leases l JOIN assignments a ON a.sandbox_id=l.sandbox_id AND COALESCE(a.sandbox_generation,0)=l.sandbox_generation WHERE a.competition_id=$1 AND l.state IN ('active','configuring','revoking') ORDER BY l.id`, competitionID)
 	if err != nil {
 		return c, mapError(err)
 	}
-	defer rows.Close()
+	var leaseIDs []string
 	for rows.Next() {
 		var leaseID string
 		if err := rows.Scan(&leaseID); err != nil {
+			rows.Close()
 			return c, mapError(err)
 		}
+		leaseIDs = append(leaseIDs, leaseID)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return c, mapError(err)
+	}
+	rows.Close()
+	for _, leaseID := range leaseIDs {
 		payload, err := json.Marshal(access.AccessJob{LeaseID: leaseID})
 		if err != nil {
 			return c, err
@@ -121,10 +139,7 @@ func (s *Store) EndCompetitionWithAccessRevokes(ctx context.Context, competition
 			return c, mapError(err)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return c, mapError(err)
-	}
-	if _, err := tx.Exec(ctx, `UPDATE competitions SET state=$1,version=$2,updated_at=$3,ended_at=$4 WHERE id=$5 AND version=$6`, c.State, c.Version, c.UpdatedAt, c.EndedAt, c.ID, expectedVersion); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE competitions SET state=$1,version=$2,updated_at=$3,ended_at=$4,retain_until=$5 WHERE id=$6 AND version=$7`, c.State, c.Version, c.UpdatedAt, c.EndedAt, c.RetainUntil, c.ID, expectedVersion); err != nil {
 		return c, mapError(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -142,6 +157,38 @@ func (s *Store) ListCompetitionSandboxIDs(ctx context.Context, competitionID str
 		JOIN preparations p ON p.id=pi.preparation_id
 		WHERE p.competition_id=$1
 		ORDER BY sandbox_id`, competitionID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, mapError(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, mapError(rows.Err())
+}
+
+func (s *Store) ListCompetitionGeneratedValueIDs(ctx context.Context, competitionID string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		WITH owned AS (
+			SELECT sandbox_id, COALESCE(sandbox_generation, 0) AS generation
+			FROM assignments WHERE competition_id=$1
+			UNION
+			SELECT pa.sandbox_id, pa.sandbox_generation
+			FROM preparation_attempts pa
+			JOIN preparation_items pi ON pi.id=pa.preparation_item_id
+			JOIN preparations p ON p.id=pi.preparation_id
+			WHERE p.competition_id=$1
+		)
+		SELECT DISTINCT v.id
+		FROM generated_value_instances v
+		JOIN owned o ON o.sandbox_id=v.sandbox_id AND o.generation=v.generation
+		WHERE v.state <> 'retired'
+		ORDER BY v.id`, competitionID)
 	if err != nil {
 		return nil, mapError(err)
 	}

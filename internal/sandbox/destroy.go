@@ -17,6 +17,26 @@ type Destroyer struct {
 	access     SandboxAccessRevoker
 }
 
+// TerminalDestroyError means the provider has conclusively failed cleanup.
+// Delivery retries cannot change that result; an explicit destroy generation is required.
+type TerminalDestroyError struct {
+	Cause error
+}
+
+func (e *TerminalDestroyError) Error() string {
+	if e == nil || e.Cause == nil {
+		return "provider cleanup failed"
+	}
+	return e.Cause.Error()
+}
+
+func (e *TerminalDestroyError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Cause
+}
+
 type SandboxAccessRevoker interface {
 	RevokeSandboxAccess(context.Context, string, int64) error
 }
@@ -48,11 +68,11 @@ func (d *Destroyer) handle(ctx context.Context, job DestroyJob) error {
 	if box.State() != SandboxDestroying {
 		return ErrDiscard
 	}
+	leaseGeneration, err := d.resolveLeaseGeneration(ctx, box, job)
+	if err != nil {
+		return err
+	}
 	if d.access != nil {
-		leaseGeneration := job.LeaseGeneration
-		if leaseGeneration < 1 {
-			leaseGeneration = box.Generation() - 1
-		}
 		if err := d.access.RevokeSandboxAccess(ctx, box.ID(), leaseGeneration); err != nil {
 			return err
 		}
@@ -64,6 +84,37 @@ func (d *Destroyer) handle(ctx context.Context, job DestroyJob) error {
 		return errors.New("sandbox destroy provider unavailable")
 	}
 	op := box.ProviderOperation()
+	if op.ExternalID != "" && !strings.HasPrefix(op.ExternalID, "destroy:") && (op.Status == OperationPending || op.Status == OperationRunning) {
+		observed, observeErr := d.providerObserve(ctx, op)
+		if observed.ExternalID == "" || observed.ExternalID != op.ExternalID || (op.InstanceKey != "" && observed.InstanceKey != op.InstanceKey) {
+			return ErrInvalidProviderOperation
+		}
+		if !sameOperation(op, observed) {
+			if err := d.persistOperation(ctx, box, observed); err != nil {
+				return err
+			}
+			op = observed
+		}
+		priorOperationAbsent := errors.Is(observeErr, ErrProviderOperationNotFound)
+		if observeErr != nil && !priorOperationAbsent {
+			return observeErr
+		}
+		if priorOperationAbsent {
+			absent := op
+			absent.Status = OperationFailed
+			absent.Error = ErrProviderOperationNotFound.Error()
+			if err := d.persistOperation(ctx, box, absent); err != nil {
+				return err
+			}
+			return &RetryAfterError{After: d.retryAfter, Cause: errors.New("prior provider operation confirmed absent")}
+		}
+		if !priorOperationAbsent && (op.Status == OperationPending || op.Status == OperationRunning) {
+			return &RetryAfterError{After: d.retryAfter, Cause: errors.New("prior provider operation not complete")}
+		}
+		if !priorOperationAbsent {
+			return &RetryAfterError{After: d.retryAfter, Cause: errors.New("prior provider operation converged")}
+		}
+	}
 	if op.ExternalID == "" || !strings.HasPrefix(op.ExternalID, "destroy:") {
 		op, err = d.provider.PrepareDestroy(DestroyRequest{SandboxID: box.ID(), ProviderHandle: box.ProviderHandle(), Generation: job.Generation})
 		if err != nil {
@@ -77,6 +128,9 @@ func (d *Destroyer) handle(ctx context.Context, job DestroyJob) error {
 		}
 		return &RetryAfterError{After: d.retryAfter, Cause: errors.New("destroy operation prepared")}
 	}
+	if op.Status == OperationFailed {
+		return &TerminalDestroyError{Cause: errors.New(op.Error)}
+	}
 	if op.Status == OperationPending || op.Status == OperationRunning {
 		observed, observeErr := d.providerObserve(ctx, op)
 		if observed.ExternalID != "" && !sameOperation(op, observed) {
@@ -89,20 +143,16 @@ func (d *Destroyer) handle(ctx context.Context, job DestroyJob) error {
 			return observeErr
 		}
 		if op.Status == OperationFailed {
-			return errors.New(op.Error)
+			return &TerminalDestroyError{Cause: errors.New(op.Error)}
 		}
 		if op.Status != OperationSucceeded {
 			return &RetryAfterError{After: d.retryAfter, Cause: errors.New("destroy operation not complete")}
 		}
 	}
-	return d.complete(ctx, box, job)
+	return d.complete(ctx, box, job, leaseGeneration)
 }
 
-func (d *Destroyer) complete(ctx context.Context, box Sandbox, job DestroyJob) error {
-	leaseGeneration := job.LeaseGeneration
-	if leaseGeneration < 1 {
-		leaseGeneration = job.Generation - 1
-	}
+func (d *Destroyer) complete(ctx context.Context, box Sandbox, job DestroyJob, leaseGeneration int64) error {
 	if _, err := d.leases.ReleaseNetworkLease(ctx, box.ID(), leaseGeneration, time.Now().UTC(), 10*time.Minute); err != nil {
 		return err
 	}
@@ -115,6 +165,23 @@ func (d *Destroyer) complete(ctx context.Context, box Sandbox, job DestroyJob) e
 		return err
 	}
 	return nil
+}
+
+func (d *Destroyer) resolveLeaseGeneration(ctx context.Context, box Sandbox, job DestroyJob) (int64, error) {
+	leaseGeneration := job.LeaseGeneration
+	if leaseGeneration < 1 {
+		leaseGeneration = box.Generation() - 1
+	}
+	if _, err := d.leases.GetNetworkLease(ctx, box.ID(), leaseGeneration); err == nil {
+		return leaseGeneration, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return 0, err
+	}
+	resolver, ok := d.leases.(ActiveNetworkLeaseResolver)
+	if !ok {
+		return 0, ErrNotFound
+	}
+	return resolver.ResolveActiveNetworkLeaseGeneration(ctx, box.ID())
 }
 func (d *Destroyer) providerObserve(ctx context.Context, op ProviderOperation) (ProviderOperation, error) {
 	// SandboxProvider's observation method is intentionally shared by provision and destroy operations.
@@ -143,6 +210,10 @@ func (d *Destroyer) FinalizeFailure(ctx context.Context, job DestroyJob, cause e
 	}
 	expected := box.Version()
 	reason := "destroy job exhausted retries"
+	var terminal *TerminalDestroyError
+	if errors.As(cause, &terminal) {
+		reason = "provider cleanup failed"
+	}
 	if cause != nil {
 		reason += ": " + cause.Error()
 	}

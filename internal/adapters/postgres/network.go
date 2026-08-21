@@ -15,6 +15,12 @@ func (s *Store) GetNetworkLease(ctx context.Context, sandboxID string, generatio
 	return scanNetworkLease(row)
 }
 
+func (s *Store) ResolveActiveNetworkLeaseGeneration(ctx context.Context, sandboxID string) (int64, error) {
+	var generation int64
+	err := s.pool.QueryRow(ctx, `SELECT min(generation) FROM network_leases WHERE sandbox_id=$1 AND state='active' HAVING count(*)=1`, sandboxID).Scan(&generation)
+	return generation, mapError(err)
+}
+
 func (s *Store) ReleaseNetworkLease(ctx context.Context, sandboxID string, generation int64, releasedAt time.Time, cooldown time.Duration) (sandbox.NetworkLease, error) {
 	if sandboxID == "" || generation < 1 || releasedAt.IsZero() || cooldown <= 0 {
 		return sandbox.NetworkLease{}, sandbox.ErrConflict

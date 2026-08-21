@@ -90,6 +90,7 @@ def fake_sysbox(polls=(), file_polls=()):
 
 def connection(url, monkeypatch, **options):
     monkeypatch.setenv("CYBERFIELD_SYSBOX_TOKEN", TOKEN)
+    timeout = options.pop("timeout", 1)
     play_context = SimpleNamespace(
         shell=None,
         executable="/bin/sh",
@@ -99,7 +100,7 @@ def connection(url, monkeypatch, **options):
         prompt=None,
         private_key_file=None,
         connection_lockfd=None,
-        timeout=options.pop("timeout", 1),
+        timeout=1,
     )
     plugin = connection_loader.get("cyberfield_sysbox", play_context, None)
     plugin.set_options(
@@ -108,6 +109,7 @@ def connection(url, monkeypatch, **options):
             "cyberfield_topology": options.pop("topology", "campus/team 1"),
             "cyberfield_node": options.pop("node", "web/api"),
             "cyberfield_poll_interval": options.pop("poll_interval", 0.001),
+            "ansible_command_timeout": timeout,
             **options,
         }
     )
@@ -126,6 +128,20 @@ def completed(exit_code=0, stdout=b"", stderr=b""):
             "encoding": "base64",
         },
     }
+
+
+def test_timing_uses_connection_option_override(monkeypatch):
+    plugin = connection(
+        "http://127.0.0.1:1",
+        monkeypatch,
+        timeout=1,
+        ansible_command_timeout=45,
+    )
+
+    timeout, poll_interval = plugin._timing()
+
+    assert timeout == 45
+    assert poll_interval == 0.001
 
 
 def test_exec_command_uses_inventory_target_env_token_and_binary_result(monkeypatch):

@@ -16,6 +16,8 @@ resource "sysbox_image" "service" {
 resource "sysbox_node" "gateway" {
   substrate = substrate.docker.local
   image = sysbox_image.service.id
+  vcpus = 1
+  memory = "256"
   link "trial" {
     network = sysbox_network.trial.id
     ip = "${CYBERFIELD_INSTANCE_IP}"
@@ -28,6 +30,8 @@ resource "sysbox_node" "gateway" {
 resource "sysbox_node" "application" {
   substrate = substrate.docker.local
   image = sysbox_image.service.id
+  vcpus = 1
+  memory = "256"
   link "trial" {
     network = sysbox_network.trial.id
     ip = "${CYBERFIELD_INSTANCE_IP_20}"
@@ -40,6 +44,8 @@ resource "sysbox_node" "application" {
 resource "sysbox_node" "database" {
   substrate = substrate.docker.local
   image = sysbox_image.service.id
+  vcpus = 1
+  memory = "256"
   link "trial" {
     network = sysbox_network.trial.id
     ip = "${CYBERFIELD_INSTANCE_IP_30}"

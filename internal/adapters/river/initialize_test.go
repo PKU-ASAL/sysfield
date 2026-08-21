@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
@@ -18,6 +19,14 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 )
+
+func TestInitializationJobsUseExecutionLaneQueues(t *testing.T) {
+	parallel := InitializeArgs{SandboxID: "box", Generation: 1, Lane: competition.PreparationLaneParallel}
+	serialized := parallel
+	serialized.Lane = competition.PreparationLaneSerialized
+	require.Equal(t, "competition-parallel", parallel.InsertOpts().Queue)
+	require.Equal(t, "competition-serialized", serialized.InsertOpts().Queue)
+}
 
 func TestInitializationArgsAreUniqueBySandboxAndGeneration(t *testing.T) {
 	initialize := InitializeArgs{SandboxID: "box-a", Generation: 2}
@@ -101,6 +110,14 @@ func TestInitializationWorkersPassOnlyIdentity(t *testing.T) {
 	}).run(context.Background(), VerifyArgs{SandboxID: "box-a", Generation: 7}))
 	require.Equal(t, initialization.InitializationJob{SandboxID: "box-a", Generation: 7}, initialized)
 	require.Equal(t, initialization.VerificationJob{SandboxID: "box-a", Generation: 7}, verified)
+}
+
+func TestInitializationWorkersOverrideRiverDefaultTimeout(t *testing.T) {
+	initialize := NewInitializeWorker(func(context.Context, initialization.InitializationJob) error { return nil })
+	verify := NewVerifyWorker(func(context.Context, initialization.VerificationJob) error { return nil })
+
+	require.Equal(t, 31*time.Minute, initialize.Timeout(nil))
+	require.Equal(t, 10*time.Minute, verify.Timeout(nil))
 }
 
 func TestInitializationWorkerFinalizesLastAttempt(t *testing.T) {

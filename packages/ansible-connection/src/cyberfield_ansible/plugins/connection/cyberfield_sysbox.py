@@ -99,7 +99,7 @@ class Connection(ConnectionBase):
         return str(url).rstrip("/"), str(topology), str(node), token
 
     def _timing(self):
-        timeout = float(self._play_context.timeout)
+        timeout = float(self.get_option("timeout"))
         poll_interval = float(self.get_option("poll_interval"))
         if not math.isfinite(timeout) or timeout <= 0 or not math.isfinite(poll_interval) or poll_interval <= 0:
             raise AnsibleConnectionFailure("timeout and poll interval must be positive finite values")

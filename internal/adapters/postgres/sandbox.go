@@ -196,7 +196,11 @@ func (s *Store) requestDestroy(ctx context.Context, id string, retry bool) (sand
 	if !retry && box.State() == sandbox.SandboxPending && !box.ProviderCleanupRequired() {
 		return s.cancelPendingSandbox(ctx, box, time.Now().UTC(), s.networkConfig.Cooldown)
 	}
+	leaseGeneration := box.Generation()
 	if retry {
+		if err := s.pool.QueryRow(ctx, `SELECT generation FROM network_leases WHERE sandbox_id=$1 AND state='active'`, box.ID()).Scan(&leaseGeneration); err != nil {
+			return box, mapError(err)
+		}
 		if _, err = box.RetryDestroy(); err != nil {
 			return box, err
 		}
@@ -212,7 +216,7 @@ func (s *Store) requestDestroy(ctx context.Context, id string, retry bool) (sand
 	if err != nil {
 		return sandbox.Sandbox{}, err
 	}
-	jobPayload, err := json.Marshal(sandbox.DestroyJob{SandboxID: box.ID(), Generation: box.Generation(), LeaseGeneration: box.Generation() - 1})
+	jobPayload, err := json.Marshal(sandbox.DestroyJob{SandboxID: box.ID(), Generation: box.Generation(), LeaseGeneration: leaseGeneration})
 	if err != nil {
 		return sandbox.Sandbox{}, err
 	}

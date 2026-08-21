@@ -41,7 +41,7 @@ func TestArchiveCompetitionRetainsObservationAndCanaryMetadataAfterRealDestroyGe
 	require.NoError(t, err)
 	require.EqualValues(t, 2, destroyGeneration)
 	require.NoError(t, store.UpdateSandbox(ctx, box, expected))
-	_, err = store.ReleaseNetworkLease(ctx, box.ID(), 1, now.Add(30*time.Minute), 10*time.Minute)
+	_, err = store.ReleaseNetworkLease(ctx, box.ID(), 1, box.CreatedAt().Add(30*time.Minute), 10*time.Minute)
 	require.NoError(t, err)
 	expected = box.Version()
 	require.NoError(t, box.MarkDestroyed(destroyGeneration))

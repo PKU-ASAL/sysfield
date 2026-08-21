@@ -176,7 +176,19 @@ func TestStartDetachesLongRunningServicesFromLauncherSession(t *testing.T) {
 func TestStartAdvertisesDockerNetworkCapabilities(t *testing.T) {
 	raw, err := os.ReadFile("start.sh")
 	require.NoError(t, err)
-	require.Contains(t, string(raw), `--capabilities docker,network,veth`)
+	require.Contains(t, string(raw), `agent_capabilities=docker,network,veth`)
+	require.Contains(t, string(raw), `--capabilities "$agent_capabilities"`)
+}
+
+func TestStartEnablesHeterogeneousProvidersOnlyWhenExplicitlyCertified(t *testing.T) {
+	raw, err := os.ReadFile("start.sh")
+	require.NoError(t, err)
+	script := string(raw)
+	require.Contains(t, script, `CYBERFIELD_SINGLE_HOST_HETEROGENEOUS`)
+	require.Contains(t, script, `docker,network,tap,veth,firecracker,kvm,libvirt,guest-exec,guest-files`)
+	require.Contains(t, script, `binary: "$firecracker_binary"`)
+	require.Contains(t, script, `kernel: "$firecracker_kernel"`)
+	require.Contains(t, script, `workdir: "$firecracker_workdir"`)
 }
 
 func TestStartRefreshesAgentIdentityBeforeRegistration(t *testing.T) {

@@ -96,6 +96,30 @@ e2e_topology=${CYBERFIELD_SINGLE_HOST_E2E_TOPOLOGY:-cyberfield-gate}
 e2e_node=${CYBERFIELD_SINGLE_HOST_E2E_NODE:-service}
 database_url=${CYBERFIELD_SINGLE_HOST_DATABASE_URL:-postgres://cyberfield:cyberfield@127.0.0.1:$postgres_port/cyberfield?sslmode=disable}
 sysbox_database_url=${CYBERFIELD_SINGLE_HOST_SYSBOX_DATABASE_URL:-postgres://cyberfield:cyberfield@127.0.0.1:$postgres_port/sysbox?sslmode=disable\&topology=\{topology\}}
+heterogeneous=${CYBERFIELD_SINGLE_HOST_HETEROGENEOUS:-0}
+firecracker_enabled=false
+libvirt_enabled=false
+firecracker_binary=${CYBERFIELD_SINGLE_HOST_FIRECRACKER_BINARY:-}
+firecracker_kernel=${CYBERFIELD_SINGLE_HOST_FIRECRACKER_KERNEL:-}
+firecracker_workdir=${CYBERFIELD_SINGLE_HOST_FIRECRACKER_WORKDIR:-$runtime_root/sysbox/firecracker}
+agent_capabilities=docker,network,veth
+case "$heterogeneous" in
+0) ;;
+1)
+	[ -n "$firecracker_binary" ] || firecracker_binary=$(command -v firecracker)
+	[ -x "$firecracker_binary" ] || { printf 'single-host: Firecracker binary is unavailable\n' >&2; exit 1; }
+	[ -r "$firecracker_kernel" ] || { printf 'single-host: Firecracker kernel is unavailable\n' >&2; exit 1; }
+	[ -r /dev/kvm ] && [ -w /dev/kvm ] || { printf 'single-host: /dev/kvm is unavailable\n' >&2; exit 1; }
+	command -v virsh >/dev/null && virsh list --all >/dev/null || { printf 'single-host: libvirt is unavailable\n' >&2; exit 1; }
+	command -v qemu-img >/dev/null || { printf 'single-host: qemu-img is unavailable\n' >&2; exit 1; }
+	mkdir -p "$firecracker_workdir"
+	chmod 700 "$firecracker_workdir"
+	firecracker_enabled=true
+	libvirt_enabled=true
+	agent_capabilities=docker,network,tap,veth,firecracker,kvm,libvirt,guest-exec,guest-files
+	;;
+*) printf 'single-host: CYBERFIELD_SINGLE_HOST_HETEROGENEOUS must be 0 or 1\n' >&2; exit 1 ;;
+esac
 
 cat >"$runtime_root/sysbox.yaml" <<EOF
 version: 1
@@ -123,9 +147,12 @@ providers:
   network:
     enabled: true
   firecracker:
-    enabled: false
+    enabled: $firecracker_enabled
+    binary: "$firecracker_binary"
+    kernel: "$firecracker_kernel"
+    workdir: "$firecracker_workdir"
   libvirt:
-    enabled: false
+    enabled: $libvirt_enabled
 EOF
 chmod 600 "$runtime_root/sysbox.yaml"
 
@@ -140,7 +167,7 @@ done
 
 identity=$runtime_root/sysbox/agent-identity.json
 rm -f -- "$identity"
-"$sysbox_binary" agent register --api "$sysbox_url" --token "$sysbox_token" --id "$agent_id" --name "CyberField single host" --capabilities docker,network,veth --identity "$identity" >/dev/null
+"$sysbox_binary" agent register --api "$sysbox_url" --token "$sysbox_token" --id "$agent_id" --name "CyberField single host" --capabilities "$agent_capabilities" --identity "$identity" >/dev/null
 SYSBOX_API_TOKEN=$sysbox_token SYSBOX_STATE_BACKEND=$sysbox_database_url nohup setsid "$sysbox_binary" agent start --identity "$identity" --config "$runtime_root/sysbox.yaml" </dev/null >"$runtime_root/logs/sysbox-agent.log" 2>&1 &
 agent_pid=$!
 "$check" record sysbox-agent "$agent_pid" "$sysbox_binary agent start"

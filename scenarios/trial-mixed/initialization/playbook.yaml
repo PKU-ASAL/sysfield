@@ -1,5 +1,6 @@
 - hosts: all
   gather_facts: false
+  serial: 1
   vars:
     service_ports:
       edge: 8100
@@ -21,21 +22,21 @@
       changed_when: false
     - name: Create CyberField service directory
       ansible.builtin.file:
-        path: /opt/cyberfield/www
+        path: /tmp/cyberfield/www
         state: directory
         mode: "0755"
     - name: Publish role health document
       ansible.builtin.copy:
         content: "{{ inventory_hostname }} ready\n"
-        dest: /opt/cyberfield/www/health
+        dest: /tmp/cyberfield/www/health
         mode: "0444"
     - name: Start inspectable HTTP service
       ansible.builtin.shell: |
-        if [ -f /opt/cyberfield/http.pid ]; then
-          kill "$(cat /opt/cyberfield/http.pid)" 2>/dev/null || true
+        if [ -f /tmp/cyberfield/http.pid ]; then
+          kill "$(cat /tmp/cyberfield/http.pid)" 2>/dev/null || true
         fi
-        nohup python3 -m http.server {{ service_ports[inventory_hostname] }} --bind 0.0.0.0 --directory /opt/cyberfield/www >/opt/cyberfield/http.log 2>&1 </dev/null &
-        echo $! >/opt/cyberfield/http.pid
+        nohup python3 -m http.server {{ service_ports[inventory_hostname] }} --bind 0.0.0.0 --directory /tmp/cyberfield/www >/tmp/cyberfield/http.log 2>&1 </dev/null &
+        echo $! >/tmp/cyberfield/http.pid
       changed_when: true
 
 - hosts: api
@@ -44,6 +45,6 @@
     - name: Install canary
       ansible.builtin.copy:
         content: "{{ cyberfield_values.canary }}"
-        dest: /opt/cyberfield/canary
+        dest: /tmp/cyberfield/canary
         mode: "0400"
       no_log: true

@@ -122,6 +122,27 @@ func TestCompetitionPilotPreflightIsBoundToFrozenVersion(t *testing.T) {
 	require.True(t, stored.Passed())
 }
 
+func TestCompetitionPilotPreflightCanRefreshBeforePreparation(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 3, 50, 0, 0, time.UTC)
+	c, _, _ := seedCompetitionMatrix(t, store, "pilot-preflight-refresh", now)
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+
+	report := passingPreflight("preflight-refresh", c.Version, now.Add(2*time.Minute))
+	report.Checks[0].State = competition.PreflightFailed
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	report.Checks[0].State = competition.PreflightPassed
+	report.CreatedAt = now.Add(3 * time.Minute)
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+
+	stored, err := store.GetPreflight(ctx, c.ID, report.ID, c.Version)
+	require.NoError(t, err)
+	require.True(t, stored.Passed())
+	require.True(t, report.CreatedAt.Equal(stored.CreatedAt))
+}
+
 func TestCommitPreparationReadyIsAtomicAndIdempotent(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
@@ -167,6 +188,16 @@ func TestCommitPreparationReadyIsAtomicAndIdempotent(t *testing.T) {
 	last.UpdatedAt = now.Add(7 * time.Minute)
 	require.NoError(t, store.UpdatePreparationItem(ctx, last, 2))
 	require.NoError(t, store.CommitPreparationReady(ctx, readyPreparation, readyCompetition, c.Version))
+	require.Equal(t, 4, countCompetitionAssignments(t, store, c.ID))
+
+	// The final preparation worker may commit Ready immediately before an
+	// administrator request reaches the API. The same desired transition must
+	// return the committed Competition instead of surfacing a version conflict.
+	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(8 * time.Minute) }}
+	replayed, err := service.MarkPreparationReady(ctx, c.ID, p.ID, c.Version)
+	require.NoError(t, err)
+	require.Equal(t, competition.CompetitionReady, replayed.State)
+	require.Equal(t, c.Version+1, replayed.Version)
 	require.Equal(t, 4, countCompetitionAssignments(t, store, c.ID))
 
 	// River may redeliver a job after the transaction committed but before its
@@ -220,7 +251,7 @@ func TestBeginPreparationRequiresPersistedPreflightAndPilotMatrix(t *testing.T) 
 	}
 	var itemIntents, provisionIntents, attempts, cleanupTargets int
 	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM job_intents WHERE job_type='prepare_competition_item' AND payload->>'preparation_id'=$1`, p.ID).Scan(&itemIntents))
-	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM job_intents WHERE job_type='provision_sandbox' AND payload->>'SandboxID'=ANY($1::text[])`, sandboxIDs).Scan(&provisionIntents))
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM job_intents WHERE job_type='provision_sandbox' AND payload->>'sandbox_id'=ANY($1::text[])`, sandboxIDs).Scan(&provisionIntents))
 	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM preparation_attempts pa JOIN preparation_items pi ON pi.id=pa.preparation_item_id WHERE pi.preparation_id=$1`, p.ID).Scan(&attempts))
 	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM preparation_cleanup_targets WHERE preparation_id=$1`, p.ID).Scan(&cleanupTargets))
 	require.Equal(t, 4, itemIntents)
@@ -616,6 +647,7 @@ func seedCompetitionMatrix(t *testing.T, store *Store, prefix string, now time.T
 		require.NoError(t, store.SaveRevision(ctx, revision))
 		challenges[index] = competition.Challenge{ID: fmt.Sprintf("%s-challenge-%d", prefix, index+1), Name: fmt.Sprintf("Challenge %d", index+1), RevisionID: revision.ID}
 		require.NoError(t, store.CreateChallenge(ctx, challenges[index]))
+		challenges[index].PreparationLane = competition.PreparationLaneParallel
 		require.NoError(t, store.AddChallengeToCompetition(ctx, c.ID, challenges[index].ID))
 	}
 	for _, team := range teams {

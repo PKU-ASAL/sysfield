@@ -10,19 +10,27 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/access"
+	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/riverqueue/river"
 )
 
 type ProvisionArgs struct {
-	SandboxID  string `json:"sandbox_id" river:"unique"`
-	Generation int64  `json:"generation" river:"unique"`
+	SandboxID  string                      `json:"sandbox_id" river:"unique"`
+	Generation int64                       `json:"generation" river:"unique"`
+	Lane       competition.PreparationLane `json:"lane" river:"unique"`
 }
 
 func (ProvisionArgs) Kind() string { return "provision_sandbox" }
-func (ProvisionArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{MaxAttempts: 25, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+func (a ProvisionArgs) InsertOpts() river.InsertOpts {
+	opts := river.InsertOpts{MaxAttempts: 25, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+	if a.Lane.Normalize() == competition.PreparationLaneSerialized {
+		opts.Queue = "competition-serialized"
+	} else if a.Lane.Normalize() == competition.PreparationLaneParallel {
+		opts.Queue = "competition-parallel"
+	}
+	return opts
 }
 
 type JobInserter interface {
@@ -38,7 +46,7 @@ type AccessJobInserter interface {
 	InsertAccessRevoke(context.Context, AccessRevokeArgs) error
 }
 type CompetitionJobInserter interface {
-	EnqueuePreparationItem(context.Context, string, string, string, int) error
+	EnqueuePreparationItem(context.Context, string, string, string, int, competition.PreparationLane) error
 	EnqueuePreparationReplacement(context.Context, string, string, string, int) error
 	EnqueuePreparationAbort(context.Context, string, string, string, int64) error
 }
@@ -99,18 +107,22 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 				}
 				continue
 			}
-			if err := d.inserter.InsertProvision(ctx, ProvisionArgs{SandboxID: job.SandboxID, Generation: job.Generation}); err != nil {
+			if err := d.inserter.InsertProvision(ctx, ProvisionArgs{SandboxID: job.SandboxID, Generation: job.Generation, Lane: competition.PreparationLane(job.ExecutionLane)}); err != nil {
 				return dispatched, err
 			}
 		case (InitializeArgs{}).Kind():
-			var job initialization.InitializationJob
+			var job struct {
+				SandboxID  string                      `json:"sandbox_id"`
+				Generation int64                       `json:"generation"`
+				Lane       competition.PreparationLane `json:"lane"`
+			}
 			if err := decodeJobPayload(intent.Payload, &job); err != nil || job.SandboxID == "" || job.Generation < 1 {
 				if err := d.failIntent(ctx, intent, "invalid initialize job payload", err); err != nil {
 					return dispatched, err
 				}
 				continue
 			}
-			if err := d.inserter.InsertInitialize(ctx, InitializeArgs{SandboxID: job.SandboxID, Generation: job.Generation}); err != nil {
+			if err := d.inserter.InsertInitialize(ctx, InitializeArgs{SandboxID: job.SandboxID, Generation: job.Generation, Lane: job.Lane}); err != nil {
 				return dispatched, err
 			}
 		case (VerifyArgs{}).Kind():
@@ -181,7 +193,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (int, error) {
 				}
 				continue
 			}
-			if err := inserter.EnqueuePreparationItem(ctx, job.CompetitionID, job.PreparationID, job.ItemID, job.Attempt); err != nil {
+			if err := inserter.EnqueuePreparationItem(ctx, job.CompetitionID, job.PreparationID, job.ItemID, job.Attempt, job.Lane); err != nil {
 				return dispatched, err
 			}
 		case (ReplaceCompetitionArgs{}).Kind():
@@ -274,7 +286,7 @@ func (w *ProvisionWorker) Work(ctx context.Context, job *river.Job[ProvisionArgs
 		if recovered := recover(); recovered != nil {
 			err = errors.New("provision worker panic")
 			if w.finalize != nil && job.JobRow != nil && job.Attempt >= job.MaxAttempts {
-				if finalizeErr := w.finalize(ctx, sandbox.ProvisionJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation}, err); finalizeErr != nil {
+				if finalizeErr := w.finalize(ctx, sandbox.ProvisionJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation, ExecutionLane: string(job.Args.Lane)}, err); finalizeErr != nil {
 					err = river.JobSnooze(time.Second)
 					return
 				}
@@ -284,7 +296,7 @@ func (w *ProvisionWorker) Work(ctx context.Context, job *river.Job[ProvisionArgs
 	}()
 	err = w.run(ctx, job.Args)
 	if err != nil && w.finalize != nil && job.JobRow != nil && job.Attempt >= job.MaxAttempts {
-		if finalizeErr := w.finalize(ctx, sandbox.ProvisionJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation}, err); finalizeErr != nil {
+		if finalizeErr := w.finalize(ctx, sandbox.ProvisionJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation, ExecutionLane: string(job.Args.Lane)}, err); finalizeErr != nil {
 			return river.JobSnooze(time.Second)
 		}
 		return nil
@@ -292,7 +304,7 @@ func (w *ProvisionWorker) Work(ctx context.Context, job *river.Job[ProvisionArgs
 	return err
 }
 func (w *ProvisionWorker) run(ctx context.Context, args ProvisionArgs) error {
-	err := w.handle(ctx, sandbox.ProvisionJob{SandboxID: args.SandboxID, Generation: args.Generation})
+	err := w.handle(ctx, sandbox.ProvisionJob{SandboxID: args.SandboxID, Generation: args.Generation, ExecutionLane: string(args.Lane)})
 	if err == nil || errors.Is(err, sandbox.ErrDiscard) {
 		return nil
 	}

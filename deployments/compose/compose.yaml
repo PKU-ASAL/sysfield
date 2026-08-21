@@ -14,9 +14,22 @@ x-control-plane-environment: &control-plane-environment
 x-deployment-labels: &deployment-labels
   io.cyberfield.deployment: ${CYBERFIELD_DEPLOYMENT_ID:?set CYBERFIELD_DEPLOYMENT_ID}
 
+x-sysbox-environment: &sysbox-environment
+  SYSBOX_API_TOKEN: ${CYBERFIELD_SYSBOX_TOKEN:?set CYBERFIELD_SYSBOX_TOKEN}
+  SYSBOX_STATE_BACKEND: postgres://cyberfield:${CYBERFIELD_POSTGRES_PASSWORD:?set CYBERFIELD_POSTGRES_PASSWORD}@127.0.0.1:${CYBERFIELD_POSTGRES_HOST_PORT:-5432}/sysbox?sslmode=disable&topology={topology}
+  SYSBOX_PROVIDER_FIRECRACKER_BIN: /opt/sysbox/bin/firecracker
+  SYSBOX_PROVIDER_FIRECRACKER_KERNEL: ${CYBERFIELD_SYSBOX_FIRECRACKER_KERNEL_FILE:?set CYBERFIELD_SYSBOX_FIRECRACKER_KERNEL_FILE}
+  SYSBOX_PROVIDER_FIRECRACKER_WORKDIR: ${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}/firecracker
+  SYSBOX_PROVIDER_LIBVIRT_WORKDIR: ${CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY:?set CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY}
+  SYSBOX_CACHE: ${CYBERFIELD_SYSBOX_CACHE_DIRECTORY:?set CYBERFIELD_SYSBOX_CACHE_DIRECTORY}
+  SYSBOX_ROOTFS: ${CYBERFIELD_SYSBOX_FIRECRACKER_ROOTFS_FILE:?set CYBERFIELD_SYSBOX_FIRECRACKER_ROOTFS_FILE}
+  SYSBOX_QCOW2: ${CYBERFIELD_SYSBOX_LIBVIRT_IMAGE_FILE:?set CYBERFIELD_SYSBOX_LIBVIRT_IMAGE_FILE}
+  SYSBOX_API_EVALUATION_CPU_OVERCOMMIT_RATIO: ${CYBERFIELD_SYSBOX_CPU_OVERCOMMIT_RATIO:-4}
+
 services:
   postgres:
     image: postgres:16
+    restart: unless-stopped
     labels:
       <<: *deployment-labels
       io.cyberfield.single-host.owner: ${CYBERFIELD_SINGLE_HOST_OWNER:-manual}
@@ -33,6 +46,105 @@ services:
       retries: 15
     volumes:
       - cyberfield-postgres:/var/lib/postgresql/data
+
+  sysbox-db-init:
+    profiles: ["control-plane"]
+    image: postgres:16
+    labels: *deployment-labels
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      PGPASSWORD: ${CYBERFIELD_POSTGRES_PASSWORD:?set CYBERFIELD_POSTGRES_PASSWORD}
+    entrypoint: ["sh", "-ec"]
+    command:
+      - >-
+        psql -h 127.0.0.1 -p ${CYBERFIELD_POSTGRES_HOST_PORT:-5432} -U cyberfield -d postgres -Atqc
+        "SELECT 1 FROM pg_database WHERE datname='sysbox'" | grep -q 1 ||
+        psql -h 127.0.0.1 -p ${CYBERFIELD_POSTGRES_HOST_PORT:-5432} -U cyberfield -d postgres -v ON_ERROR_STOP=1 -c
+        "CREATE DATABASE sysbox"
+    network_mode: host
+    restart: "no"
+
+  sysbox-api:
+    profiles: ["control-plane"]
+    build:
+      context: ${CYBERFIELD_SYSBOX_SOURCE_DIRECTORY:-../../../sysbox}
+      dockerfile: Dockerfile
+    image: ${CYBERFIELD_SYSBOX_IMAGE:-cyberfield-sysbox:local}
+    labels: *deployment-labels
+    network_mode: host
+    entrypoint: ["sysbox"]
+    command: ["serve", "--config", "${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}/sysbox.yaml"]
+    restart: unless-stopped
+    init: true
+    depends_on:
+      sysbox-db-init: {condition: service_completed_successfully}
+    environment: *sysbox-environment
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 2 -H 'Authorization: Bearer '$$SYSBOX_API_TOKEN http://172.17.0.1:${CYBERFIELD_SYSBOX_API_PORT:-9877}/v1/health | grep -Eq '\"status\":\"(ok|healthy)\"'"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    volumes:
+      - ${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}:${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}
+      - ${CYBERFIELD_SYSBOX_CACHE_DIRECTORY:?set CYBERFIELD_SYSBOX_CACHE_DIRECTORY}:${CYBERFIELD_SYSBOX_CACHE_DIRECTORY:?set CYBERFIELD_SYSBOX_CACHE_DIRECTORY}:ro
+
+  sysbox-register:
+    profiles: ["control-plane"]
+    image: ${CYBERFIELD_SYSBOX_IMAGE:-cyberfield-sysbox:local}
+    labels: *deployment-labels
+    network_mode: host
+    entrypoint: ["sh", "/opt/cyberfield/sysbox-register.sh"]
+    restart: "no"
+    depends_on:
+      sysbox-api: {condition: service_healthy}
+    environment:
+      <<: *sysbox-environment
+      CYBERFIELD_SYSBOX_URL: http://172.17.0.1:${CYBERFIELD_SYSBOX_API_PORT:-9877}
+      CYBERFIELD_SYSBOX_AGENT_ID: ${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
+      CYBERFIELD_SYSBOX_AGENT_NAME: ${CYBERFIELD_SYSBOX_AGENT_NAME:-CyberField production host}
+      CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES: ${CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES:-docker,network,tap,veth,firecracker,kvm,libvirt,guest-exec,guest-files}
+      CYBERFIELD_SYSBOX_IDENTITY_FILE: ${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}/agent-identity.json
+    volumes:
+      - ${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}:${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}
+      - ../../scripts/compose/sysbox-register.sh:/opt/cyberfield/sysbox-register.sh:ro
+
+  sysbox-agent:
+    profiles: ["control-plane"]
+    image: ${CYBERFIELD_SYSBOX_IMAGE:-cyberfield-sysbox:local}
+    labels: *deployment-labels
+    network_mode: host
+    pid: host
+    entrypoint: ["sysbox"]
+    command: ["agent", "start", "--identity", "${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}/agent-identity.json", "--config", "${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}/sysbox.yaml"]
+    restart: unless-stopped
+    init: true
+    depends_on:
+      sysbox-register: {condition: service_completed_successfully}
+    environment:
+      <<: *sysbox-environment
+      CYBERFIELD_SYSBOX_AGENT_ID: ${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
+    cap_drop: ["ALL"]
+    cap_add: ["NET_ADMIN", "NET_RAW", "SYS_ADMIN", "SYS_PTRACE", "DAC_OVERRIDE"]
+    security_opt: ["apparmor=unconfined"]
+    devices:
+      - /dev/kvm:/dev/kvm
+      - /dev/net/tun:/dev/net/tun
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 2 -H 'Authorization: Bearer '$$SYSBOX_API_TOKEN http://172.17.0.1:${CYBERFIELD_SYSBOX_API_PORT:-9877}/v1/agents/$$CYBERFIELD_SYSBOX_AGENT_ID | grep -q '\"status\":\"online\"' && curl -fsS --max-time 2 -H 'Authorization: Bearer '$$SYSBOX_API_TOKEN http://172.17.0.1:${CYBERFIELD_SYSBOX_API_PORT:-9877}/v1/agents/$$CYBERFIELD_SYSBOX_AGENT_ID/inventory | grep -q '\"status\":\"fresh\"'"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    volumes:
+      - ${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}:${CYBERFIELD_SYSBOX_STATE_DIRECTORY:?set CYBERFIELD_SYSBOX_STATE_DIRECTORY}
+      - ${CYBERFIELD_SYSBOX_CACHE_DIRECTORY:?set CYBERFIELD_SYSBOX_CACHE_DIRECTORY}:${CYBERFIELD_SYSBOX_CACHE_DIRECTORY:?set CYBERFIELD_SYSBOX_CACHE_DIRECTORY}:ro
+      - ${CYBERFIELD_SYSBOX_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - ${CYBERFIELD_SYSBOX_LIBVIRT_SOCKET:-/var/run/libvirt/libvirt-sock}:/var/run/libvirt/libvirt-sock
+      - ${CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY:?set CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY}:${CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY:?set CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY}
+      - ${CYBERFIELD_SYSBOX_FIRECRACKER_BINARY_FILE:?set CYBERFIELD_SYSBOX_FIRECRACKER_BINARY_FILE}:/opt/sysbox/bin/firecracker:ro
+      - /run/netns:/run/netns:rshared
 
   ingress-agent:
     profiles: ["ingress", "control-plane"]
@@ -122,6 +234,7 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       ingress-agent: {condition: service_healthy}
+      sysbox-agent: {condition: service_healthy}
     healthcheck:
       test: ["CMD-SHELL", "/usr/local/bin/cyberfield-sysbox-healthcheck && /usr/local/bin/cyberfield-worker-healthcheck"]
       interval: 5s
@@ -130,10 +243,10 @@ services:
       start_period: 10s
     environment:
       <<: *control-plane-environment
-      CYBERFIELD_SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:9876}
+      CYBERFIELD_SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:9877}
       CYBERFIELD_SYSBOX_AGENT_ID: ${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
       CYBERFIELD_SYSBOX_TOKEN: ${CYBERFIELD_SYSBOX_TOKEN:?set CYBERFIELD_SYSBOX_TOKEN}
-      CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES: ${CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES:-docker,network,veth}
+      CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES: ${CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES:-docker,network,tap,veth,firecracker,kvm,libvirt,guest-exec,guest-files}
       CYBERFIELD_SECRET_DIRECTORY: /var/lib/cyberfield/secrets
       CYBERFIELD_SECRET_MASTER_KEY: ${CYBERFIELD_SECRET_MASTER_KEY:?set CYBERFIELD_SECRET_MASTER_KEY}
       CYBERFIELD_ANSIBLE_PLAYBOOK: ansible-playbook

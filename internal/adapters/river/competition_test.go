@@ -29,6 +29,21 @@ func TestCompetitionPreparationJobsUseStableIdentityAndUniqueArgs(t *testing.T) 
 	require.True(t, replace.InsertOpts().UniqueOpts.ByArgs)
 }
 
+func TestCompetitionPreparationJobsUseDurableExecutionLaneQueues(t *testing.T) {
+	parallel := PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i", Attempt: 1, Lane: competition.PreparationLaneParallel}
+	serialized := parallel
+	serialized.Lane = competition.PreparationLaneSerialized
+	require.Equal(t, "competition-parallel", parallel.InsertOpts().Queue)
+	require.Equal(t, "competition-serialized", serialized.InsertOpts().Queue)
+}
+
+func TestCompetitionPreparationWorkersAllowFullScenarioVerificationBudget(t *testing.T) {
+	preparation := NewPreparationWorkflowWorker(nil)
+	replacement := NewPreparationReplacementWorker(nil)
+	require.Equal(t, 20*time.Minute, preparation.Timeout(nil))
+	require.Equal(t, 20*time.Minute, replacement.Timeout(nil))
+}
+
 func TestCompetitionAbortJobUsesStableOperationIdentity(t *testing.T) {
 	args := AbortCompetitionArgs{CompetitionID: "competition-a", PreparationID: "preparation-a", OperationID: "abort:preparation-a", OperationVersion: 2}
 	require.Equal(t, "abort_competition_preparation", args.Kind())

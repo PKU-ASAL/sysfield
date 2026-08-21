@@ -5,19 +5,27 @@ import (
 	"errors"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 )
 
 type InitializeArgs struct {
-	SandboxID  string `json:"sandbox_id" river:"unique"`
-	Generation int64  `json:"generation" river:"unique"`
+	SandboxID  string                      `json:"sandbox_id" river:"unique"`
+	Generation int64                       `json:"generation" river:"unique"`
+	Lane       competition.PreparationLane `json:"lane" river:"unique"`
 }
 
 func (InitializeArgs) Kind() string { return "initialize_sandbox" }
-func (InitializeArgs) InsertOpts() river.InsertOpts {
-	return initializationInsertOpts()
+func (a InitializeArgs) InsertOpts() river.InsertOpts {
+	opts := initializationInsertOpts()
+	if a.Lane.Normalize() == competition.PreparationLaneSerialized {
+		opts.Queue = "competition-serialized"
+	} else if a.Lane.Normalize() == competition.PreparationLaneParallel {
+		opts.Queue = "competition-parallel"
+	}
+	return opts
 }
 
 type VerifyArgs struct {
@@ -48,6 +56,8 @@ type InitializeWorker struct {
 	handle   func(context.Context, initialization.InitializationJob) error
 	finalize func(context.Context, initialization.InitializationJob, error) error
 }
+
+func (*InitializeWorker) Timeout(*river.Job[InitializeArgs]) time.Duration { return 31 * time.Minute }
 
 func (w *InitializeWorker) WithFinalizer(finalize func(context.Context, initialization.InitializationJob, error) error) *InitializeWorker {
 	w.finalize = finalize
@@ -88,6 +98,8 @@ type VerifyWorker struct {
 	handle   func(context.Context, initialization.VerificationJob) error
 	finalize func(context.Context, initialization.VerificationJob, error) error
 }
+
+func (*VerifyWorker) Timeout(*river.Job[VerifyArgs]) time.Duration { return 10 * time.Minute }
 
 func (w *VerifyWorker) WithFinalizer(finalize func(context.Context, initialization.VerificationJob, error) error) *VerifyWorker {
 	w.finalize = finalize

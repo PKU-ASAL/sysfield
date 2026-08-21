@@ -1,7 +1,7 @@
 version: 1
 adapter: ansible
 playbook: initialization/playbook.yaml
-timeout_seconds: 300
+timeout_seconds: 900
 values:
   - key: canary
     purpose: canary
@@ -14,4 +14,4 @@ verifications:
   - key: canary
     type: command_digest
     node: application
-    argv: [sha256sum, /opt/cyberfield/canary]
+    argv: [sha256sum, /tmp/cyberfield/canary]

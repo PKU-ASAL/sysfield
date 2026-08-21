@@ -220,6 +220,15 @@ type workflowMemoryStore struct {
 	memoryStore
 	events  []EventType
 	intents []JobIntent
+	updates []ProviderOperation
+}
+
+func (m *workflowMemoryStore) UpdateSandbox(ctx context.Context, box Sandbox, expected int64) error {
+	if err := m.memoryStore.UpdateSandbox(ctx, box, expected); err != nil {
+		return err
+	}
+	m.updates = append(m.updates, box.ProviderOperation())
+	return nil
 }
 
 func (m *workflowMemoryStore) UpdateSandboxWithEvent(ctx context.Context, box Sandbox, expected int64, event EventType, payload []byte) error {

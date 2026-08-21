@@ -3,6 +3,7 @@ package river
 import (
 	"context"
 
+	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 )
@@ -47,8 +48,8 @@ func (i *RiverInserter) InsertAccessRevoke(ctx context.Context, args AccessRevok
 	return err
 }
 
-func (i *RiverInserter) EnqueuePreparationItem(ctx context.Context, competitionID, preparationID, itemID string, attempt int) error {
-	_, err := i.client.Insert(ctx, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID, Attempt: attempt}, nil)
+func (i *RiverInserter) EnqueuePreparationItem(ctx context.Context, competitionID, preparationID, itemID string, attempt int, lane competition.PreparationLane) error {
+	_, err := i.client.Insert(ctx, PrepareCompetitionArgs{CompetitionID: competitionID, PreparationID: preparationID, ItemID: itemID, Attempt: attempt, Lane: lane}, nil)
 	return err
 }
 

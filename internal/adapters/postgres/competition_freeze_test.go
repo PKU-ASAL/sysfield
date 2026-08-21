@@ -106,6 +106,7 @@ func TestCompetitionMembershipKeepsRevisionSnapshotWhenChallengeChanges(t *testi
 	require.NoError(t, store.SaveRevision(ctx, second))
 	challenge := competition.Challenge{ID: "snapshot-challenge", Name: "Snapshot", RevisionID: first.ID}
 	require.NoError(t, store.CreateChallenge(ctx, challenge))
+	challenge.PreparationLane = competition.PreparationLaneParallel
 	require.NoError(t, store.AddChallengeToCompetition(ctx, c.ID, challenge.ID))
 
 	_, err = store.Pool().Exec(ctx, `UPDATE challenges SET revision_id=$1 WHERE id=$2`, second.ID, challenge.ID)

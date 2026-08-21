@@ -28,21 +28,21 @@
 - Consumes: `sandbox.DestroyRequest.Generation`, `providerHandle.Topology`.
 - Produces: deterministic `destroyOperationKey(topology string, generation int64) string` and `providerHandle.OperationKey`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Add tests proving equal topology/generation inputs are stable, different generations differ, long topology names use a bounded deterministic hash, and `PrepareDestroy` persists the key in both `ExternalID` and its handle.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `go test ./internal/adapters/sysbox -run 'TestPrepareDestroy|TestDestroyOperationKey' -count=1`
 
 Expected: FAIL because destroy identity is currently topology-only and the handle has no operation key.
 
-- [ ] **Step 3: Implement the identity helper and handle field**
+- [x] **Step 3: Implement the identity helper and handle field**
 
 Use readable `destroy:<topology>:g<generation>` keys up to 128 characters. For longer values, return `destroy:<sha256(topology NUL generation)>`. Persist the result before any Sysbox mutation.
 
-- [ ] **Step 4: Verify GREEN**
+- [x] **Step 4: Verify GREEN**
 
 Run: `go test ./internal/adapters/sysbox -run 'TestPrepareDestroy|TestDestroyOperationKey' -count=1`
 
@@ -59,21 +59,21 @@ Expected: PASS.
 - Consumes: persisted `providerHandle.OperationKey` and Sysbox `runResponse.OperationKey`.
 - Produces: exact `Idempotency-Key` request behavior and generation-scoped ambiguous reconciliation.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Add tests proving a prepared operation sends its persisted key, ambiguous reconciliation ignores a failed destroy run from an older generation, selects the matching run, and rejects disagreement between `ExternalID` and handle identity.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run: `go test ./internal/adapters/sysbox -run 'TestDestroy.*Generation|TestAmbiguousDestroy.*OperationKey|TestObserveDestroyRejects' -count=1`
 
 Expected: FAIL because current requests and lookup matching use topology-only identity.
 
-- [ ] **Step 3: Implement exact matching and legacy fallback**
+- [x] **Step 3: Implement exact matching and legacy fallback**
 
 Retain the operation key through prepared, ambiguous, running, and metadata phases. Match `run.operation_key` when the handle contains a key. Use topology/operation/agent matching only when both the legacy handle and legacy `ExternalID` lack a generation-specific key.
 
-- [ ] **Step 4: Verify GREEN and adapter regression**
+- [x] **Step 4: Verify GREEN and adapter regression**
 
 Run: `go test ./internal/adapters/sysbox -count=1`
 
@@ -88,23 +88,23 @@ Expected: PASS.
 - Consumes: public competition abort status and retry APIs.
 - Produces: cleaned current Competition and zero residual host resources.
 
-- [ ] **Step 1: Run focused domain regressions**
+- [x] **Step 1: Run focused domain regressions**
 
 Run: `go test ./internal/sandbox ./internal/adapters/sysbox ./internal/adapters/postgres ./internal/adapters/river -count=1`
 
 Expected: PASS.
 
-- [ ] **Step 2: Rebuild controlled deployment**
+- [x] **Step 2: Rebuild controlled deployment**
 
 Run: `make compose-up`
 
 Expected: all declared services healthy.
 
-- [ ] **Step 3: Recover through public API**
+- [x] **Step 3: Recover through public API**
 
 Wait for the current abort operation to become retryable, read all expected versions from the API, invoke the abort retry endpoint, and wait for all four cleanup targets to become `cleaned`.
 
-- [ ] **Step 4: Verify zero residue**
+- [x] **Step 4: Verify zero residue**
 
 Confirm no active Competition Sandbox, `cfp-*` Docker container, Firecracker process/work directory, WireGuard lease/peer, or stale Sysbox topology remains.
 
@@ -117,19 +117,19 @@ Confirm no active Competition Sandbox, `cfp-*` Docker container, Firecracker pro
 - Consumes: production Compose deployment and heterogeneous Sysbox providers.
 - Produces: one accepted four-Sandbox pilot run and repository quality results.
 
-- [ ] **Step 1: Run the four-Sandbox Competition E2E**
+- [x] **Step 1: Run the four-Sandbox Competition E2E**
 
 Run the configured `TestCompetitionPilot` with a 65-minute timeout.
 
 Expected: two teams receive four exclusive Sandboxes; profile rotation, canary, replacement, end, archive, destroy, and zero-residue checks pass.
 
-- [ ] **Step 2: Run quality gates**
+- [x] **Step 2: Run quality gates**
 
 Run CyberField and Sysbox ordinary tests, full race tests, and vet.
 
 Expected: PASS with no race report or vet diagnostic.
 
-- [ ] **Step 3: Run the unified pilot gate**
+- [x] **Step 3: Run the unified pilot gate**
 
 Run: `make pilot-gate`
 

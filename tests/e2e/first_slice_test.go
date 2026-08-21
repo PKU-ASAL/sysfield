@@ -235,7 +235,7 @@ func startWorkers(t *testing.T, ctx context.Context, dsn string, store *postgres
 	verifier := initialization.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
 	river.AddWorker(workers, riveradapter.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
 	river.AddWorker(workers, riveradapter.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
-	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}}, Workers: workers})
+	client, err := river.NewClient(driver, &river.Config{Queues: e2eQueues(2), Workers: workers})
 	require.NoError(t, err)
 	dispatched, err := riveradapter.NewDispatcher(store, riveradapter.NewRiverInserter(client), time.Minute).Dispatch(ctx, 10)
 	require.NoError(t, err)
@@ -264,7 +264,7 @@ func startWorkersWithoutDispatch(t *testing.T, ctx context.Context, dsn string, 
 	verifier := initialization.NewInitializationVerifier(store, store, nil, nil, "http://unused", 3)
 	river.AddWorker(workers, riveradapter.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
 	river.AddWorker(workers, riveradapter.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
-	client, err := river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 2}}, Workers: workers})
+	client, err := river.NewClient(driver, &river.Config{Queues: e2eQueues(2), Workers: workers})
 	require.NoError(t, err)
 	require.NoError(t, client.Start(ctx))
 	runtime := newWorkerRuntime(ctx, store, riveradapter.NewRiverInserter(client), client)
@@ -276,6 +276,14 @@ func startWorkersWithoutDispatch(t *testing.T, ctx context.Context, dsn string, 
 		}
 	})
 	return runtime
+}
+
+func e2eQueues(maxWorkers int) map[string]river.QueueConfig {
+	return map[string]river.QueueConfig{
+		river.QueueDefault:       {MaxWorkers: maxWorkers},
+		"competition-parallel":   {MaxWorkers: maxWorkers},
+		"competition-serialized": {MaxWorkers: 1},
+	}
 }
 
 type workerRuntime struct {
@@ -363,6 +371,15 @@ func (f *fakeSysbox) serve(w http.ResponseWriter, r *http.Request) {
 		f.hcl[req.Name] = req.HCL
 		f.topologyCreates[req.Name]++
 		_ = json.NewEncoder(w).Encode(map[string]string{"name": req.Name})
+	case r.Method == http.MethodGet && len(parts) == 4 && parts[3] == "hcl":
+		name := parts[2]
+		hcl, ok := f.hcl[name]
+		if !ok {
+			http.Error(w, "topology not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(hcl))
 	case r.Method == http.MethodPost && len(parts) == 4 && parts[3] == "plans":
 		name := parts[2]
 		plan := "plan-" + name

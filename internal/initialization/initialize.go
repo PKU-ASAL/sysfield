@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -136,7 +137,15 @@ func (h *Initializer) runBundle(ctx context.Context, box sandbox.Sandbox, revisi
 	}
 	result, runErr := h.ansible.Run(ctx, AnsibleRunRequest{BundleDir: root, Playbook: manifest.Playbook, SysboxURL: h.sysboxURL, Topology: topology, Nodes: nodes, Values: values, Timeout: time.Duration(manifest.TimeoutSeconds) * time.Second})
 	if runErr != nil || result.ExitCode != 0 {
-		return h.retryOrQuarantine(ctx, box, initialization, "ansible_failed")
+		cause := errors.New("ansible_failed")
+		if result.Diagnostics != "" {
+			cause = fmt.Errorf("ansible_failed: %s", result.Diagnostics)
+		}
+		slog.WarnContext(ctx, "sandbox initialization Ansible run failed", "sandbox_id", box.ID(), "attempt", initialization.Attempt, "diagnostics", cause.Error())
+		if initialization.Attempt < h.maxAttempts {
+			return &RetryAfterError{After: time.Second, Cause: cause}
+		}
+		return h.quarantine(ctx, box, initialization, "ansible_failed")
 	}
 	return h.handoffVerification(ctx, box, initialization)
 }

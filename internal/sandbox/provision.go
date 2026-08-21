@@ -162,9 +162,10 @@ func (p *Provisioner) handle(ctx context.Context, job ProvisionJob) error {
 	}
 	payload, _ := json.Marshal(map[string]any{"generation": box.Generation(), "health": health.Status})
 	jobPayload, _ := json.Marshal(struct {
-		SandboxID  string `json:"sandbox_id"`
-		Generation int64  `json:"generation"`
-	}{SandboxID: box.ID(), Generation: box.Generation()})
+		SandboxID     string `json:"sandbox_id"`
+		Generation    int64  `json:"generation"`
+		ExecutionLane string `json:"lane,omitempty"`
+	}{SandboxID: box.ID(), Generation: box.Generation(), ExecutionLane: job.ExecutionLane})
 	intent := JobIntent{Key: fmt.Sprintf("initialize:%s:%d", box.ID(), box.Generation()), Type: "initialize_sandbox", Payload: jobPayload}
 	if err := p.store.UpdateSandboxWithEventAndJobIntent(ctx, box, expected, EventSandboxInitializing, payload, intent); err != nil {
 		if errors.Is(err, ErrConflict) {

@@ -1,6 +1,10 @@
 package sandbox
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
 
 func TestSandboxBeginDestroyFencesGeneration(t *testing.T) {
 	s, err := NewSandbox("sb", "rev", "sysbox")
@@ -35,4 +39,51 @@ func TestSandboxDestroyTerminalTransitionsAreFenced(t *testing.T) {
 	if err := s.MarkDestroyed(generation); err != ErrInvalidTransition {
 		t.Fatalf("late success = %v", err)
 	}
+}
+
+func TestRetryDestroyClearsConfirmedFailedOperationButRetainsProviderIdentity(t *testing.T) {
+	s, err := NewSandbox("sb", "rev", "sysbox")
+	require.NoError(t, err)
+	handle, err := NewProviderHandle([]byte(`{"topology":"cf-sb-g1","phase":"destroy","operation_key":"destroy:cf-sb-g1:g2"}`))
+	require.NoError(t, err)
+	require.NoError(t, s.BeginProvision(ProviderOperation{
+		ExternalID: "provision:cf-sb-g1", InstanceKey: "cf-sb-g1", Status: OperationSucceeded, Handle: handle,
+	}))
+	generation, err := s.BeginDestroy()
+	require.NoError(t, err)
+	require.NoError(t, s.MarkProviderRun(ProviderOperation{
+		ExternalID: "destroy:cf-sb-g1:g2", InstanceKey: "cf-sb-g1", Status: OperationFailed, Handle: handle, Error: "failed run",
+	}))
+	require.NoError(t, s.MarkDestroyFailed(generation, "failed run"))
+
+	retryGeneration, err := s.RetryDestroy()
+
+	require.NoError(t, err)
+	require.Equal(t, generation+1, retryGeneration)
+	require.Equal(t, SandboxDestroying, s.State())
+	require.Empty(t, s.ProviderOperation().ExternalID)
+	require.True(t, s.ProviderHandle().Valid())
+	require.Equal(t, "cf-sb-g1", s.ProviderInstanceKey())
+}
+
+func TestRetryDestroyRetainsUnresolvedOperationForReconciliation(t *testing.T) {
+	s, err := NewSandbox("sb", "rev", "sysbox")
+	require.NoError(t, err)
+	handle, err := NewProviderHandle([]byte(`{"topology":"cf-sb-g1","phase":"destroy_ambiguous","operation_key":"destroy:cf-sb-g1:g2"}`))
+	require.NoError(t, err)
+	require.NoError(t, s.BeginProvision(ProviderOperation{
+		ExternalID: "provision:cf-sb-g1", InstanceKey: "cf-sb-g1", Status: OperationSucceeded, Handle: handle,
+	}))
+	generation, err := s.BeginDestroy()
+	require.NoError(t, err)
+	require.NoError(t, s.MarkProviderRun(ProviderOperation{
+		ExternalID: "destroy:cf-sb-g1:g2", InstanceKey: "cf-sb-g1", Status: OperationPending, Handle: handle,
+	}))
+	require.NoError(t, s.MarkDestroyFailed(generation, "delivery exhausted"))
+
+	_, err = s.RetryDestroy()
+
+	require.NoError(t, err)
+	require.Equal(t, "destroy:cf-sb-g1:g2", s.ProviderOperation().ExternalID)
+	require.Equal(t, OperationPending, s.ProviderOperation().Status)
 }

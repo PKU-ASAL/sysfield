@@ -64,6 +64,10 @@ type NetworkLeaseRepository interface {
 	ReleaseNetworkLease(context.Context, string, int64, time.Time, time.Duration) (NetworkLease, error)
 }
 
+type ActiveNetworkLeaseResolver interface {
+	ResolveActiveNetworkLeaseGeneration(context.Context, string) (int64, error)
+}
+
 type SandboxWorkflowStore interface {
 	SandboxRepository
 	UpdateSandboxWithEvent(context.Context, Sandbox, int64, EventType, []byte) error
@@ -80,8 +84,9 @@ type SandboxDestroyRequestStore interface {
 }
 
 type ProvisionJob struct {
-	SandboxID  string
-	Generation int64
+	SandboxID     string `json:"sandbox_id"`
+	Generation    int64  `json:"generation"`
+	ExecutionLane string `json:"execution_lane,omitempty"`
 }
 
 type DestroyJob struct {

@@ -21,13 +21,14 @@ import (
 )
 
 const (
-	workPrefix        = ".cyberfield-ansible-"
-	defaultMaxOutput  = 1 << 20
-	defaultMaxTimeout = 30 * time.Minute
-	staleWorkGrace    = 5 * time.Minute
-	maxBundleEntries  = 4096
-	maxBundleFileSize = int64(64 << 20)
-	maxBundleSize     = int64(256 << 20)
+	workPrefix                 = ".cyberfield-ansible-"
+	defaultMaxOutput           = 1 << 20
+	defaultMaxTimeout          = 30 * time.Minute
+	staleWorkGrace             = 5 * time.Minute
+	maxBundleEntries           = 4096
+	maxBundleFileSize          = int64(64 << 20)
+	maxBundleSize              = int64(256 << 20)
+	maxOperationTimeoutSeconds = 120
 )
 
 var ansibleVersion = regexp.MustCompile(`(?m)^ansible-playbook \[core (\d+)\.(\d+)(?:\.\d+)?\]`)
@@ -295,8 +296,19 @@ func validateRequest(req initialization.AnsibleRunRequest) error {
 
 func inventory(req initialization.AnsibleRunRequest) map[string]any {
 	hosts := make(map[string]any, len(req.Nodes))
+	operationTimeout := int(req.Timeout / time.Second)
+	if operationTimeout < 1 {
+		operationTimeout = 1
+	}
+	if operationTimeout > maxOperationTimeoutSeconds {
+		operationTimeout = maxOperationTimeoutSeconds
+	}
 	for _, node := range req.Nodes {
-		hosts[node] = map[string]any{"ansible_connection": "cyberfield_sysbox", "cyberfield_sysbox_url": req.SysboxURL, "cyberfield_topology": req.Topology, "cyberfield_node": node}
+		hosts[node] = map[string]any{
+			"ansible_connection": "cyberfield_sysbox", "ansible_command_timeout": operationTimeout,
+			"ansible_remote_tmp": "/tmp/.cyberfield-ansible",
+			"cyberfield_sysbox_url": req.SysboxURL, "cyberfield_topology": req.Topology, "cyberfield_node": node,
+		}
 	}
 	return map[string]any{"all": map[string]any{"hosts": hosts}}
 }

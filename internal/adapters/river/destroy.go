@@ -36,6 +36,13 @@ func (w *DestroyWorker) Work(ctx context.Context, job *river.Job[DestroyArgs]) (
 	if errors.As(err, &retry) {
 		return river.JobSnooze(retry.After)
 	}
+	var terminal *sandbox.TerminalDestroyError
+	if errors.As(err, &terminal) && w.finalize != nil {
+		if finalErr := w.finalize(ctx, sandbox.DestroyJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation, LeaseGeneration: job.Args.LeaseGeneration}, err); finalErr != nil {
+			return river.JobSnooze(time.Second)
+		}
+		return nil
+	}
 	if err != nil && w.finalize != nil && job.JobRow != nil && job.Attempt >= job.MaxAttempts {
 		if finalErr := w.finalize(ctx, sandbox.DestroyJob{SandboxID: job.Args.SandboxID, Generation: job.Args.Generation, LeaseGeneration: job.Args.LeaseGeneration}, err); finalErr != nil {
 			return river.JobSnooze(time.Second)

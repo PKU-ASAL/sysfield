@@ -43,7 +43,7 @@ func validPilotPreflightInput(now time.Time) PreflightInput {
 			{ChallengeID: "challenge-b", RevisionID: "revision-b", RevisionDigest: "0123456789012345678901234567890123456789012345678901234567890123", Published: true, Validated: true, PlanValid: true, ReservedNetworks: true},
 			{ChallengeID: "challenge-a", RevisionID: "revision-a", RevisionDigest: "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd", Published: true, Validated: true, PlanValid: true, ReservedNetworks: true},
 		},
-		Agent:     AgentPreflight{Online: true, CanOwnAll: true, Capabilities: map[string]bool{"docker": true, "firecracker": true, "libvirt": true, "network": true, "guest-exec": true, "guest-file": true}},
+		Agent:     AgentPreflight{Online: true, CanOwnAll: true, Capabilities: map[string]bool{"docker": true, "firecracker": true, "libvirt": true, "network": true, "tap": true, "veth": true, "guest-exec": true, "guest-files": true}},
 		Network:   NetworkPreflight{SandboxCIDRs: 4, RunnerClientAddrs: 4, ReservedConfigured: true},
 		Resources: ResourcePreflight{RequiredCPU: 10, AvailableCPU: 10, RequiredMemory: 10, AvailableMemory: 10, RequiredDisk: 10, AvailableDisk: 10, RequiredArtifact: 10, AvailableArtifact: 10},
 		Evidence:  EvidencePreflight{GuestExecAt: now.Add(-time.Minute), GuestFileAt: now.Add(-time.Minute), MaxAge: time.Hour}, Now: now,

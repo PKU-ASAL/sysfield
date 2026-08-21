@@ -8,6 +8,8 @@ import (
 
 type CompetitionState string
 
+const DefaultMetadataRetention = 90 * 24 * time.Hour
+
 const (
 	CompetitionDraft     CompetitionState = "draft"
 	CompetitionFrozen    CompetitionState = "frozen"
@@ -97,7 +99,12 @@ func (c *Competition) End(now time.Time) error {
 	if c.State != CompetitionRunning || now.IsZero() {
 		return ErrCompetitionTransition
 	}
-	return c.transition(CompetitionEnded, now, func() { t := now.UTC(); c.EndedAt = &t })
+	return c.transition(CompetitionEnded, now, func() {
+		endedAt := now.UTC()
+		retainedUntil := endedAt.Add(DefaultMetadataRetention)
+		c.EndedAt = &endedAt
+		c.RetainUntil = &retainedUntil
+	})
 }
 
 func (c *Competition) Archive(clean bool, now time.Time) error {

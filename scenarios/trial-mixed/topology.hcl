@@ -41,6 +41,8 @@ resource "sysbox_network" "trial" {
 resource "sysbox_node" "edge" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  vcpus = 1
+  memory = "256"
   provider "docker" {
     command = ["sh", "-c", "while true; do sleep 3600; done"]
   }
@@ -52,6 +54,8 @@ resource "sysbox_node" "edge" {
 resource "sysbox_node" "public" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  vcpus = 1
+  memory = "256"
   provider "docker" {
     command = ["sh", "-c", "while true; do sleep 3600; done"]
   }
@@ -63,6 +67,8 @@ resource "sysbox_node" "public" {
 resource "sysbox_node" "web" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  vcpus = 1
+  memory = "256"
   provider "docker" {
     command = ["sh", "-c", "while true; do sleep 3600; done"]
   }
@@ -74,6 +80,8 @@ resource "sysbox_node" "web" {
 resource "sysbox_node" "api" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  vcpus = 1
+  memory = "256"
   provider "docker" {
     command = ["sh", "-c", "while true; do sleep 3600; done"]
   }
@@ -85,6 +93,8 @@ resource "sysbox_node" "api" {
 resource "sysbox_node" "queue" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  vcpus = 1
+  memory = "256"
   provider "docker" {
     command = ["sh", "-c", "while true; do sleep 3600; done"]
   }
@@ -96,6 +106,8 @@ resource "sysbox_node" "queue" {
 resource "sysbox_node" "logging" {
   substrate = substrate.docker.local
   image = sysbox_image.docker.id
+  vcpus = 1
+  memory = "256"
   provider "docker" {
     command = ["sh", "-c", "while true; do sleep 3600; done"]
   }
@@ -107,6 +119,8 @@ resource "sysbox_node" "logging" {
 resource "sysbox_node" "worker" {
   substrate = substrate.firecracker.local
   image = sysbox_image.microvm.id
+  vcpus = 1
+  memory = "512"
   provider "firecracker" {
     kernel = sysbox_kernel.linux.id
     allow_direct = true
@@ -119,6 +133,8 @@ resource "sysbox_node" "worker" {
 resource "sysbox_node" "database" {
   substrate = substrate.firecracker.local
   image = sysbox_image.microvm.id
+  vcpus = 1
+  memory = "512"
   provider "firecracker" {
     kernel = sysbox_kernel.linux.id
     allow_direct = true
@@ -131,6 +147,8 @@ resource "sysbox_node" "database" {
 resource "sysbox_node" "monitor" {
   substrate = substrate.firecracker.local
   image = sysbox_image.microvm.id
+  vcpus = 1
+  memory = "512"
   provider "firecracker" {
     kernel = sysbox_kernel.linux.id
     allow_direct = true
@@ -143,6 +161,8 @@ resource "sysbox_node" "monitor" {
 resource "sysbox_node" "legacy" {
   substrate = substrate.libvirt.local
   image = sysbox_image.vm.id
+  vcpus = 1
+  memory = "1024"
   provider "libvirt" {
     network_init = "cloud_init"
     vcpus = 1

@@ -23,6 +23,7 @@ type Service struct {
 	Store         CompetitionLifecycleStore
 	Revisions     RevisionEligibility
 	Now           func() time.Time
+	Values        GeneratedValueRetirer
 	AccessRevoker interface {
 		RevokeSandboxAccess(context.Context, string, int64) error
 	}
@@ -255,7 +256,22 @@ func (s *Service) MarkPreparationReady(ctx context.Context, competitionID, prepa
 	if err != nil {
 		return Competition{}, err
 	}
-	if c.Version != expectedVersion || p.CompetitionID != c.ID {
+	if p.CompetitionID != c.ID {
+		return Competition{}, ErrVersionConflict
+	}
+	if p.State == PreparationReady {
+		if c.State != CompetitionReady {
+			c, err = s.Store.GetCompetition(ctx, competitionID)
+			if err != nil {
+				return Competition{}, err
+			}
+		}
+		if c.ID == p.CompetitionID && c.State == CompetitionReady && c.Version == expectedVersion+1 && p.FrozenVersion+1 == expectedVersion {
+			return c, nil
+		}
+		return Competition{}, ErrVersionConflict
+	}
+	if c.Version != expectedVersion {
 		return Competition{}, ErrVersionConflict
 	}
 	items, err := s.Store.ListPreparationItems(ctx, preparationID)
@@ -399,6 +415,21 @@ func (s *Service) Destroy(ctx context.Context, id string, expectedVersion int64)
 		}
 		if _, destroyErr := destroyer.RequestDestroy(ctx, box.ID(), box.State() == sandbox.SandboxDestroyFailed); destroyErr != nil {
 			return Competition{}, destroyErr
+		}
+	}
+	valueLister, ok := s.Store.(interface {
+		ListCompetitionGeneratedValueIDs(context.Context, string) ([]string, error)
+	})
+	if !ok || s.Values == nil {
+		return Competition{}, ErrInvalidCompetitionResource
+	}
+	valueIDs, err := valueLister.ListCompetitionGeneratedValueIDs(ctx, id)
+	if err != nil {
+		return Competition{}, err
+	}
+	for _, valueID := range valueIDs {
+		if err := s.Values.Retire(ctx, valueID); err != nil {
+			return Competition{}, err
 		}
 	}
 	return c, nil

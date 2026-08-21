@@ -33,7 +33,7 @@ func (s *Store) FreezeCompetition(ctx context.Context, c competition.Competition
 	if state != competition.CompetitionDraft || version != expected || name != c.Name {
 		return sandbox.ErrConflict
 	}
-	rows, err := tx.Query(ctx, `SELECT challenge.id,challenge.name,membership.revision_id
+	rows, err := tx.Query(ctx, `SELECT challenge.id,challenge.name,membership.revision_id,membership.preparation_lane
 		FROM challenges AS challenge
 		JOIN competition_challenges AS membership ON membership.challenge_id=challenge.id
 		WHERE membership.competition_id=$1 ORDER BY challenge.id`, c.ID)
@@ -43,7 +43,7 @@ func (s *Store) FreezeCompetition(ctx context.Context, c competition.Competition
 	var current []competition.Challenge
 	for rows.Next() {
 		var challenge competition.Challenge
-		if err := rows.Scan(&challenge.ID, &challenge.Name, &challenge.RevisionID); err != nil {
+		if err := rows.Scan(&challenge.ID, &challenge.Name, &challenge.RevisionID, &challenge.PreparationLane); err != nil {
 			rows.Close()
 			return mapError(err)
 		}
@@ -54,7 +54,14 @@ func (s *Store) FreezeCompetition(ctx context.Context, c competition.Competition
 		return mapError(err)
 	}
 	rows.Close()
-	if !slices.Equal(current, validated) {
+	for i := range current {
+		current[i].PreparationLane = current[i].PreparationLane.Normalize()
+	}
+	validatedCanonical := append([]competition.Challenge(nil), validated...)
+	for i := range validatedCanonical {
+		validatedCanonical[i].PreparationLane = validatedCanonical[i].PreparationLane.Normalize()
+	}
+	if !slices.Equal(current, validatedCanonical) {
 		return sandbox.ErrConflict
 	}
 	tag, err := tx.Exec(ctx, `UPDATE competitions SET state=$1,version=$2,updated_at=$3,frozen_at=$4,opened_at=$5,ended_at=$6,retain_until=$7

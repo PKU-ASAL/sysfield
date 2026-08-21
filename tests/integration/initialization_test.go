@@ -228,7 +228,7 @@ func newInitializationRiverClient(t *testing.T, driver *riverpgxv5.Driver, provi
 	river.AddWorker(workers, riveradapter.NewInitializeWorker(initializer.Handle).WithFinalizer(initializer.FinalizeFailure))
 	river.AddWorker(workers, riveradapter.NewVerifyWorker(verifier.Handle).WithFinalizer(verifier.FinalizeFailure))
 	client, err := river.NewClient(driver, &river.Config{
-		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 1}},
+		Queues:  integrationQueues(1),
 		Workers: workers,
 		Logger:  slog.New(slog.NewTextHandler(retainedLogs, nil)),
 	})

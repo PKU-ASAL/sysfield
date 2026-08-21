@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -100,10 +101,19 @@ func run(parent context.Context, args []string) error {
 	ingressService := &access.Service{Sandboxes: store, Networks: store, Leases: store, Requests: store, Intents: store, Helper: helper, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint, RunnerClientPool: cfg.IngressRunnerClientPool}
 	connectionService := &access.ConnectionService{Store: store, Profiles: profileStore, Ingress: ingressService}
 	competitionService := &competition.Service{Store: store, Revisions: app, AccessRevoker: ingressService}
+	var values *initialization.GeneratedValueService
+	if secretStore != nil {
+		values = initialization.NewGeneratedValueService(store, secretStore)
+		competitionService.Values = values
+	}
 	errCh := make(chan error, 3)
 	var client *river.Client[pgx.Tx]
 	if runsWorkers(cfg.Mode) {
 		provider, err := sysbox.NewAuthenticatedProvider(cfg.SysboxURL, &http.Client{Timeout: cfg.HTTPTimeout}, cfg.SysboxAgentID, cfg.SysboxToken)
+		if err != nil {
+			return err
+		}
+		infrastructureEvaluator, err := sysbox.NewEvaluationClient(cfg.SysboxURL, &http.Client{Timeout: cfg.HTTPTimeout}, cfg.SysboxToken, cfg.SysboxAgentID)
 		if err != nil {
 			return err
 		}
@@ -134,7 +144,9 @@ func run(parent context.Context, args []string) error {
 		if err != nil {
 			return fmt.Errorf("initialize competition scenario verifier: %w", err)
 		}
-		values := initialization.NewGeneratedValueService(store, secretStore)
+		if values == nil {
+			return errors.New("generated value secret store is required in worker mode")
+		}
 		initializer := initialization.NewInitializer(store, store, artifacts, values, ansibleExecutor, cfg.SysboxURL, 3)
 		verifier := initialization.NewInitializationVerifier(store, store, artifacts, initialization.NewValueVerifier(guestExecutor), cfg.SysboxURL, 3)
 		destroyer := sandbox.NewDestroyer(store, store, provider).WithAccessRevoker(ingressService)
@@ -186,22 +198,27 @@ func run(parent context.Context, args []string) error {
 		river.AddWorker(workers, riveradapter.NewPreparationWorkflowWorker(preparationWorkflow))
 		river.AddWorker(workers, riveradapter.NewPreparationReplacementWorker(preparationWorkflow))
 		river.AddWorker(workers, riveradapter.NewPreparationAbortWorker(abortCoordinator))
-		client, err = river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.WorkerConcurrency}}, Workers: workers})
+		client, err = river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{
+			river.QueueDefault:       {MaxWorkers: cfg.WorkerConcurrency},
+			"competition-parallel":   {MaxWorkers: 2},
+			"competition-serialized": {MaxWorkers: 1},
+		}, Workers: workers})
 		if err != nil {
 			return err
 		}
 		dispatcher := riveradapter.NewDispatcher(store, riveradapter.NewRiverInserter(client), time.Minute)
-		if err := client.Start(parent); err != nil {
+		if err := client.Start(ctx); err != nil {
 			return err
 		}
 		go dispatchLoop(ctx, dispatcher, errCh)
 		go ingressReconcileLoop(ctx, ingressService)
 		go connectionReconcileLoop(ctx, connectionService)
 		go profileCleanupLoop(ctx, profileCleanup)
+		go infrastructureEvidenceLoop(ctx, store, infrastructureEvaluator)
 	}
 	var server *http.Server
 	if cfg.Mode == "api" || cfg.Mode == "all" {
-		preflightEvidence := &postgres.PreflightEvidenceProvider{Store: store, Revisions: app}
+		preflightEvidence := &postgres.PreflightEvidenceProvider{Store: store, Revisions: app, RunnerClientPool: cfg.IngressRunnerClientPool}
 		preflightService := &competition.PreflightService{Store: store, Evidence: preflightEvidence}
 		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: competitionService, CompetitionIdempotency: store, CompetitionAbort: competitionService, CompetitionPreflight: preflightService, CanarySubmissions: store, Connections: connectionService, ConnectionQueries: store, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
@@ -230,6 +247,75 @@ func run(parent context.Context, args []string) error {
 		}
 	}
 	return runErr
+}
+
+type infrastructureEvidenceStore interface {
+	ListInfrastructureEvidenceCandidates(context.Context) ([]catalog.ScenarioRevision, error)
+	SaveInfrastructureEvidence(context.Context, postgres.InfrastructureEvidence) error
+}
+
+type infrastructureEvaluator interface {
+	Evaluate(context.Context, string) (sysbox.EvaluationResult, error)
+}
+
+func collectInfrastructureEvidence(ctx context.Context, store infrastructureEvidenceStore, evaluator infrastructureEvaluator, now time.Time) error {
+	if store == nil || evaluator == nil || now.IsZero() {
+		return fmt.Errorf("invalid infrastructure evidence collector")
+	}
+	revisions, err := store.ListInfrastructureEvidenceCandidates(ctx)
+	if err != nil {
+		return err
+	}
+	var collectedErr error
+	for _, revision := range revisions {
+		rendered, renderErr := catalog.RenderInstanceRevision(revision, netip.MustParsePrefix("10.254.254.0/24"))
+		if renderErr != nil {
+			collectedErr = errors.Join(collectedErr, fmt.Errorf("evaluate revision %s: render failed", revision.ID))
+			continue
+		}
+		result, evaluateErr := evaluator.Evaluate(ctx, string(rendered.Content()))
+		if evaluateErr != nil {
+			collectedErr = errors.Join(collectedErr, fmt.Errorf("evaluate revision %s: %w", revision.ID, evaluateErr))
+			continue
+		}
+		if result.Decision != "ready" || result.AgentID == "" {
+			continue
+		}
+		observedAt := now.UTC()
+		if result.GuestExecAt.After(observedAt) {
+			observedAt = result.GuestExecAt.UTC()
+		}
+		if result.GuestFileAt.After(observedAt) {
+			observedAt = result.GuestFileAt.UTC()
+		}
+		evidence := postgres.InfrastructureEvidence{
+			RevisionID: revision.ID, RevisionDigest: revision.Digest, ConfigDigest: result.ConfigDigest, AgentID: result.AgentID,
+			Decision: result.Decision, PlanValid: result.PlanValid, PlanApplicable: result.PlanApplicable, EnvelopeComplete: result.EnvelopeComplete,
+			Capabilities: result.Capabilities, RequiredCPU: result.RequiredCPU, PhysicalCPU: result.PhysicalCPU, CPUOvercommitRatio: result.CPUOvercommitRatio, AvailableCPU: result.AvailableCPU,
+			RequiredMemory: result.RequiredMemory, AvailableMemory: result.AvailableMemory, RequiredDisk: result.RequiredDisk,
+			AvailableDisk: result.AvailableDisk, RequiredArtifact: result.RequiredArtifact, AvailableArtifact: result.AvailableArtifact,
+			GuestExecAt: result.GuestExecAt, GuestFileAt: result.GuestFileAt, ObservedAt: observedAt, ExpiresAt: observedAt.Add(2 * time.Minute),
+		}
+		if saveErr := store.SaveInfrastructureEvidence(ctx, evidence); saveErr != nil {
+			collectedErr = errors.Join(collectedErr, fmt.Errorf("persist revision %s evidence: %w", revision.ID, saveErr))
+		}
+	}
+	return collectedErr
+}
+
+func infrastructureEvidenceLoop(ctx context.Context, store infrastructureEvidenceStore, evaluator infrastructureEvaluator) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		if err := collectInfrastructureEvidence(ctx, store, evaluator, time.Now().UTC()); err != nil && !errors.Is(err, context.Canceled) {
+			slog.Warn("collect infrastructure evidence failed; retrying next interval", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 type ingressReconciler interface {

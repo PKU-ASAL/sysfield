@@ -31,6 +31,24 @@ func TestDestroyWorkerSnoozesConvergentRetry(t *testing.T) {
 	require.Equal(t, 3*time.Second, snooze.Duration)
 }
 
+func TestDestroyWorkerImmediatelyFinalizesConfirmedProviderFailure(t *testing.T) {
+	job := riverDestroyJob(DestroyArgs{SandboxID: "box", Generation: 2, LeaseGeneration: 1})
+	var finalized sandbox.DestroyJob
+	var cause error
+	worker := NewDestroyWorker(func(context.Context, sandbox.DestroyJob) error {
+		return &sandbox.TerminalDestroyError{Cause: errors.New("provider cleanup failed")}
+	}).WithFinalizer(func(_ context.Context, got sandbox.DestroyJob, gotCause error) error {
+		finalized, cause = got, gotCause
+		return nil
+	})
+
+	err := worker.Work(context.Background(), job)
+
+	require.NoError(t, err)
+	require.Equal(t, sandbox.DestroyJob{SandboxID: "box", Generation: 2, LeaseGeneration: 1}, finalized)
+	require.ErrorContains(t, cause, "provider cleanup failed")
+}
+
 func riverDestroyJob(args DestroyArgs) *river.Job[DestroyArgs] {
 	return &river.Job[DestroyArgs]{Args: args}
 }

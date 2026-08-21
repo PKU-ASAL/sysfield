@@ -53,14 +53,15 @@ type applyResponse struct {
 }
 
 type runResponse struct {
-	ID        string `json:"id"`
-	Topology  string `json:"topology"`
-	Status    string `json:"status"`
-	Error     string `json:"error,omitempty"`
-	PlanID    string `json:"plan_id,omitempty"`
-	AgentID   string `json:"agent_id,omitempty"`
-	Operation string `json:"operation,omitempty"`
-	Op        string `json:"op,omitempty"`
+	ID           string `json:"id"`
+	Topology     string `json:"topology"`
+	Status       string `json:"status"`
+	Error        string `json:"error,omitempty"`
+	PlanID       string `json:"plan_id,omitempty"`
+	AgentID      string `json:"agent_id,omitempty"`
+	Operation    string `json:"operation,omitempty"`
+	Op           string `json:"op,omitempty"`
+	OperationKey string `json:"operation_key,omitempty"`
 }
 
 type runsResponse struct {
@@ -75,11 +76,12 @@ type healthResponse struct {
 }
 
 type providerHandle struct {
-	Topology string `json:"topology"`
-	RunID    string `json:"run_id,omitempty"`
-	PlanID   string `json:"plan_id,omitempty"`
-	AgentID  string `json:"agent_id,omitempty"`
-	Phase    string `json:"phase,omitempty"`
-	Digest   string `json:"digest,omitempty"`
-	Revision string `json:"revision,omitempty"`
+	Topology     string `json:"topology"`
+	RunID        string `json:"run_id,omitempty"`
+	PlanID       string `json:"plan_id,omitempty"`
+	AgentID      string `json:"agent_id,omitempty"`
+	Phase        string `json:"phase,omitempty"`
+	Digest       string `json:"digest,omitempty"`
+	Revision     string `json:"revision,omitempty"`
+	OperationKey string `json:"operation_key,omitempty"`
 }

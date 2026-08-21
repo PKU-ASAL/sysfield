@@ -173,8 +173,8 @@ PY
 	require.Equal(t, 0o600, got.VarsMode)
 	require.Equal(t, map[string]any{"cyberfield_values": map[string]any{"web_proof": "flag{secret-value}"}}, got.Values)
 	require.Equal(t, map[string]any{"all": map[string]any{"hosts": map[string]any{
-		"db":  map[string]any{"ansible_connection": "cyberfield_sysbox", "cyberfield_node": "db", "cyberfield_sysbox_url": "https://sysbox.test", "cyberfield_topology": "sandbox-001"},
-		"web": map[string]any{"ansible_connection": "cyberfield_sysbox", "cyberfield_node": "web", "cyberfield_sysbox_url": "https://sysbox.test", "cyberfield_topology": "sandbox-001"},
+		"db":  map[string]any{"ansible_command_timeout": float64(5), "ansible_connection": "cyberfield_sysbox", "ansible_remote_tmp": "/tmp/.cyberfield-ansible", "cyberfield_node": "db", "cyberfield_sysbox_url": "https://sysbox.test", "cyberfield_topology": "sandbox-001"},
+		"web": map[string]any{"ansible_command_timeout": float64(5), "ansible_connection": "cyberfield_sysbox", "ansible_remote_tmp": "/tmp/.cyberfield-ansible", "cyberfield_node": "web", "cyberfield_sysbox_url": "https://sysbox.test", "cyberfield_topology": "sandbox-001"},
 	}}}, got.Inventory)
 	require.Contains(t, got.Config, "host_key_checking = False")
 	require.Equal(t, "api-token", got.Env["CYBERFIELD_SYSBOX_TOKEN"])
