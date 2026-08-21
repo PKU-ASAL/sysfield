@@ -221,6 +221,23 @@ services:
       - cyberfield-artifacts:/var/lib/cyberfield/artifacts
       - cyberfield-secrets:/var/lib/cyberfield/secrets
 
+  cyberfield-web:
+    profiles: ["control-plane"]
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile.web
+    labels: *deployment-labels
+    restart: unless-stopped
+    init: true
+    depends_on:
+      cyberfield-api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+    ports: ["${CYBERFIELD_WEB_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_WEB_PORT:-8080}:8080"]
+
   cyberfield-worker:
     profiles: ["control-plane"]
     build:

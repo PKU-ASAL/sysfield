@@ -6,3 +6,6 @@ tmp
 cyberfield
 cyberfieldd
 cyberfield-ingress
+web/node_modules
+web/dist
+references

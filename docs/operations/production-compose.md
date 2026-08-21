@@ -1,7 +1,7 @@
 # Production Docker Compose
 
 Docker Compose is the supported single-host deployment for PostgreSQL,
-CyberField API, Worker, and Ingress Agent. Sysbox remains a host prerequisite.
+CyberField API, Worker, Web Console, and Ingress Agent. Sysbox remains a host prerequisite.
 
 ## Host Prerequisites
 
@@ -49,6 +49,12 @@ make compose-up
 make compose-status
 make compose-down
 ```
+
+The Web Console listens on `CYBERFIELD_WEB_HOST_ADDR` and
+`CYBERFIELD_WEB_PORT` (defaults to `127.0.0.1:8080`). It proxies public API and
+SSE requests to the API container over the private Compose network. Teams and
+administrators therefore use one browser origin, while PostgreSQL, Worker, and
+Ingress Agent remain unreachable from the browser.
 
 `compose-up` performs the following bounded sequence:
 

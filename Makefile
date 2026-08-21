@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-python test-integration test-initialization-e2e verify init-dirs generate-master-key up down compose-env-from-running compose-up compose-down compose-status release-gate pilot-gate pilot-restart-recovery pilot-fault-database pilot-competition-e2e fmt ingress-agent-up ingress-agent-down ingress-agent-status single-host-check single-host-up single-host-status single-host-stop single-host-verify single-host-milestone single-host-destroy
+.PHONY: build test test-race test-python test-integration test-initialization-e2e web-test web-build verify init-dirs generate-master-key up down compose-env-from-running compose-up compose-down compose-status release-gate pilot-gate pilot-restart-recovery pilot-fault-database pilot-competition-e2e fmt ingress-agent-up ingress-agent-down ingress-agent-status single-host-check single-host-up single-host-status single-host-stop single-host-verify single-host-milestone single-host-destroy
 
 build:
 	go build ./cmd/cyberfield ./cmd/cyberfieldd ./tools/guestexec-probe ./tools/compose-env
@@ -11,6 +11,14 @@ test-race:
 
 test-python:
 	python3 -m pytest packages/ansible-connection/tests -q
+
+web-test:
+	npm --prefix web ci
+	npm --prefix web test
+
+web-build:
+	npm --prefix web ci
+	npm --prefix web run build
 
 test-integration:
 	CYBERFIELD_TEST_DATABASE_URL=$${CYBERFIELD_TEST_DATABASE_URL:-postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable} go test ./tests/integration ./tests/e2e -v

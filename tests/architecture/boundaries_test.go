@@ -106,14 +106,24 @@ func TestIngressAgentDoesNotImportCompetition(t *testing.T) {
 func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
 	root := repositoryRoot(t)
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if err != nil {
 			return err
 		}
 		relative, relErr := filepath.Rel(root, path)
 		if relErr != nil {
 			return relErr
 		}
-		if strings.HasPrefix(filepath.ToSlash(relative), "vendor/") || generatedGoFile(path) {
+		relative = filepath.ToSlash(relative)
+		if entry.IsDir() {
+			if relative == "references" || relative == "vendor" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		if generatedGoFile(path) {
 			return nil
 		}
 		file, openErr := os.Open(path)
@@ -130,7 +140,7 @@ func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
 		if scanErr := scanner.Err(); scanErr != nil {
 			return scanErr
 		}
-		require.LessOrEqualf(t, lines, 700, "%s has %d lines; production files may not exceed 700", filepath.ToSlash(relative), lines)
+		require.LessOrEqualf(t, lines, 700, "%s has %d lines; production files may not exceed 700", relative, lines)
 		return nil
 	})
 	require.NoError(t, err)
