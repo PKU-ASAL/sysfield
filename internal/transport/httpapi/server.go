@@ -92,6 +92,7 @@ type connectionManager interface {
 
 type connectionQueries interface {
 	GetConnection(context.Context, string) (access.Connection, error)
+	GetConnectionByAssignment(context.Context, string) (access.Connection, error)
 	ListConnections(context.Context) ([]access.Connection, error)
 }
 
@@ -205,6 +206,12 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/connections/{connection}/revoke", s.revokeConnection)
 		mux.HandleFunc("POST /v1/connections/{connection}/profile", s.downloadConnectionProfile)
 		mux.HandleFunc("GET /v1/connections/{connection}/profile/{token}", s.downloadConnectionProfile)
+	}
+	if s.competition != nil {
+		mux.HandleFunc("GET /v1/admin/rooms/{assignment}", s.getAdminRoom)
+	}
+	if s.competition != nil && s.competitionState != nil && s.connectionQueries != nil {
+		mux.HandleFunc("GET /v1/me/rooms/{assignment}", s.getTeamRoom)
 	}
 	if s.competition != nil && s.canarySubmissions != nil {
 		mux.HandleFunc("POST /v1/me/challenges/{challenge}/submissions", s.submitCanary)

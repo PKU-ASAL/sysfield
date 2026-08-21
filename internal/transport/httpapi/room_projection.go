@@ -1,0 +1,133 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/access"
+	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/sandbox"
+)
+
+type roomRole string
+
+const (
+	roomRoleTeam  roomRole = "team"
+	roomRoleAdmin roomRole = "admin"
+)
+
+// RoomSnapshot is the stable, provider-neutral projection consumed by the web console.
+// It intentionally contains no provider handles, credentials, or host information.
+type RoomSnapshot struct {
+	SchemaVersion   string                 `json:"schema_version"`
+	RoomID          string                 `json:"room_id"`
+	AssignmentID    string                 `json:"assignment_id"`
+	Revision        string                 `json:"revision"`
+	Topology        RoomTopology           `json:"topology"`
+	Events          []RoomEvent            `json:"events"`
+	Capabilities    map[string]bool        `json:"capabilities"`
+	ObservationRefs []ObservationReference `json:"observation_refs,omitempty"`
+	LastObservedAt  string                 `json:"last_observed_at,omitempty"`
+}
+
+type RoomTopology struct {
+	Nodes []RoomNode `json:"nodes"`
+	Links []RoomLink `json:"links"`
+}
+
+type RoomNode struct {
+	ID         string `json:"id"`
+	Label      string `json:"label"`
+	Kind       string `json:"kind"`
+	State      string `json:"state"`
+	Generation int64  `json:"generation"`
+}
+
+type RoomLink struct {
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	Target string `json:"target"`
+	State  string `json:"state,omitempty"`
+}
+
+type RoomEvent struct {
+	ID         string `json:"id"`
+	Type       string `json:"type"`
+	NodeID     string `json:"node_id,omitempty"`
+	State      string `json:"state,omitempty"`
+	OccurredAt string `json:"occurred_at"`
+}
+
+type ObservationReference struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	State   string `json:"state"`
+	Summary string `json:"summary,omitempty"`
+}
+
+func buildRoomSnapshot(assignment competition.Assignment, box sandbox.Sandbox, conn *access.Connection, role roomRole) RoomSnapshot {
+	updated := box.UpdatedAt().UTC()
+	state := string(box.State())
+	node := RoomNode{ID: box.ID(), Label: "Sandbox", Kind: "sandbox", State: state, Generation: box.Generation()}
+	room := RoomSnapshot{
+		SchemaVersion: "1", RoomID: assignment.ID, AssignmentID: assignment.ID, Revision: box.RevisionID(),
+		Topology:       RoomTopology{Nodes: []RoomNode{node}, Links: []RoomLink{}},
+		Events:         []RoomEvent{{ID: "sandbox:" + box.ID() + ":" + updated.Format(time.RFC3339Nano), Type: "sandbox.state", NodeID: box.ID(), State: state, OccurredAt: updated.Format(time.RFC3339Nano)}},
+		Capabilities:   map[string]bool{"topology": true, "profile": false, "canary": true},
+		LastObservedAt: updated.Format(time.RFC3339Nano),
+	}
+	if conn != nil {
+		switch conn.State {
+		case access.ConnectionConfiguring, access.ConnectionActive, access.ConnectionRotating:
+			room.Capabilities["profile"] = true
+		}
+	}
+	if role == roomRoleAdmin {
+		room.Capabilities["admin_observations"] = true
+		room.ObservationRefs = []ObservationReference{{ID: "sandbox:" + box.ID(), Kind: "sandbox", State: state, Summary: box.QuarantineReason()}}
+	}
+	return room
+}
+
+func (s *server) getTeamRoom(w http.ResponseWriter, r *http.Request) {
+	assignment, err := s.competition.GetAssignment(r.Context(), r.PathValue("assignment"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !s.requireTeam(w, r, assignment.TeamID) || !s.requireCompetitionRunning(w, r, assignment.ID) {
+		return
+	}
+	s.writeRoom(w, r, assignment, roomRoleTeam)
+}
+
+func (s *server) getAdminRoom(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	assignment, err := s.competition.GetAssignment(r.Context(), r.PathValue("assignment"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	s.writeRoom(w, r, assignment, roomRoleAdmin)
+}
+
+func (s *server) writeRoom(w http.ResponseWriter, r *http.Request, assignment competition.Assignment, role roomRole) {
+	box, err := s.sandboxes.GetSandbox(r.Context(), assignment.SandboxID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var conn *access.Connection
+	if s.connectionQueries != nil {
+		if item, getErr := s.connectionQueries.GetConnectionByAssignment(r.Context(), assignment.ID); getErr == nil {
+			conn = &item
+		} else if !errors.Is(getErr, sandbox.ErrNotFound) {
+			writeError(w, getErr)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, buildRoomSnapshot(assignment, box, conn, role))
+}

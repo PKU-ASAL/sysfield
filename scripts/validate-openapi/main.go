@@ -31,6 +31,8 @@ var requiredOperations = []struct{ path, method string }{
 	{"/v1/admin/competitions/{competition}/preparations/{preparation}/abort", "post"},
 	{"/v1/admin/competitions/{competition}/preparations/{preparation}/abort/retry", "post"},
 	{"/v1/assignments/{assignment}/connection", "post"},
+	{"/v1/me/rooms/{assignment}", "get"},
+	{"/v1/admin/rooms/{assignment}", "get"},
 	{"/v1/connections/{connection}", "get"},
 	{"/v1/connections/{connection}/rotate", "post"},
 	{"/v1/connections/{connection}/revoke", "post"},
@@ -61,6 +63,7 @@ var requiredAdminOperations = []struct{ path, method string }{
 	{"/v1/admin/connections/{connection}/revoke", "post"},
 	{"/v1/admin/competitions/{competition}/preparations/{preparation}/abort", "post"},
 	{"/v1/admin/competitions/{competition}/preparations/{preparation}/abort/retry", "post"},
+	{"/v1/admin/rooms/{assignment}", "get"},
 }
 
 type document struct {
@@ -169,7 +172,7 @@ func validate(path string) error {
 			return fmt.Errorf("request body for %s %s must document the 2097152 bytes limit", required.method, required.path)
 		}
 	}
-	for _, schema := range []string{"Error", "Sandbox", "ScenarioRevision", "PrepareResponse", "Assignment", "Connection", "ConnectionWithProfileToken", "AccessLease", "AccessLeaseWithProfileToken"} {
+	for _, schema := range []string{"Error", "Sandbox", "ScenarioRevision", "PrepareResponse", "Assignment", "RoomSnapshot", "Connection", "ConnectionWithProfileToken", "AccessLease", "AccessLeaseWithProfileToken"} {
 		raw, ok := doc.Components.Schemas[schema]
 		if !ok || raw == nil {
 			return fmt.Errorf("required schema %s is missing", schema)

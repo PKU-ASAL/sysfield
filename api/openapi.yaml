@@ -711,6 +711,33 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /v1/me/rooms/{assignment}:
+    get:
+      operationId: getMyRoom
+      security: [{TeamBearer: []}]
+      parameters: [{$ref: "#/components/parameters/AssignmentID"}]
+      responses:
+        "200":
+          description: Participant-safe room snapshot for the team's running Assignment.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RoomSnapshot"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/rooms/{assignment}:
+    get:
+      operationId: getAdminRoom
+      security: [{AdminBearer: []}]
+      parameters: [{$ref: "#/components/parameters/AssignmentID"}]
+      responses:
+        "200":
+          description: Administrator room snapshot with bounded observation references.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RoomSnapshot"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /v1/connections/{connection}:
     get:
       operationId: getConnection
@@ -1181,6 +1208,76 @@ components:
         sandbox_id: {type: string}
         sandbox_generation: {type: integer, minimum: 1}
         created_at: {type: string, format: date-time}
+    RoomSnapshot:
+      type: object
+      additionalProperties: false
+      required: [schema_version, room_id, assignment_id, revision, topology, events, capabilities]
+      properties:
+        schema_version: {type: string, const: "1"}
+        room_id: {type: string}
+        assignment_id: {type: string}
+        revision: {type: string}
+        last_observed_at: {type: string, format: date-time}
+        topology:
+          $ref: "#/components/schemas/RoomTopology"
+        events:
+          type: array
+          items: {$ref: "#/components/schemas/RoomEvent"}
+        capabilities:
+          type: object
+          additionalProperties: {type: boolean}
+        observation_refs:
+          type: array
+          items: {$ref: "#/components/schemas/ObservationReference"}
+    RoomTopology:
+      type: object
+      additionalProperties: false
+      required: [nodes, links]
+      properties:
+        nodes:
+          type: array
+          items: {$ref: "#/components/schemas/RoomNode"}
+        links:
+          type: array
+          items: {$ref: "#/components/schemas/RoomLink"}
+    RoomNode:
+      type: object
+      additionalProperties: false
+      required: [id, label, kind, state, generation]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        kind: {type: string}
+        state: {type: string}
+        generation: {type: integer, minimum: 1}
+    RoomLink:
+      type: object
+      additionalProperties: false
+      required: [id, source, target]
+      properties:
+        id: {type: string}
+        source: {type: string}
+        target: {type: string}
+        state: {type: string}
+    RoomEvent:
+      type: object
+      additionalProperties: false
+      required: [id, type, occurred_at]
+      properties:
+        id: {type: string}
+        type: {type: string}
+        node_id: {type: string}
+        state: {type: string}
+        occurred_at: {type: string, format: date-time}
+    ObservationReference:
+      type: object
+      additionalProperties: false
+      required: [id, kind, state]
+      properties:
+        id: {type: string}
+        kind: {type: string}
+        state: {type: string}
+        summary: {type: string}
     Connection:
       type: object
       additionalProperties: false
