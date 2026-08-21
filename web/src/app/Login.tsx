@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, SegmentedControl, TextField } from "@radix-ui/themes";
 import { ArrowRight, ShieldCheck } from "@phosphor-icons/react";
 import type { ConsoleRole, ConsoleSession } from "../api/types";
+import { normalizeAssignmentID } from "../api/session";
 
 export function Login({ onConnect }: { onConnect: (session: ConsoleSession) => void }) {
   const [baseURL, setBaseURL] = useState(window.location.origin);
@@ -14,7 +15,7 @@ export function Login({ onConnect }: { onConnect: (session: ConsoleSession) => v
       <h1>进入你的赛题空间</h1>
       <p>控制台负责安全操作，拓扑房间负责探索。所有动作仍由 CyberField API 鉴权和审计。</p>
     </section>
-    <form className="login-form" onSubmit={(event) => { event.preventDefault(); onConnect({ baseURL, role, token, assignmentID }); }}>
+    <form className="login-form" onSubmit={(event) => { event.preventDefault(); onConnect({ baseURL: baseURL.trim(), role, token: token.trim(), assignmentID: normalizeAssignmentID(assignmentID) }); }}>
       <h2>连接控制平面</h2>
       <label>身份</label>
       <SegmentedControl.Root value={role} onValueChange={(value) => setRole(value as ConsoleRole)}>
