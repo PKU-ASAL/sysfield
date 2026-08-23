@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-python test-integration test-initialization-e2e web-test web-build verify init-dirs generate-master-key up down compose-env-from-running compose-up compose-down compose-status release-gate pilot-gate pilot-restart-recovery pilot-fault-database pilot-competition-e2e fmt ingress-agent-up ingress-agent-down ingress-agent-status single-host-check single-host-up single-host-status single-host-stop single-host-verify single-host-milestone single-host-destroy
+.PHONY: build test test-race test-python test-integration test-initialization-e2e web-test web-build verify init-dirs generate-master-key up down compose-env-from-running compose-up compose-down compose-status release-gate pilot-gate pilot-restart-recovery pilot-fault-database pilot-competition-e2e pilot-observation-e2e fmt ingress-agent-up ingress-agent-down ingress-agent-status single-host-check single-host-up single-host-status single-host-stop single-host-verify single-host-milestone single-host-destroy
 
 build:
 	go build ./cmd/cyberfield ./cmd/cyberfieldd ./tools/guestexec-probe ./tools/compose-env
@@ -11,6 +11,9 @@ test-race:
 
 test-python:
 	python3 -m pytest packages/ansible-connection/tests -q
+
+test-scenario-python:
+	python3 -m pytest tests/python -q
 
 web-test:
 	npm --prefix web ci
@@ -60,11 +63,13 @@ release-gate: verify
 	docker compose -f deployments/compose/compose.yaml --env-file deployments/compose/.env.example --profile control-plane --profile ingress config >/dev/null
 
 pilot-gate: release-gate
-	sh -n scripts/pilot/common.sh scripts/pilot/diagnostics.sh scripts/pilot/restart-recovery.sh scripts/pilot/fault-database.sh scripts/pilot/heterogeneous-e2e.sh scripts/pilot/competition-e2e.sh
+	sh -n scripts/pilot/common.sh scripts/pilot/diagnostics.sh scripts/pilot/restart-recovery.sh scripts/pilot/fault-database.sh scripts/pilot/heterogeneous-e2e.sh scripts/pilot/competition-e2e.sh scripts/pilot/observation-e2e.sh
+	sh -n scripts/pilot/observation-e2e.sh
 	sh scripts/pilot/restart-recovery.sh
 	sh scripts/pilot/fault-database.sh $${CYBERFIELD_PILOT_DB_OUTAGE_SECONDS:-5}
 	sh scripts/pilot/heterogeneous-e2e.sh
 	sh scripts/pilot/competition-e2e.sh
+	sh scripts/pilot/observation-e2e.sh
 
 pilot-restart-recovery:
 	sh scripts/pilot/restart-recovery.sh
@@ -74,6 +79,9 @@ pilot-fault-database:
 
 pilot-competition-e2e:
 	sh scripts/pilot/competition-e2e.sh
+
+pilot-observation-e2e:
+	sh scripts/pilot/observation-e2e.sh
 
 ingress-agent-up:
 	docker compose -f deployments/compose/compose.yaml --profile ingress up -d --build ingress-agent
