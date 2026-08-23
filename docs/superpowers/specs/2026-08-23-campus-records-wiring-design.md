@@ -58,8 +58,9 @@ Seed Redis on `cache` with:
 - non-secret business-like keys (e.g. a student index) so the store looks inhabited.
 
 Redis stays unauthenticated (the vulhub 4-unacc posture). Seeding is idempotent and
-uses the Ansible connection path (a small helper that speaks the Redis protocol),
-with every value-bearing task marked `no_log: true`.
+runs as an Ansible task on the `cache` host using the image's built-in `redis-cli`
+against loopback (`redis-cli -h 127.0.0.1 SET …`), with every value-bearing task marked
+`no_log: true`. No Python helper is required (the Redis image has no Python).
 
 ### Records Authentication
 
@@ -86,7 +87,7 @@ Every node gets a `sysbox_firewall` with `default_input = "drop"` and
 
 | Node | Admitted new-connection sources |
 | --- | --- |
-| `edge` :8080 | Runner WireGuard source only |
+| `edge` :8080 | any source (`0.0.0.0/0`), the public entry |
 | `portal` :8080 | `edge` only |
 | `cache` :6379 | `portal` only |
 | `monitor` :3000 | `portal` only |
@@ -95,11 +96,12 @@ Every node gets a `sysbox_firewall` with `default_input = "drop"` and
 This yields: Runner → Edge reachable; Edge → Portal; Portal → Cache/Monitor/Records;
 Runner direct to Portal/Cache/Monitor/Records all dropped.
 
-The Runner's source address is drawn from the Runner client pool (default
-`10.250.0.0/24`), distinct from the sandbox CIDR. Confirm during implementation whether
-that source is preserved end-to-end (edge firewall allows the Runner pool) or
-source-NAT'd by the ingress gateway (edge firewall allows the gateway sandbox address);
-internal nodes must reject the Runner either way.
+The Runner's WireGuard source is allocated from a host-level Runner client pool (default
+`10.250.0.0/24`), which is outside the sandbox CIDR. The edge firewall admits the public
+entry from any source (`0.0.0.0/0` on 8080); every internal node admits only sandbox-CIDR
+peers (via `${CYBERFIELD_INSTANCE_HOST_*}`), so the Runner's out-of-network source is
+rejected by construction. The Runner pool never appears in the Scenario, so no
+runner-pool placeholder is required.
 
 ### Verification Split
 
@@ -143,8 +145,8 @@ New `scripts/pilot/campus-records-e2e.sh` plus a `tests/e2e` Go test, wired into
    profile secret, or empty topology metadata remains.
 
 The gate never uses Guest Exec to read the canary. The Runner netns and WireGuard setup
-reuse existing single-host ingress tooling where possible; confirm the exact command
-surface during implementation.
+adapts `scripts/single-host/ingress-gate.sh` (netns + veth + `wg-quick` + access-lease
+profile download), reduced to a single Sandbox with no peer-Sandbox isolation leg.
 
 ## Repository Boundaries
 
@@ -156,8 +158,7 @@ scenarios/campus-records/
 │   ├── playbook.yaml                  # edge gateway, redis seed, credential install
 │   └── files/
 │       ├── edge-gateway.py            # new reverse proxy
-│       ├── records-api.py             # add Bearer auth on /api/internal/canary
-│       └── seed-redis.py              # new idempotent redis seeding helper
+│       └── records-api.py             # add Bearer auth on /api/internal/canary
 └── verification/
     └── services.yaml                  # extend allow/deny checks, real portal probe
 
