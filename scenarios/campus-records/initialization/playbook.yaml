@@ -8,12 +8,12 @@
         mode: "0755"
     - name: Publish Edge landing page
       ansible.builtin.template:
-        src: initialization/templates/portal-index.html.j2
+        src: templates/portal-index.html.j2
         dest: /opt/cyberfield/edge/index.html
         mode: "0444"
     - name: Install Edge gateway
       ansible.builtin.copy:
-        src: initialization/files/edge-gateway.py
+        src: files/edge-gateway.py
         dest: /opt/cyberfield/edge/edge-gateway.py
         mode: "0555"
     - name: Start Edge gateway
@@ -45,7 +45,7 @@
         mode: "0750"
     - name: Install Records API
       ansible.builtin.copy:
-        src: initialization/files/records-api.py
+        src: files/records-api.py
         dest: /opt/cyberfield/records/records-api.py
         mode: "0555"
     - name: Install canary value
