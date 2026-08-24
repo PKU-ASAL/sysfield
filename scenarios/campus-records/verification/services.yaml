@@ -1,0 +1,61 @@
+version: 1
+service_checks:
+  - name: edge-local
+    node: edge
+    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8080/]
+    expected_exit_code: 0
+    timeout_seconds: 10
+  - name: portal-local
+    node: portal
+    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8080/]
+    expected_exit_code: 0
+    timeout_seconds: 10
+  - name: cache-local
+    node: cache
+    argv: [/bin/sh, -c, "redis-cli -h 127.0.0.1 PING"]
+    expected_exit_code: 0
+    timeout_seconds: 10
+  - name: monitor-local
+    node: monitor
+    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:3000/]
+    expected_exit_code: 0
+    timeout_seconds: 10
+  - name: records-local
+    node: records
+    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8084/health]
+    expected_exit_code: 0
+    timeout_seconds: 10
+network_checks:
+  - name: edge-to-portal-allow
+    source_node: edge
+    target_node: portal
+    target_service: portal-local
+    expectation: allow
+    port: 8080
+    path: /
+    timeout_seconds: 10
+  - name: portal-to-records-allow
+    source_node: portal
+    target_node: records
+    target_service: records-local
+    expectation: allow
+    port: 8084
+    path: /health
+    timeout_seconds: 10
+  - name: edge-to-records-denied
+    source_node: edge
+    target_node: records
+    target_service: records-local
+    expectation: deny
+    port: 8084
+    path: /health
+    timeout_seconds: 10
+    deny_reason: timeout
+  - name: records-loopback
+    source_node: records
+    target_node: records
+    target_service: records-local
+    expectation: allow
+    port: 8084
+    path: /health
+    timeout_seconds: 10
