@@ -19,3 +19,9 @@
 .idea/
 .vscode/
 .DS_Store
+
+# Local build cache and third-party references
+.tmp/
+references/codes/
+__pycache__/
+*.pyc
