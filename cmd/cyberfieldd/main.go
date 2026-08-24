@@ -24,9 +24,11 @@ import (
 	riveradapter "github.com/pku-asal/cyberfield/internal/adapters/river"
 	"github.com/pku-asal/cyberfield/internal/adapters/secret"
 	"github.com/pku-asal/cyberfield/internal/adapters/sysbox"
+	"github.com/pku-asal/cyberfield/internal/adapters/tetragon"
 	"github.com/pku-asal/cyberfield/internal/catalog"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/observation"
 	"github.com/pku-asal/cyberfield/internal/platform/config"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/pku-asal/cyberfield/internal/scenarioverify"
@@ -96,6 +98,7 @@ func run(parent context.Context, args []string) error {
 		catalog.WithNetworkPreflight(cfg.NetworkAddressSpace, cfg.NetworkReservedCIDRs),
 		catalog.WithInitializationValidator(initialization.BundleValidator{}),
 		catalog.WithScenarioVerificationValidator(scenarioverify.BundleValidator{}),
+		catalog.WithObservationManifestValidator(observation.BundleValidator{}),
 	)
 	var helper access.Helper = ingressClient
 	ingressService := &access.Service{Sandboxes: store, Networks: store, Leases: store, Requests: store, Intents: store, Helper: helper, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint, RunnerClientPool: cfg.IngressRunnerClientPool}
@@ -220,7 +223,8 @@ func run(parent context.Context, args []string) error {
 	if cfg.Mode == "api" || cfg.Mode == "all" {
 		preflightEvidence := &postgres.PreflightEvidenceProvider{Store: store, Revisions: app, RunnerClientPool: cfg.IngressRunnerClientPool}
 		preflightService := &competition.PreflightService{Store: store, Evidence: preflightEvidence}
-		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: competitionService, CompetitionIdempotency: store, CompetitionAbort: competitionService, CompetitionPreflight: preflightService, CanarySubmissions: store, Connections: connectionService, ConnectionQueries: store, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
+		tetragonClient := tetragon.Client{Enabled: cfg.TetragonEnabled, HealthURL: cfg.TetragonHealthURL, HTTP: &http.Client{Timeout: cfg.HTTPTimeout}}
+		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: competitionService, CompetitionIdempotency: store, CompetitionAbort: competitionService, CompetitionPreflight: preflightService, CanarySubmissions: store, Connections: connectionService, ConnectionQueries: store, Topology: app, ObservationManifests: app, Observations: store, ObservationHealth: tetragonClient, ObservationExternalRefs: map[observation.SourceType]string{observation.SourceTetragon: cfg.TetragonExternalRefTemplate}, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
 			if serveErr := server.ListenAndServe(); !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- serveErr
@@ -256,6 +260,10 @@ type infrastructureEvidenceStore interface {
 
 type infrastructureEvaluator interface {
 	Evaluate(context.Context, string) (sysbox.EvaluationResult, error)
+}
+
+type jobDispatcher interface {
+	Dispatch(context.Context, int) (int, error)
 }
 
 func collectInfrastructureEvidence(ctx context.Context, store infrastructureEvidenceStore, evaluator infrastructureEvaluator, now time.Time) error {
@@ -429,13 +437,21 @@ func finalizeAccessRevokeFailure(ctx context.Context, leases access.AccessLeaseR
 	return fmt.Errorf("access lease %s cleanup is still pending", lease.ID())
 }
 
-func dispatchLoop(ctx context.Context, dispatcher *riveradapter.Dispatcher, errCh chan<- error) {
+func dispatchLoop(ctx context.Context, dispatcher jobDispatcher, errCh chan<- error) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if _, err := dispatcher.Dispatch(ctx, 100); err != nil && !errors.Is(err, context.Canceled) {
-			errCh <- fmt.Errorf("dispatch jobs: %w", err)
-			return
+		if _, err := dispatcher.Dispatch(ctx, 100); err != nil {
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			slog.Warn("dispatch jobs failed; retrying", "error", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+				continue
+			}
 		}
 		select {
 		case <-ctx.Done():

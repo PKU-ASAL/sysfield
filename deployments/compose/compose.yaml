@@ -10,6 +10,9 @@ x-control-plane-environment: &control-plane-environment
   CYBERFIELD_NETWORK_ADDRESS_SPACE: ${CYBERFIELD_NETWORK_ADDRESS_SPACE:-10.0.0.0/8}
   CYBERFIELD_NETWORK_SUBNET_BITS: ${CYBERFIELD_NETWORK_SUBNET_BITS:-24}
   CYBERFIELD_NETWORK_RESERVED_CIDRS: ${CYBERFIELD_NETWORK_RESERVED_CIDRS:-}
+  CYBERFIELD_TETRAGON_ENABLED: ${CYBERFIELD_TETRAGON_ENABLED:-false}
+  CYBERFIELD_TETRAGON_HEALTH_URL: ${CYBERFIELD_TETRAGON_HEALTH_URL:-}
+  CYBERFIELD_TETRAGON_EXTERNAL_REF_TEMPLATE: ${CYBERFIELD_TETRAGON_EXTERNAL_REF_TEMPLATE:-tetragon://sandbox/{{ sandbox_id }}?generation={{ generation }}&assignment={{ assignment_id }}}
 
 x-deployment-labels: &deployment-labels
   io.cyberfield.deployment: ${CYBERFIELD_DEPLOYMENT_ID:?set CYBERFIELD_DEPLOYMENT_ID}
@@ -196,6 +199,23 @@ services:
       - cyberfield-ingress-state:/var/lib/cyberfield
       - ${CYBERFIELD_INGRESS_PRIVATE_KEY_FILE:-../../data/runtime/ingress-gateway-private.key}:/run/secrets/ingress.key:ro
 
+  tetragon:
+    profiles: ["observation"]
+    image: ${CYBERFIELD_TETRAGON_IMAGE:-quay.io/cilium/tetragon:v1.7.0}
+    labels: *deployment-labels
+    privileged: true
+    pid: host
+    cgroup: host
+    restart: unless-stopped
+    init: true
+    volumes:
+      - /sys/kernel/btf/vmlinux:/var/lib/tetragon/btf:ro
+      - cyberfield-tetragon-logs:/var/log/tetragon
+    command:
+      - /usr/bin/tetragon
+      - --export-filename
+      - /var/log/tetragon/tetragon.log
+
   cyberfield-api:
     profiles: ["control-plane"]
     build:
@@ -286,3 +306,5 @@ volumes:
     name: ${CYBERFIELD_INGRESS_RUNTIME_VOLUME:-cyberfield-prod-ingress-runtime}
   cyberfield-ingress-state:
     name: ${CYBERFIELD_INGRESS_STATE_VOLUME:-cyberfield-prod-ingress-state}
+  cyberfield-tetragon-logs:
+    name: ${CYBERFIELD_TETRAGON_LOG_VOLUME:-cyberfield-prod-tetragon-logs}

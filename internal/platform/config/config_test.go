@@ -29,6 +29,24 @@ func TestLoadDefaults(t *testing.T) {
 	require.Equal(t, 10*time.Minute, cfg.NetworkLeaseCooldown)
 	require.Equal(t, netip.MustParsePrefix("10.250.0.0/24"), cfg.IngressRunnerClientPool)
 	require.Contains(t, cfg.NetworkReservedCIDRs, cfg.IngressRunnerClientPool)
+	require.False(t, cfg.TetragonEnabled)
+	require.Empty(t, cfg.TetragonHealthURL)
+	require.Equal(t, "tetragon://sandbox/{{ sandbox_id }}?generation={{ generation }}&assignment={{ assignment_id }}", cfg.TetragonExternalRefTemplate)
+}
+
+func TestLoadTetragonObservationConfiguration(t *testing.T) {
+	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
+	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
+	t.Setenv("CYBERFIELD_MODE", "api")
+	t.Setenv("CYBERFIELD_TETRAGON_ENABLED", "true")
+	t.Setenv("CYBERFIELD_TETRAGON_HEALTH_URL", "http://tetragon:2112/healthz")
+	t.Setenv("CYBERFIELD_TETRAGON_EXTERNAL_REF_TEMPLATE", "https://logs.example/tetragon?sandbox={{ sandbox_id }}")
+
+	cfg, err := Load("api")
+	require.NoError(t, err)
+	require.True(t, cfg.TetragonEnabled)
+	require.Equal(t, "http://tetragon:2112/healthz", cfg.TetragonHealthURL)
+	require.Equal(t, "https://logs.example/tetragon?sandbox={{ sandbox_id }}", cfg.TetragonExternalRefTemplate)
 }
 
 func TestLoadAddsRunnerClientPoolToReservedNetworksOnce(t *testing.T) {

@@ -14,32 +14,35 @@ import (
 )
 
 type Config struct {
-	DatabaseURL             string
-	SysboxURL               string
-	SysboxAgentID           string
-	SysboxToken             string
-	ListenAddress           string
-	Mode                    string
-	HTTPTimeout             time.Duration
-	WorkerConcurrency       int
-	ArtifactDirectory       string
-	SecretDirectory         string
-	SecretMasterKey         []byte
-	AnsiblePlaybook         string
-	AnsiblePluginDirectory  string
-	AnsibleTempDirectory    string
-	AnsibleTimeout          time.Duration
-	AnsibleMaxOutputBytes   int64
-	NetworkAddressSpace     netip.Prefix
-	NetworkSubnetBits       int
-	NetworkLeaseCooldown    time.Duration
-	NetworkReservedCIDRs    []netip.Prefix
-	IngressInterface        string
-	IngressEndpoint         string
-	IngressGatewayPublicKey string
-	IngressHelperSocket     string
-	IngressRunnerClientPool netip.Prefix
-	AdminToken              string
+	DatabaseURL                 string
+	SysboxURL                   string
+	SysboxAgentID               string
+	SysboxToken                 string
+	ListenAddress               string
+	Mode                        string
+	HTTPTimeout                 time.Duration
+	WorkerConcurrency           int
+	ArtifactDirectory           string
+	SecretDirectory             string
+	SecretMasterKey             []byte
+	AnsiblePlaybook             string
+	AnsiblePluginDirectory      string
+	AnsibleTempDirectory        string
+	AnsibleTimeout              time.Duration
+	AnsibleMaxOutputBytes       int64
+	NetworkAddressSpace         netip.Prefix
+	NetworkSubnetBits           int
+	NetworkLeaseCooldown        time.Duration
+	NetworkReservedCIDRs        []netip.Prefix
+	IngressInterface            string
+	IngressEndpoint             string
+	IngressGatewayPublicKey     string
+	IngressHelperSocket         string
+	IngressRunnerClientPool     netip.Prefix
+	TetragonEnabled             bool
+	TetragonHealthURL           string
+	TetragonExternalRefTemplate string
+	AdminToken                  string
 }
 
 func Load(modeOverride string) (Config, error) {
@@ -52,7 +55,8 @@ func Load(modeOverride string) (Config, error) {
 		NetworkAddressSpace: netip.MustParsePrefix("10.0.0.0/8"), NetworkSubnetBits: 24, NetworkLeaseCooldown: 10 * time.Minute,
 		IngressInterface: envOr("CYBERFIELD_INGRESS_INTERFACE", "wg-cyberfield"), IngressEndpoint: os.Getenv("CYBERFIELD_INGRESS_ENDPOINT"), IngressGatewayPublicKey: os.Getenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY"),
 		IngressHelperSocket: os.Getenv("CYBERFIELD_INGRESS_HELPER_SOCKET"), IngressRunnerClientPool: netip.MustParsePrefix("10.250.0.0/24"),
-		AdminToken: os.Getenv("CYBERFIELD_ADMIN_TOKEN"),
+		TetragonExternalRefTemplate: envOr("CYBERFIELD_TETRAGON_EXTERNAL_REF_TEMPLATE", "tetragon://sandbox/{{ sandbox_id }}?generation={{ generation }}&assignment={{ assignment_id }}"),
+		AdminToken:                  os.Getenv("CYBERFIELD_ADMIN_TOKEN"),
 	}
 	if modeOverride != "" {
 		cfg.Mode = modeOverride
@@ -108,6 +112,22 @@ func Load(modeOverride string) (Config, error) {
 		if err != nil || cfg.WorkerConcurrency <= 0 {
 			return Config{}, fmt.Errorf("CYBERFIELD_WORKER_CONCURRENCY must be positive")
 		}
+	}
+	if raw := os.Getenv("CYBERFIELD_TETRAGON_ENABLED"); raw != "" {
+		cfg.TetragonEnabled, err = strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("CYBERFIELD_TETRAGON_ENABLED must be a boolean")
+		}
+	}
+	cfg.TetragonHealthURL = strings.TrimSpace(os.Getenv("CYBERFIELD_TETRAGON_HEALTH_URL"))
+	if cfg.TetragonHealthURL != "" {
+		parsed, parseErr := url.Parse(cfg.TetragonHealthURL)
+		if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return Config{}, fmt.Errorf("CYBERFIELD_TETRAGON_HEALTH_URL must be an HTTP(S) URL")
+		}
+	}
+	if cfg.TetragonExternalRefTemplate == "" || strings.IndexByte(cfg.TetragonExternalRefTemplate, 0) >= 0 || len(cfg.TetragonExternalRefTemplate) > 1024 {
+		return Config{}, fmt.Errorf("CYBERFIELD_TETRAGON_EXTERNAL_REF_TEMPLATE is invalid")
 	}
 	if cfg.Mode != "api" && cfg.Mode != "worker" && cfg.Mode != "all" {
 		return Config{}, fmt.Errorf("CYBERFIELD_MODE must be api, worker, or all")

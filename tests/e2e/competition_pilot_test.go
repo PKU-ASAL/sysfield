@@ -56,6 +56,14 @@ type pilotSubmission struct {
 	State string `json:"state"`
 }
 
+type pilotObservation struct {
+	ID            string `json:"id"`
+	Type          string `json:"type"`
+	Status        string `json:"status"`
+	ExternalRef   string `json:"external_ref,omitempty"`
+	CorrelationID string `json:"correlation_id"`
+}
+
 func TestCompetitionPilotPublicAPILifecycle(t *testing.T) {
 	if os.Getenv("CYBERFIELD_COMPETITION_E2E") != "1" {
 		t.Skip("set CYBERFIELD_COMPETITION_E2E=1 for the real four-Sandbox pilot gate")
@@ -151,6 +159,17 @@ func TestCompetitionPilotPublicAPILifecycle(t *testing.T) {
 		}
 	}
 	require.Len(t, owned, 4)
+	for _, assignment := range owned {
+		observations := api.listAssignmentObservations(ctx, assignment.ID)
+		require.NotEmpty(t, observations, "assignment %s should expose observation metadata", assignment.ID)
+		for _, item := range observations {
+			require.NotEmpty(t, item.ID)
+			require.NotEmpty(t, item.Type)
+			require.NotEmpty(t, item.Status)
+			require.NotEmpty(t, item.CorrelationID)
+			require.NotContains(t, item.ExternalRef, "{")
+		}
+	}
 	for _, teamID := range teamIDs {
 		mine := api.listTeamAssignments(ctx, teams[teamID].AccessToken)
 		require.Len(t, mine, 2)
@@ -483,6 +502,15 @@ func (p *pilotAPI) listTeamAssignments(ctx context.Context, token string) []comp
 	}
 	p.jsonRequest(ctx, http.MethodGet, "/v1/me/assignments", token, nil, "", http.StatusOK, &response)
 	return response.Assignments
+}
+
+func (p *pilotAPI) listAssignmentObservations(ctx context.Context, assignmentID string) []pilotObservation {
+	p.t.Helper()
+	var response struct {
+		Observations []pilotObservation `json:"observations"`
+	}
+	p.jsonRequest(ctx, http.MethodGet, "/v1/admin/assignments/"+url.PathEscape(assignmentID)+"/observations", p.admin, nil, "", http.StatusOK, &response)
+	return response.Observations
 }
 
 func (p *pilotAPI) createConnection(ctx context.Context, assignmentID, token string) pilotConnection {

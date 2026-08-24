@@ -107,6 +107,31 @@ func TestOnlyWorkerModesConstructWorkerDependencies(t *testing.T) {
 	require.True(t, runsWorkers("all"))
 }
 
+func TestDispatchLoopRetriesAfterTransientDispatcherFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dispatcher := &dispatchLoopStub{
+		results: []dispatchResult{
+			{err: errors.New("temporary database outage")},
+			{n: 1, err: nil},
+		},
+	}
+	errCh := make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		dispatchLoop(ctx, dispatcher, errCh)
+		close(done)
+	}()
+	require.Eventually(t, func() bool { return dispatcher.calls() >= 2 }, 3*time.Second, 10*time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("dispatch loop did not stop with context")
+	}
+	require.Empty(t, errCh)
+}
+
 type profileCleanupReconcilerStub struct {
 	calls  chan struct{}
 	result error
@@ -190,6 +215,29 @@ type ingressReadinessStub struct {
 	health ingressclient.Health
 	err    error
 	calls  int
+}
+
+type dispatchResult struct {
+	n   int
+	err error
+}
+
+type dispatchLoopStub struct {
+	results []dispatchResult
+	index   int
+}
+
+func (s *dispatchLoopStub) Dispatch(context.Context, int) (int, error) {
+	if s.index >= len(s.results) {
+		return 0, nil
+	}
+	result := s.results[s.index]
+	s.index++
+	return result.n, result.err
+}
+
+func (s *dispatchLoopStub) calls() int {
+	return s.index
 }
 
 func (s *ingressReadinessStub) Readiness(context.Context) (ingressclient.Health, error) {
