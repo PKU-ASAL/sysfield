@@ -1,0 +1,35 @@
+version: 1
+nodes:
+  - id: edge
+    label: Edge Gateway
+    kind: gateway
+    zone: ingress
+  - id: portal
+    label: Legacy Portal
+    kind: web
+    zone: dmz
+  - id: cache
+    label: Session Cache
+    kind: cache
+    zone: internal
+  - id: monitor
+    label: Monitoring Console
+    kind: monitor
+    zone: ops
+  - id: records
+    label: Student Records API
+    kind: api
+    zone: data
+links:
+  - id: edge-portal
+    source: edge
+    target: portal
+  - id: portal-cache
+    source: portal
+    target: cache
+  - id: portal-records
+    source: portal
+    target: records
+  - id: monitor-records
+    source: monitor
+    target: records

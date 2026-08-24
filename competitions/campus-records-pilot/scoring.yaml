@@ -1,0 +1,8 @@
+version: 1
+competition: campus-records-pilot
+challenges:
+  - id: campus-records
+    max_score: 100
+    canary_points: 70
+    availability_points: 30
+    destructive_penalty: 30

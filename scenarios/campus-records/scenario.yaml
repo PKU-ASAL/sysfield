@@ -1,0 +1,7 @@
+name: campus-records
+provider: sysbox
+source: topology.hcl
+metadata: metadata/topology.yaml
+observation: observation/manifest.yaml
+initialization: initialization/manifest.yaml
+verification: verification/services.yaml

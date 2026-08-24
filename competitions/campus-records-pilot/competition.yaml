@@ -1,0 +1,21 @@
+id: campus-records-pilot
+name: Campus Records Pilot
+state: draft
+teams:
+  - id: team-a
+    name: Team A
+  - id: team-b
+    name: Team B
+challenges:
+  - id: campus-records
+    name: Campus Records
+    scenario: campus-records
+    revision: campus-records
+    preparation_lane: default
+assignments:
+  - id: campus-records-pilot:team-a:campus-records
+    team: team-a
+    challenge: campus-records
+  - id: campus-records-pilot:team-b:campus-records
+    team: team-b
+    challenge: campus-records
