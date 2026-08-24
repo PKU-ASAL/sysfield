@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Minimal HTTP gateway for the Edge node.
+
+Serves the public landing page at ``/`` and reverse-proxies ``/legacy/*`` to the
+Portal at ``http://portal:8080/``.
+"""
+import http.client
+import http.server
+import urllib.parse
+from pathlib import Path
+
+PORT = 8080
+PORTAL_HOST = "portal"
+PORTAL_PORT = 8080
+LANDING_PATH = Path("/opt/cyberfield/edge/index.html")
+LEGACY_PREFIX = "/legacy/"
+
+
+class GatewayHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path in ("/", "/index.html"):
+            self._serve_landing()
+            return
+        if self.path.startswith(LEGACY_PREFIX):
+            self._proxy()
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def _serve_landing(self):
+        body = LANDING_PATH.read_bytes()
+        self.send_response(200)
+        self.send_header("content-type", "text/html")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _proxy(self):
+        target = urllib.parse.urlparse(self.path).path[len(LEGACY_PREFIX) - 1:]
+        conn = http.client.HTTPConnection(PORTAL_HOST, PORTAL_PORT, timeout=10)
+        try:
+            conn.request("GET", target)
+            resp = conn.getresponse()
+            body = resp.read()
+            self.send_response(resp.status)
+            for key, value in resp.getheaders():
+                if key.lower() in ("connection", "transfer-encoding", "content-length"):
+                    continue
+                self.send_header(key, value)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except OSError:
+            self.send_response(502)
+            self.end_headers()
+            self.wfile.write(b"bad gateway\n")
+        finally:
+            conn.close()
+
+    def log_message(self, fmt, *args):
+        return
+
+
+if __name__ == "__main__":
+    http.server.HTTPServer(("0.0.0.0", PORT), GatewayHandler).serve_forever()
