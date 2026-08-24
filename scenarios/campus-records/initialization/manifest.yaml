@@ -1,0 +1,28 @@
+version: 1
+adapter: ansible
+playbook: initialization/playbook.yaml
+timeout_seconds: 900
+values:
+  - key: canary
+    purpose: canary
+    generator:
+      type: random_token
+      bytes: 24
+      format: "canary{%s}"
+    expose_as: CYBERFIELD_CANARY
+  - key: records_credential
+    purpose: credential
+    generator:
+      type: random_token
+      bytes: 24
+      format: "cred{%s}"
+    expose_as: CYBERFIELD_RECORDS_CREDENTIAL
+verifications:
+  - key: canary
+    type: command_digest
+    node: records
+    argv: [sha256sum, /opt/cyberfield/records/canary.txt]
+  - key: records_credential
+    type: command_digest
+    node: records
+    argv: [sha256sum, /opt/cyberfield/records/credential.txt]

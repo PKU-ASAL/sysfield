@@ -1,0 +1,70 @@
+- hosts: edge
+  gather_facts: false
+  tasks:
+    - name: Create Edge service directory
+      ansible.builtin.file:
+        path: /opt/cyberfield/edge
+        state: directory
+        mode: "0755"
+    - name: Publish Edge landing page
+      ansible.builtin.template:
+        src: initialization/templates/portal-index.html.j2
+        dest: /opt/cyberfield/edge/index.html
+        mode: "0444"
+    - name: Install Edge gateway
+      ansible.builtin.copy:
+        src: initialization/files/edge-gateway.py
+        dest: /opt/cyberfield/edge/edge-gateway.py
+        mode: "0555"
+    - name: Start Edge gateway
+      ansible.builtin.shell: |
+        if [ -f /opt/cyberfield/edge/http.pid ]; then
+          kill "$(cat /opt/cyberfield/edge/http.pid)" 2>/dev/null || true
+        fi
+        nohup python3 /opt/cyberfield/edge/edge-gateway.py >/opt/cyberfield/edge/http.log 2>&1 </dev/null &
+        echo $! >/opt/cyberfield/edge/http.pid
+      changed_when: true
+
+- hosts: cache
+  gather_facts: false
+  tasks:
+    - name: Seed Records service credential into Redis
+      ansible.builtin.shell: |
+        redis-cli -h 127.0.0.1 SET records:api:credential '{{ cyberfield_values.records_credential }}'
+        redis-cli -h 127.0.0.1 SET records:students:index '["2026001"]'
+      no_log: true
+      changed_when: true
+
+- hosts: records
+  gather_facts: false
+  tasks:
+    - name: Create Records service directory
+      ansible.builtin.file:
+        path: /opt/cyberfield/records
+        state: directory
+        mode: "0750"
+    - name: Install Records API
+      ansible.builtin.copy:
+        src: initialization/files/records-api.py
+        dest: /opt/cyberfield/records/records-api.py
+        mode: "0555"
+    - name: Install canary value
+      ansible.builtin.copy:
+        content: "{{ cyberfield_values.canary }}"
+        dest: /opt/cyberfield/records/canary.txt
+        mode: "0400"
+      no_log: true
+    - name: Install Records credential
+      ansible.builtin.copy:
+        content: "{{ cyberfield_values.records_credential }}"
+        dest: /opt/cyberfield/records/credential.txt
+        mode: "0400"
+      no_log: true
+    - name: Start Records API
+      ansible.builtin.shell: |
+        if [ -f /opt/cyberfield/records/api.pid ]; then
+          kill "$(cat /opt/cyberfield/records/api.pid)" 2>/dev/null || true
+        fi
+        nohup python3 /opt/cyberfield/records/records-api.py >/opt/cyberfield/records/api.log 2>&1 </dev/null &
+        echo $! >/opt/cyberfield/records/api.pid
+      changed_when: true
