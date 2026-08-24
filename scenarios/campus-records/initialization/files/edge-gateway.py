@@ -14,11 +14,18 @@ PORTAL_HOST = "portal"
 PORTAL_PORT = 8080
 LANDING_PATH = Path("/opt/cyberfield/edge/index.html")
 LEGACY_PREFIX = "/legacy/"
+HOP_BY_HOP = ("host", "connection", "content-length", "transfer-encoding")
 
 
 class GatewayHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path in ("/", "/index.html"):
+        self._route()
+
+    def do_POST(self):
+        self._route()
+
+    def _route(self):
+        if self.command == "GET" and self.path in ("/", "/index.html"):
             self._serve_landing()
             return
         if self.path.startswith(LEGACY_PREFIX):
@@ -37,9 +44,16 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
 
     def _proxy(self):
         target = urllib.parse.urlparse(self.path).path[len(LEGACY_PREFIX) - 1:]
+        length = int(self.headers.get("Content-Length") or 0)
+        req_body = self.rfile.read(length) if length > 0 else None
+        headers = {
+            key: value
+            for key, value in self.headers.items()
+            if key.lower() not in HOP_BY_HOP
+        }
         conn = http.client.HTTPConnection(PORTAL_HOST, PORTAL_PORT, timeout=10)
         try:
-            conn.request("GET", target)
+            conn.request(self.command, target, body=req_body, headers=headers)
             resp = conn.getresponse()
             body = resp.read()
             self.send_response(resp.status)
