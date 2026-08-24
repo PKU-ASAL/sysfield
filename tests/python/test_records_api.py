@@ -29,6 +29,16 @@ def test_canary_requires_bearer_credential(tmp_path):
         resp.read()
         assert resp.status == 401, f"expected 401 without credential, got {resp.status}"
 
+        conn.request("GET", "/api/internal/canary", headers={"Authorization": "Bearer wrong-token"})
+        resp = conn.getresponse()
+        resp.read()
+        assert resp.status == 401, f"expected 401 with wrong credential, got {resp.status}"
+
+        conn.request("GET", "/api/internal/canary", headers={"Authorization": "Basic abc"})
+        resp = conn.getresponse()
+        resp.read()
+        assert resp.status == 401, f"expected 401 with non-Bearer scheme, got {resp.status}"
+
         conn.request("GET", "/api/internal/canary", headers={"Authorization": "Bearer cred{abc123}"})
         resp = conn.getresponse()
         body = resp.read()
@@ -39,5 +49,12 @@ def test_canary_requires_bearer_credential(tmp_path):
         resp = conn.getresponse()
         resp.read()
         assert resp.status == 200
+
+        conn.request("GET", "/api/students")
+        resp = conn.getresponse()
+        resp.read()
+        assert resp.status == 200
     finally:
         server.shutdown()
+        server.server_close()
+        thread.join(timeout=1)
