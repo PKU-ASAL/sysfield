@@ -29,7 +29,7 @@
   gather_facts: false
   tasks:
     - name: Seed Records service credential into Redis
-      ansible.builtin.shell: |
+      ansible.builtin.raw: |
         redis-cli -h 127.0.0.1 SET records:api:credential '{{ cyberfield_values.records_credential }}'
         redis-cli -h 127.0.0.1 SET records:students:index '["2026001"]'
       no_log: true
