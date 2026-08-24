@@ -678,6 +678,8 @@ git commit -m "feat: extend readiness allow/deny checks for three zones"
 - Create: `tests/e2e/campus_records_test.go`
 - Modify: `Makefile` (add `campus-records-e2e` target, wire into `pilot-gate`)
 
+> **Post-implementation corrections:** (1) `internal/competition/service.go` `BeginPreparation` hard-requires exactly 2 teams × 2 challenges (`ExpectedItems = 4`); a literal "one team, one challenge" is rejected, so the gate creates 2×2 (both challenges referencing the campus-records revision) and exercises one Sandbox. (2) The Edge gateway serves on port **8080**, not 80.
+
 This task is integration: the gate runs against a real Sysbox deployment (`CYBERFIELD_API_URL`, `CYBERFIELD_ADMIN_TOKEN`, `CYBERFIELD_SYSBOX_*`). The lifecycle and teardown follow `tests/e2e/competition_pilot_test.go`; the netns + WireGuard + isolation follow `scripts/single-host/ingress-gate.sh`. The attack chain is the only genuinely new logic.
 
 - [ ] **Step 1: Write the Go gate test (lifecycle + teardown + zero-residual)**
