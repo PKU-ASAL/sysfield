@@ -169,6 +169,8 @@ git commit -m "feat: require Bearer credential on Records canary endpoint"
 - Create: `tests/python/test_edge_gateway.py`
 - Create: `scenarios/campus-records/initialization/files/edge-gateway.py`
 
+> **Post-review correction:** the gateway forwards both GET and POST (the S2-045 exploit is a POST with a malicious `Content-Type` header), including the request method, body, and non-hop-by-hop headers. The code blocks below show the original GET-only version; the committed `edge-gateway.py` adds a `do_POST` and header/body forwarding via a shared `_proxy`.
+
 - [ ] **Step 1: Write the failing test**
 
 Create `tests/python/test_edge_gateway.py`:
