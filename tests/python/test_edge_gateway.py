@@ -47,14 +47,16 @@ def test_landing_and_legacy_proxy(tmp_path):
         assert resp.status == 200
         assert body == b"<h1>landing</h1>"
 
-        conn.request("GET", "/legacy/orders/upload")
+        conn.request("GET", "/legacy/orders/upload?page=2")
         resp = conn.getresponse()
         body = resp.read()
         assert resp.status == 200
-        assert body == b"portal:/orders/upload"
+        assert body == b"portal:/orders/upload?page=2"
     finally:
         gateway.shutdown()
+        gateway.server_close()
         portal.shutdown()
+        portal.server_close()
 
 
 def test_legacy_proxy_forwards_post_with_content_type(tmp_path):

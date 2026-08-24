@@ -43,7 +43,10 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _proxy(self):
-        target = urllib.parse.urlparse(self.path).path[len(LEGACY_PREFIX) - 1:]
+        parsed = urllib.parse.urlparse(self.path)
+        target = parsed.path[len(LEGACY_PREFIX) - 1:]  # keep the leading "/"
+        if parsed.query:
+            target += "?" + parsed.query
         length = int(self.headers.get("Content-Length") or 0)
         req_body = self.rfile.read(length) if length > 0 else None
         headers = {
