@@ -138,10 +138,9 @@ func TestCampusRecordsBlackBoxGate(t *testing.T) {
 
 	canary := extractCanary(t, runCampusRecordsGate(t, ctx, profilePath, targetCIDR))
 
-	if expectedDigest != "" {
-		sum := sha256.Sum256([]byte(canary))
-		require.Equal(t, expectedDigest, hex.EncodeToString(sum[:]), "recovered canary digest must match the initialization generated-value digest")
-	}
+	require.NotEmpty(t, expectedDigest, "sandbox must expose a canary digest")
+	sum := sha256.Sum256([]byte(canary))
+	require.Equal(t, expectedDigest, hex.EncodeToString(sum[:]), "recovered canary digest must match the initialization generated-value digest")
 
 	// Cleanup: revoke the lease, then drive the Competition to Ended, destroy
 	// every Sandbox, and archive with metadata scrub (mirrors the pilot gate).
@@ -309,8 +308,8 @@ func (p *pilotAPI) accessLeaseState(ctx context.Context, leaseID string) string 
 // and SYSBOX_API_TOKEN are both set.
 func (p *pilotAPI) assertSysboxTopologyGone(ctx context.Context, sandboxID string, generation int64) {
 	p.t.Helper()
-	sysboxURL := strings.TrimRight(os.Getenv("CYBERFIELD_SYSBOX_URL"), "/")
-	sysboxToken := os.Getenv("SYSBOX_API_TOKEN")
+	sysboxURL := strings.TrimRight(os.Getenv("CYBERFIELD_SYSBOX_HEALTH_URL"), "/")
+	sysboxToken := os.Getenv("CYBERFIELD_SYSBOX_TOKEN")
 	if sysboxURL == "" || sysboxToken == "" {
 		return
 	}

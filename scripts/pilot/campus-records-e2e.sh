@@ -61,7 +61,7 @@ trap cleanup EXIT HUP INT TERM
 [ -n "$target_cidr" ] || fail "usage: $0 <wireguard-profile> <target-cidr>"
 [ -f "$profile_file" ] || fail "WireGuard profile not found: $profile_file"
 [ "$transport_host" != "$transport_runner" ] || fail "transport host and Runner addresses must differ"
-for command in curl jq ip python3 wg wg-quick; do command -v "$command" >/dev/null 2>&1 || fail "$command command is required"; done
+for command in curl ip python3 wg wg-quick sed awk grep tail; do command -v "$command" >/dev/null 2>&1 || fail "$command command is required"; done
 
 # Point the profile at the local transport veth and keep the managed CIDR plus
 # the gateway /32. A single-Sandbox gate has no peer CIDR to add.
