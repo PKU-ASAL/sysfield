@@ -26,6 +26,7 @@ type Service struct {
 	artifacts        BundleStore
 	initialization   InitializationBundleValidator
 	verification     ScenarioVerificationValidator
+	observation      ObservationManifestValidator
 	networkPool      netip.Prefix
 	reservedNetworks []netip.Prefix
 }
@@ -42,6 +43,10 @@ func WithInitializationValidator(validator InitializationBundleValidator) Servic
 
 func WithScenarioVerificationValidator(validator ScenarioVerificationValidator) ServiceOption {
 	return func(s *Service) { s.verification = validator }
+}
+
+func WithObservationManifestValidator(validator ObservationManifestValidator) ServiceOption {
+	return func(s *Service) { s.observation = validator }
 }
 
 func NewServiceWithArtifacts(scenarios ScenarioRepository, preparer SandboxPreparer, artifacts BundleStore, options ...ServiceOption) *Service {
@@ -76,6 +81,16 @@ type parsedBundle struct {
 	descriptor       BundleDescriptor
 }
 
+type scenarioBundleManifest struct {
+	Name           string `yaml:"name"`
+	Provider       string `yaml:"provider"`
+	Source         string `yaml:"source"`
+	Initialization string `yaml:"initialization"`
+	Verification   string `yaml:"verification"`
+	Metadata       string `yaml:"metadata"`
+	Observation    string `yaml:"observation"`
+}
+
 func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (parsedBundle, error) {
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
@@ -93,21 +108,9 @@ func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (pars
 	if err != nil {
 		return parsedBundle{}, fmt.Errorf("scenario.yaml: %w", err)
 	}
-	var manifest struct {
-		Name           string `yaml:"name"`
-		Provider       string `yaml:"provider"`
-		Source         string `yaml:"source"`
-		Initialization string `yaml:"initialization"`
-		Verification   string `yaml:"verification"`
-	}
-	decoder := yaml.NewDecoder(bytes.NewReader(manifestRaw))
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&manifest); err != nil {
+	manifest, err := parseScenarioBundleManifest(manifestRaw)
+	if err != nil {
 		return parsedBundle{}, fmt.Errorf("%w: invalid scenario manifest", ErrInvalidScenarioRevision)
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return parsedBundle{}, ErrInvalidScenarioRevision
 	}
 	if manifest.Name != scenarioID || manifest.Provider == "" || !SafeBundleReference(manifest.Source) || !SafeBundleReference(manifest.Verification) {
 		return parsedBundle{}, ErrInvalidScenarioRevision
@@ -122,6 +125,33 @@ func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (pars
 	nodes, err := ParseTopologyLogicalNodes(content)
 	if err != nil {
 		return parsedBundle{}, err
+	}
+	if manifest.Metadata != "" {
+		if !SafeBundleReference(manifest.Metadata) {
+			return parsedBundle{}, ErrInvalidScenarioRevision
+		}
+		metadataRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Metadata)))
+		if err != nil {
+			return parsedBundle{}, err
+		}
+		if _, err := ValidateTopologyMetadata(metadataRaw, nodes); err != nil {
+			return parsedBundle{}, err
+		}
+	}
+	if manifest.Observation != "" {
+		if !SafeBundleReference(manifest.Observation) {
+			return parsedBundle{}, ErrInvalidScenarioRevision
+		}
+		observationRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Observation)))
+		if err != nil {
+			return parsedBundle{}, err
+		}
+		if s.observation == nil {
+			return parsedBundle{}, errors.New("observation validator is not configured")
+		}
+		if err := s.observation.ValidateObservationManifest(observationRaw, nodes); err != nil {
+			return parsedBundle{}, err
+		}
 	}
 	if manifest.Initialization != "" {
 		if !SafeBundleReference(manifest.Initialization) {
@@ -157,6 +187,124 @@ func (s *Service) validateRawScenarioBundle(scenarioID string, raw []byte) (pars
 		return parsedBundle{}, err
 	}
 	return parsedBundle{provider: manifest.Provider, source: manifest.Source, descriptor: descriptor}, nil
+}
+
+func parseScenarioBundleManifest(raw []byte) (scenarioBundleManifest, error) {
+	var manifest scenarioBundleManifest
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&manifest); err != nil {
+		return scenarioBundleManifest{}, err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return scenarioBundleManifest{}, ErrInvalidScenarioRevision
+	}
+	return manifest, nil
+}
+
+func (s *Service) GetRevisionObservationManifest(ctx context.Context, revisionID string) ([]byte, error) {
+	if s == nil || s.scenarios == nil || s.artifacts == nil || revisionID == "" {
+		return nil, ErrInvalidScenarioRevision
+	}
+	revision, err := s.scenarios.GetRevision(ctx, revisionID)
+	if err != nil {
+		return nil, err
+	}
+	if revision.Bundle == nil {
+		return nil, ErrNotFound
+	}
+	reader, err := s.artifacts.Open(ctx, *revision.Bundle)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	raw, err := io.ReadAll(reader)
+	if err != nil {
+		return nil, err
+	}
+	parent, err := os.MkdirTemp("", "cyberfield-bundle-observation-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(parent)
+	root := filepath.Join(parent, "bundle")
+	if err := ExtractBundle(bytes.NewReader(raw), root); err != nil {
+		return nil, err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(root, "scenario.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := parseScenarioBundleManifest(manifestRaw)
+	if err != nil {
+		return nil, ErrInvalidScenarioRevision
+	}
+	if manifest.Observation == "" {
+		return nil, ErrNotFound
+	}
+	if !SafeBundleReference(manifest.Observation) {
+		return nil, ErrInvalidScenarioRevision
+	}
+	return os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Observation)))
+}
+
+func (s *Service) GetRevisionTopologyMetadata(ctx context.Context, revisionID string) (TopologyMetadata, error) {
+	if s == nil || s.scenarios == nil || s.artifacts == nil || revisionID == "" {
+		return TopologyMetadata{}, ErrInvalidScenarioRevision
+	}
+	revision, err := s.scenarios.GetRevision(ctx, revisionID)
+	if err != nil {
+		return TopologyMetadata{}, err
+	}
+	if revision.Bundle == nil {
+		return TopologyMetadata{}, ErrNotFound
+	}
+	reader, err := s.artifacts.Open(ctx, *revision.Bundle)
+	if err != nil {
+		return TopologyMetadata{}, err
+	}
+	defer reader.Close()
+	raw, err := io.ReadAll(reader)
+	if err != nil {
+		return TopologyMetadata{}, err
+	}
+	parent, err := os.MkdirTemp("", "cyberfield-bundle-metadata-")
+	if err != nil {
+		return TopologyMetadata{}, err
+	}
+	defer os.RemoveAll(parent)
+	root := filepath.Join(parent, "bundle")
+	if err := ExtractBundle(bytes.NewReader(raw), root); err != nil {
+		return TopologyMetadata{}, err
+	}
+	manifestRaw, err := os.ReadFile(filepath.Join(root, "scenario.yaml"))
+	if err != nil {
+		return TopologyMetadata{}, err
+	}
+	manifest, err := parseScenarioBundleManifest(manifestRaw)
+	if err != nil {
+		return TopologyMetadata{}, ErrInvalidScenarioRevision
+	}
+	if manifest.Metadata == "" {
+		return TopologyMetadata{}, ErrNotFound
+	}
+	if !SafeBundleReference(manifest.Metadata) || !SafeBundleReference(manifest.Source) {
+		return TopologyMetadata{}, ErrInvalidScenarioRevision
+	}
+	topologyRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Source)))
+	if err != nil {
+		return TopologyMetadata{}, err
+	}
+	nodes, err := ParseTopologyLogicalNodes(topologyRaw)
+	if err != nil {
+		return TopologyMetadata{}, err
+	}
+	metadataRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(manifest.Metadata)))
+	if err != nil {
+		return TopologyMetadata{}, err
+	}
+	return ValidateTopologyMetadata(metadataRaw, nodes)
 }
 
 func initializationPlaybook(raw []byte) (string, error) {

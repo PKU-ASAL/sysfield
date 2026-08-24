@@ -23,3 +23,7 @@ type InitializationBundleValidator interface {
 type ScenarioVerificationValidator interface {
 	ValidateScenarioVerification(manifest []byte, nodes []string) error
 }
+
+type ObservationManifestValidator interface {
+	ValidateObservationManifest(manifest []byte, nodes []string) error
+}

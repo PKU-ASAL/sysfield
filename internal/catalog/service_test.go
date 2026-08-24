@@ -26,6 +26,32 @@ func (v *verificationValidatorFake) ValidateScenarioVerification(raw []byte, nod
 	return v.err
 }
 
+type observationValidatorFake struct {
+	raw   []byte
+	nodes []string
+	err   error
+}
+
+func (v *observationValidatorFake) ValidateObservationManifest(raw []byte, nodes []string) error {
+	v.raw = append([]byte(nil), raw...)
+	v.nodes = append([]string(nil), nodes...)
+	return v.err
+}
+
+type initializationValidatorFake struct {
+	rawInit     []byte
+	rawPlaybook []byte
+	nodes       []string
+	err         error
+}
+
+func (v *initializationValidatorFake) ValidateInitializationBundle(initRaw, playbookRaw []byte, nodes []string) error {
+	v.rawInit = append([]byte(nil), initRaw...)
+	v.rawPlaybook = append([]byte(nil), playbookRaw...)
+	v.nodes = append([]string(nil), nodes...)
+	return v.err
+}
+
 func TestPublishScenarioIsIdempotentByDigest(t *testing.T) {
 	store := newMemoryStore()
 	service := NewService(store, nil)
@@ -128,6 +154,24 @@ func TestPublishScenarioBundleCannotBypassVerificationValidation(t *testing.T) {
 	require.Zero(t, artifacts.puts)
 }
 
+func TestPublishScenarioBundleWithObservationManifest(t *testing.T) {
+	root := filepath.Join("..", "..", "scenarios", "trial-small")
+	raw, desc, err := BuildBundle(root)
+	require.NoError(t, err)
+	service := NewServiceWithArtifacts(
+		newMemoryStore(),
+		nil,
+		&memoryBundleStore{},
+		WithInitializationValidator(&initializationValidatorFake{}),
+		WithScenarioVerificationValidator(&verificationValidatorFake{}),
+		WithObservationManifestValidator(&observationValidatorFake{}),
+	)
+
+	revision, err := service.PublishScenarioBundle(context.Background(), "trial-small", "sysbox", "topology.hcl", raw, desc)
+	require.NoError(t, err)
+	require.Equal(t, "trial-small", revision.ScenarioID)
+}
+
 func TestPublishRawBundleRejectsBeforeArtifactPut(t *testing.T) {
 	store := newMemoryStore()
 	artifacts := &countingArtifactStore{}
@@ -180,6 +224,83 @@ func TestPublishRawBundleValidatesReferencedScenarioVerification(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, checks, validator.raw)
 	require.Equal(t, []string{"web"}, validator.nodes)
+}
+
+func TestPublishRawBundleValidatesTopologyMetadata(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "metadata"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "verification"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\nmetadata: metadata/topology.yaml\nverification: verification/checks.yaml\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte(`resource "sysbox_node" "web" {}`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata", "topology.yaml"), []byte("version: 1\nnodes:\n  - {id: web, label: Web, kind: web, zone: dmz}\nlinks: []\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "verification", "checks.yaml"), []byte("version: 1\nservice_checks: []\nnetwork_checks: []\n"), 0o644))
+	raw, _, err := BuildBundle(dir)
+	require.NoError(t, err)
+	service := NewServiceWithArtifacts(newMemoryStore(), nil, &memoryBundleStore{}, WithScenarioVerificationValidator(&verificationValidatorFake{}))
+
+	_, err = service.PublishRawScenarioBundle(context.Background(), "campus", raw)
+	require.NoError(t, err)
+}
+
+func TestPublishRawBundleValidatesObservationManifest(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "observation"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "verification"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\nobservation: observation/manifest.yaml\nverification: verification/checks.yaml\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte(`resource "sysbox_node" "web" {}`), 0o644))
+	observationRaw := []byte("version: 1\nsources: []\n")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "observation", "manifest.yaml"), observationRaw, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "verification", "checks.yaml"), []byte("version: 1\nservice_checks: []\nnetwork_checks: []\n"), 0o644))
+	raw, _, err := BuildBundle(dir)
+	require.NoError(t, err)
+	validator := &observationValidatorFake{}
+	service := NewServiceWithArtifacts(newMemoryStore(), nil, &memoryBundleStore{}, WithScenarioVerificationValidator(&verificationValidatorFake{}), WithObservationManifestValidator(validator))
+
+	_, err = service.PublishRawScenarioBundle(context.Background(), "campus", raw)
+	require.NoError(t, err)
+	require.Equal(t, observationRaw, validator.raw)
+	require.Equal(t, []string{"web"}, validator.nodes)
+}
+
+func TestGetRevisionTopologyMetadataLoadsValidatedBundleMetadata(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "metadata"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "verification"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\nmetadata: metadata/topology.yaml\nverification: verification/checks.yaml\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte(`resource "sysbox_node" "edge" {}`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata", "topology.yaml"), []byte("version: 1\nnodes:\n  - {id: edge, label: Edge, kind: gateway, zone: ingress}\nlinks: []\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "verification", "checks.yaml"), []byte("version: 1\nservice_checks: []\nnetwork_checks: []\n"), 0o644))
+	raw, _, err := BuildBundle(dir)
+	require.NoError(t, err)
+	store := newMemoryStore()
+	artifacts := &memoryBundleStore{}
+	service := NewServiceWithArtifacts(store, nil, artifacts, WithScenarioVerificationValidator(&verificationValidatorFake{}))
+	revision, err := service.PublishRawScenarioBundle(ctx, "campus", raw)
+	require.NoError(t, err)
+
+	metadata, err := service.GetRevisionTopologyMetadata(ctx, revision.ID)
+	require.NoError(t, err)
+	require.Len(t, metadata.Nodes, 1)
+	require.Equal(t, "edge", metadata.Nodes[0].ID)
+}
+
+func TestPublishRawBundleRejectsMetadataForUnknownNode(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "metadata"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "verification"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus\nprovider: sysbox\nsource: topology.hcl\nmetadata: metadata/topology.yaml\nverification: verification/checks.yaml\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte(`resource "sysbox_node" "web" {}`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "metadata", "topology.yaml"), []byte("version: 1\nnodes:\n  - {id: database, label: Database, kind: database, zone: internal}\nlinks: []\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "verification", "checks.yaml"), []byte("version: 1\nservice_checks: []\nnetwork_checks: []\n"), 0o644))
+	raw, _, err := BuildBundle(dir)
+	require.NoError(t, err)
+	artifacts := &countingArtifactStore{}
+	service := NewServiceWithArtifacts(newMemoryStore(), nil, artifacts, WithScenarioVerificationValidator(&verificationValidatorFake{}))
+
+	_, err = service.PublishRawScenarioBundle(context.Background(), "campus", raw)
+	require.ErrorIs(t, err, ErrInvalidScenarioRevision)
+	require.Zero(t, artifacts.puts)
 }
 
 func TestPublishRawBundleRejectsInvalidVerificationReferenceBeforeArtifactPut(t *testing.T) {
