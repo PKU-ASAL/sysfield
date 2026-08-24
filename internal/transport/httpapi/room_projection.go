@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/access"
+	"github.com/pku-asal/cyberfield/internal/catalog"
 	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/observation"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
 
@@ -68,12 +70,19 @@ type ObservationReference struct {
 }
 
 func buildRoomSnapshot(assignment competition.Assignment, box sandbox.Sandbox, conn *access.Connection, role roomRole) RoomSnapshot {
+	return buildRoomSnapshotWithTopology(assignment, box, conn, role, nil)
+}
+
+func buildRoomSnapshotWithTopology(assignment competition.Assignment, box sandbox.Sandbox, conn *access.Connection, role roomRole, metadata *catalog.TopologyMetadata) RoomSnapshot {
 	updated := box.UpdatedAt().UTC()
 	state := string(box.State())
-	node := RoomNode{ID: box.ID(), Label: "Sandbox", Kind: "sandbox", State: state, Generation: box.Generation()}
+	topology := roomTopologyFromSandbox(box)
+	if metadata != nil {
+		topology = roomTopologyFromMetadata(*metadata, state, box.Generation())
+	}
 	room := RoomSnapshot{
 		SchemaVersion: "1", RoomID: assignment.ID, AssignmentID: assignment.ID, Revision: box.RevisionID(),
-		Topology:       RoomTopology{Nodes: []RoomNode{node}, Links: []RoomLink{}},
+		Topology:       topology,
 		Events:         []RoomEvent{{ID: "sandbox:" + box.ID() + ":" + updated.Format(time.RFC3339Nano), Type: "sandbox.state", NodeID: box.ID(), State: state, OccurredAt: updated.Format(time.RFC3339Nano)}},
 		Capabilities:   map[string]bool{"topology": true, "profile": false, "canary": true},
 		LastObservedAt: updated.Format(time.RFC3339Nano),
@@ -89,6 +98,23 @@ func buildRoomSnapshot(assignment competition.Assignment, box sandbox.Sandbox, c
 		room.ObservationRefs = []ObservationReference{{ID: "sandbox:" + box.ID(), Kind: "sandbox", State: state, Summary: box.QuarantineReason()}}
 	}
 	return room
+}
+
+func roomTopologyFromSandbox(box sandbox.Sandbox) RoomTopology {
+	node := RoomNode{ID: box.ID(), Label: "Sandbox", Kind: "sandbox", State: string(box.State()), Generation: box.Generation()}
+	return RoomTopology{Nodes: []RoomNode{node}, Links: []RoomLink{}}
+}
+
+func roomTopologyFromMetadata(metadata catalog.TopologyMetadata, state string, generation int64) RoomTopology {
+	nodes := make([]RoomNode, 0, len(metadata.Nodes))
+	for _, node := range metadata.Nodes {
+		nodes = append(nodes, RoomNode{ID: node.ID, Label: node.Label, Kind: node.Kind, State: state, Generation: generation})
+	}
+	links := make([]RoomLink, 0, len(metadata.Links))
+	for _, link := range metadata.Links {
+		links = append(links, RoomLink{ID: link.ID, Source: link.Source, Target: link.Target, State: "active"})
+	}
+	return RoomTopology{Nodes: nodes, Links: links}
 }
 
 func (s *server) getTeamRoom(w http.ResponseWriter, r *http.Request) {
@@ -139,5 +165,33 @@ func (s *server) loadRoomSnapshot(r contextRequest, assignment competition.Assig
 			return RoomSnapshot{}, getErr
 		}
 	}
-	return buildRoomSnapshot(assignment, box, conn, role), nil
+	var metadata *catalog.TopologyMetadata
+	if s.topology != nil {
+		item, getErr := s.topology.GetRevisionTopologyMetadata(r.Context(), box.RevisionID())
+		if getErr == nil {
+			metadata = &item
+		} else if !errors.Is(getErr, catalog.ErrNotFound) {
+			return RoomSnapshot{}, getErr
+		}
+	}
+	room := buildRoomSnapshotWithTopology(assignment, box, conn, role, metadata)
+	sources, err := s.assignmentObservationSources(r.Context(), assignment)
+	if err != nil {
+		return RoomSnapshot{}, err
+	}
+	room.ObservationRefs = append(room.ObservationRefs, observationReferencesFromSources(sources)...)
+	return room, nil
+}
+
+func observationReferencesFromSources(sources []observation.Source) []ObservationReference {
+	refs := make([]ObservationReference, 0, len(sources))
+	for _, source := range sources {
+		refs = append(refs, ObservationReference{
+			ID:      source.ID,
+			Kind:    string(source.Type),
+			State:   string(source.Status),
+			Summary: "External observation reference is available to administrators.",
+		})
+	}
+	return refs
 }

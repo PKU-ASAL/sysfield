@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -11,7 +12,9 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/access"
+	"github.com/pku-asal/cyberfield/internal/catalog"
 	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/observation"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
 
@@ -104,6 +107,10 @@ func (s *server) createAssignment(w http.ResponseWriter, r *http.Request) {
 	}
 	assignment, err := s.competition.GetAssignment(r.Context(), body.ID)
 	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.registerAssignmentObservationSources(r.Context(), assignment); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -326,6 +333,123 @@ func (s *server) revokeConnectionAsAdmin(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, presentConnection(c, ""))
+}
+
+func (s *server) registerAssignmentObservationSources(ctx context.Context, assignment competition.Assignment) error {
+	if s.observations == nil || s.observationManifests == nil || s.competitionState == nil {
+		return nil
+	}
+	box, err := s.sandboxes.GetSandbox(ctx, assignment.SandboxID)
+	if err != nil {
+		return err
+	}
+	raw, err := s.observationManifests.GetRevisionObservationManifest(ctx, box.RevisionID())
+	if errors.Is(err, catalog.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	manifest, err := observation.ParseManifest(raw)
+	if err != nil {
+		return err
+	}
+	c, err := s.competitionState.GetCompetitionForAssignment(ctx, assignment.ID)
+	if err != nil {
+		return err
+	}
+	generation := assignment.SandboxGeneration
+	if generation < 1 {
+		generation = box.Generation()
+	}
+	_, err = (&observation.Service{Store: s.observations, Health: s.observationHealth, ExternalRefTemplates: s.observationExternalRefs}).RegisterSandboxSources(ctx, observation.SandboxBinding{
+		CompetitionID: c.ID,
+		TeamID:        assignment.TeamID,
+		ChallengeID:   assignment.ChallengeID,
+		AssignmentID:  assignment.ID,
+		SandboxID:     assignment.SandboxID,
+		Generation:    generation,
+		Manifest:      manifest,
+		StartedAt:     assignment.CreatedAt,
+		UpdatedAt:     time.Now().UTC(),
+	})
+	return err
+}
+
+type observationResponse struct {
+	ID            string `json:"id"`
+	Type          string `json:"type"`
+	Status        string `json:"status"`
+	ExternalRef   string `json:"external_ref,omitempty"`
+	CorrelationID string `json:"correlation_id"`
+	NodeID        string `json:"node_id"`
+	WindowStart   string `json:"window_start"`
+	WindowEnd     string `json:"window_end"`
+}
+
+func (s *server) listAssignmentObservations(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	assignment, err := s.competition.GetAssignment(r.Context(), r.PathValue("assignment"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	items, err := s.assignmentObservationSources(r.Context(), assignment)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]observationResponse, 0, len(items))
+	for _, item := range items {
+		out = append(out, presentObservation(item, true))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"observations": out})
+}
+
+func (s *server) assignmentObservationSources(ctx context.Context, assignment competition.Assignment) ([]observation.Source, error) {
+	if s.observations == nil || s.competitionState == nil {
+		return nil, nil
+	}
+	c, err := s.competitionState.GetCompetitionForAssignment(ctx, assignment.ID)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.observations.ListObservationSources(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]observation.Source, 0, len(items))
+	for _, item := range items {
+		if item.AssignmentID == assignment.ID {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+func presentObservation(source observation.Source, includeExternalRef bool) observationResponse {
+	response := observationResponse{
+		ID:            source.ID,
+		Type:          string(source.Type),
+		Status:        string(source.Status),
+		CorrelationID: source.CorrelationID,
+		NodeID:        source.NodeID,
+		WindowStart:   formatOptionalTime(source.WindowStart),
+		WindowEnd:     formatOptionalTime(source.WindowEnd),
+	}
+	if includeExternalRef {
+		response.ExternalRef = source.ExternalRef
+	}
+	return response
+}
+
+func formatOptionalTime(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339Nano)
 }
 
 func bearerToken(r *http.Request) string {

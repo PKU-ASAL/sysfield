@@ -14,6 +14,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/catalog"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/observation"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
 
@@ -38,6 +39,18 @@ type assignmentCompetitionQueries interface {
 type initializationProjectionQueries interface {
 	GetInitialization(context.Context, string, int64) (initialization.Initialization, error)
 	ListGeneratedValueMetadata(context.Context, string, int64) ([]initialization.GeneratedValueMetadata, error)
+}
+
+type topologyMetadataQueries interface {
+	GetRevisionTopologyMetadata(context.Context, string) (catalog.TopologyMetadata, error)
+}
+
+type observationManifestQueries interface {
+	GetRevisionObservationManifest(context.Context, string) ([]byte, error)
+}
+
+type observationQueries interface {
+	observation.Repository
 }
 
 type competitionPreflightRunner interface {
@@ -68,14 +81,19 @@ type Dependencies struct {
 		Destroy(context.Context, string, int64) (competition.Competition, error)
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
 	}
-	CompetitionIdempotency competition.IdempotencyStore
-	CompetitionAbort       competitionAbortLifecycle
-	CompetitionPreflight   competitionPreflightRunner
-	CanarySubmissions      competition.SubmissionStore
-	Connections            connectionManager
-	ConnectionQueries      connectionQueries
-	AdminToken             string
-	Health                 interface {
+	CompetitionIdempotency  competition.IdempotencyStore
+	CompetitionAbort        competitionAbortLifecycle
+	CompetitionPreflight    competitionPreflightRunner
+	CanarySubmissions       competition.SubmissionStore
+	Connections             connectionManager
+	ConnectionQueries       connectionQueries
+	Topology                topologyMetadataQueries
+	ObservationManifests    observationManifestQueries
+	Observations            observationQueries
+	ObservationHealth       observation.HealthProbe
+	ObservationExternalRefs map[observation.SourceType]string
+	AdminToken              string
+	Health                  interface {
 		Health(context.Context) error
 	}
 	Metrics interface {
@@ -120,14 +138,19 @@ type server struct {
 		Destroy(context.Context, string, int64) (competition.Competition, error)
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
 	}
-	competitionIdempotency competition.IdempotencyStore
-	competitionAbort       competitionAbortLifecycle
-	competitionPreflight   competitionPreflightRunner
-	canarySubmissions      competition.SubmissionStore
-	connections            connectionManager
-	connectionQueries      connectionQueries
-	adminToken             string
-	healthProbe            interface {
+	competitionIdempotency  competition.IdempotencyStore
+	competitionAbort        competitionAbortLifecycle
+	competitionPreflight    competitionPreflightRunner
+	canarySubmissions       competition.SubmissionStore
+	connections             connectionManager
+	connectionQueries       connectionQueries
+	topology                topologyMetadataQueries
+	observationManifests    observationManifestQueries
+	observations            observationQueries
+	observationHealth       observation.HealthProbe
+	observationExternalRefs map[observation.SourceType]string
+	adminToken              string
+	healthProbe             interface {
 		Health(context.Context) error
 	}
 	metrics interface {
@@ -150,7 +173,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, competitionAbort: deps.CompetitionAbort, competitionPreflight: deps.CompetitionPreflight, canarySubmissions: deps.CanarySubmissions, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, competitionAbort: deps.CompetitionAbort, competitionPreflight: deps.CompetitionPreflight, canarySubmissions: deps.CanarySubmissions, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, topology: deps.Topology, observationManifests: deps.ObservationManifests, observations: deps.Observations, observationHealth: deps.ObservationHealth, observationExternalRefs: deps.ObservationExternalRefs, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /metrics", s.serveMetrics)
@@ -195,6 +218,9 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/admin/challenges", s.createChallenge)
 		mux.HandleFunc("POST /v1/admin/assignments", s.createAssignment)
 		mux.HandleFunc("GET /v1/admin/assignments", s.listAssignments)
+		if s.observations != nil && s.competitionState != nil {
+			mux.HandleFunc("GET /v1/admin/assignments/{assignment}/observations", s.listAssignmentObservations)
+		}
 		mux.HandleFunc("GET /v1/admin/connections", s.listConnections)
 		mux.HandleFunc("POST /v1/admin/connections/{connection}/retry", s.retryConnectionAsAdmin)
 		mux.HandleFunc("POST /v1/admin/connections/{connection}/revoke", s.revokeConnectionAsAdmin)

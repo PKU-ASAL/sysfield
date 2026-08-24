@@ -13,6 +13,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/access"
 	"github.com/pku-asal/cyberfield/internal/catalog"
 	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/observation"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/pku-asal/cyberfield/internal/transport/httpapi"
 	"github.com/stretchr/testify/require"
@@ -24,6 +25,43 @@ type competitionRepositoryStub struct {
 	connection  access.Connection
 	competition competition.Competition
 	audits      []competition.AuditMetadata
+}
+
+type observationRepositoryStub struct {
+	items []observation.Source
+}
+
+func (s *observationRepositoryStub) UpsertObservationSource(_ context.Context, source observation.Source) error {
+	s.items = append(s.items, source)
+	return nil
+}
+
+func (s *observationRepositoryStub) GetObservationSource(_ context.Context, id string) (observation.Source, error) {
+	for _, item := range s.items {
+		if item.ID == id {
+			return item, nil
+		}
+	}
+	return observation.Source{}, sandbox.ErrNotFound
+}
+
+func (s *observationRepositoryStub) ListObservationSources(_ context.Context, competitionID string) ([]observation.Source, error) {
+	out := make([]observation.Source, 0, len(s.items))
+	for _, item := range s.items {
+		if item.CompetitionID == competitionID {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+type observationManifestStub struct {
+	raw []byte
+	err error
+}
+
+func (s observationManifestStub) GetRevisionObservationManifest(context.Context, string) ([]byte, error) {
+	return append([]byte(nil), s.raw...), s.err
 }
 
 func (s *competitionRepositoryStub) GetCompetitionForAssignment(_ context.Context, id string) (competition.Competition, error) {
@@ -336,6 +374,83 @@ func TestCompetitionMutationsCarryTransactionalAuditMetadata(t *testing.T) {
 			require.Equal(t, []competition.AuditMetadata{test.want}, got)
 		})
 	}
+}
+
+func TestCreateAssignmentRegistersTetragonObservationSource(t *testing.T) {
+	now := time.Now().UTC()
+	repository := &competitionRepositoryStub{
+		competition: competition.Competition{ID: "competition-a", Name: "Competition A", State: competition.CompetitionRunning, Version: 1, CreatedAt: now, UpdatedAt: now},
+	}
+	box, err := sandbox.NewSandbox("sandbox-a", "revision-a", "sysbox")
+	require.NoError(t, err)
+	observations := &observationRepositoryStub{}
+	handler := httpapi.NewServer(httpapi.Dependencies{
+		Application: applicationStub{},
+		Sandboxes: queryStub{get: func(context.Context, string) (sandbox.Sandbox, error) {
+			return box, nil
+		}, list: func(context.Context) ([]sandbox.Sandbox, error) { return []sandbox.Sandbox{box}, nil }},
+		Competition:       repository,
+		CompetitionState:  repository,
+		Connections:       &connectionManagerStub{},
+		ConnectionQueries: repository,
+		ObservationManifests: observationManifestStub{raw: []byte(`
+version: 1
+sources:
+  - id: tetragon-host
+    type: tetragon
+    mode: host_agent
+    scope: sandbox
+    required: false
+    external_ref_template: "tetragon://sandbox/{{ sandbox_id }}?generation={{ generation }}"
+`)},
+		Observations: observations,
+		AdminToken:   "admin",
+	})
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/assignments", bytes.NewReader([]byte(`{"id":"assignment-a","team_id":"team-a","challenge_id":"challenge-a","sandbox_id":"sandbox-a"}`)))
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	handler.ServeHTTP(recorder, request)
+
+	require.Equal(t, http.StatusCreated, recorder.Code, recorder.Body.String())
+	require.Len(t, observations.items, 1)
+	require.Equal(t, observation.SourceTetragon, observations.items[0].Type)
+	require.Equal(t, "assignment-a", observations.items[0].AssignmentID)
+	require.Equal(t, "tetragon://sandbox/sandbox-a?generation=1", observations.items[0].ExternalRef)
+}
+
+func TestListAssignmentObservationsReturnsAdminExternalRefs(t *testing.T) {
+	now := time.Now().UTC()
+	hash := sha256.Sum256([]byte("team-token"))
+	repository := &competitionRepositoryStub{
+		team:        competition.Team{ID: "team-a", Name: "Team A", TokenHash: hash[:]},
+		assignment:  competition.Assignment{ID: "assignment-a", TeamID: "team-a", ChallengeID: "challenge-a", SandboxID: "sandbox-a", SandboxGeneration: 1, CreatedAt: now},
+		competition: competition.Competition{ID: "competition-a", Name: "Competition A", State: competition.CompetitionRunning, Version: 1, CreatedAt: now, UpdatedAt: now},
+	}
+	observations := &observationRepositoryStub{items: []observation.Source{{
+		ID: "observation:assignment-a:tetragon-host", CompetitionID: "competition-a", TeamID: "team-a", ChallengeID: "challenge-a",
+		AssignmentID: "assignment-a", SandboxID: "sandbox-a", Generation: 1, Type: observation.SourceTetragon, Status: observation.StatusReady,
+		CorrelationID: "assignment-a:tetragon-host:sandbox-a", ExternalRef: "tetragon://sandbox/sandbox-a?generation=1", UpdatedAt: now,
+	}}}
+	handler := httpapi.NewServer(httpapi.Dependencies{
+		Application:       applicationStub{},
+		Sandboxes:         queryStub{},
+		Competition:       repository,
+		CompetitionState:  repository,
+		Connections:       &connectionManagerStub{},
+		ConnectionQueries: repository,
+		Observations:      observations,
+		AdminToken:        "admin",
+	})
+	request := httptest.NewRequest(http.MethodGet, "/v1/admin/assignments/assignment-a/observations", nil)
+	request.Header.Set("Authorization", "Bearer admin")
+	recorder := httptest.NewRecorder()
+
+	handler.ServeHTTP(recorder, request)
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.JSONEq(t, `{"observations":[{"id":"observation:assignment-a:tetragon-host","type":"tetragon","status":"ready","external_ref":"tetragon://sandbox/sandbox-a?generation=1","correlation_id":"assignment-a:tetragon-host:sandbox-a","node_id":"","window_start":"","window_end":""}]}`, recorder.Body.String())
 }
 
 func TestTeamCanReadOnlyItsConnection(t *testing.T) {
