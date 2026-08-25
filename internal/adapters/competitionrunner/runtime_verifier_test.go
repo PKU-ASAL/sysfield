@@ -160,3 +160,23 @@ network_checks:
 	require.NoError(t, err)
 	return readyRunnerSandbox(t, "runtime-sandbox", revision.ID, "runtime-topology"), revision, raw
 }
+
+func TestRuntimeManifestAcceptsMetadataAndObservationFields(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "verification"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "scenario.yaml"), []byte("name: runtime\nprovider: sysbox\nsource: topology.hcl\nmetadata: metadata/topology.yaml\nobservation: observation/manifest.yaml\nverification: verification/checks.yaml\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "topology.hcl"), []byte(`resource "sysbox_node" "web" {}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "verification", "checks.yaml"), []byte(`version: 1
+service_checks:
+- {name: web-local, node: web, argv: [/usr/bin/test, -f, /srv/healthy], expected_exit_code: 0, timeout_seconds: 5}
+network_checks:
+- {name: web-self, source_node: web, target_node: web, target_service: web-local, expectation: allow, port: 8080, path: /health, timeout_seconds: 5}
+`), 0o600))
+	raw, descriptor, err := catalog.BuildBundle(root)
+	require.NoError(t, err)
+	revision, err := catalog.NewScenarioRevisionWithBundle("runtime", "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "web" {}`), descriptor)
+	require.NoError(t, err)
+
+	_, err = runtimeManifest(raw, revision)
+	require.NoError(t, err)
+}

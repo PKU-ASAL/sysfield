@@ -142,6 +142,8 @@ func runtimeManifest(raw []byte, revision catalog.ScenarioRevision) (scenariover
 		Source         string `yaml:"source"`
 		Initialization string `yaml:"initialization"`
 		Verification   string `yaml:"verification"`
+		Metadata       string `yaml:"metadata"`
+		Observation    string `yaml:"observation"`
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(scenarioRaw))
 	decoder.KnownFields(true)
