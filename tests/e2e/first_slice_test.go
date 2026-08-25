@@ -16,9 +16,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
-	riveradapter "github.com/pku-asal/cyberfield/internal/adapters/river"
-	"github.com/pku-asal/cyberfield/internal/adapters/sysbox"
+	"github.com/pku-asal/cyberfield/internal/infra/postgres"
+	riveradapter "github.com/pku-asal/cyberfield/internal/infra/river"
+	"github.com/pku-asal/cyberfield/internal/infra/sysbox"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/initialization"
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"

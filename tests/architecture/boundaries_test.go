@@ -67,11 +67,11 @@ func TestHTTPTransportHasNoConcreteInfrastructureDependency(t *testing.T) {
 	for path, imports := range packageImports(t, "internal/transport/httpapi") {
 		for _, imported := range imports {
 			for _, forbidden := range []string{
-				module + "/internal/adapters/postgres",
-				module + "/internal/adapters/river",
-				module + "/internal/adapters/sysbox",
-				module + "/internal/adapters/ansible",
-				module + "/internal/adapters/ingress/agent",
+				module + "/internal/infra/postgres",
+				module + "/internal/infra/river",
+				module + "/internal/infra/sysbox",
+				module + "/internal/infra/ansible",
+				module + "/internal/infra/ingress/agent",
 			} {
 				require.Falsef(t, strings.HasPrefix(imported, forbidden), "%s imports concrete adapter %s", path, imported)
 			}
@@ -84,13 +84,13 @@ func TestInfrastructureLibrariesStayInTheirAdapters(t *testing.T) {
 		directory := filepath.ToSlash(filepath.Dir(path))
 		for _, imported := range imports {
 			if strings.HasPrefix(imported, "github.com/jackc/pgx") {
-				require.Truef(t, strings.HasPrefix(directory, "internal/adapters/postgres") || strings.HasPrefix(directory, "internal/testkit/postgres"), "%s imports pgx", path)
+				require.Truef(t, strings.HasPrefix(directory, "internal/infra/postgres") || strings.HasPrefix(directory, "internal/testkit/postgres"), "%s imports pgx", path)
 			}
 			if strings.HasPrefix(imported, "github.com/riverqueue/river") {
-				require.Truef(t, strings.HasPrefix(directory, "internal/adapters/river"), "%s imports River", path)
+				require.Truef(t, strings.HasPrefix(directory, "internal/infra/river"), "%s imports River", path)
 			}
 			if imported == "os/exec" {
-				allowed := strings.HasPrefix(directory, "internal/adapters/ansible") || strings.HasPrefix(directory, "internal/adapters/ingress/agent")
+				allowed := strings.HasPrefix(directory, "internal/infra/ansible") || strings.HasPrefix(directory, "internal/infra/ingress/agent")
 				require.Truef(t, allowed, "%s executes host commands outside an approved adapter", path)
 			}
 		}
@@ -98,7 +98,7 @@ func TestInfrastructureLibrariesStayInTheirAdapters(t *testing.T) {
 }
 
 func TestIngressAgentDoesNotImportCompetition(t *testing.T) {
-	for path, imports := range packageImports(t, "internal/adapters/ingress/agent") {
+	for path, imports := range packageImports(t, "internal/infra/ingress/agent") {
 		require.NotContainsf(t, imports, module+"/internal/competition", "%s imports competition", path)
 	}
 }

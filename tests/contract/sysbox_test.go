@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/adapters/sysbox"
+	"github.com/pku-asal/cyberfield/internal/infra/sysbox"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/stretchr/testify/require"

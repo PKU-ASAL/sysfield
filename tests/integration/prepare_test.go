@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
+	"github.com/pku-asal/cyberfield/internal/infra/postgres"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"

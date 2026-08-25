@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/domain/access"
-	"github.com/pku-asal/cyberfield/internal/adapters/postgres/migrations"
+	"github.com/pku-asal/cyberfield/internal/infra/postgres/migrations"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"

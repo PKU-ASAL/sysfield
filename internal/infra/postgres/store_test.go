@@ -15,8 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/domain/access"
-	"github.com/pku-asal/cyberfield/internal/adapters/postgres/migrations"
-	"github.com/pku-asal/cyberfield/internal/adapters/secret"
+	"github.com/pku-asal/cyberfield/internal/infra/postgres/migrations"
+	"github.com/pku-asal/cyberfield/internal/infra/secret"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/pku-asal/cyberfield/internal/domain/initialization"

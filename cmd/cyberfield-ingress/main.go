@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapters/ingress/agent"
-	"github.com/pku-asal/cyberfield/internal/adapters/ingress/client"
+	"github.com/pku-asal/cyberfield/internal/infra/ingress/agent"
+	"github.com/pku-asal/cyberfield/internal/infra/ingress/client"
 )
 
 func main() {

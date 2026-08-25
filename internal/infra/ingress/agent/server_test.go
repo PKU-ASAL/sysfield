@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapters/ingress/client"
+	"github.com/pku-asal/cyberfield/internal/infra/ingress/client"
 )
 
 type readinessFakeHelper struct {

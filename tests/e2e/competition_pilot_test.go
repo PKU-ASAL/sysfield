@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	sysboxadapter "github.com/pku-asal/cyberfield/internal/adapters/sysbox"
+	sysboxadapter "github.com/pku-asal/cyberfield/internal/infra/sysbox"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/pku-asal/cyberfield/internal/domain/initialization"
