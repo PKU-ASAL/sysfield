@@ -258,11 +258,7 @@ data, and Canary values are unchanged.
 
 ## Verification
 
-> The privileged single-host ingress gate was retired with the
-> `scripts/single-host/` runtime; this section is retained as a historical
-> description of the isolation guarantees it exercised.
-
-The retired single-host gate created an isolated Runner network namespace and veth
+The privileged ingress gate (now at `scripts/gates/ingress-gate.sh`) creates an isolated Runner network namespace and veth
 underlay, imports the one-time profile with `wg-quick`, reaches the assigned
 Sandbox service, deliberately routes a second Sandbox through WireGuard, proves
 the gateway denies it, and removes temporary resources. It does not trust a
@@ -285,7 +281,7 @@ sudo -E env \
   CYBERFIELD_ADMIN_TOKEN=<admin-token> \
   CYBERFIELD_INGRESS_SANDBOX=<target-ready-sandbox> \
   CYBERFIELD_INGRESS_PEER_SANDBOX=<other-ready-sandbox> \
-  # (retired) scripts/single-host/ingress-gate.sh
+  scripts/gates/ingress-gate.sh
 ```
 
 The host probe defaults to `10.250.0.1:19980`. Set

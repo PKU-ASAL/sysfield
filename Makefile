@@ -59,7 +59,7 @@ compose-status:
 
 release-gate: verify
 	go test ./tests/contract ./tests/e2e ./tests/integration -count=1
-	sh -n scripts/cyberfield-up.sh scripts/cyberfield-down.sh scripts/cyberfield-status.sh
+	sh -n scripts/cyberfield-up.sh scripts/cyberfield-down.sh scripts/cyberfield-status.sh scripts/gates/ingress-gate.sh scripts/gates/ingress-prereq.sh scripts/gates/destroy-gate.sh
 	docker compose -f deployments/compose/compose.yaml --env-file deployments/compose/.env.example --profile control-plane --profile ingress config >/dev/null
 
 pilot-gate: release-gate
