@@ -50,6 +50,7 @@ resource "sysbox_node" "edge" {
   link "campus" {
     network = sysbox_network.campus.id
     ip      = "${CYBERFIELD_INSTANCE_IP_10}"
+    aliases = ["edge"]
   }
 }
 
@@ -62,6 +63,7 @@ resource "sysbox_node" "portal" {
   link "campus" {
     network = sysbox_network.campus.id
     ip      = "${CYBERFIELD_INSTANCE_IP_20}"
+    aliases = ["portal"]
   }
 }
 
@@ -74,6 +76,7 @@ resource "sysbox_node" "cache" {
   link "campus" {
     network = sysbox_network.campus.id
     ip      = "${CYBERFIELD_INSTANCE_IP_30}"
+    aliases = ["cache"]
   }
 }
 
@@ -86,6 +89,7 @@ resource "sysbox_node" "monitor" {
   link "campus" {
     network = sysbox_network.campus.id
     ip      = "${CYBERFIELD_INSTANCE_IP_40}"
+    aliases = ["monitor"]
   }
 }
 
@@ -102,6 +106,7 @@ resource "sysbox_node" "records" {
   link "campus" {
     network = sysbox_network.campus.id
     ip      = "${CYBERFIELD_INSTANCE_IP_50}"
+    aliases = ["records"]
   }
 }
 
