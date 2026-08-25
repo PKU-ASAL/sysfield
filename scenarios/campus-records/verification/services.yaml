@@ -17,7 +17,7 @@ service_checks:
     timeout_seconds: 10
   - name: monitor-local
     node: monitor
-    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:3000/]
+    argv: [/usr/bin/wget, -q, -O, /dev/null, http://127.0.0.1:3000/]
     expected_exit_code: 0
     timeout_seconds: 10
   - name: records-local
