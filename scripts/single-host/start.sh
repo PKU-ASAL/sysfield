@@ -51,7 +51,7 @@ printf 'single-host: building current Sysbox and CyberField binaries\n'
 (cd "$sysbox_root" && go build -o "$sysbox_binary" ./cmd/sysbox)
 (cd "$repo_root" && go build -o "$cyberfield_binary" ./cmd/cyberfieldd)
 ansible_source=${CYBERFIELD_SINGLE_HOST_ANSIBLE_SOURCE:-$(command -v ansible-playbook)}
-plugin_source=$repo_root/packages/ansible-connection/src/cyberfield_ansible/plugins/connection/cyberfield_sysbox.py
+plugin_source=$repo_root/ansible-plugin/src/cyberfield_ansible/plugins/connection/cyberfield_sysbox.py
 install -m 0700 "$ansible_source" "$ansible_binary"
 install -m 0600 "$plugin_source" "$plugin_binary"
 

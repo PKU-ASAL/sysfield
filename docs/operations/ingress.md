@@ -244,7 +244,7 @@ Administrator operations use `Authorization: Bearer <admin-token>`. Team
 operations use the Team token returned by `POST /v1/admin/teams`. Low-level
 Scenario, Sandbox, and Access Lease APIs are administrator-only whenever an
 administrator token is configured. The complete contract is in
-`api/openapi.yaml`.
+`schemas/openapi.yaml`.
 
 Profile download sends the one-time token in the
 `X-CyberField-Profile-Token` request header. The deprecated token-in-path GET

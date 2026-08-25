@@ -181,7 +181,7 @@ func Load(modeOverride string) (Config, error) {
 		cfg.AnsiblePlaybook = envOr("CYBERFIELD_ANSIBLE_PLAYBOOK", "ansible-playbook")
 		cfg.AnsibleTimeout = 15 * time.Minute
 		cfg.AnsibleMaxOutputBytes = 1 << 20
-		pluginDefault, _ := filepath.Abs("packages/ansible-connection/src/cyberfield_ansible/plugins/connection")
+		pluginDefault, _ := filepath.Abs("ansible-plugin/src/cyberfield_ansible/plugins/connection")
 		tempDefault, _ := filepath.Abs("data/ansible-runs")
 		cfg.AnsiblePluginDirectory = envOr("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", pluginDefault)
 		cfg.AnsibleTempDirectory = envOr("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", tempDefault)

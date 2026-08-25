@@ -10,7 +10,7 @@ test-race:
 	go test -race ./...
 
 test-python:
-	python3 -m pytest packages/ansible-connection/tests -q
+	python3 -m pytest ansible-plugin/tests -q
 
 test-scenario-python:
 	python3 -m pytest tests/python -q
