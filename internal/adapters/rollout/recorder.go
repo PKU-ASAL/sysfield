@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/observation"
+	"github.com/pku-asal/cyberfield/internal/domain/observation"
 )
 
 type Recorder struct {

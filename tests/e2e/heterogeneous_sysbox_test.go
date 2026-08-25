@@ -15,8 +15,8 @@ import (
 
 	sysboxadapter "github.com/pku-asal/cyberfield/internal/adapters/sysbox"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/initialization"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/stretchr/testify/require"
 )
 

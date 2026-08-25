@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/initialization"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 type sandboxResponse struct {

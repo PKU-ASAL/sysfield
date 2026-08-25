@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
 )
 
 const httpProbeExecutionGraceSeconds = 2

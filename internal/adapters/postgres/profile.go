@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/access"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/access"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 func profileHash(token string) string {

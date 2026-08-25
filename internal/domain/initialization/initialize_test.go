@@ -13,7 +13,7 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/adapters/artifact"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/stretchr/testify/require"
 )
 

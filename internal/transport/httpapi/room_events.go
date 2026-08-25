@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
 )
 
 type roomSnapshotEvent struct {

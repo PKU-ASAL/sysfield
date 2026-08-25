@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/riverqueue/river"
 )
 

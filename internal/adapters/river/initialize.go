@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/competition"
-	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 )

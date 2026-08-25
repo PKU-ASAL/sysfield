@@ -11,8 +11,8 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres/migrations"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/competition"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/stretchr/testify/require"
 )
 

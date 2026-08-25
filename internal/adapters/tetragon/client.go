@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/observation"
+	"github.com/pku-asal/cyberfield/internal/domain/observation"
 )
 
 type Status string

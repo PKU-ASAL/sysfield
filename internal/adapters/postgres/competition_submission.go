@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/competition"
-	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
 )
 
 // SubmitCanary verifies a candidate against the Canary currently owned by an

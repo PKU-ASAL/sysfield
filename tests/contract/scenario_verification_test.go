@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/scenarioverify"
+	"github.com/pku-asal/cyberfield/internal/domain/scenarioverify"
 	"github.com/stretchr/testify/require"
 )
 

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 // PreparationWorkflowStore is deliberately narrower than the competition

@@ -11,8 +11,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/access"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/access"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 type accessResponse struct {

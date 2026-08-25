@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
 )
 
 func (s *Store) ResolvePreparationAttemptAt(ctx context.Context, itemID string, queuedAt time.Time) (int, error) {

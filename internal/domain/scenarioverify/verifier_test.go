@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
 	"github.com/stretchr/testify/require"
 )
 

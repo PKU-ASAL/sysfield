@@ -8,7 +8,7 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
 	"github.com/stretchr/testify/require"
 )

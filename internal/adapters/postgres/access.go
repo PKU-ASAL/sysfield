@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/access"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/access"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 func (s *Store) CreateAccessLease(ctx context.Context, lease access.AccessLease) error {

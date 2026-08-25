@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 var ErrDuplicateMatrixItem = errors.New("duplicate team and challenge in competition")

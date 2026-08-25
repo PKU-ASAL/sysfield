@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
-	"github.com/pku-asal/cyberfield/internal/competition"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 // FreezeCompetition atomically fences membership changes and compares the

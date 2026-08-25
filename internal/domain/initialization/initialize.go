@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"gopkg.in/yaml.v3"
 )
 

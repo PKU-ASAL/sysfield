@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/access"
+	"github.com/pku-asal/cyberfield/internal/domain/access"
 	ingressclient "github.com/pku-asal/cyberfield/internal/adapters/ingress/client"
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
 	sysboxadapter "github.com/pku-asal/cyberfield/internal/adapters/sysbox"

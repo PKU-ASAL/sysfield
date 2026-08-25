@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 func (s *Store) GetNetworkLease(ctx context.Context, sandboxID string, generation int64) (sandbox.NetworkLease, error) {

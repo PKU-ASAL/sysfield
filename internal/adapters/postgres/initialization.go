@@ -7,8 +7,8 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/initialization"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 func (s *Store) CompleteInitialization(ctx context.Context, initializationRecord initialization.Initialization, expectedInitialization int64, box sandbox.Sandbox, expectedSandbox int64, verifiedKeys []string, eventType sandbox.EventType, payload []byte) error {

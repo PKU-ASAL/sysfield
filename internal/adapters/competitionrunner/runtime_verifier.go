@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/initialization"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
-	"github.com/pku-asal/cyberfield/internal/scenarioverify"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/scenarioverify"
 	"gopkg.in/yaml.v3"
 )
 

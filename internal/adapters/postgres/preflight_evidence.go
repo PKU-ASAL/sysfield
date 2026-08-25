@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
 )
 
 // PreflightEvidenceProvider collects the portions of preflight evidence that

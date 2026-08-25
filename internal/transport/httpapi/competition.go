@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/access"
+	"github.com/pku-asal/cyberfield/internal/domain/access"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/competition"
-	"github.com/pku-asal/cyberfield/internal/observation"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/observation"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 type teamRequest struct {

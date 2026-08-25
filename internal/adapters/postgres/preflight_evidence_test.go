@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/stretchr/testify/require"
 )
 

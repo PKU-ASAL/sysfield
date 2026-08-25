@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/pku-asal/cyberfield/internal/access"
+	"github.com/pku-asal/cyberfield/internal/domain/access"
 )
 
 type Health struct {

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/observation"
+	"github.com/pku-asal/cyberfield/internal/domain/observation"
 	"github.com/stretchr/testify/require"
 )
 

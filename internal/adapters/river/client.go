@@ -3,7 +3,7 @@ package river
 import (
 	"context"
 
-	"github.com/pku-asal/cyberfield/internal/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 )
