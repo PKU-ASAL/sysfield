@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/access"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/observation"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
@@ -500,8 +500,8 @@ func TestConfiguredAdminTokenProtectsLowLevelControlPlaneEndpoints(t *testing.T)
 
 func TestMissingAdminTokenFailsClosed(t *testing.T) {
 	handler := httpapi.NewServer(httpapi.Dependencies{
-		Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error) {
-			return catalog.ScenarioRevision{}, nil
+		Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error) {
+			return scenario.ScenarioRevision{}, nil
 		}, prepare: func(context.Context, string, int) ([]string, error) { return nil, nil }},
 		Sandboxes: queryStub{get: func(context.Context, string) (sandbox.Sandbox, error) { return sandbox.Sandbox{}, sandbox.ErrNotFound }, list: func(context.Context) ([]sandbox.Sandbox, error) { return nil, nil }},
 	})
@@ -536,8 +536,8 @@ func competitionServerComponents(t *testing.T, profiles access.AccessProfileStor
 	_ = repository.competition.Open(now)
 	manager := &connectionManagerStub{connection: repository.connection}
 	handler := httpapi.NewServer(httpapi.Dependencies{
-		Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error) {
-			return catalog.ScenarioRevision{}, nil
+		Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error) {
+			return scenario.ScenarioRevision{}, nil
 		}, prepare: func(context.Context, string, int) ([]string, error) { return nil, nil }},
 		Sandboxes:   queryStub{get: func(context.Context, string) (sandbox.Sandbox, error) { return sandbox.Sandbox{}, sandbox.ErrNotFound }, list: func(context.Context) ([]sandbox.Sandbox, error) { return nil, nil }},
 		Competition: repository, CompetitionState: repository, Connections: manager, ConnectionQueries: repository, ProfileStore: profiles, AdminToken: "admin-secret",

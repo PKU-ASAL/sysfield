@@ -15,7 +15,7 @@ import (
 	ingressclient "github.com/pku-asal/cyberfield/internal/adapters/ingress/client"
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
 	sysboxadapter "github.com/pku-asal/cyberfield/internal/adapters/sysbox"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,11 +27,11 @@ func TestRiverClientUsesSignalAwareLifecycleContext(t *testing.T) {
 }
 
 type infrastructureEvidenceStoreStub struct {
-	revisions []catalog.ScenarioRevision
+	revisions []scenario.ScenarioRevision
 	saved     []postgres.InfrastructureEvidence
 }
 
-func (s *infrastructureEvidenceStoreStub) ListInfrastructureEvidenceCandidates(context.Context) ([]catalog.ScenarioRevision, error) {
+func (s *infrastructureEvidenceStoreStub) ListInfrastructureEvidenceCandidates(context.Context) ([]scenario.ScenarioRevision, error) {
 	return s.revisions, nil
 }
 func (s *infrastructureEvidenceStoreStub) SaveInfrastructureEvidence(_ context.Context, evidence postgres.InfrastructureEvidence) error {
@@ -53,9 +53,9 @@ func (s *infrastructureEvaluatorStub) Evaluate(_ context.Context, hcl string) (s
 }
 
 func TestCollectInfrastructureEvidencePersistsRevisionBoundSnapshot(t *testing.T) {
-	revision, err := catalog.NewScenarioRevision("pilot", "sysbox", "topology.hcl", []byte(`cidr = "${CYBERFIELD_INSTANCE_CIDR}"`))
+	revision, err := scenario.NewScenarioRevision("pilot", "sysbox", "topology.hcl", []byte(`cidr = "${CYBERFIELD_INSTANCE_CIDR}"`))
 	require.NoError(t, err)
-	store := &infrastructureEvidenceStoreStub{revisions: []catalog.ScenarioRevision{revision}}
+	store := &infrastructureEvidenceStoreStub{revisions: []scenario.ScenarioRevision{revision}}
 	evaluator := &infrastructureEvaluatorStub{}
 	now := time.Date(2026, 8, 20, 3, 0, 0, 0, time.UTC)
 
@@ -70,9 +70,9 @@ func TestCollectInfrastructureEvidencePersistsRevisionBoundSnapshot(t *testing.T
 }
 
 func TestCollectInfrastructureEvidenceWaitsWithoutPersistingIndeterminateResult(t *testing.T) {
-	revision, err := catalog.NewScenarioRevision("pilot-wait", "sysbox", "topology.hcl", []byte(`resource "x" "y" {}`))
+	revision, err := scenario.NewScenarioRevision("pilot-wait", "sysbox", "topology.hcl", []byte(`resource "x" "y" {}`))
 	require.NoError(t, err)
-	store := &infrastructureEvidenceStoreStub{revisions: []catalog.ScenarioRevision{revision}}
+	store := &infrastructureEvidenceStoreStub{revisions: []scenario.ScenarioRevision{revision}}
 	evaluator := &infrastructureEvaluatorStub{result: &sysboxadapter.EvaluationResult{Decision: "indeterminate", ConfigDigest: strings.Repeat("a", 64)}}
 
 	err = collectInfrastructureEvidence(context.Background(), store, evaluator, time.Now().UTC())
@@ -82,12 +82,12 @@ func TestCollectInfrastructureEvidenceWaitsWithoutPersistingIndeterminateResult(
 }
 
 func TestCollectInfrastructureEvidenceAdvancesObservationPastFreshGuestEvidence(t *testing.T) {
-	revision, err := catalog.NewScenarioRevision("pilot-slow", "sysbox", "topology.hcl", []byte(`resource "x" "y" {}`))
+	revision, err := scenario.NewScenarioRevision("pilot-slow", "sysbox", "topology.hcl", []byte(`resource "x" "y" {}`))
 	require.NoError(t, err)
 	startedAt := time.Date(2026, 8, 20, 3, 0, 0, 0, time.UTC)
 	guestExecAt := startedAt.Add(2 * time.Minute)
 	guestFileAt := startedAt.Add(3 * time.Minute)
-	store := &infrastructureEvidenceStoreStub{revisions: []catalog.ScenarioRevision{revision}}
+	store := &infrastructureEvidenceStoreStub{revisions: []scenario.ScenarioRevision{revision}}
 	evaluator := &infrastructureEvaluatorStub{result: &sysboxadapter.EvaluationResult{
 		ConfigDigest: strings.Repeat("a", 64), Decision: "ready", PlanValid: true, PlanApplicable: true,
 		EnvelopeComplete: true, AgentID: "host-a", GuestExecAt: guestExecAt, GuestFileAt: guestFileAt,

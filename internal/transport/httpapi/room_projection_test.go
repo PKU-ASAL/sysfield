@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/access"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/observation"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
@@ -14,12 +14,12 @@ import (
 )
 
 type topologyMetadataQueryFake struct {
-	metadata catalog.TopologyMetadata
+	metadata scenario.TopologyMetadata
 	err      error
 	seen     string
 }
 
-func (q *topologyMetadataQueryFake) GetRevisionTopologyMetadata(_ context.Context, revisionID string) (catalog.TopologyMetadata, error) {
+func (q *topologyMetadataQueryFake) GetRevisionTopologyMetadata(_ context.Context, revisionID string) (scenario.TopologyMetadata, error) {
 	q.seen = revisionID
 	return q.metadata, q.err
 }
@@ -120,13 +120,13 @@ func TestBuildRoomSnapshotUsesTopologyMetadataWhenAvailable(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assignment := competition.Assignment{ID: "assign-campus", TeamID: "team-a", ChallengeID: "campus-records", SandboxID: "sb-campus", CreatedAt: now}
-	metadata := catalog.TopologyMetadata{
+	metadata := scenario.TopologyMetadata{
 		Version: 1,
-		Nodes: []catalog.TopologyMetadataNode{
+		Nodes: []scenario.TopologyMetadataNode{
 			{ID: "edge", Label: "Edge Gateway", Kind: "gateway", Zone: "ingress"},
 			{ID: "portal", Label: "Legacy Portal", Kind: "web", Zone: "dmz"},
 		},
-		Links: []catalog.TopologyMetadataLink{{ID: "edge-portal", Source: "edge", Target: "portal"}},
+		Links: []scenario.TopologyMetadataLink{{ID: "edge-portal", Source: "edge", Target: "portal"}},
 	}
 
 	room := buildRoomSnapshotWithTopology(assignment, box, nil, roomRoleTeam, &metadata)
@@ -153,7 +153,7 @@ func TestLoadRoomSnapshotReadsTopologyMetadataByRevision(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assignment := competition.Assignment{ID: "assign-campus", TeamID: "team-a", ChallengeID: "campus-records", SandboxID: "sb-campus", CreatedAt: now}
-	query := &topologyMetadataQueryFake{metadata: catalog.TopologyMetadata{Version: 1, Nodes: []catalog.TopologyMetadataNode{{ID: "edge", Label: "Edge Gateway", Kind: "gateway", Zone: "ingress"}}, Links: []catalog.TopologyMetadataLink{}}}
+	query := &topologyMetadataQueryFake{metadata: scenario.TopologyMetadata{Version: 1, Nodes: []scenario.TopologyMetadataNode{{ID: "edge", Label: "Edge Gateway", Kind: "gateway", Zone: "ingress"}}, Links: []scenario.TopologyMetadataLink{}}}
 	s := &server{
 		sandboxes: sandboxQueryFake{box: box},
 		topology:  query,

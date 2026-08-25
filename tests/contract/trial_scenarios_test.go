@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/scenarioverify"
 	"github.com/stretchr/testify/require"
@@ -80,11 +80,11 @@ func TestTrialScenarioBundles(t *testing.T) {
 					require.Equal(t, scenarioverify.DenyReasonTimeout, check.DenyReason)
 				}
 			}
-			nodes, err := catalog.ParseTopologyLogicalNodes(hcl)
+			nodes, err := scenario.ParseTopologyLogicalNodes(hcl)
 			require.NoError(t, err)
 			require.NoError(t, verification.ValidateNodes(nodes))
 			require.NoError(t, initialization.BundleValidator{}.ValidateInitializationBundle(initRaw, playbook, nodes))
-			_, _, err = catalog.BuildBundle(root)
+			_, _, err = scenario.BuildBundle(root)
 			require.NoError(t, err)
 			if tt.name == "trial-small" {
 				requireNetworkCheck(t, verification, "gateway-to-application", "gateway", "application", scenarioverify.ExpectationAllow)

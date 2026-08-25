@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
 	riveradapter "github.com/pku-asal/cyberfield/internal/adapters/river"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
@@ -32,7 +32,7 @@ func TestProvisionResumesAfterWorkerRestart(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(store.Close)
 	require.NoError(t, store.ResetForTest(ctx))
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("box-a", revision.ID, revision.Provider)
@@ -92,7 +92,7 @@ func TestProvisionRunsThroughPostgresAndRiver(t *testing.T) {
 	_, err = pool.Exec(ctx, `DELETE FROM river_job`)
 	require.NoError(t, err)
 
-	revision, err := catalog.NewScenarioRevision("river-campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("river-campus", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("river-box", revision.ID, revision.Provider)

@@ -17,7 +17,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/access"
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres/migrations"
 	"github.com/pku-asal/cyberfield/internal/adapters/secret"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
@@ -45,11 +45,11 @@ func testStoreWithOptions(t *testing.T, options ...Option) *Store {
 func TestPrepareSandboxesAllocatesDistinctNetworksAcrossRevisionsConcurrently(t *testing.T) {
 	store := testStoreWithOptions(t, WithNetworkConfig(NetworkConfig{AddressSpace: netip.MustParsePrefix("10.200.0.0/22"), SubnetBits: 24, Cooldown: 10 * time.Minute}))
 	ctx := context.Background()
-	revisions := make([]catalog.ScenarioRevision, 2)
+	revisions := make([]scenario.ScenarioRevision, 2)
 	boxes := make([]sandbox.Sandbox, 2)
 	for i := range revisions {
 		var err error
-		revisions[i], err = catalog.NewScenarioRevision(fmt.Sprintf("concurrent-%d", i), "sysbox", "topology.hcl", []byte("topology"))
+		revisions[i], err = scenario.NewScenarioRevision(fmt.Sprintf("concurrent-%d", i), "sysbox", "topology.hcl", []byte("topology"))
 		require.NoError(t, err)
 		require.NoError(t, store.SaveRevision(ctx, revisions[i]))
 		boxes[i], err = sandbox.NewSandbox(fmt.Sprintf("concurrent-%d-001", i), revisions[i].ID, "sysbox")
@@ -132,7 +132,7 @@ func TestProviderMutationLockDoesNotStarveSingleConnectionDataPool(t *testing.T)
 func TestRequestDestroyAtomicallyCancelsPendingSandbox(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("cancel-pending", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("cancel-pending", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("cancel-pending-box", revision.ID, revision.Provider)
@@ -163,7 +163,7 @@ func TestRequestDestroyAtomicallyCancelsPendingSandbox(t *testing.T) {
 func TestRetryDestroyRetainsOriginalProvisionLeaseGeneration(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("retry-destroy-lease", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("retry-destroy-lease", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("retry-destroy-lease-box", revision.ID, revision.Provider)
@@ -205,7 +205,7 @@ func TestRetryDestroyRetainsOriginalProvisionLeaseGeneration(t *testing.T) {
 func TestPrepareSandboxesRetryReturnsOriginalNetwork(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("retry-network", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("retry-network", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("retry-network-001", revision.ID, "sysbox")
@@ -222,7 +222,7 @@ func TestPrepareSandboxesRetryReturnsOriginalNetwork(t *testing.T) {
 func TestPrepareSandboxesSkipsCoolingAndReusesExpiredNetworks(t *testing.T) {
 	store := testStoreWithOptions(t, WithNetworkConfig(NetworkConfig{AddressSpace: netip.MustParsePrefix("10.201.0.0/23"), SubnetBits: 24, Cooldown: 10 * time.Minute}))
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("cooling-network", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("cooling-network", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	first, _ := sandbox.NewSandbox("cooling-001", revision.ID, "sysbox")
@@ -251,7 +251,7 @@ func TestPrepareSandboxesSkipsCoolingAndReusesExpiredNetworks(t *testing.T) {
 func TestPrepareSandboxesCapacityFailureIsAtomic(t *testing.T) {
 	store := testStoreWithOptions(t, WithNetworkConfig(NetworkConfig{AddressSpace: netip.MustParsePrefix("10.202.0.0/23"), SubnetBits: 24, Cooldown: 10 * time.Minute}))
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("capacity-network", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("capacity-network", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	boxes := make([]sandbox.Sandbox, 3)
@@ -268,7 +268,7 @@ func TestPrepareSandboxesCapacityFailureIsAtomic(t *testing.T) {
 func TestRegisterLegacyNetworkLeasesPreservesOldMappingAndFailsOnCollision(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("legacy-network", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("legacy-network", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	// The real startup path claims this marker during Open. Reset it here to
@@ -300,7 +300,7 @@ func TestRegisterLegacyNetworkLeasesPreservesOldMappingAndFailsOnCollision(t *te
 func TestLegacyBackfillMarkerPreventsRestartReRegistrationAfterExpiredLease(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("restart-network", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("restart-network", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, _ := sandbox.NewSandbox("restart-network-001", revision.ID, "sysbox")
@@ -332,7 +332,7 @@ func oldHashCollision() (string, string) {
 
 func TestRevisionRoundTrip(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 
@@ -351,8 +351,8 @@ func TestRevisionRoundTrip(t *testing.T) {
 func TestBundleRevisionRoundTrip(t *testing.T) {
 	store := testStore(t)
 	content := []byte("bundle topology")
-	bundle := catalog.BundleDescriptor{Digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Ref: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Size: 123, ManifestVersion: 1}
-	revision, err := catalog.RehydrateScenarioRevision(catalog.ScenarioRevisionSnapshot{ID: "campus-bundle-" + bundle.Digest[:12], ScenarioID: "campus-bundle", Provider: "sysbox", Source: "topology.hcl", Digest: bundle.Digest, Content: content, Bundle: &bundle, CreatedAt: time.Now().UTC()})
+	bundle := scenario.BundleDescriptor{Digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Ref: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Size: 123, ManifestVersion: 1}
+	revision, err := scenario.RehydrateScenarioRevision(scenario.ScenarioRevisionSnapshot{ID: "campus-bundle-" + bundle.Digest[:12], ScenarioID: "campus-bundle", Provider: "sysbox", Source: "topology.hcl", Digest: bundle.Digest, Content: content, Bundle: &bundle, CreatedAt: time.Now().UTC()})
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	got, err := store.GetRevision(context.Background(), revision.ID)
@@ -362,7 +362,7 @@ func TestBundleRevisionRoundTrip(t *testing.T) {
 
 func TestGeneratedValueEnsureAndRetireRoundTrip(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("values", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("values", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-values", revision.ID, "sysbox")
@@ -402,7 +402,7 @@ func TestSandboxLifecycleMigrationAllowsInitializationStates(t *testing.T) {
 
 func TestSandboxLifecycleMigrationAcceptsInitializationStatesInPostgres(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("lifecycle", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("lifecycle", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-lifecycle", revision.ID, "sysbox")
@@ -418,7 +418,7 @@ func TestSandboxLifecycleMigrationAcceptsInitializationStatesInPostgres(t *testi
 
 func TestGeneratedValueClaimsLegacyNullDefinitionDigestOnce(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("legacy-values", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("legacy-values", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-legacy-values", revision.ID, "sysbox")
@@ -439,7 +439,7 @@ func TestGeneratedValueClaimsLegacyNullDefinitionDigestOnce(t *testing.T) {
 
 func TestInitializationRoundTripUsesOptimisticVersion(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("initialization", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("initialization", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-initialization", revision.ID, "sysbox")
@@ -467,7 +467,7 @@ func TestInitializationRoundTripUsesOptimisticVersion(t *testing.T) {
 
 func TestCompleteInitializationRequiresEveryExpectedActiveValue(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("complete", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("complete", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-complete", revision.ID, revision.Provider)
@@ -509,7 +509,7 @@ func TestCompleteInitializationRequiresEveryExpectedActiveValue(t *testing.T) {
 
 func TestHandoffInitializationAtomicallyMovesBothStatesAndCreatesIntent(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("handoff", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("handoff", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-handoff", revision.ID, revision.Provider)
@@ -559,7 +559,7 @@ func TestInitializationIntegrityMigrationBackfillsBundleDigestBeforeNotNull(t *t
 
 func TestCreateSandboxesIsAtomicAndListsByID(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	a, err := sandbox.NewSandbox("box-b", revision.ID, "sysbox")
@@ -581,7 +581,7 @@ func TestCreateSandboxesIsAtomicAndListsByID(t *testing.T) {
 
 func TestUpdateSandboxUsesOptimisticVersion(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-a", revision.ID, "sysbox")
@@ -595,7 +595,7 @@ func TestUpdateSandboxUsesOptimisticVersion(t *testing.T) {
 
 func TestUpdateSandboxRejectsNonSequentialVersion(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-a", revision.ID, "sysbox")
@@ -606,7 +606,7 @@ func TestUpdateSandboxRejectsNonSequentialVersion(t *testing.T) {
 
 func TestSandboxRoundTripPreservesOpaqueProviderJSONDefensively(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-a", revision.ID, "sysbox")
@@ -629,7 +629,7 @@ func TestSandboxRoundTripPreservesOpaqueProviderJSONDefensively(t *testing.T) {
 
 func TestProviderInstanceKeyIsUniqueWithinProvider(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 
@@ -638,7 +638,7 @@ func TestProviderInstanceKeyIsUniqueWithinProvider(t *testing.T) {
 	require.NoError(t, store.CreateSandboxes(context.Background(), []sandbox.Sandbox{first}))
 	require.ErrorIs(t, store.CreateSandboxes(context.Background(), []sandbox.Sandbox{duplicate}), sandbox.ErrAlreadyExists)
 
-	otherProviderRevision, err := catalog.NewScenarioRevision("campus-easy-k8s", "kubernetes", "manifests.yaml", []byte("k8s topology"))
+	otherProviderRevision, err := scenario.NewScenarioRevision("campus-easy-k8s", "kubernetes", "manifests.yaml", []byte("k8s topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), otherProviderRevision))
 	otherProvider := sandboxWithInstanceKey(t, "box-c", otherProviderRevision.ID, "kubernetes", "workspace-1")
@@ -651,7 +651,7 @@ func TestProviderInstanceKeyIsUniqueWithinProvider(t *testing.T) {
 
 func TestProviderInstanceKeyConstraintAppliesOnUpdateAndAllowsNulls(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	first, err := sandbox.NewSandbox("box-a", revision.ID, "sysbox")
@@ -679,9 +679,9 @@ func TestProviderInstanceKeyConstraintAppliesOnUpdateAndAllowsNulls(t *testing.T
 
 func TestProviderOperationExternalIDIsScopedByProvider(t *testing.T) {
 	store := testStore(t)
-	sysboxRevision, err := catalog.NewScenarioRevision("sysbox-scenario", "sysbox", "topology.hcl", []byte("sysbox"))
+	sysboxRevision, err := scenario.NewScenarioRevision("sysbox-scenario", "sysbox", "topology.hcl", []byte("sysbox"))
 	require.NoError(t, err)
-	k8sRevision, err := catalog.NewScenarioRevision("k8s-scenario", "kubernetes", "manifest.yaml", []byte("k8s"))
+	k8sRevision, err := scenario.NewScenarioRevision("k8s-scenario", "kubernetes", "manifest.yaml", []byte("k8s"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), sysboxRevision))
 	require.NoError(t, store.SaveRevision(context.Background(), k8sRevision))
@@ -694,7 +694,7 @@ func TestProviderOperationExternalIDIsScopedByProvider(t *testing.T) {
 
 func TestJobIntentsCanBeClaimedAndAcknowledged(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, _ := sandbox.NewSandbox("box-a", revision.ID, "sysbox")
@@ -714,7 +714,7 @@ func TestJobIntentsCanBeClaimedAndAcknowledged(t *testing.T) {
 
 func TestJobIntentConcurrentClaimersReceiveDisjointWork(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	for _, id := range []string{"box-a", "box-b"} {
@@ -745,7 +745,7 @@ func TestJobIntentConcurrentClaimersReceiveDisjointWork(t *testing.T) {
 
 func TestExpiredJobIntentClaimCannotBeAcknowledgedByOldOwner(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-a", revision.ID, revision.Provider)
@@ -769,7 +769,7 @@ func TestExpiredJobIntentClaimCannotBeAcknowledgedByOldOwner(t *testing.T) {
 
 func TestSandboxProviderMustMatchRevisionProvider(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-a", revision.ID, "kubernetes")
@@ -779,7 +779,7 @@ func TestSandboxProviderMustMatchRevisionProvider(t *testing.T) {
 
 func TestPrepareSandboxesAtomicallyCreatesEventsAndJobIntents(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	a, _ := sandbox.NewSandbox("box-a", revision.ID, "sysbox")
@@ -808,7 +808,7 @@ func TestNetworkLeaseMigrationDefinesIdentityAndCIDRUniqueness(t *testing.T) {
 
 func TestNetworkLeaseRoundTripRejectsDuplicateCIDRAndReleasesToCooling(t *testing.T) {
 	store := testStore(t)
-	revision, err := catalog.NewScenarioRevision("network", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("network", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	first, _ := sandbox.NewSandbox("network-a", revision.ID, revision.Provider)
@@ -857,7 +857,7 @@ func TestReleaseNetworkLeaseRejectsNonPositiveCooldown(t *testing.T) {
 func TestAccessLeaseRoundTripReadsInetAsAddress(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("access-round-trip", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("access-round-trip", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("access-round-trip-001", revision.ID, revision.Provider)
@@ -885,7 +885,7 @@ func TestAccessLeaseRoundTripReadsInetAsAddress(t *testing.T) {
 func TestAccessLeasesRejectDuplicateLiveClientAddress(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("access-address", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("access-address", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("access-address-001", revision.ID, revision.Provider)
@@ -912,7 +912,7 @@ func TestAccessLeasesRejectDuplicateLiveClientAddress(t *testing.T) {
 func TestCreateAccessLeaseWithIntentIsAtomic(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("access-intent", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("access-intent", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("access-intent-001", revision.ID, revision.Provider)
@@ -943,7 +943,7 @@ func TestCreateAccessLeaseWithIntentIsAtomic(t *testing.T) {
 func TestCreateAccessLeaseProfileWithIntentCommitsAllThreeRecordsAtomically(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("access-profile-intent", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("access-profile-intent", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("access-profile-intent-001", revision.ID, revision.Provider)
@@ -983,7 +983,7 @@ func TestCreateAccessLeaseProfileWithIntentCommitsAllThreeRecordsAtomically(t *t
 func TestRequestAccessLeaseRevokeTransitionsAndRepairsIntentAtomically(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("access-revoke-intent", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("access-revoke-intent", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("access-revoke-intent-001", revision.ID, revision.Provider)
@@ -1025,7 +1025,7 @@ func TestRequestAccessLeaseRevokeTransitionsAndRepairsIntentAtomically(t *testin
 func TestRequestAccessLeaseRevokeRedispatchesFailedAttempt(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("access-revoke-retry", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("access-revoke-retry", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("access-revoke-retry-001", revision.ID, revision.Provider)
@@ -1070,7 +1070,7 @@ func TestPutAccessRevokeIntentRedispatchesCompletedIntent(t *testing.T) {
 func TestPromoteConnectionWithLeaseRevokeIsAtomic(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("connection-promotion", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("connection-promotion", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("connection-promotion-001", revision.ID, revision.Provider)
@@ -1352,7 +1352,7 @@ func TestCompensateConnectionTimeoutAtomicallyPreservesCurrentAndRevokesPending(
 func competitionAssignmentFixture(t *testing.T, store *Store, prefix string) (competition.Assignment, sandbox.Sandbox) {
 	t.Helper()
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision(prefix, "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision(prefix, "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox(prefix+"-001", revision.ID, revision.Provider)
@@ -1388,7 +1388,7 @@ func connectionAccessRequestFixture(connection access.Connection, lease access.A
 func TestEncryptedAccessProfileIsConsumedOnceWithoutPlaintextInDatabase(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("profile-encrypted", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("profile-encrypted", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("profile-encrypted-001", revision.ID, revision.Provider)
@@ -1429,7 +1429,7 @@ func TestEncryptedAccessProfileIsConsumedOnceWithoutPlaintextInDatabase(t *testi
 func TestAccessProfileDiscardSnapshotDoesNotDeleteProfileCreatedLater(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("profile-discard-snapshot", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("profile-discard-snapshot", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("profile-discard-snapshot-001", revision.ID, revision.Provider)
@@ -1456,7 +1456,7 @@ func TestAccessProfileDiscardSnapshotDoesNotDeleteProfileCreatedLater(t *testing
 func TestAccessProfileConcurrentConsumeReturnsProfileOnce(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("profile-concurrent", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("profile-concurrent", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("profile-concurrent-001", revision.ID, revision.Provider)
@@ -1484,7 +1484,7 @@ func TestAccessProfileConcurrentConsumeReturnsProfileOnce(t *testing.T) {
 func TestDueProfileCleanupDiscoveryRecoversMissedDiscard(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("profile-due-cleanup", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("profile-due-cleanup", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("profile-due-cleanup-001", revision.ID, revision.Provider)
@@ -1520,7 +1520,7 @@ func TestPrometheusMetricsRemainAvailableBeforeRiverMigration(t *testing.T) {
 func TestCompetitionConnectionRoundTripEnforcesOneConnectionPerAssignment(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("competition", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("competition", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("competition-001", revision.ID, revision.Provider)
@@ -1557,7 +1557,7 @@ func TestCompetitionConnectionRoundTripEnforcesOneConnectionPerAssignment(t *tes
 func TestCompetitionMutationsWriteAuditEventsTransactionally(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("competition-audit", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("competition-audit", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("competition-audit-001", revision.ID, revision.Provider)

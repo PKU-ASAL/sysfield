@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 )
 
 var (
@@ -29,14 +29,14 @@ func (e *RetryAfterError) Unwrap() []error {
 }
 
 type Provisioner struct {
-	revisions  catalog.ScenarioRepository
+	revisions  scenario.ScenarioRepository
 	store      SandboxProviderWorkflowStore
 	leases     NetworkLeaseRepository
 	provider   SandboxProvider
 	retryAfter time.Duration
 }
 
-func NewProvisioner(revisions catalog.ScenarioRepository, store SandboxProviderWorkflowStore, leases NetworkLeaseRepository, provider SandboxProvider) *Provisioner {
+func NewProvisioner(revisions scenario.ScenarioRepository, store SandboxProviderWorkflowStore, leases NetworkLeaseRepository, provider SandboxProvider) *Provisioner {
 	return &Provisioner{revisions: revisions, store: store, leases: leases, provider: provider, retryAfter: time.Second}
 }
 
@@ -88,7 +88,7 @@ func (p *Provisioner) handle(ctx context.Context, job ProvisionJob) error {
 		if !subnet.IsValid() || subnet.Addr().Is6() || subnet.Bits() != 24 {
 			return p.quarantine(ctx, box.ID(), "network lease has invalid IPv4 /24 subnet")
 		}
-		revision, err = catalog.RenderInstanceRevision(revision, subnet)
+		revision, err = scenario.RenderInstanceRevision(revision, subnet)
 		if err != nil {
 			return p.quarantine(ctx, box.ID(), err.Error())
 		}

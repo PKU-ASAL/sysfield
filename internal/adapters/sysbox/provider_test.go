@@ -12,14 +12,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/stretchr/testify/require"
 )
 
-func testRevision(t *testing.T, hcl string) catalog.ScenarioRevision {
+func testRevision(t *testing.T, hcl string) scenario.ScenarioRevision {
 	t.Helper()
-	revision, err := catalog.NewScenarioRevision("scenario", "sysbox", "topology.hcl", []byte(hcl))
+	revision, err := scenario.NewScenarioRevision("scenario", "sysbox", "topology.hcl", []byte(hcl))
 	require.NoError(t, err)
 	return revision
 }

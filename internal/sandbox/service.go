@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 )
 
 type preparationStore interface {
@@ -15,11 +15,11 @@ type preparationStore interface {
 }
 
 type Service struct {
-	revisions catalog.ScenarioRepository
+	revisions scenario.ScenarioRepository
 	store     preparationStore
 }
 
-func NewService(revisions catalog.ScenarioRepository, store preparationStore) *Service {
+func NewService(revisions scenario.ScenarioRepository, store preparationStore) *Service {
 	return &Service{revisions: revisions, store: store}
 }
 
@@ -31,7 +31,7 @@ func (s *Service) PrepareScenario(ctx context.Context, revisionID string, count 
 	if err != nil {
 		return nil, err
 	}
-	if err := catalog.ValidateInstanceTemplate(revision); err != nil {
+	if err := scenario.ValidateInstanceTemplate(revision); err != nil {
 		return nil, err
 	}
 	ids := make([]string, count)

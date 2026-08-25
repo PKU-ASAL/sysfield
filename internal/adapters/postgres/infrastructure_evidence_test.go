@@ -6,14 +6,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/stretchr/testify/require"
 )
 
 func TestInfrastructureEvidenceIsDigestBoundFreshAndMonotonic(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	revision, err := catalog.NewScenarioRevision("infrastructure-evidence", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("infrastructure-evidence", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	now := time.Now().UTC().Truncate(time.Microsecond)

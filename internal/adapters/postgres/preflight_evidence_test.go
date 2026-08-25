@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/stretchr/testify/require"
 )
@@ -14,7 +14,7 @@ import (
 type preflightCatalogFake struct {
 	teams      []competition.Team
 	challenges []competition.Challenge
-	revisions  map[string]catalog.ScenarioRevision
+	revisions  map[string]scenario.ScenarioRevision
 	evidence   map[string]InfrastructureEvidence
 }
 
@@ -24,7 +24,7 @@ func (f *preflightCatalogFake) ListCompetitionTeams(context.Context, string) ([]
 func (f *preflightCatalogFake) ListCompetitionChallenges(context.Context, string) ([]competition.Challenge, error) {
 	return f.challenges, nil
 }
-func (f *preflightCatalogFake) GetRevision(_ context.Context, id string) (catalog.ScenarioRevision, error) {
+func (f *preflightCatalogFake) GetRevision(_ context.Context, id string) (scenario.ScenarioRevision, error) {
 	return f.revisions[id], nil
 }
 func (f *preflightCatalogFake) GetInfrastructureEvidence(_ context.Context, revisionID, digest string, now time.Time) (InfrastructureEvidence, error) {
@@ -45,12 +45,12 @@ func (preflightRevisionFake) IsCompetitionEligibleRevision(context.Context, stri
 }
 
 func TestPreflightEvidenceProviderCollectsCatalogAndFailsClosedForInfrastructure(t *testing.T) {
-	revision, err := catalog.NewScenarioRevision("scenario", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("scenario", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	fake := &preflightCatalogFake{
 		teams:      []competition.Team{{ID: "team-a"}, {ID: "team-b"}},
 		challenges: []competition.Challenge{{ID: "challenge-a", RevisionID: "revision-a"}},
-		revisions:  map[string]catalog.ScenarioRevision{"revision-a": revision},
+		revisions:  map[string]scenario.ScenarioRevision{"revision-a": revision},
 	}
 	input, err := (&PreflightEvidenceProvider{Store: fake, Revisions: preflightRevisionFake{}, RunnerClientPool: netip.MustParsePrefix("10.250.0.0/24")}).CollectPreflightEvidence(context.Background(), "competition-a", 2)
 	require.NoError(t, err)
@@ -64,9 +64,9 @@ func TestPreflightEvidenceProviderCollectsCatalogAndFailsClosedForInfrastructure
 
 func TestPreflightEvidenceProviderCombinesFreshDigestBoundSnapshots(t *testing.T) {
 	now := time.Date(2026, 8, 20, 2, 0, 0, 0, time.UTC)
-	fake := &preflightCatalogFake{revisions: map[string]catalog.ScenarioRevision{}, evidence: map[string]InfrastructureEvidence{}}
+	fake := &preflightCatalogFake{revisions: map[string]scenario.ScenarioRevision{}, evidence: map[string]InfrastructureEvidence{}}
 	for _, id := range []string{"revision-a", "revision-b"} {
-		revision, err := catalog.NewScenarioRevision(id, "sysbox", "topology.hcl", []byte("topology-"+id))
+		revision, err := scenario.NewScenarioRevision(id, "sysbox", "topology.hcl", []byte("topology-"+id))
 		require.NoError(t, err)
 		fake.revisions[id] = revision
 		fake.challenges = append(fake.challenges, competition.Challenge{ID: "challenge-" + id, RevisionID: id})

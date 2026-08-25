@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres/migrations"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/stretchr/testify/require"
@@ -35,7 +35,7 @@ func TestCompetitionRevisionSnapshotMigrationUpgradesExistingMembership(t *testi
 	c, err := competition.NewCompetition("upgrade-snapshot", "Upgrade snapshot", now)
 	require.NoError(t, err)
 	require.NoError(t, store.CreateCompetition(ctx, c))
-	revision, err := catalog.NewScenarioRevision("upgrade-snapshot", "sysbox", "topology.hcl", []byte("upgrade"))
+	revision, err := scenario.NewScenarioRevision("upgrade-snapshot", "sysbox", "topology.hcl", []byte("upgrade"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	challenge := competition.Challenge{ID: "upgrade-snapshot-challenge", Name: "Upgrade", RevisionID: revision.ID}
@@ -61,7 +61,7 @@ func TestFreezeCompetitionAtomicallyRejectsMembershipAddedAfterEligibilitySnapsh
 	require.NoError(t, store.CreateCompetition(ctx, c))
 
 	createChallenge := func(id string) competition.Challenge {
-		revision, createErr := catalog.NewScenarioRevision(id, "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "web" {}`))
+		revision, createErr := scenario.NewScenarioRevision(id, "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "web" {}`))
 		require.NoError(t, createErr)
 		require.NoError(t, store.SaveRevision(ctx, revision))
 		challenge := competition.Challenge{ID: id, Name: id, RevisionID: revision.ID}
@@ -98,9 +98,9 @@ func TestCompetitionMembershipKeepsRevisionSnapshotWhenChallengeChanges(t *testi
 	c, err := competition.NewCompetition("freeze-revision-snapshot", "Freeze revision snapshot", now)
 	require.NoError(t, err)
 	require.NoError(t, store.CreateCompetition(ctx, c))
-	first, err := catalog.NewScenarioRevision("snapshot-first", "sysbox", "topology.hcl", []byte("first"))
+	first, err := scenario.NewScenarioRevision("snapshot-first", "sysbox", "topology.hcl", []byte("first"))
 	require.NoError(t, err)
-	second, err := catalog.NewScenarioRevision("snapshot-second", "sysbox", "topology.hcl", []byte("second"))
+	second, err := scenario.NewScenarioRevision("snapshot-second", "sysbox", "topology.hcl", []byte("second"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, first))
 	require.NoError(t, store.SaveRevision(ctx, second))

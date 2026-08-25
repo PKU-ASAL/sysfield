@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/access"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/observation"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
@@ -73,7 +73,7 @@ func buildRoomSnapshot(assignment competition.Assignment, box sandbox.Sandbox, c
 	return buildRoomSnapshotWithTopology(assignment, box, conn, role, nil)
 }
 
-func buildRoomSnapshotWithTopology(assignment competition.Assignment, box sandbox.Sandbox, conn *access.Connection, role roomRole, metadata *catalog.TopologyMetadata) RoomSnapshot {
+func buildRoomSnapshotWithTopology(assignment competition.Assignment, box sandbox.Sandbox, conn *access.Connection, role roomRole, metadata *scenario.TopologyMetadata) RoomSnapshot {
 	updated := box.UpdatedAt().UTC()
 	state := string(box.State())
 	topology := roomTopologyFromSandbox(box)
@@ -105,7 +105,7 @@ func roomTopologyFromSandbox(box sandbox.Sandbox) RoomTopology {
 	return RoomTopology{Nodes: []RoomNode{node}, Links: []RoomLink{}}
 }
 
-func roomTopologyFromMetadata(metadata catalog.TopologyMetadata, state string, generation int64) RoomTopology {
+func roomTopologyFromMetadata(metadata scenario.TopologyMetadata, state string, generation int64) RoomTopology {
 	nodes := make([]RoomNode, 0, len(metadata.Nodes))
 	for _, node := range metadata.Nodes {
 		nodes = append(nodes, RoomNode{ID: node.ID, Label: node.Label, Kind: node.Kind, State: state, Generation: generation})
@@ -165,12 +165,12 @@ func (s *server) loadRoomSnapshot(r contextRequest, assignment competition.Assig
 			return RoomSnapshot{}, getErr
 		}
 	}
-	var metadata *catalog.TopologyMetadata
+	var metadata *scenario.TopologyMetadata
 	if s.topology != nil {
 		item, getErr := s.topology.GetRevisionTopologyMetadata(r.Context(), box.RevisionID())
 		if getErr == nil {
 			metadata = &item
-		} else if !errors.Is(getErr, catalog.ErrNotFound) {
+		} else if !errors.Is(getErr, scenario.ErrNotFound) {
 			return RoomSnapshot{}, getErr
 		}
 	}

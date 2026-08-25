@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 )
 
 var (
@@ -122,11 +122,11 @@ func NewSandbox(id, revisionID, provider string) (Sandbox, error) {
 	}, nil
 }
 
-func NewSandboxForRevision(id string, revision catalog.ScenarioRevision) (Sandbox, error) {
+func NewSandboxForRevision(id string, revision scenario.ScenarioRevision) (Sandbox, error) {
 	return NewSandbox(id, revision.ID, revision.Provider)
 }
 
-func ValidateSandboxRevision(sandbox Sandbox, revision catalog.ScenarioRevision) error {
+func ValidateSandboxRevision(sandbox Sandbox, revision scenario.ScenarioRevision) error {
 	if sandbox.RevisionID() != revision.ID || sandbox.Provider() != revision.Provider {
 		return ErrInvalidSandbox
 	}

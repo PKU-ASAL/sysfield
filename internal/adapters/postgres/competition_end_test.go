@@ -8,7 +8,7 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/access"
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres/migrations"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/stretchr/testify/require"
@@ -48,7 +48,7 @@ func TestEndCompetitionAtomicallyQueuesActiveLeaseRevocation(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	revision, err := catalog.NewScenarioRevision("end-access", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("end-access", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("end-access-sandbox", revision.ID, "sysbox")

@@ -9,25 +9,25 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/stretchr/testify/require"
 )
 
-type runtimeRevisionStore struct{ revision catalog.ScenarioRevision }
+type runtimeRevisionStore struct{ revision scenario.ScenarioRevision }
 
-func (s runtimeRevisionStore) SaveRevision(context.Context, catalog.ScenarioRevision) error {
+func (s runtimeRevisionStore) SaveRevision(context.Context, scenario.ScenarioRevision) error {
 	return nil
 }
-func (s runtimeRevisionStore) GetRevision(_ context.Context, id string) (catalog.ScenarioRevision, error) {
+func (s runtimeRevisionStore) GetRevision(_ context.Context, id string) (scenario.ScenarioRevision, error) {
 	if id != s.revision.ID {
-		return catalog.ScenarioRevision{}, catalog.ErrNotFound
+		return scenario.ScenarioRevision{}, scenario.ErrNotFound
 	}
 	return s.revision, nil
 }
-func (s runtimeRevisionStore) FindRevisionByDigest(context.Context, string, string) (catalog.ScenarioRevision, error) {
-	return catalog.ScenarioRevision{}, catalog.ErrNotFound
+func (s runtimeRevisionStore) FindRevisionByDigest(context.Context, string, string) (scenario.ScenarioRevision, error) {
+	return scenario.ScenarioRevision{}, scenario.ErrNotFound
 }
 
 type runtimeBundleStore struct {
@@ -35,10 +35,10 @@ type runtimeBundleStore struct {
 	err error
 }
 
-func (s *runtimeBundleStore) Put(context.Context, io.Reader) (catalog.BundleDescriptor, error) {
-	return catalog.BundleDescriptor{}, errors.New("unexpected put")
+func (s *runtimeBundleStore) Put(context.Context, io.Reader) (scenario.BundleDescriptor, error) {
+	return scenario.BundleDescriptor{}, errors.New("unexpected put")
 }
-func (s *runtimeBundleStore) Open(context.Context, catalog.BundleDescriptor) (io.ReadCloser, error) {
+func (s *runtimeBundleStore) Open(context.Context, scenario.BundleDescriptor) (io.ReadCloser, error) {
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -142,7 +142,7 @@ func TestRuntimeVerifierRetriesNodeAddressDependencyFailure(t *testing.T) {
 	require.ErrorIs(t, err, dependencyErr)
 }
 
-func runtimeVerificationFixture(t *testing.T) (sandbox.Sandbox, catalog.ScenarioRevision, []byte) {
+func runtimeVerificationFixture(t *testing.T) (sandbox.Sandbox, scenario.ScenarioRevision, []byte) {
 	t.Helper()
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, "verification"), 0o700))
@@ -154,9 +154,9 @@ service_checks:
 network_checks:
 - {name: web-self, source_node: web, target_node: web, target_service: web-local, expectation: allow, port: 8080, path: /health, timeout_seconds: 5}
 `), 0o600))
-	raw, descriptor, err := catalog.BuildBundle(root)
+	raw, descriptor, err := scenario.BuildBundle(root)
 	require.NoError(t, err)
-	revision, err := catalog.NewScenarioRevisionWithBundle("runtime", "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "web" {}`), descriptor)
+	revision, err := scenario.NewScenarioRevisionWithBundle("runtime", "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "web" {}`), descriptor)
 	require.NoError(t, err)
 	return readyRunnerSandbox(t, "runtime-sandbox", revision.ID, "runtime-topology"), revision, raw
 }
@@ -172,9 +172,9 @@ service_checks:
 network_checks:
 - {name: web-self, source_node: web, target_node: web, target_service: web-local, expectation: allow, port: 8080, path: /health, timeout_seconds: 5}
 `), 0o600))
-	raw, descriptor, err := catalog.BuildBundle(root)
+	raw, descriptor, err := scenario.BuildBundle(root)
 	require.NoError(t, err)
-	revision, err := catalog.NewScenarioRevisionWithBundle("runtime", "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "web" {}`), descriptor)
+	revision, err := scenario.NewScenarioRevisionWithBundle("runtime", "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "web" {}`), descriptor)
 	require.NoError(t, err)
 
 	_, err = runtimeManifest(raw, revision)

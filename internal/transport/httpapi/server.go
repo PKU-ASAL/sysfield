@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/pku-asal/cyberfield/internal/access"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/observation"
@@ -23,7 +23,7 @@ const profileTokenHeader = "X-CyberField-Profile-Token"
 const idempotencyKeyHeader = "Idempotency-Key"
 
 type Application interface {
-	PublishScenario(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error)
+	PublishScenario(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error)
 	PrepareScenario(context.Context, string, int) ([]string, error)
 }
 
@@ -42,7 +42,7 @@ type initializationProjectionQueries interface {
 }
 
 type topologyMetadataQueries interface {
-	GetRevisionTopologyMetadata(context.Context, string) (catalog.TopologyMetadata, error)
+	GetRevisionTopologyMetadata(context.Context, string) (scenario.TopologyMetadata, error)
 }
 
 type observationManifestQueries interface {

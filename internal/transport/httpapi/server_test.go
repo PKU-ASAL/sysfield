@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/pku-asal/cyberfield/internal/transport/httpapi"
@@ -31,37 +31,37 @@ func TestHealthReportsDependencyFailure(t *testing.T) {
 }
 
 type applicationStub struct {
-	publish func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error)
+	publish func(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error)
 	prepare func(context.Context, string, int) ([]string, error)
 }
 
 type rawBundleApplicationStub struct {
 	applicationStub
-	publishRaw func(context.Context, string, []byte) (catalog.ScenarioRevision, error)
-	resolveRaw func(context.Context, string, []byte) (catalog.ScenarioResolution, error)
+	publishRaw func(context.Context, string, []byte) (scenario.ScenarioRevision, error)
+	resolveRaw func(context.Context, string, []byte) (scenario.ScenarioResolution, error)
 }
 
-func (s rawBundleApplicationStub) PublishRawScenarioBundle(ctx context.Context, id string, raw []byte) (catalog.ScenarioRevision, error) {
+func (s rawBundleApplicationStub) PublishRawScenarioBundle(ctx context.Context, id string, raw []byte) (scenario.ScenarioRevision, error) {
 	return s.publishRaw(ctx, id, raw)
 }
-func (s rawBundleApplicationStub) ResolveRawScenarioBundle(ctx context.Context, id string, raw []byte) (catalog.ScenarioResolution, error) {
+func (s rawBundleApplicationStub) ResolveRawScenarioBundle(ctx context.Context, id string, raw []byte) (scenario.ScenarioResolution, error) {
 	return s.resolveRaw(ctx, id, raw)
 }
 
 func TestRawBundleResolveEndpointReturnsRevisionExistence(t *testing.T) {
 	digest := strings.Repeat("a", 64)
-	revision, err := catalog.NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", []byte("topology"), catalog.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: 3, ManifestVersion: 1})
+	revision, err := scenario.NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", []byte("topology"), scenario.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: 3, ManifestVersion: 1})
 	require.NoError(t, err)
-	app := rawBundleApplicationStub{applicationStub: applicationStub{}, resolveRaw: func(_ context.Context, id string, raw []byte) (catalog.ScenarioResolution, error) {
+	app := rawBundleApplicationStub{applicationStub: applicationStub{}, resolveRaw: func(_ context.Context, id string, raw []byte) (scenario.ScenarioResolution, error) {
 		require.Equal(t, "campus", id)
 		require.Equal(t, []byte("raw"), raw)
-		return catalog.ScenarioResolution{Revision: revision, Exists: true}, nil
+		return scenario.ScenarioResolution{Revision: revision, Exists: true}, nil
 	}}
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPut, "/v1/scenarios/campus/revisions/bundle/resolve", strings.NewReader("raw"))
 	request.Header.Set("Content-Type", "application/gzip")
-	app.publish = func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error) {
-		return catalog.ScenarioRevision{}, nil
+	app.publish = func(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error) {
+		return scenario.ScenarioRevision{}, nil
 	}
 	app.prepare = func(context.Context, string, int) ([]string, error) { return nil, nil }
 	newAdminServer(httpapi.Dependencies{Application: app, Sandboxes: queryStub{get: func(context.Context, string) (sandbox.Sandbox, error) { return sandbox.Sandbox{}, sandbox.ErrNotFound }, list: func(context.Context) ([]sandbox.Sandbox, error) { return nil, nil }}}).ServeHTTP(recorder, request)
@@ -69,14 +69,14 @@ func TestRawBundleResolveEndpointReturnsRevisionExistence(t *testing.T) {
 	require.JSONEq(t, `{"id":"`+revision.ID+`","scenario_id":"campus","provider":"sysbox","source":"topology.hcl","digest":"`+revision.Digest+`","bundle":{"Digest":"`+digest+`","Ref":"sha256:`+digest+`","Size":3,"ManifestVersion":1},"competition_eligible":true,"exists":true}`, recorder.Body.String())
 }
 func TestRawBundleEndpointPassesOnlyPathIdentityAndBytes(t *testing.T) {
-	app := rawBundleApplicationStub{applicationStub: applicationStub{}, publishRaw: func(_ context.Context, id string, raw []byte) (catalog.ScenarioRevision, error) {
+	app := rawBundleApplicationStub{applicationStub: applicationStub{}, publishRaw: func(_ context.Context, id string, raw []byte) (scenario.ScenarioRevision, error) {
 		require.Equal(t, "campus", id)
 		require.Equal(t, []byte("raw"), raw)
 		digest := strings.Repeat("b", 64)
-		return catalog.NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", []byte("topology"), catalog.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: 3, ManifestVersion: 1})
+		return scenario.NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", []byte("topology"), scenario.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: 3, ManifestVersion: 1})
 	}}
-	app.publish = func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error) {
-		return catalog.ScenarioRevision{}, nil
+	app.publish = func(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error) {
+		return scenario.ScenarioRevision{}, nil
 	}
 	app.prepare = func(context.Context, string, int) ([]string, error) { return nil, nil }
 	handler := newAdminServer(httpapi.Dependencies{Application: app, Sandboxes: queryStub{get: func(context.Context, string) (sandbox.Sandbox, error) { return sandbox.Sandbox{}, sandbox.ErrNotFound }, list: func(context.Context) ([]sandbox.Sandbox, error) { return nil, nil }}})
@@ -90,7 +90,7 @@ func TestRawBundleEndpointPassesOnlyPathIdentityAndBytes(t *testing.T) {
 	require.Equal(t, true, body["competition_eligible"])
 }
 
-func (s applicationStub) PublishScenario(ctx context.Context, scenarioID, provider, source string, content []byte) (catalog.ScenarioRevision, error) {
+func (s applicationStub) PublishScenario(ctx context.Context, scenarioID, provider, source string, content []byte) (scenario.ScenarioRevision, error) {
 	return s.publish(ctx, scenarioID, provider, source, content)
 }
 
@@ -127,8 +127,8 @@ func (s queryStub) ListSandboxes(ctx context.Context) ([]sandbox.Sandbox, error)
 
 func newServer(app applicationStub, queries queryStub) http.Handler {
 	if app.publish == nil {
-		app.publish = func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error) {
-			return catalog.ScenarioRevision{}, nil
+		app.publish = func(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error) {
+			return scenario.ScenarioRevision{}, nil
 		}
 	}
 	if app.prepare == nil {
@@ -163,13 +163,13 @@ func TestHealth(t *testing.T) {
 func TestPublishScenarioUsesApplicationAndRequestContext(t *testing.T) {
 	type contextKey string
 	const key contextKey = "request"
-	app := applicationStub{publish: func(ctx context.Context, scenarioID, provider, source string, content []byte) (catalog.ScenarioRevision, error) {
+	app := applicationStub{publish: func(ctx context.Context, scenarioID, provider, source string, content []byte) (scenario.ScenarioRevision, error) {
 		require.Equal(t, "present", ctx.Value(key))
 		require.Equal(t, "campus-easy", scenarioID)
 		require.Equal(t, "sysbox", provider)
 		require.Equal(t, "topology.hcl", source)
 		require.Equal(t, []byte("resource {}"), content)
-		return catalog.NewScenarioRevision(scenarioID, provider, source, content)
+		return scenario.NewScenarioRevision(scenarioID, provider, source, content)
 	}}
 	req := httptest.NewRequest(http.MethodPost, "/v1/scenarios/campus-easy/revisions", strings.NewReader(`{"provider":"sysbox","source":"topology.hcl","content":"resource {}"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -247,8 +247,8 @@ func TestGetSandboxExposesSafeInitializationProjection(t *testing.T) {
 			return []initialization.GeneratedValueMetadata{{ID: "value-a", SandboxID: sandbox, Generation: generation, DefinitionKey: "proof", Purpose: "canary", Digest: strings.Repeat("b", 64), DefinitionDigest: strings.Repeat("c", 64), State: initialization.GeneratedValueActive, CreatedAt: now}}, nil
 		},
 	}
-	handler := newAdminServer(httpapi.Dependencies{Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error) {
-		return catalog.ScenarioRevision{}, nil
+	handler := newAdminServer(httpapi.Dependencies{Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error) {
+		return scenario.ScenarioRevision{}, nil
 	}, prepare: func(context.Context, string, int) ([]string, error) { return nil, nil }}, Sandboxes: queries})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/sandboxes/box-a", nil))
@@ -271,8 +271,8 @@ func TestGetSandboxOmitsInitializationForLegacySnapshot(t *testing.T) {
 			return nil, nil
 		},
 	}
-	handler := newAdminServer(httpapi.Dependencies{Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error) {
-		return catalog.ScenarioRevision{}, nil
+	handler := newAdminServer(httpapi.Dependencies{Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error) {
+		return scenario.ScenarioRevision{}, nil
 	}, prepare: func(context.Context, string, int) ([]string, error) { return nil, nil }}, Sandboxes: queries})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/sandboxes/box-a", nil))

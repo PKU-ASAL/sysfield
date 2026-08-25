@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/pku-asal/cyberfield/internal/scenarioverify"
@@ -21,12 +21,12 @@ import (
 
 type RuntimeVerifier struct {
 	sandboxes Store
-	revisions catalog.ScenarioRepository
-	bundles   catalog.BundleStore
+	revisions scenario.ScenarioRepository
+	bundles   scenario.BundleStore
 	engine    *scenarioverify.Verifier
 }
 
-func NewRuntimeVerifier(sandboxes Store, revisions catalog.ScenarioRepository, bundles catalog.BundleStore, guest initialization.GuestExecutor, addresses scenarioverify.NodeAddressResolver) (*RuntimeVerifier, error) {
+func NewRuntimeVerifier(sandboxes Store, revisions scenario.ScenarioRepository, bundles scenario.BundleStore, guest initialization.GuestExecutor, addresses scenarioverify.NodeAddressResolver) (*RuntimeVerifier, error) {
 	if sandboxes == nil || revisions == nil || bundles == nil {
 		return nil, scenarioverify.ErrVerifierUnavailable
 	}
@@ -72,7 +72,7 @@ func (v *RuntimeVerifier) load(ctx context.Context, sandboxID string, generation
 		return "", scenarioverify.Manifest{}, err
 	}
 	if err := sandbox.ValidateSandboxRevision(box, revision); err != nil || revision.Bundle == nil {
-		return "", scenarioverify.Manifest{}, catalog.ErrInvalidScenarioRevision
+		return "", scenarioverify.Manifest{}, scenario.ErrInvalidScenarioRevision
 	}
 	raw, err := v.readBundle(ctx, *revision.Bundle)
 	if err != nil {
@@ -85,9 +85,9 @@ func (v *RuntimeVerifier) load(ctx context.Context, sandboxID string, generation
 	return box.ProviderInstanceKey(), manifest, nil
 }
 
-func (v *RuntimeVerifier) readBundle(ctx context.Context, descriptor catalog.BundleDescriptor) ([]byte, error) {
+func (v *RuntimeVerifier) readBundle(ctx context.Context, descriptor scenario.BundleDescriptor) ([]byte, error) {
 	if descriptor.Size < 1 {
-		return nil, catalog.ErrInvalidScenarioRevision
+		return nil, scenario.ErrInvalidScenarioRevision
 	}
 	reader, err := v.bundles.Open(ctx, descriptor)
 	if err != nil {
@@ -122,19 +122,19 @@ func retryAfter(err error) error {
 	return &sandbox.RetryAfterError{After: time.Second, Cause: err}
 }
 
-func runtimeManifest(raw []byte, revision catalog.ScenarioRevision) (scenarioverify.Manifest, error) {
+func runtimeManifest(raw []byte, revision scenario.ScenarioRevision) (scenarioverify.Manifest, error) {
 	parent, err := os.MkdirTemp("", "cyberfield-runtime-verify-")
 	if err != nil {
 		return scenarioverify.Manifest{}, err
 	}
 	defer os.RemoveAll(parent)
 	root := filepath.Join(parent, "bundle")
-	if err := catalog.ExtractBundle(bytes.NewReader(raw), root); err != nil {
+	if err := scenario.ExtractBundle(bytes.NewReader(raw), root); err != nil {
 		return scenarioverify.Manifest{}, err
 	}
 	scenarioRaw, err := os.ReadFile(filepath.Join(root, "scenario.yaml"))
 	if err != nil {
-		return scenarioverify.Manifest{}, catalog.ErrInvalidScenarioRevision
+		return scenarioverify.Manifest{}, scenario.ErrInvalidScenarioRevision
 	}
 	var header struct {
 		Name           string `yaml:"name"`
@@ -148,26 +148,26 @@ func runtimeManifest(raw []byte, revision catalog.ScenarioRevision) (scenariover
 	decoder := yaml.NewDecoder(bytes.NewReader(scenarioRaw))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&header); err != nil {
-		return scenarioverify.Manifest{}, catalog.ErrInvalidScenarioRevision
+		return scenarioverify.Manifest{}, scenario.ErrInvalidScenarioRevision
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return scenarioverify.Manifest{}, catalog.ErrInvalidScenarioRevision
+		return scenarioverify.Manifest{}, scenario.ErrInvalidScenarioRevision
 	}
-	if header.Name != revision.ScenarioID || header.Provider != revision.Provider || header.Source != revision.Source || !catalog.SafeBundleReference(header.Source) || !catalog.SafeBundleReference(header.Verification) {
-		return scenarioverify.Manifest{}, catalog.ErrInvalidScenarioRevision
+	if header.Name != revision.ScenarioID || header.Provider != revision.Provider || header.Source != revision.Source || !scenario.SafeBundleReference(header.Source) || !scenario.SafeBundleReference(header.Verification) {
+		return scenarioverify.Manifest{}, scenario.ErrInvalidScenarioRevision
 	}
 	topologyRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(header.Source)))
 	if err != nil {
-		return scenarioverify.Manifest{}, catalog.ErrInvalidScenarioRevision
+		return scenarioverify.Manifest{}, scenario.ErrInvalidScenarioRevision
 	}
-	nodes, err := catalog.ParseTopologyLogicalNodes(topologyRaw)
+	nodes, err := scenario.ParseTopologyLogicalNodes(topologyRaw)
 	if err != nil {
 		return scenarioverify.Manifest{}, err
 	}
 	verificationRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(header.Verification)))
 	if err != nil {
-		return scenarioverify.Manifest{}, catalog.ErrInvalidScenarioRevision
+		return scenarioverify.Manifest{}, scenario.ErrInvalidScenarioRevision
 	}
 	manifest, err := scenarioverify.ParseManifest(verificationRaw)
 	if err != nil {

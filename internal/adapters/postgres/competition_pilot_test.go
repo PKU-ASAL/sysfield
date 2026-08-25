@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres/migrations"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/stretchr/testify/require"
@@ -85,7 +85,7 @@ func TestCompetitionPilotFreezeRejectsMembershipChanges(t *testing.T) {
 	extraTeam := competition.Team{ID: "pilot-frozen-team-3", Name: "Team 3", TokenHash: append([]byte{2}, make([]byte, 31)...)}
 	require.NoError(t, store.CreateTeam(ctx, extraTeam))
 	require.ErrorIs(t, store.AddTeamToCompetition(ctx, c.ID, extraTeam.ID), sandbox.ErrConflict)
-	extraRevision, err := catalog.NewScenarioRevision("pilot-frozen-scenario-3", "sysbox", "topology.hcl", []byte("topology-3"))
+	extraRevision, err := scenario.NewScenarioRevision("pilot-frozen-scenario-3", "sysbox", "topology.hcl", []byte("topology-3"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, extraRevision))
 	extraChallenge := competition.Challenge{ID: "pilot-frozen-challenge-3", Name: "Challenge 3", RevisionID: extraRevision.ID}
@@ -367,7 +367,7 @@ func TestPreparationReplacementUsesFrozenCompetitionRevisionSnapshot(t *testing.
 	require.NoError(t, err)
 	require.Equal(t, challenges[0].RevisionID, oldBox.RevisionID())
 
-	newRevision, err := catalog.NewScenarioRevision("changed-global-challenge", "sysbox", "topology.hcl", []byte("changed"))
+	newRevision, err := scenario.NewScenarioRevision("changed-global-challenge", "sysbox", "topology.hcl", []byte("changed"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, newRevision))
 	_, err = store.Pool().Exec(ctx, `UPDATE challenges SET revision_id=$1 WHERE id=$2`, newRevision.ID, first.ChallengeID)
@@ -642,7 +642,7 @@ func seedCompetitionMatrix(t *testing.T, store *Store, prefix string, now time.T
 	}
 	challenges := make([]competition.Challenge, 2)
 	for index := range challenges {
-		revision, revisionErr := catalog.NewScenarioRevision(fmt.Sprintf("%s-scenario-%d", prefix, index+1), "sysbox", "topology.hcl", []byte(fmt.Sprintf("topology-%d", index+1)))
+		revision, revisionErr := scenario.NewScenarioRevision(fmt.Sprintf("%s-scenario-%d", prefix, index+1), "sysbox", "topology.hcl", []byte(fmt.Sprintf("topology-%d", index+1)))
 		require.NoError(t, revisionErr)
 		require.NoError(t, store.SaveRevision(ctx, revision))
 		challenges[index] = competition.Challenge{ID: fmt.Sprintf("%s-challenge-%d", prefix, index+1), Name: fmt.Sprintf("Challenge %d", index+1), RevisionID: revision.ID}

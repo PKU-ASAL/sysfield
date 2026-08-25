@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 )
 
-type Descriptor = catalog.BundleDescriptor
+type Descriptor = scenario.BundleDescriptor
 type Store interface {
 	Put(context.Context, io.Reader) (Descriptor, error)
 	Open(context.Context, Descriptor) (io.ReadCloser, error)

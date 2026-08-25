@@ -6,33 +6,33 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
 
 type memoryStore struct {
-	revisions map[string]catalog.ScenarioRevision
+	revisions map[string]scenario.ScenarioRevision
 	sandboxes map[string]sandbox.Sandbox
 }
 
-func (m *memoryStore) SaveRevision(_ context.Context, revision catalog.ScenarioRevision) error {
+func (m *memoryStore) SaveRevision(_ context.Context, revision scenario.ScenarioRevision) error {
 	if m.revisions == nil {
-		m.revisions = make(map[string]catalog.ScenarioRevision)
+		m.revisions = make(map[string]scenario.ScenarioRevision)
 	}
 	m.revisions[revision.ID] = revision
 	return nil
 }
 
-func (m *memoryStore) GetRevision(_ context.Context, id string) (catalog.ScenarioRevision, error) {
+func (m *memoryStore) GetRevision(_ context.Context, id string) (scenario.ScenarioRevision, error) {
 	revision, ok := m.revisions[id]
 	if !ok {
-		return catalog.ScenarioRevision{}, catalog.ErrNotFound
+		return scenario.ScenarioRevision{}, scenario.ErrNotFound
 	}
 	return revision, nil
 }
 
-func (m *memoryStore) FindRevisionByDigest(context.Context, string, string) (catalog.ScenarioRevision, error) {
-	return catalog.ScenarioRevision{}, catalog.ErrNotFound
+func (m *memoryStore) FindRevisionByDigest(context.Context, string, string) (scenario.ScenarioRevision, error) {
+	return scenario.ScenarioRevision{}, scenario.ErrNotFound
 }
 
 func (m *memoryStore) CreateSandboxes(_ context.Context, boxes []sandbox.Sandbox) error {

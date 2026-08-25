@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/observation"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
@@ -20,7 +20,7 @@ func TestArchiveCompetitionRetainsObservationAndCanaryMetadataAfterRealDestroyGe
 	archivedAt := now.Add(time.Hour)
 	retainedUntil := archivedAt.Add(90 * 24 * time.Hour)
 
-	revision, err := catalog.NewScenarioRevision("archive-scenario", "sysbox", "topology.hcl", []byte("topology"))
+	revision, err := scenario.NewScenarioRevision("archive-scenario", "sysbox", "topology.hcl", []byte("topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	team := competition.Team{ID: "archive-team", Name: "Archive Team", TokenHash: append([]byte{1}, make([]byte, 31)...)}

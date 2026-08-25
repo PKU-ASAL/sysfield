@@ -25,7 +25,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
 	"github.com/pku-asal/cyberfield/internal/adapters/secret"
 	"github.com/pku-asal/cyberfield/internal/adapters/sysbox"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
@@ -91,13 +91,13 @@ func TestPrivilegedSandboxInitialization(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(bundleRoot, "initialize", "manifest.yaml"), []byte(manifest), 0o600))
 	playbook := fmt.Sprintf("- hosts: %s\n  gather_facts: false\n  tasks:\n    - ansible.builtin.copy:\n        content: \"{{ cyberfield_values.proof }}\"\n        dest: %s\n        mode: \"0400\"\n      no_log: true\n", node, destination)
 	require.NoError(t, os.WriteFile(filepath.Join(bundleRoot, "initialize", "playbook.yaml"), []byte(playbook), 0o600))
-	raw, descriptor, err := catalog.BuildBundle(bundleRoot)
+	raw, descriptor, err := scenario.BuildBundle(bundleRoot)
 	require.NoError(t, err)
 	artifacts := artifact.NewLocalStore(filepath.Join(trustedRoot, "artifacts"))
 	stored, err := artifacts.Put(ctx, bytes.NewReader(raw))
 	require.NoError(t, err)
 	require.Equal(t, descriptor.Digest, stored.Digest)
-	revision, err := catalog.NewScenarioRevisionWithBundle("privileged-e2e", "sysbox", "topology.hcl", []byte(fmt.Sprintf("resource \"sysbox_node\" %q {}\n", node)), descriptor)
+	revision, err := scenario.NewScenarioRevisionWithBundle("privileged-e2e", "sysbox", "topology.hcl", []byte(fmt.Sprintf("resource \"sysbox_node\" %q {}\n", node)), descriptor)
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 	box, err := sandbox.NewSandbox("privileged-e2e-box", revision.ID, revision.Provider)

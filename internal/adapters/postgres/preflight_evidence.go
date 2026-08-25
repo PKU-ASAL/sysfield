@@ -6,18 +6,18 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 )
 
 // PreflightEvidenceProvider collects the portions of preflight evidence that
-// are available from CyberField's durable catalog. Unknown infrastructure
+// are available from CyberField's durable scenario. Unknown infrastructure
 // evidence is deliberately left false so admission fails closed.
 type PreflightEvidenceProvider struct {
 	Store interface {
 		ListCompetitionTeams(context.Context, string) ([]competition.Team, error)
 		ListCompetitionChallenges(context.Context, string) ([]competition.Challenge, error)
-		GetRevision(context.Context, string) (catalog.ScenarioRevision, error)
+		GetRevision(context.Context, string) (scenario.ScenarioRevision, error)
 		GetInfrastructureEvidence(context.Context, string, string, time.Time) (InfrastructureEvidence, error)
 		PreflightNetworkCapacity(context.Context, netip.Prefix) (competition.NetworkPreflight, error)
 	}

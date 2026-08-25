@@ -12,17 +12,17 @@ import (
 	"testing"
 
 	"github.com/pku-asal/cyberfield/internal/adapters/artifact"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/stretchr/testify/require"
 )
 
 type brokenArtifactStore struct{}
 
-func (brokenArtifactStore) Put(context.Context, io.Reader) (catalog.BundleDescriptor, error) {
-	return catalog.BundleDescriptor{}, errors.New("unused")
+func (brokenArtifactStore) Put(context.Context, io.Reader) (scenario.BundleDescriptor, error) {
+	return scenario.BundleDescriptor{}, errors.New("unused")
 }
-func (brokenArtifactStore) Open(context.Context, catalog.BundleDescriptor) (io.ReadCloser, error) {
+func (brokenArtifactStore) Open(context.Context, scenario.BundleDescriptor) (io.ReadCloser, error) {
 	return nil, errors.New("corrupt artifact")
 }
 
@@ -139,11 +139,11 @@ func TestVerifierMakesLegacyRevisionReady(t *testing.T) {
 func TestInitializerQuarantinesCorruptBundle(t *testing.T) {
 	store, legacy, box := provisionFixture(t)
 	digest := strings.Repeat("a", 64)
-	revision, err := catalog.NewScenarioRevisionWithBundle(legacy.ScenarioID, legacy.Provider, legacy.Source, legacy.Content(), catalog.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: 10, ManifestVersion: 1})
+	revision, err := scenario.NewScenarioRevisionWithBundle(legacy.ScenarioID, legacy.Provider, legacy.Source, legacy.Content(), scenario.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: 10, ManifestVersion: 1})
 	require.NoError(t, err)
 	box, err = sandbox.NewSandbox(box.ID(), revision.ID, revision.Provider)
 	require.NoError(t, err)
-	store.revisions = map[string]catalog.ScenarioRevision{revision.ID: revision}
+	store.revisions = map[string]scenario.ScenarioRevision{revision.ID: revision}
 	store.sandboxes = map[string]sandbox.Sandbox{box.ID(): box}
 	readyForInitialization(t, store, box)
 	h := NewInitializer(store, store, brokenArtifactStore{}, nil, nil, "http://sysbox", 3)
@@ -287,14 +287,14 @@ func TestVerificationAtomicallyMarksGeneratedValuesVerifiedAndSandboxReady(t *te
 	require.Equal(t, 1, store.completeCalls)
 }
 
-func provisionFixture(t *testing.T) (*workflowMemoryStore, catalog.ScenarioRevision, sandbox.Sandbox) {
+func provisionFixture(t *testing.T) (*workflowMemoryStore, scenario.ScenarioRevision, sandbox.Sandbox) {
 	t.Helper()
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology ${CYBERFIELD_INSTANCE_CIDR}"))
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology ${CYBERFIELD_INSTANCE_CIDR}"))
 	require.NoError(t, err)
 	box, err := sandbox.NewSandbox("box-a", revision.ID, revision.Provider)
 	require.NoError(t, err)
 	store := &workflowMemoryStore{memoryStore: memoryStore{
-		revisions: map[string]catalog.ScenarioRevision{revision.ID: revision},
+		revisions: map[string]scenario.ScenarioRevision{revision.ID: revision},
 		sandboxes: map[string]sandbox.Sandbox{box.ID(): box},
 	}}
 	return store, revision, box
@@ -309,17 +309,17 @@ func bundleInitializationFixture(t *testing.T) (*workflowMemoryStore, artifact.S
 	manifest := "version: 1\nadapter: ansible\nplaybook: initialize/playbook.yaml\ntimeout_seconds: 30\nvalues:\n  - key: web_proof\n    purpose: canary\n    generator: {type: random_token, bytes: 24}\n    expose_as: WEB_PROOF\nverifications:\n  - key: web_proof\n    type: command_digest\n    node: service\n    argv: [sha256sum, /proof]\n"
 	require.NoError(t, os.WriteFile(filepath.Join(root, "initialize", "manifest.yaml"), []byte(manifest), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "initialize", "playbook.yaml"), []byte("- hosts: service\n  tasks: []\n"), 0o600))
-	raw, descriptor, err := catalog.BuildBundle(root)
+	raw, descriptor, err := scenario.BuildBundle(root)
 	require.NoError(t, err)
 	artifacts := artifact.NewLocalStore(t.TempDir())
 	stored, err := artifacts.Put(context.Background(), strings.NewReader(string(raw)))
 	require.NoError(t, err)
 	require.Equal(t, descriptor.Digest, stored.Digest)
-	revision, err := catalog.NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "service" {}`), descriptor)
+	revision, err := scenario.NewScenarioRevisionWithBundle("campus", "sysbox", "topology.hcl", []byte(`resource "sysbox_node" "service" {}`), descriptor)
 	require.NoError(t, err)
 	box, err := sandbox.NewSandbox("box-a", revision.ID, revision.Provider)
 	require.NoError(t, err)
-	store := &workflowMemoryStore{memoryStore: memoryStore{revisions: map[string]catalog.ScenarioRevision{revision.ID: revision}, sandboxes: map[string]sandbox.Sandbox{box.ID(): box}}, generated: map[string]GeneratedValueInstance{}}
+	store := &workflowMemoryStore{memoryStore: memoryStore{revisions: map[string]scenario.ScenarioRevision{revision.ID: revision}, sandboxes: map[string]sandbox.Sandbox{box.ID(): box}}, generated: map[string]GeneratedValueInstance{}}
 	readyForInitialization(t, store, box)
 	return store, artifacts, box
 }

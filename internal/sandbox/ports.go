@@ -4,12 +4,12 @@ import (
 	"context"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 )
 
 type ProvisionRequest struct {
 	SandboxID  string
-	Revision   catalog.ScenarioRevision
+	Revision   scenario.ScenarioRevision
 	Generation int64
 }
 

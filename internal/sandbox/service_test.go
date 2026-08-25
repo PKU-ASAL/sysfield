@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/stretchr/testify/require"
 )
 
 func TestPrepareScenarioCreatesSandboxesAtomically(t *testing.T) {
 	store := newPreparationStore()
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR}`))
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR}`))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	service := NewService(store, store)
@@ -41,7 +41,7 @@ func TestPrepareScenarioRejectsInvalidCount(t *testing.T) {
 
 func TestPrepareScenarioRejectsUnknownTemplateBeforePersistence(t *testing.T) {
 	store := newPreparationStore()
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR} ${CYBERFIELD_UNKNOWN}`))
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR} ${CYBERFIELD_UNKNOWN}`))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 
@@ -52,7 +52,7 @@ func TestPrepareScenarioRejectsUnknownTemplateBeforePersistence(t *testing.T) {
 }
 
 type memoryStore struct {
-	revisions    map[string]catalog.ScenarioRevision
+	revisions    map[string]scenario.ScenarioRevision
 	sandboxes    map[string]Sandbox
 	leases       map[string]NetworkLease
 	prepareCalls int
@@ -60,27 +60,27 @@ type memoryStore struct {
 }
 
 func newPreparationStore() *memoryStore {
-	return &memoryStore{revisions: make(map[string]catalog.ScenarioRevision), sandboxes: make(map[string]Sandbox), leases: make(map[string]NetworkLease)}
+	return &memoryStore{revisions: make(map[string]scenario.ScenarioRevision), sandboxes: make(map[string]Sandbox), leases: make(map[string]NetworkLease)}
 }
 
-func (s *memoryStore) SaveRevision(_ context.Context, revision catalog.ScenarioRevision) error {
+func (s *memoryStore) SaveRevision(_ context.Context, revision scenario.ScenarioRevision) error {
 	if _, exists := s.revisions[revision.ID]; exists {
-		return catalog.ErrAlreadyExists
+		return scenario.ErrAlreadyExists
 	}
 	s.revisions[revision.ID] = revision
 	return nil
 }
 
-func (s *memoryStore) GetRevision(_ context.Context, id string) (catalog.ScenarioRevision, error) {
+func (s *memoryStore) GetRevision(_ context.Context, id string) (scenario.ScenarioRevision, error) {
 	revision, ok := s.revisions[id]
 	if !ok {
-		return catalog.ScenarioRevision{}, catalog.ErrNotFound
+		return scenario.ScenarioRevision{}, scenario.ErrNotFound
 	}
 	return revision, nil
 }
 
-func (s *memoryStore) FindRevisionByDigest(context.Context, string, string) (catalog.ScenarioRevision, error) {
-	return catalog.ScenarioRevision{}, catalog.ErrNotFound
+func (s *memoryStore) FindRevisionByDigest(context.Context, string, string) (scenario.ScenarioRevision, error) {
+	return scenario.ScenarioRevision{}, scenario.ErrNotFound
 }
 
 func (s *memoryStore) PrepareSandboxes(_ context.Context, boxes []Sandbox) error {

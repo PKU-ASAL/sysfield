@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/competition"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/pku-asal/cyberfield/internal/transport/httpapi"
@@ -40,8 +40,8 @@ func TestCanarySubmissionParticipantRouteAuthenticatesAndRedactsOwnership(t *tes
 	_ = repository.competition.Open(now)
 	store := &submissionStoreStub{}
 	handler := httpapi.NewServer(httpapi.Dependencies{
-		Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (catalog.ScenarioRevision, error) {
-			return catalog.ScenarioRevision{}, nil
+		Application: applicationStub{publish: func(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error) {
+			return scenario.ScenarioRevision{}, nil
 		}, prepare: func(context.Context, string, int) ([]string, error) { return nil, nil }},
 		Sandboxes:   queryStub{get: func(context.Context, string) (sandbox.Sandbox, error) { return sandbox.Sandbox{}, sandbox.ErrNotFound }, list: func(context.Context) ([]sandbox.Sandbox, error) { return nil, nil }},
 		Competition: repository, CompetitionState: repository, CanarySubmissions: store,

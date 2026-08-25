@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/stretchr/testify/require"
 )
 
@@ -205,15 +205,15 @@ func TestConcurrentProvisionHandlersMutateProviderOnce(t *testing.T) {
 	require.Equal(t, "op-a", persisted.ProviderOperation().ExternalID)
 }
 
-func provisionFixture(t *testing.T) (*workflowMemoryStore, catalog.ScenarioRevision, Sandbox) {
+func provisionFixture(t *testing.T) (*workflowMemoryStore, scenario.ScenarioRevision, Sandbox) {
 	t.Helper()
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology ${CYBERFIELD_INSTANCE_CIDR}"))
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", []byte("topology ${CYBERFIELD_INSTANCE_CIDR}"))
 	require.NoError(t, err)
 	box, err := NewSandbox("box-a", revision.ID, revision.Provider)
 	require.NoError(t, err)
 	lease, err := RehydrateNetworkLease(NetworkLeaseSnapshot{SandboxID: box.ID(), Generation: box.Generation(), Provider: box.Provider(), AddressSpace: netip.MustParsePrefix("10.0.0.0/8"), SubnetCIDR: netip.MustParsePrefix("10.23.41.0/24"), State: NetworkLeaseActive, CreatedAt: time.Now().UTC()})
 	require.NoError(t, err)
-	return &workflowMemoryStore{memoryStore: memoryStore{revisions: map[string]catalog.ScenarioRevision{revision.ID: revision}, sandboxes: map[string]Sandbox{box.ID(): box}, leases: map[string]NetworkLease{fmt.Sprintf("%s/%d", box.ID(), box.Generation()): lease}}}, revision, box
+	return &workflowMemoryStore{memoryStore: memoryStore{revisions: map[string]scenario.ScenarioRevision{revision.ID: revision}, sandboxes: map[string]Sandbox{box.ID(): box}, leases: map[string]NetworkLease{fmt.Sprintf("%s/%d", box.ID(), box.Generation()): lease}}}, revision, box
 }
 
 type workflowMemoryStore struct {
@@ -260,7 +260,7 @@ type scriptedProvider struct {
 	observeSucceeded                                 bool
 	observeErr                                       error
 	healthy                                          bool
-	provisionRevision                                catalog.ScenarioRevision
+	provisionRevision                                scenario.ScenarioRevision
 }
 
 func (p *scriptedProvider) PrepareProvision(ProvisionRequest) (ProviderOperation, error) {

@@ -1,4 +1,4 @@
-package catalog
+package scenario
 
 import (
 	"bytes"
@@ -155,7 +155,7 @@ func TestPublishScenarioBundleCannotBypassVerificationValidation(t *testing.T) {
 }
 
 func TestPublishScenarioBundleWithObservationManifest(t *testing.T) {
-	root := filepath.Join("..", "..", "scenarios", "trial-small")
+	root := filepath.Join("..", "..", "..", "scenarios", "trial-small")
 	raw, desc, err := BuildBundle(root)
 	require.NoError(t, err)
 	service := NewServiceWithArtifacts(

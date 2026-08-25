@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 )
 
 type publishScenarioRequest struct {
@@ -22,15 +22,15 @@ type scenarioRevisionResponse struct {
 	Provider            string                    `json:"provider"`
 	Source              string                    `json:"source"`
 	Digest              string                    `json:"digest"`
-	Bundle              *catalog.BundleDescriptor `json:"bundle,omitempty"`
+	Bundle              *scenario.BundleDescriptor `json:"bundle,omitempty"`
 	CompetitionEligible bool                      `json:"competition_eligible"`
 }
 
 type rawBundlePublisher interface {
-	PublishRawScenarioBundle(context.Context, string, []byte) (catalog.ScenarioRevision, error)
+	PublishRawScenarioBundle(context.Context, string, []byte) (scenario.ScenarioRevision, error)
 }
 type rawBundleResolver interface {
-	ResolveRawScenarioBundle(context.Context, string, []byte) (catalog.ScenarioResolution, error)
+	ResolveRawScenarioBundle(context.Context, string, []byte) (scenario.ScenarioResolution, error)
 }
 
 func (s *server) resolveScenarioBundle(w http.ResponseWriter, r *http.Request) {
@@ -85,7 +85,7 @@ func (s *server) publishScenario(w http.ResponseWriter, r *http.Request) {
 	}
 	revision, err := s.application.PublishScenario(r.Context(), r.PathValue("scenario"), request.Provider, request.Source, []byte(request.Content))
 	if err != nil {
-		if errors.Is(err, catalog.ErrInvalidScenarioRevision) {
+		if errors.Is(err, scenario.ErrInvalidScenarioRevision) {
 			err = NewRequestValidationError(err.Error(), nil)
 		}
 		writeError(w, err)
@@ -94,7 +94,7 @@ func (s *server) publishScenario(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, revisionResponse(revision, false))
 }
 
-func revisionResponse(revision catalog.ScenarioRevision, competitionEligible bool) scenarioRevisionResponse {
+func revisionResponse(revision scenario.ScenarioRevision, competitionEligible bool) scenarioRevisionResponse {
 	return scenarioRevisionResponse{ID: revision.ID, ScenarioID: revision.ScenarioID, Provider: revision.Provider, Source: revision.Source, Digest: revision.Digest, Bundle: revision.Bundle, CompetitionEligible: competitionEligible}
 }
 

@@ -7,11 +7,11 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 )
 
-func (s *Store) SaveRevision(ctx context.Context, revision catalog.ScenarioRevision) error {
+func (s *Store) SaveRevision(ctx context.Context, revision scenario.ScenarioRevision) error {
 	var bundleDigest, bundleRef any
 	var bundleSize, manifestVersion any
 	if revision.Bundle != nil {
@@ -30,19 +30,19 @@ func (s *Store) SaveRevision(ctx context.Context, revision catalog.ScenarioRevis
 	return nil
 }
 
-func (s *Store) GetRevision(ctx context.Context, id string) (catalog.ScenarioRevision, error) {
+func (s *Store) GetRevision(ctx context.Context, id string) (scenario.ScenarioRevision, error) {
 	return scanRevision(s.pool.QueryRow(ctx, `
 		SELECT id, scenario_id, provider, source, digest, content, created_at, bundle_digest, bundle_ref, bundle_size, manifest_version
 		FROM scenario_revisions WHERE id = $1`, id))
 }
 
-func (s *Store) FindRevisionByDigest(ctx context.Context, scenarioID, digest string) (catalog.ScenarioRevision, error) {
+func (s *Store) FindRevisionByDigest(ctx context.Context, scenarioID, digest string) (scenario.ScenarioRevision, error) {
 	return scanRevision(s.pool.QueryRow(ctx, `
 		SELECT id, scenario_id, provider, source, digest, content, created_at, bundle_digest, bundle_ref, bundle_size, manifest_version
 		FROM scenario_revisions WHERE scenario_id = $1 AND digest = $2`, scenarioID, digest))
 }
 
-func (s *Store) ListInfrastructureEvidenceCandidates(ctx context.Context) ([]catalog.ScenarioRevision, error) {
+func (s *Store) ListInfrastructureEvidenceCandidates(ctx context.Context) ([]scenario.ScenarioRevision, error) {
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT r.id,r.scenario_id,r.provider,r.source,r.digest,r.content,r.created_at,r.bundle_digest,r.bundle_ref,r.bundle_size,r.manifest_version
 		FROM scenario_revisions r
 		JOIN competition_challenges ch ON ch.revision_id=r.id
@@ -53,9 +53,9 @@ func (s *Store) ListInfrastructureEvidenceCandidates(ctx context.Context) ([]cat
 		return nil, fmt.Errorf("list infrastructure evidence candidates: %w", err)
 	}
 	defer rows.Close()
-	var revisions []catalog.ScenarioRevision
+	var revisions []scenario.ScenarioRevision
 	for rows.Next() {
-		var snapshot catalog.ScenarioRevisionSnapshot
+		var snapshot scenario.ScenarioRevisionSnapshot
 		var bundleDigest, bundleRef sql.NullString
 		var bundleSize sql.NullInt64
 		var manifestVersion sql.NullInt32
@@ -63,9 +63,9 @@ func (s *Store) ListInfrastructureEvidenceCandidates(ctx context.Context) ([]cat
 			return nil, fmt.Errorf("scan infrastructure evidence candidate: %w", err)
 		}
 		if bundleDigest.Valid {
-			snapshot.Bundle = &catalog.BundleDescriptor{Digest: bundleDigest.String, Ref: bundleRef.String, Size: bundleSize.Int64, ManifestVersion: int(manifestVersion.Int32)}
+			snapshot.Bundle = &scenario.BundleDescriptor{Digest: bundleDigest.String, Ref: bundleRef.String, Size: bundleSize.Int64, ManifestVersion: int(manifestVersion.Int32)}
 		}
-		revision, err := catalog.RehydrateScenarioRevision(snapshot)
+		revision, err := scenario.RehydrateScenarioRevision(snapshot)
 		if err != nil {
 			return nil, fmt.Errorf("rehydrate infrastructure evidence candidate: %w", err)
 		}
@@ -74,21 +74,21 @@ func (s *Store) ListInfrastructureEvidenceCandidates(ctx context.Context) ([]cat
 	return revisions, rows.Err()
 }
 
-func scanRevision(row pgx.Row) (catalog.ScenarioRevision, error) {
-	var snapshot catalog.ScenarioRevisionSnapshot
+func scanRevision(row pgx.Row) (scenario.ScenarioRevision, error) {
+	var snapshot scenario.ScenarioRevisionSnapshot
 	var bundleDigest, bundleRef sql.NullString
 	var bundleSize sql.NullInt64
 	var manifestVersion sql.NullInt32
 	if err := row.Scan(&snapshot.ID, &snapshot.ScenarioID, &snapshot.Provider, &snapshot.Source, &snapshot.Digest, &snapshot.Content, &snapshot.CreatedAt, &bundleDigest, &bundleRef, &bundleSize, &manifestVersion); err != nil {
-		return catalog.ScenarioRevision{}, fmt.Errorf("scan scenario revision: %w", mapCatalogError(err))
+		return scenario.ScenarioRevision{}, fmt.Errorf("scan scenario revision: %w", mapCatalogError(err))
 	}
 	if bundleDigest.Valid {
-		snapshot.Bundle = &catalog.BundleDescriptor{Digest: bundleDigest.String, Ref: bundleRef.String, Size: bundleSize.Int64, ManifestVersion: int(manifestVersion.Int32)}
+		snapshot.Bundle = &scenario.BundleDescriptor{Digest: bundleDigest.String, Ref: bundleRef.String, Size: bundleSize.Int64, ManifestVersion: int(manifestVersion.Int32)}
 	}
 	snapshot.CreatedAt = snapshot.CreatedAt.UTC()
-	revision, err := catalog.RehydrateScenarioRevision(snapshot)
+	revision, err := scenario.RehydrateScenarioRevision(snapshot)
 	if err != nil {
-		return catalog.ScenarioRevision{}, fmt.Errorf("rehydrate scenario revision: %w", err)
+		return scenario.ScenarioRevision{}, fmt.Errorf("rehydrate scenario revision: %w", err)
 	}
 	return revision, nil
 }
@@ -97,9 +97,9 @@ func mapCatalogError(err error) error {
 	mapped := mapError(err)
 	switch {
 	case errors.Is(mapped, sandbox.ErrNotFound):
-		return catalog.ErrNotFound
+		return scenario.ErrNotFound
 	case errors.Is(mapped, sandbox.ErrAlreadyExists):
-		return catalog.ErrAlreadyExists
+		return scenario.ErrAlreadyExists
 	default:
 		return mapped
 	}

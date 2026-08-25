@@ -1,0 +1,77 @@
+package scenario_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"path/filepath"
+	"testing"
+
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/initialization"
+	"github.com/pku-asal/cyberfield/internal/observation"
+	"github.com/pku-asal/cyberfield/internal/scenarioverify"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCampusRecordsScenarioBundleValidates(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "scenarios", "campus-records")
+	raw, _, err := scenario.BuildBundle(root)
+	require.NoError(t, err)
+	service := scenario.NewServiceWithArtifacts(
+		&fixtureScenarioRepository{},
+		nil,
+		&fixtureBundleStore{},
+		scenario.WithInitializationValidator(initialization.BundleValidator{}),
+		scenario.WithScenarioVerificationValidator(scenarioverify.BundleValidator{}),
+		scenario.WithObservationManifestValidator(observation.BundleValidator{}),
+	)
+
+	revision, err := service.PublishRawScenarioBundle(context.Background(), "campus-records", raw)
+	require.NoError(t, err)
+	require.Equal(t, "campus-records", revision.ScenarioID)
+}
+
+type fixtureScenarioRepository struct {
+	revision scenario.ScenarioRevision
+}
+
+func (r *fixtureScenarioRepository) SaveRevision(_ context.Context, revision scenario.ScenarioRevision) error {
+	r.revision = revision
+	return nil
+}
+
+func (r *fixtureScenarioRepository) GetRevision(_ context.Context, id string) (scenario.ScenarioRevision, error) {
+	if r.revision.ID != id {
+		return scenario.ScenarioRevision{}, scenario.ErrNotFound
+	}
+	return r.revision, nil
+}
+
+func (r *fixtureScenarioRepository) FindRevisionByDigest(_ context.Context, scenarioID, digest string) (scenario.ScenarioRevision, error) {
+	if r.revision.ScenarioID == scenarioID && r.revision.Digest == digest {
+		return r.revision, nil
+	}
+	return scenario.ScenarioRevision{}, scenario.ErrNotFound
+}
+
+type fixtureBundleStore struct {
+	raw []byte
+}
+
+func (s *fixtureBundleStore) Put(_ context.Context, reader io.Reader) (scenario.BundleDescriptor, error) {
+	raw, err := io.ReadAll(reader)
+	if err != nil {
+		return scenario.BundleDescriptor{}, err
+	}
+	s.raw = append([]byte(nil), raw...)
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	return scenario.BundleDescriptor{Digest: digest, Ref: "sha256:" + digest, Size: int64(len(raw)), ManifestVersion: 1}, nil
+}
+
+func (s *fixtureBundleStore) Open(context.Context, scenario.BundleDescriptor) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader(s.raw)), nil
+}

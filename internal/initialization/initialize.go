@@ -11,22 +11,22 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"gopkg.in/yaml.v3"
 )
 
 type Initializer struct {
-	revisions   catalog.ScenarioRepository
+	revisions   scenario.ScenarioRepository
 	store       WorkflowStore
-	artifacts   catalog.BundleStore
+	artifacts   scenario.BundleStore
 	values      *GeneratedValueService
 	ansible     AnsibleExecutor
 	sysboxURL   string
 	maxAttempts int
 }
 
-func NewInitializer(revisions catalog.ScenarioRepository, store WorkflowStore, artifacts catalog.BundleStore, values *GeneratedValueService, ansible AnsibleExecutor, sysboxURL string, maxAttempts int) *Initializer {
+func NewInitializer(revisions scenario.ScenarioRepository, store WorkflowStore, artifacts scenario.BundleStore, values *GeneratedValueService, ansible AnsibleExecutor, sysboxURL string, maxAttempts int) *Initializer {
 	return &Initializer{revisions: revisions, store: store, artifacts: artifacts, values: values, ansible: ansible, sysboxURL: sysboxURL, maxAttempts: maxAttempts}
 }
 
@@ -89,7 +89,7 @@ func (h *Initializer) FinalizeFailure(ctx context.Context, job InitializationJob
 	return err
 }
 
-func (h *Initializer) loadOrCreate(ctx context.Context, box sandbox.Sandbox, revision catalog.ScenarioRevision) (Initialization, error) {
+func (h *Initializer) loadOrCreate(ctx context.Context, box sandbox.Sandbox, revision scenario.ScenarioRevision) (Initialization, error) {
 	v, err := h.store.GetInitialization(ctx, box.ID(), box.Generation())
 	if err == nil {
 		return v, nil
@@ -114,7 +114,7 @@ func (h *Initializer) loadOrCreate(ctx context.Context, box sandbox.Sandbox, rev
 	return v, nil
 }
 
-func (h *Initializer) runBundle(ctx context.Context, box sandbox.Sandbox, revision catalog.ScenarioRevision, initialization Initialization) error {
+func (h *Initializer) runBundle(ctx context.Context, box sandbox.Sandbox, revision scenario.ScenarioRevision, initialization Initialization) error {
 	root, manifest, nodes, cleanup, err := openInitializationBundle(ctx, h.artifacts, revision)
 	if err != nil {
 		return h.quarantine(ctx, box, initialization, "bundle_invalid")
@@ -204,15 +204,15 @@ func (h *Initializer) handoffVerification(ctx context.Context, box sandbox.Sandb
 }
 
 type InitializationVerifier struct {
-	revisions   catalog.ScenarioRepository
+	revisions   scenario.ScenarioRepository
 	store       WorkflowStore
-	artifacts   catalog.BundleStore
+	artifacts   scenario.BundleStore
 	verifier    *ValueVerifier
 	sysboxURL   string
 	maxAttempts int
 }
 
-func NewInitializationVerifier(revisions catalog.ScenarioRepository, store WorkflowStore, artifacts catalog.BundleStore, verifier *ValueVerifier, sysboxURL string, maxAttempts int) *InitializationVerifier {
+func NewInitializationVerifier(revisions scenario.ScenarioRepository, store WorkflowStore, artifacts scenario.BundleStore, verifier *ValueVerifier, sysboxURL string, maxAttempts int) *InitializationVerifier {
 	return &InitializationVerifier{revisions: revisions, store: store, artifacts: artifacts, verifier: verifier, sysboxURL: sysboxURL, maxAttempts: maxAttempts}
 }
 
@@ -358,7 +358,7 @@ func (h *InitializationVerifier) quarantine(ctx context.Context, box sandbox.San
 	return ErrDiscard
 }
 
-func openInitializationBundle(ctx context.Context, store catalog.BundleStore, revision catalog.ScenarioRevision) (string, InitializationManifest, []string, func(), error) {
+func openInitializationBundle(ctx context.Context, store scenario.BundleStore, revision scenario.ScenarioRevision) (string, InitializationManifest, []string, func(), error) {
 	emptyCleanup := func() {}
 	if store == nil || revision.Bundle == nil {
 		return "", InitializationManifest{}, nil, emptyCleanup, errors.New("artifact unavailable")
@@ -374,7 +374,7 @@ func openInitializationBundle(ctx context.Context, store catalog.BundleStore, re
 	}
 	cleanup := func() { _ = os.RemoveAll(parent) }
 	root := filepath.Join(parent, "bundle")
-	if err := catalog.ExtractBundle(r, root); err != nil {
+	if err := scenario.ExtractBundle(r, root); err != nil {
 		cleanup()
 		return "", InitializationManifest{}, nil, emptyCleanup, err
 	}
@@ -383,17 +383,17 @@ func openInitializationBundle(ctx context.Context, store catalog.BundleStore, re
 		cleanup()
 		return "", InitializationManifest{}, nil, emptyCleanup, err
 	}
-	var scenario struct {
+	var scenarioDoc struct {
 		Source         string `yaml:"source"`
 		Initialization string `yaml:"initialization"`
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(scenarioRaw))
-	if err := decoder.Decode(&scenario); err != nil || !catalog.SafeBundleReference(scenario.Source) || !catalog.SafeBundleReference(scenario.Initialization) {
+	if err := decoder.Decode(&scenarioDoc); err != nil || !scenario.SafeBundleReference(scenarioDoc.Source) || !scenario.SafeBundleReference(scenarioDoc.Initialization) {
 		cleanup()
 		return "", InitializationManifest{}, nil, emptyCleanup, errors.New("invalid scenario manifest")
 	}
-	nodes := catalog.TopologyLogicalNodes(filepath.Join(root, filepath.FromSlash(scenario.Source)))
-	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(scenario.Initialization)))
+	nodes := scenario.TopologyLogicalNodes(filepath.Join(root, filepath.FromSlash(scenarioDoc.Source)))
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(scenarioDoc.Initialization)))
 	if err != nil {
 		cleanup()
 		return "", InitializationManifest{}, nil, emptyCleanup, err

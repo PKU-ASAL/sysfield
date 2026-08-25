@@ -21,7 +21,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
 	riveradapter "github.com/pku-asal/cyberfield/internal/adapters/river"
 	"github.com/pku-asal/cyberfield/internal/adapters/secret"
-	"github.com/pku-asal/cyberfield/internal/catalog"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/initialization"
 	"github.com/pku-asal/cyberfield/internal/sandbox"
 	"github.com/pku-asal/cyberfield/internal/scenarioverify"
@@ -56,7 +56,7 @@ func TestInitializationRecoversThroughPostgresAndRiverWithoutPlaintextLeaks(t *t
 
 	artifactStore := artifact.NewLocalStore(t.TempDir())
 	raw := initializationBundle(t)
-	service := catalog.NewServiceWithArtifacts(store, sandbox.NewService(store, store), artifactStore, catalog.WithInitializationValidator(initialization.BundleValidator{}), catalog.WithScenarioVerificationValidator(scenarioverify.BundleValidator{}))
+	service := scenario.NewServiceWithArtifacts(store, sandbox.NewService(store, store), artifactStore, scenario.WithInitializationValidator(initialization.BundleValidator{}), scenario.WithScenarioVerificationValidator(scenarioverify.BundleValidator{}))
 	revision, err := service.PublishRawScenarioBundle(ctx, "recovery-campus", raw)
 	require.NoError(t, err)
 	sandboxIDs, err := service.PrepareScenario(ctx, revision.ID, 1)
@@ -145,7 +145,7 @@ network_checks:
   - {name: service-self, source_node: service, target_node: service, target_service: service-local, expectation: allow, port: 80, path: /health, timeout_seconds: 5}
 `
 	require.NoError(t, os.WriteFile(filepath.Join(root, "verification", "checks.yaml"), []byte(checks), 0o600))
-	raw, _, err := catalog.BuildBundle(root)
+	raw, _, err := scenario.BuildBundle(root)
 	require.NoError(t, err)
 	return raw
 }
