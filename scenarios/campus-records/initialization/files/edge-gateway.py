@@ -6,15 +6,29 @@ Portal at ``http://portal:8080/``.
 """
 import http.client
 import http.server
+import socket
 import urllib.parse
 from pathlib import Path
 
 PORT = 8080
-PORTAL_HOST = "portal"
 PORTAL_PORT = 8080
 LANDING_PATH = Path("/opt/cyberfield/edge/index.html")
 LEGACY_PREFIX = "/legacy/"
 HOP_BY_HOP = ("host", "connection", "content-length", "transfer-encoding")
+
+
+def _self_ip():
+    try:
+        return socket.gethostbyname(socket.gethostname())
+    except OSError:
+        return ""
+
+
+# The Portal is the .20 host in the sandbox /24. Derive its address from our own
+# because Docker embedded DNS does not resolve network aliases on the Sysbox NAT
+# network, and this scenario file is not rendered with instance-specific IPs.
+_self = _self_ip()
+PORTAL_HOST = _self.rsplit(".", 1)[0] + ".20" if _self else "portal"
 
 
 class GatewayHandler(http.server.BaseHTTPRequestHandler):
