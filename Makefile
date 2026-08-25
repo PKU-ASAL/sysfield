@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-python test-scenario-python test-integration test-initialization-e2e web-test web-build verify init-dirs generate-master-key up down compose-env-from-running compose-up compose-down compose-status release-gate pilot-gate pilot-restart-recovery pilot-fault-database pilot-competition-e2e pilot-observation-e2e campus-records-e2e fmt ingress-agent-up ingress-agent-down ingress-agent-status single-host-check single-host-up single-host-status single-host-stop single-host-verify single-host-milestone single-host-destroy
+.PHONY: build test test-race test-python test-scenario-python test-integration test-initialization-e2e web-test web-build verify init-dirs generate-master-key up down compose-env-from-running compose-up compose-down compose-status release-gate pilot-gate pilot-restart-recovery pilot-fault-database pilot-competition-e2e pilot-observation-e2e campus-records-e2e fmt ingress-agent-up ingress-agent-down ingress-agent-status
 
 build:
 	go build ./cmd/cyberfield ./cmd/cyberfieldd ./tools/guestexec-probe ./tools/compose-env
@@ -99,26 +99,3 @@ ingress-agent-status:
 fmt:
 	gofmt -w cmd internal tests
 
-single-host-check:
-	sh ./scripts/single-host/check.sh
-
-single-host-up:
-	sh ./scripts/single-host/start.sh
-
-single-host-status:
-	sh ./scripts/single-host/status.sh
-
-single-host-stop:
-	sh ./scripts/single-host/stop.sh
-
-single-host-verify:
-	sh ./scripts/single-host/verify.sh
-
-single-host-milestone:
-	sh ./scripts/single-host/milestone.sh
-
-single-host-destroy:
-	sh ./scripts/single-host/destroy-gate.sh
-
-single-host-ingress:
-	sh ./scripts/single-host/ingress-gate.sh

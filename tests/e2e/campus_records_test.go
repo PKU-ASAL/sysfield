@@ -300,7 +300,7 @@ func (p *pilotAPI) accessLeaseState(ctx context.Context, leaseID string) string 
 	return lease.State
 }
 
-// assertSysboxTopologyGone mirrors single-host/destroy-gate.sh's topology-check
+// assertSysboxTopologyGone mirrors the retired single-host destroy-gate topology-check
 // pattern: after the Sandbox is destroyed the Sysbox topology HCL must 404. The
 // topology name is computed deterministically from the Sandbox ID and generation
 // (the same identity the sysbox provider uses in PrepareProvision) rather than
