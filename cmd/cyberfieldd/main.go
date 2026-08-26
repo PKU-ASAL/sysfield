@@ -103,7 +103,8 @@ func run(parent context.Context, args []string) error {
 	var helper access.Helper = ingressClient
 	ingressService := &access.Service{Sandboxes: store, Networks: store, Leases: store, Requests: store, Intents: store, Helper: helper, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint, RunnerClientPool: cfg.IngressRunnerClientPool}
 	connectionService := &access.ConnectionService{Store: store, Profiles: profileStore, Ingress: ingressService}
-	competitionService := &competition.Service{Store: store, Revisions: app, AccessRevoker: ingressService}
+	observationRegistrar := &observation.Registrar{Sandboxes: store, Manifests: app, Competitions: store, Store: store, ExternalRefs: map[observation.SourceType]string{observation.SourceTetragon: cfg.TetragonExternalRefTemplate}}
+	competitionService := &competition.Service{Store: store, Revisions: app, AccessRevoker: ingressService, Registrar: observationRegistrar}
 	var values *initialization.GeneratedValueService
 	if secretStore != nil {
 		values = initialization.NewGeneratedValueService(store, secretStore)
@@ -224,7 +225,8 @@ func run(parent context.Context, args []string) error {
 		preflightEvidence := &postgres.PreflightEvidenceProvider{Store: store, Revisions: app, RunnerClientPool: cfg.IngressRunnerClientPool}
 		preflightService := &competition.PreflightService{Store: store, Evidence: preflightEvidence}
 		tetragonClient := tetragon.Client{Enabled: cfg.TetragonEnabled, HealthURL: cfg.TetragonHealthURL, HTTP: &http.Client{Timeout: cfg.HTTPTimeout}}
-		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: competitionService, CompetitionIdempotency: store, CompetitionAbort: competitionService, CompetitionPreflight: preflightService, CanarySubmissions: store, Connections: connectionService, ConnectionQueries: store, Topology: app, ObservationManifests: app, Observations: store, ObservationHealth: tetragonClient, ObservationExternalRefs: map[observation.SourceType]string{observation.SourceTetragon: cfg.TetragonExternalRefTemplate}, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
+		observationRegistrar.Health = tetragonClient
+		server = &http.Server{Addr: cfg.ListenAddress, Handler: cfapi.NewServer(cfapi.Dependencies{Application: app, Sandboxes: store, Destroyer: store, Ingress: ingressService, ProfileStore: profileStore, Competition: store, CompetitionState: store, CompetitionLifecycle: competitionService, CompetitionIdempotency: store, CompetitionAbort: competitionService, CompetitionPreflight: preflightService, CanarySubmissions: store, Connections: connectionService, ConnectionQueries: store, Topology: app, Observations: store, ObservationRegistrar: observationRegistrar, AdminToken: cfg.AdminToken, Health: store, Metrics: store}), ReadHeaderTimeout: 5 * time.Second}
 		go func() {
 			if serveErr := server.ListenAndServe(); !errors.Is(serveErr, http.ErrServerClosed) {
 				errCh <- serveErr

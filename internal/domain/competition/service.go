@@ -24,6 +24,7 @@ type Service struct {
 	Revisions     RevisionEligibility
 	Now           func() time.Time
 	Values        GeneratedValueRetirer
+	Registrar     ObservationRegistrar
 	AccessRevoker interface {
 		RevokeSandboxAccess(context.Context, string, int64) error
 	}
@@ -292,6 +293,19 @@ func (s *Service) MarkPreparationReady(ctx context.Context, competitionID, prepa
 	}
 	if err = s.Store.CommitPreparationReady(ctx, p, c, expectedVersion); err != nil {
 		return Competition{}, err
+	}
+	if s.Registrar != nil {
+		for _, item := range items {
+			if err := s.Registrar.RegisterAssignmentSources(ctx, Assignment{
+				ID:                "assignment-" + item.ID,
+				TeamID:            item.TeamID,
+				ChallengeID:       item.ChallengeID,
+				SandboxID:         item.SandboxID,
+				SandboxGeneration: item.SandboxGeneration,
+			}); err != nil {
+				return Competition{}, err
+			}
+		}
 	}
 	return c, nil
 }

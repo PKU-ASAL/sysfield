@@ -88,10 +88,8 @@ type Dependencies struct {
 	Connections             connectionManager
 	ConnectionQueries       connectionQueries
 	Topology                topologyMetadataQueries
-	ObservationManifests    observationManifestQueries
 	Observations            observationQueries
-	ObservationHealth       observation.HealthProbe
-	ObservationExternalRefs map[observation.SourceType]string
+	ObservationRegistrar    competition.ObservationRegistrar
 	AdminToken              string
 	Health                  interface {
 		Health(context.Context) error
@@ -145,10 +143,8 @@ type server struct {
 	connections             connectionManager
 	connectionQueries       connectionQueries
 	topology                topologyMetadataQueries
-	observationManifests    observationManifestQueries
-	observations            observationQueries
-	observationHealth       observation.HealthProbe
-	observationExternalRefs map[observation.SourceType]string
+	observations         observationQueries
+	observationRegistrar competition.ObservationRegistrar
 	adminToken              string
 	healthProbe             interface {
 		Health(context.Context) error
@@ -173,7 +169,7 @@ func NewServer(deps Dependencies) http.Handler {
 	if deps.Application == nil || deps.Sandboxes == nil {
 		panic("api dependencies must not be nil")
 	}
-	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, competitionAbort: deps.CompetitionAbort, competitionPreflight: deps.CompetitionPreflight, canarySubmissions: deps.CanarySubmissions, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, topology: deps.Topology, observationManifests: deps.ObservationManifests, observations: deps.Observations, observationHealth: deps.ObservationHealth, observationExternalRefs: deps.ObservationExternalRefs, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
+	s := &server{application: deps.Application, sandboxes: deps.Sandboxes, destroyer: deps.Destroyer, ingress: deps.Ingress, profileStore: deps.ProfileStore, competition: deps.Competition, competitionState: deps.CompetitionState, competitionLifecycle: deps.CompetitionLifecycle, competitionIdempotency: deps.CompetitionIdempotency, competitionAbort: deps.CompetitionAbort, competitionPreflight: deps.CompetitionPreflight, canarySubmissions: deps.CanarySubmissions, connections: deps.Connections, connectionQueries: deps.ConnectionQueries, topology: deps.Topology, observations: deps.Observations, observationRegistrar: deps.ObservationRegistrar, adminToken: deps.AdminToken, healthProbe: deps.Health, metrics: deps.Metrics}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /metrics", s.serveMetrics)

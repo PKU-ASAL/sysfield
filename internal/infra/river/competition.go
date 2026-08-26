@@ -116,6 +116,15 @@ func (w *PreparationWorkflowWorker) Work(ctx context.Context, job *river.Job[Pre
 		// is required; redelivering the original job must not spin forever.
 		return nil
 	}
+	// A RetryAfterError means the underlying sandbox workflow is still
+	// converging (provisioning/initializing). Snooze rather than consume a
+	// retry attempt: the sandbox workers have no attempt budget, so a fixed
+	// budget here would discard this job and orphan the item while the
+	// sandbox is still converging.
+	var retry *sandbox.RetryAfterError
+	if errors.As(err, &retry) {
+		return river.JobSnooze(retry.After)
+	}
 	return err
 }
 
@@ -147,11 +156,19 @@ func (w *PreparationReplacementWorker) Work(ctx context.Context, job *river.Job[
 		if errors.Is(err, competition.ErrReplacementAttemptDone) {
 			return nil
 		}
+		var retry *sandbox.RetryAfterError
+		if errors.As(err, &retry) {
+			return river.JobSnooze(retry.After)
+		}
 		return err
 	}
 	err := w.workflow.RunItemAttemptForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID, job.Args.Attempt)
 	if errors.Is(err, competition.ErrPreparationAttemptDone) {
 		return nil
+	}
+	var retry *sandbox.RetryAfterError
+	if errors.As(err, &retry) {
+		return river.JobSnooze(retry.After)
 	}
 	return err
 }

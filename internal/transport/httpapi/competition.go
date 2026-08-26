@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/domain/access"
-	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/pku-asal/cyberfield/internal/domain/observation"
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
@@ -110,9 +109,11 @@ func (s *server) createAssignment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if err := s.registerAssignmentObservationSources(r.Context(), assignment); err != nil {
-		writeError(w, err)
-		return
+	if s.observationRegistrar != nil {
+		if err := s.observationRegistrar.RegisterAssignmentSources(r.Context(), assignment); err != nil {
+			writeError(w, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusCreated, assignment)
 }
@@ -333,47 +334,6 @@ func (s *server) revokeConnectionAsAdmin(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, presentConnection(c, ""))
-}
-
-func (s *server) registerAssignmentObservationSources(ctx context.Context, assignment competition.Assignment) error {
-	if s.observations == nil || s.observationManifests == nil || s.competitionState == nil {
-		return nil
-	}
-	box, err := s.sandboxes.GetSandbox(ctx, assignment.SandboxID)
-	if err != nil {
-		return err
-	}
-	raw, err := s.observationManifests.GetRevisionObservationManifest(ctx, box.RevisionID())
-	if errors.Is(err, scenario.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	manifest, err := observation.ParseManifest(raw)
-	if err != nil {
-		return err
-	}
-	c, err := s.competitionState.GetCompetitionForAssignment(ctx, assignment.ID)
-	if err != nil {
-		return err
-	}
-	generation := assignment.SandboxGeneration
-	if generation < 1 {
-		generation = box.Generation()
-	}
-	_, err = (&observation.Service{Store: s.observations, Health: s.observationHealth, ExternalRefTemplates: s.observationExternalRefs}).RegisterSandboxSources(ctx, observation.SandboxBinding{
-		CompetitionID: c.ID,
-		TeamID:        assignment.TeamID,
-		ChallengeID:   assignment.ChallengeID,
-		AssignmentID:  assignment.ID,
-		SandboxID:     assignment.SandboxID,
-		Generation:    generation,
-		Manifest:      manifest,
-		StartedAt:     assignment.CreatedAt,
-		UpdatedAt:     time.Now().UTC(),
-	})
-	return err
 }
 
 type observationResponse struct {

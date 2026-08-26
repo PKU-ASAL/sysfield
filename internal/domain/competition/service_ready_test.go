@@ -79,3 +79,60 @@ func TestMarkPreparationReadyConvergesTornReadDuringWorkerCommit(t *testing.T) {
 	require.Equal(t, ready, got)
 	require.Equal(t, 2, store.reads)
 }
+
+type commitReadyStoreFake struct {
+	CompetitionLifecycleStore
+	competition Competition
+	preparation Preparation
+	items       []PreparationItem
+}
+
+func (s *commitReadyStoreFake) GetCompetition(context.Context, string) (Competition, error) {
+	return s.competition, nil
+}
+
+func (s *commitReadyStoreFake) GetPreparation(context.Context, string) (Preparation, error) {
+	return s.preparation, nil
+}
+
+func (s *commitReadyStoreFake) ListPreparationItems(context.Context, string) ([]PreparationItem, error) {
+	return s.items, nil
+}
+
+func (s *commitReadyStoreFake) CommitPreparationReady(context.Context, Preparation, Competition, int64) error {
+	return nil
+}
+
+type recordingRegistrar struct {
+	assignments []Assignment
+}
+
+func (r *recordingRegistrar) RegisterAssignmentSources(_ context.Context, a Assignment) error {
+	r.assignments = append(r.assignments, a)
+	return nil
+}
+
+func TestMarkPreparationReadyRegistersObservationSources(t *testing.T) {
+	now := time.Date(2026, 8, 21, 2, 0, 0, 0, time.UTC)
+	store := &commitReadyStoreFake{
+		competition: Competition{ID: "pilot", Name: "Pilot", State: CompetitionPreparing, Version: 3, CreatedAt: now, UpdatedAt: now},
+		preparation: Preparation{ID: "prep-pilot-2", CompetitionID: "pilot", FrozenVersion: 2, State: PreparationRunning, ExpectedItems: 2, Version: 3, CreatedAt: now, UpdatedAt: now},
+		items: []PreparationItem{
+			{ID: "pilot:team-a:trial-small", TeamID: "team-a", ChallengeID: "trial-small", SandboxID: "sandbox-a", SandboxGeneration: 1, Stage: StageReady},
+			{ID: "pilot:team-b:trial-small", TeamID: "team-b", ChallengeID: "trial-small", SandboxID: "sandbox-b", SandboxGeneration: 1, Stage: StageReady},
+		},
+	}
+	registrar := &recordingRegistrar{}
+	service := Service{Store: store, Registrar: registrar, Now: func() time.Time { return now.Add(time.Minute) }}
+
+	got, err := service.MarkPreparationReady(context.Background(), "pilot", "prep-pilot-2", 3)
+
+	require.NoError(t, err)
+	require.Equal(t, CompetitionReady, got.State)
+	require.Len(t, registrar.assignments, 2)
+	require.Equal(t, "assignment-pilot:team-a:trial-small", registrar.assignments[0].ID)
+	require.Equal(t, "team-a", registrar.assignments[0].TeamID)
+	require.Equal(t, "trial-small", registrar.assignments[0].ChallengeID)
+	require.Equal(t, "sandbox-a", registrar.assignments[0].SandboxID)
+	require.Equal(t, int64(1), registrar.assignments[0].SandboxGeneration)
+}

@@ -42,7 +42,7 @@ var allowedDomainImports = map[string]map[string]bool{
 	"access":            {"sandbox": true},
 	"competition":       {"sandbox": true},
 	"competitionrunner": {"scenario": true, "sandbox": true, "initialization": true, "competition": true, "scenarioverify": true},
-	"observation":       {},
+	"observation":       {"scenario": true, "sandbox": true, "competition": true},
 	"scenarioverify":    {"initialization": true},
 }
 
