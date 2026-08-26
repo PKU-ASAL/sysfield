@@ -244,7 +244,7 @@ Administrator operations use `Authorization: Bearer <admin-token>`. Team
 operations use the Team token returned by `POST /v1/admin/teams`. Low-level
 Scenario, Sandbox, and Access Lease APIs are administrator-only whenever an
 administrator token is configured. The complete contract is in
-`api/openapi.yaml`.
+`schemas/openapi.yaml`.
 
 Profile download sends the one-time token in the
 `X-CyberField-Profile-Token` request header. The deprecated token-in-path GET
@@ -258,7 +258,7 @@ data, and Canary values are unchanged.
 
 ## Verification
 
-The real single-host gate creates an isolated Runner network namespace and veth
+The privileged ingress gate (now at `scripts/gates/ingress-gate.sh`) creates an isolated Runner network namespace and veth
 underlay, imports the one-time profile with `wg-quick`, reaches the assigned
 Sandbox service, deliberately routes a second Sandbox through WireGuard, proves
 the gateway denies it, and removes temporary resources. It does not trust a
@@ -281,7 +281,7 @@ sudo -E env \
   CYBERFIELD_ADMIN_TOKEN=<admin-token> \
   CYBERFIELD_INGRESS_SANDBOX=<target-ready-sandbox> \
   CYBERFIELD_INGRESS_PEER_SANDBOX=<other-ready-sandbox> \
-  scripts/single-host/ingress-gate.sh
+  scripts/gates/ingress-gate.sh
 ```
 
 The host probe defaults to `10.250.0.1:19980`. Set

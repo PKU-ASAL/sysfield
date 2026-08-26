@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	sysboxadapter "github.com/pku-asal/cyberfield/internal/adapters/sysbox"
-	"github.com/pku-asal/cyberfield/internal/catalog"
-	"github.com/pku-asal/cyberfield/internal/initialization"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	sysboxadapter "github.com/pku-asal/cyberfield/internal/infra/sysbox"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,9 +39,9 @@ func TestHeterogeneousSysboxPublicAPILifecycle(t *testing.T) {
 	require.NoError(t, err)
 	raw, err := os.ReadFile(filepath.Join("..", "..", "scenarios", "trial-mixed", "topology.hcl"))
 	require.NoError(t, err)
-	revision, err := catalog.NewScenarioRevision("heterogeneous-smoke", "sysbox", "topology.hcl", raw)
+	revision, err := scenario.NewScenarioRevision("heterogeneous-smoke", "sysbox", "topology.hcl", raw)
 	require.NoError(t, err)
-	rendered, err := catalog.RenderInstanceRevision(revision, netip.MustParsePrefix("10.253.253.0/24"))
+	rendered, err := scenario.RenderInstanceRevision(revision, netip.MustParsePrefix("10.253.253.0/24"))
 	require.NoError(t, err)
 	sandboxID := fmt.Sprintf("heterogeneous-smoke-%d", time.Now().UnixNano())
 	request := sandbox.ProvisionRequest{SandboxID: sandboxID, Revision: rendered, Generation: 1}

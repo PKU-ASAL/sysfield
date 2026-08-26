@@ -7,15 +7,15 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/adapters/sysbox"
-	"github.com/pku-asal/cyberfield/internal/catalog"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/infra/sysbox"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/stretchr/testify/require"
 )
 
 func TestSysboxProvisionContract(t *testing.T) {
 	hcl := []byte(`resource "sysbox_network" "lab" { cidr = "10.0.0.0/24" }`)
-	revision, err := catalog.NewScenarioRevision("campus", "sysbox", "topology.hcl", hcl)
+	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", hcl)
 	require.NoError(t, err)
 
 	step := 0

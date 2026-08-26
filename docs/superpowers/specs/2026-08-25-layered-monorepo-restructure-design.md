@@ -1,7 +1,15 @@
 # Layered Monorepo Restructure Design
 
 Date: 2026-08-25
-Status: approved
+Status: approved (executed in two phases)
+
+> **Revised execution note (2026-08-25).** After hitting the cost of splitting
+> white-box tests across the `domain`/`app` boundary, this restructure was
+> delivered in two phases. **Phase A (done):** co-located domains under
+> `internal/domain`, adapters under `internal/infra`, curated docs, retired the
+> single-host runtime, and rewritten architecture gate. **Phase B (deferred):**
+> the per-domain `app` layer extraction and the PostgreSQL sub-package split —
+> documented in the sections below and to be applied uniformly later.
 
 ## Goal
 

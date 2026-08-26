@@ -6,21 +6,21 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/catalog"
-	"github.com/pku-asal/cyberfield/internal/scenarioverify"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/domain/scenarioverify"
 	"github.com/stretchr/testify/require"
 )
 
 type verificationRevisionRepository struct{}
 
-func (verificationRevisionRepository) SaveRevision(context.Context, catalog.ScenarioRevision) error {
+func (verificationRevisionRepository) SaveRevision(context.Context, scenario.ScenarioRevision) error {
 	return nil
 }
-func (verificationRevisionRepository) GetRevision(context.Context, string) (catalog.ScenarioRevision, error) {
-	return catalog.ScenarioRevision{}, catalog.ErrNotFound
+func (verificationRevisionRepository) GetRevision(context.Context, string) (scenario.ScenarioRevision, error) {
+	return scenario.ScenarioRevision{}, scenario.ErrNotFound
 }
-func (verificationRevisionRepository) FindRevisionByDigest(context.Context, string, string) (catalog.ScenarioRevision, error) {
-	return catalog.ScenarioRevision{}, catalog.ErrNotFound
+func (verificationRevisionRepository) FindRevisionByDigest(context.Context, string, string) (scenario.ScenarioRevision, error) {
+	return scenario.ScenarioRevision{}, scenario.ErrNotFound
 }
 
 func TestCatalogUsesStrictScenarioVerificationContract(t *testing.T) {
@@ -51,13 +51,13 @@ network_checks:
     path: /health
     timeout_seconds: 5
 `), 0o600))
-	raw, _, err := catalog.BuildBundle(dir)
+	raw, _, err := scenario.BuildBundle(dir)
 	require.NoError(t, err)
-	service := catalog.NewServiceWithArtifacts(
+	service := scenario.NewServiceWithArtifacts(
 		verificationRevisionRepository{},
 		nil,
 		nil,
-		catalog.WithScenarioVerificationValidator(scenarioverify.BundleValidator{}),
+		scenario.WithScenarioVerificationValidator(scenarioverify.BundleValidator{}),
 	)
 
 	resolution, err := service.ResolveRawScenarioBundle(context.Background(), "contract", raw)
@@ -73,7 +73,7 @@ service_checks:
     timeout_seconds: 5
 network_checks: []
 `), 0o600))
-	raw, _, err = catalog.BuildBundle(dir)
+	raw, _, err = scenario.BuildBundle(dir)
 	require.NoError(t, err)
 	_, err = service.ResolveRawScenarioBundle(context.Background(), "contract", raw)
 	require.ErrorIs(t, err, scenarioverify.ErrInvalidManifest)

@@ -15,23 +15,23 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/access"
-	"github.com/pku-asal/cyberfield/internal/adapters/ansible"
-	"github.com/pku-asal/cyberfield/internal/adapters/artifact"
-	"github.com/pku-asal/cyberfield/internal/adapters/competitionrunner"
-	ingressclient "github.com/pku-asal/cyberfield/internal/adapters/ingress/client"
-	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
-	riveradapter "github.com/pku-asal/cyberfield/internal/adapters/river"
-	"github.com/pku-asal/cyberfield/internal/adapters/secret"
-	"github.com/pku-asal/cyberfield/internal/adapters/sysbox"
-	"github.com/pku-asal/cyberfield/internal/adapters/tetragon"
-	"github.com/pku-asal/cyberfield/internal/catalog"
-	"github.com/pku-asal/cyberfield/internal/competition"
-	"github.com/pku-asal/cyberfield/internal/initialization"
-	"github.com/pku-asal/cyberfield/internal/observation"
+	"github.com/pku-asal/cyberfield/internal/domain/access"
+	"github.com/pku-asal/cyberfield/internal/infra/ansible"
+	"github.com/pku-asal/cyberfield/internal/infra/artifact"
+	"github.com/pku-asal/cyberfield/internal/domain/competitionrunner"
+	ingressclient "github.com/pku-asal/cyberfield/internal/infra/ingress/client"
+	"github.com/pku-asal/cyberfield/internal/infra/postgres"
+	riveradapter "github.com/pku-asal/cyberfield/internal/infra/river"
+	"github.com/pku-asal/cyberfield/internal/infra/secret"
+	"github.com/pku-asal/cyberfield/internal/infra/sysbox"
+	"github.com/pku-asal/cyberfield/internal/infra/tetragon"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/observation"
 	"github.com/pku-asal/cyberfield/internal/platform/config"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
-	"github.com/pku-asal/cyberfield/internal/scenarioverify"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/scenarioverify"
 	cfapi "github.com/pku-asal/cyberfield/internal/transport/httpapi"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -94,11 +94,11 @@ func run(parent context.Context, args []string) error {
 	}
 	artifacts := artifact.NewLocalStore(cfg.ArtifactDirectory)
 	sandboxService := sandbox.NewService(store, store)
-	app := catalog.NewServiceWithArtifacts(store, sandboxService, artifacts,
-		catalog.WithNetworkPreflight(cfg.NetworkAddressSpace, cfg.NetworkReservedCIDRs),
-		catalog.WithInitializationValidator(initialization.BundleValidator{}),
-		catalog.WithScenarioVerificationValidator(scenarioverify.BundleValidator{}),
-		catalog.WithObservationManifestValidator(observation.BundleValidator{}),
+	app := scenario.NewServiceWithArtifacts(store, sandboxService, artifacts,
+		scenario.WithNetworkPreflight(cfg.NetworkAddressSpace, cfg.NetworkReservedCIDRs),
+		scenario.WithInitializationValidator(initialization.BundleValidator{}),
+		scenario.WithScenarioVerificationValidator(scenarioverify.BundleValidator{}),
+		scenario.WithObservationManifestValidator(observation.BundleValidator{}),
 	)
 	var helper access.Helper = ingressClient
 	ingressService := &access.Service{Sandboxes: store, Networks: store, Leases: store, Requests: store, Intents: store, Helper: helper, GatewayPublicKey: cfg.IngressGatewayPublicKey, Endpoint: cfg.IngressEndpoint, RunnerClientPool: cfg.IngressRunnerClientPool}
@@ -254,7 +254,7 @@ func run(parent context.Context, args []string) error {
 }
 
 type infrastructureEvidenceStore interface {
-	ListInfrastructureEvidenceCandidates(context.Context) ([]catalog.ScenarioRevision, error)
+	ListInfrastructureEvidenceCandidates(context.Context) ([]scenario.ScenarioRevision, error)
 	SaveInfrastructureEvidence(context.Context, postgres.InfrastructureEvidence) error
 }
 
@@ -276,7 +276,7 @@ func collectInfrastructureEvidence(ctx context.Context, store infrastructureEvid
 	}
 	var collectedErr error
 	for _, revision := range revisions {
-		rendered, renderErr := catalog.RenderInstanceRevision(revision, netip.MustParsePrefix("10.254.254.0/24"))
+		rendered, renderErr := scenario.RenderInstanceRevision(revision, netip.MustParsePrefix("10.254.254.0/24"))
 		if renderErr != nil {
 			collectedErr = errors.Join(collectedErr, fmt.Errorf("evaluate revision %s: render failed", revision.ID))
 			continue

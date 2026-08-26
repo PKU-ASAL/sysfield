@@ -16,12 +16,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
-	riveradapter "github.com/pku-asal/cyberfield/internal/adapters/river"
-	"github.com/pku-asal/cyberfield/internal/adapters/sysbox"
-	"github.com/pku-asal/cyberfield/internal/catalog"
-	"github.com/pku-asal/cyberfield/internal/initialization"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/infra/postgres"
+	riveradapter "github.com/pku-asal/cyberfield/internal/infra/river"
+	"github.com/pku-asal/cyberfield/internal/infra/sysbox"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
 	cfapi "github.com/pku-asal/cyberfield/internal/transport/httpapi"
 	"github.com/riverqueue/river"
@@ -46,7 +46,7 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	fake := newFakeSysbox(t)
 	provider, err := sysbox.NewProvider(fake.URL, fake.Client(), "host-a")
 	require.NoError(t, err)
-	service := catalog.NewService(store, sandbox.NewService(store, store))
+	service := scenario.NewService(store, sandbox.NewService(store, store))
 	handler := cfapi.NewServer(cfapi.Dependencies{Application: service, Sandboxes: store, AdminToken: testAdminToken})
 
 	revisionID := publishFixture(t, handler)
@@ -89,7 +89,7 @@ func TestFirstSliceProvisionsTwoIsolatedSandboxes(t *testing.T) {
 	fake.mu.Unlock()
 
 	// API reconstruction reads durable state and causes no external mutations.
-	restarted := cfapi.NewServer(cfapi.Dependencies{Application: catalog.NewService(store, sandbox.NewService(store, store)), Sandboxes: store, AdminToken: testAdminToken})
+	restarted := cfapi.NewServer(cfapi.Dependencies{Application: scenario.NewService(store, sandbox.NewService(store, store)), Sandboxes: store, AdminToken: testAdminToken})
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/v1/sandboxes", nil)
 	request.Header.Set("Authorization", "Bearer "+testAdminToken)
@@ -125,7 +125,7 @@ func TestProvisionRecoveryObservesPersistedRunWithoutRepeatingMutations(t *testi
 	fake := newFakeSysbox(t)
 	provider, err := sysbox.NewProvider(fake.URL, fake.Client(), "host-a")
 	require.NoError(t, err)
-	handler := cfapi.NewServer(cfapi.Dependencies{Application: catalog.NewService(store, sandbox.NewService(store, store)), Sandboxes: store, AdminToken: testAdminToken})
+	handler := cfapi.NewServer(cfapi.Dependencies{Application: scenario.NewService(store, sandbox.NewService(store, store)), Sandboxes: store, AdminToken: testAdminToken})
 
 	revisionID := publishFixture(t, handler)
 	sandboxIDs := prepare(t, handler, revisionID)
@@ -405,6 +405,6 @@ func (f *fakeSysbox) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func digest(value string) string {
-	rev, _ := catalog.NewScenarioRevision("x", "sysbox", "x", []byte(value))
+	rev, _ := scenario.NewScenarioRevision("x", "sysbox", "x", []byte(value))
 	return rev.Digest
 }

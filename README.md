@@ -1,7 +1,6 @@
 # CyberField
 
-Production-oriented single-host deployment is documented in
-[`docs/operations/production-compose.md`](docs/operations/production-compose.md).
+Deployment is Docker Compose; see [`docs/operations/production-compose.md`](docs/operations/production-compose.md).
 
 CyberField is a lightweight sandbox control plane. It publishes immutable Sysbox scenarios, durably provisions independent sandbox instances through PostgreSQL and River, and initializes them through Ansible before they become ready.
 

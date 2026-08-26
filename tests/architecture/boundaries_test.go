@@ -21,20 +21,29 @@ var forbiddenLegacyDirectories = []string{
 	"internal/core",
 	"internal/workflow",
 	"internal/api",
-	"internal/infra",
 	"internal/adapter",
 	"internal/connection",
 	"internal/profile",
 	"internal/ingress",
+	"internal/catalog",
+	"internal/sandbox",
+	"internal/initialization",
+	"internal/access",
+	"internal/competition",
+	"internal/observation",
+	"internal/scenarioverify",
+	"internal/adapters",
 }
 
 var allowedDomainImports = map[string]map[string]bool{
-	"catalog":        {},
-	"sandbox":        {"catalog": true},
-	"initialization": {"catalog": true, "sandbox": true},
-	"access":         {"sandbox": true},
-	"competition":    {"catalog": true, "sandbox": true, "initialization": true, "access": true},
-	"observation":    {"catalog": true, "sandbox": true, "competition": true},
+	"scenario":          {},
+	"sandbox":           {"scenario": true},
+	"initialization":    {"scenario": true, "sandbox": true},
+	"access":            {"sandbox": true},
+	"competition":       {"sandbox": true},
+	"competitionrunner": {"scenario": true, "sandbox": true, "initialization": true, "competition": true, "scenarioverify": true},
+	"observation":       {},
+	"scenarioverify":    {"initialization": true},
 }
 
 func TestLegacyDirectoriesAreAbsent(t *testing.T) {
@@ -47,7 +56,7 @@ func TestLegacyDirectoriesAreAbsent(t *testing.T) {
 
 func TestTargetDomainDependencies(t *testing.T) {
 	for domain, allowed := range allowedDomainImports {
-		for path, imports := range packageImports(t, filepath.Join("internal", domain)) {
+		for path, imports := range packageImports(t, filepath.Join("internal", "domain", domain)) {
 			for _, imported := range imports {
 				require.NotEqualf(t, "os/exec", imported, "%s must execute commands through an adapter", path)
 				require.Falsef(t, strings.HasPrefix(imported, "github.com/jackc/pgx"), "%s imports pgx", path)
@@ -67,11 +76,11 @@ func TestHTTPTransportHasNoConcreteInfrastructureDependency(t *testing.T) {
 	for path, imports := range packageImports(t, "internal/transport/httpapi") {
 		for _, imported := range imports {
 			for _, forbidden := range []string{
-				module + "/internal/adapters/postgres",
-				module + "/internal/adapters/river",
-				module + "/internal/adapters/sysbox",
-				module + "/internal/adapters/ansible",
-				module + "/internal/adapters/ingress/agent",
+				module + "/internal/infra/postgres",
+				module + "/internal/infra/river",
+				module + "/internal/infra/sysbox",
+				module + "/internal/infra/ansible",
+				module + "/internal/infra/ingress/agent",
 			} {
 				require.Falsef(t, strings.HasPrefix(imported, forbidden), "%s imports concrete adapter %s", path, imported)
 			}
@@ -84,13 +93,13 @@ func TestInfrastructureLibrariesStayInTheirAdapters(t *testing.T) {
 		directory := filepath.ToSlash(filepath.Dir(path))
 		for _, imported := range imports {
 			if strings.HasPrefix(imported, "github.com/jackc/pgx") {
-				require.Truef(t, strings.HasPrefix(directory, "internal/adapters/postgres") || strings.HasPrefix(directory, "internal/testkit/postgres"), "%s imports pgx", path)
+				require.Truef(t, strings.HasPrefix(directory, "internal/infra/postgres") || strings.HasPrefix(directory, "internal/testkit/postgres"), "%s imports pgx", path)
 			}
 			if strings.HasPrefix(imported, "github.com/riverqueue/river") {
-				require.Truef(t, strings.HasPrefix(directory, "internal/adapters/river"), "%s imports River", path)
+				require.Truef(t, strings.HasPrefix(directory, "internal/infra/river"), "%s imports River", path)
 			}
 			if imported == "os/exec" {
-				allowed := strings.HasPrefix(directory, "internal/adapters/ansible") || strings.HasPrefix(directory, "internal/adapters/ingress/agent")
+				allowed := strings.HasPrefix(directory, "internal/infra/ansible") || strings.HasPrefix(directory, "internal/infra/ingress/agent")
 				require.Truef(t, allowed, "%s executes host commands outside an approved adapter", path)
 			}
 		}
@@ -98,8 +107,8 @@ func TestInfrastructureLibrariesStayInTheirAdapters(t *testing.T) {
 }
 
 func TestIngressAgentDoesNotImportCompetition(t *testing.T) {
-	for path, imports := range packageImports(t, "internal/adapters/ingress/agent") {
-		require.NotContainsf(t, imports, module+"/internal/competition", "%s imports competition", path)
+	for path, imports := range packageImports(t, "internal/infra/ingress/agent") {
+		require.NotContainsf(t, imports, module+"/internal/domain/competition", "%s imports competition", path)
 	}
 }
 
@@ -120,7 +129,7 @@ func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 		if generatedGoFile(path) {
@@ -140,7 +149,11 @@ func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
 		if scanErr := scanner.Err(); scanErr != nil {
 			return scanErr
 		}
-		require.LessOrEqualf(t, lines, 700, "%s has %d lines; production files may not exceed 700", relative, lines)
+		limit := 700
+		if strings.HasSuffix(path, "_test.go") {
+			limit = 1000
+		}
+		require.LessOrEqualf(t, lines, limit, "%s has %d lines; files may not exceed %d", relative, lines, limit)
 		return nil
 	})
 	require.NoError(t, err)
@@ -152,7 +165,11 @@ func internalPackage(imported string) string {
 		return ""
 	}
 	remainder := strings.TrimPrefix(imported, prefix)
-	return strings.SplitN(remainder, "/", 2)[0]
+	parts := strings.Split(remainder, "/")
+	if parts[0] == "domain" && len(parts) >= 2 {
+		return parts[1]
+	}
+	return parts[0]
 }
 
 func generatedGoFile(path string) bool {

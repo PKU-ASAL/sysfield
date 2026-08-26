@@ -6,9 +6,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/adapters/postgres"
-	"github.com/pku-asal/cyberfield/internal/catalog"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/infra/postgres"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
 	"github.com/stretchr/testify/require"
 )
@@ -24,7 +24,7 @@ func TestPrepareScenarioConcurrentCallsConverge(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(store.Close)
 	require.NoError(t, store.ResetForTest(ctx))
-	revision, err := catalog.NewScenarioRevision("concurrent-campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR}`))
+	revision, err := scenario.NewScenarioRevision("concurrent-campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR}`))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
 
@@ -35,7 +35,7 @@ func TestPrepareScenarioConcurrentCallsConverge(t *testing.T) {
 	ready.Add(2)
 	for range 2 {
 		go func() {
-			service := catalog.NewService(store, sandbox.NewService(store, store))
+			service := scenario.NewService(store, sandbox.NewService(store, store))
 			ready.Done()
 			<-start
 			got, prepareErr := service.PrepareScenario(ctx, revision.ID, 2)
@@ -71,10 +71,10 @@ func TestPrepareRejectsUnknownPlaceholderWithoutPersistingWork(t *testing.T) {
 	store, err := postgres.Open(ctx, testdb.IsolatedDSN(t, dsn))
 	require.NoError(t, err)
 	t.Cleanup(store.Close)
-	revision, err := catalog.NewScenarioRevision("invalid-campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR} ${CYBERFIELD_UNKNOWN}`))
+	revision, err := scenario.NewScenarioRevision("invalid-campus", "sysbox", "topology.hcl", []byte(`${CYBERFIELD_INSTANCE_CIDR} ${CYBERFIELD_UNKNOWN}`))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(ctx, revision))
-	_, err = catalog.NewService(store, sandbox.NewService(store, store)).PrepareScenario(ctx, revision.ID, 2)
+	_, err = scenario.NewService(store, sandbox.NewService(store, store)).PrepareScenario(ctx, revision.ID, 2)
 	require.ErrorContains(t, err, "unsupported")
 	boxes, err := store.ListSandboxes(ctx)
 	require.NoError(t, err)

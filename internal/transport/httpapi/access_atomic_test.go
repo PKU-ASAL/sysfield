@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/access"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/access"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/pku-asal/cyberfield/internal/transport/httpapi"
 	"github.com/stretchr/testify/require"
 )

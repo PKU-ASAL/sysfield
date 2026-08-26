@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	sysboxadapter "github.com/pku-asal/cyberfield/internal/adapters/sysbox"
-	"github.com/pku-asal/cyberfield/internal/catalog"
-	"github.com/pku-asal/cyberfield/internal/competition"
-	"github.com/pku-asal/cyberfield/internal/initialization"
+	sysboxadapter "github.com/pku-asal/cyberfield/internal/infra/sysbox"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
 	"github.com/stretchr/testify/require"
 )
 
@@ -286,13 +286,13 @@ func TestCompetitionPilotInfrastructureEvaluation(t *testing.T) {
 	agentID := os.Getenv("CYBERFIELD_SYSBOX_AGENT_ID")
 	client, err := sysboxadapter.NewEvaluationClient(baseURL, &http.Client{Timeout: 45 * time.Second}, token, agentID)
 	require.NoError(t, err)
-	for _, scenario := range []string{"trial-small", "trial-mixed"} {
-		t.Run(scenario, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join("..", "..", "scenarios", scenario, "topology.hcl"))
+	for _, scenarioName := range []string{"trial-small", "trial-mixed"} {
+		t.Run(scenarioName, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join("..", "..", "scenarios", scenarioName, "topology.hcl"))
 			require.NoError(t, err)
-			revision, err := catalog.NewScenarioRevision(scenario, "sysbox", "topology.hcl", raw)
+			revision, err := scenario.NewScenarioRevision(scenarioName, "sysbox", "topology.hcl", raw)
 			require.NoError(t, err)
-			rendered, err := catalog.RenderInstanceRevision(revision, netip.MustParsePrefix("10.254.254.0/24"))
+			rendered, err := scenario.RenderInstanceRevision(revision, netip.MustParsePrefix("10.254.254.0/24"))
 			require.NoError(t, err)
 			result, err := client.Evaluate(context.Background(), string(rendered.Content()))
 			require.NoError(t, err)
@@ -305,7 +305,7 @@ func TestCompetitionPilotInfrastructureEvaluation(t *testing.T) {
 
 func (p *pilotAPI) publishBundle(ctx context.Context, scenarioID, directory string) pilotRevision {
 	p.t.Helper()
-	raw, _, err := catalog.BuildBundle(directory)
+	raw, _, err := scenario.BuildBundle(directory)
 	require.NoError(p.t, err)
 	var revision pilotRevision
 	p.request(ctx, http.MethodPut, "/v1/scenarios/"+url.PathEscape(scenarioID)+"/revisions/bundle", p.admin, "application/gzip", raw, "", http.StatusCreated, &revision)

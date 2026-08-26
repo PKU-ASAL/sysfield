@@ -1,4 +1,4 @@
-.PHONY: build test test-race test-python test-scenario-python test-integration test-initialization-e2e web-test web-build verify init-dirs generate-master-key up down compose-env-from-running compose-up compose-down compose-status release-gate pilot-gate pilot-restart-recovery pilot-fault-database pilot-competition-e2e pilot-observation-e2e campus-records-e2e fmt ingress-agent-up ingress-agent-down ingress-agent-status single-host-check single-host-up single-host-status single-host-stop single-host-verify single-host-milestone single-host-destroy
+.PHONY: build test test-race test-python test-scenario-python test-integration test-initialization-e2e web-test web-build verify init-dirs generate-master-key up down compose-env-from-running compose-up compose-down compose-status release-gate pilot-gate pilot-restart-recovery pilot-fault-database pilot-competition-e2e pilot-observation-e2e campus-records-e2e fmt ingress-agent-up ingress-agent-down ingress-agent-status
 
 build:
 	go build ./cmd/cyberfield ./cmd/cyberfieldd ./tools/guestexec-probe ./tools/compose-env
@@ -10,7 +10,7 @@ test-race:
 	go test -race ./...
 
 test-python:
-	python3 -m pytest packages/ansible-connection/tests -q
+	python3 -m pytest ansible-plugin/tests -q
 
 test-scenario-python:
 	python3 -m pytest tests/python -q
@@ -59,7 +59,7 @@ compose-status:
 
 release-gate: verify
 	go test ./tests/contract ./tests/e2e ./tests/integration -count=1
-	sh -n scripts/cyberfield-up.sh scripts/cyberfield-down.sh scripts/cyberfield-status.sh
+	sh -n scripts/cyberfield-up.sh scripts/cyberfield-down.sh scripts/cyberfield-status.sh scripts/gates/ingress-gate.sh scripts/gates/ingress-prereq.sh scripts/gates/destroy-gate.sh
 	docker compose -f deployments/compose/compose.yaml --env-file deployments/compose/.env.example --profile control-plane --profile ingress config >/dev/null
 
 pilot-gate: release-gate
@@ -99,26 +99,3 @@ ingress-agent-status:
 fmt:
 	gofmt -w cmd internal tests
 
-single-host-check:
-	sh ./scripts/single-host/check.sh
-
-single-host-up:
-	sh ./scripts/single-host/start.sh
-
-single-host-status:
-	sh ./scripts/single-host/status.sh
-
-single-host-stop:
-	sh ./scripts/single-host/stop.sh
-
-single-host-verify:
-	sh ./scripts/single-host/verify.sh
-
-single-host-milestone:
-	sh ./scripts/single-host/milestone.sh
-
-single-host-destroy:
-	sh ./scripts/single-host/destroy-gate.sh
-
-single-host-ingress:
-	sh ./scripts/single-host/ingress-gate.sh

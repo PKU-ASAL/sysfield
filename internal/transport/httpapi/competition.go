@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/access"
-	"github.com/pku-asal/cyberfield/internal/catalog"
-	"github.com/pku-asal/cyberfield/internal/competition"
-	"github.com/pku-asal/cyberfield/internal/observation"
-	"github.com/pku-asal/cyberfield/internal/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/access"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/observation"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 )
 
 type teamRequest struct {
@@ -344,7 +344,7 @@ func (s *server) registerAssignmentObservationSources(ctx context.Context, assig
 		return err
 	}
 	raw, err := s.observationManifests.GetRevisionObservationManifest(ctx, box.RevisionID())
-	if errors.Is(err, catalog.ErrNotFound) {
+	if errors.Is(err, scenario.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
