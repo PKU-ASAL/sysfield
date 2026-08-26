@@ -128,6 +128,67 @@ func (s *abortCoordinatorRunnerStub) Run(_ context.Context, operationID string) 
 	return s.err
 }
 
+type workflowStoreStub struct {
+	preparation competition.Preparation
+	items       []competition.PreparationItem
+}
+
+func (s *workflowStoreStub) GetPreparation(context.Context, string) (competition.Preparation, error) {
+	return s.preparation, nil
+}
+func (s *workflowStoreStub) UpdatePreparation(context.Context, competition.Preparation, int64) error {
+	return nil
+}
+func (s *workflowStoreStub) ListPreparationItems(context.Context, string) ([]competition.PreparationItem, error) {
+	return s.items, nil
+}
+func (s *workflowStoreStub) ResolvePreparationAttemptAt(context.Context, string, time.Time) (int, error) {
+	return 1, nil
+}
+func (s *workflowStoreStub) UpdatePreparationItem(context.Context, competition.PreparationItem, int64) error {
+	return nil
+}
+func (s *workflowStoreStub) AllocatePreparationReplacement(context.Context, competition.PreparationItem, int64) (competition.PreparationItem, error) {
+	return competition.PreparationItem{}, nil
+}
+
+type itemRunnerStub struct {
+	initializeErr error
+}
+
+func (s *itemRunnerStub) Provision(context.Context, competition.PreparationItem) (string, int64, error) {
+	return "", 0, errors.New("unexpected provision")
+}
+func (s *itemRunnerStub) Initialize(context.Context, competition.PreparationItem) error {
+	return s.initializeErr
+}
+func (s *itemRunnerStub) VerifyCanary(context.Context, competition.PreparationItem) error { return nil }
+func (s *itemRunnerStub) VerifyServices(context.Context, competition.PreparationItem) error {
+	return nil
+}
+func (s *itemRunnerStub) VerifyNetwork(context.Context, competition.PreparationItem) error { return nil }
+
+func TestPreparationWorkflowWorkerSnoozesSandboxConvergence(t *testing.T) {
+	now := time.Now().UTC()
+	workflow := &competition.PreparationWorkflow{
+		Store: &workflowStoreStub{
+			preparation: competition.Preparation{ID: "prep-1", CompetitionID: "c1", State: competition.PreparationRunning, ExpectedItems: 1, Version: 1, CreatedAt: now, UpdatedAt: now},
+			items: []competition.PreparationItem{
+				{ID: "item-1", PreparationID: "prep-1", TeamID: "team-a", ChallengeID: "challenge-a", SandboxID: "sandbox-1", SandboxGeneration: 1, Stage: competition.StageInitializing, Attempt: 1, Version: 1, CreatedAt: now, UpdatedAt: now},
+			},
+		},
+		Runner: &itemRunnerStub{initializeErr: &sandbox.RetryAfterError{After: 2 * time.Second, Cause: errors.New("sandbox is provisioning")}},
+		Now:    func() time.Time { return now },
+	}
+
+	worker := NewPreparationWorkflowWorker(workflow)
+	err := worker.Work(context.Background(), &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c1", PreparationID: "prep-1", ItemID: "item-1", Attempt: 1}})
+
+	var snooze *river.JobSnoozeError
+	require.ErrorAs(t, err, &snooze)
+	require.Equal(t, 2*time.Second, snooze.Duration)
+}
+
 func TestCompetitionItemWorkerReloadsIdentityAfterRestart(t *testing.T) {
 	var got PrepareCompetitionArgs
 	worker := NewCompetitionItemWorker(func(_ context.Context, args PrepareCompetitionArgs) error { got = args; return nil })
