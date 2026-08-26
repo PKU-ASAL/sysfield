@@ -384,16 +384,15 @@ func TestCreateAssignmentRegistersTetragonObservationSource(t *testing.T) {
 	box, err := sandbox.NewSandbox("sandbox-a", "revision-a", "sysbox")
 	require.NoError(t, err)
 	observations := &observationRepositoryStub{}
-	handler := httpapi.NewServer(httpapi.Dependencies{
-		Application: applicationStub{},
-		Sandboxes: queryStub{get: func(context.Context, string) (sandbox.Sandbox, error) {
+	boxQuery := queryStub{
+		get: func(context.Context, string) (sandbox.Sandbox, error) {
 			return box, nil
-		}, list: func(context.Context) ([]sandbox.Sandbox, error) { return []sandbox.Sandbox{box}, nil }},
-		Competition:       repository,
-		CompetitionState:  repository,
-		Connections:       &connectionManagerStub{},
-		ConnectionQueries: repository,
-		ObservationManifests: observationManifestStub{raw: []byte(`
+		},
+		list: func(context.Context) ([]sandbox.Sandbox, error) { return []sandbox.Sandbox{box}, nil },
+	}
+	registrar := &observation.Registrar{
+		Sandboxes: boxQuery,
+		Manifests: observationManifestStub{raw: []byte(`
 version: 1
 sources:
   - id: tetragon-host
@@ -403,8 +402,19 @@ sources:
     required: false
     external_ref_template: "tetragon://sandbox/{{ sandbox_id }}?generation={{ generation }}"
 `)},
-		Observations: observations,
-		AdminToken:   "admin",
+		Competitions: repository,
+		Store:        observations,
+	}
+	handler := httpapi.NewServer(httpapi.Dependencies{
+		Application:         applicationStub{},
+		Sandboxes:           boxQuery,
+		Competition:         repository,
+		CompetitionState:    repository,
+		Connections:         &connectionManagerStub{},
+		ConnectionQueries:   repository,
+		Observations:        observations,
+		ObservationRegistrar: registrar,
+		AdminToken:          "admin",
 	})
 	request := httptest.NewRequest(http.MethodPost, "/v1/admin/assignments", bytes.NewReader([]byte(`{"id":"assignment-a","team_id":"team-a","challenge_id":"challenge-a","sandbox_id":"sandbox-a"}`)))
 	request.Header.Set("Authorization", "Bearer admin")

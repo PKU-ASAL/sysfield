@@ -26,6 +26,13 @@ type SubmissionStore interface {
 	SubmitCanary(context.Context, CanarySubmission) (Submission, error)
 }
 
+// ObservationRegistrar registers an assignment's observation sources. It is a
+// consumer-owned port so the competition use case stays independent of how the
+// observation sources are derived or persisted.
+type ObservationRegistrar interface {
+	RegisterAssignmentSources(context.Context, Assignment) error
+}
+
 type CompetitionLifecycleStore interface {
 	CompetitionRepository
 	CreateCompetition(context.Context, Competition) error
