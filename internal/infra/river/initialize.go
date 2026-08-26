@@ -141,7 +141,11 @@ func translateWorkflowError(err error) error {
 	}
 	var retry *initialization.RetryAfterError
 	if errors.As(err, &retry) {
-		return retry.Cause
+		// Snooze instead of consuming a retry attempt: the sandbox workflow has
+		// no attempt budget, so a fixed budget here would discard the job while
+		// the sandbox is still converging. Matches the provision/destroy/abort
+		// workers.
+		return river.JobSnooze(retry.After)
 	}
 	return err
 }

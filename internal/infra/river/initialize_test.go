@@ -92,9 +92,9 @@ func TestInitializationWorkersTranslateWorkflowResults(t *testing.T) {
 		return &initialization.RetryAfterError{After: 3 * time.Second, Cause: errors.New("transient")}
 	})
 	err := verify.run(context.Background(), VerifyArgs{SandboxID: "box-a", Generation: 1})
-	require.ErrorContains(t, err, "transient")
 	var snooze *river.JobSnoozeError
-	require.NotErrorAs(t, err, &snooze)
+	require.ErrorAs(t, err, &snooze)
+	require.Equal(t, 3*time.Second, snooze.Duration)
 }
 
 func TestInitializationWorkersPassOnlyIdentity(t *testing.T) {
