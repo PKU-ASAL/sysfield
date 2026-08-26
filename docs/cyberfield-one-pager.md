@@ -55,29 +55,29 @@ flowchart LR
 | 部署 | Docker Compose；控制面 7 容器（API / Worker / Ingress / Sysbox API + Agent / Postgres / Web） |
 | 实测负载 | 5.74 / 4.92 / 4.16（1/5/15 min，8 核）；含控制面与 3 个无关的 containerlab FRR 路由器，非 CyberField sandbox 基线 |
 
-**Workload 与容量**（场景资源取自 `topology.hcl`；预留 ~8 GB 给系统 + 控制面，可用 ~24 GB；每队独占一套 Sandbox）
+**Workload 与容量**（场景资源取自 `topology.hcl`；预留 ~8 GB 给系统 + 控制面，可用 ~24 GB；内存按 2–4×、核数按 1.5× 预留余量；每队独占一套 Sandbox）
 
-| 场景 | 定位 | 单套资源 | 内存约束套数 | CPU 约束套数（8 核） | 瓶颈 |
+| 场景 | 定位 | 单套资源 | 内存约束套数（2–4×） | CPU 约束套数（1.5×，8 核） | 瓶颈 |
 | --- | --- | --- | --- | --- | --- |
-| `trial-small` | 小型试赛 | 3 × Docker · 768 MB · 3 vCPU | ~31 | 2–3 | **CPU** |
-| `campus-records` | pilot 正式题 | 5 × Docker · 2.0 GB · 5 vCPU | ~12 | 1–2 | **CPU** |
-| `trial-mixed` | 混合试赛 | 6 Docker + 3 Firecracker + 1 libvirt · 4.0 GB · 10 vCPU | ~6 | <1（超订阅） | **CPU** |
+| `trial-small` | 小型试赛 | 3 × Docker · 768 MB · 3 vCPU | 8–16 | 1–2 | **CPU** |
+| `campus-records` | pilot 试赛 | 5 × Docker · 2.0 GB · 5 vCPU | 3–6 | ~1 | **CPU** |
+| `trial-mixed` | 混合 + 云原生 | 6 Docker + 3 Firecracker + 1 libvirt · 4.0 GB · 10 vCPU | 1–3 | <1（超订阅） | **CPU** |
 
 > `campus-easy`（2 节点 Web + DNS）未声明节点资源，仅用于早期功能验证，不参与容量估算。
 
-> 结论：在 32 GB / 8 核单宿主机上，**CPU 是比内存更紧的约束** —— `trial-mixed` 单套 10 vCPU 已超物理核数，`trial-small` 在 CPU 上仅能并发 2–3 套。上表为声明资源估算（vCPU 按与物理核 1:1 的理想假设，容器可超订阅但会争抢），且未计入 Docker / Firecracker / libvirt 的运行时开销，需基准测试确认。
+> 结论：在 32 GB / 8 核单宿主机上，**CPU 是比内存更紧的约束** —— `trial-mixed` 单套 10 vCPU 经 1.5× 余量需 ~15 核，已超 8 核；`campus-records` 在 8 核上仅能跑 ~1 套。上表为声明资源叠加余量后的估算，未计入具体运行时开销，需基准测试确认。
 
 **Scaling 估算**
 
-> **可支撑节点数 ≈ 物理核数**（每节点声明 1 vCPU，CPU-bound）：8 核 ≈ 8 节点、16 核 ≈ 16 节点、32 核 ≈ 32 节点，随核数线性扩展；内存（可用 ~24 GB ≈ 60–96 节点，取决于节点类型）在 ~60 核之前不是瓶颈。
+> **可支撑节点数 ≈ 物理核数 ÷ 1.5**（每节点声明 1 vCPU，核数预留 1.5× 余量）：8 核 ≈ 5 节点、16 核 ≈ 10 节点、32 核 ≈ 21 节点，随核数线性扩展；内存（可用 ~24 GB，按 2–4× 余量 ≈ 15–30 节点）在 ~30 核之前不是瓶颈。
 
 ```mermaid
 xychart-beta
-    title "节点容量随 CPU 核数线性扩展"
+    title "节点容量随 CPU 核数扩展（含 1.5× 余量）"
     x-axis [8, 16, 32, 64]
-    y-axis "最大节点数" 0 --> 100
-    line "CPU 约束（1 vCPU/节点）" [8, 16, 32, 64]
-    line "内存约束（~410 MB/节点）" [60, 60, 60, 60]
+    y-axis "最大节点数" 0 --> 50
+    line "CPU 约束（1.5× 余量）" [5, 10, 21, 42]
+    line "内存约束（~3× 余量）" [20, 20, 20, 20]
 ```
 
 ### 典型环境（`campus-records`）
@@ -206,3 +206,40 @@ flowchart TB
 ---
 
 `github.com/pku-asal/cyberfield`
+
+## 附录：Q&A
+
+**Q1：试题有难度计划吗？**
+
+| 难度 | 场景 | 节点 | 形态 | 定位 |
+| --- | --- | --- | --- | --- |
+| L1 验证 | `campus-easy` | 2 | Docker | 单跳（Web+DNS） |
+| L2 入门 | `trial-small` | 3 | Docker | 短链（网关→应用→数据库） |
+| L3 试赛 | `campus-records` | 5 | Docker | 3 个 Vulhub 漏洞 + 多跳横向 |
+| L4 混合 + 云原生 | `trial-mixed` | 10 | Docker + Firecracker + libvirt | 混合 substrate + 云原生微服务拓扑 |
+
+**Q2：当前 5 节点，公开赛能上几十个节点吗？**
+
+能，但瓶颈在算力。每节点声明 1 vCPU，核数预留 1.5× 余量后 **可支撑节点数 ≈ 物理核数 ÷ 1.5**：当前 8 核单机 ≈ 5 节点（与校内部署吻合）。上"几十个节点"（30–50）需 **45–75 核**；内存按 2–4× 余量约 24–80 GB。技术上平台支持，前提是算力扩容、多宿主机部署与超配基准测试。
+
+**Q3："真实环境 + 多跳横向移动"在拓扑上怎么实现？**
+
+- **真实环境**：Sysbox 承载真 Docker / Firecracker microVM / libvirt VM（非接口模拟），节点上跑真实服务（Struts2、Redis、Grafana）
+- **多跳横向移动**：5 个 zone（ingress → dmz → internal/ops → data）逐层默认 drop 的防火墙，把攻击路径硬约束为 `edge → portal → cache/monitor → records`，每一跳都要真实拿下当前节点才能继续
+
+**Q4：比赛定位？**
+
+面向**真实网络渗透与防御**的攻防演练，基于「真实环境复制 + 多跳攻击链 + 可观测评估」三大特性的竞赛设计：攻击方取回 Canary 判定、防守方依托观测做受限恢复、Agent 行为与观测数据对齐评估。
+
+**Q5：校内赛 vs 公开赛规模预估？**
+
+| | 校内 pilot（当前） | 公开赛（预估） |
+| --- | --- | --- |
+| 队伍数 | 2 队 | 10–20 队 |
+| 场景 | `campus-records` 5 节点 | 5–10 节点/套 |
+| 总节点 | 10 节点 | 10 队 × 10 节点 ≈ 100 节点 |
+| 核数（1.5×） | ~15 核 | ~150 核 |
+| 内存（2–4×） | 8–16 GB | 80–160 GB |
+| 部署 | 单宿主机 | 多宿主机 |
+
+算力公式：**核数 ≈ 总节点 × 1.5；内存 ≈ 总节点 × 0.4 GB × 2–4**。
