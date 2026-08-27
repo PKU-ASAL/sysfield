@@ -12,7 +12,7 @@ import {
 export function AdminConsole({ session, onExit }: { session: ConsoleSession; onExit: () => void }) {
   const [view, setView] = useState<"scenarios" | "competitions">("scenarios");
   const [revisionID, setRevisionID] = useState("");
-  return <main className="console-shell">
+  return <main className="admin-shell">
     <header className="topbar">
       <div className="brand"><span>CF</span> CyberField 管理台</div>
       <div className="room-identity"><strong>{session.role}</strong><small>管理员视图</small></div>
@@ -132,6 +132,7 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
 
   return <section className="admin-panel">
     <h2>比赛管理</h2>
+    {!revisionID && <p>先在「场景发布」上传场景 bundle，revision ID 会自动填入这里。</p>}
     <div className="admin-row">
       <TextField.Root value={competitionID} onChange={(event) => setCompetitionID(event.target.value)} placeholder="比赛 ID（例如 pilot-xxx）" />
       <TextField.Root value={revisionID} readOnly placeholder="场景 revision ID（从「场景发布」填入）" />
