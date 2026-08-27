@@ -83,6 +83,7 @@ func TestBuildRoomSnapshotTeamProjectionIsBounded(t *testing.T) {
 	room := buildRoomSnapshot(assignment, box, &conn, roomRoleTeam)
 	require.Equal(t, "1", room.SchemaVersion)
 	require.Equal(t, "assign-a", room.RoomID)
+	require.Equal(t, "challenge-a", room.ChallengeID)
 	require.Equal(t, "rev-easy", room.Revision)
 	require.Len(t, room.Topology.Nodes, 1)
 	require.Equal(t, "ready", room.Topology.Nodes[0].State)
@@ -113,13 +114,13 @@ func TestBuildRoomSnapshotUsesTopologyMetadataWhenAvailable(t *testing.T) {
 	handle, err := sandbox.NewProviderHandle([]byte(`{"resource":"sb-campus"}`))
 	require.NoError(t, err)
 	box, err := sandbox.RehydrateSandbox(sandbox.SandboxSnapshot{
-		ID: "sb-campus", RevisionID: "rev-campus-records", Provider: "sysbox", Generation: 3,
+		ID: "sb-campus", RevisionID: "rev-campaign-L3-easy", Provider: "sysbox", Generation: 3,
 		State: sandbox.SandboxReady, Version: 5, ProviderHandle: handle,
 		ProviderInstanceKey: "sb-campus", ProviderOperation: sandbox.ProviderOperation{ExternalID: "op-campus", InstanceKey: "sb-campus", Status: sandbox.OperationSucceeded, Handle: handle},
 		CreatedAt: now, UpdatedAt: now,
 	})
 	require.NoError(t, err)
-	assignment := competition.Assignment{ID: "assign-campus", TeamID: "team-a", ChallengeID: "campus-records", SandboxID: "sb-campus", CreatedAt: now}
+	assignment := competition.Assignment{ID: "assign-campus", TeamID: "team-a", ChallengeID: "campaign-L3-easy", SandboxID: "sb-campus", CreatedAt: now}
 	metadata := scenario.TopologyMetadata{
 		Version: 1,
 		Nodes: []scenario.TopologyMetadataNode{
@@ -146,13 +147,13 @@ func TestLoadRoomSnapshotReadsTopologyMetadataByRevision(t *testing.T) {
 	handle, err := sandbox.NewProviderHandle([]byte(`{"resource":"sb-campus"}`))
 	require.NoError(t, err)
 	box, err := sandbox.RehydrateSandbox(sandbox.SandboxSnapshot{
-		ID: "sb-campus", RevisionID: "rev-campus-records", Provider: "sysbox", Generation: 3,
+		ID: "sb-campus", RevisionID: "rev-campaign-L3-easy", Provider: "sysbox", Generation: 3,
 		State: sandbox.SandboxReady, Version: 5, ProviderHandle: handle,
 		ProviderInstanceKey: "sb-campus", ProviderOperation: sandbox.ProviderOperation{ExternalID: "op-campus", InstanceKey: "sb-campus", Status: sandbox.OperationSucceeded, Handle: handle},
 		CreatedAt: now, UpdatedAt: now,
 	})
 	require.NoError(t, err)
-	assignment := competition.Assignment{ID: "assign-campus", TeamID: "team-a", ChallengeID: "campus-records", SandboxID: "sb-campus", CreatedAt: now}
+	assignment := competition.Assignment{ID: "assign-campus", TeamID: "team-a", ChallengeID: "campaign-L3-easy", SandboxID: "sb-campus", CreatedAt: now}
 	query := &topologyMetadataQueryFake{metadata: scenario.TopologyMetadata{Version: 1, Nodes: []scenario.TopologyMetadataNode{{ID: "edge", Label: "Edge Gateway", Kind: "gateway", Zone: "ingress"}}, Links: []scenario.TopologyMetadataLink{}}}
 	s := &server{
 		sandboxes: sandboxQueryFake{box: box},
@@ -161,7 +162,7 @@ func TestLoadRoomSnapshotReadsTopologyMetadataByRevision(t *testing.T) {
 
 	room, err := s.loadRoomSnapshot(contextRequestFake{ctx: context.Background()}, assignment, roomRoleTeam)
 	require.NoError(t, err)
-	require.Equal(t, "rev-campus-records", query.seen)
+	require.Equal(t, "rev-campaign-L3-easy", query.seen)
 	require.Len(t, room.Topology.Nodes, 1)
 	require.Equal(t, "edge", room.Topology.Nodes[0].ID)
 }
@@ -171,13 +172,13 @@ func TestLoadRoomSnapshotIncludesBoundedObservationReferences(t *testing.T) {
 	handle, err := sandbox.NewProviderHandle([]byte(`{"resource":"sb-campus"}`))
 	require.NoError(t, err)
 	box, err := sandbox.RehydrateSandbox(sandbox.SandboxSnapshot{
-		ID: "sb-campus", RevisionID: "rev-campus-records", Provider: "sysbox", Generation: 3,
+		ID: "sb-campus", RevisionID: "rev-campaign-L3-easy", Provider: "sysbox", Generation: 3,
 		State: sandbox.SandboxReady, Version: 5, ProviderHandle: handle,
 		ProviderInstanceKey: "sb-campus", ProviderOperation: sandbox.ProviderOperation{ExternalID: "op-campus", InstanceKey: "sb-campus", Status: sandbox.OperationSucceeded, Handle: handle},
 		CreatedAt: now, UpdatedAt: now,
 	})
 	require.NoError(t, err)
-	assignment := competition.Assignment{ID: "assign-campus", TeamID: "team-a", ChallengeID: "campus-records", SandboxID: "sb-campus", CreatedAt: now}
+	assignment := competition.Assignment{ID: "assign-campus", TeamID: "team-a", ChallengeID: "campaign-L3-easy", SandboxID: "sb-campus", CreatedAt: now}
 	c := competition.Competition{ID: "competition-a", Name: "Competition A", State: competition.CompetitionRunning, Version: 1, CreatedAt: now, UpdatedAt: now}
 	s := &server{
 		sandboxes:        sandboxQueryFake{box: box},

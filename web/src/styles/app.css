@@ -26,5 +26,11 @@ dl { margin: 0; } dl > div { display: grid; grid-template-columns: 1fr auto; pad
 .loading { padding: 48px; display: grid; gap: 14px; }.loading div { height: 22px; background: var(--panel-2); border-radius: var(--radius); animation: pulse 1.4s ease-in-out infinite alternate; }.loading div:nth-child(2) { width: 72%; }.loading div:nth-child(3) { width: 45%; }
 .error-state { align-self: center; justify-self: center; max-width: 420px; text-align: center; padding: 36px; }.error-state svg { color: var(--danger); }.error-state p { color: var(--muted); }
 @keyframes pulse { to { opacity: .45; } }
+.action-message { margin: 0; font-size: 13px; }.action-message.error, .error { color: var(--danger); }
+.admin-nav { padding: 12px 24px; border-bottom: 1px solid var(--line); }
+.admin-panel { padding: 24px; display: grid; gap: 12px; max-width: 760px; }.admin-panel h2 { margin: 0 0 4px; }.admin-panel p { color: var(--muted); font-size: 13px; margin: 0; }.admin-panel label { color: var(--muted); font-size: 13px; margin-top: 8px; }.admin-panel input[type="file"] { color: var(--muted); font-size: 13px; }
+.admin-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.admin-state { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+.prep-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }.prep-list li { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
 @media (max-width: 760px) { .login-shell { grid-template-columns: 1fr; }.login-intro { min-height: 42dvh; border-right: 0; border-bottom: 1px solid var(--line); }.login-intro h1 { font-size: 40px; }.workspace { grid-template-columns: 1fr; }.scene-panel { min-height: 560px; border-right: 0; }.detail-panel { overflow: visible; }.topbar { grid-template-columns: 1fr auto; }.room-identity { display: none; }.scene-status { gap: 10px; flex-wrap: wrap; } }

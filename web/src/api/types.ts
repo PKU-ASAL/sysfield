@@ -6,6 +6,7 @@ export type RoomSnapshot = {
   schema_version: "1";
   room_id: string;
   assignment_id: string;
+  challenge_id: string;
   revision: string;
   topology: { nodes: RoomNode[]; links: RoomLink[] };
   events: RoomEvent[];
@@ -16,3 +17,20 @@ export type RoomSnapshot = {
 
 export type ConsoleRole = "team" | "admin";
 export type ConsoleSession = { baseURL: string; role: ConsoleRole; token: string; assignmentID: string };
+
+export type ConnectionResponse = {
+  id: string;
+  assignment_id: string;
+  sandbox_id: string;
+  state: string;
+  expires_at: string;
+  profile_token?: string;
+};
+
+export type SubmissionResponse = {
+  id: string;
+  assignment_id: string;
+  challenge_id: string;
+  state: string;
+  created_at: string;
+};

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { Badge, Button } from "@radix-ui/themes";
+import { Badge, Button, TextField } from "@radix-ui/themes";
 import { ArrowClockwise, DownloadSimple, SignOut, Warning } from "@phosphor-icons/react";
+import { createConnection, downloadConnectionProfile, submitCanary, waitForConnectionActive } from "../api/actions";
 import { ApiError } from "../api/client";
 import { getRoom } from "../api/rooms";
 import type { ConsoleSession, RoomNode, RoomSnapshot } from "../api/types";
@@ -13,6 +14,9 @@ export function RoomConsole({ session, onExit }: { session: ConsoleSession; onEx
   const [selected, setSelected] = useState<string>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
+  const [canaryInput, setCanaryInput] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionMessage, setActionMessage] = useState<string>();
   const load = useCallback(async () => {
     setLoading(true); setError(undefined);
     try { setRoom(await getRoom(session)); }
@@ -22,6 +26,32 @@ export function RoomConsole({ session, onExit }: { session: ConsoleSession; onEx
   useEffect(() => { void load(); }, [load]);
   const streamState = useRoomEvents(session, setRoom);
   const node: RoomNode | undefined = room?.topology.nodes.find((item) => item.id === selected) ?? room?.topology.nodes[0];
+
+  const runAction = async (action: () => Promise<string>) => {
+    setActionBusy(true); setActionMessage(undefined);
+    try { setActionMessage(await action()); }
+    catch (reason) { setActionMessage(reason instanceof ApiError ? `${reason.code}: ${reason.message}` : "操作失败"); }
+    finally { setActionBusy(false); }
+  };
+
+  const handleDownloadProfile = () => void runAction(async () => {
+    const connection = await createConnection(session);
+    if (!connection.profile_token) return "连接已建立，等待配置下发后重试下载";
+    const active = await waitForConnectionActive(session, connection.id);
+    if (!active) return "连接未能就绪，请稍后重试";
+    const profile = await downloadConnectionProfile(session, connection.id, connection.profile_token);
+    triggerDownload(profile, "cyberfield.conf");
+    return "连接配置已下载";
+  });
+
+  const handleSubmitCanary = () => {
+    if (!room?.challenge_id || !canaryInput.trim()) return;
+    void runAction(async () => {
+      const result = await submitCanary(session, room.challenge_id, canaryInput.trim());
+      setCanaryInput("");
+      return `Canary 已提交（${result.state}）`;
+    });
+  };
 
   return <main className="console-shell">
     <header className="topbar">
@@ -39,7 +69,13 @@ export function RoomConsole({ session, onExit }: { session: ConsoleSession; onEx
       </section>
       <aside className="detail-panel">
         <section className="node-detail"><small>当前节点</small><h2>{node?.label ?? "暂无节点"}</h2>{node && <dl><div><dt>类型</dt><dd>{node.kind}</dd></div><div><dt>状态</dt><dd>{node.state}</dd></div><div><dt>代次</dt><dd>{node.generation}</dd></div></dl>}</section>
-        <section className="actions"><h3>房间操作</h3><Button disabled={!room.capabilities.profile}><DownloadSimple /> 下载连接配置</Button><Button variant="soft" disabled={!room.capabilities.canary}>提交 Canary</Button><p>敏感操作由控制台确认并通过 API 执行，不在拓扑场景内执行。</p></section>
+        <section className="actions"><h3>房间操作</h3>
+          <Button onClick={handleDownloadProfile} disabled={actionBusy}><DownloadSimple /> 下载连接配置</Button>
+          <TextField.Root value={canaryInput} onChange={(event) => setCanaryInput(event.target.value)} placeholder="canary{...}" disabled={!room.capabilities.canary} />
+          <Button variant="soft" onClick={handleSubmitCanary} disabled={actionBusy || !room.capabilities.canary || !canaryInput.trim()}>提交 Canary</Button>
+          {actionMessage && <p className="action-message" aria-live="polite">{actionMessage}</p>}
+          <p>敏感操作由控制台确认并通过 API 执行，不在拓扑场景内执行。</p>
+        </section>
         <section className="event-list"><h3>最近事件</h3>{room.events.length === 0 ? <p>尚无事件</p> : room.events.slice(0, 6).map((event) => <article key={event.id}><strong>{event.type}</strong><span>{event.state ?? "updated"}</span><time>{formatTime(event.occurred_at)}</time></article>)}</section>
         {session.role === "admin" && room.observation_refs && <section className="observations"><h3>观测引用</h3>{room.observation_refs.map((ref) => <article key={ref.id}><strong>{ref.kind}</strong><span>{ref.summary || ref.state}</span></article>)}</section>}
       </aside>
@@ -48,3 +84,13 @@ export function RoomConsole({ session, onExit }: { session: ConsoleSession; onEx
 }
 
 function formatTime(value?: string) { return value ? new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(value)) : "未知"; }
+
+function triggerDownload(content: string, filename: string) {
+  const blob = new Blob([content], { type: "application/wireguard" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
