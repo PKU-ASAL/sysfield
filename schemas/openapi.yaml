@@ -432,8 +432,8 @@ paths:
                 $ref: "#/components/schemas/PrepareResponse"
               example:
                 sandbox_ids:
-                  - campus-easy-a1b2c3d4e5f6-001
-                  - campus-easy-a1b2c3d4e5f6-002
+                  - test-small-a1b2c3d4e5f6-001
+                  - test-small-a1b2c3d4e5f6-002
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":

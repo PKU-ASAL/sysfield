@@ -155,7 +155,7 @@ func TestPublishScenarioBundleCannotBypassVerificationValidation(t *testing.T) {
 }
 
 func TestPublishScenarioBundleWithObservationManifest(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "scenarios", "trial-small")
+	root := filepath.Join("..", "..", "..", "scenarios", "test-small")
 	raw, desc, err := BuildBundle(root)
 	require.NoError(t, err)
 	service := NewServiceWithArtifacts(
@@ -167,9 +167,9 @@ func TestPublishScenarioBundleWithObservationManifest(t *testing.T) {
 		WithObservationManifestValidator(&observationValidatorFake{}),
 	)
 
-	revision, err := service.PublishScenarioBundle(context.Background(), "trial-small", "sysbox", "topology.hcl", raw, desc)
+	revision, err := service.PublishScenarioBundle(context.Background(), "test-small", "sysbox", "topology.hcl", raw, desc)
 	require.NoError(t, err)
-	require.Equal(t, "trial-small", revision.ScenarioID)
+	require.Equal(t, "test-small", revision.ScenarioID)
 }
 
 func TestPublishRawBundleRejectsBeforeArtifactPut(t *testing.T) {

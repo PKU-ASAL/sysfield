@@ -1,6 +1,6 @@
-# Campus Records Scenario
+# Campaign L3 Easy Scenario
 
-`campus-records` is a five-node Docker-only pilot Scenario for a small realistic competition room.
+`campaign-L3-easy` is a five-node Docker-only pilot Scenario for a small realistic competition room.
 
 Topology:
 

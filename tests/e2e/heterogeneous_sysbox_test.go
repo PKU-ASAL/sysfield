@@ -37,7 +37,7 @@ func TestHeterogeneousSysboxPublicAPILifecycle(t *testing.T) {
 	require.NoError(t, err)
 	addresses, err := sysboxadapter.NewNodeAddressResolver(baseURL, client, token)
 	require.NoError(t, err)
-	raw, err := os.ReadFile(filepath.Join("..", "..", "scenarios", "trial-mixed", "topology.hcl"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scenarios", "test-mixed", "topology.hcl"))
 	require.NoError(t, err)
 	revision, err := scenario.NewScenarioRevision("heterogeneous-smoke", "sysbox", "topology.hcl", raw)
 	require.NoError(t, err)

@@ -1,4 +1,4 @@
-# CyberField · campus-records 攻防演练
+# CyberField · campaign-L3-easy 攻防演练
 
 **真实网络环境的沙箱控制面** — 把一份网络拓扑模板，稳定复制成 N 套相互隔离、可初始化、可接入、可审计、可回收的真实环境，支撑攻击方与防守方的真实攻防演练。
 
@@ -15,7 +15,7 @@
 
 ## 参与规模与级别
 
-- **规模**：pilot 试赛，2 支队伍 × 1 道题（`campus-records`）；早期规划为 2 队 × 2 题 × 4 套独占 Sandbox（合计 26 节点）
+- **规模**：pilot 试赛，2 支队伍 × 1 道题（`campaign-L3-easy`）；早期规划为 2 队 × 2 题 × 4 套独占 Sandbox（合计 26 节点）
 - **级别**：实验室内部试点，非公开赛。目标是验证「同一拓扑稳定复制、自动初始化、跨环境隔离、可靠回收」的技术路线，尚未大规模运营
 
 ## 攻防闭环
@@ -59,13 +59,13 @@ flowchart LR
 
 | 场景 | 定位 | 单套资源 | 内存约束套数（2–4×） | CPU 约束套数（1.5×，8 核） | 瓶颈 |
 | --- | --- | --- | --- | --- | --- |
-| `trial-small` | 小型试赛 | 3 × Docker · 768 MB · 3 vCPU | 8–16 | 1–2 | **CPU** |
-| `campus-records` | pilot 试赛 | 5 × Docker · 2.0 GB · 5 vCPU | 3–6 | ~1 | **CPU** |
-| `trial-mixed` | 混合 + 云原生 | 6 Docker + 3 Firecracker + 1 libvirt · 4.0 GB · 10 vCPU | 1–3 | <1（超订阅） | **CPU** |
+| `test-small` | 小型试赛 | 3 × Docker · 768 MB · 3 vCPU | 8–16 | 1–2 | **CPU** |
+| `campaign-L3-easy` | pilot 试赛 | 5 × Docker · 2.0 GB · 5 vCPU | 3–6 | ~1 | **CPU** |
+| `test-mixed` | 混合 + 云原生 | 6 Docker + 3 Firecracker + 1 libvirt · 4.0 GB · 10 vCPU | 1–3 | <1（超订阅） | **CPU** |
 
-> `campus-easy`（2 节点 Web + DNS）未声明节点资源，仅用于早期功能验证，不参与容量估算。
+> `test-small`（2 节点 Web + DNS）未声明节点资源，仅用于早期功能验证，不参与容量估算。
 
-> 结论：在 32 GB / 8 核单宿主机上，**CPU 是比内存更紧的约束** —— `trial-mixed` 单套 10 vCPU 经 1.5× 余量需 ~15 核，已超 8 核；`campus-records` 在 8 核上仅能跑 ~1 套。上表为声明资源叠加余量后的估算，未计入具体运行时开销，需基准测试确认。
+> 结论：在 32 GB / 8 核单宿主机上，**CPU 是比内存更紧的约束** —— `test-mixed` 单套 10 vCPU 经 1.5× 余量需 ~15 核，已超 8 核；`campaign-L3-easy` 在 8 核上仅能跑 ~1 套。上表为声明资源叠加余量后的估算，未计入具体运行时开销，需基准测试确认。
 
 **Scaling 估算**
 
@@ -80,7 +80,7 @@ xychart-beta
     line "内存约束（~3× 余量）" [20, 20, 20, 20]
 ```
 
-### 典型环境（`campus-records`）
+### 典型环境（`campaign-L3-easy`）
 
 5 节点、Docker-only，按 5 个安全 zone 分层：
 
@@ -213,10 +213,10 @@ flowchart TB
 
 | 难度 | 场景 | 节点 | 形态 | 定位 |
 | --- | --- | --- | --- | --- |
-| L1 验证 | `campus-easy` | 2 | Docker | 单跳（Web+DNS） |
-| L2 入门 | `trial-small` | 3 | Docker | 短链（网关→应用→数据库） |
-| L3 试赛 | `campus-records` | 5 | Docker | 3 个 Vulhub 漏洞 + 多跳横向 |
-| L4 混合 + 云原生 | `trial-mixed` | 10 | Docker + Firecracker + libvirt | 混合 substrate + 云原生微服务拓扑 |
+| L1 验证 | `test-small` | 2 | Docker | 单跳（Web+DNS） |
+| L2 入门 | `test-small` | 3 | Docker | 短链（网关→应用→数据库） |
+| L3 试赛 | `campaign-L3-easy` | 5 | Docker | 3 个 Vulhub 漏洞 + 多跳横向 |
+| L4 混合 + 云原生 | `test-mixed` | 10 | Docker + Firecracker + libvirt | 混合 substrate + 云原生微服务拓扑 |
 
 **Q2：当前 5 节点，公开赛能上几十个节点吗？**
 
@@ -236,7 +236,7 @@ flowchart TB
 | | 校内 pilot（当前） | 公开赛（预估） |
 | --- | --- | --- |
 | 队伍数 | 2 队 | 10–20 队 |
-| 场景 | `campus-records` 5 节点 | 5–10 节点/套 |
+| 场景 | `campaign-L3-easy` 5 节点 | 5–10 节点/套 |
 | 总节点 | 10 节点 | 10 队 × 10 节点 ≈ 100 节点 |
 | 核数（1.5×） | ~15 核 | ~150 核 |
 | 内存（2–4×） | 8–16 GB | 80–160 GB |

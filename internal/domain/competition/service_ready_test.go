@@ -118,8 +118,8 @@ func TestMarkPreparationReadyRegistersObservationSources(t *testing.T) {
 		competition: Competition{ID: "pilot", Name: "Pilot", State: CompetitionPreparing, Version: 3, CreatedAt: now, UpdatedAt: now},
 		preparation: Preparation{ID: "prep-pilot-2", CompetitionID: "pilot", FrozenVersion: 2, State: PreparationRunning, ExpectedItems: 2, Version: 3, CreatedAt: now, UpdatedAt: now},
 		items: []PreparationItem{
-			{ID: "pilot:team-a:trial-small", TeamID: "team-a", ChallengeID: "trial-small", SandboxID: "sandbox-a", SandboxGeneration: 1, Stage: StageReady},
-			{ID: "pilot:team-b:trial-small", TeamID: "team-b", ChallengeID: "trial-small", SandboxID: "sandbox-b", SandboxGeneration: 1, Stage: StageReady},
+			{ID: "pilot:team-a:test-small", TeamID: "team-a", ChallengeID: "test-small", SandboxID: "sandbox-a", SandboxGeneration: 1, Stage: StageReady},
+			{ID: "pilot:team-b:test-small", TeamID: "team-b", ChallengeID: "test-small", SandboxID: "sandbox-b", SandboxGeneration: 1, Stage: StageReady},
 		},
 	}
 	registrar := &recordingRegistrar{}
@@ -130,9 +130,9 @@ func TestMarkPreparationReadyRegistersObservationSources(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, CompetitionReady, got.State)
 	require.Len(t, registrar.assignments, 2)
-	require.Equal(t, "assignment-pilot:team-a:trial-small", registrar.assignments[0].ID)
+	require.Equal(t, "assignment-pilot:team-a:test-small", registrar.assignments[0].ID)
 	require.Equal(t, "team-a", registrar.assignments[0].TeamID)
-	require.Equal(t, "trial-small", registrar.assignments[0].ChallengeID)
+	require.Equal(t, "test-small", registrar.assignments[0].ChallengeID)
 	require.Equal(t, "sandbox-a", registrar.assignments[0].SandboxID)
 	require.Equal(t, int64(1), registrar.assignments[0].SandboxGeneration)
 }

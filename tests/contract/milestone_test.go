@@ -10,16 +10,16 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestMilestoneCampusBundleHasRealServicesAndOneCanary(t *testing.T) {
-	root := filepath.Join("..", "..", "scenarios", "campus-easy")
+func TestCampaignL3EasyBundleHasRealServicesAndOneCanary(t *testing.T) {
+	root := filepath.Join("..", "..", "scenarios", "campaign-L3-easy")
 	topology := readFixture(t, filepath.Join(root, "topology.hcl"))
 	require.Contains(t, topology, `${CYBERFIELD_INSTANCE_CIDR}`)
-	require.Contains(t, topology, `resource "sysbox_node" "web"`)
-	require.Contains(t, topology, `resource "sysbox_node" "dns"`)
-	require.Contains(t, topology, "docker.1ms.run/library/python@sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93")
-	require.Contains(t, topology, `entrypoint = ["python3"]`)
-	require.Contains(t, topology, `["-m", "http.server", "80", "--directory", "/srv/www"]`)
-	require.Contains(t, topology, "dnsmasq")
+	require.Contains(t, topology, `resource "sysbox_node" "edge"`)
+	require.Contains(t, topology, `resource "sysbox_node" "portal"`)
+	require.Contains(t, topology, `resource "sysbox_node" "cache"`)
+	require.Contains(t, topology, `resource "sysbox_node" "monitor"`)
+	require.Contains(t, topology, `resource "sysbox_node" "records"`)
+	require.Contains(t, topology, "docker.1ms.run/vulhub/struts2:2.3.30")
 
 	var manifest struct {
 		Values []struct {
@@ -31,7 +31,7 @@ func TestMilestoneCampusBundleHasRealServicesAndOneCanary(t *testing.T) {
 			Node string `yaml:"node"`
 		} `yaml:"verifications"`
 	}
-	require.NoError(t, yaml.Unmarshal([]byte(readFixture(t, filepath.Join(root, "initialize", "manifest.yaml"))), &manifest))
+	require.NoError(t, yaml.Unmarshal([]byte(readFixture(t, filepath.Join(root, "initialization", "manifest.yaml"))), &manifest))
 	canaries := 0
 	for _, value := range manifest.Values {
 		if value.Purpose == "canary" {
@@ -39,15 +39,14 @@ func TestMilestoneCampusBundleHasRealServicesAndOneCanary(t *testing.T) {
 		}
 	}
 	require.Equal(t, 1, canaries)
-	require.Len(t, manifest.Verifications, 1)
+	require.Len(t, manifest.Verifications, 2)
 	require.Equal(t, "command_digest", manifest.Verifications[0].Type)
-	require.Equal(t, "web", manifest.Verifications[0].Node)
+	require.Equal(t, "records", manifest.Verifications[0].Node)
 
-	playbook := readFixture(t, filepath.Join(root, "initialize", "playbook.yaml"))
-	require.Contains(t, playbook, "hosts: web")
+	playbook := readFixture(t, filepath.Join(root, "initialization", "playbook.yaml"))
+	require.Contains(t, playbook, "hosts: edge")
+	require.Contains(t, playbook, "hosts: records")
 	require.Contains(t, playbook, "no_log: true")
-	require.Contains(t, playbook, "state: directory")
-	require.Contains(t, playbook, "dest: /srv/www/canary")
 	require.NotContains(t, playbook, "hosts: all")
 }
 

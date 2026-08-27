@@ -187,7 +187,7 @@ flowchart LR
 - 已真实跑通 WireGuard Runner 接入、目标服务访问、跨 Sandbox 隔离、一次性 Profile、连接轮换和撤销。
 - 已提供 Prometheus `/metrics`，覆盖 Sandbox 与连接状态、初始化耗时、失败分类和任务积压。
 
-最近一次验证使用两套 `campus-easy` Sandbox，每套包含 Web 和 DNS 两个 Docker 节点：
+最近一次验证使用两套 `test-small` Sandbox，每套包含 Web 和 DNS 两个 Docker 节点：
 
 | 验证指标 | 结果 |
 | --- | ---: |

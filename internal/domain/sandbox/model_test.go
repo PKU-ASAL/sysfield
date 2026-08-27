@@ -8,7 +8,7 @@ import (
 )
 
 func TestSandboxProvisionLifecycle(t *testing.T) {
-	box, err := NewSandbox("box-a", "campus-easy-rev", "sysbox")
+	box, err := NewSandbox("box-a", "test-small-rev", "sysbox")
 	require.NoError(t, err)
 	handle, err := NewProviderHandle([]byte(`{"topology_id":"topology-1"}`))
 	require.NoError(t, err)

@@ -1,4 +1,4 @@
-name: trial-mixed
+name: test-small
 provider: sysbox
 source: topology.hcl
 initialization: initialization/manifest.yaml

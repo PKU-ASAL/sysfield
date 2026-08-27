@@ -15,12 +15,12 @@ func TestNewScenarioRevisionComputesDigestAndID(t *testing.T) {
 	wantDigestBytes := sha256.Sum256(content)
 	wantDigest := hex.EncodeToString(wantDigestBytes[:])
 
-	revision, err := NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", content)
+	revision, err := NewScenarioRevision("test-small", "sysbox", "topology.hcl", content)
 
 	require.NoError(t, err)
 	require.Equal(t, wantDigest, revision.Digest)
-	require.Equal(t, "campus-easy-"+wantDigest[:12], revision.ID)
-	require.Equal(t, "campus-easy", revision.ScenarioID)
+	require.Equal(t, "test-small-"+wantDigest[:12], revision.ID)
+	require.Equal(t, "test-small", revision.ScenarioID)
 	require.Equal(t, "sysbox", revision.Provider)
 	require.Equal(t, "topology.hcl", revision.Source)
 	require.False(t, revision.CreatedAt.IsZero())
@@ -28,7 +28,7 @@ func TestNewScenarioRevisionComputesDigestAndID(t *testing.T) {
 
 func TestNewScenarioRevisionCopiesContent(t *testing.T) {
 	content := []byte("resource \"sysbox_network\" \"lab\" {}")
-	revision, err := NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", content)
+	revision, err := NewScenarioRevision("test-small", "sysbox", "topology.hcl", content)
 	require.NoError(t, err)
 
 	content[0] = 'X'
@@ -50,9 +50,9 @@ func TestNewScenarioRevisionRejectsMissingFields(t *testing.T) {
 		content    []byte
 	}{
 		{name: "scenario ID", provider: "sysbox", source: "topology.hcl", content: []byte("topology")},
-		{name: "provider", scenarioID: "campus-easy", source: "topology.hcl", content: []byte("topology")},
-		{name: "source", scenarioID: "campus-easy", provider: "sysbox", content: []byte("topology")},
-		{name: "content", scenarioID: "campus-easy", provider: "sysbox", source: "topology.hcl"},
+		{name: "provider", scenarioID: "test-small", source: "topology.hcl", content: []byte("topology")},
+		{name: "source", scenarioID: "test-small", provider: "sysbox", content: []byte("topology")},
+		{name: "content", scenarioID: "test-small", provider: "sysbox", source: "topology.hcl"},
 	}
 
 	for _, tt := range tests {
@@ -69,7 +69,7 @@ func TestRehydrateScenarioRevisionPreservesPersistedData(t *testing.T) {
 	digestBytes := sha256.Sum256(content)
 	digest := hex.EncodeToString(digestBytes[:])
 	revision, err := RehydrateScenarioRevision(ScenarioRevisionSnapshot{
-		ID: "campus-easy-" + digest[:12], ScenarioID: "campus-easy", Provider: "sysbox",
+		ID: "test-small-" + digest[:12], ScenarioID: "test-small", Provider: "sysbox",
 		Source: "topology.hcl", Digest: digest, Content: content, CreatedAt: createdAt,
 	})
 	require.NoError(t, err)
@@ -80,7 +80,7 @@ func TestRehydrateScenarioRevisionPreservesPersistedData(t *testing.T) {
 
 func TestRehydrateScenarioRevisionRejectsDigestMismatch(t *testing.T) {
 	_, err := RehydrateScenarioRevision(ScenarioRevisionSnapshot{
-		ID: "campus-easy-0123456789ab", ScenarioID: "campus-easy", Provider: "sysbox",
+		ID: "test-small-0123456789ab", ScenarioID: "test-small", Provider: "sysbox",
 		Source: "topology.hcl", Digest: "0123456789abcdef", Content: []byte("persisted topology"), CreatedAt: time.Now().UTC(),
 	})
 	require.ErrorIs(t, err, ErrInvalidScenarioRevision)

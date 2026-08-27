@@ -1,7 +1,7 @@
 version: 1
-competition: campus-records-pilot
+competition: campaign-L3-easy
 challenges:
-  - id: campus-records
+  - id: campaign-L3-easy
     max_score: 100
     canary_points: 70
     availability_points: 30

@@ -35,7 +35,7 @@ resource "sysbox_network" "x" { cidr = var.x }`), pool, nil)
 		require.Error(t, err)
 	})
 	t.Run("ignores provider blocks in real topology", func(t *testing.T) {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "scenarios", "campus-easy", "topology.hcl"))
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "scenarios", "test-small", "topology.hcl"))
 		require.NoError(t, err)
 		r, err := ValidateTopologyNetworks(raw, pool, nil)
 		require.NoError(t, err)

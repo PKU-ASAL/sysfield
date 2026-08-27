@@ -165,13 +165,13 @@ func TestPublishScenarioUsesApplicationAndRequestContext(t *testing.T) {
 	const key contextKey = "request"
 	app := applicationStub{publish: func(ctx context.Context, scenarioID, provider, source string, content []byte) (scenario.ScenarioRevision, error) {
 		require.Equal(t, "present", ctx.Value(key))
-		require.Equal(t, "campus-easy", scenarioID)
+		require.Equal(t, "test-small", scenarioID)
 		require.Equal(t, "sysbox", provider)
 		require.Equal(t, "topology.hcl", source)
 		require.Equal(t, []byte("resource {}"), content)
 		return scenario.NewScenarioRevision(scenarioID, provider, source, content)
 	}}
-	req := httptest.NewRequest(http.MethodPost, "/v1/scenarios/campus-easy/revisions", strings.NewReader(`{"provider":"sysbox","source":"topology.hcl","content":"resource {}"}`))
+	req := httptest.NewRequest(http.MethodPost, "/v1/scenarios/test-small/revisions", strings.NewReader(`{"provider":"sysbox","source":"topology.hcl","content":"resource {}"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(context.WithValue(req.Context(), key, "present"))
 	recorder := httptest.NewRecorder()
@@ -179,7 +179,7 @@ func TestPublishScenarioUsesApplicationAndRequestContext(t *testing.T) {
 	require.Equal(t, http.StatusCreated, recorder.Code)
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
-	require.Equal(t, "campus-easy", body["scenario_id"])
+	require.Equal(t, "test-small", body["scenario_id"])
 	require.Equal(t, "sysbox", body["provider"])
 	require.NotEmpty(t, body["id"])
 	require.NotEmpty(t, body["digest"])
@@ -188,16 +188,16 @@ func TestPublishScenarioUsesApplicationAndRequestContext(t *testing.T) {
 
 func TestPrepareScenarioReturnsAccepted(t *testing.T) {
 	app := applicationStub{prepare: func(_ context.Context, revision string, count int) ([]string, error) {
-		require.Equal(t, "campus-easy-abc", revision)
+		require.Equal(t, "test-small-abc", revision)
 		require.Equal(t, 2, count)
-		return []string{"campus-easy-abc-001", "campus-easy-abc-002"}, nil
+		return []string{"test-small-abc-001", "test-small-abc-002"}, nil
 	}}
 	recorder := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/campus-easy-abc/prepare", strings.NewReader(`{"instances":2}`))
+	req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/test-small-abc/prepare", strings.NewReader(`{"instances":2}`))
 	req.Header.Set("Content-Type", "application/json")
 	newServer(app, queryStub{}).ServeHTTP(recorder, req)
 	require.Equal(t, http.StatusAccepted, recorder.Code)
-	require.JSONEq(t, `{"sandbox_ids":["campus-easy-abc-001","campus-easy-abc-002"]}`, recorder.Body.String())
+	require.JSONEq(t, `{"sandbox_ids":["test-small-abc-001","test-small-abc-002"]}`, recorder.Body.String())
 }
 
 func TestPrepareScenarioRejectsInstanceCountAboveCIDRCapacity(t *testing.T) {

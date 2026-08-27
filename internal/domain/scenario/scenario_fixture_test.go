@@ -16,8 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCampusRecordsScenarioBundleValidates(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "scenarios", "campus-records")
+func TestCampaignL3EasyScenarioBundleValidates(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "scenarios", "campaign-L3-easy")
 	raw, _, err := scenario.BuildBundle(root)
 	require.NoError(t, err)
 	service := scenario.NewServiceWithArtifacts(
@@ -29,9 +29,9 @@ func TestCampusRecordsScenarioBundleValidates(t *testing.T) {
 		scenario.WithObservationManifestValidator(observation.BundleValidator{}),
 	)
 
-	revision, err := service.PublishRawScenarioBundle(context.Background(), "campus-records", raw)
+	revision, err := service.PublishRawScenarioBundle(context.Background(), "campaign-L3-easy", raw)
 	require.NoError(t, err)
-	require.Equal(t, "campus-records", revision.ScenarioID)
+	require.Equal(t, "campaign-L3-easy", revision.ScenarioID)
 }
 
 type fixtureScenarioRepository struct {

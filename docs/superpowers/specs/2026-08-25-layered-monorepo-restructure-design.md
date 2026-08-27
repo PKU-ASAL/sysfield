@@ -232,7 +232,7 @@ retire the single-host runtime.**
 - Remove the `single-host-*` targets from the `Makefile`.
 - Remove `docs/operations/single-host.md`.
 - Keep `scripts/pilot/*` (the Compose-based E2E gates: competition,
-  observation, campus-records, heterogeneous, restart-recovery,
+  observation, campaign-L3-easy, heterogeneous, restart-recovery,
   fault-database) and `scripts/compose/*` + `scripts/cyberfield-*.sh`.
 - Update `README.md`: replace the "single-host deployment is documented in
   production-compose.md" line with "deployment is Docker Compose, see
