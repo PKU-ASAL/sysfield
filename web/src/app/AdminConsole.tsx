@@ -135,7 +135,9 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
 
   const initialize = () => run(async () => {
     const id = newID.trim();
+    setMessage("创建比赛…");
     await createCompetition(session, id, id);
+    setMessage("创建 2 队 + 2 题…");
     const teamA = await createTeam(session, `${id}-team-a`, `${id}-team-a`);
     const teamB = await createTeam(session, `${id}-team-b`, `${id}-team-b`);
     const chSmall = await createChallenge(session, `${id}-small`, `${id}-small`, revisionID.trim());
@@ -145,12 +147,17 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
     await addTeamToCompetition(session, id, teamB.id, c.version);
     await addChallengeToCompetition(session, id, chSmall.id, c.version);
     await addChallengeToCompetition(session, id, chMixed.id, c.version);
+    setMessage("冻结比赛…");
     c = await freezeCompetition(session, id, c.version);
+    setMessage("preflight 校验…");
     let report = await runPreflight(session, id, c.version);
     for (let i = 0; i < 40 && !report.checks.every((check) => check.state === "passed"); i++) {
       await new Promise((resolve) => setTimeout(resolve, 500));
       report = await runPreflight(session, id, c.version);
     }
+    const failed = report.checks.filter((check) => check.state !== "passed");
+    if (failed.length > 0) throw new Error("preflight 未通过：" + failed.map((check) => check.name).join("、"));
+    setMessage("开始准备沙箱…");
     const prep = await beginPreparation(session, id, c.version, report.id);
     setPreparation(await getPreparation(session, id, prep.id));
     setCompetition(await getCompetition(session, id));
