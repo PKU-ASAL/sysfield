@@ -80,8 +80,8 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
             <Table.ColumnHeaderCell>provider</Table.ColumnHeaderCell>
           </Table.Row></Table.Header>
           <Table.Body>
-            {scenarios.map((s) => <Table.Row key={s.id} onClick={() => onPublished(s.id)} style={{ cursor: "pointer" }}>
-              <Table.Cell><strong>{s.scenario_id}</strong></Table.Cell>
+            {scenarios.map((s) => <Table.Row key={s.id} onClick={() => onPublished(s.id)} style={{ cursor: "pointer", background: s.id === revisionID ? "var(--panel-2)" : undefined }}>
+              <Table.Cell><strong>{s.scenario_id}</strong>{s.id === revisionID && " ✓"}</Table.Cell>
               <Table.Cell><code>{s.id}</code></Table.Cell>
               <Table.Cell>{s.provider}</Table.Cell>
             </Table.Row>)}
@@ -201,8 +201,9 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
 
     <Card>
       <div className="card-head"><h3>初始化比赛</h3></div>
-      <p className="muted">输入比赛 ID（revision 用当前场景的 <code>{revisionID || "—"}</code>），自动建 2 队 2 题并 freeze + prepare。</p>
+      <p className="muted">输入比赛 ID，自动建 2 队 2 题并 freeze + prepare。</p>
       <div className="form-grid">
+        <label>场景 revision<TextField.Root value={revisionID} readOnly placeholder="先在「场景」点选一条记录" /></label>
         <label>比赛 ID<TextField.Root value={newID} onChange={(e) => setNewID(e.target.value)} placeholder="pilot-xxx" /></label>
       </div>
       <Button onClick={initialize} disabled={busy || !newID.trim() || !revisionID}>初始化</Button>
