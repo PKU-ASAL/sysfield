@@ -27,8 +27,9 @@ dl { margin: 0; } dl > div { display: grid; grid-template-columns: 1fr auto; pad
 .error-state { align-self: center; justify-self: center; max-width: 420px; text-align: center; padding: 36px; }.error-state svg { color: var(--danger); }.error-state p { color: var(--muted); }
 @keyframes pulse { to { opacity: .45; } }
 .action-message { margin: 0; font-size: 13px; }.action-message.error, .error { color: var(--danger); }
+.admin-shell { min-height: 100dvh; display: grid; grid-template-rows: 64px auto minmax(0, 1fr); }
 .admin-nav { padding: 12px 24px; border-bottom: 1px solid var(--line); }
-.admin-panel { padding: 24px; display: grid; gap: 12px; max-width: 760px; }.admin-panel h2 { margin: 0 0 4px; }.admin-panel p { color: var(--muted); font-size: 13px; margin: 0; }.admin-panel label { color: var(--muted); font-size: 13px; margin-top: 8px; }.admin-panel input[type="file"] { color: var(--muted); font-size: 13px; }
+.admin-panel { padding: 24px; display: grid; gap: 12px; max-width: 760px; align-content: start; overflow-y: auto; }.admin-panel h2 { margin: 0 0 4px; }.admin-panel p { color: var(--muted); font-size: 13px; margin: 0; }.admin-panel label { color: var(--muted); font-size: 13px; margin-top: 8px; }.admin-panel input[type="file"] { color: var(--muted); font-size: 13px; }.admin-panel code { font-family: ui-monospace, monospace; font-size: 12px; }
 .admin-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .admin-state { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
 .prep-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }.prep-list li { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }

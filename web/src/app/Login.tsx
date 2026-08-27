@@ -24,11 +24,13 @@ export function Login({ onConnect }: { onConnect: (session: ConsoleSession) => v
       </SegmentedControl.Root>
       <label htmlFor="api">API 地址</label>
       <TextField.Root id="api" value={baseURL} onChange={(event) => setBaseURL(event.target.value)} required />
-      <label htmlFor="assignment">Assignment ID</label>
-      <TextField.Root id="assignment" value={assignmentID} onChange={(event) => setAssignmentID(event.target.value)} required />
+      {role === "team" && <>
+        <label htmlFor="assignment">Assignment ID</label>
+        <TextField.Root id="assignment" value={assignmentID} onChange={(event) => setAssignmentID(event.target.value)} required />
+      </>}
       <label htmlFor="token">访问令牌</label>
       <TextField.Root id="token" type="password" value={token} onChange={(event) => setToken(event.target.value)} required />
-      <Button type="submit" size="3">打开房间 <ArrowRight /></Button>
+      <Button type="submit" size="3">{role === "team" ? "打开房间" : "进入管理台"} <ArrowRight /></Button>
     </form>
   </main>;
 }
