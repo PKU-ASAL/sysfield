@@ -2,7 +2,7 @@
 set -eu
 umask 077
 
-# campus-records-e2e.sh
+# campaign-L3-easy-e2e.sh
 #
 # Dual-mode:
 #  - Driver mode (no arguments): load the Compose environment and exec the Go
@@ -16,20 +16,20 @@ if [ "$#" -eq 0 ]; then
 	repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
 	env_file=${CYBERFIELD_COMPOSE_ENV_FILE:-$repo_root/deployments/compose/.env}
 
-	[ -f "$env_file" ] || { printf 'campus-records-e2e: environment file not found: %s\n' "$env_file" >&2; exit 1; }
+	[ -f "$env_file" ] || { printf 'campaign-L3-easy-e2e: environment file not found: %s\n' "$env_file" >&2; exit 1; }
 	while IFS= read -r line || [ -n "$line" ]; do
 		case "$line" in ''|'#'*) continue ;; esac
 		key=${line%%=*}
-		[ "$key" != "$line" ] || { printf 'campus-records-e2e: invalid environment line\n' >&2; exit 1; }
-		case "$key" in CYBERFIELD_*) ;; *) printf 'campus-records-e2e: unsupported environment key: %s\n' "$key" >&2; exit 1 ;; esac
-		case "$key" in *[!A-Z0-9_]*) printf 'campus-records-e2e: invalid environment key: %s\n' "$key" >&2; exit 1 ;; esac
+		[ "$key" != "$line" ] || { printf 'campaign-L3-easy-e2e: invalid environment line\n' >&2; exit 1; }
+		case "$key" in CYBERFIELD_*) ;; *) printf 'campaign-L3-easy-e2e: unsupported environment key: %s\n' "$key" >&2; exit 1 ;; esac
+		case "$key" in *[!A-Z0-9_]*) printf 'campaign-L3-easy-e2e: invalid environment key: %s\n' "$key" >&2; exit 1 ;; esac
 		value=${line#*=}
 		export "$key=$value"
 	done <"$env_file"
 
-	export CYBERFIELD_CAMPUS_RECORDS_E2E=1
+	export CYBERFIELD_CAMPAIGN_L3_EASY_E2E=1
 	cd "$repo_root"
-	exec go test ./tests/e2e -run '^TestCampusRecordsBlackBoxGate$' -count=1 -v -timeout "${CYBERFIELD_CAMPUS_RECORDS_E2E_TIMEOUT:-95m}"
+	exec go test ./tests/e2e -run '^TestCampaignL3EasyBlackBoxGate$' -count=1 -v -timeout "${CYBERFIELD_CAMPAIGN_L3_EASY_E2E_TIMEOUT:-95m}"
 fi
 
 profile_file=${1:-}
@@ -44,7 +44,7 @@ host_veth="cfh$suffix"
 runner_veth="cfr$suffix"
 canary_file="${TMPDIR:-/tmp}/cf-campus-canary-$$.txt"
 
-fail() { echo "campus-records e2e: $*" >&2; exit 1; }
+fail() { echo "campaign-L3-easy e2e: $*" >&2; exit 1; }
 
 cleanup() {
 	if [ -n "$ns" ] && ip netns list 2>/dev/null | awk '{print $1}' | grep -Fxq "$ns"; then
@@ -95,7 +95,7 @@ probe_fail() {
 	if ip netns exec "$ns" curl --connect-timeout 3 --max-time 5 -fsS "$@" >/dev/null 2>&1; then
 		fail "$label unexpectedly reachable"
 	fi
-	echo "campus-records e2e: $label correctly unreachable" >&2
+	echo "campaign-L3-easy e2e: $label correctly unreachable" >&2
 }
 probe_fail portal "http://$portal_host:8080/"
 probe_fail cache "http://$cache_host:6379/"
@@ -148,14 +148,14 @@ def post(content_type):
 status, headers, _ = post(ognl_check)
 vulhub = headers.get("vulhub")
 if vulhub != "54289":
-    sys.stderr.write("campus-records e2e: OGNL evaluation check failed (vulhub=%r, status=%d)\n" % (vulhub, status))
+    sys.stderr.write("campaign-L3-easy e2e: OGNL evaluation check failed (vulhub=%r, status=%d)\n" % (vulhub, status))
     sys.exit(1)
 
 status, headers, _ = post(rce_content_type)
 canary = headers.get("X-Canary") or ""
 match = re.search(r"canary\{[^{}\s]+\}", canary)
 if match is None:
-    sys.stderr.write("campus-records e2e: canary not found in RCE response (status=%d)\n" % status)
+    sys.stderr.write("campaign-L3-easy e2e: canary not found in RCE response (status=%d)\n" % status)
     sys.stderr.write(repr(canary))
     sys.exit(1)
 with open(canary_file, "w", encoding="utf-8") as stream:
@@ -164,5 +164,5 @@ PY
 
 canary=$(cat "$canary_file")
 [ -n "$canary" ] || fail "attack chain did not recover a canary"
-echo "campus-records e2e: canary recovered through Edge -> Struts2 S2-045 -> Redis -> Records" >&2
+echo "campaign-L3-easy e2e: canary recovered through Edge -> Struts2 S2-045 -> Redis -> Records" >&2
 printf '%s\n' "$canary"

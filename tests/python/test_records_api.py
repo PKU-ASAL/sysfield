@@ -8,7 +8,7 @@ def test_canary_requires_bearer_credential(tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         "records_api",
-        "scenarios/campus-records/initialization/files/records-api.py",
+        "scenarios/campaign-L3-easy/initialization/files/records-api.py",
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

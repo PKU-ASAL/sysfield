@@ -25,7 +25,7 @@ func TestSandboxCommandsUseAPI(t *testing.T) {
 func TestAdminTokenEnvironmentAuthenticatesJSONAndRawRequests(t *testing.T) {
 	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus-easy\nprovider: sysbox\nsource: topology.hcl\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: test-small\nprovider: sysbox\nsource: topology.hcl\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte("topology-content"), 0o600))
 	requests := 0
 	client := &http.Client{Transport: clientFunc(func(r *http.Request) (*http.Response, error) {
@@ -35,7 +35,7 @@ func TestAdminTokenEnvironmentAuthenticatesJSONAndRawRequests(t *testing.T) {
 		if r.URL.Path == "/v1/sandboxes" {
 			return response(http.StatusOK, `{"sandboxes":[]}`), nil
 		}
-		require.Equal(t, "/v1/scenarios/campus-easy/revisions/bundle", r.URL.Path)
+		require.Equal(t, "/v1/scenarios/test-small/revisions/bundle", r.URL.Path)
 		return response(http.StatusCreated, `{"id":"campus-rev"}`), nil
 	})}
 
@@ -46,12 +46,12 @@ func TestAdminTokenEnvironmentAuthenticatesJSONAndRawRequests(t *testing.T) {
 
 func TestScenarioPublishReadsManifestAndCallsAPI(t *testing.T) {
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus-easy\nprovider: sysbox\nsource: topology.hcl\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: test-small\nprovider: sysbox\nsource: topology.hcl\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte("topology-content"), 0o600))
 	client := &http.Client{Transport: clientFunc(func(r *http.Request) (*http.Response, error) {
-		require.Equal(t, "/v1/scenarios/campus-easy/revisions/bundle", r.URL.Path)
+		require.Equal(t, "/v1/scenarios/test-small/revisions/bundle", r.URL.Path)
 		require.Equal(t, "application/gzip", r.Header.Get("Content-Type"))
-		return response(http.StatusCreated, `{"id":"campus-rev","scenario_id":"campus-easy","provider":"sysbox","source":"topology.hcl","digest":"abc"}`), nil
+		return response(http.StatusCreated, `{"id":"campus-rev","scenario_id":"test-small","provider":"sysbox","source":"topology.hcl","digest":"abc"}`), nil
 	})}
 	var out strings.Builder
 	require.NoError(t, executeWithClient([]string{"--api", "http://api", "scenario", "publish", dir}, &out, client))
@@ -60,10 +60,10 @@ func TestScenarioPublishReadsManifestAndCallsAPI(t *testing.T) {
 
 func TestScenarioResolveReadsManifestAndCallsOnlyResolveAPI(t *testing.T) {
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: campus-easy\nprovider: sysbox\nsource: topology.hcl\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("name: test-small\nprovider: sysbox\nsource: topology.hcl\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "topology.hcl"), []byte("topology-content"), 0o600))
 	client := &http.Client{Transport: clientFunc(func(r *http.Request) (*http.Response, error) {
-		require.Equal(t, "/v1/scenarios/campus-easy/revisions/bundle/resolve", r.URL.Path)
+		require.Equal(t, "/v1/scenarios/test-small/revisions/bundle/resolve", r.URL.Path)
 		require.Equal(t, "application/gzip", r.Header.Get("Content-Type"))
 		return response(http.StatusOK, `{"id":"campus-rev","exists":false}`), nil
 	})}

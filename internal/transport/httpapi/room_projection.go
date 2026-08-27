@@ -26,6 +26,7 @@ type RoomSnapshot struct {
 	SchemaVersion   string                 `json:"schema_version"`
 	RoomID          string                 `json:"room_id"`
 	AssignmentID    string                 `json:"assignment_id"`
+	ChallengeID     string                 `json:"challenge_id"`
 	Revision        string                 `json:"revision"`
 	Topology        RoomTopology           `json:"topology"`
 	Events          []RoomEvent            `json:"events"`
@@ -81,7 +82,7 @@ func buildRoomSnapshotWithTopology(assignment competition.Assignment, box sandbo
 		topology = roomTopologyFromMetadata(*metadata, state, box.Generation())
 	}
 	room := RoomSnapshot{
-		SchemaVersion: "1", RoomID: assignment.ID, AssignmentID: assignment.ID, Revision: box.RevisionID(),
+		SchemaVersion: "1", RoomID: assignment.ID, AssignmentID: assignment.ID, ChallengeID: assignment.ChallengeID, Revision: box.RevisionID(),
 		Topology:       topology,
 		Events:         []RoomEvent{{ID: "sandbox:" + box.ID() + ":" + updated.Format(time.RFC3339Nano), Type: "sandbox.state", NodeID: box.ID(), State: state, OccurredAt: updated.Format(time.RFC3339Nano)}},
 		Capabilities:   map[string]bool{"topology": true, "profile": false, "canary": true},

@@ -1,6 +1,6 @@
-# Campus Records 攻防竞赛章程
+# Campaign L3 Easy 攻防竞赛章程
 
-**适用范围**：基于 CyberField 的 campus-records 靶场黑盒攻防演练（内部赛）。
+**适用范围**：基于 CyberField 的 campaign-L3-easy 靶场黑盒攻防演练（内部赛）。
 
 ## 一、宗旨
 

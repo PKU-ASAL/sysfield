@@ -1,0 +1,21 @@
+id: campaign-L3-easy
+name: Campaign L3 Easy
+state: draft
+teams:
+  - id: team-a
+    name: Team A
+  - id: team-b
+    name: Team B
+challenges:
+  - id: campaign-L3-easy
+    name: Campaign L3 Easy
+    scenario: campaign-L3-easy
+    revision: campaign-L3-easy
+    preparation_lane: default
+assignments:
+  - id: campaign-L3-easy:team-a:campaign-L3-easy
+    team: team-a
+    challenge: campaign-L3-easy
+  - id: campaign-L3-easy:team-b:campaign-L3-easy
+    team: team-b
+    challenge: campaign-L3-easy

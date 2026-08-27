@@ -23,8 +23,8 @@ func TestTrialScenarioBundles(t *testing.T) {
 		firewallTarget               string
 		serviceChecks, networkChecks int
 	}{
-		{"trial-small", 3, 3, 0, 0, "application", "database", 3, 3},
-		{"trial-mixed", 10, 6, 3, 1, "api", "api", 10, 5},
+		{"test-small", 3, 3, 0, 0, "application", "database", 3, 3},
+		{"test-mixed", 10, 6, 3, 1, "api", "api", 10, 5},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -60,7 +60,7 @@ func TestTrialScenarioBundles(t *testing.T) {
 			require.Contains(t, string(playbook), "test -x /usr/bin/curl", "runtime artifacts must provide the verifier binary")
 			require.NotContains(t, string(playbook), "apk add")
 			require.NotContains(t, string(playbook), "apt-get")
-			if tt.name == "trial-mixed" {
+			if tt.name == "test-mixed" {
 				require.NotContains(t, string(hcl), `env("SYSBOX_KERNEL")`)
 				require.NotContains(t, string(hcl), `env("SYSBOX_ROOTFS")`)
 				require.NotContains(t, string(hcl), `env("SYSBOX_QCOW2")`)
@@ -86,11 +86,11 @@ func TestTrialScenarioBundles(t *testing.T) {
 			require.NoError(t, initialization.BundleValidator{}.ValidateInitializationBundle(initRaw, playbook, nodes))
 			_, _, err = scenario.BuildBundle(root)
 			require.NoError(t, err)
-			if tt.name == "trial-small" {
+			if tt.name == "test-small" {
 				requireNetworkCheck(t, verification, "gateway-to-application", "gateway", "application", scenarioverify.ExpectationAllow)
 				requireNetworkCheck(t, verification, "gateway-to-database-denied", "gateway", "database", scenarioverify.ExpectationDeny)
 			}
-			if tt.name == "trial-mixed" {
+			if tt.name == "test-mixed" {
 				requireNetworkCheck(t, verification, "public-to-worker", "public", "worker", scenarioverify.ExpectationAllow)
 				requireNetworkCheck(t, verification, "api-to-legacy", "api", "legacy", scenarioverify.ExpectationAllow)
 				requireNetworkCheck(t, verification, "database-to-legacy", "database", "legacy", scenarioverify.ExpectationAllow)

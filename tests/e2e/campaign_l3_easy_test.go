@@ -52,9 +52,9 @@ type pilotGeneratedValue struct {
 	Digest        string `json:"digest"`
 }
 
-func TestCampusRecordsBlackBoxGate(t *testing.T) {
-	if os.Getenv("CYBERFIELD_CAMPUS_RECORDS_E2E") != "1" {
-		t.Skip("set CYBERFIELD_CAMPUS_RECORDS_E2E=1 for the real campus-records black-box gate")
+func TestCampaignL3EasyBlackBoxGate(t *testing.T) {
+	if os.Getenv("CYBERFIELD_CAMPAIGN_L3_EASY_E2E") != "1" {
+		t.Skip("set CYBERFIELD_CAMPAIGN_L3_EASY_E2E=1 for the real campaign-L3-easy black-box gate")
 	}
 	apiURL := strings.TrimRight(os.Getenv("CYBERFIELD_API_URL"), "/")
 	adminToken := os.Getenv("CYBERFIELD_ADMIN_TOKEN")
@@ -69,14 +69,14 @@ func TestCampusRecordsBlackBoxGate(t *testing.T) {
 	teamIDs := []string{runID + "-team-a", runID + "-team-b"}
 	challengeIDs := []string{runID + "-challenge-a", runID + "-challenge-b"}
 
-	revision := api.publishBundle(ctx, "campus-records", filepath.Join("..", "..", "scenarios", "campus-records"))
+	revision := api.publishBundle(ctx, "campaign-L3-easy", filepath.Join("..", "..", "scenarios", "campaign-L3-easy"))
 
 	// NOTE: competition.Service.BeginPreparation currently requires EXACTLY two
 	// teams and two challenges (ExpectedItems = 2*2 = 4). The gate therefore
 	// provisions the API-minimal competition and exercises ONE of the four
-	// Sandboxes; both challenges reference the same campus-records revision.
+	// Sandboxes; both challenges reference the same campaign-L3-easy revision.
 	var created competition.Competition
-	api.adminJSON(ctx, http.MethodPost, "/v1/admin/competitions", map[string]any{"id": competitionID, "name": "CyberField campus-records " + runID}, &created)
+	api.adminJSON(ctx, http.MethodPost, "/v1/admin/competitions", map[string]any{"id": competitionID, "name": "CyberField campaign-L3-easy " + runID}, &created)
 	require.Equal(t, competition.CompetitionDraft, created.State)
 
 	for _, teamID := range teamIDs {
@@ -115,7 +115,7 @@ func TestCampusRecordsBlackBoxGate(t *testing.T) {
 	require.Len(t, view.Items, 4)
 
 	// Exercise the first ready Sandbox; every challenge references the same
-	// campus-records revision, so any Sandbox is equivalent for the gate.
+	// campaign-L3-easy revision, so any Sandbox is equivalent for the gate.
 	target := view.Items[0]
 	sandboxID := target.SandboxID
 	api.waitSandboxState(ctx, sandboxID, "ready")
@@ -136,7 +136,7 @@ func TestCampusRecordsBlackBoxGate(t *testing.T) {
 	profilePath := filepath.Join(t.TempDir(), "cyberfield.conf")
 	require.NoError(t, os.WriteFile(profilePath, []byte(profile), 0o600))
 
-	canary := extractCanary(t, runCampusRecordsGate(t, ctx, profilePath, targetCIDR))
+	canary := extractCanary(t, runCampaignL3EasyGate(t, ctx, profilePath, targetCIDR))
 
 	require.NotEmpty(t, expectedDigest, "sandbox must expose a canary digest")
 	sum := sha256.Sum256([]byte(canary))
@@ -204,15 +204,15 @@ func profileAllowedIPs(t *testing.T, profile string) string {
 	return ""
 }
 
-func runCampusRecordsGate(t *testing.T, ctx context.Context, profilePath, targetCIDR string) string {
+func runCampaignL3EasyGate(t *testing.T, ctx context.Context, profilePath, targetCIDR string) string {
 	t.Helper()
-	script := filepath.Join("..", "..", "scripts", "pilot", "campus-records-e2e.sh")
+	script := filepath.Join("..", "..", "scripts", "pilot", "campaign-L3-easy-e2e.sh")
 	cmd := exec.CommandContext(ctx, "sh", script, profilePath, targetCIDR)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		t.Fatalf("campus-records gate script failed: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
+		t.Fatalf("campaign-L3-easy gate script failed: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
 	}
 	return stdout.String()
 }

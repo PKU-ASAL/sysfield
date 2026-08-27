@@ -328,7 +328,7 @@ func oldHashCollision() (string, string) {
 
 func TestRevisionRoundTrip(t *testing.T) {
 	store := testStore(t)
-	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("test-small", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 
@@ -555,7 +555,7 @@ func TestInitializationIntegrityMigrationBackfillsBundleDigestBeforeNotNull(t *t
 
 func TestCreateSandboxesIsAtomicAndListsByID(t *testing.T) {
 	store := testStore(t)
-	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("test-small", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	a, err := sandbox.NewSandbox("box-b", revision.ID, "sysbox")
@@ -577,7 +577,7 @@ func TestCreateSandboxesIsAtomicAndListsByID(t *testing.T) {
 
 func TestUpdateSandboxUsesOptimisticVersion(t *testing.T) {
 	store := testStore(t)
-	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("test-small", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-a", revision.ID, "sysbox")
@@ -591,7 +591,7 @@ func TestUpdateSandboxUsesOptimisticVersion(t *testing.T) {
 
 func TestUpdateSandboxRejectsNonSequentialVersion(t *testing.T) {
 	store := testStore(t)
-	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("test-small", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-a", revision.ID, "sysbox")
@@ -602,7 +602,7 @@ func TestUpdateSandboxRejectsNonSequentialVersion(t *testing.T) {
 
 func TestSandboxRoundTripPreservesOpaqueProviderJSONDefensively(t *testing.T) {
 	store := testStore(t)
-	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("test-small", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	box, err := sandbox.NewSandbox("box-a", revision.ID, "sysbox")
@@ -625,7 +625,7 @@ func TestSandboxRoundTripPreservesOpaqueProviderJSONDefensively(t *testing.T) {
 
 func TestProviderInstanceKeyIsUniqueWithinProvider(t *testing.T) {
 	store := testStore(t)
-	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("test-small", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 
@@ -634,7 +634,7 @@ func TestProviderInstanceKeyIsUniqueWithinProvider(t *testing.T) {
 	require.NoError(t, store.CreateSandboxes(context.Background(), []sandbox.Sandbox{first}))
 	require.ErrorIs(t, store.CreateSandboxes(context.Background(), []sandbox.Sandbox{duplicate}), sandbox.ErrAlreadyExists)
 
-	otherProviderRevision, err := scenario.NewScenarioRevision("campus-easy-k8s", "kubernetes", "manifests.yaml", []byte("k8s topology"))
+	otherProviderRevision, err := scenario.NewScenarioRevision("test-small-k8s", "kubernetes", "manifests.yaml", []byte("k8s topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), otherProviderRevision))
 	otherProvider := sandboxWithInstanceKey(t, "box-c", otherProviderRevision.ID, "kubernetes", "workspace-1")
@@ -647,7 +647,7 @@ func TestProviderInstanceKeyIsUniqueWithinProvider(t *testing.T) {
 
 func TestProviderInstanceKeyConstraintAppliesOnUpdateAndAllowsNulls(t *testing.T) {
 	store := testStore(t)
-	revision, err := scenario.NewScenarioRevision("campus-easy", "sysbox", "topology.hcl", []byte("network topology"))
+	revision, err := scenario.NewScenarioRevision("test-small", "sysbox", "topology.hcl", []byte("network topology"))
 	require.NoError(t, err)
 	require.NoError(t, store.SaveRevision(context.Background(), revision))
 	first, err := sandbox.NewSandbox("box-a", revision.ID, "sysbox")

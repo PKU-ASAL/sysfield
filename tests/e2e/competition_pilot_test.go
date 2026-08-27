@@ -81,8 +81,8 @@ func TestCompetitionPilotPublicAPILifecycle(t *testing.T) {
 	teamIDs := []string{runID + "-team-a", runID + "-team-b"}
 	challengeIDs := []string{runID + "-small", runID + "-mixed"}
 
-	smallRevision := api.publishBundle(ctx, "trial-small", filepath.Join("..", "..", "scenarios", "trial-small"))
-	mixedRevision := api.publishBundle(ctx, "trial-mixed", filepath.Join("..", "..", "scenarios", "trial-mixed"))
+	smallRevision := api.publishBundle(ctx, "test-small", filepath.Join("..", "..", "scenarios", "test-small"))
+	mixedRevision := api.publishBundle(ctx, "test-mixed", filepath.Join("..", "..", "scenarios", "test-mixed"))
 
 	var created competition.Competition
 	api.adminJSON(ctx, http.MethodPost, "/v1/admin/competitions", map[string]any{"id": competitionID, "name": "CyberField pilot " + runID}, &created)
@@ -286,7 +286,7 @@ func TestCompetitionPilotInfrastructureEvaluation(t *testing.T) {
 	agentID := os.Getenv("CYBERFIELD_SYSBOX_AGENT_ID")
 	client, err := sysboxadapter.NewEvaluationClient(baseURL, &http.Client{Timeout: 45 * time.Second}, token, agentID)
 	require.NoError(t, err)
-	for _, scenarioName := range []string{"trial-small", "trial-mixed"} {
+	for _, scenarioName := range []string{"test-small", "test-mixed"} {
 		t.Run(scenarioName, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join("..", "..", "scenarios", scenarioName, "topology.hcl"))
 			require.NoError(t, err)

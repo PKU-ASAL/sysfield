@@ -1,4 +1,4 @@
-name: campus-records
+name: campaign-L3-easy
 provider: sysbox
 source: topology.hcl
 metadata: metadata/topology.yaml
