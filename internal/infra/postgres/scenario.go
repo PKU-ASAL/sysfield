@@ -42,6 +42,39 @@ func (s *Store) FindRevisionByDigest(ctx context.Context, scenarioID, digest str
 		FROM scenario_revisions WHERE scenario_id = $1 AND digest = $2`, scenarioID, digest))
 }
 
+// ListScenarios returns the latest revision for every published scenario,
+// ordered by scenario id.
+func (s *Store) ListScenarios(ctx context.Context) ([]scenario.ScenarioRevision, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT ON (scenario_id) id, scenario_id, provider, source, digest, content, created_at, bundle_digest, bundle_ref, bundle_size, manifest_version
+		FROM scenario_revisions
+		ORDER BY scenario_id, created_at DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("list scenarios: %w", err)
+	}
+	defer rows.Close()
+	out := make([]scenario.ScenarioRevision, 0)
+	for rows.Next() {
+		var snapshot scenario.ScenarioRevisionSnapshot
+		var bundleDigest, bundleRef sql.NullString
+		var bundleSize sql.NullInt64
+		var manifestVersion sql.NullInt32
+		if err := rows.Scan(&snapshot.ID, &snapshot.ScenarioID, &snapshot.Provider, &snapshot.Source, &snapshot.Digest, &snapshot.Content, &snapshot.CreatedAt, &bundleDigest, &bundleRef, &bundleSize, &manifestVersion); err != nil {
+			return nil, fmt.Errorf("scan scenario: %w", err)
+		}
+		if bundleDigest.Valid {
+			snapshot.Bundle = &scenario.BundleDescriptor{Digest: bundleDigest.String, Ref: bundleRef.String, Size: bundleSize.Int64, ManifestVersion: int(manifestVersion.Int32)}
+		}
+		snapshot.CreatedAt = snapshot.CreatedAt.UTC()
+		revision, err := scenario.RehydrateScenarioRevision(snapshot)
+		if err != nil {
+			return nil, fmt.Errorf("rehydrate scenario: %w", err)
+		}
+		out = append(out, revision)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListInfrastructureEvidenceCandidates(ctx context.Context) ([]scenario.ScenarioRevision, error) {
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT r.id,r.scenario_id,r.provider,r.source,r.digest,r.content,r.created_at,r.bundle_digest,r.bundle_ref,r.bundle_size,r.manifest_version
 		FROM scenario_revisions r

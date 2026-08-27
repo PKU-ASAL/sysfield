@@ -31,6 +31,25 @@ func (s *Store) GetCompetition(ctx context.Context, id string) (competition.Comp
 	return c, mapError(err)
 }
 
+func (s *Store) ListCompetitions(ctx context.Context) ([]competition.Competition, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id,name,state,version,created_at,updated_at,frozen_at,opened_at,ended_at,retain_until FROM competitions ORDER BY updated_at DESC`)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	defer rows.Close()
+	out := make([]competition.Competition, 0)
+	for rows.Next() {
+		var c competition.Competition
+		var frozen, opened, ended, retain *time.Time
+		if err := rows.Scan(&c.ID, &c.Name, &c.State, &c.Version, &c.CreatedAt, &c.UpdatedAt, &frozen, &opened, &ended, &retain); err != nil {
+			return nil, mapError(err)
+		}
+		c.FrozenAt, c.OpenedAt, c.EndedAt, c.RetainUntil = frozen, opened, ended, retain
+		out = append(out, c)
+	}
+	return out, mapError(rows.Err())
+}
+
 func (s *Store) GetCompetitionCommand(ctx context.Context, subjectType, subjectID, key string) (json.RawMessage, bool, error) {
 	var result []byte
 	err := s.pool.QueryRow(ctx, `SELECT result FROM competition_commands WHERE subject_type=$1 AND subject_id=$2 AND idempotency_key=$3`, subjectType, subjectID, key).Scan(&result)

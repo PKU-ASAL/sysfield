@@ -23,6 +23,9 @@ type lifecycleStub struct {
 func (s *lifecycleStub) Get(context.Context, string) (competition.Competition, error) {
 	return s.created, nil
 }
+func (s *lifecycleStub) List(context.Context) ([]competition.Competition, error) {
+	return []competition.Competition{s.created}, nil
+}
 func (*lifecycleStub) GetPreparationView(context.Context, string, string) (competition.PreparationView, error) {
 	return competition.PreparationView{}, nil
 }

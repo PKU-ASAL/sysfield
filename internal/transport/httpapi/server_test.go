@@ -98,6 +98,10 @@ func (s applicationStub) PrepareScenario(ctx context.Context, revisionID string,
 	return s.prepare(ctx, revisionID, count)
 }
 
+func (s applicationStub) ListScenarios(context.Context) ([]scenario.ScenarioRevision, error) {
+	return nil, nil
+}
+
 type queryStub struct {
 	get  func(context.Context, string) (sandbox.Sandbox, error)
 	list func(context.Context) ([]sandbox.Sandbox, error)

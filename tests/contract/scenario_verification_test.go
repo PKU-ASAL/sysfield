@@ -23,6 +23,10 @@ func (verificationRevisionRepository) FindRevisionByDigest(context.Context, stri
 	return scenario.ScenarioRevision{}, scenario.ErrNotFound
 }
 
+func (verificationRevisionRepository) ListScenarios(context.Context) ([]scenario.ScenarioRevision, error) {
+	return nil, nil
+}
+
 func TestCatalogUsesStrictScenarioVerificationContract(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "verification"), 0o755))

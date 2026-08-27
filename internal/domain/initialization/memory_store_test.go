@@ -35,6 +35,9 @@ func (m *memoryStore) FindRevisionByDigest(context.Context, string, string) (sce
 	return scenario.ScenarioRevision{}, scenario.ErrNotFound
 }
 
+func (m *memoryStore) ListScenarios(context.Context) ([]scenario.ScenarioRevision, error) { return nil, nil }
+
+
 func (m *memoryStore) CreateSandboxes(_ context.Context, boxes []sandbox.Sandbox) error {
 	if m.sandboxes == nil {
 		m.sandboxes = make(map[string]sandbox.Sandbox)

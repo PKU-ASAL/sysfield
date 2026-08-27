@@ -37,6 +37,7 @@ type CompetitionLifecycleStore interface {
 	CompetitionRepository
 	CreateCompetition(context.Context, Competition) error
 	GetCompetition(context.Context, string) (Competition, error)
+	ListCompetitions(context.Context) ([]Competition, error)
 	UpdateCompetition(context.Context, Competition, int64) error
 	AddTeamToCompetition(context.Context, string, string) error
 	AddChallengeToCompetition(context.Context, string, string) error

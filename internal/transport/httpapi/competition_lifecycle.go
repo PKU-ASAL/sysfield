@@ -140,6 +140,18 @@ func (s *server) getCompetition(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, c)
 }
 
+func (s *server) listCompetitions(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	list, err := s.competitionLifecycle.List(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"competitions": list})
+}
+
 func (s *server) getCompetitionPreparation(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAdmin(w, r) {
 		return

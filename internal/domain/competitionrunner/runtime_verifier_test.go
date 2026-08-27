@@ -30,6 +30,9 @@ func (s runtimeRevisionStore) FindRevisionByDigest(context.Context, string, stri
 	return scenario.ScenarioRevision{}, scenario.ErrNotFound
 }
 
+func (s runtimeRevisionStore) ListScenarios(context.Context) ([]scenario.ScenarioRevision, error) { return nil, nil }
+
+
 type runtimeBundleStore struct {
 	raw []byte
 	err error

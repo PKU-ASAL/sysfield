@@ -57,6 +57,9 @@ func (r *fixtureScenarioRepository) FindRevisionByDigest(_ context.Context, scen
 	return scenario.ScenarioRevision{}, scenario.ErrNotFound
 }
 
+func (r *fixtureScenarioRepository) ListScenarios(context.Context) ([]scenario.ScenarioRevision, error) { return nil, nil }
+
+
 type fixtureBundleStore struct {
 	raw []byte
 }
