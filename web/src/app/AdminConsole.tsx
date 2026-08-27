@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Button, SegmentedControl, TextField } from "@radix-ui/themes";
-import { SignOut, UploadSimple, ArrowClockwise } from "@phosphor-icons/react";
+import { ArrowClockwise, SignOut, UploadSimple } from "@phosphor-icons/react";
 import type { ConsoleSession } from "../api/types";
 import {
   addChallengeToCompetition, addTeamToCompetition, archiveCompetition, beginPreparation,
@@ -11,6 +11,7 @@ import {
 
 export function AdminConsole({ session, onExit }: { session: ConsoleSession; onExit: () => void }) {
   const [view, setView] = useState<"scenarios" | "competitions">("scenarios");
+  const [revisionID, setRevisionID] = useState("");
   return <main className="console-shell">
     <header className="topbar">
       <div className="brand"><span>CF</span> CyberField 管理台</div>
@@ -23,11 +24,13 @@ export function AdminConsole({ session, onExit }: { session: ConsoleSession; onE
         <SegmentedControl.Item value="competitions">比赛管理</SegmentedControl.Item>
       </SegmentedControl.Root>
     </div>
-    {view === "scenarios" ? <ScenariosTab session={session} /> : <CompetitionsTab session={session} />}
+    {view === "scenarios"
+      ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} />
+      : <CompetitionsTab session={session} revisionID={revisionID} />}
   </main>;
 }
 
-function ScenariosTab({ session }: { session: ConsoleSession }) {
+function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSession; revisionID: string; onPublished: (id: string) => void }) {
   const [scenarioID, setScenarioID] = useState("");
   const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
@@ -39,7 +42,8 @@ function ScenariosTab({ session }: { session: ConsoleSession }) {
     setBusy(true); setResult(undefined); setError(undefined);
     try {
       const revision = await publishBundle(session, scenarioID.trim(), file);
-      setResult(`已发布 revision ${revision.id}`);
+      onPublished(revision.id);
+      setResult(`已发布 revision ${revision.id}（已填入比赛管理）`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "发布失败");
     } finally { setBusy(false); }
@@ -55,12 +59,12 @@ function ScenariosTab({ session }: { session: ConsoleSession }) {
     <Button onClick={publish} disabled={busy || !scenarioID.trim() || !file}><UploadSimple /> 发布</Button>
     {result && <p className="action-message">{result}</p>}
     {error && <p className="action-message error">{error}</p>}
+    {revisionID && <p className="action-message">当前 revision：<code>{revisionID}</code></p>}
   </section>;
 }
 
-function CompetitionsTab({ session }: { session: ConsoleSession }) {
+function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; revisionID: string }) {
   const [competitionID, setCompetitionID] = useState("");
-  const [revisionID, setRevisionID] = useState("");
   const [competition, setCompetition] = useState<Competition>();
   const [preparation, setPreparation] = useState<PreparationView>();
   const [busy, setBusy] = useState(false);
@@ -78,9 +82,9 @@ function CompetitionsTab({ session }: { session: ConsoleSession }) {
     if (!competitionID.trim()) return;
     const c = await getCompetition(session, competitionID.trim());
     setCompetition(c);
+    return c;
   };
 
-  // One-shot init: create 2 teams + 2 challenges (same revision), attach, freeze, preflight, prepare.
   const initialize = () => run(async () => {
     const id = competitionID.trim();
     await createCompetition(session, id, id);
@@ -101,55 +105,58 @@ function CompetitionsTab({ session }: { session: ConsoleSession }) {
     }
     const prep = await beginPreparation(session, id, c.version, report.id);
     setPreparation(await getPreparation(session, id, prep.id));
-    await refresh();
+    setCompetition(await getCompetition(session, id));
   }, "已初始化并开始准备");
-
-  const refreshPreparation = async () => {
-    if (!competition || !preparation) return;
-    setPreparation(await getPreparation(session, competition.id, preparation.preparation.id));
-  };
 
   const drive = (action: (c: Competition) => Promise<unknown>, ok: string) => run(async () => {
     if (!competition) return;
     await action(competition);
-    await refresh();
+    setCompetition(await getCompetition(session, competition.id));
   }, ok);
 
   const state = competition?.state;
-  const readyItems = preparation?.items.filter((item) => item.stage === "ready").length ?? 0;
-  const totalItems = preparation?.items.length ?? 0;
+  const items = preparation?.items ?? [];
+  const readyItems = items.filter((item) => item.stage === "ready").length;
+  const failedItems = items.filter((item) => item.stage === "failed").length;
+  const allReady = items.length > 0 && readyItems === items.length;
+
+  // Auto-poll the preparation while it is converging; stop once everything is ready.
+  useEffect(() => {
+    if (!competition || competition.state !== "preparing" || !preparation || allReady) return;
+    const timer = setInterval(() => {
+      getPreparation(session, competition.id, preparation.preparation.id)
+        .then(setPreparation).catch(() => {});
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [competition?.state, preparation?.preparation.id, allReady, session]);
 
   return <section className="admin-panel">
     <h2>比赛管理</h2>
     <div className="admin-row">
-      <TextField.Root value={competitionID} onChange={(event) => setCompetitionID(event.target.value)} placeholder="比赛 ID" />
-      <TextField.Root value={revisionID} onChange={(event) => setRevisionID(event.target.value)} placeholder="场景 revision ID" />
+      <TextField.Root value={competitionID} onChange={(event) => setCompetitionID(event.target.value)} placeholder="比赛 ID（例如 pilot-xxx）" />
+      <TextField.Root value={revisionID} readOnly placeholder="场景 revision ID（从「场景发布」填入）" />
     </div>
     <div className="admin-row">
-      <Button onClick={initialize} disabled={busy || !competitionID.trim() || !revisionID.trim()}>初始化（2队2题+freeze+prepare）</Button>
-      <Button variant="soft" onClick={refresh} disabled={!competitionID.trim()}><ArrowClockwise /> 刷新状态</Button>
+      <Button onClick={initialize} disabled={busy || !competitionID.trim() || !revisionID.trim()}>初始化（2队2题 + freeze + prepare）</Button>
+      <Button variant="soft" onClick={() => run(refresh, "已刷新")} disabled={!competitionID.trim()}><ArrowClockwise /> 刷新状态</Button>
     </div>
 
     {competition && <div className="admin-state">
       <Badge color={state === "archived" ? "gray" : state === "running" ? "green" : "amber"}>{state}</Badge>
       <span>version {competition.version}</span>
-      {totalItems > 0 && <span>准备 {readyItems}/{totalItems} 就绪</span>}
+      {items.length > 0 && <span>准备 {readyItems}/{items.length} 就绪{allReady ? " ✓" : ""}{failedItems > 0 ? `，${failedItems} 失败` : ""}</span>}
     </div>}
 
     {competition && <div className="admin-row">
-      {state === "frozen" && <Button onClick={() => drive((c) => readyCompetition(session, c.id, c.version, ""), "已标记 ready")} disabled={busy}>ready</Button>}
-      {state === "preparing" && preparation && <>
-        <Button variant="soft" onClick={refreshPreparation} disabled={busy}><ArrowClockwise /> 刷新进度</Button>
-        {readyItems === totalItems && totalItems > 0 && <Button onClick={() => drive((c) => readyCompetition(session, c.id, c.version, preparation.preparation.id), "已 ready")} disabled={busy}>ready</Button>}
-      </>}
+      {state === "preparing" && allReady && <Button onClick={() => drive((c) => readyCompetition(session, c.id, c.version, preparation!.preparation.id), "已 ready")} disabled={busy}>ready</Button>}
       {state === "ready" && <Button onClick={() => drive((c) => openCompetition(session, c.id, c.version), "已 open")} disabled={busy}>open</Button>}
       {state === "running" && <Button onClick={() => drive((c) => endCompetition(session, c.id, c.version), "已 end")} disabled={busy}>end</Button>}
       {state === "ended" && <Button onClick={() => drive((c) => destroyCompetition(session, c.id, c.version), "已 destroy")} disabled={busy}>destroy</Button>}
       {(state === "ended" || state === "aborted") && <Button onClick={() => drive((c) => archiveCompetition(session, c.id, c.version), "已 archive")} disabled={busy}>archive</Button>}
     </div>}
 
-    {preparation && <ul className="prep-list">
-      {preparation.items.map((item) => <li key={item.id}>{item.team_id} / {item.challenge_id}: <Badge color={item.stage === "ready" ? "green" : item.stage === "failed" ? "red" : "amber"}>{item.stage}</Badge>{item.failure_message && <span className="error">{item.failure_message}</span>}</li>)}
+    {items.length > 0 && <ul className="prep-list">
+      {items.map((item) => <li key={item.id}>{item.team_id} / {item.challenge_id}: <Badge color={item.stage === "ready" ? "green" : item.stage === "failed" ? "red" : "amber"}>{item.stage}</Badge>{item.failure_message && <span className="error">{item.failure_message}</span>}</li>)}
     </ul>}
 
     {message && <p className="action-message">{message}</p>}
