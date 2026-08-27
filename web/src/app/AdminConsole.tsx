@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
-import { Badge, Button, Card, SegmentedControl, Table, TextField } from "@radix-ui/themes";
-import { ArrowClockwise, SignOut, UploadSimple } from "@phosphor-icons/react";
+import { LogOut, RefreshCw, Upload } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ConsoleSession } from "../api/types";
 import {
   addChallengeToCompetition, addTeamToCompetition, archiveCompetition, beginPreparation,
@@ -13,31 +19,42 @@ import {
 export function AdminConsole({ session, onExit }: { session: ConsoleSession; onExit: () => void }) {
   const [view, setView] = useState<"scenarios" | "competitions">("scenarios");
   const [revisionID, setRevisionID] = useState("");
-  return <main className="admin-shell">
-    <header className="topbar">
-      <div className="brand"><span>CF</span> CyberField 管理台</div>
-      <div className="room-identity"><strong>管理员</strong><small>控制平面</small></div>
-      <div className="top-actions"><Button variant="ghost" onClick={onExit} title="退出"><SignOut /></Button></div>
-    </header>
-    <div className="admin-nav">
-      <SegmentedControl.Root value={view} onValueChange={(value) => setView(value as typeof view)}>
-        <SegmentedControl.Item value="scenarios">场景</SegmentedControl.Item>
-        <SegmentedControl.Item value="competitions">比赛</SegmentedControl.Item>
-      </SegmentedControl.Root>
-    </div>
-    <div className="admin-content">
-      {view === "scenarios"
-        ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} />
-        : <CompetitionsTab session={session} revisionID={revisionID} />}
-    </div>
-  </main>;
+  return (
+    <main className="min-h-dvh flex flex-col">
+      <header className="flex items-center justify-between px-6 h-16 border-b shrink-0">
+        <div className="flex items-center gap-2.5 font-bold">
+          <span className="grid place-items-center size-7 border border-primary text-primary rounded-md text-[11px] font-mono">CF</span>
+          CyberField 管理台
+        </div>
+        <div className="flex items-baseline gap-3 text-sm text-muted-foreground">
+          <strong className="text-foreground">管理员</strong><small>控制平面</small>
+        </div>
+        <Button variant="ghost" size="icon" onClick={onExit} title="退出"><LogOut /></Button>
+      </header>
+
+      <div className="px-6 py-3 border-b shrink-0">
+        <Tabs value={view} onValueChange={(value) => setView(value as typeof view)}>
+          <TabsList>
+            <TabsTrigger value="scenarios">场景</TabsTrigger>
+            <TabsTrigger value="competitions">比赛</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-6">
+        {view === "scenarios"
+          ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} />
+          : <CompetitionsTab session={session} revisionID={revisionID} />}
+      </div>
+    </main>
+  );
 }
 
-function stateColor(state: string) {
-  if (state === "running") return "green" as const;
-  if (state === "archived" || state === "aborted") return "gray" as const;
-  if (state === "failed") return "red" as const;
-  return "amber" as const;
+function stateVariant(state: string): "default" | "secondary" | "destructive" | "outline" {
+  if (state === "running") return "default";
+  if (state === "failed") return "destructive";
+  if (state === "archived" || state === "aborted") return "secondary";
+  return "outline";
 }
 
 function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSession; revisionID: string; onPublished: (id: string) => void }) {
@@ -68,40 +85,57 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
     } finally { setBusy(false); }
   };
 
-  return <div className="admin-stack">
-    <Card>
-      <div className="card-head"><h3>已发布场景</h3><Button variant="ghost" onClick={load}><ArrowClockwise /></Button></div>
-      {scenarios.length === 0
-        ? <p className="muted">还没有场景，先在下方发布一个 bundle。</p>
-        : <Table.Root size="1">
-          <Table.Header><Table.Row>
-            <Table.ColumnHeaderCell>场景 ID</Table.ColumnHeaderCell>
-            <Table.ColumnHeaderCell>最新 revision</Table.ColumnHeaderCell>
-            <Table.ColumnHeaderCell>provider</Table.ColumnHeaderCell>
-          </Table.Row></Table.Header>
-          <Table.Body>
-            {scenarios.map((s) => <Table.Row key={s.id} onClick={() => onPublished(s.id)} style={{ cursor: "pointer", background: s.id === revisionID ? "var(--panel-2)" : undefined }}>
-              <Table.Cell><strong>{s.scenario_id}</strong>{s.id === revisionID && " ✓"}</Table.Cell>
-              <Table.Cell><code>{s.id}</code></Table.Cell>
-              <Table.Cell>{s.provider}</Table.Cell>
-            </Table.Row>)}
-          </Table.Body>
-        </Table.Root>}
-    </Card>
+  return (
+    <div className="grid gap-4 max-w-3xl">
+      <Card>
+        <CardHeader className="flex-row items-center gap-3 space-y-0">
+          <CardTitle className="text-base flex-1">已发布场景</CardTitle>
+          <Button variant="ghost" size="icon" onClick={load}><RefreshCw /></Button>
+        </CardHeader>
+        <CardContent>
+          {scenarios.length === 0
+            ? <p className="text-muted-foreground text-sm">还没有场景，先在下方发布一个 bundle。</p>
+            : <Table>
+              <TableHeader><TableRow>
+                <TableHead>场景 ID</TableHead>
+                <TableHead>最新 revision</TableHead>
+                <TableHead>provider</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {scenarios.map((s) => (
+                  <TableRow key={s.id} onClick={() => onPublished(s.id)} className={`cursor-pointer ${s.id === revisionID ? "bg-muted/60" : ""}`}>
+                    <TableCell className="font-medium">{s.scenario_id}{s.id === revisionID && " ✓"}</TableCell>
+                    <TableCell className="font-mono text-xs">{s.id}</TableCell>
+                    <TableCell>{s.provider}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>}
+        </CardContent>
+      </Card>
 
-    <Card>
-      <div className="card-head"><h3>发布新场景</h3></div>
-      <p className="muted">上传预构建的场景 bundle（.tar.gz）。bundle 内必须含 scenario.yaml，且 name 与场景 ID 一致。</p>
-      <div className="form-grid">
-        <label>场景 ID<TextField.Root value={scenarioID} onChange={(e) => setScenarioID(e.target.value)} placeholder="campaign-L3-easy" /></label>
-        <label>Bundle 文件<input type="file" accept=".tar.gz,.tgz,application/gzip" onChange={(e) => setFile(e.target.files?.[0])} /></label>
-      </div>
-      <Button onClick={publish} disabled={busy || !scenarioID.trim() || !file}><UploadSimple /> 发布</Button>
-      {revisionID && <p className="muted">当前 revision：<code>{revisionID}</code></p>}
-      {message && <p className="action-message">{message}</p>}
-      {error && <p className="action-message error">{error}</p>}
-    </Card>
-  </div>;
+      <Card>
+        <CardHeader><CardTitle className="text-base">发布新场景</CardTitle></CardHeader>
+        <CardContent>
+          <p className="text-muted-foreground text-sm mb-4">上传预构建的场景 bundle（.tar.gz）。bundle 内必须含 scenario.yaml，且 name 与场景 ID 一致。</p>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>场景 ID</Label>
+              <Input value={scenarioID} onChange={(e) => setScenarioID(e.target.value)} placeholder="campaign-L3-easy" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Bundle 文件</Label>
+              <Input type="file" accept=".tar.gz,.tgz,application/gzip" onChange={(e) => setFile(e.target.files?.[0])} />
+            </div>
+          </div>
+          <Button className="mt-4" onClick={publish} disabled={busy || !scenarioID.trim() || !file}><Upload /> 发布</Button>
+          {revisionID && <p className="text-muted-foreground text-sm mt-3">当前 revision：<code className="font-mono text-xs">{revisionID}</code></p>}
+          {message && <p className="text-sm mt-3">{message}</p>}
+          {error && <p className="text-sm mt-3 text-destructive">{error}</p>}
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
 
 function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; revisionID: string }) {
@@ -185,66 +219,102 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
 
   const state = competition?.state;
 
-  return <div className="admin-stack">
-    <Card>
-      <div className="card-head"><h3>比赛</h3><Button variant="ghost" onClick={load}><ArrowClockwise /></Button></div>
-      {competitions.length === 0
-        ? <p className="muted">还没有比赛。先在「场景」发布一个场景，再在下方初始化比赛。</p>
-        : <Table.Root size="1">
-          <Table.Header><Table.Row>
-            <Table.ColumnHeaderCell>ID</Table.ColumnHeaderCell>
-            <Table.ColumnHeaderCell>状态</Table.ColumnHeaderCell>
-            <Table.ColumnHeaderCell>version</Table.ColumnHeaderCell>
-          </Table.Row></Table.Header>
-          <Table.Body>
-            {competitions.map((c) => <Table.Row key={c.id} onClick={() => select(c.id)} style={{ cursor: "pointer", background: c.id === selectedID ? "var(--panel-2)" : undefined }}>
-              <Table.Cell><strong>{c.id}</strong></Table.Cell>
-              <Table.Cell><Badge color={stateColor(c.state)}>{c.state}</Badge></Table.Cell>
-              <Table.Cell>{c.version}</Table.Cell>
-            </Table.Row>)}
-          </Table.Body>
-        </Table.Root>}
-    </Card>
+  return (
+    <div className="grid gap-4 max-w-3xl">
+      <Card>
+        <CardHeader className="flex-row items-center gap-3 space-y-0">
+          <CardTitle className="text-base flex-1">比赛</CardTitle>
+          <Button variant="ghost" size="icon" onClick={load}><RefreshCw /></Button>
+        </CardHeader>
+        <CardContent>
+          {competitions.length === 0
+            ? <p className="text-muted-foreground text-sm">还没有比赛。先在「场景」发布一个场景，再在下方初始化比赛。</p>
+            : <Table>
+              <TableHeader><TableRow>
+                <TableHead>ID</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>version</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {competitions.map((c) => (
+                  <TableRow key={c.id} onClick={() => select(c.id)} className={`cursor-pointer ${c.id === selectedID ? "bg-muted/60" : ""}`}>
+                    <TableCell className="font-medium">{c.id}</TableCell>
+                    <TableCell><Badge variant={stateVariant(c.state)}>{c.state}</Badge></TableCell>
+                    <TableCell>{c.version}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>}
+        </CardContent>
+      </Card>
 
-    <Card>
-      <div className="card-head"><h3>初始化比赛</h3></div>
-      <p className="muted">输入比赛 ID，自动建 2 队 2 题并 freeze + prepare。</p>
-      <div className="form-grid">
-        <label>场景 revision<TextField.Root value={revisionID} readOnly placeholder="先在「场景」点选一条记录" /></label>
-        <label>比赛 ID<TextField.Root value={newID} onChange={(e) => setNewID(e.target.value)} placeholder="pilot-xxx" /></label>
-      </div>
-      <Button onClick={initialize} disabled={busy || !newID.trim() || !revisionID}>初始化</Button>
-    </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">初始化比赛</CardTitle></CardHeader>
+        <CardContent>
+          <p className="text-muted-foreground text-sm mb-4">输入比赛 ID，自动建 2 队 2 题并 freeze + prepare。</p>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>场景 revision</Label>
+              <Input value={revisionID} readOnly placeholder="先在「场景」点选一条记录" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>比赛 ID</Label>
+              <Input value={newID} onChange={(e) => setNewID(e.target.value)} placeholder="pilot-xxx" />
+            </div>
+          </div>
+          <Button className="mt-4" onClick={initialize} disabled={busy || !newID.trim() || !revisionID}>初始化</Button>
+        </CardContent>
+      </Card>
 
-    {competition && <Card>
-      <div className="card-head"><h3>比赛详情</h3><Badge color={stateColor(state ?? "")}>{state}</Badge><span className="muted">version {competition.version}</span></div>
-      {items.length > 0 && <p className="muted">准备 {readyItems}/{items.length} 就绪{allReady ? " ✓" : ""}{failedItems > 0 ? `，${failedItems} 失败` : ""}</p>}
-      <div className="action-row">
-        {state === "preparing" && allReady && <Button onClick={() => drive((c) => readyCompetition(session, c.id, c.version, preparation!.preparation.id), "已 ready")} disabled={busy}>ready</Button>}
-        {state === "ready" && <Button onClick={() => drive((c) => openCompetition(session, c.id, c.version), "已 open")} disabled={busy}>open</Button>}
-        {state === "running" && <Button onClick={() => drive((c) => endCompetition(session, c.id, c.version), "已 end")} disabled={busy}>end</Button>}
-        {state === "ended" && <Button onClick={() => drive((c) => destroyCompetition(session, c.id, c.version), "已 destroy")} disabled={busy}>destroy</Button>}
-        {(state === "ended" || state === "aborted") && <Button onClick={() => drive((c) => archiveCompetition(session, c.id, c.version), "已 archive")} disabled={busy}>archive</Button>}
-      </div>
-      {items.length > 0 && <Table.Root size="1">
-        <Table.Header><Table.Row>
-          <Table.ColumnHeaderCell>队伍</Table.ColumnHeaderCell>
-          <Table.ColumnHeaderCell>题目</Table.ColumnHeaderCell>
-          <Table.ColumnHeaderCell>阶段</Table.ColumnHeaderCell>
-          <Table.ColumnHeaderCell>attempt</Table.ColumnHeaderCell>
-        </Table.Row></Table.Header>
-        <Table.Body>
-          {items.map((item) => <Table.Row key={item.id}>
-            <Table.Cell>{item.team_id}</Table.Cell>
-            <Table.Cell>{item.challenge_id}</Table.Cell>
-            <Table.Cell><Badge color={item.stage === "ready" ? "green" : item.stage === "failed" ? "red" : "amber"}>{item.stage}</Badge>{item.failure_message && <span className="error"> {item.failure_message}</span>}</Table.Cell>
-            <Table.Cell>{item.attempt}</Table.Cell>
-          </Table.Row>)}
-        </Table.Body>
-      </Table.Root>}
-    </Card>}
+      {competition && (
+        <Card>
+          <CardHeader className="flex-row items-center gap-3 space-y-0">
+            <CardTitle className="text-base">比赛详情</CardTitle>
+            <Badge variant={stateVariant(state ?? "")}>{state}</Badge>
+            <span className="text-muted-foreground text-sm">version {competition.version}</span>
+          </CardHeader>
+          <CardContent>
+            {items.length > 0 && (
+              <p className="text-muted-foreground text-sm mb-3">
+                准备 {readyItems}/{items.length} 就绪{allReady ? " ✓" : ""}{failedItems > 0 ? `，${failedItems} 失败` : ""}
+              </p>
+            )}
+            <div className="flex gap-2 flex-wrap mb-4">
+              {state === "preparing" && allReady && <Button onClick={() => drive((c) => readyCompetition(session, c.id, c.version, preparation!.preparation.id), "已 ready")} disabled={busy}>ready</Button>}
+              {state === "ready" && <Button onClick={() => drive((c) => openCompetition(session, c.id, c.version), "已 open")} disabled={busy}>open</Button>}
+              {state === "running" && <Button onClick={() => drive((c) => endCompetition(session, c.id, c.version), "已 end")} disabled={busy}>end</Button>}
+              {state === "ended" && <Button onClick={() => drive((c) => destroyCompetition(session, c.id, c.version), "已 destroy")} disabled={busy}>destroy</Button>}
+              {(state === "ended" || state === "aborted") && <Button onClick={() => drive((c) => archiveCompetition(session, c.id, c.version), "已 archive")} disabled={busy}>archive</Button>}
+            </div>
+            {items.length > 0 && (
+              <Table>
+                <TableHeader><TableRow>
+                  <TableHead>队伍</TableHead>
+                  <TableHead>题目</TableHead>
+                  <TableHead>阶段</TableHead>
+                  <TableHead>attempt</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>
+                  {items.map((item) => (
+                    <TableRow key={item.id}>
+                      <TableCell>{item.team_id}</TableCell>
+                      <TableCell>{item.challenge_id}</TableCell>
+                      <TableCell>
+                        <Badge variant={item.stage === "ready" ? "default" : item.stage === "failed" ? "destructive" : "outline"}>{item.stage}</Badge>
+                        {item.failure_message && <span className="text-destructive text-xs ml-2">{item.failure_message}</span>}
+                      </TableCell>
+                      <TableCell>{item.attempt}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
-    {message && <p className="action-message">{message}</p>}
-    {error && <p className="action-message error">{error}</p>}
-  </div>;
+      {message && <p className="text-sm">{message}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+    </div>
+  );
 }
