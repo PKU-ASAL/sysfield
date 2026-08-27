@@ -94,6 +94,19 @@ func (s *server) publishScenario(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, revisionResponse(revision, false))
 }
 
+func (s *server) listScenarios(w http.ResponseWriter, r *http.Request) {
+	revisions, err := s.application.ListScenarios(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	response := make([]scenarioRevisionResponse, 0, len(revisions))
+	for _, revision := range revisions {
+		response = append(response, revisionResponse(revision, false))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"scenarios": response})
+}
+
 func revisionResponse(revision scenario.ScenarioRevision, competitionEligible bool) scenarioRevisionResponse {
 	return scenarioRevisionResponse{ID: revision.ID, ScenarioID: revision.ScenarioID, Provider: revision.Provider, Source: revision.Source, Digest: revision.Digest, Bundle: revision.Bundle, CompetitionEligible: competitionEligible}
 }

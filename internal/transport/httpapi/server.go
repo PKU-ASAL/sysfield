@@ -25,6 +25,7 @@ const idempotencyKeyHeader = "Idempotency-Key"
 type Application interface {
 	PublishScenario(context.Context, string, string, string, []byte) (scenario.ScenarioRevision, error)
 	PrepareScenario(context.Context, string, int) ([]string, error)
+	ListScenarios(context.Context) ([]scenario.ScenarioRevision, error)
 }
 
 type SandboxQueries interface {
@@ -68,6 +69,7 @@ type Dependencies struct {
 	CompetitionLifecycle interface {
 		Create(context.Context, string, string) (competition.Competition, error)
 		Get(context.Context, string) (competition.Competition, error)
+		List(context.Context) ([]competition.Competition, error)
 		GetPreparationView(context.Context, string, string) (competition.PreparationView, error)
 		RequestReplacement(context.Context, string, string, string) error
 		Freeze(context.Context, string, int64) (competition.Competition, error)
@@ -123,6 +125,7 @@ type server struct {
 	competitionLifecycle interface {
 		Create(context.Context, string, string) (competition.Competition, error)
 		Get(context.Context, string) (competition.Competition, error)
+		List(context.Context) ([]competition.Competition, error)
 		GetPreparationView(context.Context, string, string) (competition.PreparationView, error)
 		RequestReplacement(context.Context, string, string, string) error
 		Freeze(context.Context, string, int64) (competition.Competition, error)
@@ -176,6 +179,7 @@ func NewServer(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /v1/scenarios/{scenario}/revisions", s.adminOnly(s.publishScenario))
 	mux.HandleFunc("PUT /v1/scenarios/{scenario}/revisions/bundle", s.adminOnly(s.publishScenarioBundle))
 	mux.HandleFunc("PUT /v1/scenarios/{scenario}/revisions/bundle/resolve", s.adminOnly(s.resolveScenarioBundle))
+	mux.HandleFunc("GET /v1/admin/scenarios", s.adminOnly(s.listScenarios))
 	mux.HandleFunc("POST /v1/scenario-revisions/{revision}/prepare", s.adminOnly(s.prepareScenario))
 	mux.HandleFunc("GET /v1/sandboxes", s.adminOnly(s.listSandboxes))
 	mux.HandleFunc("GET /v1/sandboxes/{sandbox}", s.adminOnly(s.getSandbox))
@@ -188,6 +192,7 @@ func NewServer(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /v1/access-leases/{lease}/profile/{token}", s.adminOnly(s.downloadAccessProfile))
 	if s.competitionLifecycle != nil {
 		mux.HandleFunc("POST /v1/admin/competitions", s.createCompetition)
+		mux.HandleFunc("GET /v1/admin/competitions", s.listCompetitions)
 		mux.HandleFunc("GET /v1/admin/competitions/{competition}", s.getCompetition)
 		mux.HandleFunc("GET /v1/admin/competitions/{competition}/preparations/{preparation}", s.getCompetitionPreparation)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/preparations/{preparation}/items/{item}/replace", s.replaceCompetitionPreparationItem)

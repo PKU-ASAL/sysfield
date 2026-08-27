@@ -4,10 +4,11 @@ import type { ConsoleSession } from "./types";
 export type CompetitionState = "draft" | "frozen" | "preparing" | "ready" | "running" | "ended" | "archived" | "failed" | "aborting" | "aborted";
 export type PreparationStage = "pending" | "provisioning" | "initializing" | "verifying" | "ready" | "failed" | "replacing" | "destroyed";
 
-export type Competition = { id: string; name: string; state: CompetitionState; version: number };
+export type Competition = { id: string; name: string; state: CompetitionState; version: number; updated_at?: string };
 export type Team = { id: string; name: string; access_token?: string };
 export type Challenge = { id: string; name: string; revision_id: string };
 export type Revision = { id: string };
+export type ScenarioRevision = { id: string; scenario_id: string; provider: string; source: string; digest: string; created_at?: string };
 export type Preparation = { id: string; competition_id: string; state: string; expected_items: number };
 export type PreparationItem = { id: string; team_id: string; challenge_id: string; sandbox_id: string; stage: PreparationStage; failure_message?: string; attempt: number };
 export type PreparationView = { preparation: Preparation; items: PreparationItem[] };
@@ -44,6 +45,14 @@ export function createCompetition(session: ConsoleSession, id: string, name: str
 
 export function getCompetition(session: ConsoleSession, id: string) {
   return createApiClient(session).get<Competition>(`/v1/admin/competitions/${encodeURIComponent(id)}`);
+}
+
+export function listCompetitions(session: ConsoleSession) {
+  return createApiClient(session).get<{ competitions: Competition[] }>("/v1/admin/competitions");
+}
+
+export function listScenarios(session: ConsoleSession) {
+  return createApiClient(session).get<{ scenarios: ScenarioRevision[] }>("/v1/admin/scenarios");
 }
 
 export function createTeam(session: ConsoleSession, id: string, name: string) {

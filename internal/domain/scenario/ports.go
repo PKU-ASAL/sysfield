@@ -9,6 +9,7 @@ type ScenarioRepository interface {
 	SaveRevision(context.Context, ScenarioRevision) error
 	GetRevision(context.Context, string) (ScenarioRevision, error)
 	FindRevisionByDigest(context.Context, string, string) (ScenarioRevision, error)
+	ListScenarios(context.Context) ([]ScenarioRevision, error)
 }
 
 type BundleStore interface {

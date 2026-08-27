@@ -83,6 +83,9 @@ func (s *memoryStore) FindRevisionByDigest(context.Context, string, string) (sce
 	return scenario.ScenarioRevision{}, scenario.ErrNotFound
 }
 
+func (s *memoryStore) ListScenarios(context.Context) ([]scenario.ScenarioRevision, error) { return nil, nil }
+
+
 func (s *memoryStore) PrepareSandboxes(_ context.Context, boxes []Sandbox) error {
 	for _, box := range boxes {
 		if _, exists := s.sandboxes[box.ID()]; exists {

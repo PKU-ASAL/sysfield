@@ -408,3 +408,6 @@ func (m *memoryStore) FindRevisionByDigest(_ context.Context, scenarioID, digest
 	}
 	return ScenarioRevision{}, ErrNotFound
 }
+
+func (m *memoryStore) ListScenarios(context.Context) ([]ScenarioRevision, error) { return nil, nil }
+

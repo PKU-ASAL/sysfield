@@ -63,6 +63,10 @@ func (s *Service) Get(ctx context.Context, id string) (Competition, error) {
 	return s.Store.GetCompetition(ctx, id)
 }
 
+func (s *Service) List(ctx context.Context) ([]Competition, error) {
+	return s.Store.ListCompetitions(ctx)
+}
+
 func (s *Service) GetPreparationView(ctx context.Context, competitionID, preparationID string) (PreparationView, error) {
 	p, err := s.Store.GetPreparation(ctx, preparationID)
 	if err != nil {

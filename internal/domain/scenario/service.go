@@ -354,6 +354,14 @@ func (s *Service) ResolveRawScenarioBundle(ctx context.Context, scenarioID strin
 	return ScenarioResolution{Revision: revision}, nil
 }
 
+// ListScenarios returns the latest revision of every published scenario.
+func (s *Service) ListScenarios(ctx context.Context) ([]ScenarioRevision, error) {
+	if s == nil || s.scenarios == nil {
+		return nil, ErrInvalidScenarioRevision
+	}
+	return s.scenarios.ListScenarios(ctx)
+}
+
 // IsCompetitionEligibleRevision revalidates the immutable Bundle instead of
 // trusting mutable metadata. Legacy topology-only revisions remain valid for
 // generic Sandbox use but are not eligible for Competition Challenges.
