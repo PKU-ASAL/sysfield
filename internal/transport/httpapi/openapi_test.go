@@ -8,7 +8,7 @@ import (
 )
 
 func TestOpenAPIDocumentsSafeInitializationProjection(t *testing.T) {
-	raw, err := os.ReadFile("../../../schemas/openapi.yaml")
+	raw, err := os.ReadFile("../../../docs/schemas/openapi.yaml")
 	require.NoError(t, err)
 	document := string(raw)
 	require.Contains(t, document, "enum: [pending, provisioning, initializing, verifying, ready, quarantined]")
@@ -19,7 +19,7 @@ func TestOpenAPIDocumentsSafeInitializationProjection(t *testing.T) {
 }
 
 func TestOpenAPIDocumentsDurablePreparationAbort(t *testing.T) {
-	raw, err := os.ReadFile("../../../schemas/openapi.yaml")
+	raw, err := os.ReadFile("../../../docs/schemas/openapi.yaml")
 	require.NoError(t, err)
 	document := string(raw)
 	require.Contains(t, document, "/v1/admin/competitions/{competition}/preparations/{preparation}/abort:")

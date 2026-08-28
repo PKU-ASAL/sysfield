@@ -20,8 +20,8 @@ commands.
 Create the private environment file from the supplied template and restrict it:
 
 ```bash
-cp deployments/compose/.env.example deployments/compose/.env
-chmod 600 deployments/compose/.env
+cp deploy/compose/.env.example deploy/compose/.env
+chmod 600 deploy/compose/.env
 ```
 
 Set all placeholder secrets and addresses. `CYBERFIELD_SYSBOX_URL` is resolved
@@ -38,7 +38,7 @@ make compose-env-from-running
 
 The migration reads only a whitelist of CyberField settings, resolves the
 actual Docker host-gateway address from the Worker container, and atomically
-writes the git-ignored `deployments/compose/.env` with mode `0600`. It refuses
+writes the git-ignored `deploy/compose/.env` with mode `0600`. It refuses
 to overwrite an existing file unless the operator explicitly uses the tool's
 `-force` option.
 

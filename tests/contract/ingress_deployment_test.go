@@ -20,7 +20,7 @@ const (
 
 func TestIngressContainerRunsAsDedicatedNonRootUserWithOnlyNetAdmin(t *testing.T) {
 	root := filepath.Join("..", "..")
-	dockerfile := readDeploymentFile(t, filepath.Join(root, "deployments", "docker", "Dockerfile.ingress"))
+	dockerfile := readDeploymentFile(t, filepath.Join(root, "deploy", "docker", "Dockerfile.ingress"))
 	require.Contains(t, dockerfile, "groupadd --system --gid 10001 cyberfield")
 	require.Contains(t, dockerfile, "useradd --no-create-home --uid 10002 --gid cyberfield --shell /usr/sbin/nologin cyberfield-ingress")
 	require.Contains(t, dockerfile, "setcap cap_net_admin=ep /usr/local/bin/cyberfield-ingress")
@@ -35,7 +35,7 @@ func TestIngressContainerRunsAsDedicatedNonRootUserWithOnlyNetAdmin(t *testing.T
 			Volumes     []string `yaml:"volumes"`
 		} `yaml:"services"`
 	}
-	require.NoError(t, yaml.Unmarshal([]byte(readDeploymentFile(t, filepath.Join(root, "deployments", "compose", "compose.yaml"))), &compose))
+	require.NoError(t, yaml.Unmarshal([]byte(readDeploymentFile(t, filepath.Join(root, "deploy", "compose", "compose.yaml"))), &compose))
 	agent := compose.Services["ingress-agent"]
 	require.Equal(t, ingressContainerUser, agent.User)
 	require.Equal(t, []string{"NET_ADMIN"}, agent.CapAdd)
@@ -50,9 +50,9 @@ func TestIngressContainerRunsAsDedicatedNonRootUserWithOnlyNetAdmin(t *testing.T
 
 func TestIngressDeploymentDocumentsPrivateHostPermissions(t *testing.T) {
 	root := filepath.Join("..", "..")
-	env := readDeploymentFile(t, filepath.Join(root, "deployments", "compose", ".env.example"))
+	env := readDeploymentFile(t, filepath.Join(root, "deploy", "compose", ".env.example"))
 	require.Contains(t, env, "CYBERFIELD_INGRESS_RUNTIME_VOLUME=cyberfield-prod-ingress-runtime")
-	compose := readDeploymentFile(t, filepath.Join(root, "deployments", "compose", "compose.yaml"))
+	compose := readDeploymentFile(t, filepath.Join(root, "deploy", "compose", "compose.yaml"))
 	require.Contains(t, compose, "XTABLES_LOCKFILE: /run/cyberfield/xtables.lock")
 	require.Contains(t, compose, `cyberfield-ingress-runtime:/run/cyberfield`)
 	require.Contains(t, compose, `-ownership-state-file`)
@@ -65,7 +65,7 @@ func TestIngressDeploymentDocumentsPrivateHostPermissions(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal([]byte(compose), &deployment))
 	require.NotContains(t, strings.Join(deployment.Services["ingress-agent"].Command, " "), `$$`, "Ingress arguments must not interpolate shell variables or private key material")
 
-	unit := readDeploymentFile(t, filepath.Join(root, "deployments", "systemd", "cyberfield-ingress.service"))
+	unit := readDeploymentFile(t, filepath.Join(root, "deploy", "systemd", "cyberfield-ingress.service"))
 	require.Contains(t, unit, "User=cyberfield-ingress")
 	require.Contains(t, unit, "Group=cyberfield")
 	require.Contains(t, unit, "RuntimeDirectoryMode=0750")
@@ -93,7 +93,7 @@ func TestControlPlaneCredentialsAreSeparatedByProcessRole(t *testing.T) {
 			Environment map[string]string `yaml:"environment"`
 		} `yaml:"services"`
 	}
-	require.NoError(t, yaml.Unmarshal([]byte(readDeploymentFile(t, filepath.Join(root, "deployments", "compose", "compose.yaml"))), &compose))
+	require.NoError(t, yaml.Unmarshal([]byte(readDeploymentFile(t, filepath.Join(root, "deploy", "compose", "compose.yaml"))), &compose))
 	api := compose.Services["cyberfield-api"].Environment
 	worker := compose.Services["cyberfield-worker"].Environment
 
@@ -109,7 +109,7 @@ func TestControlPlaneCredentialsAreSeparatedByProcessRole(t *testing.T) {
 
 func TestControlPlaneImageInitializesPrivateRuntimeDirectories(t *testing.T) {
 	root := filepath.Join("..", "..")
-	dockerfile := readDeploymentFile(t, filepath.Join(root, "deployments", "docker", "Dockerfile.control-plane"))
+	dockerfile := readDeploymentFile(t, filepath.Join(root, "deploy", "docker", "Dockerfile.control-plane"))
 	require.Contains(t, dockerfile, "chmod 0700 /var/lib/cyberfield/artifacts /var/lib/cyberfield/secrets /var/lib/cyberfield/ansible-runs")
 	require.Contains(t, dockerfile, "chmod 0770 /run/cyberfield")
 }
@@ -121,7 +121,7 @@ func TestAPIIsLoopbackOnlyByDefaultAndDocumentsTLSProxyBoundary(t *testing.T) {
 			Ports []string `yaml:"ports"`
 		} `yaml:"services"`
 	}
-	require.NoError(t, yaml.Unmarshal([]byte(readDeploymentFile(t, filepath.Join(root, "deployments", "compose", "compose.yaml"))), &compose))
+	require.NoError(t, yaml.Unmarshal([]byte(readDeploymentFile(t, filepath.Join(root, "deploy", "compose", "compose.yaml"))), &compose))
 	require.Equal(t, []string{"${CYBERFIELD_API_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_API_PORT:-9880}:9880"}, compose.Services["cyberfield-api"].Ports)
 
 	docs := readDeploymentFile(t, filepath.Join(root, "docs", "operations", "ingress.md"))
@@ -131,7 +131,7 @@ func TestAPIIsLoopbackOnlyByDefaultAndDocumentsTLSProxyBoundary(t *testing.T) {
 
 func TestComposeControlPlaneHasActiveHealthDependencies(t *testing.T) {
 	root := filepath.Join("..", "..")
-	compose := readDeploymentFile(t, filepath.Join(root, "deployments", "compose", "compose.yaml"))
+	compose := readDeploymentFile(t, filepath.Join(root, "deploy", "compose", "compose.yaml"))
 	require.Contains(t, compose, "condition: service_healthy")
 	require.Contains(t, compose, "cyberfield-api:")
 	require.Contains(t, compose, "cyberfield-worker:")
@@ -142,7 +142,7 @@ func TestComposeControlPlaneHasActiveHealthDependencies(t *testing.T) {
 
 func TestComposeOwnsRestartableHeterogeneousSysboxExecutionPlane(t *testing.T) {
 	root := filepath.Join("..", "..")
-	compose := readDeploymentFile(t, filepath.Join(root, "deployments", "compose", "compose.yaml"))
+	compose := readDeploymentFile(t, filepath.Join(root, "deploy", "compose", "compose.yaml"))
 	require.Contains(t, compose, "restart: unless-stopped", "PostgreSQL and every long-running control-plane service must survive a host reboot")
 	for _, service := range []string{"sysbox-db-init:", "sysbox-api:", "sysbox-register:", "sysbox-agent:"} {
 		require.Contains(t, compose, service)
@@ -167,7 +167,7 @@ func TestComposeOwnsRestartableHeterogeneousSysboxExecutionPlane(t *testing.T) {
 	require.Contains(t, compose, `condition: service_completed_successfully`)
 	require.Contains(t, compose, `CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES: ${CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES:-docker,network,tap,veth,firecracker,kvm,libvirt,guest-exec,guest-files}`)
 
-	env := readDeploymentFile(t, filepath.Join(root, "deployments", "compose", ".env.example"))
+	env := readDeploymentFile(t, filepath.Join(root, "deploy", "compose", ".env.example"))
 	for _, key := range []string{"CYBERFIELD_SYSBOX_SOURCE_DIRECTORY", "CYBERFIELD_SYSBOX_STATE_DIRECTORY", "CYBERFIELD_SYSBOX_CACHE_DIRECTORY", "CYBERFIELD_SYSBOX_FIRECRACKER_BINARY_FILE", "CYBERFIELD_SYSBOX_FIRECRACKER_KERNEL_FILE", "CYBERFIELD_SYSBOX_LIBVIRT_SOCKET", "CYBERFIELD_SYSBOX_LIBVIRT_WORK_DIRECTORY"} {
 		require.Contains(t, env, key+"=")
 	}
@@ -181,7 +181,7 @@ func TestOneCommandComposeLifecycleEntrypointsExist(t *testing.T) {
 		require.NoError(t, err, name)
 		require.NotEqual(t, 0, info.Mode()&0o111, name)
 	}
-	env := readDeploymentFile(t, filepath.Join(root, "deployments", "compose", ".env.example"))
+	env := readDeploymentFile(t, filepath.Join(root, "deploy", "compose", ".env.example"))
 	require.Contains(t, env, "CYBERFIELD_SYSBOX_URL")
 	require.Contains(t, env, "CYBERFIELD_SYSBOX_HEALTH_URL")
 }
@@ -208,13 +208,13 @@ func TestComposeLifecycleDoesNotExecuteEnvironmentFile(t *testing.T) {
 	require.Contains(t, down, `verify_project_ownership`)
 	require.Contains(t, up, `flock -x 9`)
 	require.Contains(t, down, `flock -x 9`)
-	compose := readDeploymentFile(t, filepath.Join(root, "deployments", "compose", "compose.yaml"))
+	compose := readDeploymentFile(t, filepath.Join(root, "deploy", "compose", "compose.yaml"))
 	require.Contains(t, compose, `io.cyberfield.deployment`)
 }
 
 func TestSysboxHealthcheckAcceptsSecretsOnlyFromEnvironment(t *testing.T) {
 	root := filepath.Join("..", "..")
-	script := readDeploymentFile(t, filepath.Join(root, "deployments", "compose", "healthcheck-sysbox.sh"))
+	script := readDeploymentFile(t, filepath.Join(root, "deploy", "compose", "healthcheck-sysbox.sh"))
 	require.Contains(t, script, `url=${CYBERFIELD_SYSBOX_URL:-}`)
 	require.Contains(t, script, `token=${CYBERFIELD_SYSBOX_TOKEN:-}`)
 	require.Contains(t, script, `agent=${CYBERFIELD_SYSBOX_AGENT_ID:-}`)

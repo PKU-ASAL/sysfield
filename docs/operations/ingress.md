@@ -39,7 +39,7 @@ are API operations and require no sudo.
 
 ## systemd deployment
 
-Install `deployments/systemd/cyberfield-ingress.service`, create the dedicated
+Install `deploy/systemd/cyberfield-ingress.service`, create the dedicated
 Agent user and shared socket group, and add the Worker service user to that
 group. The private key remains readable only by the Agent:
 
@@ -169,10 +169,10 @@ export CYBERFIELD_ADMIN_TOKEN='<random-admin-token>'
 export CYBERFIELD_SECRET_MASTER_KEY='<padded-base64-32-byte-key>'
 export CYBERFIELD_SYSBOX_TOKEN='<sysbox-token>'
 
-docker compose -f deployments/compose/compose.yaml --profile control-plane up -d --build
+docker compose -f deploy/compose/compose.yaml --profile control-plane up -d --build
 ```
 
-`deployments/compose/.env.example` lists every required value. Compose binds
+`deploy/compose/.env.example` lists every required value. Compose binds
 PostgreSQL and the CyberField API to `127.0.0.1` by default, starts the Agent with the control plane,
 and waits for its live gateway health check before starting the Worker. The API
 has no Agent dependency, socket mount, helper environment, or network
@@ -244,7 +244,7 @@ Administrator operations use `Authorization: Bearer <admin-token>`. Team
 operations use the Team token returned by `POST /v1/admin/teams`. Low-level
 Scenario, Sandbox, and Access Lease APIs are administrator-only whenever an
 administrator token is configured. The complete contract is in
-`schemas/openapi.yaml`.
+`docs/schemas/openapi.yaml`.
 
 Profile download sends the one-time token in the
 `X-CyberField-Profile-Token` request header. The deprecated token-in-path GET

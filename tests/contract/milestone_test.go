@@ -11,7 +11,7 @@ import (
 )
 
 func TestCampaignL3EasyBundleHasRealServicesAndOneCanary(t *testing.T) {
-	root := filepath.Join("..", "..", "scenarios", "campaign-L3-easy")
+	root := filepath.Join("..", "..", "assets", "scenarios", "campaign-L3-easy")
 	topology := readFixture(t, filepath.Join(root, "topology.hcl"))
 	require.Contains(t, topology, `${CYBERFIELD_INSTANCE_CIDR}`)
 	require.Contains(t, topology, `resource "sysbox_node" "edge"`)

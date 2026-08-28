@@ -28,7 +28,7 @@ func TestTrialScenarioBundles(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			root := filepath.Join("..", "..", "scenarios", tt.name)
+			root := filepath.Join("..", "..", "assets", "scenarios", tt.name)
 			manifest, err := os.ReadFile(filepath.Join(root, "scenario.yaml"))
 			require.NoError(t, err)
 			var metadata struct{ Name, Provider, Source, Initialization, Verification string }

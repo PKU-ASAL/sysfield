@@ -3,8 +3,8 @@ set -eu
 
 pilot_script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 pilot_repo_root=$(CDPATH= cd -- "$pilot_script_dir/../.." && pwd -P)
-pilot_compose_file=${CYBERFIELD_COMPOSE_FILE:-$pilot_repo_root/deployments/compose/compose.yaml}
-pilot_env_file=${CYBERFIELD_COMPOSE_ENV_FILE:-$pilot_repo_root/deployments/compose/.env}
+pilot_compose_file=${CYBERFIELD_COMPOSE_FILE:-$pilot_repo_root/deploy/compose/compose.yaml}
+pilot_env_file=${CYBERFIELD_COMPOSE_ENV_FILE:-$pilot_repo_root/deploy/compose/.env}
 
 pilot_fail() { printf 'cyberfield-pilot: %s\n' "$*" >&2; exit 1; }
 pilot_load_env() {

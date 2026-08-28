@@ -183,7 +183,7 @@ func TestProvisionRecoveryObservesPersistedRunWithoutRepeatingMutations(t *testi
 
 func publishFixture(t *testing.T, handler http.Handler) string {
 	t.Helper()
-	directory := filepath.Join("..", "..", "scenarios", "test-small")
+	directory := filepath.Join("..", "..", "assets", "scenarios", "test-small")
 	manifestBytes, err := os.ReadFile(filepath.Join(directory, "scenario.yaml"))
 	require.NoError(t, err)
 	var manifest struct{ Name, Provider, Source string }

@@ -17,7 +17,7 @@ import (
 )
 
 func TestCampaignL3EasyScenarioBundleValidates(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "scenarios", "campaign-L3-easy")
+	root := filepath.Join("..", "..", "..", "assets", "scenarios", "campaign-L3-easy")
 	raw, _, err := scenario.BuildBundle(root)
 	require.NoError(t, err)
 	service := scenario.NewServiceWithArtifacts(
