@@ -1,9 +1,10 @@
 FROM node:24-alpine AS build
+RUN corepack enable && corepack prepare pnpm@10.17.1 --activate
 WORKDIR /src/web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 COPY web/ ./
-RUN npm run build
+RUN pnpm run build
 
 FROM nginx:alpine
 COPY deployments/compose/nginx.web.conf /etc/nginx/conf.d/default.conf
