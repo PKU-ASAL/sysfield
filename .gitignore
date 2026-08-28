@@ -1,5 +1,6 @@
 # Local brainstorming companion state
 .superpowers/
+docs/superpowers/
 
 # Build and test output
 /bin/
@@ -22,6 +23,6 @@
 
 # Local build cache and third-party references
 .tmp/
-references/codes/
+references/
 __pycache__/
 *.pyc
