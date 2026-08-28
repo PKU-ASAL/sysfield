@@ -195,7 +195,7 @@ func TestComposeLifecycleDoesNotExecuteEnvironmentFile(t *testing.T) {
 		require.Contains(t, script, `*[!A-Z0-9_]*`, name)
 	}
 	up := readDeploymentFile(t, filepath.Join(root, "scripts", "cyberfield-up.sh"))
-	require.Contains(t, up, `sh "$repo_root/scripts/pilot/heterogeneous-prereq.sh"`, "one-command startup must not depend on checkout executable bits")
+	require.Contains(t, up, `sh "$repo_root/tests/harness/pilot/heterogeneous-prereq.sh"`, "one-command startup must not depend on checkout executable bits")
 	require.Contains(t, up, `stop sysbox-agent`, "the Agent must stop before sysbox-register can refresh its identity")
 	require.NotContains(t, up, "sudo ")
 	down := readDeploymentFile(t, filepath.Join(root, "scripts", "cyberfield-down.sh"))

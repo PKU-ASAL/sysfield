@@ -6,14 +6,14 @@ umask 077
 #
 # Dual-mode:
 #  - Driver mode (no arguments): load the Compose environment and exec the Go
-#    acceptance gate (like scripts/pilot/competition-e2e.sh).
+#    acceptance gate (like tests/harness/pilot/competition-e2e.sh).
 #  - Gate mode (two arguments): run the low-level Runner network-namespace +
 #    WireGuard + S2-045 attack chain directly. This is what the Go test invokes
 #    with a downloaded single-use WireGuard profile and the Sandbox CIDR.
 
 if [ "$#" -eq 0 ]; then
 	script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-	repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
+	repo_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd -P)
 	env_file=${CYBERFIELD_COMPOSE_ENV_FILE:-$repo_root/deploy/compose/.env}
 
 	[ -f "$env_file" ] || { printf 'campaign-L3-easy-e2e: environment file not found: %s\n' "$env_file" >&2; exit 1; }

@@ -59,33 +59,33 @@ compose-status:
 
 release-gate: verify
 	go test ./tests/contract ./tests/e2e ./tests/integration -count=1
-	sh -n scripts/cyberfield-up.sh scripts/cyberfield-down.sh scripts/cyberfield-status.sh scripts/gates/ingress-gate.sh scripts/gates/ingress-prereq.sh scripts/gates/destroy-gate.sh
+	sh -n scripts/cyberfield-up.sh scripts/cyberfield-down.sh scripts/cyberfield-status.sh tests/harness/gates/ingress-gate.sh tests/harness/gates/ingress-prereq.sh tests/harness/gates/destroy-gate.sh
 	docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env.example --profile control-plane --profile ingress config >/dev/null
 
 pilot-gate: release-gate
-	sh -n scripts/pilot/common.sh scripts/pilot/diagnostics.sh scripts/pilot/restart-recovery.sh scripts/pilot/fault-database.sh scripts/pilot/heterogeneous-e2e.sh scripts/pilot/competition-e2e.sh scripts/pilot/observation-e2e.sh scripts/pilot/campaign-L3-easy-e2e.sh
-	sh -n scripts/pilot/observation-e2e.sh
-	sh scripts/pilot/restart-recovery.sh
-	sh scripts/pilot/fault-database.sh $${CYBERFIELD_PILOT_DB_OUTAGE_SECONDS:-5}
-	sh scripts/pilot/heterogeneous-e2e.sh
-	sh scripts/pilot/competition-e2e.sh
-	sh scripts/pilot/observation-e2e.sh
-	sh scripts/pilot/campaign-L3-easy-e2e.sh
+	sh -n tests/harness/pilot/common.sh tests/harness/pilot/diagnostics.sh tests/harness/pilot/restart-recovery.sh tests/harness/pilot/fault-database.sh tests/harness/pilot/heterogeneous-e2e.sh tests/harness/pilot/competition-e2e.sh tests/harness/pilot/observation-e2e.sh tests/harness/pilot/campaign-L3-easy-e2e.sh
+	sh -n tests/harness/pilot/observation-e2e.sh
+	sh tests/harness/pilot/restart-recovery.sh
+	sh tests/harness/pilot/fault-database.sh $${CYBERFIELD_PILOT_DB_OUTAGE_SECONDS:-5}
+	sh tests/harness/pilot/heterogeneous-e2e.sh
+	sh tests/harness/pilot/competition-e2e.sh
+	sh tests/harness/pilot/observation-e2e.sh
+	sh tests/harness/pilot/campaign-L3-easy-e2e.sh
 
 pilot-restart-recovery:
-	sh scripts/pilot/restart-recovery.sh
+	sh tests/harness/pilot/restart-recovery.sh
 
 pilot-fault-database:
-	sh scripts/pilot/fault-database.sh $${CYBERFIELD_PILOT_DB_OUTAGE_SECONDS:-5}
+	sh tests/harness/pilot/fault-database.sh $${CYBERFIELD_PILOT_DB_OUTAGE_SECONDS:-5}
 
 pilot-competition-e2e:
-	sh scripts/pilot/competition-e2e.sh
+	sh tests/harness/pilot/competition-e2e.sh
 
 pilot-observation-e2e:
-	sh scripts/pilot/observation-e2e.sh
+	sh tests/harness/pilot/observation-e2e.sh
 
 campaign-L3-easy-e2e:
-	sh scripts/pilot/campaign-L3-easy-e2e.sh
+	sh tests/harness/pilot/campaign-L3-easy-e2e.sh
 
 ingress-agent-up:
 	docker compose -f deploy/compose/compose.yaml --profile ingress up -d --build ingress-agent

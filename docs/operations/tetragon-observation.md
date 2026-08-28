@@ -102,14 +102,14 @@ export CYBERFIELD_ADMIN_TOKEN=<admin-token>
 export CYBERFIELD_SYSBOX_URL=http://127.0.0.1:8080
 export CYBERFIELD_SYSBOX_TOKEN=<sysbox-token>
 
-scripts/observation/tetragon-map.sh \
+tests/harness/observation/tetragon-map.sh \
   --assignment <assignment-id> > mapping.json
 ```
 
 Filter all matching events:
 
 ```bash
-scripts/observation/tetragon-query.sh \
+tests/harness/observation/tetragon-query.sh \
   --mapping mapping.json \
   --events tetragon.jsonl
 ```
@@ -117,7 +117,7 @@ scripts/observation/tetragon-query.sh \
 Filter one node:
 
 ```bash
-scripts/observation/tetragon-query.sh \
+tests/harness/observation/tetragon-query.sh \
   --mapping mapping.json \
   --events tetragon.jsonl \
   --node portal

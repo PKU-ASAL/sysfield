@@ -120,5 +120,5 @@ CYBERFIELD_PILOT_KVM_DEVICE=/dev/kvm \
 CYBERFIELD_PILOT_FIRECRACKER_KERNEL="$CYBERFIELD_SYSBOX_FIRECRACKER_KERNEL_FILE" \
 CYBERFIELD_PILOT_FIRECRACKER_ROOTFS="$CYBERFIELD_SYSBOX_FIRECRACKER_ROOTFS_FILE" \
 CYBERFIELD_PILOT_LIBVIRT_IMAGE="$CYBERFIELD_SYSBOX_LIBVIRT_IMAGE_FILE" \
-  sh "$repo_root/scripts/pilot/heterogeneous-prereq.sh"
+  sh "$repo_root/tests/harness/pilot/heterogeneous-prereq.sh"
 printf 'cyberfield-up: all services are healthy\n'

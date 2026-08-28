@@ -2,7 +2,7 @@
 set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
+repo_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd -P)
 . "$script_dir/common.sh"
 
 observation_dir=${CYBERFIELD_OBSERVATION_WORK_DIR:-$repo_root/data/runtime/observation}
@@ -70,8 +70,8 @@ PY
 
 if [ -n "$events_file" ]; then
   [ -f "$events_file" ] || pilot_fail "CYBERFIELD_OBSERVATION_EVENTS does not exist: $events_file"
-  "$repo_root/scripts/observation/tetragon-map.sh" --assignment "$assignment_id" >"$mapping_json"
-  "$repo_root/scripts/observation/tetragon-query.sh" --mapping "$mapping_json" --events "$events_file" >"$matched_jsonl"
+  "$repo_root/tests/harness/observation/tetragon-map.sh" --assignment "$assignment_id" >"$mapping_json"
+  "$repo_root/tests/harness/observation/tetragon-query.sh" --mapping "$mapping_json" --events "$events_file" >"$matched_jsonl"
   [ -s "$matched_jsonl" ] || pilot_fail "no Tetragon events matched assignment $assignment_id"
   printf 'cyberfield-pilot: observation query matched events for %s\n' "$assignment_id"
 else
