@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	sysboxadapter "github.com/pku-asal/cyberfield/internal/infra/sysbox"
-	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/pku-asal/cyberfield/internal/domain/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	sysboxadapter "github.com/pku-asal/cyberfield/internal/infra/sysbox"
 	"github.com/stretchr/testify/require"
 )
 
@@ -210,8 +210,7 @@ func TestCompetitionPilotPublicAPILifecycle(t *testing.T) {
 		allSandboxIDs = append(allSandboxIDs, item.SandboxID)
 	}
 	api.waitSandboxesDestroyed(ctx, allSandboxIDs)
-	var archived competition.Competition
-	api.adminJSON(ctx, http.MethodPost, "/v1/admin/competitions/"+url.PathEscape(competitionID)+"/archive", map[string]any{"expected_version": ended.Version, "clean": true}, &archived)
+	archived := api.archiveCompetition(ctx, competitionID, ended.Version)
 	require.Equal(t, competition.CompetitionArchived, archived.State)
 }
 
@@ -612,6 +611,40 @@ func (p *pilotAPI) waitSandboxesDestroyed(ctx context.Context, sandboxIDs []stri
 			require.NoError(p.t, ctx.Err(), "%d Sandboxes not destroyed", remaining)
 		case <-time.After(2 * time.Second):
 		}
+	}
+}
+
+// archiveCompetition archives the competition with metadata scrub, retrying on
+// 409 conflict until the asynchronous sandbox and network-lease cleanup has
+// converged. The destroy workflow marks a sandbox "destroyed" before its
+// network lease transitions to "cooling", so a single archive attempt can race
+// that transition and return ErrCompetitionNotReady.
+func (p *pilotAPI) archiveCompetition(ctx context.Context, competitionID string, expectedVersion int64) competition.Competition {
+	p.t.Helper()
+	path := "/v1/admin/competitions/" + url.PathEscape(competitionID) + "/archive"
+	raw := []byte(fmt.Sprintf(`{"expected_version":%d,"clean":true}`, expectedVersion))
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		p.seq++
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+path, bytes.NewReader(raw))
+		require.NoError(p.t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+p.admin)
+		req.Header.Set("Idempotency-Key", fmt.Sprintf("pilot-admin-%d", p.seq))
+		resp, err := p.client.Do(req)
+		require.NoError(p.t, err)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusAccepted {
+			var archived competition.Competition
+			require.NoError(p.t, json.Unmarshal(body, &archived))
+			return archived
+		}
+		require.Equal(p.t, http.StatusConflict, resp.StatusCode, "POST %s: %s", path, strings.TrimSpace(string(body)))
+		if time.Now().After(deadline) {
+			p.t.Fatalf("competition %s did not become archive-ready within 90s: %s", competitionID, strings.TrimSpace(string(body)))
+		}
+		time.Sleep(2 * time.Second)
 	}
 }
 

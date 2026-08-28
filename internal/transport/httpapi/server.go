@@ -305,6 +305,8 @@ func writeError(w http.ResponseWriter, err error) {
 		status, body = http.StatusBadRequest, errorEnvelope{Code: "invalid_request", Message: "invalid canary submission", Details: nil}
 	case errors.Is(err, competition.ErrInvalidAbortRequest):
 		status, body = http.StatusBadRequest, errorEnvelope{Code: "invalid_request", Message: "invalid preparation abort request", Details: nil}
+	case errors.Is(err, competition.ErrCompetitionNotReady):
+		status, body = http.StatusConflict, errorEnvelope{Code: "competition_not_ready", Message: "competition is not ready", Details: nil}
 	default:
 		var validation *RequestValidationError
 		if errors.As(err, &validation) {
