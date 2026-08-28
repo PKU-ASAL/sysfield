@@ -155,7 +155,7 @@ func TestPublishScenarioBundleCannotBypassVerificationValidation(t *testing.T) {
 }
 
 func TestPublishScenarioBundleWithObservationManifest(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "scenarios", "test-small")
+	root := filepath.Join("..", "..", "..", "assets", "scenarios", "test-small")
 	raw, desc, err := BuildBundle(root)
 	require.NoError(t, err)
 	service := NewServiceWithArtifacts(

@@ -81,8 +81,8 @@ func TestCompetitionPilotPublicAPILifecycle(t *testing.T) {
 	teamIDs := []string{runID + "-team-a", runID + "-team-b"}
 	challengeIDs := []string{runID + "-small", runID + "-mixed"}
 
-	smallRevision := api.publishBundle(ctx, "test-small", filepath.Join("..", "..", "scenarios", "test-small"))
-	mixedRevision := api.publishBundle(ctx, "test-mixed", filepath.Join("..", "..", "scenarios", "test-mixed"))
+	smallRevision := api.publishBundle(ctx, "test-small", filepath.Join("..", "..", "assets", "scenarios", "test-small"))
+	mixedRevision := api.publishBundle(ctx, "test-mixed", filepath.Join("..", "..", "assets", "scenarios", "test-mixed"))
 
 	var created competition.Competition
 	api.adminJSON(ctx, http.MethodPost, "/v1/admin/competitions", map[string]any{"id": competitionID, "name": "CyberField pilot " + runID}, &created)
@@ -288,7 +288,7 @@ func TestCompetitionPilotInfrastructureEvaluation(t *testing.T) {
 	require.NoError(t, err)
 	for _, scenarioName := range []string{"test-small", "test-mixed"} {
 		t.Run(scenarioName, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join("..", "..", "scenarios", scenarioName, "topology.hcl"))
+			raw, err := os.ReadFile(filepath.Join("..", "..", "assets", "scenarios", scenarioName, "topology.hcl"))
 			require.NoError(t, err)
 			revision, err := scenario.NewScenarioRevision(scenarioName, "sysbox", "topology.hcl", raw)
 			require.NoError(t, err)

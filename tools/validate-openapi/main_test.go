@@ -10,7 +10,7 @@ import (
 )
 
 func TestValidateAcceptsCyberFieldContract(t *testing.T) {
-	require.NoError(t, validate(filepath.Join("..", "..", "schemas", "openapi.yaml")))
+	require.NoError(t, validate(filepath.Join("..", "..", "docs", "schemas", "openapi.yaml")))
 }
 
 func TestValidateRejectsMissingRequiredPath(t *testing.T) {
@@ -20,7 +20,7 @@ func TestValidateRejectsMissingRequiredPath(t *testing.T) {
 }
 
 func TestValidateRejectsMissingRequiredResponsesAndBodyLimit(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "schemas", "openapi.yaml"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "schemas", "openapi.yaml"))
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -46,7 +46,7 @@ func TestValidateRejectsMissingRequiredResponsesAndBodyLimit(t *testing.T) {
 }
 
 func TestValidateRejectsMissingAdminSecurity(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "schemas", "openapi.yaml"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "schemas", "openapi.yaml"))
 	require.NoError(t, err)
 
 	modified := strings.Replace(
@@ -62,7 +62,7 @@ func TestValidateRejectsMissingAdminSecurity(t *testing.T) {
 }
 
 func TestValidateRejectsAnonymousAdminSecurityAlternative(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "schemas", "openapi.yaml"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "schemas", "openapi.yaml"))
 	require.NoError(t, err)
 	modified := strings.Replace(
 		string(data),
@@ -112,7 +112,7 @@ func TestRequiredContractIncludesLowLevelAdminAndPOSTProfileOperations(t *testin
 }
 
 func TestValidateRejectsInvalidConnectionWithProfileTokenSchema(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "schemas", "openapi.yaml"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "schemas", "openapi.yaml"))
 	require.NoError(t, err)
 	modified := strings.Replace(
 		string(data),
@@ -127,7 +127,7 @@ func TestValidateRejectsInvalidConnectionWithProfileTokenSchema(t *testing.T) {
 }
 
 func TestValidateRejectsMissingLowLevelAdminSecurity(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "schemas", "openapi.yaml"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "schemas", "openapi.yaml"))
 	require.NoError(t, err)
 	modified := strings.Replace(
 		string(data),
@@ -142,7 +142,7 @@ func TestValidateRejectsMissingLowLevelAdminSecurity(t *testing.T) {
 }
 
 func TestValidateEnforcesPOSTHeaderProfileContractAndDeprecatedGET(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "schemas", "openapi.yaml"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "schemas", "openapi.yaml"))
 	require.NoError(t, err)
 	tests := []struct {
 		name, old, replacement, want string

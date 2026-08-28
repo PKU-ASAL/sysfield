@@ -69,7 +69,7 @@ func TestCampaignL3EasyBlackBoxGate(t *testing.T) {
 	teamIDs := []string{runID + "-team-a", runID + "-team-b"}
 	challengeIDs := []string{runID + "-challenge-a", runID + "-challenge-b"}
 
-	revision := api.publishBundle(ctx, "campaign-L3-easy", filepath.Join("..", "..", "scenarios", "campaign-L3-easy"))
+	revision := api.publishBundle(ctx, "campaign-L3-easy", filepath.Join("..", "..", "assets", "scenarios", "campaign-L3-easy"))
 
 	// NOTE: competition.Service.BeginPreparation currently requires EXACTLY two
 	// teams and two challenges (ExpectedItems = 2*2 = 4). The gate therefore

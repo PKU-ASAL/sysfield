@@ -2,8 +2,8 @@
 set -eu
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
-compose_file=${CYBERFIELD_COMPOSE_FILE:-$repo_root/deployments/compose/compose.yaml}
-env_file=${CYBERFIELD_COMPOSE_ENV_FILE:-$repo_root/deployments/compose/.env}
+compose_file=${CYBERFIELD_COMPOSE_FILE:-$repo_root/deploy/compose/compose.yaml}
+env_file=${CYBERFIELD_COMPOSE_ENV_FILE:-$repo_root/deploy/compose/.env}
 
 fail() { printf 'cyberfield-status: %s\n' "$*" >&2; exit 1; }
 load_env() {

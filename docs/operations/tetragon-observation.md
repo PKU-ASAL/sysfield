@@ -18,14 +18,14 @@ Start the optional observation profile:
 
 ```bash
 CYBERFIELD_TETRAGON_ENABLED=true \
-docker compose -f deployments/compose/compose.yaml --profile observation --profile control-plane up -d
+docker compose -f deploy/compose/compose.yaml --profile observation --profile control-plane up -d
 ```
 
 The bundled Tetragon service writes JSON events to the named volume
 `cyberfield-prod-tetragon-logs`:
 
 ```bash
-docker compose -f deployments/compose/compose.yaml --profile observation logs -f tetragon
+docker compose -f deploy/compose/compose.yaml --profile observation logs -f tetragon
 docker run --rm -v cyberfield-prod-tetragon-logs:/logs busybox tail -f /logs/tetragon.log
 ```
 

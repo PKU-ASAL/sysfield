@@ -38,7 +38,7 @@ type container struct {
 
 func main() {
 	project := flag.String("project", "cyberfield-prod", "running Compose project")
-	output := flag.String("output", "deployments/compose/.env", "private output file")
+	output := flag.String("output", "deploy/compose/.env", "private output file")
 	force := flag.Bool("force", false, "replace an existing regular output file")
 	flag.Parse()
 	if err := run(*project, *output, *force); err != nil {

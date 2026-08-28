@@ -12,9 +12,9 @@ RUN pip install --no-cache-dir 'ansible-core>=2.21,<2.22' \
     && groupadd --system --gid 10001 cyberfield \
     && useradd --system --create-home --uid 10001 --gid cyberfield cyberfield
 COPY --from=build /out/cyberfieldd /usr/local/bin/cyberfieldd
-COPY ansible-plugin/src/cyberfield_ansible/plugins/connection/cyberfield_sysbox.py /opt/cyberfield/plugins/connection/cyberfield_sysbox.py
-COPY deployments/compose/healthcheck-sysbox.sh /usr/local/bin/cyberfield-sysbox-healthcheck
-COPY deployments/compose/healthcheck-worker.sh /usr/local/bin/cyberfield-worker-healthcheck
+COPY apps/ansible-plugin/src/cyberfield_ansible/plugins/connection/cyberfield_sysbox.py /opt/cyberfield/plugins/connection/cyberfield_sysbox.py
+COPY deploy/compose/healthcheck-sysbox.sh /usr/local/bin/cyberfield-sysbox-healthcheck
+COPY deploy/compose/healthcheck-worker.sh /usr/local/bin/cyberfield-worker-healthcheck
 RUN mkdir -p /run/cyberfield /var/lib/cyberfield/artifacts /var/lib/cyberfield/secrets /var/lib/cyberfield/ansible-runs \
 	&& chmod 0700 /var/lib/cyberfield/artifacts /var/lib/cyberfield/secrets /var/lib/cyberfield/ansible-runs \
 	&& chown cyberfield:cyberfield /run/cyberfield && chmod 0770 /run/cyberfield \

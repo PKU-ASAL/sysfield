@@ -14,7 +14,7 @@ umask 077
 if [ "$#" -eq 0 ]; then
 	script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 	repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
-	env_file=${CYBERFIELD_COMPOSE_ENV_FILE:-$repo_root/deployments/compose/.env}
+	env_file=${CYBERFIELD_COMPOSE_ENV_FILE:-$repo_root/deploy/compose/.env}
 
 	[ -f "$env_file" ] || { printf 'campaign-L3-easy-e2e: environment file not found: %s\n' "$env_file" >&2; exit 1; }
 	while IFS= read -r line || [ -n "$line" ]; do

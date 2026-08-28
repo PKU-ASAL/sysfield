@@ -43,7 +43,7 @@ master-key rotation, privileged E2E prerequisites, and current limitations.
 ## First scenario
 
 ```bash
-REVISION_ID=$(go run ./cmd/cyberfield scenario publish ./scenarios/test-small)
+REVISION_ID=$(go run ./cmd/cyberfield scenario publish ./assets/scenarios/test-small)
 go run ./cmd/cyberfield scenario prepare "$REVISION_ID" --instances 2
 go run ./cmd/cyberfield sandbox list
 go run ./cmd/cyberfield sandbox inspect "$REVISION_ID-001"
