@@ -167,8 +167,7 @@ func TestCampaignL3EasyBlackBoxGate(t *testing.T) {
 	}
 	api.waitSandboxesDestroyed(ctx, allSandboxIDs)
 
-	var archived competition.Competition
-	api.adminJSON(ctx, http.MethodPost, "/v1/admin/competitions/"+url.PathEscape(competitionID)+"/archive", map[string]any{"expected_version": ended.Version, "clean": true}, &archived)
+	archived := api.archiveCompetition(ctx, competitionID, ended.Version)
 	require.Equal(t, competition.CompetitionArchived, archived.State)
 
 	// Zero-residual assertions.

@@ -11,9 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/pku-asal/cyberfield/internal/domain/initialization"
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/transport/httpapi"
 	"github.com/stretchr/testify/require"
 )
@@ -295,6 +296,7 @@ func TestStableErrorMappings(t *testing.T) {
 		{"conflict", sandbox.ErrConflict, http.StatusConflict, "conflict"},
 		{"already exists", sandbox.ErrAlreadyExists, http.StatusConflict, "conflict"},
 		{"invalid", httpapi.NewRequestValidationError("invalid request", nil), http.StatusBadRequest, "invalid_request"},
+		{"competition not ready", competition.ErrCompetitionNotReady, http.StatusConflict, "competition_not_ready"},
 		{"internal", errors.New("database unavailable"), http.StatusInternalServerError, "internal_error"},
 	}
 	for _, test := range tests {
