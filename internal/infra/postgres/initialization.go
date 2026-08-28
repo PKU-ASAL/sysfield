@@ -154,28 +154,15 @@ func (s *Store) EnsureGeneratedValue(ctx context.Context, candidate initializati
 		return winner, false, mapError(err)
 	}
 	if !created {
-		var definitionDigest *string
-		err = tx.QueryRow(ctx, `SELECT id,sandbox_id,generation,definition_key,purpose,secret_ref,digest,definition_digest,state,created_at,COALESCE(retired_at,'0001-01-01'::timestamptz) FROM generated_value_instances WHERE sandbox_id=$1 AND generation=$2 AND definition_key=$3 FOR UPDATE`, candidate.SandboxID, candidate.Generation, candidate.DefinitionKey).Scan(&winner.ID, &winner.SandboxID, &winner.Generation, &winner.DefinitionKey, &winner.Purpose, &winner.SecretRef, &winner.Digest, &definitionDigest, &winner.State, &winner.CreatedAt, &winner.RetiredAt)
+		err = tx.QueryRow(ctx, `SELECT id,sandbox_id,generation,definition_key,purpose,secret_ref,digest,definition_digest,state,created_at,COALESCE(retired_at,'0001-01-01'::timestamptz) FROM generated_value_instances WHERE sandbox_id=$1 AND generation=$2 AND definition_key=$3 FOR UPDATE`, candidate.SandboxID, candidate.Generation, candidate.DefinitionKey).Scan(&winner.ID, &winner.SandboxID, &winner.Generation, &winner.DefinitionKey, &winner.Purpose, &winner.SecretRef, &winner.Digest, &winner.DefinitionDigest, &winner.State, &winner.CreatedAt, &winner.RetiredAt)
 		if err != nil {
 			return winner, false, mapError(err)
 		}
 		if winner.Purpose != candidate.Purpose || winner.State != initialization.GeneratedValueActive {
 			return winner, false, sandbox.ErrConflict
 		}
-		if definitionDigest == nil {
-			tag, err := tx.Exec(ctx, `UPDATE generated_value_instances SET definition_digest=$1 WHERE id=$2 AND definition_digest IS NULL`, candidate.DefinitionDigest, winner.ID)
-			if err != nil {
-				return winner, false, mapError(err)
-			}
-			if tag.RowsAffected() != 1 {
-				return winner, false, sandbox.ErrConflict
-			}
-			winner.DefinitionDigest = candidate.DefinitionDigest
-		} else {
-			winner.DefinitionDigest = *definitionDigest
-			if winner.DefinitionDigest != candidate.DefinitionDigest {
-				return winner, false, sandbox.ErrConflict
-			}
+		if winner.DefinitionDigest != candidate.DefinitionDigest {
+			return winner, false, sandbox.ErrConflict
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

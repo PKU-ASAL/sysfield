@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -249,7 +248,7 @@ func TestPreparationCleanupCannotCompleteWhileResidueExists(t *testing.T) {
 
 	_, err = store.Pool().Exec(context.Background(), `UPDATE access_leases SET state='revoked',revoked_at=$2,updated_at=$2 WHERE id=$1`, "al-abort-residue", now.Add(4*time.Minute))
 	require.NoError(t, err)
-	_, err = store.Pool().Exec(context.Background(), `INSERT INTO access_profiles(token_hash,lease_id,legacy_profile,secret_ref,expires_at,created_at) VALUES(repeat('a',64),$1,'','profile-ref',$2,$3)`, "al-abort-residue", now.Add(time.Hour), now)
+	_, err = store.Pool().Exec(context.Background(), `INSERT INTO access_profiles(token_hash,lease_id,secret_ref,expires_at,created_at) VALUES(repeat('a',64),$1,'profile-ref',$2,$3)`, "al-abort-residue", now.Add(time.Hour), now)
 	require.NoError(t, err)
 	require.ErrorIs(t, store.MarkPreparationCleanupTargetCleaned(context.Background(), target.ID, now.Add(5*time.Minute)), sandbox.ErrConflict)
 
@@ -288,109 +287,6 @@ func TestPreparationAbortFencesDirectReplacementRequests(t *testing.T) {
 	var openReplacementJobs int
 	require.NoError(t, store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM job_intents WHERE failed_at IS NULL AND job_type='replace_competition_item' AND payload->>'preparation_id'=$1`, p.ID).Scan(&openReplacementJobs))
 	require.Zero(t, openReplacementJobs)
-}
-
-func TestBeginPreparationAbortRecoversExactLegacySandboxIdentity(t *testing.T) {
-	store := testStore(t)
-	now := time.Date(2026, 8, 18, 18, 0, 0, 0, time.UTC)
-	c, p := seedRunningPreparation(t, store, "abort-legacy-exact", now)
-	items, err := store.ListPreparationItems(context.Background(), p.ID)
-	require.NoError(t, err)
-	item := items[0]
-	teams, err := store.ListCompetitionTeams(context.Background(), c.ID)
-	require.NoError(t, err)
-	challenges, err := store.ListCompetitionChallenges(context.Background(), c.ID)
-	require.NoError(t, err)
-	teamOrdinal := 0
-	for index, team := range teams {
-		if team.ID == item.TeamID {
-			teamOrdinal = index + 1
-		}
-	}
-	var revisionID string
-	for _, challenge := range challenges {
-		if challenge.ID == item.ChallengeID {
-			revisionID = challenge.RevisionID
-		}
-	}
-	require.Positive(t, teamOrdinal)
-	require.NotEmpty(t, revisionID)
-	revision, err := store.GetRevision(context.Background(), revisionID)
-	require.NoError(t, err)
-	legacyID := fmt.Sprintf("%s-%03d", revisionID, teamOrdinal)
-	legacy, err := sandbox.RehydrateSandbox(sandbox.SandboxSnapshot{
-		ID: legacyID, RevisionID: revision.ID, Provider: revision.Provider,
-		Generation: 1, State: sandbox.SandboxPending,
-		CreatedAt: p.CreatedAt.Add(time.Minute), UpdatedAt: p.CreatedAt.Add(time.Minute),
-	})
-	require.NoError(t, err)
-	require.NoError(t, store.PrepareSandboxes(context.Background(), []sandbox.Sandbox{legacy}))
-
-	_, err = store.Pool().Exec(context.Background(), `DELETE FROM preparation_attempts WHERE preparation_item_id=$1`, item.ID)
-	require.NoError(t, err)
-	_, err = store.Pool().Exec(context.Background(), `UPDATE preparation_items SET sandbox_id=NULL,sandbox_generation=NULL,attempt=0,stage='pending' WHERE id=$1`, item.ID)
-	require.NoError(t, err)
-
-	ctx := competition.WithAuditMetadata(context.Background(), competition.AuditMetadata{ActorType: "admin", ActorID: "admin", Action: "competition.preparation.abort", ResourceType: "preparation", ResourceID: p.ID})
-	result, err := store.BeginPreparationAbort(ctx, competition.AbortPreparationCommand{CompetitionID: c.ID, PreparationID: p.ID, ExpectedCompetitionVersion: c.Version, ExpectedPreparationVersion: p.Version, Reason: "recover legacy", IdempotencyKey: "legacy-exact", RequestedAt: now.Add(10 * time.Minute)})
-	require.NoError(t, err)
-	targets, err := store.ListPreparationCleanupTargets(context.Background(), result.Operation.ID)
-	require.NoError(t, err)
-	var found bool
-	for _, target := range targets {
-		if target.PreparationItemID == item.ID {
-			found = true
-			require.Equal(t, legacyID, target.SandboxID)
-			require.Equal(t, int64(1), target.SandboxGeneration)
-		}
-	}
-	require.True(t, found)
-}
-
-func TestBeginPreparationAbortRejectsLegacySandboxOlderThanPreparation(t *testing.T) {
-	store := testStore(t)
-	now := time.Date(2026, 8, 18, 18, 30, 0, 0, time.UTC)
-	c, p := seedRunningPreparation(t, store, "abort-legacy-old", now)
-	items, err := store.ListPreparationItems(context.Background(), p.ID)
-	require.NoError(t, err)
-	item := items[0]
-	teams, err := store.ListCompetitionTeams(context.Background(), c.ID)
-	require.NoError(t, err)
-	challenges, err := store.ListCompetitionChallenges(context.Background(), c.ID)
-	require.NoError(t, err)
-	teamOrdinal := 0
-	for index, team := range teams {
-		if team.ID == item.TeamID {
-			teamOrdinal = index + 1
-		}
-	}
-	var revisionID string
-	for _, challenge := range challenges {
-		if challenge.ID == item.ChallengeID {
-			revisionID = challenge.RevisionID
-		}
-	}
-	revision, err := store.GetRevision(context.Background(), revisionID)
-	require.NoError(t, err)
-	legacyID := fmt.Sprintf("%s-%03d", revisionID, teamOrdinal)
-	legacy, err := sandbox.RehydrateSandbox(sandbox.SandboxSnapshot{
-		ID: legacyID, RevisionID: revision.ID, Provider: revision.Provider,
-		Generation: 1, State: sandbox.SandboxPending,
-		CreatedAt: p.CreatedAt.Add(-time.Minute), UpdatedAt: p.CreatedAt.Add(-time.Minute),
-	})
-	require.NoError(t, err)
-	require.NoError(t, store.PrepareSandboxes(context.Background(), []sandbox.Sandbox{legacy}))
-	_, err = store.Pool().Exec(context.Background(), `DELETE FROM preparation_attempts WHERE preparation_item_id=$1`, item.ID)
-	require.NoError(t, err)
-	_, err = store.Pool().Exec(context.Background(), `UPDATE preparation_items SET sandbox_id=NULL,sandbox_generation=NULL,attempt=0,stage='pending' WHERE id=$1`, item.ID)
-	require.NoError(t, err)
-
-	ctx := competition.WithAuditMetadata(context.Background(), competition.AuditMetadata{ActorType: "admin", ActorID: "admin", Action: "competition.preparation.abort", ResourceType: "preparation", ResourceID: p.ID})
-	_, err = store.BeginPreparationAbort(ctx, competition.AbortPreparationCommand{CompetitionID: c.ID, PreparationID: p.ID, ExpectedCompetitionVersion: c.Version, ExpectedPreparationVersion: p.Version, Reason: "recover legacy", IdempotencyKey: "legacy-old", RequestedAt: now.Add(10 * time.Minute)})
-	require.ErrorIs(t, err, sandbox.ErrConflict)
-	var operations int
-	require.NoError(t, store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM preparation_abort_operations WHERE preparation_id=$1`, p.ID).Scan(&operations))
-	require.Zero(t, operations)
 }
 
 func seedRunningPreparation(t *testing.T, store *Store, prefix string, now time.Time) (competition.Competition, competition.Preparation) {

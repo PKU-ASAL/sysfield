@@ -17,7 +17,7 @@ func (s *Store) GetNetworkLease(ctx context.Context, sandboxID string, generatio
 
 func (s *Store) ResolveActiveNetworkLeaseGeneration(ctx context.Context, sandboxID string) (int64, error) {
 	var generation int64
-	err := s.pool.QueryRow(ctx, `SELECT min(generation) FROM network_leases WHERE sandbox_id=$1 AND state='active' HAVING count(*)=1`, sandboxID).Scan(&generation)
+	err := s.pool.QueryRow(ctx, `SELECT generation FROM network_leases WHERE sandbox_id=$1 AND state='active'`, sandboxID).Scan(&generation)
 	return generation, mapError(err)
 }
 

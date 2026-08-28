@@ -7,20 +7,11 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/domain/access"
-	"github.com/pku-asal/cyberfield/internal/infra/postgres/migrations"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/stretchr/testify/require"
 )
-
-func TestCompetitionEndRetentionMigrationIsBoundedAndStateScoped(t *testing.T) {
-	sql := migrations.CompetitionEndRetention
-	require.Contains(t, sql, "ended_at + interval '90 days'")
-	require.Contains(t, sql, "state = 'ended'")
-	require.Contains(t, sql, "retain_until IS NULL")
-	require.NotContains(t, strings.ToUpper(sql), "DELETE")
-}
 
 func TestEndCompetitionPersistsBoundedMetadataRetention(t *testing.T) {
 	store := testStore(t)

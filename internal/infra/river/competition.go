@@ -102,15 +102,7 @@ func (w *PreparationWorkflowWorker) Work(ctx context.Context, job *river.Job[Pre
 	if w == nil || w.workflow == nil {
 		return errors.New("preparation workflow is required")
 	}
-	var err error
-	if job.Args.Attempt < 1 {
-		if job.JobRow == nil {
-			return competition.ErrInvalidPreparationItem
-		}
-		err = w.workflow.RunLegacyItemForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID, job.CreatedAt)
-	} else {
-		err = w.workflow.RunItemAttemptForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID, job.Args.Attempt)
-	}
+	err := w.workflow.RunItemAttemptForCompetition(ctx, job.Args.CompetitionID, job.Args.PreparationID, job.Args.ItemID, job.Args.Attempt)
 	if errors.Is(err, competition.ErrPreparationItemFailed) || errors.Is(err, competition.ErrPreparationAttemptDone) {
 		// Failure is durably recorded on the item. A separate replacement job
 		// is required; redelivering the original job must not spin forever.

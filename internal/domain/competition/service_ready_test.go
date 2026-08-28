@@ -136,3 +136,25 @@ func TestMarkPreparationReadyRegistersObservationSources(t *testing.T) {
 	require.Equal(t, "sandbox-a", registrar.assignments[0].SandboxID)
 	require.Equal(t, int64(1), registrar.assignments[0].SandboxGeneration)
 }
+
+func TestMarkPreparationReadyIdempotentPathRegistersObservationSources(t *testing.T) {
+	now := time.Date(2026, 8, 21, 2, 0, 0, 0, time.UTC)
+	store := &commitReadyStoreFake{
+		competition: Competition{ID: "pilot", Name: "Pilot", State: CompetitionReady, Version: 4, CreatedAt: now, UpdatedAt: now},
+		preparation: Preparation{ID: "prep-pilot-2", CompetitionID: "pilot", FrozenVersion: 2, State: PreparationReady, ExpectedItems: 2, Version: 3, CreatedAt: now, UpdatedAt: now},
+		items: []PreparationItem{
+			{ID: "pilot:team-a:test-small", TeamID: "team-a", ChallengeID: "test-small", SandboxID: "sandbox-a", SandboxGeneration: 1, Stage: StageReady},
+			{ID: "pilot:team-b:test-small", TeamID: "team-b", ChallengeID: "test-small", SandboxID: "sandbox-b", SandboxGeneration: 1, Stage: StageReady},
+		},
+	}
+	registrar := &recordingRegistrar{}
+	service := Service{Store: store, Registrar: registrar, Now: func() time.Time { return now.Add(time.Minute) }}
+
+	got, err := service.MarkPreparationReady(context.Background(), "pilot", "prep-pilot-2", 3)
+
+	require.NoError(t, err)
+	require.Equal(t, CompetitionReady, got.State)
+	require.Len(t, registrar.assignments, 2)
+	require.Equal(t, "assignment-pilot:team-a:test-small", registrar.assignments[0].ID)
+	require.Equal(t, "assignment-pilot:team-b:test-small", registrar.assignments[1].ID)
+}

@@ -80,9 +80,6 @@ func (s *Store) BeginPreparationAbort(ctx context.Context, command competition.A
 	if len(itemIDs) != p.ExpectedItems {
 		return result, sandbox.ErrConflict
 	}
-	if err := resolveLegacyPreparationAttempts(ctx, tx, p); err != nil {
-		return result, err
-	}
 	if err := lockPreparationAttemptIDs(ctx, tx, itemIDs); err != nil {
 		return result, err
 	}
@@ -570,103 +567,4 @@ func (s *Store) RetryPreparationAbort(ctx context.Context, command competition.R
 		return competition.AbortPreparationResult{}, mapError(err)
 	}
 	return result, nil
-}
-
-// resolveLegacyPreparationAttempts recovers only the original pilot naming
-// algorithm. It never searches by Revision wildcard: every candidate must be
-// the frozen Challenge Revision plus the sorted Competition Team ordinal and
-// must have exactly one recoverable network generation with no other owner.
-func resolveLegacyPreparationAttempts(ctx context.Context, tx pgx.Tx, p competition.Preparation) error {
-	rows, err := tx.Query(ctx, `SELECT id,team_id,challenge_id,stage,created_at
-		FROM preparation_items
-		WHERE preparation_id=$1 AND (sandbox_id IS NULL OR attempt < 1)
-		ORDER BY id FOR UPDATE`, p.ID)
-	if err != nil {
-		return mapError(err)
-	}
-	defer rows.Close()
-	type legacyItem struct {
-		id, teamID, challengeID string
-		stage                   competition.PreparationStage
-		createdAt               time.Time
-	}
-	var items []legacyItem
-	for rows.Next() {
-		var item legacyItem
-		if err := rows.Scan(&item.id, &item.teamID, &item.challengeID, &item.stage, &item.createdAt); err != nil {
-			return mapError(err)
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return mapError(err)
-	}
-	for _, item := range items {
-		var ordinal int64
-		var revisionID string
-		err := tx.QueryRow(ctx, `SELECT ranked.ordinal,cc.revision_id
-			FROM (SELECT team_id,row_number() OVER (ORDER BY team_id) AS ordinal
-			      FROM competition_teams WHERE competition_id=$1) ranked
-			JOIN competition_challenges cc ON cc.competition_id=$1
-			WHERE ranked.team_id=$2 AND cc.challenge_id=$3`, p.CompetitionID, item.teamID, item.challengeID).Scan(&ordinal, &revisionID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return sandbox.ErrConflict
-		}
-		if err != nil {
-			return mapError(err)
-		}
-		candidateID := fmt.Sprintf("%s-%03d", revisionID, ordinal)
-		var candidateRevision string
-		var candidateState sandbox.SandboxState
-		var candidateGeneration int64
-		var candidateCreated time.Time
-		if err := tx.QueryRow(ctx, `SELECT revision_id,state,generation,created_at FROM sandboxes WHERE id=$1 FOR UPDATE`, candidateID).
-			Scan(&candidateRevision, &candidateState, &candidateGeneration, &candidateCreated); errors.Is(err, pgx.ErrNoRows) {
-			return sandbox.ErrConflict
-		} else if err != nil {
-			return mapError(err)
-		}
-		if candidateRevision != revisionID || candidateCreated.Before(p.CreatedAt) || candidateState == sandbox.SandboxDestroyFailed {
-			return sandbox.ErrConflict
-		}
-		leaseRows, err := tx.Query(ctx, `SELECT generation FROM network_leases WHERE sandbox_id=$1 ORDER BY generation FOR UPDATE`, candidateID)
-		if err != nil {
-			return mapError(err)
-		}
-		var leaseGenerations []int64
-		for leaseRows.Next() {
-			var generation int64
-			if err := leaseRows.Scan(&generation); err != nil {
-				leaseRows.Close()
-				return mapError(err)
-			}
-			leaseGenerations = append(leaseGenerations, generation)
-		}
-		leaseRows.Close()
-		if len(leaseGenerations) != 1 {
-			return sandbox.ErrConflict
-		}
-		generation := leaseGenerations[0]
-		if candidateGeneration != generation && !(candidateGeneration == generation+1 && (candidateState == sandbox.SandboxDestroying || candidateState == sandbox.SandboxDestroyed)) {
-			return sandbox.ErrConflict
-		}
-		var assignments, attempts, targets int
-		if err := tx.QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM assignments WHERE sandbox_id=$1),
-			(SELECT count(*) FROM preparation_attempts WHERE sandbox_id=$1),
-			(SELECT count(*) FROM preparation_cleanup_targets WHERE sandbox_id=$1)`, candidateID).Scan(&assignments, &attempts, &targets); err != nil {
-			return mapError(err)
-		}
-		if assignments != 0 || attempts != 0 || targets != 0 {
-			return sandbox.ErrConflict
-		}
-		attemptID := item.id + "/attempt-1"
-		if _, err := tx.Exec(ctx, `UPDATE preparation_items SET sandbox_id=$1,sandbox_generation=$2,attempt=1,updated_at=$3 WHERE id=$4 AND preparation_id=$5 AND sandbox_id IS NULL`, candidateID, generation, item.createdAt.UTC(), item.id, p.ID); err != nil {
-			return mapError(err)
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO preparation_attempts(id,preparation_item_id,attempt,sandbox_id,sandbox_generation,state,created_at) VALUES($1,$2,1,$3,$4,$5,$6)`, attemptID, item.id, candidateID, generation, item.stage, item.createdAt.UTC()); err != nil {
-			return mapError(err)
-		}
-	}
-	return nil
 }
