@@ -168,14 +168,12 @@ func (d *Destroyer) complete(ctx context.Context, box Sandbox, job DestroyJob, l
 }
 
 func (d *Destroyer) resolveLeaseGeneration(ctx context.Context, box Sandbox, job DestroyJob) (int64, error) {
-	leaseGeneration := job.LeaseGeneration
-	if leaseGeneration < 1 {
-		leaseGeneration = box.Generation() - 1
-	}
-	if _, err := d.leases.GetNetworkLease(ctx, box.ID(), leaseGeneration); err == nil {
-		return leaseGeneration, nil
-	} else if !errors.Is(err, ErrNotFound) {
-		return 0, err
+	if job.LeaseGeneration >= 1 {
+		if _, err := d.leases.GetNetworkLease(ctx, box.ID(), job.LeaseGeneration); err == nil {
+			return job.LeaseGeneration, nil
+		} else if !errors.Is(err, ErrNotFound) {
+			return 0, err
+		}
 	}
 	resolver, ok := d.leases.(ActiveNetworkLeaseResolver)
 	if !ok {

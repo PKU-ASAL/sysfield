@@ -309,7 +309,7 @@ func TestCreateConnectionAccessOwnsLeaseProfileAndIntentAtomically(t *testing.T)
 	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM access_profiles WHERE lease_id=$1`, lease.ID()).Scan(&profiles))
 	require.Equal(t, 1, intents)
 	require.Equal(t, 1, profiles)
-	_, err = store.Pool().Exec(ctx, `INSERT INTO access_profiles(token_hash,lease_id,legacy_profile,secret_ref,expires_at,created_at) VALUES($1,$2,'',$3,$4,now()+interval '1 second')`, strings.Repeat("d", 64), lease.ID(), "unrelated.secret", time.Now().UTC().Add(time.Minute))
+	_, err = store.Pool().Exec(ctx, `INSERT INTO access_profiles(token_hash,lease_id,secret_ref,expires_at,created_at) VALUES($1,$2,$3,$4,now()+interval '1 second')`, strings.Repeat("d", 64), lease.ID(), "unrelated.secret", time.Now().UTC().Add(time.Minute))
 	require.NoError(t, err)
 
 	recovered, err := store.GetConnectionAccessOperation(ctx, access.ConnectionOperationCreate, assignment.ID, strings.Repeat("a", 64), time.Now().UTC())
@@ -566,9 +566,8 @@ func TestEncryptedAccessProfileIsConsumedOnceWithoutPlaintextInDatabase(t *testi
 	const profile = "[Interface]\nPrivateKey = plaintext-must-not-enter-postgres\n"
 	require.NoError(t, profiles.PutAccessProfile(ctx, "one-time-token", lease.ID(), profile, time.Now().UTC().Add(time.Minute)))
 
-	var legacy, ref string
-	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT legacy_profile,secret_ref FROM access_profiles WHERE lease_id=$1`, lease.ID()).Scan(&legacy, &ref))
-	require.Empty(t, legacy)
+	var ref string
+	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT secret_ref FROM access_profiles WHERE lease_id=$1`, lease.ID()).Scan(&ref))
 	require.NotEmpty(t, ref)
 	got, err := profiles.ConsumeAccessProfile(ctx, lease.ID(), "one-time-token", time.Now().UTC())
 	require.NoError(t, err)

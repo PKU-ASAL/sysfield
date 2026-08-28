@@ -16,7 +16,6 @@ type PreparationWorkflowStore interface {
 	GetPreparation(context.Context, string) (Preparation, error)
 	UpdatePreparation(context.Context, Preparation, int64) error
 	ListPreparationItems(context.Context, string) ([]PreparationItem, error)
-	ResolvePreparationAttemptAt(context.Context, string, time.Time) (int, error)
 	UpdatePreparationItem(context.Context, PreparationItem, int64) error
 	AllocatePreparationReplacement(context.Context, PreparationItem, int64) (PreparationItem, error)
 }
@@ -70,28 +69,7 @@ func (w *PreparationWorkflow) RunItem(ctx context.Context, preparationID, itemID
 	return w.runItem(ctx, "", preparationID, itemID, 0)
 }
 
-// RunItemForCompetition additionally binds the durable message to its
-// competition identity, preventing a stale or malformed job from operating
-// on an item from another competition.
-func (w *PreparationWorkflow) RunItemForCompetition(ctx context.Context, competitionID, preparationID, itemID string) error {
-	return w.runItem(ctx, competitionID, preparationID, itemID, 0)
-}
-
 func (w *PreparationWorkflow) RunItemAttemptForCompetition(ctx context.Context, competitionID, preparationID, itemID string, attempt int) error {
-	if attempt < 1 {
-		return ErrInvalidPreparationItem
-	}
-	return w.runItem(ctx, competitionID, preparationID, itemID, attempt)
-}
-
-func (w *PreparationWorkflow) RunLegacyItemForCompetition(ctx context.Context, competitionID, preparationID, itemID string, queuedAt time.Time) error {
-	if w == nil || w.Store == nil || queuedAt.IsZero() {
-		return ErrInvalidPreparationItem
-	}
-	attempt, err := w.Store.ResolvePreparationAttemptAt(ctx, itemID, queuedAt.UTC())
-	if err != nil {
-		return err
-	}
 	if attempt < 1 {
 		return ErrInvalidPreparationItem
 	}

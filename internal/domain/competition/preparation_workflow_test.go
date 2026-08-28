@@ -40,14 +40,6 @@ func (s *workflowMemoryStore) ListPreparationItems(context.Context, string) ([]P
 	}
 	return out, nil
 }
-func (s *workflowMemoryStore) ResolvePreparationAttemptAt(_ context.Context, itemID string, queuedAt time.Time) (int, error) {
-	for _, item := range s.items {
-		if item.ID == itemID && !queuedAt.Before(item.CreatedAt) {
-			return item.Attempt, nil
-		}
-	}
-	return 0, ErrPreparationItemNotFound
-}
 func (s *workflowMemoryStore) UpdatePreparationItem(_ context.Context, item PreparationItem, expected int64) error {
 	current, ok := s.items[item.ID]
 	if !ok || current.Version != expected || item.Version != expected+1 {

@@ -142,9 +142,6 @@ func (s *workflowStoreStub) UpdatePreparation(context.Context, competition.Prepa
 func (s *workflowStoreStub) ListPreparationItems(context.Context, string) ([]competition.PreparationItem, error) {
 	return s.items, nil
 }
-func (s *workflowStoreStub) ResolvePreparationAttemptAt(context.Context, string, time.Time) (int, error) {
-	return 1, nil
-}
 func (s *workflowStoreStub) UpdatePreparationItem(context.Context, competition.PreparationItem, int64) error {
 	return nil
 }
@@ -201,11 +198,6 @@ type workflowWorkerStore struct {
 	p             competition.Preparation
 	items         map[string]competition.PreparationItem
 	afterAllocate func(*workflowWorkerStore)
-	legacyAttempt int
-}
-
-func (s *workflowWorkerStore) ResolvePreparationAttemptAt(context.Context, string, time.Time) (int, error) {
-	return s.legacyAttempt, nil
 }
 
 func (s *workflowWorkerStore) GetPreparation(context.Context, string) (competition.Preparation, error) {
@@ -317,37 +309,6 @@ func TestPreparationWorkflowWorkerAcknowledgesStaleAttemptWithoutAdvancingReplac
 	require.NoError(t, worker.Work(context.Background(), &river.Job[PrepareCompetitionArgs]{Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i", Attempt: 1}}))
 	require.Zero(t, runner.calls)
 	require.Equal(t, competition.StageProvisioning, store.items["i"].Stage)
-}
-
-func TestPreparationWorkflowWorkerRunsLegacyJobAtOriginalAttempt(t *testing.T) {
-	now := time.Now().UTC()
-	p, err := competition.NewPreparation("p", "c", 1, 1, "preflight", now)
-	require.NoError(t, err)
-	require.NoError(t, p.Start(now.Add(time.Second)))
-	item := competition.PreparationItem{ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch", SandboxID: "sandbox-attempt-1", SandboxGeneration: 1, Stage: competition.StageProvisioning, Attempt: 1, Version: 1, CreatedAt: now, UpdatedAt: now}
-	store := &workflowWorkerStore{p: p, items: map[string]competition.PreparationItem{"i": item}, legacyAttempt: 1}
-	runner := &workflowWorkerRunner{}
-	worker := NewPreparationWorkflowWorker(&competition.PreparationWorkflow{Store: store, Runner: runner})
-	job := &river.Job[PrepareCompetitionArgs]{JobRow: &rivertype.JobRow{CreatedAt: now.Add(2 * time.Second)}, Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
-
-	require.NoError(t, worker.Work(context.Background(), job))
-	require.Equal(t, 1, runner.calls)
-}
-
-func TestPreparationWorkflowWorkerAcknowledgesLegacyJobFromSupersededAttempt(t *testing.T) {
-	now := time.Now().UTC()
-	p, err := competition.NewPreparation("p", "c", 1, 1, "preflight", now)
-	require.NoError(t, err)
-	require.NoError(t, p.Start(now.Add(time.Second)))
-	item := competition.PreparationItem{ID: "i", PreparationID: p.ID, TeamID: "t", ChallengeID: "ch", SandboxID: "sandbox-attempt-2", SandboxGeneration: 1, Stage: competition.StageProvisioning, Attempt: 2, Version: 3, CreatedAt: now, UpdatedAt: now}
-	store := &workflowWorkerStore{p: p, items: map[string]competition.PreparationItem{"i": item}, legacyAttempt: 1}
-	runner := &workflowWorkerRunner{}
-	worker := NewPreparationWorkflowWorker(&competition.PreparationWorkflow{Store: store, Runner: runner})
-	job := &river.Job[PrepareCompetitionArgs]{JobRow: &rivertype.JobRow{CreatedAt: now.Add(2 * time.Second)}, Args: PrepareCompetitionArgs{CompetitionID: "c", PreparationID: "p", ItemID: "i"}}
-
-	require.NoError(t, worker.Work(context.Background(), job))
-	require.Zero(t, runner.calls)
-	require.Equal(t, 2, store.items["i"].Attempt)
 }
 
 func TestPreparationReplacementWorkerDoesNotAllocatePastMessageAttemptAfterTerminalFailure(t *testing.T) {

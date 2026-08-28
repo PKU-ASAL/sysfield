@@ -272,6 +272,34 @@ func TestDestroyerRecoversLegacyJobWithStaleLeaseGeneration(t *testing.T) {
 	require.Equal(t, NetworkLeaseCooling, lease.Snapshot().State)
 }
 
+func TestDestroyerResolvesActiveLeaseWhenJobOmitsLeaseGeneration(t *testing.T) {
+	store, _, box := provisionFixture(t)
+	handle := ProviderHandle{raw: []byte(`{"topology":"cf-box-a-g1","phase":"destroy"}`)}
+	require.NoError(t, box.BeginProvision(ProviderOperation{
+		ExternalID: "provision:cf-box-a-g1", InstanceKey: "cf-box-a-g1", Status: OperationSucceeded, Handle: handle,
+	}))
+	destroyGeneration, err := box.BeginDestroy()
+	require.NoError(t, err)
+	require.NoError(t, box.MarkProviderRun(ProviderOperation{
+		ExternalID: "destroy:cf-box-a-g1", InstanceKey: "cf-box-a-g1", Status: OperationSucceeded, Handle: handle,
+	}))
+	store.sandboxes[box.ID()] = box
+
+	// A job that omits LeaseGeneration must resolve the single active lease
+	// rather than guessing generation-1.
+	err = NewDestroyer(store, store, &recordingDestroyProvider{}).Handle(context.Background(), DestroyJob{
+		SandboxID: box.ID(), Generation: destroyGeneration, LeaseGeneration: 0,
+	})
+
+	require.NoError(t, err)
+	persisted, getErr := store.GetSandbox(context.Background(), box.ID())
+	require.NoError(t, getErr)
+	require.Equal(t, SandboxDestroyed, persisted.State())
+	lease, leaseErr := store.GetNetworkLease(context.Background(), box.ID(), 1)
+	require.NoError(t, leaseErr)
+	require.Equal(t, NetworkLeaseCooling, lease.Snapshot().State)
+}
+
 type recordingDestroyProvider struct{ calls int }
 
 func (p *recordingDestroyProvider) PrepareDestroy(DestroyRequest) (ProviderOperation, error) {

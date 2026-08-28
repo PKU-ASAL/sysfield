@@ -272,6 +272,13 @@ func (s *Service) MarkPreparationReady(ctx context.Context, competitionID, prepa
 			}
 		}
 		if c.ID == p.CompetitionID && c.State == CompetitionReady && c.Version == expectedVersion+1 && p.FrozenVersion+1 == expectedVersion {
+			// The worker commits preparation readiness and registers observation
+			// sources as two non-atomic steps. A concurrent `/ready` that lands
+			// between them must converge the sources itself, or callers that open
+			// the competition immediately observe no observation metadata.
+			if err := s.registerAssignmentSources(ctx, p); err != nil {
+				return Competition{}, err
+			}
 			return c, nil
 		}
 		return Competition{}, ErrVersionConflict
@@ -298,20 +305,32 @@ func (s *Service) MarkPreparationReady(ctx context.Context, competitionID, prepa
 	if err = s.Store.CommitPreparationReady(ctx, p, c, expectedVersion); err != nil {
 		return Competition{}, err
 	}
-	if s.Registrar != nil {
-		for _, item := range items {
-			if err := s.Registrar.RegisterAssignmentSources(ctx, Assignment{
-				ID:                "assignment-" + item.ID,
-				TeamID:            item.TeamID,
-				ChallengeID:       item.ChallengeID,
-				SandboxID:         item.SandboxID,
-				SandboxGeneration: item.SandboxGeneration,
-			}); err != nil {
-				return Competition{}, err
-			}
-		}
+	if err := s.registerAssignmentSources(ctx, p); err != nil {
+		return Competition{}, err
 	}
 	return c, nil
+}
+
+func (s *Service) registerAssignmentSources(ctx context.Context, p Preparation) error {
+	if s.Registrar == nil {
+		return nil
+	}
+	items, err := s.Store.ListPreparationItems(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if err := s.Registrar.RegisterAssignmentSources(ctx, Assignment{
+			ID:                "assignment-" + item.ID,
+			TeamID:            item.TeamID,
+			ChallengeID:       item.ChallengeID,
+			SandboxID:         item.SandboxID,
+			SandboxGeneration: item.SandboxGeneration,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) Open(ctx context.Context, id string, expectedVersion int64) (Competition, error) {

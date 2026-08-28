@@ -9,42 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/infra/postgres/migrations"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/stretchr/testify/require"
 )
-
-func TestCompetitionPilotPersistsFrozenFourItemMatrix(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	now := time.Date(2026, 8, 18, 2, 0, 0, 0, time.UTC)
-	c, teams, challenges := seedCompetitionMatrix(t, store, "pilot-matrix", now)
-
-	require.NoError(t, c.Freeze(now.Add(time.Minute)))
-	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
-	report := passingPreflight("preflight-matrix", c.Version, now.Add(2*time.Minute))
-	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
-	p, err := competition.NewPreparation("prep-matrix", c.ID, c.Version, 4, report.ID, now.Add(3*time.Minute))
-	require.NoError(t, err)
-	require.NoError(t, store.CreatePreparation(ctx, p, teams, challenges))
-
-	items, err := store.ListPreparationItems(ctx, p.ID)
-	require.NoError(t, err)
-	require.Len(t, items, 4)
-	require.Equal(t, []string{
-		"pilot-matrix-v2:pilot-matrix-team-1:pilot-matrix-challenge-1",
-		"pilot-matrix-v2:pilot-matrix-team-1:pilot-matrix-challenge-2",
-		"pilot-matrix-v2:pilot-matrix-team-2:pilot-matrix-challenge-1",
-		"pilot-matrix-v2:pilot-matrix-team-2:pilot-matrix-challenge-2",
-	}, []string{items[0].ID, items[1].ID, items[2].ID, items[3].ID})
-	for _, item := range items {
-		require.Empty(t, item.SandboxID)
-		require.Zero(t, item.SandboxGeneration)
-		require.Equal(t, competition.StagePending, item.Stage)
-	}
-}
 
 func TestCompetitionCommandResultIsDurableAndIdempotent(t *testing.T) {
 	store := testStore(t)
@@ -154,19 +123,23 @@ func TestCommitPreparationReadyIsAtomicAndIdempotent(t *testing.T) {
 	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
 	p, err := competition.NewPreparation("prep-commit", c.ID, 2, 4, report.ID, now.Add(3*time.Minute))
 	require.NoError(t, err)
-	require.NoError(t, store.CreatePreparation(ctx, p, teams, challenges))
 	require.NoError(t, c.BeginPreparation(true, now.Add(3*time.Minute)))
-	require.NoError(t, store.UpdateCompetition(ctx, c, 2))
+	require.NoError(t, store.BeginCompetitionPreparation(ctx, c, p, teams, challenges, c.Version-1))
 	require.NoError(t, p.Start(now.Add(4*time.Minute)))
 	require.NoError(t, store.UpdatePreparation(ctx, p, 1))
 
-	boxes := createReadyCompetitionSandboxes(t, store, challenges, "pilot-commit", 4)
 	items, err := store.ListPreparationItems(ctx, p.ID)
 	require.NoError(t, err)
+	require.Len(t, items, 4)
 	for index := range items {
-		items[index].SandboxID = boxes[index].ID()
-		items[index].SandboxGeneration = boxes[index].Generation()
-		items[index].Attempt = 1
+		// BeginCompetitionPreparation leaves each attempt sandbox pending; advance
+		// it to ready and seed a verified canary so CommitPreparationReady can see
+		// a fully prepared matrix.
+		var updatedID string
+		require.NoError(t, store.Pool().QueryRow(ctx, `UPDATE sandboxes SET state='ready' WHERE id=$1 RETURNING id`, items[index].SandboxID).Scan(&updatedID))
+		_, err := store.Pool().Exec(ctx, `INSERT INTO generated_value_instances(id,sandbox_id,generation,definition_key,purpose,secret_ref,digest,definition_digest,state,created_at) VALUES($1,$2,$3,'pilot_canary','canary',$4,$5,$6,'verified',now())`,
+			fmt.Sprintf("canary-pilot-commit-%d", index+1), items[index].SandboxID, items[index].SandboxGeneration, "test-secret-ref", strings.Repeat("a", 64), strings.Repeat("b", 64))
+		require.NoError(t, err)
 		if index < len(items)-1 {
 			items[index].Stage = competition.StageReady
 		}
@@ -421,61 +394,6 @@ func TestPreparationReplacementSurvivesNetworkLeaseCooldownReuse(t *testing.T) {
 	require.Equal(t, "reusable", oldLeaseState)
 }
 
-func TestReusableLeaseMigrationBackfillsLegacyPreparationJobs(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	now := time.Now().UTC().Add(-time.Hour)
-	c, _, _ := seedCompetitionMatrix(t, store, "legacy-prepare-job-upgrade", now)
-	require.NoError(t, c.Freeze(now.Add(time.Minute)))
-	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
-	report := passingPreflight("preflight-legacy-prepare-job-upgrade", c.Version, now.Add(2*time.Minute))
-	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
-	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(3 * time.Minute) }}
-	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
-	require.NoError(t, err)
-	items, err := store.ListPreparationItems(ctx, p.ID)
-	require.NoError(t, err)
-	require.NotEmpty(t, items)
-	item := items[0]
-
-	_, err = store.Pool().Exec(ctx, `UPDATE job_intents SET payload=payload-'attempt'
-		WHERE job_type='prepare_competition_item' AND payload->>'item_id'=$1`, item.ID)
-	require.NoError(t, err)
-	_, err = store.Pool().Exec(ctx, `CREATE TABLE river_job (
-		id bigserial PRIMARY KEY, kind text NOT NULL, args jsonb NOT NULL, created_at timestamptz NOT NULL
-	)`)
-	require.NoError(t, err)
-	_, err = store.Pool().Exec(ctx, `INSERT INTO river_job(kind,args,created_at) VALUES(
-		'prepare_competition_item', jsonb_build_object('competition_id',$1::text,'preparation_id',$2::text,'item_id',$3::text), $4
-	)`, c.ID, p.ID, item.ID, item.CreatedAt.Add(time.Minute))
-	require.NoError(t, err)
-
-	_, err = store.Pool().Exec(ctx, `
-		DROP INDEX network_leases_live_subnet_unique;
-		ALTER TABLE network_leases
-			DROP CONSTRAINT network_leases_state_check,
-			DROP CONSTRAINT network_leases_lifecycle_check,
-			ADD CONSTRAINT network_leases_state_check CHECK (state IN ('active','cooling')),
-			ADD CONSTRAINT network_leases_check1 CHECK (
-				(state='active' AND released_at IS NULL AND reusable_at IS NULL) OR
-				(state='cooling' AND released_at IS NOT NULL AND reusable_at IS NOT NULL
-					AND released_at >= created_at AND reusable_at > released_at)
-			),
-			ADD CONSTRAINT network_leases_provider_address_space_subnet_cidr_key UNIQUE(provider,address_space,subnet_cidr);
-		DELETE FROM schema_migrations WHERE version=24;
-	`)
-	require.NoError(t, err)
-
-	require.NoError(t, store.migrate(ctx))
-	var intentAttempt, riverAttempt int
-	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT (payload->>'attempt')::int FROM job_intents
-		WHERE job_type='prepare_competition_item' AND payload->>'item_id'=$1`, item.ID).Scan(&intentAttempt))
-	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT (args->>'attempt')::int FROM river_job
-		WHERE kind='prepare_competition_item' AND args->>'item_id'=$1`, item.ID).Scan(&riverAttempt))
-	require.Equal(t, item.Attempt, intentAttempt)
-	require.Equal(t, item.Attempt, riverAttempt)
-}
-
 func TestPreparationReplacementRequiresPersistedCleanupOwnership(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
@@ -511,60 +429,6 @@ func TestPreparationReplacementRequiresPersistedCleanupOwnership(t *testing.T) {
 	var attempts int
 	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM preparation_attempts WHERE preparation_item_id=$1`, first.ID).Scan(&attempts))
 	require.Equal(t, 1, attempts)
-}
-
-func TestPilotRecoveryFreshInstallBackfillsDestroyedAttemptAfterSandboxGenerationAdvances(t *testing.T) {
-	store := testStore(t)
-	item := seedDestroyedAttemptWithoutCleanupTarget(t, store, "pilot-recovery-fresh")
-
-	backfillAt := strings.Index(migrations.PilotRecovery, "INSERT INTO preparation_cleanup_targets")
-	require.NotEqual(t, -1, backfillAt)
-	_, err := store.Pool().Exec(context.Background(), migrations.PilotRecovery[backfillAt:])
-	require.NoError(t, err)
-
-	var state string
-	require.NoError(t, store.Pool().QueryRow(context.Background(), `SELECT state FROM preparation_cleanup_targets WHERE preparation_item_id=$1`, item.ID).Scan(&state))
-	require.Equal(t, "cleaned", state)
-}
-
-func TestPilotRecoveryCorrectionBackfillsDatabaseThatAlreadyAppliedMigration021(t *testing.T) {
-	store := testStore(t)
-	item := seedDestroyedAttemptWithoutCleanupTarget(t, store, "pilot-recovery-upgrade")
-	ctx := context.Background()
-	_, err := store.Pool().Exec(ctx, `DELETE FROM schema_migrations WHERE version=22`)
-	require.NoError(t, err)
-	_, err = store.Pool().Exec(ctx, `UPDATE schema_migrations SET checksum=$1 WHERE version=21`, "9000402774856476cc36439c80898d701633b621b18f1e58da893f971cdf5df6")
-	require.NoError(t, err)
-
-	require.NoError(t, store.migrate(ctx))
-	require.NoError(t, store.migrate(ctx), "a deployment retry must remain harmless")
-
-	var state string
-	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT state FROM preparation_cleanup_targets WHERE preparation_item_id=$1`, item.ID).Scan(&state))
-	require.Equal(t, "cleaned", state)
-	var version22 int
-	require.NoError(t, store.Pool().QueryRow(ctx, `SELECT count(*) FROM schema_migrations WHERE version=22`).Scan(&version22))
-	require.Equal(t, 1, version22)
-}
-
-func seedDestroyedAttemptWithoutCleanupTarget(t *testing.T, store *Store, prefix string) competition.PreparationItem {
-	t.Helper()
-	ctx := context.Background()
-	now := time.Date(2026, 8, 18, 4, 55, 0, 0, time.UTC)
-	c, _, _ := seedCompetitionMatrix(t, store, prefix, now)
-	require.NoError(t, c.Freeze(now.Add(time.Minute)))
-	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
-	report := passingPreflight("preflight-"+prefix, c.Version, now.Add(2*time.Minute))
-	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
-	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(3 * time.Minute) }}
-	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
-	require.NoError(t, err)
-	items, err := store.ListPreparationItems(ctx, p.ID)
-	require.NoError(t, err)
-	item := failPreparationItemAndCompleteGenericCleanup(t, store, items[0], now.Add(4*time.Minute))
-	_, err = store.Pool().Exec(ctx, `DELETE FROM preparation_cleanup_targets WHERE preparation_item_id=$1`, item.ID)
-	require.NoError(t, err)
-	return item
 }
 
 func TestUpdatePreparationItemSynchronizesCurrentAttemptState(t *testing.T) {
@@ -682,30 +546,6 @@ func failPreparationItemAndCompleteGenericCleanup(t *testing.T, store *Store, it
 	_, err = store.ReleaseNetworkLease(ctx, item.SandboxID, item.SandboxGeneration, time.Now().UTC(), 10*time.Minute)
 	require.NoError(t, err)
 	return item
-}
-
-func createReadyCompetitionSandboxes(t *testing.T, store *Store, challenges []competition.Challenge, prefix string, count int) []sandbox.Sandbox {
-	t.Helper()
-	boxes := make([]sandbox.Sandbox, count)
-	for index := range boxes {
-		challenge := challenges[index%len(challenges)]
-		box, err := sandbox.NewSandbox(fmt.Sprintf("%s-sandbox-%d", prefix, index+1), challenge.RevisionID, "sysbox")
-		require.NoError(t, err)
-		require.NoError(t, box.MarkProvisioning())
-		handle, err := sandbox.NewProviderHandle([]byte(fmt.Sprintf(`{"topology_id":"%s-%d"}`, prefix, index+1)))
-		require.NoError(t, err)
-		require.NoError(t, box.MarkProviderRun(sandbox.ProviderOperation{ExternalID: fmt.Sprintf("operation-%d", index+1), Status: sandbox.OperationSucceeded, Handle: handle}))
-		require.NoError(t, box.MarkInitializing(sandbox.HealthObservation{Status: sandbox.HealthHealthy}, 1))
-		require.NoError(t, box.MarkVerifying(1))
-		require.NoError(t, box.MarkReady(sandbox.HealthObservation{Status: sandbox.HealthHealthy}, 1))
-		boxes[index] = box
-	}
-	require.NoError(t, store.CreateSandboxes(context.Background(), boxes))
-	for index, box := range boxes {
-		_, err := store.Pool().Exec(context.Background(), `INSERT INTO generated_value_instances(id,sandbox_id,generation,definition_key,purpose,secret_ref,digest,definition_digest,state,created_at) VALUES($1,$2,1,'pilot_canary','canary',$3,$4,$5,'verified',now())`, fmt.Sprintf("canary-%s-%d", prefix, index+1), box.ID(), "test-secret-ref", strings.Repeat("a", 64), strings.Repeat("b", 64))
-		require.NoError(t, err)
-	}
-	return boxes
 }
 
 func countCompetitionAssignments(t *testing.T, store *Store, competitionID string) int {

@@ -2,13 +2,9 @@ package postgres
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/netip"
-	"regexp"
-	"strconv"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/domain/competition"
@@ -63,8 +59,6 @@ func lastAddress(prefix netip.Prefix) netip.Addr {
 	value += uint32((uint64(1) << uint(32-prefix.Bits())) - 1)
 	return netip.AddrFrom4([4]byte{byte(value >> 24), byte(value >> 16), byte(value >> 8), byte(value)})
 }
-
-var legacySandboxOrdinal = regexp.MustCompile(`-(\d{3})$`)
 
 func validateNetworkConfig(config NetworkConfig) error {
 	if !config.AddressSpace.IsValid() || !config.AddressSpace.Addr().Is4() || config.AddressSpace != config.AddressSpace.Masked() {
@@ -155,91 +149,4 @@ func firstFreeSubnet(config NetworkConfig, used map[netip.Prefix]struct{}) (neti
 		}
 	}
 	return netip.Prefix{}, false
-}
-
-// RegisterLegacyNetworkLeases records the exact CIDRs used by the former
-// SHA-256 plus sandbox ordinal renderer. It never selects a replacement CIDR.
-func (s *Store) RegisterLegacyNetworkLeases(ctx context.Context) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin legacy network registration: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS network_lease_backfills (
-		name text PRIMARY KEY,
-		completed_at timestamptz NOT NULL
-	)`); err != nil {
-		return fmt.Errorf("create legacy network marker: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('cyberfield:legacy-network-registration', 0))`); err != nil {
-		return fmt.Errorf("lock legacy network registration: %w", err)
-	}
-	var claimed bool
-	if err := tx.QueryRow(ctx, `INSERT INTO network_lease_backfills (name,completed_at)
-		VALUES ('sha256-ordinal-v1', now()) ON CONFLICT (name) DO NOTHING RETURNING true`).Scan(&claimed); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("claim legacy network registration: %w", err)
-	}
-	if !claimed {
-		if err := tx.Commit(ctx); err != nil {
-			return fmt.Errorf("commit legacy network marker check: %w", err)
-		}
-		return nil
-	}
-	rows, err := tx.Query(ctx, `SELECT s.id,s.generation,s.provider,s.created_at
-		FROM sandboxes s LEFT JOIN network_leases n ON n.sandbox_id=s.id AND n.generation=s.generation
-		WHERE n.sandbox_id IS NULL ORDER BY s.id`)
-	if err != nil {
-		return fmt.Errorf("list legacy sandboxes: %w", err)
-	}
-	type legacySandbox struct {
-		id, provider string
-		generation   int64
-		createdAt    time.Time
-	}
-	var missing []legacySandbox
-	for rows.Next() {
-		var item legacySandbox
-		if err := rows.Scan(&item.id, &item.generation, &item.provider, &item.createdAt); err != nil {
-			rows.Close()
-			return fmt.Errorf("scan legacy sandbox: %w", err)
-		}
-		missing = append(missing, item)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("list legacy sandboxes: %w", err)
-	}
-	legacySpace := netip.MustParsePrefix("10.0.0.0/8")
-	for _, item := range missing {
-		subnet, err := legacySubnet(item.id)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO network_leases
-			(sandbox_id,generation,provider,address_space,subnet_cidr,state,created_at)
-			VALUES($1,$2,$3,$4,$5,'active',$6)`, item.id, item.generation, item.provider, legacySpace.String(), subnet.String(), item.createdAt.UTC())
-		if err != nil {
-			return fmt.Errorf("register legacy network for sandbox %q: %w", item.id, mapError(err))
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit legacy network registration: %w", err)
-	}
-	return nil
-}
-
-func legacySubnet(sandboxID string) (netip.Prefix, error) {
-	match := legacySandboxOrdinal.FindStringSubmatch(sandboxID)
-	if len(match) != 2 {
-		return netip.Prefix{}, fmt.Errorf("legacy sandbox %q has no three-digit ordinal", sandboxID)
-	}
-	ordinal, err := strconv.Atoi(match[1])
-	if err != nil || ordinal < 1 || ordinal > 254 {
-		return netip.Prefix{}, fmt.Errorf("legacy sandbox %q ordinal must be between 1 and 254", sandboxID)
-	}
-	identity := sandboxID[:len(sandboxID)-len(match[0])]
-	digest := sha256.Sum256([]byte(identity))
-	base := uint32(digest[0])<<8 | uint32(digest[1])
-	index := (base + uint32(ordinal)) & 0xffff
-	return netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(index >> 8), byte(index), 0}), 24), nil
 }

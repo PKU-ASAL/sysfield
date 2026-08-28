@@ -18,7 +18,7 @@ func (s *Store) PutAccessProfileRecord(ctx context.Context, token, leaseID, secr
 	if token == "" || leaseID == "" || secretRef == "" || expires.IsZero() {
 		return sandbox.ErrConflict
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO access_profiles(token_hash,lease_id,legacy_profile,secret_ref,expires_at,created_at) VALUES($1,$2,'',$3,$4,now())`, profileHash(token), leaseID, secretRef, expires)
+	_, err := s.pool.Exec(ctx, `INSERT INTO access_profiles(token_hash,lease_id,secret_ref,expires_at,created_at) VALUES($1,$2,$3,$4,now())`, profileHash(token), leaseID, secretRef, expires)
 	return mapError(err)
 }
 func (s *Store) GetAccessProfileRecord(ctx context.Context, leaseID, token string, now time.Time) (string, error) {

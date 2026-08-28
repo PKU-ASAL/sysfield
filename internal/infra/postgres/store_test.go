@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -16,7 +15,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/domain/initialization"
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/infra/postgres/migrations"
 	testdb "github.com/pku-asal/cyberfield/internal/testkit/postgres"
 	"github.com/stretchr/testify/require"
 )
@@ -261,71 +259,6 @@ func TestPrepareSandboxesCapacityFailureIsAtomic(t *testing.T) {
 	}
 }
 
-func TestRegisterLegacyNetworkLeasesPreservesOldMappingAndFailsOnCollision(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	revision, err := scenario.NewScenarioRevision("legacy-network", "sysbox", "topology.hcl", []byte("topology"))
-	require.NoError(t, err)
-	require.NoError(t, store.SaveRevision(ctx, revision))
-	// The real startup path claims this marker during Open. Reset it here to
-	// exercise the first-run backfill and its collision behavior directly.
-	_, err = store.pool.Exec(ctx, `DROP TABLE IF EXISTS network_lease_backfills`)
-	require.NoError(t, err)
-	first, _ := sandbox.NewSandbox("legacy-network-revision-001", revision.ID, "sysbox")
-	second, _ := sandbox.NewSandbox("legacy-network-revision-002", revision.ID, "sysbox")
-	require.NoError(t, store.CreateSandboxes(ctx, []sandbox.Sandbox{first, second}))
-	require.NoError(t, store.RegisterLegacyNetworkLeases(ctx))
-	digest := sha256.Sum256([]byte("legacy-network-revision"))
-	base := uint32(digest[0])<<8 | uint32(digest[1])
-	for i, box := range []sandbox.Sandbox{first, second} {
-		lease, err := store.GetNetworkLease(ctx, box.ID(), 1)
-		require.NoError(t, err)
-		index := (base + uint32(i+1)) & 0xffff
-		require.Equal(t, fmt.Sprintf("10.%d.%d.0/24", index>>8, index&0xff), lease.Snapshot().SubnetCIDR.String())
-	}
-
-	left, right := oldHashCollision()
-	leftBox, _ := sandbox.NewSandbox(left+"-001", revision.ID, "sysbox")
-	rightBox, _ := sandbox.NewSandbox(right+"-001", revision.ID, "sysbox")
-	require.NoError(t, store.CreateSandboxes(ctx, []sandbox.Sandbox{leftBox, rightBox}))
-	_, err = store.pool.Exec(ctx, `DROP TABLE IF EXISTS network_lease_backfills`)
-	require.NoError(t, err)
-	require.Error(t, store.RegisterLegacyNetworkLeases(ctx), "legacy CIDR collisions must fail instead of moving a live network")
-}
-
-func TestLegacyBackfillMarkerPreventsRestartReRegistrationAfterExpiredLease(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	revision, err := scenario.NewScenarioRevision("restart-network", "sysbox", "topology.hcl", []byte("topology"))
-	require.NoError(t, err)
-	require.NoError(t, store.SaveRevision(ctx, revision))
-	box, _ := sandbox.NewSandbox("restart-network-001", revision.ID, "sysbox")
-	require.NoError(t, store.CreateSandboxes(ctx, []sandbox.Sandbox{box}))
-	_, err = store.pool.Exec(ctx, `DROP TABLE IF EXISTS network_lease_backfills`)
-	require.NoError(t, err)
-	require.NoError(t, store.RegisterLegacyNetworkLeases(ctx))
-	_, err = store.pool.Exec(ctx, `DELETE FROM network_leases WHERE sandbox_id=$1`, box.ID())
-	require.NoError(t, err)
-	// A later startup sees the durable marker and must not reinterpret this
-	// intentionally removed lease as an un-migrated legacy network.
-	require.NoError(t, store.RegisterLegacyNetworkLeases(ctx))
-	_, err = store.GetNetworkLease(ctx, box.ID(), 1)
-	require.ErrorIs(t, err, sandbox.ErrNotFound)
-}
-
-func oldHashCollision() (string, string) {
-	seen := make(map[[2]byte]string)
-	for i := 0; ; i++ {
-		identity := fmt.Sprintf("collision-%d", i)
-		digest := sha256.Sum256([]byte(identity))
-		key := [2]byte{digest[0], digest[1]}
-		if previous := seen[key]; previous != "" {
-			return previous, identity
-		}
-		seen[key] = identity
-	}
-}
-
 func TestRevisionRoundTrip(t *testing.T) {
 	store := testStore(t)
 	revision, err := scenario.NewScenarioRevision("test-small", "sysbox", "topology.hcl", []byte("network topology"))
@@ -386,16 +319,6 @@ func TestGeneratedValueEnsureAndRetireRoundTrip(t *testing.T) {
 	require.Equal(t, candidate.Digest, metadata[0].Digest)
 }
 
-func TestSandboxLifecycleMigrationAllowsInitializationStates(t *testing.T) {
-	sql := migrations.SandboxInitializationLifecycle
-	require.Contains(t, sql, "DROP CONSTRAINT IF EXISTS sandboxes_state_check")
-	require.Contains(t, sql, "'initializing'")
-	require.Contains(t, sql, "'verifying'")
-	require.Contains(t, sql, "'quarantined'")
-	require.Contains(t, sql, "'verified'")
-	require.Contains(t, sql, "generated_value_instances_state_check")
-}
-
 func TestSandboxLifecycleMigrationAcceptsInitializationStatesInPostgres(t *testing.T) {
 	store := testStore(t)
 	revision, err := scenario.NewScenarioRevision("lifecycle", "sysbox", "topology.hcl", []byte("topology"))
@@ -410,27 +333,6 @@ func TestSandboxLifecycleMigrationAcceptsInitializationStatesInPostgres(t *testi
 	}
 	_, err = store.Pool().Exec(context.Background(), `UPDATE sandboxes SET state='invalid' WHERE id=$1`, box.ID())
 	require.Error(t, err)
-}
-
-func TestGeneratedValueClaimsLegacyNullDefinitionDigestOnce(t *testing.T) {
-	store := testStore(t)
-	revision, err := scenario.NewScenarioRevision("legacy-values", "sysbox", "topology.hcl", []byte("topology"))
-	require.NoError(t, err)
-	require.NoError(t, store.SaveRevision(context.Background(), revision))
-	box, err := sandbox.NewSandbox("box-legacy-values", revision.ID, "sysbox")
-	require.NoError(t, err)
-	require.NoError(t, store.CreateSandboxes(context.Background(), []sandbox.Sandbox{box}))
-	_, err = store.Pool().Exec(context.Background(), `INSERT INTO generated_value_instances(id,sandbox_id,generation,definition_key,purpose,secret_ref,digest,definition_digest,state,created_at) VALUES('legacy',$1,1,'proof','canary','ref',repeat('a',64),NULL,'active',now())`, box.ID())
-	require.NoError(t, err)
-	candidate := initialization.GeneratedValueInstance{ID: "candidate", SandboxID: box.ID(), Generation: 1, DefinitionKey: "proof", Purpose: "canary", SecretRef: "candidate-ref", Digest: strings.Repeat("b", 64), DefinitionDigest: strings.Repeat("c", 64), State: initialization.GeneratedValueActive, CreatedAt: time.Now().UTC()}
-	winner, created, err := store.EnsureGeneratedValue(context.Background(), candidate)
-	require.NoError(t, err)
-	require.False(t, created)
-	require.Equal(t, candidate.DefinitionDigest, winner.DefinitionDigest)
-	drift := candidate
-	drift.DefinitionDigest = strings.Repeat("d", 64)
-	_, _, err = store.EnsureGeneratedValue(context.Background(), drift)
-	require.ErrorIs(t, err, sandbox.ErrConflict)
 }
 
 func TestInitializationRoundTripUsesOptimisticVersion(t *testing.T) {
@@ -540,17 +442,6 @@ func TestHandoffInitializationAtomicallyMovesBothStatesAndCreatesIntent(t *testi
 	var intents int
 	require.NoError(t, store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM job_intents WHERE job_key=$1`, intent.Key).Scan(&intents))
 	require.Equal(t, 1, intents)
-}
-
-func TestInitializationIntegrityMigrationBackfillsBundleDigestBeforeNotNull(t *testing.T) {
-	sql := migrations.InitializationIntegrity
-	add := strings.Index(sql, "ADD COLUMN bundle_digest text,")
-	backfill := strings.Index(sql, "UPDATE initializations")
-	notNull := strings.Index(sql, "ALTER COLUMN bundle_digest SET NOT NULL")
-	require.GreaterOrEqual(t, add, 0)
-	require.Greater(t, backfill, add)
-	require.Greater(t, notNull, backfill)
-	require.Contains(t, sql, "COALESCE(revision.bundle_digest, revision.digest)")
 }
 
 func TestCreateSandboxesIsAtomicAndListsByID(t *testing.T) {
@@ -794,14 +685,6 @@ func TestPrepareSandboxesAtomicallyCreatesEventsAndJobIntents(t *testing.T) {
 	require.Equal(t, 2, intents)
 }
 
-func TestNetworkLeaseMigrationDefinesIdentityAndCIDRUniqueness(t *testing.T) {
-	sql := migrations.NetworkLeases
-	require.Contains(t, sql, "PRIMARY KEY (sandbox_id, generation)")
-	require.Contains(t, sql, "UNIQUE (provider, address_space, subnet_cidr)")
-	require.Contains(t, sql, "ON DELETE RESTRICT")
-	require.Contains(t, sql, "state IN ('active','cooling')")
-}
-
 func TestNetworkLeaseRoundTripRejectsDuplicateCIDRAndReleasesToCooling(t *testing.T) {
 	store := testStore(t)
 	revision, err := scenario.NewScenarioRevision("network", "sysbox", "topology.hcl", []byte("topology"))
@@ -848,4 +731,26 @@ func TestReleaseNetworkLeaseRejectsNonPositiveCooldown(t *testing.T) {
 	store := testStore(t)
 	_, err := store.ReleaseNetworkLease(context.Background(), "missing", 1, time.Now().UTC(), 0)
 	require.ErrorIs(t, err, sandbox.ErrConflict)
+}
+
+func TestNetworkLeaseRejectsSecondActiveLeaseForSameSandbox(t *testing.T) {
+	store := testStore(t)
+	revision, err := scenario.NewScenarioRevision("network-active", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(context.Background(), revision))
+	box, _ := sandbox.NewSandbox("network-active-box", revision.ID, revision.Provider)
+	require.NoError(t, store.CreateSandboxes(context.Background(), []sandbox.Sandbox{box}))
+
+	createdAt := time.Date(2026, 8, 15, 10, 0, 0, 0, time.UTC)
+	_, err = store.Pool().Exec(context.Background(), `INSERT INTO network_leases
+		(sandbox_id,generation,provider,address_space,subnet_cidr,state,created_at)
+		VALUES($1,1,'sysbox','10.0.0.0/8','10.23.41.0/24','active',$2)`, box.ID(), createdAt)
+	require.NoError(t, err)
+
+	// A second active lease for the same sandbox must be rejected by the
+	// partial unique index, even with a different CIDR.
+	_, err = store.Pool().Exec(context.Background(), `INSERT INTO network_leases
+		(sandbox_id,generation,provider,address_space,subnet_cidr,state,created_at)
+		VALUES($1,2,'sysbox','10.0.0.0/8','10.23.42.0/24','active',$2)`, box.ID(), createdAt)
+	require.Error(t, err)
 }

@@ -23,7 +23,7 @@ func (s *Store) CreateAccessLeaseProfileWithIntent(ctx context.Context, request 
 	if _, err = tx.Exec(ctx, `INSERT INTO access_leases (id,sandbox_id,sandbox_generation,client_public_key,key_fingerprint,client_address,sandbox_cidr,state,expires_at,revoked_at,helper_operation,version,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6::inet,$7::cidr,$8,$9,$10,$11,$12,$13,$14)`, v.ID, v.SandboxID, v.SandboxGeneration, v.ClientPublicKey, v.KeyFingerprint, v.ClientAddress.String(), v.SandboxCIDR.String(), v.State, v.ExpiresAt, v.RevokedAt, v.HelperOperation, v.Version, v.CreatedAt, v.UpdatedAt); err != nil {
 		return mapError(err)
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO access_profiles(token_hash,lease_id,legacy_profile,secret_ref,expires_at,created_at) VALUES($1,$2,'',$3,$4,now())`, request.Profile.TokenHash, v.ID, request.Profile.SecretRef, request.Profile.ExpiresAt); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO access_profiles(token_hash,lease_id,secret_ref,expires_at,created_at) VALUES($1,$2,$3,$4,now())`, request.Profile.TokenHash, v.ID, request.Profile.SecretRef, request.Profile.ExpiresAt); err != nil {
 		return mapError(err)
 	}
 	intent := request.Job.Intent()
