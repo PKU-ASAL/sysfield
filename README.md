@@ -21,7 +21,7 @@ export CYBERFIELD_SYSBOX_TOKEN='replace-with-sysbox-token'
 export CYBERFIELD_ARTIFACT_DIRECTORY="$PWD/data/artifacts"
 export CYBERFIELD_SECRET_DIRECTORY="$PWD/data/secrets"
 export CYBERFIELD_ANSIBLE_TEMP_DIRECTORY="$PWD/data/ansible-runs"
-export CYBERFIELD_SECRET_MASTER_KEY="$(make --no-print-directory generate-master-key)"
+export CYBERFIELD_MASTER_KEY="$(make --no-print-directory generate-master-key)"
 
 go run ./cmd/cyberfieldd all
 ```

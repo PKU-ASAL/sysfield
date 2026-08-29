@@ -17,7 +17,7 @@ reference that points operators to the event system.
 Start the optional observation profile:
 
 ```bash
-CYBERFIELD_TETRAGON_ENABLED=true \
+CYBERFIELD_OBSERVATION_ENABLED=true \
 docker compose -f deploy/compose/compose.yaml --profile observation --profile control-plane up -d
 ```
 
@@ -32,7 +32,7 @@ docker run --rm -v cyberfield-prod-tetragon-logs:/logs busybox tail -f /logs/tet
 The default image is configurable:
 
 ```bash
-CYBERFIELD_TETRAGON_IMAGE=quay.io/cilium/tetragon:v1.7.0
+CYBERFIELD_OBSERVATION_IMAGE=quay.io/cilium/tetragon:v1.7.0
 ```
 
 ## External references
@@ -46,7 +46,7 @@ tetragon://sandbox/<sandbox_id>?generation=<generation>&assignment=<assignment_i
 For production, point the reference at the real log platform:
 
 ```bash
-CYBERFIELD_TETRAGON_EXTERNAL_REF_TEMPLATE='https://logs.example/tetragon?sandbox={{ sandbox_id }}&generation={{ generation }}&assignment={{ assignment_id }}'
+CYBERFIELD_OBSERVATION_EXTERNAL_REF_TEMPLATE='https://logs.example/tetragon?sandbox={{ sandbox_id }}&generation={{ generation }}&assignment={{ assignment_id }}'
 ```
 
 Supported placeholders:

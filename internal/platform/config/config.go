@@ -55,7 +55,7 @@ func Load(modeOverride string) (Config, error) {
 		NetworkAddressSpace: netip.MustParsePrefix("10.0.0.0/8"), NetworkSubnetBits: 24, NetworkLeaseCooldown: 10 * time.Minute,
 		IngressInterface: envOr("CYBERFIELD_INGRESS_INTERFACE", "wg-cyberfield"), IngressEndpoint: os.Getenv("CYBERFIELD_INGRESS_ENDPOINT"), IngressGatewayPublicKey: os.Getenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY"),
 		IngressHelperSocket: os.Getenv("CYBERFIELD_INGRESS_HELPER_SOCKET"), IngressRunnerClientPool: netip.MustParsePrefix("10.250.0.0/24"),
-		TetragonExternalRefTemplate: envOr("CYBERFIELD_TETRAGON_EXTERNAL_REF_TEMPLATE", "tetragon://sandbox/{{ sandbox_id }}?generation={{ generation }}&assignment={{ assignment_id }}"),
+		TetragonExternalRefTemplate: envOr("CYBERFIELD_OBSERVATION_EXTERNAL_REF_TEMPLATE", "tetragon://sandbox/{{ sandbox_id }}?generation={{ generation }}&assignment={{ assignment_id }}"),
 		AdminToken:                  os.Getenv("CYBERFIELD_ADMIN_TOKEN"),
 	}
 	if modeOverride != "" {
@@ -113,21 +113,21 @@ func Load(modeOverride string) (Config, error) {
 			return Config{}, fmt.Errorf("CYBERFIELD_WORKER_CONCURRENCY must be positive")
 		}
 	}
-	if raw := os.Getenv("CYBERFIELD_TETRAGON_ENABLED"); raw != "" {
+	if raw := os.Getenv("CYBERFIELD_OBSERVATION_ENABLED"); raw != "" {
 		cfg.TetragonEnabled, err = strconv.ParseBool(raw)
 		if err != nil {
-			return Config{}, fmt.Errorf("CYBERFIELD_TETRAGON_ENABLED must be a boolean")
+			return Config{}, fmt.Errorf("CYBERFIELD_OBSERVATION_ENABLED must be a boolean")
 		}
 	}
-	cfg.TetragonHealthURL = strings.TrimSpace(os.Getenv("CYBERFIELD_TETRAGON_HEALTH_URL"))
+	cfg.TetragonHealthURL = strings.TrimSpace(os.Getenv("CYBERFIELD_OBSERVATION_HEALTH_URL"))
 	if cfg.TetragonHealthURL != "" {
 		parsed, parseErr := url.Parse(cfg.TetragonHealthURL)
 		if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return Config{}, fmt.Errorf("CYBERFIELD_TETRAGON_HEALTH_URL must be an HTTP(S) URL")
+			return Config{}, fmt.Errorf("CYBERFIELD_OBSERVATION_HEALTH_URL must be an HTTP(S) URL")
 		}
 	}
 	if cfg.TetragonExternalRefTemplate == "" || strings.IndexByte(cfg.TetragonExternalRefTemplate, 0) >= 0 || len(cfg.TetragonExternalRefTemplate) > 1024 {
-		return Config{}, fmt.Errorf("CYBERFIELD_TETRAGON_EXTERNAL_REF_TEMPLATE is invalid")
+		return Config{}, fmt.Errorf("CYBERFIELD_OBSERVATION_EXTERNAL_REF_TEMPLATE is invalid")
 	}
 	if cfg.Mode != "api" && cfg.Mode != "worker" && cfg.Mode != "all" {
 		return Config{}, fmt.Errorf("CYBERFIELD_MODE must be api, worker, or all")
@@ -135,10 +135,10 @@ func Load(modeOverride string) (Config, error) {
 	if (cfg.Mode == "api" || cfg.Mode == "all") && (cfg.AdminToken == "" || cfg.AdminToken == "change-me") {
 		return Config{}, fmt.Errorf("CYBERFIELD_ADMIN_TOKEN is required for API mode")
 	}
-	if raw := os.Getenv("CYBERFIELD_SECRET_MASTER_KEY"); raw != "" || cfg.SecretDirectory != "" {
+	if raw := os.Getenv("CYBERFIELD_MASTER_KEY"); raw != "" || cfg.SecretDirectory != "" {
 		decoded, decodeErr := base64.StdEncoding.DecodeString(raw)
 		if cfg.SecretDirectory == "" || decodeErr != nil || len(decoded) != 32 {
-			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_DIRECTORY and a padded base64 CYBERFIELD_SECRET_MASTER_KEY are required together")
+			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_DIRECTORY and a padded base64 CYBERFIELD_MASTER_KEY are required together")
 		}
 		cfg.SecretMasterKey = decoded
 	}
@@ -160,7 +160,7 @@ func Load(modeOverride string) (Config, error) {
 			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_DIRECTORY is required for encrypted access profiles")
 		}
 		if len(cfg.SecretMasterKey) != 32 {
-			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_MASTER_KEY must be padded base64 encoding of 32 bytes")
+			return Config{}, fmt.Errorf("CYBERFIELD_MASTER_KEY must be padded base64 encoding of 32 bytes")
 		}
 	}
 	if cfg.Mode != "api" {
@@ -168,7 +168,7 @@ func Load(modeOverride string) (Config, error) {
 			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_DIRECTORY is required")
 		}
 		if len(cfg.SecretMasterKey) != 32 {
-			return Config{}, fmt.Errorf("CYBERFIELD_SECRET_MASTER_KEY must be padded base64 encoding of 32 bytes")
+			return Config{}, fmt.Errorf("CYBERFIELD_MASTER_KEY must be padded base64 encoding of 32 bytes")
 		}
 		parsed, parseErr := url.Parse(cfg.SysboxURL)
 		if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {

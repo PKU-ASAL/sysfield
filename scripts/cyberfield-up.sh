@@ -63,7 +63,7 @@ ensure_secret() {
 }
 
 ensure_secret "$secrets_dir/postgres-password" openssl rand -hex 24
-ensure_secret "$secrets_dir/secret-master-key" openssl rand -base64 32
+ensure_secret "$secrets_dir/master-key" openssl rand -base64 32
 ensure_secret "$secrets_dir/admin-token" openssl rand -hex 32
 ensure_secret "$secrets_dir/sysbox-token" openssl rand -hex 32
 ensure_secret "$secrets_dir/ingress-private.key" wg genkey
@@ -73,10 +73,9 @@ if [ ! -s "$secrets_dir/ingress-public.key" ]; then
 fi
 
 export CYBERFIELD_POSTGRES_PASSWORD=$(cat "$secrets_dir/postgres-password")
-export CYBERFIELD_SECRET_MASTER_KEY=$(cat "$secrets_dir/secret-master-key")
+export CYBERFIELD_MASTER_KEY=$(cat "$secrets_dir/master-key")
 export CYBERFIELD_ADMIN_TOKEN=$(cat "$secrets_dir/admin-token")
 export CYBERFIELD_SYSBOX_TOKEN=$(cat "$secrets_dir/sysbox-token")
-export CYBERFIELD_INGRESS_PRIVATE_KEY_FILE="$secrets_dir/ingress-private.key"
 export CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY=$(cat "$secrets_dir/ingress-public.key")
 
 key_file=$secrets_dir/ingress-private.key
@@ -92,8 +91,8 @@ sysbox_source=${CYBERFIELD_SYSBOX_SOURCE_DIRECTORY:-}
 [ -d "$sysbox_source" ] && [ ! -L "$sysbox_source" ] || fail "required Sysbox source directory is unavailable: $sysbox_source"
 [ -d "$sysbox_home/cache" ] && [ ! -L "$sysbox_home/cache" ] || fail "required Sysbox cache directory is unavailable: $sysbox_home/cache"
 for path in \
-  "${CYBERFIELD_SYSBOX_DOCKER_SOCKET:-/var/run/docker.sock}" \
-  "${CYBERFIELD_SYSBOX_LIBVIRT_SOCKET:-/var/run/libvirt/libvirt-sock}" \
+  "/var/run/docker.sock" \
+  "/var/run/libvirt/libvirt-sock" \
   "$sysbox_home/providers/firecracker/firecracker" \
   "$sysbox_home/providers/firecracker/vmlinux" \
   "$sysbox_home/providers/firecracker/rootfs.ext4" \
