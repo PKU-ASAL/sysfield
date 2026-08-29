@@ -20,10 +20,10 @@ func TestObservationE2EGateIsPartOfUnifiedPilotGate(t *testing.T) {
 	require.Contains(t, string(script), "CYBERFIELD_OBSERVATION_EVENTS")
 	require.Contains(t, string(script), "/v1/admin/assignments")
 
-	makefile, err := os.ReadFile(filepath.Join("..", "..", "Makefile"))
+	makefile, err := os.ReadFile(filepath.Join("..", "..", "..", "Makefile"))
 	require.NoError(t, err)
-	require.Contains(t, string(makefile), "sh -n scripts/pilot/observation-e2e.sh")
-	require.Contains(t, string(makefile), "sh scripts/pilot/observation-e2e.sh")
+	require.Contains(t, string(makefile), "sh -n tests/harness/pilot/observation-e2e.sh")
+	require.Contains(t, string(makefile), "sh tests/harness/pilot/observation-e2e.sh")
 }
 
 func TestObservationE2EGateCorrelatesExternalTetragonEvents(t *testing.T) {

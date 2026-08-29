@@ -3,7 +3,7 @@ set -eu
 umask 077
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
+repo_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd -P)
 runtime_root=${CYBERFIELD_SINGLE_HOST_RUNTIME:-$repo_root/data/runtime}
 api=${CYBERFIELD_API_URL:-http://127.0.0.1:8080}
 sandbox=${CYBERFIELD_DESTROY_SANDBOX:-}

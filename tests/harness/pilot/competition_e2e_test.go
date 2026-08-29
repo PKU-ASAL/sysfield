@@ -15,7 +15,7 @@ func TestCompetitionE2EGateIsPartOfUnifiedPilotGate(t *testing.T) {
 	require.Contains(t, string(script), "^TestCompetitionPilot")
 	require.Contains(t, string(script), "CYBERFIELD_COMPOSE_ENV_FILE")
 
-	makefile, err := os.ReadFile(filepath.Join("..", "..", "Makefile"))
+	makefile, err := os.ReadFile(filepath.Join("..", "..", "..", "Makefile"))
 	require.NoError(t, err)
-	require.Contains(t, string(makefile), "sh scripts/pilot/competition-e2e.sh")
+	require.Contains(t, string(makefile), "sh tests/harness/pilot/competition-e2e.sh")
 }

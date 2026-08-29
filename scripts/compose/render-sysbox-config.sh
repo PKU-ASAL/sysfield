@@ -2,17 +2,21 @@
 set -eu
 umask 077
 
-state=${CYBERFIELD_SYSBOX_STATE_DIRECTORY:-}
-cache=${CYBERFIELD_SYSBOX_CACHE_DIRECTORY:-}
+home=${CYBERFIELD_SYSBOX_HOME:-}
 port=${CYBERFIELD_SYSBOX_API_PORT:-9877}
-case "$state" in /*) ;; *) printf '%s\n' 'render-sysbox-config: state directory must be absolute' >&2; exit 1 ;; esac
-case "$cache" in /*) ;; *) printf '%s\n' 'render-sysbox-config: cache directory must be absolute' >&2; exit 1 ;; esac
+case "$home" in /*) ;; *) printf '%s\n' 'render-sysbox-config: SYSBOX_HOME must be absolute' >&2; exit 1 ;; esac
 case "$port" in ''|*[!0-9]*) printf '%s\n' 'render-sysbox-config: invalid API port' >&2; exit 1 ;; esac
 [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || { printf '%s\n' 'render-sysbox-config: invalid API port' >&2; exit 1; }
-[ "$state" != / ] && [ "$cache" != / ] || { printf '%s\n' 'render-sysbox-config: unsafe directory' >&2; exit 1; }
-[ ! -L "$state" ] && [ ! -L "$cache" ] || { printf '%s\n' 'render-sysbox-config: directories must not be symbolic links' >&2; exit 1; }
-mkdir -p "$state" "$state/workspaces" "$state/runs" "$state/firecracker"
-chmod 700 "$state" "$state/workspaces" "$state/runs" "$state/firecracker"
+[ "$home" != / ] || { printf '%s\n' 'render-sysbox-config: unsafe directory' >&2; exit 1; }
+[ ! -L "$home" ] || { printf '%s\n' 'render-sysbox-config: directory must not be a symbolic link' >&2; exit 1; }
+
+state=$home/state
+cache=$home/cache
+firecracker_work=$home/providers/firecracker/work
+libvirt_work=$home/providers/libvirt/work
+
+mkdir -p "$state" "$state/workspaces" "$state/runs" "$firecracker_work" "$libvirt_work"
+chmod 700 "$state" "$state/workspaces" "$state/runs" "$firecracker_work" "$libvirt_work"
 [ -d "$cache" ] || { printf '%s\n' 'render-sysbox-config: cache directory is unavailable' >&2; exit 1; }
 
 tmp=$state/.sysbox.yaml.$$
@@ -45,7 +49,7 @@ providers:
   firecracker:
     enabled: true
     binary: "/opt/sysbox/bin/firecracker"
-    workdir: "$state/firecracker"
+    workdir: "$firecracker_work"
   libvirt:
     enabled: true
 artifacts:

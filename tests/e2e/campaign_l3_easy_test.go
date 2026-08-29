@@ -205,7 +205,7 @@ func profileAllowedIPs(t *testing.T, profile string) string {
 
 func runCampaignL3EasyGate(t *testing.T, ctx context.Context, profilePath, targetCIDR string) string {
 	t.Helper()
-	script := filepath.Join("..", "..", "scripts", "pilot", "campaign-L3-easy-e2e.sh")
+	script := filepath.Join("..", "harness", "pilot", "campaign-L3-easy-e2e.sh")
 	cmd := exec.CommandContext(ctx, "sh", script, profilePath, targetCIDR)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

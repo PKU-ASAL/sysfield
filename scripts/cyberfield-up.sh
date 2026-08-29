@@ -27,7 +27,7 @@ verify_project_ownership() {
   done
 }
 
-for command in docker flock id mkdir python3 realpath stat; do
+for command in docker flock id mkdir openssl python3 realpath stat wg; do
   command -v "$command" >/dev/null 2>&1 || fail "required command not found: $command"
 done
 docker compose version >/dev/null 2>&1 || fail 'Docker Compose v2 is required'
@@ -47,7 +47,39 @@ mkdir -p "$lock_directory"
 exec 9>"$lock_directory/compose-$project.lock"
 flock -x 9
 verify_project_ownership
-key_file=${CYBERFIELD_INGRESS_PRIVATE_KEY_FILE:-$repo_root/data/runtime/ingress-gateway-private.key}
+sysbox_home=${CYBERFIELD_SYSBOX_HOME:-}
+case "$sysbox_home" in /*) ;; *) fail 'CYBERFIELD_SYSBOX_HOME must be absolute' ;; esac
+secrets_dir=$sysbox_home/secrets
+mkdir -p "$secrets_dir"
+chmod 700 "$secrets_dir"
+
+ensure_secret() {
+  file=$1
+  shift
+  if [ ! -s "$file" ]; then
+    "$@" >"$file"
+    chmod 600 "$file"
+  fi
+}
+
+ensure_secret "$secrets_dir/postgres-password" openssl rand -hex 24
+ensure_secret "$secrets_dir/secret-master-key" openssl rand -base64 32
+ensure_secret "$secrets_dir/admin-token" openssl rand -hex 32
+ensure_secret "$secrets_dir/sysbox-token" openssl rand -hex 32
+ensure_secret "$secrets_dir/ingress-private.key" wg genkey
+if [ ! -s "$secrets_dir/ingress-public.key" ]; then
+  wg pubkey <"$secrets_dir/ingress-private.key" >"$secrets_dir/ingress-public.key"
+  chmod 600 "$secrets_dir/ingress-public.key"
+fi
+
+export CYBERFIELD_POSTGRES_PASSWORD=$(cat "$secrets_dir/postgres-password")
+export CYBERFIELD_SECRET_MASTER_KEY=$(cat "$secrets_dir/secret-master-key")
+export CYBERFIELD_ADMIN_TOKEN=$(cat "$secrets_dir/admin-token")
+export CYBERFIELD_SYSBOX_TOKEN=$(cat "$secrets_dir/sysbox-token")
+export CYBERFIELD_INGRESS_PRIVATE_KEY_FILE="$secrets_dir/ingress-private.key"
+export CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY=$(cat "$secrets_dir/ingress-public.key")
+
+key_file=$secrets_dir/ingress-private.key
 [ -f "$key_file" ] && [ ! -L "$key_file" ] || fail "WireGuard gateway private key must be a regular non-symbolic file: $key_file"
 mode=$(stat -c '%a' "$key_file" 2>/dev/null || true)
 case "$mode" in 600|640|400) ;; *) fail "WireGuard private key must be mode 0600, 0640, or 0400: $key_file" ;; esac
@@ -55,23 +87,17 @@ case "$mode" in 600|640|400) ;; *) fail "WireGuard private key must be mode 0600
 sysbox_url=${CYBERFIELD_SYSBOX_URL:-}
 [ -n "$sysbox_url" ] || fail 'CYBERFIELD_SYSBOX_URL is required in the environment file'
 sysbox_health_url=${CYBERFIELD_SYSBOX_HEALTH_URL:-$sysbox_url}
-sysbox_token=${CYBERFIELD_SYSBOX_TOKEN:-}
 agent_id=${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
-[ -n "$sysbox_token" ] || fail 'CYBERFIELD_SYSBOX_TOKEN is required in the environment file'
 sysbox_source=${CYBERFIELD_SYSBOX_SOURCE_DIRECTORY:-}
-sysbox_state=${CYBERFIELD_SYSBOX_STATE_DIRECTORY:-}
-sysbox_cache=${CYBERFIELD_SYSBOX_CACHE_DIRECTORY:-}
-for directory in "$sysbox_source" "$sysbox_cache"; do
-  [ -d "$directory" ] && [ ! -L "$directory" ] || fail "required Sysbox directory is unavailable: $directory"
-done
-case "$sysbox_state" in /*) ;; *) fail 'CYBERFIELD_SYSBOX_STATE_DIRECTORY must be absolute' ;; esac
+[ -d "$sysbox_source" ] && [ ! -L "$sysbox_source" ] || fail "required Sysbox source directory is unavailable: $sysbox_source"
+[ -d "$sysbox_home/cache" ] && [ ! -L "$sysbox_home/cache" ] || fail "required Sysbox cache directory is unavailable: $sysbox_home/cache"
 for path in \
   "${CYBERFIELD_SYSBOX_DOCKER_SOCKET:-/var/run/docker.sock}" \
   "${CYBERFIELD_SYSBOX_LIBVIRT_SOCKET:-/var/run/libvirt/libvirt-sock}" \
-  "${CYBERFIELD_SYSBOX_FIRECRACKER_BINARY_FILE:-}" \
-  "${CYBERFIELD_SYSBOX_FIRECRACKER_KERNEL_FILE:-}" \
-  "${CYBERFIELD_SYSBOX_FIRECRACKER_ROOTFS_FILE:-}" \
-  "${CYBERFIELD_SYSBOX_LIBVIRT_IMAGE_FILE:-}"; do
+  "$sysbox_home/providers/firecracker/firecracker" \
+  "$sysbox_home/providers/firecracker/vmlinux" \
+  "$sysbox_home/providers/firecracker/rootfs.ext4" \
+  "$sysbox_home/providers/libvirt/image.qcow2"; do
   [ -e "$path" ] && [ ! -L "$path" ] || fail "required Sysbox host capability is unavailable: $path"
 done
 [ -r /dev/kvm ] && [ -w /dev/kvm ] || fail '/dev/kvm must be readable and writable'
@@ -117,8 +143,8 @@ wait_healthy cyberfield-api
 wait_healthy cyberfield-worker
 CYBERFIELD_SYSBOX_URL="$sysbox_health_url" \
 CYBERFIELD_PILOT_KVM_DEVICE=/dev/kvm \
-CYBERFIELD_PILOT_FIRECRACKER_KERNEL="$CYBERFIELD_SYSBOX_FIRECRACKER_KERNEL_FILE" \
-CYBERFIELD_PILOT_FIRECRACKER_ROOTFS="$CYBERFIELD_SYSBOX_FIRECRACKER_ROOTFS_FILE" \
-CYBERFIELD_PILOT_LIBVIRT_IMAGE="$CYBERFIELD_SYSBOX_LIBVIRT_IMAGE_FILE" \
-  sh "$repo_root/scripts/pilot/heterogeneous-prereq.sh"
+CYBERFIELD_PILOT_FIRECRACKER_KERNEL="$sysbox_home/providers/firecracker/vmlinux" \
+CYBERFIELD_PILOT_FIRECRACKER_ROOTFS="$sysbox_home/providers/firecracker/rootfs.ext4" \
+CYBERFIELD_PILOT_LIBVIRT_IMAGE="$sysbox_home/providers/libvirt/image.qcow2" \
+  sh "$repo_root/tests/harness/pilot/heterogeneous-prereq.sh"
 printf 'cyberfield-up: all services are healthy\n'
