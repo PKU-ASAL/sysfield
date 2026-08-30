@@ -66,15 +66,19 @@ ensure_secret "$secrets_dir/postgres-password" openssl rand -hex 24
 ensure_secret "$secrets_dir/master-key" openssl rand -base64 32
 ensure_secret "$secrets_dir/admin-token" openssl rand -hex 32
 ensure_secret "$secrets_dir/sysbox-token" openssl rand -hex 32
-# ingress-agent 以 10002:10001 运行，私钥需归它所有(mode 600)；仅在生成时 chown
+# ingress-agent 以 10002:10001 运行，私钥需归它所有(mode 600)。
+# 公钥要在 chown 前从私钥派生——chown 后非 root 读不了私钥。
 if [ ! -s "$secrets_dir/ingress-private.key" ]; then
   wg genkey >"$secrets_dir/ingress-private.key"
-  chown 10002:10001 "$secrets_dir/ingress-private.key"
   chmod 600 "$secrets_dir/ingress-private.key"
 fi
 if [ ! -s "$secrets_dir/ingress-public.key" ]; then
   wg pubkey <"$secrets_dir/ingress-private.key" >"$secrets_dir/ingress-public.key"
   chmod 600 "$secrets_dir/ingress-public.key"
+fi
+# 非 root 无法直接 chown 到其它 uid，借一次性容器(以 root 运行)完成；幂等。
+if [ "$(stat -c '%u' "$secrets_dir/ingress-private.key" 2>/dev/null || printf 0)" != "10002" ]; then
+  docker run --rm -v "$secrets_dir:/secrets:rw" alpine chown 10002:10001 /secrets/ingress-private.key
 fi
 
 export CYBERFIELD_POSTGRES_PASSWORD=$(cat "$secrets_dir/postgres-password")
