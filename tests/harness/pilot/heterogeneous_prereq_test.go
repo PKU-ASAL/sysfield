@@ -58,6 +58,7 @@ func heterogeneousFixture(t *testing.T) (string, map[string]string) {
 		"CYBERFIELD_SYSBOX_TOKEN":             "test-token",
 		"CYBERFIELD_SYSBOX_AGENT_ID":          "host-a",
 		"CYBERFIELD_PILOT_KVM_DEVICE":         assets["kvm"],
+		"CYBERFIELD_PILOT_FIRECRACKER_BINARY": filepath.Join(tools, "firecracker"),
 		"CYBERFIELD_PILOT_FIRECRACKER_KERNEL": assets["kernel"],
 		"CYBERFIELD_PILOT_FIRECRACKER_ROOTFS": assets["rootfs"],
 		"CYBERFIELD_PILOT_LIBVIRT_IMAGE":      assets["qcow2"],
