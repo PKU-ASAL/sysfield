@@ -26,3 +26,6 @@ docs/superpowers/
 references/
 __pycache__/
 *.pyc
+
+# Challenge VM images (built/downloaded, too large for git)
+assets/scenarios/*/images/

@@ -59,6 +59,20 @@ func TestBuildBundleRejectsHardlinks(t *testing.T) {
 	require.ErrorContains(t, err, "hardlink")
 }
 
+func TestBuildBundleSkipsRuntimeImageDirectory(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "topology.hcl"), []byte("x"), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "images"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "images", "rootfs.ext4"), []byte("image"), 0o644))
+	raw, _, err := BuildBundle(root)
+	require.NoError(t, err)
+	dest := filepath.Join(t.TempDir(), "extracted")
+	require.NoError(t, ExtractBundle(bytes.NewReader(raw), dest))
+	require.FileExists(t, filepath.Join(dest, "topology.hcl"))
+	_, err = os.Stat(filepath.Join(dest, "images"))
+	require.True(t, os.IsNotExist(err), "runtime image assets must not be bundled")
+}
+
 func TestExtractBundleRejectsUnsafeArchives(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

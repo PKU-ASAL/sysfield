@@ -16,9 +16,10 @@ while IFS= read -r line || [ -n "$line" ]; do
   export "$key=$value"
 done <"$env_file"
 
-secrets_dir=${CYBERFIELD_SYSBOX_HOME}/secrets
+secrets_dir=${CYBERFIELD_HOME}/secrets
 export CYBERFIELD_ADMIN_TOKEN=$(cat "$secrets_dir/admin-token")
 export CYBERFIELD_SYSBOX_TOKEN=$(cat "$secrets_dir/sysbox-token")
+export CYBERFIELD_SYSBOX_AGENT_ID=${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
 
 export CYBERFIELD_COMPETITION_E2E=1
 cd "$repo_root"

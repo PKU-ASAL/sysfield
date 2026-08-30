@@ -12,9 +12,10 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$key" in CYBERFIELD_*) export "$key=$value" ;; esac
 done <"$env_file"
 
-secrets_dir=${CYBERFIELD_SYSBOX_HOME}/secrets
+secrets_dir=${CYBERFIELD_HOME}/secrets
 export CYBERFIELD_ADMIN_TOKEN=$(cat "$secrets_dir/admin-token")
 export CYBERFIELD_SYSBOX_TOKEN=$(cat "$secrets_dir/sysbox-token")
+export CYBERFIELD_SYSBOX_AGENT_ID=${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
 
 export CYBERFIELD_HETEROGENEOUS_E2E=1
 exec go test ./tests/e2e -run TestHeterogeneousSysboxPublicAPILifecycle -count=1 -v -timeout "${CYBERFIELD_HETEROGENEOUS_E2E_TIMEOUT:-15m}"

@@ -20,10 +20,11 @@ pilot_load_env() {
   done <"$pilot_env_file"
 }
 pilot_load_secrets() {
-  pilot_secrets_dir=${CYBERFIELD_SYSBOX_HOME:?pilot: CYBERFIELD_SYSBOX_HOME is required}/secrets
+  pilot_secrets_dir=${CYBERFIELD_HOME:?pilot: CYBERFIELD_HOME is required}/secrets
   [ -f "$pilot_secrets_dir/admin-token" ] || pilot_fail "secrets not generated: $pilot_secrets_dir/admin-token (run cyberfield-up first)"
   export CYBERFIELD_ADMIN_TOKEN=$(cat "$pilot_secrets_dir/admin-token")
   export CYBERFIELD_SYSBOX_TOKEN=$(cat "$pilot_secrets_dir/sysbox-token")
+  export CYBERFIELD_SYSBOX_AGENT_ID=${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
 }
 pilot_load_env
 pilot_load_secrets

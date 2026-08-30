@@ -37,7 +37,7 @@ func TestObservationE2EGateCorrelatesExternalTetragonEvents(t *testing.T) {
 		"CYBERFIELD_DEPLOYMENT_ID=test-deployment",
 		"CYBERFIELD_API_URL=http://cyberfield.test",
 		"CYBERFIELD_SYSBOX_URL=http://sysbox.test",
-		"CYBERFIELD_SYSBOX_HOME=" + root,
+		"CYBERFIELD_HOME=" + root,
 	}, "\n")+"\n"), 0o600))
 	secretsDir := filepath.Join(root, "secrets")
 	require.NoError(t, os.MkdirAll(secretsDir, 0o700))
