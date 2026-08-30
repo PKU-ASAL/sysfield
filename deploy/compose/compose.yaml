@@ -19,14 +19,11 @@ x-deployment-labels: &deployment-labels
 
 x-sysbox-environment: &sysbox-environment
   SYSBOX_API_TOKEN: ${CYBERFIELD_SYSBOX_TOKEN:-}
+  SYSBOX_CONFIG: /var/lib/sysbox/state/sysbox.yaml
   SYSBOX_STATE_BACKEND: postgres://cyberfield:${CYBERFIELD_POSTGRES_PASSWORD:-}@127.0.0.1:${CYBERFIELD_POSTGRES_HOST_PORT:-5432}/sysbox?sslmode=disable&topology={topology}
-  SYSBOX_PROVIDER_FIRECRACKER_BIN: /opt/sysbox/bin/firecracker
-  SYSBOX_PROVIDER_FIRECRACKER_KERNEL: ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/providers/firecracker/vmlinux
-  SYSBOX_PROVIDER_FIRECRACKER_WORKDIR: ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/providers/firecracker/work
-  SYSBOX_PROVIDER_LIBVIRT_WORKDIR: ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/providers/libvirt/work
-  SYSBOX_CACHE: ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/cache
-  SYSBOX_ROOTFS: ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/providers/firecracker/rootfs.ext4
-  SYSBOX_QCOW2: ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/providers/libvirt/image.qcow2
+  SYSBOX_CACHE: /var/cache/sysbox
+  SYSBOX_ROOTFS: /scenarios/test-mixed/images/rootfs.ext4
+  SYSBOX_QCOW2: /scenarios/test-mixed/images/image.qcow2
   SYSBOX_API_EVALUATION_CPU_OVERCOMMIT_RATIO: ${CYBERFIELD_SYSBOX_CPU_OVERCOMMIT_RATIO:-4}
 
 services:
@@ -76,7 +73,7 @@ services:
     labels: *deployment-labels
     network_mode: host
     entrypoint: ["sysbox"]
-    command: ["serve", "--config", "${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state/sysbox.yaml"]
+    command: ["serve", "--config", "/var/lib/sysbox/state/sysbox.yaml"]
     restart: unless-stopped
     init: true
     depends_on:
@@ -89,8 +86,9 @@ services:
       retries: 20
       start_period: 5s
     volumes:
-      - ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state:${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state
-      - ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/cache:${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/cache:ro
+      - /var/lib/sysbox:/var/lib/sysbox
+      - /var/cache/sysbox:/var/cache/sysbox:ro
+      - ../../assets/scenarios:/scenarios:ro
 
   sysbox-register:
     profiles: ["control-plane"]
@@ -107,9 +105,9 @@ services:
       CYBERFIELD_SYSBOX_AGENT_ID: ${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
       CYBERFIELD_SYSBOX_AGENT_NAME: CyberField production host
       CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES: ${CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES:-docker,network,tap,veth,firecracker,kvm,libvirt,guest-exec,guest-files}
-      CYBERFIELD_SYSBOX_IDENTITY_FILE: ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state/agent-identity.json
+      CYBERFIELD_SYSBOX_IDENTITY_FILE: /var/lib/sysbox/state/agent-identity.json
     volumes:
-      - ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state:${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state
+      - /var/lib/sysbox/state:/var/lib/sysbox/state
       - ../../scripts/compose/sysbox-register.sh:/opt/cyberfield/sysbox-register.sh:ro
 
   sysbox-agent:
@@ -119,7 +117,7 @@ services:
     network_mode: host
     pid: host
     entrypoint: ["sysbox"]
-    command: ["agent", "start", "--identity", "${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state/agent-identity.json", "--config", "${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state/sysbox.yaml"]
+    command: ["agent", "start", "--identity", "/var/lib/sysbox/state/agent-identity.json", "--config", "/var/lib/sysbox/state/sysbox.yaml"]
     restart: unless-stopped
     init: true
     depends_on:
@@ -140,12 +138,11 @@ services:
       retries: 30
       start_period: 10s
     volumes:
-      - ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state:${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state
-      - ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/cache:${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/cache:ro
+      - /var/lib/sysbox:/var/lib/sysbox
+      - /var/cache/sysbox:/var/cache/sysbox
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/run/libvirt/libvirt-sock:/var/run/libvirt/libvirt-sock
-      - ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/providers/libvirt/work:${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/providers/libvirt/work
-      - ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/providers/firecracker/firecracker:/opt/sysbox/bin/firecracker:ro
+      - ../../assets/scenarios:/scenarios:ro
       - /run/netns:/run/netns:rshared
 
   ingress-agent:
@@ -196,7 +193,7 @@ services:
     volumes:
       - cyberfield-ingress-runtime:/run/cyberfield
       - cyberfield-ingress-state:/var/lib/cyberfield
-      - ${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/secrets/ingress-private.key:/run/secrets/ingress.key:ro
+      - /var/lib/cyberfield/secrets/ingress-private.key:/run/secrets/ingress.key:ro
 
   tetragon:
     profiles: ["observation"]

@@ -8,4 +8,5 @@ cyberfieldd
 cyberfield-ingress
 apps/web/node_modules
 apps/web/dist
+assets/scenarios/*/images
 references

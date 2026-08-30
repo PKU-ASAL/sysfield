@@ -2,22 +2,21 @@
 set -eu
 umask 077
 
-home=${CYBERFIELD_SYSBOX_HOME:-}
 port=${CYBERFIELD_SYSBOX_API_PORT:-9877}
-case "$home" in /*) ;; *) printf '%s\n' 'render-sysbox-config: SYSBOX_HOME must be absolute' >&2; exit 1 ;; esac
 case "$port" in ''|*[!0-9]*) printf '%s\n' 'render-sysbox-config: invalid API port' >&2; exit 1 ;; esac
 [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || { printf '%s\n' 'render-sysbox-config: invalid API port' >&2; exit 1; }
-[ "$home" != / ] || { printf '%s\n' 'render-sysbox-config: unsafe directory' >&2; exit 1; }
-[ ! -L "$home" ] || { printf '%s\n' 'render-sysbox-config: directory must not be a symbolic link' >&2; exit 1; }
 
+# sysbox 的标准默认 home/cache。cyberfield 不再自定义这些路径——引擎零件归 sysbox。
+home=/var/lib/sysbox
+cache=/var/cache/sysbox
 state=$home/state
-cache=$home/cache
-firecracker_work=$home/providers/firecracker/work
-libvirt_work=$home/providers/libvirt/work
 
-mkdir -p "$state" "$state/workspaces" "$state/runs" "$firecracker_work" "$libvirt_work"
-chmod 700 "$state" "$state/workspaces" "$state/runs" "$firecracker_work" "$libvirt_work"
-[ -d "$cache" ] || { printf '%s\n' 'render-sysbox-config: cache directory is unavailable' >&2; exit 1; }
+mkdir -p "$state" "$home/workspaces" "$home/runs" "$home/firecracker" "$home/libvirt" \
+  "$cache/tools" "$cache/kernel" "$cache/artifacts"
+# state 存 sysbox.yaml + agent identity（含密钥），保持 owner-only。工位与 cache 里
+# 的磁盘镜像/内核要由宿主机 libvirt-qemu 或 agent 进程进入，保持 world-executable。
+chmod 700 "$state"
+chmod 755 "$home/firecracker" "$home/libvirt" "$cache" "$cache/tools" "$cache/kernel" "$cache/artifacts"
 
 tmp=$state/.sysbox.yaml.$$
 trap 'rm -f -- "$tmp"' EXIT HUP INT TERM
@@ -34,10 +33,8 @@ agent:
     allow_guest_exec: true
     allow_guest_files: true
 paths:
-  home: "$state"
+  home: "$home"
   cache: "$cache"
-  workspaces_dir: "$state/workspaces"
-  runs_dir: "$state/runs"
 state: {}
 providers:
   default_policy:
@@ -48,8 +45,8 @@ providers:
     enabled: true
   firecracker:
     enabled: true
-    binary: "/opt/sysbox/bin/firecracker"
-    workdir: "$firecracker_work"
+    binary: "$cache/tools/firecracker"
+    kernel: "$cache/kernel/vmlinux-5.10.245"
   libvirt:
     enabled: true
 artifacts:

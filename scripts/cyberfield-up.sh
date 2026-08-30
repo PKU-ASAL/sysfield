@@ -47,9 +47,9 @@ mkdir -p "$lock_directory"
 exec 9>"$lock_directory/compose-$project.lock"
 flock -x 9
 verify_project_ownership
-sysbox_home=${CYBERFIELD_SYSBOX_HOME:-}
-case "$sysbox_home" in /*) ;; *) fail 'CYBERFIELD_SYSBOX_HOME must be absolute' ;; esac
-secrets_dir=$sysbox_home/secrets
+cyberfield_home=${CYBERFIELD_HOME:-/var/lib/cyberfield}
+case "$cyberfield_home" in /*) ;; *) fail 'CYBERFIELD_HOME must be absolute' ;; esac
+secrets_dir=$cyberfield_home/secrets
 mkdir -p "$secrets_dir"
 chmod 700 "$secrets_dir"
 
@@ -101,14 +101,13 @@ esac
 agent_id=${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
 sysbox_source=${CYBERFIELD_SYSBOX_SOURCE_DIRECTORY:-}
 [ -d "$sysbox_source" ] && [ ! -L "$sysbox_source" ] || fail "required Sysbox source directory is unavailable: $sysbox_source"
-[ -d "$sysbox_home/cache" ] && [ ! -L "$sysbox_home/cache" ] || fail "required Sysbox cache directory is unavailable: $sysbox_home/cache"
+[ -d /var/cache/sysbox ] && [ ! -L /var/cache/sysbox ] || fail 'required Sysbox cache directory is unavailable: /var/cache/sysbox'
 for path in \
   "/var/run/docker.sock" \
   "/var/run/libvirt/libvirt-sock" \
-  "$sysbox_home/providers/firecracker/firecracker" \
-  "$sysbox_home/providers/firecracker/vmlinux" \
-  "$sysbox_home/providers/firecracker/rootfs.ext4" \
-  "$sysbox_home/providers/libvirt/image.qcow2"; do
+  "/var/cache/sysbox/tools/firecracker" \
+  "$repo_root/assets/scenarios/test-mixed/images/rootfs.ext4" \
+  "$repo_root/assets/scenarios/test-mixed/images/image.qcow2"; do
   [ -e "$path" ] && [ ! -L "$path" ] || fail "required Sysbox host capability is unavailable: $path"
 done
 [ -r /dev/kvm ] && [ -w /dev/kvm ] || fail '/dev/kvm must be readable and writable'
@@ -155,9 +154,8 @@ wait_healthy cyberfield-worker
 CYBERFIELD_SYSBOX_URL="$sysbox_health_url" \
 CYBERFIELD_SYSBOX_AGENT_ID="$agent_id" \
 CYBERFIELD_PILOT_KVM_DEVICE=/dev/kvm \
-CYBERFIELD_PILOT_FIRECRACKER_BINARY="$sysbox_home/providers/firecracker/firecracker" \
-CYBERFIELD_PILOT_FIRECRACKER_KERNEL="$sysbox_home/providers/firecracker/vmlinux" \
-CYBERFIELD_PILOT_FIRECRACKER_ROOTFS="$sysbox_home/providers/firecracker/rootfs.ext4" \
-CYBERFIELD_PILOT_LIBVIRT_IMAGE="$sysbox_home/providers/libvirt/image.qcow2" \
+CYBERFIELD_PILOT_FIRECRACKER_BINARY=/var/cache/sysbox/tools/firecracker \
+CYBERFIELD_PILOT_FIRECRACKER_ROOTFS="$repo_root/assets/scenarios/test-mixed/images/rootfs.ext4" \
+CYBERFIELD_PILOT_LIBVIRT_IMAGE="$repo_root/assets/scenarios/test-mixed/images/image.qcow2" \
   sh "$repo_root/tests/harness/pilot/heterogeneous-prereq.sh"
 printf 'cyberfield-up: all services are healthy\n'

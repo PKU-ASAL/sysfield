@@ -56,6 +56,10 @@ func BuildBundle(root string) ([]byte, BundleDescriptor, error) {
 			return err
 		}
 		if entry.IsDir() {
+			// 赛题 VM 镜像（rootfs/qcow2）是运行时资产，不随场景定义打包上传。
+			if rel == "images" {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !info.Mode().IsRegular() {

@@ -41,7 +41,7 @@ func TestIngressContainerRunsAsDedicatedNonRootUserWithOnlyNetAdmin(t *testing.T
 	require.Equal(t, []string{"NET_ADMIN"}, agent.CapAdd)
 	require.Equal(t, []string{"ALL"}, agent.CapDrop)
 	require.NotContains(t, agent.SecurityOpt, "no-new-privileges:true")
-	require.Contains(t, agent.Volumes, "${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/secrets/ingress-private.key:/run/secrets/ingress.key:ro")
+	require.Contains(t, agent.Volumes, "/var/lib/cyberfield/secrets/ingress-private.key:/run/secrets/ingress.key:ro")
 
 	worker := compose.Services["cyberfield-worker"]
 	require.Equal(t, workerContainerUser, worker.User)
@@ -159,16 +159,16 @@ func TestComposeOwnsRestartableHeterogeneousSysboxExecutionPlane(t *testing.T) {
 	sysboxDockerfile := readDeploymentFile(t, filepath.Join(root, "..", "sysbox", "Dockerfile"))
 	require.Contains(t, sysboxDockerfile, "qemu-utils", "libvirt image provisioning requires qemu-img")
 	require.Contains(t, sysboxDockerfile, "genisoimage", "libvirt cloud-init requires a NoCloud ISO builder")
-	require.Contains(t, compose, `SYSBOX_PROVIDER_FIRECRACKER_BIN`)
-	require.Contains(t, compose, `SYSBOX_PROVIDER_FIRECRACKER_KERNEL`)
-	require.Contains(t, compose, `SYSBOX_PROVIDER_LIBVIRT_WORKDIR`)
-	require.Contains(t, compose, `${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state:${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/state`)
-	require.Contains(t, compose, `${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/providers/libvirt/work:${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/providers/libvirt/work`)
+	require.Contains(t, compose, `SYSBOX_CACHE`)
+	require.Contains(t, compose, `SYSBOX_ROOTFS`)
+	require.Contains(t, compose, `SYSBOX_QCOW2`)
+	require.Contains(t, compose, `/var/lib/sysbox:/var/lib/sysbox`)
+	require.Contains(t, compose, `/var/cache/sysbox:/var/cache/sysbox`)
 	require.Contains(t, compose, `condition: service_completed_successfully`)
 	require.Contains(t, compose, `CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES: ${CYBERFIELD_SYSBOX_REQUIRED_CAPABILITIES:-docker,network,tap,veth,firecracker,kvm,libvirt,guest-exec,guest-files}`)
 
 	env := readDeploymentFile(t, filepath.Join(root, "deploy", "compose", ".env.example"))
-	for _, key := range []string{"CYBERFIELD_SYSBOX_SOURCE_DIRECTORY", "CYBERFIELD_SYSBOX_HOME"} {
+	for _, key := range []string{"CYBERFIELD_SYSBOX_SOURCE_DIRECTORY", "CYBERFIELD_HOME"} {
 		require.Contains(t, env, key+"=")
 	}
 }
@@ -183,7 +183,7 @@ func TestOneCommandComposeLifecycleEntrypointsExist(t *testing.T) {
 	}
 	env := readDeploymentFile(t, filepath.Join(root, "deploy", "compose", ".env.example"))
 	require.Contains(t, env, "CYBERFIELD_SYSBOX_URL")
-	require.Contains(t, env, "CYBERFIELD_SYSBOX_HOME=")
+	require.Contains(t, env, "CYBERFIELD_HOME=")
 }
 
 func TestComposeLifecycleDoesNotExecuteEnvironmentFile(t *testing.T) {

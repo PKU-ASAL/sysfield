@@ -8,7 +8,6 @@ sysbox_token=${CYBERFIELD_SYSBOX_TOKEN:-}
 agent_id=${CYBERFIELD_SYSBOX_AGENT_ID:-}
 kvm_device=${CYBERFIELD_PILOT_KVM_DEVICE:-/dev/kvm}
 firecracker_binary=${CYBERFIELD_PILOT_FIRECRACKER_BINARY:-}
-kernel=${CYBERFIELD_PILOT_FIRECRACKER_KERNEL:-}
 rootfs=${CYBERFIELD_PILOT_FIRECRACKER_ROOTFS:-}
 libvirt_image=${CYBERFIELD_PILOT_LIBVIRT_IMAGE:-}
 
@@ -20,7 +19,6 @@ for tool in curl python3 virsh qemu-img genisoimage; do
 done
 [ -x "$firecracker_binary" ] || fail 'Firecracker binary is unavailable'
 [ -r "$kvm_device" ] && [ -w "$kvm_device" ] || fail "$kvm_device is not readable and writable"
-[ -n "$kernel" ] && [ -r "$kernel" ] || fail 'Firecracker kernel is unavailable'
 [ -n "$rootfs" ] && [ -r "$rootfs" ] || fail 'Firecracker rootfs is unavailable'
 [ -n "$libvirt_image" ] && [ -r "$libvirt_image" ] || fail 'libvirt image is unavailable'
 "$firecracker_binary" --version >/dev/null 2>&1 || fail 'Firecracker cannot start'
