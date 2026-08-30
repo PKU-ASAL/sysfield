@@ -16,7 +16,7 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
-	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	t.Setenv("CYBERFIELD_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	t.Setenv("CYBERFIELD_SYSBOX_TOKEN", "test-token")
 	cfg, err := Load("")
 	require.NoError(t, err)
@@ -38,9 +38,9 @@ func TestLoadTetragonObservationConfiguration(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
 	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_MODE", "api")
-	t.Setenv("CYBERFIELD_TETRAGON_ENABLED", "true")
-	t.Setenv("CYBERFIELD_TETRAGON_HEALTH_URL", "http://tetragon:2112/healthz")
-	t.Setenv("CYBERFIELD_TETRAGON_EXTERNAL_REF_TEMPLATE", "https://logs.example/tetragon?sandbox={{ sandbox_id }}")
+	t.Setenv("CYBERFIELD_OBSERVATION_ENABLED", "true")
+	t.Setenv("CYBERFIELD_OBSERVATION_HEALTH_URL", "http://tetragon:2112/healthz")
+	t.Setenv("CYBERFIELD_OBSERVATION_EXTERNAL_REF_TEMPLATE", "https://logs.example/tetragon?sandbox={{ sandbox_id }}")
 
 	cfg, err := Load("api")
 	require.NoError(t, err)
@@ -147,7 +147,7 @@ func TestIngressProductConfigurationRequiresAdminAndEncryptedProfiles(t *testing
 	_, err = Load("api")
 	require.ErrorContains(t, err, "CYBERFIELD_SECRET_DIRECTORY")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
-	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
+	t.Setenv("CYBERFIELD_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
 	_, err = Load("api")
 	require.NoError(t, err)
 }
@@ -159,7 +159,7 @@ func TestAPIIngressProductDoesNotRequireAgentSocket(t *testing.T) {
 	t.Setenv("CYBERFIELD_INGRESS_HELPER_SOCKET", "")
 	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
-	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
+	t.Setenv("CYBERFIELD_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
 
 	cfg, err := Load("api")
 	require.NoError(t, err)
@@ -214,7 +214,7 @@ func TestLoadValidatesRequiredAndUnsafeValues(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
-	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	t.Setenv("CYBERFIELD_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	_, err := Load("")
 	require.ErrorContains(t, err, "CYBERFIELD_DATABASE_URL")
 
@@ -239,7 +239,7 @@ func TestModeOverridePrecedesModeSpecificValidation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "api", cfg.Mode)
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
-	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	t.Setenv("CYBERFIELD_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	_, err = Load("worker")
 	require.ErrorContains(t, err, "CYBERFIELD_SYSBOX_URL")
 }
@@ -249,15 +249,15 @@ func TestWorkerRequiresSecretConfigurationButAPIDoesNot(t *testing.T) {
 	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", "")
-	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", "")
+	t.Setenv("CYBERFIELD_MASTER_KEY", "")
 	_, err := Load("api")
 	require.NoError(t, err)
 	_, err = Load("worker")
 	require.ErrorContains(t, err, "SECRET_DIRECTORY")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
-	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", "bad")
+	t.Setenv("CYBERFIELD_MASTER_KEY", "bad")
 	_, err = Load("worker")
-	require.ErrorContains(t, err, "SECRET_MASTER_KEY")
+	require.ErrorContains(t, err, "MASTER_KEY")
 }
 
 func TestWorkerLoadsBoundedAnsibleRuntimeConfiguration(t *testing.T) {
@@ -321,7 +321,7 @@ func TestWorkerRequiresSysboxTokenButAPIDoesNot(t *testing.T) {
 	t.Setenv("CYBERFIELD_ARTIFACT_DIRECTORY", t.TempDir())
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox.test")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
-	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	t.Setenv("CYBERFIELD_MASTER_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	t.Setenv("CYBERFIELD_SYSBOX_TOKEN", "")
 
 	_, err := Load("worker")
@@ -338,7 +338,7 @@ func setWorkerEnvironment(t *testing.T) {
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
 	t.Setenv("CYBERFIELD_SYSBOX_TOKEN", "test-token")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
-	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	t.Setenv("CYBERFIELD_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	t.Setenv("CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY", t.TempDir())
 	t.Setenv("CYBERFIELD_ANSIBLE_TEMP_DIRECTORY", t.TempDir())
 }
@@ -348,7 +348,7 @@ func setIngressAPIEnvironment(t *testing.T) {
 	t.Setenv("CYBERFIELD_DATABASE_URL", "postgres://localhost/cyberfield")
 	t.Setenv("CYBERFIELD_ADMIN_TOKEN", "admin-secret")
 	t.Setenv("CYBERFIELD_SECRET_DIRECTORY", t.TempDir())
-	t.Setenv("CYBERFIELD_SECRET_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	t.Setenv("CYBERFIELD_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	t.Setenv("CYBERFIELD_INGRESS_ENDPOINT", "gateway.example:51820")
 	t.Setenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY", validGatewayPublicKey())
 }

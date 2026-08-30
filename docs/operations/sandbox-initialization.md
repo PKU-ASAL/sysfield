@@ -18,7 +18,7 @@ make init-dirs
 export CYBERFIELD_ARTIFACT_DIRECTORY="$PWD/data/artifacts"
 export CYBERFIELD_SECRET_DIRECTORY="$PWD/data/secrets"
 export CYBERFIELD_ANSIBLE_TEMP_DIRECTORY="$PWD/data/ansible-runs"
-export CYBERFIELD_SECRET_MASTER_KEY="$(make --no-print-directory generate-master-key)"
+export CYBERFIELD_MASTER_KEY="$(make --no-print-directory generate-master-key)"
 ```
 
 Directories must be `0700`; stored Bundle archives, encrypted secret files, and generated runtime files are `0600`. Keep all three roots on trusted local storage. They must not be symlinks or group/world writable.
@@ -66,7 +66,7 @@ Do not rerun `scenario prepare`, edit PostgreSQL, or replace secret files to rec
 
 ## Key Rotation And Cleanup
 
-`CYBERFIELD_SECRET_MASTER_KEY` is a padded base64 encoding of exactly 32 bytes. Back it up as deployment secret material. The current SecretStore does not support online re-encryption: replacing the key makes existing generated values unreadable. Rotate it only during a coordinated migration or after retiring every affected sandbox generation.
+`CYBERFIELD_MASTER_KEY` is a padded base64 encoding of exactly 32 bytes. Back it up as deployment secret material. The current SecretStore does not support online re-encryption: replacing the key makes existing generated values unreadable. Rotate it only during a coordinated migration or after retiring every affected sandbox generation.
 
 Ansible runs in a private per-execution directory and removes it on every normal or error exit. At startup, CyberField removes only its own stale run directories older than the maximum run timeout plus five minutes; it never follows stale symlinks. Monitor repeated `JobSnooze` or database errors during terminal job finalization because quarantine convergence waits for PostgreSQL to recover.
 

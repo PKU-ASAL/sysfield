@@ -166,7 +166,7 @@ export CYBERFIELD_POSTGRES_PASSWORD='<URL-safe-random-password>'
 export CYBERFIELD_INGRESS_ENDPOINT='vpn.example.org:51820'
 export CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY='<public-key>'
 export CYBERFIELD_ADMIN_TOKEN='<random-admin-token>'
-export CYBERFIELD_SECRET_MASTER_KEY='<padded-base64-32-byte-key>'
+export CYBERFIELD_MASTER_KEY='<padded-base64-32-byte-key>'
 export CYBERFIELD_SYSBOX_TOKEN='<sysbox-token>'
 
 docker compose -f deploy/compose/compose.yaml --profile control-plane up -d --build

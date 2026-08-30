@@ -41,7 +41,7 @@ func TestIngressContainerRunsAsDedicatedNonRootUserWithOnlyNetAdmin(t *testing.T
 	require.Equal(t, []string{"NET_ADMIN"}, agent.CapAdd)
 	require.Equal(t, []string{"ALL"}, agent.CapDrop)
 	require.NotContains(t, agent.SecurityOpt, "no-new-privileges:true")
-	require.Contains(t, agent.Volumes, "${CYBERFIELD_INGRESS_PRIVATE_KEY_FILE:-../../data/runtime/ingress-gateway-private.key}:/run/secrets/ingress.key:ro")
+	require.Contains(t, agent.Volumes, "${CYBERFIELD_SYSBOX_HOME:?set CYBERFIELD_SYSBOX_HOME}/secrets/ingress-private.key:/run/secrets/ingress.key:ro")
 
 	worker := compose.Services["cyberfield-worker"]
 	require.Equal(t, workerContainerUser, worker.User)
@@ -151,8 +151,8 @@ func TestComposeOwnsRestartableHeterogeneousSysboxExecutionPlane(t *testing.T) {
 	require.Contains(t, compose, `pid: host`, "the Agent must resolve host Docker PIDs when moving veth devices")
 	require.Contains(t, compose, `- /dev/kvm:/dev/kvm`)
 	require.Contains(t, compose, `- /dev/net/tun:/dev/net/tun`)
-	require.Contains(t, compose, `${CYBERFIELD_SYSBOX_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock`)
-	require.Contains(t, compose, `${CYBERFIELD_SYSBOX_LIBVIRT_SOCKET:-/var/run/libvirt/libvirt-sock}:/var/run/libvirt/libvirt-sock`)
+	require.Contains(t, compose, `/var/run/docker.sock:/var/run/docker.sock`)
+	require.Contains(t, compose, `/var/run/libvirt/libvirt-sock:/var/run/libvirt/libvirt-sock`)
 	require.Contains(t, compose, `cap_add: ["NET_ADMIN", "NET_RAW", "SYS_ADMIN", "SYS_PTRACE", "DAC_OVERRIDE"]`)
 	require.Contains(t, compose, `security_opt: ["apparmor=unconfined"]`)
 	require.Contains(t, compose, `/run/netns:/run/netns:rshared`, "named network namespaces must survive an Agent container restart")
