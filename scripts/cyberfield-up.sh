@@ -66,7 +66,12 @@ ensure_secret "$secrets_dir/postgres-password" openssl rand -hex 24
 ensure_secret "$secrets_dir/master-key" openssl rand -base64 32
 ensure_secret "$secrets_dir/admin-token" openssl rand -hex 32
 ensure_secret "$secrets_dir/sysbox-token" openssl rand -hex 32
-ensure_secret "$secrets_dir/ingress-private.key" wg genkey
+# ingress-agent 以 10002:10001 运行，私钥需归它所有(mode 600)；仅在生成时 chown
+if [ ! -s "$secrets_dir/ingress-private.key" ]; then
+  wg genkey >"$secrets_dir/ingress-private.key"
+  chown 10002:10001 "$secrets_dir/ingress-private.key"
+  chmod 600 "$secrets_dir/ingress-private.key"
+fi
 if [ ! -s "$secrets_dir/ingress-public.key" ]; then
   wg pubkey <"$secrets_dir/ingress-private.key" >"$secrets_dir/ingress-public.key"
   chmod 600 "$secrets_dir/ingress-public.key"
@@ -86,6 +91,13 @@ case "$mode" in 600|640|400) ;; *) fail "WireGuard private key must be mode 0600
 sysbox_url=${CYBERFIELD_SYSBOX_URL:-}
 [ -n "$sysbox_url" ] || fail 'CYBERFIELD_SYSBOX_URL is required in the environment file'
 sysbox_health_url=${CYBERFIELD_SYSBOX_HEALTH_URL:-$sysbox_url}
+# host.docker.internal 只在容器内可解析；宿主机上的 prereq 需要真实网关 IP
+case "$sysbox_health_url" in
+  *host.docker.internal*)
+    gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)
+    [ -n "$gateway" ] && sysbox_health_url=$(printf '%s' "$sysbox_health_url" | sed "s/host\.docker\.internal/$gateway/g")
+    ;;
+esac
 agent_id=${CYBERFIELD_SYSBOX_AGENT_ID:-cyberfield-single-host}
 sysbox_source=${CYBERFIELD_SYSBOX_SOURCE_DIRECTORY:-}
 [ -d "$sysbox_source" ] && [ ! -L "$sysbox_source" ] || fail "required Sysbox source directory is unavailable: $sysbox_source"
@@ -141,7 +153,9 @@ wait_healthy ingress-agent
 wait_healthy cyberfield-api
 wait_healthy cyberfield-worker
 CYBERFIELD_SYSBOX_URL="$sysbox_health_url" \
+CYBERFIELD_SYSBOX_AGENT_ID="$agent_id" \
 CYBERFIELD_PILOT_KVM_DEVICE=/dev/kvm \
+CYBERFIELD_PILOT_FIRECRACKER_BINARY="$sysbox_home/providers/firecracker/firecracker" \
 CYBERFIELD_PILOT_FIRECRACKER_KERNEL="$sysbox_home/providers/firecracker/vmlinux" \
 CYBERFIELD_PILOT_FIRECRACKER_ROOTFS="$sysbox_home/providers/firecracker/rootfs.ext4" \
 CYBERFIELD_PILOT_LIBVIRT_IMAGE="$sysbox_home/providers/libvirt/image.qcow2" \

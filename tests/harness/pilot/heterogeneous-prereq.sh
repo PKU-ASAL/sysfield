@@ -7,6 +7,7 @@ sysbox_url=${CYBERFIELD_SYSBOX_URL:-}
 sysbox_token=${CYBERFIELD_SYSBOX_TOKEN:-}
 agent_id=${CYBERFIELD_SYSBOX_AGENT_ID:-}
 kvm_device=${CYBERFIELD_PILOT_KVM_DEVICE:-/dev/kvm}
+firecracker_binary=${CYBERFIELD_PILOT_FIRECRACKER_BINARY:-}
 kernel=${CYBERFIELD_PILOT_FIRECRACKER_KERNEL:-}
 rootfs=${CYBERFIELD_PILOT_FIRECRACKER_ROOTFS:-}
 libvirt_image=${CYBERFIELD_PILOT_LIBVIRT_IMAGE:-}
@@ -14,14 +15,15 @@ libvirt_image=${CYBERFIELD_PILOT_LIBVIRT_IMAGE:-}
 case "$sysbox_url" in http://*|https://*) ;; *) fail 'CYBERFIELD_SYSBOX_URL must be HTTP(S)' ;; esac
 [ -n "$sysbox_token" ] || fail 'CYBERFIELD_SYSBOX_TOKEN is required'
 case "$agent_id" in ''|*[!A-Za-z0-9_-]*) fail 'CYBERFIELD_SYSBOX_AGENT_ID is invalid' ;; esac
-for tool in curl python3 firecracker virsh qemu-img genisoimage; do
+for tool in curl python3 virsh qemu-img genisoimage; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is unavailable"
 done
+[ -x "$firecracker_binary" ] || fail 'Firecracker binary is unavailable'
 [ -r "$kvm_device" ] && [ -w "$kvm_device" ] || fail "$kvm_device is not readable and writable"
 [ -n "$kernel" ] && [ -r "$kernel" ] || fail 'Firecracker kernel is unavailable'
 [ -n "$rootfs" ] && [ -r "$rootfs" ] || fail 'Firecracker rootfs is unavailable'
 [ -n "$libvirt_image" ] && [ -r "$libvirt_image" ] || fail 'libvirt image is unavailable'
-firecracker --version >/dev/null 2>&1 || fail 'Firecracker cannot start'
+"$firecracker_binary" --version >/dev/null 2>&1 || fail 'Firecracker cannot start'
 virsh list --all >/dev/null 2>&1 || fail 'libvirt is unavailable to the Sysbox Agent user'
 qemu-img info "$libvirt_image" >/dev/null 2>&1 || fail 'libvirt image is not a readable qemu image'
 
