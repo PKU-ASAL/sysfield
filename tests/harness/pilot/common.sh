@@ -19,7 +19,14 @@ pilot_load_env() {
     export "$pilot_key=$pilot_value"
   done <"$pilot_env_file"
 }
+pilot_load_secrets() {
+  pilot_secrets_dir=${CYBERFIELD_SYSBOX_HOME:?pilot: CYBERFIELD_SYSBOX_HOME is required}/secrets
+  [ -f "$pilot_secrets_dir/admin-token" ] || pilot_fail "secrets not generated: $pilot_secrets_dir/admin-token (run cyberfield-up first)"
+  export CYBERFIELD_ADMIN_TOKEN=$(cat "$pilot_secrets_dir/admin-token")
+  export CYBERFIELD_SYSBOX_TOKEN=$(cat "$pilot_secrets_dir/sysbox-token")
+}
 pilot_load_env
+pilot_load_secrets
 pilot_project=${CYBERFIELD_COMPOSE_PROJECT:-cyberfield-prod}
 pilot_deployment=${CYBERFIELD_DEPLOYMENT_ID:-}
 [ -n "$pilot_deployment" ] || pilot_fail 'CYBERFIELD_DEPLOYMENT_ID is required'

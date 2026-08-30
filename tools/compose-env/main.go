@@ -66,29 +66,20 @@ func run(project, output string, force bool) error {
 		}
 	}
 
-	postgresEnv := environment(containers["postgres"].Config.Env)
-	apiEnv := environment(containers["cyberfield-api"].Config.Env)
 	workerEnv := environment(containers["cyberfield-worker"].Config.Env)
-	ingressFlags := commandFlags(containers["ingress-agent"].Config.Cmd)
-	values := map[string]string{
-		"CYBERFIELD_COMPOSE_PROJECT":            project,
-		"CYBERFIELD_POSTGRES_PASSWORD":          postgresEnv["POSTGRES_PASSWORD"],
-		"CYBERFIELD_MASTER_KEY":          workerEnv["CYBERFIELD_MASTER_KEY"],
-		"CYBERFIELD_ADMIN_TOKEN":                apiEnv["CYBERFIELD_ADMIN_TOKEN"],
-		"CYBERFIELD_INGRESS_ENDPOINT":           workerEnv["CYBERFIELD_INGRESS_ENDPOINT"],
-		"CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY": workerEnv["CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY"],
-		"CYBERFIELD_INGRESS_RUNNER_CLIENT_POOL": workerEnv["CYBERFIELD_INGRESS_RUNNER_CLIENT_POOL"],
-		"CYBERFIELD_NETWORK_ADDRESS_SPACE":      workerEnv["CYBERFIELD_NETWORK_ADDRESS_SPACE"],
-		"CYBERFIELD_NETWORK_SUBNET_BITS":        workerEnv["CYBERFIELD_NETWORK_SUBNET_BITS"],
-		"CYBERFIELD_NETWORK_RESERVED_CIDRS":     workerEnv["CYBERFIELD_NETWORK_RESERVED_CIDRS"],
-		"CYBERFIELD_SYSBOX_URL":                 workerEnv["CYBERFIELD_SYSBOX_URL"],
-		"CYBERFIELD_SYSBOX_AGENT_ID":            workerEnv["CYBERFIELD_SYSBOX_AGENT_ID"],
-		"CYBERFIELD_SYSBOX_TOKEN":               workerEnv["CYBERFIELD_SYSBOX_TOKEN"],
-		"CYBERFIELD_INGRESS_INTERFACE":          ingressFlags["interface"],
-		"CYBERFIELD_INGRESS_GATEWAY_ADDRESS":    ingressFlags["gateway-address"],
-		"CYBERFIELD_INGRESS_LISTEN_PORT":        ingressFlags["listen-port"],
-		"CYBERFIELD_INGRESS_RECONCILE_INTERVAL": ingressFlags["reconcile-interval"],
+
+	// 保留现有 .env 里的手动配置(SYSBOX_HOME、SOURCE_DIRECTORY 等构建期/挂载期变量无法从运行栈读回)
+	merged := map[string]string{}
+	if raw, err := os.ReadFile(output); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			if key, value, ok := strings.Cut(line, "="); ok && key != "" {
+				merged[key] = value
+			}
+		}
 	}
+
+	// 只收集运行时派生的值(发布端口、API URL、health URL、deployment ID)
+	values := map[string]string{"CYBERFIELD_COMPOSE_PROJECT": project}
 	values["CYBERFIELD_DEPLOYMENT_ID"] = containers["cyberfield-api"].Config.Labels["io.cyberfield.deployment"]
 	if values["CYBERFIELD_DEPLOYMENT_ID"] == "" {
 		var deploymentID [16]byte
@@ -97,9 +88,6 @@ func run(project, output string, force bool) error {
 		}
 		values["CYBERFIELD_DEPLOYMENT_ID"] = hex.EncodeToString(deploymentID[:])
 	}
-	values["CYBERFIELD_INGRESS_PRIVATE_KEY_FILE"] = mountSource(containers["ingress-agent"], "/run/secrets/ingress.key")
-	values["CYBERFIELD_INGRESS_RUNTIME_VOLUME"] = mountVolumeName(containers["ingress-agent"], "/run/cyberfield")
-	values["CYBERFIELD_INGRESS_STATE_VOLUME"] = mountVolumeName(containers["ingress-agent"], "/var/lib/cyberfield")
 	values["CYBERFIELD_POSTGRES_HOST_ADDR"], values["CYBERFIELD_POSTGRES_HOST_PORT"] = publishedAddress(containers["postgres"], "5432/tcp")
 	values["CYBERFIELD_API_HOST_ADDR"], values["CYBERFIELD_API_PORT"] = publishedAddress(containers["cyberfield-api"], "9880/tcp")
 	apiHost := values["CYBERFIELD_API_HOST_ADDR"]
@@ -108,7 +96,7 @@ func run(project, output string, force bool) error {
 	}
 	values["CYBERFIELD_API_URL"] = "http://" + net.JoinHostPort(apiHost, values["CYBERFIELD_API_PORT"])
 
-	sysboxURL, err := url.Parse(values["CYBERFIELD_SYSBOX_URL"])
+	sysboxURL, err := url.Parse(workerEnv["CYBERFIELD_SYSBOX_URL"])
 	if err != nil || sysboxURL.Host == "" {
 		return errors.New("running Worker has an invalid Sysbox URL")
 	}
@@ -121,26 +109,15 @@ func run(project, output string, force bool) error {
 	}
 	values["CYBERFIELD_SYSBOX_HEALTH_URL"] = hostHealthURL(sysboxURL, hostGateway)
 
-	required := []string{
-		"CYBERFIELD_POSTGRES_PASSWORD", "CYBERFIELD_MASTER_KEY", "CYBERFIELD_ADMIN_TOKEN",
-		"CYBERFIELD_INGRESS_ENDPOINT", "CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY", "CYBERFIELD_INGRESS_PRIVATE_KEY_FILE",
-		"CYBERFIELD_INGRESS_RUNTIME_VOLUME", "CYBERFIELD_INGRESS_STATE_VOLUME",
-		"CYBERFIELD_SYSBOX_URL", "CYBERFIELD_SYSBOX_HEALTH_URL", "CYBERFIELD_SYSBOX_AGENT_ID", "CYBERFIELD_SYSBOX_TOKEN",
-	}
-	for _, key := range required {
-		if values[key] == "" {
-			return fmt.Errorf("running services do not provide required setting %s", key)
-		}
-	}
 	for key, value := range values {
+		merged[key] = value
+	}
+	for key, value := range merged {
 		if !safeValue(value) {
 			return fmt.Errorf("setting %s cannot be represented safely in a Compose env file", key)
 		}
 	}
-	if !safeDatabasePassword(values["CYBERFIELD_POSTGRES_PASSWORD"]) {
-		return errors.New("PostgreSQL password must contain only URL-unreserved characters")
-	}
-	return writeEnvironment(output, values, force)
+	return writeEnvironment(output, merged, force)
 }
 
 func containerID(project, service string) (string, error) {
@@ -177,35 +154,6 @@ func environment(entries []string) map[string]string {
 		}
 	}
 	return result
-}
-
-func commandFlags(args []string) map[string]string {
-	result := make(map[string]string)
-	for index := 0; index+1 < len(args); index++ {
-		if strings.HasPrefix(args[index], "-") {
-			result[strings.TrimLeft(args[index], "-")] = args[index+1]
-			index++
-		}
-	}
-	return result
-}
-
-func mountSource(value container, destination string) string {
-	for _, mount := range value.Mounts {
-		if mount.Destination == destination {
-			return mount.Source
-		}
-	}
-	return ""
-}
-
-func mountVolumeName(value container, destination string) string {
-	for _, mount := range value.Mounts {
-		if mount.Destination == destination && mount.Type == "volume" {
-			return mount.Name
-		}
-	}
-	return ""
 }
 
 func publishedAddress(value container, port string) (string, string) {
@@ -248,10 +196,8 @@ func hostHealthURL(parsed *url.URL, gateway string) string {
 }
 
 var safeEnvironmentValue = regexp.MustCompile(`^[A-Za-z0-9_./:@,+%?&=\[\]-]*$`)
-var safePostgresPassword = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 
-func safeValue(value string) bool            { return safeEnvironmentValue.MatchString(value) }
-func safeDatabasePassword(value string) bool { return safePostgresPassword.MatchString(value) }
+func safeValue(value string) bool { return safeEnvironmentValue.MatchString(value) }
 
 func writeEnvironment(path string, values map[string]string, force bool) error {
 	if info, err := os.Lstat(path); err == nil {
