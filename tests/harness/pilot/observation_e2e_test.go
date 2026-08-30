@@ -36,10 +36,13 @@ func TestObservationE2EGateCorrelatesExternalTetragonEvents(t *testing.T) {
 	require.NoError(t, os.WriteFile(envFile, []byte(strings.Join([]string{
 		"CYBERFIELD_DEPLOYMENT_ID=test-deployment",
 		"CYBERFIELD_API_URL=http://cyberfield.test",
-		"CYBERFIELD_ADMIN_TOKEN=admin-token",
 		"CYBERFIELD_SYSBOX_URL=http://sysbox.test",
-		"CYBERFIELD_SYSBOX_TOKEN=sysbox-token",
+		"CYBERFIELD_SYSBOX_HOME=" + root,
 	}, "\n")+"\n"), 0o600))
+	secretsDir := filepath.Join(root, "secrets")
+	require.NoError(t, os.MkdirAll(secretsDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "admin-token"), []byte("admin-token"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "sysbox-token"), []byte("sysbox-token"), 0o600))
 	require.NoError(t, os.WriteFile(eventsFile, []byte(`{"process_exec":{"process":{"container":{"id":"abc123ffff"}}}}
 {"process_exec":{"process":{"container":{"id":"outside"}}}}
 `), 0o600))

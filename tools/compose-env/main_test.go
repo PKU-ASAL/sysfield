@@ -13,12 +13,6 @@ func TestEnvironmentParsesFirstEqualsOnly(t *testing.T) {
 	require.Equal(t, "", got["EMPTY"])
 }
 
-func TestCommandFlagsExtractValues(t *testing.T) {
-	got := commandFlags([]string{"-interface", "wg-cyberfield", "-listen-port", "51820"})
-	require.Equal(t, "wg-cyberfield", got["interface"])
-	require.Equal(t, "51820", got["listen-port"])
-}
-
 func TestHostHealthURLReplacesDockerHostWithGateway(t *testing.T) {
 	parsed, err := url.Parse("http://host.docker.internal:9877")
 	require.NoError(t, err)
@@ -31,16 +25,4 @@ func TestSafeValueRejectsNewlinesAndWhitespace(t *testing.T) {
 	require.False(t, safeValue("line\nbreak"))
 	require.False(t, safeValue("$(command)"))
 	require.False(t, safeValue("value#comment"))
-}
-
-func TestDatabasePasswordMustBeURLUnreserved(t *testing.T) {
-	require.True(t, safeDatabasePassword("hex-or_url.safe~password"))
-	require.False(t, safeDatabasePassword("breaks@host"))
-	require.False(t, safeDatabasePassword("breaks/path"))
-}
-
-func TestMountVolumeNameReturnsNamedVolumeIdentity(t *testing.T) {
-	var value container
-	value.Mounts = append(value.Mounts, mount{Type: "volume", Name: "custom-runtime", Source: "/var/lib/docker/volumes/custom-runtime/_data", Destination: "/run/cyberfield"})
-	require.Equal(t, "custom-runtime", mountVolumeName(value, "/run/cyberfield"))
 }

@@ -27,6 +27,10 @@ if [ "$#" -eq 0 ]; then
 		export "$key=$value"
 	done <"$env_file"
 
+	secrets_dir=${CYBERFIELD_SYSBOX_HOME}/secrets
+	export CYBERFIELD_ADMIN_TOKEN=$(cat "$secrets_dir/admin-token")
+	export CYBERFIELD_SYSBOX_TOKEN=$(cat "$secrets_dir/sysbox-token")
+
 	export CYBERFIELD_CAMPAIGN_L3_EASY_E2E=1
 	cd "$repo_root"
 	exec go test ./tests/e2e -run '^TestCampaignL3EasyBlackBoxGate$' -count=1 -v -timeout "${CYBERFIELD_CAMPAIGN_L3_EASY_E2E_TIMEOUT:-95m}"
