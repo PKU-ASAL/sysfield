@@ -295,6 +295,10 @@ func (s *server) archiveCompetition(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *server) discardCompetition(w http.ResponseWriter, r *http.Request) {
+	s.versionLifecycle(w, r, "competition.discard", s.competitionLifecycle.Discard)
+}
+
 func (s *server) abortCompetitionPreparation(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAdmin(w, r) {
 		return

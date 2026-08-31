@@ -82,6 +82,7 @@ type Dependencies struct {
 		End(context.Context, string, int64) (competition.Competition, error)
 		Destroy(context.Context, string, int64) (competition.Competition, error)
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
+		Discard(context.Context, string, int64) (competition.Competition, error)
 	}
 	CompetitionIdempotency  competition.IdempotencyStore
 	CompetitionAbort        competitionAbortLifecycle
@@ -138,6 +139,7 @@ type server struct {
 		End(context.Context, string, int64) (competition.Competition, error)
 		Destroy(context.Context, string, int64) (competition.Competition, error)
 		Archive(context.Context, string, int64, bool) (competition.Competition, error)
+		Discard(context.Context, string, int64) (competition.Competition, error)
 	}
 	competitionIdempotency  competition.IdempotencyStore
 	competitionAbort        competitionAbortLifecycle
@@ -209,6 +211,7 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/end", s.endCompetition)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/destroy", s.destroyCompetition)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/archive", s.archiveCompetition)
+		mux.HandleFunc("POST /v1/admin/competitions/{competition}/discard", s.discardCompetition)
 	}
 	if s.competitionAbort != nil {
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/preparations/{preparation}/abort", s.abortCompetitionPreparation)

@@ -16,9 +16,11 @@ import (
 )
 
 type lifecycleStub struct {
-	created competition.Competition
-	creates int
-	kind    competition.CompetitionKind
+	created          competition.Competition
+	creates          int
+	kind             competition.CompetitionKind
+	discardedID      string
+	discardedVersion int64
 }
 
 func (s *lifecycleStub) Get(context.Context, string) (competition.Competition, error) {
@@ -114,6 +116,11 @@ func (*lifecycleStub) Destroy(context.Context, string, int64) (competition.Compe
 }
 func (*lifecycleStub) Archive(context.Context, string, int64, bool) (competition.Competition, error) {
 	return competition.Competition{}, nil
+}
+func (s *lifecycleStub) Discard(_ context.Context, id string, version int64) (competition.Competition, error) {
+	s.discardedID = id
+	s.discardedVersion = version
+	return s.created, nil
 }
 
 func TestCompetitionLifecycleAPIRequiresAdminAndIdempotency(t *testing.T) {
@@ -284,6 +291,7 @@ func TestCompetitionLifecycleRoutesRemainAPIOnlyAndIdempotent(t *testing.T) {
 		{"/v1/admin/competitions/pilot/end", `{"expected_version":5}`, http.StatusAccepted},
 		{"/v1/admin/competitions/pilot/destroy", `{"expected_version":6}`, http.StatusAccepted},
 		{"/v1/admin/competitions/pilot/archive", `{"expected_version":6,"clean":true}`, http.StatusAccepted},
+		{"/v1/admin/competitions/pilot/discard", `{"expected_version":1}`, http.StatusAccepted},
 	}
 	for i, test := range tests {
 		request := httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(test.body))
@@ -294,6 +302,21 @@ func TestCompetitionLifecycleRoutesRemainAPIOnlyAndIdempotent(t *testing.T) {
 		handler.ServeHTTP(response, request)
 		require.Equal(t, test.status, response.Code, "%s: %s", test.path, response.Body.String())
 	}
+}
+
+func TestDiscardCompetition(t *testing.T) {
+	stub := &lifecycleStub{}
+	handler := httpapi.NewServer(httpapi.Dependencies{Application: applicationStub{}, Sandboxes: queryStub{}, CompetitionLifecycle: stub, AdminToken: "admin"})
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/competitions/c1/discard", strings.NewReader(`{"expected_version":2}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Idempotency-Key", "discard-c1")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+	require.Equal(t, "c1", stub.discardedID)
+	require.Equal(t, int64(2), stub.discardedVersion)
 }
 
 func TestComputedPreflightAPIDoesNotAcceptUploadedReport(t *testing.T) {
