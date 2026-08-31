@@ -28,6 +28,7 @@ const (
 	CompetitionFailed    CompetitionState = "failed"
 	CompetitionAborting  CompetitionState = "aborting"
 	CompetitionAborted   CompetitionState = "aborted"
+	CompetitionDiscarded CompetitionState = "discarded"
 )
 
 var (
@@ -70,7 +71,7 @@ func (c Competition) Validate() error {
 		return ErrInvalidCompetition
 	}
 	switch c.State {
-	case CompetitionDraft, CompetitionFrozen, CompetitionPreparing, CompetitionReady, CompetitionRunning, CompetitionEnded, CompetitionArchived, CompetitionFailed, CompetitionAborting, CompetitionAborted:
+	case CompetitionDraft, CompetitionFrozen, CompetitionPreparing, CompetitionReady, CompetitionRunning, CompetitionEnded, CompetitionArchived, CompetitionFailed, CompetitionAborting, CompetitionAborted, CompetitionDiscarded:
 	default:
 		return ErrInvalidCompetitionState
 	}
@@ -156,6 +157,13 @@ func (c *Competition) CompleteAbort(now time.Time) error {
 		return ErrCompetitionTransition
 	}
 	return c.transition(CompetitionAborted, now, nil)
+}
+
+func (c *Competition) Discard(now time.Time) error {
+	if (c.State != CompetitionDraft && c.State != CompetitionFrozen) || now.IsZero() {
+		return ErrCompetitionTransition
+	}
+	return c.transition(CompetitionDiscarded, now, nil)
 }
 
 func (c *Competition) transition(state CompetitionState, now time.Time, update func()) error {
