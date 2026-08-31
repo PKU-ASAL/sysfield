@@ -1,4 +1,4 @@
-.PHONY: build test test-unit test-module test-e2e verify-scenario publish up down status clean fmt
+.PHONY: build test test-unit test-module test-e2e verify-scenario publish try-scenario up down status clean fmt
 
 build:
 	go build ./cmd/...
@@ -27,6 +27,11 @@ verify-scenario:
 publish:
 	@[ -n "$(SCENARIO)" ] || (echo '用法: make publish SCENARIO=assets/scenarios/<名> [API=...] [TOKEN=...]' >&2; exit 1)
 	sh ./scripts/publish-scenario.sh "$(SCENARIO)"
+
+# 试跑门禁：起一套沙箱跑完初始化与赛题 verification，通过则拆除，失败则保留供排查
+try-scenario:
+	@[ -n "$(SCENARIO)" ] || (echo '用法: make try-scenario SCENARIO=assets/scenarios/<名>' >&2; exit 1)
+	sh ./scripts/try-scenario.sh "$(SCENARIO)"
 
 up:
 	sh ./scripts/cyberfield-up.sh
