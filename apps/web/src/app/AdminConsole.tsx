@@ -18,12 +18,13 @@ import {
 } from "../api/admin";
 import { RoomConsole } from "./RoomConsole";
 
+type LaunchRequest = { kind: "trial" | "competition"; scenarioID: string; revisionID: string };
+
 export function AdminConsole({ session, onExit }: { session: ConsoleSession; onExit: () => void }) {
   const [view, setView] = useState<"scenarios" | "competitions" | "room">("scenarios");
   const [revisionID, setRevisionID] = useState("");
   const [roomAssignment, setRoomAssignment] = useState("");
-  const [trialScenario, setTrialScenario] = useState<string>();
-  const [trialRevision, setTrialRevision] = useState<string>();
+  const [launch, setLaunch] = useState<LaunchRequest>();
   return (
     <main className="min-h-dvh flex flex-col">
       <header className="flex items-center justify-between px-6 h-16 border-b shrink-0">
@@ -49,9 +50,9 @@ export function AdminConsole({ session, onExit }: { session: ConsoleSession; onE
 
       <div className="flex-1 overflow-y-auto p-6">
         {view === "scenarios"
-          ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} onTrial={(scenarioID, revisionID) => { setTrialScenario(scenarioID); setTrialRevision(revisionID); setView("competitions"); }} />
+          ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} onLaunch={(kind, scenarioID, revisionID) => { setLaunch({ kind, scenarioID, revisionID }); setView("competitions"); }} />
           : view === "competitions"
-            ? <CompetitionsTab session={session} revisionID={revisionID} trialScenario={trialScenario} trialRevision={trialRevision} onTrialConsumed={() => { setTrialScenario(undefined); setTrialRevision(undefined); }} />
+            ? <CompetitionsTab session={session} revisionID={revisionID} launch={launch} onLaunchConsumed={() => setLaunch(undefined)} />
             : roomAssignment.trim()
               ? <RoomConsole session={{ ...session, assignmentID: roomAssignment.trim() }} onExit={() => setRoomAssignment("")} />
               : <RoomEntry value={roomAssignment} onChange={setRoomAssignment} />}
@@ -84,7 +85,7 @@ function RoomEntry({ value, onChange }: { value: string; onChange: (value: strin
   );
 }
 
-function ScenariosTab({ session, revisionID, onPublished, onTrial }: { session: ConsoleSession; revisionID: string; onPublished: (id: string) => void; onTrial: (scenarioID: string, revisionID: string) => void }) {
+function ScenariosTab({ session, revisionID, onPublished, onLaunch }: { session: ConsoleSession; revisionID: string; onPublished: (id: string) => void; onLaunch: (kind: "trial" | "competition", scenarioID: string, revisionID: string) => void }) {
   const [scenarios, setScenarios] = useState<ScenarioRevision[]>([]);
   const [scenarioID, setScenarioID] = useState("");
   const [file, setFile] = useState<File>();
@@ -93,6 +94,7 @@ function ScenariosTab({ session, revisionID, onPublished, onTrial }: { session: 
   const [error, setError] = useState<string>();
   const [preview, setPreview] = useState<RevisionTopology>();
   const [previewError, setPreviewError] = useState<string>();
+  const [showPublish, setShowPublish] = useState(false);
 
   const loadPreview = async (id: string) => {
     setPreview(undefined); setPreviewError(undefined);
@@ -142,7 +144,7 @@ function ScenariosTab({ session, revisionID, onPublished, onTrial }: { session: 
                 <TableHead>最新 revision</TableHead>
                 <TableHead>provider</TableHead>
                 <TableHead>发布时间</TableHead>
-                <TableHead>试跑</TableHead>
+                <TableHead>操作</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {scenarios.map((s) => (
@@ -152,7 +154,10 @@ function ScenariosTab({ session, revisionID, onPublished, onTrial }: { session: 
                     <TableCell>{s.provider}</TableCell>
                     <TableCell className="text-muted-foreground text-xs">{formatPublishedAt(s.created_at)}</TableCell>
                     <TableCell>
-                      <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); onTrial(s.scenario_id, s.id); }}>试跑</Button>
+                      <div className="flex gap-1.5">
+                        <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); onLaunch("trial", s.scenario_id, s.id); }}>试跑</Button>
+                        <Button variant="default" size="sm" onClick={(e) => { e.stopPropagation(); onLaunch("competition", s.scenario_id, s.id); }}>部署</Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -191,31 +196,36 @@ function ScenariosTab({ session, revisionID, onPublished, onTrial }: { session: 
         </Card>
       )}
 
-      <Card>
-        <CardHeader><CardTitle className="text-base">发布新场景</CardTitle></CardHeader>
-        <CardContent>
-          <p className="text-muted-foreground text-sm mb-4">上传预构建的场景 bundle（.tar.gz）。bundle 内必须含 scenario.yaml，且 name 与场景 ID 一致。</p>
-          <div className="grid gap-3">
-            <div className="grid gap-1.5">
-              <Label>场景 ID</Label>
-              <Input value={scenarioID} onChange={(e) => setScenarioID(e.target.value)} placeholder="campaign-L3-easy" />
+      {showPublish
+        ? <Card>
+          <CardHeader className="flex-row items-center gap-3 space-y-0">
+            <CardTitle className="text-base flex-1">发布新场景</CardTitle>
+            <Button variant="ghost" size="sm" onClick={() => setShowPublish(false)}>收起</Button>
+          </CardHeader>
+          <CardContent>
+            <p className="text-muted-foreground text-sm mb-4">上传预构建的场景 bundle（.tar.gz）。bundle 内必须含 scenario.yaml，且 name 与场景 ID 一致。</p>
+            <div className="grid gap-3">
+              <div className="grid gap-1.5">
+                <Label>场景 ID</Label>
+                <Input value={scenarioID} onChange={(e) => setScenarioID(e.target.value)} placeholder="campaign-L3-easy" />
+              </div>
+              <div className="grid gap-1.5">
+                <Label>Bundle 文件</Label>
+                <Input type="file" accept=".tar.gz,.tgz,application/gzip" onChange={(e) => setFile(e.target.files?.[0])} />
+              </div>
             </div>
-            <div className="grid gap-1.5">
-              <Label>Bundle 文件</Label>
-              <Input type="file" accept=".tar.gz,.tgz,application/gzip" onChange={(e) => setFile(e.target.files?.[0])} />
-            </div>
-          </div>
-          <Button className="mt-4" onClick={publish} disabled={busy || !scenarioID.trim() || !file}><Upload /> 发布</Button>
-          {revisionID && <p className="text-muted-foreground text-sm mt-3">当前 revision：<code className="font-mono text-xs">{revisionID}</code></p>}
-          {message && <p className="text-sm mt-3">{message}</p>}
-          {error && <p className="text-sm mt-3 text-destructive">{error}</p>}
-        </CardContent>
-      </Card>
+            <Button className="mt-4" onClick={publish} disabled={busy || !scenarioID.trim() || !file}><Upload /> 发布</Button>
+            {revisionID && <p className="text-muted-foreground text-sm mt-3">当前 revision：<code className="font-mono text-xs">{revisionID}</code></p>}
+            {message && <p className="text-sm mt-3">{message}</p>}
+            {error && <p className="text-sm mt-3 text-destructive">{error}</p>}
+          </CardContent>
+        </Card>
+        : <Button variant="ghost" onClick={() => setShowPublish(true)}>+ 发布新场景</Button>}
     </div>
   );
 }
 
-function CompetitionsTab({ session, revisionID, trialScenario, trialRevision, onTrialConsumed }: { session: ConsoleSession; revisionID: string; trialScenario?: string; trialRevision?: string; onTrialConsumed: () => void }) {
+function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { session: ConsoleSession; revisionID: string; launch?: LaunchRequest; onLaunchConsumed: () => void }) {
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [selectedID, setSelectedID] = useState<string>();
   const [competition, setCompetition] = useState<Competition>();
@@ -313,15 +323,25 @@ function CompetitionsTab({ session, revisionID, trialScenario, trialRevision, on
       revisionID);
   }, "试跑已开始准备");
 
-  const consumedTrial = useRef<string | undefined>(undefined);
+  const runDeploy = (scenarioID: string, revisionID: string) => run(async () => {
+    const id = `comp-${scenarioID}-${Date.now()}`;
+    setMessage("创建比赛…");
+    await buildAndPrepare(id, "competition",
+      [{ id: `${id}-team-a`, name: `${id}-team-a` }, { id: `${id}-team-b`, name: `${id}-team-b` }],
+      [{ id: `${id}-small`, name: `${id}-small` }, { id: `${id}-mixed`, name: `${id}-mixed` }],
+      revisionID);
+  }, "比赛已创建并开始准备");
+
+  const consumedLaunch = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!trialScenario || !trialRevision) { consumedTrial.current = undefined; return; }
-    const key = `${trialScenario}:${trialRevision}`;
-    if (consumedTrial.current === key) return;
-    consumedTrial.current = key;
-    onTrialConsumed();
-    void runTrial(trialScenario, trialRevision);
-  }, [trialScenario, trialRevision]);
+    if (!launch) { consumedLaunch.current = undefined; return; }
+    const key = `${launch.kind}:${launch.scenarioID}:${launch.revisionID}`;
+    if (consumedLaunch.current === key) return;
+    consumedLaunch.current = key;
+    onLaunchConsumed();
+    if (launch.kind === "trial") void runTrial(launch.scenarioID, launch.revisionID);
+    else void runDeploy(launch.scenarioID, launch.revisionID);
+  }, [launch]);
 
   const drive = (action: (c: Competition) => Promise<unknown>, ok: string) => run(async () => {
     if (!competition) return;
