@@ -55,3 +55,16 @@ func TestGetRevisionTopologyRequiresAdmin(t *testing.T) {
 	}).ServeHTTP(recorder, request)
 	require.Equal(t, http.StatusUnauthorized, recorder.Code)
 }
+
+func TestGetRevisionTopologyMapsNotFoundTo404(t *testing.T) {
+	// 无 metadata 的场景（test-small 等）会返回 scenario.ErrNotFound，
+	// 它必须映射成 404 而不是 500。
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/v1/admin/scenario-revisions/rev-1/topology", nil)
+	newAdminServer(httpapi.Dependencies{
+		Application: applicationStub{},
+		Sandboxes:   queryStub{},
+		Topology:    &previewTopologyFake{err: scenario.ErrNotFound},
+	}).ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusNotFound, recorder.Code, recorder.Body.String())
+}
