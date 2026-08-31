@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { SidebarInset, SidebarProvider, Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { SidebarInset, SidebarProvider, Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarTrigger } from "@/components/ui/sidebar";
 import { ApiError } from "../api/client";
 import type { ConsoleSession } from "../api/types";
 import {
@@ -51,9 +51,10 @@ export function AdminConsole({ session, onExit }: { session: ConsoleSession; onE
         </SidebarContent>
       </Sidebar>
       <SidebarInset>
-        <header className="flex h-14 items-center justify-between px-6 border-b shrink-0">
+        <header className="flex h-14 items-center gap-2 px-6 border-b shrink-0">
+          <SidebarTrigger />
           <div className="text-sm text-muted-foreground">管理员 · 控制平面</div>
-          <Button variant="ghost" size="icon" onClick={onExit} title="退出"><LogOut /></Button>
+          <Button variant="ghost" size="icon" className="ml-auto" onClick={onExit} title="退出"><LogOut /></Button>
         </header>
         <div className="flex-1 overflow-y-auto p-6">
           {view === "scenarios"
