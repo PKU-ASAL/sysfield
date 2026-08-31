@@ -188,7 +188,7 @@ func TestOneCommandComposeLifecycleEntrypointsExist(t *testing.T) {
 
 func TestComposeLifecycleDoesNotExecuteEnvironmentFile(t *testing.T) {
 	root := filepath.Join("..", "..")
-	for _, name := range []string{"scripts/cyberfield-up.sh", "scripts/cyberfield-down.sh", "scripts/cyberfield-status.sh", "scripts/cyberfield-clean.sh", "scripts/publish-scenario.sh", "scripts/try-scenario.sh"} {
+	for _, name := range []string{"scripts/cyberfield-up.sh", "scripts/cyberfield-down.sh", "scripts/cyberfield-status.sh", "scripts/cyberfield-clean.sh", "scripts/publish-scenario.sh", "scripts/smoke-scenario.sh"} {
 		script := readDeploymentFile(t, filepath.Join(root, name))
 		require.NotContains(t, script, `. "$env_file"`, name)
 		require.Contains(t, script, `*[!A-Z0-9_]*`, name)
