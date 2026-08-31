@@ -40,6 +40,16 @@ const session: ConsoleSession = { baseURL: "https://field.test", role: "admin", 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.matchMedia = window.matchMedia ?? ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
 });
 
 afterEach(() => {
@@ -79,7 +89,7 @@ describe("AdminConsole 继续（frozen）", () => {
 
     render(<AdminConsole session={session} onExit={() => {}} />);
 
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: "比赛" }), { button: 0 });
+    fireEvent.click(await screen.findByRole("button", { name: "比赛" }));
 
     fireEvent.click(await screen.findByText("c1"));
 

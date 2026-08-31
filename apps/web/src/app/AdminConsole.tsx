@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { LogOut, RefreshCw, Upload } from "lucide-react";
+import { Boxes, Flag, LogOut, RefreshCw, ShieldCheck, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SidebarInset, SidebarProvider, Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { ApiError } from "../api/client";
 import type { ConsoleSession } from "../api/types";
 import {
@@ -16,48 +16,52 @@ import {
   openCompetition, publishBundle, readyCompetition, runPreflight, getRevisionTopology, rotateTeamToken,
   type Assignment, type Challenge, type Competition, type PreparationView, type ScenarioRevision, type RevisionTopology, type Team,
 } from "../api/admin";
-import { RoomConsole } from "./RoomConsole";
 
 type LaunchRequest = { kind: "trial" | "competition"; scenarioID: string; revisionID: string };
 
 export function AdminConsole({ session, onExit }: { session: ConsoleSession; onExit: () => void }) {
-  const [view, setView] = useState<"scenarios" | "competitions" | "room">("scenarios");
+  const [view, setView] = useState<"scenarios" | "competitions">("scenarios");
   const [revisionID, setRevisionID] = useState("");
-  const [roomAssignment, setRoomAssignment] = useState("");
   const [launch, setLaunch] = useState<LaunchRequest>();
   return (
-    <main className="min-h-dvh flex flex-col">
-      <header className="flex items-center justify-between px-6 h-16 border-b shrink-0">
-        <div className="flex items-center gap-2.5 font-bold">
-          <span className="grid place-items-center size-7 border border-primary text-primary rounded-md text-[11px] font-mono">CF</span>
-          CyberField 管理台
+    <SidebarProvider>
+      <Sidebar>
+        <SidebarHeader>
+          <div className="flex items-center gap-2 px-2 py-3 font-bold">
+            <ShieldCheck className="size-5 text-primary" />
+            <span>CyberField</span>
+          </div>
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>管理台</SidebarGroupLabel>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={view === "scenarios"} onClick={() => setView("scenarios")}>
+                  <Boxes /> 场景
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={view === "competitions"} onClick={() => setView("competitions")}>
+                  <Flag /> 比赛
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
+        </SidebarContent>
+      </Sidebar>
+      <SidebarInset>
+        <header className="flex h-14 items-center justify-between px-6 border-b shrink-0">
+          <div className="text-sm text-muted-foreground">管理员 · 控制平面</div>
+          <Button variant="ghost" size="icon" onClick={onExit} title="退出"><LogOut /></Button>
+        </header>
+        <div className="flex-1 overflow-y-auto p-6">
+          {view === "scenarios"
+            ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} onLaunch={(kind, scenarioID, revisionID) => { setLaunch({ kind, scenarioID, revisionID }); setView("competitions"); }} />
+            : <CompetitionsTab session={session} revisionID={revisionID} launch={launch} onLaunchConsumed={() => setLaunch(undefined)} />}
         </div>
-        <div className="flex items-baseline gap-3 text-sm text-muted-foreground">
-          <strong className="text-foreground">管理员</strong><small>控制平面</small>
-        </div>
-        <Button variant="ghost" size="icon" onClick={onExit} title="退出"><LogOut /></Button>
-      </header>
-
-      <div className="px-6 py-3 border-b shrink-0">
-        <Tabs value={view} onValueChange={(value) => setView(value as typeof view)}>
-          <TabsList>
-            <TabsTrigger value="scenarios">场景</TabsTrigger>
-            <TabsTrigger value="competitions">比赛</TabsTrigger>
-            <TabsTrigger value="room">房间</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-6">
-        {view === "scenarios"
-          ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} onLaunch={(kind, scenarioID, revisionID) => { setLaunch({ kind, scenarioID, revisionID }); setView("competitions"); }} />
-          : view === "competitions"
-            ? <CompetitionsTab session={session} revisionID={revisionID} launch={launch} onLaunchConsumed={() => setLaunch(undefined)} />
-            : roomAssignment.trim()
-              ? <RoomConsole session={{ ...session, assignmentID: roomAssignment.trim() }} onExit={() => setRoomAssignment("")} />
-              : <RoomEntry value={roomAssignment} onChange={setRoomAssignment} />}
-      </div>
-    </main>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }
 
@@ -66,23 +70,6 @@ function stateVariant(state: string): "default" | "secondary" | "destructive" | 
   if (state === "failed") return "destructive";
   if (state === "archived" || state === "aborted") return "secondary";
   return "outline";
-}
-
-function RoomEntry({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return (
-    <div className="grid gap-4 max-w-3xl">
-      <Card>
-        <CardHeader><CardTitle className="text-base">查看房间</CardTitle></CardHeader>
-        <CardContent>
-          <p className="text-muted-foreground text-sm mb-4">输入 assignment ID 查看对应房间的拓扑与观测引用。</p>
-          <div className="grid gap-1.5">
-            <Label>Assignment ID</Label>
-            <Input value={value} onChange={(event) => onChange(event.target.value)} placeholder="assignment-xxx" />
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
 }
 
 function ScenariosTab({ session, revisionID, onPublished, onLaunch }: { session: ConsoleSession; revisionID: string; onPublished: (id: string) => void; onLaunch: (kind: "trial" | "competition", scenarioID: string, revisionID: string) => void }) {
