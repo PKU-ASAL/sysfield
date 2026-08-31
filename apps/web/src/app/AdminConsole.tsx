@@ -11,9 +11,9 @@ import type { ConsoleSession } from "../api/types";
 import {
   addChallengeToCompetition, addTeamToCompetition, archiveCompetition, beginPreparation,
   createChallenge, createCompetition, createTeam, destroyCompetition, endCompetition,
-  freezeCompetition, getCompetition, getPreparation, listCompetitions, listScenarios,
-  openCompetition, publishBundle, readyCompetition, runPreflight, getRevisionTopology,
-  type Competition, type PreparationView, type ScenarioRevision, type RevisionTopology,
+  freezeCompetition, getCompetition, getPreparation, listCompetitionAssignments, listCompetitions, listScenarios,
+  openCompetition, publishBundle, readyCompetition, runPreflight, getRevisionTopology, rotateTeamToken,
+  type Assignment, type Competition, type PreparationView, type ScenarioRevision, type RevisionTopology,
 } from "../api/admin";
 import { RoomConsole } from "./RoomConsole";
 
@@ -211,6 +211,25 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  // 轮换后新 token 只在弹窗显示一次；这里存一份以便展示，刷新即失但可再轮换。
+  const [rotatedTokens, setRotatedTokens] = useState<Record<string, string>>({});
+
+  const loadAssignments = async () => {
+    if (!competition) return;
+    try { setAssignments((await listCompetitionAssignments(session, competition.id)).assignments); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "加载 assignment 失败"); }
+  };
+
+  const rotateToken = async (teamID: string) => {
+    try {
+      const result = await rotateTeamToken(session, teamID);
+      setRotatedTokens((previous) => ({ ...previous, [teamID]: result.access_token }));
+      setMessage(`已为 ${teamID} 轮换 token（旧 token 立即失效）`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "轮换失败");
+    }
+  };
 
   const load = async () => {
     try { setCompetitions((await listCompetitions(session)).competitions); }
@@ -280,6 +299,12 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
     }, 2000);
     return () => clearInterval(timer);
   }, [competition?.state, preparation?.preparation.id, allReady, session]);
+
+  // 比赛进入 ready/running 后，assignment 才由状态转换批量创建——此时自动加载凭证。
+  useEffect(() => {
+    if (!competition || (competition.state !== "ready" && competition.state !== "running")) return;
+    void loadAssignments();
+  }, [competition?.state]);
 
   const state = competition?.state;
 
@@ -373,6 +398,51 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
                 </TableBody>
               </Table>
             )}
+          </CardContent>
+        </Card>
+      )}
+
+      {competition && (state === "ready" || state === "running") && (
+        <Card>
+          <CardHeader className="flex-row items-center gap-3 space-y-0">
+            <CardTitle className="text-base flex-1">选手凭证</CardTitle>
+            <Button variant="ghost" size="icon" onClick={loadAssignments} title="加载 assignment"><RefreshCw /></Button>
+          </CardHeader>
+          <CardContent>
+            <p className="text-muted-foreground text-sm mb-4">
+              选手用「API 地址 + 访问令牌 + Assignment ID」登录。点「轮换」生成新 token
+              （旧 token 立即失效），复制后分发；丢失了随时可再轮换。
+            </p>
+            {assignments.length === 0
+              ? <p className="text-muted-foreground text-sm">点右上角刷新加载 assignment（比赛 ready 后才会生成）。</p>
+              : <Table>
+                <TableHeader><TableRow>
+                  <TableHead>队伍</TableHead>
+                  <TableHead>题目 → Assignment ID</TableHead>
+                  <TableHead>访问令牌</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>
+                  {/* token 是队伍级的：按 team_id 去重，一队一行，题目列汇总该队所有 assignment。 */}
+                  {[...new Map(assignments.map((a) => [a.team_id, a])).values()].map((row) => {
+                    const teamAssignments = assignments.filter((a) => a.team_id === row.team_id);
+                    return (
+                      <TableRow key={row.team_id}>
+                        <TableCell className="font-medium">{row.team_id}</TableCell>
+                        <TableCell className="font-mono text-xs">
+                          {teamAssignments.map((a) => (
+                            <div key={a.id} className="break-all py-0.5">{a.challenge_id} → {a.id}</div>
+                          ))}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">
+                          {rotatedTokens[row.team_id]
+                            ? <span className="break-all">{rotatedTokens[row.team_id]}</span>
+                            : <Button variant="outline" size="sm" onClick={() => void rotateToken(row.team_id)}>轮换</Button>}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>}
           </CardContent>
         </Card>
       )}

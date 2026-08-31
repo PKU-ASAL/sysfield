@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createCompetition, freezeCompetition, getRevisionTopology, publishBundle } from "../src/api/admin";
+import { createCompetition, freezeCompetition, getRevisionTopology, listCompetitionAssignments, publishBundle, rotateTeamToken } from "../src/api/admin";
 import type { ConsoleSession } from "../src/api/types";
 
 const session: ConsoleSession = { baseURL: "https://field.test", role: "admin", token: "admin-token", assignmentID: "" };
@@ -68,5 +68,33 @@ describe("admin API", () => {
     expect(topology.nodes[0].label).toBe("Edge");
     expect(calls[0].url).toBe("https://field.test/v1/admin/scenario-revisions/rev-1/topology");
     expect(calls[0].headers.get("Authorization")).toBe("Bearer admin-token");
+  });
+
+  it("lists a competition's assignments for credential handout", async () => {
+    const calls: Request[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(new Request(input, init));
+      return new Response(JSON.stringify({ assignments: [{ id: "a-1", team_id: "team-a", challenge_id: "ch-1", sandbox_id: "box-1" }] }), { status: 200 });
+    }));
+
+    const { assignments } = await listCompetitionAssignments(session, "comp-a");
+
+    expect(assignments).toHaveLength(1);
+    expect(assignments[0].team_id).toBe("team-a");
+    expect(calls[0].url).toBe("https://field.test/v1/admin/competitions/comp-a/assignments");
+  });
+
+  it("rotates a team token and returns plaintext once", async () => {
+    const calls: Request[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(new Request(input, init));
+      return new Response(JSON.stringify({ id: "team-a", access_token: "new-token" }), { status: 200 });
+    }));
+
+    const result = await rotateTeamToken(session, "team-a");
+
+    expect(result.access_token).toBe("new-token");
+    expect(calls[0].url).toBe("https://field.test/v1/admin/teams/team-a/rotate-token");
+    expect(calls[0].method).toBe("POST");
   });
 });
