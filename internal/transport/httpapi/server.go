@@ -67,7 +67,7 @@ type Dependencies struct {
 	Competition          competition.CompetitionRepository
 	CompetitionState     assignmentCompetitionQueries
 	CompetitionLifecycle interface {
-		Create(context.Context, string, string) (competition.Competition, error)
+		Create(context.Context, string, string, competition.CompetitionKind) (competition.Competition, error)
 		Get(context.Context, string) (competition.Competition, error)
 		List(context.Context) ([]competition.Competition, error)
 		GetPreparationView(context.Context, string, string) (competition.PreparationView, error)
@@ -123,7 +123,7 @@ type server struct {
 	competition          competition.CompetitionRepository
 	competitionState     assignmentCompetitionQueries
 	competitionLifecycle interface {
-		Create(context.Context, string, string) (competition.Competition, error)
+		Create(context.Context, string, string, competition.CompetitionKind) (competition.Competition, error)
 		Get(context.Context, string) (competition.Competition, error)
 		List(context.Context) ([]competition.Competition, error)
 		GetPreparationView(context.Context, string, string) (competition.PreparationView, error)

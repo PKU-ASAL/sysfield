@@ -18,6 +18,7 @@ import (
 type lifecycleStub struct {
 	created competition.Competition
 	creates int
+	kind    competition.CompetitionKind
 }
 
 func (s *lifecycleStub) Get(context.Context, string) (competition.Competition, error) {
@@ -31,10 +32,12 @@ func (*lifecycleStub) GetPreparationView(context.Context, string, string) (compe
 }
 func (*lifecycleStub) RequestReplacement(context.Context, string, string, string) error { return nil }
 
-func (s *lifecycleStub) Create(_ context.Context, id, name string) (competition.Competition, error) {
+func (s *lifecycleStub) Create(_ context.Context, id, name string, kind competition.CompetitionKind) (competition.Competition, error) {
 	c, err := competition.NewCompetition(id, name, time.Now().UTC())
+	c.Kind = kind
 	s.created = c
 	s.creates++
+	s.kind = kind
 	return c, err
 }
 
@@ -218,6 +221,48 @@ func TestCompetitionCreateReplayDoesNotRunMutationAgain(t *testing.T) {
 	require.Equal(t, http.StatusCreated, second.Code, second.Body.String())
 	require.JSONEq(t, first.Body.String(), second.Body.String())
 	require.Equal(t, 1, stub.creates)
+}
+
+func TestCreateCompetitionDefaultsKind(t *testing.T) {
+	stub := &lifecycleStub{}
+	handler := httpapi.NewServer(httpapi.Dependencies{Application: applicationStub{}, Sandboxes: queryStub{}, CompetitionLifecycle: stub, AdminToken: "admin"})
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/competitions", strings.NewReader(`{"id":"c1","name":"c1"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Idempotency-Key", "create-c1")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	require.Equal(t, competition.CompetitionKindCompetition, stub.kind)
+}
+
+func TestCreateCompetitionPassesThroughTrialKind(t *testing.T) {
+	stub := &lifecycleStub{}
+	handler := httpapi.NewServer(httpapi.Dependencies{Application: applicationStub{}, Sandboxes: queryStub{}, CompetitionLifecycle: stub, AdminToken: "admin"})
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/competitions", strings.NewReader(`{"id":"c1","name":"c1","kind":"trial"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Idempotency-Key", "create-c1-trial")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	require.Equal(t, competition.CompetitionKindTrial, stub.kind)
+}
+
+func TestCreateCompetitionRejectsInvalidKind(t *testing.T) {
+	stub := &lifecycleStub{}
+	handler := httpapi.NewServer(httpapi.Dependencies{Application: applicationStub{}, Sandboxes: queryStub{}, CompetitionLifecycle: stub, AdminToken: "admin"})
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/competitions", strings.NewReader(`{"id":"c1","name":"c1","kind":"bogus"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer admin")
+	request.Header.Set("Idempotency-Key", "create-c1-bogus")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+	require.Zero(t, stub.creates)
 }
 
 func TestCompetitionLifecycleRoutesRemainAPIOnlyAndIdempotent(t *testing.T) {
