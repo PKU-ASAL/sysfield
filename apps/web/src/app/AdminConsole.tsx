@@ -12,7 +12,7 @@ import type { ConsoleSession } from "../api/types";
 import {
   addChallengeToCompetition, addTeamToCompetition, archiveCompetition, beginPreparation,
   createChallenge, createCompetition, createTeam, destroyCompetition, discardCompetition, endCompetition,
-  freezeCompetition, getCompetition, getPreparation, listCompetitionAssignments, listCompetitions, listScenarios,
+  freezeCompetition, getCompetition, getCurrentPreparation, getPreparation, listCompetitionAssignments, listCompetitions, listScenarios,
   openCompetition, publishBundle, readyCompetition, runPreflight, getRevisionTopology, rotateTeamToken,
   type Assignment, type Challenge, type Competition, type PreparationView, type ScenarioRevision, type RevisionTopology, type Team,
 } from "../api/admin";
@@ -262,8 +262,14 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
 
   const select = async (id: string) => {
     setSelectedID(id); setMessage(undefined); setError(undefined); setPreparation(undefined);
-    try { setCompetition(await getCompetition(session, id)); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "加载失败"); }
+    try {
+      const c = await getCompetition(session, id);
+      setCompetition(c);
+      if (c.state === "preparing") {
+        const prep = await getCurrentPreparation(session, id);
+        setPreparation(await getPreparation(session, id, prep.id));
+      }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "加载失败"); }
   };
 
   const run = async (fn: () => Promise<unknown>, ok: string, opts?: { reselect?: boolean }) => {
@@ -277,6 +283,27 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
     await discardCompetition(session, id, version);
     if (competition?.id === id) { setCompetition(undefined); setSelectedID(undefined); setPreparation(undefined); }
   }, "已废弃", { reselect: false });
+
+  const preflightAndPrepare = async (id: string, c: Competition) => {
+    setMessage("preflight 校验…");
+    let report = await runPreflight(session, id, c.version);
+    // 基础设施评估循环周期是 1 分钟，freeze 后要等它写证据才能通过
+    // provider.evidence / agent.capabilities / challenge 检查。轮询最长 3 分钟。
+    for (let i = 0; i < 360 && !report.checks.every((check) => check.state === "passed"); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      report = await runPreflight(session, id, c.version);
+    }
+    const failed = report.checks.filter((check) => check.state !== "passed");
+    if (failed.length > 0) throw new Error("preflight 未通过：" + failed.map((check) => check.name).join("、"));
+    setMessage("开始准备沙箱…");
+    const prep = await beginPreparation(session, id, c.version, report.id);
+    setPreparation(await getPreparation(session, id, prep.id));
+    setCompetition(await getCompetition(session, id));
+  };
+
+  const resume = async (c: Competition) => {
+    await preflightAndPrepare(c.id, c);
+  };
 
   const buildAndPrepare = async (
     id: string,
@@ -295,20 +322,7 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
     for (const challenge of createdChallenges) await addChallengeToCompetition(session, id, challenge.id, c.version);
     setMessage("冻结比赛…");
     c = await freezeCompetition(session, id, c.version);
-    setMessage("preflight 校验…");
-    let report = await runPreflight(session, id, c.version);
-    // 基础设施评估循环周期是 1 分钟，freeze 后要等它写证据才能通过
-    // provider.evidence / agent.capabilities / challenge 检查。轮询最长 3 分钟。
-    for (let i = 0; i < 360 && !report.checks.every((check) => check.state === "passed"); i++) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      report = await runPreflight(session, id, c.version);
-    }
-    const failed = report.checks.filter((check) => check.state !== "passed");
-    if (failed.length > 0) throw new Error("preflight 未通过：" + failed.map((check) => check.name).join("、"));
-    setMessage("开始准备沙箱…");
-    const prep = await beginPreparation(session, id, c.version, report.id);
-    setPreparation(await getPreparation(session, id, prep.id));
-    setCompetition(await getCompetition(session, id));
+    await preflightAndPrepare(id, c);
   };
 
   const initialize = () => run(async () => {
@@ -450,6 +464,7 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
               {state === "running" && <Button onClick={() => drive((c) => endCompetition(session, c.id, c.version), "已 end")} disabled={busy}>end</Button>}
               {state === "ended" && <Button onClick={() => drive((c) => destroyCompetition(session, c.id, c.version), "已 destroy")} disabled={busy}>destroy</Button>}
               {(state === "ended" || state === "aborted") && <Button onClick={() => drive((c) => archiveCompetition(session, c.id, c.version), "已 archive")} disabled={busy}>archive</Button>}
+              {state === "frozen" && <Button onClick={() => drive(resume, "已继续准备")} disabled={busy}>继续</Button>}
               {(state === "draft" || state === "frozen") && <Button variant="destructive" onClick={() => void discard(competition.id, competition.version)} disabled={busy}>废弃</Button>}
             </div>
             {items.length > 0 && (

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   endCompetition: vi.fn(async () => ({ id: "c", name: "c", state: "ended", version: 1 })),
   freezeCompetition: vi.fn(async () => ({ id: "c", name: "c", state: "frozen", version: 2 })),
   getCompetition: vi.fn(async (_session: ConsoleSession, id: string) => ({ id, name: id, state: "draft", version: 1, kind: "trial" })),
+  getCurrentPreparation: vi.fn(async () => ({ id: "prep-1", competition_id: "c", state: "preparing", expected_items: 1 })),
   getPreparation: vi.fn(async () => ({ preparation: { id: "prep-1", competition_id: "c", state: "preparing", expected_items: 1 }, items: [] })),
   listCompetitionAssignments: vi.fn(async () => ({ assignments: [] })),
   listCompetitions: vi.fn(async () => ({ competitions: [] })),

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createCompetition, discardCompetition, freezeCompetition, getRevisionTopology, listCompetitionAssignments, publishBundle, rotateTeamToken } from "../src/api/admin";
+import { createCompetition, discardCompetition, freezeCompetition, getCurrentPreparation, getRevisionTopology, listCompetitionAssignments, publishBundle, rotateTeamToken } from "../src/api/admin";
 import type { ConsoleSession } from "../src/api/types";
 
 const session: ConsoleSession = { baseURL: "https://field.test", role: "admin", token: "admin-token", assignmentID: "" };
@@ -112,6 +112,20 @@ describe("admin API", () => {
     expect(calls[0].method).toBe("POST");
     expect(calls[0].headers.get("Idempotency-Key")).toBeTruthy();
     expect(await calls[0].text()).toBe(JSON.stringify({ expected_version: 1 }));
+  });
+
+  it("fetches the current preparation for a competition", async () => {
+    const calls: Request[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(new Request(input, init));
+      return new Response(JSON.stringify({ id: "prep-1", competition_id: "c1", state: "preparing", expected_items: 4 }), { status: 200 });
+    }));
+
+    const prep = await getCurrentPreparation(session, "c1");
+
+    expect(prep.id).toBe("prep-1");
+    expect(calls[0].url).toBe("https://field.test/v1/admin/competitions/c1/preparation");
+    expect(calls[0].method).toBe("GET");
   });
 
   it("creates a competition with kind", async () => {

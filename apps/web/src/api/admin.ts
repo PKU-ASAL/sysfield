@@ -87,6 +87,10 @@ export function getPreparation(session: ConsoleSession, competitionID: string, p
   return createApiClient(session).get<PreparationView>(`/v1/admin/competitions/${encodeURIComponent(competitionID)}/preparations/${encodeURIComponent(preparationID)}`);
 }
 
+export function getCurrentPreparation(session: ConsoleSession, competitionID: string) {
+  return createApiClient(session).get<Preparation>(`/v1/admin/competitions/${encodeURIComponent(competitionID)}/preparation`);
+}
+
 export function readyCompetition(session: ConsoleSession, competitionID: string, version: number, preparationID: string) {
   return post(session)<Competition>(`/v1/admin/competitions/${encodeURIComponent(competitionID)}/ready`, { expected_version: version, preparation_id: preparationID });
 }
