@@ -266,16 +266,17 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
     catch (reason) { setError(reason instanceof Error ? reason.message : "加载失败"); }
   };
 
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
+  const run = async (fn: () => Promise<unknown>, ok: string, opts?: { reselect?: boolean }) => {
     setBusy(true); setMessage(undefined); setError(undefined);
-    try { await fn(); setMessage(ok); if (competition) await select(competition.id); await load(); }
+    try { await fn(); setMessage(ok); if (opts?.reselect !== false && competition) await select(competition.id); await load(); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "操作失败"); }
     finally { setBusy(false); }
   };
 
   const discard = (id: string, version: number) => run(async () => {
     await discardCompetition(session, id, version);
-  }, "已废弃");
+    if (competition?.id === id) { setCompetition(undefined); setSelectedID(undefined); setPreparation(undefined); }
+  }, "已废弃", { reselect: false });
 
   const buildAndPrepare = async (
     id: string,
@@ -398,9 +399,12 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
                 {visibleCompetitions.map((c) => (
                   <TableRow key={c.id} onClick={() => select(c.id)} className={`cursor-pointer ${c.id === selectedID ? "bg-muted/60" : ""}`}>
                     <TableCell className="font-medium">{c.id}</TableCell>
-                    <TableCell><Badge variant={stateVariant(c.state)}>{c.state}</Badge>{" "}{c.kind === "trial" && <Badge variant="secondary">试跑</Badge>}{(c.state === "draft" || c.state === "frozen") && (
-  <Button variant="ghost" size="sm" className="ml-2" onClick={(e) => { e.stopPropagation(); void discard(c.id, c.version); }}>废弃</Button>
-)}</TableCell>
+                    <TableCell>
+                      <Badge variant={stateVariant(c.state)}>{c.state}</Badge>{" "}{c.kind === "trial" && <Badge variant="secondary">试跑</Badge>}
+                      {(c.state === "draft" || c.state === "frozen") && (
+                        <Button variant="ghost" size="sm" className="ml-2" onClick={(e) => { e.stopPropagation(); void discard(c.id, c.version); }} disabled={busy}>废弃</Button>
+                      )}
+                    </TableCell>
                     <TableCell>{c.version}</TableCell>
                   </TableRow>
                 ))}
@@ -446,7 +450,7 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
               {state === "running" && <Button onClick={() => drive((c) => endCompetition(session, c.id, c.version), "已 end")} disabled={busy}>end</Button>}
               {state === "ended" && <Button onClick={() => drive((c) => destroyCompetition(session, c.id, c.version), "已 destroy")} disabled={busy}>destroy</Button>}
               {(state === "ended" || state === "aborted") && <Button onClick={() => drive((c) => archiveCompetition(session, c.id, c.version), "已 archive")} disabled={busy}>archive</Button>}
-              {(state === "draft" || state === "frozen") && <Button variant="destructive" onClick={() => drive((c) => discardCompetition(session, c.id, c.version), "已废弃")} disabled={busy}>废弃</Button>}
+              {(state === "draft" || state === "frozen") && <Button variant="destructive" onClick={() => void discard(competition.id, competition.version)} disabled={busy}>废弃</Button>}
             </div>
             {items.length > 0 && (
               <Table>
