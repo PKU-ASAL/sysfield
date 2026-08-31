@@ -4,7 +4,7 @@ import type { ConsoleSession } from "./types";
 export type CompetitionState = "draft" | "frozen" | "preparing" | "ready" | "running" | "ended" | "archived" | "failed" | "aborting" | "aborted";
 export type PreparationStage = "pending" | "provisioning" | "initializing" | "verifying" | "ready" | "failed" | "replacing" | "destroyed";
 
-export type Competition = { id: string; name: string; state: CompetitionState; version: number; updated_at?: string };
+export type Competition = { id: string; name: string; state: CompetitionState; version: number; kind?: string; updated_at?: string };
 export type Team = { id: string; name: string; access_token?: string };
 export type Challenge = { id: string; name: string; revision_id: string };
 export type Revision = { id: string };
@@ -39,8 +39,8 @@ export function publishBundle(session: ConsoleSession, scenarioID: string, bundl
   });
 }
 
-export function createCompetition(session: ConsoleSession, id: string, name: string) {
-  return post(session)<Competition>("/v1/admin/competitions", { id, name });
+export function createCompetition(session: ConsoleSession, id: string, name: string, kind?: string) {
+  return post(session)<Competition>("/v1/admin/competitions", { id, name, kind });
 }
 
 export function getCompetition(session: ConsoleSession, id: string) {

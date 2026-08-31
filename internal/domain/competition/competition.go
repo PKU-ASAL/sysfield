@@ -8,6 +8,13 @@ import (
 
 type CompetitionState string
 
+type CompetitionKind string
+
+const (
+	CompetitionKindCompetition CompetitionKind = "competition"
+	CompetitionKindTrial       CompetitionKind = "trial"
+)
+
 const DefaultMetadataRetention = 90 * 24 * time.Hour
 
 const (
@@ -35,6 +42,7 @@ var (
 type Competition struct {
 	ID          string           `json:"id"`
 	Name        string           `json:"name"`
+	Kind        CompetitionKind  `json:"kind"`
 	State       CompetitionState `json:"state"`
 	Version     int64            `json:"version"`
 	CreatedAt   time.Time        `json:"created_at"`
@@ -49,11 +57,16 @@ func NewCompetition(id, name string, now time.Time) (Competition, error) {
 	if id == "" || name == "" || now.IsZero() {
 		return Competition{}, ErrInvalidCompetition
 	}
-	return Competition{ID: id, Name: name, State: CompetitionDraft, Version: 1, CreatedAt: now.UTC(), UpdatedAt: now.UTC()}, nil
+	return Competition{ID: id, Name: name, Kind: CompetitionKindCompetition, State: CompetitionDraft, Version: 1, CreatedAt: now.UTC(), UpdatedAt: now.UTC()}, nil
 }
 
 func (c Competition) Validate() error {
 	if c.ID == "" || c.Name == "" || c.Version < 1 || c.CreatedAt.IsZero() || c.UpdatedAt.IsZero() {
+		return ErrInvalidCompetition
+	}
+	switch c.Kind {
+	case CompetitionKindCompetition, CompetitionKindTrial:
+	default:
 		return ErrInvalidCompetition
 	}
 	switch c.State {

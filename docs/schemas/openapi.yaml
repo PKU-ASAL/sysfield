@@ -20,6 +20,7 @@ paths:
               properties:
                 id: {type: string, minLength: 1, maxLength: 128}
                 name: {type: string, minLength: 1, maxLength: 256}
+                kind: {type: string, enum: [competition, trial]}
       responses:
         "201": {description: Competition created, content: {application/json: {schema: {$ref: "#/components/schemas/Competition"}}}}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -1063,6 +1064,7 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
+        kind: {type: string, enum: [competition, trial]}
         state: {type: string, enum: [draft, frozen, preparing, ready, running, ended, archived, failed, aborting, aborted]}
         version: {type: integer, minimum: 1}
         created_at: {type: string, format: date-time}

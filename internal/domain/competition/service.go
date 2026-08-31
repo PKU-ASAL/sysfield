@@ -48,9 +48,13 @@ func (s *Service) now() time.Time {
 	return time.Now().UTC()
 }
 
-func (s *Service) Create(ctx context.Context, id, name string) (Competition, error) {
+func (s *Service) Create(ctx context.Context, id, name string, kind CompetitionKind) (Competition, error) {
 	c, err := NewCompetition(id, name, s.now())
 	if err != nil {
+		return Competition{}, err
+	}
+	c.Kind = kind
+	if err := c.Validate(); err != nil {
 		return Competition{}, err
 	}
 	if err := s.Store.CreateCompetition(ctx, c); err != nil {

@@ -9,7 +9,11 @@ import (
 	"github.com/pku-asal/cyberfield/internal/domain/competition"
 )
 
-type competitionCreateRequest struct{ ID, Name string }
+type competitionCreateRequest struct {
+	ID   string                      `json:"id"`
+	Name string                      `json:"name"`
+	Kind competition.CompetitionKind `json:"kind"`
+}
 type competitionVersionRequest struct {
 	ExpectedVersion int64 `json:"expected_version"`
 }
@@ -109,7 +113,15 @@ func (s *server) createCompetition(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	c, err := s.competitionLifecycle.Create(r.Context(), body.ID, body.Name)
+	kind := body.Kind
+	if kind == "" {
+		kind = competition.CompetitionKindCompetition
+	}
+	if kind != competition.CompetitionKindCompetition && kind != competition.CompetitionKindTrial {
+		writeInvalid(w, "invalid competition kind")
+		return
+	}
+	c, err := s.competitionLifecycle.Create(r.Context(), body.ID, body.Name, kind)
 	if err != nil {
 		writeError(w, err)
 		return

@@ -20,8 +20,8 @@ func lockPreparationAbortCommand(ctx context.Context, tx pgx.Tx, action, prepara
 func lockCompetitionForAbort(ctx context.Context, tx pgx.Tx, id string) (competition.Competition, error) {
 	var c competition.Competition
 	var frozen, opened, ended, retain *time.Time
-	err := tx.QueryRow(ctx, `SELECT id,name,state,version,created_at,updated_at,frozen_at,opened_at,ended_at,retain_until FROM competitions WHERE id=$1 FOR UPDATE`, id).
-		Scan(&c.ID, &c.Name, &c.State, &c.Version, &c.CreatedAt, &c.UpdatedAt, &frozen, &opened, &ended, &retain)
+	err := tx.QueryRow(ctx, `SELECT id,name,kind,state,version,created_at,updated_at,frozen_at,opened_at,ended_at,retain_until FROM competitions WHERE id=$1 FOR UPDATE`, id).
+		Scan(&c.ID, &c.Name, &c.Kind, &c.State, &c.Version, &c.CreatedAt, &c.UpdatedAt, &frozen, &opened, &ended, &retain)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, sandbox.ErrNotFound
 	}
