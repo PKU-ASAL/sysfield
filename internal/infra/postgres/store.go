@@ -140,6 +140,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		checksum string
 	}{
 		{1, migrations.Initial, "2eba4de626fa329963ad75c662e0879372995d81ccc5b744a68346235d889a26"},
+		{2, migrations.AddCompetitionKind, "6a52cd4501d101aecc1514c289590500d6bb0f4a4dff323b539193d3623a2bef"},
 	} {
 		checksumBytes := sha256.Sum256([]byte(migration.sql))
 		checksum := hex.EncodeToString(checksumBytes[:])

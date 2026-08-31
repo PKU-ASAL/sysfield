@@ -16,14 +16,14 @@ func (s *Store) CreateCompetition(ctx context.Context, c competition.Competition
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO competitions(id,name,state,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6)`, c.ID, c.Name, c.State, c.Version, c.CreatedAt, c.UpdatedAt)
+	_, err := s.pool.Exec(ctx, `INSERT INTO competitions(id,name,kind,state,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, c.ID, c.Name, c.Kind, c.State, c.Version, c.CreatedAt, c.UpdatedAt)
 	return mapError(err)
 }
 
 func (s *Store) GetCompetition(ctx context.Context, id string) (competition.Competition, error) {
 	var c competition.Competition
 	var frozen, opened, ended, retain *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT id,name,state,version,created_at,updated_at,frozen_at,opened_at,ended_at,retain_until FROM competitions WHERE id=$1`, id).Scan(&c.ID, &c.Name, &c.State, &c.Version, &c.CreatedAt, &c.UpdatedAt, &frozen, &opened, &ended, &retain)
+	err := s.pool.QueryRow(ctx, `SELECT id,name,kind,state,version,created_at,updated_at,frozen_at,opened_at,ended_at,retain_until FROM competitions WHERE id=$1`, id).Scan(&c.ID, &c.Name, &c.Kind, &c.State, &c.Version, &c.CreatedAt, &c.UpdatedAt, &frozen, &opened, &ended, &retain)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, sandbox.ErrNotFound
 	}
@@ -32,7 +32,7 @@ func (s *Store) GetCompetition(ctx context.Context, id string) (competition.Comp
 }
 
 func (s *Store) ListCompetitions(ctx context.Context) ([]competition.Competition, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id,name,state,version,created_at,updated_at,frozen_at,opened_at,ended_at,retain_until FROM competitions ORDER BY updated_at DESC`)
+	rows, err := s.pool.Query(ctx, `SELECT id,name,kind,state,version,created_at,updated_at,frozen_at,opened_at,ended_at,retain_until FROM competitions ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -41,7 +41,7 @@ func (s *Store) ListCompetitions(ctx context.Context) ([]competition.Competition
 	for rows.Next() {
 		var c competition.Competition
 		var frozen, opened, ended, retain *time.Time
-		if err := rows.Scan(&c.ID, &c.Name, &c.State, &c.Version, &c.CreatedAt, &c.UpdatedAt, &frozen, &opened, &ended, &retain); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.State, &c.Version, &c.CreatedAt, &c.UpdatedAt, &frozen, &opened, &ended, &retain); err != nil {
 			return nil, mapError(err)
 		}
 		c.FrozenAt, c.OpenedAt, c.EndedAt, c.RetainUntil = frozen, opened, ended, retain
