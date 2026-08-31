@@ -25,6 +25,7 @@ type competitionRepositoryStub struct {
 	connection  access.Connection
 	competition competition.Competition
 	audits      []competition.AuditMetadata
+	rotatedHash []byte
 }
 
 type observationRepositoryStub struct {
@@ -81,6 +82,11 @@ func (s *competitionRepositoryStub) GetTeamByTokenHash(_ context.Context, hash [
 	}
 	return s.team, nil
 }
+func (s *competitionRepositoryStub) UpdateTeamTokenHash(ctx context.Context, _ string, hash []byte) error {
+	s.captureAudit(ctx)
+	s.rotatedHash = append([]byte(nil), hash...)
+	return nil
+}
 func (s *competitionRepositoryStub) CreateChallenge(ctx context.Context, _ competition.Challenge) error {
 	s.captureAudit(ctx)
 	return nil
@@ -98,6 +104,12 @@ func (s *competitionRepositoryStub) GetAssignment(_ context.Context, id string) 
 	return s.assignment, nil
 }
 func (s *competitionRepositoryStub) ListAssignments(context.Context) ([]competition.Assignment, error) {
+	return []competition.Assignment{s.assignment}, nil
+}
+func (s *competitionRepositoryStub) ListAssignmentsByCompetition(_ context.Context, competitionID string) ([]competition.Assignment, error) {
+	if competitionID != s.competition.ID {
+		return nil, nil
+	}
 	return []competition.Assignment{s.assignment}, nil
 }
 func (s *competitionRepositoryStub) CreateConnection(ctx context.Context, _ access.Connection) error {
@@ -556,3 +568,53 @@ func competitionServerComponents(t *testing.T, profiles access.AccessProfileStor
 }
 
 var _ competition.CompetitionRepository = (*competitionRepositoryStub)(nil)
+
+func TestRotateTeamTokenReturnsNewPlaintextOnce(t *testing.T) {
+	handler, _, repository, _ := competitionServerComponents(t, nil)
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/teams/team-a/rotate-token", nil)
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+
+	var body struct {
+		ID          string `json:"id"`
+		AccessToken string `json:"access_token"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Equal(t, "team-a", body.ID)
+	require.NotEmpty(t, body.AccessToken)
+
+	// 后端只存新 token 的 sha256 哈希，明文不落库。
+	require.NotNil(t, repository.rotatedHash)
+	hash := sha256.Sum256([]byte(body.AccessToken))
+	require.Equal(t, hash[:], repository.rotatedHash)
+}
+
+func TestRotateTeamTokenRequiresAdmin(t *testing.T) {
+	handler, _, _, _ := competitionServerComponents(t, nil)
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/teams/team-a/rotate-token", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusUnauthorized, response.Code)
+}
+
+func TestListCompetitionAssignmentsFiltersByCompetition(t *testing.T) {
+	handler, _, _, _ := competitionServerComponents(t, nil)
+
+	request := httptest.NewRequest(http.MethodGet, "/v1/admin/competitions/competition-a/assignments", nil)
+	request.Header.Set("Authorization", "Bearer admin-secret")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var body struct {
+		Assignments []competition.Assignment `json:"assignments"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Len(t, body.Assignments, 1)
+	require.Equal(t, "assignment-a", body.Assignments[0].ID)
+}

@@ -114,3 +114,19 @@ export type RevisionTopology = { version: number; nodes: TopologyNode[]; links: 
 export function getRevisionTopology(session: ConsoleSession, revisionID: string) {
   return createApiClient(session).get<RevisionTopology>(`/v1/admin/scenario-revisions/${encodeURIComponent(revisionID)}/topology`);
 }
+
+export type Assignment = { id: string; team_id: string; challenge_id: string; sandbox_id: string; created_at?: string };
+
+export function listAssignments(session: ConsoleSession) {
+  return createApiClient(session).get<{ assignments: Assignment[] }>("/v1/admin/assignments");
+}
+
+export function listCompetitionAssignments(session: ConsoleSession, competitionID: string) {
+  return createApiClient(session).get<{ assignments: Assignment[] }>(`/v1/admin/competitions/${encodeURIComponent(competitionID)}/assignments`);
+}
+
+export type RotateTeamTokenResponse = { id: string; access_token: string };
+
+export function rotateTeamToken(session: ConsoleSession, teamID: string) {
+  return createApiClient(session).post<RotateTeamTokenResponse>(`/v1/admin/teams/${encodeURIComponent(teamID)}/rotate-token`);
+}

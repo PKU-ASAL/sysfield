@@ -196,3 +196,28 @@ func sandboxWithInstanceKey(t *testing.T, id, revisionID, provider, key string) 
 	require.NoError(t, box.MarkProviderRun(providerOperationWithInstanceKey(t, id+"-run", key)))
 	return box
 }
+
+func TestUpdateTeamTokenHashRotatesCredential(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+
+	oldHash := sha256.Sum256([]byte("old-token"))
+	require.NoError(t, store.CreateTeam(ctx, competition.Team{ID: "rotate-team", Name: "Rotate Team", TokenHash: oldHash[:]}))
+
+	newHash := sha256.Sum256([]byte("new-token"))
+	require.NoError(t, store.UpdateTeamTokenHash(ctx, "rotate-team", newHash[:]))
+
+	// 旧 token 立即失效，新 token 可认证。
+	_, err := store.GetTeamByTokenHash(ctx, oldHash[:])
+	require.ErrorIs(t, err, sandbox.ErrNotFound)
+	team, err := store.GetTeamByTokenHash(ctx, newHash[:])
+	require.NoError(t, err)
+	require.Equal(t, "rotate-team", team.ID)
+}
+
+func TestUpdateTeamTokenHashRejectsMissingTeam(t *testing.T) {
+	store := testStore(t)
+	hash := sha256.Sum256([]byte("token"))
+	err := store.UpdateTeamTokenHash(context.Background(), "no-such-team", hash[:])
+	require.ErrorIs(t, err, sandbox.ErrNotFound)
+}

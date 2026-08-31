@@ -30,6 +30,25 @@ func (s *Store) GetTeamByTokenHash(ctx context.Context, hash []byte) (competitio
 	return t, mapError(err)
 }
 
+// UpdateTeamTokenHash atomically replaces a team's access token hash. The new
+// token's plaintext is never persisted; callers return it to the requester once
+// and then discard it. A missing team reports sandbox.ErrNotFound.
+func (s *Store) UpdateTeamTokenHash(ctx context.Context, teamID string, hash []byte) error {
+	if teamID == "" || len(hash) != 32 {
+		return competition.ErrInvalidCompetitionResource
+	}
+	return s.competitionMutation(ctx, teamID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE teams SET token_hash=$1 WHERE id=$2`, hash, teamID)
+		if err != nil {
+			return mapError(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return sandbox.ErrNotFound
+		}
+		return nil
+	})
+}
+
 func (s *Store) CreateChallenge(ctx context.Context, challenge competition.Challenge) error {
 	if challenge.ID == "" || challenge.Name == "" || challenge.RevisionID == "" {
 		return competition.ErrInvalidCompetitionResource
