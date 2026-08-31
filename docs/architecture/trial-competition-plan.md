@@ -286,9 +286,18 @@ var AddCompetitionKind string
 	_, err := s.pool.Exec(ctx, `INSERT INTO competitions(id,name,kind,state,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, c.ID, c.Name, c.Kind, c.State, c.Version, c.CreatedAt, c.UpdatedAt)
 ```
 
-`competition_pilot.go` 的 `GetCompetition`（`SELECT id,name,state,...`）与 `ListCompetitions`（同样 SELECT）都改为 `SELECT id,name,kind,state,...`，并在 Scan 里对应加 `&c.Kind`。
+**必须加 kind 列的全部 6 处 SELECT**（缺任一处，DB 加载的 `Competition.Kind==""` 会在后续 `Validate()` 处失败）：
 
-`competition.go` 里带 `FOR UPDATE` 的 `GetCompetition`（`SELECT id,name,state,...`）同样加 kind 列 + `&c.Kind`。
+| 文件:行 | 函数 | SELECT 形态 |
+|---|---|---|
+| `competition_pilot.go:26` | `GetCompetition` | 普通 SELECT |
+| `competition_pilot.go:35` | `ListCompetitions` | 普通 SELECT |
+| `competition.go:238` | `GetCompetitionForAssignment` | JOIN（`return c, c.Validate()`） |
+| `competition.go:106` | `EndCompetitionWithAccessRevokes` | FOR UPDATE |
+| `competition_archive.go:27` | archive 流程的 GetCompetition | FOR UPDATE |
+| `competition_abort_queries.go:23` | abort 流程的 GetCompetition | FOR UPDATE |
+
+每处都是把 `SELECT id,name,state,...` 改成 `SELECT id,name,kind,state,...`，并在 `Scan` 里对应位置加 `&c.Kind`（与列顺序一致）。
 
 `UpdateCompetition` 的 UPDATE 语句**不改**（kind 创建时定、之后不可变，Update 只更新 state/version/时间戳）。
 
