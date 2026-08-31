@@ -32,6 +32,9 @@ func (s *lifecycleStub) List(context.Context) ([]competition.Competition, error)
 func (*lifecycleStub) GetPreparationView(context.Context, string, string) (competition.PreparationView, error) {
 	return competition.PreparationView{}, nil
 }
+func (*lifecycleStub) GetPreparationByCompetition(context.Context, string) (competition.Preparation, error) {
+	return competition.Preparation{ID: "prep-c1", CompetitionID: "c1", FrozenVersion: 2, State: competition.PreparationRunning, Version: 3, PreflightID: "preflight-c1", ExpectedItems: 1}, nil
+}
 func (*lifecycleStub) RequestReplacement(context.Context, string, string, string) error { return nil }
 
 func (s *lifecycleStub) Create(_ context.Context, id, name string, kind competition.CompetitionKind) (competition.Competition, error) {
@@ -317,6 +320,23 @@ func TestDiscardCompetition(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
 	require.Equal(t, "c1", stub.discardedID)
 	require.Equal(t, int64(2), stub.discardedVersion)
+}
+
+func TestGetCompetitionPreparation(t *testing.T) {
+	stub := &lifecycleStub{}
+	handler := httpapi.NewServer(httpapi.Dependencies{Application: applicationStub{}, Sandboxes: queryStub{}, CompetitionLifecycle: stub, AdminToken: "admin"})
+
+	request := httptest.NewRequest(http.MethodGet, "/v1/admin/competitions/c1/preparation", nil)
+	request.Header.Set("Authorization", "Bearer admin")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+
+	var p competition.Preparation
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &p))
+	require.Equal(t, "prep-c1", p.ID)
+	require.Equal(t, "c1", p.CompetitionID)
+	require.Equal(t, competition.PreparationRunning, p.State)
 }
 
 func TestComputedPreflightAPIDoesNotAcceptUploadedReport(t *testing.T) {

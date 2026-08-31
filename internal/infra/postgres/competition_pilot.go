@@ -324,6 +324,16 @@ func (s *Store) GetPreparation(ctx context.Context, id string) (competition.Prep
 	return p, mapError(err)
 }
 
+func (s *Store) GetPreparationByCompetition(ctx context.Context, competitionID string) (competition.Preparation, error) {
+	var p competition.Preparation
+	err := s.pool.QueryRow(ctx, `SELECT id,competition_id,frozen_version,state,version,preflight_id,expected_items,created_at,updated_at FROM preparations WHERE competition_id=$1 ORDER BY created_at DESC LIMIT 1`, competitionID).
+		Scan(&p.ID, &p.CompetitionID, &p.FrozenVersion, &p.State, &p.Version, &p.PreflightID, &p.ExpectedItems, &p.CreatedAt, &p.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p, sandbox.ErrNotFound
+	}
+	return p, mapError(err)
+}
+
 func (s *Store) UpdatePreparation(ctx context.Context, p competition.Preparation, expected int64) error {
 	if p.ID == "" || p.CompetitionID == "" || p.Version != expected+1 || p.UpdatedAt.IsZero() {
 		return competition.ErrInvalidPreparation

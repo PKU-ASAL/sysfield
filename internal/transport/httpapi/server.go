@@ -71,6 +71,7 @@ type Dependencies struct {
 		Get(context.Context, string) (competition.Competition, error)
 		List(context.Context) ([]competition.Competition, error)
 		GetPreparationView(context.Context, string, string) (competition.PreparationView, error)
+		GetPreparationByCompetition(context.Context, string) (competition.Preparation, error)
 		RequestReplacement(context.Context, string, string, string) error
 		Freeze(context.Context, string, int64) (competition.Competition, error)
 		AddTeam(context.Context, string, string, int64) error
@@ -128,6 +129,7 @@ type server struct {
 		Get(context.Context, string) (competition.Competition, error)
 		List(context.Context) ([]competition.Competition, error)
 		GetPreparationView(context.Context, string, string) (competition.PreparationView, error)
+		GetPreparationByCompetition(context.Context, string) (competition.Preparation, error)
 		RequestReplacement(context.Context, string, string, string) error
 		Freeze(context.Context, string, int64) (competition.Competition, error)
 		AddTeam(context.Context, string, string, int64) error
@@ -197,7 +199,8 @@ func NewServer(deps Dependencies) http.Handler {
 		mux.HandleFunc("POST /v1/admin/competitions", s.createCompetition)
 		mux.HandleFunc("GET /v1/admin/competitions", s.listCompetitions)
 		mux.HandleFunc("GET /v1/admin/competitions/{competition}", s.getCompetition)
-		mux.HandleFunc("GET /v1/admin/competitions/{competition}/preparations/{preparation}", s.getCompetitionPreparation)
+		mux.HandleFunc("GET /v1/admin/competitions/{competition}/preparations/{preparation}", s.getCompetitionPreparationView)
+		mux.HandleFunc("GET /v1/admin/competitions/{competition}/preparation", s.getCompetitionPreparation)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/preparations/{preparation}/items/{item}/replace", s.replaceCompetitionPreparationItem)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/freeze", s.freezeCompetition)
 		mux.HandleFunc("POST /v1/admin/competitions/{competition}/teams", s.addCompetitionTeam)

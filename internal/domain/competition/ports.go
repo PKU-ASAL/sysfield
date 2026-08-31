@@ -49,6 +49,7 @@ type CompetitionLifecycleStore interface {
 	GetPreflight(context.Context, string, string, int64) (PreflightReport, error)
 	BeginCompetitionPreparation(context.Context, Competition, Preparation, []Team, []Challenge, int64) error
 	GetPreparation(context.Context, string) (Preparation, error)
+	GetPreparationByCompetition(context.Context, string) (Preparation, error)
 	UpdatePreparation(context.Context, Preparation, int64) error
 	ListPreparationItems(context.Context, string) ([]PreparationItem, error)
 	UpdatePreparationItem(context.Context, PreparationItem, int64) error

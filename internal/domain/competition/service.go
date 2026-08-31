@@ -86,6 +86,10 @@ func (s *Service) GetPreparationView(ctx context.Context, competitionID, prepara
 	return PreparationView{Preparation: p, Items: items}, nil
 }
 
+func (s *Service) GetPreparationByCompetition(ctx context.Context, competitionID string) (Preparation, error) {
+	return s.Store.GetPreparationByCompetition(ctx, competitionID)
+}
+
 func (s *Service) AbortPreparation(ctx context.Context, command AbortPreparationCommand) (AbortPreparationResult, error) {
 	if s == nil || s.Store == nil {
 		return AbortPreparationResult{}, ErrInvalidAbortRequest

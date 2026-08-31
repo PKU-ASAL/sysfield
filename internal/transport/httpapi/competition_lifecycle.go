@@ -164,7 +164,7 @@ func (s *server) listCompetitions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"competitions": list})
 }
 
-func (s *server) getCompetitionPreparation(w http.ResponseWriter, r *http.Request) {
+func (s *server) getCompetitionPreparationView(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAdmin(w, r) {
 		return
 	}
@@ -174,6 +174,18 @@ func (s *server) getCompetitionPreparation(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *server) getCompetitionPreparation(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	p, err := s.competitionLifecycle.GetPreparationByCompetition(r.Context(), r.PathValue("competition"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 func (s *server) replaceCompetitionPreparationItem(w http.ResponseWriter, r *http.Request) {
