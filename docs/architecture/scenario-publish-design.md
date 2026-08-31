@@ -80,7 +80,9 @@ publish:
 2. **本地结构校验**——复用 `cyberfield scenario verify <dir>`。不通过则打印全部问题并终止，不上传。
 3. **本地镜像防呆**——读 `topology.hcl` 判断是否引用 `kind = "rootfs"` 或 `kind = "qcow2"`。若引用且 API 主机非本机则报错，说明目标主机的 sysbox 读不到该镜像，并给出三种解法（在目标主机备好 `images/`、改用 OCI 镜像、确认已备好后设 `ALLOW_REMOTE_LOCAL_IMAGES=1` 跳过）。纯 OCI 场景放行。
 4. **上传**——复用 `cyberfield scenario publish <dir>`（`PUT /v1/scenarios/{name}/revisions/bundle`）。后端做全套语义校验并按 digest 去重，**重复发布天然幂等**。
-5. **输出**——打印 revision ID，并借 `resolve` 端点返回的 `exists` 字段区分「新建」与「复用既有」，让用户知道本次是否产生新版本。末尾提示下一步：在管理台「比赛」tab 用该 revision 建 challenge。
+5. **输出**——打印 revision ID 与下一步提示（在管理台「比赛」tab 用该 revision 建 challenge）。
+
+   不额外提示「新建 / 复用既有」：`resolve` 端点虽返回 `exists` 字段但**不入库**，为此先 resolve 再 publish 会把 bundle 上传两次，与决策 3「省一次上传」自相矛盾；而 `publish` 自身响应不含该字段（`revisionResponse` 无 `created`），补上需改后端契约。后端 digest 去重已保证幂等，revision ID 是否变化即可判断是否产生新版本。
 
 ### 明确不做（YAGNI）
 
@@ -98,13 +100,13 @@ publish:
 | 本地 verify 不通过 | 列出全部问题，不上传 | 1 |
 | 本地镜像 + 远端 API | 防呆报错 + 三种解法 | 1 |
 | 上传失败 | 透传后端错误（code + message） | 1 |
-| 成功 | revision ID + 新建/复用 + 下一步提示 | 0 |
+| 成功 | revision ID + 下一步提示 | 0 |
 
 ## 测试策略
 
 1. **脚本层**（`sh -n` + contract 测试）：语法检查；验证脚本不 `source .env`、凭证不落日志，并纳入生命周期脚本契约。
 2. **防呆逻辑单元测试**（Go）：新增纯函数 `TopologyReferencesLocalImages(raw []byte) bool`，测三种输入——纯 OCI 返回 false，含 rootfs 返回 true，含 qcow2 返回 true。这是本方案唯一新增的领域逻辑。
-3. **端到端冒烟**（需后端）：`make publish SCENARIO=assets/scenarios/campaign-L3-easy` 拿到 revision，再发一次验证幂等（返回同一 revision 并标记「复用」）。
+3. **端到端冒烟**（需后端）：`make publish SCENARIO=assets/scenarios/campaign-L3-easy` 拿到 revision，再发一次验证幂等（返回同一 revision ID）。
 
 不测远端发布路径：无远端环境，且防呆逻辑已被第 2 层覆盖。
 
@@ -116,5 +118,5 @@ publish:
 | `scripts/publish-scenario.sh` | 新增，实现五步流程 |
 | `internal/domain/scenario/topology_images.go` | 新增 `TopologyReferencesLocalImages()` |
 | `internal/domain/scenario/topology_images_test.go` | 新增 3 个用例 |
-| `cmd/cyberfield/scenario.go` | 复用 `verify`；可能加 `--json` 便于脚本提取 revision |
+| `cmd/cyberfield/scenario.go` | 复用现有 `verify` 与 `publish` 子命令，无需改动 |
 | `tests/contract/` | 将 `publish-scenario.sh` 纳入生命周期脚本契约 |
