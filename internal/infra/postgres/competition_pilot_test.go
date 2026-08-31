@@ -112,6 +112,37 @@ func TestCompetitionPilotPreflightCanRefreshBeforePreparation(t *testing.T) {
 	require.True(t, report.CreatedAt.Equal(stored.CreatedAt))
 }
 
+func TestGetPreparationByCompetitionReturnsLatestAndNotFound(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 6, 0, 0, 0, time.UTC)
+	c, _, _ := seedCompetitionMatrix(t, store, "pilot-latest-prep", now)
+
+	// Two preparations for the same competition, each a distinct frozen_version,
+	// so the "latest preparation" query must pick by created_at, not version.
+	for i, frozenVersion := range []int64{1, 2} {
+		preflightID := fmt.Sprintf("preflight-latest-%d", frozenVersion)
+		_, err := store.Pool().Exec(ctx, `INSERT INTO preflight_reports(id,competition_id,frozen_version,passed,checks,created_at) VALUES($1,$2,$3,true,'[]'::jsonb,$4)`,
+			preflightID, c.ID, frozenVersion, now.Add(time.Duration(i+1)*time.Minute))
+		require.NoError(t, err)
+		prepID := fmt.Sprintf("prep-latest-%d", frozenVersion)
+		createdAt := now.Add(time.Duration(i+1) * time.Minute)
+		_, err = store.Pool().Exec(ctx, `INSERT INTO preparations(id,competition_id,frozen_version,preflight_id,state,expected_items,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,4,2,$6,$6)`,
+			prepID, c.ID, frozenVersion, preflightID, competition.PreparationRunning, createdAt)
+		require.NoError(t, err)
+	}
+
+	latest, err := store.GetPreparationByCompetition(ctx, c.ID)
+	require.NoError(t, err)
+	require.Equal(t, "prep-latest-2", latest.ID)
+	require.Equal(t, int64(2), latest.FrozenVersion)
+
+	// A competition with no preparations maps the no-rows case to not-found.
+	empty, _, _ := seedCompetitionMatrix(t, store, "pilot-latest-prep-empty", now)
+	_, err = store.GetPreparationByCompetition(ctx, empty.ID)
+	require.ErrorIs(t, err, sandbox.ErrNotFound)
+}
+
 func TestCommitPreparationReadyIsAtomicAndIdempotent(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
