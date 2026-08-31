@@ -277,7 +277,7 @@ paths:
         required: true
         content: {application/json: {schema: {$ref: "#/components/schemas/ExpectedVersionRequest"}}}
       responses:
-        "202": {description: Competition discarded}
+        "202": {description: Competition discarded, content: {application/json: {schema: {$ref: "#/components/schemas/Competition"}}}}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
@@ -1089,7 +1089,7 @@ components:
         id: {type: string}
         name: {type: string}
         kind: {type: string, enum: [competition, trial]}
-        state: {type: string, enum: [draft, frozen, preparing, ready, running, ended, archived, failed, aborting, aborted]}
+        state: {type: string, enum: [draft, frozen, preparing, ready, running, ended, archived, failed, aborting, aborted, discarded]}
         version: {type: integer, minimum: 1}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
