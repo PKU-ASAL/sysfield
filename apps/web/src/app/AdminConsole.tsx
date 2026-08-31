@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LogOut, RefreshCw, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import {
   createChallenge, createCompetition, createTeam, destroyCompetition, endCompetition,
   freezeCompetition, getCompetition, getPreparation, listCompetitionAssignments, listCompetitions, listScenarios,
   openCompetition, publishBundle, readyCompetition, runPreflight, getRevisionTopology, rotateTeamToken,
-  type Assignment, type Competition, type PreparationView, type ScenarioRevision, type RevisionTopology,
+  type Assignment, type Challenge, type Competition, type PreparationView, type ScenarioRevision, type RevisionTopology, type Team,
 } from "../api/admin";
 import { RoomConsole } from "./RoomConsole";
 
@@ -21,6 +21,8 @@ export function AdminConsole({ session, onExit }: { session: ConsoleSession; onE
   const [view, setView] = useState<"scenarios" | "competitions" | "room">("scenarios");
   const [revisionID, setRevisionID] = useState("");
   const [roomAssignment, setRoomAssignment] = useState("");
+  const [trialScenario, setTrialScenario] = useState<string>();
+  const [trialRevision, setTrialRevision] = useState<string>();
   return (
     <main className="min-h-dvh flex flex-col">
       <header className="flex items-center justify-between px-6 h-16 border-b shrink-0">
@@ -46,9 +48,9 @@ export function AdminConsole({ session, onExit }: { session: ConsoleSession; onE
 
       <div className="flex-1 overflow-y-auto p-6">
         {view === "scenarios"
-          ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} />
+          ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} onTrial={(scenarioID, revisionID) => { setTrialScenario(scenarioID); setTrialRevision(revisionID); setView("competitions"); }} />
           : view === "competitions"
-            ? <CompetitionsTab session={session} revisionID={revisionID} />
+            ? <CompetitionsTab session={session} revisionID={revisionID} trialScenario={trialScenario} trialRevision={trialRevision} onTrialConsumed={() => { setTrialScenario(undefined); setTrialRevision(undefined); }} />
             : roomAssignment.trim()
               ? <RoomConsole session={{ ...session, assignmentID: roomAssignment.trim() }} onExit={() => setRoomAssignment("")} />
               : <RoomEntry value={roomAssignment} onChange={setRoomAssignment} />}
@@ -81,7 +83,7 @@ function RoomEntry({ value, onChange }: { value: string; onChange: (value: strin
   );
 }
 
-function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSession; revisionID: string; onPublished: (id: string) => void }) {
+function ScenariosTab({ session, revisionID, onPublished, onTrial }: { session: ConsoleSession; revisionID: string; onPublished: (id: string) => void; onTrial: (scenarioID: string, revisionID: string) => void }) {
   const [scenarios, setScenarios] = useState<ScenarioRevision[]>([]);
   const [scenarioID, setScenarioID] = useState("");
   const [file, setFile] = useState<File>();
@@ -133,6 +135,7 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
                 <TableHead>最新 revision</TableHead>
                 <TableHead>provider</TableHead>
                 <TableHead>发布时间</TableHead>
+                <TableHead>试跑</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {scenarios.map((s) => (
@@ -141,6 +144,9 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
                     <TableCell className="font-mono text-xs">{s.id}</TableCell>
                     <TableCell>{s.provider}</TableCell>
                     <TableCell className="text-muted-foreground text-xs">{formatPublishedAt(s.created_at)}</TableCell>
+                    <TableCell>
+                      <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); onTrial(s.scenario_id, s.id); }}>试跑</Button>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -202,7 +208,7 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
   );
 }
 
-function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; revisionID: string }) {
+function CompetitionsTab({ session, revisionID, trialScenario, trialRevision, onTrialConsumed }: { session: ConsoleSession; revisionID: string; trialScenario?: string; trialRevision?: string; onTrialConsumed: () => void }) {
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [selectedID, setSelectedID] = useState<string>();
   const [competition, setCompetition] = useState<Competition>();
@@ -250,20 +256,21 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
     finally { setBusy(false); }
   };
 
-  const initialize = () => run(async () => {
-    const id = newID.trim();
-    setMessage("创建比赛…");
-    await createCompetition(session, id, id);
-    setMessage("创建 2 队 + 2 题…");
-    const teamA = await createTeam(session, `${id}-team-a`, `${id}-team-a`);
-    const teamB = await createTeam(session, `${id}-team-b`, `${id}-team-b`);
-    const chSmall = await createChallenge(session, `${id}-small`, `${id}-small`, revisionID.trim());
-    const chMixed = await createChallenge(session, `${id}-mixed`, `${id}-mixed`, revisionID.trim());
+  const buildAndPrepare = async (
+    id: string,
+    kind: "competition" | "trial",
+    teams: { id: string; name: string }[],
+    challenges: { id: string; name: string }[],
+    revisionID: string,
+  ) => {
+    await createCompetition(session, id, id, kind);
+    const createdTeams: Team[] = [];
+    for (const team of teams) createdTeams.push(await createTeam(session, team.id, team.name));
+    const createdChallenges: Challenge[] = [];
+    for (const challenge of challenges) createdChallenges.push(await createChallenge(session, challenge.id, challenge.name, revisionID));
     let c = await getCompetition(session, id);
-    await addTeamToCompetition(session, id, teamA.id, c.version);
-    await addTeamToCompetition(session, id, teamB.id, c.version);
-    await addChallengeToCompetition(session, id, chSmall.id, c.version);
-    await addChallengeToCompetition(session, id, chMixed.id, c.version);
+    for (const team of createdTeams) await addTeamToCompetition(session, id, team.id, c.version);
+    for (const challenge of createdChallenges) await addChallengeToCompetition(session, id, challenge.id, c.version);
     setMessage("冻结比赛…");
     c = await freezeCompetition(session, id, c.version);
     setMessage("preflight 校验…");
@@ -278,8 +285,36 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
     const prep = await beginPreparation(session, id, c.version, report.id);
     setPreparation(await getPreparation(session, id, prep.id));
     setCompetition(await getCompetition(session, id));
+  };
+
+  const initialize = () => run(async () => {
+    const id = newID.trim();
+    setMessage("创建比赛…");
+    await buildAndPrepare(id, "competition",
+      [{ id: `${id}-team-a`, name: `${id}-team-a` }, { id: `${id}-team-b`, name: `${id}-team-b` }],
+      [{ id: `${id}-small`, name: `${id}-small` }, { id: `${id}-mixed`, name: `${id}-mixed` }],
+      revisionID.trim());
     setNewID("");
   }, "已初始化并开始准备");
+
+  const runTrial = (scenarioID: string, revisionID: string) => run(async () => {
+    const id = `trial-${scenarioID}-${Date.now()}`;
+    setMessage("创建试跑比赛…");
+    await buildAndPrepare(id, "trial",
+      [{ id: `${id}-team`, name: `${id}-team` }],
+      [{ id: `${id}-challenge`, name: `${id}-challenge` }],
+      revisionID);
+  }, "试跑已开始准备");
+
+  const consumedTrial = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!trialScenario || !trialRevision) { consumedTrial.current = undefined; return; }
+    const key = `${trialScenario}:${trialRevision}`;
+    if (consumedTrial.current === key) return;
+    consumedTrial.current = key;
+    onTrialConsumed();
+    void runTrial(trialScenario, trialRevision);
+  }, [trialScenario, trialRevision]);
 
   const drive = (action: (c: Competition) => Promise<unknown>, ok: string) => run(async () => {
     if (!competition) return;
@@ -328,7 +363,7 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
                 {competitions.map((c) => (
                   <TableRow key={c.id} onClick={() => select(c.id)} className={`cursor-pointer ${c.id === selectedID ? "bg-muted/60" : ""}`}>
                     <TableCell className="font-medium">{c.id}</TableCell>
-                    <TableCell><Badge variant={stateVariant(c.state)}>{c.state}</Badge></TableCell>
+                    <TableCell><Badge variant={stateVariant(c.state)}>{c.state}</Badge>{" "}{c.kind === "trial" && <Badge variant="secondary">试跑</Badge>}</TableCell>
                     <TableCell>{c.version}</TableCell>
                   </TableRow>
                 ))}
