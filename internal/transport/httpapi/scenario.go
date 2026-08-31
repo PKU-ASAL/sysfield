@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 )
@@ -24,6 +25,7 @@ type scenarioRevisionResponse struct {
 	Digest              string                    `json:"digest"`
 	Bundle              *scenario.BundleDescriptor `json:"bundle,omitempty"`
 	CompetitionEligible bool                      `json:"competition_eligible"`
+	CreatedAt           string                    `json:"created_at,omitempty"`
 }
 
 type rawBundlePublisher interface {
@@ -108,7 +110,11 @@ func (s *server) listScenarios(w http.ResponseWriter, r *http.Request) {
 }
 
 func revisionResponse(revision scenario.ScenarioRevision, competitionEligible bool) scenarioRevisionResponse {
-	return scenarioRevisionResponse{ID: revision.ID, ScenarioID: revision.ScenarioID, Provider: revision.Provider, Source: revision.Source, Digest: revision.Digest, Bundle: revision.Bundle, CompetitionEligible: competitionEligible}
+	created := ""
+	if !revision.CreatedAt.IsZero() {
+		created = revision.CreatedAt.UTC().Format(time.RFC3339)
+	}
+	return scenarioRevisionResponse{ID: revision.ID, ScenarioID: revision.ScenarioID, Provider: revision.Provider, Source: revision.Source, Digest: revision.Digest, Bundle: revision.Bundle, CompetitionEligible: competitionEligible, CreatedAt: created}
 }
 
 type prepareScenarioRequest struct {
@@ -131,4 +137,19 @@ func (s *server) prepareScenario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string][]string{"sandbox_ids": ids})
+}
+
+// getRevisionTopology exposes a published revision's topology metadata so the
+// console can preview a scenario's shape before committing it to a Challenge.
+func (s *server) getRevisionTopology(w http.ResponseWriter, r *http.Request) {
+	if s.topology == nil {
+		writeError(w, fmt.Errorf("topology metadata is not configured"))
+		return
+	}
+	metadata, err := s.topology.GetRevisionTopologyMetadata(r.Context(), r.PathValue("revision"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, metadata)
 }

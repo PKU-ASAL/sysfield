@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createCompetition, freezeCompetition, publishBundle } from "../src/api/admin";
+import { createCompetition, freezeCompetition, getRevisionTopology, publishBundle } from "../src/api/admin";
 import type { ConsoleSession } from "../src/api/types";
 
 const session: ConsoleSession = { baseURL: "https://field.test", role: "admin", token: "admin-token", assignmentID: "" };
@@ -52,6 +52,21 @@ describe("admin API", () => {
     expect(calls[0].url).toBe("https://field.test/v1/scenarios/campaign-L3-easy/revisions/bundle");
     expect(calls[0].method).toBe("PUT");
     expect(calls[0].headers.get("Content-Type")).toBe("application/gzip");
+    expect(calls[0].headers.get("Authorization")).toBe("Bearer admin-token");
+  });
+
+  it("fetches revision topology for preview", async () => {
+    const calls: Request[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(new Request(input, init));
+      return new Response(JSON.stringify({ version: 1, nodes: [{ id: "edge", label: "Edge", kind: "docker", zone: "dmz" }], links: [] }), { status: 200 });
+    }));
+
+    const topology = await getRevisionTopology(session, "rev-1");
+
+    expect(topology.nodes).toHaveLength(1);
+    expect(topology.nodes[0].label).toBe("Edge");
+    expect(calls[0].url).toBe("https://field.test/v1/admin/scenario-revisions/rev-1/topology");
     expect(calls[0].headers.get("Authorization")).toBe("Bearer admin-token");
   });
 });

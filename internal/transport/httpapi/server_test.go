@@ -67,7 +67,14 @@ func TestRawBundleResolveEndpointReturnsRevisionExistence(t *testing.T) {
 	app.prepare = func(context.Context, string, int) ([]string, error) { return nil, nil }
 	newAdminServer(httpapi.Dependencies{Application: app, Sandboxes: queryStub{get: func(context.Context, string) (sandbox.Sandbox, error) { return sandbox.Sandbox{}, sandbox.ErrNotFound }, list: func(context.Context) ([]sandbox.Sandbox, error) { return nil, nil }}}).ServeHTTP(recorder, request)
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
-	require.JSONEq(t, `{"id":"`+revision.ID+`","scenario_id":"campus","provider":"sysbox","source":"topology.hcl","digest":"`+revision.Digest+`","bundle":{"Digest":"`+digest+`","Ref":"sha256:`+digest+`","Size":3,"ManifestVersion":1},"competition_eligible":true,"exists":true}`, recorder.Body.String())
+	// created_at 是真实时间戳，剔除后再比对其余字段。
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
+	require.NotEmpty(t, body["created_at"], "响应应暴露 created_at")
+	delete(body, "created_at")
+	remaining, err := json.Marshal(body)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"id":"`+revision.ID+`","scenario_id":"campus","provider":"sysbox","source":"topology.hcl","digest":"`+revision.Digest+`","bundle":{"Digest":"`+digest+`","Ref":"sha256:`+digest+`","Size":3,"ManifestVersion":1},"competition_eligible":true,"exists":true}`, string(remaining))
 }
 func TestRawBundleEndpointPassesOnlyPathIdentityAndBytes(t *testing.T) {
 	app := rawBundleApplicationStub{applicationStub: applicationStub{}, publishRaw: func(_ context.Context, id string, raw []byte) (scenario.ScenarioRevision, error) {

@@ -188,11 +188,15 @@ func TestOneCommandComposeLifecycleEntrypointsExist(t *testing.T) {
 
 func TestComposeLifecycleDoesNotExecuteEnvironmentFile(t *testing.T) {
 	root := filepath.Join("..", "..")
-	for _, name := range []string{"scripts/cyberfield-up.sh", "scripts/cyberfield-down.sh", "scripts/cyberfield-status.sh", "scripts/cyberfield-clean.sh"} {
+	for _, name := range []string{"scripts/cyberfield-up.sh", "scripts/cyberfield-down.sh", "scripts/cyberfield-status.sh", "scripts/cyberfield-clean.sh", "scripts/publish-scenario.sh"} {
 		script := readDeploymentFile(t, filepath.Join(root, name))
 		require.NotContains(t, script, `. "$env_file"`, name)
-		require.Contains(t, script, `export "$key=$value"`, name)
 		require.Contains(t, script, `*[!A-Z0-9_]*`, name)
+	}
+	// 只有 compose 生命周期脚本需要把 env 导出给 docker compose；
+	// publish-scenario.sh 仅在脚本内取值，不 export。
+	for _, name := range []string{"scripts/cyberfield-up.sh", "scripts/cyberfield-down.sh", "scripts/cyberfield-status.sh", "scripts/cyberfield-clean.sh"} {
+		require.Contains(t, readDeploymentFile(t, filepath.Join(root, name)), `export "$key=$value"`, name)
 	}
 	up := readDeploymentFile(t, filepath.Join(root, "scripts", "cyberfield-up.sh"))
 	require.Contains(t, up, `sh "$repo_root/tests/harness/pilot/heterogeneous-prereq.sh"`, "one-command startup must not depend on checkout executable bits")
