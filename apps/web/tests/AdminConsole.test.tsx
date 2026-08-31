@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AdminConsole } from "../src/app/AdminConsole";
 import type { ConsoleSession } from "../src/api/types";
@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentPreparation: vi.fn(async () => ({ id: "prep-1", competition_id: "c", state: "preparing", expected_items: 1 })),
   getPreparation: vi.fn(async () => ({ preparation: { id: "prep-1", competition_id: "c", state: "preparing", expected_items: 1 }, items: [] })),
   listCompetitionAssignments: vi.fn(async () => ({ assignments: [] })),
-  listCompetitions: vi.fn(async () => ({ competitions: [] })),
+  listCompetitions: vi.fn(async () => ({ competitions: [] as { id: string; name: string; state: string; version: number; kind?: string }[] })),
   listScenarios: vi.fn(async () => ({
     scenarios: [{ id: "rev-1", scenario_id: "campaign-L3-easy", provider: "bundle", source: "bundle", digest: "d1", created_at: "2026-01-01T00:00:00Z" }],
   })),
@@ -40,6 +40,10 @@ const session: ConsoleSession = { baseURL: "https://field.test", role: "admin", 
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  cleanup();
 });
 
 describe("AdminConsole 试跑", () => {
@@ -63,5 +67,27 @@ describe("AdminConsole 试跑", () => {
       expect.stringMatching(/^trial-campaign-L3-easy-\d+$/),
       "trial",
     );
+  });
+});
+
+describe("AdminConsole 继续（frozen）", () => {
+  it("点「继续」用 frozen version 调 preflight + prepare", async () => {
+    // 覆盖默认 mock：列表里放一个 frozen 比赛，选中后详情出现「继续」按钮。
+    // 不用 StrictMode：本测试不验幂等，StrictMode 的多重挂载会让 tab/文本查询命中多个元素。
+    mocks.listCompetitions.mockResolvedValue({ competitions: [{ id: "c1", name: "c1", state: "frozen", version: 2, kind: "competition" }] });
+    mocks.getCompetition.mockResolvedValue({ id: "c1", name: "c1", state: "frozen", version: 2, kind: "competition" });
+
+    render(<AdminConsole session={session} onExit={() => {}} />);
+
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "比赛" }), { button: 0 });
+
+    fireEvent.click(await screen.findByText("c1"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "继续" }));
+
+    await waitFor(() => {
+      expect(mocks.runPreflight).toHaveBeenCalledWith(session, "c1", 2);
+      expect(mocks.beginPreparation).toHaveBeenCalledWith(session, "c1", 2, "pf-1");
+    });
   });
 });
