@@ -7,11 +7,12 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { ConsoleRole, ConsoleSession } from "../api/types";
 import { normalizeAssignmentID } from "../api/session";
 
-export function Login({ onConnect }: { onConnect: (session: ConsoleSession) => void }) {
+export function Login({ onConnect, error }: { onConnect: (session: ConsoleSession) => Promise<void> | void; error?: string }) {
   const [baseURL, setBaseURL] = useState(window.location.origin);
   const [role, setRole] = useState<ConsoleRole>("team");
   const [token, setToken] = useState("");
   const [assignmentID, setAssignmentID] = useState("");
+  const [busy, setBusy] = useState(false);
 
   return (
     <main className="min-h-dvh grid grid-cols-1 lg:grid-cols-[1.2fr_0.8fr]">
@@ -30,7 +31,8 @@ export function Login({ onConnect }: { onConnect: (session: ConsoleSession) => v
         className="flex flex-col justify-center gap-2.5 p-8 lg:p-16"
         onSubmit={(event) => {
           event.preventDefault();
-          onConnect({ baseURL: baseURL.trim(), role, token: token.trim(), assignmentID: normalizeAssignmentID(assignmentID) });
+          setBusy(true);
+          void Promise.resolve(onConnect({ baseURL: baseURL.trim(), role, token: token.trim(), assignmentID: normalizeAssignmentID(assignmentID) })).finally(() => setBusy(false));
         }}
       >
         <h2 className="text-xl font-semibold mb-5">连接控制平面</h2>
@@ -60,8 +62,10 @@ export function Login({ onConnect }: { onConnect: (session: ConsoleSession) => v
         <Label htmlFor="token" className="mt-2">访问令牌</Label>
         <Input id="token" type="password" value={token} onChange={(event) => setToken(event.target.value)} required autoComplete="current-password" />
 
-        <Button type="submit" size="lg" className="mt-5">
-          {role === "team" ? "打开房间" : "进入管理台"} <ArrowRight />
+        {error && <p className="text-destructive text-sm mt-3" role="alert">{error}</p>}
+
+        <Button type="submit" size="lg" className="mt-5" disabled={busy}>
+          {busy ? "连接中…" : role === "team" ? "打开房间" : "进入管理台"} <ArrowRight />
         </Button>
       </form>
     </main>

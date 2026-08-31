@@ -21,8 +21,8 @@ export function createApiClient(options: { baseURL: string; token: string; fetch
   };
 
   return {
-    async get<T>(path: string): Promise<T> {
-      return decode<T>(await send(path));
+    async get<T>(path: string, signal?: AbortSignal): Promise<T> {
+      return decode<T>(await send(path, signal ? { signal } : {}));
     },
     async post<T>(path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
       return decode<T>(await send(path, {
