@@ -97,4 +97,15 @@ describe("admin API", () => {
     expect(calls[0].url).toBe("https://field.test/v1/admin/teams/team-a/rotate-token");
     expect(calls[0].method).toBe("POST");
   });
+
+  it("creates a competition with kind", async () => {
+    const calls: Request[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(new Request(input, init));
+      return new Response(JSON.stringify({ id: "c1", name: "c1", state: "draft", version: 1, kind: "trial" }), { status: 201 });
+    }));
+    const competition = await createCompetition(session, "c1", "c1", "trial");
+    expect(competition.kind).toBe("trial");
+    expect(await calls[0].text()).toBe(JSON.stringify({ id: "c1", name: "c1", kind: "trial" }));
+  });
 });
