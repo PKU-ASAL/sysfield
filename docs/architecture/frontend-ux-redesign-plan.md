@@ -33,7 +33,7 @@
 | `internal/transport/httpapi/competition_lifecycle.go` | 加 discard + 当前 preparation 端点 |
 | `internal/transport/httpapi/server.go` | 注册路由 + 接口签名 |
 | `internal/infra/postgres/competition_pilot.go` | 加 `GetPreparationByCompetition` |
-| `apps/web/src/components/ui/sidebar.tsx` | shadcn sidebar（`npx shadcn add` 生成） |
+| `apps/web/src/components/ui/sidebar.tsx` | shadcn sidebar（gh-proxy 下载） |
 | `apps/web/src/index.css` | A 蓝青主题 |
 | `apps/web/src/api/admin.ts` | 加 `discardCompetition`、`getCurrentPreparation` |
 | `apps/web/src/app/AdminConsole.tsx` | 废弃/继续/实时进度 + sidebar 重构 |
@@ -297,20 +297,45 @@ git commit -m "feat: 按比赛查询当前 preparation 端点"
 
 ---
 
-### Task 4: shadcn sidebar + A 蓝青主题
+### Task 4: shadcn 原生 sidebar 组件 + A 蓝青主题
 
 **Files:**
-- Create: `apps/web/src/components/ui/sidebar.tsx`（`npx shadcn add` 生成）
+- Create: `apps/web/src/components/ui/sidebar.tsx`（下载 shadcn 原生源码）
+- Create: `apps/web/src/components/ui/sheet.tsx`
+- Create: `apps/web/src/components/ui/skeleton.tsx`
+- Create: `apps/web/src/components/ui/tooltip.tsx`
+- Create: `apps/web/src/hooks/use-mobile.ts`
 - Modify: `apps/web/src/index.css`
 
-- [ ] **Step 1: 装 sidebar 组件**
+- [ ] **Step 1: 下载 shadcn 原生组件（gh-proxy 代理 GitHub）**
 
-Run: `cd apps/web && npx shadcn add sidebar`
-Expected: 生成 `src/components/ui/sidebar.tsx`，并安装依赖（tooltip/sheet/skeleton/input-otp/separator 等，`radix-ui` 已是 unified 包）。
+`ui.shadcn.com` 和 GitHub 直连都超时，用 `gh-proxy.org` 代理下载（已实测可达）：
 
-若 `add` 命令因网络/registry 失败：手动 `npx shadcn add sidebar tooltip sheet skeleton input-otp` 逐个重试；仍失败则报告 BLOCKED。
+```bash
+cd apps/web
+BASE="https://gh-proxy.org/https://raw.githubusercontent.com/shadcn-ui/ui/main/apps/v4/registry/new-york-v4"
+mkdir -p src/hooks
+curl -sL "$BASE/ui/sidebar.tsx"      -o src/components/ui/sidebar.tsx
+curl -sL "$BASE/ui/sheet.tsx"        -o src/components/ui/sheet.tsx
+curl -sL "$BASE/ui/skeleton.tsx"     -o src/components/ui/skeleton.tsx
+curl -sL "$BASE/ui/tooltip.tsx"      -o src/components/ui/tooltip.tsx
+curl -sL "$BASE/hooks/use-mobile.ts" -o src/hooks/use-mobile.ts
+```
 
-- [ ] **Step 2: 改主题为 A 蓝青**
+Expected: 5 个文件下载成功（sidebar.tsx 约 726 行，其余各几十行）。
+
+- [ ] **Step 2: 改 sidebar.tsx 的 import 路径**
+
+`sidebar.tsx` 用了 registry 前缀 `@/registry/new-york-v4/`，改成项目路径（sheet/tooltip/skeleton/use-mobile 已经是项目路径 `@/lib/utils` 等，无需改，只有 sidebar.tsx 带前缀）：
+
+```bash
+cd apps/web
+sed -i 's|@/registry/new-york-v4/hooks/|@/hooks/|g; s|@/registry/new-york-v4/lib/|@/lib/|g; s|@/registry/new-york-v4/ui/|@/components/ui/|g' src/components/ui/sidebar.tsx
+```
+
+Expected: `grep "@/registry/" src/components/ui/sidebar.tsx` 无输出。
+
+- [ ] **Step 3: 改主题为 A 蓝青**
 
 `index.css` 的 `.dark` 块（因为 App 强制 dark）改这几个 token：
 
@@ -330,18 +355,18 @@ Expected: 生成 `src/components/ui/sidebar.tsx`，并安装依赖（tooltip/she
 }
 ```
 
-`index.css` 顶部的 `components.json` 的 `baseColor` 也改成 `blue`（`components.json` 里 `"baseColor": "neutral"` → `"blue"`），让后续 `shadcn add` 生成组件时用蓝色。
+`components.json` 的 `baseColor` 改成 `blue`（`"baseColor": "neutral"` → `"blue"`），让后续 `shadcn add` 生成组件时用蓝色。
 
-- [ ] **Step 3: typecheck + 测试**
+- [ ] **Step 4: typecheck + 测试**
 
 Run: `cd apps/web && npx tsc -b && pnpm test`
-Expected: tsc 无输出、测试 PASS
+Expected: tsc 无输出、测试 PASS（sidebar.tsx 依赖的 radix-ui 原语 Dialog/Tooltip/Slot 都在 unified `radix-ui` 包内，`lucide-react`/`class-variance-authority` 已装）
 
-- [ ] **Step 4: 提交**
+- [ ] **Step 5: 提交**
 
 ```bash
-git add apps/web/src/components/ui/sidebar.tsx apps/web/src/index.css apps/web/components.json
-git commit -m "feat: shadcn sidebar + A 蓝青深色主题"
+git add apps/web/src/components/ui/sidebar.tsx apps/web/src/components/ui/sheet.tsx apps/web/src/components/ui/skeleton.tsx apps/web/src/components/ui/tooltip.tsx apps/web/src/hooks/use-mobile.ts apps/web/src/index.css apps/web/components.json
+git commit -m "feat: shadcn 原生 sidebar 组件 + A 蓝青深色主题"
 ```
 
 ---
@@ -574,7 +599,7 @@ export function AdminConsole({ session, onExit }: { session: ConsoleSession; onE
 }
 ```
 
-（`LaunchRequest` 类型、`ScenariosTab`/`CompetitionsTab` 组件、`launch` 跨 tab 协调逻辑都在当前代码里已有，保持不变。从 lucide 引入 `Boxes`/`Flag`/`ShieldCheck`，从 `@/components/ui/sidebar` 引入 Sidebar 系列。若 `SidebarInset` 名字跟实际生成的组件名不符，以 `sidebar.tsx` 里导出的为准。）
+（这是 shadcn `sidebar-07` block 的标准 dashboard 布局：`SidebarProvider` 包 `Sidebar`（导航）+ `SidebarInset`（header + main）。`LaunchRequest` 类型、`ScenariosTab`/`CompetitionsTab` 组件、`launch` 跨 tab 协调逻辑都在当前代码里已有，保持不变。从 lucide 引入 `Boxes`/`Flag`/`ShieldCheck`，从 `@/components/ui/sidebar` 引入 Sidebar 系列。若组件名跟 Task 4 下载的 `sidebar.tsx` 里导出的不符，以该文件实际导出为准。）
 
 - [ ] **Step 2: 移除旧的顶部 tab**
 
@@ -661,10 +686,10 @@ git commit -m "docs: OpenAPI 补 discard 与 preparation 端点"
 **已明确的设计决策：**
 - 「继续」不新建端点，复用现有 preflight 端点 + 抽 `preflightAndPrepare` 共享函数。
 - 「实时进度」需要后端加 `GetPreparationByCompetition`（现只有按 id 查），故 Task 3 独立。
-- sidebar 用 `npx shadcn add sidebar` 生成（不手写 400 行），`baseColor` 改 blue。
+- sidebar 用 gh-proxy.org 下载 shadcn 原生源码（不手写），`baseColor` 改 blue。
 
 **实现期需实读确认的点（非占位符，已给命令）：**
 - Task 2/3 的测试 stub 构造，读 `competition_lifecycle_test.go` 照抄。
 - Task 3 的 `Preparation` 字段名、`GetPreparationByCompetition` 接口定义位置。
-- Task 7 的 sidebar 组件导出名（`SidebarInset` 等），以 `npx shadcn add sidebar` 实际生成为准。
+- Task 7 的 sidebar 组件导出名（`SidebarInset` 等），以下载的 sidebar.tsx 实际导出为准。
 - Task 8 的 OpenAPI schema 名（`CompetitionVersionRequest`/`Preparation`）是否已存在。
