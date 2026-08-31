@@ -292,7 +292,9 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
     c = await freezeCompetition(session, id, c.version);
     setMessage("preflight 校验…");
     let report = await runPreflight(session, id, c.version);
-    for (let i = 0; i < 40 && !report.checks.every((check) => check.state === "passed"); i++) {
+    // 基础设施评估循环周期是 1 分钟，freeze 后要等它写证据才能通过
+    // provider.evidence / agent.capabilities / challenge 检查。轮询最长 3 分钟。
+    for (let i = 0; i < 360 && !report.checks.every((check) => check.state === "passed"); i++) {
       await new Promise((resolve) => setTimeout(resolve, 500));
       report = await runPreflight(session, id, c.version);
     }
