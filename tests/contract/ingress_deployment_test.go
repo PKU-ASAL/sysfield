@@ -175,7 +175,7 @@ func TestComposeOwnsRestartableHeterogeneousSysboxExecutionPlane(t *testing.T) {
 
 func TestOneCommandComposeLifecycleEntrypointsExist(t *testing.T) {
 	root := filepath.Join("..", "..")
-	for _, name := range []string{"scripts/cyberfield-up.sh", "scripts/cyberfield-down.sh", "scripts/cyberfield-status.sh"} {
+	for _, name := range []string{"scripts/cyberfield-up.sh", "scripts/cyberfield-down.sh", "scripts/cyberfield-status.sh", "scripts/cyberfield-clean.sh"} {
 		path := filepath.Join(root, name)
 		info, err := os.Stat(path)
 		require.NoError(t, err, name)
@@ -188,7 +188,7 @@ func TestOneCommandComposeLifecycleEntrypointsExist(t *testing.T) {
 
 func TestComposeLifecycleDoesNotExecuteEnvironmentFile(t *testing.T) {
 	root := filepath.Join("..", "..")
-	for _, name := range []string{"scripts/cyberfield-up.sh", "scripts/cyberfield-down.sh", "scripts/cyberfield-status.sh"} {
+	for _, name := range []string{"scripts/cyberfield-up.sh", "scripts/cyberfield-down.sh", "scripts/cyberfield-status.sh", "scripts/cyberfield-clean.sh"} {
 		script := readDeploymentFile(t, filepath.Join(root, name))
 		require.NotContains(t, script, `. "$env_file"`, name)
 		require.Contains(t, script, `export "$key=$value"`, name)
