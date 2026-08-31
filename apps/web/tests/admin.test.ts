@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createCompetition, freezeCompetition, getRevisionTopology, listCompetitionAssignments, publishBundle, rotateTeamToken } from "../src/api/admin";
+import { createCompetition, discardCompetition, freezeCompetition, getRevisionTopology, listCompetitionAssignments, publishBundle, rotateTeamToken } from "../src/api/admin";
 import type { ConsoleSession } from "../src/api/types";
 
 const session: ConsoleSession = { baseURL: "https://field.test", role: "admin", token: "admin-token", assignmentID: "" };
@@ -96,6 +96,22 @@ describe("admin API", () => {
     expect(result.access_token).toBe("new-token");
     expect(calls[0].url).toBe("https://field.test/v1/admin/teams/team-a/rotate-token");
     expect(calls[0].method).toBe("POST");
+  });
+
+  it("discards a competition with the expected version", async () => {
+    const calls: Request[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(new Request(input, init));
+      return new Response(JSON.stringify({ id: "c1", name: "c1", state: "discarded", version: 2, kind: "competition" }), { status: 202 });
+    }));
+
+    const competition = await discardCompetition(session, "c1", 1);
+
+    expect(competition.state).toBe("discarded");
+    expect(calls[0].url).toBe("https://field.test/v1/admin/competitions/c1/discard");
+    expect(calls[0].method).toBe("POST");
+    expect(calls[0].headers.get("Idempotency-Key")).toBeTruthy();
+    expect(await calls[0].text()).toBe(JSON.stringify({ expected_version: 1 }));
   });
 
   it("creates a competition with kind", async () => {

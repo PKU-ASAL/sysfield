@@ -11,7 +11,7 @@ import { ApiError } from "../api/client";
 import type { ConsoleSession } from "../api/types";
 import {
   addChallengeToCompetition, addTeamToCompetition, archiveCompetition, beginPreparation,
-  createChallenge, createCompetition, createTeam, destroyCompetition, endCompetition,
+  createChallenge, createCompetition, createTeam, destroyCompetition, discardCompetition, endCompetition,
   freezeCompetition, getCompetition, getPreparation, listCompetitionAssignments, listCompetitions, listScenarios,
   openCompetition, publishBundle, readyCompetition, runPreflight, getRevisionTopology, rotateTeamToken,
   type Assignment, type Challenge, type Competition, type PreparationView, type ScenarioRevision, type RevisionTopology, type Team,
@@ -273,6 +273,10 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
     finally { setBusy(false); }
   };
 
+  const discard = (id: string, version: number) => run(async () => {
+    await discardCompetition(session, id, version);
+  }, "已废弃");
+
   const buildAndPrepare = async (
     id: string,
     kind: "competition" | "trial",
@@ -372,6 +376,8 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
 
   const state = competition?.state;
 
+  const visibleCompetitions = competitions.filter((c) => c.state !== "discarded");
+
   return (
     <div className="grid gap-4 max-w-3xl">
       <Card>
@@ -380,7 +386,7 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
           <Button variant="ghost" size="icon" onClick={load}><RefreshCw /></Button>
         </CardHeader>
         <CardContent>
-          {competitions.length === 0
+          {visibleCompetitions.length === 0
             ? <p className="text-muted-foreground text-sm">还没有比赛。先在「场景」发布一个场景，再在下方初始化比赛。</p>
             : <Table>
               <TableHeader><TableRow>
@@ -389,10 +395,12 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
                 <TableHead>version</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {competitions.map((c) => (
+                {visibleCompetitions.map((c) => (
                   <TableRow key={c.id} onClick={() => select(c.id)} className={`cursor-pointer ${c.id === selectedID ? "bg-muted/60" : ""}`}>
                     <TableCell className="font-medium">{c.id}</TableCell>
-                    <TableCell><Badge variant={stateVariant(c.state)}>{c.state}</Badge>{" "}{c.kind === "trial" && <Badge variant="secondary">试跑</Badge>}</TableCell>
+                    <TableCell><Badge variant={stateVariant(c.state)}>{c.state}</Badge>{" "}{c.kind === "trial" && <Badge variant="secondary">试跑</Badge>}{(c.state === "draft" || c.state === "frozen") && (
+  <Button variant="ghost" size="sm" className="ml-2" onClick={(e) => { e.stopPropagation(); void discard(c.id, c.version); }}>废弃</Button>
+)}</TableCell>
                     <TableCell>{c.version}</TableCell>
                   </TableRow>
                 ))}
@@ -438,6 +446,7 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
               {state === "running" && <Button onClick={() => drive((c) => endCompetition(session, c.id, c.version), "已 end")} disabled={busy}>end</Button>}
               {state === "ended" && <Button onClick={() => drive((c) => destroyCompetition(session, c.id, c.version), "已 destroy")} disabled={busy}>destroy</Button>}
               {(state === "ended" || state === "aborted") && <Button onClick={() => drive((c) => archiveCompetition(session, c.id, c.version), "已 archive")} disabled={busy}>archive</Button>}
+              {(state === "draft" || state === "frozen") && <Button variant="destructive" onClick={() => drive((c) => discardCompetition(session, c.id, c.version), "已废弃")} disabled={busy}>废弃</Button>}
             </div>
             {items.length > 0 && (
               <Table>

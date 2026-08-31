@@ -1,7 +1,7 @@
 import { createApiClient } from "./client";
 import type { ConsoleSession } from "./types";
 
-export type CompetitionState = "draft" | "frozen" | "preparing" | "ready" | "running" | "ended" | "archived" | "failed" | "aborting" | "aborted";
+export type CompetitionState = "draft" | "frozen" | "preparing" | "ready" | "running" | "ended" | "archived" | "failed" | "aborting" | "aborted" | "discarded";
 export type PreparationStage = "pending" | "provisioning" | "initializing" | "verifying" | "ready" | "failed" | "replacing" | "destroyed";
 
 export type Competition = { id: string; name: string; state: CompetitionState; version: number; kind?: string; updated_at?: string };
@@ -101,6 +101,10 @@ export function endCompetition(session: ConsoleSession, competitionID: string, v
 
 export function destroyCompetition(session: ConsoleSession, competitionID: string, version: number) {
   return post(session)(`/v1/admin/competitions/${encodeURIComponent(competitionID)}/destroy`, { expected_version: version });
+}
+
+export function discardCompetition(session: ConsoleSession, competitionID: string, version: number) {
+  return post(session)<Competition>(`/v1/admin/competitions/${encodeURIComponent(competitionID)}/discard`, { expected_version: version });
 }
 
 export function archiveCompetition(session: ConsoleSession, competitionID: string, version: number) {
