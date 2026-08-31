@@ -1,4 +1,4 @@
-.PHONY: build test test-unit test-module test-e2e up down status clean fmt
+.PHONY: build test test-unit test-module test-e2e verify-scenario up down status clean fmt
 
 build:
 	go build ./cmd/...
@@ -17,6 +17,11 @@ test-module:
 test-e2e:
 	sh tests/harness/pilot/heterogeneous-e2e.sh
 	sh tests/harness/pilot/competition-e2e.sh
+
+# 校验单个场景目录是否符合导入规范（本地，免后端）
+verify-scenario:
+	@[ -n "$(SCENARIO)" ] || (echo '用法: make verify-scenario SCENARIO=assets/scenarios/<名>' >&2; exit 1)
+	go run ./cmd/cyberfield scenario verify "$(SCENARIO)"
 
 up:
 	sh ./scripts/cyberfield-up.sh

@@ -88,6 +88,17 @@ func scenarioCommand(client *apiClient, out io.Writer) *cobra.Command {
 		_, err = fmt.Fprintln(out, response.ID)
 		return err
 	}})
+	cmd.AddCommand(&cobra.Command{Use: "verify <directory>", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
+		problems := scenario.VerifyScenarioDirectory(args[0])
+		for _, problem := range problems {
+			fmt.Fprintln(out, problem)
+		}
+		if len(problems) > 0 {
+			return fmt.Errorf("scenario 校验未通过（%d 个问题）", len(problems))
+		}
+		_, err := fmt.Fprintln(out, "scenario 校验通过")
+		return err
+	}})
 	instances := 2
 	prepare := &cobra.Command{Use: "prepare <revision-id>", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
 		var response struct {
