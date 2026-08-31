@@ -23,7 +23,7 @@ type teamRequest struct {
 }
 type teamResponse struct {
 	ID          string `json:"id"`
-	Name        string `json:"name"`
+	Name        string `json:"name,omitempty"`
 	AccessToken string `json:"access_token,omitempty"`
 }
 type challengeRequest struct {
@@ -72,6 +72,29 @@ func (s *server) createTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	writeSecretJSON(w, http.StatusCreated, teamResponse{ID: body.ID, Name: body.Name, AccessToken: token})
 }
+
+func (s *server) rotateTeamToken(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	teamID := r.PathValue("team")
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		writeError(w, err)
+		return
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	hash := sha256.Sum256([]byte(token))
+	ctx := competition.WithAuditMetadata(r.Context(), competition.AuditMetadata{
+		ActorType: "admin", ActorID: "admin", Action: "team.rotate_token", ResourceType: "team", ResourceID: teamID,
+	})
+	if err := s.competition.UpdateTeamTokenHash(ctx, teamID, hash[:]); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeSecretJSON(w, http.StatusOK, teamResponse{ID: teamID, AccessToken: token})
+}
+
 func (s *server) createChallenge(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAdmin(w, r) {
 		return
@@ -122,6 +145,18 @@ func (s *server) listAssignments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items, err := s.competition.ListAssignments(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"assignments": items})
+}
+
+func (s *server) listCompetitionAssignments(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	items, err := s.competition.ListAssignmentsByCompetition(r.Context(), r.PathValue("competition"))
 	if err != nil {
 		writeError(w, err)
 		return

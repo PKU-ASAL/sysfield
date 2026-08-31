@@ -611,6 +611,24 @@ paths:
               schema: {$ref: "#/components/schemas/TeamCreated"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/teams/{team}/rotate-token:
+    post:
+      operationId: rotateTeamToken
+      security: [{AdminBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/TeamID"}
+      responses:
+        "200":
+          description: New access_token; the previous token is immediately invalid. Plaintext is returned only in this response.
+          headers:
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+            Pragma: {$ref: "#/components/headers/NoCache"}
+            Referrer-Policy: {$ref: "#/components/headers/NoReferrer"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RotateTeamToken"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /v1/admin/challenges:
     post:
       operationId: createChallenge
@@ -647,6 +665,23 @@ paths:
       responses:
         "200":
           description: All competition assignments.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assignments]
+                properties:
+                  assignments: {type: array, items: {$ref: "#/components/schemas/Assignment"}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /v1/admin/competitions/{competition}/assignments:
+    get:
+      operationId: listCompetitionAssignments
+      security: [{AdminBearer: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CompetitionID"}
+      responses:
+        "200":
+          description: Assignments belonging to one competition.
           content:
             application/json:
               schema:
@@ -897,6 +932,11 @@ components:
       schema: {type: string, minLength: 1}
     CompetitionID:
       name: competition
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    TeamID:
+      name: team
       in: path
       required: true
       schema: {type: string, minLength: 1}
@@ -1221,6 +1261,13 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
+        access_token: {type: string, minLength: 1}
+    RotateTeamToken:
+      type: object
+      additionalProperties: false
+      required: [id, access_token]
+      properties:
+        id: {type: string}
         access_token: {type: string, minLength: 1}
     CreateChallengeRequest:
       type: object

@@ -217,9 +217,11 @@ func NewServer(deps Dependencies) http.Handler {
 	}
 	if s.competition != nil && s.connections != nil && s.connectionQueries != nil {
 		mux.HandleFunc("POST /v1/admin/teams", s.createTeam)
+		mux.HandleFunc("POST /v1/admin/teams/{team}/rotate-token", s.rotateTeamToken)
 		mux.HandleFunc("POST /v1/admin/challenges", s.createChallenge)
 		mux.HandleFunc("POST /v1/admin/assignments", s.createAssignment)
 		mux.HandleFunc("GET /v1/admin/assignments", s.listAssignments)
+		mux.HandleFunc("GET /v1/admin/competitions/{competition}/assignments", s.listCompetitionAssignments)
 		if s.observations != nil && s.competitionState != nil {
 			mux.HandleFunc("GET /v1/admin/assignments/{assignment}/observations", s.listAssignmentObservations)
 		}
