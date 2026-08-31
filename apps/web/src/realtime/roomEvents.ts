@@ -28,7 +28,10 @@ export async function streamRoomEvents(session: ConsoleSession, options: { signa
     while (boundary >= 0) {
       const event = parseSSEBlock(buffer.slice(0, boundary));
       buffer = buffer.slice(boundary + 2);
-      if (event.event === "snapshot" && event.data) options.onSnapshot(JSON.parse(event.data) as RoomSnapshot, event.id);
+      if (event.event === "snapshot" && event.data) {
+        try { options.onSnapshot(JSON.parse(event.data) as RoomSnapshot, event.id); }
+        catch { /* 忽略畸形快照，保持流存活 */ }
+      }
       if (event.event === "degraded") options.onDegraded();
       boundary = buffer.indexOf("\n\n");
     }

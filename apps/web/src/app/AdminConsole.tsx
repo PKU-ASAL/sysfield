@@ -15,10 +15,12 @@ import {
   openCompetition, publishBundle, readyCompetition, runPreflight,
   type Competition, type PreparationView, type ScenarioRevision,
 } from "../api/admin";
+import { RoomConsole } from "./RoomConsole";
 
 export function AdminConsole({ session, onExit }: { session: ConsoleSession; onExit: () => void }) {
-  const [view, setView] = useState<"scenarios" | "competitions">("scenarios");
+  const [view, setView] = useState<"scenarios" | "competitions" | "room">("scenarios");
   const [revisionID, setRevisionID] = useState("");
+  const [roomAssignment, setRoomAssignment] = useState("");
   return (
     <main className="min-h-dvh flex flex-col">
       <header className="flex items-center justify-between px-6 h-16 border-b shrink-0">
@@ -37,6 +39,7 @@ export function AdminConsole({ session, onExit }: { session: ConsoleSession; onE
           <TabsList>
             <TabsTrigger value="scenarios">场景</TabsTrigger>
             <TabsTrigger value="competitions">比赛</TabsTrigger>
+            <TabsTrigger value="room">房间</TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
@@ -44,7 +47,11 @@ export function AdminConsole({ session, onExit }: { session: ConsoleSession; onE
       <div className="flex-1 overflow-y-auto p-6">
         {view === "scenarios"
           ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} />
-          : <CompetitionsTab session={session} revisionID={revisionID} />}
+          : view === "competitions"
+            ? <CompetitionsTab session={session} revisionID={revisionID} />
+            : roomAssignment.trim()
+              ? <RoomConsole session={{ ...session, assignmentID: roomAssignment.trim() }} onExit={() => setRoomAssignment("")} />
+              : <RoomEntry value={roomAssignment} onChange={setRoomAssignment} />}
       </div>
     </main>
   );
@@ -57,6 +64,23 @@ function stateVariant(state: string): "default" | "secondary" | "destructive" | 
   return "outline";
 }
 
+function RoomEntry({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="grid gap-4 max-w-3xl">
+      <Card>
+        <CardHeader><CardTitle className="text-base">查看房间</CardTitle></CardHeader>
+        <CardContent>
+          <p className="text-muted-foreground text-sm mb-4">输入 assignment ID 查看对应房间的拓扑与观测引用。</p>
+          <div className="grid gap-1.5">
+            <Label>Assignment ID</Label>
+            <Input value={value} onChange={(event) => onChange(event.target.value)} placeholder="assignment-xxx" />
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSession; revisionID: string; onPublished: (id: string) => void }) {
   const [scenarios, setScenarios] = useState<ScenarioRevision[]>([]);
   const [scenarioID, setScenarioID] = useState("");
@@ -67,7 +91,7 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
 
   const load = async () => {
     try { setScenarios((await listScenarios(session)).scenarios); }
-    catch { /* ignore */ }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "加载失败"); }
   };
   useEffect(() => { void load(); }, [session]);
 
@@ -150,7 +174,7 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
 
   const load = async () => {
     try { setCompetitions((await listCompetitions(session)).competitions); }
-    catch { /* ignore */ }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "加载失败"); }
   };
   useEffect(() => { void load(); }, [session]);
 
