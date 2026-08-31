@@ -50,12 +50,12 @@ export function Login({ onConnect, error }: { onConnect: (session: ConsoleSessio
         </RadioGroup>
 
         <Label htmlFor="api" className="mt-2">API 地址</Label>
-        <Input id="api" value={baseURL} onChange={(event) => setBaseURL(event.target.value)} required />
+        <Input id="api" value={baseURL} onChange={(event) => setBaseURL(event.target.value)} required autoComplete="url" />
 
         {role === "team" && (
           <>
             <Label htmlFor="assignment" className="mt-2">Assignment ID</Label>
-            <Input id="assignment" value={assignmentID} onChange={(event) => setAssignmentID(event.target.value)} required />
+            <Input id="assignment" value={assignmentID} onChange={(event) => setAssignmentID(event.target.value)} required autoComplete="off" />
           </>
         )}
 

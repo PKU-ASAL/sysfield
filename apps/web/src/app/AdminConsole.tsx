@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ApiError } from "../api/client";
 import type { ConsoleSession } from "../api/types";
 import {
   addChallengeToCompetition, addTeamToCompetition, archiveCompetition, beginPreparation,
@@ -96,7 +97,13 @@ function ScenariosTab({ session, revisionID, onPublished, onTrial }: { session: 
   const loadPreview = async (id: string) => {
     setPreview(undefined); setPreviewError(undefined);
     try { setPreview(await getRevisionTopology(session, id)); }
-    catch (reason) { setPreviewError(reason instanceof Error ? reason.message : "预览加载失败"); }
+    catch (reason) {
+      if (reason instanceof ApiError && reason.status === 404) {
+        setPreviewError("该场景无拓扑元数据（metadata/topology.yaml）");
+      } else {
+        setPreviewError(reason instanceof Error ? reason.message : "预览加载失败");
+      }
+    }
   };
 
   const load = async () => {

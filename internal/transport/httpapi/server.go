@@ -298,7 +298,7 @@ type errorEnvelope struct {
 func writeError(w http.ResponseWriter, err error) {
 	status, body := http.StatusInternalServerError, errorEnvelope{Code: "internal_error", Message: "internal server error", Details: nil}
 	switch {
-	case errors.Is(err, sandbox.ErrNotFound):
+	case errors.Is(err, sandbox.ErrNotFound), errors.Is(err, scenario.ErrNotFound):
 		status, body = http.StatusNotFound, errorEnvelope{Code: "not_found", Message: "resource not found", Details: nil}
 	case errors.Is(err, sandbox.ErrAlreadyExists), errors.Is(err, sandbox.ErrConflict):
 		status, body = http.StatusConflict, errorEnvelope{Code: "conflict", Message: "resource conflict", Details: nil}
