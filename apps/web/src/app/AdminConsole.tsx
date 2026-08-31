@@ -12,8 +12,8 @@ import {
   addChallengeToCompetition, addTeamToCompetition, archiveCompetition, beginPreparation,
   createChallenge, createCompetition, createTeam, destroyCompetition, endCompetition,
   freezeCompetition, getCompetition, getPreparation, listCompetitions, listScenarios,
-  openCompetition, publishBundle, readyCompetition, runPreflight,
-  type Competition, type PreparationView, type ScenarioRevision,
+  openCompetition, publishBundle, readyCompetition, runPreflight, getRevisionTopology,
+  type Competition, type PreparationView, type ScenarioRevision, type RevisionTopology,
 } from "../api/admin";
 import { RoomConsole } from "./RoomConsole";
 
@@ -88,6 +88,14 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
+  const [preview, setPreview] = useState<RevisionTopology>();
+  const [previewError, setPreviewError] = useState<string>();
+
+  const loadPreview = async (id: string) => {
+    setPreview(undefined); setPreviewError(undefined);
+    try { setPreview(await getRevisionTopology(session, id)); }
+    catch (reason) { setPreviewError(reason instanceof Error ? reason.message : "预览加载失败"); }
+  };
 
   const load = async () => {
     try { setScenarios((await listScenarios(session)).scenarios); }
@@ -128,7 +136,7 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
               </TableRow></TableHeader>
               <TableBody>
                 {scenarios.map((s) => (
-                  <TableRow key={s.id} onClick={() => onPublished(s.id)} className={`cursor-pointer ${s.id === revisionID ? "bg-muted/60" : ""}`}>
+                  <TableRow key={s.id} onClick={() => { onPublished(s.id); void loadPreview(s.id); }} className={`cursor-pointer ${s.id === revisionID ? "bg-muted/60" : ""}`}>
                     <TableCell className="font-medium">{s.scenario_id}{s.id === revisionID && " ✓"}</TableCell>
                     <TableCell className="font-mono text-xs">{s.id}</TableCell>
                     <TableCell>{s.provider}</TableCell>
@@ -139,6 +147,36 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
             </Table>}
         </CardContent>
       </Card>
+
+      {(preview || previewError) && (
+        <Card>
+          <CardHeader><CardTitle className="text-base">拓扑预览</CardTitle></CardHeader>
+          <CardContent>
+            {previewError && <p className="text-destructive text-sm">{previewError}</p>}
+            {preview && (
+              <>
+                <p className="text-muted-foreground text-sm mb-3">{preview.nodes.length} 节点 · {preview.links.length} 链路</p>
+                <Table>
+                  <TableHeader><TableRow>
+                    <TableHead>节点</TableHead>
+                    <TableHead>类型</TableHead>
+                    <TableHead>区域</TableHead>
+                  </TableRow></TableHeader>
+                  <TableBody>
+                    {preview.nodes.map((node) => (
+                      <TableRow key={node.id}>
+                        <TableCell className="font-medium">{node.label || node.id}</TableCell>
+                        <TableCell className="font-mono text-xs">{node.kind}</TableCell>
+                        <TableCell className="text-muted-foreground text-xs">{node.zone || "—"}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader><CardTitle className="text-base">发布新场景</CardTitle></CardHeader>

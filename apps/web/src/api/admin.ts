@@ -106,3 +106,11 @@ export function destroyCompetition(session: ConsoleSession, competitionID: strin
 export function archiveCompetition(session: ConsoleSession, competitionID: string, version: number) {
   return post(session)<Competition>(`/v1/admin/competitions/${encodeURIComponent(competitionID)}/archive`, { expected_version: version, clean: true });
 }
+
+export type TopologyNode = { id: string; label: string; kind: string; zone: string };
+export type TopologyLink = { id: string; source: string; target: string };
+export type RevisionTopology = { version: number; nodes: TopologyNode[]; links: TopologyLink[] };
+
+export function getRevisionTopology(session: ConsoleSession, revisionID: string) {
+  return createApiClient(session).get<RevisionTopology>(`/v1/admin/scenario-revisions/${encodeURIComponent(revisionID)}/topology`);
+}
