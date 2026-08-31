@@ -182,6 +182,15 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/preparation:
+    get:
+      operationId: getCompetitionCurrentPreparation
+      security: [{AdminBearer: []}]
+      parameters: [{$ref: "#/components/parameters/CompetitionID"}]
+      responses:
+        "200": {description: Latest preparation for this competition, content: {application/json: {schema: {$ref: "#/components/schemas/Preparation"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /v1/admin/competitions/{competition}/ready:
     post:
       operationId: markCompetitionReady
@@ -254,6 +263,21 @@ paths:
         content: {application/json: {schema: {$ref: "#/components/schemas/ExpectedVersionRequest"}}}
       responses:
         "202": {description: Durable Sandbox destruction requested for all Competition assignments}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /v1/admin/competitions/{competition}/discard:
+    post:
+      operationId: discardCompetition
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ExpectedVersionRequest"}}}
+      responses:
+        "202": {description: Competition discarded}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
