@@ -124,6 +124,7 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
                 <TableHead>场景 ID</TableHead>
                 <TableHead>最新 revision</TableHead>
                 <TableHead>provider</TableHead>
+                <TableHead>发布时间</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {scenarios.map((s) => (
@@ -131,6 +132,7 @@ function ScenariosTab({ session, revisionID, onPublished }: { session: ConsoleSe
                     <TableCell className="font-medium">{s.scenario_id}{s.id === revisionID && " ✓"}</TableCell>
                     <TableCell className="font-mono text-xs">{s.id}</TableCell>
                     <TableCell>{s.provider}</TableCell>
+                    <TableCell className="text-muted-foreground text-xs">{formatPublishedAt(s.created_at)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -341,4 +343,11 @@ function CompetitionsTab({ session, revisionID }: { session: ConsoleSession; rev
       {error && <p className="text-sm text-destructive">{error}</p>}
     </div>
   );
+}
+
+function formatPublishedAt(value?: string) {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(parsed);
 }
