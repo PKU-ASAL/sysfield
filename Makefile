@@ -1,4 +1,4 @@
-.PHONY: build test test-unit test-module test-e2e verify-scenario up down status clean fmt
+.PHONY: build test test-unit test-module test-e2e verify-scenario publish up down status clean fmt
 
 build:
 	go build ./cmd/...
@@ -22,6 +22,11 @@ test-e2e:
 verify-scenario:
 	@[ -n "$(SCENARIO)" ] || (echo '用法: make verify-scenario SCENARIO=assets/scenarios/<名>' >&2; exit 1)
 	go run ./cmd/cyberfield scenario verify "$(SCENARIO)"
+
+# 发布场景到比赛平台（本机零参数；远端传 API=/TOKEN=）
+publish:
+	@[ -n "$(SCENARIO)" ] || (echo '用法: make publish SCENARIO=assets/scenarios/<名> [API=...] [TOKEN=...]' >&2; exit 1)
+	sh ./scripts/publish-scenario.sh "$(SCENARIO)"
 
 up:
 	sh ./scripts/cyberfield-up.sh
