@@ -138,3 +138,18 @@ func (s *server) prepareScenario(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusAccepted, map[string][]string{"sandbox_ids": ids})
 }
+
+// getRevisionTopology exposes a published revision's topology metadata so the
+// console can preview a scenario's shape before committing it to a Challenge.
+func (s *server) getRevisionTopology(w http.ResponseWriter, r *http.Request) {
+	if s.topology == nil {
+		writeError(w, fmt.Errorf("topology metadata is not configured"))
+		return
+	}
+	metadata, err := s.topology.GetRevisionTopologyMetadata(r.Context(), r.PathValue("revision"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, metadata)
+}

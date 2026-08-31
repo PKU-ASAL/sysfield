@@ -408,6 +408,20 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "413": {$ref: "#/components/responses/RequestTooLarge"}
         "500": {$ref: "#/components/responses/InternalError"}
+  /v1/admin/scenario-revisions/{revision}/topology:
+    get:
+      operationId: getRevisionTopology
+      security: [{AdminBearer: []}]
+      parameters:
+        - $ref: "#/components/parameters/RevisionID"
+      responses:
+        "200":
+          description: Published revision topology metadata, for previewing a scenario before it becomes a Challenge.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TopologyMetadata"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /v1/scenario-revisions/{revision}/prepare:
     post:
       operationId: prepareScenarioRevision
@@ -1236,6 +1250,33 @@ components:
         sandbox_id: {type: string}
         sandbox_generation: {type: integer, minimum: 1}
         created_at: {type: string, format: date-time}
+    TopologyMetadata:
+      type: object
+      additionalProperties: false
+      required: [version, nodes, links]
+      properties:
+        version: {type: integer}
+        nodes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label, kind, zone]
+            properties:
+              id: {type: string}
+              label: {type: string}
+              kind: {type: string}
+              zone: {type: string}
+        links:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, source, target]
+            properties:
+              id: {type: string}
+              source: {type: string}
+              target: {type: string}
     RoomSnapshot:
       type: object
       additionalProperties: false
