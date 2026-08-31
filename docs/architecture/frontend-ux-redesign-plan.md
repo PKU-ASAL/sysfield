@@ -633,14 +633,15 @@ git commit -m "feat: 管理台 sidebar 布局（场景/比赛）"
     post:
       operationId: discardCompetition
       security: [{AdminBearer: []}]
-      parameters: [{$ref: "#/components/parameters/CompetitionID"}]
+      parameters:
+        - $ref: "#/components/parameters/CompetitionID"
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/CompetitionVersionRequest"}
+        content: {application/json: {schema: {$ref: "#/components/schemas/ExpectedVersionRequest"}}}
       responses:
-        "200": {description: Competition discarded.}
+        "202": {description: Competition discarded}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
   /v1/admin/competitions/{competition}/preparation:
@@ -654,7 +655,7 @@ git commit -m "feat: 管理台 sidebar 布局（场景/比赛）"
         "404": {$ref: "#/components/responses/NotFound"}
 ```
 
-（先 `grep -n "CompetitionVersionRequest\|Preparation:" docs/schemas/openapi.yaml` 确认 schema 名是否已有，若没有则用现有相近 schema 或 inline。）
+（先 `grep -n "ExpectedVersionRequest\|Preparation:" docs/schemas/openapi.yaml` 确认 schema 名已有——discard 照抄 open 端点的 `ExpectedVersionRequest` + `IdempotencyKey` + `"202"` 写法，因为 discard handler 走 `versionLifecycle` 幂等路径。）
 
 - [ ] **Step 2: 校验**
 
