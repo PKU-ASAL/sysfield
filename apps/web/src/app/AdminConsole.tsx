@@ -59,7 +59,7 @@ export function AdminConsole({ session, onExit }: { session: ConsoleSession; onE
         <div className="flex-1 overflow-y-auto p-6">
           {view === "scenarios"
             ? <ScenariosTab session={session} revisionID={revisionID} onPublished={setRevisionID} onLaunch={(kind, scenarioID, revisionID) => { setLaunch({ kind, scenarioID, revisionID }); setView("competitions"); }} />
-            : <CompetitionsTab session={session} revisionID={revisionID} launch={launch} onLaunchConsumed={() => setLaunch(undefined)} />}
+            : <CompetitionsTab session={session} launch={launch} onLaunchConsumed={() => setLaunch(undefined)} />}
         </div>
       </SidebarInset>
     </SidebarProvider>
@@ -213,12 +213,11 @@ function ScenariosTab({ session, revisionID, onPublished, onLaunch }: { session:
   );
 }
 
-function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { session: ConsoleSession; revisionID: string; launch?: LaunchRequest; onLaunchConsumed: () => void }) {
+function CompetitionsTab({ session, launch, onLaunchConsumed }: { session: ConsoleSession; launch?: LaunchRequest; onLaunchConsumed: () => void }) {
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [selectedID, setSelectedID] = useState<string>();
   const [competition, setCompetition] = useState<Competition>();
   const [preparation, setPreparation] = useState<PreparationView>();
-  const [newID, setNewID] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
@@ -313,16 +312,6 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
     await preflightAndPrepare(id, c);
   };
 
-  const initialize = () => run(async () => {
-    const id = newID.trim();
-    setMessage("创建比赛…");
-    await buildAndPrepare(id, "competition",
-      [{ id: `${id}-team-a`, name: `${id}-team-a` }, { id: `${id}-team-b`, name: `${id}-team-b` }],
-      [{ id: `${id}-small`, name: `${id}-small` }, { id: `${id}-mixed`, name: `${id}-mixed` }],
-      revisionID.trim());
-    setNewID("");
-  }, "已初始化并开始准备");
-
   const runTrial = (scenarioID: string, revisionID: string) => run(async () => {
     const id = `trial-${scenarioID}-${Date.now()}`;
     setMessage("创建试跑比赛…");
@@ -390,7 +379,7 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
         </CardHeader>
         <CardContent>
           {visibleCompetitions.length === 0
-            ? <p className="text-muted-foreground text-sm">还没有比赛。先在「场景」发布一个场景，再在下方初始化比赛。</p>
+            ? <p className="text-muted-foreground text-sm">还没有比赛。先在「场景」页对场景点「部署」或「试跑」。</p>
             : <Table>
               <TableHeader><TableRow>
                 <TableHead>ID</TableHead>
@@ -412,24 +401,6 @@ function CompetitionsTab({ session, revisionID, launch, onLaunchConsumed }: { se
                 ))}
               </TableBody>
             </Table>}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader><CardTitle className="text-base">初始化比赛</CardTitle></CardHeader>
-        <CardContent>
-          <p className="text-muted-foreground text-sm mb-4">输入比赛 ID，自动建 2 队 2 题并 freeze + prepare。</p>
-          <div className="grid gap-3">
-            <div className="grid gap-1.5">
-              <Label>场景 revision</Label>
-              <Input value={revisionID} readOnly placeholder="先在「场景」点选一条记录" />
-            </div>
-            <div className="grid gap-1.5">
-              <Label>比赛 ID</Label>
-              <Input value={newID} onChange={(e) => setNewID(e.target.value)} placeholder="pilot-xxx" />
-            </div>
-          </div>
-          <Button className="mt-4" onClick={initialize} disabled={busy || !newID.trim() || !revisionID}>初始化</Button>
         </CardContent>
       </Card>
 
