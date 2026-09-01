@@ -231,7 +231,7 @@ func (s *Store) BeginCompetitionPreparation(ctx context.Context, c competition.C
 }
 
 func (s *Store) createPreparationTx(ctx context.Context, tx pgx.Tx, p competition.Preparation, teams []competition.Team, challenges []competition.Challenge) error {
-	if len(teams) != 2 || len(challenges) != 2 || p.ExpectedItems != 4 {
+	if len(teams) < 1 || len(challenges) < 1 || p.ExpectedItems != len(teams)*len(challenges) {
 		return competition.ErrInvalidPreparation
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO preparations(id,competition_id,frozen_version,preflight_id,state,expected_items,version,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, p.ID, p.CompetitionID, p.FrozenVersion, p.PreflightID, p.State, p.ExpectedItems, p.Version, p.CreatedAt, p.UpdatedAt); err != nil {

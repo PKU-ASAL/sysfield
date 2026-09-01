@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/pku-asal/cyberfield/internal/domain/competition"
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
 	"github.com/stretchr/testify/require"
 )
 
@@ -262,6 +262,47 @@ func TestBeginPreparationRequiresPersistedPreflightAndPilotMatrix(t *testing.T) 
 	require.Equal(t, 4, provisionIntents)
 	require.Equal(t, 4, attempts)
 	require.Equal(t, 4, cleanupTargets)
+}
+
+// The pilot matrix was once hardcoded to 2 teams × 2 challenges. A trial
+// competition is one team and one challenge, so that hardcode made the whole
+// trial flow fail at prepare. The matrix size must be arbitrary and bounded
+// only by "at least one of each".
+func TestBeginPreparationAcceptsTrialSingleTeamSingleChallenge(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 8, 18, 4, 45, 0, 0, time.UTC)
+	c, err := competition.NewCompetition("pilot-trial", "Trial", now)
+	require.NoError(t, err)
+	c.Kind = competition.CompetitionKindTrial
+	require.NoError(t, store.CreateCompetition(ctx, c))
+
+	hash := sha256.Sum256([]byte("pilot-trial"))
+	team := competition.Team{ID: "pilot-trial-team", Name: "Trial Team", TokenHash: hash[:]}
+	require.NoError(t, store.CreateTeam(ctx, team))
+	require.NoError(t, store.AddTeamToCompetition(ctx, c.ID, team.ID))
+
+	revision, err := scenario.NewScenarioRevision("pilot-trial-scenario", "sysbox", "topology.hcl", []byte("topology"))
+	require.NoError(t, err)
+	require.NoError(t, store.SaveRevision(ctx, revision))
+	challenge := competition.Challenge{ID: "pilot-trial-challenge", Name: "Trial Challenge", RevisionID: revision.ID, PreparationLane: competition.PreparationLaneParallel}
+	require.NoError(t, store.CreateChallenge(ctx, challenge))
+	require.NoError(t, store.AddChallengeToCompetition(ctx, c.ID, challenge.ID))
+
+	require.NoError(t, c.Freeze(now.Add(time.Minute)))
+	require.NoError(t, store.UpdateCompetition(ctx, c, 1))
+	report := passingPreflight("preflight-trial", c.Version, now.Add(2*time.Minute))
+	require.NoError(t, store.SavePreflight(ctx, c.ID, report))
+	service := competition.Service{Store: store, Now: func() time.Time { return now.Add(3 * time.Minute) }}
+
+	p, err := service.BeginPreparation(ctx, c.ID, c.Version, report.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, p.ExpectedItems)
+	items, err := store.ListPreparationItems(ctx, p.ID)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, team.ID, items[0].TeamID)
+	require.Equal(t, challenge.ID, items[0].ChallengeID)
 }
 
 func TestBeginPreparationAllocationCapacityFailureIsAtomic(t *testing.T) {

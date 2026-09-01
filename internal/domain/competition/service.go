@@ -243,7 +243,7 @@ func (s *Service) BeginPreparation(ctx context.Context, id string, expectedVersi
 	if err != nil {
 		return Preparation{}, err
 	}
-	if len(teams) != 2 || len(challenges) != 2 {
+	if len(teams) < 1 || len(challenges) < 1 {
 		return Preparation{}, ErrInvalidPreparation
 	}
 	now := s.now()
