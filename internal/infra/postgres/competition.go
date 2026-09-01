@@ -467,3 +467,16 @@ func (s *Store) competitionMutation(ctx context.Context, resourceID string, muta
 var _ competition.CompetitionRepository = (*Store)(nil)
 var _ access.ConnectionPromotionStore = (*Store)(nil)
 var _ access.ConnectionReconcileStore = (*Store)(nil)
+
+// Compile-time proof that the store provides every capability the competition
+// service asserts. A signature drift here fails the build instead of degrading
+// to a runtime ErrInvalidCompetitionResource (and a 500) in production.
+var _ competition.PreparationAbortQueryStore = (*Store)(nil)
+var _ competition.PreparationReplacementRequester = (*Store)(nil)
+var _ competition.CompetitionEndStore = (*Store)(nil)
+var _ competition.CompetitionSandboxIDLister = (*Store)(nil)
+var _ competition.CompetitionGeneratedValueIDLister = (*Store)(nil)
+var _ competition.CompetitionArchiver = (*Store)(nil)
+var _ competition.CompetitionSandboxDestroyedChecker = (*Store)(nil)
+var _ competition.SandboxLookup = (*Store)(nil)
+var _ sandbox.SandboxDestroyRequestStore = (*Store)(nil)

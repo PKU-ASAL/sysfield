@@ -110,10 +110,7 @@ func (s *Service) GetPreparationAbortStatus(ctx context.Context, competitionID, 
 	if s == nil || s.Store == nil || competitionID == "" || preparationID == "" || operationID == "" {
 		return PreparationAbortStatus{}, ErrInvalidAbortRequest
 	}
-	abortStore, ok := s.Store.(interface {
-		GetPreparationAbortOperation(context.Context, string) (PreparationAbortOperation, error)
-		ListPreparationCleanupTargets(context.Context, string) ([]PreparationCleanupTarget, error)
-	})
+	abortStore, ok := s.Store.(PreparationAbortQueryStore)
 	if !ok {
 		return PreparationAbortStatus{}, ErrInvalidCompetitionResource
 	}
@@ -146,9 +143,7 @@ func (s *Service) RequestReplacement(ctx context.Context, competitionID, prepara
 	if p.CompetitionID != competitionID || p.State != PreparationRunning {
 		return ErrVersionConflict
 	}
-	requester, ok := s.Store.(interface {
-		RequestPreparationReplacement(context.Context, string, string, string) error
-	})
+	requester, ok := s.Store.(PreparationReplacementRequester)
 	if !ok {
 		return ErrInvalidCompetitionResource
 	}
@@ -376,9 +371,7 @@ func (s *Service) Discard(ctx context.Context, id string, expectedVersion int64)
 }
 
 func (s *Service) End(ctx context.Context, id string, expectedVersion int64) (Competition, error) {
-	if atomic, ok := s.Store.(interface {
-		EndCompetitionWithAccessRevokes(context.Context, string, int64) (Competition, error)
-	}); ok {
+	if atomic, ok := s.Store.(CompetitionEndStore); ok {
 		return atomic.EndCompetitionWithAccessRevokes(ctx, id, expectedVersion)
 	}
 	c, err := s.Store.GetCompetition(ctx, id)
@@ -388,10 +381,8 @@ func (s *Service) End(ctx context.Context, id string, expectedVersion int64) (Co
 	if c.Version != expectedVersion {
 		return Competition{}, ErrVersionConflict
 	}
-	if lister, ok := s.Store.(interface {
-		ListAssignmentsByCompetition(context.Context, string) ([]Assignment, error)
-	}); ok && s.AccessRevoker != nil {
-		assignments, listErr := lister.ListAssignmentsByCompetition(ctx, id)
+	if s.AccessRevoker != nil {
+		assignments, listErr := s.Store.ListAssignmentsByCompetition(ctx, id)
 		if listErr != nil {
 			return Competition{}, listErr
 		}
@@ -400,9 +391,7 @@ func (s *Service) End(ctx context.Context, id string, expectedVersion int64) (Co
 				return Competition{}, ErrInvalidCompetitionResource
 			}
 			revoke := s.AccessRevoker.RevokeSandboxAccess
-			if async, ok := s.AccessRevoker.(interface {
-				RevokeSandboxAccessAsync(context.Context, string, int64) error
-			}); ok {
+			if async, ok := s.AccessRevoker.(AsyncAccessRevoker); ok {
 				revoke = async.RevokeSandboxAccessAsync
 			}
 			if revokeErr := revoke(ctx, assignment.SandboxID, assignment.SandboxGeneration); revokeErr != nil {
@@ -427,19 +416,12 @@ func (s *Service) Destroy(ctx context.Context, id string, expectedVersion int64)
 	if c.Version != expectedVersion || c.State != CompetitionEnded {
 		return Competition{}, ErrVersionConflict
 	}
-	lister, ok := s.Store.(interface {
-		ListAssignmentsByCompetition(context.Context, string) ([]Assignment, error)
-	})
-	destroyer, destroyOK := s.Store.(interface {
-		RequestDestroy(context.Context, string, bool) (sandbox.Sandbox, error)
-	})
-	lookup, lookupOK := s.Store.(interface {
-		GetSandbox(context.Context, string) (sandbox.Sandbox, error)
-	})
-	if !ok || !destroyOK || !lookupOK {
+	destroyer, destroyOK := s.Store.(sandbox.SandboxDestroyRequestStore)
+	lookup, lookupOK := s.Store.(SandboxLookup)
+	if !destroyOK || !lookupOK {
 		return Competition{}, ErrInvalidCompetitionResource
 	}
-	assignments, err := lister.ListAssignmentsByCompetition(ctx, id)
+	assignments, err := s.Store.ListAssignmentsByCompetition(ctx, id)
 	if err != nil {
 		return Competition{}, err
 	}
@@ -451,9 +433,7 @@ func (s *Service) Destroy(ctx context.Context, id string, expectedVersion int64)
 			ids = append(ids, assignment.SandboxID)
 		}
 	}
-	if historical, ok := s.Store.(interface {
-		ListCompetitionSandboxIDs(context.Context, string) ([]string, error)
-	}); ok {
+	if historical, ok := s.Store.(CompetitionSandboxIDLister); ok {
 		historicalIDs, listErr := historical.ListCompetitionSandboxIDs(ctx, id)
 		if listErr != nil {
 			return Competition{}, listErr
@@ -479,9 +459,7 @@ func (s *Service) Destroy(ctx context.Context, id string, expectedVersion int64)
 			return Competition{}, destroyErr
 		}
 	}
-	valueLister, ok := s.Store.(interface {
-		ListCompetitionGeneratedValueIDs(context.Context, string) ([]string, error)
-	})
+	valueLister, ok := s.Store.(CompetitionGeneratedValueIDLister)
 	if !ok || s.Values == nil {
 		return Competition{}, ErrInvalidCompetitionResource
 	}
@@ -499,9 +477,7 @@ func (s *Service) Destroy(ctx context.Context, id string, expectedVersion int64)
 
 func (s *Service) Archive(ctx context.Context, id string, expectedVersion int64, clean bool) (Competition, error) {
 	if clean {
-		if atomic, ok := s.Store.(interface {
-			ArchiveCompetitionWithMetadata(context.Context, string, int64, time.Time) (Competition, error)
-		}); ok {
+		if atomic, ok := s.Store.(CompetitionArchiver); ok {
 			return atomic.ArchiveCompetitionWithMetadata(ctx, id, expectedVersion, s.now())
 		}
 	}
@@ -513,9 +489,7 @@ func (s *Service) Archive(ctx context.Context, id string, expectedVersion int64,
 		return Competition{}, ErrVersionConflict
 	}
 	if clean {
-		if checker, ok := s.Store.(interface {
-			CompetitionSandboxesDestroyed(context.Context, string) (bool, error)
-		}); ok {
+		if checker, ok := s.Store.(CompetitionSandboxDestroyedChecker); ok {
 			ready, checkErr := checker.CompetitionSandboxesDestroyed(ctx, id)
 			if checkErr != nil {
 				return Competition{}, checkErr

@@ -64,6 +64,50 @@ type IdempotencyStore interface {
 	SaveCompetitionCommand(context.Context, string, string, string, json.RawMessage) error
 }
 
+// The following are narrow, consumer-owned capabilities that the competition
+// service asserts on its store. Each is named so the adapter's `var _`
+// assertion checks the contract at compile time, instead of a runtime type
+// assertion silently degrading to ErrInvalidCompetitionResource (which the HTTP
+// layer turns into a 500). ListAssignmentsByCompetition is intentionally absent:
+// it is already part of CompetitionRepository, so the service calls it directly.
+
+type PreparationAbortQueryStore interface {
+	GetPreparationAbortOperation(context.Context, string) (PreparationAbortOperation, error)
+	ListPreparationCleanupTargets(context.Context, string) ([]PreparationCleanupTarget, error)
+}
+
+type PreparationReplacementRequester interface {
+	RequestPreparationReplacement(context.Context, string, string, string) error
+}
+
+type CompetitionEndStore interface {
+	EndCompetitionWithAccessRevokes(context.Context, string, int64) (Competition, error)
+}
+
+type AsyncAccessRevoker interface {
+	RevokeSandboxAccessAsync(context.Context, string, int64) error
+}
+
+type SandboxLookup interface {
+	GetSandbox(context.Context, string) (sandbox.Sandbox, error)
+}
+
+type CompetitionSandboxIDLister interface {
+	ListCompetitionSandboxIDs(context.Context, string) ([]string, error)
+}
+
+type CompetitionGeneratedValueIDLister interface {
+	ListCompetitionGeneratedValueIDs(context.Context, string) ([]string, error)
+}
+
+type CompetitionArchiver interface {
+	ArchiveCompetitionWithMetadata(context.Context, string, int64, time.Time) (Competition, error)
+}
+
+type CompetitionSandboxDestroyedChecker interface {
+	CompetitionSandboxesDestroyed(context.Context, string) (bool, error)
+}
+
 type PreflightReport struct {
 	ID            string           `json:"id"`
 	FrozenVersion int64            `json:"frozen_version"`
