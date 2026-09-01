@@ -1,0 +1,40 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cyberfield
+          POSTGRES_PASSWORD: cyberfield
+          POSTGRES_DB: cyberfield_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cyberfield -d cyberfield_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        env:
+          # Enables the PostgreSQL integration tests (store layer). Without it
+          # they skip, which hid the 2×2 hardcode and the canary→ErrConflict
+          # mis-mapping from CI entirely.
+          CYBERFIELD_TEST_DATABASE_URL: postgres://cyberfield:cyberfield@localhost:5432/cyberfield_test?sslmode=disable
+        run: go test ./... -count=1
