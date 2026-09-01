@@ -297,12 +297,15 @@ func (e *GuestExecutor) request(ctx context.Context, method, path string, body i
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return fmt.Errorf("sysbox guest operation transport error")
+		// The cause distinguishes DNS failure, connection refused, TLS error and
+		// client timeout, which are the four things an operator needs to tell
+		// apart. safeMessage redacts the bearer token defensively.
+		return fmt.Errorf("sysbox guest operation transport error: %s", safeMessage(err.Error(), e.token))
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxGuestResponseBytes+1))
 	if err != nil {
-		return fmt.Errorf("sysbox guest operation response read failed")
+		return fmt.Errorf("sysbox guest operation response read failed: %s", safeMessage(err.Error(), e.token))
 	}
 	if len(data) > maxGuestResponseBytes {
 		return fmt.Errorf("%w: response exceeds %d bytes", ErrGuestProtocol, maxGuestResponseBytes)

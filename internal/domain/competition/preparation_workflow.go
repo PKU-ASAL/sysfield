@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
@@ -46,6 +47,12 @@ var (
 	ErrReplacementAttemptDone  = errors.New("replacement attempt is already terminal")
 )
 
+// DefaultStageTimeout bounds how long one item may stay in a single
+// non-terminal stage while its dependency keeps asking to be retried. It must
+// exceed the slowest legitimate stage: Ansible initialization alone is allowed
+// up to 15 minutes.
+const DefaultStageTimeout = 30 * time.Minute
+
 // PreparationWorkflow advances one matrix item. It intentionally does not
 // commit the competition itself; CommitPreparationReady remains the single
 // atomic gate that creates all assignments after every item is ready.
@@ -54,6 +61,12 @@ type PreparationWorkflow struct {
 	Runner      PreparationItemRunner
 	Now         func() time.Time
 	OnItemReady func(context.Context, string) error
+
+	// StageTimeout ends a stage that never converges. Without it a permanently
+	// broken dependency retries forever: the durable adapter snoozes a
+	// RetryAfterError, and River's snooze decrements the attempt counter, so no
+	// fixed retry budget can ever expire. Zero selects DefaultStageTimeout.
+	StageTimeout time.Duration
 }
 
 func (w *PreparationWorkflow) now() time.Time {
@@ -61,6 +74,13 @@ func (w *PreparationWorkflow) now() time.Time {
 		return w.Now().UTC()
 	}
 	return time.Now().UTC()
+}
+
+func (w *PreparationWorkflow) stageTimeout() time.Duration {
+	if w.StageTimeout > 0 {
+		return w.StageTimeout
+	}
+	return DefaultStageTimeout
 }
 
 // RunItem resumes an item from its persisted stage. It is safe to invoke
@@ -217,10 +237,7 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 		}
 		sandboxID, generation, err := w.Runner.Provision(ctx, item)
 		if err != nil {
-			if retryablePreparationError(err) {
-				return err
-			}
-			return w.fail(ctx, item, "provision", err)
+			return w.retryOrFail(ctx, item, "provision", err)
 		}
 		if sandboxID != item.SandboxID || generation != item.SandboxGeneration {
 			return w.fail(ctx, item, "provision_identity_mismatch", errors.New("provision observation returned mismatched sandbox identity"))
@@ -237,10 +254,7 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 			return w.fail(ctx, item, "sandbox_identity", errors.New("initialization requires sandbox identity"))
 		}
 		if err := w.Runner.Initialize(ctx, item); err != nil {
-			if retryablePreparationError(err) {
-				return err
-			}
-			return w.fail(ctx, item, "initialize", err)
+			return w.retryOrFail(ctx, item, "initialize", err)
 		}
 		item.Stage = StageVerifying
 		if err := w.saveItem(ctx, &item); err != nil {
@@ -261,10 +275,7 @@ func (w *PreparationWorkflow) resumeItem(ctx context.Context, item PreparationIt
 		}
 		for _, check := range checks {
 			if err := check.fn(ctx, item); err != nil {
-				if retryablePreparationError(err) {
-					return err
-				}
-				return w.fail(ctx, item, check.name, err)
+				return w.retryOrFail(ctx, item, check.name, err)
 			}
 		}
 		item.Stage = StageReady
@@ -283,11 +294,49 @@ func retryablePreparationError(err error) bool {
 	return errors.As(err, &retry) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
+// retryOrFail decides whether a stage may be attempted again. A retryable
+// dependency error becomes a terminal failure once the item has spent longer
+// than StageTimeout in its current stage.
+//
+// item.UpdatedAt is the stage entry time: the workflow writes the item only on
+// a stage transition, so it does not advance while one stage is being retried.
+//
+// context.Canceled is exempt. It means this process is shutting down, not that
+// the dependency is unhealthy, so the item keeps its stage and the durable
+// adapter re-delivers the job. Without that exemption a rolling restart would
+// mark healthy items failed.
+func (w *PreparationWorkflow) retryOrFail(ctx context.Context, item PreparationItem, class string, cause error) error {
+	if !retryablePreparationError(cause) {
+		return w.fail(ctx, item, class, cause)
+	}
+	if errors.Is(cause, context.Canceled) {
+		return cause
+	}
+	timeout := w.stageTimeout()
+	if !item.UpdatedAt.IsZero() && w.now().Sub(item.UpdatedAt) > timeout {
+		return w.fail(ctx, item, class+"_timeout", fmt.Errorf("stage %q did not converge within %s: %w", item.Stage, timeout, cause))
+	}
+	slog.Warn("preparation stage is still converging",
+		"preparation_id", item.PreparationID, "item_id", item.ID, "stage", item.Stage,
+		"attempt", item.Attempt, "class", class,
+		"stage_age", w.now().Sub(item.UpdatedAt).Truncate(time.Second), "stage_timeout", timeout,
+		"cause", cause)
+	return cause
+}
+
 func (w *PreparationWorkflow) fail(ctx context.Context, item PreparationItem, class string, cause error) error {
+	slog.Warn("preparation item failed",
+		"preparation_id", item.PreparationID, "item_id", item.ID, "stage", item.Stage,
+		"attempt", item.Attempt, "sandbox_id", item.SandboxID, "class", class, "cause", cause)
 	item.Stage = StageFailed
 	item.FailureClass = class
 	item.FailureMessage = cause.Error()
 	if err := w.saveItem(ctx, &item); err != nil {
+		// The cause is only reachable through this log line: the caller receives
+		// the save error so the durable adapter retries the write.
+		slog.Error("could not record preparation failure",
+			"preparation_id", item.PreparationID, "item_id", item.ID,
+			"class", class, "cause", cause, "error", err)
 		return err
 	}
 	return cause

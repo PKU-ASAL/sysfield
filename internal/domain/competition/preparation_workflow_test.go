@@ -74,6 +74,8 @@ type workflowRunner struct {
 	provision, initialize, canary, service, network, retired int
 	failStage                                                string
 	failOnce                                                 bool
+	retryStage                                               string
+	cancelStage                                              string
 	retireErr                                                error
 }
 
@@ -83,6 +85,12 @@ func (r *workflowRunner) Retire(context.Context, PreparationItem) error {
 }
 
 func (r *workflowRunner) maybeFail(stage string) error {
+	if r.cancelStage == stage {
+		return fmt.Errorf("%s aborted: %w", stage, context.Canceled)
+	}
+	if r.retryStage == stage {
+		return &sandbox.RetryAfterError{After: time.Second, Cause: errors.New(stage + " dependency unavailable")}
+	}
 	if r.failStage == stage {
 		if r.failOnce {
 			r.failStage = ""
@@ -137,6 +145,58 @@ func newWorkflowFixture(t *testing.T) (*workflowMemoryStore, *workflowRunner, *P
 	runner := &workflowRunner{}
 	w := &PreparationWorkflow{Store: store, Runner: runner, Now: func() time.Time { return now.Add(2 * time.Minute) }}
 	return store, runner, w
+}
+
+// A dependency that never recovers must land a terminal failure. The durable
+// adapter snoozes a RetryAfterError, and River's snooze decrements the attempt
+// counter, so no retry budget can ever expire: the stage deadline is the only
+// thing that ends the loop.
+func TestPreparationWorkflowFailsItemAfterStageDeadline(t *testing.T) {
+	store, runner, workflow := newWorkflowFixture(t)
+	workflow.StageTimeout = 30 * time.Minute
+	runner.retryStage = "service"
+
+	// First pass parks the item in `verifying` and records the stage entry time.
+	err := workflow.RunItem(context.Background(), store.preparation.ID, "item-1")
+	require.ErrorIs(t, err, sandbox.ErrRetry)
+	require.Equal(t, StageVerifying, store.items["item-1"].Stage)
+	require.Empty(t, store.items["item-1"].FailureMessage)
+
+	entered := store.items["item-1"].UpdatedAt
+
+	// A redelivery still inside the deadline keeps asking to be retried.
+	workflow.Now = func() time.Time { return entered.Add(20 * time.Minute) }
+	err = workflow.RunItem(context.Background(), store.preparation.ID, "item-1")
+	require.ErrorIs(t, err, sandbox.ErrRetry)
+	require.Equal(t, StageVerifying, store.items["item-1"].Stage)
+	require.Equal(t, entered, store.items["item-1"].UpdatedAt, "retrying a stage must not advance its entry time")
+
+	// Past the deadline the item becomes terminal, with a diagnosable reason.
+	workflow.Now = func() time.Time { return entered.Add(31 * time.Minute) }
+	err = workflow.RunItem(context.Background(), store.preparation.ID, "item-1")
+	require.Error(t, err)
+	failed := store.items["item-1"]
+	require.Equal(t, StageFailed, failed.Stage)
+	require.Equal(t, "service_timeout", failed.FailureClass)
+	require.Contains(t, failed.FailureMessage, "service dependency unavailable")
+	require.Contains(t, failed.FailureMessage, "30m0s")
+}
+
+// A cancelled context means this worker is shutting down, not that the item is
+// unhealthy. It must keep its stage and must not consume the stage deadline,
+// otherwise a rolling restart marks healthy items failed.
+func TestPreparationWorkflowKeepsStageWhenContextIsCancelled(t *testing.T) {
+	store, runner, workflow := newWorkflowFixture(t)
+	entered := store.items["item-1"].UpdatedAt
+	workflow.StageTimeout = 30 * time.Minute
+	runner.cancelStage = "service"
+	workflow.Now = func() time.Time { return entered.Add(90 * time.Minute) }
+
+	err := workflow.RunItem(context.Background(), store.preparation.ID, "item-1")
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, StageVerifying, store.items["item-1"].Stage)
+	require.Empty(t, store.items["item-1"].FailureClass)
+	require.Empty(t, store.items["item-1"].FailureMessage)
 }
 
 func TestPreparationWorkflowCompletesFourItemsAndReadyReplayIsIdempotent(t *testing.T) {

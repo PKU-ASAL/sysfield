@@ -10,7 +10,7 @@ import { SidebarInset, SidebarProvider, Sidebar, SidebarContent, SidebarGroup, S
 import { ApiError } from "../api/client";
 import type { ConsoleSession } from "../api/types";
 import {
-  addChallengeToCompetition, addTeamToCompetition, archiveCompetition, beginPreparation,
+  abortPreparation, addChallengeToCompetition, addTeamToCompetition, archiveCompetition, beginPreparation,
   createChallenge, createCompetition, createTeam, destroyCompetition, discardCompetition, endCompetition,
   freezeCompetition, getCompetition, getCurrentPreparation, getPreparation, listCompetitionAssignments, listCompetitions, listScenarios,
   openCompetition, publishBundle, readyCompetition, runPreflight, getRevisionTopology, rotateTeamToken,
@@ -271,6 +271,13 @@ function CompetitionsTab({ session, launch, onLaunchConsumed }: { session: Conso
     if (competition?.id === id) { setCompetition(undefined); setSelectedID(undefined); setPreparation(undefined); }
   }, "已废弃", { reselect: false });
 
+  // 中止一个卡住的准备。中止是异步的：请求返回后比赛进入 aborting，由 worker
+  // 逐项清理沙箱，最终落 aborted。重选后列表与详情会自动反映新状态。
+  const abortPrep = () => run(async () => {
+    if (!competition || !preparation) return;
+    await abortPreparation(session, competition.id, preparation.preparation.id, competition.version, preparation.preparation.version, "操作员手动中止");
+  }, "已发起中止");
+
   const preflightAndPrepare = async (id: string, c: Competition) => {
     setMessage("preflight 校验…");
     let report = await runPreflight(session, id, c.version);
@@ -419,6 +426,7 @@ function CompetitionsTab({ session, launch, onLaunchConsumed }: { session: Conso
             )}
             <div className="flex gap-2 flex-wrap mb-4">
               {state === "preparing" && allReady && <Button onClick={() => drive((c) => readyCompetition(session, c.id, c.version, preparation!.preparation.id), "已 ready")} disabled={busy}>ready</Button>}
+              {state === "preparing" && preparation && <Button variant="destructive" onClick={abortPrep} disabled={busy}>中止准备</Button>}
               {state === "ready" && <Button onClick={() => drive((c) => openCompetition(session, c.id, c.version), "已 open")} disabled={busy}>open</Button>}
               {state === "running" && <Button onClick={() => drive((c) => endCompetition(session, c.id, c.version), "已 end")} disabled={busy}>end</Button>}
               {state === "ended" && <Button onClick={() => drive((c) => destroyCompetition(session, c.id, c.version), "已 destroy")} disabled={busy}>destroy</Button>}

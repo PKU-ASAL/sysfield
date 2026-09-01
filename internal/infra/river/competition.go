@@ -112,10 +112,18 @@ func (w *PreparationWorkflowWorker) Work(ctx context.Context, job *river.Job[Pre
 	// converging (provisioning/initializing). Snooze rather than consume a
 	// retry attempt: the sandbox workers have no attempt budget, so a fixed
 	// budget here would discard this job and orphan the item while the
-	// sandbox is still converging.
+	// sandbox is still converging. The domain's StageTimeout, not the attempt
+	// count, is what ends a stage that never converges.
 	var retry *sandbox.RetryAfterError
 	if errors.As(err, &retry) {
 		return river.JobSnooze(retry.After)
+	}
+	// A cancelled context means this worker is shutting down, not that the item
+	// failed. Snoozing keeps the attempt budget intact; returning the error
+	// would consume one and eventually discard the job for a reason unrelated
+	// to the item. Every rolling restart used to burn an attempt here.
+	if errors.Is(err, context.Canceled) {
+		return river.JobSnooze(time.Second)
 	}
 	return err
 }

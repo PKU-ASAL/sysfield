@@ -301,6 +301,35 @@ type errorEnvelope struct {
 	Details any    `json:"details"`
 }
 
+// competitionErrorCodes maps each operator-actionable competition sentinel to a
+// stable envelope code. Errors absent from this table stay `internal_error`:
+// they signal corrupt stored state or a wiring bug, which the caller cannot act
+// on and whose text must not reach the response body.
+//
+// Only the sentinel's own message is emitted, never the wrapped chain, so
+// context added by adapters (revision IDs, sandbox IDs, SQL text) cannot leak.
+var competitionErrorCodes = []struct {
+	err    error
+	status int
+	code   string
+}{
+	{competition.ErrCanaryUnavailable, http.StatusConflict, "canary_unavailable"},
+	{competition.ErrCompetitionNotReady, http.StatusConflict, "competition_not_ready"},
+	{competition.ErrCompetitionTransition, http.StatusConflict, "competition_transition"},
+	{competition.ErrCompetitionNotPreflight, http.StatusConflict, "preflight_not_passed"},
+	{competition.ErrCompetitionStillRunning, http.StatusConflict, "competition_still_running"},
+	{competition.ErrPreparationNotRunning, http.StatusConflict, "preparation_not_running"},
+	{competition.ErrPreparationItemFailed, http.StatusConflict, "preparation_item_failed"},
+	{competition.ErrDuplicateMatrixItem, http.StatusConflict, "duplicate_matrix_item"},
+	{competition.ErrInvalidCompetitionResource, http.StatusConflict, "invalid_competition_resource"},
+	{competition.ErrInvalidCompetition, http.StatusBadRequest, "invalid_competition"},
+	{competition.ErrInvalidPreparation, http.StatusBadRequest, "invalid_preparation"},
+	{competition.ErrInvalidPreparationItem, http.StatusBadRequest, "invalid_preparation_item"},
+	{competition.ErrInvalidCanarySubmission, http.StatusBadRequest, "invalid_canary_submission"},
+	{competition.ErrInvalidAbortRequest, http.StatusBadRequest, "invalid_abort_request"},
+	{competition.ErrPreparationItemNotFound, http.StatusNotFound, "not_found"},
+}
+
 func writeError(w http.ResponseWriter, err error) {
 	status, body := http.StatusInternalServerError, errorEnvelope{Code: "internal_error", Message: "internal server error", Details: nil}
 	switch {
@@ -308,18 +337,17 @@ func writeError(w http.ResponseWriter, err error) {
 		status, body = http.StatusNotFound, errorEnvelope{Code: "not_found", Message: "resource not found", Details: nil}
 	case errors.Is(err, sandbox.ErrAlreadyExists), errors.Is(err, sandbox.ErrConflict):
 		status, body = http.StatusConflict, errorEnvelope{Code: "conflict", Message: "resource conflict", Details: nil}
-	case errors.Is(err, competition.ErrCanaryUnavailable):
-		status, body = http.StatusConflict, errorEnvelope{Code: "canary_unavailable", Message: "canary unavailable", Details: nil}
-	case errors.Is(err, competition.ErrInvalidCanarySubmission):
-		status, body = http.StatusBadRequest, errorEnvelope{Code: "invalid_request", Message: "invalid canary submission", Details: nil}
-	case errors.Is(err, competition.ErrInvalidAbortRequest):
-		status, body = http.StatusBadRequest, errorEnvelope{Code: "invalid_request", Message: "invalid preparation abort request", Details: nil}
-	case errors.Is(err, competition.ErrCompetitionNotReady):
-		status, body = http.StatusConflict, errorEnvelope{Code: "competition_not_ready", Message: "competition is not ready", Details: nil}
 	default:
 		var validation *RequestValidationError
 		if errors.As(err, &validation) {
 			status, body = http.StatusBadRequest, errorEnvelope{Code: "invalid_request", Message: validation.message, Details: validation.details}
+			break
+		}
+		for _, mapping := range competitionErrorCodes {
+			if errors.Is(err, mapping.err) {
+				status, body = mapping.status, errorEnvelope{Code: mapping.code, Message: mapping.err.Error(), Details: nil}
+				break
+			}
 		}
 	}
 	writeJSON(w, status, body)

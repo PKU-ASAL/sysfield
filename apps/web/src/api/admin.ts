@@ -9,7 +9,7 @@ export type Team = { id: string; name: string; access_token?: string };
 export type Challenge = { id: string; name: string; revision_id: string };
 export type Revision = { id: string };
 export type ScenarioRevision = { id: string; scenario_id: string; provider: string; source: string; digest: string; created_at?: string };
-export type Preparation = { id: string; competition_id: string; state: string; expected_items: number };
+export type Preparation = { id: string; competition_id: string; state: string; expected_items: number; version: number };
 export type PreparationItem = { id: string; team_id: string; challenge_id: string; sandbox_id: string; stage: PreparationStage; failure_message?: string; attempt: number };
 export type PreparationView = { preparation: Preparation; items: PreparationItem[] };
 export type PreflightReport = { id: string; checks: { name: string; state: string; challenge_id?: string; action?: string }[] };
@@ -89,6 +89,13 @@ export function getPreparation(session: ConsoleSession, competitionID: string, p
 
 export function getCurrentPreparation(session: ConsoleSession, competitionID: string) {
   return createApiClient(session).get<Preparation>(`/v1/admin/competitions/${encodeURIComponent(competitionID)}/preparation`);
+}
+
+export function abortPreparation(session: ConsoleSession, competitionID: string, preparationID: string, expectedCompetitionVersion: number, expectedPreparationVersion: number, reason: string) {
+  return post(session)<{ competition: Competition; preparation: Preparation }>(
+    `/v1/admin/competitions/${encodeURIComponent(competitionID)}/preparations/${encodeURIComponent(preparationID)}/abort`,
+    { expected_competition_version: expectedCompetitionVersion, expected_preparation_version: expectedPreparationVersion, reason }
+  );
 }
 
 export function readyCompetition(session: ConsoleSession, competitionID: string, version: number, preparationID: string) {

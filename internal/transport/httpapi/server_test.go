@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -304,6 +305,17 @@ func TestStableErrorMappings(t *testing.T) {
 		{"already exists", sandbox.ErrAlreadyExists, http.StatusConflict, "conflict"},
 		{"invalid", httpapi.NewRequestValidationError("invalid request", nil), http.StatusBadRequest, "invalid_request"},
 		{"competition not ready", competition.ErrCompetitionNotReady, http.StatusConflict, "competition_not_ready"},
+		{"competition transition", competition.ErrCompetitionTransition, http.StatusConflict, "competition_transition"},
+		{"preflight not passed", competition.ErrCompetitionNotPreflight, http.StatusConflict, "preflight_not_passed"},
+		{"competition still running", competition.ErrCompetitionStillRunning, http.StatusConflict, "competition_still_running"},
+		{"preparation not running", competition.ErrPreparationNotRunning, http.StatusConflict, "preparation_not_running"},
+		{"preparation item failed", competition.ErrPreparationItemFailed, http.StatusConflict, "preparation_item_failed"},
+		{"duplicate matrix item", competition.ErrDuplicateMatrixItem, http.StatusConflict, "duplicate_matrix_item"},
+		{"invalid competition resource", competition.ErrInvalidCompetitionResource, http.StatusConflict, "invalid_competition_resource"},
+		{"invalid competition", competition.ErrInvalidCompetition, http.StatusBadRequest, "invalid_competition"},
+		{"invalid preparation", competition.ErrInvalidPreparation, http.StatusBadRequest, "invalid_preparation"},
+		{"invalid preparation item", competition.ErrInvalidPreparationItem, http.StatusBadRequest, "invalid_preparation_item"},
+		{"preparation item not found", competition.ErrPreparationItemNotFound, http.StatusNotFound, "not_found"},
 		{"internal", errors.New("database unavailable"), http.StatusInternalServerError, "internal_error"},
 	}
 	for _, test := range tests {
@@ -326,6 +338,23 @@ func TestStableErrorMappings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A mapped domain error must name its own failure class instead of the opaque
+// "internal server error"; the operator otherwise cannot tell a wrong-state
+// button click from a crash. Only the sentinel's own text is emitted, so no
+// wrapped context can leak into the response body.
+func TestMappedDomainErrorCarriesItsOwnReason(t *testing.T) {
+	wrapped := fmt.Errorf("begin preparation for %q: %w", "comp-a", competition.ErrInvalidPreparation)
+	app := applicationStub{prepare: func(context.Context, string, int) ([]string, error) { return nil, wrapped }}
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/scenario-revisions/rev-a/prepare", strings.NewReader(`{"instances":2}`))
+	req.Header.Set("Content-Type", "application/json")
+	newServer(app, queryStub{}).ServeHTTP(recorder, req)
+
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+	require.JSONEq(t, `{"code":"invalid_preparation","message":"invalid preparation","details":null}`, recorder.Body.String())
+	require.NotContains(t, recorder.Body.String(), "comp-a")
 }
 
 func TestInvalidStoredSandboxIsSanitizedInternalError(t *testing.T) {

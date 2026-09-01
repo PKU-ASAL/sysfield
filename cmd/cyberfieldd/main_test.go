@@ -19,11 +19,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRiverClientUsesSignalAwareLifecycleContext(t *testing.T) {
+// River treats cancellation of the context passed to Start as a hard stop: all
+// in-flight job contexts are cancelled at once. So the signal context must not
+// be handed to Start — that aborted running jobs on every SIGTERM and recorded
+// a bogus `context canceled` failure against them — and neither may the
+// un-cancellable parent, which would make shutdown unreachable. Workers get
+// their own lifetime, and the signal path goes through Stop under a bounded
+// SoftStopTimeout.
+func TestRiverClientStopsGracefullyInsteadOfHardStopping(t *testing.T) {
 	source, err := os.ReadFile("main.go")
 	require.NoError(t, err)
-	require.Contains(t, string(source), "client.Start(ctx)")
-	require.NotContains(t, string(source), "client.Start(parent)")
+	require.NotContains(t, string(source), "client.Start(ctx)", "the signal context makes Start a hard stop")
+	require.NotContains(t, string(source), "client.Start(parent)", "parent is never cancelled, so shutdown would be unreachable")
+	require.Contains(t, string(source), "client.Start(workerCtx)")
+	require.Contains(t, string(source), "client.Stop(shutdown)")
+	require.Contains(t, string(source), "SoftStopTimeout: workerSoftStopTimeout")
+	require.Greater(t, workerShutdownTimeout, workerSoftStopTimeout,
+		"Stop must outlive the soft deadline it is meant to observe")
 }
 
 type infrastructureEvidenceStoreStub struct {

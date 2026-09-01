@@ -45,6 +45,17 @@ func main() {
 	}
 }
 
+const (
+	// workerSoftStopTimeout bounds a graceful worker shutdown: in-flight job
+	// contexts are cancelled once it elapses, escalating to a hard stop. It must
+	// leave room for the slowest job to finish; guest execution and Ansible runs
+	// are the long ones.
+	workerSoftStopTimeout = 30 * time.Second
+	// workerShutdownTimeout must exceed workerSoftStopTimeout so Stop observes
+	// the soft deadline rather than being cut off before it.
+	workerShutdownTimeout = 45 * time.Second
+)
+
 func run(parent context.Context, args []string) error {
 	if len(args) > 1 {
 		return fmt.Errorf("usage: cyberfieldd [api|worker|all]")
@@ -206,12 +217,20 @@ func run(parent context.Context, args []string) error {
 			river.QueueDefault:       {MaxWorkers: cfg.WorkerConcurrency},
 			"competition-parallel":   {MaxWorkers: 2},
 			"competition-serialized": {MaxWorkers: 1},
-		}, Workers: workers})
+		}, Workers: workers, SoftStopTimeout: workerSoftStopTimeout})
 		if err != nil {
 			return err
 		}
 		dispatcher := riveradapter.NewDispatcher(store, riveradapter.NewRiverInserter(client), time.Minute)
-		if err := client.Start(ctx); err != nil {
+		// River treats cancellation of the context passed to Start as a *hard*
+		// stop: every in-flight job context is cancelled immediately. Handing it
+		// the signal context therefore made each SIGTERM abort running jobs and
+		// record a bogus `context canceled` failure, and made the Stop below
+		// dead code. Start gets its own lifetime instead; the signal path calls
+		// Stop, which lets in-flight jobs finish (bounded by SoftStopTimeout).
+		workerCtx, stopWorkers := context.WithCancel(context.WithoutCancel(ctx))
+		defer stopWorkers()
+		if err := client.Start(workerCtx); err != nil {
 			return err
 		}
 		go dispatchLoop(ctx, dispatcher, errCh)
@@ -240,7 +259,7 @@ func run(parent context.Context, args []string) error {
 	case err := <-errCh:
 		runErr = err
 	}
-	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdown, cancel := context.WithTimeout(context.Background(), workerShutdownTimeout)
 	defer cancel()
 	if server != nil {
 		if err := server.Shutdown(shutdown); err != nil && runErr == nil {
@@ -248,6 +267,7 @@ func run(parent context.Context, args []string) error {
 		}
 	}
 	if runsWorkers(cfg.Mode) {
+		// Graceful: in-flight jobs run to completion, or to SoftStopTimeout.
 		if err := client.Stop(shutdown); err != nil && runErr == nil {
 			runErr = err
 		}
