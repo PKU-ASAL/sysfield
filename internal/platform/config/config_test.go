@@ -24,6 +24,7 @@ func TestLoadDefaults(t *testing.T) {
 	require.Equal(t, "all", cfg.Mode)
 	require.Equal(t, 30*time.Second, cfg.HTTPTimeout)
 	require.Equal(t, 4, cfg.WorkerConcurrency)
+	require.Equal(t, 2, cfg.CompetitionParallelism)
 	require.Equal(t, netip.MustParsePrefix("10.0.0.0/8"), cfg.NetworkAddressSpace)
 	require.Equal(t, 24, cfg.NetworkSubnetBits)
 	require.Equal(t, 10*time.Minute, cfg.NetworkLeaseCooldown)
@@ -226,6 +227,11 @@ func TestLoadValidatesRequiredAndUnsafeValues(t *testing.T) {
 
 	t.Setenv("CYBERFIELD_SYSBOX_URL", "http://sysbox:8080")
 	t.Setenv("CYBERFIELD_WORKER_CONCURRENCY", "0")
+	_, err = Load("")
+	require.ErrorContains(t, err, "positive")
+
+	t.Setenv("CYBERFIELD_WORKER_CONCURRENCY", "4")
+	t.Setenv("CYBERFIELD_COMPETITION_PARALLELISM", "0")
 	_, err = Load("")
 	require.ErrorContains(t, err, "positive")
 }

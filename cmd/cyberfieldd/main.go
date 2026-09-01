@@ -16,22 +16,22 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/domain/access"
+	"github.com/pku-asal/cyberfield/internal/domain/competition"
+	"github.com/pku-asal/cyberfield/internal/domain/competitionrunner"
+	"github.com/pku-asal/cyberfield/internal/domain/initialization"
+	"github.com/pku-asal/cyberfield/internal/domain/observation"
+	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
+	"github.com/pku-asal/cyberfield/internal/domain/scenario"
+	"github.com/pku-asal/cyberfield/internal/domain/scenarioverify"
 	"github.com/pku-asal/cyberfield/internal/infra/ansible"
 	"github.com/pku-asal/cyberfield/internal/infra/artifact"
-	"github.com/pku-asal/cyberfield/internal/domain/competitionrunner"
 	ingressclient "github.com/pku-asal/cyberfield/internal/infra/ingress/client"
 	"github.com/pku-asal/cyberfield/internal/infra/postgres"
 	riveradapter "github.com/pku-asal/cyberfield/internal/infra/river"
 	"github.com/pku-asal/cyberfield/internal/infra/secret"
 	"github.com/pku-asal/cyberfield/internal/infra/sysbox"
 	"github.com/pku-asal/cyberfield/internal/infra/tetragon"
-	"github.com/pku-asal/cyberfield/internal/domain/scenario"
-	"github.com/pku-asal/cyberfield/internal/domain/competition"
-	"github.com/pku-asal/cyberfield/internal/domain/initialization"
-	"github.com/pku-asal/cyberfield/internal/domain/observation"
 	"github.com/pku-asal/cyberfield/internal/platform/config"
-	"github.com/pku-asal/cyberfield/internal/domain/sandbox"
-	"github.com/pku-asal/cyberfield/internal/domain/scenarioverify"
 	cfapi "github.com/pku-asal/cyberfield/internal/transport/httpapi"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -215,7 +215,7 @@ func run(parent context.Context, args []string) error {
 		river.AddWorker(workers, riveradapter.NewPreparationAbortWorker(abortCoordinator))
 		client, err = river.NewClient(driver, &river.Config{Queues: map[string]river.QueueConfig{
 			river.QueueDefault:       {MaxWorkers: cfg.WorkerConcurrency},
-			"competition-parallel":   {MaxWorkers: 2},
+			"competition-parallel":   {MaxWorkers: cfg.CompetitionParallelism},
 			"competition-serialized": {MaxWorkers: 1},
 		}, Workers: workers, SoftStopTimeout: workerSoftStopTimeout})
 		if err != nil {

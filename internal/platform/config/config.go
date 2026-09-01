@@ -22,6 +22,7 @@ type Config struct {
 	Mode                        string
 	HTTPTimeout                 time.Duration
 	WorkerConcurrency           int
+	CompetitionParallelism      int
 	ArtifactDirectory           string
 	SecretDirectory             string
 	SecretMasterKey             []byte
@@ -50,7 +51,7 @@ func Load(modeOverride string) (Config, error) {
 	cfg := Config{
 		DatabaseURL: os.Getenv("CYBERFIELD_DATABASE_URL"), SysboxURL: os.Getenv("CYBERFIELD_SYSBOX_URL"),
 		SysboxAgentID: os.Getenv("CYBERFIELD_SYSBOX_AGENT_ID"), ListenAddress: envOr("CYBERFIELD_LISTEN_ADDRESS", "127.0.0.1:9880"),
-		Mode: envOr("CYBERFIELD_MODE", "all"), HTTPTimeout: 30 * time.Second, WorkerConcurrency: 4, ArtifactDirectory: envOr("CYBERFIELD_ARTIFACT_DIRECTORY", "./data/artifacts"),
+		Mode: envOr("CYBERFIELD_MODE", "all"), HTTPTimeout: 30 * time.Second, WorkerConcurrency: 4, CompetitionParallelism: 2, ArtifactDirectory: envOr("CYBERFIELD_ARTIFACT_DIRECTORY", "./data/artifacts"),
 		SecretDirectory:     os.Getenv("CYBERFIELD_SECRET_DIRECTORY"),
 		NetworkAddressSpace: netip.MustParsePrefix("10.0.0.0/8"), NetworkSubnetBits: 24, NetworkLeaseCooldown: 10 * time.Minute,
 		IngressInterface: envOr("CYBERFIELD_INGRESS_INTERFACE", "wg-cyberfield"), IngressEndpoint: os.Getenv("CYBERFIELD_INGRESS_ENDPOINT"), IngressGatewayPublicKey: os.Getenv("CYBERFIELD_INGRESS_GATEWAY_PUBLIC_KEY"),
@@ -111,6 +112,12 @@ func Load(modeOverride string) (Config, error) {
 		cfg.WorkerConcurrency, err = strconv.Atoi(raw)
 		if err != nil || cfg.WorkerConcurrency <= 0 {
 			return Config{}, fmt.Errorf("CYBERFIELD_WORKER_CONCURRENCY must be positive")
+		}
+	}
+	if raw := os.Getenv("CYBERFIELD_COMPETITION_PARALLELISM"); raw != "" {
+		cfg.CompetitionParallelism, err = strconv.Atoi(raw)
+		if err != nil || cfg.CompetitionParallelism <= 0 {
+			return Config{}, fmt.Errorf("CYBERFIELD_COMPETITION_PARALLELISM must be positive")
 		}
 	}
 	if raw := os.Getenv("CYBERFIELD_OBSERVATION_ENABLED"); raw != "" {
