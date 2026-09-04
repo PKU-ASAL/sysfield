@@ -6,6 +6,11 @@ info:
     CyberField 对 sysbox 的契约需求。本文件只描述 CyberField 消费的端点，
     不描述 sysbox 的全部能力；sysbox 可以有更多端点，但不得改变这里声明的语义。
 
+    本契约描述的是**目标形态**，与 sysbox 当前已实现的接口并不一致：当前
+    `internal/infra/sysbox` 走的是 create → hcl → plans → apply(plan_id) →
+    轮询 run → health 的多步流程。本契约要求把这些收进 apply 与 conditions
+    背后。差异是刻意的，不是疏漏。
+
     对应 docs/architecture.md 第七节。标注 x-cyberfield-status: pending 的
     端点或字段是 sysbox 侧尚未实现的部分。
 
@@ -58,7 +63,17 @@ paths:
   /v1/topologies/{topology}/apply:
     post:
       operationId: applyTopology
-      summary: 以指定 revision 与 sensitive 输入收敛该 topology
+      summary: 以指定 revision 与 sensitive 输入收敛该 topology（upsert）
+      description: |
+        **这是一个 upsert**：topology 不存在时创建它，存在时收敛到指定 revision。
+        消费者不需要「先查存在、不存在则创建、再 apply」——那会在两个 reconciler
+        实例之间制造竞态。topology 名由消费者确定性派生，名字即身份，因此创建与
+        收敛本就是同一个意图。
+
+        **plan 与 run 是 sysbox 的实现细节，不在本契约内。** 消费者不感知 plan
+        资源、不轮询 run、不解释 run 状态。apply 同步受理（202）后异步收敛，
+        消费者此后只读 `GET /v1/topologies/{topology}` 的 conditions 判断进展。
+        sysbox 内部如何分解为 plan/run/agent 调度，消费者不关心也不应耦合。
       x-cyberfield-status: pending
       parameters:
         - $ref: "#/components/parameters/TopologyName"
@@ -179,13 +194,23 @@ components:
 
     Node:
       type: object
+      required: [name, address]
+      description: |
+        CyberField 只为运维视图消费 Node（展示某队伍环境里有哪些节点、地址是什么）。
+        访问开通不走这里，走 topology outputs 与 gateway。
       properties:
         name:
           type: string
+          description: 节点在 HCL 中声明的名字，在同一 topology 内唯一
         address:
           type: string
+          description: 节点在实验网络中的 IPv4 地址，不含端口
         state:
           type: string
+          description: |
+            provider 报告的节点运行状态原文。故意不枚举——它随 provider
+            （docker / firecracker / libvirt）而异，CyberField 只原样展示，
+            不据此做任何判断。判断一律走 conditions。
 
     Topology:
       type: object

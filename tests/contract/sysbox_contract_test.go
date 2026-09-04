@@ -1,3 +1,11 @@
+// This file checks that api/sysbox.v1.yaml — the TARGET contract CyberField
+// requires from sysbox — declares everything the design depends on. It does not
+// exercise any client.
+//
+// sysbox_test.go in this same package is the other half: it exercises the
+// CURRENTLY SHIPPED client in internal/infra/sysbox against the multi-step
+// plan/run protocol sysbox serves today. The two describe incompatible
+// generations of the same API on purpose; this one is where the API is going.
 package contract_test
 
 import (
@@ -34,20 +42,28 @@ func TestSysboxContractDeclaresEveryConsumedOperation(t *testing.T) {
 }
 
 func TestSysboxContractDeclaresThreeValuedConditionStatus(t *testing.T) {
-	document := loadContract(t)
-	schema := contractSchema(t, document, "ConditionStatus")
-	values, ok := schema["enum"].([]any)
-	require.True(t, ok, "ConditionStatus must be an enum")
-
-	present := map[string]bool{}
-	for _, value := range values {
-		text, isText := value.(string)
-		require.True(t, isText, "enum values must be strings")
-		present[text] = true
-	}
 	// Unknown must be distinguishable from False: "not evaluated yet" and
-	// "evaluated and failed" drive different reconciler actions.
-	require.Equal(t, map[string]bool{"True": true, "False": true, "Unknown": true}, present)
+	// "evaluated and failed" drive different reconciler actions. A fourth value
+	// appearing without deliberate sign-off is itself a coordination failure
+	// between the two repositories, so this set is asserted exactly.
+	require.ElementsMatch(t,
+		[]string{"True", "False", "Unknown"},
+		contractEnum(t, loadContract(t), "ConditionStatus"))
+}
+
+func TestSysboxContractDeclaresTheConditionTypesReadyIsComposedOf(t *testing.T) {
+	// Ready = Applied ∧ Provisioned ∧ Asserted. These four names are what the
+	// reconciler switches on; a silent rename would pass every other test here
+	// and break convergence downstream.
+	require.ElementsMatch(t,
+		[]string{"Applied", "Provisioned", "Asserted", "Ready"},
+		contractEnum(t, loadContract(t), "ConditionType"))
+}
+
+func TestSysboxContractDeclaresEveryPhaseTheReconcilerSwitchesOn(t *testing.T) {
+	require.ElementsMatch(t,
+		[]string{"converging", "ready", "failed", "destroying", "gone"},
+		contractEnum(t, loadContract(t), "Phase"))
 }
 
 func TestSysboxContractDeclaresTopologyStatusFields(t *testing.T) {
@@ -62,13 +78,52 @@ func TestSysboxContractDeclaresTopologyStatusFields(t *testing.T) {
 	}
 }
 
+func TestSysboxContractDeclaresTheDiagnosticFieldsOfACondition(t *testing.T) {
+	// message carries the scenario author's own assert error_message. It is what
+	// assignment_events records as the reason a team's environment failed, and
+	// the previous system's worst incident was ten hours of a stuck competition
+	// with every failure message NULL. Losing this field silently is not an
+	// option.
+	schema := contractSchema(t, loadContract(t), "Condition")
+	properties, ok := schema["properties"].(map[string]any)
+	require.True(t, ok, "Condition must declare properties")
+
+	for _, field := range []string{"type", "status", "reason", "message", "failed_checks"} {
+		_, found := properties[field]
+		require.Truef(t, found, "Condition is missing field %s", field)
+	}
+}
+
 func TestSysboxContractDeclaresSensitiveApplyInputs(t *testing.T) {
 	document := loadContract(t)
 	schema := contractSchema(t, document, "ApplyRequest")
 	properties, ok := schema["properties"].(map[string]any)
 	require.True(t, ok, "ApplyRequest must declare properties")
-	_, found := properties["inputs"]
-	require.True(t, found, "ApplyRequest must carry sensitive inputs; canary injection depends on it")
+
+	inputs, ok := properties["inputs"].(map[string]any)
+	require.True(t, ok, "ApplyRequest must carry inputs; canary injection depends on it")
+
+	// The marker is the point of the field: it is what tells sysbox this value
+	// may not reach the state backend, topology outputs, run logs or audit
+	// records. Asserting only that "inputs" exists would leave the contract
+	// green after someone deletes the marker.
+	require.Equal(t, true, inputs["x-cyberfield-sensitive"],
+		"ApplyRequest.inputs must be marked x-cyberfield-sensitive")
+}
+
+func contractEnum(t *testing.T, document map[string]any, schemaName string) []string {
+	t.Helper()
+	schema := contractSchema(t, document, schemaName)
+	values, ok := schema["enum"].([]any)
+	require.Truef(t, ok, "%s must be an enum", schemaName)
+
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		text, isText := value.(string)
+		require.Truef(t, isText, "%s enum values must be strings, got %T", schemaName, value)
+		result = append(result, text)
+	}
+	return result
 }
 
 func contractSchema(t *testing.T, document map[string]any, name string) map[string]any {

@@ -13,6 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestSysboxProvisionContract pins the multi-step plan/run protocol the shipped
+// internal/infra/sysbox client speaks today. api/sysbox.v1.yaml and
+// sysbox_contract_test.go describe where that interface is going: a single
+// upsert apply plus status conditions. Both are correct for their own era; this
+// one goes away with the client it covers.
 func TestSysboxProvisionContract(t *testing.T) {
 	hcl := []byte(`resource "sysbox_network" "lab" { cidr = "10.0.0.0/24" }`)
 	revision, err := scenario.NewScenarioRevision("campus", "sysbox", "topology.hcl", hcl)
