@@ -1,0 +1,286 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/canary"
+)
+
+// handleHealth answers the liveness probe. There is no readiness check here:
+// whether the database or sysbox is reachable is a question for a later probe,
+// not for "is the process up".
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// handleListAssignments projects the readiness overview for one campaign. The
+// projection is the whole point: each assignment's phase is derived from the
+// sysbox observer's current report, and ready_count/failed_count are tallied
+// from those projections, never from a stored column.
+func (s *Server) handleListAssignments(w http.ResponseWriter, r *http.Request) {
+	campaignID := r.PathValue("campaign_id")
+
+	rows, err := s.store.ListAssignments(r.Context(), campaignID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	summaries := make([]assignmentSummary, 0, len(rows))
+	readyCount, failedCount := 0, 0
+	for _, row := range rows {
+		phase, _, err := s.observeAssignment(r.Context(), row.Assignment)
+		if err != nil {
+			// One topology that cannot be observed makes the overview
+			// uncomputable; reporting it as a 500 is more honest than
+			// inventing a "gone" for a topology that exists but is
+			// unreachable.
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		switch phase {
+		case string(campaign.PhaseReady):
+			readyCount++
+		case string(campaign.PhaseFailed):
+			failedCount++
+		}
+		summaries = append(summaries, summarize(row.Assignment, phase))
+	}
+
+	writeJSON(w, http.StatusOK, assignmentList{
+		CampaignID:  campaignID,
+		ReadyCount:  readyCount,
+		FailedCount: failedCount,
+		Assignments: summaries,
+	})
+}
+
+// handleGetAssignment returns one assignment's detail: the projected phase,
+// the sysbox observer's latest conditions verbatim, and the event timeline.
+func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
+	assignmentID := r.PathValue("assignment_id")
+
+	row, err := s.store.GetAssignment(r.Context(), assignmentID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	events, err := s.store.ListEvents(r.Context(), assignmentID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	phase, conditions, err := s.observeAssignment(r.Context(), row.Assignment)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	a := row.Assignment
+	writeJSON(w, http.StatusOK, assignmentDetail{
+		AssignmentID:       a.ID,
+		CampaignID:         a.CampaignID,
+		TeamID:             a.TeamID,
+		ScenarioRevisionID: a.ScenarioRevisionID,
+		Phase:              phase,
+		Outcome:            nullableOutcome(a.Outcome),
+		FailureClass:       nullableString(string(a.FailureClass)),
+		FailureMessage:     nullableString(a.FailureMessage),
+		Conditions:         conditions,
+		Events:             toEvents(events),
+	})
+}
+
+// handleVerifyFlag resolves a submitted value to its owning assignment. It
+// answers which team the value belongs to, not merely whether it is valid —
+// that is what lets a scoring platform detect flag-sharing, and it is why the
+// endpoint searches every canary digest rather than one named assignment.
+func (s *Server) handleVerifyFlag(w http.ResponseWriter, r *http.Request) {
+	var req verifyFlagRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Value == "" {
+		writeError(w, http.StatusBadRequest, errors.New("httpapi: verify-flag requires a non-empty value"))
+		return
+	}
+
+	candidates, err := s.store.ListCanaryCandidates(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	assignmentID, ok := canary.Identify(s.masterKey, canary.Value(req.Value), candidates)
+	if !ok {
+		writeJSON(w, http.StatusOK, verifyFlagResult{Valid: false})
+		return
+	}
+
+	row, err := s.store.GetAssignment(r.Context(), assignmentID)
+	if err != nil {
+		// A canary row always references a live assignment (foreign key), so
+		// this is a data-integrity failure, not a normal miss.
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	teamID := row.Assignment.TeamID
+	revisionID := row.Assignment.ScenarioRevisionID
+	writeJSON(w, http.StatusOK, verifyFlagResult{
+		Valid:              true,
+		TeamID:             &teamID,
+		AssignmentID:       &assignmentID,
+		ScenarioRevisionID: &revisionID,
+	})
+}
+
+// handleNotImplemented answers the contract's pending operations with an
+// explicit 501, so a consumer can tell "declared but not built" from an
+// unknown path (404). It never returns a half-implemented stub.
+func (s *Server) handleNotImplemented(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, errors.New("httpapi: endpoint is declared but not implemented"))
+}
+
+// observeAssignment derives the assignment's current-generation topology name
+// the same way the convergence loop does, then projects its phase from the
+// sysbox observer's report. It returns the projected phase string and the
+// observer's conditions verbatim for the detail view.
+func (s *Server) observeAssignment(ctx context.Context, a campaign.Assignment) (string, []condition, error) {
+	name, err := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.Generation)
+	if err != nil {
+		return "", nil, err
+	}
+	status, err := s.observer.Observe(ctx, name)
+	if err != nil {
+		return "", nil, err
+	}
+	return projectPhase(status), toConditions(status), nil
+}
+
+// projectPhase maps an observed topology status onto the four-phase enum the
+// consumer contract exposes (converging / ready / failed / gone). An absent
+// topology is "gone"; a destroying topology is still in transition and reads
+// as "converging" to a consumer, because the contract has no destroying
+// bucket and "converging" is the only non-terminal state that is truthful.
+func projectPhase(status *campaign.TopologyStatus) string {
+	if status == nil {
+		return string(campaign.PhaseGone)
+	}
+	switch status.Phase {
+	case campaign.PhaseReady:
+		return string(campaign.PhaseReady)
+	case campaign.PhaseFailed:
+		return string(campaign.PhaseFailed)
+	case campaign.PhaseGone:
+		return string(campaign.PhaseGone)
+	default:
+		return string(campaign.PhaseConverging)
+	}
+}
+
+// toConditions maps sysbox's own condition report into the wire shape, keeping
+// the three-valued status intact. A missing topology yields an empty array,
+// never null.
+func toConditions(status *campaign.TopologyStatus) []condition {
+	if status == nil {
+		return []condition{}
+	}
+	out := make([]condition, 0, len(status.Conditions))
+	for _, c := range status.Conditions {
+		out = append(out, condition{
+			Type:         string(c.Type),
+			Status:       string(c.Status),
+			Reason:       c.Reason,
+			Message:      c.Message,
+			FailedChecks: c.FailedChecks,
+		})
+	}
+	return out
+}
+
+// toEvents maps the ledger rows into the wire timeline, preserving ascending
+// order (the store already sorted them) and normalizing a nil condition slice
+// to an empty array.
+func toEvents(rows []postgres.EventRow) []event {
+	out := make([]event, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, event{
+			OccurredAt: row.OccurredAt,
+			Actor:      row.Actor,
+			FromPhase:  row.FromPhase,
+			ToPhase:    row.ToPhase,
+			Reason:     row.Reason,
+			Message:    row.Message,
+			Observed:   row.Observed,
+			Conditions: toConditionsFromSlice(row.Conditions),
+		})
+	}
+	return out
+}
+
+func toConditionsFromSlice(conditions []campaign.Condition) []condition {
+	out := make([]condition, 0, len(conditions))
+	for _, c := range conditions {
+		out = append(out, condition{
+			Type:         string(c.Type),
+			Status:       string(c.Status),
+			Reason:       c.Reason,
+			Message:      c.Message,
+			FailedChecks: c.FailedChecks,
+		})
+	}
+	return out
+}
+
+func summarize(a campaign.Assignment, phase string) assignmentSummary {
+	return assignmentSummary{
+		AssignmentID:       a.ID,
+		TeamID:             a.TeamID,
+		ScenarioRevisionID: a.ScenarioRevisionID,
+		Phase:              phase,
+		Outcome:            nullableOutcome(a.Outcome),
+		FailureClass:       nullableString(string(a.FailureClass)),
+		FailureMessage:     nullableString(a.FailureMessage),
+	}
+}
+
+func nullableOutcome(outcome *campaign.Outcome) *string {
+	if outcome == nil {
+		return nil
+	}
+	return nullableString(string(*outcome))
+}
+
+func nullableString(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		// The headers are already on the wire; nothing more to do than note
+		// the failure in the log.
+		http.Error(w, "", http.StatusInternalServerError)
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, err error) {
+	writeJSON(w, status, map[string]string{"error": err.Error()})
+}

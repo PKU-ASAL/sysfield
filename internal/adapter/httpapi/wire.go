@@ -1,0 +1,85 @@
+package httpapi
+
+import "time"
+
+// The types in this file are the JSON wire shapes of api/cyberfield.v1.yaml's
+// component schemas. Field names mirror the contract exactly (snake_case); the
+// three-valued ConditionStatus and the nullable outcome fields are the two
+// places a naive struct would silently collapse what the contract requires
+// kept apart, so both are carried as strings/pointers, never enums the
+// encoding would guess at.
+
+// assignmentSummary is components/schemas/AssignmentSummary. phase is the
+// projected string, never a stored value.
+type assignmentSummary struct {
+	AssignmentID       string  `json:"assignment_id"`
+	TeamID             string  `json:"team_id"`
+	ScenarioRevisionID string  `json:"scenario_revision_id"`
+	Phase              string  `json:"phase"`
+	Outcome            *string `json:"outcome"`
+	FailureClass       *string `json:"failure_class"`
+	FailureMessage     *string `json:"failure_message"`
+}
+
+// assignmentList is the body of GET /v1/campaigns/{id}/assignments.
+type assignmentList struct {
+	CampaignID  string              `json:"campaign_id"`
+	ReadyCount  int                 `json:"ready_count"`
+	FailedCount int                 `json:"failed_count"`
+	Assignments []assignmentSummary `json:"assignments"`
+}
+
+// assignmentDetail is components/schemas/AssignmentDetail. Conditions is the
+// sysbox observer's latest report, passed through verbatim; Events is the
+// append-only timeline in ascending order.
+type assignmentDetail struct {
+	AssignmentID       string      `json:"assignment_id"`
+	CampaignID         string      `json:"campaign_id"`
+	TeamID             string      `json:"team_id"`
+	ScenarioRevisionID string      `json:"scenario_revision_id"`
+	Phase              string      `json:"phase"`
+	Outcome            *string     `json:"outcome"`
+	FailureClass       *string     `json:"failure_class"`
+	FailureMessage     *string     `json:"failure_message"`
+	Conditions         []condition `json:"conditions"`
+	Events             []event     `json:"events"`
+}
+
+// condition is components/schemas/Condition. observed_at is deliberately
+// absent: the sysbox contract carries it, but the consumer contract does not
+// declare it, and nothing downstream consumes it here.
+type condition struct {
+	Type         string   `json:"type"`
+	Status       string   `json:"status"`
+	Reason       string   `json:"reason"`
+	Message      string   `json:"message"`
+	FailedChecks []string `json:"failed_checks"`
+}
+
+// event is components/schemas/Event.
+type event struct {
+	OccurredAt time.Time   `json:"occurred_at"`
+	Actor      string      `json:"actor"`
+	FromPhase  string      `json:"from_phase"`
+	ToPhase    string      `json:"to_phase"`
+	Reason     string      `json:"reason"`
+	Message    string      `json:"message"`
+	Observed   bool        `json:"observed"`
+	Conditions []condition `json:"conditions"`
+}
+
+// verifyFlagRequest is components/schemas/VerifyFlagRequest.
+type verifyFlagRequest struct {
+	Value string `json:"value"`
+}
+
+// verifyFlagResult is components/schemas/VerifyFlagResult. The three owner
+// fields are pointers so an invalid value serializes as null, exactly as the
+// contract's nullable: true asks for — an absent match must not come back as
+// empty strings that a scoring platform might mistake for a real (empty) id.
+type verifyFlagResult struct {
+	Valid              bool    `json:"valid"`
+	TeamID             *string `json:"team_id"`
+	AssignmentID       *string `json:"assignment_id"`
+	ScenarioRevisionID *string `json:"scenario_revision_id"`
+}
