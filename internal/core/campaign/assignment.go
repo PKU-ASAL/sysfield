@@ -1,0 +1,84 @@
+package campaign
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"regexp"
+	"time"
+)
+
+var ErrInvalidAssignment = errors.New("invalid assignment")
+
+// TopologyNamePrefix marks every topology this control plane manages. Orphan
+// detection lists topologies carrying it and subtracts the expected set.
+const TopologyNamePrefix = "cf-"
+
+// identifierPattern keeps derived names inside what DNS-like resource names
+// accept: lowercase, digits and dashes, never leading with a dash.
+var identifierPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+type Outcome string
+
+const (
+	OutcomeReady     Outcome = "ready"
+	OutcomeFailed    Outcome = "failed"
+	OutcomeDestroyed Outcome = "destroyed"
+)
+
+type FailureClass string
+
+const (
+	FailureTimeout          FailureClass = "timeout"
+	FailureAssertionFailed  FailureClass = "assertion_failed"
+	FailureRebuildExhausted FailureClass = "rebuild_exhausted"
+)
+
+// Assignment is the only entity in the system with a lifecycle. It carries the
+// expected state, written once at commit, and the terminal outcome, written
+// once by the reconciler. It deliberately has no intermediate state field: the
+// current phase is projected from the topology's conditions on every read.
+type Assignment struct {
+	ID                 string
+	CampaignID         string
+	TeamID             string
+	ScenarioRevisionID string
+	TopologyName       string
+	InputsDigest       string
+	ReadyDeadlineAt    time.Time
+
+	Outcome        *Outcome
+	FailureClass   FailureClass
+	FailureMessage string
+	Generation     int
+}
+
+func (a Assignment) IsTerminal() bool { return a.Outcome != nil }
+
+// DeriveTopologyName builds the deterministic sysbox topology name for one
+// generation of one assignment. This name is the only mapping between an
+// assignment and its topology; no table records it.
+func DeriveTopologyName(campaignID, teamID, scenarioRevisionID string, generation int) (string, error) {
+	if !identifierPattern.MatchString(campaignID) {
+		return "", fmt.Errorf("%w: campaign id %q", ErrInvalidAssignment, campaignID)
+	}
+	if !identifierPattern.MatchString(teamID) {
+		return "", fmt.Errorf("%w: team id %q", ErrInvalidAssignment, teamID)
+	}
+	if scenarioRevisionID == "" {
+		return "", fmt.Errorf("%w: empty scenario revision", ErrInvalidAssignment)
+	}
+	if generation < 0 {
+		return "", fmt.Errorf("%w: negative generation %d", ErrInvalidAssignment, generation)
+	}
+
+	// The revision id is a digest with a prefix and is far too long for a
+	// resource name, so it is hashed down. Collisions across two revisions of
+	// the same scenario would need a 32-bit match and would only affect naming
+	// within one campaign.
+	sum := sha256.Sum256([]byte(scenarioRevisionID))
+	short := hex.EncodeToString(sum[:])[:8]
+
+	return fmt.Sprintf("%s%s-%s-%s-g%d", TopologyNamePrefix, campaignID, teamID, short, generation), nil
+}
