@@ -15,12 +15,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const module = "github.com/pku-asal/cyberfield"
-
-// forbiddenLegacyDirectories holds two kinds of entry: the flat directory names
-// the domain refactor replaced, and internal/adapters — a second spelling of the
-// new architecture's internal/adapter, banned before the two can coexist.
+// forbiddenLegacyDirectories names directories that must never exist again.
+//
+// Three kinds of entry:
+//   - internal/domain, internal/infra, internal/transport, internal/platform,
+//     internal/testkit — the architecture deleted in the rewrite. Their return
+//     would mean the three-layer core/app/adapter split was abandoned.
+//   - the flat names an earlier domain refactor had already replaced.
+//   - internal/adapters — a second spelling of internal/adapter, banned before
+//     the two can coexist.
 var forbiddenLegacyDirectories = []string{
+	"internal/domain",
+	"internal/infra",
+	"internal/transport",
+	"internal/platform",
+	"internal/testkit",
 	"internal/workflow",
 	"internal/api",
 	"internal/connection",
@@ -36,17 +45,6 @@ var forbiddenLegacyDirectories = []string{
 	"internal/adapters",
 }
 
-var allowedDomainImports = map[string]map[string]bool{
-	"scenario":          {},
-	"sandbox":           {"scenario": true},
-	"initialization":    {"scenario": true, "sandbox": true},
-	"access":            {"sandbox": true},
-	"competition":       {"sandbox": true},
-	"competitionrunner": {"scenario": true, "sandbox": true, "initialization": true, "competition": true, "scenarioverify": true},
-	"observation":       {"scenario": true, "sandbox": true, "competition": true},
-	"scenarioverify":    {"initialization": true},
-}
-
 func TestLegacyDirectoriesAreAbsent(t *testing.T) {
 	root := repositoryRoot(t)
 	for _, relative := range forbiddenLegacyDirectories {
@@ -55,64 +53,10 @@ func TestLegacyDirectoriesAreAbsent(t *testing.T) {
 	}
 }
 
-func TestTargetDomainDependencies(t *testing.T) {
-	for domain, allowed := range allowedDomainImports {
-		for path, imports := range packageImports(t, filepath.Join("internal", "domain", domain)) {
-			for _, imported := range imports {
-				require.NotEqualf(t, "os/exec", imported, "%s must execute commands through an adapter", path)
-				require.Falsef(t, strings.HasPrefix(imported, "github.com/jackc/pgx"), "%s imports pgx", path)
-				require.Falsef(t, strings.HasPrefix(imported, "github.com/riverqueue/river"), "%s imports River", path)
-
-				internal := internalPackage(imported)
-				if internal == "" || internal == domain {
-					continue
-				}
-				require.Truef(t, allowed[internal], "%s imports disallowed internal domain %s", path, internal)
-			}
-		}
-	}
-}
-
-func TestHTTPTransportHasNoConcreteInfrastructureDependency(t *testing.T) {
-	for path, imports := range packageImports(t, "internal/transport/httpapi") {
-		for _, imported := range imports {
-			for _, forbidden := range []string{
-				module + "/internal/infra/postgres",
-				module + "/internal/infra/river",
-				module + "/internal/infra/sysbox",
-				module + "/internal/infra/ansible",
-				module + "/internal/infra/ingress/agent",
-			} {
-				require.Falsef(t, strings.HasPrefix(imported, forbidden), "%s imports concrete adapter %s", path, imported)
-			}
-		}
-	}
-}
-
-func TestInfrastructureLibrariesStayInTheirAdapters(t *testing.T) {
-	for path, imports := range packageImports(t, "internal") {
-		directory := filepath.ToSlash(filepath.Dir(path))
-		for _, imported := range imports {
-			if strings.HasPrefix(imported, "github.com/jackc/pgx") {
-				require.Truef(t, strings.HasPrefix(directory, "internal/infra/postgres") || strings.HasPrefix(directory, "internal/testkit/postgres"), "%s imports pgx", path)
-			}
-			if strings.HasPrefix(imported, "github.com/riverqueue/river") {
-				require.Truef(t, strings.HasPrefix(directory, "internal/infra/river"), "%s imports River", path)
-			}
-			if imported == "os/exec" {
-				allowed := strings.HasPrefix(directory, "internal/infra/ansible") || strings.HasPrefix(directory, "internal/infra/ingress/agent")
-				require.Truef(t, allowed, "%s executes host commands outside an approved adapter", path)
-			}
-		}
-	}
-}
-
-func TestIngressAgentDoesNotImportCompetition(t *testing.T) {
-	for path, imports := range packageImports(t, "internal/infra/ingress/agent") {
-		require.NotContainsf(t, imports, module+"/internal/domain/competition", "%s imports competition", path)
-	}
-}
-
+// TestCoreImportsOnlyTheStandardLibrary is the load-bearing constraint of the
+// whole layering. The design's correctness rests on Decide being a pure
+// function; the first database or HTTP import into internal/core would quietly
+// turn the kernel into another coupled layer.
 func TestCoreImportsOnlyTheStandardLibrary(t *testing.T) {
 	root := repositoryRoot(t)
 	// packageImports returns an empty map for a missing directory, so deleting
@@ -134,10 +78,12 @@ func TestCoreImportsOnlyTheStandardLibrary(t *testing.T) {
 	}
 }
 
+// TestCoreDoesNotImportAQueue guards a specific past failure: the previous
+// system advanced state through River jobs, where JobSnooze decrements attempt
+// and MaxAttempts becomes unreachable, so a stuck job could retry forever.
+// State advances by reconciliation now; queues carry side effects only, in
+// adapter.
 func TestCoreDoesNotImportAQueue(t *testing.T) {
-	// The previous system advanced state through River jobs, where JobSnooze
-	// decrements attempt and MaxAttempts becomes unreachable. State advances by
-	// reconciliation now; queues carry side effects only, in adapter.
 	for path, imports := range packageImports(t, filepath.Join("internal", "core")) {
 		for _, imported := range imports {
 			require.NotContainsf(t, imported, "river", "%s imports %s", path, imported)
@@ -192,19 +138,6 @@ func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func internalPackage(imported string) string {
-	prefix := module + "/internal/"
-	if !strings.HasPrefix(imported, prefix) {
-		return ""
-	}
-	remainder := strings.TrimPrefix(imported, prefix)
-	parts := strings.Split(remainder, "/")
-	if parts[0] == "domain" && len(parts) >= 2 {
-		return parts[1]
-	}
-	return parts[0]
-}
-
 func generatedGoFile(path string) bool {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -213,6 +146,11 @@ func generatedGoFile(path string) bool {
 	return strings.Contains(string(raw), "Code generated") && strings.Contains(string(raw), "DO NOT EDIT")
 }
 
+// packageImports maps each non-test Go file under relative to its imports.
+//
+// It returns an empty map when the directory does not exist, so any caller
+// asserting a constraint over a directory must separately assert that the
+// directory is there. Otherwise deleting the code makes the constraint pass.
 func packageImports(t *testing.T, relative string) map[string][]string {
 	t.Helper()
 	root := repositoryRoot(t)

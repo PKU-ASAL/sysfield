@@ -1,60 +1,54 @@
 # CyberField
 
-Deployment is Docker Compose; see [`docs/operations/production-compose.md`](docs/operations/production-compose.md).
+CyberField 是**靶场编排层**：它决定「哪支队伍在哪道题上拥有哪个环境」，并保证这些环境在比赛时间窗内可用。
 
-CyberField is a lightweight sandbox control plane. It publishes immutable Sysbox scenarios, durably provisions independent sandbox instances through PostgreSQL and River, and initializes them through Ansible before they become ready.
+它不做计分、不做提交判定、不做榜单、不做选手门户——那些交给 CTFd 之类的现成平台，
+通过 CyberField 的 API 对接。实例的真实状态由 [sysbox](https://github.com/PKU-ASAL/sysbox)
+拥有，CyberField 只维护期望状态并收敛。
 
-The initializer generates encrypted, generation-scoped values, applies a
-Scenario-owned Playbook through the public Sysbox guest-operation API, and
-verifies command digests without exposing plaintext through jobs or APIs.
+完整设计见 [`docs/architecture.md`](docs/architecture.md)。
 
-## Local startup
+## 当前状态
 
-```bash
-make up
-make init-dirs
+重写进行中。旧架构（约 4 万行）已删除，可在 git 历史中查阅；`9fbb80e` 是删除前的最后一个提交。
 
-export CYBERFIELD_DATABASE_URL='postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable'
-export CYBERFIELD_SYSBOX_URL='http://127.0.0.1:8080'
-export CYBERFIELD_SYSBOX_AGENT_ID='host-a'
-export CYBERFIELD_SYSBOX_TOKEN='replace-with-sysbox-token'
-export CYBERFIELD_ARTIFACT_DIRECTORY="$PWD/data/artifacts"
-export CYBERFIELD_SECRET_DIRECTORY="$PWD/data/secrets"
-export CYBERFIELD_ANSIBLE_TEMP_DIRECTORY="$PWD/data/ansible-runs"
-export CYBERFIELD_MASTER_KEY="$(make --no-print-directory generate-master-key)"
+已落地：
 
-go run ./cmd/cyberfieldd all
-```
+| | |
+|---|---|
+| `api/sysbox.v1.yaml` | CyberField 对 sysbox 的消费者契约，两仓库唯一的协同面 |
+| `internal/core/campaign` | 零 IO 的收敛内核：`Decide` 纯函数、`Assignment` 模型、五态 campaign、孤儿检测、deadline 分层校验 |
+| `tests/architecture` | 分层约束：`internal/core` 只许 import 标准库，且不得 import 任何队列 |
 
-`all` runs API and workers in one process. For split deployment, run `cyberfieldd api` and `cyberfieldd worker` against the same database. API mode persists job intents but does not execute them; worker mode dispatches and executes them.
+尚未落地：`internal/core/scenario`、`internal/core/canary`、`internal/app`、
+`internal/adapter`、store 与迁移、HTTP、CLI、运维视图前端。
 
-Initialization workers use the deployment-owned `ansible-core 2.21.x` runtime
-and Connection Plugin configured by `CYBERFIELD_ANSIBLE_PLAYBOOK`,
-`CYBERFIELD_ANSIBLE_PLUGIN_DIRECTORY`, and
-`CYBERFIELD_ANSIBLE_TEMP_DIRECTORY`. The plugin and temporary root must be
-trusted local directories: they cannot be symlinks or group/world writable.
-Each run executes from a private Bundle snapshot. Startup removes only
-CyberField-prefixed temporary directories older than the configured maximum
-run timeout plus a five-minute grace period; newer run directories are left
-intact, and prefixed symlinks are unlinked without following their targets.
-See `docs/operations/sandbox-initialization.md` for Bundle authoring, recovery,
-master-key rotation, privileged E2E prerequisites, and current limitations.
+**本仓库当前没有可运行的服务。** 恢复运行依赖 sysbox 侧实现契约中标注
+`x-cyberfield-status: pending` 的四项：`status.conditions[]`、`deadline_at`、
+`check`/`assert`、`sensitive` 输入通道。
 
-## First scenario
+## 开发
 
 ```bash
-REVISION_ID=$(go run ./cmd/cyberfield scenario publish ./assets/scenarios/test-small)
-go run ./cmd/cyberfield scenario prepare "$REVISION_ID" --instances 2
-go run ./cmd/cyberfield sandbox list
-go run ./cmd/cyberfield sandbox inspect "$REVISION_ID-001"
+go build ./...    # 编译
+go test ./...     # Go 测试
+make test-module  # 赛题节点内 Python 脚本的测试
 ```
 
-Use `--api http://host:9880` when the API is not local. Each prepared instance renders `${CYBERFIELD_INSTANCE_CIDR}` to `10.200.n.0/24` before Sysbox sees the HCL.
+## 仓库结构
 
-## Scope
+```
+api/            契约（人写）
+internal/core/  零 IO 内核——不知道数据库、HTTP、sysbox 存在
+assets/         示例赛题
+tests/          架构约束、契约完备性、赛题脚本
+docs/           architecture.md 是唯一的架构文档
+```
 
-Completed milestones cover Scenario Bundle publication, durable provisioning,
-health gating, Ansible initialization, encrypted generated values, digest
-verification, API queries, an API-only CLI, and the Sysbox guest-operation
-boundary. Competition semantics, leases, ingress/egress policy, reset,
-observations, agent runners, Kubernetes, and a web UI are not yet implemented.
+三层划分的判据，每层一句话，各配一个架构测试：
+
+| 层 | 一句话 | 可检验判据 |
+|---|---|---|
+| `core` | 不知道数据库、HTTP、sysbox 存在 | import 列表只有标准库 |
+| `app` | 知道「要做什么」，不知道「怎么发出去」 | 只 import `core` 与 ports 接口 |
+| `adapter` | 知道协议细节，不做决策 | 无决定业务结果的分支逻辑 |

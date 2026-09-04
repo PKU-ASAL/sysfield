@@ -7,20 +7,6 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: cyberfield
-          POSTGRES_PASSWORD: cyberfield
-          POSTGRES_DB: cyberfield_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U cyberfield -d cyberfield_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -28,13 +14,35 @@ jobs:
         with:
           go-version: "1.26"
 
+      - name: Format
+        # internal/core 与 tests 是重写后的全部 Go 代码；两者都必须格式化干净。
+        run: |
+          unformatted="$(gofmt -l internal tests)"
+          if [ -n "$unformatted" ]; then
+            echo "not gofmt-clean:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+
       - name: Vet
         run: go vet ./...
 
       - name: Test
-        env:
-          # Enables the PostgreSQL integration tests (store layer). Without it
-          # they skip, which hid the 2×2 hardcode and the canary→ErrConflict
-          # mis-mapping from CI entirely.
-          CYBERFIELD_TEST_DATABASE_URL: postgres://cyberfield:cyberfield@localhost:5432/cyberfield_test?sslmode=disable
         run: go test ./... -count=1
+
+  scenario-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pytest
+        run: python3 -m pip install --quiet pytest
+
+      - name: Test scenario scripts
+        # 赛题节点内的 HTTP 服务必须是多线程且检查带自限超时——单线程
+        # HTTPServer 加一个半开连接曾让一次比赛卡死十小时。
+        run: python3 -m pytest tests/python -q
