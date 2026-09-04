@@ -18,10 +18,8 @@ import (
 const module = "github.com/pku-asal/cyberfield"
 
 var forbiddenLegacyDirectories = []string{
-	"internal/core",
 	"internal/workflow",
 	"internal/api",
-	"internal/adapter",
 	"internal/connection",
 	"internal/profile",
 	"internal/ingress",

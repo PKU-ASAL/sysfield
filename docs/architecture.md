@@ -114,8 +114,12 @@ draft ──commit──> committed ──open──> open ──close──> cl
 
 ```go
 // 无 IO。这是新仓库最重要的可测点。
-func Decide(expected Assignment, observed *TopologyStatus, now time.Time) Action
+func Decide(in DecisionInput) Action
 ```
+
+`DecisionInput` 聚合 assignment、观测状态、campaign 状态、重建预算与当前时间——
+用结构体而非位置参数，是因为动作表需要 campaign 状态（archive 触发销毁）与
+重建预算，且这两项将来还会增加，位置参数会不断改签名。
 
 动作表（穷举，测试逐行覆盖）：
 
@@ -239,7 +243,7 @@ cyberfield/
 ├── migrations/     只允许追加
 ├── web/            运维视图前端（CLI 优先，内核跑通后接入）
 ├── deploy/
-├── test/           集成、e2e、故障注入、架构约束
+├── tests/          集成、e2e、故障注入、架构约束、契约
 └── docs/architecture.md
 ```
 
