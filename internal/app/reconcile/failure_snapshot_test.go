@@ -13,20 +13,24 @@ import (
 
 // TestFailureEventsAlwaysCarryAConditionsSnapshot is property 4 end to end:
 // every route to ActionCommitFailed must produce an Event built by
-// NewFailureEvent with a non-empty Conditions snapshot. The interesting case
-// is a timeout with no topology ever observed at all (Observed == nil in
-// campaign.Decide's terms) — there is no sysbox-reported snapshot to reuse,
-// so the loop must still not call NewFailureEvent with an empty slice.
+// NewFailureEvent that says something about what was observed. The interesting
+// case is a timeout with no topology ever observed at all (Observed == nil in
+// campaign.Decide's terms): there is no sysbox-reported snapshot to reuse, and
+// the loop must record that absence as a fact (Observed=false, no conditions)
+// rather than inventing a condition sysbox never reported. The ledger is
+// append-only, so a fabricated row could never be disentangled later.
 func TestFailureEventsAlwaysCarryAConditionsSnapshot(t *testing.T) {
 	for name, setup := range map[string]struct {
 		observed      *campaign.TopologyStatus
 		wantClass     campaign.FailureClass
 		wantSubstring string
+		wantObserved  bool
 	}{
 		"timeout with a topology that was never observed": {
 			observed:      nil,
 			wantClass:     campaign.FailureTimeout,
 			wantSubstring: "",
+			wantObserved:  false,
 		},
 		"timeout with a converging topology reporting conditions": {
 			observed: &campaign.TopologyStatus{
@@ -36,7 +40,8 @@ func TestFailureEventsAlwaysCarryAConditionsSnapshot(t *testing.T) {
 					{Type: campaign.ConditionProvisioned, Status: campaign.ConditionUnknown},
 				},
 			},
-			wantClass: campaign.FailureTimeout,
+			wantClass:    campaign.FailureTimeout,
+			wantObserved: true,
 		},
 		"assertion failure carries the author's condition": {
 			observed: &campaign.TopologyStatus{
@@ -47,6 +52,7 @@ func TestFailureEventsAlwaysCarryAConditionsSnapshot(t *testing.T) {
 			},
 			wantClass:     campaign.FailureAssertionFailed,
 			wantSubstring: "赛题断言失败",
+			wantObserved:  true,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -82,7 +88,18 @@ func TestFailureEventsAlwaysCarryAConditionsSnapshot(t *testing.T) {
 			}
 			require.NotNil(t, failureEvent, "a failed event must have been appended")
 			require.Equal(t, string(setup.wantClass), failureEvent.Reason)
-			require.NotEmpty(t, failureEvent.Conditions)
+
+			// Conditions is non-empty exactly when a topology was observed; the
+			// two never disagree, which is what NewFailureEvent enforces.
+			require.Equal(t, setup.wantObserved, failureEvent.Observed)
+			if setup.wantObserved {
+				require.NotEmpty(t, failureEvent.Conditions,
+					"an observed failure must carry sysbox's own conditions")
+				require.Equal(t, setup.observed.Conditions, failureEvent.Conditions)
+			} else {
+				require.Empty(t, failureEvent.Conditions,
+					"an unobserved failure must not invent conditions sysbox never reported")
+			}
 			if setup.wantSubstring != "" {
 				require.Equal(t, setup.wantSubstring, failureEvent.Message)
 			}

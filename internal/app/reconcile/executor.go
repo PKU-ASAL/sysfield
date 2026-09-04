@@ -3,7 +3,6 @@ package reconcile
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -132,9 +131,10 @@ func (e *executor) commitReady(ctx context.Context, record AssignmentRecord, obs
 }
 
 // commitFailed writes the terminal failed outcome, same detachment rationale
-// as commitReady. The event it builds always carries a non-empty conditions
-// snapshot — see conditionsSnapshot — which is what keeps
-// NewFailureEvent's ErrEmptyConditionsSnapshot guard from ever firing here.
+// as commitReady. The event it builds always says something about what was
+// observed — either sysbox's own conditions, or an explicit record that there
+// was nothing to observe — which is what keeps NewFailureEvent's
+// ErrMissingObservation guard from ever firing here.
 func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, action campaign.Action, observed *campaign.TopologyStatus) error {
 	detached := context.WithoutCancel(ctx)
 
@@ -146,14 +146,14 @@ func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, ac
 		return nil
 	}
 
-	occurredAt := e.clock.Now()
+	sawTopology, conditions := conditionsSnapshot(observed)
 	event, err := NewFailureEvent(
-		record.Assignment.ID, occurredAt, phaseOf(observed),
-		action.FailureClass, action.FailureMessage, conditionsSnapshot(observed, occurredAt))
+		record.Assignment.ID, e.clock.Now(), phaseOf(observed),
+		action.FailureClass, action.FailureMessage, sawTopology, conditions)
 	if err != nil {
-		// conditionsSnapshot never returns an empty slice, so
-		// ErrEmptyConditionsSnapshot cannot actually fire here; this branch
-		// only guards against that invariant ever silently breaking.
+		// conditionsSnapshot returns exactly one of the two accepted forms, so
+		// ErrMissingObservation cannot actually fire here; this branch only
+		// guards against that invariant ever silently breaking.
 		return fmt.Errorf("build failure event: %w", err)
 	}
 	if err := e.events.Append(detached, event); err != nil {
@@ -191,25 +191,18 @@ func phaseOf(observed *campaign.TopologyStatus) string {
 	return string(observed.Phase)
 }
 
-// conditionsSnapshot returns observed's own conditions when it reported any,
-// or a single synthetic condition describing "there was nothing to observe"
-// when it did not. Two cases reach the "did not" branch: the topology never
-// existed at all (Observed == nil, e.g. a timeout that fires before the
-// first create ever lands), or sysbox reported it with an empty Conditions
-// slice. NewFailureEvent refuses an empty slice outright — see
-// ErrEmptyConditionsSnapshot — specifically because a past incident left ten
-// hours of a stuck competition with zero diagnostic information; this
-// function is what keeps that refusal from ever being reachable from the
-// timeout path.
-func conditionsSnapshot(observed *campaign.TopologyStatus, now time.Time) []campaign.Condition {
-	if observed != nil && len(observed.Conditions) > 0 {
-		return observed.Conditions
+// conditionsSnapshot returns whether any topology status existed at all, plus
+// sysbox's own reported conditions verbatim.
+//
+// Nothing is invented in either case. Conditions are owned by sysbox, and a
+// fabricated entry would leave the append-only ledger unable to distinguish
+// what sysbox said from what CyberField made up. When no topology was observed
+// the absence is itself the diagnosis, recorded as Observed=false with
+// FromPhase "gone"; when one was observed but reported no conditions, that is
+// simply what sysbox had to say.
+func conditionsSnapshot(observed *campaign.TopologyStatus) (bool, []campaign.Condition) {
+	if observed == nil {
+		return false, nil
 	}
-	return []campaign.Condition{{
-		Type:       campaign.ConditionProvisioned,
-		Status:     campaign.ConditionUnknown,
-		ObservedAt: now,
-		Reason:     "NoObservation",
-		Message:    "no topology was observed before the ready deadline",
-	}}
+	return true, observed.Conditions
 }

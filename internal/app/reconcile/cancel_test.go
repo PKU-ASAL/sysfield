@@ -88,5 +88,11 @@ func TestTerminalFailedCommitSurvivesACancelledLoopContext(t *testing.T) {
 		}
 	}
 	require.NotNil(t, failureEvent)
-	require.NotEmpty(t, failureEvent.Conditions, "property 4: a failure event must never carry an empty conditions snapshot")
+	// Property 4: the fields CyberField itself writes are never blank. The
+	// observed topology here reports no conditions of its own, which is
+	// recorded honestly rather than dressed up with an invented one.
+	require.NotEmpty(t, failureEvent.Reason, "property 4: a failure event must name its class")
+	require.NotEmpty(t, failureEvent.Message, "property 4: a failure event must say why")
+	require.True(t, failureEvent.Observed)
+	require.Empty(t, failureEvent.Conditions)
 }

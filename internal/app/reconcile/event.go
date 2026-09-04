@@ -9,6 +9,7 @@ package reconcile
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -18,19 +19,26 @@ import (
 // ledger's actor column; "admin" and "gateway" belong to other layers.
 const ActorReconciler = "reconciler"
 
-// ErrEmptyConditionsSnapshot guards the lesson docs/architecture.md 学费清单
-// names explicitly: a past incident left failure_class and failure_message
-// NULL for ten hours with zero diagnostic information. NewFailureEvent is the
-// only way to produce a failure Event, and it refuses to produce one without
-// a non-empty conditions snapshot, so recording a failure with none is
-// structurally hard rather than merely discouraged by convention.
-var ErrEmptyConditionsSnapshot = errors.New("reconcile: failure event requires a non-empty conditions snapshot")
+// ErrUninformativeFailure guards the lesson docs/architecture.md 学费清单
+// names explicitly: a past incident left a competition stuck for ten hours
+// with failure_class and failure_message both NULL and zero worker log lines,
+// so nobody could say why. Those two fields are the ones CyberField itself
+// writes, so they are the ones it can actually guarantee. NewFailureEvent is
+// the only way to produce a failure Event and it refuses to build one without
+// both.
+var ErrUninformativeFailure = errors.New("reconcile: failure event requires both a class and a message")
+
+// ErrFabricatedConditions rejects the opposite mistake: claiming no topology
+// was observed while supplying conditions anyway. Conditions are owned by
+// sysbox and copied verbatim; the ledger is append-only, so a row that mixed
+// sysbox's report with CyberField's invention could never be disentangled.
+var ErrFabricatedConditions = errors.New("reconcile: conditions supplied for an unobserved topology")
 
 // Event is one append-only row of the assignment_events ledger described in
 // docs/architecture.md 第三节. It is a plain struct so a port implementation
-// can read every field directly; what keeps a failure event honest is that
-// the only constructor able to set Reason to a FailureClass is
-// NewFailureEvent, which validates its Conditions argument before returning.
+// can read every field directly; what keeps a failure event honest is that the
+// only constructor able to set Reason to a FailureClass is NewFailureEvent,
+// which validates before returning.
 type Event struct {
 	AssignmentID string
 	OccurredAt   time.Time
@@ -39,24 +47,44 @@ type Event struct {
 	ToPhase      string
 	Reason       string
 	Message      string
-	Conditions   []campaign.Condition
+
+	// Conditions is sysbox's own reported state, copied verbatim, and may be
+	// empty when sysbox reported none. CyberField never writes a condition of
+	// its own invention here: conditions are owned by sysbox, and a fabricated
+	// entry would make the ledger unable to distinguish "sysbox reported this"
+	// from "we made it up" — permanently, since the table is append-only.
+	Conditions []campaign.Condition
+
+	// Observed records whether any topology status existed at all. False means
+	// none did — a deadline firing before the first apply landed, say — which
+	// is itself the diagnosis and is recorded as a fact rather than papered
+	// over with a synthetic condition. FromPhase carries "gone" in that case.
+	Observed bool
 }
 
-// NewFailureEvent builds the event for a terminal failed outcome. conditions
-// must be non-empty: it is the last observed state, and its absence is
-// exactly the defect docs/architecture.md's 学费清单 warns about. Passing nil
-// or an empty slice returns ErrEmptyConditionsSnapshot instead of silently
-// persisting an uninformative row.
+// NewFailureEvent builds the event for a terminal failed outcome.
+//
+// class and message must both be present: their absence is precisely the
+// defect docs/architecture.md's 学费清单 warns about, and unlike sysbox's
+// conditions they are fields CyberField itself controls. conditions may be
+// empty — sysbox does not always have any to report — but supplying them
+// while claiming nothing was observed is a contradiction and is rejected.
 func NewFailureEvent(
 	assignmentID string,
 	occurredAt time.Time,
 	fromPhase string,
 	class campaign.FailureClass,
 	message string,
+	observed bool,
 	conditions []campaign.Condition,
 ) (Event, error) {
-	if len(conditions) == 0 {
-		return Event{}, fmt.Errorf("%w: assignment %s", ErrEmptyConditionsSnapshot, assignmentID)
+	if class == "" || strings.TrimSpace(message) == "" {
+		return Event{}, fmt.Errorf("%w: assignment %s (class=%q, message=%q)",
+			ErrUninformativeFailure, assignmentID, class, message)
+	}
+	if !observed && len(conditions) > 0 {
+		return Event{}, fmt.Errorf("%w: assignment %s (%d conditions)",
+			ErrFabricatedConditions, assignmentID, len(conditions))
 	}
 	snapshot := make([]campaign.Condition, len(conditions))
 	copy(snapshot, conditions)
@@ -70,6 +98,7 @@ func NewFailureEvent(
 		Reason:       string(class),
 		Message:      message,
 		Conditions:   snapshot,
+		Observed:     observed,
 	}, nil
 }
 
