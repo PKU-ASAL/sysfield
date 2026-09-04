@@ -1,0 +1,274 @@
+package sysbox
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+// newTestClient serves handler on an in-process httptest server and returns a
+// Client pointed at it. No test reaches a real network: the server's address
+// is a local loopback listener owned by httptest.
+func newTestClient(t *testing.T, handler http.Handler, applyTTL time.Duration) *Client {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	client, err := NewClient(srv.URL, applyTTL)
+	if err != nil {
+		t.Fatalf("NewClient(%q): %v", srv.URL, err)
+	}
+	return client
+}
+
+func TestObserveReturnsMappedStatus(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %s, want GET", r.Method)
+		}
+		if r.URL.Path != "/v1/topologies/cf-campaign-team-deadbeef-g0" {
+			t.Errorf("path = %s, want /v1/topologies/cf-campaign-team-deadbeef-g0", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{
+			"name": "cf-campaign-team-deadbeef-g0",
+			"status": {
+				"observed_revision": "rev-1",
+				"phase": "converging",
+				"deadline_at": "2026-09-04T10:00:00Z",
+				"conditions": [
+					{"type": "Applied", "status": "True"},
+					{"type": "Provisioned", "status": "True"},
+					{"type": "Asserted", "status": "False", "reason": "CheckFailed", "message": "the flag file is missing", "failed_checks": ["flag-file"]},
+					{"type": "Ready", "status": "Unknown"}
+				]
+			}
+		}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-campaign-team-deadbeef-g0")
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if status == nil {
+		t.Fatal("Observe returned nil status for a 200")
+	}
+	if status.Name != "cf-campaign-team-deadbeef-g0" {
+		t.Errorf("Name = %q", status.Name)
+	}
+	if status.ObservedRevision != "rev-1" {
+		t.Errorf("ObservedRevision = %q, want rev-1", status.ObservedRevision)
+	}
+	if status.Phase != campaign.PhaseConverging {
+		t.Errorf("Phase = %q, want converging", status.Phase)
+	}
+
+	asserted, found := status.Condition(campaign.ConditionAsserted)
+	if !found {
+		t.Fatal("Asserted condition not found")
+	}
+	if asserted.Status != campaign.ConditionFalse {
+		t.Errorf("Asserted status = %q, want False", asserted.Status)
+	}
+	if asserted.Message != "the flag file is missing" {
+		t.Errorf("Asserted message = %q, want author's error_message verbatim", asserted.Message)
+	}
+	if len(asserted.FailedChecks) != 1 || asserted.FailedChecks[0] != "flag-file" {
+		t.Errorf("Asserted failed_checks = %v, want [flag-file]", asserted.FailedChecks)
+	}
+
+	ready, found := status.Condition(campaign.ConditionReady)
+	if !found {
+		t.Fatal("Ready condition not found")
+	}
+	if ready.Status != campaign.ConditionUnknown {
+		t.Errorf("Ready status = %q, want Unknown (distinct from False)", ready.Status)
+	}
+}
+
+func TestObserveNotFoundReturnsNil(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-missing")
+	if err != nil {
+		t.Fatalf("Observe returned an error for 404: %v", err)
+	}
+	if status != nil {
+		t.Fatalf("Observe returned %+v for 404, want nil", status)
+	}
+}
+
+func TestObserveServerErrorReturnsError(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-boom")
+	if err == nil {
+		t.Fatal("Observe returned nil error for a 500")
+	}
+	if status != nil {
+		t.Fatalf("Observe returned a status alongside an error: %+v", status)
+	}
+}
+
+func TestObserveMalformedBodyReturnsError(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{"name": "cf-x", "status": {`)
+	}), time.Minute)
+
+	if _, err := client.Observe(t.Context(), "cf-x"); err == nil {
+		t.Fatal("Observe returned nil error for a malformed body")
+	}
+}
+
+func TestListManagedUsesPrefix(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %s, want GET", r.Method)
+		}
+		if r.URL.Path != "/v1/topologies" {
+			t.Errorf("path = %s, want /v1/topologies", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("prefix"); got != "cf-" {
+			t.Errorf("prefix = %q, want cf-", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{"topologies": ["cf-a", "cf-b"]}`)
+	}), time.Minute)
+
+	names, err := client.ListManaged(t.Context(), "cf-")
+	if err != nil {
+		t.Fatalf("ListManaged: %v", err)
+	}
+	if len(names) != 2 || names[0] != "cf-a" || names[1] != "cf-b" {
+		t.Errorf("names = %v, want [cf-a cf-b]", names)
+	}
+}
+
+func TestListManagedEmptyResult(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{"topologies": []}`)
+	}), time.Minute)
+
+	names, err := client.ListManaged(t.Context(), "cf-")
+	if err != nil {
+		t.Fatalf("ListManaged: %v", err)
+	}
+	if len(names) != 0 {
+		t.Errorf("names = %v, want empty", names)
+	}
+}
+
+func TestApplySendsRequestFields(t *testing.T) {
+	var got struct {
+		Revision   string            `json:"revision"`
+		Inputs     map[string]string `json:"inputs"`
+		DeadlineAt string            `json:"deadline_at"`
+	}
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if r.URL.Path != "/v1/topologies/cf-x/apply" {
+			t.Errorf("path = %s, want /v1/topologies/cf-x/apply", r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}), 10*time.Minute)
+
+	// Pin the clock so deadline_at is deterministic.
+	fixed := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
+	client.now = func() time.Time { return fixed }
+
+	err := client.Apply(t.Context(), "cf-x", "rev-abc", map[string]string{"canary": "secret"})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	if got.Revision != "rev-abc" {
+		t.Errorf("revision = %q, want rev-abc", got.Revision)
+	}
+	if got.Inputs["canary"] != "secret" {
+		t.Errorf("inputs = %v, want canary=secret", got.Inputs)
+	}
+	if got.DeadlineAt != "2026-09-04T12:10:00Z" {
+		t.Errorf("deadline_at = %q, want 2026-09-04T12:10:00Z", got.DeadlineAt)
+	}
+}
+
+func TestApplyNilInputsStillSendsAnObject(t *testing.T) {
+	var raw map[string]any
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}), time.Minute)
+
+	if err := client.Apply(t.Context(), "cf-x", "rev-abc", nil); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	inputs, ok := raw["inputs"].(map[string]any)
+	if !ok {
+		t.Fatalf("inputs = %v (%T), want a JSON object, not null", raw["inputs"], raw["inputs"])
+	}
+	if len(inputs) != 0 {
+		t.Errorf("inputs = %v, want empty object", inputs)
+	}
+}
+
+func TestDestroyIssuesDestroyPath(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if r.URL.Path != "/v1/topologies/cf-x/destroy" {
+			t.Errorf("path = %s, want /v1/topologies/cf-x/destroy", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}), time.Minute)
+
+	if err := client.Destroy(t.Context(), "cf-x"); err != nil {
+		t.Fatalf("Destroy: %v", err)
+	}
+}
+
+func TestDestroyServerErrorReturnsError(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "gone", http.StatusInternalServerError)
+	}), time.Minute)
+
+	if err := client.Destroy(t.Context(), "cf-x"); err == nil {
+		t.Fatal("Destroy returned nil error for a 500")
+	}
+}
+
+func TestNewClientRejectsInvalidBaseURL(t *testing.T) {
+	if _, err := NewClient("://bad", time.Minute); err == nil {
+		t.Error("NewClient accepted a malformed URL")
+	}
+	if _, err := NewClient("ftp://example.com", time.Minute); err == nil {
+		t.Error("NewClient accepted a non-http scheme")
+	}
+	if _, err := NewClient("http://", time.Minute); err == nil {
+		t.Error("NewClient accepted a URL with no host")
+	}
+}
+
+// ioWrite writes body to w, failing the test on error.
+func ioWrite(t *testing.T, w http.ResponseWriter, body string) {
+	t.Helper()
+	if _, err := w.Write([]byte(body)); err != nil {
+		t.Errorf("write response: %v", err)
+	}
+}
