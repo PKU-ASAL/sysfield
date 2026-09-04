@@ -1,0 +1,338 @@
+openapi: 3.0.3
+info:
+  title: CyberField API — consumer contract
+  version: "1.0.0"
+  description: |
+    CyberField 对外暴露的契约，消费者是 CTFd 之类的计分平台与运维视图。
+
+    CyberField 是靶场编排层：它决定「哪支队伍在哪道题上拥有哪个环境」，
+    并保证这些环境在比赛时间窗内可用。它不做计分、不做提交判定、不做榜单、
+    不做选手门户——那些由消费它的平台完成，通过本契约对接。
+
+    对应 docs/architecture.md 第四节。
+
+servers:
+  - url: http://127.0.0.1:9880
+
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: 存活探针
+      responses:
+        "200":
+          description: 进程存活
+
+  /v1/campaigns/{campaign_id}/assignments:
+    get:
+      operationId: listAssignments
+      summary: 一次活动的就绪总览（投影，非存储字段）
+      description: |
+        返回每个 assignment 的当前就绪状态。就绪度是对 sysbox conditions
+        的实时投影，不是 CyberField 持久化的可写字段——不存在「就绪」这个
+        存储状态，只有查询时刻的投影。
+      parameters:
+        - $ref: "#/components/parameters/CampaignID"
+      responses:
+        "200":
+          description: 就绪总览
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaign_id, assignments]
+                properties:
+                  campaign_id:
+                    type: string
+                  ready_count:
+                    type: integer
+                    description: 就绪的 assignment 数
+                  failed_count:
+                    type: integer
+                  assignments:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AssignmentSummary"
+
+  /v1/assignments/{assignment_id}:
+    get:
+      operationId: getAssignment
+      summary: 单个 assignment 的详情、当前投影与事件时间线
+      parameters:
+        - $ref: "#/components/parameters/AssignmentID"
+      responses:
+        "200":
+          description: assignment 详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentDetail"
+        "404":
+          description: assignment 不存在
+
+  /v1/verify-flag:
+    post:
+      operationId: verifyFlag
+      summary: 校验一个提交值属于哪支队伍的哪个 assignment
+      description: |
+        这是 CyberField 作为「靶场层拥有凭证」带来的、外部计分平台自身做不到
+        的能力：返回 team_id 而不只是 valid。A 队提交 B 队的 flag，这里会
+        解析出真正的 owner（B 队的 assignment），计分平台据此判定串题作弊。
+
+        不挂在 assignment 路径下是有意的：计分平台只知道「有支队伍提交了
+        一个值」，不知道它对应 CyberField 内部哪个 assignment——那正是这里
+        要回答的问题。校验本身是常量时间的（HMAC 比较），不随接近程度
+        泄露任何时序信号。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyFlagRequest"
+      responses:
+        "200":
+          description: 校验结果（无效值也返回 200，见 VerifyFlagResult.valid）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyFlagResult"
+
+  /v1/assignments/{assignment_id}/access:
+    post:
+      operationId: grantAccess
+      summary: 为队伍开通到其环境的访问
+      description: 委托 gateway 完成；CyberField 只持有租约记录。尚未实现。
+      x-cyberfield-status: pending
+      parameters:
+        - $ref: "#/components/parameters/AssignmentID"
+      responses:
+        "201":
+          description: 访问凭据（WireGuard 配置）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessCredential"
+    delete:
+      operationId: revokeAccess
+      summary: 吊销访问
+      description: 委托 gateway；CyberField 记吊销意图。尚未实现。
+      x-cyberfield-status: pending
+      parameters:
+        - $ref: "#/components/parameters/AssignmentID"
+      responses:
+        "204":
+          description: 已受理吊销
+
+  /v1/assignments/{assignment_id}/reset:
+    post:
+      operationId: resetAssignment
+      summary: 重置环境到不可变基线（generation+1）
+      description: 不复用 topology 名，因此上一代实例（可能留有对手攻击痕迹）
+        在取证前不被覆盖。尚未实现。
+      x-cyberfield-status: pending
+      parameters:
+        - $ref: "#/components/parameters/AssignmentID"
+      responses:
+        "202":
+          description: 已受理重置
+
+  /v1/assignments/{assignment_id}/observations:
+    get:
+      operationId: listObservations
+      summary: 该 assignment 的观测事件引用（不存原始事件）
+      description: 返回有界元数据与外部引用，指向观测系统。尚未实现。
+      x-cyberfield-status: pending
+      parameters:
+        - $ref: "#/components/parameters/AssignmentID"
+      responses:
+        "200":
+          description: 观测事件引用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservationList"
+
+components:
+  parameters:
+    CampaignID:
+      name: campaign_id
+      in: path
+      required: true
+      schema:
+        type: string
+    AssignmentID:
+      name: assignment_id
+      in: path
+      required: true
+      schema:
+        type: string
+
+  schemas:
+    AssignmentSummary:
+      type: object
+      required: [assignment_id, team_id, scenario_revision_id, phase]
+      properties:
+        assignment_id:
+          type: string
+        team_id:
+          type: string
+        scenario_revision_id:
+          type: string
+        phase:
+          type: string
+          enum: [converging, ready, failed, gone]
+          description: 从 sysbox conditions 投影而来，不是存储字段
+        outcome:
+          type: string
+          enum: [ready, failed, destroyed]
+          nullable: true
+        failure_class:
+          type: string
+          nullable: true
+        failure_message:
+          type: string
+          nullable: true
+
+    AssignmentDetail:
+      type: object
+      required: [assignment_id, campaign_id, team_id, scenario_revision_id]
+      properties:
+        assignment_id:
+          type: string
+        campaign_id:
+          type: string
+        team_id:
+          type: string
+        scenario_revision_id:
+          type: string
+        phase:
+          $ref: "#/components/schemas/AssignmentSummary/properties/phase"
+        outcome:
+          type: string
+          enum: [ready, failed, destroyed]
+          nullable: true
+        failure_class:
+          type: string
+          nullable: true
+        failure_message:
+          type: string
+          nullable: true
+        conditions:
+          type: array
+          description: sysbox 报告的最新 conditions，原样透传
+          items:
+            $ref: "#/components/schemas/Condition"
+        events:
+          type: array
+          description: 时间线，按时间升序
+          items:
+            $ref: "#/components/schemas/Event"
+
+    Condition:
+      type: object
+      required: [type, status]
+      properties:
+        type:
+          type: string
+          enum: [Applied, Provisioned, Asserted, Ready]
+        status:
+          type: string
+          enum: ["True", "False", "Unknown"]
+          description: 三值。Unknown（尚未评估）与 False（已评估且失败）必须区分
+        reason:
+          type: string
+        message:
+          type: string
+          description: Asserted=False 时是赛题作者写的 error_message 原文
+        failed_checks:
+          type: array
+          items:
+            type: string
+
+    Event:
+      type: object
+      required: [occurred_at, actor, to_phase]
+      properties:
+        occurred_at:
+          type: string
+          format: date-time
+        actor:
+          type: string
+          enum: [reconciler, admin, gateway]
+        from_phase:
+          type: string
+        to_phase:
+          type: string
+        reason:
+          type: string
+        message:
+          type: string
+        observed:
+          type: boolean
+          description: 失败事件里，是否观测到了任何 topology 状态
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+
+    VerifyFlagRequest:
+      type: object
+      required: [value]
+      properties:
+        value:
+          type: string
+          description: 队伍提交的明文值。只用于与 HMAC digest 比对，不落库
+
+    VerifyFlagResult:
+      type: object
+      required: [valid]
+      properties:
+        valid:
+          type: boolean
+          description: 是否匹配某个 assignment 的凭证
+        team_id:
+          type: string
+          nullable: true
+          description: 匹配到的 owner 队伍。计分平台据此判定串题作弊
+        assignment_id:
+          type: string
+          nullable: true
+        scenario_revision_id:
+          type: string
+          nullable: true
+
+    AccessCredential:
+      type: object
+      required: [assignment_id, gateway_lease_id]
+      properties:
+        assignment_id:
+          type: string
+        gateway_lease_id:
+          type: string
+        wireguard_config:
+          type: string
+          description: gateway 返回的完整配置，CyberField 不解释、只转发
+
+    ObservationList:
+      type: object
+      required: [assignment_id, observations]
+      properties:
+        assignment_id:
+          type: string
+        observations:
+          type: array
+          items:
+            type: object
+            required: [source, external_ref, occurred_at]
+            properties:
+              source:
+                type: string
+              external_ref:
+                type: string
+                description: 指向观测系统的引用，CyberField 不存原始事件
+              occurred_at:
+                type: string
+                format: date-time
+              metadata:
+                type: object
+                additionalProperties: true
