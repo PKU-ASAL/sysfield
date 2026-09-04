@@ -1,0 +1,337 @@
+// integration_test.go exercises Store against a real PostgreSQL, gated on
+// CYBERFIELD_TEST_DATABASE_URL. docs/architecture.md 第八节 names the exact
+// failure this gate exists to prevent: the previous system's store tests
+// were gated on the same idea of an env var, but CI never set it, so the
+// persistence layer had zero coverage — that is how a hardcoded 2×2 matrix
+// and a mis-mapped error both reached production undetected. Here the
+// variable is wired into .gitea/workflows/test.yaml alongside a postgres
+// service, so these tests are not merely skippable — they actually run in
+// CI.
+package postgres_test
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/stretchr/testify/require"
+)
+
+const testDatabaseURLEnv = "CYBERFIELD_TEST_DATABASE_URL"
+
+// testPool connects to CYBERFIELD_TEST_DATABASE_URL and runs every pending
+// migration, or skips the test when the variable is absent — the local
+// default, since not every developer machine has a PostgreSQL reachable.
+func testPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	url := os.Getenv(testDatabaseURLEnv)
+	if url == "" {
+		t.Skipf("%s not set; skipping PostgreSQL integration test", testDatabaseURLEnv)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, url)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	require.NoError(t, pool.Ping(ctx))
+	require.NoError(t, postgres.Migrate(ctx, pool))
+	return pool
+}
+
+// fixture is one fully-wired chain of parent rows (scenario, campaign,
+// campaign_teams, campaign_scenarios) plus one assignment satisfying the
+// foreign keys migrations/001_init.sql declares. Every ID is randomized so
+// concurrent test runs against a shared, never-truncated database never
+// collide.
+type fixture struct {
+	CampaignID   string
+	TeamID       string
+	RevisionID   string
+	AssignmentID string
+}
+
+func randomID(t *testing.T, prefix string) string {
+	t.Helper()
+	buf := make([]byte, 8)
+	_, err := rand.Read(buf)
+	require.NoError(t, err)
+	return fmt.Sprintf("%s-%s", prefix, hex.EncodeToString(buf))
+}
+
+// seedFixture inserts one campaign in campaignState with one committed team
+// and scenario, then one assignment referencing them, and returns the IDs a
+// test needs to exercise Store against it.
+func seedFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool, campaignState campaign.State, deadline time.Time) fixture {
+	t.Helper()
+
+	f := fixture{
+		CampaignID:   randomID(t, "camp"),
+		TeamID:       randomID(t, "team"),
+		RevisionID:   randomID(t, "rev"),
+		AssignmentID: randomID(t, "asg"),
+	}
+	topologyName := randomID(t, "cf")
+
+	_, err := pool.Exec(ctx, `INSERT INTO scenarios (revision_id, digest, bundle_ref, published_at) VALUES ($1, 'digest', 'bundle_ref', now())`, f.RevisionID)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `INSERT INTO campaigns (id, name, state, window_open_at, window_close_at) VALUES ($1, 'test campaign', $2, now(), now() + interval '1 hour')`,
+		f.CampaignID, string(campaignState))
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `INSERT INTO campaign_teams (campaign_id, team_id, name) VALUES ($1, $2, 'test team')`, f.CampaignID, f.TeamID)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `INSERT INTO campaign_scenarios (campaign_id, revision_id, display_name, ordinal) VALUES ($1, $2, 'test scenario', 0)`,
+		f.CampaignID, f.RevisionID)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		INSERT INTO assignments (id, campaign_id, team_id, revision_id, topology_name, inputs_digest, ready_deadline_at)
+		VALUES ($1, $2, $3, $4, $5, 'inputs-digest', $6)
+	`, f.AssignmentID, f.CampaignID, f.TeamID, f.RevisionID, topologyName, deadline)
+	require.NoError(t, err)
+
+	return f
+}
+
+// findRecord returns the AssignmentRecord in records whose ID matches id, or
+// fails the test — every LoadActive assertion below wants "the row I just
+// seeded", not "whatever else happens to share the table".
+func findRecord(t *testing.T, records []reconcile.AssignmentRecord, id string) reconcile.AssignmentRecord {
+	t.Helper()
+	for _, r := range records {
+		if r.Assignment.ID == id {
+			return r
+		}
+	}
+	t.Fatalf("assignment %s not found in LoadActive result (%d records)", id, len(records))
+	return reconcile.AssignmentRecord{}
+}
+
+func TestAssignmentRoundTrip(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewStore(pool, 3)
+
+	deadline := time.Now().Add(30 * time.Minute).UTC().Truncate(time.Millisecond)
+	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
+
+	records, err := store.LoadActive(ctx)
+	require.NoError(t, err)
+	record := findRecord(t, records, f.AssignmentID)
+
+	require.Equal(t, f.CampaignID, record.Assignment.CampaignID)
+	require.Equal(t, f.TeamID, record.Assignment.TeamID)
+	require.Equal(t, f.RevisionID, record.Assignment.ScenarioRevisionID)
+	require.Equal(t, "inputs-digest", record.Assignment.InputsDigest)
+	require.WithinDuration(t, deadline, record.Assignment.ReadyDeadlineAt, time.Second)
+	require.Equal(t, 0, record.Assignment.Generation)
+	require.Equal(t, int64(1), record.Version)
+	require.Equal(t, campaign.StateCommitted, record.CampaignState)
+	require.Equal(t, 3, record.RebuildBudget)
+	require.False(t, record.Assignment.IsTerminal())
+}
+
+// TestLoadActiveIncludesTerminalAssignments proves the doc comment on
+// AssignmentStore.LoadActive: a terminal assignment in an archived campaign
+// must still come back, because it needs one more pass through
+// campaign.Decide to trigger cleanup (decideTerminal in
+// internal/core/campaign/decide.go). Filtering by outcome is not this
+// port's job.
+func TestLoadActiveIncludesTerminalAssignments(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewStore(pool, 3)
+
+	deadline := time.Now().Add(30 * time.Minute)
+	f := seedFixture(t, ctx, pool, campaign.StateArchived, deadline)
+
+	ok, err := store.CommitReady(ctx, f.AssignmentID, 1)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	records, err := store.LoadActive(ctx)
+	require.NoError(t, err)
+	record := findRecord(t, records, f.AssignmentID)
+
+	require.True(t, record.Assignment.IsTerminal())
+	require.NotNil(t, record.Assignment.Outcome)
+	require.Equal(t, campaign.OutcomeReady, *record.Assignment.Outcome)
+	require.Equal(t, campaign.StateArchived, record.CampaignState)
+}
+
+// TestLoadActiveExcludesDraftAndDiscarded mirrors fakeAssignmentStore's
+// LoadActive contract in internal/app/reconcile/fakes_test.go: draft (not
+// yet committed) and discarded (never happened) campaigns must never
+// surface their assignments.
+func TestLoadActiveExcludesDraftAndDiscarded(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewStore(pool, 3)
+
+	deadline := time.Now().Add(30 * time.Minute)
+	draft := seedFixture(t, ctx, pool, campaign.StateDraft, deadline)
+	discarded := seedFixture(t, ctx, pool, campaign.StateDiscarded, deadline)
+	committed := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
+
+	records, err := store.LoadActive(ctx)
+	require.NoError(t, err)
+
+	var seen []string
+	for _, r := range records {
+		seen = append(seen, r.Assignment.ID)
+	}
+	require.NotContains(t, seen, draft.AssignmentID)
+	require.NotContains(t, seen, discarded.AssignmentID)
+	require.Contains(t, seen, committed.AssignmentID)
+}
+
+// TestCommitReadyLostCASReturnsOkFalse proves the CAS contract
+// AssignmentStore's doc promises: a caller racing against another writer
+// gets ok=false, not an error — decision idempotence in practice, per
+// docs/architecture.md 第三节's three properties.
+func TestCommitReadyLostCASReturnsOkFalse(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewStore(pool, 3)
+
+	deadline := time.Now().Add(30 * time.Minute)
+	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
+
+	// A first writer commits successfully at the version the row was
+	// created with.
+	ok, err := store.CommitReady(ctx, f.AssignmentID, 1)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	// A second writer, racing with a now-stale version, must lose cleanly:
+	// ok=false, no error, and the outcome it tried to write never lands
+	// (this call is CommitFailed, which would have overwritten a ready
+	// outcome with a failed one if the CAS did not hold).
+	ok, err = store.CommitFailed(ctx, f.AssignmentID, 1, campaign.FailureTimeout, "should never land")
+	require.NoError(t, err)
+	require.False(t, ok)
+
+	records, err := store.LoadActive(ctx)
+	require.NoError(t, err)
+	record := findRecord(t, records, f.AssignmentID)
+	require.Equal(t, campaign.OutcomeReady, *record.Assignment.Outcome)
+	require.Equal(t, int64(2), record.Version)
+}
+
+// TestCommitRebuildLostCASReturnsOkFalse is CommitRebuild's version of the
+// same property: a stale expectedVersion loses without error and without
+// advancing the generation.
+func TestCommitRebuildLostCASReturnsOkFalse(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewStore(pool, 3)
+
+	deadline := time.Now().Add(30 * time.Minute)
+	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
+
+	ok, err := store.CommitRebuild(ctx, f.AssignmentID, 1, 1)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	ok, err = store.CommitRebuild(ctx, f.AssignmentID, 1, 2)
+	require.NoError(t, err)
+	require.False(t, ok)
+
+	records, err := store.LoadActive(ctx)
+	require.NoError(t, err)
+	record := findRecord(t, records, f.AssignmentID)
+	require.Equal(t, 1, record.Assignment.Generation)
+	require.Equal(t, int64(2), record.Version)
+}
+
+// TestAppendPreservesObservedAndConditions round-trips an Event through
+// Append, reading the row back directly (EventAppender exposes no read
+// method, so the test queries the table it just wrote). It covers both the
+// "topology observed, conditions present" case and the "nothing observed at
+// all" case NewFailureEvent produces when a deadline fires before any
+// topology status ever existed.
+func TestAppendPreservesObservedAndConditions(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewStore(pool, 3)
+
+	deadline := time.Now().Add(30 * time.Minute)
+	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
+
+	occurredAt := time.Now().UTC().Truncate(time.Millisecond)
+	failed, err := reconcile.NewFailureEvent(
+		f.AssignmentID, occurredAt, "converging",
+		campaign.FailureAssertionFailed, "canary check failed: expected 200, got 500",
+		true,
+		[]campaign.Condition{{
+			Type:         campaign.ConditionAsserted,
+			Status:       campaign.ConditionFalse,
+			ObservedAt:   occurredAt,
+			Reason:       "CheckFailed",
+			Message:      "canary check failed: expected 200, got 500",
+			FailedChecks: []string{"http-canary"},
+		}},
+	)
+	require.NoError(t, err)
+	require.NoError(t, store.Append(ctx, failed))
+
+	row := pool.QueryRow(ctx, `
+		SELECT actor, from_phase, to_phase, reason, message, observed, conditions
+		FROM assignment_events WHERE assignment_id = $1 AND to_phase = 'failed'
+	`, f.AssignmentID)
+
+	var (
+		actor, fromPhase, toPhase, reason, message string
+		observed                                   bool
+		conditionsRaw                              []byte
+	)
+	require.NoError(t, row.Scan(&actor, &fromPhase, &toPhase, &reason, &message, &observed, &conditionsRaw))
+
+	require.Equal(t, reconcile.ActorReconciler, actor)
+	require.Equal(t, "converging", fromPhase)
+	require.Equal(t, "failed", toPhase)
+	require.Equal(t, string(campaign.FailureAssertionFailed), reason)
+	require.Equal(t, "canary check failed: expected 200, got 500", message)
+	require.True(t, observed)
+	require.NotNil(t, conditionsRaw, "conditions must be present on a failure event")
+
+	var conditions []campaign.Condition
+	require.NoError(t, json.Unmarshal(conditionsRaw, &conditions))
+	require.Len(t, conditions, 1)
+	require.Equal(t, campaign.ConditionAsserted, conditions[0].Type)
+	require.Equal(t, campaign.ConditionFalse, conditions[0].Status)
+	require.Equal(t, []string{"http-canary"}, conditions[0].FailedChecks)
+
+	// A ready event carries no conditions at all: Observed's absence must
+	// come back as SQL NULL, not a fabricated empty array.
+	readyID := randomID(t, "asg2")
+	_, err = pool.Exec(ctx, `
+		INSERT INTO assignments (id, campaign_id, team_id, revision_id, topology_name, inputs_digest, ready_deadline_at)
+		VALUES ($1, $2, $3, $4, $5, 'inputs-digest', $6)
+	`, readyID, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"), deadline)
+	require.NoError(t, err)
+
+	ready := reconcile.NewReadyEvent(readyID, occurredAt, "converging")
+	require.NoError(t, store.Append(ctx, ready))
+
+	row = pool.QueryRow(ctx, `SELECT observed, conditions FROM assignment_events WHERE assignment_id = $1 AND to_phase = 'ready'`, readyID)
+	var readyObserved bool
+	var readyConditions []byte
+	require.NoError(t, row.Scan(&readyObserved, &readyConditions))
+	require.False(t, readyObserved)
+	require.Nil(t, readyConditions)
+}

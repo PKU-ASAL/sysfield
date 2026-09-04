@@ -1,0 +1,38 @@
+package postgres
+
+import (
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+)
+
+// Store implements both reconcile.AssignmentStore and reconcile.EventAppender
+// over a single PostgreSQL connection pool. Splitting them into two Go types
+// would suggest they touch different data; in truth every method here reads
+// or writes assignments and assignment_events in the same database, so one
+// type keeps that honest.
+type Store struct {
+	pool *pgxpool.Pool
+
+	// rebuildBudget is attached to every AssignmentRecord LoadActive returns
+	// (reconcile.AssignmentRecord.RebuildBudget). Nothing in
+	// docs/architecture.md 第六节's schema gives it a column — the budget is
+	// operational configuration, not campaign data — so it is supplied once
+	// here rather than invented as a table nothing else asks for.
+	rebuildBudget int
+}
+
+// NewStore builds a Store over an already-connected pool. rebuildBudget is
+// the generation ceiling campaign.Decide compares against
+// (DecisionInput.RebuildBudget); the caller — not this package — owns
+// deciding its value.
+func NewStore(pool *pgxpool.Pool, rebuildBudget int) *Store {
+	return &Store{pool: pool, rebuildBudget: rebuildBudget}
+}
+
+// Compile-time assertions that Store actually satisfies both ports
+// internal/app/reconcile declares. Either one failing to compile is a build
+// break, not a test failure someone could skip past.
+var (
+	_ reconcile.AssignmentStore = (*Store)(nil)
+	_ reconcile.EventAppender   = (*Store)(nil)
+)

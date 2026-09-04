@@ -7,6 +7,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cyberfield
+          POSTGRES_PASSWORD: cyberfield
+          POSTGRES_DB: cyberfield_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cyberfield -d cyberfield_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -28,6 +42,12 @@ jobs:
         run: go vet ./...
 
       - name: Test
+        env:
+          # Enables the PostgreSQL integration tests in
+          # internal/adapter/postgres. Without it they skip, which is
+          # exactly how the previous store layer's zero test coverage
+          # reached production — see docs/architecture.md 第八节.
+          CYBERFIELD_TEST_DATABASE_URL: postgres://cyberfield:cyberfield@localhost:5432/cyberfield_test?sslmode=disable
         run: go test ./... -count=1
 
   scenario-scripts:
