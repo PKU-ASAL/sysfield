@@ -2,27 +2,34 @@ version: 1
 service_checks:
   - name: edge-local
     node: edge
-    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8080/]
+    argv: [/usr/bin/curl, --fail, --silent, --max-time, "10", http://127.0.0.1:8080/]
     expected_exit_code: 0
     timeout_seconds: 10
   - name: portal-local
     node: portal
-    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8080/]
+    argv: [/usr/bin/curl, --fail, --silent, --max-time, "10", http://127.0.0.1:8080/]
     expected_exit_code: 0
     timeout_seconds: 10
+  # redis-cli 4.0.14 不认 -t（会直接报 Unrecognized option），所以用 timeout(1)
+  # 包裹。guest 侧自限不只是为了快速失败：关闭劫持连接只解开调用方，被 exec 的
+  # 进程会继续留在容器里（实测客户端断开后 sleep 仍存活），而 guest 侧超时能把它
+  # 收掉——此前挂死之所以自我维持，正是残留的 curl 一直占着端口。
   - name: cache-local
     node: cache
-    argv: [/bin/sh, -c, "redis-cli -h 127.0.0.1 PING"]
+    argv: [/bin/sh, -c, "timeout 10 redis-cli -h 127.0.0.1 PING"]
     expected_exit_code: 0
     timeout_seconds: 10
+  # busybox wget（grafana:8.2.6 里是 1.33.1）把 --timeout 等同于 -T，且没有 GNU
+  # wget 的 --tries 重试循环。实测对「已连上但永不响应」的对端，--timeout=3 在 4s
+  # 返回，不加则拖到 52s，故这里的自限是有效的。
   - name: monitor-local
     node: monitor
-    argv: [/usr/bin/wget, -q, -O, /dev/null, http://127.0.0.1:3000/]
+    argv: [/usr/bin/wget, -q, --timeout=10, -O, /dev/null, http://127.0.0.1:3000/]
     expected_exit_code: 0
     timeout_seconds: 10
   - name: records-local
     node: records
-    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8084/health]
+    argv: [/usr/bin/curl, --fail, --silent, --max-time, "10", http://127.0.0.1:8084/health]
     expected_exit_code: 0
     timeout_seconds: 10
 network_checks:

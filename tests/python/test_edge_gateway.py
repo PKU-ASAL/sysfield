@@ -1,4 +1,5 @@
 import importlib.util
+import socket
 import threading
 from http.server import HTTPServer
 
@@ -11,6 +12,41 @@ def _load_gateway():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def test_gateway_serves_requests_while_another_connection_sits_idle(tmp_path):
+    """一个连上但不发请求行的连接不得堵死整台服务。
+
+    verifying 阶段的 edge-local 检查曾因此连续 30 分钟拿不到终态：单线程的
+    http.server.HTTPServer 一次只处理一个请求，而 BaseHTTPRequestHandler 没有
+    socket 超时，于是任何半开连接都会把后续请求全部排到队尾。edge 节点的
+    8080 对 0.0.0.0/0 开放，任何来源都能触发。
+    """
+    mod = _load_gateway()
+    (tmp_path / "index.html").write_bytes(b"<h1>landing</h1>")
+    mod.LANDING_PATH = tmp_path / "index.html"
+
+    gateway = mod.make_server(("127.0.0.1", 0))
+    threading.Thread(target=gateway.serve_forever, daemon=True).start()
+
+    import http.client
+    try:
+        # 连上就沉默——绝不发送请求行。
+        idle = socket.create_connection(("127.0.0.1", gateway.server_port))
+        try:
+            conn = http.client.HTTPConnection(
+                "127.0.0.1", gateway.server_port, timeout=5
+            )
+            conn.request("GET", "/")
+            resp = conn.getresponse()
+            assert resp.status == 200
+            assert resp.read() == b"<h1>landing</h1>"
+            conn.close()
+        finally:
+            idle.close()
+    finally:
+        gateway.shutdown()
+        gateway.server_close()
 
 
 def test_landing_and_legacy_proxy(tmp_path):
@@ -34,7 +70,7 @@ def test_landing_and_legacy_proxy(tmp_path):
     (tmp_path / "index.html").write_bytes(b"<h1>landing</h1>")
     mod.LANDING_PATH = tmp_path / "index.html"
 
-    gateway = HTTPServer(("127.0.0.1", 0), mod.GatewayHandler)
+    gateway = mod.make_server(("127.0.0.1", 0))
     threading.Thread(target=gateway.serve_forever, daemon=True).start()
 
     import http.client
@@ -86,7 +122,7 @@ def test_legacy_proxy_forwards_post_with_content_type(tmp_path):
     (tmp_path / "index.html").write_bytes(b"<h1>landing</h1>")
     mod.LANDING_PATH = tmp_path / "index.html"
 
-    gateway = HTTPServer(("127.0.0.1", 0), mod.GatewayHandler)
+    gateway = mod.make_server(("127.0.0.1", 0))
     threading.Thread(target=gateway.serve_forever, daemon=True).start()
 
     import http.client

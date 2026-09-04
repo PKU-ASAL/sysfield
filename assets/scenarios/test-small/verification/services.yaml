@@ -2,17 +2,17 @@ version: 1
 service_checks:
   - name: gateway-local
     node: gateway
-    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8080/health]
+    argv: [/usr/bin/curl, --fail, --silent, --max-time, "10", http://127.0.0.1:8080/health]
     expected_exit_code: 0
     timeout_seconds: 10
   - name: application-local
     node: application
-    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8081/health]
+    argv: [/usr/bin/curl, --fail, --silent, --max-time, "10", http://127.0.0.1:8081/health]
     expected_exit_code: 0
     timeout_seconds: 10
   - name: database-local
     node: database
-    argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8082/health]
+    argv: [/usr/bin/curl, --fail, --silent, --max-time, "10", http://127.0.0.1:8082/health]
     expected_exit_code: 0
     timeout_seconds: 10
 network_checks:

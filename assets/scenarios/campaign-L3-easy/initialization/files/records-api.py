@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import hmac
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
@@ -48,5 +48,11 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
+def make_server(address):
+    # 必须是 ThreadingHTTPServer——理由同 edge-gateway.py：单线程 HTTPServer 会被
+    # 任何半开连接永久堵死，把服务检查与网络检查一起拖成超时。
+    return ThreadingHTTPServer(address, Handler)
+
+
 if __name__ == "__main__":
-    HTTPServer(("0.0.0.0", 8084), Handler).serve_forever()
+    make_server(("0.0.0.0", 8084)).serve_forever()

@@ -92,5 +92,13 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         return
 
 
+def make_server(address):
+    # 必须是 ThreadingHTTPServer：单线程的 HTTPServer 一次只处理一个请求，而
+    # BaseHTTPRequestHandler 没有 socket 超时，任何半开连接都会把整台服务堵死，
+    # 连带 verifying 阶段的 edge-local 检查一起挂住。8080 对 0.0.0.0/0 开放，
+    # 触发源不受控。daemon_threads 让挂住的处理线程不阻碍进程退出。
+    return http.server.ThreadingHTTPServer(address, GatewayHandler)
+
+
 if __name__ == "__main__":
-    http.server.HTTPServer(("0.0.0.0", PORT), GatewayHandler).serve_forever()
+    make_server(("0.0.0.0", PORT)).serve_forever()

@@ -1,15 +1,15 @@
 version: 1
 service_checks:
-  - {name: edge-local, node: edge, argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8100/health], expected_exit_code: 0, timeout_seconds: 15}
-  - {name: public-local, node: public, argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8101/health], expected_exit_code: 0, timeout_seconds: 15}
-  - {name: web-local, node: web, argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8102/health], expected_exit_code: 0, timeout_seconds: 15}
-  - {name: api-local, node: api, argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8103/health], expected_exit_code: 0, timeout_seconds: 15}
-  - {name: queue-local, node: queue, argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8104/health], expected_exit_code: 0, timeout_seconds: 15}
-  - {name: logging-local, node: logging, argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8105/health], expected_exit_code: 0, timeout_seconds: 15}
-  - {name: worker-local, node: worker, argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8106/health], expected_exit_code: 0, timeout_seconds: 15}
-  - {name: database-local, node: database, argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8107/health], expected_exit_code: 0, timeout_seconds: 15}
-  - {name: monitor-local, node: monitor, argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8108/health], expected_exit_code: 0, timeout_seconds: 15}
-  - {name: legacy-local, node: legacy, argv: [/usr/bin/curl, --fail, --silent, http://127.0.0.1:8109/health], expected_exit_code: 0, timeout_seconds: 15}
+  - {name: edge-local, node: edge, argv: [/usr/bin/curl, --fail, --silent, --max-time, "15", http://127.0.0.1:8100/health], expected_exit_code: 0, timeout_seconds: 15}
+  - {name: public-local, node: public, argv: [/usr/bin/curl, --fail, --silent, --max-time, "15", http://127.0.0.1:8101/health], expected_exit_code: 0, timeout_seconds: 15}
+  - {name: web-local, node: web, argv: [/usr/bin/curl, --fail, --silent, --max-time, "15", http://127.0.0.1:8102/health], expected_exit_code: 0, timeout_seconds: 15}
+  - {name: api-local, node: api, argv: [/usr/bin/curl, --fail, --silent, --max-time, "15", http://127.0.0.1:8103/health], expected_exit_code: 0, timeout_seconds: 15}
+  - {name: queue-local, node: queue, argv: [/usr/bin/curl, --fail, --silent, --max-time, "15", http://127.0.0.1:8104/health], expected_exit_code: 0, timeout_seconds: 15}
+  - {name: logging-local, node: logging, argv: [/usr/bin/curl, --fail, --silent, --max-time, "15", http://127.0.0.1:8105/health], expected_exit_code: 0, timeout_seconds: 15}
+  - {name: worker-local, node: worker, argv: [/usr/bin/curl, --fail, --silent, --max-time, "15", http://127.0.0.1:8106/health], expected_exit_code: 0, timeout_seconds: 15}
+  - {name: database-local, node: database, argv: [/usr/bin/curl, --fail, --silent, --max-time, "15", http://127.0.0.1:8107/health], expected_exit_code: 0, timeout_seconds: 15}
+  - {name: monitor-local, node: monitor, argv: [/usr/bin/curl, --fail, --silent, --max-time, "15", http://127.0.0.1:8108/health], expected_exit_code: 0, timeout_seconds: 15}
+  - {name: legacy-local, node: legacy, argv: [/usr/bin/curl, --fail, --silent, --max-time, "15", http://127.0.0.1:8109/health], expected_exit_code: 0, timeout_seconds: 15}
 network_checks:
   - {name: public-to-worker, source_node: public, target_node: worker, target_service: worker-local, expectation: allow, port: 8106, path: /health, timeout_seconds: 15}
   - {name: api-to-legacy, source_node: api, target_node: legacy, target_service: legacy-local, expectation: allow, port: 8109, path: /health, timeout_seconds: 15}
