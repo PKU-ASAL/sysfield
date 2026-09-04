@@ -17,6 +17,9 @@ import (
 
 const module = "github.com/pku-asal/cyberfield"
 
+// forbiddenLegacyDirectories holds two kinds of entry: the flat directory names
+// the domain refactor replaced, and internal/adapters — a second spelling of the
+// new architecture's internal/adapter, banned before the two can coexist.
 var forbiddenLegacyDirectories = []string{
 	"internal/workflow",
 	"internal/api",
@@ -107,6 +110,27 @@ func TestInfrastructureLibrariesStayInTheirAdapters(t *testing.T) {
 func TestIngressAgentDoesNotImportCompetition(t *testing.T) {
 	for path, imports := range packageImports(t, "internal/infra/ingress/agent") {
 		require.NotContainsf(t, imports, module+"/internal/domain/competition", "%s imports competition", path)
+	}
+}
+
+func TestCoreImportsOnlyTheStandardLibrary(t *testing.T) {
+	root := repositoryRoot(t)
+	// packageImports returns an empty map for a missing directory, so deleting
+	// internal/core would make this test vacuously pass without this check.
+	_, err := os.Stat(filepath.Join(root, "internal", "core", "campaign"))
+	require.NoError(t, err, "internal/core/campaign must exist")
+
+	packages := packageImports(t, filepath.Join("internal", "core"))
+	require.NotEmpty(t, packages, "internal/core must contain Go files with imports")
+
+	for path, imports := range packages {
+		for _, imported := range imports {
+			// Standard library import paths never contain a dot in their first
+			// segment; every module path does.
+			first := strings.Split(imported, "/")[0]
+			require.NotContainsf(t, first, ".",
+				"%s imports %s; internal/core may import the standard library only", path, imported)
+		}
 	}
 }
 

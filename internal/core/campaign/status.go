@@ -1,0 +1,86 @@
+// Package campaign holds the convergence kernel: the expected state of one
+// competition, the observed state of its topologies, and the pure function that
+// decides what to do about the difference. It imports the standard library only.
+package campaign
+
+import "time"
+
+// ConditionStatus follows the Kubernetes convention. Unknown means "not
+// evaluated yet" and is deliberately distinct from False, which means
+// "evaluated and failed".
+type ConditionStatus string
+
+const (
+	ConditionTrue    ConditionStatus = "True"
+	ConditionFalse   ConditionStatus = "False"
+	ConditionUnknown ConditionStatus = "Unknown"
+)
+
+type ConditionType string
+
+const (
+	ConditionApplied     ConditionType = "Applied"
+	ConditionProvisioned ConditionType = "Provisioned"
+	ConditionAsserted    ConditionType = "Asserted"
+	ConditionReady       ConditionType = "Ready"
+)
+
+type Condition struct {
+	Type         ConditionType
+	Status       ConditionStatus
+	ObservedAt   time.Time
+	Reason       string
+	Message      string
+	FailedChecks []string
+}
+
+type Phase string
+
+const (
+	PhaseConverging Phase = "converging"
+	PhaseReady      Phase = "ready"
+	PhaseFailed     Phase = "failed"
+	PhaseDestroying Phase = "destroying"
+	PhaseGone       Phase = "gone"
+)
+
+// TopologyStatus is the observed half of the reconciler's input. Sysbox owns
+// every field here; CyberField never writes one.
+type TopologyStatus struct {
+	Name             string
+	ObservedRevision string
+	Phase            Phase
+	DeadlineAt       time.Time
+	Conditions       []Condition
+}
+
+// Condition returns the named condition. found is false when the topology never
+// reported it at all, which the caller must not confuse with a reported Unknown.
+func (s TopologyStatus) Condition(conditionType ConditionType) (Condition, bool) {
+	for _, candidate := range s.Conditions {
+		if candidate.Type == conditionType {
+			return candidate, true
+		}
+	}
+	return Condition{}, false
+}
+
+func (s TopologyStatus) IsReady() bool {
+	condition, found := s.Condition(ConditionReady)
+	return found && condition.Status == ConditionTrue
+}
+
+// AssertionFailed reports an evaluated failure only. Unknown means the checks
+// have not run yet; treating it as failure would fail every assignment during
+// the converging window.
+func (s TopologyStatus) AssertionFailed() bool {
+	condition, found := s.Condition(ConditionAsserted)
+	return found && condition.Status == ConditionFalse
+}
+
+// AssertionMessage returns the scenario author's own error_message text, which
+// is the most diagnosable string available when a check fails.
+func (s TopologyStatus) AssertionMessage() string {
+	condition, _ := s.Condition(ConditionAsserted)
+	return condition.Message
+}
