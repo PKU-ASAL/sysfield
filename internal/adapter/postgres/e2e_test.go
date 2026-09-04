@@ -68,7 +68,11 @@ func TestEndToEndConvergeAndVerifyFlag(t *testing.T) {
 	ctx := context.Background()
 
 	masterKey := []byte("e2e-master-key")
-	value := canary.Value("team-b-secret-flag")
+	// The value is randomized so each run produces a fresh digest: the shared
+	// test database is never truncated, and a fixed value would collide with a
+	// previous run's canary row, making verify-flag resolve to the wrong
+	// assignment.
+	value := canary.Value(randomID(t, "flag"))
 	digest := canary.ComputeDigest(masterKey, value)
 
 	// Seed the frozen roster and one assignment via SQL — there is no "build
@@ -113,8 +117,10 @@ func TestEndToEndConvergeAndVerifyFlag(t *testing.T) {
 
 	// The single most important assertion: a submitted flag resolves to its
 	// owning team, not merely to "valid".
+	verifyBody, err := json.Marshal(map[string]string{"value": string(value)})
+	require.NoError(t, err)
 	verifyRec := httptest.NewRecorder()
-	verifyReq := httptest.NewRequest(http.MethodPost, "/v1/verify-flag", strings.NewReader(`{"value":"team-b-secret-flag"}`))
+	verifyReq := httptest.NewRequest(http.MethodPost, "/v1/verify-flag", strings.NewReader(string(verifyBody)))
 	verifyReq.Header.Set("Content-Type", "application/json")
 	api.ServeHTTP(verifyRec, verifyReq)
 	require.Equal(t, http.StatusOK, verifyRec.Code)
