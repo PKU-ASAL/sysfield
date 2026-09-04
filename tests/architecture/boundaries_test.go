@@ -134,6 +134,17 @@ func TestCoreImportsOnlyTheStandardLibrary(t *testing.T) {
 	}
 }
 
+func TestCoreDoesNotImportAQueue(t *testing.T) {
+	// The previous system advanced state through River jobs, where JobSnooze
+	// decrements attempt and MaxAttempts becomes unreachable. State advances by
+	// reconciliation now; queues carry side effects only, in adapter.
+	for path, imports := range packageImports(t, filepath.Join("internal", "core")) {
+		for _, imported := range imports {
+			require.NotContainsf(t, imported, "river", "%s imports %s", path, imported)
+		}
+	}
+}
+
 func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
 	root := repositoryRoot(t)
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
