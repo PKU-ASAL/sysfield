@@ -1,0 +1,65 @@
+package campaign
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+var ErrInvalidTransition = errors.New("invalid campaign transition")
+
+// State deliberately has no "preparing" or "ready" member. Whether every
+// assignment converged is a projection over the assignments table, not a field
+// anyone writes. A writable readiness field is how the first shadow state
+// machine grew in the previous system.
+type State string
+
+const (
+	StateDraft     State = "draft"
+	StateCommitted State = "committed"
+	StateOpen      State = "open"
+	StateClosed    State = "closed"
+	StateArchived  State = "archived"
+	StateDiscarded State = "discarded"
+)
+
+// allowedTransitions is the whole state machine. closed keeps instances alive
+// for forensics; only archived destroys them, and neither can be undone.
+var allowedTransitions = map[State][]State{
+	StateDraft:     {StateCommitted, StateDiscarded},
+	StateCommitted: {StateOpen, StateDiscarded},
+	StateOpen:      {StateClosed, StateDiscarded},
+	StateClosed:    {StateArchived, StateDiscarded},
+	StateArchived:  nil,
+	StateDiscarded: nil,
+}
+
+func AllStates() []State {
+	return []State{StateDraft, StateCommitted, StateOpen, StateClosed, StateArchived, StateDiscarded}
+}
+
+func (s State) CanTransitionTo(next State) bool {
+	for _, candidate := range allowedTransitions[s] {
+		if candidate == next {
+			return true
+		}
+	}
+	return false
+}
+
+type Campaign struct {
+	ID            string
+	Name          string
+	State         State
+	WindowOpenAt  time.Time
+	WindowCloseAt time.Time
+	Version       int64
+}
+
+func (c *Campaign) TransitionTo(next State) error {
+	if !c.State.CanTransitionTo(next) {
+		return fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, c.State, next)
+	}
+	c.State = next
+	return nil
+}
