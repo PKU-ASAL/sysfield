@@ -178,12 +178,14 @@ append-only，永不更新。**失败必须带 conditions 快照**——历史�
 ```
 GET    /v1/campaigns/{id}/assignments      就绪总览（投影，非存储字段）
 GET    /v1/assignments/{id}                phase + conditions + 事件时间线
-POST   /v1/assignments/{id}/verify-flag    {value} → {valid, team_id, assignment_id}
+POST   /v1/verify-flag                     {value} → {valid, team_id, assignment_id}
 POST   /v1/assignments/{id}/access         → WireGuard 配置
 DELETE /v1/assignments/{id}/access         吊销
 POST   /v1/assignments/{id}/reset          重置到基线（generation+1）
 GET    /v1/assignments/{id}/observations   观测事件引用
 ```
+
+`verify-flag` 是**全局端点**而非挂在 assignment 路径下：计分平台只知道「有支队伍提交了一个值」，不知道它对应 CyberField 内部哪个 assignment——而回答「它属于谁」正是这个端点存在的意义。挂在 assignment 路径下等于要求消费者先知道它正要问的答案。契约与实现均已据此落定（`api/cyberfield.v1.yaml`）。
 
 ### canary：校验不需要解密
 
