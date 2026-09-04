@@ -1,0 +1,218 @@
+openapi: 3.0.3
+info:
+  title: Sysbox API — CyberField consumer contract
+  version: "1.0.0"
+  description: |
+    CyberField 对 sysbox 的契约需求。本文件只描述 CyberField 消费的端点，
+    不描述 sysbox 的全部能力；sysbox 可以有更多端点，但不得改变这里声明的语义。
+
+    对应 docs/architecture.md 第七节。标注 x-cyberfield-status: pending 的
+    端点或字段是 sysbox 侧尚未实现的部分。
+
+servers:
+  - url: http://127.0.0.1:8080
+
+paths:
+  /v1/topologies:
+    get:
+      operationId: listTopologies
+      summary: 列出 topology，供孤儿检测使用
+      parameters:
+        - name: prefix
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 按名字前缀过滤。CyberField 用 "cf-" 找出自己管理的 topology。
+      responses:
+        "200":
+          description: topology 名列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [topologies]
+                properties:
+                  topologies:
+                    type: array
+                    items:
+                      type: string
+
+  /v1/topologies/{topology}:
+    get:
+      operationId: getTopology
+      summary: 读取一个 topology 的收敛状态
+      x-cyberfield-status: pending
+      parameters:
+        - $ref: "#/components/parameters/TopologyName"
+      responses:
+        "200":
+          description: 当前状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Topology"
+        "404":
+          description: topology 不存在。CyberField 据此决定创建。
+
+  /v1/topologies/{topology}/apply:
+    post:
+      operationId: applyTopology
+      summary: 以指定 revision 与 sensitive 输入收敛该 topology
+      x-cyberfield-status: pending
+      parameters:
+        - $ref: "#/components/parameters/TopologyName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplyRequest"
+      responses:
+        "202":
+          description: 已受理，收敛异步进行
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Topology"
+
+  /v1/topologies/{topology}/destroy:
+    post:
+      operationId: destroyTopology
+      summary: 按逆序销毁该 topology 的全部资源
+      parameters:
+        - $ref: "#/components/parameters/TopologyName"
+      responses:
+        "202":
+          description: 已受理
+
+  /v1/topologies/{topology}/reset:
+    post:
+      operationId: resetTopology
+      summary: 从不可变基线恢复 guest，保留网络身份
+      parameters:
+        - $ref: "#/components/parameters/TopologyName"
+      responses:
+        "202":
+          description: 已受理
+
+components:
+  parameters:
+    TopologyName:
+      name: topology
+      in: path
+      required: true
+      schema:
+        type: string
+
+  schemas:
+    ConditionStatus:
+      type: string
+      description: |
+        Kubernetes 约定的三值。Unknown 表示尚未评估，与 False（已评估且失败）
+        语义不同——这个区分是必须的，否则「还没检查」和「检查失败」在消费者侧
+        无法区分，收敛器会把前者误判为终态失败。
+      enum: [ "True", "False", "Unknown" ]
+
+    ConditionType:
+      type: string
+      description: |
+        Ready = Applied ∧ Provisioned ∧ Asserted，由 sysbox 计算并报告。
+        sysbox 只报告不强制：断言失败时照常交付 topology，门禁是消费者策略。
+      enum: [ Applied, Provisioned, Asserted, Ready ]
+
+    Condition:
+      type: object
+      required: [type, status]
+      properties:
+        type:
+          $ref: "#/components/schemas/ConditionType"
+        status:
+          $ref: "#/components/schemas/ConditionStatus"
+        observed_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          description: 简短枚举，例如 CheckFailed
+        message:
+          type: string
+          description: |
+            人类可读原因。Asserted=False 时，此处是赛题作者在 assert 块里写的
+            error_message 原文——CyberField 原样存进 assignment_events。
+        failed_checks:
+          type: array
+          items:
+            type: string
+
+    Phase:
+      type: string
+      enum: [ converging, ready, failed, destroying, gone ]
+
+    TopologyStatus:
+      type: object
+      required: [phase, conditions]
+      properties:
+        observed_revision:
+          type: string
+          description: 当前已收敛到的 revision digest
+        phase:
+          $ref: "#/components/schemas/Phase"
+        deadline_at:
+          type: string
+          format: date-time
+          description: |
+            sysbox 自身拒绝无限收敛的时刻。它属于 sysbox 而不只属于消费者：
+            这样每个消费者都免费获得有界行为。
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Node"
+        outputs:
+          type: object
+          additionalProperties: true
+          description: gateway 据此开通访问
+
+    Node:
+      type: object
+      properties:
+        name:
+          type: string
+        address:
+          type: string
+        state:
+          type: string
+
+    Topology:
+      type: object
+      required: [name, status]
+      properties:
+        name:
+          type: string
+        status:
+          $ref: "#/components/schemas/TopologyStatus"
+
+    ApplyRequest:
+      type: object
+      required: [revision]
+      properties:
+        revision:
+          type: string
+          description: 要收敛到的 revision digest
+        inputs:
+          type: object
+          additionalProperties:
+            type: string
+          description: |
+            sensitive 变量的值（canary 等）。明文仅存在于本请求体与 run 期间：
+            不得进入 sysbox 的 state backend、topology outputs、run 日志或审计记录。
+            该约束在 sysbox 侧必须有自动化泄漏测试，不得仅以注释表达。
+          x-cyberfield-sensitive: true
+        deadline_at:
+          type: string
+          format: date-time
+          description: 本次收敛的截止时刻；到点即落终态失败，不再等待
