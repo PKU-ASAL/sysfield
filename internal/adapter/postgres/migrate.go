@@ -1,0 +1,144 @@
+// Package postgres is the PostgreSQL adapter: it implements the ports
+// internal/app/reconcile declares (AssignmentStore, EventAppender) using
+// github.com/jackc/pgx/v5, and it owns the migration runner that keeps a
+// database's schema in step with migrations/. Per docs/architecture.md
+// 第五节, this is the only layer allowed to know pgx exists — internal/core
+// and internal/app depend on the port interfaces, never on this package.
+package postgres
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/migrations"
+)
+
+// migrationChecksums pins the sha256 of every migration file that has ever
+// shipped. This is the enforcement docs/architecture.md 第八节 asks for by
+// name: a previous system pinned checksums exactly this way, and editing a
+// historical migration file made every existing database refuse to start.
+// Here that refusal happens twice over — Migrate checks it against a live
+// database below, and TestMigrationChecksumsArePinned
+// (migrate_test.go) checks it with no database at all, so CI catches an
+// edited migration even where Postgres never runs.
+//
+// Adding an entry here is the only correct way to add a migration file:
+// ReadMigrations rejects any *.sql file this map does not mention, and the
+// checksum test rejects any pinned entry with no matching file.
+var migrationChecksums = map[string]string{
+	"001_init.sql": "595a20822873e6507c47b74b8e1ab4fc356b3214d3ac184f223571233444529d",
+}
+
+// migration is one file from migrations/, verified against
+// migrationChecksums.
+type migration struct {
+	name    string
+	content []byte
+}
+
+// readMigrations loads every *.sql file embedded in migrations.FS, verifies
+// each against its pinned checksum, and returns them sorted by filename —
+// migrations are applied "in filename order" (docs/architecture.md 第六节),
+// which the NNN_ prefix makes a plain lexical sort.
+func readMigrations() ([]migration, error) {
+	entries, err := migrations.FS.ReadDir(".")
+	if err != nil {
+		return nil, fmt.Errorf("postgres: read migrations directory: %w", err)
+	}
+
+	var out []migration
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		content, err := migrations.FS.ReadFile(entry.Name())
+		if err != nil {
+			return nil, fmt.Errorf("postgres: read migration %s: %w", entry.Name(), err)
+		}
+
+		pinned, ok := migrationChecksums[entry.Name()]
+		if !ok {
+			return nil, fmt.Errorf("postgres: migration %s has no pinned checksum in migrationChecksums", entry.Name())
+		}
+		sum := sha256.Sum256(content)
+		actual := hex.EncodeToString(sum[:])
+		if actual != pinned {
+			return nil, fmt.Errorf(
+				"postgres: migration %s does not match its pinned checksum (pinned %s, on-disk %s) — "+
+					"editing an already-applied migration is not allowed; add a new migration instead",
+				entry.Name(), pinned, actual)
+		}
+
+		out = append(out, migration{name: entry.Name(), content: content})
+	}
+
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
+	return out, nil
+}
+
+// Migrate applies every migration not yet recorded in schema_migrations, in
+// filename order, each inside its own transaction. It is safe to call on
+// every process start: an already-applied migration is skipped, and a
+// tampered one — pinned checksum no longer matching the file's bytes —
+// fails loudly instead of running against a database that has already seen
+// a different version of it.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	pending, err := readMigrations()
+	if err != nil {
+		return err
+	}
+
+	if _, err := pool.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS schema_migrations (
+			name        TEXT PRIMARY KEY,
+			checksum    TEXT NOT NULL,
+			applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+		)
+	`); err != nil {
+		return fmt.Errorf("postgres: create schema_migrations: %w", err)
+	}
+
+	for _, m := range pending {
+		if err := applyOne(ctx, pool, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyOne(ctx context.Context, pool *pgxpool.Pool, m migration) error {
+	sum := sha256.Sum256(m.content)
+	checksum := hex.EncodeToString(sum[:])
+
+	var alreadyApplied bool
+	err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name = $1)`, m.name).Scan(&alreadyApplied)
+	if err != nil {
+		return fmt.Errorf("postgres: check migration %s: %w", m.name, err)
+	}
+	if alreadyApplied {
+		return nil
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("postgres: begin migration %s: %w", m.name, err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // rollback after a committed tx is a documented no-op
+
+	if _, err := tx.Exec(ctx, string(m.content)); err != nil {
+		return fmt.Errorf("postgres: apply migration %s: %w", m.name, err)
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO schema_migrations (name, checksum) VALUES ($1, $2)`, m.name, checksum); err != nil {
+		return fmt.Errorf("postgres: record migration %s: %w", m.name, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("postgres: commit migration %s: %w", m.name, err)
+	}
+	return nil
+}

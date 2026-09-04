@@ -169,6 +169,32 @@ func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestCoreAndAppDoNotImportAdapter guards docs/architecture.md 第五节's
+// dependency direction: adapter knows protocol details and depends inward on
+// app and core, never the other way around. internal/core and internal/app
+// each have their own "imports only X" test above; this one is the
+// complementary check now that internal/adapter exists — a stray import in
+// either direction back into it would let a concrete driver (pgx, an HTTP
+// client, ...) leak into a layer that is supposed to know nothing about how
+// its ports are actually implemented.
+func TestCoreAndAppDoNotImportAdapter(t *testing.T) {
+	root := repositoryRoot(t)
+	_, err := os.Stat(filepath.Join(root, "internal", "adapter"))
+	require.NoError(t, err, "internal/adapter must exist")
+
+	const adapterModulePrefix = "github.com/pku-asal/cyberfield/internal/adapter"
+	for _, relative := range []string{filepath.Join("internal", "core"), filepath.Join("internal", "app")} {
+		packages := packageImports(t, relative)
+		require.NotEmptyf(t, packages, "%s must contain Go files with imports", relative)
+		for path, imports := range packages {
+			for _, imported := range imports {
+				require.NotContainsf(t, imported, adapterModulePrefix,
+					"%s imports %s; dependencies point inward only — internal/core and internal/app may not import internal/adapter", path, imported)
+			}
+		}
+	}
+}
+
 func generatedGoFile(path string) bool {
 	raw, err := os.ReadFile(path)
 	if err != nil {
