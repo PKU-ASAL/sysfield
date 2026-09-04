@@ -1,0 +1,249 @@
+package reconcile_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+// loopNow anchors every deadline in this file to a fixed instant so tests
+// never depend on wall-clock time.
+var loopNow = time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
+
+// testAssignment builds a valid, deterministic assignment: campaignID and
+// teamID satisfy campaign's identifier pattern, so campaign.DeriveTopologyName
+// never errors in these tests.
+func testAssignment(id string, generation int, readyDeadlineAt time.Time) campaign.Assignment {
+	return campaign.Assignment{
+		ID:                 id,
+		CampaignID:         "camp1",
+		TeamID:             "team1",
+		ScenarioRevisionID: "sha256:abc123",
+		ReadyDeadlineAt:    readyDeadlineAt,
+		Generation:         generation,
+	}
+}
+
+func topologyNameFor(t *testing.T, assignment campaign.Assignment) string {
+	t.Helper()
+	name, err := campaign.DeriveTopologyName(
+		assignment.CampaignID, assignment.TeamID, assignment.ScenarioRevisionID, assignment.Generation)
+	require.NoError(t, err)
+	return name
+}
+
+// TestRunRoundIsIdempotentAcrossSequentialRounds proves property 1's decision
+// idempotence in the simplest form: nothing has changed in the world, so a
+// second round over the same state reaches the same conclusion and performs
+// no further side effect than re-observing.
+func TestRunRoundIsIdempotentAcrossSequentialRounds(t *testing.T) {
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+	name := topologyNameFor(t, assignment)
+	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging})
+	events := &fakeEventAppender{}
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+
+	first, err := loop.RunRound(context.Background())
+	require.NoError(t, err)
+	second, err := loop.RunRound(context.Background())
+	require.NoError(t, err)
+
+	require.Equal(t, first, second)
+	require.Equal(t, 1, first.Considered)
+	require.Empty(t, first.Orphans)
+	// Converging-and-waiting must not touch the store or the actuator at all.
+	require.Empty(t, sysbox.applyCalls)
+	require.Empty(t, sysbox.destroyCalls)
+	require.Equal(t, int64(0), store.get("assign-1").Version)
+	require.Empty(t, events.all())
+}
+
+// TestConcurrentRoundsDoNotDoubleCommitReady exercises property 1's other
+// half under go test -race: two Loop instances racing to commit the same
+// assignment's terminal ready outcome must not both succeed, and the CAS
+// loser must not fail its round.
+func TestConcurrentRoundsDoNotDoubleCommitReady(t *testing.T) {
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+	name := topologyNameFor(t, assignment)
+	sysbox.setStatus(name, campaign.TopologyStatus{
+		Name: name, Phase: campaign.PhaseReady,
+		Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}},
+	})
+	events := &fakeEventAppender{}
+
+	loopA := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	loopB := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+
+	var wg sync.WaitGroup
+	reports := make([]reconcile.RoundReport, 2)
+	errs := make([]error, 2)
+	wg.Add(2)
+	go func() { defer wg.Done(); reports[0], errs[0] = loopA.RunRound(context.Background()) }()
+	go func() { defer wg.Done(); reports[1], errs[1] = loopB.RunRound(context.Background()) }()
+	wg.Wait()
+
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	require.Equal(t, 1, reports[0].Considered)
+	require.Empty(t, reports[0].Orphans)
+	require.Equal(t, 1, reports[1].Considered)
+	require.Empty(t, reports[1].Orphans)
+
+	record := store.get("assign-1")
+	require.Equal(t, campaign.OutcomeReady, *record.Assignment.Outcome)
+	require.Equal(t, int64(1), record.Version, "exactly one of the two racing commits must have landed")
+
+	readyEvents := 0
+	for _, event := range events.all() {
+		if event.ToPhase == "ready" {
+			readyEvents++
+		}
+	}
+	require.Equal(t, 1, readyEvents, "the CAS loser must not append an event for a commit that never happened")
+}
+
+// TestRebuildLostCASIsNotAnError is property 2's "a lost CAS is not an error
+// worth failing the round over" applied to CommitRebuild specifically: two
+// loops racing a failed topology into rebuild must produce exactly one
+// generation advance, and the loser's round must still succeed.
+func TestRebuildLostCASIsNotAnError(t *testing.T) {
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+	name := topologyNameFor(t, assignment)
+	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseFailed})
+	events := &fakeEventAppender{}
+
+	loopA := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	loopB := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	wg.Add(2)
+	go func() { defer wg.Done(); _, errs[0] = loopA.RunRound(context.Background()) }()
+	go func() { defer wg.Done(); _, errs[1] = loopB.RunRound(context.Background()) }()
+	wg.Wait()
+
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+
+	record := store.get("assign-1")
+	require.Equal(t, 1, record.Assignment.Generation, "only one rebuild must have advanced the generation")
+	require.Equal(t, int64(1), record.Version)
+
+	rebuildEvents := 0
+	for _, event := range events.all() {
+		if event.Reason == "rebuild" {
+			rebuildEvents++
+		}
+	}
+	require.Equal(t, 1, rebuildEvents)
+}
+
+// TestActionCreateUsesTheDeterministicTopologyName is property 2's other
+// half: create idempotence rests entirely on the deterministic name, not on
+// a "does it exist" check.
+func TestActionCreateUsesTheDeterministicTopologyName(t *testing.T) {
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+	events := &fakeEventAppender{}
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+
+	report, err := loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Considered)
+
+	expectedName := topologyNameFor(t, assignment)
+	require.Len(t, sysbox.applyCalls, 1)
+	require.Equal(t, expectedName, sysbox.applyCalls[0].Name)
+	require.Equal(t, assignment.ScenarioRevisionID, sysbox.applyCalls[0].Revision)
+}
+
+// TestFreshLoopContinuesFromStoreAloneNotFromTheDiscardedLoop is property 5:
+// nothing must survive between rounds but what the store already committed.
+// A loop built, run once, and discarded must be indistinguishable — to a
+// brand new loop built over the same store — from a loop that never existed.
+func TestFreshLoopContinuesFromStoreAloneNotFromTheDiscardedLoop(t *testing.T) {
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+	events := &fakeEventAppender{}
+	name := topologyNameFor(t, assignment)
+
+	func() {
+		loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+		report, err := loop.RunRound(context.Background())
+		require.NoError(t, err)
+		require.Equal(t, 1, report.Considered)
+		require.Len(t, sysbox.applyCalls, 1, "the discarded loop must have created the topology")
+	}() // loop goes out of scope here; nothing about it survives but the commit.
+
+	// Sysbox reports convergence out of band, the way a real topology does
+	// asynchronously after Apply returns — nothing to do with the old loop.
+	sysbox.setStatus(name, campaign.TopologyStatus{
+		Name: name, Phase: campaign.PhaseReady,
+		Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}},
+	})
+
+	freshLoop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	report, err := freshLoop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Considered)
+
+	record := store.get("assign-1")
+	require.NotNil(t, record.Assignment.Outcome)
+	require.Equal(t, campaign.OutcomeReady, *record.Assignment.Outcome)
+}
+
+// TestOrphanTopologiesAreReportedButNeverDestroyed is property 6: an
+// unprefixed name is never reported, a claimed current-generation topology
+// is never reported, and a superseded generation is reported but Destroy is
+// never called for it.
+func TestOrphanTopologiesAreReportedButNeverDestroyed(t *testing.T) {
+	claimedAssignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: claimedAssignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+
+	claimedName := topologyNameFor(t, claimedAssignment)
+	sysbox.setStatus(claimedName, campaign.TopologyStatus{Name: claimedName, Phase: campaign.PhaseConverging})
+
+	supersededName, err := campaign.DeriveTopologyName(
+		claimedAssignment.CampaignID, claimedAssignment.TeamID, claimedAssignment.ScenarioRevisionID, 7)
+	require.NoError(t, err)
+	sysbox.setStatus(supersededName, campaign.TopologyStatus{Name: supersededName, Phase: campaign.PhaseFailed})
+
+	sysbox.setStatus("someone-elses-topology", campaign.TopologyStatus{Name: "someone-elses-topology", Phase: campaign.PhaseReady})
+
+	events := &fakeEventAppender{}
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+
+	report, err := loop.RunRound(context.Background())
+	require.NoError(t, err)
+
+	require.Equal(t, []string{supersededName}, report.Orphans)
+	require.Empty(t, sysbox.destroyCalls, "orphans must be reported, never destroyed")
+	require.Contains(t, sysbox.topologies, supersededName, "an orphan must still exist after the round that reported it")
+}

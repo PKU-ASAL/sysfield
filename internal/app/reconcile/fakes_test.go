@@ -1,0 +1,247 @@
+package reconcile_test
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+// fakeClock is a mutex-guarded reconcile.Clock so a test can hold time fixed
+// or move it forward explicitly instead of racing against the real clock —
+// deadline arithmetic must be exercised deterministically.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newFakeClock(now time.Time) *fakeClock {
+	return &fakeClock{now: now}
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// fakeAssignmentStore is an in-memory AssignmentStore. Every mutation goes
+// through a mutex so the concurrency property (two loops racing on the same
+// assignment) can be exercised for real with go test -race, not just argued
+// about in a comment.
+type fakeAssignmentStore struct {
+	mu      sync.Mutex
+	records map[string]reconcile.AssignmentRecord
+}
+
+func newFakeAssignmentStore(records ...reconcile.AssignmentRecord) *fakeAssignmentStore {
+	m := make(map[string]reconcile.AssignmentRecord, len(records))
+	for _, record := range records {
+		m[record.Assignment.ID] = record
+	}
+	return &fakeAssignmentStore{records: m}
+}
+
+// LoadActive mirrors the AssignmentStore.LoadActive contract: every
+// assignment whose campaign is neither draft nor discarded, terminal
+// outcomes included.
+func (s *fakeAssignmentStore) LoadActive(context.Context) ([]reconcile.AssignmentRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make([]reconcile.AssignmentRecord, 0, len(s.records))
+	for _, record := range s.records {
+		if record.CampaignState == campaign.StateDraft || record.CampaignState == campaign.StateDiscarded {
+			continue
+		}
+		out = append(out, record)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Assignment.ID < out[j].Assignment.ID })
+	return out, nil
+}
+
+func (s *fakeAssignmentStore) commit(id string, expectedVersion int64, mutate func(*campaign.Assignment)) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	record, found := s.records[id]
+	if !found {
+		return false, fmt.Errorf("fake store: unknown assignment %s", id)
+	}
+	if record.Version != expectedVersion {
+		return false, nil
+	}
+	mutate(&record.Assignment)
+	record.Version++
+	s.records[id] = record
+	return true, nil
+}
+
+func (s *fakeAssignmentStore) CommitReady(_ context.Context, id string, expectedVersion int64) (bool, error) {
+	ready := campaign.OutcomeReady
+	return s.commit(id, expectedVersion, func(a *campaign.Assignment) { a.Outcome = &ready })
+}
+
+func (s *fakeAssignmentStore) CommitFailed(_ context.Context, id string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
+	failed := campaign.OutcomeFailed
+	return s.commit(id, expectedVersion, func(a *campaign.Assignment) {
+		a.Outcome = &failed
+		a.FailureClass = class
+		a.FailureMessage = message
+	})
+}
+
+func (s *fakeAssignmentStore) CommitRebuild(_ context.Context, id string, expectedVersion int64, nextGeneration int) (bool, error) {
+	return s.commit(id, expectedVersion, func(a *campaign.Assignment) { a.Generation = nextGeneration })
+}
+
+func (s *fakeAssignmentStore) get(id string) reconcile.AssignmentRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.records[id]
+}
+
+// cancelSensitiveStore wraps a fakeAssignmentStore and fails the two terminal
+// commit methods when handed an already-cancelled context. It exists to
+// prove property 3: the loop must call these two with
+// context.WithoutCancel, never with the request context directly.
+type cancelSensitiveStore struct {
+	*fakeAssignmentStore
+}
+
+func (s *cancelSensitiveStore) CommitReady(ctx context.Context, id string, expectedVersion int64) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, fmt.Errorf("cancelSensitiveStore: commit ready called with a done context: %w", err)
+	}
+	return s.fakeAssignmentStore.CommitReady(ctx, id, expectedVersion)
+}
+
+func (s *cancelSensitiveStore) CommitFailed(ctx context.Context, id string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, fmt.Errorf("cancelSensitiveStore: commit failed called with a done context: %w", err)
+	}
+	return s.fakeAssignmentStore.CommitFailed(ctx, id, expectedVersion, class, message)
+}
+
+// applyCall records one Apply invocation for assertions on what the executor
+// asked sysbox to do.
+type applyCall struct {
+	Name     string
+	Revision string
+	Inputs   map[string]string
+}
+
+// fakeSysbox implements both TopologyObserver and TopologyActuator over an
+// in-memory map, standing in for sysbox's topology API.
+type fakeSysbox struct {
+	mu           sync.Mutex
+	topologies   map[string]campaign.TopologyStatus
+	applyCalls   []applyCall
+	destroyCalls []string
+}
+
+func newFakeSysbox() *fakeSysbox {
+	return &fakeSysbox{topologies: map[string]campaign.TopologyStatus{}}
+}
+
+func (s *fakeSysbox) Observe(_ context.Context, name string) (*campaign.TopologyStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	status, found := s.topologies[name]
+	if !found {
+		return nil, nil
+	}
+	copied := status
+	copied.Conditions = append([]campaign.Condition(nil), status.Conditions...)
+	return &copied, nil
+}
+
+func (s *fakeSysbox) ListManaged(_ context.Context, prefix string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var names []string
+	for name := range s.topologies {
+		if strings.HasPrefix(name, prefix) {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func (s *fakeSysbox) Apply(_ context.Context, name, revision string, inputs map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.applyCalls = append(s.applyCalls, applyCall{Name: name, Revision: revision, Inputs: inputs})
+	if _, exists := s.topologies[name]; !exists {
+		s.topologies[name] = campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging}
+	}
+	return nil
+}
+
+func (s *fakeSysbox) Destroy(_ context.Context, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.destroyCalls = append(s.destroyCalls, name)
+	delete(s.topologies, name)
+	return nil
+}
+
+// setStatus lets a test simulate sysbox reporting a new status on its own,
+// out of band from anything the loop did — the way a real topology converges
+// asynchronously after Apply returns.
+func (s *fakeSysbox) setStatus(name string, status campaign.TopologyStatus) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.topologies[name] = status
+}
+
+// fakeEventAppender records every appended event in order.
+type fakeEventAppender struct {
+	mu     sync.Mutex
+	events []reconcile.Event
+}
+
+func (a *fakeEventAppender) Append(_ context.Context, event reconcile.Event) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.events = append(a.events, event)
+	return nil
+}
+
+func (a *fakeEventAppender) all() []reconcile.Event {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]reconcile.Event, len(a.events))
+	copy(out, a.events)
+	return out
+}
+
+// cancelSensitiveEvents mirrors cancelSensitiveStore for the event ledger:
+// terminal outcomes and their events must both survive a cancelled loop
+// context.
+type cancelSensitiveEvents struct {
+	*fakeEventAppender
+}
+
+func (a *cancelSensitiveEvents) Append(ctx context.Context, event reconcile.Event) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("cancelSensitiveEvents: append called with a done context: %w", err)
+	}
+	return a.fakeEventAppender.Append(ctx, event)
+}
