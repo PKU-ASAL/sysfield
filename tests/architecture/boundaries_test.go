@@ -78,6 +78,37 @@ func TestCoreImportsOnlyTheStandardLibrary(t *testing.T) {
 	}
 }
 
+// TestAppImportsOnlyCoreAndTheStandardLibrary guards the app layer's one-line
+// judgment from docs/architecture.md 第五节: app 知道「要做什么」，不知道
+// 「怎么发出去」——it may depend on the core kernel's decisions and the
+// standard library, but never on a concrete adapter, DB driver, HTTP
+// library, or queue. Those belong in internal/adapter, wired in behind the
+// port interfaces app declares.
+func TestAppImportsOnlyCoreAndTheStandardLibrary(t *testing.T) {
+	root := repositoryRoot(t)
+	// packageImports returns an empty map for a missing directory, so deleting
+	// internal/app would make this test vacuously pass without this check.
+	_, err := os.Stat(filepath.Join(root, "internal", "app"))
+	require.NoError(t, err, "internal/app must exist")
+
+	packages := packageImports(t, filepath.Join("internal", "app"))
+	require.NotEmpty(t, packages, "internal/app must contain Go files with imports")
+
+	const coreModulePrefix = "github.com/pku-asal/cyberfield/internal/core"
+	for path, imports := range packages {
+		for _, imported := range imports {
+			if imported == coreModulePrefix || strings.HasPrefix(imported, coreModulePrefix+"/") {
+				continue
+			}
+			// Standard library import paths never contain a dot in their first
+			// segment; every module path does.
+			first := strings.Split(imported, "/")[0]
+			require.NotContainsf(t, first, ".",
+				"%s imports %s; internal/app may import internal/core and the standard library only", path, imported)
+		}
+	}
+}
+
 // TestCoreDoesNotImportAQueue guards a specific past failure: the previous
 // system advanced state through River jobs, where JobSnooze decrements attempt
 // and MaxAttempts becomes unreachable, so a stuck job could retry forever.
