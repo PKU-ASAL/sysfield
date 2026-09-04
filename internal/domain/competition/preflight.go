@@ -79,7 +79,7 @@ func EvaluatePreflight(input PreflightInput) PreflightReport {
 		add(name, state, PreflightClass, challenge, action)
 	}
 	passFail("competition.identity", input.CompetitionID != "" && input.FrozenVersion > 0 && !now.IsZero(), "", "freeze the Competition and provide a valid revision")
-	passFail("pilot.matrix", input.Teams == 2 && len(input.Challenges) == 2, "", "configure exactly two Teams and two Challenges")
+	passFail("pilot.matrix", input.Teams >= 1 && len(input.Challenges) >= 1, "", "configure at least one Team and one Challenge")
 	challenges := append([]ChallengePreflight(nil), input.Challenges...)
 	sort.Slice(challenges, func(i, j int) bool { return challenges[i].ChallengeID < challenges[j].ChallengeID })
 	for _, challenge := range challenges {
@@ -92,7 +92,13 @@ func EvaluatePreflight(input PreflightInput) PreflightReport {
 		capsOK = capsOK && input.Agent.Capabilities[capability]
 	}
 	passFail("agent.capabilities", input.Agent.Online && input.Agent.CanOwnAll && capsOK, "", "bring one online Agent with the complete mixed-topology capability set")
-	passFail("network.capacity", input.Network.SandboxCIDRs >= 4 && input.Network.RunnerClientAddrs >= 4 && input.Network.ReservedConfigured, "", "reserve four Sandbox CIDRs and four Runner client addresses")
+	// 准备矩阵每个 item 各占一个沙箱 CIDR 与一个 runner 客户端地址
+	// （insertPreparationAttemptTx → allocateNetworkLease），而 SandboxCIDRs /
+	// RunnerClientAddrs 报的是**空闲**量。门槛因此必须随矩阵规模走：写死 4 会让
+	// 大于 2×2 的矩阵带着不足的容量通过，随后在 prepare 事务里炸；同时又会无理由
+	// 挡住 1×1。
+	requiredLeases := input.Teams * len(input.Challenges)
+	passFail("network.capacity", requiredLeases > 0 && input.Network.SandboxCIDRs >= requiredLeases && input.Network.RunnerClientAddrs >= requiredLeases && input.Network.ReservedConfigured, "", fmt.Sprintf("reserve %d Sandbox CIDRs and %d Runner client addresses", requiredLeases, requiredLeases))
 	resourcesOK := input.Resources.AvailableCPU >= input.Resources.RequiredCPU && input.Resources.AvailableMemory >= input.Resources.RequiredMemory && input.Resources.AvailableDisk >= input.Resources.RequiredDisk && input.Resources.AvailableArtifact >= input.Resources.RequiredArtifact
 	passFail("resource.envelope", resourcesOK, "", "free the certified CPU, memory, disk, and artifact capacity")
 	evidenceOK := input.Evidence.MaxAge > 0 && !input.Evidence.GuestExecAt.IsZero() && !input.Evidence.GuestFileAt.IsZero() && now.Sub(input.Evidence.GuestExecAt) <= input.Evidence.MaxAge && now.Sub(input.Evidence.GuestFileAt) <= input.Evidence.MaxAge

@@ -77,10 +77,30 @@ func TestVerifyServicesExecutesExactArgvAndExpectedExitCode(t *testing.T) {
 
 	err = verifier.VerifyServices(context.Background(), "sandbox-1", manifest)
 	require.NoError(t, err)
+	budget := 5 + httpProbeExecutionGraceSeconds
 	require.Equal(t, []guestCall{
-		{topology: "sandbox-1", node: "web", request: initialization.GuestExecutionRequest{Argv: []string{"wget", "-qO-", "http://127.0.0.1:8080/health"}, TimeoutSeconds: 5}},
-		{topology: "sandbox-1", node: "db", request: initialization.GuestExecutionRequest{Argv: []string{"nc", "-zvw2", "127.0.0.1", "5432"}, TimeoutSeconds: 5}},
+		{topology: "sandbox-1", node: "web", request: initialization.GuestExecutionRequest{Argv: []string{"wget", "-qO-", "http://127.0.0.1:8080/health"}, TimeoutSeconds: budget}},
+		{topology: "sandbox-1", node: "db", request: initialization.GuestExecutionRequest{Argv: []string{"nc", "-zvw2", "127.0.0.1", "5432"}, TimeoutSeconds: budget}},
 	}, guest.calls)
+}
+
+// 服务检查的 argv 自带超时（curl --max-time 之类）时，执行截止时间必须留出宽限，
+// 否则两个超时同时到点：谁先赢不确定，输的那一路把「服务没应答」这个可诊断的
+// 退出码换成不透明的 exec 超时。网络检查一直有这个宽限，服务检查此前没有。
+func TestVerifyServicesGivesExecutionDeadlineGraceOverDeclaredTimeout(t *testing.T) {
+	manifest, err := ParseManifest([]byte(validManifest))
+	require.NoError(t, err)
+	guest := &guestFake{results: []initialization.GuestExecutionResult{completed(0), completed(0)}}
+	verifier, err := New(guest, &addressResolverFake{})
+	require.NoError(t, err)
+
+	require.NoError(t, verifier.VerifyServices(context.Background(), "sandbox-1", manifest))
+
+	require.Len(t, guest.calls, 2)
+	for _, call := range guest.calls {
+		require.Equal(t, 5+httpProbeExecutionGraceSeconds, call.request.TimeoutSeconds,
+			"服务检查声明 5s，执行预算应为 5s + 宽限")
+	}
 }
 
 func TestVerifyServicesRejectsFailedOrTruncatedExecution(t *testing.T) {

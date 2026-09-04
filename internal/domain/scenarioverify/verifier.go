@@ -36,7 +36,11 @@ func (v *Verifier) VerifyServices(ctx context.Context, topology string, manifest
 		return err
 	}
 	for _, check := range manifest.ServiceChecks {
-		if err := v.execute(ctx, topology, check.Node, check.Argv, check.ExpectedExitCode, check.TimeoutSeconds); err != nil {
+		// 执行预算 = 声明超时 + 宽限。赛题的 argv 自带超时（curl --max-time 之类）
+		// 时，让它先到点，从而拿到「服务没应答」这个可诊断的退出码；exec 截止
+		// 时间只作兜底。网络检查用的是同一个宽限。
+		executionTimeout := check.TimeoutSeconds + httpProbeExecutionGraceSeconds
+		if err := v.execute(ctx, topology, check.Node, check.Argv, check.ExpectedExitCode, executionTimeout); err != nil {
 			return fmt.Errorf("%w: %s: %w", ErrServiceCheckFailed, check.Name, err)
 		}
 	}
