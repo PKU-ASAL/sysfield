@@ -1,0 +1,153 @@
+// Command cyberfieldd is the composition root: it loads configuration from
+// the environment, opens the PostgreSQL pool, runs migrations, wires the
+// concrete adapters behind the reconcile ports and the HTTP API, and runs the
+// convergence loop on a ticker alongside the consumer-facing server.
+//
+// internal/core and internal/app never import adapters (guarded by
+// tests/architecture/boundaries_test.go); this package is where the concrete
+// pieces meet. It may import everything.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+)
+
+// config is everything the process needs, read from the environment with
+// plain os.Getenv — no config framework. Defaults keep a local run working
+// against the compose stack in this repository.
+type config struct {
+	databaseURL       string
+	sysboxURL         string
+	masterKey         []byte
+	applyTTL          time.Duration
+	rebuildBudget     int
+	listenAddr        string
+	reconcileInterval time.Duration
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "cyberfieldd:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := pgxpool.New(ctx, cfg.databaseURL)
+	if err != nil {
+		return fmt.Errorf("open postgres pool: %w", err)
+	}
+	defer pool.Close()
+
+	if err := pool.Ping(ctx); err != nil {
+		return fmt.Errorf("ping postgres: %w", err)
+	}
+	if err := postgres.Migrate(ctx, pool); err != nil {
+		return err
+	}
+
+	store := postgres.NewStore(pool, cfg.rebuildBudget)
+	reader := postgres.NewReader(pool)
+
+	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
+	if err != nil {
+		return err
+	}
+
+	// The sysbox client satisfies both the observer and actuator halves of the
+	// loop; the store satisfies both AssignmentStore and EventAppender.
+	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now))
+	api := httpapi.New(reader, sysboxClient, cfg.masterKey)
+
+	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
+
+	errCh := make(chan error, 1)
+	go runReconciler(ctx, loop, cfg.reconcileInterval)
+
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		errCh <- server.Shutdown(shutdownCtx)
+	}()
+
+	log.Printf("cyberfieldd listening on %s", cfg.listenAddr)
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("serve: %w", err)
+	}
+	return <-errCh
+}
+
+// runReconciler drives the convergence loop on a ticker until ctx is done.
+// Each round is fire-and-forget: a failed round is logged and the next tick
+// simply re-derives work from whatever state actually committed, per the
+// loop's own design.
+func runReconciler(ctx context.Context, loop *reconcile.Loop, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := loop.RunRound(ctx); err != nil {
+				log.Printf("reconcile round: %v", err)
+			}
+		}
+	}
+}
+
+func loadConfig() (config, error) {
+	applyTTL, err := time.ParseDuration(getenv("CYBERFIELD_APPLY_TTL", "12s"))
+	if err != nil {
+		return config{}, fmt.Errorf("CYBERFIELD_APPLY_TTL: %w", err)
+	}
+	reconcileInterval, err := time.ParseDuration(getenv("CYBERFIELD_RECONCILE_INTERVAL", "5s"))
+	if err != nil {
+		return config{}, fmt.Errorf("CYBERFIELD_RECONCILE_INTERVAL: %w", err)
+	}
+	rebuildBudget, err := strconv.Atoi(getenv("CYBERFIELD_REBUILD_BUDGET", "2"))
+	if err != nil {
+		return config{}, fmt.Errorf("CYBERFIELD_REBUILD_BUDGET: %w", err)
+	}
+
+	return config{
+		databaseURL:       getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
+		sysboxURL:         getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
+		masterKey:         []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
+		applyTTL:          applyTTL,
+		rebuildBudget:     rebuildBudget,
+		listenAddr:        getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:9880"),
+		reconcileInterval: reconcileInterval,
+	}, nil
+}
+
+func getenv(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
