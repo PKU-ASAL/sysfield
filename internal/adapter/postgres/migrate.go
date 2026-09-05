@@ -31,7 +31,8 @@ import (
 // ReadMigrations rejects any *.sql file this map does not mention, and the
 // checksum test rejects any pinned entry with no matching file.
 var migrationChecksums = map[string]string{
-	"001_init.sql": "595a20822873e6507c47b74b8e1ab4fc356b3214d3ac184f223571233444529d",
+	"001_init.sql":             "595a20822873e6507c47b74b8e1ab4fc356b3214d3ac184f223571233444529d",
+	"002_scenario_publish.sql": "8f2d214f0644942f398625151553eba16dad97fd03ac2ccae9827c1062e2da4d",
 }
 
 // migration is one file from migrations/, verified against
