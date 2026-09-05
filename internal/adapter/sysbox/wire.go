@@ -57,6 +57,20 @@ type applyRequestWire struct {
 	DeadlineAt string            `json:"deadline_at"`
 }
 
+// publishRevisionRequestWire is the JSON body of POST /v1/revisions
+// (components/schemas/PublishRevisionRequest). Files is a path → base64
+// content map: the contract declares each value format: byte, which JSON
+// carries as a base64 string.
+type publishRevisionRequestWire struct {
+	Files map[string]string `json:"files"`
+}
+
+// publishRevisionResponseWire is the JSON body of POST /v1/revisions
+// (components/schemas/PublishRevisionResponse): the content-addressed digest.
+type publishRevisionResponseWire struct {
+	Revision string `json:"revision"`
+}
+
 // toCore maps the wire Topology into the campaign kernel's view.
 //
 // The three-valued ConditionStatus is a straight cast: "Unknown" stays Unknown

@@ -8,6 +8,7 @@ package sysbox
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -65,6 +67,7 @@ func NewClient(baseURL string, applyTTL time.Duration) (*Client, error) {
 var (
 	_ reconcile.TopologyObserver = (*Client)(nil)
 	_ reconcile.TopologyActuator = (*Client)(nil)
+	_ publish.TopologyPublisher  = (*Client)(nil)
 )
 
 // Observe reads one topology's convergence status. A 404 is absence — returned
@@ -178,6 +181,39 @@ func (c *Client) Destroy(ctx context.Context, topologyName string) error {
 		return c.statusError(resp, fmt.Sprintf("destroy %s", topologyName))
 	}
 	return nil
+}
+
+// Publish uploads a whole sysbox project directory tree to POST /v1/revisions
+// and returns the content-addressed revision digest. Each file's bytes are
+// base64-encoded on the wire, matching the contract's format: byte values.
+// Publishing the same tree twice is sysbox's idempotence, not this client's:
+// it just issues the call and reports the outcome.
+func (c *Client) Publish(ctx context.Context, files map[string][]byte) (string, error) {
+	encoded := make(map[string]string, len(files))
+	for path, content := range files {
+		encoded[path] = base64.StdEncoding.EncodeToString(content)
+	}
+
+	req, err := c.jsonRequest(ctx, http.MethodPost, &url.URL{Path: "/v1/revisions"}, publishRevisionRequestWire{Files: encoded})
+	if err != nil {
+		return "", err
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("sysbox: publish revision: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		return "", c.statusError(resp, "publish revision")
+	}
+
+	var wire publishRevisionResponseWire
+	if err := json.NewDecoder(resp.Body).Decode(&wire); err != nil {
+		return "", fmt.Errorf("sysbox: publish revision: decode body: %w", err)
+	}
+	return wire.Revision, nil
 }
 
 // request builds a request against the client's base URL, resolving rel as a

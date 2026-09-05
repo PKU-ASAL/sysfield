@@ -1,6 +1,8 @@
 package sysbox
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/stretchr/testify/require"
 )
 
 // newTestClient serves handler on an in-process httptest server and returns a
@@ -262,6 +265,67 @@ func TestNewClientRejectsInvalidBaseURL(t *testing.T) {
 	}
 	if _, err := NewClient("http://", time.Minute); err == nil {
 		t.Error("NewClient accepted a URL with no host")
+	}
+}
+
+func TestPublishBase64EncodesFilesAndReturnsRevision(t *testing.T) {
+	var got struct {
+		Files map[string]string `json:"files"`
+	}
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if r.URL.Path != "/v1/revisions" {
+			t.Errorf("path = %s, want /v1/revisions", r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		ioWrite(t, w, `{"revision": "sha256:deadbeef"}`)
+	}), time.Minute)
+
+	files := map[string][]byte{
+		"main.hcl":             []byte(`variable "flag" { sensitive = true }`),
+		"files/static.bin":     {0x00, 0x01, 0x02, 0xff},
+		"modules/web/main.hcl": []byte(`module "web" {}`),
+	}
+
+	revision, err := client.Publish(t.Context(), files)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if revision != "sha256:deadbeef" {
+		t.Errorf("revision = %q, want sha256:deadbeef", revision)
+	}
+
+	require.Len(t, got.Files, len(files))
+	for path, original := range files {
+		encoded, ok := got.Files[path]
+		if !ok {
+			t.Errorf("files[%q] missing from request body", path)
+			continue
+		}
+		decoded, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Errorf("files[%q] is not valid base64: %v", path, err)
+			continue
+		}
+		if !bytes.Equal(decoded, original) {
+			t.Errorf("files[%q] decoded to %v, want %v", path, decoded, original)
+		}
+	}
+}
+
+func TestPublishNonCreatedReturnsError(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}), time.Minute)
+
+	if _, err := client.Publish(t.Context(), map[string][]byte{"main.hcl": []byte("x")}); err == nil {
+		t.Fatal("Publish returned nil error for a 500")
 	}
 }
 
