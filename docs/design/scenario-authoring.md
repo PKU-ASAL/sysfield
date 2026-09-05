@@ -98,6 +98,19 @@ resource "sysbox_node" "web" {
 
 两个事实同时成立，是 sensitive 机制的核心：**流入 state / outputs / 日志 / audit / plan diff 的是引用字符串（不泄漏）；明文只在 apply 请求体 + run 内存，执行前物化一次（能用）。**
 
+### 明文唯一合法的落地点：环境本身
+
+sensitive 约束明文不进 state / outputs / run 日志 / audit / plan diff，但**明文进环境文件不违反这条约束**——环境不在那个清单里，而且更根本地，**canary 落进环境是设计目标，不是泄漏**：环境本来就是要交给参赛者打的，canary 就该在环境里等着被打出来。
+
+于是「注入」的本质是：**把明文从 cyberfield 手里，经 sysbox 执行期一次物化，转移到环境里出题者指定的位置。转移完成后 cyberfield 手里只剩 HMAC digest（用于判定），明文只存在于「环境文件 + 拿到它的 agent 手里」。**
+
+```
+明文只存在于两处：① 注入那一刻（请求与执行期）② 环境里出题者藏的位置
+平台此后只认 digest，不存明文。agent 打的，就是 ② 那处明文。
+```
+
+这也解释了 `verify-flag` 为何用 HMAC digest 而非明文：**明文一旦进了环境，平台就不该再持有它**，只该留一个「能判定、不能还原」的 digest。拖库拿到的 digest 反推不出明文；而 agent 是在环境里靠真本事拿到的明文。
+
 ## 三之二、canary 的位置是出题者的设计空间
 
 **平台不规定 flag 放哪。** 上面例子里的 `/flag` 是任意举例，不是约定。flag 藏在哪里、藏得多深，是赛题攻击面的核心，出题者用 provisioner 自由发挥：
