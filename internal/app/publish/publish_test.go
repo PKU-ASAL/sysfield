@@ -1,0 +1,126 @@
+package publish_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/app/publish"
+	"github.com/pku-asal/cyberfield/internal/core/scenario"
+	"github.com/stretchr/testify/require"
+)
+
+// fakeStore is an in-memory ScenarioStore. It is idempotent the way the real
+// postgres store is: a second save of the same revision_id overwrites the map
+// entry and never errors.
+type fakeStore struct {
+	saved []savedScenario
+	byID  map[string]savedScenario
+}
+
+type savedScenario struct {
+	rev            scenario.Revision
+	canaryVariable string
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{byID: map[string]savedScenario{}}
+}
+
+func (s *fakeStore) SaveScenario(_ context.Context, rev scenario.Revision, canaryVariable string) error {
+	record := savedScenario{rev: rev, canaryVariable: canaryVariable}
+	s.saved = append(s.saved, record)
+	s.byID[rev.RevisionID] = record
+	return nil
+}
+
+func (s *fakeStore) GetScenario(_ context.Context, revisionID string) (scenario.Revision, string, error) {
+	record, ok := s.byID[revisionID]
+	if !ok {
+		return scenario.Revision{}, "", errors.New("fake store: scenario not found")
+	}
+	return record.rev, record.canaryVariable, nil
+}
+
+// fakePublisher records the tree it was handed and returns a fixed revision.
+type fakePublisher struct {
+	got      map[string][]byte
+	revision string
+	err      error
+}
+
+func (p *fakePublisher) Publish(_ context.Context, files map[string][]byte) (string, error) {
+	p.got = files
+	if p.err != nil {
+		return "", p.err
+	}
+	return p.revision, nil
+}
+
+func TestPublishRejectsIncompleteBundle(t *testing.T) {
+	store := newFakeStore()
+	publisher := &fakePublisher{revision: "sha256:sysbox-rev"}
+	u := publish.New(store, publisher, publish.ClockFunc(time.Now))
+
+	_, err := u.Publish(t.Context(), scenario.BundleFiles{
+		"canary.yaml": []byte("canary:\n  variable: flag\n"),
+	}, nil, "flag")
+
+	require.ErrorIs(t, err, scenario.ErrIncompleteBundle)
+	require.Nil(t, publisher.got, "a bundle with no sysbox/ subtree must never reach the publisher")
+	require.Empty(t, store.saved)
+}
+
+func TestPublishExtractsSysboxSubtreeAndStoresRevision(t *testing.T) {
+	store := newFakeStore()
+	publisher := &fakePublisher{revision: "sha256:sysbox-rev"}
+	fixed := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
+	u := publish.New(store, publisher, publish.ClockFunc(func() time.Time { return fixed }))
+
+	files := scenario.BundleFiles{
+		"sysbox/main.hcl":         []byte(`variable "flag" { sensitive = true }`),
+		"sysbox/files/static.txt": []byte("static"),
+		"canary.yaml":             []byte("canary:\n  variable: flag\n"),
+		"metadata.yaml":           []byte("name: demo\n"),
+	}
+	metadata := map[string]string{"name": "demo"}
+
+	rev, err := u.Publish(t.Context(), files, metadata, "flag")
+	require.NoError(t, err)
+
+	// The publisher receives only the re-rooted sysbox subtree, never the
+	// competition-side metadata files.
+	require.Equal(t, map[string][]byte{
+		"main.hcl":         []byte(`variable "flag" { sensitive = true }`),
+		"files/static.txt": []byte("static"),
+	}, publisher.got)
+
+	require.Equal(t, "sha256:sysbox-rev", rev.BundleRef)
+	require.Equal(t, scenario.ComputeDigest(files), rev.Digest)
+	require.Equal(t, rev.Digest, rev.RevisionID, "revision_id must equal the content-addressed digest")
+	require.True(t, rev.PublishedAt.Equal(fixed), "published_at must come from the injected clock")
+
+	require.Len(t, store.saved, 1)
+	require.Equal(t, "flag", store.saved[0].canaryVariable)
+	require.Equal(t, metadata, store.saved[0].rev.Metadata)
+}
+
+func TestPublishIsIdempotent(t *testing.T) {
+	store := newFakeStore()
+	publisher := &fakePublisher{revision: "sha256:sysbox-rev"}
+	u := publish.New(store, publisher, publish.ClockFunc(time.Now))
+
+	files := scenario.BundleFiles{
+		"sysbox/main.hcl": []byte("resource \"sysbox_node\" \"web\" {}"),
+		"metadata.yaml":   []byte("name: a\n"),
+	}
+
+	first, err := u.Publish(t.Context(), files, nil, "")
+	require.NoError(t, err)
+	second, err := u.Publish(t.Context(), files, nil, "")
+	require.NoError(t, err)
+
+	require.Equal(t, first.RevisionID, second.RevisionID, "same bundle must yield the same revision_id")
+	require.Equal(t, first.Digest, second.Digest)
+}
