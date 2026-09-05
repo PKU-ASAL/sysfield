@@ -20,6 +20,19 @@ func TestDeriveTopologyNameIsDeterministic(t *testing.T) {
 		"managed topologies must carry the prefix so orphan detection can find them")
 }
 
+func TestDeriveAssignmentIDIsDeterministicAndDistinct(t *testing.T) {
+	base := campaign.DeriveAssignmentID("spring25", "team-a", "sha256:abc")
+	require.Equal(t, base, campaign.DeriveAssignmentID("spring25", "team-a", "sha256:abc"),
+		"same triple must yield the same id — this is what makes commit idempotent")
+
+	require.NotEqual(t, base, campaign.DeriveAssignmentID("spring25", "team-b", "sha256:abc"),
+		"different team must yield a different id")
+	require.NotEqual(t, base, campaign.DeriveAssignmentID("spring25", "team-a", "sha256:def"),
+		"different scenario revision must yield a different id")
+	require.NotEqual(t, base, campaign.DeriveAssignmentID("fall25", "team-a", "sha256:abc"),
+		"different campaign must yield a different id")
+}
+
 func TestDeriveTopologyNameSeparatesTeamsScenariosAndGenerations(t *testing.T) {
 	base, err := campaign.DeriveTopologyName("spring25", "team-a", "sha256:abc123", 0)
 	require.NoError(t, err)

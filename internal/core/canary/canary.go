@@ -48,6 +48,23 @@ func GenerateValue() (Value, error) {
 	return Value(hex.EncodeToString(buf)), nil
 }
 
+// DeriveValue deterministically derives the canary value for one assignment
+// from the master key and the assignment id. It is the generation strategy for
+// the campaign path, and the reason is a lifecycle one: the reconciler needs
+// the plaintext again at apply time to fill sysbox's sensitive inputs, but the
+// plaintext must never be stored. A random value (GenerateValue) cannot be
+// reproduced, so it would have to be persisted; a derived value is reproduced
+// from (masterKey, assignmentID) and therefore never needs to be stored.
+//
+// Unpredictability still rests on the master key's secrecy: without it, an
+// HMAC output is indistinguishable from random, so a derived canary is exactly
+// as unguessable as a random one to anyone who does not hold the key.
+func DeriveValue(masterKey []byte, assignmentID string) Value {
+	mac := hmac.New(sha256.New, masterKey)
+	mac.Write([]byte("canary:" + assignmentID))
+	return Value(hex.EncodeToString(mac.Sum(nil)))
+}
+
 // ComputeDigest returns HMAC-SHA256(masterKey, value), hex-encoded. Storage
 // keeps only this; the plaintext value exists only in the apply request body
 // and during the run, per the doc's canary contract.

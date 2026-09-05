@@ -44,9 +44,16 @@ type Assignment struct {
 	CampaignID         string
 	TeamID             string
 	ScenarioRevisionID string
-	TopologyName       string
-	InputsDigest       string
-	ReadyDeadlineAt    time.Time
+	// SysboxRevision is the sysbox-side revision digest that apply must target
+	// (the sysbox/ subtree's content address, returned by POST /v1/revisions).
+	// It differs from ScenarioRevisionID, which is the whole bundle's digest.
+	SysboxRevision string
+	// CanaryVariable is the name of the sensitive HCL variable the canary is
+	// injected into (from canary.yaml). It is the key of apply's inputs map.
+	CanaryVariable  string
+	TopologyName    string
+	InputsDigest    string
+	ReadyDeadlineAt time.Time
 
 	Outcome        *Outcome
 	FailureClass   FailureClass
@@ -55,6 +62,15 @@ type Assignment struct {
 }
 
 func (a Assignment) IsTerminal() bool { return a.Outcome != nil }
+
+// DeriveAssignmentID builds a deterministic assignment id from the triple that
+// uniquely identifies one (campaign, team, scenario revision). Building the
+// same campaign twice yields the same ids, which is what makes commit
+// idempotent without an external id generator.
+func DeriveAssignmentID(campaignID, teamID, scenarioRevisionID string) string {
+	sum := sha256.Sum256([]byte(campaignID + "\x00" + teamID + "\x00" + scenarioRevisionID))
+	return "assign-" + hex.EncodeToString(sum[:])[:16]
+}
 
 // DeriveTopologyName builds the deterministic sysbox topology name for one
 // generation of one assignment. This name is the only mapping between an

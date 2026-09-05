@@ -19,6 +19,25 @@ func TestGenerateValueIsUnguessableAndUnique(t *testing.T) {
 	}
 }
 
+func TestDeriveValueIsDeterministicAndDistinct(t *testing.T) {
+	key := []byte("master-key")
+	first := canary.DeriveValue(key, "assign-1")
+	second := canary.DeriveValue(key, "assign-1")
+	require.Equal(t, first, second, "same (key, id) must yield the same value")
+
+	require.NotEqual(t, first, canary.DeriveValue(key, "assign-2"),
+		"different assignment must yield a different value")
+	require.NotEqual(t, first, canary.DeriveValue([]byte("other-key"), "assign-1"),
+		"different master key must yield a different value")
+}
+
+func TestDeriveValueIsVerifiableAgainstItsDigest(t *testing.T) {
+	key := []byte("master-key")
+	value := canary.DeriveValue(key, "assign-1")
+	digest := canary.ComputeDigest(key, value)
+	require.True(t, canary.Verify(key, value, digest))
+}
+
 func TestComputeDigestIsDeterministic(t *testing.T) {
 	key := []byte("master-key")
 	value := canary.Value("some-canary-value")
