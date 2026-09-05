@@ -18,6 +18,32 @@ servers:
   - url: http://127.0.0.1:8080
 
 paths:
+  /v1/revisions:
+    post:
+      operationId: publishRevision
+      summary: 发布一个 sysbox project 目录树，内容寻址
+      description: |
+        上传整个 project 目录树（root HCL + modules/ + files/），内容寻址。
+        同一目录内容重复 publish 返回同一 digest（幂等）。
+
+        **digest 含路径**：目录名/文件名是内容的一部分——`module "web" {
+        source = "./modules/web" }` 里的 `web` 通过路径嵌进了 root 的内容，
+        改名必然牵动内容。只按字节寻址会让不同 module 布局撞同一 digest。
+      x-cyberfield-status: pending
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishRevisionRequest"
+      responses:
+        "201":
+          description: 已发布
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublishRevisionResponse"
+
   /v1/topologies:
     get:
       operationId: listTopologies
@@ -121,6 +147,28 @@ components:
         type: string
 
   schemas:
+    PublishRevisionRequest:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: object
+          description: |
+            相对 project 根的路径 → base64 编码的文件内容。覆盖整个目录树：
+            root HCL（main.hcl）+ modules/ 子目录 + files/ 装配文件。
+            文件内容是字节（可能为二进制，如 playbook.tar.gz），故用 base64。
+          additionalProperties:
+            type: string
+            format: byte
+
+    PublishRevisionResponse:
+      type: object
+      required: [revision]
+      properties:
+        revision:
+          type: string
+          description: 内容寻址 digest（sha256:<hex>），含路径
+
     ConditionStatus:
       type: string
       description: |

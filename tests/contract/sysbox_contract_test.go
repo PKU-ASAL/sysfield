@@ -1,11 +1,6 @@
 // This file checks that api/sysbox.v1.yaml — the TARGET contract CyberField
 // requires from sysbox — declares everything the design depends on. It does not
 // exercise any client.
-//
-// sysbox_test.go in this same package is the other half: it exercises the
-// CURRENTLY SHIPPED client in internal/infra/sysbox against the multi-step
-// plan/run protocol sysbox serves today. The two describe incompatible
-// generations of the same API on purpose; this one is where the API is going.
 package contract_test
 
 import (
@@ -21,6 +16,7 @@ import (
 // requiredOperations mirrors docs/architecture.md section 7. Removing a row here
 // without removing the corresponding consumer is how a contract silently shrinks.
 var requiredOperations = []struct{ path, method string }{
+	{"/v1/revisions", "post"},
 	{"/v1/topologies", "get"},
 	{"/v1/topologies/{topology}", "get"},
 	{"/v1/topologies/{topology}/apply", "post"},
@@ -39,6 +35,28 @@ func TestSysboxContractDeclaresEveryConsumedOperation(t *testing.T) {
 		_, found = item[operation.method]
 		require.Truef(t, found, "contract is missing %s %s", operation.method, operation.path)
 	}
+}
+
+// TestSysboxContractPublishesADirectoryTreeRevision pins the revision shape
+// that replaces the old multi-step publish path: a revision is an entire
+// project directory tree (path → base64 content), not a single HCL blob. A
+// contract that dropped the files map would silently make modules/ and files/
+// unaddressable.
+func TestSysboxContractPublishesADirectoryTreeRevision(t *testing.T) {
+	document := loadContract(t)
+	request := contractSchema(t, document, "PublishRevisionRequest")
+	requestProps, ok := request["properties"].(map[string]any)
+	require.True(t, ok, "PublishRevisionRequest must declare properties")
+
+	files, ok := requestProps["files"].(map[string]any)
+	require.True(t, ok, "PublishRevisionRequest must carry a files map (the directory tree)")
+	require.Equal(t, "object", files["type"], "files must be a path→content object")
+
+	response := contractSchema(t, document, "PublishRevisionResponse")
+	responseProps, ok := response["properties"].(map[string]any)
+	require.True(t, ok, "PublishRevisionResponse must declare properties")
+	_, found := responseProps["revision"]
+	require.True(t, found, "PublishRevisionResponse must return the revision digest")
 }
 
 func TestSysboxContractDeclaresThreeValuedConditionStatus(t *testing.T) {
