@@ -33,6 +33,7 @@ const (
 	FailureTimeout          FailureClass = "timeout"
 	FailureAssertionFailed  FailureClass = "assertion_failed"
 	FailureRebuildExhausted FailureClass = "rebuild_exhausted"
+	FailureAbandoned        FailureClass = "abandoned"
 )
 
 // Assignment is the only entity in the system with a lifecycle. It carries the

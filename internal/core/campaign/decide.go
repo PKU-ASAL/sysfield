@@ -7,15 +7,22 @@ package campaign
 //
 // Ordering matters and is deliberate:
 //
-//  1. Terminal assignments only ever need cleanup.
-//  2. Ready wins over everything, including an expired deadline: a topology
+//  1. An archived campaign means cleanup: stop converging, destroy any
+//     remaining topology, abandon anything that never reached terminal.
+//  2. Terminal assignments only ever need cleanup — but a non-archived
+//     campaign keeps their topologies for forensics, so they just wait.
+//  3. Ready wins over everything, including an expired deadline: a topology
 //     that converged in time must not be failed by a late scan.
-//  3. An evaluated assertion failure wins over the deadline, because it carries
+//  4. An evaluated assertion failure wins over the deadline, because it carries
 //     the scenario author's own message while a timeout carries nothing.
-//  4. Only then does the deadline apply.
+//  5. Only then does the deadline apply.
 func Decide(in DecisionInput) Action {
+	if in.CampaignState == StateArchived {
+		return decideArchived(in)
+	}
+
 	if in.Assignment.IsTerminal() {
-		return decideTerminal(in)
+		return Action{Kind: ActionWait}
 	}
 
 	if in.Observed != nil && in.Observed.IsReady() {
@@ -56,15 +63,26 @@ func Decide(in DecisionInput) Action {
 	return Action{Kind: ActionWait}
 }
 
-// decideTerminal handles assignments that already have an outcome. Their
-// topologies survive until the campaign is archived, so that a closed campaign
-// still allows forensics on what the teams did.
-func decideTerminal(in DecisionInput) Action {
-	if in.CampaignState != StateArchived {
-		return Action{Kind: ActionWait}
+// decideArchived handles every assignment in an archived campaign, terminal or
+// not: convergence has stopped, so what remains is cleanup. An existing
+// topology is destroyed; an assignment that never reached terminal is
+// abandoned (a new failure class, distinct from timeout/assertion, because the
+// cause is the campaign ending, not the topology failing); a terminal
+// assignment whose topology is already gone has nothing left to do.
+//
+// The destroy-then-abandon ordering across two rounds is fine — the reconciler
+// is idempotent, so a pending assignment with a live topology is destroyed one
+// round and abandoned the next.
+func decideArchived(in DecisionInput) Action {
+	if in.Observed != nil && in.Observed.Phase != PhaseGone {
+		return Action{Kind: ActionDestroy}
 	}
-	if in.Observed == nil || in.Observed.Phase == PhaseGone {
-		return Action{Kind: ActionWait}
+	if !in.Assignment.IsTerminal() {
+		return Action{
+			Kind:           ActionCommitFailed,
+			FailureClass:   FailureAbandoned,
+			FailureMessage: "campaign archived before the assignment converged",
+		}
 	}
-	return Action{Kind: ActionDestroy}
+	return Action{Kind: ActionWait}
 }

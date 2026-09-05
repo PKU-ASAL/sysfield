@@ -170,6 +170,74 @@ func TestDecideActionTable(t *testing.T) {
 	}
 }
 
+// TestDecideArchivedCampaign covers the cleanup semantics an archived campaign
+// imposes on its assignments — terminal or not. Convergence has stopped, so
+// what remains is: destroy any live topology, abandon anything that never
+// reached terminal, and leave alone what is already gone.
+func TestDecideArchivedCampaign(t *testing.T) {
+	readyOutcome := campaign.OutcomeReady
+	liveTopology := statusWith(campaign.PhaseConverging)
+
+	for name, testCase := range map[string]struct {
+		assignment campaign.Assignment
+		observed   *campaign.TopologyStatus
+		expected   campaign.Action
+	}{
+		"pending assignment with a live topology is destroyed": {
+			assignment: pendingAssignment(),
+			observed:   liveTopology,
+			expected:   campaign.Action{Kind: campaign.ActionDestroy},
+		},
+		"pending assignment with no topology is abandoned": {
+			assignment: pendingAssignment(),
+			observed:   nil,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureAbandoned,
+				FailureMessage: "campaign archived before the assignment converged",
+			},
+		},
+		"pending assignment whose topology is gone is abandoned": {
+			assignment: pendingAssignment(),
+			observed:   statusWith(campaign.PhaseGone),
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureAbandoned,
+				FailureMessage: "campaign archived before the assignment converged",
+			},
+		},
+		"terminal assignment with a live topology is destroyed": {
+			assignment: func() campaign.Assignment {
+				a := pendingAssignment()
+				a.Outcome = &readyOutcome
+				return a
+			}(),
+			observed: liveTopology,
+			expected: campaign.Action{Kind: campaign.ActionDestroy},
+		},
+		"terminal assignment already gone needs no destroy": {
+			assignment: func() campaign.Assignment {
+				a := pendingAssignment()
+				a.Outcome = &readyOutcome
+				return a
+			}(),
+			observed: statusWith(campaign.PhaseGone),
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			actual := campaign.Decide(campaign.DecisionInput{
+				Assignment:    testCase.assignment,
+				Observed:      testCase.observed,
+				CampaignState: campaign.StateArchived,
+				RebuildBudget: 2,
+				Now:           reconcileNow,
+			})
+			require.Equal(t, testCase.expected, actual)
+		})
+	}
+}
+
 func TestReadyWinsOverAnExpiredDeadline(t *testing.T) {
 	// A topology that converged before the deadline must not be failed by a
 	// reconciler pass that happens to run after it. Otherwise a slow scan turns
