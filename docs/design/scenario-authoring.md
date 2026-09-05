@@ -64,18 +64,45 @@ difficulty: medium
 
 **cyberfield 不提供「注入方法」——注入就是 sysbox 的 `sensitive` 变量通道（S3 已实现）。** 这是「参考应用纪律」的直接推论：如果 cyberfield 发明自己的注入方式（比如用 guest-file API 直接写 flag 文件），就违反了「只通过公开 API」，还重新引入了耦合。
 
+### 精确机制：`secret://input/<name>` 引用
+
+sysbox 的 sensitive 变量绑定为 `secret://input/<name>` 引用，**不是明文**。明文只在执行期物化：
+
+```hcl
+variable "flag" {
+  type      = string
+  sensitive = true
+}
+
+resource "sysbox_node" "web" {
+  provisioner "exec" {
+    program = "echo ${var.flag} > /flag"
+  }
+}
+```
+
+| 阶段 | `var.flag` 的形态 |
+|---|---|
+| 声明 | `variable "flag" { sensitive = true }` |
+| 绑定（`VariableBindings`） | 字符串 `"secret://input/flag"`（引用，非明文） |
+| HCL 求值 | `echo ${var.flag}` → `echo secret://input/flag` |
+| apply 请求体 | `{"inputs": {"flag": "<canary明文>"}}` |
+| 执行（`resource_node.go:622`） | `ResolveString` 用 `InputResolver` 物化 → `echo <明文> > /flag` |
+
+两个事实同时成立，是 sensitive 机制的核心：**流入 state / outputs / 日志 / audit / plan diff 的是引用字符串（不泄漏）；明文只在 apply 请求体 + run 内存，执行前物化一次（能用）。**
+
 一条 flag 的完整生命周期：
 
 ```
 1. 出题者写 HCL     声明 sensitive var.flag + provisioner 把 var.flag 写到 /flag
 2. 发布 bundle      cyberfield 校验 + 算 digest + 存 revision + publish HCL 到 sysbox /v1/revisions
 3. 建赛             cyberfield 为每个 (team, scenario) 生成唯一值（crypto/rand，统一格式）
-4. apply            cyberfield 传 inputs.flag = 值 → sysbox sensitive 通道保证不入 state/outputs/日志
+4. apply            cyberfield 传 inputs.flag = 值 → sysbox 以 secret://input/flag 引用流动，执行期物化
 5. 参赛者找到 flag  真人/agent 在环境里读到 /flag 的值
 6. verify-flag      cyberfield 对提交值算 HMAC 比对 digest，返回 owner team
 ```
 
-**cyberfield 的职责窄到四点**：生成唯一值、填 inputs、存 digest、判定。写入环境是出题者的 HCL 干的（sysbox provisioner）；保证不泄漏是 sysbox 干的（sensitive 通道）。两者 cyberfield 都不碰。
+**cyberfield 的职责窄到四点**：生成唯一值、填 inputs、存 digest、判定。写入环境是出题者的 HCL 干的（sysbox provisioner）；保证不泄漏是 sysbox 干的（sensitive + `secret://input` 通道）。两者 cyberfield 都不碰。
 
 ## 四、canary.yaml 的边界要收得很紧
 
