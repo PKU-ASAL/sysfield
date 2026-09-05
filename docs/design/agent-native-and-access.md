@@ -139,14 +139,18 @@ type WireGuard interface {
 ## 六、实施路径
 
 ```
+C0  发布用例 + publish 端点                            ← 建赛的前置，补遗漏
 C1  建赛用例 + HTTP 端点（含 canary 生成注入链路）      ← 必经路的缺口
 C2  场景迁移：test-small 迁移到 check/assert + provisioner
 C3  core/access + app/access + adapter/wireguard        ← 访问，agent 接入入口
 C4  闭环：harness agent 从建赛走到提交 flag 成功
 C5  接入真实 sysbox（依赖 sysbox upsert apply 合并）
+C6  归档清理：Decide 补 archived 分支 + archive 端点    ← 闭环的收尾
 ```
 
-C1–C3 都不依赖 sysbox 的进一步动作（sysbox 的 guest-exec/guest-file、conditions 已在推进），可以立刻做。C4 是 MVP 的验收点。C5 是接通真环境。
+C0–C3 都不依赖 sysbox 的进一步动作，可以立刻做。C4 是 MVP 的验收点。C5 是接通真环境。C6 让闭环「打完能干净收场」——否则每次验证漏一次环境。
+
+**C6 归档清理的关键**：`Decide` 现在对 archived campaign 的 pending assignment 处理是错的（会继续 `ActionCreate` / `CommitReady`）。补法是把归档语义全部下沉进 `Decide` 纯函数——archived campaign 的所有 assignment 走 `decideArchived`：有环境 → `ActionDestroy`；无环境 + pending → `CommitFailed(FailureAbandoned)`；无环境 + terminal → `wait`。归档用例薄到「改一个状态」，收敛器靠幂等的两轮收敛完成「销毁 + 放弃」。
 
 ## 七、不做的事
 
