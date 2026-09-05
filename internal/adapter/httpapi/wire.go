@@ -73,6 +73,22 @@ type verifyFlagRequest struct {
 	Value string `json:"value"`
 }
 
+// publishScenarioRequest is the body of POST /v1/scenarios: a bundle already
+// read into path → base64 content. Each value is base64 because a bundle file
+// may be binary; the handler decodes them back into bytes before handing the
+// bundle to the publish use case.
+type publishScenarioRequest struct {
+	Files map[string]string `json:"files"`
+}
+
+// publishScenarioResult is the body of POST /v1/scenarios' 201 response. The
+// revision_id is the content-addressed digest, reported twice (revision_id and
+// digest) so a consumer can treat it as an identity and a checksum alike.
+type publishScenarioResult struct {
+	RevisionID string `json:"revision_id"`
+	Digest     string `json:"digest"`
+}
+
 // verifyFlagResult is components/schemas/VerifyFlagResult. The three owner
 // fields are pointers so an invalid value serializes as null, exactly as the
 // contract's nullable: true asks for — an absent match must not come back as

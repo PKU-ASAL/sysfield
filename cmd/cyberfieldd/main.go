@@ -24,6 +24,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
+	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
 
@@ -71,6 +72,7 @@ func run() error {
 
 	store := postgres.NewStore(pool, cfg.rebuildBudget)
 	reader := postgres.NewReader(pool)
+	scenarioStore := postgres.NewScenarioStore(pool)
 
 	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
 	if err != nil {
@@ -78,9 +80,11 @@ func run() error {
 	}
 
 	// The sysbox client satisfies both the observer and actuator halves of the
-	// loop; the store satisfies both AssignmentStore and EventAppender.
+	// loop; the store satisfies both AssignmentStore and EventAppender. The
+	// scenario store and sysbox client together back the publish use case.
 	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now))
-	api := httpapi.New(reader, sysboxClient, cfg.masterKey)
+	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
+	api := httpapi.New(reader, sysboxClient, publisher, cfg.masterKey)
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 

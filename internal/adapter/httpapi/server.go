@@ -14,8 +14,10 @@ import (
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"github.com/pku-asal/cyberfield/internal/core/scenario"
 )
 
 // store is the read half of the database the handlers need. It is narrower
@@ -35,26 +37,41 @@ type observer interface {
 	Observe(ctx context.Context, topologyName string) (*campaign.TopologyStatus, error)
 }
 
+// publisher is the scenario publish use case as the HTTP layer sees it. The
+// handler depends on the use case, not on the raw store or the sysbox client:
+// it decodes and parses a bundle into the use case's inputs and lets the use
+// case own validation, digest, and persistence.
+type publisher interface {
+	Publish(ctx context.Context, files scenario.BundleFiles, metadata map[string]string, canaryVariable string) (scenario.Revision, error)
+}
+
+// Compile-time assertion that the publish use case satisfies the publisher
+// port this package declares. The handler must talk to the use case, never to
+// the concrete store/sysbox adapters behind it.
+var _ publisher = (*publish.UseCase)(nil)
+
 // Server is the HTTP handler for the consumer contract. It holds no mutable
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
 	store     store
 	observer  observer
+	publisher publisher
 	masterKey []byte
 	mux       *http.ServeMux
 }
 
 // New assembles the consumer contract's handler. masterKey is the HMAC key
 // verify-flag uses, the same []byte that generated the stored digests.
-func New(s store, o observer, masterKey []byte) *Server {
-	srv := &Server{store: s, observer: o, masterKey: masterKey}
+func New(s store, o observer, p publisher, masterKey []byte) *Server {
+	srv := &Server{store: s, observer: o, publisher: p, masterKey: masterKey}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.handleListAssignments)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.handleGetAssignment)
 	mux.HandleFunc("POST /v1/verify-flag", srv.handleVerifyFlag)
+	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
 
 	// The contract declares these four operations but marks them pending
 	// (x-cyberfield-status: pending). They are routed to an explicit 501 so a

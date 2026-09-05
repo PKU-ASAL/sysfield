@@ -12,6 +12,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
+	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
@@ -88,8 +89,10 @@ func TestEndToEndConvergeAndVerifyFlag(t *testing.T) {
 
 	store := postgres.NewStore(pool, 2)
 	reader := postgres.NewReader(pool)
+	scenarioStore := postgres.NewScenarioStore(pool)
 	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now))
-	api := httpapi.New(reader, sysboxClient, masterKey)
+	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
+	api := httpapi.New(reader, sysboxClient, publisher, masterKey)
 
 	// One round: the fake sysbox reports ready, so the loop commits the
 	// terminal ready outcome for this assignment.
