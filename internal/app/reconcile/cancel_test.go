@@ -30,7 +30,7 @@ func TestTerminalReadyCommitSurvivesACancelledLoopContext(t *testing.T) {
 		Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}},
 	})
 	events := &cancelSensitiveEvents{fakeEventAppender: &fakeEventAppender{}}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -66,7 +66,7 @@ func TestTerminalFailedCommitSurvivesACancelledLoopContext(t *testing.T) {
 	name := topologyNameFor(t, assignment)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging})
 	events := &cancelSensitiveEvents{fakeEventAppender: &fakeEventAppender{}}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

@@ -90,7 +90,7 @@ func TestEndToEndConvergeAndVerifyFlag(t *testing.T) {
 	store := postgres.NewStore(pool, 2)
 	reader := postgres.NewReader(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
-	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now))
+	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now), masterKey)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	api := httpapi.New(reader, sysboxClient, publisher, masterKey)
 

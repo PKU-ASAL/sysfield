@@ -82,7 +82,7 @@ func run() error {
 	// The sysbox client satisfies both the observer and actuator halves of the
 	// loop; the store satisfies both AssignmentStore and EventAppender. The
 	// scenario store and sysbox client together back the publish use case.
-	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now))
+	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now), cfg.masterKey)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	api := httpapi.New(reader, sysboxClient, publisher, cfg.masterKey)
 

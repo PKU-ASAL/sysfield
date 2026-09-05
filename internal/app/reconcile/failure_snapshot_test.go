@@ -73,7 +73,7 @@ func TestFailureEventsAlwaysCarryAConditionsSnapshot(t *testing.T) {
 				sysbox.setStatus(status.Name, status)
 			}
 			events := &fakeEventAppender{}
-			loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+			loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 
 			report, err := loop.RunRound(context.Background())
 			require.NoError(t, err)

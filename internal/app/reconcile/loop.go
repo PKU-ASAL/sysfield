@@ -17,18 +17,23 @@ import (
 // 从状态重新推导、不从队列 — a Loop is deliberately cheap to discard and
 // rebuild, because it carries no state of its own beyond its ports.
 type Loop struct {
-	store    AssignmentStore
-	observer TopologyObserver
-	actuator TopologyActuator
-	events   EventAppender
-	clock    Clock
+	store     AssignmentStore
+	observer  TopologyObserver
+	actuator  TopologyActuator
+	events    EventAppender
+	clock     Clock
+	masterKey []byte
 }
 
 // NewLoop builds a Loop over the given ports. Every dependency is a port
 // interface, never a concrete adapter — this package may not know how any
-// of them actually talk to storage, sysbox, or an event table.
-func NewLoop(store AssignmentStore, observer TopologyObserver, actuator TopologyActuator, events EventAppender, clock Clock) *Loop {
-	return &Loop{store: store, observer: observer, actuator: actuator, events: events, clock: clock}
+// of them actually talk to storage, sysbox, or an event table. masterKey is
+// the HMAC key the executor uses to re-derive each assignment's canary
+// plaintext at apply time; the plaintext is never stored, so the loop must
+// reproduce it from (masterKey, assignmentID) before it can fill sysbox's
+// sensitive inputs.
+func NewLoop(store AssignmentStore, observer TopologyObserver, actuator TopologyActuator, events EventAppender, clock Clock, masterKey []byte) *Loop {
+	return &Loop{store: store, observer: observer, actuator: actuator, events: events, clock: clock, masterKey: masterKey}
 }
 
 // RunRound executes one convergence pass: load every active assignment,
@@ -47,7 +52,7 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 		return RoundReport{}, fmt.Errorf("reconcile: load active assignments: %w", err)
 	}
 
-	exec := &executor{store: l.store, actuator: l.actuator, events: l.events, clock: l.clock}
+	exec := &executor{store: l.store, actuator: l.actuator, events: l.events, clock: l.clock, masterKey: l.masterKey}
 
 	var errs []error
 	claimed := make([]campaign.Assignment, 0, len(records))

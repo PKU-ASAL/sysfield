@@ -5,16 +5,18 @@ import (
 	"fmt"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/canary"
 )
 
 // executor turns one campaign.Action into port calls. It is the only place
 // in this package that touches TopologyActuator or AssignmentStore's Commit
 // methods; Loop itself only decides which action to run.
 type executor struct {
-	store    AssignmentStore
-	actuator TopologyActuator
-	events   EventAppender
-	clock    Clock
+	store     AssignmentStore
+	actuator  TopologyActuator
+	events    EventAppender
+	clock     Clock
+	masterKey []byte
 }
 
 // run executes action against record. currentName is this round's derived
@@ -62,13 +64,27 @@ func (e *executor) run(
 // needs no "does it already exist" check: two racing loops both calling
 // create just upsert the same name twice.
 func (e *executor) create(ctx context.Context, record AssignmentRecord, name string) error {
-	if err := e.actuator.Apply(ctx, name, record.Assignment.ScenarioRevisionID, map[string]string{}); err != nil {
+	if err := e.actuator.Apply(ctx, name, record.Assignment.SysboxRevision, e.applyInputs(record)); err != nil {
 		return fmt.Errorf("apply: %w", err)
 	}
 	if err := e.events.Append(ctx, NewCreatedEvent(record.Assignment.ID, e.clock.Now())); err != nil {
 		return fmt.Errorf("append created event: %w", err)
 	}
 	return nil
+}
+
+// applyInputs builds the sensitive inputs map for one assignment's apply. The
+// canary plaintext is never stored, so it is re-derived here from
+// (masterKey, assignmentID) via canary.DeriveValue — the deterministic
+// strategy whose whole point is that the reconciler can reproduce the value
+// at apply time without anyone persisting it. An assignment whose scenario
+// declared no canary variable gets an empty map, which is a legitimate apply.
+func (e *executor) applyInputs(record AssignmentRecord) map[string]string {
+	if record.Assignment.CanaryVariable == "" {
+		return map[string]string{}
+	}
+	value := canary.DeriveValue(e.masterKey, record.Assignment.ID)
+	return map[string]string{record.Assignment.CanaryVariable: string(value)}
 }
 
 // rebuild destroys the assignment's current generation, then advances the
@@ -98,7 +114,7 @@ func (e *executor) rebuild(ctx context.Context, record AssignmentRecord, action 
 	if err != nil {
 		return "", fmt.Errorf("derive next generation name: %w", err)
 	}
-	if err := e.actuator.Apply(ctx, nextName, record.Assignment.ScenarioRevisionID, map[string]string{}); err != nil {
+	if err := e.actuator.Apply(ctx, nextName, record.Assignment.SysboxRevision, e.applyInputs(record)); err != nil {
 		return nextName, fmt.Errorf("apply next generation: %w", err)
 	}
 	if err := e.events.Append(ctx, NewRebuildEvent(record.Assignment.ID, e.clock.Now(), action.NextGeneration)); err != nil {

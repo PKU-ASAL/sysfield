@@ -10,6 +10,7 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/canary"
 )
 
 // loopNow anchors every deadline in this file to a fixed instant so tests
@@ -25,6 +26,7 @@ func testAssignment(id string, generation int, readyDeadlineAt time.Time) campai
 		CampaignID:         "camp1",
 		TeamID:             "team1",
 		ScenarioRevisionID: "sha256:abc123",
+		SysboxRevision:     "sha256:sysbox-rev",
 		ReadyDeadlineAt:    readyDeadlineAt,
 		Generation:         generation,
 	}
@@ -51,7 +53,7 @@ func TestRunRoundIsIdempotentAcrossSequentialRounds(t *testing.T) {
 	name := topologyNameFor(t, assignment)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging})
 	events := &fakeEventAppender{}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 
 	first, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
@@ -85,8 +87,8 @@ func TestConcurrentRoundsDoNotDoubleCommitReady(t *testing.T) {
 	})
 	events := &fakeEventAppender{}
 
-	loopA := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
-	loopB := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	loopA := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loopB := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 
 	var wg sync.WaitGroup
 	reports := make([]reconcile.RoundReport, 2)
@@ -130,8 +132,8 @@ func TestRebuildLostCASIsNotAnError(t *testing.T) {
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseFailed})
 	events := &fakeEventAppender{}
 
-	loopA := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
-	loopB := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	loopA := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loopB := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
@@ -166,7 +168,7 @@ func TestActionCreateUsesTheDeterministicTopologyName(t *testing.T) {
 	})
 	sysbox := newFakeSysbox()
 	events := &fakeEventAppender{}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 
 	report, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
@@ -175,7 +177,56 @@ func TestActionCreateUsesTheDeterministicTopologyName(t *testing.T) {
 	expectedName := topologyNameFor(t, assignment)
 	require.Len(t, sysbox.applyCalls, 1)
 	require.Equal(t, expectedName, sysbox.applyCalls[0].Name)
-	require.Equal(t, assignment.ScenarioRevisionID, sysbox.applyCalls[0].Revision)
+	require.Equal(t, assignment.SysboxRevision, sysbox.applyCalls[0].Revision)
+}
+
+// TestActionCreateInjectsTheDerivedCanary proves the apply path now targets
+// the sysbox revision and fills the scenario's declared canary variable with
+// the deterministically derived plaintext. The plaintext is never stored, so
+// the only way it can reach sysbox's sensitive inputs is by re-deriving it
+// here from (masterKey, assignmentID) — this test pins that derivation and
+// that it lands under the canary variable's name.
+func TestActionCreateInjectsTheDerivedCanary(t *testing.T) {
+	masterKey := []byte("test-master-key")
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	assignment.CanaryVariable = "flag"
+
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+	events := &fakeEventAppender{}
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), masterKey)
+
+	report, err := loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Considered)
+
+	require.Len(t, sysbox.applyCalls, 1)
+	apply := sysbox.applyCalls[0]
+	require.Equal(t, assignment.SysboxRevision, apply.Revision,
+		"apply must target the sysbox revision, not the whole-bundle revision id")
+	require.Equal(t, map[string]string{"flag": string(canary.DeriveValue(masterKey, assignment.ID))}, apply.Inputs)
+}
+
+// TestActionCreatePassesEmptyInputsWhenNoCanaryIsDeclared pins the other
+// branch: a scenario with no canary variable applies with an empty inputs map
+// rather than inventing a key or a value.
+func TestActionCreatePassesEmptyInputsWhenNoCanaryIsDeclared(t *testing.T) {
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+	events := &fakeEventAppender{}
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), []byte("unused-key"))
+
+	report, err := loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Considered)
+
+	require.Len(t, sysbox.applyCalls, 1)
+	require.Empty(t, sysbox.applyCalls[0].Inputs)
 }
 
 // TestFreshLoopContinuesFromStoreAloneNotFromTheDiscardedLoop is property 5:
@@ -192,7 +243,7 @@ func TestFreshLoopContinuesFromStoreAloneNotFromTheDiscardedLoop(t *testing.T) {
 	name := topologyNameFor(t, assignment)
 
 	func() {
-		loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+		loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 		report, err := loop.RunRound(context.Background())
 		require.NoError(t, err)
 		require.Equal(t, 1, report.Considered)
@@ -206,7 +257,7 @@ func TestFreshLoopContinuesFromStoreAloneNotFromTheDiscardedLoop(t *testing.T) {
 		Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}},
 	})
 
-	freshLoop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	freshLoop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 	report, err := freshLoop.RunRound(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, 1, report.Considered)
@@ -238,7 +289,7 @@ func TestOrphanTopologiesAreReportedButNeverDestroyed(t *testing.T) {
 	sysbox.setStatus("someone-elses-topology", campaign.TopologyStatus{Name: "someone-elses-topology", Phase: campaign.PhaseReady})
 
 	events := &fakeEventAppender{}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow))
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 
 	report, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
