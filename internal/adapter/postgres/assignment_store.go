@@ -18,8 +18,9 @@ import (
 // discarded (never happened) are the two states LoadActive must never
 // surface.
 const loadActiveQuery = `
-	SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.topology_name,
-	       a.inputs_digest, a.ready_deadline_at, a.outcome, a.failure_class,
+	SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.sysbox_revision,
+	       a.canary_variable, a.topology_name, a.inputs_digest,
+	       a.ready_deadline_at, a.outcome, a.failure_class,
 	       a.failure_message, a.generation, a.version, c.state
 	FROM assignments a
 	JOIN campaigns c ON c.id = a.campaign_id
@@ -73,9 +74,9 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 	)
 
 	if err := row.Scan(
-		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.TopologyName,
-		&a.InputsDigest, &a.ReadyDeadlineAt, &outcome, &failureClass,
-		&failureMessage, &a.Generation, &version, &state,
+		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.SysboxRevision,
+		&a.CanaryVariable, &a.TopologyName, &a.InputsDigest, &a.ReadyDeadlineAt,
+		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &state,
 	); err != nil {
 		return reconcile.AssignmentRecord{}, err
 	}
