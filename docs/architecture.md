@@ -209,6 +209,8 @@ scenario-bundle/
 
 **sysbox 永不认识 "scenario bundle" 这个词**，`sysbox up ./scenario-bundle/sysbox` 直接可用——这保证赛题作者能脱离 CyberField 独立开发与自测赛题。
 
+出题者工作流与 canary 注入的完整设计见 `docs/design/scenario-authoring.md`。要点：**cyberfield 不发明注入接口，canary 注入就是 sysbox 的 `sensitive` 变量通道**——出题者在 HCL 里声明 `variable "flag" { sensitive = true }` 并用 provisioner 把值写进环境，cyberfield 在 apply 时生成唯一值填入 `inputs`，职责窄到「生成、填值、存 digest、判定」四点。
+
 ### 访问与观测
 
 - **访问**：CyberField 核心领域。`core/access` 拥有租约与 profile 语义（谁、何时、哪个环境、授予/吊销），`adapter/wireguard` 是数据面（MVP 内置 wireguard-go，接口化可换内核）。详见 `docs/design/agent-native-and-access.md`。
