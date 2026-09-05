@@ -35,6 +35,12 @@ const SysboxDirectoryPrefix = "sysbox/"
 // inspecting which paths were missing.
 var ErrIncompleteBundle = errors.New("incomplete scenario bundle")
 
+// ErrNotFound reports that a scenario revision id resolves to no published
+// revision. It lives in core so the app layer can recognise a missing scenario
+// without importing the storage adapter's own sentinel — adapters map their
+// "no such row" onto this.
+var ErrNotFound = errors.New("scenario revision not found")
+
 // ShapeError reports which required paths a bundle is missing. It carries the
 // missing paths as data rather than only prose, so a caller such as the
 // publish use case can report exactly what to fix.

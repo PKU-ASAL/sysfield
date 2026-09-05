@@ -35,11 +35,14 @@ func (s *Server) handleBuildCampaign(w http.ResponseWriter, r *http.Request) {
 
 	result, err := s.builder.Build(r.Context(), s.masterKey, input)
 	if err != nil {
-		if errors.Is(err, buildcampaign.ErrInvalidCampaign) {
+		switch {
+		case errors.Is(err, buildcampaign.ErrInvalidCampaign):
 			writeError(w, http.StatusBadRequest, err)
-			return
+		case errors.Is(err, buildcampaign.ErrScenarioNotFound):
+			writeError(w, http.StatusNotFound, err)
+		default:
+			writeError(w, http.StatusInternalServerError, err)
 		}
-		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 

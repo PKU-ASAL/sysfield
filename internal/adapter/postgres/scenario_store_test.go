@@ -63,5 +63,5 @@ func TestScenarioStoreGetMissing(t *testing.T) {
 	store := postgres.NewScenarioStore(pool)
 
 	_, _, err := store.GetScenario(t.Context(), randomID(t, "rev"))
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, scenario.ErrNotFound)
 }

@@ -53,7 +53,9 @@ func (s *ScenarioStore) SaveScenario(ctx context.Context, rev scenario.Revision,
 }
 
 // GetScenario reads one revision and its canary variable back, returning
-// ErrNotFound when no such row exists.
+// scenario.ErrNotFound when no such row exists — the core-level sentinel, so
+// app-layer callers can recognise a missing scenario without importing this
+// adapter.
 func (s *ScenarioStore) GetScenario(ctx context.Context, revisionID string) (scenario.Revision, string, error) {
 	var (
 		rev            scenario.Revision
@@ -68,7 +70,7 @@ func (s *ScenarioStore) GetScenario(ctx context.Context, revisionID string) (sce
 		&rev.RevisionID, &rev.Digest, &rev.BundleRef, &rev.PublishedAt, &metadataRaw, &canaryVariable,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return scenario.Revision{}, "", ErrNotFound
+		return scenario.Revision{}, "", scenario.ErrNotFound
 	}
 	if err != nil {
 		return scenario.Revision{}, "", fmt.Errorf("postgres: get scenario %s: %w", revisionID, err)

@@ -48,6 +48,33 @@ paths:
         "400":
           description: bundle 形状不完整，或 canary.yaml/metadata.yaml 格式错误
 
+  /v1/campaigns:
+    post:
+      operationId: buildCampaign
+      summary: 建赛（运维操作）：提交队伍×赛题名单，生成期望状态
+      description: |
+        单事务写入 campaign + 队伍快照 + 赛题快照 + assignments + canaries。
+        为每个 (team, scenario) 确定性派生 assignment id 与 topology 名，并
+        派生 canary（明文不落库，只存 HMAC digest）。幂等：同一 campaign_id
+        重复提交不产生新 assignment。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BuildCampaignRequest"
+      responses:
+        "201":
+          description: 已建赛
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildCampaignResult"
+        "400":
+          description: 名单无效（空队伍/赛题等）
+        "404":
+          description: 引用了不存在的赛题 revision
+
   /v1/campaigns/{campaign_id}/assignments:
     get:
       operationId: listAssignments
@@ -216,6 +243,50 @@ components:
         digest:
           type: string
           description: 覆盖整个 bundle 的内容寻址摘要，含路径
+
+    BuildCampaignRequest:
+      type: object
+      required: [campaign_id, name, teams, scenarios, window_open_at, window_close_at, ready_deadline_at]
+      properties:
+        campaign_id:
+          type: string
+        name:
+          type: string
+        teams:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
+        scenarios:
+          type: array
+          items:
+            type: object
+            required: [revision_id, display_name]
+            properties:
+              revision_id: { type: string }
+              display_name: { type: string }
+        window_open_at:
+          type: string
+          format: date-time
+        window_close_at:
+          type: string
+          format: date-time
+        ready_deadline_at:
+          type: string
+          format: date-time
+          description: 每个 assignment 的就绪截止时刻（本轮统一一个值）
+
+    BuildCampaignResult:
+      type: object
+      required: [campaign_id, assignment_count]
+      properties:
+        campaign_id:
+          type: string
+        assignment_count:
+          type: integer
 
     AssignmentSummary:
       type: object

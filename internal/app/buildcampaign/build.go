@@ -23,19 +23,10 @@ import (
 // id or name, or a missing team/scenario side of the matrix.
 var ErrInvalidCampaign = errors.New("buildcampaign: invalid campaign")
 
-// Clock tells the use case the current time. The build path writes no
-// timestamp of its own (window and deadline are supplied by the caller), so
-// nothing here consults it today; it is declared for parity with publish and
-// reserved for the commit-time bookkeeping a later step may add.
-type Clock interface {
-	Now() time.Time
-}
-
-// ClockFunc adapts a plain function to Clock, the way http.HandlerFunc adapts
-// a function to http.Handler.
-type ClockFunc func() time.Time
-
-func (f ClockFunc) Now() time.Time { return f() }
+// ErrScenarioNotFound reports that a roster named a scenario revision id that
+// resolves to no published revision — a client mistake (404), distinct from
+// the internal errors that should surface as 500.
+var ErrScenarioNotFound = errors.New("buildcampaign: scenario revision not found")
 
 // ScenarioCatalog resolves a published scenario revision id back to its
 // immutable revision and the canary variable name its bundle declared.
@@ -145,6 +136,9 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 	canaryVariables := make([]string, 0, len(input.Scenarios))
 	for _, sc := range input.Scenarios {
 		rev, canaryVariable, err := u.scenarios.GetScenario(ctx, sc.RevisionID)
+		if errors.Is(err, scenario.ErrNotFound) {
+			return Result{}, fmt.Errorf("%w: %s", ErrScenarioNotFound, sc.RevisionID)
+		}
 		if err != nil {
 			return Result{}, fmt.Errorf("buildcampaign: resolve scenario %s: %w", sc.RevisionID, err)
 		}
