@@ -16,15 +16,13 @@ CyberField 是**靶场编排层**：它决定「哪支队伍在哪道题上拥�
 │ agent capability lease                                │
 │ 禁止出现：team scenario campaign assignment           │
 └───────────────────────────────────────────────────────┘
-┌─ sysbox-gateway ──────────────── 可选伴生 · 通用 ────┐
-│ 为某 topology 开通/吊销外部网络访问（WireGuard）       │
-│ 输入：topology outputs。不认识比赛。                   │
-└───────────────────────────────────────────────────────┘
 ┌─ cyberfield ─────────────────── 靶场编排层 · 领域特定 ┐
-│ scenario team campaign assignment canary event        │
-│ 只通过 sysbox / gateway 的公开 API 使用它们            │
+│ scenario team campaign assignment canary access       │
+│ 只通过 sysbox 的公开 API 使用它                        │
 └───────────────────────────────────────────────────────┘
 ```
+
+「访问」不在上面的边界之外——它是 CyberField 的核心领域（见 `docs/design/agent-native-and-access.md`）。「谁在什么时候访问哪个环境」依赖 assignment 与 campaign 窗口，是比赛语义，不可外包；真正通用、可拆的只有 WireGuard 数据面，作为 `adapter/wireguard` 内置。
 
 **sysbox 已经是 Nomad 形状的基础设施**，且大部分已落地：agent 注册与 capability 指纹（`pkg/api/agent_registry.go`）、基于 capability 的放置（`scheduler.go: hasCapabilities`）、带租约的 Run（`controlplane.Run` 的 claim/renew/expire）、声明式 HCL 拓扑与 revision CAS。
 
@@ -38,7 +36,7 @@ CyberField 与 Nomad 的三点结构性差异，决定它是 Nomad 之上的 cam
 
 ### 参考应用纪律
 
-CyberField 不得使用任何不在 sysbox / gateway 公开文档化 API 中的能力：不直连其数据库、不共享 Go 包内部类型、不设特权后门。
+CyberField 不得使用任何不在 sysbox 公开文档化 API 中的能力：不直连其数据库、不共享 Go 包内部类型、不设特权后门。
 
 作用有二：阻止 sysbox 长出「仅服务 CyberField」的私有接口；使 CyberField 成为 API 缺口的探测器——它一旦需要绕过 API，说明任何第三方都会撞上同一缺口。以架构测试强制。
 
@@ -96,7 +94,7 @@ draft ──commit──> committed ──open──> open ──close──> cl
 |---|---|
 | `draft` | 可编辑 |
 | `committed` | 期望表单事务落库并冻结，收敛器开始工作 |
-| `open` | 访问窗口开启，gateway 发凭据 |
+| `open` | 访问窗口开启，发访问凭据 |
 | `closed` | 访问窗口关闭，**实例保留**（取证窗口） |
 | `archived` | 实例已销毁，只留事件账与元数据 |
 
@@ -155,7 +153,7 @@ func Decide(in DecisionInput) Action
 ```sql
 assignment_events(
   id, assignment_id, occurred_at,
-  actor,       -- reconciler | admin | gateway
+  actor,       -- reconciler | admin | access
   from_phase, to_phase,
   reason,      -- 枚举 class
   message,     -- 人类可读；失败时可能来自赛题作者的 error_message
@@ -213,7 +211,7 @@ scenario-bundle/
 
 ### 访问与观测
 
-- **访问**：委托 gateway。CyberField 只持有租约记录与吊销意图，不碰 WireGuard、不碰 nftables。
+- **访问**：CyberField 核心领域。`core/access` 拥有租约与 profile 语义（谁、何时、哪个环境、授予/吊销），`adapter/wireguard` 是数据面（MVP 内置 wireguard-go，接口化可换内核）。详见 `docs/design/agent-native-and-access.md`。
 - **观测**：Tetragon 事件 → `(topology, node)` → assignment → `(team, scenario)`。只存有界元数据与外部引用，不存原始事件。
 
 ---
@@ -224,11 +222,10 @@ scenario-bundle/
 cyberfield/
 ├── api/            契约（人写）
 │   ├── sysbox.v1.yaml          我们对 sysbox 要求的契约（钉住版本）
-│   ├── gateway.v1.yaml
 │   ├── cyberfield.v1.yaml      我们对外暴露的
 │   └── scenario-bundle.schema.json
 ├── gen/            生成物（永不手改；CI 校验与 api/ 同步）
-│   └── sysboxv1/ gatewayv1/ cyberfieldv1/
+│   └── sysboxv1/ cyberfieldv1/
 ├── cmd/
 │   ├── cyberfieldd/            服务（角色 api / reconcile / all）
 │   └── cyberfield/             CLI
@@ -236,12 +233,14 @@ cyberfield/
 │   ├── core/       ★ 零 IO
 │   │   ├── campaign/   模型 + 不变式 + Decide 纯函数
 │   │   ├── scenario/   bundle 语义、digest
-│   │   └── canary/     生成与 HMAC 校验
+│   │   ├── canary/     生成与 HMAC 校验
+│   │   └── access/     访问租约与 profile 语义
 │   ├── app/        用例编排（有 IO，无协议细节）
 │   │   ├── reconcile/  收敛循环
-│   │   └── publish/    赛题发布流程
+│   │   ├── publish/    赛题发布流程
+│   │   └── access/     授予与吊销访问
 │   └── adapter/    与外界打交道的一切
-│       └── sysbox/ gateway/ postgres/ tetragon/ httpapi/
+│       └── sysbox/ postgres/ wireguard/ tetragon/ httpapi/
 ├── migrations/     只允许追加
 ├── web/            运维视图前端（CLI 优先，内核跑通后接入）
 ├── deploy/
@@ -281,7 +280,7 @@ assignments(id PK, campaign_id, team_id, revision_id,
             outcome, failure_class, failure_message, generation, version)
 assignment_events(...)                                  -- append-only
 canaries(assignment_id, key, digest)                    -- 无明文
-access_leases(assignment_id, gateway_lease_id, granted_at, revoked_at)
+access_leases(assignment_id, peer_id, granted_at, revoked_at)  -- peer_id 是 WireGuard peer 标识
 observations(assignment_id, source, external_ref, occurred_at, metadata)
 ```
 
