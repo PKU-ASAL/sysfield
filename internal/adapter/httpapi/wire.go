@@ -99,3 +99,33 @@ type verifyFlagResult struct {
 	AssignmentID       *string `json:"assignment_id"`
 	ScenarioRevisionID *string `json:"scenario_revision_id"`
 }
+
+// buildCampaignRequest is the body of POST /v1/campaigns: the roster to commit.
+// Times are RFC3339 strings, decoded by encoding/json into time.Time.
+type buildCampaignRequest struct {
+	CampaignID      string                  `json:"campaign_id"`
+	Name            string                  `json:"name"`
+	Teams           []buildCampaignTeam     `json:"teams"`
+	Scenarios       []buildCampaignScenario `json:"scenarios"`
+	WindowOpenAt    time.Time               `json:"window_open_at"`
+	WindowCloseAt   time.Time               `json:"window_close_at"`
+	ReadyDeadlineAt time.Time               `json:"ready_deadline_at"`
+}
+
+// buildCampaignTeam is one team in the roster.
+type buildCampaignTeam struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// buildCampaignScenario is one scenario in the roster.
+type buildCampaignScenario struct {
+	RevisionID  string `json:"revision_id"`
+	DisplayName string `json:"display_name"`
+}
+
+// buildCampaignResult is the body of POST /v1/campaigns' 201 response.
+type buildCampaignResult struct {
+	CampaignID      string `json:"campaign_id"`
+	AssignmentCount int    `json:"assignment_count"`
+}

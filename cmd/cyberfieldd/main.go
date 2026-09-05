@@ -24,6 +24,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
+	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
@@ -34,7 +35,7 @@ import (
 type config struct {
 	databaseURL       string
 	sysboxURL         string
-	masterKey         []byte
+	masterKey         []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
 	applyTTL          time.Duration
 	rebuildBudget     int
 	listenAddr        string
@@ -73,6 +74,7 @@ func run() error {
 	store := postgres.NewStore(pool, cfg.rebuildBudget)
 	reader := postgres.NewReader(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
+	campaignStore := postgres.NewCampaignStore(pool)
 
 	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
 	if err != nil {
@@ -81,10 +83,12 @@ func run() error {
 
 	// The sysbox client satisfies both the observer and actuator halves of the
 	// loop; the store satisfies both AssignmentStore and EventAppender. The
-	// scenario store and sysbox client together back the publish use case.
+	// scenario store and sysbox client together back the publish use case, and
+	// the scenario store plus the campaign store back the build use case.
 	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now), cfg.masterKey)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
-	api := httpapi.New(reader, sysboxClient, publisher, cfg.masterKey)
+	builder := buildcampaign.New(scenarioStore, campaignStore)
+	api := httpapi.New(reader, sysboxClient, publisher, builder, cfg.masterKey)
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 
