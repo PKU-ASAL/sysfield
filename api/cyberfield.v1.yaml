@@ -23,6 +23,31 @@ paths:
         "200":
           description: 进程存活
 
+  /v1/scenarios:
+    post:
+      operationId: publishScenario
+      summary: 发布一个赛题 bundle（运维操作）
+      description: |
+        上传整个 bundle 目录树（sysbox/ 子目录 + 可选的 canary.yaml 与
+        metadata.yaml）。内容寻址、幂等：同一 bundle 内容重复发布返回同一
+        revision_id。digest 覆盖整个 bundle（含比赛侧元数据），路径是
+        digest 的一部分。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishScenarioRequest"
+      responses:
+        "201":
+          description: 已发布
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublishScenarioResult"
+        "400":
+          description: bundle 形状不完整，或 canary.yaml/metadata.yaml 格式错误
+
   /v1/campaigns/{campaign_id}/assignments:
     get:
       operationId: listAssignments
@@ -168,6 +193,30 @@ components:
         type: string
 
   schemas:
+    PublishScenarioRequest:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: object
+          description: |
+            相对 bundle 根的路径 → base64 编码的文件内容。必须含 sysbox/ 子目录
+            （root HCL + modules/ + files/）；canary.yaml 与 metadata.yaml 可选。
+          additionalProperties:
+            type: string
+            format: byte
+
+    PublishScenarioResult:
+      type: object
+      required: [revision_id, digest]
+      properties:
+        revision_id:
+          type: string
+          description: 内容寻址的身份（等于 digest），幂等发布的键
+        digest:
+          type: string
+          description: 覆盖整个 bundle 的内容寻址摘要，含路径
+
     AssignmentSummary:
       type: object
       required: [assignment_id, team_id, scenario_revision_id, phase]
