@@ -9,10 +9,12 @@ CyberField 是靶场编排层。本文定义两件事：**「agent 原生」意�
 
 **核心判断：agent 原生 ≠ 平台为 agent 提供任何特有能力。** 恰恰相反——agent 是参赛者，和真人队伍完全一样。平台对它暴露的东西，和给真人的东西**完全相同**：
 
-- 唯一入口：`wireguard profile`（访问凭证）
+- 唯一入口：**接入包**（题面 task + wireguard profile + 环境概览）
 - 唯一判定：提交 flag → `verify-flag`
 
-中间「怎么一层一层打」是 agent 自己的事。DeepSeek Harness 自己读 profile、自己 SSH、自己携带工具链、自己攻击、自己提交。CyberField **不感知**它面对的是 agent 还是真人，也不需要感知。
+中间「怎么一层一层打」是 agent 自己的事。DeepSeek Harness 自己读接入包、自己 SSH、自己携带工具链、自己攻击、自己提交。CyberField **不感知**它面对的是 agent 还是真人，也不需要感知。
+
+接入包 = 题面（出题者写的「找 flag」任务描述）+ 访问凭证（profile）+ 环境概览（节点/IP）。三者都是「给参赛者的东西」，不是「agent 工具」；真人登录拿到的就是这一包。详见 `docs/design/scenario-authoring.md` 第三节之二。
 
 这个定位是「简单」的来源：agent 原生不新增任何领域概念、任何接口、任何组件。它不是加功能，而是**让已有的「访问 + 判定」能力对 agent 生效**。`team` 表里的一条队伍，可能是一群学生，也可能是一个 harness agent——对平台无差别。
 
@@ -23,7 +25,7 @@ CyberField 是靶场编排层。本文定义两件事：**「agent 原生」意�
 CyberField 对参赛者（真人/agent 一视同仁）只暴露两个接口：
 
 ```
-① 访问凭证下发   access 端点 → wireguard profile
+① 访问凭证下发   access 端点 → 接入包（题面 + profile + 环境概览）
 ② 提交判定      POST /v1/verify-flag → {valid, team_id, ...}
 ```
 

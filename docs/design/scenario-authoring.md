@@ -56,9 +56,16 @@ canary:
 # metadata.yaml
 name: "Stratovarius 反序列化"
 difficulty: medium
+description: "..."      # 给运维/选题看的
+task: |                 # 给参赛者看的题面（真人/agent 一视同仁）
+  "目标是拿到 flag。环境有 edge、web、core 三个节点，
+   flag 藏在某个节点的某处，格式是 64 位十六进制字符串。
+   找到后提交到平台判定。"
 ```
 
 然后 `cyberfield scenario publish ./bundle` 导入。
+
+**`task` 是「给参赛者的题面」**，与 `description`（给运维的）分开。它存在的理由：参赛者（尤其 agent）需要知道三件事——flag 是什么格式、大致在哪个范围、找到后提交给谁。这些是出题者写的文字，不是 cyberfield 的领域概念；cyberfield 只是原样把 `task` 提供给参赛者，像给真人提供题面一样，不因对方是 agent 就特殊对待。
 
 ## 三、canary 注入：复用 sensitive 变量，不发明接口
 
@@ -91,18 +98,40 @@ resource "sysbox_node" "web" {
 
 两个事实同时成立，是 sensitive 机制的核心：**流入 state / outputs / 日志 / audit / plan diff 的是引用字符串（不泄漏）；明文只在 apply 请求体 + run 内存，执行前物化一次（能用）。**
 
+## 三之二、canary 的位置是出题者的设计空间
+
+**平台不规定 flag 放哪。** 上面例子里的 `/flag` 是任意举例，不是约定。flag 藏在哪里、藏得多深，是赛题攻击面的核心，出题者用 provisioner 自由发挥：
+
+```hcl
+# 明文放文件
+provisioner "exec" { program = "echo ${var.flag} > /opt/backup/.cred" }
+# 藏进数据库 / 环境变量 / 某服务的响应 / 加密后放某处
+```
+
+平台若统一「flag 一定在 `/flag`」，所有题目的最后一步都变成「读 /flag」——题目同质化，且平台替参赛者做了「探索」这步最该考的东西。所以**「找 flag」是参赛者的能力考验，不是平台该替它做的**。
+
+### 参赛者接入包
+
+于是「参赛者接入」这一环，cyberfield 给参赛者的东西是**一个接入包**，agent 和真人从同一接口拿：
+
+```
+接入包 = 题面（task，文字） + wireguard profile（凭证） + 环境概览（节点/IP）
+```
+
+唯一区别：真人手动读题面手动打，agent 自动读题面自动打。平台不因对方是 agent 而特殊对待——不新增「agent 任务」「agent 提示」之类的概念。
+
 一条 flag 的完整生命周期：
 
 ```
-1. 出题者写 HCL     声明 sensitive var.flag + provisioner 把 var.flag 写到 /flag
+1. 出题者写 HCL     声明 sensitive var.flag + provisioner 把 var.flag 藏到某个位置
 2. 发布 bundle      cyberfield 校验 + 算 digest + 存 revision + publish HCL 到 sysbox /v1/revisions
 3. 建赛             cyberfield 为每个 (team, scenario) 生成唯一值（crypto/rand，统一格式）
 4. apply            cyberfield 传 inputs.flag = 值 → sysbox 以 secret://input/flag 引用流动，执行期物化
-5. 参赛者找到 flag  真人/agent 在环境里读到 /flag 的值
+5. 参赛者找到 flag  真人/agent 读题面 → 探索 → 在出题者设计的位置找到值
 6. verify-flag      cyberfield 对提交值算 HMAC 比对 digest，返回 owner team
 ```
 
-**cyberfield 的职责窄到四点**：生成唯一值、填 inputs、存 digest、判定。写入环境是出题者的 HCL 干的（sysbox provisioner）；保证不泄漏是 sysbox 干的（sensitive + `secret://input` 通道）。两者 cyberfield 都不碰。
+**三个主体各司其职**：出题者「藏 flag + 写题面」，参赛者「读题面 + 探索 + 找到」，平台「发题面 + 收提交 + 判定」。**cyberfield 的职责窄到四点**：生成唯一值、填 inputs、存 digest、判定。写入环境是出题者的 HCL 干的（sysbox provisioner）；保证不泄漏是 sysbox 干的（sensitive + `secret://input` 通道）。两者 cyberfield 都不碰。
 
 ## 四、canary.yaml 的边界要收得很紧
 
