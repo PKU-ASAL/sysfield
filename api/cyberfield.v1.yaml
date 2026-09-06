@@ -177,13 +177,13 @@ paths:
       summary: 为队伍开通到其环境的访问
       description: |
         访问是 CyberField 核心领域：校验就绪与窗口后，派生环境网段、生成
-        X25519 keypair 并落租约，返回结构化访问凭据。数据面 peer 注册尚未
-        接入（见 docs/design/agent-native-and-access.md 第三节 C3b）。
+        X25519 keypair、向数据面注册 peer 并落租约，返回完整访问凭据
+        （含可落盘的 wg-quick 配置）。
       parameters:
         - $ref: "#/components/parameters/AssignmentID"
       responses:
         "201":
-          description: 访问凭据（结构化 X25519 凭证）
+          description: 访问凭据（结构化 X25519 凭证 + 完整 wg-quick 配置）
           content:
             application/json:
               schema:
@@ -196,8 +196,8 @@ paths:
       operationId: revokeAccess
       summary: 吊销访问
       description: |
-        吊销访问：租约落 revoked。幂等——重复吊销或吊销不存在的租约不是错误。
-        数据面 deregister peer 尚未接入（见 C3b）。
+        吊销访问：租约落 revoked 并从数据面 deregister peer。幂等——重复吊销
+        或吊销不存在的租约不是错误。
       parameters:
         - $ref: "#/components/parameters/AssignmentID"
       responses:
@@ -463,7 +463,7 @@ components:
 
     AccessCredential:
       type: object
-      required: [assignment_id, peer_id, private_key, allowed_ips, tunnel_ip]
+      required: [assignment_id, peer_id, private_key, allowed_ips, tunnel_ip, server_public_key, endpoint, wireguard_config]
       properties:
         assignment_id:
           type: string
@@ -481,6 +481,15 @@ components:
         tunnel_ip:
           type: string
           description: 参赛者在 WireGuard overlay 中的隧道地址
+        server_public_key:
+          type: string
+          description: 数据面 WireGuard 服务端公钥（X25519 公钥，base64）
+        endpoint:
+          type: string
+          description: 数据面 WireGuard 监听地址，host:port
+        wireguard_config:
+          type: string
+          description: 完整 wg-quick 配置（Interface + Peer），可直接写入 wg0.conf
 
     ObservationList:
       type: object

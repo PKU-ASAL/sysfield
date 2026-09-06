@@ -79,6 +79,22 @@ func TestContractPreservesThreeValuedConditionStatus(t *testing.T) {
 	require.Equal(t, map[string]bool{"True": true, "False": true, "Unknown": true}, present)
 }
 
+// TestAccessCredentialCarriesTheFullWireGuardConfig guards the C3b outcome: the
+// credential a team receives is not just a structured keypair — it carries the
+// data plane's identity and the complete wg-quick config, so a team can paste
+// it into a client without assembling anything themselves.
+func TestAccessCredentialCarriesTheFullWireGuardConfig(t *testing.T) {
+	document := loadCyberFieldContract(t)
+	schema := cyberfieldSchema(t, document, "AccessCredential")
+	properties, ok := schema["properties"].(map[string]any)
+	require.True(t, ok, "AccessCredential must declare properties")
+
+	for _, field := range []string{"server_public_key", "endpoint", "wireguard_config"} {
+		_, found := properties[field]
+		require.Truef(t, found, "AccessCredential is missing field %s", field)
+	}
+}
+
 func cyberfieldSchema(t *testing.T, document map[string]any, name string) map[string]any {
 	t.Helper()
 	components, ok := document["components"].(map[string]any)
