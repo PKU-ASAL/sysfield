@@ -1,8 +1,0 @@
-version: 1
-sources:
-  - id: tetragon-host
-    type: tetragon
-    mode: host_agent
-    scope: sandbox
-    required: false
-    external_ref_template: "tetragon://sandbox/{{ sandbox_id }}?generation={{ generation }}&assignment={{ assignment_id }}"

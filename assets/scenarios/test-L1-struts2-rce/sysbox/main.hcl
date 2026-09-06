@@ -1,0 +1,58 @@
+substrate "docker" {
+  alias = "local"
+}
+
+# flag 是 canary 值：建赛时为每队派生唯一明文，apply 时经 sensitive 通道注入，
+# 只在执行期物化，不进 state/outputs/日志。
+variable "flag" {
+  type      = string
+  sensitive = true
+}
+
+resource "sysbox_network" "lab" {
+  cidr = "10.200.1.0/24"
+  nat  = true
+}
+
+# vulhub/struts2:2.3.30 —— S2-045 (CVE-2017-5638) RCE。镜像默认启动
+# mvn jetty:run，8080 跑 Struts2 应用，无需覆盖 command 或额外初始化。
+resource "sysbox_image" "app" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/struts2:2.3.30"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_node" "web" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.app.id
+  vcpus     = 1
+  memory    = "768"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "10.200.1.10/24"
+  }
+
+  # 藏 flag：canary 明文经 ${var.flag} 引用，执行前物化，写成 /flag。
+  provisioner "exec" {
+    program = "echo ${var.flag} > /flag"
+    shell   = "linux"
+  }
+}
+
+check "struts2_up" {
+  data "sysbox_exec" "probe" {
+    node = sysbox_node.web.id
+    argv = ["/usr/bin/curl", "-fsS", "--max-time", "10", "http://127.0.0.1:8080/"]
+  }
+  assert {
+    condition     = data.sysbox_exec.probe.exit_code == 0
+    error_message = "Struts2 服务未就绪"
+  }
+}
+
+output "web_ip" {
+  value = "10.200.1.10"
+}
