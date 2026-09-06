@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/stretchr/testify/require"
 )
 
 // TestTopologyWirePreservesUnknownVersusFalse is the load-bearing mapping
@@ -157,4 +158,47 @@ func TestTopologyWireRejectsMalformedDeadline(t *testing.T) {
 	if _, err := wire.toCore(); err == nil {
 		t.Fatal("expected an error for a malformed deadline_at")
 	}
+}
+
+// TestTopologyWireSurfacesNodes checks that the wire's nodes array reaches the
+// core type's operational view instead of being dropped: name, address and the
+// provider's verbatim state string all survive the mapping, so access
+// derivation can read node addresses out of a topology the observer reports.
+func TestTopologyWireSurfacesNodes(t *testing.T) {
+	wire := topologyWire{
+		Name: "cf-campaign-team-deadbeef-g0",
+		Status: topologyStatusWire{
+			Phase: "ready",
+			Nodes: []nodeWire{
+				{Name: "web", Address: "10.0.1.10", State: "running"},
+				{Name: "db", Address: "10.0.1.11", State: "created"},
+			},
+		},
+	}
+
+	status, err := wire.toCore()
+	if err != nil {
+		t.Fatalf("toCore: %v", err)
+	}
+
+	require.Len(t, status.Nodes, 2)
+	require.Equal(t, campaign.Node{Name: "web", Address: "10.0.1.10", State: "running"}, status.Nodes[0])
+	require.Equal(t, campaign.Node{Name: "db", Address: "10.0.1.11", State: "created"}, status.Nodes[1])
+}
+
+// TestTopologyWireAbsentNodesMapsToEmptySlice checks that a topology with no
+// nodes field maps to an empty (non-nil) slice, never a nil one.
+func TestTopologyWireAbsentNodesMapsToEmptySlice(t *testing.T) {
+	wire := topologyWire{
+		Name:   "cf-campaign-team-deadbeef-g0",
+		Status: topologyStatusWire{Phase: "ready"},
+	}
+
+	status, err := wire.toCore()
+	if err != nil {
+		t.Fatalf("toCore: %v", err)
+	}
+
+	require.NotNil(t, status.Nodes)
+	require.Len(t, status.Nodes, 0)
 }

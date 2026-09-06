@@ -44,6 +44,16 @@ const (
 	PhaseGone       Phase = "gone"
 )
 
+// Node is one running node in an observed topology, for the operational view
+// (access derivation and the UI). Its State is the provider's own status text,
+// passed through verbatim — CyberField never judges convergence from it; that
+// is what Conditions are for.
+type Node struct {
+	Name    string
+	Address string
+	State   string
+}
+
 // TopologyStatus is the observed half of the reconciler's input. Sysbox owns
 // every field here; CyberField never writes one.
 type TopologyStatus struct {
@@ -52,6 +62,7 @@ type TopologyStatus struct {
 	Phase            Phase
 	DeadlineAt       time.Time
 	Conditions       []Condition
+	Nodes            []Node
 }
 
 // Condition returns the named condition. found is false when the topology never

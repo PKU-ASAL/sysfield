@@ -10,12 +10,10 @@ import (
 // topologyWire is the JSON body of GET /v1/topologies/{name}: a Topology
 // object wrapping its status (api/sysbox.v1.yaml components/schemas/Topology).
 //
-// Nodes and outputs are deliberately absent from the wire structs: the
-// campaign kernel's TopologyStatus has no field for either — the contract
-// marks both as operational-view-only (consumed by the UI and gateway, never
-// by the convergence kernel) — so this adapter does not surface them. They are
-// not "dropped" in the sense of a represented field going missing; they simply
-// have no home in the core type this adapter maps into.
+// Nodes are surfaced into the core type's operational view (access derivation
+// and the UI); outputs are deliberately absent — the convergence kernel has no
+// field for them and they are consumed by the gateway, which is out of scope
+// for this adapter.
 type topologyWire struct {
 	Name   string             `json:"name"`
 	Status topologyStatusWire `json:"status"`
@@ -29,6 +27,16 @@ type topologyStatusWire struct {
 	Phase            string          `json:"phase"`
 	DeadlineAt       *string         `json:"deadline_at"`
 	Conditions       []conditionWire `json:"conditions"`
+	Nodes            []nodeWire      `json:"nodes"`
+}
+
+// nodeWire is components/schemas/Node. Its State is the provider's own status
+// text, passed through verbatim with no enum — the contract deliberately does
+// not enumerate it because it varies by provider.
+type nodeWire struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	State   string `json:"state"`
 }
 
 // conditionWire is components/schemas/Condition. observed_at is a pointer for
@@ -93,12 +101,22 @@ func (t topologyWire) toCore() (*campaign.TopologyStatus, error) {
 		conditions = append(conditions, cond)
 	}
 
+	nodes := make([]campaign.Node, 0, len(t.Status.Nodes))
+	for _, n := range t.Status.Nodes {
+		nodes = append(nodes, campaign.Node{
+			Name:    n.Name,
+			Address: n.Address,
+			State:   n.State,
+		})
+	}
+
 	return &campaign.TopologyStatus{
 		Name:             t.Name,
 		ObservedRevision: t.Status.ObservedRevision,
 		Phase:            campaign.Phase(t.Status.Phase),
 		DeadlineAt:       deadline,
 		Conditions:       conditions,
+		Nodes:            nodes,
 	}, nil
 }
 
