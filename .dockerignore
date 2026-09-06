@@ -1,12 +1,7 @@
 .git
 data
-tmp
+.tmp
+references
 *.log
 *.out
-cyberfield
 cyberfieldd
-cyberfield-ingress
-apps/web/node_modules
-apps/web/dist
-assets/scenarios/*/images
-references

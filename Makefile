@@ -1,4 +1,4 @@
-.PHONY: build test test-unit test-module fmt
+.PHONY: build test test-unit test-module fmt up down clean
 
 build:
 	go build ./...
@@ -15,3 +15,15 @@ test-module:
 
 fmt:
 	gofmt -w internal tests
+
+# 起 postgres + cyberfieldd（首次会 build 镜像）
+up:
+	docker compose up -d --build
+
+# 停服务，保留数据卷
+down:
+	docker compose down
+
+# 停服务并删除数据卷（连同 postgres 里的场景、比赛、事件账）
+clean:
+	docker compose down -v
