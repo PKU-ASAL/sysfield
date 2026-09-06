@@ -106,6 +106,28 @@ paths:
                     items:
                       $ref: "#/components/schemas/AssignmentSummary"
 
+  /v1/campaigns/{campaign_id}/archive:
+    post:
+      operationId: archiveCampaign
+      summary: 归档一场比赛（运维操作）：打完能干净收场
+      description: |
+        把 campaign 状态机推进到 archived。归档后收敛器在下一轮收敛中
+        销毁每个 topology，并放弃所有未收敛的 assignment（FailureAbandoned）。
+        幂等：已归档的 campaign 再次归档返回成功。
+      parameters:
+        - $ref: "#/components/parameters/CampaignID"
+      responses:
+        "200":
+          description: 已归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchiveCampaignResult"
+        "404":
+          description: campaign 不存在
+        "409":
+          description: campaign 状态不允许归档（draft/committed/discarded）
+
   /v1/assignments/{assignment_id}:
     get:
       operationId: getAssignment
@@ -287,6 +309,17 @@ components:
           type: string
         assignment_count:
           type: integer
+
+    ArchiveCampaignResult:
+      type: object
+      required: [campaign_id, state]
+      properties:
+        campaign_id:
+          type: string
+        state:
+          type: string
+          enum: [archived]
+          description: 归档后的状态，恒为 archived
 
     AssignmentSummary:
       type: object

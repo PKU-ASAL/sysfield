@@ -24,6 +24,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
+	"github.com/pku-asal/cyberfield/internal/app/archive"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
@@ -75,6 +76,7 @@ func run() error {
 	reader := postgres.NewReader(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
 	campaignStore := postgres.NewCampaignStore(pool)
+	campaignStateStore := postgres.NewCampaignStateStore(pool)
 
 	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
 	if err != nil {
@@ -88,7 +90,8 @@ func run() error {
 	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now), cfg.masterKey)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
-	api := httpapi.New(reader, sysboxClient, publisher, builder, cfg.masterKey)
+	archiver := archive.New(campaignStateStore, campaignStateStore)
+	api := httpapi.New(reader, sysboxClient, publisher, builder, archiver, cfg.masterKey)
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 

@@ -129,3 +129,12 @@ type buildCampaignResult struct {
 	CampaignID      string `json:"campaign_id"`
 	AssignmentCount int    `json:"assignment_count"`
 }
+
+// archiveCampaignResult is the body of POST /v1/campaigns/{id}/archive's 200
+// response. state is always "archived" on success — the use case returns the
+// resulting state, and the handler echoes it rather than hardcoding the
+// string a second time.
+type archiveCampaignResult struct {
+	CampaignID string `json:"campaign_id"`
+	State      string `json:"state"`
+}

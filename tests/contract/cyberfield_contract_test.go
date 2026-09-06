@@ -20,6 +20,7 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/health", "get"},
 	{"/v1/scenarios", "post"},
 	{"/v1/campaigns", "post"},
+	{"/v1/campaigns/{campaign_id}/archive", "post"},
 	{"/v1/campaigns/{campaign_id}/assignments", "get"},
 	{"/v1/assignments/{assignment_id}", "get"},
 	{"/v1/verify-flag", "post"},

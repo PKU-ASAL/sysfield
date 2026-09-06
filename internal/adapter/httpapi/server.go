@@ -14,6 +14,7 @@ import (
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/archive"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -63,6 +64,18 @@ type builder interface {
 // concrete sysbox client.
 var _ builder = (*buildcampaign.UseCase)(nil)
 
+// archiver is the campaign archive use case as the HTTP layer sees it. The
+// handler only ever flips one campaign's state; the reconciler owns the
+// cleanup that follows.
+type archiver interface {
+	Archive(ctx context.Context, campaignID string) (campaign.State, error)
+}
+
+// Compile-time assertion that the archive use case satisfies the archiver
+// port. The handler must talk to the use case, never to the concrete store
+// behind it.
+var _ archiver = (*archive.UseCase)(nil)
+
 // Server is the HTTP handler for the consumer contract. It holds no mutable
 // state after construction, so a single instance may be shared across
 // goroutines.
@@ -71,6 +84,7 @@ type Server struct {
 	observer  observer
 	publisher publisher
 	builder   builder
+	archiver  archiver
 	masterKey []byte
 	mux       *http.ServeMux
 }
@@ -78,8 +92,8 @@ type Server struct {
 // New assembles the consumer contract's handler. masterKey is the HMAC key
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
-func New(s store, o observer, p publisher, b builder, masterKey []byte) *Server {
-	srv := &Server{store: s, observer: o, publisher: p, builder: b, masterKey: masterKey}
+func New(s store, o observer, p publisher, b builder, a archiver, masterKey []byte) *Server {
+	srv := &Server{store: s, observer: o, publisher: p, builder: b, archiver: a, masterKey: masterKey}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
@@ -88,6 +102,7 @@ func New(s store, o observer, p publisher, b builder, masterKey []byte) *Server 
 	mux.HandleFunc("POST /v1/verify-flag", srv.handleVerifyFlag)
 	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
 	mux.HandleFunc("POST /v1/campaigns", srv.handleBuildCampaign)
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.handleArchiveCampaign)
 
 	// The contract declares these four operations but marks them pending
 	// (x-cyberfield-status: pending). They are routed to an explicit 501 so a

@@ -92,7 +92,7 @@ func TestEndToEndConvergeAndVerifyFlag(t *testing.T) {
 	scenarioStore := postgres.NewScenarioStore(pool)
 	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now), masterKey)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
-	api := httpapi.New(reader, sysboxClient, publisher, nil, masterKey)
+	api := httpapi.New(reader, sysboxClient, publisher, nil, nil, masterKey)
 
 	// One round: the fake sysbox reports ready, so the loop commits the
 	// terminal ready outcome for this assignment.
