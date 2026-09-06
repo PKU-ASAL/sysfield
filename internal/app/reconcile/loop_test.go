@@ -2,6 +2,7 @@ package reconcile_test
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -207,15 +208,15 @@ func TestActionCreateInjectsTheDerivedCanary(t *testing.T) {
 	require.Equal(t, assignment.SysboxRevision, apply.Revision,
 		"apply must target the sysbox revision, not the whole-bundle revision id")
 	require.Equal(t, map[string]string{
-		"flag":          string(canary.DeriveValue(masterKey, assignment.ID)),
-		"subnet_prefix": campaign.DeriveSubnetPrefix(assignment.ID),
+		"flag":       string(canary.DeriveValue(masterKey, assignment.ID)),
+		"team_index": strconv.Itoa(campaign.DeriveTeamIndex(assignment.ID)),
 	}, apply.Inputs)
 }
 
-// TestActionCreateAlwaysInjectsTheSubnetPrefix pins that even a scenario with
-// no canary still gets a per-assignment subnet prefix — every environment needs
-// its own /24 so two teams never collide.
-func TestActionCreateAlwaysInjectsTheSubnetPrefix(t *testing.T) {
+// TestActionCreateAlwaysInjectsTheTeamIndex pins that even a scenario with
+// no canary still gets a per-assignment team index — every environment needs
+// its own subnet so two teams never collide.
+func TestActionCreateAlwaysInjectsTheTeamIndex(t *testing.T) {
 	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
 	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
 		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
@@ -229,7 +230,7 @@ func TestActionCreateAlwaysInjectsTheSubnetPrefix(t *testing.T) {
 	require.Equal(t, 1, report.Considered)
 
 	require.Len(t, sysbox.applyCalls, 1)
-	require.Equal(t, map[string]string{"subnet_prefix": campaign.DeriveSubnetPrefix(assignment.ID)}, sysbox.applyCalls[0].Inputs)
+	require.Equal(t, map[string]string{"team_index": strconv.Itoa(campaign.DeriveTeamIndex(assignment.ID))}, sysbox.applyCalls[0].Inputs)
 }
 
 // TestFreshLoopContinuesFromStoreAloneNotFromTheDiscardedLoop is property 5:

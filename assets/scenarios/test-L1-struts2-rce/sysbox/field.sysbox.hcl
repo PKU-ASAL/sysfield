@@ -2,10 +2,11 @@ substrate "docker" {
   alias = "local"
 }
 
-# 每队独立网段：subnet_prefix 由 cyberfield 在 apply 时按 assignment 确定性
-# 派生（形如 "10.200.42"），这里拼成 /24。非敏感 input，明文直传，不走 secret。
-variable "subnet_prefix" {
-  type = string
+# 每队独立网段：team_index 由 cyberfield 在 apply 时按 assignment 确定性派生
+# （1..254），赛题作者用 cidrsubnet/cidrhost 把它放进 base CIDR，类型化派生每队
+# 的 /24 与节点 IP，避免字符串拼接。非敏感 input，明文直传，不走 secret。
+variable "team_index" {
+  type = number
 }
 
 # flag 是 canary 值：建赛时为每队派生唯一明文，apply 时经 sensitive inputs 通道
@@ -13,7 +14,7 @@ variable "subnet_prefix" {
 # 引用——明文只在 exec 期物化，不进 state/outputs/日志。
 
 resource "sysbox_network" "lab" {
-  cidr = "${var.subnet_prefix}.0/24"
+  cidr = cidrsubnet("10.200.0.0/16", 8, var.team_index)
   nat  = true
 }
 
@@ -35,7 +36,8 @@ resource "sysbox_node" "web" {
 
   link "lab" {
     network = sysbox_network.lab.id
-    ip      = "${var.subnet_prefix}.10/24"
+    # cidrhost 返回裸 IP，link.ip 需要 CIDR，故补 /24 前缀。
+    ip = "${cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 10)}/24"
   }
 
   # 藏 flag：canary 明文经 secret://input/flag 引用，exec 期物化，写成 /flag。
@@ -64,5 +66,5 @@ check "struts2_up" {
 }
 
 output "web_ip" {
-  value = "${var.subnet_prefix}.10"
+  value = cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 10)
 }

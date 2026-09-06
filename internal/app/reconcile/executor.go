@@ -3,6 +3,7 @@ package reconcile
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
@@ -80,11 +81,12 @@ func (e *executor) create(ctx context.Context, record AssignmentRecord, name str
 // at apply time without anyone persisting it. An assignment whose scenario
 // declared no canary variable gets an empty map, which is a legitimate apply.
 func (e *executor) applyInputs(record AssignmentRecord) map[string]string {
-	// subnet_prefix is always injected — every assignment needs its own /24 so
+	// team_index is always injected — every assignment needs its own subnet so
 	// two teams' environments never collide — and it is derived, never stored,
-	// exactly like the canary below.
+	// exactly like the canary below. The scenario HCL places it into a base CIDR
+	// via cidrsubnet(base, 8, team_index).
 	inputs := map[string]string{
-		"subnet_prefix": campaign.DeriveSubnetPrefix(record.Assignment.ID),
+		"team_index": strconv.Itoa(campaign.DeriveTeamIndex(record.Assignment.ID)),
 	}
 	if record.Assignment.CanaryVariable != "" {
 		inputs[record.Assignment.CanaryVariable] = string(canary.DeriveValue(e.masterKey, record.Assignment.ID))

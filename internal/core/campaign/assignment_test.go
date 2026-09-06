@@ -33,17 +33,12 @@ func TestDeriveAssignmentIDIsDeterministicAndDistinct(t *testing.T) {
 		"different campaign must yield a different id")
 }
 
-func TestDeriveSubnetPrefixIsDeterministicAndInRange(t *testing.T) {
-	prefix := campaign.DeriveSubnetPrefix("assign-1")
-	require.Equal(t, prefix, campaign.DeriveSubnetPrefix("assign-1"),
-		"same assignment must yield the same subnet — re-applies must not drift")
-
-	parts := strings.Split(prefix, ".")
-	require.Len(t, parts, 3, "prefix must be a /24 third octet like 10.200.N")
-	require.Equal(t, "10", parts[0])
-	require.Equal(t, "200", parts[1])
-	require.NotEqual(t, "0", parts[2], "third octet must stay in 1..254")
-	require.NotEqual(t, "255", parts[2], "third octet must stay in 1..254")
+func TestDeriveTeamIndexIsDeterministicAndInRange(t *testing.T) {
+	idx := campaign.DeriveTeamIndex("assign-1")
+	require.Equal(t, idx, campaign.DeriveTeamIndex("assign-1"),
+		"same assignment must yield the same index — re-applies must not drift")
+	require.GreaterOrEqual(t, idx, 1)
+	require.LessOrEqual(t, idx, 254)
 }
 
 func TestDeriveTopologyNameSeparatesTeamsScenariosAndGenerations(t *testing.T) {

@@ -105,14 +105,14 @@ func DeriveTopologyName(campaignID, teamID, scenarioRevisionID string, generatio
 	return fmt.Sprintf("%s%s-%s-%s-g%d", TopologyNamePrefix, campaignID, teamID, short, generation), nil
 }
 
-// DeriveSubnetPrefix builds the deterministic /24 subnet prefix (for example
-// "10.200.42") for one assignment's environment network. It is derived from
-// the assignment id — never persisted — so every apply of the same assignment
-// targets the same network (rebuilds and re-applies do not drift), and two
-// teams never collide: the third octet spreads across 1..254, clear of
-// docker's default bridge ranges (172.x, 192.168.x).
-func DeriveSubnetPrefix(assignmentID string) string {
-	sum := sha256.Sum256([]byte("cidr:" + assignmentID))
-	third := int(sum[0])%254 + 1
-	return fmt.Sprintf("10.200.%d", third)
+// DeriveTeamIndex builds the deterministic per-team subnet index (1..254) for
+// one assignment's environment. It is derived from the assignment id — never
+// persisted — so every apply of the same assignment gets the same index
+// (rebuilds and re-applies do not drift) and two teams never collide. The
+// scenario HCL places the index into a base CIDR via cidrsubnet(base, 8,
+// index), so the subnet layout is the scenario author's concern; this only
+// supplies the unique index.
+func DeriveTeamIndex(assignmentID string) int {
+	sum := sha256.Sum256([]byte("team:" + assignmentID))
+	return int(sum[0])%254 + 1
 }
