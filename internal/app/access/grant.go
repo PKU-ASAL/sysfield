@@ -104,7 +104,13 @@ func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (Grant, 
 	// first means the "lease saved but peer registration failed" partial state
 	// is impossible by construction. If registration fails, nothing was minted
 	// into the lease store and there is no peer to clean up.
-	if err := u.dataplane.RegisterPeer(ctx, profile.PeerPublicKey, profile.AllowedIPs, profile.TunnelIP); err != nil {
+	//
+	// The data plane uses allowed_ips to decide which source addresses belong to
+	// this peer, so it must be the contestant's tunnel IP (100.64.0.x/32) — the
+	// environment subnet (profile.AllowedIPs) belongs in the wg config handed to
+	// the contestant, not in the server-side peer entry. Confusing the two makes
+	// the server drop every tunneled packet as a wrong-source.
+	if err := u.dataplane.RegisterPeer(ctx, profile.PeerPublicKey, []string{profile.TunnelIP + "/32"}, profile.TunnelIP); err != nil {
 		return Grant{}, fmt.Errorf("access: register peer %s: %w", assignmentID, err)
 	}
 

@@ -68,16 +68,18 @@ type fakeDataplane struct {
 	registerErr     error
 	deregisterErr   error
 
-	registered   []string
-	deregistered []string
+	registered           []string
+	registeredAllowedIPs []string
+	deregistered         []string
 }
 
 func (f *fakeDataplane) Info(context.Context) (string, string, error) {
 	return f.serverPublicKey, f.endpoint, f.infoErr
 }
 
-func (f *fakeDataplane) RegisterPeer(_ context.Context, peerPublicKey string, _ []string, _ string) error {
+func (f *fakeDataplane) RegisterPeer(_ context.Context, peerPublicKey string, allowedIPs []string, _ string) error {
 	f.registered = append(f.registered, peerPublicKey)
+	f.registeredAllowedIPs = append(f.registeredAllowedIPs, allowedIPs...)
 	return f.registerErr
 }
 
@@ -143,6 +145,8 @@ func TestGrantAccessReturnsGrantAndSavesLease(t *testing.T) {
 	require.Equal(t, wgConfig(profile.PeerPrivateKey, profile.TunnelIP, "server-pub", profile.AllowedIPs, "10.0.0.1:51820"), grant.WireGuardConfig)
 
 	require.Equal(t, []string{profile.PeerPublicKey}, dataplane.registered)
+	require.Equal(t, []string{profile.TunnelIP + "/32"}, dataplane.registeredAllowedIPs,
+		"the server-side peer's allowed_ip must be the contestant's tunnel IP, not the environment subnet")
 	require.Len(t, leases.saved, 1)
 	saved := leases.saved[0]
 	require.Equal(t, "assign-1", saved.AssignmentID)

@@ -21,7 +21,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/cyberfieldd ./cmd/cyberfieldd \
 # ---- runtime stage ----
 FROM alpine:3.20
 
-RUN apk add --no-cache ca-certificates \
+RUN apk add --no-cache ca-certificates iptables iproute2 \
     && adduser -D -H -u 10001 app
 
 COPY --from=builder /out/cyberfieldd /usr/local/bin/cyberfieldd
