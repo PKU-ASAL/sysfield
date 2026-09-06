@@ -17,9 +17,16 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
 )
 
 func main() {
@@ -43,6 +50,38 @@ func run() error {
 		log.Printf("generated a new private key; set CYBERFIELD_WG_PRIVATE_KEY=%s to persist it across restarts (changing the key invalidates every already-issued peer config)", id.privateKeyHex)
 	}
 
-	log.Printf("cyberfield-wg public key %s, advertising endpoint %s", id.publicKeyB64, cfg.endpoint)
-	return nil
+	dev, err := newDevice()
+	if err != nil {
+		return err
+	}
+	defer dev.Close()
+
+	if err := dev.IpcSetOperation(strings.NewReader(deviceConfig(id.privateKeyHex, cfg.wgPort))); err != nil {
+		return fmt.Errorf("configure device: %w", err)
+	}
+	if err := dev.Up(); err != nil {
+		return fmt.Errorf("bring device up: %w", err)
+	}
+
+	store := newPeerStore()
+	handler := newServer(id, cfg.endpoint, dev, store)
+
+	httpServer := &http.Server{Addr: cfg.listenAddr, Handler: handler}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		errCh <- httpServer.Shutdown(shutdownCtx)
+	}()
+
+	log.Printf("cyberfield-wg listening on %s, advertising endpoint %s", cfg.listenAddr, cfg.endpoint)
+	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("serve: %w", err)
+	}
+	return <-errCh
 }

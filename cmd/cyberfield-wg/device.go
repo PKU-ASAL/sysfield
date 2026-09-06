@@ -1,0 +1,38 @@
+package main
+
+import (
+	"fmt"
+
+	"golang.zx2c4.com/wireguard/conn"
+	"golang.zx2c4.com/wireguard/device"
+	"golang.zx2c4.com/wireguard/tun"
+)
+
+const (
+	// tunName is the WireGuard interface the data plane creates.
+	tunName = "cfwg0"
+	// tunMTU leaves headroom for the outer UDP/IP encapsulation so the inner
+	// tunnel does not fragment at the host's default 1500-byte MTU.
+	tunMTU = 1420
+	// logPrefix prefixes every wireguard-go log line so it is attributable to
+	// the data plane in a shared log stream.
+	logPrefix = "cfwg: "
+)
+
+// newDevice builds the WireGuard device: a TUN interface, a default UDP bind,
+// and the wireguard-go device around them. The caller then applies the UAPI
+// device config (private key + listen port), brings it up, and closes it on
+// shutdown.
+//
+// This is the only place the process needs privilege: creating the TUN device
+// requires /dev/net/tun and CAP_NET_ADMIN, and reaching peers requires host
+// networking. Those are the compose service's concern (C3b-2), not this code's.
+func newDevice() (wgDevice, error) {
+	tunDevice, err := tun.CreateTUN(tunName, tunMTU)
+	if err != nil {
+		return nil, fmt.Errorf("create TUN %q: %w", tunName, err)
+	}
+	bind := conn.NewDefaultBind()
+	logger := device.NewLogger(device.LogLevelError, logPrefix)
+	return device.NewDevice(tunDevice, bind, logger), nil
+}
