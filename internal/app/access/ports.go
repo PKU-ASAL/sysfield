@@ -1,0 +1,73 @@
+// Package access is the app-layer use case for C3a
+// (docs/design/agent-native-and-access.md): the "参赛者接入" step that grants
+// a team access to its ready environment and revokes it again. It knows what
+// to do — check readiness, check the campaign window, derive the environment
+// network, mint a keypair, and record the lease — and declares the ports it
+// needs; it never knows how a store, an observer, or a clock actually work.
+// Those live behind adapters, and the WireGuard data plane is one such adapter
+// (swappable, not part of this use case).
+package access
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+// ErrNotFound reports that an assignment id resolves to no assignment. The
+// HTTP adapter maps it to 404.
+var ErrNotFound = errors.New("access: assignment not found")
+
+// ErrNotReady reports that the assignment's environment has not converged yet
+// (its outcome is not ready). The HTTP adapter maps it to 409 — the access is
+// refused until the environment exists.
+var ErrNotReady = errors.New("access: assignment not ready")
+
+// ErrWindowClosed reports that the campaign's access window is not open. The
+// HTTP adapter maps it to 409 — no credentials may be handed out outside the
+// competition window.
+var ErrWindowClosed = errors.New("access: campaign window closed")
+
+// Clock tells the use case the current time, so the granted timestamp is
+// controllable in tests exactly the way publish.Clock is.
+type Clock interface {
+	Now() time.Time
+}
+
+// ClockFunc adapts a plain function to Clock. time.Now itself satisfies this
+// directly: ClockFunc(time.Now).
+type ClockFunc func() time.Time
+
+func (f ClockFunc) Now() time.Time { return f() }
+
+// AssignmentReader fetches one assignment by id. The returned campaign.Assignment
+// carries everything the use case needs to decide and observe: the campaign id,
+// the team/scenario/generation triple used to derive the topology name, and the
+// terminal outcome whose "ready" value is the readiness gate.
+type AssignmentReader interface {
+	GetAssignment(ctx context.Context, assignmentID string) (campaign.Assignment, error)
+}
+
+// CampaignStateReader fetches one campaign's current state. The use case needs
+// only the state — whether the access window is open — not the rest of the
+// campaign.
+type CampaignStateReader interface {
+	GetCampaignState(ctx context.Context, campaignID string) (campaign.State, error)
+}
+
+// TopologyObserver reads one topology's current status, the same Observe half
+// the reconciler and HTTP read path use. Its Nodes carry the environment's
+// node addresses, from which the allowed IPs are derived.
+type TopologyObserver interface {
+	Observe(ctx context.Context, topologyName string) (*campaign.TopologyStatus, error)
+}
+
+// AccessLeaseStore persists and revokes the lease record. RevokeLease is
+// idempotent: revoking an already-revoked or absent lease is not an error.
+type AccessLeaseStore interface {
+	SaveLease(ctx context.Context, lease coreaccess.AccessLease) error
+	RevokeLease(ctx context.Context, assignmentID string) error
+}
