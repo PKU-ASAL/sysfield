@@ -34,6 +34,7 @@ var migrationChecksums = map[string]string{
 	"001_init.sql":                     "595a20822873e6507c47b74b8e1ab4fc356b3214d3ac184f223571233444529d",
 	"002_scenario_publish.sql":         "8f2d214f0644942f398625151553eba16dad97fd03ac2ccae9827c1062e2da4d",
 	"003_assignment_sysbox_fields.sql": "2190a50aee8975c05c8b853133ca1519e4e3d7d93b4014da1a263152ef36455b",
+	"004_access_lease_peer.sql":        "c1ed4f0532e8a94438e6c96f4832bf888a0b7fb3cefc211a5bd49790f79f1dd9",
 }
 
 // migration is one file from migrations/, verified against
