@@ -47,7 +47,9 @@ resource "sysbox_node" "web" {
 check "struts2_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.web.id
-    argv = ["/usr/bin/curl", "-fsS", "--max-time", "10", "http://127.0.0.1:8080/"]
+    # jetty 是容器 main 进程异步启动（约 2s），provisioner/check 在容器 running
+    # 后立即 exec，可能早于 jetty ready。这里轮询等它起来（最多 300s）。
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
