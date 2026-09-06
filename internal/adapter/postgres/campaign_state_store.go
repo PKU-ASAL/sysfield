@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/app/archive"
+	"github.com/pku-asal/cyberfield/internal/app/open"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
@@ -27,11 +28,14 @@ func NewCampaignStateStore(pool *pgxpool.Pool) *CampaignStateStore {
 }
 
 // Compile-time assertions that CampaignStateStore satisfies both archive ports
-// declared in internal/app/archive. A failure to compile is a build break,
-// not a test failure someone could skip past.
+// declared in internal/app/archive and both open ports declared in
+// internal/app/open. A failure to compile is a build break, not a test failure
+// someone could skip past.
 var (
 	_ archive.CampaignCatalog    = (*CampaignStateStore)(nil)
 	_ archive.CampaignStateStore = (*CampaignStateStore)(nil)
+	_ open.CampaignCatalog       = (*CampaignStateStore)(nil)
+	_ open.CampaignStateStore    = (*CampaignStateStore)(nil)
 )
 
 // GetCampaign reads one campaign's state, name, window and version back,

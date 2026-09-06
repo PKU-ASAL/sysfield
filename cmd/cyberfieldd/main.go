@@ -28,6 +28,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/archive"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/open"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
@@ -96,9 +97,10 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	archiver := archive.New(campaignStateStore, campaignStateStore)
+	opener := open.New(campaignStateStore, campaignStateStore)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	accessUseCase := access.New(accessStore, accessStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
-	api := httpapi.New(reader, sysboxClient, publisher, builder, archiver, accessUseCase, cfg.masterKey)
+	api := httpapi.New(reader, sysboxClient, publisher, builder, archiver, opener, accessUseCase, cfg.masterKey)
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 

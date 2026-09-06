@@ -138,3 +138,12 @@ type archiveCampaignResult struct {
 	CampaignID string `json:"campaign_id"`
 	State      string `json:"state"`
 }
+
+// openCampaignResult is the body of POST /v1/campaigns/{id}/open's 200
+// response. state is always "open" on success — the use case returns the
+// resulting state, and the handler echoes it rather than hardcoding the string
+// a second time.
+type openCampaignResult struct {
+	CampaignID string `json:"campaign_id"`
+	State      string `json:"state"`
+}

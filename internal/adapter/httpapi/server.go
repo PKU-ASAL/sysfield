@@ -17,6 +17,7 @@ import (
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/archive"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/open"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
@@ -77,6 +78,16 @@ type archiver interface {
 // behind it.
 var _ archiver = (*archive.UseCase)(nil)
 
+// opener is the campaign open use case as the HTTP layer sees it: move a
+// committed campaign to open so access credentials can be handed out. The
+// handler only ever flips one campaign's state.
+type opener interface {
+	Open(ctx context.Context, campaignID string) (campaign.State, error)
+}
+
+// Compile-time assertion that the open use case satisfies the opener port.
+var _ opener = (*open.UseCase)(nil)
+
 // accessUseCase is the access orchestration as the HTTP layer sees it: grant a
 // full credential, revoke a lease. The handler depends on the use case
 // interface, not on the raw stores or the sysbox client behind it.
@@ -98,6 +109,7 @@ type Server struct {
 	publisher publisher
 	builder   builder
 	archiver  archiver
+	opener    opener
 	access    accessUseCase
 	masterKey []byte
 	mux       *http.ServeMux
@@ -106,8 +118,8 @@ type Server struct {
 // New assembles the consumer contract's handler. masterKey is the HMAC key
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
-func New(s store, o observer, p publisher, b builder, a archiver, access accessUseCase, masterKey []byte) *Server {
-	srv := &Server{store: s, observer: o, publisher: p, builder: b, archiver: a, access: access, masterKey: masterKey}
+func New(s store, o observer, p publisher, b builder, a archiver, op opener, access accessUseCase, masterKey []byte) *Server {
+	srv := &Server{store: s, observer: o, publisher: p, builder: b, archiver: a, opener: op, access: access, masterKey: masterKey}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
@@ -117,6 +129,7 @@ func New(s store, o observer, p publisher, b builder, a archiver, access accessU
 	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
 	mux.HandleFunc("POST /v1/campaigns", srv.handleBuildCampaign)
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.handleArchiveCampaign)
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/open", srv.handleOpenCampaign)
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/access", srv.handleGrantAccess)
 	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.handleRevokeAccess)
 

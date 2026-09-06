@@ -128,6 +128,28 @@ paths:
         "409":
           description: campaign 状态不允许归档（draft/committed/discarded）
 
+  /v1/campaigns/{campaign_id}/open:
+    post:
+      operationId: openCampaign
+      summary: 开赛（运维操作）：把 campaign 推进到 open，开启访问窗口
+      description: |
+        把 campaign 状态机从 committed 推进到 open。open 后 grantAccess
+        才会向参赛者下发访问凭据（wireguard profile）。幂等：已 open 的
+        campaign 再次 open 返回成功。
+      parameters:
+        - $ref: "#/components/parameters/CampaignID"
+      responses:
+        "200":
+          description: 已开赛
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenCampaignResult"
+        "404":
+          description: campaign 不存在
+        "409":
+          description: campaign 状态不允许 open（draft/closed/archived/discarded）
+
   /v1/assignments/{assignment_id}:
     get:
       operationId: getAssignment
@@ -327,6 +349,17 @@ components:
           type: string
           enum: [archived]
           description: 归档后的状态，恒为 archived
+
+    OpenCampaignResult:
+      type: object
+      required: [campaign_id, state]
+      properties:
+        campaign_id:
+          type: string
+        state:
+          type: string
+          enum: [open]
+          description: 开赛后的状态，恒为 open
 
     AssignmentSummary:
       type: object
