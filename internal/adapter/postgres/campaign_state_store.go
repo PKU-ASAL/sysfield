@@ -1,0 +1,77 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/app/archive"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+// CampaignStateStore is the read/state-write half of the archive use case. It
+// is deliberately separate from CampaignStore (the build use case's whole-
+// roster commit) and Reader (the HTTP read path): moving one campaign's state
+// machine forward under an optimistic version check is a different concern
+// from committing a roster or projecting readiness.
+type CampaignStateStore struct {
+	pool *pgxpool.Pool
+}
+
+// NewCampaignStateStore builds a CampaignStateStore over an already-connected
+// pool.
+func NewCampaignStateStore(pool *pgxpool.Pool) *CampaignStateStore {
+	return &CampaignStateStore{pool: pool}
+}
+
+// Compile-time assertions that CampaignStateStore satisfies both archive ports
+// declared in internal/app/archive. A failure to compile is a build break,
+// not a test failure someone could skip past.
+var (
+	_ archive.CampaignCatalog    = (*CampaignStateStore)(nil)
+	_ archive.CampaignStateStore = (*CampaignStateStore)(nil)
+)
+
+// GetCampaign reads one campaign's state, name, window and version back,
+// returning archive.ErrCampaignNotFound when no such row exists — the
+// app-level sentinel, so the archive use case can recognise a missing campaign
+// without importing this adapter.
+func (s *CampaignStateStore) GetCampaign(ctx context.Context, campaignID string) (campaign.Campaign, int64, error) {
+	var (
+		c       campaign.Campaign
+		version int64
+		state   string
+	)
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, name, state, window_open_at, window_close_at, version
+		FROM campaigns
+		WHERE id = $1
+	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.WindowOpenAt, &c.WindowCloseAt, &version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return campaign.Campaign{}, 0, archive.ErrCampaignNotFound
+	}
+	if err != nil {
+		return campaign.Campaign{}, 0, fmt.Errorf("postgres: get campaign %s: %w", campaignID, err)
+	}
+	c.State = campaign.State(state)
+	c.Version = version
+	return c, version, nil
+}
+
+// UpdateCampaignState is a conditional UPDATE on the campaign's version: the
+// state moves only when the row still carries the version the caller read, so
+// two concurrent archivists cannot both advance it. ok=false means another
+// writer changed the row first (not an error).
+func (s *CampaignStateStore) UpdateCampaignState(ctx context.Context, campaignID string, to campaign.State, expectedVersion int64) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE campaigns
+		SET state = $2, version = version + 1
+		WHERE id = $1 AND version = $3
+	`, campaignID, string(to), expectedVersion)
+	if err != nil {
+		return false, fmt.Errorf("postgres: update campaign %s state: %w", campaignID, err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
