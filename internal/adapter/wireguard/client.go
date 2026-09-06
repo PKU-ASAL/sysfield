@@ -1,0 +1,148 @@
+// Package wireguard is the HTTP adapter for the cyberfield-wg data plane. It
+// satisfies app/access.Dataplane over net/http: ask the data plane for its own
+// public key and endpoint, register a peer, and deregister a peer again. It
+// knows nothing about the control plane's competition domain — only peer
+// vocabulary (public key, allowed IPs, tunnel IP) appears here, exactly like
+// the data plane it talks to.
+package wireguard
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// maxErrorBody bounds how much of an unexpected response body the client
+// echoes into an error message, so a misbehaving server cannot force an
+// unbounded read.
+const maxErrorBody = 512
+
+// Client speaks the cyberfield-wg HTTP contract. It holds no mutable state
+// after construction, so a single instance may be shared across goroutines.
+type Client struct {
+	baseURL string
+	http    *http.Client
+}
+
+// New builds a Client rooted at baseURL, e.g. "http://127.0.0.1:9881". A nil
+// httpClient falls back to http.DefaultClient. baseURL must be a well-formed
+// absolute http(s) URL; a malformed value surfaces at request time, not here.
+func New(baseURL string, httpClient *http.Client) *Client {
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpClient}
+}
+
+// infoResponse is the wire shape of GET /v1/info.
+type infoResponse struct {
+	PublicKey string `json:"public_key"`
+	Endpoint  string `json:"endpoint"`
+}
+
+// registerPeerRequest is the wire shape of POST /v1/peers.
+type registerPeerRequest struct {
+	PublicKey  string   `json:"public_key"`
+	AllowedIPs []string `json:"allowed_ips"`
+	TunnelIP   string   `json:"tunnel_ip"`
+}
+
+// Info asks the data plane for its own public key and advertised endpoint, the
+// two values the control plane serializes into a peer's WireGuard config.
+func (c *Client) Info(ctx context.Context) (publicKey, endpoint string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/info", nil)
+	if err != nil {
+		return "", "", fmt.Errorf("wireguard: build info request: %w", err)
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", "", fmt.Errorf("wireguard: info: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", "", c.statusError(resp, "info")
+	}
+
+	var wire infoResponse
+	if err := json.NewDecoder(resp.Body).Decode(&wire); err != nil {
+		return "", "", fmt.Errorf("wireguard: info: decode body: %w", err)
+	}
+	return wire.PublicKey, wire.Endpoint, nil
+}
+
+// RegisterPeer registers one peer with the data plane. The data plane answers
+// 202 on success; any other status is an error.
+func (c *Client) RegisterPeer(ctx context.Context, publicKey string, allowedIPs []string, tunnelIP string) error {
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(registerPeerRequest{
+		PublicKey:  publicKey,
+		AllowedIPs: allowedIPs,
+		TunnelIP:   tunnelIP,
+	}); err != nil {
+		return fmt.Errorf("wireguard: encode register peer body: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1/peers", &buf)
+	if err != nil {
+		return fmt.Errorf("wireguard: build register peer request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("wireguard: register peer: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusAccepted {
+		return c.statusError(resp, "register peer")
+	}
+	return nil
+}
+
+// DeregisterPeer removes one peer from the data plane. It is idempotent from
+// the caller's perspective: 204 is success, and 404 is treated as success too,
+// because "the peer is already gone" is exactly the state a deregister is
+// meant to reach. The data plane in this repository always answers 204 (its own
+// deregister is a no-op for an absent peer), so the 404 branch is defence
+// against a different data plane that reports absence more literally.
+func (c *Client) DeregisterPeer(ctx context.Context, publicKey string) error {
+	// WireGuard base64 keys can contain '/', '+', and '=', all of which are
+	// unsafe raw in a path segment; url.PathEscape encodes them so the data
+	// plane's PathValue hands back the unescaped key.
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseURL+"/v1/peers/"+url.PathEscape(publicKey), nil)
+	if err != nil {
+		return fmt.Errorf("wireguard: build deregister peer request: %w", err)
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("wireguard: deregister peer: %w", err)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusNoContent, http.StatusNotFound:
+		return nil
+	default:
+		return c.statusError(resp, "deregister peer")
+	}
+}
+
+// statusError builds a diagnosable error for an unexpected status, including a
+// bounded slice of the response body.
+func (c *Client) statusError(resp *http.Response, what string) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+	detail := strings.TrimSpace(string(body))
+	if detail == "" {
+		return fmt.Errorf("wireguard: %s: unexpected status %s", what, resp.Status)
+	}
+	return fmt.Errorf("wireguard: %s: unexpected status %s: %s", what, resp.Status, detail)
+}
