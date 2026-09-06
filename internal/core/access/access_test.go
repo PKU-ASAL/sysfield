@@ -58,6 +58,15 @@ func TestNewProfileDoesNotAliasAllowedIPs(t *testing.T) {
 	require.Equal(t, []string{"10.0.1.0/24"}, profile.AllowedIPs)
 }
 
+// TestNewProfileEmptyAllowedIPsIsNonNull pins the JSON shape: a credential with
+// no allowed IPs must serialize as an empty array, never null.
+func TestNewProfileEmptyAllowedIPsIsNonNull(t *testing.T) {
+	profile, err := NewProfile("100.64.0.7", nil)
+	require.NoError(t, err)
+	require.NotNil(t, profile.AllowedIPs)
+	require.Len(t, profile.AllowedIPs, 0)
+}
+
 func TestDeriveAllowedIPsMasksToCommon24(t *testing.T) {
 	addrs := []string{"10.0.1.10", "10.0.1.11", "10.0.1.250"}
 	require.Equal(t, []string{"10.0.1.0/24"}, DeriveAllowedIPs(addrs))

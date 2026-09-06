@@ -44,7 +44,7 @@ func NewProfile(tunnelIP string, allowedIPs []string) (Profile, error) {
 	return Profile{
 		PeerPrivateKey: base64.StdEncoding.EncodeToString(privateKey.Bytes()),
 		PeerPublicKey:  base64.StdEncoding.EncodeToString(privateKey.PublicKey().Bytes()),
-		AllowedIPs:     append([]string(nil), allowedIPs...),
+		AllowedIPs:     append([]string{}, allowedIPs...),
 		TunnelIP:       tunnelIP,
 	}, nil
 }
