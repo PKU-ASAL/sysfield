@@ -13,6 +13,26 @@ services:
       timeout: 5s
       retries: 10
 
+  # 数据面：特权进程，贴宿主机网络访问 sysbox 建的环境网段。它不认识比赛，
+  # 只回答「我的公钥与地址」「注册 peer」「吊销 peer」。控制面经
+  # host.docker.internal 访问它的 HTTP 控制口（见下方 CYBERFIELD_WG_URL）。
+  cyberfield-wg:
+    build: .
+    entrypoint: ["cyberfield-wg"]
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - "/dev/net/tun"
+    network_mode: host
+    environment:
+      # 数据面持久 X25519 身份。留空则每次启动生成新 key（作废所有已签发
+      # config）；生产须固定。生成：openssl rand -hex 32
+      CYBERFIELD_WG_PRIVATE_KEY: ${CYBERFIELD_WG_PRIVATE_KEY:-}
+      # 向参赛者广播的 WireGuard 端点。host 网络下须是宿主机可达地址
+      # （公网 IP 或内网 IP）；127.0.0.1 只在单机自测时成立。
+      CYBERFIELD_WG_ENDPOINT: ${CYBERFIELD_WG_ENDPOINT:-127.0.0.1:51820}
+      CYBERFIELD_WG_LISTEN_ADDR: ${CYBERFIELD_WG_LISTEN_ADDR:-:9881}
+
   cyberfieldd:
     build: .
     depends_on:
@@ -24,6 +44,9 @@ services:
       # sysbox 是宿主机服务（管 docker/firecracker/libvirt，需特权），不在本 compose 里。
       # host.docker.internal 由下方 host-gateway 提供，指向宿主机。
       CYBERFIELD_SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:8080}
+      # cyberfield-wg 以 host 网络跑在宿主机，监听 :9881；bridge 里的
+      # cyberfieldd 经 host.docker.internal 触达它。
+      CYBERFIELD_WG_URL: ${CYBERFIELD_WG_URL:-http://host.docker.internal:9881}
       CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
       CYBERFIELD_LISTEN_ADDR: 0.0.0.0:9880
     ports:
