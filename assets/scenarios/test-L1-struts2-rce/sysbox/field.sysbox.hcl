@@ -2,12 +2,9 @@ substrate "docker" {
   alias = "local"
 }
 
-# flag 是 canary 值：建赛时为每队派生唯一明文，apply 时经 sensitive 通道注入，
-# 只在执行期物化，不进 state/outputs/日志。
-variable "flag" {
-  type      = string
-  sensitive = true
-}
+# flag 是 canary 值：建赛时为每队派生唯一明文，apply 时经 sensitive inputs 通道
+# 注入。这里不声明 variable，而是直接在 provisioner 里用 secret://input/flag
+# 引用——明文只在 exec 期物化，不进 state/outputs/日志。
 
 resource "sysbox_network" "lab" {
   cidr = "10.200.1.0/24"
@@ -35,10 +32,15 @@ resource "sysbox_node" "web" {
     ip      = "10.200.1.10/24"
   }
 
-  # 藏 flag：canary 明文经 ${var.flag} 引用，执行前物化，写成 /flag。
+  # 藏 flag：canary 明文经 secret://input/flag 引用，exec 期物化，写成 /flag。
+  # 经 environment 传（不内联进命令行），避免 shell 转义/注入风险。
   provisioner "exec" {
-    program = "echo ${var.flag} > /flag"
-    shell   = "linux"
+    program = "/bin/sh"
+    args    = ["-c", "echo \"$FLAG\" > /flag"]
+    environment = {
+      FLAG = "secret://input/flag"
+    }
+    shell = "none"
   }
 }
 
