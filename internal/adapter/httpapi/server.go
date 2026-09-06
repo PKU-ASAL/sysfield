@@ -14,9 +14,11 @@ import (
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/archive"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
+	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
@@ -76,6 +78,18 @@ type archiver interface {
 // behind it.
 var _ archiver = (*archive.UseCase)(nil)
 
+// accessUseCase is the access orchestration as the HTTP layer sees it: grant a
+// structured credential, revoke a lease. The handler depends on the use case
+// interface, not on the raw stores or the sysbox client behind it.
+type accessUseCase interface {
+	GrantAccess(ctx context.Context, assignmentID string) (coreaccess.Profile, error)
+	RevokeAccess(ctx context.Context, assignmentID string) error
+}
+
+// Compile-time assertion that the access use case satisfies the accessUseCase
+// port. The handler must talk to the use case, never to the concrete stores.
+var _ accessUseCase = (*appaccess.UseCase)(nil)
+
 // Server is the HTTP handler for the consumer contract. It holds no mutable
 // state after construction, so a single instance may be shared across
 // goroutines.
@@ -85,6 +99,7 @@ type Server struct {
 	publisher publisher
 	builder   builder
 	archiver  archiver
+	access    accessUseCase
 	masterKey []byte
 	mux       *http.ServeMux
 }
@@ -92,8 +107,8 @@ type Server struct {
 // New assembles the consumer contract's handler. masterKey is the HMAC key
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
-func New(s store, o observer, p publisher, b builder, a archiver, masterKey []byte) *Server {
-	srv := &Server{store: s, observer: o, publisher: p, builder: b, archiver: a, masterKey: masterKey}
+func New(s store, o observer, p publisher, b builder, a archiver, access accessUseCase, masterKey []byte) *Server {
+	srv := &Server{store: s, observer: o, publisher: p, builder: b, archiver: a, access: access, masterKey: masterKey}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
@@ -103,12 +118,12 @@ func New(s store, o observer, p publisher, b builder, a archiver, masterKey []by
 	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
 	mux.HandleFunc("POST /v1/campaigns", srv.handleBuildCampaign)
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.handleArchiveCampaign)
+	mux.HandleFunc("POST /v1/assignments/{assignment_id}/access", srv.handleGrantAccess)
+	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.handleRevokeAccess)
 
-	// The contract declares these four operations but marks them pending
+	// The contract declares these two operations but marks them pending
 	// (x-cyberfield-status: pending). They are routed to an explicit 501 so a
 	// consumer can tell "declared but not built" apart from "unknown path".
-	mux.HandleFunc("POST /v1/assignments/{assignment_id}/access", srv.handleNotImplemented)
-	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.handleNotImplemented)
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.handleNotImplemented)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.handleNotImplemented)
 

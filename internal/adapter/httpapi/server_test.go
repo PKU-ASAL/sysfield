@@ -55,7 +55,7 @@ func (f *fakeObserver) Observe(context.Context, string) (*campaign.TopologyStatu
 }
 
 func newServer(store store, observer observer, key []byte) *Server {
-	return New(store, observer, nil, nil, nil, key)
+	return New(store, observer, nil, nil, nil, nil, key)
 }
 
 func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -249,8 +249,6 @@ func TestVerifyFlagRejectsMalformedBody(t *testing.T) {
 func TestPendingEndpointsReturn501(t *testing.T) {
 	srv := newServer(&fakeStore{}, &fakeObserver{}, nil)
 	cases := []struct{ method, path string }{
-		{http.MethodPost, "/v1/assignments/asg-1/access"},
-		{http.MethodDelete, "/v1/assignments/asg-1/access"},
 		{http.MethodPost, "/v1/assignments/asg-1/reset"},
 		{http.MethodGet, "/v1/assignments/asg-1/observations"},
 	}

@@ -175,22 +175,29 @@ paths:
     post:
       operationId: grantAccess
       summary: 为队伍开通到其环境的访问
-      description: 访问是 CyberField 核心领域：校验就绪与窗口后，生成 WireGuard profile 并在数据面注册 peer。尚未实现。
-      x-cyberfield-status: pending
+      description: |
+        访问是 CyberField 核心领域：校验就绪与窗口后，派生环境网段、生成
+        X25519 keypair 并落租约，返回结构化访问凭据。数据面 peer 注册尚未
+        接入（见 docs/design/agent-native-and-access.md 第三节 C3b）。
       parameters:
         - $ref: "#/components/parameters/AssignmentID"
       responses:
         "201":
-          description: 访问凭据（WireGuard 配置）
+          description: 访问凭据（结构化 X25519 凭证）
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AccessCredential"
+        "404":
+          description: assignment 不存在
+        "409":
+          description: 环境未就绪或比赛窗口未开启
     delete:
       operationId: revokeAccess
       summary: 吊销访问
-      description: 吊销访问：数据面 deregister peer，租约落 revoked。尚未实现。
-      x-cyberfield-status: pending
+      description: |
+        吊销访问：租约落 revoked。幂等——重复吊销或吊销不存在的租约不是错误。
+        数据面 deregister peer 尚未接入（见 C3b）。
       parameters:
         - $ref: "#/components/parameters/AssignmentID"
       responses:
@@ -456,16 +463,24 @@ components:
 
     AccessCredential:
       type: object
-      required: [assignment_id, peer_id]
+      required: [assignment_id, peer_id, private_key, allowed_ips, tunnel_ip]
       properties:
         assignment_id:
           type: string
         peer_id:
           type: string
-          description: WireGuard peer 标识（公钥）
-        wireguard_config:
+          description: WireGuard peer 标识（X25519 公钥），团队在数据面的身份
+        private_key:
           type: string
-          description: 参赛者侧完整 WireGuard 配置，由 CyberField 生成
+          description: X25519 私钥（base64），参赛者侧持有的密钥
+        allowed_ips:
+          type: array
+          description: 参赛者可访问的环境网段
+          items:
+            type: string
+        tunnel_ip:
+          type: string
+          description: 参赛者在 WireGuard overlay 中的隧道地址
 
     ObservationList:
       type: object

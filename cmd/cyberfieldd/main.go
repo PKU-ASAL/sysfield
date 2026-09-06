@@ -24,6 +24,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
+	"github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/archive"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
@@ -77,6 +78,7 @@ func run() error {
 	scenarioStore := postgres.NewScenarioStore(pool)
 	campaignStore := postgres.NewCampaignStore(pool)
 	campaignStateStore := postgres.NewCampaignStateStore(pool)
+	accessStore := postgres.NewAccessStore(pool)
 
 	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
 	if err != nil {
@@ -85,13 +87,15 @@ func run() error {
 
 	// The sysbox client satisfies both the observer and actuator halves of the
 	// loop; the store satisfies both AssignmentStore and EventAppender. The
-	// scenario store and sysbox client together back the publish use case, and
-	// the scenario store plus the campaign store back the build use case.
+	// scenario store and sysbox client together back the publish use case, the
+	// scenario store plus the campaign store back the build use case, and the
+	// access store plus the sysbox client back the access use case.
 	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now), cfg.masterKey)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	archiver := archive.New(campaignStateStore, campaignStateStore)
-	api := httpapi.New(reader, sysboxClient, publisher, builder, archiver, cfg.masterKey)
+	accessUseCase := access.New(accessStore, accessStore, sysboxClient, accessStore, access.ClockFunc(time.Now))
+	api := httpapi.New(reader, sysboxClient, publisher, builder, archiver, accessUseCase, cfg.masterKey)
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 
