@@ -103,18 +103,26 @@ func (s *AccessStore) SaveLease(ctx context.Context, lease coreaccess.AccessLeas
 	return nil
 }
 
-// RevokeLease marks the active lease revoked. It is idempotent by design: the
-// UPDATE matches only a lease whose revoked_at is still NULL, so revoking an
-// already-revoked or absent lease affects zero rows and is not an error.
-func (s *AccessStore) RevokeLease(ctx context.Context, assignmentID string) error {
-	if _, err := s.pool.Exec(ctx, `
+// RevokeLease marks the active lease revoked and returns the revoked peer's
+// public key, so the caller can deregister that peer from the data plane. It is
+// idempotent by design: the UPDATE matches only a lease whose revoked_at is
+// still NULL, so revoking an already-revoked or absent lease affects zero rows,
+// returns an empty peer id, and is not an error.
+func (s *AccessStore) RevokeLease(ctx context.Context, assignmentID string) (string, error) {
+	var peerID string
+	err := s.pool.QueryRow(ctx, `
 		UPDATE access_leases
 		SET revoked_at = now()
 		WHERE assignment_id = $1 AND revoked_at IS NULL
-	`, assignmentID); err != nil {
-		return fmt.Errorf("postgres: revoke lease %s: %w", assignmentID, err)
+		RETURNING peer_id
+	`, assignmentID).Scan(&peerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
 	}
-	return nil
+	if err != nil {
+		return "", fmt.Errorf("postgres: revoke lease %s: %w", assignmentID, err)
+	}
+	return peerID, nil
 }
 
 // ReadLease reads the active (non-revoked) lease back, or ErrNotFound when

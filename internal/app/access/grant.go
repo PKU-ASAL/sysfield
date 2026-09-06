@@ -9,6 +9,17 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
+// Grant is the complete credential a successful grant produces: the peer's
+// structured Profile, the data plane's identity, and the full wg-quick config
+// assembled from the two. ServerPublicKey and Endpoint are what /v1/info
+// reports; WireGuardConfig is the string a team pastes into its own client.
+type Grant struct {
+	Profile         coreaccess.Profile
+	ServerPublicKey string
+	Endpoint        string
+	WireGuardConfig string
+}
+
 // UseCase is the access orchestration. It holds no mutable state after
 // construction, so a single instance may be shared across goroutines.
 type UseCase struct {
@@ -16,16 +27,18 @@ type UseCase struct {
 	campaigns   CampaignStateReader
 	topologies  TopologyObserver
 	leases      AccessLeaseStore
+	dataplane   Dataplane
 	clock       Clock
 }
 
 // New builds a UseCase over the given ports.
-func New(assignments AssignmentReader, campaigns CampaignStateReader, topologies TopologyObserver, leases AccessLeaseStore, clock Clock) *UseCase {
+func New(assignments AssignmentReader, campaigns CampaignStateReader, topologies TopologyObserver, leases AccessLeaseStore, dataplane Dataplane, clock Clock) *UseCase {
 	return &UseCase{
 		assignments: assignments,
 		campaigns:   campaigns,
 		topologies:  topologies,
 		leases:      leases,
+		dataplane:   dataplane,
 		clock:       clock,
 	}
 }
@@ -35,46 +48,47 @@ func New(assignments AssignmentReader, campaigns CampaignStateReader, topologies
 // the assignment must have converged to a ready outcome, the campaign window
 // must be open, and the topology's nodes must still be observable so the
 // credential's allowed IPs reflect a real environment network. Only then is a
-// keypair minted and the lease saved; the returned Profile is the structured
-// credential to hand the team.
-func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (coreaccess.Profile, error) {
+// keypair minted, the peer registered with the data plane, the data plane's own
+// identity fetched, and the lease saved; the returned Grant carries the full
+// WireGuard config to hand the team.
+func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (Grant, error) {
 	assignment, err := u.assignments.GetAssignment(ctx, assignmentID)
 	if errors.Is(err, campaign.ErrNotFound) {
-		return coreaccess.Profile{}, fmt.Errorf("%w: %s", ErrNotFound, assignmentID)
+		return Grant{}, fmt.Errorf("%w: %s", ErrNotFound, assignmentID)
 	}
 	if err != nil {
-		return coreaccess.Profile{}, fmt.Errorf("access: get assignment %s: %w", assignmentID, err)
+		return Grant{}, fmt.Errorf("access: get assignment %s: %w", assignmentID, err)
 	}
 
 	if assignment.Outcome == nil || *assignment.Outcome != campaign.OutcomeReady {
-		return coreaccess.Profile{}, fmt.Errorf("%w: %s", ErrNotReady, assignmentID)
+		return Grant{}, fmt.Errorf("%w: %s", ErrNotReady, assignmentID)
 	}
 
 	state, err := u.campaigns.GetCampaignState(ctx, assignment.CampaignID)
 	if errors.Is(err, campaign.ErrNotFound) {
-		return coreaccess.Profile{}, fmt.Errorf("%w: %s", ErrNotFound, assignment.CampaignID)
+		return Grant{}, fmt.Errorf("%w: %s", ErrNotFound, assignment.CampaignID)
 	}
 	if err != nil {
-		return coreaccess.Profile{}, fmt.Errorf("access: get campaign %s state: %w", assignment.CampaignID, err)
+		return Grant{}, fmt.Errorf("access: get campaign %s state: %w", assignment.CampaignID, err)
 	}
 	if state != campaign.StateOpen {
-		return coreaccess.Profile{}, fmt.Errorf("%w: %s", ErrWindowClosed, assignment.CampaignID)
+		return Grant{}, fmt.Errorf("%w: %s", ErrWindowClosed, assignment.CampaignID)
 	}
 
 	topologyName, err := campaign.DeriveTopologyName(assignment.CampaignID, assignment.TeamID, assignment.ScenarioRevisionID, assignment.Generation)
 	if err != nil {
-		return coreaccess.Profile{}, fmt.Errorf("access: derive topology name: %w", err)
+		return Grant{}, fmt.Errorf("access: derive topology name: %w", err)
 	}
 
 	status, err := u.topologies.Observe(ctx, topologyName)
 	if err != nil {
-		return coreaccess.Profile{}, fmt.Errorf("access: observe topology %s: %w", topologyName, err)
+		return Grant{}, fmt.Errorf("access: observe topology %s: %w", topologyName, err)
 	}
 	if status == nil {
 		// The assignment claims a ready outcome, which means its topology
 		// existed; a vanished topology now is an inconsistency, not a green
 		// light to mint a credential for an unreachable environment.
-		return coreaccess.Profile{}, fmt.Errorf("%w: topology %s not observed", ErrNotReady, topologyName)
+		return Grant{}, fmt.Errorf("%w: topology %s not observed", ErrNotReady, topologyName)
 	}
 
 	allowedIPs := coreaccess.DeriveAllowedIPs(nodeAddresses(status))
@@ -82,7 +96,24 @@ func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (coreacc
 
 	profile, err := coreaccess.NewProfile(tunnelIP, allowedIPs)
 	if err != nil {
-		return coreaccess.Profile{}, err
+		return Grant{}, err
+	}
+
+	// Register the peer with the data plane before anything is persisted. The
+	// lease is the paper trail of a peer that exists; doing the registration
+	// first means the "lease saved but peer registration failed" partial state
+	// is impossible by construction. If registration fails, nothing was minted
+	// into the lease store and there is no peer to clean up.
+	if err := u.dataplane.RegisterPeer(ctx, profile.PeerPublicKey, profile.AllowedIPs, profile.TunnelIP); err != nil {
+		return Grant{}, fmt.Errorf("access: register peer %s: %w", assignmentID, err)
+	}
+
+	serverPublicKey, endpoint, err := u.dataplane.Info(ctx)
+	if err != nil {
+		// The peer is registered but its credential cannot be completed, so
+		// deregister it rather than leave a peer with no revocable lease.
+		_ = u.dataplane.DeregisterPeer(ctx, profile.PeerPublicKey)
+		return Grant{}, fmt.Errorf("access: data plane info: %w", err)
 	}
 
 	lease := coreaccess.AccessLease{
@@ -92,10 +123,18 @@ func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (coreacc
 		State:        coreaccess.LeaseGranted,
 	}
 	if err := u.leases.SaveLease(ctx, lease); err != nil {
-		return coreaccess.Profile{}, fmt.Errorf("access: save lease %s: %w", assignmentID, err)
+		// The peer has no paper trail, so undo the registration to avoid an
+		// orphaned peer nobody can revoke.
+		_ = u.dataplane.DeregisterPeer(ctx, profile.PeerPublicKey)
+		return Grant{}, fmt.Errorf("access: save lease %s: %w", assignmentID, err)
 	}
 
-	return profile, nil
+	return Grant{
+		Profile:         profile,
+		ServerPublicKey: serverPublicKey,
+		Endpoint:        endpoint,
+		WireGuardConfig: wgConfig(profile.PeerPrivateKey, profile.TunnelIP, serverPublicKey, profile.AllowedIPs, endpoint),
+	}, nil
 }
 
 // nodeAddresses extracts the topology's node addresses for allowed-IP

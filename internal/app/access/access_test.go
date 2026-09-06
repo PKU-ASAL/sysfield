@@ -43,10 +43,11 @@ func (f *fakeTopologies) Observe(context.Context, string) (*campaign.TopologySta
 
 // fakeLeases records SaveLease and RevokeLease calls.
 type fakeLeases struct {
-	saved     []coreaccess.AccessLease
-	revoked   []string
-	saveErr   error
-	revokeErr error
+	saved        []coreaccess.AccessLease
+	revoked      []string
+	saveErr      error
+	revokeErr    error
+	revokePeerID string
 }
 
 func (f *fakeLeases) SaveLease(_ context.Context, lease coreaccess.AccessLease) error {
@@ -54,9 +55,35 @@ func (f *fakeLeases) SaveLease(_ context.Context, lease coreaccess.AccessLease) 
 	return f.saveErr
 }
 
-func (f *fakeLeases) RevokeLease(_ context.Context, assignmentID string) error {
+func (f *fakeLeases) RevokeLease(_ context.Context, assignmentID string) (string, error) {
 	f.revoked = append(f.revoked, assignmentID)
-	return f.revokeErr
+	return f.revokePeerID, f.revokeErr
+}
+
+// fakeDataplane records the data-plane calls and returns fixed answers.
+type fakeDataplane struct {
+	serverPublicKey string
+	endpoint        string
+	infoErr         error
+	registerErr     error
+	deregisterErr   error
+
+	registered   []string
+	deregistered []string
+}
+
+func (f *fakeDataplane) Info(context.Context) (string, string, error) {
+	return f.serverPublicKey, f.endpoint, f.infoErr
+}
+
+func (f *fakeDataplane) RegisterPeer(_ context.Context, peerPublicKey string, _ []string, _ string) error {
+	f.registered = append(f.registered, peerPublicKey)
+	return f.registerErr
+}
+
+func (f *fakeDataplane) DeregisterPeer(_ context.Context, peerPublicKey string) error {
+	f.deregistered = append(f.deregistered, peerPublicKey)
+	return f.deregisterErr
 }
 
 func readyAssignment() campaign.Assignment {
@@ -81,29 +108,41 @@ func readyTopology() *campaign.TopologyStatus {
 	}
 }
 
-func newUseCase(a AssignmentReader, c CampaignStateReader, t TopologyObserver, l AccessLeaseStore, clock Clock) *UseCase {
-	return New(a, c, t, l, clock)
+func readyDataplane() *fakeDataplane {
+	return &fakeDataplane{serverPublicKey: "server-pub", endpoint: "10.0.0.1:51820"}
 }
 
-func TestGrantAccessReturnsProfileAndSavesLease(t *testing.T) {
+func newUseCase(a AssignmentReader, c CampaignStateReader, t TopologyObserver, l AccessLeaseStore, d Dataplane, clock Clock) *UseCase {
+	return New(a, c, t, l, d, clock)
+}
+
+func TestGrantAccessReturnsGrantAndSavesLease(t *testing.T) {
 	leases := &fakeLeases{}
+	dataplane := readyDataplane()
 	fixed := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
 	u := newUseCase(
 		&fakeAssignments{assignment: readyAssignment()},
 		&fakeCampaigns{state: campaign.StateOpen},
 		&fakeTopologies{status: readyTopology()},
 		leases,
+		dataplane,
 		ClockFunc(func() time.Time { return fixed }),
 	)
 
-	profile, err := u.GrantAccess(t.Context(), "assign-1")
+	grant, err := u.GrantAccess(t.Context(), "assign-1")
 	require.NoError(t, err)
 
+	profile := grant.Profile
 	require.NotEmpty(t, profile.PeerPublicKey)
 	require.NotEmpty(t, profile.PeerPrivateKey)
 	require.Equal(t, []string{"10.0.1.0/24"}, profile.AllowedIPs)
 	require.Equal(t, coreaccess.DeriveTunnelIP("assign-1"), profile.TunnelIP)
 
+	require.Equal(t, "server-pub", grant.ServerPublicKey)
+	require.Equal(t, "10.0.0.1:51820", grant.Endpoint)
+	require.Equal(t, wgConfig(profile.PeerPrivateKey, profile.TunnelIP, "server-pub", profile.AllowedIPs, "10.0.0.1:51820"), grant.WireGuardConfig)
+
+	require.Equal(t, []string{profile.PeerPublicKey}, dataplane.registered)
 	require.Len(t, leases.saved, 1)
 	saved := leases.saved[0]
 	require.Equal(t, "assign-1", saved.AssignmentID)
@@ -113,8 +152,28 @@ func TestGrantAccessReturnsProfileAndSavesLease(t *testing.T) {
 	require.False(t, saved.Revoked())
 }
 
+func TestGrantAccessRegistersPeerBeforeSavingLease(t *testing.T) {
+	leases := &fakeLeases{}
+	dataplane := readyDataplane()
+	u := newUseCase(
+		&fakeAssignments{assignment: readyAssignment()},
+		&fakeCampaigns{state: campaign.StateOpen},
+		&fakeTopologies{status: readyTopology()},
+		leases,
+		dataplane,
+		ClockFunc(time.Now),
+	)
+
+	grant, err := u.GrantAccess(t.Context(), "assign-1")
+	require.NoError(t, err)
+	require.NotEmpty(t, dataplane.registered)
+	require.NotEmpty(t, leases.saved, "the lease must be saved after the peer is registered")
+	_ = grant
+}
+
 func TestGrantAccessRefusesNotReadyAssignment(t *testing.T) {
 	leases := &fakeLeases{}
+	dataplane := readyDataplane()
 	assignment := readyAssignment()
 	failed := campaign.OutcomeFailed
 	assignment.Outcome = &failed
@@ -123,16 +182,19 @@ func TestGrantAccessRefusesNotReadyAssignment(t *testing.T) {
 		&fakeCampaigns{state: campaign.StateOpen},
 		&fakeTopologies{status: readyTopology()},
 		leases,
+		dataplane,
 		ClockFunc(time.Now),
 	)
 
 	_, err := u.GrantAccess(t.Context(), "assign-1")
 	require.ErrorIs(t, err, ErrNotReady)
 	require.Empty(t, leases.saved, "a not-ready assignment must not reach the lease store")
+	require.Empty(t, dataplane.registered, "a not-ready assignment must not reach the data plane")
 }
 
 func TestGrantAccessRefusesMissingOutcome(t *testing.T) {
 	leases := &fakeLeases{}
+	dataplane := readyDataplane()
 	assignment := readyAssignment()
 	assignment.Outcome = nil
 	u := newUseCase(
@@ -140,6 +202,7 @@ func TestGrantAccessRefusesMissingOutcome(t *testing.T) {
 		&fakeCampaigns{state: campaign.StateOpen},
 		&fakeTopologies{status: readyTopology()},
 		leases,
+		dataplane,
 		ClockFunc(time.Now),
 	)
 
@@ -150,11 +213,13 @@ func TestGrantAccessRefusesMissingOutcome(t *testing.T) {
 
 func TestGrantAccessRefusesClosedWindow(t *testing.T) {
 	leases := &fakeLeases{}
+	dataplane := readyDataplane()
 	u := newUseCase(
 		&fakeAssignments{assignment: readyAssignment()},
 		&fakeCampaigns{state: campaign.StateClosed},
 		&fakeTopologies{status: readyTopology()},
 		leases,
+		dataplane,
 		ClockFunc(time.Now),
 	)
 
@@ -165,11 +230,13 @@ func TestGrantAccessRefusesClosedWindow(t *testing.T) {
 
 func TestGrantAccessRefusesMissingAssignment(t *testing.T) {
 	leases := &fakeLeases{}
+	dataplane := readyDataplane()
 	u := newUseCase(
 		&fakeAssignments{err: campaign.ErrNotFound},
 		&fakeCampaigns{state: campaign.StateOpen},
 		&fakeTopologies{status: readyTopology()},
 		leases,
+		dataplane,
 		ClockFunc(time.Now),
 	)
 
@@ -180,11 +247,13 @@ func TestGrantAccessRefusesMissingAssignment(t *testing.T) {
 
 func TestGrantAccessRefusesVanishedTopology(t *testing.T) {
 	leases := &fakeLeases{}
+	dataplane := readyDataplane()
 	u := newUseCase(
 		&fakeAssignments{assignment: readyAssignment()},
 		&fakeCampaigns{state: campaign.StateOpen},
 		&fakeTopologies{status: nil},
 		leases,
+		dataplane,
 		ClockFunc(time.Now),
 	)
 
@@ -195,41 +264,124 @@ func TestGrantAccessRefusesVanishedTopology(t *testing.T) {
 
 func TestGrantAccessPropagatesStoreError(t *testing.T) {
 	leases := &fakeLeases{saveErr: errors.New("db down")}
+	dataplane := readyDataplane()
 	u := newUseCase(
 		&fakeAssignments{assignment: readyAssignment()},
 		&fakeCampaigns{state: campaign.StateOpen},
 		&fakeTopologies{status: readyTopology()},
 		leases,
+		dataplane,
 		ClockFunc(time.Now),
 	)
 
 	_, err := u.GrantAccess(t.Context(), "assign-1")
 	require.Error(t, err)
+	// The peer was registered but the lease could not be saved, so the use
+	// case must deregister it rather than leave an orphan peer.
+	require.Len(t, dataplane.deregistered, 1)
+	require.Equal(t, dataplane.registered, dataplane.deregistered)
 }
 
-func TestRevokeAccessDelegates(t *testing.T) {
+func TestGrantAccessFailsWhenRegisterPeerFails(t *testing.T) {
 	leases := &fakeLeases{}
+	dataplane := readyDataplane()
+	dataplane.registerErr = errors.New("data plane down")
 	u := newUseCase(
 		&fakeAssignments{assignment: readyAssignment()},
 		&fakeCampaigns{state: campaign.StateOpen},
 		&fakeTopologies{status: readyTopology()},
 		leases,
+		dataplane,
+		ClockFunc(time.Now),
+	)
+
+	_, err := u.GrantAccess(t.Context(), "assign-1")
+	require.Error(t, err)
+	require.Empty(t, leases.saved, "a failed registration must not save a lease")
+}
+
+func TestGrantAccessFailsWhenInfoFailsAndDeregisters(t *testing.T) {
+	leases := &fakeLeases{}
+	dataplane := readyDataplane()
+	dataplane.infoErr = errors.New("info down")
+	u := newUseCase(
+		&fakeAssignments{assignment: readyAssignment()},
+		&fakeCampaigns{state: campaign.StateOpen},
+		&fakeTopologies{status: readyTopology()},
+		leases,
+		dataplane,
+		ClockFunc(time.Now),
+	)
+
+	_, err := u.GrantAccess(t.Context(), "assign-1")
+	require.Error(t, err)
+	require.Empty(t, leases.saved, "a failed info must not save a lease")
+	require.Len(t, dataplane.deregistered, 1, "a registered peer with no completed credential must be deregistered")
+	require.Equal(t, dataplane.registered, dataplane.deregistered)
+}
+
+func TestRevokeAccessDeregistersPeer(t *testing.T) {
+	leases := &fakeLeases{revokePeerID: "peer-pub-key"}
+	dataplane := readyDataplane()
+	u := newUseCase(
+		&fakeAssignments{assignment: readyAssignment()},
+		&fakeCampaigns{state: campaign.StateOpen},
+		&fakeTopologies{status: readyTopology()},
+		leases,
+		dataplane,
 		ClockFunc(time.Now),
 	)
 
 	require.NoError(t, u.RevokeAccess(t.Context(), "assign-1"))
 	require.Equal(t, []string{"assign-1"}, leases.revoked)
+	require.Equal(t, []string{"peer-pub-key"}, dataplane.deregistered)
 }
 
-func TestRevokeAccessPropagatesStoreError(t *testing.T) {
-	leases := &fakeLeases{revokeErr: errors.New("db down")}
+func TestRevokeAccessSkipsDeregisterWhenNoActiveLease(t *testing.T) {
+	leases := &fakeLeases{} // revokePeerID == "" means already revoked / absent
+	dataplane := readyDataplane()
 	u := newUseCase(
 		&fakeAssignments{assignment: readyAssignment()},
 		&fakeCampaigns{state: campaign.StateOpen},
 		&fakeTopologies{status: readyTopology()},
 		leases,
+		dataplane,
+		ClockFunc(time.Now),
+	)
+
+	require.NoError(t, u.RevokeAccess(t.Context(), "assign-1"))
+	require.Empty(t, dataplane.deregistered, "no active lease means no peer to deregister")
+}
+
+func TestRevokeAccessPropagatesStoreError(t *testing.T) {
+	leases := &fakeLeases{revokeErr: errors.New("db down")}
+	dataplane := readyDataplane()
+	u := newUseCase(
+		&fakeAssignments{assignment: readyAssignment()},
+		&fakeCampaigns{state: campaign.StateOpen},
+		&fakeTopologies{status: readyTopology()},
+		leases,
+		dataplane,
 		ClockFunc(time.Now),
 	)
 
 	require.Error(t, u.RevokeAccess(t.Context(), "assign-1"))
+	require.Empty(t, dataplane.deregistered, "a failed revoke must not deregister")
+}
+
+func TestRevokeAccessPropagatesDeregisterError(t *testing.T) {
+	leases := &fakeLeases{revokePeerID: "peer-pub-key"}
+	dataplane := readyDataplane()
+	dataplane.deregisterErr = errors.New("data plane down")
+	u := newUseCase(
+		&fakeAssignments{assignment: readyAssignment()},
+		&fakeCampaigns{state: campaign.StateOpen},
+		&fakeTopologies{status: readyTopology()},
+		leases,
+		dataplane,
+		ClockFunc(time.Now),
+	)
+
+	require.Error(t, u.RevokeAccess(t.Context(), "assign-1"))
+	require.Equal(t, []string{"peer-pub-key"}, dataplane.deregistered)
 }

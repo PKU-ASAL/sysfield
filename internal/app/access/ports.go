@@ -66,8 +66,21 @@ type TopologyObserver interface {
 }
 
 // AccessLeaseStore persists and revokes the lease record. RevokeLease is
-// idempotent: revoking an already-revoked or absent lease is not an error.
+// idempotent: revoking an already-revoked or absent lease is not an error; it
+// returns the revoked peer's public key so the caller can deregister it from
+// the data plane, and "" when there was no active lease to revoke.
 type AccessLeaseStore interface {
 	SaveLease(ctx context.Context, lease coreaccess.AccessLease) error
-	RevokeLease(ctx context.Context, assignmentID string) error
+	RevokeLease(ctx context.Context, assignmentID string) (string, error)
+}
+
+// Dataplane is the swappable WireGuard data plane the use case drives. It is a
+// consumer-owned port: the use case declares the three questions it needs
+// answered ("what is your key and endpoint", "register this peer", "remove
+// this peer"), and internal/adapter/wireguard implements them over HTTP. The
+// use case never knows how the bytes move.
+type Dataplane interface {
+	Info(ctx context.Context) (serverPublicKey, endpoint string, err error)
+	RegisterPeer(ctx context.Context, peerPublicKey string, allowedIPs []string, tunnelIP string) error
+	DeregisterPeer(ctx context.Context, peerPublicKey string) error
 }

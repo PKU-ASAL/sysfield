@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
 )
 
 // maxErrorBody bounds how much of an unexpected response body the client
@@ -38,6 +40,11 @@ func New(baseURL string, httpClient *http.Client) *Client {
 	}
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpClient}
 }
+
+// Compile-time assertion that Client satisfies the Dataplane port declared in
+// internal/app/access. A failure to compile is a build break, not a test
+// failure someone could skip past.
+var _ appaccess.Dataplane = (*Client)(nil)
 
 // infoResponse is the wire shape of GET /v1/info.
 type infoResponse struct {

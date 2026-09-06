@@ -12,22 +12,22 @@ import (
 )
 
 // fakeAccess is an in-memory stand-in for the access use case. It records the
-// ids it was handed and returns a fixed profile (or error), so a handler test
-// never touches a database or the sysbox observer.
+// ids it was handed and returns a fixed grant (or error), so a handler test
+// never touches a database, the sysbox observer, or a real data plane.
 type fakeAccess struct {
-	profile      coreaccess.Profile
+	grant        appaccess.Grant
 	grantErr     error
 	revokeErr    error
 	gotGrantID   string
 	gotRevokeIDs []string
 }
 
-func (f *fakeAccess) GrantAccess(_ context.Context, assignmentID string) (coreaccess.Profile, error) {
+func (f *fakeAccess) GrantAccess(_ context.Context, assignmentID string) (appaccess.Grant, error) {
 	f.gotGrantID = assignmentID
 	if f.grantErr != nil {
-		return coreaccess.Profile{}, f.grantErr
+		return appaccess.Grant{}, f.grantErr
 	}
-	return f.profile, nil
+	return f.grant, nil
 }
 
 func (f *fakeAccess) RevokeAccess(_ context.Context, assignmentID string) error {
@@ -40,11 +40,16 @@ func newAccessServer(a accessUseCase) *Server {
 }
 
 func TestGrantAccessReturns201WithCredential(t *testing.T) {
-	access := &fakeAccess{profile: coreaccess.Profile{
-		PeerPublicKey:  "pub-key",
-		PeerPrivateKey: "priv-key",
-		AllowedIPs:     []string{"10.0.1.0/24"},
-		TunnelIP:       "100.64.0.7",
+	access := &fakeAccess{grant: appaccess.Grant{
+		Profile: coreaccess.Profile{
+			PeerPublicKey:  "pub-key",
+			PeerPrivateKey: "priv-key",
+			AllowedIPs:     []string{"10.0.1.0/24"},
+			TunnelIP:       "100.64.0.7",
+		},
+		ServerPublicKey: "server-pub-key",
+		Endpoint:        "10.0.0.1:51820",
+		WireGuardConfig: "[Interface]\nPrivateKey = priv-key\n",
 	}}
 	srv := newAccessServer(access)
 
@@ -58,6 +63,9 @@ func TestGrantAccessReturns201WithCredential(t *testing.T) {
 	require.Equal(t, "priv-key", credential.PrivateKey)
 	require.Equal(t, []string{"10.0.1.0/24"}, credential.AllowedIPs)
 	require.Equal(t, "100.64.0.7", credential.TunnelIP)
+	require.Equal(t, "server-pub-key", credential.ServerPublicKey)
+	require.Equal(t, "10.0.0.1:51820", credential.Endpoint)
+	require.Equal(t, "[Interface]\nPrivateKey = priv-key\n", credential.WireGuardConfig)
 	require.Equal(t, "asg-1", access.gotGrantID)
 }
 

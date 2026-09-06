@@ -24,6 +24,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
+	"github.com/pku-asal/cyberfield/internal/adapter/wireguard"
 	"github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/archive"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
@@ -37,6 +38,7 @@ import (
 type config struct {
 	databaseURL       string
 	sysboxURL         string
+	wireguardURL      string
 	masterKey         []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
 	applyTTL          time.Duration
 	rebuildBudget     int
@@ -94,7 +96,8 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	archiver := archive.New(campaignStateStore, campaignStateStore)
-	accessUseCase := access.New(accessStore, accessStore, sysboxClient, accessStore, access.ClockFunc(time.Now))
+	dataplane := wireguard.New(cfg.wireguardURL, nil)
+	accessUseCase := access.New(accessStore, accessStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
 	api := httpapi.New(reader, sysboxClient, publisher, builder, archiver, accessUseCase, cfg.masterKey)
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
@@ -152,6 +155,7 @@ func loadConfig() (config, error) {
 	return config{
 		databaseURL:       getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
 		sysboxURL:         getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
+		wireguardURL:      getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
 		masterKey:         []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
 		applyTTL:          applyTTL,
 		rebuildBudget:     rebuildBudget,

@@ -18,7 +18,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/archive"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
@@ -79,10 +78,10 @@ type archiver interface {
 var _ archiver = (*archive.UseCase)(nil)
 
 // accessUseCase is the access orchestration as the HTTP layer sees it: grant a
-// structured credential, revoke a lease. The handler depends on the use case
+// full credential, revoke a lease. The handler depends on the use case
 // interface, not on the raw stores or the sysbox client behind it.
 type accessUseCase interface {
-	GrantAccess(ctx context.Context, assignmentID string) (coreaccess.Profile, error)
+	GrantAccess(ctx context.Context, assignmentID string) (appaccess.Grant, error)
 	RevokeAccess(ctx context.Context, assignmentID string) error
 }
 

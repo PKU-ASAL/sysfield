@@ -41,8 +41,9 @@ func TestAccessLeaseGrantRoundTrips(t *testing.T) {
 }
 
 // TestAccessLeaseRevokeIsIdempotent pins the port contract that RevokeLease
-// documents: revoking once removes the active lease, and revoking the same
-// assignment again is a no-op, not an error.
+// documents: revoking once removes the active lease and returns its peer id,
+// and revoking the same assignment again is a no-op (empty peer id), not an
+// error.
 func TestAccessLeaseRevokeIsIdempotent(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
@@ -57,12 +58,17 @@ func TestAccessLeaseRevokeIsIdempotent(t *testing.T) {
 		State:        coreaccess.LeaseGranted,
 	}))
 
-	require.NoError(t, store.RevokeLease(ctx, f.AssignmentID))
-	_, err := store.ReadLease(ctx, f.AssignmentID)
+	peerID, err := store.RevokeLease(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	require.Equal(t, "peer-pub-key", peerID, "the revoke returns the revoked peer's public key")
+	_, err = store.ReadLease(ctx, f.AssignmentID)
 	require.ErrorIs(t, err, postgres.ErrNotFound, "a revoked lease must no longer read back as active")
 
-	// A second revoke of an already-revoked lease is not an error.
-	require.NoError(t, store.RevokeLease(ctx, f.AssignmentID))
+	// A second revoke of an already-revoked lease is not an error and returns
+	// no peer — there is no active lease to revoke.
+	peerID, err = store.RevokeLease(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	require.Empty(t, peerID)
 }
 
 // TestAccessStoreReadsAssignmentAndCampaignState covers the two read ports the
