@@ -160,7 +160,7 @@ func TestListManagedUsesPrefix(t *testing.T) {
 			t.Errorf("prefix = %q, want cf-", got)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		ioWrite(t, w, `{"topologies": ["cf-a", "cf-b"]}`)
+		ioWrite(t, w, `{"topologies": [{"name": "cf-a"}, {"name": "cf-b"}]}`)
 	}), time.Minute)
 
 	names, err := client.ListManaged(t.Context(), "cf-")

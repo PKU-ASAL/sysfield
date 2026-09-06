@@ -135,7 +135,11 @@ func (c *Client) ListManaged(ctx context.Context, prefix string) ([]string, erro
 	if err := json.NewDecoder(resp.Body).Decode(&wire); err != nil {
 		return nil, fmt.Errorf("sysbox: list topologies: decode body: %w", err)
 	}
-	return wire.Topologies, nil
+	names := make([]string, 0, len(wire.Topologies))
+	for _, topology := range wire.Topologies {
+		names = append(names, topology.Name)
+	}
+	return names, nil
 }
 
 // Apply converges a topology to revision as an upsert: the same call creates

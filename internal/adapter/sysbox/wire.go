@@ -51,10 +51,13 @@ type conditionWire struct {
 	FailedChecks []string `json:"failed_checks"`
 }
 
-// listTopologiesWire is the JSON body of GET /v1/topologies: a single
-// "topologies" array of names.
+// listTopologiesWire is the JSON body of GET /v1/topologies. sysbox returns a
+// "topologies" array of objects (name + artifact_id + topology_id + has_hcl +
+// has_state), not bare name strings; only the name matters to the caller.
 type listTopologiesWire struct {
-	Topologies []string `json:"topologies"`
+	Topologies []struct {
+		Name string `json:"name"`
+	} `json:"topologies"`
 }
 
 // applyRequestWire is the JSON body of POST /v1/topologies/{name}/apply
