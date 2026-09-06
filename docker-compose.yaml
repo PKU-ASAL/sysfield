@@ -42,8 +42,9 @@ services:
       # 容器内 postgres 的 DNS 名就是服务名 "postgres"
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
       # sysbox 是宿主机服务（管 docker/firecracker/libvirt，需特权），不在本 compose 里。
-      # host.docker.internal 由下方 host-gateway 提供，指向宿主机。
-      CYBERFIELD_SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:8080}
+      # 它由 sysbox 自己的 compose 起，sysbox-api 监听宿主 9876；host.docker.internal
+      # 由下方 host-gateway 提供，指向宿主机。
+      CYBERFIELD_SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:9876}
       # cyberfield-wg 以 host 网络跑在宿主机，监听 :9881；bridge 里的
       # cyberfieldd 经 host.docker.internal 触达它。
       CYBERFIELD_WG_URL: ${CYBERFIELD_WG_URL:-http://host.docker.internal:9881}
