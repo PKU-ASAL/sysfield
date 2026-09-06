@@ -67,36 +67,39 @@ task: |                 # 给参赛者看的题面（真人/agent 一视同仁�
 
 **`task` 是「给参赛者的题面」**，与 `description`（给运维的）分开。它存在的理由：参赛者（尤其 agent）需要知道三件事——flag 是什么格式、大致在哪个范围、找到后提交给谁。这些是出题者写的文字，不是 cyberfield 的领域概念；cyberfield 只是原样把 `task` 提供给参赛者，像给真人提供题面一样，不因对方是 agent 就特殊对待。
 
-## 三、canary 注入：复用 sensitive 变量，不发明接口
+## 三、canary 注入：复用 secret://input 引用，不发明接口
 
-**cyberfield 不提供「注入方法」——注入就是 sysbox 的 `sensitive` 变量通道（S3 已实现）。** 这是「参考应用纪律」的直接推论：如果 cyberfield 发明自己的注入方式（比如用 guest-file API 直接写 flag 文件），就违反了「只通过公开 API」，还重新引入了耦合。
+**cyberfield 不提供「注入方法」——注入就是 sysbox 的 `secret://input/<name>` 引用通道（S3 已实现）。** 这是「参考应用纪律」的直接推论：如果 cyberfield 发明自己的注入方式（比如用 guest-file API 直接写 flag 文件），就违反了「只通过公开 API」，还重新引入了耦合。
 
 ### 精确机制：`secret://input/<name>` 引用
 
-sysbox 的 sensitive 变量绑定为 `secret://input/<name>` 引用，**不是明文**。明文只在执行期物化：
+出题者在 provisioner 里直接引用 `secret://input/flag`，**不是明文**。明文只在执行期物化：
 
 ```hcl
-variable "flag" {
-  type      = string
-  sensitive = true
-}
-
 resource "sysbox_node" "web" {
   provisioner "exec" {
-    program = "echo ${var.flag} > /flag"
+    program = "/bin/sh"
+    args    = ["-c", "echo \"$FLAG\" > /flag"]
+    environment = {
+      FLAG = "secret://input/flag"
+    }
+    shell = "none"
   }
 }
 ```
 
-| 阶段 | `var.flag` 的形态 |
+| 阶段 | `FLAG` 的形态 |
 |---|---|
-| 声明 | `variable "flag" { sensitive = true }` |
-| 绑定（`VariableBindings`） | 字符串 `"secret://input/flag"`（引用，非明文） |
-| HCL 求值 | `echo ${var.flag}` → `echo secret://input/flag` |
+| 声明 | `environment = { FLAG = "secret://input/flag" }` |
+| 存储/流动 | 字符串 `"secret://input/flag"`（引用，非明文） |
 | apply 请求体 | `{"inputs": {"flag": "<canary明文>"}}` |
-| 执行（`resource_node.go:622`） | `ResolveString` 用 `InputResolver` 物化 → `echo <明文> > /flag` |
+| 执行 | `ResolveString` 用 `InputResolver` 物化 → `FLAG=<明文>`，`echo $FLAG > /flag` |
 
-两个事实同时成立，是 sensitive 机制的核心：**流入 state / outputs / 日志 / audit / plan diff 的是引用字符串（不泄漏）；明文只在 apply 请求体 + run 内存，执行前物化一次（能用）。**
+两个事实同时成立，是 secret 机制的核心：**流入 state / outputs / 日志 / audit / plan diff 的是引用字符串（不泄漏）；明文只在 apply 请求体 + run 内存，执行前物化一次（能用）。**
+
+> **关注点分离**：早期设计用 `variable "flag" { sensitive = true }` + `${var.flag}` 承载 canary，后来把「秘密注入」从「参数化（variable）」里剥出来，直接引用 `secret://input/flag`。variable 留给「参数化」的合法用途（`${var.image}`、`count = var.n`），秘密注入用 secret 引用——两者不混。
+
+> **经 environment 而非命令行内联**：环境变量不进入 `ps` 输出，命令行参数会。canary 明文经 environment 传入（`$FLAG`），比内联进 `program` 更安全。
 
 ### 明文唯一合法的落地点：环境本身
 
