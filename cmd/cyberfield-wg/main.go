@@ -6,8 +6,8 @@
 //   - POST /v1/peers                → register a peer (public key + allowed IPs)
 //   - DELETE /v1/peers/{public_key} → remove a peer
 //
-// It knows nothing about competitions — no team, assignment, campaign, window,
-// or canary vocabulary appears anywhere in this package. The control plane owns
+// It knows nothing about the control plane's competition domain — none of its
+// domain vocabulary appears anywhere in this package. The control plane owns
 // all of that and serializes the WireGuard configuration it hands to peers.
 //
 // Privilege requirements (for the operator, not this code): creating the TUN

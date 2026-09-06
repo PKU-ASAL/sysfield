@@ -35,8 +35,7 @@ type registerPeerRequest struct {
 
 // server answers the three data-plane questions: "what is my public key and
 // endpoint", "register this peer", "remove this peer". It knows nothing about
-// competitions — no team, assignment, campaign, window, or canary vocabulary
-// appears here.
+// the control plane's competition domain; only peer vocabulary appears here.
 type server struct {
 	identity identity
 	endpoint string
