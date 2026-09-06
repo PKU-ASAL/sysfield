@@ -106,6 +106,11 @@ func (s *fakeAssignmentStore) CommitRebuild(_ context.Context, id string, expect
 	return s.commit(id, expectedVersion, func(a *campaign.Assignment) { a.Generation = nextGeneration })
 }
 
+func (s *fakeAssignmentStore) CommitDestroyed(_ context.Context, id string, expectedVersion int64) (bool, error) {
+	destroyed := campaign.OutcomeDestroyed
+	return s.commit(id, expectedVersion, func(a *campaign.Assignment) { a.Outcome = &destroyed })
+}
+
 func (s *fakeAssignmentStore) get(id string) reconcile.AssignmentRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -132,6 +137,13 @@ func (s *cancelSensitiveStore) CommitFailed(ctx context.Context, id string, expe
 		return false, fmt.Errorf("cancelSensitiveStore: commit failed called with a done context: %w", err)
 	}
 	return s.fakeAssignmentStore.CommitFailed(ctx, id, expectedVersion, class, message)
+}
+
+func (s *cancelSensitiveStore) CommitDestroyed(ctx context.Context, id string, expectedVersion int64) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, fmt.Errorf("cancelSensitiveStore: commit destroyed called with a done context: %w", err)
+	}
+	return s.fakeAssignmentStore.CommitDestroyed(ctx, id, expectedVersion)
 }
 
 // applyCall records one Apply invocation for assertions on what the executor

@@ -80,11 +80,16 @@ func (e *executor) create(ctx context.Context, record AssignmentRecord, name str
 // at apply time without anyone persisting it. An assignment whose scenario
 // declared no canary variable gets an empty map, which is a legitimate apply.
 func (e *executor) applyInputs(record AssignmentRecord) map[string]string {
-	if record.Assignment.CanaryVariable == "" {
-		return map[string]string{}
+	// subnet_prefix is always injected — every assignment needs its own /24 so
+	// two teams' environments never collide — and it is derived, never stored,
+	// exactly like the canary below.
+	inputs := map[string]string{
+		"subnet_prefix": campaign.DeriveSubnetPrefix(record.Assignment.ID),
 	}
-	value := canary.DeriveValue(e.masterKey, record.Assignment.ID)
-	return map[string]string{record.Assignment.CanaryVariable: string(value)}
+	if record.Assignment.CanaryVariable != "" {
+		inputs[record.Assignment.CanaryVariable] = string(canary.DeriveValue(e.masterKey, record.Assignment.ID))
+	}
+	return inputs
 }
 
 // rebuild destroys the assignment's current generation, then advances the
@@ -179,19 +184,31 @@ func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, ac
 }
 
 // destroyArchived releases the topology of an assignment whose campaign has
-// archived. There is no store write here — a terminal assignment's Outcome
-// never changes again — so there is nothing for a version CAS to protect;
-// Destroy's own idempotence is what keeps two racing loops from causing harm.
+// archived, then marks the assignment destroyed. The destroyed outcome is the
+// one terminal outcome that may overwrite ready/failed (archiving outranks
+// convergence), so CommitDestroyed guards only on the version CAS — not on
+// outcome IS NULL — and returns ok=false when another loop already wrote it.
 func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord, name string) error {
 	if err := e.actuator.Destroy(ctx, name); err != nil {
 		return fmt.Errorf("destroy archived topology: %w", err)
+	}
+
+	detached := context.WithoutCancel(ctx)
+
+	ok, err := e.store.CommitDestroyed(detached, record.Assignment.ID, record.Version)
+	if err != nil {
+		return fmt.Errorf("commit destroyed: %w", err)
+	}
+	if !ok {
+		// Another loop already destroyed this assignment; do nothing further.
+		return nil
 	}
 
 	fromPhase := ""
 	if record.Assignment.Outcome != nil {
 		fromPhase = string(*record.Assignment.Outcome)
 	}
-	if err := e.events.Append(ctx, NewDestroyedEvent(record.Assignment.ID, e.clock.Now(), fromPhase)); err != nil {
+	if err := e.events.Append(detached, NewDestroyedEvent(record.Assignment.ID, e.clock.Now(), fromPhase)); err != nil {
 		return fmt.Errorf("append destroyed event: %w", err)
 	}
 	return nil

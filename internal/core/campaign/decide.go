@@ -74,6 +74,14 @@ func Decide(in DecisionInput) Action {
 // is idempotent, so a pending assignment with a live topology is destroyed one
 // round and abandoned the next.
 func decideArchived(in DecisionInput) Action {
+	if in.Assignment.Outcome != nil && *in.Assignment.Outcome == OutcomeDestroyed {
+		// The topology was already released and the assignment marked
+		// destroyed; there is nothing left to do. This check must come before
+		// the "live topology → destroy" test, because sysbox's destroy keeps
+		// the workspace (has_hcl/has_state stay true, phase stays non-gone),
+		// so without it the reconciler would destroy the same topology forever.
+		return Action{Kind: ActionWait}
+	}
 	if in.Observed != nil && in.Observed.Phase != PhaseGone {
 		return Action{Kind: ActionDestroy}
 	}

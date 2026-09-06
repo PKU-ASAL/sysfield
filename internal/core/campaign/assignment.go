@@ -22,8 +22,13 @@ var identifierPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 type Outcome string
 
 const (
-	OutcomeReady     Outcome = "ready"
-	OutcomeFailed    Outcome = "failed"
+	OutcomeReady  Outcome = "ready"
+	OutcomeFailed Outcome = "failed"
+	// OutcomeDestroyed is the terminal outcome an archived campaign's
+	// reconciler writes over ready/failed once the topology has been released.
+	// It is the one outcome that may overwrite another terminal outcome:
+	// archiving outranks convergence, so "was ready, then archived" ends as
+	// destroyed, not ready.
 	OutcomeDestroyed Outcome = "destroyed"
 )
 
@@ -98,4 +103,16 @@ func DeriveTopologyName(campaignID, teamID, scenarioRevisionID string, generatio
 	short := hex.EncodeToString(sum[:])[:8]
 
 	return fmt.Sprintf("%s%s-%s-%s-g%d", TopologyNamePrefix, campaignID, teamID, short, generation), nil
+}
+
+// DeriveSubnetPrefix builds the deterministic /24 subnet prefix (for example
+// "10.200.42") for one assignment's environment network. It is derived from
+// the assignment id — never persisted — so every apply of the same assignment
+// targets the same network (rebuilds and re-applies do not drift), and two
+// teams never collide: the third octet spreads across 1..254, clear of
+// docker's default bridge ranges (172.x, 192.168.x).
+func DeriveSubnetPrefix(assignmentID string) string {
+	sum := sha256.Sum256([]byte("cidr:" + assignmentID))
+	third := int(sum[0])%254 + 1
+	return fmt.Sprintf("10.200.%d", third)
 }

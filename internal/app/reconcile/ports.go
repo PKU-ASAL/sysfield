@@ -63,6 +63,13 @@ type AssignmentStore interface {
 	// CommitRebuild advances the assignment to nextGeneration after its
 	// current generation's topology has been destroyed.
 	CommitRebuild(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int) (ok bool, err error)
+
+	// CommitDestroyed writes the terminal destroyed outcome over ready/failed
+	// once an archived campaign's topology has been released. It is the one
+	// terminal write that may overwrite another terminal outcome — archiving
+	// outranks convergence — so it guards only on the version CAS, not on
+	// outcome IS NULL.
+	CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64) (ok bool, err error)
 }
 
 // TopologyObserver reads the observed half of Decide's input. It corresponds

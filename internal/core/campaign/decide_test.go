@@ -224,6 +224,16 @@ func TestDecideArchivedCampaign(t *testing.T) {
 			observed: statusWith(campaign.PhaseGone),
 			expected: campaign.Action{Kind: campaign.ActionWait},
 		},
+		"destroyed assignment is left alone even with a live topology": {
+			assignment: func() campaign.Assignment {
+				a := pendingAssignment()
+				destroyed := campaign.OutcomeDestroyed
+				a.Outcome = &destroyed
+				return a
+			}(),
+			observed: liveTopology,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			actual := campaign.Decide(campaign.DecisionInput{

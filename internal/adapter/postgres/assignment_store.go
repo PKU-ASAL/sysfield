@@ -147,3 +147,20 @@ func (s *Store) CommitRebuild(ctx context.Context, assignmentID string, expected
 	}
 	return tag.RowsAffected() == 1, nil
 }
+
+// CommitDestroyed writes the terminal destroyed outcome over ready/failed once
+// an archived campaign's topology has been released. Unlike CommitReady and
+// CommitFailed it does NOT guard on outcome IS NULL — destroyed deliberately
+// overwrites an earlier terminal outcome (archiving outranks convergence) —
+// and relies on the version CAS alone for idempotence under concurrent loops.
+func (s *Store) CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE assignments
+		SET outcome = 'destroyed', version = version + 1
+		WHERE id = $1 AND version = $2
+	`, assignmentID, expectedVersion)
+	if err != nil {
+		return false, fmt.Errorf("postgres: commit destroyed: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}

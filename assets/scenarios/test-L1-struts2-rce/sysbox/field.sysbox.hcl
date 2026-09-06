@@ -2,12 +2,18 @@ substrate "docker" {
   alias = "local"
 }
 
+# 每队独立网段：subnet_prefix 由 cyberfield 在 apply 时按 assignment 确定性
+# 派生（形如 "10.200.42"），这里拼成 /24。非敏感 input，明文直传，不走 secret。
+variable "subnet_prefix" {
+  type = string
+}
+
 # flag 是 canary 值：建赛时为每队派生唯一明文，apply 时经 sensitive inputs 通道
 # 注入。这里不声明 variable，而是直接在 provisioner 里用 secret://input/flag
 # 引用——明文只在 exec 期物化，不进 state/outputs/日志。
 
 resource "sysbox_network" "lab" {
-  cidr = "10.200.1.0/24"
+  cidr = "${var.subnet_prefix}.0/24"
   nat  = true
 }
 
@@ -29,7 +35,7 @@ resource "sysbox_node" "web" {
 
   link "lab" {
     network = sysbox_network.lab.id
-    ip      = "10.200.1.10/24"
+    ip      = "${var.subnet_prefix}.10/24"
   }
 
   # 藏 flag：canary 明文经 secret://input/flag 引用，exec 期物化，写成 /flag。
@@ -58,5 +64,5 @@ check "struts2_up" {
 }
 
 output "web_ip" {
-  value = "10.200.1.10"
+  value = "${var.subnet_prefix}.10"
 }

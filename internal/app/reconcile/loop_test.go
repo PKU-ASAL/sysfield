@@ -206,13 +206,16 @@ func TestActionCreateInjectsTheDerivedCanary(t *testing.T) {
 	apply := sysbox.applyCalls[0]
 	require.Equal(t, assignment.SysboxRevision, apply.Revision,
 		"apply must target the sysbox revision, not the whole-bundle revision id")
-	require.Equal(t, map[string]string{"flag": string(canary.DeriveValue(masterKey, assignment.ID))}, apply.Inputs)
+	require.Equal(t, map[string]string{
+		"flag":          string(canary.DeriveValue(masterKey, assignment.ID)),
+		"subnet_prefix": campaign.DeriveSubnetPrefix(assignment.ID),
+	}, apply.Inputs)
 }
 
-// TestActionCreatePassesEmptyInputsWhenNoCanaryIsDeclared pins the other
-// branch: a scenario with no canary variable applies with an empty inputs map
-// rather than inventing a key or a value.
-func TestActionCreatePassesEmptyInputsWhenNoCanaryIsDeclared(t *testing.T) {
+// TestActionCreateAlwaysInjectsTheSubnetPrefix pins that even a scenario with
+// no canary still gets a per-assignment subnet prefix — every environment needs
+// its own /24 so two teams never collide.
+func TestActionCreateAlwaysInjectsTheSubnetPrefix(t *testing.T) {
 	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
 	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
 		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
@@ -226,7 +229,7 @@ func TestActionCreatePassesEmptyInputsWhenNoCanaryIsDeclared(t *testing.T) {
 	require.Equal(t, 1, report.Considered)
 
 	require.Len(t, sysbox.applyCalls, 1)
-	require.Empty(t, sysbox.applyCalls[0].Inputs)
+	require.Equal(t, map[string]string{"subnet_prefix": campaign.DeriveSubnetPrefix(assignment.ID)}, sysbox.applyCalls[0].Inputs)
 }
 
 // TestFreshLoopContinuesFromStoreAloneNotFromTheDiscardedLoop is property 5:
@@ -297,4 +300,44 @@ func TestOrphanTopologiesAreReportedButNeverDestroyed(t *testing.T) {
 	require.Equal(t, []string{supersededName}, report.Orphans)
 	require.Empty(t, sysbox.destroyCalls, "orphans must be reported, never destroyed")
 	require.Contains(t, sysbox.topologies, supersededName, "an orphan must still exist after the round that reported it")
+}
+
+// TestArchivedCampaignDestroysThenStops proves the archive cleanup loop
+// terminates: a ready assignment with a live topology is destroyed and marked
+// destroyed on the first round, and a second round leaves it alone even though
+// sysbox still reports the topology. sysbox's destroy keeps the workspace
+// (has_hcl/has_state stay true, phase stays non-gone), so Observe never returns
+// nil — without the destroyed marker the reconciler would destroy forever.
+func TestArchivedCampaignDestroysThenStops(t *testing.T) {
+	ready := campaign.OutcomeReady
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	assignment.Outcome = &ready
+
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateArchived, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+	name := topologyNameFor(t, assignment)
+	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging})
+
+	events := &fakeEventAppender{}
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+
+	// Round 1: destroy the live topology and mark the assignment destroyed.
+	_, err := loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []string{name}, sysbox.destroyCalls)
+
+	outcome := store.get(assignment.ID).Assignment.Outcome
+	require.NotNil(t, outcome)
+	require.Equal(t, campaign.OutcomeDestroyed, *outcome)
+
+	// Simulate sysbox still reporting the topology after destroy, the way it
+	// really does — the reconciler must not destroy it again.
+	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging})
+
+	// Round 2: already destroyed → wait, no second destroy.
+	_, err = loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Len(t, sysbox.destroyCalls, 1, "a destroyed assignment must not be destroyed again")
 }
