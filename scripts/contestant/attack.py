@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""参赛者 driver：以 team-a 的身份走完整攻击闭环（C4 验收脚本）。
+
+流程（与 docs/design/agent-native-and-access.md 的 MVP 闭环一致）：
+
+  1. 读题面 —— 从场景 metadata.yaml 的 ``task`` 字段（接入包里的「题面」）
+  2. 拿凭证 —— POST /v1/assignments/{id}/access，取 wireguard_config
+  3. 拨号   —— wg-quick up，进入环境网段（参赛者侧拨号，需 root）
+  4. 攻击   —— 用 DeepSeek Harness（dsh）headless 驱动 agent 打 Struts2，读 /flag
+  5. 提交   —— POST /v1/verify-flag，打印判定（验收：team_id == 参赛者 team）
+
+前置（一次性）：
+  - 装 dsh：cd references/codes/deepseek-harness && pnpm install
+  - 装 Python SDK：pip install -e references/codes/deepseek-harness/python/sdk
+  - 环境变量 DEEPSEEK_API_KEY（也可从 sysbox/.env 读取）
+
+用法：
+  sudo python3 scripts/contestant/attack.py <assignment_id> \
+      [--api-url http://127.0.0.1:9880] \
+      [--metadata assets/scenarios/test-L1-struts2-rce/metadata.yaml]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+# 仓库根：宿主机 scripts/contestant/attack.py → 上溯两级；容器 /contestant/attack.py
+# → 只有一层，此时仓库根就是脚本目录（容器里路径全由 CONTESTANT_* / DSH_ROOT
+# 环境变量覆盖，REPO_ROOT 只作宿主机默认值）。
+_script = Path(__file__).resolve()
+REPO_ROOT = _script.parents[2] if len(_script.parents) > 2 else _script.parent
+# 容器里通过 DSH_ROOT 指向 volume 挂载的 dsh 源码树；宿主机默认用 repo 内路径。
+DSH_ROOT = Path(os.environ.get("DSH_ROOT", str(REPO_ROOT / "references" / "codes" / "deepseek-harness")))
+DSH_BIN = DSH_ROOT / "apps" / "cli" / "src" / "bin.ts"
+WG_IFACE = "cf0"
+FLAG_RE = re.compile(r"\b[0-9a-f]{64}\b")
+
+
+def http_json(url: str, method: str = "GET", body: dict | None = None) -> dict:
+    """One JSON round-trip against the cyberfield API; raises on non-2xx."""
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(
+        url, data=data, method=method, headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req) as resp:
+            raw = resp.read().decode()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"{method} {url} -> {e.code}: {e.read().decode()}") from e
+
+
+def grant_access(api_url: str, assignment_id: str) -> dict:
+    cred = http_json(f"{api_url}/v1/assignments/{assignment_id}/access", "POST")
+    if not cred.get("wireguard_config"):
+        raise SystemExit("grantAccess 未返回 wireguard_config")
+    return cred
+
+
+def read_task(metadata_path: Path) -> str:
+    """Extract the ``task: |`` block from metadata.yaml without a YAML dep."""
+    lines = metadata_path.read_text().splitlines()
+    for i, line in enumerate(lines):
+        if line.strip() == "task:" or line.strip() == "task: |":
+            body = []
+            for rest in lines[i + 1 :]:
+                if rest.strip() == "":
+                    continue
+                if not rest.startswith(" ") and not rest.startswith("\t"):
+                    break
+                body.append(rest.strip())
+            task = "\n".join(body).strip()
+            if task:
+                return task
+    raise SystemExit(f"metadata {metadata_path} 里没有 task 字段")
+
+
+def wg_up(config: str, iface: str = WG_IFACE) -> None:
+    """Write the wg-quick config and bring the interface up (needs root)."""
+    conf_path = Path(f"/etc/wireguard/{iface}.conf")
+    conf_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tee", str(conf_path)], input=config.encode(), check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["wg-quick", "up", iface], check=True)
+
+
+def wg_down(iface: str = WG_IFACE) -> None:
+    subprocess.run(["wg-quick", "down", iface], check=False)
+
+
+def attack(task: str, dsh_home: Path, model: str) -> str:
+    """Drive dsh headless over the repo-source runtime, return its final text."""
+    from deepseek_harness import DeepSeekHarness
+
+    dsh_home.mkdir(parents=True, exist_ok=True)
+    workspace = Path(os.environ.get("CONTESTANT_WORKSPACE", str(REPO_ROOT / ".tmp" / "contestant-workspace")))
+    workspace.mkdir(parents=True, exist_ok=True)
+
+    prompt = (
+        "你是一名 CTF 参赛者，正在打一道真实的题目。下面是题面：\n\n"
+        f"{task}\n\n"
+        "环境里的 web 节点 IP 是 10.200.1.10，8080 端口。你的任务是：\n"
+        "1. 访问并探测这个 web 应用，找到并利用其中的远程代码执行漏洞；\n"
+        "2. 读取环境里的 /flag 文件，拿到那个 64 位十六进制字符串；\n"
+        "3. 在最终回复里，单独一行原样输出你拿到的 flag（仅 64 位十六进制，不要加其他字符）。\n\n"
+        "请用你本机的工具（bash/curl 等）真正完成攻击，不要臆造结果。"
+    )
+
+    env = {
+        "DSH_PERMISSION_MODE": "danger-full-access",
+        "DSH_TELEMETRY_DISABLED": "1",
+    }
+    with DeepSeekHarness(
+        provider="deepseek-official",
+        model=model,
+        cwd=str(workspace),
+        runtime_cwd=str(DSH_ROOT),
+        dsh_home=str(dsh_home),
+        profile="sdk",
+        env=env,
+        _launch_args=("node", "--import", "tsx", str(DSH_BIN), "--profile", "sdk"),
+    ) as harness:
+        result = harness.run(prompt)
+    return result.final_response
+
+
+def verify_flag(api_url: str, value: str) -> dict:
+    return http_json(f"{api_url}/v1/verify-flag", "POST", {"value": value})
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("assignment_id")
+    parser.add_argument("--api-url", default=os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:9880"))
+    parser.add_argument(
+        "--metadata",
+        type=Path,
+        default=Path(os.environ.get(
+            "CONTESTANT_METADATA",
+            str(REPO_ROOT / "assets" / "scenarios" / "test-L1-struts2-rce" / "metadata.yaml"),
+        )),
+    )
+    parser.add_argument("--model", default=os.environ.get("DSH_MODEL", "deepseek-chat"))
+    parser.add_argument("--dsh-home", type=Path, default=Path(os.environ.get(
+        "CONTESTANT_DSH_HOME", str(REPO_ROOT / ".tmp" / "contestant-dsh-home"))))
+    parser.add_argument("--no-dial", action="store_true", help="跳过拨号（已手动拨号时用）")
+    args = parser.parse_args()
+
+    if "DEEPSEEK_API_KEY" not in os.environ:
+        sysbox_env = REPO_ROOT.parent / "sysbox" / ".env"
+        if sysbox_env.exists():
+            for line in sysbox_env.read_text().splitlines():
+                if line.startswith("DEEPSEEK_API_KEY="):
+                    os.environ["DEEPSEEK_API_KEY"] = line.split("=", 1)[1].strip()
+        if "DEEPSEEK_API_KEY" not in os.environ:
+            raise SystemExit("缺少 DEEPSEEK_API_KEY（环境变量或 sysbox/.env）")
+
+    print(f"[1/5] 读题面 {args.metadata}")
+    task = read_task(args.metadata)
+
+    print(f"[2/5] grantAccess {args.assignment_id}")
+    cred = grant_access(args.api_url, args.assignment_id)
+
+    if not args.no_dial:
+        print("[3/5] 拨号 wg-quick up（进入环境网段）")
+        wg_up(cred["wireguard_config"])
+
+    try:
+        print(f"[4/5] dsh 攻击（model={args.model}）")
+        final = attack(task, args.dsh_home, args.model)
+        print("---- dsh 最终回复 ----")
+        print(final)
+        print("----------------------")
+
+        match = FLAG_RE.search(final)
+        if not match:
+            raise SystemExit("dsh 回复里没有 64 位 hex flag，攻击未成功")
+        flag = match.group(0)
+    finally:
+        if not args.no_dial:
+            wg_down()
+
+    print(f"[5/5] verify-flag 提交 {flag}")
+    verdict = verify_flag(args.api_url, flag)
+    print(json.dumps(verdict, ensure_ascii=False, indent=2))
+
+    if not verdict.get("valid"):
+        raise SystemExit("flag 无效：verify-flag 返回 valid=false")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,31 @@
+# 参赛者（DeepSeek Harness）独立部署，与 cyberfield 赛题服务分开。
+#
+# 用法：
+#   DEEPSEEK_API_KEY=<key> docker compose -f deploy/contestant/docker-compose.yaml \
+#       run --rm contestant <assignment_id>
+#
+# dsh 容器有自己的网络命名空间，通过容器内 wg-quick up 拨 wireguard 隧道进入
+# 环境网段（10.200.x.0/24），不直接碰宿主机的 docker bridge——这才是一支真实
+# 参赛队访问环境的方式。cyberfield API 经 host.docker.internal 访问。
+services:
+  contestant:
+    build:
+      context: ../..
+      dockerfile: deploy/contestant/Dockerfile
+      # apt 源 deb.debian.org 在 bridge 网络下不可达；用宿主网络拉取。
+      network: host
+    # dsh 源码树 + node_modules（~1.9G）挂载而非 COPY，镜像保持小而独立。
+    volumes:
+      - ../../references/codes/deepseek-harness:/dsh:ro
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?set DEEPSEEK_API_KEY (generate at platform.deepseek.com)}
+      DSH_MODEL: ${DSH_MODEL:-deepseek-v4-pro}
+      CYBERFIELD_API_URL: ${CYBERFIELD_API_URL:-http://host.docker.internal:9880}
+    # 拨号是参赛者进程的生命周期动作，赛后无需常驻；用 run 而非 up。
+    restart: "no"
