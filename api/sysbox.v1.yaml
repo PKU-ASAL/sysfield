@@ -262,10 +262,15 @@ components:
 
     Topology:
       type: object
-      required: [name, status]
+      required: [name, has_hcl, status]
       properties:
         name:
           type: string
+        has_hcl:
+          type: boolean
+          description: |
+            该 topology 是否被 apply 过（workspace 是否有 HCL）。false 表示
+            从未创建——消费者据此触发创建，而不是把它读作一个 live 拓扑。
         status:
           $ref: "#/components/schemas/TopologyStatus"
 

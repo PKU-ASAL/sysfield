@@ -16,6 +16,7 @@ import (
 // for this adapter.
 type topologyWire struct {
 	Name   string             `json:"name"`
+	HasHCL bool               `json:"has_hcl"`
 	Status topologyStatusWire `json:"status"`
 }
 

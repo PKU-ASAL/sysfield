@@ -36,6 +36,7 @@ func TestObserveReturnsMappedStatus(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		ioWrite(t, w, `{
 			"name": "cf-campaign-team-deadbeef-g0",
+			"has_hcl": true,
 			"status": {
 				"observed_revision": "rev-1",
 				"phase": "converging",
@@ -101,6 +102,24 @@ func TestObserveNotFoundReturnsNil(t *testing.T) {
 	}
 	if status != nil {
 		t.Fatalf("Observe returned %+v for 404, want nil", status)
+	}
+}
+
+func TestObserveReturnsNilWhenHasHCLFalse(t *testing.T) {
+	// sysbox returns 200 with has_hcl=false for a topology that was never
+	// applied. That must read as "does not exist" so the reconciler creates it,
+	// not as a live converging topology that would wait forever.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{"name": "cf-never-applied", "has_hcl": false, "status": {"phase": "converging"}}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-never-applied")
+	if err != nil {
+		t.Fatalf("Observe returned an error for has_hcl=false: %v", err)
+	}
+	if status != nil {
+		t.Fatalf("Observe returned %+v for has_hcl=false, want nil", status)
 	}
 }
 

@@ -90,6 +90,13 @@ func (c *Client) Observe(ctx context.Context, topologyName string) (*campaign.To
 		if err := json.NewDecoder(resp.Body).Decode(&wire); err != nil {
 			return nil, fmt.Errorf("sysbox: observe %s: decode body: %w", topologyName, err)
 		}
+		// sysbox returns 200 with has_hcl=false for a topology that has never
+		// been applied (its workspace exists but carries no HCL). That is
+		// "does not exist" for the reconciler — it must trigger a create, not
+		// be read as a live converging topology.
+		if !wire.HasHCL {
+			return nil, nil
+		}
 		status, err := wire.toCore()
 		if err != nil {
 			return nil, fmt.Errorf("sysbox: observe %s: %w", topologyName, err)
