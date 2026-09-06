@@ -66,9 +66,9 @@ type applyRequestWire struct {
 }
 
 // publishRevisionRequestWire is the JSON body of POST /v1/revisions
-// (components/schemas/PublishRevisionRequest). Files is a path → base64
-// content map: the contract declares each value format: byte, which JSON
-// carries as a base64 string.
+// (components/schemas/PublishRevisionRequest). Files is a path → UTF-8 content
+// map: the JSON string's bytes are the raw file bytes, so sysbox's digest over
+// them matches CyberField's digest over the same bytes.
 type publishRevisionRequestWire struct {
 	Files map[string]string `json:"files"`
 }

@@ -154,12 +154,12 @@ components:
         files:
           type: object
           description: |
-            相对 project 根的路径 → base64 编码的文件内容。覆盖整个目录树：
-            root HCL（main.hcl）+ modules/ 子目录 + files/ 装配文件。
-            文件内容是字节（可能为二进制，如 playbook.tar.gz），故用 base64。
+            相对 project 根的路径 → 文件内容（UTF-8 文本）。覆盖整个目录树：
+            root HCL + modules/ 子目录 + files/ 装配文件。JSON string 的字节
+            即原始文件字节，sysbox 对它们做内容寻址，与 CyberField 对同一份
+            字节的 digest 逐字节一致。
           additionalProperties:
             type: string
-            format: byte
 
     PublishRevisionResponse:
       type: object

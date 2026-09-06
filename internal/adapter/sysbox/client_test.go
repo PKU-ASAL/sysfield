@@ -1,8 +1,6 @@
 package sysbox
 
 import (
-	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -268,7 +266,7 @@ func TestNewClientRejectsInvalidBaseURL(t *testing.T) {
 	}
 }
 
-func TestPublishBase64EncodesFilesAndReturnsRevision(t *testing.T) {
+func TestPublishSendsRawBytesAsUTF8TextAndReturnsRevision(t *testing.T) {
 	var got struct {
 		Files map[string]string `json:"files"`
 	}
@@ -289,7 +287,6 @@ func TestPublishBase64EncodesFilesAndReturnsRevision(t *testing.T) {
 
 	files := map[string][]byte{
 		"main.hcl":             []byte(`variable "flag" { sensitive = true }`),
-		"files/static.bin":     {0x00, 0x01, 0x02, 0xff},
 		"modules/web/main.hcl": []byte(`module "web" {}`),
 	}
 
@@ -303,18 +300,15 @@ func TestPublishBase64EncodesFilesAndReturnsRevision(t *testing.T) {
 
 	require.Len(t, got.Files, len(files))
 	for path, original := range files {
-		encoded, ok := got.Files[path]
+		gotText, ok := got.Files[path]
 		if !ok {
 			t.Errorf("files[%q] missing from request body", path)
 			continue
 		}
-		decoded, err := base64.StdEncoding.DecodeString(encoded)
-		if err != nil {
-			t.Errorf("files[%q] is not valid base64: %v", path, err)
-			continue
-		}
-		if !bytes.Equal(decoded, original) {
-			t.Errorf("files[%q] decoded to %v, want %v", path, decoded, original)
+		// The JSON string's bytes must be the raw file bytes, so sysbox digests
+		// exactly what CyberField digested — not a base64 re-encoding of it.
+		if gotText != string(original) {
+			t.Errorf("files[%q] = %q, want %q", path, gotText, string(original))
 		}
 	}
 }

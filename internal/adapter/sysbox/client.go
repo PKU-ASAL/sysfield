@@ -8,7 +8,6 @@ package sysbox
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -184,17 +183,20 @@ func (c *Client) Destroy(ctx context.Context, topologyName string) error {
 }
 
 // Publish uploads a whole sysbox project directory tree to POST /v1/revisions
-// and returns the content-addressed revision digest. Each file's bytes are
-// base64-encoded on the wire, matching the contract's format: byte values.
+// and returns the content-addressed revision digest. File bytes are sent as
+// UTF-8 text (the JSON string's bytes are the raw file bytes), so sysbox's
+// digest over those bytes matches this control plane's digest over the same
+// bytes. Binary files are not supported yet — that needs a base64/multipart
+// channel on sysbox's side (see docs/design/access-dataplane.md's counterpart).
 // Publishing the same tree twice is sysbox's idempotence, not this client's:
 // it just issues the call and reports the outcome.
 func (c *Client) Publish(ctx context.Context, files map[string][]byte) (string, error) {
-	encoded := make(map[string]string, len(files))
+	texts := make(map[string]string, len(files))
 	for path, content := range files {
-		encoded[path] = base64.StdEncoding.EncodeToString(content)
+		texts[path] = string(content)
 	}
 
-	req, err := c.jsonRequest(ctx, http.MethodPost, &url.URL{Path: "/v1/revisions"}, publishRevisionRequestWire{Files: encoded})
+	req, err := c.jsonRequest(ctx, http.MethodPost, &url.URL{Path: "/v1/revisions"}, publishRevisionRequestWire{Files: texts})
 	if err != nil {
 		return "", err
 	}
