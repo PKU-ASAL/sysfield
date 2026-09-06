@@ -19,11 +19,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
-// ErrCampaignNotFound reports that a campaign id resolves to no campaign — a
-// client mistake (404), distinct from the internal errors that should surface
-// as 500.
-var ErrCampaignNotFound = errors.New("archive: campaign not found")
-
 // ErrInvalidState reports a campaign whose state cannot move to archived:
 // draft never committed, committed never opened, and discarded already ended
 // without ever opening. The HTTP adapter maps it to 409.
@@ -60,8 +55,8 @@ func New(catalog CampaignCatalog, store CampaignStateStore) *UseCase {
 // them ever opened.
 func (u *UseCase) Archive(ctx context.Context, campaignID string) (campaign.State, error) {
 	c, version, err := u.catalog.GetCampaign(ctx, campaignID)
-	if errors.Is(err, ErrCampaignNotFound) {
-		return "", fmt.Errorf("%w: %s", ErrCampaignNotFound, campaignID)
+	if errors.Is(err, campaign.ErrNotFound) {
+		return "", fmt.Errorf("%w: %s", campaign.ErrNotFound, campaignID)
 	}
 	if err != nil {
 		return "", fmt.Errorf("archive: get campaign %s: %w", campaignID, err)

@@ -35,9 +35,9 @@ var (
 )
 
 // GetCampaign reads one campaign's state, name, window and version back,
-// returning archive.ErrCampaignNotFound when no such row exists — the
-// app-level sentinel, so the archive use case can recognise a missing campaign
-// without importing this adapter.
+// returning campaign.ErrNotFound when no such row exists — the core-level
+// sentinel, so any app-layer use case can recognise a missing campaign without
+// importing this adapter.
 func (s *CampaignStateStore) GetCampaign(ctx context.Context, campaignID string) (campaign.Campaign, int64, error) {
 	var (
 		c       campaign.Campaign
@@ -50,7 +50,7 @@ func (s *CampaignStateStore) GetCampaign(ctx context.Context, campaignID string)
 		WHERE id = $1
 	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.WindowOpenAt, &c.WindowCloseAt, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return campaign.Campaign{}, 0, archive.ErrCampaignNotFound
+		return campaign.Campaign{}, 0, campaign.ErrNotFound
 	}
 	if err != nil {
 		return campaign.Campaign{}, 0, fmt.Errorf("postgres: get campaign %s: %w", campaignID, err)

@@ -107,12 +107,12 @@ func TestArchiveRejectsNeverOpenedStates(t *testing.T) {
 }
 
 func TestArchiveNotFoundReturnsSentinel(t *testing.T) {
-	catalog := &fakeCatalog{err: archive.ErrCampaignNotFound}
+	catalog := &fakeCatalog{err: campaign.ErrNotFound}
 	store := &fakeStateStore{ok: true}
 	u := archive.New(catalog, store)
 
 	_, err := u.Archive(t.Context(), "missing")
-	require.ErrorIs(t, err, archive.ErrCampaignNotFound)
+	require.ErrorIs(t, err, campaign.ErrNotFound)
 	require.False(t, store.called)
 }
 

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/app/archive"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
@@ -47,7 +46,7 @@ func TestCampaignStateStoreGetCampaignNotFoundReturnsSentinel(t *testing.T) {
 	store := postgres.NewCampaignStateStore(pool)
 
 	_, _, err := store.GetCampaign(ctx, randomID(t, "missing"))
-	require.ErrorIs(t, err, archive.ErrCampaignNotFound)
+	require.ErrorIs(t, err, campaign.ErrNotFound)
 }
 
 func TestCampaignStateStoreLostCASReturnsOkFalse(t *testing.T) {

@@ -47,7 +47,7 @@ func TestArchiveCampaignReturns200AndState(t *testing.T) {
 }
 
 func TestArchiveCampaignNotFoundReturns404(t *testing.T) {
-	srv := newArchiveServer(&fakeArchiver{err: archive.ErrCampaignNotFound})
+	srv := newArchiveServer(&fakeArchiver{err: campaign.ErrNotFound})
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns/missing/archive", "")
 	require.Equal(t, http.StatusNotFound, rec.Code)

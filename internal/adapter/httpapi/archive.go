@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/app/archive"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 // handleArchiveCampaign flips one campaign's state machine to archived. The
@@ -18,7 +19,7 @@ func (s *Server) handleArchiveCampaign(w http.ResponseWriter, r *http.Request) {
 	state, err := s.archiver.Archive(r.Context(), campaignID)
 	if err != nil {
 		switch {
-		case errors.Is(err, archive.ErrCampaignNotFound):
+		case errors.Is(err, campaign.ErrNotFound):
 			writeError(w, http.StatusNotFound, err)
 		case errors.Is(err, archive.ErrInvalidState):
 			writeError(w, http.StatusConflict, err)

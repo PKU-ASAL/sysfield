@@ -8,6 +8,11 @@ import (
 
 var ErrInvalidTransition = errors.New("invalid campaign transition")
 
+// ErrNotFound reports that a campaign id resolves to no campaign. It lives in
+// core so any app-layer use case can recognise a missing campaign without
+// importing the storage adapter — the adapter maps its "no such row" onto this.
+var ErrNotFound = errors.New("campaign not found")
+
 // State deliberately has no "preparing" or "ready" member. Whether every
 // assignment converged is a projection over the assignments table, not a field
 // anyone writes. A writable readiness field is how the first shadow state
