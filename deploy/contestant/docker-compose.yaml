@@ -24,6 +24,8 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
+      # 无缓冲 stdout，容器日志能实时看到 driver 的 [1/5]…[5/5] 进度。
+      PYTHONUNBUFFERED: "1"
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?set DEEPSEEK_API_KEY (generate at platform.deepseek.com)}
       DSH_MODEL: ${DSH_MODEL:-deepseek-v4-pro}
       CYBERFIELD_API_URL: ${CYBERFIELD_API_URL:-http://host.docker.internal:9880}
