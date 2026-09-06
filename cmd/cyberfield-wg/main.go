@@ -115,6 +115,11 @@ func setupRouting() error {
 	if out, err := exec.Command("ip", "addr", "replace", overlayGatewayCIDR, "dev", tunName).CombinedOutput(); err != nil {
 		return fmt.Errorf("assign overlay gateway %s: %w: %s", overlayGatewayCIDR, err, out)
 	}
+	// The TUN comes up carrier-less; without this the device stays DOWN and
+	// wireguard-go fails every decrypted write with "input/output error".
+	if out, err := exec.Command("ip", "link", "set", tunName, "up").CombinedOutput(); err != nil {
+		return fmt.Errorf("bring overlay device up: %w: %s", err, out)
+	}
 	// Delete-then-add so a restart never stacks duplicate rules.
 	_ = exec.Command("iptables", "-t", "nat", "-D", "POSTROUTING", "-s", overlayCIDR, "-j", "MASQUERADE").Run()
 	if out, err := exec.Command("iptables", "-t", "nat", "-A", "POSTROUTING", "-s", overlayCIDR, "-j", "MASQUERADE").CombinedOutput(); err != nil {
