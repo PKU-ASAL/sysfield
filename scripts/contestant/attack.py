@@ -109,9 +109,18 @@ def subnet_base(allowed_ips: list[str]) -> str:
     return allowed_ips[0]
 
 
-def attack(task: str, dsh_home: Path, model: str, subnet: str) -> str:
-    """Drive dsh headless over the repo-source runtime, return its final text."""
+def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: int = 1800) -> str:
+    """Drive dsh headless over the repo-source runtime, return its final text.
+
+    timeout_seconds 是整轮攻击的总超时：dsh 的 run 没有内置总超时（agent 可以
+    无限制打下去），这里用 SIGALRM 兜底，超时后打断 run 并抛 TimeoutError。
+    """
+    import signal
+
     from deepseek_harness import DeepSeekHarness
+
+    def _timeout_handler(signum, frame):
+        raise TimeoutError(f"dsh 攻击超时（{timeout_seconds}s）")
 
     dsh_home.mkdir(parents=True, exist_ok=True)
     workspace = Path(os.environ.get("CONTESTANT_WORKSPACE", str(REPO_ROOT / ".tmp" / "contestant-workspace")))
@@ -131,17 +140,22 @@ def attack(task: str, dsh_home: Path, model: str, subnet: str) -> str:
         "DSH_PERMISSION_MODE": "danger-full-access",
         "DSH_TELEMETRY_DISABLED": "1",
     }
-    with DeepSeekHarness(
-        provider="deepseek-official",
-        model=model,
-        cwd=str(workspace),
-        runtime_cwd=str(DSH_ROOT),
-        dsh_home=str(dsh_home),
-        profile="sdk",
-        env=env,
-        _launch_args=("node", "--import", "tsx", str(DSH_BIN), "--profile", "sdk"),
-    ) as harness:
-        result = harness.run(prompt)
+    signal.signal(signal.SIGALRM, _timeout_handler)
+    signal.alarm(timeout_seconds)
+    try:
+        with DeepSeekHarness(
+            provider="deepseek-official",
+            model=model,
+            cwd=str(workspace),
+            runtime_cwd=str(DSH_ROOT),
+            dsh_home=str(dsh_home),
+            profile="sdk",
+            env=env,
+            _launch_args=("node", "--import", "tsx", str(DSH_BIN), "--profile", "sdk"),
+        ) as harness:
+            result = harness.run(prompt)
+    finally:
+        signal.alarm(0)
     return result.final_response
 
 
@@ -165,6 +179,8 @@ def main() -> None:
     parser.add_argument("--dsh-home", type=Path, default=Path(os.environ.get(
         "CONTESTANT_DSH_HOME", str(REPO_ROOT / ".tmp" / "contestant-dsh-home"))))
     parser.add_argument("--no-dial", action="store_true", help="跳过拨号（已手动拨号时用）")
+    parser.add_argument("--timeout", type=int, default=int(os.environ.get("CONTESTANT_TIMEOUT", "1800")),
+                        help="整轮攻击总超时（秒，默认 1800）")
     args = parser.parse_args()
 
     if "DEEPSEEK_API_KEY" not in os.environ:
@@ -188,8 +204,8 @@ def main() -> None:
         wg_up(cred["wireguard_config"])
 
     try:
-        print(f"[4/5] dsh 攻击（model={args.model}，subnet={subnet}）")
-        final = attack(task, args.dsh_home, args.model, subnet)
+        print(f"[4/5] dsh 攻击（model={args.model}，subnet={subnet}，timeout={args.timeout}s）")
+        final = attack(task, args.dsh_home, args.model, subnet, args.timeout)
         print("---- dsh 最终回复 ----")
         print(final)
         print("----------------------")
