@@ -15,11 +15,11 @@ CyberField 是**靶场编排层**：它决定「哪支队伍在哪道题上拥�
 cp .env.example .env   # 填 CYBERFIELD_MASTER_KEY、SYSBOX_POSTGRES_PASSWORD、DEEPSEEK_API_KEY
 
 # 2. 一键拉起全部服务（sysbox 环境编排 + tetragon 观测 + cyberfield 平台）
-make up
+./cyberfield up
 
 # 3. 跑一次 L1 比赛
-make campaign F=campaigns/l1.yaml      # 建赛+开赛+等 ready（打印 assignment_id）
-make dsh A=<assignment_id>             # dsh 攻击 + 提交 flag
+./cyberfield campaign up -f campaigns/l1.yaml   # 建赛+开赛+等 ready（打印 assignment_id）
+./cyberfield dsh <assignment_id>                # dsh 攻击 + 提交 flag
 ```
 
 > sysbox-agent 首次启动会自动注册身份（identity 持久化到 `.sysbox/api`，之后
@@ -27,23 +27,23 @@ make dsh A=<assignment_id>             # dsh 攻击 + 提交 flag
 
 ## 命令
 
-统一「命名空间 + 变量」形式，`ACTION` 默认 `up`。这些 `make` 命令都是
-`./cyberfield` CLI 的薄转发，两者等价（例如 `./cyberfield campaign up -f campaigns/l1.yaml`
-== `make campaign F=campaigns/l1.yaml`）。
+统一入口 `./cyberfield`（CLI）；`make` 是它的薄别名，两者等价。
 
 | 命令 | 作用 |
 |---|---|
-| `make up [SERVICE=xxx]` | 起全套服务 / 只起单点（首次 build 镜像）|
-| `make down [SERVICE=xxx]` | 停全套 / 只停单点 |
-| `make clean` | 停全套 + 删数据卷（连同 DB）|
-| `make campaign [ACTION=up\|down\|status\|clean] [F=xxx]` | 读 yaml 建赛 / 归档 / 查状态 / 彻底删（多队多题）|
-| `make scenario [ACTION=up\|down\|status\|clean] [S=xxx]` | 建赛 / 归档 / 查状态 / 彻底删（单队单题，只收敛）|
-| `make dsh A=xxx` | dsh 容器拨号→攻击→提交 flag |
-| `make reset` | 彻底归零（清 DB + sysbox 全部 `cf-*` topology）|
-| `make test` / `make test-module` | Go 测试 / 赛题 Python 脚本测试 |
+| `./cyberfield up [--service xxx]` | 起全套服务 / 只起单点（首次 build 镜像）|
+| `./cyberfield down [--service xxx]` | 停全套 / 只停单点 |
+| `./cyberfield clean` | 停全套 + 删数据卷（连同 DB）|
+| `./cyberfield campaign {up,down,status,clean} -f xxx` | 读 yaml 建赛 / 归档 / 查状态 / 彻底删（多队多题）|
+| `./cyberfield scenario {up,down,status,clean} -s xxx` | 建赛 / 归档 / 查状态 / 彻底删（单队单题，只收敛）|
+| `./cyberfield dsh <assignment_id>` | dsh 容器拨号→攻击→提交 flag |
+| `./cyberfield reset` | 彻底归零（清 DB + sysbox 全部 `cf-*` topology）|
 
-单点服务名（`SERVICE=`）：`sysbox-api`、`sysbox-agent`、`sysbox-postgres`、`tetragon`、
-`cyberfieldd`、`cyberfield-wg`、`cyberfield-obs`、`postgres`。
+`make` 别名：`make up [SERVICE=xxx]`、`make campaign [ACTION=up\|down\|status\|clean] [F=xxx]`、
+`make scenario [ACTION=...] [S=xxx]`、`make dsh A=xxx`、`make reset`。
+
+单点服务名（`--service` / `SERVICE=`）：`sysbox-api`、`sysbox-agent`、`sysbox-postgres`、
+`tetragon`、`cyberfieldd`、`cyberfield-wg`、`cyberfield-obs`、`postgres`。
 
 ## 比赛定义（YAML）
 
@@ -87,15 +87,17 @@ label 路由 → `observations/<topology>/events.jsonl`。当前覆盖 docker �
 ## 仓库结构
 
 ```
-cmd/            二进制入口（cyberfieldd、cyberfield-wg、cyberfield-obs）
-internal/       Go 代码：core（内核）/ app（端口）/ adapter（协议）
-api/            契约（cyberfield.v1.yaml 对外、sysbox.v1.yaml 消费 sysbox）
-migrations/     DB 迁移
-campaigns/      比赛资产（scenarios/ 赛题库 + *.yaml 比赛定义）
-scripts/        运维脚本（lib/scenario/campaign/cleanup）+ 参赛者 driver（contestant/attack.py）
-deploy/         部署：compose.yaml 总入口 + sysbox/ tetragon/ cyberfield/ dsh/
-docs/           架构与设计文档
-tests/          架构约束、契约完备性、赛题脚本
+cyberfield        CLI 入口（sh wrapper → scripts/cyberfield.py）
+cmd/             二进制入口（cyberfieldd、cyberfield-wg、cyberfield-obs）
+internal/        Go 代码：core（内核）/ app（端口）/ adapter（协议）
+api/             契约（cyberfield.v1.yaml 对外、sysbox.v1.yaml 消费 sysbox）
+migrations/      DB 迁移
+campaigns/       比赛资产（scenarios/ 赛题库 + *.yaml 比赛定义）
+scripts/         运维脚本（cyberfield.py CLI + lib/scenario/campaign/cleanup）
+                 + 参赛者 driver（contestant/attack.py）
+deploy/          部署：compose.yaml 总入口 + sysbox/ tetragon/ cyberfield/ dsh/
+docs/            架构与设计文档
+tests/           架构约束、契约完备性、赛题脚本
 ```
 
 ## 架构分层
