@@ -103,7 +103,7 @@ def cmd_reset(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="cyberfield", description=__doc__.splitlines()[1])
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub = parser.add_subparsers(dest="cmd")
 
     p_up = sub.add_parser("up", help="起服务（全套 / --service 单点）")
     p_up.add_argument("--service", default="")
@@ -134,6 +134,9 @@ def main() -> None:
     p_reset.set_defaults(func=cmd_reset)
 
     args = parser.parse_args()
+    if args.cmd is None:
+        parser.print_help()
+        sys.exit(0)
     args.func(args)
 
 
