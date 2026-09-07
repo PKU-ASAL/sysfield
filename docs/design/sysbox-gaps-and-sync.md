@@ -137,17 +137,36 @@ create sysbox_network.lab: create nat network lab: create docker bridge network
 
 > 更新：sysbox 后续追到更深的根因并修复——provisioner 阶段（connection/WaitReady/runProvisioners）失败只移除 state、不销毁容器，残留容器还附着在 NAT 网络；且网络删除失败只打 warning、无条件移除 state，留下孤儿网络。两处修复（provisioner 失败补 DestroyNode 清理 + 网络删除失败返回 error 不移 state）后 Pool overlaps 消除。
 
-### 6.3 firewall observe 卡死（读回状态时卡住）
+### 6.3 converge 卡死：observe → check 超时 → run 完成上报（三层递进定位）
 
-**现象**：firewall 的 apply（`Create`，写 nftables 规则）成功——33 个 firewall 步骤 0 失败，分段实测生效（宿主机直连 redis/mysql/postgres/jenkins 全部被拒）。但 topology 的 `Applied` condition 一直卡在 `Unknown`，收敛判定不往前走；`sysbox-api` 日志停在最后一次 `run_assigned started` 后**数小时无活动**。
+带 firewall 的多节点赛题（L3）在 apply 成功后无法收敛 `ready`，卡在 `Applied`/`Asserted` 一直 `Unknown`。逐层定位后发现是三个叠加的「无超时/失败被静默」问题：
 
-**根因**：apply 的 `Create` 用 `withContainerNetNS` + nftables **写**规则成功；但 `Read`（observe）读回规则时，卡在 `pkg/provider/network/owned_policy.go:265` 的 `ObserveRulesetInNetNSFD`——`nftables.New(nftables.WithNetNSFd(fd))` 对**非 root 容器的 netns** 建立 netlink 连接时卡死（root 容器的 firewall observe 正常，非 root 的卡）。
+**第一层：firewall observe 卡死（nftables dump 死锁）** ✅ 已修（PR #25）
 
-**实测证据**：`apply` run 已 `done`（06:29:46），firewall 33 步 0 失败；但 `Applied=Unknown` 持续，`sysbox-api` 日志最后一条停在 06:29:16 的 `run_assigned started`（无 `completed`），8 小时后仍无活动。
+- 现象：firewall apply 成功（33 步 0 失败），但 observe（`ObserveRulesetInNetNSFD` 的 `nftables.New(WithNetNSFd)`）对非 root 容器 netns 读回时卡死。
+- 修复：nftables「只写不读」——Read 改成 `CheckTarget` 检查 target 存活，不再 dump 读回。
 
-**建议**：排查 `ObserveRulesetInNetNSFD`（`nftables.New` / `observeOwnedRulesetConn`）对非 root 容器 netns 的读回路径——加超时、或修正 netns 切换（apply 写成功但 observe 读卡，说明两条路径的 netns 处理不一致）。
+**第二层：check 的 sysbox_exec 无超时** ✅ 已修（PR #26）
 
-**cyberfield 侧绕过**：暂无——observe 卡死会阻塞收敛判定（`Applied` 不转 `True`，即使规则已生效也无法 `ready`）。需 sysbox 修复 observe 后，带 firewall 的多节点赛题才能完整收敛。当前 L3 只能「无 firewall」收敛（分段靠题面），或等 observe 修复后恢复。
+- 现象：`executeApply` 里 apply 完成后执行 HCL check 块，`sysbox_exec`（`resolveExecData`）在容器里 exec 命令无超时；带 firewall 时 check 命令的网络被卡住 → exec 无限挂 → run 停在 running → `Applied`/`Asserted` 卡 `Unknown`。
+- 修复：`DataExecConfig` 加可选 timeout（默认 30s），`resolveExecData` 用 `context.WithTimeout` 包住 exec。
+
+**第三层：run 完成上报失败被吞** ❌ 当前卡点
+
+- 现象（l3test11，check 超时修复后）：apply run 已 `done`（31 秒，199 步 0 失败，firewall 33 步 0 失败），但 `Applied`/`Asserted` 仍卡 `Unknown`。`sysbox-api` 日志里 `28f8bec3` run_assigned `started`（09:39:01）后再无 `completed`。
+- 线索：
+  ```
+  apply run: op-10d1e4724d5a0eb5b84d90c1e8401e10109beabf448bea6aeb9e420e20f4808d
+    started 09:39:01, ended 09:39:32 (done), 199 steps, 0 failed
+  sysbox-api 日志：
+    09:37:42  152f9303 run_assigned completed
+    09:39:00  8a8e27d3 run_assigned started
+    09:39:01  28f8bec3 run_assigned started   ← 之后再无 completed
+  ```
+- 推断：agent 执行完 apply（checkpoint `done`）后，向 api 回传 `completed` 时卡住/失败被吞——对应已知的 `fix/run-completion-reliability` 分支（agent HTTP 无超时 + run 完成上报失败被静默）。
+- 建议：合掉 `fix/run-completion-reliability` 分支（`ReportRunComplete` 加超时 + 失败重试，不吞）。
+
+**cyberfield 侧绕过**：暂无——run 完成上报不回传，收敛判定就永远等不到 `ready`。需合掉 run 完成上报的可靠性修复后，L3 才能带 firewall 完整收敛。
 
 ## 七、汇总（更新后）
 
@@ -159,7 +178,7 @@ create sysbox_network.lab: create nat network lab: create docker bridge network
 | 4 | rebuild 异步 destroy 竞态 | ✅ 已修（见 6.2 更新） |
 | 6.1 | firewall 缺 CAP_SYS_PTRACE（非 root PID1） | ✅ 已修（apply 成功、分段生效） |
 | 6.2 | rebuild Pool overlaps | ✅ 已修（provisioner 清理 + 网络删除不静默） |
-| 6.3 | firewall observe 卡死（读回非 root 容器 netns） | ❌ 待修 |
+| 6.3 | converge 卡死（observe → check 超时 → run 完成上报） | ⚠️ 前两层已修，第三层待合 fix/run-completion-reliability |
 
-**优先级**：#6.3 是当前唯一阻塞项——它让「带 firewall 的多节点赛题」无法收敛 `ready`（`Applied` 卡 `Unknown`），尽管规则已生效。其余 #1~#6.2 均已修复。建议优先修 #6.3（observe 读回路径），修好后 L3 即可恢复完整 11 个 firewall + 真分段。
+**优先级**：当前唯一剩余阻塞是 §6.3 的第三层——run 完成上报（`ReportRunComplete`）失败被吞，导致 apply 成功后 `Applied` 仍卡 `Unknown`。合掉 `fix/run-completion-reliability` 分支即可闭环。
 
