@@ -54,40 +54,53 @@ local.export.file.max_segments: 16
 ### 3.1 分阶段
 
 ```
-现在（轻量）  采集 = 裸 Tetragon（scope=namespace/self）+ file exporter，syscall 级、和 SysArmor 同源
+现在（轻量）  采集 = host 单 Tetragon（--pid=host）+ cyberfield-obsrouter label 路由，syscall 级、和 SysArmor 同源
 最终          采集 = SysArmor agent（linux-container + file sink）
 ```
 
 两个阶段共享同一套「汇聚 → 映射 → 读取」链路，只有「采集实现」不同。**不设「日志文件收集」阶段**——应用日志「有就有、没有就没有」，不能作为观测数据的稳定来源。
 
-### 3.2 轻量方案：裸 Tetragon（现在的起点）
+### 3.2 轻量方案：host 单 Tetragon + cyberfield-obsrouter（现在的起点）
 
-**采集**：每个靶场节点内跑裸 Tetragon，`scope = namespace/self`（只采本节点，非 host 全局），file exporter 把事件 JSON 持续写到节点内目录。
+> 更新：本节描述的是**已实现**的形态（`cmd/cyberfield-obsrouter`），取代早期草案的「每节点裸 Tetragon + 观测汇聚节点」。二者取舍见 §3.3。
 
-**汇聚**：每拓扑一个「观测汇聚节点」（`observability` 独立网段，靶场节点到不了它，前面讨论的网络隔离写法），收集各靶场节点的 Tetragon 事件文件：
+**采集**：宿主机跑**一个**裸 Tetragon（`--pid=host`），全局采集所有 syscall 事件（靶场节点 + 宿主机 + 其它容器），`tetra getevents -o json` 输出 JSONL 到 stdout。每个事件带 `process.docker`（容器 id，可能是 sysbox 的 inner id）与 `pid`（host pid）。
+
+**路由**：`cyberfield-obsrouter` 消费该 JSONL 流，把每条事件反查回它的 `sysbox.topology` label，落到 `/var/log/sysbox/<topology>/events.jsonl`：
 
 ```
-靶场节点（Tetragon file exporter）──▶ 观测汇聚节点 /obs/<topology>/<node>/events.jsonl
+host 单 Tetragon（tetra getevents -o json）
+      └─▶ cyberfield-obsrouter ──▶ /var/log/sysbox/<topology>/events.jsonl（仅赛题节点事件）
 ```
 
-**映射**：CyberField 落 `observations` 表，`external_ref` 指向汇聚节点上的事件文件路径。
+- 反查链：`process.docker`（inner id）→ `docker inspect` 读 `sysbox.topology`；inner id 反查不到时，回退 `pid → /proc/<pid>/cgroup → docker-<id>.scope`（outer id）再 inspect。
+- **只留赛题节点事件**：无 `sysbox.topology` label 的事件（宿主机进程、非 sysbox 容器）直接丢弃，不落盘——观测只采集 sysbox 启动的赛题节点，不存宿主机噪声。
+- 无需「观测汇聚节点」：label 即拓扑，事件直接落到对应拓扑目录，天然按拓扑隔离。
 
-**读取**：蓝队 dsh 通过 `GET /v1/assignments/{id}/observations` 拿引用，去汇聚节点读事件，溯源 + 加固。
+**映射**：CyberField 落 `observations` 表，`external_ref` 指向 `/var/log/sysbox/<topology>/events.jsonl`。
+
+**读取**：蓝队 dsh 通过 `GET /v1/assignments/{id}/observations` 拿引用，去对应 topology 目录读事件，溯源 + 加固。
 
 **为什么裸 Tetragon 是对的选择**：它和 SysArmor 的 sensor 后端**同源**——SysArmor 就是「Tetragon 采集 + Agent 管理 + 检测 + 上报」。用裸 Tetragon 起步，最终换成 SysArmor 时，采集语义不变，只是从「裸 Tetragon」升级为「SysArmor 管理的 Tetragon + Agent + 检测」，几乎是无缝迁移。
 
-### 3.3 平滑迁移路径
+### 3.3 平滑迁移路径（含 host vs per-node 取舍）
+
+早期草案是「每节点裸 Tetragon（`namespace/self`）+ 每拓扑观测汇聚节点」。实现时改成了「host 单 Tetragon + label 路由」，理由是：
+
+- 赛题节点用 vulhub 镜像，**不保证能在镜像内安全装/起 Tetragon**（非 root、无 systemd、镜像尺寸），per-node 采集对镜像侵入重。
+- host 单 Tetragon 是**零侵入**：采集器不进赛题，只在宿主机按 label 分拣，赛题节点无法感知/破坏观测。
+- 代价是 host 全局采集体量大、有宿主机噪声——用 `cyberfield-obsrouter` 在落盘前丢弃无 label 事件化解。
 
 ```
-裸 Tetragon → SysArmor agent：
-  采集：裸 Tetragon（file exporter）→ SysArmor agent（linux-container + file sink）
-  汇聚/映射/读取：不变（都是「每拓扑汇聚层收文件 + observations 引用 + 蓝队读」）
+裸 Tetragon（host 单实例 + label 路由）→ SysArmor agent：
+  采集：裸 Tetragon（--pid=host）→ SysArmor agent（linux-container + file sink）
+  路由/映射/读取：不变（「label → topology 目录」= 「每拓扑汇聚」语义；observations 引用 + 蓝队读不变）
 ```
 
 ## 四、不变式（贯穿两阶段）
 
-1. **采集 per-node**：每个靶场节点自己采自己，不 host 全局（`namespace/self`）。
-2. **汇聚每拓扑**：每拓扑一个观测汇聚节点，网络隔离（靶场到不了它），只收本拓扑数据。
-3. **CyberField 只存引用**：`observations` 表存 `external_ref`，原文永远在汇聚层/外部存储。
+1. **采集 host 单实例**：宿主机一个 Tetragon 全局采集，采集器不进赛题节点（零侵入、不可被感知/破坏）。
+2. **汇聚按拓扑 label**：`cyberfield-obsrouter` 按 `sysbox.topology` label 把事件落到 `/var/log/sysbox/<topology>/`，天然按拓扑隔离；无 label 的宿主机事件丢弃。
+3. **CyberField 只存引用**：`observations` 表存 `external_ref`，原文永远在 `/var/log/sysbox/<topology>/events.jsonl`。
 4. **蓝队同构接入**：蓝队 dsh 走和红队一样的接入，读引用溯源，不特殊对待。
 
