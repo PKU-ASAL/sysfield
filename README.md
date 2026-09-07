@@ -14,7 +14,7 @@ CyberField 是**靶场编排层**：它决定「哪支队伍在哪道题上拥�
 
 - 收敛内核 `internal/core/campaign`：`Decide` 纯函数、五态 campaign、孤儿检测、deadline 分层。
 - 三层 `internal/app`（publish/build/open/archive/access/reset/reconcile）+ `internal/adapter`（sysbox HTTP / postgres / wireguard / httpapi）。
-- 赛题 `scenarios/`（L1/L2/L3：struts2 / edge-portal / ecommerce），含 flaglization 约定 + firewall 分段。
+- 赛题 `campaigns/scenarios/`（L1/L2/L3：struts2 / edge-portal / ecommerce），含 flaglization 约定 + firewall 分段。
 - 观测 `cmd/cyberfield-obsrouter`（host 单 Tetragon + sysbox.topology label 路由）。
 - 参赛者 driver `scripts/contestant/`（grantAccess → wg 拨号 → dsh 攻击 → verify-flag），dsh 走 SDK 捆绑 runtime。
 
@@ -28,7 +28,7 @@ make test-module  # 赛题节点内 Python 脚本的测试
 make up / down / clean                    # 起/停 cyberfieldd+postgres+wg
 make scenario-up S=L1-struts2             # 发布+建赛+开赛+等 ready（单队单题）
 make scenario-down / scenario-clean S=... # 归档 / 彻底删
-make campaign-up F=campaign.example.yaml  # 读 yaml 部署多队多题
+make campaign-up F=campaigns/campaign.example.yaml  # 读 yaml 部署多队多题
 make reset-all                            # 彻底归零（清 DB + sysbox 全部 cf-* topology）
 ```
 
@@ -39,7 +39,7 @@ cmd/            二进制入口（cyberfieldd、cyberfield-wg、cyberfield-obsro
 internal/       Go 代码：core（内核）/ app（端口）/ adapter（协议）
 api/            契约（cyberfield.v1.yaml 对外、sysbox.v1.yaml 消费 sysbox）
 migrations/     DB 迁移
-scenarios/      赛题（L1/L2/L3 bundle）
+campaigns/      赛题 + 比赛定义（scenarios/ 赛题库 + *.yaml 比赛定义）
 scripts/        运维脚本 + 参赛者 driver
 deploy/         部署：cyberfield/（平台 compose+Dockerfile）、dsh/（参赛者容器）
 docs/           架构与设计文档

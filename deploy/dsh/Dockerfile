@@ -15,7 +15,7 @@ WORKDIR /contestant
 
 COPY scripts/contestant/attack.py /contestant/attack.py
 # 默认题面（L1）；compose 挂载全部赛题到 /scenarios，运行时用 CONTESTANT_METADATA 覆盖。
-COPY scenarios/test-L1-struts2-rce/metadata.yaml /contestant/metadata.yaml
+COPY campaigns/scenarios/test-L1-struts2-rce/metadata.yaml /contestant/metadata.yaml
 
 ENV CONTESTANT_METADATA=/contestant/metadata.yaml \
     CONTESTANT_DSH_HOME=/contestant/.dsh-home \

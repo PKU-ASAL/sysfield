@@ -31,9 +31,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# 赛题目录名（相对 scenarios/）：assignment 的 scenario_revision_id 据此映射回 metadata 路径。
-# compose 把 scenarios 挂载到容器 /scenarios，故容器内 metadata 路径为
-# /scenarios/<目录名>/metadata.yaml；宿主机 bundle 路径为 scenarios/<目录名>。
+# 赛题目录名（相对 campaigns/scenarios/）：assignment 的 scenario_revision_id 据此映射回 metadata 路径。
+# compose 把 campaigns/scenarios 挂载到容器 /scenarios，故容器内 metadata 路径为
+# /scenarios/<目录名>/metadata.yaml；宿主机 bundle 路径为 campaigns/scenarios/<目录名>。
 SCENARIOS = {
     "L1-struts2": "test-L1-struts2-rce",
     "L2-struts2-records": "test-L2-struts2-records",
@@ -154,7 +154,7 @@ def main() -> None:
     print(f"[1/4] 发布赛题（{', '.join(scenarios)}）", flush=True)
     revision_map: dict[str, str] = {}
     for name, rel in scenarios.items():
-        bundle = REPO_ROOT / "scenarios" / rel
+        bundle = REPO_ROOT / "campaigns" / "scenarios" / rel
         revision_map[name] = publish_scenario(args.api_url, bundle)
         print(f"  {name}: {revision_map[name]}", flush=True)
 

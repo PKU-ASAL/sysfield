@@ -2,7 +2,7 @@
 
 日期：2026-09-07
 状态：已记录
-相关：`docs/design/sysbox-gaps-and-sync.md`、`scenarios/test-L3-ecommerce/`
+相关：`docs/design/sysbox-gaps-and-sync.md`、`campaigns/scenarios/test-L3-ecommerce/`
 
 ## 一、摘要（TL;DR）
 

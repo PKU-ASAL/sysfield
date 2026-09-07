@@ -19,7 +19,7 @@ services:
     volumes:
       # 赛题 metadata（题面）按需挂载：runner 用 CONTESTANT_METADATA 指向
       # /scenarios/<场景>/metadata.yaml，从而同一镜像跑 L1/L2/L3 不同题面。
-      - ../../scenarios:/scenarios:ro
+      - ../../campaigns/scenarios:/scenarios:ro
     cap_add:
       - NET_ADMIN
     devices:

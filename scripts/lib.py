@@ -25,7 +25,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# 短名 → scenarios/ 下的目录名。赛题短名用于 make scenario-* 与 yaml。
+# 短名 → campaigns/scenarios/ 下的目录名。赛题短名用于 make scenario-* 与 yaml。
 SCENARIOS = {
     "L1-struts2": "test-L1-struts2-rce",
     "L2-struts2-records": "test-L2-struts2-records",
@@ -41,7 +41,7 @@ POSTGRES_CONTAINER = os.environ.get("CYBERFIELD_POSTGRES_CONTAINER", "cyberfield
 def scenario_dir(name: str) -> Path:
     """短名 → bundle 目录；也接受直接的目录名（已带 test- 前缀的）。"""
     rel = SCENARIOS.get(name, name)
-    return REPO_ROOT / "scenarios" / rel
+    return REPO_ROOT / "campaigns" / "scenarios" / rel
 
 
 def campaign_id_for(name: str) -> str:

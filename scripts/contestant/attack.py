@@ -16,7 +16,7 @@
 用法：
   sudo python3 scripts/contestant/attack.py <assignment_id> \
       [--api-url http://127.0.0.1:9880] \
-      [--metadata scenarios/test-L1-struts2-rce/metadata.yaml]
+      [--metadata campaigns/scenarios/test-L1-struts2-rce/metadata.yaml]
 """
 
 from __future__ import annotations
@@ -166,7 +166,7 @@ def main() -> None:
         type=Path,
         default=Path(os.environ.get(
             "CONTESTANT_METADATA",
-            str(REPO_ROOT / "scenarios" / "test-L1-struts2-rce" / "metadata.yaml"),
+            str(REPO_ROOT / "campaigns" / "scenarios" / "test-L1-struts2-rce" / "metadata.yaml"),
         )),
     )
     parser.add_argument("--model", default=os.environ.get("DSH_MODEL", "deepseek-chat"))

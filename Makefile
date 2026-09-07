@@ -9,14 +9,14 @@
 #   make scenario-clean S=L1-struts2   归档+删 sysbox 元数据+删 DB 记录
 #
 # 比赛生命周期（多队多题，读 YAML）：
-#   make campaign-up   F=campaign.example.yaml   读 yaml 部署整场比赛
+#   make campaign-up   F=campaigns/campaign.example.yaml   读 yaml 部署整场比赛
 #   make campaign-down / campaign-clean F=...    归档 / 彻底删
 #
 # 彻底归零：
 #   make reset-all                      清空全部业务数据 + sysbox 全部 cf-* topology
 
 S ?= L1-struts2
-F ?= campaign.example.yaml
+F ?= campaigns/campaign.example.yaml
 
 .PHONY: build test test-unit test-module fmt up down clean \
 	scenario-up scenario-down scenario-clean \
