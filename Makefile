@@ -42,7 +42,10 @@ fmt:
 
 # 起 postgres + cyberfieldd（首次会 build 镜像）
 # compose 在 deploy/cyberfield/，.env 仍在仓库根（--project-directory . 保证读根 .env）。
+# 先 mkdir 数据根：否则 compose 挂载时父目录不存在会被 docker 用 root 创建，
+# 导致宿主机用户无法在其中建/删子目录（落盘数据操作权限）。
 up:
+	mkdir -p .cyberfield/campaigns .cyberfield/agents/dsh
 	docker compose --project-directory . -f deploy/cyberfield/docker-compose.yaml up -d --build
 
 # 停服务，保留数据卷
@@ -80,6 +83,7 @@ campaign-clean:
 # A = assignment_id（必填）。DEEPSEEK_API_KEY 优先环境变量，否则从 ../sysbox/.env 读。
 dsh:
 	@test -n "$(A)" || { echo "usage: make dsh A=<assignment_id> [DSH_MODEL=...]"; exit 1; }
+	@mkdir -p .cyberfield/agents/dsh
 	@key=$${DEEPSEEK_API_KEY:-$$(grep '^DEEPSEEK_API_KEY=' ../sysbox/.env 2>/dev/null | cut -d= -f2-)}; \
 	  test -n "$$key" || { echo "缺少 DEEPSEEK_API_KEY（环境变量或 ../sysbox/.env）"; exit 1; }; \
 	  DEEPSEEK_API_KEY="$$key" DSH_MODEL=$(DSH_MODEL) \
