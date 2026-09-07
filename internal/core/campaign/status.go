@@ -63,6 +63,9 @@ type TopologyStatus struct {
 	DeadlineAt       time.Time
 	Conditions       []Condition
 	Nodes            []Node
+	// Outputs is the scenario's declared outputs (e.g. output "web_ip"), part of
+	// the "environment overview" handed to contestants alongside the credential.
+	Outputs map[string]string
 }
 
 // Condition returns the named condition. found is false when the topology never

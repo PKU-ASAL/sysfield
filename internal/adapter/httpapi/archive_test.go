@@ -29,7 +29,7 @@ func (f *fakeArchiver) Archive(_ context.Context, campaignID string) (campaign.S
 }
 
 func newArchiveServer(a archiver) *Server {
-	return New(&fakeStore{}, &fakeObserver{}, nil, nil, a, nil, nil, nil)
+	return New(&fakeStore{}, &fakeObserver{}, nil, nil, a, nil, nil, nil, nil)
 }
 
 func TestArchiveCampaignReturns200AndState(t *testing.T) {

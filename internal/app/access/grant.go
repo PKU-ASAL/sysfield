@@ -64,14 +64,20 @@ func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (Grant, 
 		return Grant{}, fmt.Errorf("%w: %s", ErrNotReady, assignmentID)
 	}
 
-	state, err := u.campaigns.GetCampaignState(ctx, assignment.CampaignID)
+	c, err := u.campaigns.GetCampaignState(ctx, assignment.CampaignID)
 	if errors.Is(err, campaign.ErrNotFound) {
 		return Grant{}, fmt.Errorf("%w: %s", ErrNotFound, assignment.CampaignID)
 	}
 	if err != nil {
 		return Grant{}, fmt.Errorf("access: get campaign %s state: %w", assignment.CampaignID, err)
 	}
-	if state != campaign.StateOpen {
+	if c.State != campaign.StateOpen {
+		return Grant{}, fmt.Errorf("%w: %s", ErrWindowClosed, assignment.CampaignID)
+	}
+	// The state machine says "open", but the window times are the real gate:
+	// a campaign opened before window_open_at or past window_close_at must not
+	// hand out credentials.
+	if now := u.clock.Now(); now.Before(c.WindowOpenAt) || !now.Before(c.WindowCloseAt) {
 		return Grant{}, fmt.Errorf("%w: %s", ErrWindowClosed, assignment.CampaignID)
 	}
 

@@ -102,6 +102,33 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleListObservations returns one assignment's observation references. Each
+// entry is bounded metadata plus an external reference — raw sensor events stay
+// in the external observability system (docs/design/observability-sensor.md).
+func (s *Server) handleListObservations(w http.ResponseWriter, r *http.Request) {
+	assignmentID := r.PathValue("assignment_id")
+
+	if _, err := s.store.GetAssignment(r.Context(), assignmentID); err != nil {
+		if errors.Is(err, postgres.ErrNotFound) {
+			writeError(w, http.StatusNotFound, err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	rows, err := s.store.ListObservations(r.Context(), assignmentID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, observationList{
+		AssignmentID: assignmentID,
+		Observations: toObservations(rows),
+	})
+}
+
 // handleVerifyFlag resolves a submitted value to its owning assignment. It
 // answers which team the value belongs to, not merely whether it is valid —
 // that is what lets a scoring platform detect flag-sharing, and it is why the
@@ -145,13 +172,6 @@ func (s *Server) handleVerifyFlag(w http.ResponseWriter, r *http.Request) {
 		AssignmentID:       &assignmentID,
 		ScenarioRevisionID: &revisionID,
 	})
-}
-
-// handleNotImplemented answers the contract's pending operations with an
-// explicit 501, so a consumer can tell "declared but not built" from an
-// unknown path (404). It never returns a half-implemented stub.
-func (s *Server) handleNotImplemented(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotImplemented, errors.New("httpapi: endpoint is declared but not implemented"))
 }
 
 // observeAssignment derives the assignment's current-generation topology name
@@ -226,6 +246,19 @@ func toEvents(rows []postgres.EventRow) []event {
 			Message:    row.Message,
 			Observed:   row.Observed,
 			Conditions: toConditionsFromSlice(row.Conditions),
+		})
+	}
+	return out
+}
+
+func toObservations(rows []postgres.ObservationRow) []observation {
+	out := make([]observation, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, observation{
+			Source:      row.Source,
+			ExternalRef: row.ExternalRef,
+			OccurredAt:  row.OccurredAt,
+			Metadata:    row.Metadata,
 		})
 	}
 	return out

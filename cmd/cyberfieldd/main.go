@@ -31,6 +31,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/open"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"github.com/pku-asal/cyberfield/internal/app/reset"
 )
 
 // config is everything the process needs, read from the environment with
@@ -58,6 +59,9 @@ func run() error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
+	}
+	if len(cfg.masterKey) < 32 {
+		return fmt.Errorf("CYBERFIELD_MASTER_KEY must be at least 32 bytes (generate with `openssl rand -hex 32`); got %d", len(cfg.masterKey))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -98,9 +102,10 @@ func run() error {
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	archiver := archive.New(campaignStateStore, campaignStateStore)
 	opener := open.New(campaignStateStore, campaignStateStore)
+	resetter := reset.New(store, store)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	accessUseCase := access.New(accessStore, accessStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
-	api := httpapi.New(reader, sysboxClient, publisher, builder, archiver, opener, accessUseCase, cfg.masterKey)
+	api := httpapi.New(reader, sysboxClient, publisher, builder, archiver, opener, resetter, accessUseCase, cfg.masterKey)
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 

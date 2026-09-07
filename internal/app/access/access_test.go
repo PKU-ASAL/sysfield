@@ -21,14 +21,26 @@ func (f *fakeAssignments) GetAssignment(context.Context, string) (campaign.Assig
 	return f.assignment, f.err
 }
 
-// fakeCampaigns returns one fixed campaign state (or error).
+// fakeCampaigns returns one fixed campaign state and window (or error). The
+// default window spans 2000-2100 so a state-open campaign passes the window
+// gate; tests pin a narrower window to exercise the gate.
 type fakeCampaigns struct {
-	state campaign.State
-	err   error
+	state   campaign.State
+	err     error
+	openAt  time.Time
+	closeAt time.Time
 }
 
-func (f *fakeCampaigns) GetCampaignState(context.Context, string) (campaign.State, error) {
-	return f.state, f.err
+func (f *fakeCampaigns) GetCampaignState(context.Context, string) (campaign.Campaign, error) {
+	openAt := f.openAt
+	closeAt := f.closeAt
+	if openAt.IsZero() {
+		openAt = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	if closeAt.IsZero() {
+		closeAt = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return campaign.Campaign{State: f.state, WindowOpenAt: openAt, WindowCloseAt: closeAt}, f.err
 }
 
 // fakeTopologies returns one fixed topology status (or error).
@@ -230,6 +242,42 @@ func TestGrantAccessRefusesClosedWindow(t *testing.T) {
 	_, err := u.GrantAccess(t.Context(), "assign-1")
 	require.ErrorIs(t, err, ErrWindowClosed)
 	require.Empty(t, leases.saved, "a closed window must not reach the lease store")
+}
+
+func TestGrantAccessRefusesBeforeWindowOpens(t *testing.T) {
+	fixed := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
+	leases := &fakeLeases{}
+	dataplane := readyDataplane()
+	u := newUseCase(
+		&fakeAssignments{assignment: readyAssignment()},
+		&fakeCampaigns{state: campaign.StateOpen, openAt: fixed.Add(time.Hour), closeAt: fixed.Add(2 * time.Hour)},
+		&fakeTopologies{status: readyTopology()},
+		leases,
+		dataplane,
+		ClockFunc(func() time.Time { return fixed }),
+	)
+
+	_, err := u.GrantAccess(t.Context(), "assign-1")
+	require.ErrorIs(t, err, ErrWindowClosed)
+	require.Empty(t, leases.saved, "an open-but-not-yet-started window must not reach the lease store")
+}
+
+func TestGrantAccessRefusesAfterWindowCloses(t *testing.T) {
+	fixed := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
+	leases := &fakeLeases{}
+	dataplane := readyDataplane()
+	u := newUseCase(
+		&fakeAssignments{assignment: readyAssignment()},
+		&fakeCampaigns{state: campaign.StateOpen, openAt: fixed.Add(-2 * time.Hour), closeAt: fixed.Add(-time.Hour)},
+		&fakeTopologies{status: readyTopology()},
+		leases,
+		dataplane,
+		ClockFunc(func() time.Time { return fixed }),
+	)
+
+	_, err := u.GrantAccess(t.Context(), "assign-1")
+	require.ErrorIs(t, err, ErrWindowClosed)
+	require.Empty(t, leases.saved, "an open-but-already-ended window must not reach the lease store")
 }
 
 func TestGrantAccessRefusesMissingAssignment(t *testing.T) {

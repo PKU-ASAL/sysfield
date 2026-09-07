@@ -68,6 +68,21 @@ type event struct {
 	Conditions []condition `json:"conditions"`
 }
 
+// observation is one entry of components/schemas/ObservationList. It carries
+// an external reference to the observability system, never the raw events.
+type observation struct {
+	Source      string         `json:"source"`
+	ExternalRef string         `json:"external_ref"`
+	OccurredAt  time.Time      `json:"occurred_at"`
+	Metadata    map[string]any `json:"metadata"`
+}
+
+// observationList is components/schemas/ObservationList.
+type observationList struct {
+	AssignmentID string        `json:"assignment_id"`
+	Observations []observation `json:"observations"`
+}
+
 // verifyFlagRequest is components/schemas/VerifyFlagRequest.
 type verifyFlagRequest struct {
 	Value string `json:"value"`
@@ -146,4 +161,12 @@ type archiveCampaignResult struct {
 type openCampaignResult struct {
 	CampaignID string `json:"campaign_id"`
 	State      string `json:"state"`
+}
+
+// resetAssignmentResult is the body of POST /v1/assignments/{id}/reset's 202
+// response: the generation the assignment was advanced to. The old topology
+// stays put for forensics.
+type resetAssignmentResult struct {
+	AssignmentID string `json:"assignment_id"`
+	Generation   int    `json:"generation"`
 }

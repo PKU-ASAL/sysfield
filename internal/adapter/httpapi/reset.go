@@ -1,0 +1,31 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+// handleResetAssignment advances one assignment to the next generation,
+// leaving the old topology in place for forensics. It maps the use case's
+// not-found sentinel to 404, everything else (except success) to 500; success
+// returns 202 with the new generation.
+func (s *Server) handleResetAssignment(w http.ResponseWriter, r *http.Request) {
+	assignmentID := r.PathValue("assignment_id")
+
+	next, err := s.resetter.Reset(r.Context(), assignmentID)
+	if err != nil {
+		if errors.Is(err, campaign.ErrNotFound) {
+			writeError(w, http.StatusNotFound, err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	writeJSON(w, http.StatusAccepted, resetAssignmentResult{
+		AssignmentID: assignmentID,
+		Generation:   next,
+	})
+}

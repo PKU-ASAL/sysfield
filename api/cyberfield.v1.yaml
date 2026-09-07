@@ -231,20 +231,24 @@ paths:
       operationId: resetAssignment
       summary: 重置环境到不可变基线（generation+1）
       description: 不复用 topology 名，因此上一代实例（可能留有对手攻击痕迹）
-        在取证前不被覆盖。尚未实现。
-      x-cyberfield-status: pending
+        在取证前不被覆盖。
       parameters:
         - $ref: "#/components/parameters/AssignmentID"
       responses:
         "202":
           description: 已受理重置
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResetAssignmentResult"
+        "404":
+          description: assignment 不存在
 
   /v1/assignments/{assignment_id}/observations:
     get:
       operationId: listObservations
       summary: 该 assignment 的观测事件引用（不存原始事件）
-      description: 返回有界元数据与外部引用，指向观测系统。尚未实现。
-      x-cyberfield-status: pending
+      description: 返回有界元数据与外部引用，指向观测系统。
       parameters:
         - $ref: "#/components/parameters/AssignmentID"
       responses:
@@ -254,6 +258,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ObservationList"
+        "404":
+          description: assignment 不存在
 
 components:
   parameters:
@@ -547,3 +553,13 @@ components:
               metadata:
                 type: object
                 additionalProperties: true
+
+    ResetAssignmentResult:
+      type: object
+      required: [assignment_id, generation]
+      properties:
+        assignment_id:
+          type: string
+        generation:
+          type: integer
+          description: 重置后 assignment 推进到的新 generation

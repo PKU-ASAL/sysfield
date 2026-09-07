@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -18,11 +19,12 @@ import (
 // is a closure or a plain slice the test fills in, so a handler test never
 // touches a database.
 type fakeStore struct {
-	assignments []postgres.AssignmentRow
-	assignment  postgres.AssignmentRow
-	notFound    bool
-	events      []postgres.EventRow
-	candidates  []canary.Candidate
+	assignments  []postgres.AssignmentRow
+	assignment   postgres.AssignmentRow
+	notFound     bool
+	events       []postgres.EventRow
+	observations []postgres.ObservationRow
+	candidates   []canary.Candidate
 }
 
 func (f *fakeStore) ListAssignments(context.Context, string) ([]postgres.AssignmentRow, error) {
@@ -40,6 +42,10 @@ func (f *fakeStore) ListEvents(context.Context, string) ([]postgres.EventRow, er
 	return f.events, nil
 }
 
+func (f *fakeStore) ListObservations(context.Context, string) ([]postgres.ObservationRow, error) {
+	return f.observations, nil
+}
+
 func (f *fakeStore) ListCanaryCandidates(context.Context) ([]canary.Candidate, error) {
 	return f.candidates, nil
 }
@@ -55,7 +61,7 @@ func (f *fakeObserver) Observe(context.Context, string) (*campaign.TopologyStatu
 }
 
 func newServer(store store, observer observer, key []byte) *Server {
-	return New(store, observer, nil, nil, nil, nil, nil, key)
+	return New(store, observer, nil, nil, nil, nil, nil, nil, key)
 }
 
 func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -246,14 +252,21 @@ func TestVerifyFlagRejectsMalformedBody(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
-func TestPendingEndpointsReturn501(t *testing.T) {
-	srv := newServer(&fakeStore{}, &fakeObserver{}, nil)
-	cases := []struct{ method, path string }{
-		{http.MethodPost, "/v1/assignments/asg-1/reset"},
-		{http.MethodGet, "/v1/assignments/asg-1/observations"},
+func TestListObservationsReturnsReferences(t *testing.T) {
+	store := &fakeStore{
+		observations: []postgres.ObservationRow{
+			{Source: "tetragon", ExternalRef: "s3://obs/asg-1/events.jsonl", OccurredAt: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC), Metadata: map[string]any{"node": "web"}},
+		},
 	}
-	for _, c := range cases {
-		rec := doRequest(t, srv, c.method, c.path, "")
-		require.Equalf(t, http.StatusNotImplemented, rec.Code, "%s %s", c.method, c.path)
-	}
+	srv := newServer(store, &fakeObserver{}, nil)
+
+	rec := doRequest(t, srv, http.MethodGet, "/v1/assignments/asg-1/observations", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var result observationList
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+	require.Equal(t, "asg-1", result.AssignmentID)
+	require.Len(t, result.Observations, 1)
+	require.Equal(t, "tetragon", result.Observations[0].Source)
+	require.Equal(t, "s3://obs/asg-1/events.jsonl", result.Observations[0].ExternalRef)
 }

@@ -195,6 +195,37 @@ func TestCoreAndAppDoNotImportAdapter(t *testing.T) {
 	}
 }
 
+// TestWireGuardDataplaneHasNoCompetitionVocabulary guards the data plane's
+// "does not know about competition" boundary (docs/design/access-dataplane.md):
+// cyberfield-wg answers only key/peer/info and must never mention campaign,
+// assignment, team, scenario, canary, or any competition vocabulary. A stray
+// word would mean the privileged data plane started knowing about the
+// competition domain — exactly the coupling the architecture forbids.
+func TestWireGuardDataplaneHasNoCompetitionVocabulary(t *testing.T) {
+	root := repositoryRoot(t)
+	base := filepath.Join(root, "cmd", "cyberfield-wg")
+	_, err := os.Stat(base)
+	require.NoError(t, err, "cmd/cyberfield-wg must exist")
+
+	forbidden := []string{"campaign", "assignment", "team", "scenario", "canary", "比赛", "队伍", "赛题", "参赛"}
+	err = filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		lower := strings.ToLower(string(raw))
+		for _, word := range forbidden {
+			require.NotContainsf(t, lower, word,
+				"%s contains %q; cyberfield-wg must not know about the competition domain", path, word)
+		}
+		return nil
+	})
+	require.NoError(t, err)
+}
+
 func generatedGoFile(path string) bool {
 	raw, err := os.ReadFile(path)
 	if err != nil {

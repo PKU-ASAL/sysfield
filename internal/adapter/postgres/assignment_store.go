@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -163,4 +165,21 @@ func (s *Store) CommitDestroyed(ctx context.Context, assignmentID string, expect
 		return false, fmt.Errorf("postgres: commit destroyed: %w", err)
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// GetAssignment reads one assignment and its optimistic version by id, for the
+// reset use case. It returns campaign.ErrNotFound when no such row exists.
+func (s *Store) GetAssignment(ctx context.Context, assignmentID string) (campaign.Assignment, int64, error) {
+	row, err := scanAssignmentRow(s.pool.QueryRow(ctx, `
+		SELECT `+readAssignmentColumns+`
+		FROM assignments
+		WHERE id = $1
+	`, assignmentID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return campaign.Assignment{}, 0, campaign.ErrNotFound
+	}
+	if err != nil {
+		return campaign.Assignment{}, 0, fmt.Errorf("postgres: get assignment %s: %w", assignmentID, err)
+	}
+	return row.Assignment, row.Version, nil
 }

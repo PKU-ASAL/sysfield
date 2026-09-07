@@ -74,18 +74,26 @@ func (s *AccessStore) GetAssignment(ctx context.Context, assignmentID string) (c
 	return a, nil
 }
 
-// GetCampaignState reads one campaign's state, returning campaign.ErrNotFound
-// when no such row exists.
-func (s *AccessStore) GetCampaignState(ctx context.Context, campaignID string) (campaign.State, error) {
-	var state string
-	err := s.pool.QueryRow(ctx, `SELECT state FROM campaigns WHERE id = $1`, campaignID).Scan(&state)
+// GetCampaignState reads one campaign's state and access window, returning
+// campaign.ErrNotFound when no such row exists.
+func (s *AccessStore) GetCampaignState(ctx context.Context, campaignID string) (campaign.Campaign, error) {
+	var (
+		c     campaign.Campaign
+		state string
+	)
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, name, state, window_open_at, window_close_at
+		FROM campaigns
+		WHERE id = $1
+	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.WindowOpenAt, &c.WindowCloseAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", campaign.ErrNotFound
+		return campaign.Campaign{}, campaign.ErrNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("postgres: get campaign %s state: %w", campaignID, err)
+		return campaign.Campaign{}, fmt.Errorf("postgres: get campaign %s state: %w", campaignID, err)
 	}
-	return campaign.State(state), nil
+	c.State = campaign.State(state)
+	return c, nil
 }
 
 // SaveLease inserts one lease row. The peer_id is freshly generated on every

@@ -51,11 +51,11 @@ type AssignmentReader interface {
 	GetAssignment(ctx context.Context, assignmentID string) (campaign.Assignment, error)
 }
 
-// CampaignStateReader fetches one campaign's current state. The use case needs
-// only the state — whether the access window is open — not the rest of the
-// campaign.
+// CampaignStateReader fetches one campaign's state and access window. The use
+// case needs both — the state (open?) and the window (now within
+// [open_at, close_at)) — to decide whether to hand out credentials.
 type CampaignStateReader interface {
-	GetCampaignState(ctx context.Context, campaignID string) (campaign.State, error)
+	GetCampaignState(ctx context.Context, campaignID string) (campaign.Campaign, error)
 }
 
 // TopologyObserver reads one topology's current status, the same Observe half

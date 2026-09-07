@@ -19,6 +19,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/open"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
+	"github.com/pku-asal/cyberfield/internal/app/reset"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
@@ -31,6 +32,7 @@ type store interface {
 	ListAssignments(ctx context.Context, campaignID string) ([]postgres.AssignmentRow, error)
 	GetAssignment(ctx context.Context, assignmentID string) (postgres.AssignmentRow, error)
 	ListEvents(ctx context.Context, assignmentID string) ([]postgres.EventRow, error)
+	ListObservations(ctx context.Context, assignmentID string) ([]postgres.ObservationRow, error)
 	ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error)
 }
 
@@ -100,6 +102,15 @@ type accessUseCase interface {
 // port. The handler must talk to the use case, never to the concrete stores.
 var _ accessUseCase = (*appaccess.UseCase)(nil)
 
+// resetter is the reset use case as the HTTP layer sees it: advance one
+// assignment to the next generation, leaving the old topology for forensics.
+type resetter interface {
+	Reset(ctx context.Context, assignmentID string) (int, error)
+}
+
+// Compile-time assertion that the reset use case satisfies the resetter port.
+var _ resetter = (*reset.UseCase)(nil)
+
 // Server is the HTTP handler for the consumer contract. It holds no mutable
 // state after construction, so a single instance may be shared across
 // goroutines.
@@ -110,6 +121,7 @@ type Server struct {
 	builder   builder
 	archiver  archiver
 	opener    opener
+	resetter  resetter
 	access    accessUseCase
 	masterKey []byte
 	mux       *http.ServeMux
@@ -118,8 +130,8 @@ type Server struct {
 // New assembles the consumer contract's handler. masterKey is the HMAC key
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
-func New(s store, o observer, p publisher, b builder, a archiver, op opener, access accessUseCase, masterKey []byte) *Server {
-	srv := &Server{store: s, observer: o, publisher: p, builder: b, archiver: a, opener: op, access: access, masterKey: masterKey}
+func New(s store, o observer, p publisher, b builder, a archiver, op opener, r resetter, access accessUseCase, masterKey []byte) *Server {
+	srv := &Server{store: s, observer: o, publisher: p, builder: b, archiver: a, opener: op, resetter: r, access: access, masterKey: masterKey}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
@@ -133,11 +145,8 @@ func New(s store, o observer, p publisher, b builder, a archiver, op opener, acc
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/access", srv.handleGrantAccess)
 	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.handleRevokeAccess)
 
-	// The contract declares these two operations but marks them pending
-	// (x-cyberfield-status: pending). They are routed to an explicit 501 so a
-	// consumer can tell "declared but not built" apart from "unknown path".
-	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.handleNotImplemented)
-	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.handleNotImplemented)
+	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.handleResetAssignment)
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.handleListObservations)
 
 	srv.mux = mux
 	return srv

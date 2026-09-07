@@ -10,10 +10,9 @@ import (
 // topologyWire is the JSON body of GET /v1/topologies/{name}: a Topology
 // object wrapping its status (api/sysbox.v1.yaml components/schemas/Topology).
 //
-// Nodes are surfaced into the core type's operational view (access derivation
-// and the UI); outputs are deliberately absent — the convergence kernel has no
-// field for them and they are consumed by the gateway, which is out of scope
-// for this adapter.
+// Nodes and outputs are surfaced into the core type's operational view: nodes
+// feed access derivation, outputs are the scenario's declared values (e.g.
+// output "web_ip") that form part of the contestant's environment overview.
 type topologyWire struct {
 	Name   string             `json:"name"`
 	HasHCL bool               `json:"has_hcl"`
@@ -24,11 +23,12 @@ type topologyWire struct {
 // pointer so an absent field maps to time.Time's zero value rather than being
 // invented as a parsed value of "".
 type topologyStatusWire struct {
-	ObservedRevision string          `json:"observed_revision"`
-	Phase            string          `json:"phase"`
-	DeadlineAt       *string         `json:"deadline_at"`
-	Conditions       []conditionWire `json:"conditions"`
-	Nodes            []nodeWire      `json:"nodes"`
+	ObservedRevision string            `json:"observed_revision"`
+	Phase            string            `json:"phase"`
+	DeadlineAt       *string           `json:"deadline_at"`
+	Conditions       []conditionWire   `json:"conditions"`
+	Nodes            []nodeWire        `json:"nodes"`
+	Outputs          map[string]string `json:"outputs"`
 }
 
 // nodeWire is components/schemas/Node. Its State is the provider's own status
@@ -121,6 +121,7 @@ func (t topologyWire) toCore() (*campaign.TopologyStatus, error) {
 		DeadlineAt:       deadline,
 		Conditions:       conditions,
 		Nodes:            nodes,
+		Outputs:          t.Status.Outputs,
 	}, nil
 }
 

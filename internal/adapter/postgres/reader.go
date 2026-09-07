@@ -61,6 +61,17 @@ type EventRow struct {
 	Conditions []campaign.Condition
 }
 
+// ObservationRow is one observations row read back for the observations
+// endpoint. It carries only bounded metadata and an external reference — never
+// the raw sensor events themselves, which live in the external observability
+// system (see docs/design/observability-sensor.md).
+type ObservationRow struct {
+	Source      string
+	ExternalRef string
+	OccurredAt  time.Time
+	Metadata    map[string]any
+}
+
 // readAssignmentColumns is the column list both assignment read queries
 // select. It omits topology_name, inputs_digest and ready_deadline_at on
 // purpose: none of them feed the HTTP API, and topology_name in particular is
@@ -201,6 +212,41 @@ func decodeConditions(raw []byte) []campaign.Condition {
 		return []campaign.Condition{}
 	}
 	return conditions
+}
+
+// ListObservations returns one assignment's observation references, ordered by
+// occurrence. Each row is bounded metadata plus an external reference — raw
+// sensor events stay in the external observability system, never here.
+func (r *Reader) ListObservations(ctx context.Context, assignmentID string) ([]ObservationRow, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT source, external_ref, occurred_at, metadata
+		FROM observations
+		WHERE assignment_id = $1
+		ORDER BY occurred_at
+	`, assignmentID)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list observations %s: %w", assignmentID, err)
+	}
+	defer rows.Close()
+
+	var out []ObservationRow
+	for rows.Next() {
+		var (
+			o        ObservationRow
+			metadata []byte
+		)
+		if err := rows.Scan(&o.Source, &o.ExternalRef, &o.OccurredAt, &metadata); err != nil {
+			return nil, fmt.Errorf("postgres: scan observation: %w", err)
+		}
+		if err := json.Unmarshal(metadata, &o.Metadata); err != nil {
+			return nil, fmt.Errorf("postgres: unmarshal observation metadata: %w", err)
+		}
+		out = append(out, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: iterate observations: %w", err)
+	}
+	return out, nil
 }
 
 // ListCanaryCandidates returns every (assignment_id, digest) pair in the
