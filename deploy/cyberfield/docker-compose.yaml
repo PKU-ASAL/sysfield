@@ -57,12 +57,12 @@ services:
       # cyberfieldd 经 host.docker.internal 触达它。
       CYBERFIELD_WG_URL: ${CYBERFIELD_WG_URL:-http://host.docker.internal:39881}
       CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
-      CYBERFIELD_LISTEN_ADDR: 0.0.0.0:${CYBERFIELD_API_PORT:-39880}
+      CYBERFIELD_LISTEN_ADDR: 0.0.0.0:39880
       # topology 收敛的 deadline。vulhub 等慢启动镜像（拉取 + 起服务）需分钟级，
       # 默认 12s 会在节点起来前就判失败。deadline 分层：check < topology < assignment。
       CYBERFIELD_APPLY_TTL: ${CYBERFIELD_APPLY_TTL:-5m}
     ports:
-      - "${CYBERFIELD_API_PORT:-39880}:${CYBERFIELD_API_PORT:-39880}"
+      - "${CYBERFIELD_API_HOST_ADDR:-0.0.0.0}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
