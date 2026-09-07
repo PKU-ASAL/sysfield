@@ -1,0 +1,13 @@
+# L1 比赛定义：单题（struts2 RCE），2 队。
+campaign_id: l1
+name: L1 struts2 联测
+teams:
+  - id: team-a
+    name: Team A
+  - id: team-b
+    name: Team B
+scenarios:
+  - L1-struts2
+window_open_offset: -1m
+window_close_offset: 6h
+ready_deadline_offset: 30m
