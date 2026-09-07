@@ -1,0 +1,178 @@
+// Command obs-router routes a stream of Tetragon syscall events into one
+// directory per competition topology, keyed by the sysbox.topology Docker
+// label. It is observation infrastructure: it knows only the sysbox.topology
+// label and never mentions campaign, team, assignment, or scenario — the same
+// competition-blind discipline as cmd/cyberfield-wg.
+//
+// Events arrive on stdin as one JSON object per line (e.g.
+// `tetra getevents -o json` or a Tetragon file exporter). Each event's
+// container id is resolved through `docker inspect` back to its
+// sysbox.topology label, and the raw line is appended to
+// <base>/<topology>/events.jsonl. Events whose container is gone or not
+// sysbox-managed land in <base>/unknown/.
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+const topologyLabel = "sysbox.topology"
+
+func main() {
+	base := flag.String("base", "/var/log/sysbox", "per-topology event root directory")
+	flag.Parse()
+
+	r := newRouter(*base)
+	if err := r.run(os.Stdin); err != nil {
+		fmt.Fprintln(os.Stderr, "obs-router:", err)
+		os.Exit(1)
+	}
+}
+
+// router holds the per-topology writers and the container-id → topology cache.
+type router struct {
+	base string
+
+	mu      sync.Mutex
+	cache   map[string]string
+	writers map[string]*bufio.Writer
+	files   map[string]*os.File
+}
+
+func newRouter(base string) *router {
+	return &router{
+		base:    base,
+		cache:   map[string]string{},
+		writers: map[string]*bufio.Writer{},
+		files:   map[string]*os.File{},
+	}
+}
+
+func (r *router) run(in io.Reader) error {
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		id := containerID(line)
+		topology := r.topologyFor(id)
+		if err := r.append(topology, line); err != nil {
+			return err
+		}
+	}
+	return scanner.Err()
+}
+
+// containerID extracts the container id from a Tetragon event. Tetragon's
+// field name varies by version (process.docker on plain Docker, process.pod
+// on Kubernetes), so we search the event for the first string that looks like
+// a Docker container id (64 hex chars, or Tetragon's truncated form).
+func containerID(line string) string {
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(line), &doc); err != nil {
+		return ""
+	}
+	return findContainerID(doc)
+}
+
+func findContainerID(v any) string {
+	switch val := v.(type) {
+	case map[string]any:
+		for _, key := range []string{"docker", "container_id", "cid"} {
+			if s, ok := val[key].(string); ok && len(s) >= 12 && isHex(s) {
+				return s
+			}
+		}
+		for _, child := range val {
+			if id := findContainerID(child); id != "" {
+				return id
+			}
+		}
+	case []any:
+		for _, child := range val {
+			if id := findContainerID(child); id != "" {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+func isHex(s string) bool {
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// topologyFor resolves a container id to its sysbox.topology label, cached so
+// a destroyed container only costs one failed docker inspect.
+func (r *router) topologyFor(id string) string {
+	if id == "" {
+		return "unknown"
+	}
+
+	r.mu.Lock()
+	if t, ok := r.cache[id]; ok {
+		r.mu.Unlock()
+		return t
+	}
+	r.mu.Unlock()
+
+	t := dockerTopology(id)
+
+	r.mu.Lock()
+	r.cache[id] = t
+	r.mu.Unlock()
+	return t
+}
+
+func dockerTopology(id string) string {
+	out, err := exec.Command("docker", "inspect", id, "-f", "{{.Config.Labels."+topologyLabel+"}}").Output()
+	if err != nil {
+		return "unknown"
+	}
+	t := strings.TrimSpace(string(out))
+	if t == "" || t == "<no value>" {
+		return "unknown"
+	}
+	return t
+}
+
+// append writes one raw event line to <base>/<topology>/events.jsonl.
+func (r *router) append(topology, line string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	w, ok := r.writers[topology]
+	if !ok {
+		dir := filepath.Join(r.base, topology)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("mkdir %s: %w", dir, err)
+		}
+		f, err := os.OpenFile(filepath.Join(dir, "events.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			return fmt.Errorf("open %s: %w", filepath.Join(dir, "events.jsonl"), err)
+		}
+		w = bufio.NewWriter(f)
+		r.writers[topology] = w
+		r.files[topology] = f
+	}
+	if _, err := w.WriteString(line + "\n"); err != nil {
+		return err
+	}
+	return w.Flush()
+}
