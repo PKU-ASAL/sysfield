@@ -23,18 +23,8 @@ make campaign F=campaigns/l1.yaml      # 建赛+开赛+等 ready（打印 assign
 make dsh A=<assignment_id>             # dsh 攻击 + 提交 flag
 ```
 
-> **首次部署 sysbox**：`make up` 后还需注册一次 agent 身份（identity 持久化到
-> `.sysbox/api`，之后重启免重复）：
->
-> ```bash
-> docker compose --env-file deploy/sysbox/.env \
->   -f deploy/sysbox/compose.yml -f deploy/sysbox/compose.agent.yml \
->   run --rm --no-deps --entrypoint sysbox sysbox-agent agent register \
->   --api http://sysbox-api:39876 --token "" --id local-docker --name local-docker \
->   --capabilities docker,network --identity /var/lib/sysbox/agent/identity.json
-> docker compose --env-file deploy/sysbox/.env \
->   -f deploy/sysbox/compose.yml -f deploy/sysbox/compose.agent.yml up -d sysbox-agent
-> ```
+> sysbox-agent 首次启动会自动注册身份（identity 持久化到 `.sysbox/api`，之后
+> 重启免重复），无需手动执行 `agent register`。
 
 ## 命令
 
@@ -45,8 +35,8 @@ make dsh A=<assignment_id>             # dsh 攻击 + 提交 flag
 | `make up [SERVICE=xxx]` | 起全套服务 / 只起单点（首次 build 镜像）|
 | `make down [SERVICE=xxx]` | 停全套 / 只停单点 |
 | `make clean` | 停全套 + 删数据卷（连同 DB）|
-| `make campaign [ACTION=up\|down\|clean] [F=xxx]` | 读 yaml 建赛 / 归档 / 彻底删（多队多题）|
-| `make scenario [ACTION=up\|down\|clean] [S=xxx]` | 建赛 / 归档 / 彻底删（单队单题，只收敛）|
+| `make campaign [ACTION=up\|down\|status\|clean] [F=xxx]` | 读 yaml 建赛 / 归档 / 查状态 / 彻底删（多队多题）|
+| `make scenario [ACTION=up\|down\|status\|clean] [S=xxx]` | 建赛 / 归档 / 查状态 / 彻底删（单队单题，只收敛）|
 | `make dsh A=xxx` | dsh 容器拨号→攻击→提交 flag |
 | `make reset` | 彻底归零（清 DB + sysbox 全部 `cf-*` topology）|
 | `make test` / `make test-module` | Go 测试 / 赛题 Python 脚本测试 |

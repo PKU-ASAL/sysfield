@@ -63,14 +63,14 @@ clean:
 # ── 赛题（单队单题，只收敛不跑 dsh）───────────────────────────────────────
 
 # make scenario S=xxx           发布→建赛(team-a×该题)→开赛→等 ready（ACTION 默认 up）
-# make scenario ACTION=down S=xxx   归档；ACTION=clean 归档+删 sysbox 元数据+删 DB
+# make scenario ACTION=status S=xxx 查状态；ACTION=down 归档；ACTION=clean 删元数据+DB
 scenario:
 	python3 scripts/scenario.py $(ACTION) $(S)
 
 # ── 比赛（多队多题，读 YAML）───────────────────────────────────────────────
 
 # make campaign F=xxx           读 yaml 部署整场比赛（ACTION 默认 up）
-# make campaign ACTION=down F=xxx  归档；ACTION=clean 归档+删 sysbox 元数据+删 DB
+# make campaign ACTION=status F=xxx 查状态；ACTION=down 归档；ACTION=clean 删元数据+DB
 campaign:
 	python3 scripts/campaign.py $(ACTION) $(F)
 

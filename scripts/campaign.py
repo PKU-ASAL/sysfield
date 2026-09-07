@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""多队多题比赛部署命令（make campaign-up/down/clean 的底层）。
+"""多队多题比赛部署命令（make campaign 的底层）。
 
   up <file>    读 YAML → 发布全部赛题 → 建赛（多队×多题）→ 开赛 → 等 ready
   down <file>  归档
+  status <file> 查询就绪状态（phase / outcome）
   clean <file> 归档 + 直接删 sysbox 元数据 + 删 DB 记录
 
 YAML 形状见 campaign.example.yaml。依赖 pyyaml。
@@ -78,6 +79,15 @@ def cmd_down(args: argparse.Namespace) -> None:
     print(f"[down] {cid} 已归档", flush=True)
 
 
+def cmd_status(args: argparse.Namespace) -> None:
+    defn = load_def(args.file)
+    cid = defn["campaign_id"]
+    assignments = lib.list_assignments(args.api_url, cid)
+    print(f"[status] {cid}", flush=True)
+    for a in assignments:
+        print(f"  {a['assignment_id']}  team={a['team_id']}  phase={a.get('phase')}  outcome={a.get('outcome')}", flush=True)
+
+
 def cmd_clean(args: argparse.Namespace) -> None:
     api = args.api_url
     defn = load_def(args.file)
@@ -115,12 +125,16 @@ def main() -> None:
     p_down.add_argument("file", type=Path)
     p_down.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
 
+    p_status = sub.add_parser("status", help="查询就绪状态")
+    p_status.add_argument("file", type=Path)
+    p_status.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
+
     p_clean = sub.add_parser("clean", help="归档+删 sysbox 元数据+删 DB")
     p_clean.add_argument("file", type=Path)
     p_clean.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
 
     args = parser.parse_args()
-    {"up": cmd_up, "down": cmd_down, "clean": cmd_clean}[args.cmd](args)
+    {"up": cmd_up, "down": cmd_down, "status": cmd_status, "clean": cmd_clean}[args.cmd](args)
 
 
 if __name__ == "__main__":

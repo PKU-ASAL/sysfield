@@ -11,15 +11,22 @@ services:
     depends_on:
       sysbox-api:
         condition: service_started
-    entrypoint:
-      - sysbox
+    # 首次启动自动注册（identity.json 不存在时），之后重启直接 start。
+    # register 参数可用环境变量覆盖：SYSBOX_AGENT_ID / SYSBOX_AGENT_CAPABILITIES / SYSBOX_API_TOKEN。
+    entrypoint: /bin/sh
     command:
-      - agent
-      - start
-      - --identity
-      - /var/lib/sysbox/agent/identity.json
-      - --config
-      - /etc/sysbox/sysbox.yaml
+      - -c
+      - |
+        if [ ! -f /var/lib/sysbox/agent/identity.json ]; then
+          sysbox agent register \
+            --api "$${SYSBOX_AGENT_API:-http://sysbox-api:39876}" \
+            --token "$${SYSBOX_API_TOKEN:-}" \
+            --id "$${SYSBOX_AGENT_ID:-local-docker}" \
+            --name "$${SYSBOX_AGENT_ID:-local-docker}" \
+            --capabilities "$${SYSBOX_AGENT_CAPABILITIES:-docker,network}" \
+            --identity /var/lib/sysbox/agent/identity.json
+        fi
+        exec sysbox agent start --identity /var/lib/sysbox/agent/identity.json --config /etc/sysbox/sysbox.yaml
     volumes:
       - ${SYSBOX_HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - ${SYSBOX_HOST_HOME_DIR:-.sysbox/api}:/var/lib/sysbox
