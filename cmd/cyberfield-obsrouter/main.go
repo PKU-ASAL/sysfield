@@ -11,8 +11,9 @@
 // container id is resolved through `docker inspect` back to its
 // sysbox.topology label, and the raw line is appended to
 // <base>/<campaign>/observations/<topology>/events.jsonl. Events with no
-// sysbox.topology label (host processes and non-sysbox containers) are dropped,
-// not stored.
+// sysbox.topology label (host processes and non-sysbox containers) and those
+// whose topology lacks cyberfield's cf- prefix (sysbox's own sandbox examples)
+// are dropped, not stored.
 package main
 
 import (
@@ -105,6 +106,11 @@ func (r *router) run(in io.Reader) error {
 		if topology == "" {
 			// 无 sysbox.topology label 的事件（宿主机进程等）直接丢弃：
 			// 观测只采集 sysbox 启动的赛题节点事件，不存宿主机噪声。
+			continue
+		}
+		if !strings.HasPrefix(topology, "cf-") {
+			// 非 cyberfield 管理的拓扑（sysbox 自己的 sandbox 示例等）丢弃：
+			// 观测只采集 cyberfield 的 cf- 前缀赛题节点，不收 sysbox 自身拓扑。
 			continue
 		}
 		if err := r.append(topology, line); err != nil {

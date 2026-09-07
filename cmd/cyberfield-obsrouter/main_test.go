@@ -94,3 +94,17 @@ func TestRunStreamsStdinToRoutedFiles(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "{\"process_exec\":{\"process\":{\"docker\":\"0123456789abcdef\"}}}\n", string(got))
 }
+
+// TestRunDropsNonCfTopology pins the cf- prefix filter: a topology that resolves
+// but lacks the cf- prefix (sysbox's own sandbox examples) is dropped, not stored.
+func TestRunDropsNonCfTopology(t *testing.T) {
+	r := newRouter(t.TempDir())
+	r.cache["0123456789abcdef"] = "sandbox-d517e2f98c1746c8"
+
+	in := strings.NewReader(`{"process_exec":{"process":{"docker":"0123456789abcdef"}}}` + "\n")
+
+	require.NoError(t, r.run(in))
+
+	_, err := os.Stat(filepath.Join(r.base, "sandbox-d517e2f98c1746c8"))
+	require.True(t, os.IsNotExist(err), "non-cf topology must be dropped, not stored")
+}
