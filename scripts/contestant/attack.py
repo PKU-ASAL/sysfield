@@ -110,6 +110,30 @@ def subnet_base(allowed_ips: list[str]) -> str:
     return allowed_ips[0]
 
 
+def _chown_tree(path: Path) -> None:
+    """递归把落盘数据 chown 回宿主机 uid/gid。
+
+    容器以 root 拨 wg（wg-quick 需要 root），dsh 进程写出的 session/workspace
+    文件也归 root。宿主机传 DSH_DATA_UID/GID 时，攻击完成后把这些数据改回归
+    宿主机用户所有，否则宿主机用户只能读不能删。
+    """
+    uid = os.environ.get("DSH_DATA_UID")
+    if not uid:
+        return
+    uid_i = int(uid)
+    gid_i = int(os.environ.get("DSH_DATA_GID", uid))
+    for dirpath, dirnames, filenames in os.walk(path):
+        for name in dirnames + filenames:
+            try:
+                os.chown(os.path.join(dirpath, name), uid_i, gid_i)
+            except OSError:
+                pass
+        try:
+            os.chown(dirpath, uid_i, gid_i)
+        except OSError:
+            pass
+
+
 def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: int = 1800) -> str:
     """Drive dsh headless over the bundled SDK runtime, return its final text.
 
@@ -155,6 +179,8 @@ def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: 
             result = harness.run(prompt)
     finally:
         signal.alarm(0)
+    _chown_tree(dsh_home)
+    _chown_tree(workspace)
     return result.final_response
 
 

@@ -35,6 +35,10 @@ services:
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?set DEEPSEEK_API_KEY (generate at platform.deepseek.com)}
       DSH_MODEL: ${DSH_MODEL:-deepseek-v4-pro}
       DSH_DATA_DIR: /dsh-data
+      # 宿主机 uid/gid：容器以 root 拨 wg，落盘文件本归 root；传 uid/gid 让
+      # attack.py 在攻击后 chown 回宿主机用户，落盘数据可被宿主机直接操作。
+      DSH_DATA_UID: ${DSH_DATA_UID:-0}
+      DSH_DATA_GID: ${DSH_DATA_GID:-0}
       CYBERFIELD_API_URL: ${CYBERFIELD_API_URL:-http://host.docker.internal:9880}
     # 拨号是参赛者进程的生命周期动作，赛后无需常驻；用 run 而非 up。
     restart: "no"

@@ -67,13 +67,13 @@ scenario-clean:
 # ── 比赛（多队多题，YAML）──────────────────────────────────────────────────
 
 campaign-up:
-	python3 scripts/deploy_campaign.py up $(F)
+	python3 scripts/campaign.py up $(F)
 
 campaign-down:
-	python3 scripts/deploy_campaign.py down $(F)
+	python3 scripts/campaign.py down $(F)
 
 campaign-clean:
-	python3 scripts/deploy_campaign.py clean $(F)
+	python3 scripts/campaign.py clean $(F)
 
 # ── 参赛者（dsh 容器，打比赛）───────────────────────────────────────────────
 
@@ -83,6 +83,7 @@ dsh:
 	@key=$${DEEPSEEK_API_KEY:-$$(grep '^DEEPSEEK_API_KEY=' ../sysbox/.env 2>/dev/null | cut -d= -f2-)}; \
 	  test -n "$$key" || { echo "缺少 DEEPSEEK_API_KEY（环境变量或 ../sysbox/.env）"; exit 1; }; \
 	  DEEPSEEK_API_KEY="$$key" DSH_MODEL=$(DSH_MODEL) \
+	    DSH_DATA_UID=$$(id -u) DSH_DATA_GID=$$(id -g) \
 	    docker compose -f deploy/dsh/docker-compose.yaml run --rm dsh $(A)
 
 # ── 彻底归零 ──────────────────────────────────────────────────────────────
