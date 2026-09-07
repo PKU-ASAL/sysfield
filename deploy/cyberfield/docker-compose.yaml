@@ -81,7 +81,7 @@ services:
     user: "0:0"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${CYBERFIELD_DATA_DIR:-../../.cyberfield}:/data
+      - ${CYBERFIELD_DATA_DIR:-.cyberfield}:/data
     environment:
       CYBERFIELD_OBS_DIR: /data/campaigns
     depends_on:
