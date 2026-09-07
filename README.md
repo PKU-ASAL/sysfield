@@ -12,27 +12,31 @@ CyberField 是**靶场编排层**：它决定「哪支队伍在哪道题上拥�
 
 前置：
 
-- **sysbox**（环境编排，独立 repo，已 release v0.3.0）——宿主机部署：
+- **sysbox**（环境编排，已 release v0.3.0）——宿主机部署，compose 已固化在本仓库 `deploy/sysbox/`（无需 clone sysbox 源码）：
 
   ```bash
-  git clone ssh://git@git.pku.edu.cn/oslab/sysbox.git && cd sysbox
-  cp .env.example .env   # 填 SYSBOX_IMAGE=ghcr.io/pku-asal/sysbox:v0.3.0，并改 postgres 密码
-  docker compose --project-directory . -f deploy/docker/compose.yml up -d --no-build
+  cp deploy/sysbox/.env.example deploy/sysbox/.env   # 改 SYSBOX_POSTGRES_PASSWORD
+  docker compose --env-file deploy/sysbox/.env -f deploy/sysbox/compose.yml up -d   # API + Postgres（拉 v0.3.0 镜像）
   curl http://127.0.0.1:9876/v1/health   # {"status":"ok"}
   ```
 
-  首次部署还需注册 agent 身份并起 agent（identity 持久化到 `.sysbox/api`，之后重启免重复）：
+  首次部署再注册 agent 身份并起 agent（identity 持久化到 `.sysbox/api`，之后重启免重复）：
 
   ```bash
-  docker compose --project-directory . -f deploy/docker/compose.yml -f deploy/docker/compose.agent.yml \
+  docker compose --env-file deploy/sysbox/.env -f deploy/sysbox/compose.yml -f deploy/sysbox/compose.agent.yml \
     run --rm --no-deps --entrypoint sysbox sysbox-agent agent register \
       --api http://sysbox-api:9876 --token "" --id local-docker --name local-docker \
       --capabilities docker,network --identity /var/lib/sysbox/agent/identity.json
-  docker compose --project-directory . -f deploy/docker/compose.yml -f deploy/docker/compose.agent.yml \
+  docker compose --env-file deploy/sysbox/.env -f deploy/sysbox/compose.yml -f deploy/sysbox/compose.agent.yml \
     up -d sysbox-agent
   ```
 
-- **tetragon** 已在宿主机跑（观测采集器）。
+- **tetragon**（观测采集器，宿主机 eBPF）——compose 已固化在 `deploy/tetragon/`：
+
+  ```bash
+  docker compose -f deploy/tetragon/docker-compose.yaml up -d
+  ```
+
 - **DEEPSEEK_API_KEY**（仓库根 `.env` 里，或环境变量）。
 
 ```bash
