@@ -27,7 +27,9 @@ make dsh A=<assignment_id>             # dsh 攻击 + 提交 flag
 
 ## 命令
 
-统一「命名空间 + 变量」形式，`ACTION` 默认 `up`。
+统一「命名空间 + 变量」形式，`ACTION` 默认 `up`。这些 `make` 命令都是
+`./cyberfield` CLI 的薄转发，两者等价（例如 `./cyberfield campaign up -f campaigns/l1.yaml`
+== `make campaign F=campaigns/l1.yaml`）。
 
 | 命令 | 作用 |
 |---|---|
