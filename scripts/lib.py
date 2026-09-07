@@ -1,0 +1,179 @@
+"""cyberfield 运维脚本共享库：API 客户端 + sysbox HTTP + DB 直连辅助。
+
+被 scripts/scenario.py、scripts/deploy_campaign.py、scripts/cleanup.py 复用，
+避免每份脚本各写一份 http_json / publish / wait_ready。只依赖 Python 标准库
+（+ pyyaml，仅 deploy_campaign.py 需要）。
+
+约定：
+- campaign_id 的合法字符是 ^[a-z0-9][a-z0-9-]{0,62}$（见 internal/core/campaign/
+  assignment.go 的 identifierPattern），所以短名（含大写）统一小写化 + `sc-` 前缀。
+- sysbox URL 是宿主机视角（http://127.0.0.1:9876），不是容器内的
+  host.docker.internal；DB 直连走 docker exec cyberfield-postgres-1 psql。
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# 短名 → scenarios/ 下的目录名。赛题短名用于 make scenario-* 与 yaml。
+SCENARIOS = {
+    "L1-struts2": "test-L1-struts2-rce",
+    "L2-struts2-records": "test-L2-struts2-records",
+    "L2-edge-portal-records": "test-L2-edge-portal-records",
+    "L3-ecommerce": "test-L3-ecommerce",
+}
+
+CYBERFIELD_API_URL = os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:9880")
+SYSBOX_URL = os.environ.get("SYSBOX_URL", "http://127.0.0.1:9876")
+POSTGRES_CONTAINER = os.environ.get("CYBERFIELD_POSTGRES_CONTAINER", "cyberfield-postgres-1")
+
+
+def scenario_dir(name: str) -> Path:
+    """短名 → bundle 目录；也接受直接的目录名（已带 test- 前缀的）。"""
+    rel = SCENARIOS.get(name, name)
+    return REPO_ROOT / "scenarios" / rel
+
+
+def campaign_id_for(name: str) -> str:
+    """短名 → 合法 campaign_id（小写化 + sc- 前缀）。"""
+    return "sc-" + name.lower()
+
+
+def http_json(url: str, method: str = "GET", body: dict | None = None) -> dict:
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(
+        url, data=data, method=method, headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req) as resp:
+            raw = resp.read().decode()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode()
+        raise SystemExit(f"{method} {url} -> {e.code}: {detail}") from e
+
+
+def publish_scenario(api_url: str, name: str) -> str:
+    """发布一个赛题 bundle，返回 revision_id（幂等，内容寻址）。"""
+    bundle_dir = scenario_dir(name)
+    files: dict[str, str] = {}
+    for root, _, names in os.walk(bundle_dir):
+        for fname in names:
+            path = os.path.join(root, fname)
+            rel = os.path.relpath(path, bundle_dir)
+            files[rel] = base64.b64encode(Path(path).read_bytes()).decode()
+    result = http_json(f"{api_url}/v1/scenarios", "POST", {"files": files})
+    return result["revision_id"]
+
+
+def build_campaign(
+    api_url: str,
+    campaign_id: str,
+    teams: list[dict],
+    revision_map: dict[str, str],
+    name: str | None = None,
+    window_open_offset_s: int = -60,
+    window_close_offset_s: int = 6 * 3600,
+    ready_deadline_offset_s: int = 30 * 60,
+) -> int:
+    now = datetime.now(timezone.utc)
+    body = {
+        "campaign_id": campaign_id,
+        "name": name or campaign_id,
+        "teams": teams,
+        "scenarios": [
+            {"revision_id": revision_map[n], "display_name": n} for n in revision_map
+        ],
+        "window_open_at": (now + timedelta(seconds=window_open_offset_s)).isoformat(),
+        "window_close_at": (now + timedelta(seconds=window_close_offset_s)).isoformat(),
+        "ready_deadline_at": (now + timedelta(seconds=ready_deadline_offset_s)).isoformat(),
+    }
+    result = http_json(f"{api_url}/v1/campaigns", "POST", body)
+    return result["assignment_count"]
+
+
+def open_campaign(api_url: str, campaign_id: str) -> None:
+    http_json(f"{api_url}/v1/campaigns/{campaign_id}/open", "POST")
+
+
+def archive_campaign(api_url: str, campaign_id: str) -> None:
+    http_json(f"{api_url}/v1/campaigns/{campaign_id}/archive", "POST")
+
+
+def list_assignments(api_url: str, campaign_id: str) -> list[dict]:
+    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/assignments")
+    return result["assignments"]
+
+
+def wait_ready(api_url: str, campaign_id: str, timeout_s: int = 900) -> list[dict]:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        assignments = list_assignments(api_url, campaign_id)
+        ready = sum(1 for a in assignments if a.get("outcome") == "ready")
+        failed = sum(1 for a in assignments if a.get("outcome") == "failed")
+        phases = sorted({a.get("phase", "?") for a in assignments})
+        print(f"  {len(assignments)} assignment(s): {ready} ready / {failed} failed "
+              f"({', '.join(phases)})", flush=True)
+        if failed:
+            for a in assignments:
+                if a.get("outcome") == "failed":
+                    print(f"  !! {a['assignment_id']} failed: {a.get('failure_message')}", flush=True)
+            raise SystemExit("存在 failed assignment，终止")
+        if assignments and ready == len(assignments):
+            return assignments
+        time.sleep(15)
+    raise SystemExit("等待就绪超时")
+
+
+# ── sysbox HTTP（宿主机视角）──────────────────────────────────────────────
+
+def sysbox_list_topologies(prefix: str) -> list[str]:
+    from urllib.parse import urlencode
+    url = f"{SYSBOX_URL}/v1/topologies?{urlencode({'prefix': prefix})}"
+    result = http_json(url)
+    return [t["name"] for t in result.get("topologies", [])]
+
+
+def sysbox_destroy(name: str) -> None:
+    http_json(f"{SYSBOX_URL}/v1/topologies/{name}/destroy", "POST")
+
+
+def sysbox_delete(name: str) -> None:
+    # force=true：destroy 已单独拆资源，这里只删元数据。
+    http_json(f"{SYSBOX_URL}/v1/topologies/{name}?force=true", "DELETE")
+
+
+# ── DB 直连（docker exec psql）────────────────────────────────────────────
+
+def db_exec(sql: str) -> str:
+    proc = subprocess.run(
+        ["docker", "exec", POSTGRES_CONTAINER, "psql",
+         "-U", "cyberfield", "-d", "cyberfield", "-tAc", sql],
+        check=True, capture_output=True, text=True,
+    )
+    return proc.stdout.strip()
+
+
+def db_delete_campaign(campaign_id: str) -> None:
+    """按外键依赖顺序删掉一个 campaign 及其全部子行（外键是 NO ACTION，非 CASCADE）。"""
+    # 叶子（引用 assignments）
+    for table in ("access_leases", "assignment_events", "canaries", "observations"):
+        db_exec(
+            f"DELETE FROM {table} WHERE assignment_id IN "
+            f"(SELECT id FROM assignments WHERE campaign_id = '{campaign_id}')"
+        )
+    db_exec(f"DELETE FROM assignments WHERE campaign_id = '{campaign_id}'")
+    db_exec(f"DELETE FROM campaign_scenarios WHERE campaign_id = '{campaign_id}'")
+    db_exec(f"DELETE FROM campaign_teams WHERE campaign_id = '{campaign_id}'")
+    db_exec(f"DELETE FROM campaigns WHERE id = '{campaign_id}'")
+

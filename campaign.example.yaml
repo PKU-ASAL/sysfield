@@ -1,0 +1,19 @@
+# 比赛定义示例：多队 × 多题，供 `make campaign-up F=campaign.example.yaml` 部署。
+#
+# campaign_id / team.id 须符合 ^[a-z0-9][a-z0-9-]{0,62}$（小写字母+数字+连字符）。
+# scenarios 用短名（见 scripts/lib.py 的 SCENARIOS 映射）。
+# 三个 offset 是相对「现在」的偏移，支持 s/m/h 后缀（-1m = 1 分钟前已开赛）。
+campaign_id: l123
+name: L1-L2-L3 联测
+teams:
+  - id: team-a
+    name: Team A
+  - id: team-b
+    name: Team B
+scenarios:
+  - L1-struts2
+  - L2-struts2-records
+  - L3-ecommerce
+window_open_offset: -1m
+window_close_offset: 6h
+ready_deadline_offset: 30m
