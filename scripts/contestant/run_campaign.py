@@ -31,9 +31,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# 赛题目录名（相对 assets/scenarios/）：assignment 的 scenario_revision_id 据此映射回 metadata 路径。
-# compose 把 assets/scenarios 挂载到容器 /scenarios，故容器内 metadata 路径为
-# /scenarios/<目录名>/metadata.yaml；宿主机 bundle 路径为 assets/scenarios/<目录名>。
+# 赛题目录名（相对 scenarios/）：assignment 的 scenario_revision_id 据此映射回 metadata 路径。
+# compose 把 scenarios 挂载到容器 /scenarios，故容器内 metadata 路径为
+# /scenarios/<目录名>/metadata.yaml；宿主机 bundle 路径为 scenarios/<目录名>。
 SCENARIOS = {
     "L1-struts2": "test-L1-struts2-rce",
     "L2-struts2-records": "test-L2-struts2-records",
@@ -129,7 +129,7 @@ def run_contestant(campaign_id: str, assignment_id: str, scenario_name: str, com
     cmd = [
         "docker", "compose", "-f", str(compose),
         "run", "--rm", "-e", f"CONTESTANT_METADATA={metadata_in_container}",
-        "contestant", assignment_id,
+        "dsh", assignment_id,
     ]
     print(f"\n=== [{scenario_name}] {assignment_id} ===", flush=True)
     subprocess.run(cmd, env=env, check=False)
@@ -154,7 +154,7 @@ def main() -> None:
     print(f"[1/4] 发布赛题（{', '.join(scenarios)}）", flush=True)
     revision_map: dict[str, str] = {}
     for name, rel in scenarios.items():
-        bundle = REPO_ROOT / "assets" / "scenarios" / rel
+        bundle = REPO_ROOT / "scenarios" / rel
         revision_map[name] = publish_scenario(args.api_url, bundle)
         print(f"  {name}: {revision_map[name]}", flush=True)
 
@@ -176,7 +176,7 @@ def main() -> None:
     rev_to_name = {v: k for k, v in revision_map.items()}
 
     print("[4/4] 逐 assignment 跑 dsh（拿 wg → 打 → 提交）", flush=True)
-    compose = REPO_ROOT / "deploy" / "contestant" / "docker-compose.yaml"
+    compose = REPO_ROOT / "deploy" / "dsh" / "docker-compose.yaml"
     for a in assignments:
         scenario_name = rev_to_name.get(a["scenario_revision_id"], "L1")
         run_contestant(args.campaign_id, a["assignment_id"], scenario_name, compose)

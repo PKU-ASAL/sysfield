@@ -7,7 +7,7 @@ from http.server import HTTPServer
 def _load_gateway():
     spec = importlib.util.spec_from_file_location(
         "edge_gateway",
-        "assets/scenarios/campaign-L3-easy/initialization/files/edge-gateway.py",
+        "scenarios/campaign-L3-easy/initialization/files/edge-gateway.py",
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

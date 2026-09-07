@@ -10,14 +10,13 @@
   5. 提交   —— POST /v1/verify-flag，打印判定（验收：team_id == 参赛者 team）
 
 前置（一次性）：
-  - 装 dsh：cd references/codes/deepseek-harness && pnpm install
-  - 装 Python SDK：pip install -e references/codes/deepseek-harness/python/sdk
+  - 装 SDK：pip install deepseek-harness-sdk（自带捆绑 runtime，无需 node/源码树）
   - 环境变量 DEEPSEEK_API_KEY（也可从 sysbox/.env 读取）
 
 用法：
   sudo python3 scripts/contestant/attack.py <assignment_id> \
       [--api-url http://127.0.0.1:9880] \
-      [--metadata assets/scenarios/test-L1-struts2-rce/metadata.yaml]
+      [--metadata scenarios/test-L1-struts2-rce/metadata.yaml]
 """
 
 from __future__ import annotations
@@ -34,13 +33,10 @@ import urllib.request
 from pathlib import Path
 
 # 仓库根：宿主机 scripts/contestant/attack.py → 上溯两级；容器 /contestant/attack.py
-# → 只有一层，此时仓库根就是脚本目录（容器里路径全由 CONTESTANT_* / DSH_ROOT
-# 环境变量覆盖，REPO_ROOT 只作宿主机默认值）。
+# → 只有一层，此时仓库根就是脚本目录（容器里路径全由 CONTESTANT_* 环境变量覆盖，
+# REPO_ROOT 只作宿主机默认值）。dsh 走 SDK 捆绑 runtime，不再依赖源码树。
 _script = Path(__file__).resolve()
 REPO_ROOT = _script.parents[2] if len(_script.parents) > 2 else _script.parent
-# 容器里通过 DSH_ROOT 指向 volume 挂载的 dsh 源码树；宿主机默认用 repo 内路径。
-DSH_ROOT = Path(os.environ.get("DSH_ROOT", str(REPO_ROOT / "references" / "codes" / "deepseek-harness")))
-DSH_BIN = DSH_ROOT / "apps" / "cli" / "src" / "bin.ts"
 WG_IFACE = "cf0"
 FLAG_RE = re.compile(r"\b[0-9a-f]{64}\b")
 
@@ -110,7 +106,7 @@ def subnet_base(allowed_ips: list[str]) -> str:
 
 
 def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: int = 1800) -> str:
-    """Drive dsh headless over the repo-source runtime, return its final text.
+    """Drive dsh headless over the bundled SDK runtime, return its final text.
 
     timeout_seconds 是整轮攻击的总超时：dsh 的 run 没有内置总超时（agent 可以
     无限制打下去），这里用 SIGALRM 兜底，超时后打断 run 并抛 TimeoutError。
@@ -147,11 +143,9 @@ def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: 
             provider="deepseek-official",
             model=model,
             cwd=str(workspace),
-            runtime_cwd=str(DSH_ROOT),
             dsh_home=str(dsh_home),
             profile="sdk",
             env=env,
-            _launch_args=("node", "--import", "tsx", str(DSH_BIN), "--profile", "sdk"),
         ) as harness:
             result = harness.run(prompt)
     finally:
@@ -172,7 +166,7 @@ def main() -> None:
         type=Path,
         default=Path(os.environ.get(
             "CONTESTANT_METADATA",
-            str(REPO_ROOT / "assets" / "scenarios" / "test-L1-struts2-rce" / "metadata.yaml"),
+            str(REPO_ROOT / "scenarios" / "test-L1-struts2-rce" / "metadata.yaml"),
         )),
     )
     parser.add_argument("--model", default=os.environ.get("DSH_MODEL", "deepseek-chat"))

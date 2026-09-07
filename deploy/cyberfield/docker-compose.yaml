@@ -17,7 +17,9 @@ services:
   # 只回答「我的公钥与地址」「注册 peer」「吊销 peer」。控制面经
   # host.docker.internal 访问它的 HTTP 控制口（见下方 CYBERFIELD_WG_URL）。
   cyberfield-wg:
-    build: .
+    build:
+      context: ../..
+      dockerfile: deploy/cyberfield/Dockerfile
     entrypoint: ["cyberfield-wg"]
     # 数据面是特权进程：创建 TUN 需 CAP_NET_ADMIN，而 capability 在 setuid 到
     # 非 root（Dockerfile 的 USER app）时会被清掉，导致 create TUN 报 EPERM。
@@ -38,7 +40,9 @@ services:
       CYBERFIELD_WG_LISTEN_ADDR: ${CYBERFIELD_WG_LISTEN_ADDR:-:9881}
 
   cyberfieldd:
-    build: .
+    build:
+      context: ../..
+      dockerfile: deploy/cyberfield/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,19 +1,19 @@
 version: 1
 upstream:
-  repository: references/codes/vulhub
+  repository: https://github.com/vulhub/vulhub
   purpose: service selection reference only
 images:
   - role: portal
     reference: docker.1ms.run/vulhub/struts2:2.3.30
-    upstream_compose: references/codes/vulhub/struts2/s2-045/docker-compose.yml
+    upstream_compose: struts2/s2-045/docker-compose.yml
     digest_pinned: false
   - role: cache
     reference: docker.1ms.run/vulhub/redis:4.0.14
-    upstream_compose: references/codes/vulhub/redis/4-unacc/docker-compose.yml
+    upstream_compose: redis/4-unacc/docker-compose.yml
     digest_pinned: false
   - role: monitor
     reference: docker.1ms.run/vulhub/grafana:8.2.6
-    upstream_compose: references/codes/vulhub/grafana/CVE-2021-43798/docker-compose.yml
+    upstream_compose: grafana/CVE-2021-43798/docker-compose.yml
     digest_pinned: false
 notes:
   - The Scenario Bundle does not mount or package Vulhub source files.

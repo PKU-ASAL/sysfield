@@ -1,25 +1,25 @@
-# 参赛者（DeepSeek Harness）独立部署，与 cyberfield 赛题服务分开。
+# 参赛者（DeepSeek Harness / dsh）独立部署，与 cyberfield 赛题服务分开。
 #
 # 用法：
-#   DEEPSEEK_API_KEY=<key> docker compose -f deploy/contestant/docker-compose.yaml \
-#       run --rm contestant <assignment_id>
+#   DEEPSEEK_API_KEY=<key> docker compose -f deploy/dsh/docker-compose.yaml \
+#       run --rm dsh <assignment_id>
 #
 # dsh 容器有自己的网络命名空间，通过容器内 wg-quick up 拨 wireguard 隧道进入
 # 环境网段（10.200.x.0/24），不直接碰宿主机的 docker bridge——这才是一支真实
 # 参赛队访问环境的方式。cyberfield API 经 host.docker.internal 访问。
+#
+# dsh 走 SDK 捆绑 runtime（见 Dockerfile），不挂源码树、不装 node。
 services:
-  contestant:
+  dsh:
     build:
       context: ../..
-      dockerfile: deploy/contestant/Dockerfile
-      # apt 源 deb.debian.org 在 bridge 网络下不可达；用宿主网络拉取。
+      dockerfile: deploy/dsh/Dockerfile
+      # apt/pip 源在 bridge 网络下可能不可达；用宿主网络拉取。
       network: host
-    # dsh 源码树 + node_modules（~1.9G）挂载而非 COPY，镜像保持小而独立。
     volumes:
-      - ../../references/codes/deepseek-harness:/dsh:ro
       # 赛题 metadata（题面）按需挂载：runner 用 CONTESTANT_METADATA 指向
       # /scenarios/<场景>/metadata.yaml，从而同一镜像跑 L1/L2/L3 不同题面。
-      - ../../assets/scenarios:/scenarios:ro
+      - ../../scenarios:/scenarios:ro
     cap_add:
       - NET_ADMIN
     devices:
