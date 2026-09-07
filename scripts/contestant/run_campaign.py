@@ -84,7 +84,7 @@ def build_campaign(api_url: str, campaign_id: str, revision_map: dict[str, str])
         ],
         "window_open_at": (now - timedelta(minutes=1)).isoformat(),
         "window_close_at": (now + timedelta(hours=6)).isoformat(),
-        "ready_deadline_at": (now + timedelta(minutes=15)).isoformat(),
+        "ready_deadline_at": (now + timedelta(minutes=30)).isoformat(),
     }
     result = http_json(f"{api_url}/v1/campaigns", "POST", body)
     return result["assignment_count"]

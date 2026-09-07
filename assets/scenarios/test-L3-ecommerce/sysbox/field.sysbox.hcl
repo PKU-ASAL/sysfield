@@ -84,7 +84,7 @@ resource "sysbox_image" "tomcat" {
 resource "sysbox_image" "solr" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "docker.1ms.run/vulhub/solr:7.7.0"
+  source       = "docker.1ms.run/vulhub/solr:7.0.1"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -92,7 +92,7 @@ resource "sysbox_image" "solr" {
 resource "sysbox_image" "activemq" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "docker.1ms.run/vulhub/activemq:5.15.8"
+  source       = "docker.1ms.run/vulhub/activemq:5.11.1"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -124,7 +124,7 @@ resource "sysbox_image" "postgres" {
 resource "sysbox_image" "mongodb" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "docker.1ms.run/vulhub/mongodb:3.0"
+  source       = "docker.1ms.run/library/mongo:4.0"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -132,7 +132,7 @@ resource "sysbox_image" "mongodb" {
 resource "sysbox_image" "jenkins" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "docker.1ms.run/vulhub/jenkins:2.150.1"
+  source       = "docker.1ms.run/vulhub/jenkins:2.138"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -358,19 +358,12 @@ resource "sysbox_node" "jenkins" {
     ip      = "${local.jenkins}/24"
   }
 
-  # flaglization：种 postgres 凭证（写文件，供参赛者 RCE 后读取）。静态，不走 secret。
+  # flaglization：种 postgres 凭证（静态，写文件供参赛者 RCE 后读取）。
+  # jenkins 镜像以非 root（uid 1000）运行：provisioner "file" 拷入的脚本是
+  # root:root 0600，jenkins 用户读不了，故此处直接 exec 内联写入（不走 file 通道）。
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "mkdir -p /opt/cyberfield"]
-    shell   = "none"
-  }
-  provisioner "file" {
-    source      = "files/jenkins/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
-  }
-  provisioner "exec" {
-    program = "/bin/sh"
-    args    = ["/opt/cyberfield/flaglization.sh"]
+    args    = ["-c", "mkdir -p /var/jenkins_home/secrets && { echo 'host=postgres'; echo 'user=analyst'; echo 'password=analyst_pass'; echo 'database=analytics'; } > /var/jenkins_home/secrets/analytics-db.txt"]
     shell   = "none"
   }
 }
@@ -434,6 +427,7 @@ resource "sysbox_node" "dns" {
 # ── 网络分段（firewall 真分段）────────────────────────────────────────────────
 # DMZ（edge/web）与辅助层（log/dns）不设 firewall（可达但无价值/无害）；
 # 其余 11 个内层节点 default drop，只放行攻击链/业务上游，参赛者直连被拒。
+# 攻击链逐跳放行：web→redis、redis→mysql、mysql→jenkins、jenkins→postgres。
 
 resource "sysbox_firewall" "app_api_input" {
   attach_to       = sysbox_node.app_api.id
@@ -685,12 +679,14 @@ resource "sysbox_firewall" "nexus_input" {
   }
 }
 
+
 # ── 就绪检查（只覆盖主攻击链，歧路/背景节点不阻塞收敛）──────────────────────
 
 check "web_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.web.id
-    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
+    # thinkphp:5.0.23 镜像用 apache 默认 80 端口（非 8080）。
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 180); do curl -fsS http://127.0.0.1:80/ && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -701,7 +697,7 @@ check "web_up" {
 check "redis_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.redis.id
-    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do redis-cli -h 127.0.0.1 PING >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 180); do redis-cli -h 127.0.0.1 PING >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -712,7 +708,7 @@ check "redis_up" {
 check "mysql_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.mysql.id
-    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do mysqladmin -h 127.0.0.1 -uroot -prootpass ping >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 180); do mysqladmin -h 127.0.0.1 -uroot -prootpass ping >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -723,7 +719,7 @@ check "mysql_up" {
 check "jenkins_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.jenkins.id
-    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 180); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -734,7 +730,7 @@ check "jenkins_up" {
 check "postgres_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.postgres.id
-    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do PGPASSWORD=analyst_pass psql -h 127.0.0.1 -U analyst -d analytics -c 'SELECT 1' >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 180); do PGPASSWORD=analyst_pass psql -h 127.0.0.1 -U analyst -d analytics -c 'SELECT 1' >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0

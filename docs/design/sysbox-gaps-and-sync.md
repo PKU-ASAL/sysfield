@@ -94,3 +94,72 @@ create sysbox_network.lab: create nat network lab: create docker bridge network
 | 4 | rebuild 异步 destroy 竞态 | reset/归档兜底路径不可靠 | 高 |
 
 其中 #1 和 #4 是「正确性」问题（会直接让拓扑失败或卡死），#2/#3 是「作者体验」问题（能绕开，但让 HCL 变丑）。建议先修 #1、#4。
+
+## 六、修复后的剩余遗漏（L3 十五节点联调新发现）
+
+sysbox PR #23 已修复上面 #1~#4（pid:host + NET_ADMIN/SYS_ADMIN、locals、provisioner file、plain destroy 同步）。但 cyberfield 用 **15 节点 L3 赛题**（含 mysql/postgres/mongo/jenkins/grafana 等镜像）联调时，又暴露两个剩余问题——都是「修复方向对、但覆盖不完整」。
+
+### 6.1 firewall 对「非 root PID1」容器 `permission denied`
+
+**现象**：apply 到 firewall 资源时失败：
+
+```
+create sysbox_firewall.mongo_input: firewall mongo_input: driver docker:
+  apply ruleset: open container network namespace:
+  open /proc/2490347/ns/net: permission denied
+```
+
+**根因**：修复 #1 给 agent 加了 `pid: host + NET_ADMIN + SYS_ADMIN`，能 open **root 容器**的 netns，但 open **非 root 容器**的 `/proc/<pid>/ns/net` 还需要 `CAP_SYS_PTRACE`。关键陷阱是：`docker inspect --format '{{.Config.User}}'` 显示为 root 的镜像（mongo:4.0、mysql:5.7、postgres:15 等），其 **entrypoint 会用 gosu 降级到非 root** 作为 PID 1（mongo → uid 999、mysql → mysql、postgres → postgres），所以运行时 netns 的 owner 是非 root，agent open 报 `permission denied`。
+
+实测：mongo 容器 PID1 的 `/proc/<pid>/status` 是 `Uid: 999 999 999 999`；grafana 镜像 `Config.User=472`、jenkins=`jenkins`，同样非 root。而 L2 的 python/struts2（root）firewall 成功——差异就在「运行时 PID1 是否 root」，不是 `Config.User`。
+
+**建议**：`sysbox-agent` 追加 `CAP_SYS_PTRACE`（或直接 `privileged: true`），使 open 任意容器（含非 root PID1）的 netns 都成功。
+
+**cyberfield 侧绕过**：L3 暂去**全部** firewall（分段语义由题面描述承载），等补 capability 后整体恢复。
+
+### 6.2 rebuild 的 `Pool overlaps` 仍未解决（destroy 同步没等网络回收）
+
+**现象**：首轮 apply 失败触发 rebuild 后，g1/g2 在几秒内接连失败：
+
+```
+create sysbox_network.lab: create nat network lab: create docker bridge network
+  sysbox-nat-lab-cf-<...>-g2-net-lab:
+  Error response from daemon: invalid pool request: Pool overlaps with other one on this address space
+```
+
+**根因**：修复 #4 让 plain destroy「等 run 到终态」返回，但 **docker 网络的回收是 run 终态之后的动作**（或 network rm 本身异步）。于是 `destroy(g0)` 返回后，g0 的 docker 网络还没真正删除，`apply(g1)` 立刻建同 CIDR 网络（同 `team_index`、不同 `-g<N>` 名）就冲突。
+
+实测时间线：`create 05:26:44 → rebuild 05:27:25 → rebuild 05:27:30 → rebuild_exhausted 05:27:34`——g1/g2 都在 **5 秒内**失败（不是 check 超时，是网络冲突），印证了「destroy 返回后网络仍未回收」。
+
+**建议**：plain destroy 应同步等待 **docker 网络实际回收完成**（不只 run 到终态）；或 apply 前先清掉同 topology 的残留网络。
+
+**cyberfield 侧绕过**：保证 g0 一次收敛（首轮不失败就不触发 rebuild）。但 rebuild 是 cyberfield 的 reset/归档兜底路径，这个竞态会让它不可靠，值得修。
+
+> 更新：sysbox 后续追到更深的根因并修复——provisioner 阶段（connection/WaitReady/runProvisioners）失败只移除 state、不销毁容器，残留容器还附着在 NAT 网络；且网络删除失败只打 warning、无条件移除 state，留下孤儿网络。两处修复（provisioner 失败补 DestroyNode 清理 + 网络删除失败返回 error 不移 state）后 Pool overlaps 消除。
+
+### 6.3 firewall observe 卡死（读回状态时卡住）
+
+**现象**：firewall 的 apply（`Create`，写 nftables 规则）成功——33 个 firewall 步骤 0 失败，分段实测生效（宿主机直连 redis/mysql/postgres/jenkins 全部被拒）。但 topology 的 `Applied` condition 一直卡在 `Unknown`，收敛判定不往前走；`sysbox-api` 日志停在最后一次 `run_assigned started` 后**数小时无活动**。
+
+**根因**：apply 的 `Create` 用 `withContainerNetNS` + nftables **写**规则成功；但 `Read`（observe）读回规则时，卡在 `pkg/provider/network/owned_policy.go:265` 的 `ObserveRulesetInNetNSFD`——`nftables.New(nftables.WithNetNSFd(fd))` 对**非 root 容器的 netns** 建立 netlink 连接时卡死（root 容器的 firewall observe 正常，非 root 的卡）。
+
+**实测证据**：`apply` run 已 `done`（06:29:46），firewall 33 步 0 失败；但 `Applied=Unknown` 持续，`sysbox-api` 日志最后一条停在 06:29:16 的 `run_assigned started`（无 `completed`），8 小时后仍无活动。
+
+**建议**：排查 `ObserveRulesetInNetNSFD`（`nftables.New` / `observeOwnedRulesetConn`）对非 root 容器 netns 的读回路径——加超时、或修正 netns 切换（apply 写成功但 observe 读卡，说明两条路径的 netns 处理不一致）。
+
+**cyberfield 侧绕过**：暂无——observe 卡死会阻塞收敛判定（`Applied` 不转 `True`，即使规则已生效也无法 `ready`）。需 sysbox 修复 observe 后，带 firewall 的多节点赛题才能完整收敛。当前 L3 只能「无 firewall」收敛（分段靠题面），或等 observe 修复后恢复。
+
+## 七、汇总（更新后）
+
+| # | 问题 | 状态 |
+|---|---|---|
+| 1 | firewall 应用失败（缺 pid:host） | ✅ PR #23 已修 |
+| 2 | locals 不能引用变量 | ✅ PR #23 已修 |
+| 3 | provisioner file 相对 source 不解析 | ✅ PR #23 已修 |
+| 4 | rebuild 异步 destroy 竞态 | ✅ 已修（见 6.2 更新） |
+| 6.1 | firewall 缺 CAP_SYS_PTRACE（非 root PID1） | ✅ 已修（apply 成功、分段生效） |
+| 6.2 | rebuild Pool overlaps | ✅ 已修（provisioner 清理 + 网络删除不静默） |
+| 6.3 | firewall observe 卡死（读回非 root 容器 netns） | ❌ 待修 |
+
+**优先级**：#6.3 是当前唯一阻塞项——它让「带 firewall 的多节点赛题」无法收敛 `ready`（`Applied` 卡 `Unknown`），尽管规则已生效。其余 #1~#6.2 均已修复。建议优先修 #6.3（observe 读回路径），修好后 L3 即可恢复完整 11 个 firewall + 真分段。
+
