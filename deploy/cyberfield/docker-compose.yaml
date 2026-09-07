@@ -66,5 +66,27 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  # 观测路由：消费 tetragon 事件流，按 sysbox.topology 路由到数据目录。
+  # tetragon 是宿主机 eBPF 采集器（独立容器），这里经 docker.sock exec 它取
+  # `tetra getevents` 流。挂 docker.sock（inspect + exec）+ data 目录，restart 常驻。
+  obsrouter:
+    build:
+      context: ../..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint:
+      - /bin/sh
+      - -c
+      - docker exec tetragon tetra getevents -o json 2>/dev/null | cyberfield-obsrouter
+    # docker.sock 需 root；观测只写文件 + 读 docker，无特权需求。
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${CYBERFIELD_DATA_DIR:-../../.cyberfield}:/data
+    environment:
+      CYBERFIELD_OBS_DIR: /data/campaigns
+    depends_on:
+      - cyberfieldd
+    restart: unless-stopped
+
 volumes:
   cyberfield-pg:

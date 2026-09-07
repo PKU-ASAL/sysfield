@@ -12,20 +12,22 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-# 同一镜像同时承载控制面（cyberfieldd）与数据面（cyberfield-wg）两个
-# 二进制，由 compose 用 entrypoint 选择跑哪个；各自无特权/特权需求不同，
-# 但共享同一构建产物，避免两套镜像。
+# 同一镜像同时承载控制面（cyberfieldd）、数据面（cyberfield-wg）与观测路由
+# （cyberfield-obsrouter）三个二进制，由 compose 用 entrypoint 选择跑哪个。
 RUN CGO_ENABLED=0 go build -trimpath -o /out/cyberfieldd ./cmd/cyberfieldd \
- && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-wg ./cmd/cyberfield-wg
+ && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-wg ./cmd/cyberfield-wg \
+ && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-obsrouter ./cmd/cyberfield-obsrouter
 
 # ---- runtime stage ----
 FROM alpine:3.20
 
-RUN apk add --no-cache ca-certificates iptables iproute2 \
+# docker-cli 供 obsrouter 用（docker inspect 反查 label + docker exec tetragon 取事件流）。
+RUN apk add --no-cache ca-certificates iptables iproute2 docker-cli \
     && adduser -D -H -u 10001 app
 
 COPY --from=builder /out/cyberfieldd /usr/local/bin/cyberfieldd
 COPY --from=builder /out/cyberfield-wg /usr/local/bin/cyberfield-wg
+COPY --from=builder /out/cyberfield-obsrouter /usr/local/bin/cyberfield-obsrouter
 
 USER app
 # 默认跑控制面；cyberfield-wg 服务在 compose 里覆盖 entrypoint。
