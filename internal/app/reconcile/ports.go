@@ -105,6 +105,13 @@ type TopologyObserver interface {
 type TopologyActuator interface {
 	Apply(ctx context.Context, topologyName string, revision string, inputs map[string]string) error
 	Destroy(ctx context.Context, topologyName string) error
+	// Delete removes a topology's metadata/workspace after its resources have
+	// been released by Destroy. It is used only on the archive path: destroy
+	// alone leaves sysbox's workspace records behind (has_hcl/has_state stay
+	// true), so a fully-archived assignment must delete them too. Rebuild and
+	// reset deliberately do not delete their superseded generation's metadata
+	// — those are kept for forensics.
+	Delete(ctx context.Context, topologyName string) error
 }
 
 // EventAppender records the append-only history described in

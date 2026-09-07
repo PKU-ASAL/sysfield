@@ -2,6 +2,7 @@ package reconcile_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"sync"
 	"testing"
@@ -304,11 +305,10 @@ func TestOrphanTopologiesAreReportedButNeverDestroyed(t *testing.T) {
 }
 
 // TestArchivedCampaignDestroysThenStops proves the archive cleanup loop
-// terminates: a ready assignment with a live topology is destroyed and marked
-// destroyed on the first round, and a second round leaves it alone even though
-// sysbox still reports the topology. sysbox's destroy keeps the workspace
-// (has_hcl/has_state stay true, phase stays non-gone), so Observe never returns
-// nil — without the destroyed marker the reconciler would destroy forever.
+// terminates: a ready assignment with a live topology is destroyed, deleted,
+// and marked destroyed on the first round, and a second round leaves it alone
+// even if sysbox still reports the topology. Without the destroyed marker the
+// reconciler would destroy forever.
 func TestArchivedCampaignDestroysThenStops(t *testing.T) {
 	ready := campaign.OutcomeReady
 	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
@@ -324,21 +324,63 @@ func TestArchivedCampaignDestroysThenStops(t *testing.T) {
 	events := &fakeEventAppender{}
 	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
 
-	// Round 1: destroy the live topology and mark the assignment destroyed.
+	// Round 1: destroy + delete the topology, then mark the assignment destroyed.
 	_, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, []string{name}, sysbox.destroyCalls)
+	require.Equal(t, []string{name}, sysbox.deleteCalls)
 
 	outcome := store.get(assignment.ID).Assignment.Outcome
 	require.NotNil(t, outcome)
 	require.Equal(t, campaign.OutcomeDestroyed, *outcome)
 
-	// Simulate sysbox still reporting the topology after destroy, the way it
-	// really does — the reconciler must not destroy it again.
+	// Simulate sysbox still reporting the topology, the way a lagging observe
+	// might — the reconciler must not destroy it again.
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging})
 
-	// Round 2: already destroyed → wait, no second destroy.
+	// Round 2: already destroyed → wait, no second destroy or delete.
 	_, err = loop.RunRound(context.Background())
 	require.NoError(t, err)
 	require.Len(t, sysbox.destroyCalls, 1, "a destroyed assignment must not be destroyed again")
+	require.Len(t, sysbox.deleteCalls, 1, "a destroyed assignment must not be deleted again")
+}
+
+// TestArchivedDeleteFailureDefersDestroyed proves the archive cleanup does not
+// mark an assignment destroyed when metadata deletion fails: the round returns
+// the error, the outcome stays ready, and the next round retries destroy+delete
+// (both idempotent) rather than silently leaving the workspace metadata behind.
+func TestArchivedDeleteFailureDefersDestroyed(t *testing.T) {
+	ready := campaign.OutcomeReady
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	assignment.Outcome = &ready
+
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateArchived, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+	name := topologyNameFor(t, assignment)
+	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging})
+	sysbox.deleteErr = fmt.Errorf("delete failed")
+
+	events := &fakeEventAppender{}
+	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+
+	// Round 1: destroy succeeds, delete fails — the round reports the error and
+	// the assignment is not committed destroyed.
+	_, err := loop.RunRound(context.Background())
+	require.Error(t, err)
+	require.Equal(t, []string{name}, sysbox.destroyCalls)
+	require.Equal(t, []string{name}, sysbox.deleteCalls)
+
+	outcome := store.get(assignment.ID).Assignment.Outcome
+	require.NotNil(t, outcome)
+	require.Equal(t, campaign.OutcomeReady, *outcome, "delete failure must not commit destroyed")
+
+	// Round 2: delete recovers — the assignment is now destroyed.
+	sysbox.deleteErr = nil
+	_, err = loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Len(t, sysbox.destroyCalls, 2, "retry must destroy again")
+	require.Len(t, sysbox.deleteCalls, 2, "retry must delete again")
+	require.Equal(t, campaign.OutcomeDestroyed, *store.get(assignment.ID).Assignment.Outcome)
 }

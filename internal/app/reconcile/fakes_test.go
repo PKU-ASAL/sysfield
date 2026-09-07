@@ -161,6 +161,8 @@ type fakeSysbox struct {
 	topologies   map[string]campaign.TopologyStatus
 	applyCalls   []applyCall
 	destroyCalls []string
+	deleteCalls  []string
+	deleteErr    error
 }
 
 func newFakeSysbox() *fakeSysbox {
@@ -209,7 +211,20 @@ func (s *fakeSysbox) Destroy(_ context.Context, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Destroy 拆资源但保留 workspace 元数据（真实 sysbox 语义）：不删
+	// topology，Observe 仍返回它。删除元数据是 Delete 的职责。
 	s.destroyCalls = append(s.destroyCalls, name)
+	return nil
+}
+
+func (s *fakeSysbox) Delete(_ context.Context, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.deleteCalls = append(s.deleteCalls, name)
+	if s.deleteErr != nil {
+		return s.deleteErr
+	}
 	delete(s.topologies, name)
 	return nil
 }

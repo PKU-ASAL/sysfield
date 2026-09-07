@@ -194,6 +194,16 @@ func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord,
 	if err := e.actuator.Destroy(ctx, name); err != nil {
 		return fmt.Errorf("destroy archived topology: %w", err)
 	}
+	// Destroy releases resources but leaves sysbox's workspace metadata behind
+	// (has_hcl/has_state stay true). A fully-archived assignment must delete
+	// that metadata too, so the archive cleanup leaves no cf-* residue. Delete
+	// runs before CommitDestroyed: if it fails, the assignment is not yet
+	// marked destroyed and the next round retries — both Destroy and Delete are
+	// idempotent. If it ran after, a Delete failure would be invisible forever,
+	// because decideArchived sees OutcomeDestroyed and never destroys again.
+	if err := e.actuator.Delete(ctx, name); err != nil {
+		return fmt.Errorf("delete archived topology metadata: %w", err)
+	}
 
 	detached := context.WithoutCancel(ctx)
 

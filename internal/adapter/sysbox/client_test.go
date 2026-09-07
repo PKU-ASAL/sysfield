@@ -273,6 +273,45 @@ func TestDestroyServerErrorReturnsError(t *testing.T) {
 	}
 }
 
+func TestDeleteIssuesForceDeletePath(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			t.Errorf("method = %s, want DELETE", r.Method)
+		}
+		if r.URL.Path != "/v1/topologies/cf-x" {
+			t.Errorf("path = %s, want /v1/topologies/cf-x", r.URL.Path)
+		}
+		if r.URL.Query().Get("force") != "true" {
+			t.Errorf("force = %q, want true", r.URL.Query().Get("force"))
+		}
+		w.WriteHeader(http.StatusOK)
+	}), time.Minute)
+
+	if err := client.Delete(t.Context(), "cf-x"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+}
+
+func TestDeleteNotFoundIsIdempotentSuccess(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "not found", http.StatusNotFound)
+	}), time.Minute)
+
+	if err := client.Delete(t.Context(), "cf-x"); err != nil {
+		t.Fatalf("Delete should treat 404 as success: %v", err)
+	}
+}
+
+func TestDeleteServerErrorReturnsError(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "gone", http.StatusInternalServerError)
+	}), time.Minute)
+
+	if err := client.Delete(t.Context(), "cf-x"); err == nil {
+		t.Fatal("Delete returned nil error for a 500")
+	}
+}
+
 func TestNewClientRejectsInvalidBaseURL(t *testing.T) {
 	if _, err := NewClient("://bad", time.Minute); err == nil {
 		t.Error("NewClient accepted a malformed URL")

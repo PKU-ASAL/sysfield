@@ -193,6 +193,36 @@ func (c *Client) Destroy(ctx context.Context, topologyName string) error {
 	return nil
 }
 
+// Delete removes a topology's metadata/workspace from sysbox. It is the
+// companion to Destroy on the archive path: Destroy tears down resources,
+// Delete drops the workspace record that destroy leaves behind. force=true is
+// passed because the caller has already released the resources — Delete here
+// only ever removes metadata, never touches external resources. A 404 (the
+// workspace is already gone) is idempotent success.
+func (c *Client) Delete(ctx context.Context, topologyName string) error {
+	rel := &url.URL{
+		Path:     "/v1/topologies/" + topologyName,
+		RawQuery: url.Values{"force": []string{"true"}}.Encode(),
+	}
+	req, err := c.request(ctx, http.MethodDelete, rel, nil)
+	if err != nil {
+		return err
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("sysbox: delete %s: %w", topologyName, err)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusNotFound:
+		return nil
+	default:
+		return c.statusError(resp, fmt.Sprintf("delete %s", topologyName))
+	}
+}
+
 // Publish uploads a whole sysbox project directory tree to POST /v1/revisions
 // and returns the content-addressed revision digest. File bytes are sent as
 // UTF-8 text (the JSON string's bytes are the raw file bytes), so sysbox's
