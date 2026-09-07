@@ -29,3 +29,6 @@ __pycache__/
 
 # Challenge VM images (built/downloaded, too large for git)
 assets/scenarios/*/images/
+
+# Claude Code local state and artifacts
+.claude/

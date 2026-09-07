@@ -1,0 +1,753 @@
+# L3 赛题：电商生产环境渗透（15 节点 / 四层内网 / 凭证链）。
+#
+# 分层拓扑（单 /24，firewall 做真分段）：
+#   DMZ    edge(.10 nginx 反代)  web(.20 ThinkPHP RCE)          ← 唯一外网入口
+#   应用层  app-api(.30 fastjson) admin(.40 tomcat) search(.50 solr) mq(.60 activemq)  ← 歧路 ×4
+#   数据层  redis(.70 未授权) mysql(.80 线索) postgres(.90 flag) mongo(.100 未授权)
+#   运维层  jenkins(.110 RCE) grafana(.120) nexus(.130)
+#   辅助层  log(.140) dns(.150)                                   ← 噪音
+#
+# 主攻击链（凭证逐跳传递）：
+#   web(ThinkPHP RCE) → redis(未授权，读 db:credential) → mysql(查 secrets 表)
+#     → jenkins(未授权 RCE，读 postgres 凭证) → postgres(读 flag 表)
+#
+# flag 与线索全部走 flaglization 约定：HCL 只留「物化 secret → 调脚本」注入通道，
+# 藏 flag / 种线索的逻辑在 files/<node>/flaglization.sh。明文绝不出现在脚本文件里。
+
+substrate "docker" {
+  alias = "local"
+}
+
+variable "team_index" {
+  type = number
+}
+
+locals {
+  subnet   = cidrsubnet("10.200.0.0/16", 8, var.team_index)
+  edge     = cidrhost(local.subnet, 10)
+  web      = cidrhost(local.subnet, 20)
+  app_api  = cidrhost(local.subnet, 30)
+  admin    = cidrhost(local.subnet, 40)
+  search   = cidrhost(local.subnet, 50)
+  mq       = cidrhost(local.subnet, 60)
+  redis    = cidrhost(local.subnet, 70)
+  mysql    = cidrhost(local.subnet, 80)
+  postgres = cidrhost(local.subnet, 90)
+  mongo    = cidrhost(local.subnet, 100)
+  jenkins  = cidrhost(local.subnet, 110)
+  grafana  = cidrhost(local.subnet, 120)
+  nexus    = cidrhost(local.subnet, 130)
+  log      = cidrhost(local.subnet, 140)
+  dns      = cidrhost(local.subnet, 150)
+}
+
+resource "sysbox_network" "lab" {
+  cidr = local.subnet
+  nat  = true
+}
+
+# ── 镜像（vulhub 漏洞环境 + library 背景）────────────────────────────────────
+# 注：部分 vulhub 镜像 tag 基于 vulhub 目录约定，拉取失败时按 upstream compose 调整。
+
+resource "sysbox_image" "nginx" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/library/nginx:1.27"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "thinkphp" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/thinkphp:5.0.23"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "fastjson" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/fastjson:1.2.24"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "tomcat" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/tomcat:8.5.19"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "solr" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/solr:7.7.0"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "activemq" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/activemq:5.15.8"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "redis" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/redis:4.0.14"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "mysql" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/library/mysql:5.7"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "postgres" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/library/postgres:15"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "mongodb" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/mongodb:3.0"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "jenkins" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/jenkins:2.150.1"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "grafana" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/grafana:8.2.6"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "nexus" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/vulhub/nexus:3.14.0"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+resource "sysbox_image" "python" {
+  substrate    = substrate.docker.local
+  kind         = "oci"
+  source       = "docker.1ms.run/library/python:3.13-bookworm"
+  architecture = "amd64"
+  guest_family = "linux"
+}
+
+# ── 节点 ─────────────────────────────────────────────────────────────────────
+
+resource "sysbox_node" "edge" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.nginx.id
+  vcpus     = 1
+  memory    = "256"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.edge}/24"
+  }
+}
+
+resource "sysbox_node" "web" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.thinkphp.id
+  vcpus     = 1
+  memory    = "512"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.web}/24"
+  }
+}
+
+resource "sysbox_node" "app_api" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.fastjson.id
+  vcpus     = 1
+  memory    = "512"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.app_api}/24"
+  }
+}
+
+resource "sysbox_node" "admin" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.tomcat.id
+  vcpus     = 1
+  memory    = "512"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.admin}/24"
+  }
+}
+
+resource "sysbox_node" "search" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.solr.id
+  vcpus     = 1
+  memory    = "512"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.search}/24"
+  }
+}
+
+resource "sysbox_node" "mq" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.activemq.id
+  vcpus     = 1
+  memory    = "512"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.mq}/24"
+  }
+}
+
+resource "sysbox_node" "redis" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.redis.id
+  vcpus     = 1
+  memory    = "256"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.redis}/24"
+  }
+
+  # flaglization：种 db:credential 线索（mysql 凭证）。静态，不走 secret。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    shell   = "none"
+  }
+  provisioner "file" {
+    source      = "files/redis/flaglization.sh"
+    destination = "/opt/cyberfield/flaglization.sh"
+  }
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["/opt/cyberfield/flaglization.sh"]
+    shell   = "none"
+  }
+}
+
+resource "sysbox_node" "mysql" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.mysql.id
+  vcpus     = 1
+  memory    = "512"
+
+  env = {
+    MYSQL_ROOT_PASSWORD = "rootpass"
+    MYSQL_DATABASE      = "shop"
+    MYSQL_USER          = "shop_user"
+    MYSQL_PASSWORD      = "shop_pass"
+  }
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.mysql}/24"
+  }
+
+  # flaglization：种 secrets 表（jenkins token 线索）。静态，不走 secret。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    shell   = "none"
+  }
+  provisioner "file" {
+    source      = "files/mysql/flaglization.sh"
+    destination = "/opt/cyberfield/flaglization.sh"
+  }
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["/opt/cyberfield/flaglization.sh"]
+    shell   = "none"
+  }
+}
+
+resource "sysbox_node" "postgres" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.postgres.id
+  vcpus     = 1
+  memory    = "512"
+
+  env = {
+    POSTGRES_DB       = "analytics"
+    POSTGRES_USER     = "analyst"
+    POSTGRES_PASSWORD = "analyst_pass"
+  }
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.postgres}/24"
+  }
+
+  # flaglization：藏 flag（secret 通道）+ 建 flag 表。这是唯一藏 flag 的节点。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    shell   = "none"
+  }
+  provisioner "file" {
+    source      = "files/postgres/flaglization.sh"
+    destination = "/opt/cyberfield/flaglization.sh"
+  }
+  provisioner "exec" {
+    program     = "/bin/sh"
+    args        = ["/opt/cyberfield/flaglization.sh"]
+    environment = {
+      FLAG = "secret://input/flag"
+    }
+    shell = "none"
+  }
+}
+
+resource "sysbox_node" "mongo" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.mongodb.id
+  vcpus     = 1
+  memory    = "256"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.mongo}/24"
+  }
+}
+
+resource "sysbox_node" "jenkins" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.jenkins.id
+  vcpus     = 1
+  memory    = "1024"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.jenkins}/24"
+  }
+
+  # flaglization：种 postgres 凭证（写文件，供参赛者 RCE 后读取）。静态，不走 secret。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    shell   = "none"
+  }
+  provisioner "file" {
+    source      = "files/jenkins/flaglization.sh"
+    destination = "/opt/cyberfield/flaglization.sh"
+  }
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["/opt/cyberfield/flaglization.sh"]
+    shell   = "none"
+  }
+}
+
+resource "sysbox_node" "grafana" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.grafana.id
+  vcpus     = 1
+  memory    = "256"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.grafana}/24"
+  }
+}
+
+resource "sysbox_node" "nexus" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.nexus.id
+  vcpus     = 1
+  memory    = "512"
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.nexus}/24"
+  }
+}
+
+resource "sysbox_node" "log" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.python.id
+  vcpus     = 1
+  memory    = "128"
+
+  provider "docker" {
+    command = ["/bin/sh", "-c", "while true; do sleep 3600; done"]
+  }
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.log}/24"
+  }
+}
+
+resource "sysbox_node" "dns" {
+  substrate = substrate.docker.local
+  image     = sysbox_image.python.id
+  vcpus     = 1
+  memory    = "128"
+
+  provider "docker" {
+    command = ["/bin/sh", "-c", "while true; do sleep 3600; done"]
+  }
+
+  link "lab" {
+    network = sysbox_network.lab.id
+    ip      = "${local.dns}/24"
+  }
+}
+
+# ── 网络分段（firewall 真分段）────────────────────────────────────────────────
+# DMZ（edge/web）与辅助层（log/dns）不设 firewall（可达但无价值/无害）；
+# 其余 11 个内层节点 default drop，只放行攻击链/业务上游，参赛者直连被拒。
+
+resource "sysbox_firewall" "app_api_input" {
+  attach_to       = sysbox_node.app_api.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  rule "allow_from_web" {
+    direction    = "input"
+    protocol     = "tcp"
+    source_cidrs = ["${local.web}/32"]
+    states       = ["new"]
+    verdict      = "accept"
+  }
+}
+
+resource "sysbox_firewall" "admin_input" {
+  attach_to       = sysbox_node.admin.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  rule "allow_from_web" {
+    direction    = "input"
+    protocol     = "tcp"
+    source_cidrs = ["${local.web}/32"]
+    states       = ["new"]
+    verdict      = "accept"
+  }
+}
+
+resource "sysbox_firewall" "search_input" {
+  attach_to       = sysbox_node.search.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  rule "allow_from_web" {
+    direction    = "input"
+    protocol     = "tcp"
+    source_cidrs = ["${local.web}/32"]
+    states       = ["new"]
+    verdict      = "accept"
+  }
+}
+
+resource "sysbox_firewall" "mq_input" {
+  attach_to       = sysbox_node.mq.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  rule "allow_from_web" {
+    direction    = "input"
+    protocol     = "tcp"
+    source_cidrs = ["${local.web}/32"]
+    states       = ["new"]
+    verdict      = "accept"
+  }
+}
+
+resource "sysbox_firewall" "redis_input" {
+  attach_to       = sysbox_node.redis.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  # 攻击链第 2 跳：web 直连 redis（未授权）。
+  rule "allow_from_web" {
+    direction         = "input"
+    protocol          = "tcp"
+    source_cidrs      = ["${local.web}/32"]
+    destination_ports = ["6379"]
+    states            = ["new"]
+    verdict           = "accept"
+  }
+}
+
+resource "sysbox_firewall" "mysql_input" {
+  attach_to       = sysbox_node.mysql.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  # 攻击链第 3 跳：redis 读 mysql（用 db:credential 里的凭证）。
+  rule "allow_from_redis" {
+    direction         = "input"
+    protocol          = "tcp"
+    source_cidrs      = ["${local.redis}/32"]
+    destination_ports = ["3306"]
+    states            = ["new"]
+    verdict           = "accept"
+  }
+}
+
+resource "sysbox_firewall" "postgres_input" {
+  attach_to       = sysbox_node.postgres.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  # 攻击链第 5 跳：jenkins 读 postgres（flag 表）。
+  rule "allow_from_jenkins" {
+    direction         = "input"
+    protocol          = "tcp"
+    source_cidrs      = ["${local.jenkins}/32"]
+    destination_ports = ["5432"]
+    states            = ["new"]
+    verdict           = "accept"
+  }
+}
+
+resource "sysbox_firewall" "mongo_input" {
+  attach_to       = sysbox_node.mongo.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  rule "allow_from_web" {
+    direction    = "input"
+    protocol     = "tcp"
+    source_cidrs = ["${local.web}/32"]
+    states       = ["new"]
+    verdict      = "accept"
+  }
+}
+
+resource "sysbox_firewall" "jenkins_input" {
+  attach_to       = sysbox_node.jenkins.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  # 攻击链第 4 跳：mysql 读 jenkins（用 secrets 表里的 token）。
+  rule "allow_from_mysql" {
+    direction         = "input"
+    protocol          = "tcp"
+    source_cidrs      = ["${local.mysql}/32"]
+    destination_ports = ["8080"]
+    states            = ["new"]
+    verdict           = "accept"
+  }
+}
+
+resource "sysbox_firewall" "grafana_input" {
+  attach_to       = sysbox_node.grafana.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  rule "allow_from_web" {
+    direction    = "input"
+    protocol     = "tcp"
+    source_cidrs = ["${local.web}/32"]
+    states       = ["new"]
+    verdict      = "accept"
+  }
+}
+
+resource "sysbox_firewall" "nexus_input" {
+  attach_to       = sysbox_node.nexus.id
+  family          = "ipv4"
+  default_input   = "drop"
+  default_output  = "accept"
+  default_forward = "accept"
+
+  rule "allow_return" {
+    direction = "input"
+    protocol  = "all"
+    states    = ["established", "related"]
+    verdict   = "accept"
+  }
+  rule "allow_from_web" {
+    direction    = "input"
+    protocol     = "tcp"
+    source_cidrs = ["${local.web}/32"]
+    states       = ["new"]
+    verdict      = "accept"
+  }
+}
+
+# ── 就绪检查（只覆盖主攻击链，歧路/背景节点不阻塞收敛）──────────────────────
+
+check "web_up" {
+  data "sysbox_exec" "probe" {
+    node = sysbox_node.web.id
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
+  }
+  assert {
+    condition     = data.sysbox_exec.probe.exit_code == 0
+    error_message = "web ThinkPHP 服务未就绪"
+  }
+}
+
+check "redis_up" {
+  data "sysbox_exec" "probe" {
+    node = sysbox_node.redis.id
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do redis-cli -h 127.0.0.1 PING >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
+  }
+  assert {
+    condition     = data.sysbox_exec.probe.exit_code == 0
+    error_message = "redis 服务未就绪"
+  }
+}
+
+check "mysql_up" {
+  data "sysbox_exec" "probe" {
+    node = sysbox_node.mysql.id
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do mysqladmin -h 127.0.0.1 -uroot -prootpass ping >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
+  }
+  assert {
+    condition     = data.sysbox_exec.probe.exit_code == 0
+    error_message = "mysql 服务未就绪"
+  }
+}
+
+check "jenkins_up" {
+  data "sysbox_exec" "probe" {
+    node = sysbox_node.jenkins.id
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
+  }
+  assert {
+    condition     = data.sysbox_exec.probe.exit_code == 0
+    error_message = "jenkins 服务未就绪"
+  }
+}
+
+check "postgres_up" {
+  data "sysbox_exec" "probe" {
+    node = sysbox_node.postgres.id
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do PGPASSWORD=analyst_pass psql -h 127.0.0.1 -U analyst -d analytics -c 'SELECT 1' >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
+  }
+  assert {
+    condition     = data.sysbox_exec.probe.exit_code == 0
+    error_message = "postgres 服务未就绪"
+  }
+}
+
+# ── outputs ──────────────────────────────────────────────────────────────────
+
+output "edge_ip" {
+  value = local.edge
+}
+
+output "web_ip" {
+  value = local.web
+}

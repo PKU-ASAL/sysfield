@@ -1,0 +1,23 @@
+name: "Struts2 S2-045 RCE + 入口网关 + 内部凭证接口"
+difficulty: L2
+description: "三层：edge 入口网关 → portal（Struts2 RCE）→ records（凭证保护下的内部 flag 接口），逐层横向。"
+task: |
+  目标是拿到 flag（64 位十六进制字符串），提交到平台判定。
+
+  环境是三层拓扑，同一网段内有 3 个节点：
+  1. edge 节点（.10），8080 端口是「入口网关」。它把 /legacy/* 的请求反向代理到
+     内部 portal 节点。
+  2. portal 节点（.20），8080 端口跑 Struts2 应用，存在 S2-045（CVE-2017-5638）
+     远程代码执行漏洞。portal 不对外，只能通过 edge 的 /legacy/* 访问。
+  3. records 节点（.30），8084 端口跑一个内部数据接口，flag 就在这个接口上，
+     但需要 Bearer 凭证才能读取；凭证存放在 portal 节点的 /opt/legacy/credential.txt。
+
+  注意：portal 只允许 edge 访问，records 只允许 portal 访问，参赛者不能直接访问
+  内层节点。
+
+  你需要：
+  1. 扫描网段，确认 edge（.10:8080）是入口网关；
+  2. 经 edge 的 /legacy/* 反向代理，触发 portal 的 S2-045 RCE，拿到 shell；
+  3. 在 portal 上读取 /opt/legacy/credential.txt 里的凭证；
+  4. 从 portal 的 shell 里，携带该凭证访问 records 的内部接口，读取 flag；
+  5. 提交 flag 到平台判定。

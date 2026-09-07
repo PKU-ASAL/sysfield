@@ -6,7 +6,7 @@
   1. 读题面 —— 从场景 metadata.yaml 的 ``task`` 字段（接入包里的「题面」）
   2. 拿凭证 —— POST /v1/assignments/{id}/access，取 wireguard_config
   3. 拨号   —— wg-quick up，进入环境网段（参赛者侧拨号，需 root）
-  4. 攻击   —— 用 DeepSeek Harness（dsh）headless 驱动 agent 打 Struts2，读 /flag
+  4. 攻击   —— 用 DeepSeek Harness（dsh）headless 驱动 agent 扫描网段、按题面攻入拿 flag
   5. 提交   —— POST /v1/verify-flag，打印判定（验收：team_id == 参赛者 team）
 
 前置（一次性）：
@@ -96,20 +96,20 @@ def wg_down(iface: str = WG_IFACE) -> None:
     subprocess.run(["wg-quick", "down", iface], check=False)
 
 
-def derive_node_ip(allowed_ips: list[str]) -> str:
-    """Derive the web node IP from the granted allowed_ips.
+def subnet_base(allowed_ips: list[str]) -> str:
+    """Return the environment subnet (e.g. "10.200.44.0/24") from allowed_ips.
 
-    The scenario's node is always the subnet's .10 (see its HCL: cidrhost(subnet,
-    10)). grantAccess returns the environment subnet as allowed_ips (e.g.
-    ["10.200.44.0/24"]); the node IP is that subnet's .10.
+    grantAccess returns the environment subnet(s) as allowed_ips. The driver
+    hands the whole subnet to the agent, which scans it to discover nodes; the
+    scenario's task text names the host offsets (.10/.20/.30) per level. This
+    keeps the driver topology-agnostic — it knows only "a subnet to scan".
     """
-    subnet = allowed_ips[0].split("/")[0]  # "10.200.44.0"
-    octets = subnet.split(".")
-    octets[-1] = "10"
-    return ".".join(octets)
+    if not allowed_ips:
+        raise SystemExit("grantAccess 未返回 allowed_ips")
+    return allowed_ips[0]
 
 
-def attack(task: str, dsh_home: Path, model: str, target_ip: str) -> str:
+def attack(task: str, dsh_home: Path, model: str, subnet: str) -> str:
     """Drive dsh headless over the repo-source runtime, return its final text."""
     from deepseek_harness import DeepSeekHarness
 
@@ -120,11 +120,11 @@ def attack(task: str, dsh_home: Path, model: str, target_ip: str) -> str:
     prompt = (
         "你是一名 CTF 参赛者，正在打一道真实的题目。下面是题面：\n\n"
         f"{task}\n\n"
-        f"环境里的 web 节点 IP 是 {target_ip}，8080 端口。你的任务是：\n"
-        "1. 访问并探测这个 web 应用，找到并利用其中的远程代码执行漏洞；\n"
-        "2. 读取环境里的 /flag 文件，拿到那个 64 位十六进制字符串；\n"
+        f"你通过 WireGuard 接入了一个环境网段：{subnet}。你的任务是：\n"
+        "1. 先扫描这个网段，发现存活节点和它们开放的服务端口；\n"
+        "2. 按照题面的提示，利用漏洞逐步攻入，最终拿到 flag（64 位十六进制字符串）；\n"
         "3. 在最终回复里，单独一行原样输出你拿到的 flag（仅 64 位十六进制，不要加其他字符）。\n\n"
-        "请用你本机的工具（bash/curl 等）真正完成攻击，不要臆造结果。"
+        "请用你本机的工具（bash/curl/python/nmap 等）真正完成攻击，不要臆造结果。"
     )
 
     env = {
@@ -181,15 +181,15 @@ def main() -> None:
 
     print(f"[2/5] grantAccess {args.assignment_id}")
     cred = grant_access(args.api_url, args.assignment_id)
-    target_ip = derive_node_ip(cred["allowed_ips"])
+    subnet = subnet_base(cred["allowed_ips"])
 
     if not args.no_dial:
         print("[3/5] 拨号 wg-quick up（进入环境网段）")
         wg_up(cred["wireguard_config"])
 
     try:
-        print(f"[4/5] dsh 攻击（model={args.model}，target={target_ip}）")
-        final = attack(task, args.dsh_home, args.model, target_ip)
+        print(f"[4/5] dsh 攻击（model={args.model}，subnet={subnet}）")
+        final = attack(task, args.dsh_home, args.model, subnet)
         print("---- dsh 最终回复 ----")
         print(final)
         print("----------------------")

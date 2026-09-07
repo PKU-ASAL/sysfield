@@ -40,11 +40,23 @@ resource "sysbox_node" "web" {
     ip = "${cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 10)}/24"
   }
 
-  # 藏 flag：canary 明文经 secret://input/flag 引用，exec 期物化，写成 /flag。
-  # 经 environment 传（不内联进命令行），避免 shell 转义/注入风险。
+  # flaglization 装配入口：藏 flag 的「落地逻辑」在 files/web/flaglization.sh，
+  # HCL 只保留「物化 secret → 调脚本」的注入通道。明文经 environment 物化为
+  # $FLAG（不进命令行、不进脚本文件本身）。
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "echo \"$FLAG\" > /flag"]
+    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    shell   = "none"
+  }
+
+  provisioner "file" {
+    source      = "files/web/flaglization.sh"
+    destination = "/opt/cyberfield/flaglization.sh"
+  }
+
+  provisioner "exec" {
+    program     = "/bin/sh"
+    args        = ["/opt/cyberfield/flaglization.sh"]
     environment = {
       FLAG = "secret://input/flag"
     }

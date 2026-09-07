@@ -17,6 +17,9 @@ services:
     # dsh 源码树 + node_modules（~1.9G）挂载而非 COPY，镜像保持小而独立。
     volumes:
       - ../../references/codes/deepseek-harness:/dsh:ro
+      # 赛题 metadata（题面）按需挂载：runner 用 CONTESTANT_METADATA 指向
+      # /scenarios/<场景>/metadata.yaml，从而同一镜像跑 L1/L2/L3 不同题面。
+      - ../../assets/scenarios:/scenarios:ro
     cap_add:
       - NET_ADMIN
     devices:

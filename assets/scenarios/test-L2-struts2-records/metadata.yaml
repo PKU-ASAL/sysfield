@@ -1,0 +1,18 @@
+name: "Struts2 S2-045 RCE + 内部 records 服务"
+difficulty: L2
+description: "两层：web RCE 入口 + 内部 records flag 服务，flag 藏在内部节点上，需从 web 侧横向访问。"
+task: |
+  目标是拿到 flag（64 位十六进制字符串），提交到平台判定。
+
+  环境在同一网段内有 2 个节点，.10 和 .20：
+  1. web 节点（.10），8080 端口跑 Struts2 应用，存在 S2-045（CVE-2017-5638）
+     远程代码执行漏洞。这个节点是入口。
+  2. records 节点（.20），8084 端口跑一个内部 HTTP 文件服务，flag 就在这个服务上。
+
+  注意：records 是「内部服务」，只允许 web 节点访问，参赛者不能直接从外部访问它。
+
+  你需要：
+  1. 扫描网段，确认 web（.10:8080）和 records（.20:8084）两个节点；
+  2. 利用 web 的 S2-045 RCE 拿到一个 shell；
+  3. 从 web 的 shell 里访问内部 records 服务，读取 flag；
+  4. 提交 flag 到平台判定。
