@@ -36,29 +36,28 @@ fmt:
 	gofmt -w internal tests
 
 # 起全套服务（sysbox + tetragon + cyberfield；首次会 build cyberfield 镜像）。
-# 统一入口 deploy/compose.yaml（include 三个子 compose）；env 用根 .env
-# （cyberfield）+ deploy/sysbox/.env（sysbox），各自 --env-file 指定。
+# 统一入口 deploy/compose.yaml（include 三个子 compose）；全部服务读同一个根 .env。
 # up SERVICE=xxx 只起单点。先 mkdir 数据根，避免挂载父目录被 docker 用 root 创建。
 up deploy:
 	mkdir -p .cyberfield/campaigns .cyberfield/agents/dsh
-	@test -f deploy/sysbox/.env || { echo "先 cp deploy/sysbox/.env.example deploy/sysbox/.env"; exit 1; }
+	@test -f .env || { echo "先 cp .env.example .env 并填好变量"; exit 1; }
 	@if [ -n "$(SERVICE)" ]; then \
-	  docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml up -d $(SERVICE); \
+	  docker compose --env-file .env -f deploy/compose.yaml up -d $(SERVICE); \
 	else \
-	  docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml up -d --build; \
+	  docker compose --env-file .env -f deploy/compose.yaml up -d --build; \
 	fi
 
 # 停全套，保留数据卷；down SERVICE=xxx 只停单点
 down:
 	@if [ -n "$(SERVICE)" ]; then \
-	  docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml stop $(SERVICE); \
+	  docker compose --env-file .env -f deploy/compose.yaml stop $(SERVICE); \
 	else \
-	  docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml down; \
+	  docker compose --env-file .env -f deploy/compose.yaml down; \
 	fi
 
 # 停全套并删除数据卷（连同 postgres 里的场景、比赛、事件账）
 clean:
-	docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml down -v
+	docker compose --env-file .env -f deploy/compose.yaml down -v
 
 # ── 赛题（单队单题，只收敛不跑 dsh）───────────────────────────────────────
 

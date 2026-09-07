@@ -3,11 +3,11 @@
 #   sysbox（环境编排） + tetragon（观测采集） + cyberfield（比赛平台）
 #
 # 用法（全套）：
-#   docker compose --env-file .env --env-file deploy/sysbox/.env \
+#   docker compose --env-file .env \
 #     -f deploy/compose.yaml up -d --build
 #
 # 单个服务：
-#   docker compose --env-file .env --env-file deploy/sysbox/.env \
+#   docker compose --env-file .env \
 #     -f deploy/compose.yaml up -d <service>
 include:
   - path: sysbox/compose.yml

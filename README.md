@@ -11,9 +11,8 @@ CyberField 是**靶场编排层**：它决定「哪支队伍在哪道题上拥�
 ## Quickstart
 
 ```bash
-# 1. 准备配置（各一份）
-cp deploy/sysbox/.env.example deploy/sysbox/.env   # 改 SYSBOX_POSTGRES_PASSWORD
-cp .env.example .env                                # 填 CYBERFIELD_MASTER_KEY、DEEPSEEK_API_KEY
+# 1. 准备配置（一份 .env 管全部服务）
+cp .env.example .env   # 填 CYBERFIELD_MASTER_KEY、SYSBOX_POSTGRES_PASSWORD、DEEPSEEK_API_KEY
 
 # 2. 一键拉起全部服务（sysbox 环境编排 + tetragon 观测 + cyberfield 平台）
 make up
