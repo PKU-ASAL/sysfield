@@ -11,7 +11,7 @@ CyberField 是**靶场编排层**：它决定「哪支队伍在哪道题上拥�
 ## Quickstart（从零跑通一次 L1 比赛）
 
 前置：sysbox 已部署（宿主机 `:9876`，版本 v0.3.0）、tetragon 已在跑（观测用）、
-`DEEPSEEK_API_KEY` 可用（或 `../sysbox/.env` 里有）。
+`DEEPSEEK_API_KEY` 可用（或仓库根 `.env` 里有）。
 
 ```bash
 # 1. 起平台（cyberfieldd + postgres + wireguard + obsrouter 观测路由）
@@ -63,7 +63,7 @@ find .cyberfield -type f
 
 | 命令 | 作用 |
 |---|---|
-| `make dsh A=<assignment_id>` | dsh 容器拿 wg → 拨号 → 攻击 → 提交 flag（自动从 `../sysbox/.env` 读 key）|
+| `make dsh A=<assignment_id>` | dsh 容器拿 wg → 拨号 → 攻击 → 提交 flag（自动从 `.env` 读 key）|
 
 ### 彻底归零
 

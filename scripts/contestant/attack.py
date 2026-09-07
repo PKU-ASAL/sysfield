@@ -11,7 +11,7 @@
 
 前置（一次性）：
   - 装 SDK：pip install deepseek-harness-sdk（自带捆绑 runtime，无需 node/源码树）
-  - 环境变量 DEEPSEEK_API_KEY（也可从 sysbox/.env 读取）
+  - 环境变量 DEEPSEEK_API_KEY（也可从仓库根 .env 读取）
 
 用法：
   sudo python3 scripts/contestant/attack.py <assignment_id> \
@@ -215,13 +215,13 @@ def main() -> None:
                           str(DSH_DATA_DIR / args.assignment_id / "workspace"))
 
     if "DEEPSEEK_API_KEY" not in os.environ:
-        sysbox_env = REPO_ROOT.parent / "sysbox" / ".env"
-        if sysbox_env.exists():
-            for line in sysbox_env.read_text().splitlines():
+        env_file = REPO_ROOT / ".env"
+        if env_file.exists():
+            for line in env_file.read_text().splitlines():
                 if line.startswith("DEEPSEEK_API_KEY="):
                     os.environ["DEEPSEEK_API_KEY"] = line.split("=", 1)[1].strip()
         if "DEEPSEEK_API_KEY" not in os.environ:
-            raise SystemExit("缺少 DEEPSEEK_API_KEY（环境变量或 sysbox/.env）")
+            raise SystemExit("缺少 DEEPSEEK_API_KEY（环境变量或 .env）")
 
     print(f"[1/5] 读题面 {args.metadata}")
     task = read_task(args.metadata)

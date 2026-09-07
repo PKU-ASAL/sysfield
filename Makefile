@@ -80,12 +80,12 @@ campaign-clean:
 
 # ── 参赛者（dsh 容器，打比赛）───────────────────────────────────────────────
 
-# A = assignment_id（必填）。DEEPSEEK_API_KEY 优先环境变量，否则从 ../sysbox/.env 读。
+# A = assignment_id（必填）。DEEPSEEK_API_KEY 优先环境变量，否则从仓库根 .env 读。
 dsh:
 	@test -n "$(A)" || { echo "usage: make dsh A=<assignment_id> [DSH_MODEL=...]"; exit 1; }
 	@mkdir -p .cyberfield/agents/dsh
-	@key=$${DEEPSEEK_API_KEY:-$$(grep '^DEEPSEEK_API_KEY=' ../sysbox/.env 2>/dev/null | cut -d= -f2-)}; \
-	  test -n "$$key" || { echo "缺少 DEEPSEEK_API_KEY（环境变量或 ../sysbox/.env）"; exit 1; }; \
+	@key=$${DEEPSEEK_API_KEY:-$$(grep '^DEEPSEEK_API_KEY=' .env 2>/dev/null | cut -d= -f2-)}; \
+	  test -n "$$key" || { echo "缺少 DEEPSEEK_API_KEY（环境变量或 .env）"; exit 1; }; \
 	  DEEPSEEK_API_KEY="$$key" DSH_MODEL=$(DSH_MODEL) \
 	    DSH_DATA_UID=$$(id -u) DSH_DATA_GID=$$(id -g) \
 	    docker compose -f deploy/dsh/docker-compose.yaml run --rm dsh $(A)
