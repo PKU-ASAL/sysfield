@@ -1,15 +1,18 @@
-// Command cyberfield-obsrouter routes a stream of Tetragon syscall events into one
-// directory per competition topology, keyed by the sysbox.topology Docker
-// label. It is observation infrastructure: it knows only the sysbox.topology
-// label and never mentions campaign, team, assignment, or scenario — the same
-// competition-blind discipline as cmd/cyberfield-wg.
+// Command cyberfield-obsrouter routes a stream of Tetragon syscall events into
+// per-campaign observation files, keyed by the sysbox.topology Docker label. It
+// is observation infrastructure: it knows only the sysbox.topology label and
+// never mentions assignment or scenario — the same competition-blind discipline
+// as cmd/cyberfield-wg. The campaign directory is a purely mechanical substring
+// of the topology name (cf-<campaign>-team-...), not a business concept it
+// understands.
 //
 // Events arrive on stdin as one JSON object per line (e.g.
 // `tetra getevents -o json` or a Tetragon file exporter). Each event's
 // container id is resolved through `docker inspect` back to its
 // sysbox.topology label, and the raw line is appended to
-// <base>/<topology>/events.jsonl. Events with no sysbox.topology label (host
-// processes and non-sysbox containers) are dropped, not stored.
+// <base>/<campaign>/observations/<topology>/events.jsonl. Events with no
+// sysbox.topology label (host processes and non-sysbox containers) are dropped,
+// not stored.
 package main
 
 import (
@@ -30,7 +33,7 @@ import (
 const topologyLabel = "sysbox.topology"
 
 func main() {
-	base := flag.String("base", "/var/log/sysbox", "per-topology event root directory")
+	base := flag.String("base", defaultBase(), "campaign event root directory")
 	flag.Parse()
 
 	r := newRouter(*base)
@@ -38,6 +41,32 @@ func main() {
 		fmt.Fprintln(os.Stderr, "cyberfield-obsrouter:", err)
 		os.Exit(1)
 	}
+}
+
+// defaultBase resolves the event root: CYBERFIELD_OBS_DIR wins, otherwise it is
+// derived as $CYBERFIELD_DATA_DIR/campaigns, falling back to /var/log/sysbox
+// when neither is set (the pre-data-model default).
+func defaultBase() string {
+	if d := os.Getenv("CYBERFIELD_OBS_DIR"); d != "" {
+		return d
+	}
+	if d := os.Getenv("CYBERFIELD_DATA_DIR"); d != "" {
+		return filepath.Join(d, "campaigns")
+	}
+	return "/var/log/sysbox"
+}
+
+// campaignDir derives the campaign directory name from a topology name. The
+// topology is cf-<campaign_id>-team-<suffix>-<short>-g<N>; the substring between
+// the "cf-" prefix and the first "-team-" separator is the campaign id. When no
+// "-team-" separator is present, fall back to the whole topology name so events
+// are never dropped — they just land under campaigns/<topology>/ instead.
+func campaignDir(topology string) string {
+	rest := strings.TrimPrefix(topology, "cf-")
+	if i := strings.Index(rest, "-team-"); i >= 0 {
+		return rest[:i]
+	}
+	return topology
 }
 
 // router holds the per-topology writers and the container-id → topology cache.
@@ -230,14 +259,14 @@ func (r *router) topologyForPID(line string) string {
 	return r.topologyFor(cid)
 }
 
-// append writes one raw event line to <base>/<topology>/events.jsonl.
+// append writes one raw event line to <base>/<campaign>/observations/<topology>/events.jsonl.
 func (r *router) append(topology, line string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	w, ok := r.writers[topology]
 	if !ok {
-		dir := filepath.Join(r.base, topology)
+		dir := filepath.Join(r.base, campaignDir(topology), "observations", topology)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("mkdir %s: %w", dir, err)
 		}

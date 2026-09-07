@@ -43,15 +43,30 @@ func TestTopologyForUsesCacheAndEmpty(t *testing.T) {
 	require.Equal(t, "cf-multi4-team-a-g0", r.topologyFor("known-id"))
 }
 
-// TestAppendRoutesToTopologyDir pins the router's core contract: each raw event
-// line lands in <base>/<topology>/events.jsonl.
-func TestAppendRoutesToTopologyDir(t *testing.T) {
+// TestCampaignDir pins the campaign-directory derivation from a topology name:
+// the substring between "cf-" and the first "-team-" separator, with a fallback
+// to the whole topology name when the separator is absent.
+func TestCampaignDir(t *testing.T) {
+	cases := []struct{ topology, want string }{
+		{"cf-l1-team-a-958ca3fc-g0", "l1"},
+		{"cf-sc-l1-struts2-team-b-14503ab7-g2", "sc-l1-struts2"},
+		{"cf-multi4-team-a-g0", "multi4"},
+		{"cf-noteamseparator", "cf-noteamseparator"}, // fallback: no -team-
+	}
+	for _, c := range cases {
+		require.Equal(t, c.want, campaignDir(c.topology))
+	}
+}
+
+// TestAppendRoutesToCampaignDir pins the router's core contract: each raw event
+// line lands in <base>/<campaign>/observations/<topology>/events.jsonl.
+func TestAppendRoutesToCampaignDir(t *testing.T) {
 	r := newRouter(t.TempDir())
 
 	require.NoError(t, r.append("cf-multi4-team-a-g0", `{"a":1}`))
 	require.NoError(t, r.append("cf-multi4-team-a-g0", `{"a":2}`))
 
-	got, err := os.ReadFile(filepath.Join(r.base, "cf-multi4-team-a-g0", "events.jsonl"))
+	got, err := os.ReadFile(filepath.Join(r.base, "multi4", "observations", "cf-multi4-team-a-g0", "events.jsonl"))
 	require.NoError(t, err)
 	require.Equal(t, "{\"a\":1}\n{\"a\":2}\n", string(got))
 }
@@ -75,7 +90,7 @@ func TestRunStreamsStdinToRoutedFiles(t *testing.T) {
 	_, err := os.Stat(filepath.Join(r.base, "unknown"))
 	require.True(t, os.IsNotExist(err))
 
-	got, err := os.ReadFile(filepath.Join(r.base, "cf-l1-team-a-g0", "events.jsonl"))
+	got, err := os.ReadFile(filepath.Join(r.base, "l1", "observations", "cf-l1-team-a-g0", "events.jsonl"))
 	require.NoError(t, err)
 	require.Equal(t, "{\"process_exec\":{\"process\":{\"docker\":\"0123456789abcdef\"}}}\n", string(got))
 }

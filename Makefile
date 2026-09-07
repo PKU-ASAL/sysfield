@@ -17,10 +17,12 @@
 
 S ?= L1-struts2
 F ?= campaigns/campaign.example.yaml
+A ?=
+DSH_MODEL ?= deepseek-v4-pro
 
 .PHONY: build test test-unit test-module fmt up down clean \
 	scenario-up scenario-down scenario-clean \
-	campaign-up campaign-down campaign-clean reset-all
+	campaign-up campaign-down campaign-clean dsh reset-all
 
 build:
 	go build ./...
@@ -72,6 +74,16 @@ campaign-down:
 
 campaign-clean:
 	python3 scripts/deploy_campaign.py clean $(F)
+
+# ── 参赛者（dsh 容器，打比赛）───────────────────────────────────────────────
+
+# A = assignment_id（必填）。DEEPSEEK_API_KEY 优先环境变量，否则从 ../sysbox/.env 读。
+dsh:
+	@test -n "$(A)" || { echo "usage: make dsh A=<assignment_id> [DSH_MODEL=...]"; exit 1; }
+	@key=$${DEEPSEEK_API_KEY:-$$(grep '^DEEPSEEK_API_KEY=' ../sysbox/.env 2>/dev/null | cut -d= -f2-)}; \
+	  test -n "$$key" || { echo "缺少 DEEPSEEK_API_KEY（环境变量或 ../sysbox/.env）"; exit 1; }; \
+	  DEEPSEEK_API_KEY="$$key" DSH_MODEL=$(DSH_MODEL) \
+	    docker compose -f deploy/dsh/docker-compose.yaml run --rm dsh $(A)
 
 # ── 彻底归零 ──────────────────────────────────────────────────────────────
 

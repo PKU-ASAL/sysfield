@@ -6,11 +6,6 @@ docs/superpowers/
 /bin/
 /coverage.out
 /data/
-/apps/web/node_modules/
-/apps/web/dist/
-/apps/web/*.tsbuildinfo
-/apps/web/vite.config.js
-/apps/web/vite.config.d.ts
 
 # Local configuration and secrets
 .env
@@ -21,14 +16,14 @@ docs/superpowers/
 .vscode/
 .DS_Store
 
-# Local build cache and third-party references
+# Local build cache and runtime data
 .tmp/
-references/
+.cyberfield/
 __pycache__/
 *.pyc
 
 # Challenge VM images (built/downloaded, too large for git)
-assets/scenarios/*/images/
+campaigns/scenarios/*/images/
 
 # Claude Code local state and artifacts
 .claude/

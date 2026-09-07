@@ -17,8 +17,8 @@ COPY scripts/contestant/attack.py /contestant/attack.py
 # 默认题面（L1）；compose 挂载全部赛题到 /scenarios，运行时用 CONTESTANT_METADATA 覆盖。
 COPY campaigns/scenarios/test-L1-struts2-rce/metadata.yaml /contestant/metadata.yaml
 
-ENV CONTESTANT_METADATA=/contestant/metadata.yaml \
-    CONTESTANT_DSH_HOME=/contestant/.dsh-home \
-    CONTESTANT_WORKSPACE=/contestant/workspace
+# dsh home / workspace 不在此固定，由 attack.py 按 DSH_DATA_DIR/<assignment_id> 派生
+# （挂载 /dsh-data），使 session JSONL 与 workspace 持久化。
+ENV CONTESTANT_METADATA=/contestant/metadata.yaml
 
 ENTRYPOINT ["python3", "/contestant/attack.py"]

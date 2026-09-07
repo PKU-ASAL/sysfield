@@ -40,6 +40,11 @@ REPO_ROOT = _script.parents[2] if len(_script.parents) > 2 else _script.parent
 WG_IFACE = "cf0"
 FLAG_RE = re.compile(r"\b[0-9a-f]{64}\b")
 
+# dsh 数据目录：容器内 compose 挂载 /dsh-data（= 宿主机 CYBERFIELD_DATA_DIR/agents/dsh），
+# 宿主机默认 .cyberfield/agents/dsh。按 assignment_id 派生 home/ + workspace/ 子目录，
+# 使 session JSONL 与 workspace 持久化、可事后溯源。
+DSH_DATA_DIR = Path(os.environ.get("DSH_DATA_DIR", str(REPO_ROOT / ".cyberfield" / "agents" / "dsh")))
+
 
 def http_json(url: str, method: str = "GET", body: dict | None = None) -> dict:
     """One JSON round-trip against the cyberfield API; raises on non-2xx."""
@@ -119,7 +124,7 @@ def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: 
         raise TimeoutError(f"dsh 攻击超时（{timeout_seconds}s）")
 
     dsh_home.mkdir(parents=True, exist_ok=True)
-    workspace = Path(os.environ.get("CONTESTANT_WORKSPACE", str(REPO_ROOT / ".tmp" / "contestant-workspace")))
+    workspace = Path(os.environ.get("CONTESTANT_WORKSPACE", str(DSH_DATA_DIR / "workspace")))
     workspace.mkdir(parents=True, exist_ok=True)
 
     prompt = (
@@ -170,12 +175,18 @@ def main() -> None:
         )),
     )
     parser.add_argument("--model", default=os.environ.get("DSH_MODEL", "deepseek-chat"))
-    parser.add_argument("--dsh-home", type=Path, default=Path(os.environ.get(
-        "CONTESTANT_DSH_HOME", str(REPO_ROOT / ".tmp" / "contestant-dsh-home"))))
+    parser.add_argument("--dsh-home", type=Path, default=None,
+                        help="覆盖 dsh home（默认 $DSH_DATA_DIR/<assignment_id>/home）")
     parser.add_argument("--no-dial", action="store_true", help="跳过拨号（已手动拨号时用）")
     parser.add_argument("--timeout", type=int, default=int(os.environ.get("CONTESTANT_TIMEOUT", "1800")),
                         help="整轮攻击总超时（秒，默认 1800）")
     args = parser.parse_args()
+
+    # 按 assignment_id 派生持久化数据目录：home（session JSONL）+ workspace。
+    dsh_home = args.dsh_home or Path(os.environ.get(
+        "CONTESTANT_DSH_HOME", str(DSH_DATA_DIR / args.assignment_id / "home")))
+    os.environ.setdefault("CONTESTANT_WORKSPACE",
+                          str(DSH_DATA_DIR / args.assignment_id / "workspace"))
 
     if "DEEPSEEK_API_KEY" not in os.environ:
         sysbox_env = REPO_ROOT.parent / "sysbox" / ".env"
@@ -199,7 +210,7 @@ def main() -> None:
 
     try:
         print(f"[4/5] dsh 攻击（model={args.model}，subnet={subnet}，timeout={args.timeout}s）")
-        final = attack(task, args.dsh_home, args.model, subnet, args.timeout)
+        final = attack(task, dsh_home, args.model, subnet, args.timeout)
         print("---- dsh 最终回复 ----")
         print(final)
         print("----------------------")

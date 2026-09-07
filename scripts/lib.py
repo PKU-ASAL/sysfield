@@ -17,6 +17,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -36,6 +37,51 @@ SCENARIOS = {
 CYBERFIELD_API_URL = os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:9880")
 SYSBOX_URL = os.environ.get("SYSBOX_URL", "http://127.0.0.1:9876")
 POSTGRES_CONTAINER = os.environ.get("CYBERFIELD_POSTGRES_CONTAINER", "cyberfield-postgres-1")
+
+# 运行时数据根：观测事件、比赛日志、dsh session 都落到这里，整个目录可直接
+# 挂 S3/juicefs。默认仓库根下的 .cyberfield/（.gitignore 忽略）。
+CYBERFIELD_DATA_DIR = os.environ.get("CYBERFIELD_DATA_DIR", str(REPO_ROOT / ".cyberfield"))
+
+
+def data_dir() -> Path:
+    """运行时数据根目录。"""
+    return Path(CYBERFIELD_DATA_DIR)
+
+
+def campaign_dir(campaign_id: str) -> Path:
+    """一场比赛的数据目录（observations/ + logs/）。"""
+    return data_dir() / "campaigns" / campaign_id
+
+
+def agent_dsh_dir(assignment_id: str) -> Path:
+    """一次 dsh 攻击的数据目录（home/ + workspace/）。"""
+    return data_dir() / "agents" / "dsh" / assignment_id
+
+
+def campaign_log_path(campaign_id: str) -> Path:
+    """比赛生命周期日志文件（deploy_campaign 的 up/down/clean 追加写）。"""
+    return campaign_dir(campaign_id) / "logs" / "campaign.log"
+
+
+class Tee:
+    """把 stdout 同时追加写到一个日志文件（比赛日志落盘用）。"""
+
+    def __init__(self, log: Path):
+        log.parent.mkdir(parents=True, exist_ok=True)
+        self._stdout = sys.stdout  # 保存原始 stdout，避免替换后递归调用自身
+        self._file = open(log, "a", encoding="utf-8")
+
+    def write(self, msg: str) -> None:
+        self._stdout.write(msg)
+        self._file.write(msg)
+        self._file.flush()
+
+    def flush(self) -> None:
+        self._stdout.flush()
+        self._file.flush()
+
+    def close(self) -> None:
+        self._file.close()
 
 
 def scenario_dir(name: str) -> Path:

@@ -46,6 +46,7 @@ def cmd_up(args: argparse.Namespace) -> None:
     api = args.api_url
     defn = load_def(args.file)
     cid = defn["campaign_id"]
+    sys.stdout = lib.Tee(lib.campaign_log_path(cid))  # 比赛日志落盘
 
     revision_map: dict[str, str] = {}
     for name in defn["scenarios"]:
@@ -63,20 +64,25 @@ def cmd_up(args: argparse.Namespace) -> None:
     lib.open_campaign(api, cid)
 
     print("[up] 等待就绪…", flush=True)
-    lib.wait_ready(api, cid, args.timeout)
+    assignments = lib.wait_ready(api, cid, args.timeout)
     print(f"[up] {cid} ready ✓", flush=True)
+    for a in assignments:
+        print(f"  assignment={a['assignment_id']} team={a['team_id']}", flush=True)
 
 
 def cmd_down(args: argparse.Namespace) -> None:
     defn = load_def(args.file)
-    lib.archive_campaign(args.api_url, defn["campaign_id"])
-    print(f"[down] {defn['campaign_id']} 已归档", flush=True)
+    cid = defn["campaign_id"]
+    sys.stdout = lib.Tee(lib.campaign_log_path(cid))  # 比赛日志落盘
+    lib.archive_campaign(args.api_url, cid)
+    print(f"[down] {cid} 已归档", flush=True)
 
 
 def cmd_clean(args: argparse.Namespace) -> None:
     api = args.api_url
     defn = load_def(args.file)
     cid = defn["campaign_id"]
+    sys.stdout = lib.Tee(lib.campaign_log_path(cid))  # 比赛日志落盘
 
     try:
         lib.archive_campaign(api, cid)

@@ -20,6 +20,9 @@ services:
       # 赛题 metadata（题面）按需挂载：runner 用 CONTESTANT_METADATA 指向
       # /scenarios/<场景>/metadata.yaml，从而同一镜像跑 L1/L2/L3 不同题面。
       - ../../campaigns/scenarios:/scenarios:ro
+      # dsh 持久化数据：home(session JSONL) + workspace，按 assignment_id 分目录。
+      # 挂载父目录，容器内 DSH_DATA_DIR=/dsh-data，attack.py 派生 <id>/home、<id>/workspace。
+      - ${CYBERFIELD_DATA_DIR:-../../.cyberfield}/agents/dsh:/dsh-data
     cap_add:
       - NET_ADMIN
     devices:
@@ -31,6 +34,7 @@ services:
       PYTHONUNBUFFERED: "1"
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?set DEEPSEEK_API_KEY (generate at platform.deepseek.com)}
       DSH_MODEL: ${DSH_MODEL:-deepseek-v4-pro}
+      DSH_DATA_DIR: /dsh-data
       CYBERFIELD_API_URL: ${CYBERFIELD_API_URL:-http://host.docker.internal:9880}
     # 拨号是参赛者进程的生命周期动作，赛后无需常驻；用 run 而非 up。
     restart: "no"
