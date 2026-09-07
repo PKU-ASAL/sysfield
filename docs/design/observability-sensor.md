@@ -66,18 +66,18 @@ local.export.file.max_segments: 16
 
 **采集**：宿主机跑**一个**裸 Tetragon（`--pid=host`），全局采集所有 syscall 事件（靶场节点 + 宿主机 + 其它容器），`tetra getevents -o json` 输出 JSONL 到 stdout。每个事件带 `process.docker`（容器 id，可能是 sysbox 的 inner id）与 `pid`（host pid）。
 
-**路由**：`cyberfield-obsrouter` 消费该 JSONL 流，把每条事件反查回它的 `sysbox.topology` label，落到 `/var/log/sysbox/<topology>/events.jsonl`：
+**路由**：`cyberfield-obsrouter` 消费该 JSONL 流，把每条事件反查回它的 `sysbox.topology` label，落到 `$CYBERFIELD_DATA_DIR/campaigns/<campaign_id>/observations/<topology>/events.jsonl`：
 
 ```
 host 单 Tetragon（tetra getevents -o json）
-      └─▶ cyberfield-obsrouter ──▶ /var/log/sysbox/<topology>/events.jsonl（仅赛题节点事件）
+      └─▶ cyberfield-obsrouter ──▶ campaigns/<campaign_id>/observations/<topology>/events.jsonl（仅赛题节点事件）
 ```
 
 - 反查链：`process.docker`（inner id）→ `docker inspect` 读 `sysbox.topology`；inner id 反查不到时，回退 `pid → /proc/<pid>/cgroup → docker-<id>.scope`（outer id）再 inspect。
 - **只留赛题节点事件**：无 `sysbox.topology` label 的事件（宿主机进程、非 sysbox 容器）直接丢弃，不落盘——观测只采集 sysbox 启动的赛题节点，不存宿主机噪声。
 - 无需「观测汇聚节点」：label 即拓扑，事件直接落到对应拓扑目录，天然按拓扑隔离。
 
-**映射**：CyberField 落 `observations` 表，`external_ref` 指向 `/var/log/sysbox/<topology>/events.jsonl`。
+**映射**：CyberField 落 `observations` 表，`external_ref` 指向 `campaigns/<campaign_id>/observations/<topology>/events.jsonl`。
 
 **读取**：蓝队 dsh 通过 `GET /v1/assignments/{id}/observations` 拿引用，去对应 topology 目录读事件，溯源 + 加固。
 
@@ -97,10 +97,39 @@ host 单 Tetragon（tetra getevents -o json）
   路由/映射/读取：不变（「label → topology 目录」= 「每拓扑汇聚」语义；observations 引用 + 蓝队读不变）
 ```
 
+### 3.4 异构拓扑：host Tetragon 只覆盖 docker，VM 需 guest 内采集
+
+§3.2 的「host 单 Tetragon」有一个隐含前提——**所有赛题节点都是 docker 容器（共享宿主机内核）**。一旦赛题混入 firecracker/libvirt VM 节点，这条链路断在两层：
+
+1. **采集层**：宿主机 eBPF 只看到宿主机内核里的进程。docker 容器共享宿主机内核，容器内进程对 Tetragon 可见；VM 有独立 guest 内核，VM 内进程的 syscall 不经过宿主机内核，宿主机 Tetragon 只能看到 `firecracker` vmm 进程、看不到 guest 内的攻击行为。
+2. **路由层**：obsrouter 的分组 key 来自 `docker inspect` 反查 `sysbox.topology` label。VM 节点没有 docker id、没有这个 label，反查链整条断掉，事件被当「无 topology」丢弃。
+
+因此**异构拓扑必须分 substrate 采集，但观测语义和数据结构要对齐**：
+
+| 维度 | docker 容器节点 | firecracker/VM 节点 |
+|---|---|---|
+| 采集位置 | 宿主机 host Tetragon | guest 内采集器（SysArmor guest/linux-container profile，或 VM 内裸 Tetragon）|
+| 事件如何出环境 | ——（进程本就在宿主内核）| guest 内 file sink 导出到宿主机共享卷 |
+| 事件 schema | Tetragon `process_exec`/`process_exit` | 同一 Tetragon schema（SysArmor 与裸 Tetragon 同源）|
+| topology 标识 | `sysbox.topology` docker label | sysbox 对 VM 节点给出的**同一 topology 名**（载体不同，例如节点元数据/文件）|
+| 落盘路径 | `campaigns/<cid>/observations/<topology>/events.jsonl` | **同一路径** |
+
+**对齐的关键**（观测语义贯穿 substrate 的三条不变式）：
+
+1. **事件 schema 不变**：docker 和 VM 节点的事件都是 Tetragon 的 `process_exec`/`process_exit`（`binary`/`arguments`/`pid`/`uid`/`cwd`），蓝队读到的留痕不因 substrate 而异。
+2. **topology 名是唯一路由 key**：sysbox 是 topology 名的唯一来源——无论 substrate，一个 assignment 的每个节点都归属同一个 topology 名。观测按 topology 名路由，不关心底层是 docker 还是 VM。
+3. **落盘与引用不变**：两个 substrate 的事件汇到同一个 `campaigns/<cid>/observations/<topology>/events.jsonl`；CyberField 的 `observations` 表仍只存 `external_ref`，蓝队读同一份文件。
+
+**实现要点**（等真正上 firecracker 赛题时再做）：
+- obsrouter 的输入从单一 `tetra getevents`（host）扩展为「host 事件流 + 各 VM 导出的文件」，按 topology 名统一路由。
+- sysbox 对 VM 节点提供 topology 标识（label 之外的载体），obsrouter 据此分组。
+
+这样「host 单 Tetragon」作为轻量阶段的 docker 覆盖是完整的；VM 节点的观测只是「采集位置 + topology 标识载体」两个**局部替换**，不改观测语义和数据结构——这正是 §3.1「采集实现可换、观测链路稳定」在异构 substrate 上的延伸。
+
 ## 四、不变式（贯穿两阶段）
 
-1. **采集 host 单实例**：宿主机一个 Tetragon 全局采集，采集器不进赛题节点（零侵入、不可被感知/破坏）。
-2. **汇聚按拓扑 label**：`cyberfield-obsrouter` 按 `sysbox.topology` label 把事件落到 `/var/log/sysbox/<topology>/`，天然按拓扑隔离；无 label 的宿主机事件丢弃。
-3. **CyberField 只存引用**：`observations` 表存 `external_ref`，原文永远在 `/var/log/sysbox/<topology>/events.jsonl`。
+1. **采集 host 单实例（覆盖 docker）**：宿主机一个 Tetragon 全局采集 docker 节点，采集器不进赛题（零侵入、不可被感知/破坏）；VM 节点由 guest 内采集器覆盖（§3.4）。
+2. **汇聚按拓扑 label**：`cyberfield-obsrouter` 按 `sysbox.topology` label 把事件落到 `campaigns/<campaign_id>/observations/<topology>/`，天然按拓扑隔离；无 label 的宿主机事件丢弃。
+3. **CyberField 只存引用**：`observations` 表存 `external_ref`，原文永远在 `campaigns/<campaign_id>/observations/<topology>/events.jsonl`。
 4. **蓝队同构接入**：蓝队 dsh 走和红队一样的接入，读引用溯源，不特殊对待。
 
