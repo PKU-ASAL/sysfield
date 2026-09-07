@@ -1,6 +1,6 @@
 # 宿主机 Tetragon（eBPF syscall 采集器）——cyberfield 观测链路的上游。
 #
-# cyberfield-obsrouter 经 `docker exec tetragon tetra getevents -o json` 消费
+# cyberfield-obs 经 `docker exec tetragon tetra getevents -o json` 消费
 # 它的输出，按 sysbox.topology label 路由到 .cyberfield/campaigns/.../observations/。
 # 只覆盖 docker 节点（共享宿主机内核）；VM/firecracker 节点需 guest 内采集，
 # 见 docs/design/observability-sensor.md §3.4。

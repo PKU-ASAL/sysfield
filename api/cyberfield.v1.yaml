@@ -12,7 +12,7 @@ info:
     对应 docs/architecture.md 第四节。
 
 servers:
-  - url: http://127.0.0.1:9880
+  - url: http://127.0.0.1:39880
 
 paths:
   /health:

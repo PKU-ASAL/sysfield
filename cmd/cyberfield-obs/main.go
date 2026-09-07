@@ -1,4 +1,4 @@
-// Command cyberfield-obsrouter routes a stream of Tetragon syscall events into
+// Command cyberfield-obs routes a stream of Tetragon syscall events into
 // per-campaign observation files, keyed by the sysbox.topology Docker label. It
 // is observation infrastructure: it knows only the sysbox.topology label and
 // never mentions assignment or scenario — the same competition-blind discipline
@@ -39,7 +39,7 @@ func main() {
 
 	r := newRouter(*base)
 	if err := r.run(os.Stdin); err != nil {
-		fmt.Fprintln(os.Stderr, "cyberfield-obsrouter:", err)
+		fmt.Fprintln(os.Stderr, "cyberfield-obs:", err)
 		os.Exit(1)
 	}
 }

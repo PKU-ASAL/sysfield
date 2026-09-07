@@ -166,7 +166,7 @@ func loadConfig() (config, error) {
 		masterKey:         []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
 		applyTTL:          applyTTL,
 		rebuildBudget:     rebuildBudget,
-		listenAddr:        getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:9880"),
+		listenAddr:        getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
 		reconcileInterval: reconcileInterval,
 	}, nil
 }

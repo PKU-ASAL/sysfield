@@ -7,7 +7,7 @@
 约定：
 - campaign_id 的合法字符是 ^[a-z0-9][a-z0-9-]{0,62}$（见 internal/core/campaign/
   assignment.go 的 identifierPattern），所以短名（含大写）统一小写化 + `sc-` 前缀。
-- sysbox URL 是宿主机视角（http://127.0.0.1:9876），不是容器内的
+- sysbox URL 是宿主机视角（http://127.0.0.1:39876），不是容器内的
   host.docker.internal；DB 直连走 docker exec cyberfield-postgres-1 psql。
 """
 
@@ -34,8 +34,8 @@ SCENARIOS = {
     "L3-ecommerce": "test-L3-ecommerce",
 }
 
-CYBERFIELD_API_URL = os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:9880")
-SYSBOX_URL = os.environ.get("SYSBOX_URL", "http://127.0.0.1:9876")
+CYBERFIELD_API_URL = os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:39880")
+SYSBOX_URL = os.environ.get("SYSBOX_URL", "http://127.0.0.1:39876")
 POSTGRES_CONTAINER = os.environ.get("CYBERFIELD_POSTGRES_CONTAINER", "cyberfield-postgres-1")
 
 # 运行时数据根：观测事件、比赛日志、dsh session 都落到这里，整个目录可直接

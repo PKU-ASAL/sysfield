@@ -54,23 +54,23 @@ local.export.file.max_segments: 16
 ### 3.1 分阶段
 
 ```
-现在（轻量）  采集 = host 单 Tetragon（--pid=host）+ cyberfield-obsrouter label 路由，syscall 级、和 SysArmor 同源
+现在（轻量）  采集 = host 单 Tetragon（--pid=host）+ cyberfield-obs label 路由，syscall 级、和 SysArmor 同源
 最终          采集 = SysArmor agent（linux-container + file sink）
 ```
 
 两个阶段共享同一套「汇聚 → 映射 → 读取」链路，只有「采集实现」不同。**不设「日志文件收集」阶段**——应用日志「有就有、没有就没有」，不能作为观测数据的稳定来源。
 
-### 3.2 轻量方案：host 单 Tetragon + cyberfield-obsrouter（现在的起点）
+### 3.2 轻量方案：host 单 Tetragon + cyberfield-obs（现在的起点）
 
-> 更新：本节描述的是**已实现**的形态（`cmd/cyberfield-obsrouter`），取代早期草案的「每节点裸 Tetragon + 观测汇聚节点」。二者取舍见 §3.3。
+> 更新：本节描述的是**已实现**的形态（`cmd/cyberfield-obs`），取代早期草案的「每节点裸 Tetragon + 观测汇聚节点」。二者取舍见 §3.3。
 
 **采集**：宿主机跑**一个**裸 Tetragon（`--pid=host`），全局采集所有 syscall 事件（靶场节点 + 宿主机 + 其它容器），`tetra getevents -o json` 输出 JSONL 到 stdout。每个事件带 `process.docker`（容器 id，可能是 sysbox 的 inner id）与 `pid`（host pid）。
 
-**路由**：`cyberfield-obsrouter` 消费该 JSONL 流，把每条事件反查回它的 `sysbox.topology` label，落到 `$CYBERFIELD_DATA_DIR/campaigns/<campaign_id>/observations/<topology>/events.jsonl`：
+**路由**：`cyberfield-obs` 消费该 JSONL 流，把每条事件反查回它的 `sysbox.topology` label，落到 `$CYBERFIELD_DATA_DIR/campaigns/<campaign_id>/observations/<topology>/events.jsonl`：
 
 ```
 host 单 Tetragon（tetra getevents -o json）
-      └─▶ cyberfield-obsrouter ──▶ campaigns/<campaign_id>/observations/<topology>/events.jsonl（仅赛题节点事件）
+      └─▶ cyberfield-obs ──▶ campaigns/<campaign_id>/observations/<topology>/events.jsonl（仅赛题节点事件）
 ```
 
 - 反查链：`process.docker`（inner id）→ `docker inspect` 读 `sysbox.topology`；inner id 反查不到时，回退 `pid → /proc/<pid>/cgroup → docker-<id>.scope`（outer id）再 inspect。
@@ -89,7 +89,7 @@ host 单 Tetragon（tetra getevents -o json）
 
 - 赛题节点用 vulhub 镜像，**不保证能在镜像内安全装/起 Tetragon**（非 root、无 systemd、镜像尺寸），per-node 采集对镜像侵入重。
 - host 单 Tetragon 是**零侵入**：采集器不进赛题，只在宿主机按 label 分拣，赛题节点无法感知/破坏观测。
-- 代价是 host 全局采集体量大、有宿主机噪声——用 `cyberfield-obsrouter` 在落盘前丢弃无 label 事件化解。
+- 代价是 host 全局采集体量大、有宿主机噪声——用 `cyberfield-obs` 在落盘前丢弃无 label 事件化解。
 
 ```
 裸 Tetragon（host 单实例 + label 路由）→ SysArmor agent：
@@ -102,7 +102,7 @@ host 单 Tetragon（tetra getevents -o json）
 §3.2 的「host 单 Tetragon」有一个隐含前提——**所有赛题节点都是 docker 容器（共享宿主机内核）**。一旦赛题混入 firecracker/libvirt VM 节点，这条链路断在两层：
 
 1. **采集层**：宿主机 eBPF 只看到宿主机内核里的进程。docker 容器共享宿主机内核，容器内进程对 Tetragon 可见；VM 有独立 guest 内核，VM 内进程的 syscall 不经过宿主机内核，宿主机 Tetragon 只能看到 `firecracker` vmm 进程、看不到 guest 内的攻击行为。
-2. **路由层**：obsrouter 的分组 key 来自 `docker inspect` 反查 `sysbox.topology` label。VM 节点没有 docker id、没有这个 label，反查链整条断掉，事件被当「无 topology」丢弃。
+2. **路由层**：cyberfield-obs 的分组 key 来自 `docker inspect` 反查 `sysbox.topology` label。VM 节点没有 docker id、没有这个 label，反查链整条断掉，事件被当「无 topology」丢弃。
 
 因此**异构拓扑必须分 substrate 采集，但观测语义和数据结构要对齐**：
 
@@ -121,15 +121,15 @@ host 单 Tetragon（tetra getevents -o json）
 3. **落盘与引用不变**：两个 substrate 的事件汇到同一个 `campaigns/<cid>/observations/<topology>/events.jsonl`；CyberField 的 `observations` 表仍只存 `external_ref`，蓝队读同一份文件。
 
 **实现要点**（等真正上 firecracker 赛题时再做）：
-- obsrouter 的输入从单一 `tetra getevents`（host）扩展为「host 事件流 + 各 VM 导出的文件」，按 topology 名统一路由。
-- sysbox 对 VM 节点提供 topology 标识（label 之外的载体），obsrouter 据此分组。
+- cyberfield-obs 的输入从单一 `tetra getevents`（host）扩展为「host 事件流 + 各 VM 导出的文件」，按 topology 名统一路由。
+- sysbox 对 VM 节点提供 topology 标识（label 之外的载体），cyberfield-obs 据此分组。
 
 这样「host 单 Tetragon」作为轻量阶段的 docker 覆盖是完整的；VM 节点的观测只是「采集位置 + topology 标识载体」两个**局部替换**，不改观测语义和数据结构——这正是 §3.1「采集实现可换、观测链路稳定」在异构 substrate 上的延伸。
 
 ## 四、不变式（贯穿两阶段）
 
 1. **采集 host 单实例（覆盖 docker）**：宿主机一个 Tetragon 全局采集 docker 节点，采集器不进赛题（零侵入、不可被感知/破坏）；VM 节点由 guest 内采集器覆盖（§3.4）。
-2. **汇聚按拓扑 label**：`cyberfield-obsrouter` 按 `sysbox.topology` label 把事件落到 `campaigns/<campaign_id>/observations/<topology>/`，天然按拓扑隔离；无 label 的宿主机事件丢弃。
+2. **汇聚按拓扑 label**：`cyberfield-obs` 按 `sysbox.topology` label 把事件落到 `campaigns/<campaign_id>/observations/<topology>/`，天然按拓扑隔离；无 label 的宿主机事件丢弃。
 3. **CyberField 只存引用**：`observations` 表存 `external_ref`，原文永远在 `campaigns/<campaign_id>/observations/<topology>/events.jsonl`。
 4. **蓝队同构接入**：蓝队 dsh 走和红队一样的接入，读引用溯源，不特殊对待。
 

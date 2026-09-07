@@ -1,20 +1,15 @@
 # CyberField 测试与运维命令。
 #
-# 服务生命周期（compose 级）：
-#   make up / down / clean       起/停 cyberfieldd+postgres+wg；clean 连数据卷一起删
+# 命令统一为「命名空间 + 变量」形式（方便后续改造成 CLI）：
+#   服务      make up [SERVICE=xxx]                    起全套 / 单点
+#   赛题      make scenario [ACTION=up|down|clean] [S=xxx]
+#   比赛      make campaign [ACTION=up|down|clean] [F=xxx]
+#   参赛者    make dsh A=xxx
+#   归零      make reset
 #
-# 赛题生命周期（单队单题，只收敛不跑 dsh）：
-#   make scenario-up   S=L1-struts2    发布→建赛(team-a×该题)→开赛→等 ready
-#   make scenario-down S=L1-struts2    归档（收敛器 destroy+删元数据）
-#   make scenario-clean S=L1-struts2   归档+删 sysbox 元数据+删 DB 记录
-#
-# 比赛生命周期（多队多题，读 YAML）：
-#   make campaign-up   F=campaigns/campaign.example.yaml   读 yaml 部署整场比赛
-#   make campaign-down / campaign-clean F=...    归档 / 彻底删
-#
-# 彻底归零：
-#   make reset-all                      清空全部业务数据 + sysbox 全部 cf-* topology
+# ACTION 默认 up。
 
+ACTION ?= up
 S ?= L1-struts2
 F ?= campaigns/campaign.example.yaml
 A ?=
@@ -22,8 +17,7 @@ DSH_MODEL ?= deepseek-v4-pro
 SERVICE ?=
 
 .PHONY: build test test-unit test-module fmt up deploy down clean \
-	scenario-up scenario-down scenario-clean \
-	campaign-up campaign-down campaign-clean dsh reset-all
+	scenario campaign dsh reset
 
 build:
 	go build ./...
@@ -66,27 +60,19 @@ down:
 clean:
 	docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml down -v
 
-# ── 赛题（单队单题）───────────────────────────────────────────────────────
+# ── 赛题（单队单题，只收敛不跑 dsh）───────────────────────────────────────
 
-scenario-up:
-	python3 scripts/scenario.py up $(S)
+# make scenario S=xxx           发布→建赛(team-a×该题)→开赛→等 ready（ACTION 默认 up）
+# make scenario ACTION=down S=xxx   归档；ACTION=clean 归档+删 sysbox 元数据+删 DB
+scenario:
+	python3 scripts/scenario.py $(ACTION) $(S)
 
-scenario-down:
-	python3 scripts/scenario.py down $(S)
+# ── 比赛（多队多题，读 YAML）───────────────────────────────────────────────
 
-scenario-clean:
-	python3 scripts/scenario.py clean $(S)
-
-# ── 比赛（多队多题，YAML）──────────────────────────────────────────────────
-
-campaign-up:
-	python3 scripts/campaign.py up $(F)
-
-campaign-down:
-	python3 scripts/campaign.py down $(F)
-
-campaign-clean:
-	python3 scripts/campaign.py clean $(F)
+# make campaign F=xxx           读 yaml 部署整场比赛（ACTION 默认 up）
+# make campaign ACTION=down F=xxx  归档；ACTION=clean 归档+删 sysbox 元数据+删 DB
+campaign:
+	python3 scripts/campaign.py $(ACTION) $(F)
 
 # ── 参赛者（dsh 容器，打比赛）───────────────────────────────────────────────
 
@@ -102,5 +88,5 @@ dsh:
 
 # ── 彻底归零 ──────────────────────────────────────────────────────────────
 
-reset-all:
+reset:
 	python3 scripts/cleanup.py

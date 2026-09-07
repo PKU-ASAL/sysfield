@@ -9,8 +9,8 @@ import (
 
 // config is everything the process needs, read from the environment with
 // plain os.Getenv — no config framework. Defaults make a local run work: the
-// control plane reaches the HTTP API on :9881, and peers reach the tunnel on
-// 127.0.0.1:51820 (override CYBERFIELD_WG_ENDPOINT with the host-reachable
+// control plane reaches the HTTP API on :39881, and peers reach the tunnel on
+// 127.0.0.1:39820 (override CYBERFIELD_WG_ENDPOINT with the host-reachable
 // address when running inside Docker with host networking).
 type config struct {
 	privateKeyHex string // 64 hex chars; empty means generate one at startup
@@ -20,7 +20,7 @@ type config struct {
 }
 
 func loadConfig() (config, error) {
-	endpoint := getenv("CYBERFIELD_WG_ENDPOINT", "127.0.0.1:51820")
+	endpoint := getenv("CYBERFIELD_WG_ENDPOINT", "127.0.0.1:39820")
 	host, portStr, err := net.SplitHostPort(endpoint)
 	if err != nil {
 		return config{}, fmt.Errorf("CYBERFIELD_WG_ENDPOINT: want host:port: %w", err)
@@ -35,7 +35,7 @@ func loadConfig() (config, error) {
 
 	return config{
 		privateKeyHex: os.Getenv("CYBERFIELD_WG_PRIVATE_KEY"),
-		listenAddr:    getenv("CYBERFIELD_WG_LISTEN_ADDR", ":9881"),
+		listenAddr:    getenv("CYBERFIELD_WG_LISTEN_ADDR", ":39881"),
 		endpoint:      endpoint,
 		wgPort:        uint16(port),
 	}, nil

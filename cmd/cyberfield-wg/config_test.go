@@ -14,9 +14,9 @@ func TestLoadConfigDefaults(t *testing.T) {
 	cfg, err := loadConfig()
 	require.NoError(t, err)
 	require.Equal(t, "", cfg.privateKeyHex)
-	require.Equal(t, ":9881", cfg.listenAddr)
-	require.Equal(t, "127.0.0.1:51820", cfg.endpoint)
-	require.Equal(t, uint16(51820), cfg.wgPort)
+	require.Equal(t, ":39881", cfg.listenAddr)
+	require.Equal(t, "127.0.0.1:39820", cfg.endpoint)
+	require.Equal(t, uint16(39820), cfg.wgPort)
 }
 
 func TestLoadConfigFromEnv(t *testing.T) {
@@ -47,7 +47,7 @@ func TestLoadConfigRejectsBadPort(t *testing.T) {
 }
 
 func TestLoadConfigRejectsEmptyHost(t *testing.T) {
-	t.Setenv("CYBERFIELD_WG_ENDPOINT", ":51820")
+	t.Setenv("CYBERFIELD_WG_ENDPOINT", ":39820")
 
 	_, err := loadConfig()
 	require.Error(t, err)

@@ -13,21 +13,21 @@ RUN go mod download
 
 COPY . .
 # 同一镜像同时承载控制面（cyberfieldd）、数据面（cyberfield-wg）与观测路由
-# （cyberfield-obsrouter）三个二进制，由 compose 用 entrypoint 选择跑哪个。
+# （cyberfield-obs）三个二进制，由 compose 用 entrypoint 选择跑哪个。
 RUN CGO_ENABLED=0 go build -trimpath -o /out/cyberfieldd ./cmd/cyberfieldd \
  && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-wg ./cmd/cyberfield-wg \
- && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-obsrouter ./cmd/cyberfield-obsrouter
+ && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-obs ./cmd/cyberfield-obs
 
 # ---- runtime stage ----
 FROM alpine:3.20
 
-# docker-cli 供 obsrouter 用（docker inspect 反查 label + docker exec tetragon 取事件流）。
+# docker-cli 供 cyberfield-obs 用（docker inspect 反查 label + docker exec tetragon 取事件流）。
 RUN apk add --no-cache ca-certificates iptables iproute2 docker-cli \
     && adduser -D -H -u 10001 app
 
 COPY --from=builder /out/cyberfieldd /usr/local/bin/cyberfieldd
 COPY --from=builder /out/cyberfield-wg /usr/local/bin/cyberfield-wg
-COPY --from=builder /out/cyberfield-obsrouter /usr/local/bin/cyberfield-obsrouter
+COPY --from=builder /out/cyberfield-obs /usr/local/bin/cyberfield-obs
 
 USER app
 # 默认跑控制面；cyberfield-wg 服务在 compose 里覆盖 entrypoint。

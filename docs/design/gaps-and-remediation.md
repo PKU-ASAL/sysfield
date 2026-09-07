@@ -49,7 +49,7 @@ sysbox 的 destroy 是「拆资源、不删 HCL/state」（destroy ≠ delete �
 
 ### 7. wireguard endpoint 默认值陷阱
 
-`CYBERFIELD_WG_ENDPOINT` 默认 `127.0.0.1:51820`，宿主自测可用，但容器参赛者场景下不可达（127.0.0.1 是容器自己）。这次靠手动改宿主机 IP 才通。
+`CYBERFIELD_WG_ENDPOINT` 默认 `127.0.0.1:39820`，宿主自测可用，但容器参赛者场景下不可达（127.0.0.1 是容器自己）。这次靠手动改宿主机 IP 才通。
 
 **修复**：compose 默认值保持 127.0.0.1（单机自测），但把「容器参赛者需宿主机可达地址」的约束写进 `.env.example`（已补）+ 部署文档，并考虑给 `grantAccess` 返回的 endpoint 加一个「按调用方视角」的显式配置入口。
 

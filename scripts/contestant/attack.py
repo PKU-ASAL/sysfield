@@ -15,7 +15,7 @@
 
 用法：
   sudo python3 scripts/contestant/attack.py <assignment_id> \
-      [--api-url http://127.0.0.1:9880] \
+      [--api-url http://127.0.0.1:39880] \
       [--metadata campaigns/scenarios/test-L1-struts2-rce/metadata.yaml]
 """
 
@@ -191,7 +191,7 @@ def verify_flag(api_url: str, value: str) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("assignment_id")
-    parser.add_argument("--api-url", default=os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:9880"))
+    parser.add_argument("--api-url", default=os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:39880"))
     parser.add_argument(
         "--metadata",
         type=Path,
