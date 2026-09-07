@@ -179,8 +179,8 @@ def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: 
             result = harness.run(prompt)
     finally:
         signal.alarm(0)
-    _chown_tree(dsh_home)
-    _chown_tree(workspace)
+    # chown <assignment_id> 目录（dsh_home 的父目录），一次覆盖 home + workspace。
+    _chown_tree(dsh_home.parent)
     return result.final_response
 
 
