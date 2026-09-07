@@ -8,8 +8,8 @@
 // `tetra getevents -o json` or a Tetragon file exporter). Each event's
 // container id is resolved through `docker inspect` back to its
 // sysbox.topology label, and the raw line is appended to
-// <base>/<topology>/events.jsonl. Events whose container is gone or not
-// sysbox-managed land in <base>/unknown/.
+// <base>/<topology>/events.jsonl. Events with no sysbox.topology label (host
+// processes and non-sysbox containers) are dropped, not stored.
 package main
 
 import (
@@ -69,11 +69,14 @@ func (r *router) run(in io.Reader) error {
 		}
 		id := containerID(line)
 		topology := r.topologyFor(id)
-		if topology == "unknown" {
-			// sysbox 容器的 process.docker 字段是内部 system container 的 id，
-			// docker inspect 反查不到 label；回退到 pid → /proc/<pid>/cgroup 反查
-			// 外层 docker 容器 id（sysbox.topology label 打在这里）。
+		if topology == "" {
+			// 无 docker 字段（或反查不到）→ 回退 pid → cgroup（sysbox 容器）。
 			topology = r.topologyForPID(line)
+		}
+		if topology == "" {
+			// 无 sysbox.topology label 的事件（宿主机进程等）直接丢弃：
+			// 观测只采集 sysbox 启动的赛题节点事件，不存宿主机噪声。
+			continue
 		}
 		if err := r.append(topology, line); err != nil {
 			return err
@@ -180,7 +183,7 @@ func pidToContainerID(pid string) string {
 // a destroyed container only costs one failed docker inspect.
 func (r *router) topologyFor(id string) string {
 	if id == "" {
-		return "unknown"
+		return ""
 	}
 
 	r.mu.Lock()
@@ -203,26 +206,26 @@ func dockerTopology(id string) string {
 	// 会把 .sysbox.topology 解析成嵌套字段，返回 <no value>。
 	out, err := exec.Command("docker", "inspect", id, "-f", `{{index .Config.Labels "sysbox.topology"}}`).Output()
 	if err != nil {
-		return "unknown"
+		return ""
 	}
 	t := strings.TrimSpace(string(out))
 	if t == "" || t == "<no value>" {
-		return "unknown"
+		return ""
 	}
 	return t
 }
 
 // topologyForPID resolves an event's topology by pid → cgroup → outer docker
 // container id → docker inspect. It is the sysbox-compatible fallback used when
-// the docker-field reverse-look-up lands in "unknown".
+// the docker-field reverse-look-up comes up empty.
 func (r *router) topologyForPID(line string) string {
 	pid := processPID(line)
 	if pid == "" {
-		return "unknown"
+		return ""
 	}
 	cid := pidToContainerID(pid)
 	if cid == "" {
-		return "unknown"
+		return ""
 	}
 	return r.topologyFor(cid)
 }
