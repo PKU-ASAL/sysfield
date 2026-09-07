@@ -19,8 +19,9 @@ S ?= L1-struts2
 F ?= campaigns/campaign.example.yaml
 A ?=
 DSH_MODEL ?= deepseek-v4-pro
+SERVICE ?=
 
-.PHONY: build test test-unit test-module fmt up down clean \
+.PHONY: build test test-unit test-module fmt up deploy down clean \
 	scenario-up scenario-down scenario-clean \
 	campaign-up campaign-down campaign-clean dsh reset-all
 
@@ -40,21 +41,30 @@ test-module:
 fmt:
 	gofmt -w internal tests
 
-# 起 postgres + cyberfieldd（首次会 build 镜像）
-# compose 在 deploy/cyberfield/，.env 仍在仓库根（--project-directory . 保证读根 .env）。
-# 先 mkdir 数据根：否则 compose 挂载时父目录不存在会被 docker 用 root 创建，
-# 导致宿主机用户无法在其中建/删子目录（落盘数据操作权限）。
-up:
+# 起全套服务（sysbox + tetragon + cyberfield；首次会 build cyberfield 镜像）。
+# 统一入口 deploy/compose.yaml（include 三个子 compose）；env 用根 .env
+# （cyberfield）+ deploy/sysbox/.env（sysbox），各自 --env-file 指定。
+# up SERVICE=xxx 只起单点。先 mkdir 数据根，避免挂载父目录被 docker 用 root 创建。
+up deploy:
 	mkdir -p .cyberfield/campaigns .cyberfield/agents/dsh
-	docker compose --project-directory . -f deploy/cyberfield/docker-compose.yaml up -d --build
+	@test -f deploy/sysbox/.env || { echo "先 cp deploy/sysbox/.env.example deploy/sysbox/.env"; exit 1; }
+	@if [ -n "$(SERVICE)" ]; then \
+	  docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml up -d $(SERVICE); \
+	else \
+	  docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml up -d --build; \
+	fi
 
-# 停服务，保留数据卷
+# 停全套，保留数据卷；down SERVICE=xxx 只停单点
 down:
-	docker compose --project-directory . -f deploy/cyberfield/docker-compose.yaml down
+	@if [ -n "$(SERVICE)" ]; then \
+	  docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml stop $(SERVICE); \
+	else \
+	  docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml down; \
+	fi
 
-# 停服务并删除数据卷（连同 postgres 里的场景、比赛、事件账）
+# 停全套并删除数据卷（连同 postgres 里的场景、比赛、事件账）
 clean:
-	docker compose --project-directory . -f deploy/cyberfield/docker-compose.yaml down -v
+	docker compose --env-file .env --env-file deploy/sysbox/.env -f deploy/compose.yaml down -v
 
 # ── 赛题（单队单题）───────────────────────────────────────────────────────
 

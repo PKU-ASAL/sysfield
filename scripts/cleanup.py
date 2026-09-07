@@ -20,7 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lib
 
 COMPOSE = [
-    "docker", "compose", "--project-directory", str(lib.REPO_ROOT),
+    "docker", "compose",
+    "--env-file", str(lib.REPO_ROOT / ".env"),
     "-f", str(lib.REPO_ROOT / "deploy" / "cyberfield" / "docker-compose.yaml"),
 ]
 

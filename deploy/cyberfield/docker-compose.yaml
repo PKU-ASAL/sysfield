@@ -18,7 +18,7 @@ services:
   # host.docker.internal 访问它的 HTTP 控制口（见下方 CYBERFIELD_WG_URL）。
   cyberfield-wg:
     build:
-      context: .
+      context: ../..
       dockerfile: deploy/cyberfield/Dockerfile
     entrypoint: ["cyberfield-wg"]
     # 数据面是特权进程：创建 TUN 需 CAP_NET_ADMIN，而 capability 在 setuid 到
@@ -41,7 +41,7 @@ services:
 
   cyberfieldd:
     build:
-      context: .
+      context: ../..
       dockerfile: deploy/cyberfield/Dockerfile
     depends_on:
       postgres:
@@ -71,7 +71,7 @@ services:
   # `tetra getevents` 流。挂 docker.sock（inspect + exec）+ data 目录，restart 常驻。
   obsrouter:
     build:
-      context: .
+      context: ../..
       dockerfile: deploy/cyberfield/Dockerfile
     entrypoint:
       - /bin/sh
@@ -81,7 +81,7 @@ services:
     user: "0:0"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${CYBERFIELD_DATA_DIR:-.cyberfield}:/data
+      - ${CYBERFIELD_DATA_DIR:-../../.cyberfield}:/data
     environment:
       CYBERFIELD_OBS_DIR: /data/campaigns
     depends_on:
