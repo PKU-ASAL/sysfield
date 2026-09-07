@@ -1,4 +1,4 @@
-// Command obs-router routes a stream of Tetragon syscall events into one
+// Command cyberfield-obsrouter routes a stream of Tetragon syscall events into one
 // directory per competition topology, keyed by the sysbox.topology Docker
 // label. It is observation infrastructure: it knows only the sysbox.topology
 // label and never mentions campaign, team, assignment, or scenario — the same
@@ -21,6 +21,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -33,7 +35,7 @@ func main() {
 
 	r := newRouter(*base)
 	if err := r.run(os.Stdin); err != nil {
-		fmt.Fprintln(os.Stderr, "obs-router:", err)
+		fmt.Fprintln(os.Stderr, "cyberfield-obsrouter:", err)
 		os.Exit(1)
 	}
 }
@@ -67,6 +69,12 @@ func (r *router) run(in io.Reader) error {
 		}
 		id := containerID(line)
 		topology := r.topologyFor(id)
+		if topology == "unknown" {
+			// sysbox 容器的 process.docker 字段是内部 system container 的 id，
+			// docker inspect 反查不到 label；回退到 pid → /proc/<pid>/cgroup 反查
+			// 外层 docker 容器 id（sysbox.topology label 打在这里）。
+			topology = r.topologyForPID(line)
+		}
 		if err := r.append(topology, line); err != nil {
 			return err
 		}
@@ -118,6 +126,56 @@ func isHex(s string) bool {
 	return true
 }
 
+// processPID extracts a process pid from a Tetragon event (the host pid, since
+// Tetragon runs with --pid=host). Used to reverse-look-up the container via
+// /proc/<pid>/cgroup when the docker field is unusable (sysbox containers).
+func processPID(line string) string {
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(line), &doc); err != nil {
+		return ""
+	}
+	return findPID(doc)
+}
+
+func findPID(v any) string {
+	switch val := v.(type) {
+	case map[string]any:
+		if p, ok := val["pid"].(float64); ok && p > 0 {
+			return strconv.Itoa(int(p))
+		}
+		for _, child := range val {
+			if pid := findPID(child); pid != "" {
+				return pid
+			}
+		}
+	case []any:
+		for _, child := range val {
+			if pid := findPID(child); pid != "" {
+				return pid
+			}
+		}
+	}
+	return ""
+}
+
+// pidToContainerID reverse-looks-up a host pid's container id from its cgroup
+// path, /system.slice/docker-<id>.scope for Docker-managed containers. This is
+// the reliable path for sysbox containers, whose process.docker field is the
+// *inner* system container id rather than the outer Docker id that carries the
+// sysbox.topology label.
+func pidToContainerID(pid string) string {
+	data, err := os.ReadFile(filepath.Join("/proc", pid, "cgroup"))
+	if err != nil {
+		return ""
+	}
+	re := regexp.MustCompile(`docker-([0-9a-f]{12,64})\.scope`)
+	m := re.FindStringSubmatch(string(data))
+	if len(m) < 2 {
+		return ""
+	}
+	return m[1]
+}
+
 // topologyFor resolves a container id to its sysbox.topology label, cached so
 // a destroyed container only costs one failed docker inspect.
 func (r *router) topologyFor(id string) string {
@@ -141,7 +199,9 @@ func (r *router) topologyFor(id string) string {
 }
 
 func dockerTopology(id string) string {
-	out, err := exec.Command("docker", "inspect", id, "-f", "{{.Config.Labels."+topologyLabel+"}}").Output()
+	// 用 index 访问带点的 label key（sysbox.topology）：Go 模板里 {{.Config.Labels.sysbox.topology}}
+	// 会把 .sysbox.topology 解析成嵌套字段，返回 <no value>。
+	out, err := exec.Command("docker", "inspect", id, "-f", `{{index .Config.Labels "sysbox.topology"}}`).Output()
 	if err != nil {
 		return "unknown"
 	}
@@ -150,6 +210,21 @@ func dockerTopology(id string) string {
 		return "unknown"
 	}
 	return t
+}
+
+// topologyForPID resolves an event's topology by pid → cgroup → outer docker
+// container id → docker inspect. It is the sysbox-compatible fallback used when
+// the docker-field reverse-look-up lands in "unknown".
+func (r *router) topologyForPID(line string) string {
+	pid := processPID(line)
+	if pid == "" {
+		return "unknown"
+	}
+	cid := pidToContainerID(pid)
+	if cid == "" {
+		return "unknown"
+	}
+	return r.topologyFor(cid)
 }
 
 // append writes one raw event line to <base>/<topology>/events.jsonl.
