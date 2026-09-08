@@ -11,6 +11,8 @@ scenarios:
   - L2-struts2-records
   - L2-edge-portal-records
   - L3-ecommerce
+# 信息披露档位：low（几乎不给提示）/ mid / high（完整题面）
+disclosure: low
 window_open_offset: -1m
 window_close_offset: 6h
 ready_deadline_offset: 30m
