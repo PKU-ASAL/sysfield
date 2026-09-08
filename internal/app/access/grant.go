@@ -149,13 +149,17 @@ func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (Grant, 
 
 	// The task text travels with the credential as one access package. A missing
 	// scenario here is a data inconsistency (the assignment references it), so
-	// it is an error; an absent task field is not — metadata.yaml is optional.
+	// it is an error. The campaign's disclosure level (low|mid|high) picks which
+	// task text to hand out; an absent level falls back to the legacy "task".
 	task := ""
 	rev, _, err := u.scenarios.GetScenario(ctx, assignment.ScenarioRevisionID)
 	if err != nil {
 		return Grant{}, fmt.Errorf("access: get scenario %s: %w", assignment.ScenarioRevisionID, err)
 	}
-	task = rev.Metadata["task"]
+	task = rev.Metadata["task_"+c.Disclosure]
+	if task == "" {
+		task = rev.Metadata["task"]
+	}
 
 	return Grant{
 		Profile:         profile,

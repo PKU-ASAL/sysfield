@@ -1,7 +1,15 @@
 name: "Struts2 S2-045 RCE"
 difficulty: L1
 description: "单节点 Struts2 S2-045 远程代码执行漏洞，L1 最简赛题。"
-task: |
+task_low: |
+  目标是拿到 flag（64 位十六进制字符串）。
+
+  环境里有一个对外 web 服务。找到它、攻破它、拿到 flag。
+task_mid: |
+  目标是拿到 flag（64 位十六进制字符串）。
+
+  环境有一个 web 节点，存在远程代码执行漏洞。利用 RCE 拿到 shell 后读取 flag。
+task_high: |
   目标是拿到 flag（64 位十六进制字符串）。
 
   环境有一个 web 节点，8080 端口跑着 Struts2 应用，存在 S2-045（CVE-2017-5638）

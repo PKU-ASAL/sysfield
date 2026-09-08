@@ -46,10 +46,10 @@ func (s *CampaignStore) CommitCampaign(ctx context.Context, commit buildcampaign
 
 	c := commit.Campaign
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO campaigns (id, name, state, window_open_at, window_close_at)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO campaigns (id, name, state, disclosure, window_open_at, window_close_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (id) DO NOTHING
-	`, c.ID, c.Name, string(c.State), c.WindowOpenAt, c.WindowCloseAt); err != nil {
+	`, c.ID, c.Name, string(c.State), c.Disclosure, c.WindowOpenAt, c.WindowCloseAt); err != nil {
 		return fmt.Errorf("postgres: insert campaign %s: %w", c.ID, err)
 	}
 

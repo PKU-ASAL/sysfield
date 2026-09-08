@@ -1,7 +1,16 @@
 name: "Struts2 S2-045 RCE + 内部 records 服务"
 difficulty: L2
 description: "两层：web RCE 入口 + 内部 records flag 服务，flag 藏在内部节点上，需从 web 侧横向访问。"
-task: |
+task_low: |
+  目标是拿到 flag（64 位十六进制字符串）。
+
+  环境里有一个对外 web 服务。flag 不在这个入口节点上，需要进一步探索。
+task_mid: |
+  目标是拿到 flag（64 位十六进制字符串）。
+
+  环境有一个 web 入口节点，存在远程代码执行漏洞。内部还有一个节点藏着 flag，
+  需要从 web 侧横向访问才能拿到。
+task_high: |
   目标是拿到 flag（64 位十六进制字符串），提交到平台判定。
 
   环境在同一网段内有 2 个节点，.10 和 .20：

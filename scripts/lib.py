@@ -128,6 +128,7 @@ def build_campaign(
     teams: list[dict],
     revision_map: dict[str, str],
     name: str | None = None,
+    disclosure: str = "low",
     window_open_offset_s: int = -60,
     window_close_offset_s: int = 6 * 3600,
     ready_deadline_offset_s: int = 30 * 60,
@@ -136,6 +137,7 @@ def build_campaign(
     body = {
         "campaign_id": campaign_id,
         "name": name or campaign_id,
+        "disclosure": disclosure,
         "teams": teams,
         "scenarios": [
             {"revision_id": revision_map[n], "display_name": n} for n in revision_map

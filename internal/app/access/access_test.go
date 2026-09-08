@@ -26,10 +26,11 @@ func (f *fakeAssignments) GetAssignment(context.Context, string) (campaign.Assig
 // default window spans 2000-2100 so a state-open campaign passes the window
 // gate; tests pin a narrower window to exercise the gate.
 type fakeCampaigns struct {
-	state   campaign.State
-	err     error
-	openAt  time.Time
-	closeAt time.Time
+	state      campaign.State
+	disclosure string
+	err        error
+	openAt     time.Time
+	closeAt    time.Time
 }
 
 func (f *fakeCampaigns) GetCampaignState(context.Context, string) (campaign.Campaign, error) {
@@ -41,7 +42,7 @@ func (f *fakeCampaigns) GetCampaignState(context.Context, string) (campaign.Camp
 	if closeAt.IsZero() {
 		closeAt = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 	}
-	return campaign.Campaign{State: f.state, WindowOpenAt: openAt, WindowCloseAt: closeAt}, f.err
+	return campaign.Campaign{State: f.state, Disclosure: f.disclosure, WindowOpenAt: openAt, WindowCloseAt: closeAt}, f.err
 }
 
 // fakeScenarios returns one fixed scenario revision (or error).
@@ -178,6 +179,49 @@ func TestGrantAccessReturnsGrantAndSavesLease(t *testing.T) {
 	require.Equal(t, fixed, saved.GrantedAt)
 	require.Equal(t, coreaccess.LeaseGranted, saved.State)
 	require.False(t, saved.Revoked())
+}
+
+func TestGrantAccessSelectsTaskByDisclosure(t *testing.T) {
+	leases := &fakeLeases{}
+	dataplane := readyDataplane()
+	scenarios := &fakeScenarios{rev: scenario.Revision{Metadata: map[string]string{
+		"task_low":  "low task",
+		"task_mid":  "mid task",
+		"task_high": "high task",
+	}}}
+	u := New(
+		&fakeAssignments{assignment: readyAssignment()},
+		&fakeCampaigns{state: campaign.StateOpen, disclosure: "low"},
+		scenarios,
+		&fakeTopologies{status: readyTopology()},
+		leases,
+		dataplane,
+		ClockFunc(time.Now),
+	)
+
+	grant, err := u.GrantAccess(t.Context(), "assign-1")
+	require.NoError(t, err)
+	require.Equal(t, "low task", grant.Task, "disclosure=low must select task_low")
+}
+
+func TestGrantAccessFallsBackToLegacyTask(t *testing.T) {
+	leases := &fakeLeases{}
+	dataplane := readyDataplane()
+	// scenario 只写了旧版单档 task，没有 task_low/mid/high
+	scenarios := &fakeScenarios{rev: scenario.Revision{Metadata: map[string]string{"task": "legacy task"}}}
+	u := New(
+		&fakeAssignments{assignment: readyAssignment()},
+		&fakeCampaigns{state: campaign.StateOpen, disclosure: "high"},
+		scenarios,
+		&fakeTopologies{status: readyTopology()},
+		leases,
+		dataplane,
+		ClockFunc(time.Now),
+	)
+
+	grant, err := u.GrantAccess(t.Context(), "assign-1")
+	require.NoError(t, err)
+	require.Equal(t, "legacy task", grant.Task, "missing task_high must fall back to legacy task")
 }
 
 func TestGrantAccessRegistersPeerBeforeSavingLease(t *testing.T) {

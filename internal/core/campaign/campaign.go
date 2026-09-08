@@ -56,6 +56,7 @@ type Campaign struct {
 	ID            string
 	Name          string
 	State         State
+	Disclosure    string
 	WindowOpenAt  time.Time
 	WindowCloseAt time.Time
 	Version       int64
