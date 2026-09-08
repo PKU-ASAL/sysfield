@@ -19,6 +19,7 @@ docs/superpowers/
 # Local build cache and runtime data
 .tmp/
 .cyberfield/
+.sysbox/
 __pycache__/
 *.pyc
 
