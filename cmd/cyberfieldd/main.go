@@ -104,7 +104,7 @@ func run() error {
 	opener := open.New(campaignStateStore, campaignStateStore)
 	resetter := reset.New(store, store)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
-	accessUseCase := access.New(accessStore, accessStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
+	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
 	api := httpapi.New(reader, sysboxClient, publisher, builder, archiver, opener, resetter, accessUseCase, cfg.masterKey)
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}

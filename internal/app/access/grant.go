@@ -18,6 +18,10 @@ type Grant struct {
 	ServerPublicKey string
 	Endpoint        string
 	WireGuardConfig string
+	// Task is the scenario's task text (the competition-side "题面"), handed to
+	// the team together with the credential so the two live in one access
+	// package. Empty when the scenario's metadata.yaml declared no task.
+	Task string
 }
 
 // UseCase is the access orchestration. It holds no mutable state after
@@ -25,6 +29,7 @@ type Grant struct {
 type UseCase struct {
 	assignments AssignmentReader
 	campaigns   CampaignStateReader
+	scenarios   ScenarioReader
 	topologies  TopologyObserver
 	leases      AccessLeaseStore
 	dataplane   Dataplane
@@ -32,10 +37,11 @@ type UseCase struct {
 }
 
 // New builds a UseCase over the given ports.
-func New(assignments AssignmentReader, campaigns CampaignStateReader, topologies TopologyObserver, leases AccessLeaseStore, dataplane Dataplane, clock Clock) *UseCase {
+func New(assignments AssignmentReader, campaigns CampaignStateReader, scenarios ScenarioReader, topologies TopologyObserver, leases AccessLeaseStore, dataplane Dataplane, clock Clock) *UseCase {
 	return &UseCase{
 		assignments: assignments,
 		campaigns:   campaigns,
+		scenarios:   scenarios,
 		topologies:  topologies,
 		leases:      leases,
 		dataplane:   dataplane,
@@ -141,11 +147,22 @@ func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (Grant, 
 		return Grant{}, fmt.Errorf("access: save lease %s: %w", assignmentID, err)
 	}
 
+	// The task text travels with the credential as one access package. A missing
+	// scenario here is a data inconsistency (the assignment references it), so
+	// it is an error; an absent task field is not — metadata.yaml is optional.
+	task := ""
+	rev, _, err := u.scenarios.GetScenario(ctx, assignment.ScenarioRevisionID)
+	if err != nil {
+		return Grant{}, fmt.Errorf("access: get scenario %s: %w", assignment.ScenarioRevisionID, err)
+	}
+	task = rev.Metadata["task"]
+
 	return Grant{
 		Profile:         profile,
 		ServerPublicKey: serverPublicKey,
 		Endpoint:        endpoint,
 		WireGuardConfig: wgConfig(profile.PeerPrivateKey, profile.TunnelIP, serverPublicKey, profile.AllowedIPs, endpoint),
+		Task:            task,
 	}, nil
 }
 
