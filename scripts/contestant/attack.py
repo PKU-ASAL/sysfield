@@ -179,8 +179,11 @@ def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: 
             result = harness.run(prompt)
     finally:
         signal.alarm(0)
-    # chown <assignment_id> 目录（dsh_home 的父目录），一次覆盖 home + workspace。
-    _chown_tree(dsh_home.parent)
+        # chown <assignment_id> 目录（dsh_home 的父目录），一次覆盖 home + workspace。
+        # 放在 finally 里：超时（TimeoutError）路径也要执行，否则超时场景的
+        # session/workspace 留痕保持 root 属主，宿主机用户读不了——而超时恰是
+        # 最需要留痕排查的场景。_chown_tree 内部吞 OSError，不会覆盖原异常。
+        _chown_tree(dsh_home.parent)
     return result.final_response
 
 
