@@ -1,0 +1,20 @@
+# Runtime data and local state that must never enter a build context
+# (agent identity/workspaces are root-owned and break the build sender).
+.sysbox/
+.cyberfield/
+.tmp/
+
+# Secrets and local config
+.env
+
+# VCS and local tooling state
+.git/
+.claude/
+.superpowers/
+docs/superpowers/
+
+# Build/test artifacts
+__pycache__/
+*.pyc
+/bin/
+/coverage.out
