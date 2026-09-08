@@ -19,6 +19,7 @@ type accessCredential struct {
 	ServerPublicKey string   `json:"server_public_key"`
 	Endpoint        string   `json:"endpoint"`
 	WireGuardConfig string   `json:"wireguard_config"`
+	Task            string   `json:"task"`
 }
 
 // handleGrantAccess grants a team access to its ready environment. It maps the
@@ -50,6 +51,7 @@ func (s *Server) handleGrantAccess(w http.ResponseWriter, r *http.Request) {
 		ServerPublicKey: grant.ServerPublicKey,
 		Endpoint:        grant.Endpoint,
 		WireGuardConfig: grant.WireGuardConfig,
+		Task:            grant.Task,
 	})
 }
 

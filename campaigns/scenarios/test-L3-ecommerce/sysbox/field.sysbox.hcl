@@ -353,6 +353,12 @@ resource "sysbox_node" "jenkins" {
   vcpus     = 1
   memory    = "1024"
 
+  # 旧 Java 8u181 只认 CPU affinity（不认 CFS quota）：--cpus=1 仍会让进程
+  # 按宿主 128 核初始化线程池而启动失败，故硬绑 CPU 0 让容器内进程「看到」1 核。
+  provider "docker" {
+    cpuset_cpus = "0"
+  }
+
   link "lab" {
     network = sysbox_network.lab.id
     ip      = "${local.jenkins}/24"

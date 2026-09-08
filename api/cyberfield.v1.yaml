@@ -529,6 +529,9 @@ components:
         wireguard_config:
           type: string
           description: 完整 wg-quick 配置（Interface + Peer），可直接写入 wg0.conf
+        task:
+          type: string
+          description: 赛题题面（来自 scenario metadata.yaml 的 task），与凭证同属一份接入包；metadata 未声明时为 null
 
     ObservationList:
       type: object

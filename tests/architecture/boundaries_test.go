@@ -137,6 +137,13 @@ func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
 			if relative == "references" || relative == "vendor" {
 				return filepath.SkipDir
 			}
+			// Runtime data and local tooling state live alongside the source but
+			// are not production Go code; skip them so root-owned session files
+			// (which a container writes and later chowns) cannot break the walk.
+			switch entry.Name() {
+			case ".git", ".cyberfield", ".sysbox", ".tmp", ".claude", ".superpowers", "node_modules", "__pycache__":
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") {

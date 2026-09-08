@@ -14,11 +14,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /contestant
 
 COPY scripts/contestant/attack.py /contestant/attack.py
-# 默认题面（L1）；compose 挂载全部赛题到 /scenarios，运行时用 CONTESTANT_METADATA 覆盖。
-COPY campaigns/scenarios/test-L1-struts2-rce/metadata.yaml /contestant/metadata.yaml
 
 # dsh home / workspace 不在此固定，由 attack.py 按 DSH_DATA_DIR/<assignment_id> 派生
 # （挂载 /dsh-data），使 session JSONL 与 workspace 持久化。
-ENV CONTESTANT_METADATA=/contestant/metadata.yaml
+# 题面（task）不再进镜像——attack.py 从 grantAccess 响应拿，和凭证同一份接入包。
 
 ENTRYPOINT ["python3", "/contestant/attack.py"]

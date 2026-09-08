@@ -8,6 +8,7 @@ import (
 
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,6 +42,16 @@ func (f *fakeCampaigns) GetCampaignState(context.Context, string) (campaign.Camp
 		closeAt = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 	}
 	return campaign.Campaign{State: f.state, WindowOpenAt: openAt, WindowCloseAt: closeAt}, f.err
+}
+
+// fakeScenarios returns one fixed scenario revision (or error).
+type fakeScenarios struct {
+	rev scenario.Revision
+	err error
+}
+
+func (f *fakeScenarios) GetScenario(context.Context, string) (scenario.Revision, string, error) {
+	return f.rev, "", f.err
 }
 
 // fakeTopologies returns one fixed topology status (or error).
@@ -127,7 +138,7 @@ func readyDataplane() *fakeDataplane {
 }
 
 func newUseCase(a AssignmentReader, c CampaignStateReader, t TopologyObserver, l AccessLeaseStore, d Dataplane, clock Clock) *UseCase {
-	return New(a, c, t, l, d, clock)
+	return New(a, c, &fakeScenarios{rev: scenario.Revision{Metadata: map[string]string{"task": "test task"}}}, t, l, d, clock)
 }
 
 func TestGrantAccessReturnsGrantAndSavesLease(t *testing.T) {
@@ -155,6 +166,7 @@ func TestGrantAccessReturnsGrantAndSavesLease(t *testing.T) {
 	require.Equal(t, "server-pub", grant.ServerPublicKey)
 	require.Equal(t, "10.0.0.1:51820", grant.Endpoint)
 	require.Equal(t, wgConfig(profile.PeerPrivateKey, profile.TunnelIP, "server-pub", profile.AllowedIPs, "10.0.0.1:51820"), grant.WireGuardConfig)
+	require.Equal(t, "test task", grant.Task, "the scenario's task text must travel with the credential")
 
 	require.Equal(t, []string{profile.PeerPublicKey}, dataplane.registered)
 	require.Equal(t, []string{profile.TunnelIP + "/32"}, dataplane.registeredAllowedIPs,

@@ -15,6 +15,7 @@ import (
 
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/scenario"
 )
 
 // ErrNotFound reports that an assignment id resolves to no assignment. The
@@ -56,6 +57,14 @@ type AssignmentReader interface {
 // [open_at, close_at)) — to decide whether to hand out credentials.
 type CampaignStateReader interface {
 	GetCampaignState(ctx context.Context, campaignID string) (campaign.Campaign, error)
+}
+
+// ScenarioReader fetches one scenario revision, from which the use case reads
+// the task text to hand the team as part of the access credential. The second
+// return (the canary variable name) is unused here, but sharing the store's
+// existing GetScenario signature keeps one query path instead of two.
+type ScenarioReader interface {
+	GetScenario(ctx context.Context, revisionID string) (scenario.Revision, string, error)
 }
 
 // TopologyObserver reads one topology's current status, the same Observe half

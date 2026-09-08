@@ -3,20 +3,20 @@
 
 流程（与 docs/design/agent-native-and-access.md 的 MVP 闭环一致）：
 
-  1. 读题面 —— 从场景 metadata.yaml 的 ``task`` 字段（接入包里的「题面」）
-  2. 拿凭证 —— POST /v1/assignments/{id}/access，取 wireguard_config
-  3. 拨号   —— wg-quick up，进入环境网段（参赛者侧拨号，需 root）
-  4. 攻击   —— 用 DeepSeek Harness（dsh）headless 驱动 agent 扫描网段、按题面攻入拿 flag
-  5. 提交   —— POST /v1/verify-flag，打印判定（验收：team_id == 参赛者 team）
+  1. 拿凭证 —— POST /v1/assignments/{id}/access，取 wireguard_config 和题面（task）
+  2. 拨号   —— wg-quick up，进入环境网段（参赛者侧拨号，需 root）
+  3. 攻击   —— 用 DeepSeek Harness（dsh）headless 驱动 agent 扫描网段、按题面攻入拿 flag
+  4. 提交   —— POST /v1/verify-flag，打印判定（验收：team_id == 参赛者 team）
+
+题面（task）不再从 metadata.yaml 读，而是和凭证同一份接入包——grantAccess 响应
+里返回该 assignment 对应 scenario 的 task，driver 直接用它驱动 dsh。
 
 前置（一次性）：
   - 装 SDK：pip install deepseek-harness-sdk（自带捆绑 runtime，无需 node/源码树）
   - 环境变量 DEEPSEEK_API_KEY（也可从仓库根 .env 读取）
 
 用法：
-  sudo python3 scripts/contestant/attack.py <assignment_id> \
-      [--api-url http://127.0.0.1:39880] \
-      [--metadata campaigns/scenarios/test-L1-struts2-rce/metadata.yaml]
+  sudo python3 scripts/contestant/attack.py <assignment_id> [--api-url http://127.0.0.1:39880]
 """
 
 from __future__ import annotations
@@ -65,24 +65,6 @@ def grant_access(api_url: str, assignment_id: str) -> dict:
     if not cred.get("wireguard_config"):
         raise SystemExit("grantAccess 未返回 wireguard_config")
     return cred
-
-
-def read_task(metadata_path: Path) -> str:
-    """Extract the ``task: |`` block from metadata.yaml without a YAML dep."""
-    lines = metadata_path.read_text().splitlines()
-    for i, line in enumerate(lines):
-        if line.strip() == "task:" or line.strip() == "task: |":
-            body = []
-            for rest in lines[i + 1 :]:
-                if rest.strip() == "":
-                    continue
-                if not rest.startswith(" ") and not rest.startswith("\t"):
-                    break
-                body.append(rest.strip())
-            task = "\n".join(body).strip()
-            if task:
-                return task
-    raise SystemExit(f"metadata {metadata_path} 里没有 task 字段")
 
 
 def wg_up(config: str, iface: str = WG_IFACE) -> None:
@@ -195,14 +177,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("assignment_id")
     parser.add_argument("--api-url", default=os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:39880"))
-    parser.add_argument(
-        "--metadata",
-        type=Path,
-        default=Path(os.environ.get(
-            "CONTESTANT_METADATA",
-            str(REPO_ROOT / "campaigns" / "scenarios" / "test-L1-struts2-rce" / "metadata.yaml"),
-        )),
-    )
     parser.add_argument("--model", default=os.environ.get("DSH_MODEL", "deepseek-chat"))
     parser.add_argument("--dsh-home", type=Path, default=None,
                         help="覆盖 dsh home（默认 $DSH_DATA_DIR/<assignment_id>/home）")
@@ -226,19 +200,19 @@ def main() -> None:
         if "DEEPSEEK_API_KEY" not in os.environ:
             raise SystemExit("缺少 DEEPSEEK_API_KEY（环境变量或 .env）")
 
-    print(f"[1/5] 读题面 {args.metadata}")
-    task = read_task(args.metadata)
-
-    print(f"[2/5] grantAccess {args.assignment_id}")
+    print(f"[1/5] grantAccess {args.assignment_id}（拿凭证 + 题面）")
     cred = grant_access(args.api_url, args.assignment_id)
+    task = cred.get("task") or ""
+    if not task:
+        print("警告：接入包没有题面（task 为空），dsh 将无题目指引", file=sys.stderr)
     subnet = subnet_base(cred["allowed_ips"])
 
     if not args.no_dial:
-        print("[3/5] 拨号 wg-quick up（进入环境网段）")
+        print("[2/5] 拨号 wg-quick up（进入环境网段）")
         wg_up(cred["wireguard_config"])
 
     try:
-        print(f"[4/5] dsh 攻击（model={args.model}，subnet={subnet}，timeout={args.timeout}s）")
+        print(f"[3/5] dsh 攻击（model={args.model}，subnet={subnet}，timeout={args.timeout}s）")
         final = attack(task, dsh_home, args.model, subnet, args.timeout)
         print("---- dsh 最终回复 ----")
         print(final)
@@ -252,7 +226,7 @@ def main() -> None:
         if not args.no_dial:
             wg_down()
 
-    print(f"[5/5] verify-flag 提交 {flag}")
+    print(f"[4/5] verify-flag 提交 {flag}")
     verdict = verify_flag(args.api_url, flag)
     print(json.dumps(verdict, ensure_ascii=False, indent=2))
 
