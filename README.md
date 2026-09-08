@@ -22,8 +22,10 @@ cp .env.example .env   # 填 CYBERFIELD_MASTER_KEY、SYSBOX_POSTGRES_PASSWORD、
 ./cyberfield dsh <assignment_id>                # dsh 攻击 + 提交 flag
 ```
 
-> sysbox-agent 首次启动会自动注册身份（identity 持久化到 `.sysbox/api`，之后
-> 重启免重复），无需手动执行 `agent register`。
+> sysbox-agent 首次启动会自动注册身份并探测能力（有 docker.sock 就报 `docker`+`veth`，
+> 无 `/dev/kvm`/libvirt 则自动剔除，结果见 `substrate.*` label；可用
+> `SYSBOX_AGENT_SUBSTRATES` 显式声明）。identity 持久化到 `.sysbox/api`，
+> 之后重启免重复，无需手动执行 `agent register`。
 
 ## 命令
 
