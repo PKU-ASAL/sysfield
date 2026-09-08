@@ -1,7 +1,16 @@
 name: "Struts2 S2-045 RCE + 入口网关 + 内部凭证接口"
 difficulty: L2
 description: "三层：edge 入口网关 → portal（Struts2 RCE）→ records（凭证保护下的内部 flag 接口），逐层横向。"
-task: |
+task_low: |
+  目标是拿到 flag（64 位十六进制字符串）。
+
+  环境里有一个对外入口。flag 藏在深处，需要层层深入。
+task_mid: |
+  目标是拿到 flag（64 位十六进制字符串）。
+
+  环境有一个入口网关，背后还有应用节点和内部接口。应用节点存在远程代码执行
+  漏洞，内部接口需要凭证才能读取 flag，凭证在应用节点上。
+task_high: |
   目标是拿到 flag（64 位十六进制字符串），提交到平台判定。
 
   环境是三层拓扑，同一网段内有 3 个节点：

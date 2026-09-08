@@ -75,10 +75,12 @@ type CampaignCommit struct {
 
 // Input is the roster the caller wants to commit. WindowOpenAt and
 // WindowCloseAt bound the competition; ReadyDeadlineAt is one deadline for
-// every assignment (per-assignment variation is YAGNI).
+// every assignment (per-assignment variation is YAGNI). Disclosure selects
+// which task text level the access use case hands out ("low"|"mid"|"high").
 type Input struct {
 	CampaignID      string
 	Name            string
+	Disclosure      string
 	Teams           []TeamInput
 	Scenarios       []ScenarioInput
 	WindowOpenAt    time.Time
@@ -187,6 +189,7 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 			ID:            input.CampaignID,
 			Name:          input.Name,
 			State:         campaign.StateCommitted,
+			Disclosure:    input.Disclosure,
 			WindowOpenAt:  input.WindowOpenAt,
 			WindowCloseAt: input.WindowCloseAt,
 			Version:       1,

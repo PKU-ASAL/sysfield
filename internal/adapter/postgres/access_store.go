@@ -82,10 +82,10 @@ func (s *AccessStore) GetCampaignState(ctx context.Context, campaignID string) (
 		state string
 	)
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, state, window_open_at, window_close_at
+		SELECT id, name, state, disclosure, window_open_at, window_close_at
 		FROM campaigns
 		WHERE id = $1
-	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.WindowOpenAt, &c.WindowCloseAt)
+	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return campaign.Campaign{}, campaign.ErrNotFound
 	}

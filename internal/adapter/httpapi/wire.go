@@ -120,6 +120,7 @@ type verifyFlagResult struct {
 type buildCampaignRequest struct {
 	CampaignID      string                  `json:"campaign_id"`
 	Name            string                  `json:"name"`
+	Disclosure      string                  `json:"disclosure"`
 	Teams           []buildCampaignTeam     `json:"teams"`
 	Scenarios       []buildCampaignScenario `json:"scenarios"`
 	WindowOpenAt    time.Time               `json:"window_open_at"`

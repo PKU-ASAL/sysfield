@@ -57,6 +57,7 @@ def cmd_up(args: argparse.Namespace) -> None:
     count = lib.build_campaign(
         api, cid, defn["teams"], revision_map,
         name=defn.get("name"),
+        disclosure=defn.get("disclosure", "low"),
         window_open_offset_s=parse_offset(defn.get("window_open_offset", "-1m")),
         window_close_offset_s=parse_offset(defn.get("window_close_offset", "6h")),
         ready_deadline_offset_s=parse_offset(defn.get("ready_deadline_offset", "30m")),
