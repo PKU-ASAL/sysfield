@@ -33,7 +33,8 @@ def _run(cmd: list[str], env: dict | None = None) -> None:
 
 def _compose(*args: str) -> list[str]:
     return [
-        "docker", "compose", "--env-file", str(REPO_ROOT / ".env"),
+        "docker", "compose", "--project-name", "cyberfield",
+        "--env-file", str(REPO_ROOT / ".env"),
         "-f", str(REPO_ROOT / "deploy" / "compose.yaml"),
         *args,
     ]
