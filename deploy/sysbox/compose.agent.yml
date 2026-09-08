@@ -19,7 +19,7 @@ services:
       - |
         if [ ! -f /var/lib/sysbox/agent/identity.json ]; then
           sysbox agent register \
-            --api "$${SYSBOX_AGENT_API:-http://sysbox-api:39876}" \
+            --api "$${SYSBOX_AGENT_API:-http://sysbox-api:9876}" \
             --token "$${SYSBOX_API_TOKEN:-}" \
             --id "$${SYSBOX_AGENT_ID:-local-docker}" \
             --name "$${SYSBOX_AGENT_ID:-local-docker}" \

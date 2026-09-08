@@ -25,7 +25,7 @@ services:
       sysbox-postgres:
         condition: service_healthy
     ports:
-      - "${SYSBOX_API_HOST_ADDR:-0.0.0.0}:${SYSBOX_API_HOST_PORT:-39876}:39876"
+      - "${SYSBOX_API_HOST_ADDR:-0.0.0.0}:${SYSBOX_API_HOST_PORT:-39876}:9876"
     volumes:
       # API-owned workspaces and control-plane metadata.
       - ${SYSBOX_HOST_HOME_DIR:-.sysbox/api}:/var/lib/sysbox

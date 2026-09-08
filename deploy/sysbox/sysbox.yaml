@@ -1,7 +1,7 @@
 version: 1
 
 api:
-  listen: ":39876"
+  listen: ":9876"
   console:
     default_timeout: 1h
     max_timeout: 24h
