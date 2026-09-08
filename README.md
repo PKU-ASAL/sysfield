@@ -67,6 +67,8 @@ window_close_offset: 6h
 ready_deadline_offset: 30m       # 每个 assignment 的就绪截止
 ```
 
+各字段与三个时间偏移的详解见 [`docs/campaign-definition.md`](docs/campaign-definition.md)。
+
 ## 运行时数据（`.cyberfield/`）
 
 运行产生的三类数据统一落到可配置的数据根 `CYBERFIELD_DATA_DIR`（默认 `.cyberfield/`），
@@ -98,16 +100,6 @@ campaigns/       比赛资产（scenarios/ 赛题库 + *.yaml 比赛定义）
 scripts/         运维脚本（cyberfield.py CLI + lib/scenario/campaign/cleanup）
                  + 参赛者 driver（contestant/attack.py）
 deploy/          部署：compose.yaml 总入口 + sysbox/ tetragon/ cyberfield/ dsh/
-docs/            架构与设计文档
+docs/            架构与设计文档（分层判据见 architecture.md，比赛参数见 campaign-definition.md）
 tests/           架构约束、契约完备性、赛题脚本
 ```
-
-## 架构分层
-
-三层划分的判据，每层一句话，各配一个架构测试：
-
-| 层 | 一句话 | 可检验判据 |
-|---|---|---|
-| `core` | 不知道数据库、HTTP、sysbox 存在 | import 列表只有标准库 |
-| `app` | 知道「要做什么」，不知道「怎么发出去」 | 只 import `core` 与 ports 接口 |
-| `adapter` | 知道协议细节，不做决策 | 无决定业务结果的分支逻辑 |
