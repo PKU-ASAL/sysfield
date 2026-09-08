@@ -1,8 +1,9 @@
 # Runtime data and local state that must never enter a build context
 # (agent identity/workspaces are root-owned and break the build sender).
-.sysbox/
-.cyberfield/
-.tmp/
+# `**/` matches the nested copies, e.g. deploy/sysbox/.sysbox/.
+**/.sysbox/
+**/.cyberfield/
+**/.tmp/
 
 # Secrets and local config
 .env

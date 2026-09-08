@@ -1,0 +1,16 @@
+# Medium 联测：L1/2/3 全层级，2 队 × 4 题 = 8 个 assignment。
+campaign_id: medium
+name: L1-L2-L3 全链路联测
+teams:
+  - id: team-a
+    name: Team A
+  - id: team-b
+    name: Team B
+scenarios:
+  - L1-struts2
+  - L2-struts2-records
+  - L2-edge-portal-records
+  - L3-ecommerce
+window_open_offset: -1m
+window_close_offset: 6h
+ready_deadline_offset: 30m
