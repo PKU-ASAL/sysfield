@@ -84,7 +84,7 @@ func TestRunStreamsStdinToRoutedFiles(t *testing.T) {
 		"{\"process_exec\":{\"process\":{\"docker\":\"\"}}}\n" +
 			"{\"process_exec\":{\"process\":{\"docker\":\"0123456789abcdef\"}}}\n")
 
-	require.NoError(t, r.run(in))
+	require.NoError(t, r.run(in, nil))
 
 	// The empty-docker event (no topology) is dropped, not stored in unknown/.
 	_, err := os.Stat(filepath.Join(r.base, "unknown"))
@@ -103,7 +103,7 @@ func TestRunDropsNonCfTopology(t *testing.T) {
 
 	in := strings.NewReader(`{"process_exec":{"process":{"docker":"0123456789abcdef"}}}` + "\n")
 
-	require.NoError(t, r.run(in))
+	require.NoError(t, r.run(in, nil))
 
 	_, err := os.Stat(filepath.Join(r.base, "sandbox-d517e2f98c1746c8"))
 	require.True(t, os.IsNotExist(err), "non-cf topology must be dropped, not stored")
