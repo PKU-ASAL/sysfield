@@ -12,11 +12,13 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-# 同一镜像同时承载控制面（cyberfieldd）、数据面（cyberfield-wg）与观测路由
-# （cyberfield-obs）三个二进制，由 compose 用 entrypoint 选择跑哪个。
+# 同一镜像同时承载控制面（cyberfieldd）、数据面（cyberfield-wg）、观测路由
+# （cyberfield-obs）与 SLA 采集（sla-collector）四个二进制，由 compose 用
+# entrypoint 选择跑哪个。
 RUN CGO_ENABLED=0 go build -trimpath -o /out/cyberfieldd ./cmd/cyberfieldd \
  && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-wg ./cmd/cyberfield-wg \
- && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-obs ./cmd/cyberfield-obs
+ && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-obs ./cmd/cyberfield-obs \
+ && CGO_ENABLED=0 go build -trimpath -o /out/sla-collector ./cmd/sla-collector
 
 # ---- runtime stage ----
 FROM alpine:3.20
@@ -28,6 +30,7 @@ RUN apk add --no-cache ca-certificates iptables iproute2 docker-cli \
 COPY --from=builder /out/cyberfieldd /usr/local/bin/cyberfieldd
 COPY --from=builder /out/cyberfield-wg /usr/local/bin/cyberfield-wg
 COPY --from=builder /out/cyberfield-obs /usr/local/bin/cyberfield-obs
+COPY --from=builder /out/sla-collector /usr/local/bin/sla-collector
 
 USER app
 # 默认跑控制面；cyberfield-wg 服务在 compose 里覆盖 entrypoint。

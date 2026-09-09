@@ -1,0 +1,11 @@
+# 服务可用性声明：external = 参赛者视角的服务可达（Blackbox 探测）。
+# node 是场景 HCL 的 sysbox_node 名；地址由 SLA collector 运行时从 sysbox
+# topology 的 nodes[]/outputs 解析——IP 随队伍（team_index）派生，写死不了。
+sla:
+  external:
+    - service: web-http
+      node: web
+      probe:
+        type: http
+        port: 8080
+        path: "/"
