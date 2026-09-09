@@ -28,10 +28,11 @@ paths:
       operationId: publishScenario
       summary: 发布一个赛题 bundle（运维操作）
       description: |
-        上传整个 bundle 目录树（sysbox/ 子目录 + 可选的 canary.yaml 与
-        metadata.yaml）。内容寻址、幂等：同一 bundle 内容重复发布返回同一
-        revision_id。digest 覆盖整个 bundle（含比赛侧元数据），路径是
-        digest 的一部分。
+        上传整个 bundle 目录树（sysbox/ 子目录 + 可选的 canary.yaml、
+        metadata.yaml 与 sla.yaml）。内容寻址、幂等：同一 bundle 内容重复
+        发布返回同一 revision_id。digest 覆盖整个 bundle（含比赛侧元数据），
+        路径是 digest 的一部分。sla.yaml 按原文存进 metadata.sla，供 SLA
+        采集器按 topology 反查。
       requestBody:
         required: true
         content:
@@ -47,6 +48,32 @@ paths:
                 $ref: "#/components/schemas/PublishScenarioResult"
         "400":
           description: bundle 形状不完整，或 canary.yaml/metadata.yaml 格式错误
+
+    get:
+      operationId: getScenarioByShort
+      summary: 按 topology 名的 short 反查赛题及其 sla.yaml（运维内部）
+      description: |
+        topology 名内嵌场景 revision id 的 8-hex short（cf-<campaign>-<team>-
+        <short>-g<generation>）。SLA 采集器用本端点把 topology 反查回它所属
+        赛题，取该赛题发布时附带的 sla.yaml（metadata.sla）。遍历 scenarios
+        表逐条算 short 匹配——表很小，采集器 30s 轮询一次，成本可忽略。
+      parameters:
+        - name: short
+          in: query
+          required: true
+          schema: { type: string }
+          description: 场景 revision id 的 8-hex short
+      responses:
+        "200":
+          description: 匹配到的赛题及其 sla.yaml（可能为空字符串，表示无 sla）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioByShortResult"
+        "400":
+          description: 缺少 short 查询参数
+        "404":
+          description: 无匹配的赛题 revision
 
   /v1/campaigns:
     post:
@@ -300,6 +327,17 @@ components:
         digest:
           type: string
           description: 覆盖整个 bundle 的内容寻址摘要，含路径
+
+    ScenarioByShortResult:
+      type: object
+      required: [revision_id, sla]
+      properties:
+        revision_id:
+          type: string
+          description: 匹配到的场景 revision id
+        sla:
+          type: string
+          description: 该场景发布时附带的 sla.yaml 原文（metadata.sla）；无 sla 时为空字符串
 
     BuildCampaignRequest:
       type: object

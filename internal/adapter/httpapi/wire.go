@@ -104,6 +104,14 @@ type publishScenarioResult struct {
 	Digest     string `json:"digest"`
 }
 
+// scenarioByShortResult is the body of GET /v1/scenarios?short=: the scenario
+// whose short matched, and its raw sla.yaml (metadata["sla"]), which the SLA
+// collector parses. sla is empty when the scenario published no sla.yaml.
+type scenarioByShortResult struct {
+	RevisionID string `json:"revision_id"`
+	SLA        string `json:"sla"`
+}
+
 // verifyFlagResult is components/schemas/VerifyFlagResult. The three owner
 // fields are pointers so an invalid value serializes as null, exactly as the
 // contract's nullable: true asks for — an absent match must not come back as

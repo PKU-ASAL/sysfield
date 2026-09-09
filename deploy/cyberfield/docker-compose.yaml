@@ -102,15 +102,17 @@ services:
       - "${LOKI_HOST_PORT:-3100}:3100"
     restart: unless-stopped
 
-  # SLA：读 sla.yaml + 查 sysbox 解析节点地址，暴露 http_sd 供 Prometheus 发现。
+  # SLA：按 topology 反查其场景的 sla.yaml（经 cyberfield API）+ 查 sysbox
+  # 解析节点地址，暴露 http_sd 供 Prometheus 发现。sla.yaml 不再硬编码挂载，
+  # 而是随场景发布存进 cyberfield，由 GET /v1/scenarios?short= 反查。
   sla-collector:
     build:
       context: ../..
       dockerfile: deploy/cyberfield/Dockerfile
     entrypoint: ["sla-collector"]
-    command: ["--sysbox-url", "http://host.docker.internal:39876", "--sla", "/scenarios/test-L1-struts2-rce/sla.yaml"]
-    volumes:
-      - ../../campaigns/scenarios:/scenarios:ro
+    environment:
+      SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:39876}
+      CYBERFIELD_URL: http://host.docker.internal:${CYBERFIELD_API_HOST_PORT:-39880}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

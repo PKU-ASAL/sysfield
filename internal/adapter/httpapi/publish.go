@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"gopkg.in/yaml.v3"
 )
@@ -42,6 +43,14 @@ func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
+	}
+	// sla.yaml is the scenario's service-availability declaration, stored
+	// verbatim under metadata["sla"] so the SLA collector can resolve it back
+	// from a topology's short. It is optional: a scenario without one simply has
+	// no SLA to probe. Its shape is nested (external/internal), so it cannot go
+	// through parseMetadata, which keeps only flat string-valued keys.
+	if slaRaw, ok := files["sla.yaml"]; ok && len(slaRaw) > 0 {
+		metadata["sla"] = string(slaRaw)
 	}
 
 	rev, err := s.publisher.Publish(r.Context(), files, metadata, canaryVariable)
@@ -101,4 +110,31 @@ func parseMetadata(raw []byte) (map[string]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// handleGetScenarioByShort resolves a topology name's 8-hex short back to its
+// scenario and returns that scenario's SLA declaration. It exists for the
+// sla-collector: a topology name embeds the short hash of its scenario revision
+// id, and this is the reverse-look-up that maps a topology to the sla.yaml its
+// scenario was published with. Walking the scenarios table on every request is
+// fine — it is small, and the collector polls on a 30s cadence.
+func (s *Server) handleGetScenarioByShort(w http.ResponseWriter, r *http.Request) {
+	short := r.URL.Query().Get("short")
+	if short == "" {
+		writeError(w, http.StatusBadRequest, errors.New("httpapi: missing short query parameter"))
+		return
+	}
+
+	revs, err := s.scenarios.ListScenarios(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	for _, rev := range revs {
+		if campaign.ShortRevisionID(rev.RevisionID) == short {
+			writeJSON(w, http.StatusOK, scenarioByShortResult{RevisionID: rev.RevisionID, SLA: rev.Metadata["sla"]})
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, fmt.Errorf("httpapi: no scenario with short %q", short))
 }

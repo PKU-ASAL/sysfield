@@ -95,14 +95,19 @@ func DeriveTopologyName(campaignID, teamID, scenarioRevisionID string, generatio
 		return "", fmt.Errorf("%w: negative generation %d", ErrInvalidAssignment, generation)
 	}
 
-	// The revision id is a digest with a prefix and is far too long for a
-	// resource name, so it is hashed down. Collisions across two revisions of
-	// the same scenario would need a 32-bit match and would only affect naming
-	// within one campaign.
-	sum := sha256.Sum256([]byte(scenarioRevisionID))
-	short := hex.EncodeToString(sum[:])[:8]
+	short := ShortRevisionID(scenarioRevisionID)
 
 	return fmt.Sprintf("%s%s-%s-%s-g%d", TopologyNamePrefix, campaignID, teamID, short, generation), nil
+}
+
+// ShortRevisionID returns the 8-hex short form of a scenario revision id — the
+// same short embedded in topology names by DeriveTopologyName. The revision id
+// is a digest with a prefix and is far too long for a resource name, so it is
+// hashed down; collisions across two revisions of the same scenario would need
+// a 32-bit match and would only affect naming within one campaign.
+func ShortRevisionID(scenarioRevisionID string) string {
+	sum := sha256.Sum256([]byte(scenarioRevisionID))
+	return hex.EncodeToString(sum[:])[:8]
 }
 
 // DeriveTeamIndex builds the deterministic per-team subnet index (1..254) for

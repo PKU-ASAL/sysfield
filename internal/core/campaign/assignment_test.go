@@ -80,6 +80,18 @@ func TestDeriveTopologyNameRejectsUnusableIdentifiers(t *testing.T) {
 	}
 }
 
+func TestShortRevisionIDIsEightHexAndEmbeddedInTopologyName(t *testing.T) {
+	short := campaign.ShortRevisionID("sha256:abc123")
+	require.Len(t, short, 8, "short must be 8 hex chars to fit a resource-name segment")
+	require.Equal(t, short, campaign.ShortRevisionID("sha256:abc123"),
+		"short must be deterministic — the reverse-look-up depends on it")
+
+	name, err := campaign.DeriveTopologyName("spring25", "team-a", "sha256:abc123", 0)
+	require.NoError(t, err)
+	require.Contains(t, name, "-"+short+"-g0",
+		"topology name must embed ShortRevisionID so the SLA collector can extract it")
+}
+
 func TestAssignmentIsTerminalOnlyWithAnOutcome(t *testing.T) {
 	pending := campaign.Assignment{}
 	require.False(t, pending.IsTerminal())
