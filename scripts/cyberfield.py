@@ -93,18 +93,21 @@ def cmd_dsh(args: argparse.Namespace) -> None:
     if not key:
         sys.exit("缺少 LLM_API_KEY 或 DEEPSEEK_API_KEY（环境变量或 .env）")
 
-    os.makedirs(REPO_ROOT / ".cyberfield" / "agents" / "dsh", exist_ok=True)
+    assignment_dir = Path(lib.agent_dsh_dir(args.assignment_id))
+    assignment_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env["DEEPSEEK_API_KEY"] = key
     if base_url:
         env["DEEPSEEK_BASE_URL"] = base_url
     if model:
         env["DSH_MODEL"] = model
+    env["CONTESTANT_DSH_HOME"] = "/dsh-data/home"
+    env["CONTESTANT_WORKSPACE"] = "/dsh-data/workspace"
     env["DSH_DATA_UID"] = str(os.getuid())
     env["DSH_DATA_GID"] = str(os.getgid())
     _run([
         "docker", "compose", "-f", str(REPO_ROOT / "deploy" / "dsh" / "docker-compose.yaml"),
-        "run", "--rm", "dsh", args.assignment_id,
+        "run", "--rm", "--volume", f"{assignment_dir}:/dsh-data", "dsh", args.assignment_id,
     ], env=env)
 
 

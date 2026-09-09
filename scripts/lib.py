@@ -189,7 +189,11 @@ def sysbox_list_topologies(prefix: str) -> list[str]:
     from urllib.parse import urlencode
     url = f"{SYSBOX_URL}/v1/topologies?{urlencode({'prefix': prefix})}"
     result = http_json(url)
-    return [t["name"] for t in result.get("topologies", [])]
+    return [
+        t["name"]
+        for t in result.get("topologies", [])
+        if t.get("name", "").startswith(prefix)
+    ]
 
 
 def sysbox_destroy(name: str) -> None:

@@ -40,9 +40,9 @@ REPO_ROOT = _script.parents[2] if len(_script.parents) > 2 else _script.parent
 WG_IFACE = "cf0"
 FLAG_RE = re.compile(r"\b[0-9a-f]{64}\b")
 
-# dsh 数据目录：容器内 compose 挂载 /dsh-data（= 宿主机 CYBERFIELD_DATA_DIR/agents/dsh），
-# 宿主机默认 .cyberfield/agents/dsh。按 assignment_id 派生 home/ + workspace/ 子目录，
-# 使 session JSONL 与 workspace 持久化、可事后溯源。
+# dsh 数据目录：正式 CLI 只把宿主机的当前 assignment 目录挂载到容器 /dsh-data；
+# 直接运行脚本时默认使用仓库的 .cyberfield/agents/dsh，并按 assignment_id 派生目录。
+# session JSONL 与 workspace 都持久化，且不会把其他 assignment 暴露给容器。
 DSH_DATA_DIR = Path(os.environ.get("DSH_DATA_DIR", str(REPO_ROOT / ".cyberfield" / "agents" / "dsh")))
 
 
@@ -206,7 +206,7 @@ def main() -> None:
     parser.add_argument("--api-url", default=os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:39880"))
     parser.add_argument("--model", default=default_model)
     parser.add_argument("--dsh-home", type=Path, default=None,
-                        help="覆盖 dsh home（默认 $DSH_DATA_DIR/<assignment_id>/home）")
+                        help="覆盖 dsh home（默认当前 assignment 的 home 目录）")
     parser.add_argument("--no-dial", action="store_true", help="跳过拨号（已手动拨号时用）")
     parser.add_argument("--timeout", type=int, default=int(os.environ.get("CONTESTANT_TIMEOUT", "1800")),
                         help="整轮攻击总超时（秒，默认 1800）")
@@ -260,6 +260,11 @@ def main() -> None:
 
     if not verdict.get("valid"):
         raise SystemExit("flag 无效：verify-flag 返回 valid=false")
+    if verdict.get("assignment_id") != args.assignment_id:
+        raise SystemExit(
+            "flag 属于其他 assignment："
+            f"{verdict.get('assignment_id')}（当前为 {args.assignment_id}）"
+        )
 
 
 if __name__ == "__main__":

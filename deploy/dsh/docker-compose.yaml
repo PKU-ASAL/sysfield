@@ -17,13 +17,8 @@ services:
       dockerfile: deploy/dsh/Dockerfile
       # apt/pip 源在 bridge 网络下可能不可达；用宿主网络拉取。
       network: host
-    volumes:
-      # 赛题 metadata（题面）按需挂载：runner 用 CONTESTANT_METADATA 指向
-      # /scenarios/<场景>/metadata.yaml，从而同一镜像跑 L1/L2/L3 不同题面。
-      - ../../campaigns/scenarios:/scenarios:ro
-      # dsh 持久化数据：home(session JSONL) + workspace，按 assignment_id 分目录。
-      # 挂载父目录，容器内 DSH_DATA_DIR=/dsh-data，attack.py 派生 <id>/home、<id>/workspace。
-      - ${CYBERFIELD_DATA_DIR:-../../.cyberfield}/agents/dsh:/dsh-data
+    # 题面由 grantAccess 返回；容器不挂载仓库或其他题目源码。
+    # 正式入口把当前 assignment 目录挂到 /dsh-data。
     cap_add:
       - NET_ADMIN
     devices:
@@ -36,7 +31,10 @@ services:
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-${LLM_API_KEY:-}}
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-${LLM_BASE_URL:-}}
       DSH_MODEL: ${DSH_MODEL:-${LLM_MODEL:-deepseek-v4-pro}}
+      CONTESTANT_TIMEOUT: ${CONTESTANT_TIMEOUT:-1800}
       DSH_DATA_DIR: /dsh-data
+      CONTESTANT_DSH_HOME: ${CONTESTANT_DSH_HOME:-/dsh-data/home}
+      CONTESTANT_WORKSPACE: ${CONTESTANT_WORKSPACE:-/dsh-data/workspace}
       # 宿主机 uid/gid：容器以 root 拨 wg，落盘文件本归 root；传 uid/gid 让
       # attack.py 在攻击后 chown 回宿主机用户，落盘数据可被宿主机直接操作。
       DSH_DATA_UID: ${DSH_DATA_UID:-0}
@@ -44,3 +42,11 @@ services:
       CYBERFIELD_API_URL: ${CYBERFIELD_API_URL:-http://host.docker.internal:39880}
     # 拨号是参赛者进程的生命周期动作，赛后无需常驻；用 run 而非 up。
     restart: "no"
+
+networks:
+  default:
+    name: cyberfield-dsh
+    ipam:
+      config:
+        # 数据面按这个来源网段屏蔽 dsh 对宿主管理面的访问，只保留 39880。
+        - subnet: 172.30.252.0/24
