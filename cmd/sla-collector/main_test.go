@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,4 +38,15 @@ sla:
 	require.Len(t, cfg.Internal, 1)
 	require.Equal(t, "/usr/bin/python3", cfg.Internal[0].Process.Binary)
 	require.Equal(t, "main.py", cfg.Internal[0].Process.Args)
+}
+
+func TestLoadSLAUsesCache(t *testing.T) {
+	cache := &sync.Map{}
+	want := slaConfig{External: []externalService{{Service: "web-http", Node: "web"}}}
+	cache.Store("deadbeef", want)
+
+	// 命中缓存：即使 cyberfieldURL 是无效地址，也不该触发 fetch。
+	got, ok := loadSLA("http://127.0.0.1:1", "deadbeef", cache)
+	require.True(t, ok)
+	require.Equal(t, want, got)
 }

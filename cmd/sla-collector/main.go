@@ -18,6 +18,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -95,9 +96,14 @@ func main() {
 	listen := flag.String("listen", ":39890", "http_sd listen address")
 	flag.Parse()
 
+	// short → 解析后的 sla 声明缓存。sla 是场景发布后不变的（内容寻址），同 short
+	// 永远解析到同一份声明，所以缓存永久有效，无需失效。多队打同一题时避免对
+	// 同一个 short 每 30s 重复反查 cyberfield。
+	var slaCache sync.Map
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/sd", func(w http.ResponseWriter, r *http.Request) {
-		targets, err := collect(r.Context(), *cyberfieldURL, *sysboxURL)
+		targets, err := collect(r.Context(), *cyberfieldURL, *sysboxURL, &slaCache)
 		if err != nil {
 			log.Printf("collect targets: %v", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -168,12 +174,34 @@ func fetchSLA(cyberfieldURL, short string) (string, error) {
 	return res.SLA, nil
 }
 
+// loadSLA returns a topology's scenario sla declaration, cached by short. The
+// mapping is scenario-wide and static once published — the same short always
+// resolves to the same sla — so a hit never goes stale. A fetch or parse
+// failure is not cached: a transient error is retried on the next round.
+func loadSLA(cyberfieldURL, short string, cache *sync.Map) (slaConfig, bool) {
+	if v, ok := cache.Load(short); ok {
+		return v.(slaConfig), true
+	}
+	sla, err := fetchSLA(cyberfieldURL, short)
+	if err != nil {
+		log.Printf("fetch sla for short %s: %v", short, err)
+		return slaConfig{}, false
+	}
+	cfg, err := parseSLA([]byte(sla))
+	if err != nil {
+		log.Printf("parse sla for short %s: %v", short, err)
+		return slaConfig{}, false
+	}
+	cache.Store(short, cfg)
+	return cfg, true
+}
+
 // collect resolves every cf- topology's declared services to a target list.
 // Each topology resolves its own scenario's sla.yaml, so two topologies of
 // different scenarios probe different services. A service whose node name is
 // absent from a topology is skipped for that topology (not every scenario
 // declares the same node set).
-func collect(ctx context.Context, cyberfieldURL, sysboxURL string) ([]sdTarget, error) {
+func collect(ctx context.Context, cyberfieldURL, sysboxURL string, cache *sync.Map) ([]sdTarget, error) {
 	names, err := fetchTopologies(sysboxURL)
 	if err != nil {
 		return nil, err
@@ -184,17 +212,8 @@ func collect(ctx context.Context, cyberfieldURL, sysboxURL string) ([]sdTarget, 
 		if short == "" {
 			continue
 		}
-		sla, err := fetchSLA(cyberfieldURL, short)
-		if err != nil {
-			log.Printf("fetch sla for %s: %v", topo, err)
-			continue
-		}
-		if sla == "" {
-			continue
-		}
-		cfg, err := parseSLA([]byte(sla))
-		if err != nil {
-			log.Printf("parse sla for %s: %v", topo, err)
+		cfg, ok := loadSLA(cyberfieldURL, short, cache)
+		if !ok {
 			continue
 		}
 		nodes, err := fetchNodes(sysboxURL, topo)
