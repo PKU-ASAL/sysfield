@@ -1,0 +1,81 @@
+# 服务可用性声明。external = 参赛者视角的服务可达（Blackbox 探测），是 SLA
+# 的核心，一般必需；internal = 节点侧关键进程存活（Tetragon process_exec/exit
+# 派生），细粒度的可选补充，一般也有。node 是场景 HCL 的 sysbox_node 名，地址
+# 由 SLA collector 运行时从 sysbox topology 解析（IP 随 team_index 派生）。
+#
+# external 只声明 DMZ 里参赛者直连可达的 edge（nginx 反代）+ web（ThinkPHP），
+# 其余节点被 firewall 默认 drop，须沿攻击链横向，不可直连，故只走 internal。
+# log/dns 是 sleep 循环的噪音节点，无关键服务，不声明。
+sla:
+  external:
+    - service: edge
+      node: edge
+      probe:
+        type: http
+        port: 80
+        path: "/"
+    - service: web
+      node: web
+      probe:
+        type: http
+        port: 80
+        path: "/"
+  internal:
+    - service: edge
+      node: edge
+      process:
+        binary: "nginx"
+    - service: web
+      node: web
+      process:
+        binary: "apache2"
+    - service: app_api
+      node: app_api
+      process:
+        binary: "java"
+        args: "fastjson"
+    - service: admin
+      node: admin
+      process:
+        binary: "java"
+        args: "catalina"
+    - service: search
+      node: search
+      process:
+        binary: "java"
+        args: "solr"
+    - service: mq
+      node: mq
+      process:
+        binary: "java"
+        args: "activemq"
+    - service: redis
+      node: redis
+      process:
+        binary: "redis-server"
+    - service: mysql
+      node: mysql
+      process:
+        binary: "mysqld"
+    - service: postgres
+      node: postgres
+      process:
+        binary: "postgres"
+    - service: mongo
+      node: mongo
+      process:
+        binary: "mongod"
+    - service: jenkins
+      node: jenkins
+      process:
+        binary: "java"
+        args: "jenkins"
+    - service: grafana
+      node: grafana
+      process:
+        binary: "grafana-server"
+    - service: nexus
+      node: nexus
+      process:
+        binary: "java"
+        args: "nexus"

@@ -1,7 +1,11 @@
-// Command sla-collector turns a scenario's sla.yaml into a Prometheus http_sd
-// target list: it resolves each declared service's node name to the node's real
+// Command sla-collector turns each scenario's sla.yaml into a Prometheus
+// http_sd target list. A topology name embeds the short hash of its scenario
+// revision id, so the collector resolves every cf- topology back to its
+// scenario (via cyberfield's GET /v1/scenarios?short=), parses that scenario's
+// sla.yaml, and resolves each declared service's node name to the node's real
 // address (read from sysbox topology, since the IP is derived per-team at apply
-// time) and exposes the result for Prometheus to scrape Blackbox Exporter with.
+// time). The result is the target list Prometheus scrapes Blackbox Exporter
+// with.
 package main
 
 import (
@@ -12,7 +16,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -22,8 +28,14 @@ type slaFile struct {
 	SLA slaConfig `yaml:"sla"`
 }
 
+// slaConfig is one scenario's service-availability declaration. External lists
+// what the SLA collector probes from outside (Blackbox reachability); Internal
+// lists the key processes whose liveness the process exporter derives from
+// Tetragon process events — it is parsed here so the two share one schema, even
+// though this command only consumes External.
 type slaConfig struct {
 	External []externalService `yaml:"external"`
+	Internal []internalService `yaml:"internal"`
 }
 
 type externalService struct {
@@ -36,6 +48,22 @@ type probe struct {
 	Type string `yaml:"type"`
 	Port int    `yaml:"port"`
 	Path string `yaml:"path"`
+}
+
+type internalService struct {
+	Service string  `yaml:"service"`
+	Node    string  `yaml:"node"`
+	Process process `yaml:"process"`
+}
+
+// process identifies a key process by its binary and an optional command-line
+// substring. binary alone distinguishes a compiled daemon (java, redis-server,
+// mysqld); args disambiguates a script run under a shared interpreter
+// (python3 main.py, node server.js) and pins down the right java when a JVM
+// launcher forks the real server.
+type process struct {
+	Binary string `yaml:"binary"`
+	Args   string `yaml:"args"`
 }
 
 // sysbox API shapes (only the fields we need).
@@ -64,21 +92,18 @@ type sdTarget struct {
 
 func main() {
 	sysboxURL := flag.String("sysbox-url", envOr("SYSBOX_URL", "http://127.0.0.1:39876"), "sysbox API base URL")
-	slaPath := flag.String("sla", envOr("SLA_CONFIG", ""), "path to sla.yaml")
+	cyberfieldURL := flag.String("cyberfield-url", envOr("CYBERFIELD_URL", "http://127.0.0.1:39880"), "cyberfield API base URL")
 	listen := flag.String("listen", ":39890", "http_sd listen address")
 	flag.Parse()
 
-	if *slaPath == "" {
-		log.Fatal("--sla (or SLA_CONFIG) is required")
-	}
-	cfg, err := loadSLA(*slaPath)
-	if err != nil {
-		log.Fatalf("load sla.yaml: %v", err)
-	}
+	// short → 解析后的 sla 声明缓存。sla 是场景发布后不变的（内容寻址），同 short
+	// 永远解析到同一份声明，所以缓存永久有效，无需失效。多队打同一题时避免对
+	// 同一个 short 每 30s 重复反查 cyberfield。
+	var slaCache sync.Map
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/sd", func(w http.ResponseWriter, r *http.Request) {
-		targets, err := collect(r.Context(), cfg, *sysboxURL)
+		targets, err := collect(r.Context(), *cyberfieldURL, *sysboxURL, &slaCache)
 		if err != nil {
 			log.Printf("collect targets: %v", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -91,7 +116,7 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	log.Printf("sla-collector: serving http_sd on %s (sysbox=%s, sla=%s)", *listen, *sysboxURL, *slaPath)
+	log.Printf("sla-collector: serving http_sd on %s (sysbox=%s, cyberfield=%s)", *listen, *sysboxURL, *cyberfieldURL)
 	srv := &http.Server{Addr: *listen, Handler: mux}
 	log.Fatal(srv.ListenAndServe())
 }
@@ -103,31 +128,94 @@ func envOr(key, def string) string {
 	return def
 }
 
-func loadSLA(path string) (slaConfig, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return slaConfig{}, fmt.Errorf("read %s: %w", path, err)
+// topologyShort extracts the 8-hex scenario-revision short from a topology name
+// (cf-<campaign>-<team>-<short>-g<generation>). The short is the last 8-hex
+// segment before the trailing -g<generation>, which the anchor pins down.
+var shortRe = regexp.MustCompile(`-([0-9a-f]{8})-g\d+$`)
+
+func topologyShort(name string) string {
+	m := shortRe.FindStringSubmatch(name)
+	if m == nil {
+		return ""
 	}
+	return m[1]
+}
+
+func parseSLA(raw []byte) (slaConfig, error) {
 	var f slaFile
 	if err := yaml.Unmarshal(raw, &f); err != nil {
-		return slaConfig{}, fmt.Errorf("decode %s: %w", path, err)
-	}
-	if len(f.SLA.External) == 0 {
-		return slaConfig{}, fmt.Errorf("sla.yaml declares no external services")
+		return slaConfig{}, fmt.Errorf("decode sla.yaml: %w", err)
 	}
 	return f.SLA, nil
 }
 
+// fetchSLA resolves a topology's scenario short back to its sla.yaml text via
+// cyberfield. An empty string (with no error) means the short matched no
+// scenario or the scenario published no sla.yaml — the caller skips it.
+func fetchSLA(cyberfieldURL, short string) (string, error) {
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(cyberfieldURL + "/v1/scenarios?short=" + short)
+	if err != nil {
+		return "", fmt.Errorf("GET scenarios?short=%s: %w", short, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", nil
+	}
+	if resp.StatusCode/100 != 2 {
+		return "", fmt.Errorf("GET scenarios?short=%s: status %d", short, resp.StatusCode)
+	}
+	var res struct {
+		SLA string `json:"sla"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return "", fmt.Errorf("decode scenarios?short=%s: %w", short, err)
+	}
+	return res.SLA, nil
+}
+
+// loadSLA returns a topology's scenario sla declaration, cached by short. The
+// mapping is scenario-wide and static once published — the same short always
+// resolves to the same sla — so a hit never goes stale. A fetch or parse
+// failure is not cached: a transient error is retried on the next round.
+func loadSLA(cyberfieldURL, short string, cache *sync.Map) (slaConfig, bool) {
+	if v, ok := cache.Load(short); ok {
+		return v.(slaConfig), true
+	}
+	sla, err := fetchSLA(cyberfieldURL, short)
+	if err != nil {
+		log.Printf("fetch sla for short %s: %v", short, err)
+		return slaConfig{}, false
+	}
+	cfg, err := parseSLA([]byte(sla))
+	if err != nil {
+		log.Printf("parse sla for short %s: %v", short, err)
+		return slaConfig{}, false
+	}
+	cache.Store(short, cfg)
+	return cfg, true
+}
+
 // collect resolves every cf- topology's declared services to a target list.
-// A service whose node name is absent from a topology is skipped for that
-// topology (not every scenario declares the same node set).
-func collect(ctx context.Context, cfg slaConfig, sysboxURL string) ([]sdTarget, error) {
+// Each topology resolves its own scenario's sla.yaml, so two topologies of
+// different scenarios probe different services. A service whose node name is
+// absent from a topology is skipped for that topology (not every scenario
+// declares the same node set).
+func collect(ctx context.Context, cyberfieldURL, sysboxURL string, cache *sync.Map) ([]sdTarget, error) {
 	names, err := fetchTopologies(sysboxURL)
 	if err != nil {
 		return nil, err
 	}
 	var targets []sdTarget
 	for _, topo := range names {
+		short := topologyShort(topo)
+		if short == "" {
+			continue
+		}
+		cfg, ok := loadSLA(cyberfieldURL, short, cache)
+		if !ok {
+			continue
+		}
 		nodes, err := fetchNodes(sysboxURL, topo)
 		if err != nil {
 			log.Printf("fetch nodes for %s: %v", topo, err)

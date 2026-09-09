@@ -13,10 +13,37 @@ import (
 // 127.0.0.1:39820 (override CYBERFIELD_WG_ENDPOINT with the host-reachable
 // address when running inside Docker with host networking).
 type config struct {
-	privateKeyHex string // 64 hex chars; empty means generate one at startup
-	listenAddr    string // HTTP control address cyberfieldd talks to
-	endpoint      string // advertised WireGuard endpoint for peers
-	wgPort        uint16 // UDP port the device binds, taken from the endpoint
+	privateKeyHex  string // 64 hex chars; empty means generate one at startup
+	listenAddr     string // HTTP control address cyberfieldd talks to
+	endpoint       string // advertised WireGuard endpoint for peers
+	wgPort         uint16 // UDP port the device binds, taken from the endpoint
+	forwardPolicy  forwardPolicy
+}
+
+// forwardPolicy controls where the data plane installs its FORWARD accept rule
+// on the host. The right chain depends on the host, so the operator picks the
+// strategy; auto (the default) probes and degrades, and none opts out entirely.
+type forwardPolicy string
+
+const (
+	forwardAuto       forwardPolicy = "auto"        // DOCKER-USER if present, else FORWARD
+	forwardDockerUser forwardPolicy = "docker-user" // require DOCKER-USER, else error
+	forwardChain      forwardPolicy = "forward"     // FORWARD chain directly
+	forwardNone       forwardPolicy = "none"        // do not touch the firewall
+)
+
+// parseForwardPolicy maps the CYBERFIELD_WG_FORWARD_POLICY value (empty means
+// auto) onto a valid policy, rejecting unknown values so a typo is a loud
+// startup error rather than a silently-wrong chain.
+func parseForwardPolicy(s string) (forwardPolicy, error) {
+	switch forwardPolicy(s) {
+	case forwardAuto, forwardDockerUser, forwardChain, forwardNone:
+		return forwardPolicy(s), nil
+	case "":
+		return forwardAuto, nil
+	default:
+		return "", fmt.Errorf("CYBERFIELD_WG_FORWARD_POLICY: unknown value %q (want auto|docker-user|forward|none)", s)
+	}
 }
 
 func loadConfig() (config, error) {
@@ -33,11 +60,17 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("CYBERFIELD_WG_ENDPOINT: invalid port %q", portStr)
 	}
 
+	policy, err := parseForwardPolicy(getenv("CYBERFIELD_WG_FORWARD_POLICY", "auto"))
+	if err != nil {
+		return config{}, err
+	}
+
 	return config{
-		privateKeyHex: os.Getenv("CYBERFIELD_WG_PRIVATE_KEY"),
-		listenAddr:    getenv("CYBERFIELD_WG_LISTEN_ADDR", ":39881"),
-		endpoint:      endpoint,
-		wgPort:        uint16(port),
+		privateKeyHex:  os.Getenv("CYBERFIELD_WG_PRIVATE_KEY"),
+		listenAddr:     getenv("CYBERFIELD_WG_LISTEN_ADDR", ":39881"),
+		endpoint:       endpoint,
+		wgPort:         uint16(port),
+		forwardPolicy:  policy,
 	}, nil
 }
 

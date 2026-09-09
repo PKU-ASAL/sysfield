@@ -79,6 +79,40 @@ func (s *ScenarioStore) GetScenario(ctx context.Context, revisionID string) (sce
 	return rev, canaryVariable, nil
 }
 
+// ListScenarios returns every published revision with its metadata. It backs
+// the reverse-look-up a topology name's short form does — the short is a hash
+// of the revision id, so resolving it means walking the (small) scenarios table
+// and computing each revision's short in Go. There is no SQL path: short is not
+// a column and pgcrypto is not a dependency.
+func (s *ScenarioStore) ListScenarios(ctx context.Context) ([]scenario.Revision, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT revision_id, digest, bundle_ref, published_at, metadata
+		FROM scenarios
+		ORDER BY published_at
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list scenarios: %w", err)
+	}
+	defer rows.Close()
+
+	var out []scenario.Revision
+	for rows.Next() {
+		var (
+			rev         scenario.Revision
+			metadataRaw []byte
+		)
+		if err := rows.Scan(&rev.RevisionID, &rev.Digest, &rev.BundleRef, &rev.PublishedAt, &metadataRaw); err != nil {
+			return nil, fmt.Errorf("postgres: scan scenario: %w", err)
+		}
+		rev.Metadata = decodeMetadata(metadataRaw)
+		out = append(out, rev)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: list scenarios: %w", err)
+	}
+	return out, nil
+}
+
 // marshalMetadata turns a metadata map into JSON text. A nil map serializes as
 // the JSON literal "null", which a NOT NULL jsonb column would reject, so nil
 // is normalized to the empty object first — the same shape the column's

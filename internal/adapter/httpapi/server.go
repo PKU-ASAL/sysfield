@@ -43,6 +43,13 @@ type observer interface {
 	Observe(ctx context.Context, topologyName string) (*campaign.TopologyStatus, error)
 }
 
+// scenarioReader is the scenario read path for the SLA reverse-look-up: a
+// topology name embeds the short hash of its scenario revision id, and the
+// sla-collector resolves that short back to the scenario's sla metadata here.
+type scenarioReader interface {
+	ListScenarios(ctx context.Context) ([]scenario.Revision, error)
+}
+
 // publisher is the scenario publish use case as the HTTP layer sees it. The
 // handler depends on the use case, not on the raw store or the sysbox client:
 // it decodes and parses a bundle into the use case's inputs and lets the use
@@ -117,6 +124,7 @@ var _ resetter = (*reset.UseCase)(nil)
 type Server struct {
 	store     store
 	observer  observer
+	scenarios scenarioReader
 	publisher publisher
 	builder   builder
 	archiver  archiver
@@ -130,8 +138,8 @@ type Server struct {
 // New assembles the consumer contract's handler. masterKey is the HMAC key
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
-func New(s store, o observer, p publisher, b builder, a archiver, op opener, r resetter, access accessUseCase, masterKey []byte) *Server {
-	srv := &Server{store: s, observer: o, publisher: p, builder: b, archiver: a, opener: op, resetter: r, access: access, masterKey: masterKey}
+func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archiver, op opener, r resetter, access accessUseCase, masterKey []byte) *Server {
+	srv := &Server{store: s, observer: o, scenarios: sc, publisher: p, builder: b, archiver: a, opener: op, resetter: r, access: access, masterKey: masterKey}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
@@ -139,6 +147,7 @@ func New(s store, o observer, p publisher, b builder, a archiver, op opener, r r
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.handleGetAssignment)
 	mux.HandleFunc("POST /v1/verify-flag", srv.handleVerifyFlag)
 	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
+	mux.HandleFunc("GET /v1/scenarios", srv.handleGetScenarioByShort)
 	mux.HandleFunc("POST /v1/campaigns", srv.handleBuildCampaign)
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.handleArchiveCampaign)
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/open", srv.handleOpenCampaign)
