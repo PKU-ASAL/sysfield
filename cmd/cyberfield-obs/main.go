@@ -18,10 +18,12 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,16 +31,18 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const topologyLabel = "sysbox.topology"
 
 func main() {
 	base := flag.String("base", defaultBase(), "campaign event root directory")
+	lokiURL := flag.String("loki-url", os.Getenv("CYBERFIELD_LOKI_URL"), "Loki push URL (empty disables Loki)")
 	flag.Parse()
 
 	r := newRouter(*base)
-	if err := r.run(os.Stdin); err != nil {
+	if err := r.run(os.Stdin, newLokiSink(*lokiURL)); err != nil {
 		fmt.Fprintln(os.Stderr, "cyberfield-obs:", err)
 		os.Exit(1)
 	}
@@ -55,6 +59,172 @@ func defaultBase() string {
 		return filepath.Join(d, "campaigns")
 	}
 	return "/var/log/sysbox"
+}
+
+// ── Loki sink ────────────────────────────────────────────────────────────────
+// obs 事件除了写 events.jsonl（冷归档），还可推送到 Loki 作为查询入口。
+// CYBERFIELD_LOKI_URL 为空时（默认）不启用，纯文件 sink 照常工作。
+
+// lokiPush is the body of Loki's POST /loki/api/v1/push.
+type lokiPush struct {
+	Streams []lokiStream `json:"streams"`
+}
+
+type lokiStream struct {
+	Stream map[string]string `json:"stream"`
+	Values [][2]string       `json:"values"` // [unix_nano, line]
+}
+
+// lokiSink batches events per stream and pushes them to Loki on a size
+// threshold. A nil *lokiSink is a no-op so the file sink alone still works.
+type lokiSink struct {
+	url    string
+	client *http.Client
+
+	mu      sync.Mutex
+	entries []lokiEntry
+}
+
+type lokiEntry struct {
+	labels    map[string]string
+	timestamp string // unix nano, string form
+	line      string
+}
+
+func newLokiSink(url string) *lokiSink {
+	if url == "" {
+		return nil
+	}
+	s := &lokiSink{url: url, client: &http.Client{Timeout: 10 * time.Second}}
+	go s.flushLoop()
+	return s
+}
+
+// flushLoop drains the batch on a fixed cadence so a long-running consumer
+// with a low event rate still pushes promptly — not only when the batch fills.
+func (s *lokiSink) flushLoop() {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for range t.C {
+		s.flush()
+	}
+}
+
+const lokiBatchSize = 256
+
+func (s *lokiSink) add(topology, line string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.entries = append(s.entries, lokiEntry{
+		labels: map[string]string{
+			"campaign":   campaignDir(topology),
+			"topology":   topology,
+			"event_type": eventType(line),
+		},
+		timestamp: eventTimestamp(line),
+		line:      line,
+	})
+	flush := len(s.entries) >= lokiBatchSize
+	s.mu.Unlock()
+	if flush {
+		s.flush()
+	}
+}
+
+// flush groups the pending entries by their label set and POSTs one push body.
+// Failures are logged and the batch is dropped — Loki is the query convenience,
+// not the durability store (events.jsonl is).
+func (s *lokiSink) flush() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	entries := s.entries
+	s.entries = nil
+	s.mu.Unlock()
+	if len(entries) == 0 {
+		return
+	}
+
+	byKey := map[string]*lokiStream{}
+	order := make([]string, 0, len(entries))
+	for _, e := range entries {
+		key := labelKey(e.labels)
+		st, ok := byKey[key]
+		if !ok {
+			st = &lokiStream{Stream: e.labels}
+			byKey[key] = st
+			order = append(order, key)
+		}
+		st.Values = append(st.Values, [2]string{e.timestamp, e.line})
+	}
+	payload := lokiPush{Streams: make([]lokiStream, 0, len(order))}
+	for _, key := range order {
+		payload.Streams = append(payload.Streams, *byKey[key])
+	}
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "loki: marshal push: %v\n", err)
+		return
+	}
+	req, err := http.NewRequest(http.MethodPost, s.url, bytes.NewReader(body))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "loki: build request: %v\n", err)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "loki: push: %v\n", err)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		fmt.Fprintf(os.Stderr, "loki: push status %d\n", resp.StatusCode)
+	}
+}
+
+func labelKey(labels map[string]string) string {
+	// The three labels are low-cardinality and their order is fixed by
+	// construction, so joining them is a stable stream key.
+	return labels["campaign"] + "\x00" + labels["topology"] + "\x00" + labels["event_type"]
+}
+
+// eventType returns the event's top-level JSON key (process_exec, process_exit,
+// file_*, network_*, ...) — the "type" Loki indexes as a label.
+func eventType(line string) string {
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(line), &doc); err != nil {
+		return "unknown"
+	}
+	for k := range doc {
+		if k != "time" {
+			return k
+		}
+	}
+	return "unknown"
+}
+
+// eventTimestamp returns the event's time as a unix-nano string, falling back
+// to "now" when the event carries no parseable timestamp.
+func eventTimestamp(line string) string {
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(line), &doc); err != nil {
+		return nowNano()
+	}
+	if t, ok := doc["time"].(string); ok {
+		if parsed, err := time.Parse(time.RFC3339Nano, t); err == nil {
+			return strconv.FormatInt(parsed.UnixNano(), 10)
+		}
+	}
+	return nowNano()
+}
+
+func nowNano() string {
+	return strconv.FormatInt(time.Now().UnixNano(), 10)
 }
 
 // campaignDir derives the campaign directory name from a topology name. The
@@ -89,7 +259,7 @@ func newRouter(base string) *router {
 	}
 }
 
-func (r *router) run(in io.Reader) error {
+func (r *router) run(in io.Reader, loki *lokiSink) error {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
 	for scanner.Scan() {
@@ -116,6 +286,12 @@ func (r *router) run(in io.Reader) error {
 		if err := r.append(topology, line); err != nil {
 			return err
 		}
+		if loki != nil {
+			loki.add(topology, line)
+		}
+	}
+	if loki != nil {
+		loki.flush()
 	}
 	return scanner.Err()
 }

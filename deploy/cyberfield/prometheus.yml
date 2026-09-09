@@ -1,0 +1,23 @@
+# Prometheus 配置：scrape Blackbox Exporter，target 由 sla-collector 的
+# http_sd 动态提供（核心服务的「节点名 → 真实地址」运行时解析结果）。
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: "blackbox"
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    http_sd_configs:
+      - url: http://sla-collector:39890/sd
+        refresh_interval: 30s
+    relabel_configs:
+      # http_sd 的 target 是「服务地址:端口」，转成 Blackbox 的探测目标。
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      # 真正 scrape 的是 Blackbox Exporter（host 网络，经 host-gateway 可达）。
+      - target_label: __address__
+        replacement: host.docker.internal:9115
