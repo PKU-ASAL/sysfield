@@ -14,6 +14,11 @@ services:
     privileged: true
     pid: host
     restart: unless-stopped
+    # kprobe-multi 的内核兼容性不稳（内核 6.8 上 bpf_multi_kprobe_v61.o 加载报
+    # invalid argument），禁用后回退到传统 per-kprobe 加载，TracingPolicy 才能用。
+    command: ["--disable-kprobe-multi"]
     volumes:
       - /sys/kernel/btf/vmlinux:/var/lib/tetragon/btf
       - /var/run/cilium/tetragon:/var/run/cilium/tetragon
+      # 溯源图采集策略：目录是 Tetragon 的 tracing-policy-dir（tetragon.tp.d）
+      - ./tracingpolicy.yaml:/etc/tetragon/tetragon.tp.d/cyberfield-provenance.yaml

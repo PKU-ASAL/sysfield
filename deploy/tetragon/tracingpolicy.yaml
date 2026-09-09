@@ -1,0 +1,27 @@
+# 溯源图采集策略：在默认 process（exec/exit）之上，补 file open 与 network
+# connect 两类事件，用于构建「进程→文件」「进程→网络连接」的溯源图边。
+#
+# 只采「建图关键」的 open / connect，不采 read/write/send/recv（那些是全量噪音，
+# 数量级 ×100 且溯源图用不到）。process_exec/process_exit 是 Tetragon 默认事件，
+# 无需在此声明。
+#
+# 注意：本策略依赖 --disable-kprobe-multi（见 docker-compose.yaml 的 command），
+# 否则 bpf_multi_kprobe 程序在内核 6.8 上加载报 invalid argument。
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: cyberfield-provenance
+spec:
+  kprobes:
+    # 文件打开（LSM hook security_file_open，参数 0 是 struct file，解析成路径）
+    - call: "security_file_open"
+      syscall: false
+      args:
+        - index: 0
+          type: "file"
+    # TCP 连接建立（参数 0 是 struct sock，解析成源/目标 IP:port）
+    - call: "tcp_connect"
+      syscall: false
+      args:
+        - index: 0
+          type: "sock"
