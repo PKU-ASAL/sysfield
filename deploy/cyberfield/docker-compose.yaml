@@ -38,6 +38,9 @@ services:
       # （公网 IP 或内网 IP）；127.0.0.1 只在单机自测时成立。
       CYBERFIELD_WG_ENDPOINT: ${CYBERFIELD_WG_ENDPOINT:-127.0.0.1:39820}
       CYBERFIELD_WG_LISTEN_ADDR: ${CYBERFIELD_WG_LISTEN_ADDR:-:39881}
+      # FORWARD 放行策略：auto（默认，探测 DOCKER-USER 否则 FORWARD）|
+      # docker-user | forward | none（不碰防火墙，operator 自行配置规则）。
+      CYBERFIELD_WG_FORWARD_POLICY: ${CYBERFIELD_WG_FORWARD_POLICY:-auto}
 
   cyberfieldd:
     build:

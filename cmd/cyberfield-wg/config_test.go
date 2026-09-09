@@ -52,3 +52,52 @@ func TestLoadConfigRejectsEmptyHost(t *testing.T) {
 	_, err := loadConfig()
 	require.Error(t, err)
 }
+
+func TestParseForwardPolicy(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in      string
+		want    forwardPolicy
+		wantErr bool
+	}{
+		"empty defaults to auto": {"", forwardAuto, false},
+		"auto":                   {"auto", forwardAuto, false},
+		"docker-user":            {"docker-user", forwardDockerUser, false},
+		"forward":                {"forward", forwardChain, false},
+		"none":                   {"none", forwardNone, false},
+		"unknown":                {"bogus", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := parseForwardPolicy(tc.in)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestLoadConfigForwardPolicy(t *testing.T) {
+	t.Setenv("CYBERFIELD_WG_ENDPOINT", "")
+
+	t.Run("default is auto", func(t *testing.T) {
+		t.Setenv("CYBERFIELD_WG_FORWARD_POLICY", "")
+		cfg, err := loadConfig()
+		require.NoError(t, err)
+		require.Equal(t, forwardAuto, cfg.forwardPolicy)
+	})
+
+	t.Run("explicit none", func(t *testing.T) {
+		t.Setenv("CYBERFIELD_WG_FORWARD_POLICY", "none")
+		cfg, err := loadConfig()
+		require.NoError(t, err)
+		require.Equal(t, forwardNone, cfg.forwardPolicy)
+	})
+
+	t.Run("unknown value rejected", func(t *testing.T) {
+		t.Setenv("CYBERFIELD_WG_FORWARD_POLICY", "bogus")
+		_, err := loadConfig()
+		require.Error(t, err)
+	})
+}
