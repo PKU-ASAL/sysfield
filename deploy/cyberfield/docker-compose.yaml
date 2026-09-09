@@ -91,6 +91,31 @@ services:
       - loki
     restart: unless-stopped
 
+  # 进程存活：消费 tetragon process_exec/exit 事件，按 topology 反查场景
+  # sla.yaml 的 internal 声明（binary+args），暴露 process_alive 指标给
+  # Prometheus。与 obs 并行走同一条事件流，但 obs 竞赛盲、它竞赛感知。
+  cyberfield-process-exporter:
+    build:
+      context: ../..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint:
+      - /bin/sh
+      - -c
+      - docker exec tetragon tetra getevents -o json 2>/dev/null | process-exporter
+    # docker.sock 需 root（docker inspect 反查 label）；无其他特权需求。
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      CYBERFIELD_URL: http://host.docker.internal:${CYBERFIELD_API_HOST_PORT:-39880}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${PROCESS_EXPORTER_HOST_PORT:-39891}:39891"
+    depends_on:
+      - cyberfieldd
+    restart: unless-stopped
+
   # 日志聚合（obs 事件的查询入口）：蓝队用 LogQL 检索 syscall 事件。单二进制。
   loki:
     image: grafana/loki:3.3.2
