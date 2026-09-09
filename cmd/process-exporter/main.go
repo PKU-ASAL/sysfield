@@ -77,6 +77,7 @@ type procEvent struct {
 }
 
 type procInfo struct {
+	ExecID    string `json:"exec_id"`
 	Binary    string `json:"binary"`
 	Arguments string `json:"arguments"`
 	Docker    string `json:"docker"`
@@ -302,30 +303,39 @@ type procKey struct {
 	service  string
 }
 
-// liveness holds the alive flags. A missing key means "no event observed yet",
-// which is reported as nothing rather than 0 — a cold exporter must not lie
-// that a process it has not yet seen is dead.
+// liveness tracks the currently-live matched processes by their Tetragon
+// exec_id: process_exec records the exec_id, process_exit removes it. A service
+// is alive while at least one of its recorded exec_ids is still present.
+// Tracking exec_id (not a per-service boolean) is what keeps a
+// "master + worker/backend" daemon from flapping dead when a worker exits while
+// the master lives (postgres's 900 backend exits must not outvote the one
+// postmaster that is still up).
 type liveness struct {
 	mu    sync.Mutex
-	state map[procKey]bool
+	alive map[string]procKey // exec_id → procKey, currently-live matched processes
 	meta  map[procKey]internalService
 }
 
 func newLiveness() *liveness {
-	return &liveness{state: map[procKey]bool{}, meta: map[procKey]internalService{}}
+	return &liveness{alive: map[string]procKey{}, meta: map[procKey]internalService{}}
 }
 
-// observe records one event against a topology's internal declarations. alive
-// marks exec (true) or exit (false); events matching no declaration are ignored.
-func (l *liveness) observe(topology string, cfg slaConfig, alive bool, info procInfo) {
+// observe records one event against a topology's internal declarations. isExec
+// marks a start (record the exec_id) or an exit (remove it); events matching no
+// declaration are ignored.
+func (l *liveness) observe(topology string, cfg slaConfig, isExec bool, info procInfo) {
 	for _, svc := range cfg.Internal {
 		if !match(info, svc.Process) {
 			continue
 		}
 		key := procKey{topology: topology, service: svc.Service}
 		l.mu.Lock()
-		l.state[key] = alive
 		l.meta[key] = svc
+		if isExec {
+			l.alive[info.ExecID] = key
+		} else {
+			delete(l.alive, info.ExecID)
+		}
 		l.mu.Unlock()
 	}
 }
@@ -348,8 +358,14 @@ func (l *liveness) metrics(w http.ResponseWriter, _ *http.Request) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	keys := make([]procKey, 0, len(l.state))
-	for k := range l.state {
+	// Project which declared services have at least one live process.
+	aliveSet := make(map[procKey]bool, len(l.alive))
+	for _, key := range l.alive {
+		aliveSet[key] = true
+	}
+
+	keys := make([]procKey, 0, len(l.meta))
+	for k := range l.meta {
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool {
@@ -360,12 +376,12 @@ func (l *liveness) metrics(w http.ResponseWriter, _ *http.Request) {
 	})
 
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-	fmt.Fprintln(w, "# HELP process_alive 关键进程存活：1=已启动且未退出，0=已退出")
+	fmt.Fprintln(w, "# HELP process_alive 关键进程存活：1=至少一个匹配进程已启动且未退出，0=已全部退出")
 	fmt.Fprintln(w, "# TYPE process_alive gauge")
 	for _, k := range keys {
 		meta := l.meta[k]
 		v := 0
-		if l.state[k] {
+		if aliveSet[k] {
 			v = 1
 		}
 		fmt.Fprintf(w, "process_alive{topology=%q,node=%q,service=%q} %d\n", k.topology, meta.Node, k.service, v)
@@ -407,12 +423,12 @@ func consume(in io.Reader, resolver *resolver, live *liveness, slaCache *sync.Ma
 			continue
 		}
 		var info procInfo
-		var alive bool
+		var isExec bool
 		switch {
 		case e.ProcessExec != nil:
-			info, alive = e.ProcessExec.Process, true
+			info, isExec = e.ProcessExec.Process, true
 		case e.ProcessExit != nil:
-			info, alive = e.ProcessExit.Process, false
+			info, isExec = e.ProcessExit.Process, false
 		default:
 			continue
 		}
@@ -426,7 +442,7 @@ func consume(in io.Reader, resolver *resolver, live *liveness, slaCache *sync.Ma
 		}
 
 		cfg := slaForTopology(cyberfieldURL, topology, slaCache)
-		live.observe(topology, cfg, alive, info)
+		live.observe(topology, cfg, isExec, info)
 	}
 	if err := scanner.Err(); err != nil {
 		log.Printf("process-exporter: read stdin: %v", err)
