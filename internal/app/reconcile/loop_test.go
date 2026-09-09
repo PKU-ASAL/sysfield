@@ -3,7 +3,6 @@ package reconcile_test
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -40,6 +39,30 @@ func topologyNameFor(t *testing.T, assignment campaign.Assignment) string {
 		assignment.CampaignID, assignment.TeamID, assignment.ScenarioRevisionID, assignment.Generation)
 	require.NoError(t, err)
 	return name
+}
+
+type lostRebuildStore struct {
+	*fakeAssignmentStore
+}
+
+func (s *lostRebuildStore) CommitRebuild(context.Context, string, int64, int) (bool, error) {
+	return false, nil
+}
+
+type exhaustedReserveStore struct {
+	*fakeAssignmentStore
+}
+
+func (s *exhaustedReserveStore) ReserveSubnet(context.Context, string, int) (int, error) {
+	return 0, reconcile.ErrSubnetExhausted
+}
+
+type exhaustedRebuildStore struct {
+	*fakeAssignmentStore
+}
+
+func (s *exhaustedRebuildStore) CommitRebuild(context.Context, string, int64, int) (bool, error) {
+	return false, reconcile.ErrSubnetExhausted
 }
 
 // TestRunRoundIsIdempotentAcrossSequentialRounds proves property 1's decision
@@ -160,6 +183,64 @@ func TestRebuildLostCASIsNotAnError(t *testing.T) {
 	require.Equal(t, 1, rebuildEvents)
 }
 
+func TestRebuildLostCASDoesNotDestroyCurrentTopology(t *testing.T) {
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	inner := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	store := &lostRebuildStore{fakeAssignmentStore: inner}
+	sysbox := newFakeSysbox()
+	name := topologyNameFor(t, assignment)
+	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseFailed})
+
+	_, err := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil).RunRound(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, sysbox.destroyCalls)
+	require.Empty(t, sysbox.applyCalls)
+	record := inner.get(assignment.ID)
+	require.Equal(t, 0, record.Assignment.Generation)
+	require.Equal(t, int64(0), record.Version)
+}
+
+func TestSubnetExhaustionDuringCreateBecomesTerminalFailure(t *testing.T) {
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	inner := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	store := &exhaustedReserveStore{fakeAssignmentStore: inner}
+	sysbox := newFakeSysbox()
+	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+
+	_, err := loop.RunRound(context.Background())
+	require.NoError(t, err)
+	record := inner.get(assignment.ID)
+	require.Equal(t, campaign.OutcomeFailed, *record.Assignment.Outcome)
+	require.Equal(t, campaign.FailureSubnetExhausted, record.Assignment.FailureClass)
+	require.Empty(t, sysbox.applyCalls)
+
+	_, err = loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, sysbox.applyCalls)
+}
+
+func TestSubnetExhaustionDuringRebuildBecomesTerminalFailure(t *testing.T) {
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	inner := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
+	})
+	store := &exhaustedRebuildStore{fakeAssignmentStore: inner}
+	sysbox := newFakeSysbox()
+	name := topologyNameFor(t, assignment)
+	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseFailed})
+
+	_, err := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil).RunRound(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, sysbox.destroyCalls)
+	record := inner.get(assignment.ID)
+	require.Equal(t, campaign.OutcomeFailed, *record.Assignment.Outcome)
+	require.Equal(t, campaign.FailureSubnetExhausted, record.Assignment.FailureClass)
+}
+
 // TestActionCreateUsesTheDeterministicTopologyName is property 2's other
 // half: create idempotence rests entirely on the deterministic name, not on
 // a "does it exist" check.
@@ -210,14 +291,13 @@ func TestActionCreateInjectsTheDerivedCanary(t *testing.T) {
 		"apply must target the sysbox revision, not the whole-bundle revision id")
 	require.Equal(t, map[string]string{
 		"flag":       string(canary.DeriveValue(masterKey, assignment.ID)),
-		"team_index": strconv.Itoa(campaign.DeriveTeamIndex(assignment.ID)),
+		"team_index": "0",
 	}, apply.Inputs)
 }
 
-// TestActionCreateAlwaysInjectsTheTeamIndex pins that even a scenario with
-// no canary still gets a per-assignment team index — every environment needs
-// its own subnet so two teams never collide.
-func TestActionCreateAlwaysInjectsTheTeamIndex(t *testing.T) {
+// TestActionCreateAlwaysInjectsTheSubnetIndex pins that even a scenario with
+// no canary receives a persistent topology-generation subnet slot.
+func TestActionCreateAlwaysInjectsTheSubnetIndex(t *testing.T) {
 	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
 	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
 		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
@@ -231,7 +311,24 @@ func TestActionCreateAlwaysInjectsTheTeamIndex(t *testing.T) {
 	require.Equal(t, 1, report.Considered)
 
 	require.Len(t, sysbox.applyCalls, 1)
-	require.Equal(t, map[string]string{"team_index": strconv.Itoa(campaign.DeriveTeamIndex(assignment.ID))}, sysbox.applyCalls[0].Inputs)
+	require.Equal(t, map[string]string{"team_index": "0"}, sysbox.applyCalls[0].Inputs)
+}
+
+func TestActionCreateAllocatesDistinctSubnetIndexes(t *testing.T) {
+	first := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	second := testAssignment("assign-2", 0, loopNow.Add(time.Hour))
+	second.TeamID = "team2"
+	store := newFakeAssignmentStore(
+		reconcile.AssignmentRecord{Assignment: first, CampaignState: campaign.StateOpen, RebuildBudget: 2},
+		reconcile.AssignmentRecord{Assignment: second, CampaignState: campaign.StateOpen, RebuildBudget: 2},
+	)
+	sysbox := newFakeSysbox()
+	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+
+	_, err := loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Len(t, sysbox.applyCalls, 2)
+	require.NotEqual(t, sysbox.applyCalls[0].Inputs["team_index"], sysbox.applyCalls[1].Inputs["team_index"])
 }
 
 // TestFreshLoopContinuesFromStoreAloneNotFromTheDiscardedLoop is property 5:
@@ -343,6 +440,81 @@ func TestArchivedCampaignDestroysThenStops(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, sysbox.destroyCalls, 1, "a destroyed assignment must not be destroyed again")
 	require.Len(t, sysbox.deleteCalls, 1, "a destroyed assignment must not be deleted again")
+}
+
+func TestArchivedCleanupWaitsForDestroyCompletion(t *testing.T) {
+	ready := campaign.OutcomeReady
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	assignment.Outcome = &ready
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateArchived, RebuildBudget: 2, Version: 0,
+	})
+	_, err := store.ReserveSubnet(context.Background(), assignment.ID, assignment.Generation)
+	require.NoError(t, err)
+
+	sysbox := newFakeSysbox()
+	name := topologyNameFor(t, assignment)
+	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseReady})
+	sysbox.destroyPhase = campaign.PhaseDestroying
+	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+
+	_, err = loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []string{name}, sysbox.destroyCalls)
+	require.Empty(t, sysbox.deleteCalls)
+	require.Equal(t, campaign.OutcomeReady, *store.get(assignment.ID).Assignment.Outcome)
+	require.True(t, store.hasSubnet(assignment.ID, assignment.Generation))
+
+	sysbox.destroyPhase = campaign.PhaseGone
+	_, err = loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Len(t, sysbox.destroyCalls, 2)
+	require.Equal(t, []string{name}, sysbox.deleteCalls)
+	require.Equal(t, campaign.OutcomeDestroyed, *store.get(assignment.ID).Assignment.Outcome)
+	require.False(t, store.hasSubnet(assignment.ID, assignment.Generation))
+}
+
+func TestArchivedGenerationZeroAbandonmentReleasesSubnet(t *testing.T) {
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateArchived, RebuildBudget: 2, Version: 0,
+	})
+	_, err := store.ReserveSubnet(context.Background(), assignment.ID, assignment.Generation)
+	require.NoError(t, err)
+
+	sysbox := newFakeSysbox()
+	_, err = reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil).RunRound(context.Background())
+	require.NoError(t, err)
+
+	record := store.get(assignment.ID)
+	require.Equal(t, campaign.OutcomeFailed, *record.Assignment.Outcome)
+	require.Equal(t, campaign.FailureAbandoned, record.Assignment.FailureClass)
+	require.False(t, store.hasSubnet(assignment.ID, assignment.Generation))
+	require.Empty(t, sysbox.destroyCalls)
+}
+
+func TestArchivedCampaignDestroysRetainedResetGenerations(t *testing.T) {
+	ready := campaign.OutcomeReady
+	assignment := testAssignment("assign-1", 1, loopNow.Add(time.Hour))
+	assignment.Outcome = &ready
+
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateArchived, RebuildBudget: 2, Version: 0,
+	})
+	sysbox := newFakeSysbox()
+	previous := assignment
+	previous.Generation = 0
+	previousName := topologyNameFor(t, previous)
+	currentName := topologyNameFor(t, assignment)
+	sysbox.setStatus(previousName, campaign.TopologyStatus{Name: previousName, Phase: campaign.PhaseReady})
+	sysbox.setStatus(currentName, campaign.TopologyStatus{Name: currentName, Phase: campaign.PhaseReady})
+
+	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	_, err := loop.RunRound(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []string{previousName, currentName}, sysbox.destroyCalls)
+	require.Equal(t, []string{previousName, currentName}, sysbox.deleteCalls)
+	require.Equal(t, campaign.OutcomeDestroyed, *store.get(assignment.ID).Assignment.Outcome)
 }
 
 // TestArchivedDeleteFailureDefersDestroyed proves the archive cleanup does not

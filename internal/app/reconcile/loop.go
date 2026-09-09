@@ -52,7 +52,7 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 		return RoundReport{}, fmt.Errorf("reconcile: load active assignments: %w", err)
 	}
 
-	exec := &executor{store: l.store, actuator: l.actuator, events: l.events, clock: l.clock, masterKey: l.masterKey}
+	exec := &executor{store: l.store, observer: l.observer, actuator: l.actuator, events: l.events, clock: l.clock, masterKey: l.masterKey}
 
 	var errs []error
 	claimed := make([]campaign.Assignment, 0, len(records))

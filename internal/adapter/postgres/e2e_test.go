@@ -47,6 +47,7 @@ func fakeSysboxServer(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
 			"name": "` + name + `",
+			"has_hcl": true,
 			"status": {
 				"observed_revision": "rev",
 				"phase": "ready",

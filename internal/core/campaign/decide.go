@@ -85,6 +85,17 @@ func decideArchived(in DecisionInput) Action {
 	if in.Observed != nil && in.Observed.Phase != PhaseGone {
 		return Action{Kind: ActionDestroy}
 	}
+	if in.Assignment.Generation > 0 {
+		// A reset retains its older topology for forensics. Even if the current
+		// generation was never applied, archive must enter the destroy path so
+		// the executor can remove those retained generations.
+		return Action{Kind: ActionDestroy}
+	}
+	if in.Observed != nil && in.Observed.Phase == PhaseGone {
+		// A gone status may still represent a sysbox workspace. Route it through
+		// destroy so the executor can delete metadata before releasing the slot.
+		return Action{Kind: ActionDestroy}
+	}
 	if !in.Assignment.IsTerminal() {
 		return Action{
 			Kind:           ActionCommitFailed,
@@ -92,5 +103,5 @@ func decideArchived(in DecisionInput) Action {
 			FailureMessage: "campaign archived before the assignment converged",
 		}
 	}
-	return Action{Kind: ActionWait}
+	return Action{Kind: ActionDestroy}
 }

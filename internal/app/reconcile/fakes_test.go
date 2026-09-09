@@ -43,6 +43,12 @@ func (c *fakeClock) Advance(d time.Duration) {
 type fakeAssignmentStore struct {
 	mu      sync.Mutex
 	records map[string]reconcile.AssignmentRecord
+	subnets map[subnetKey]int
+}
+
+type subnetKey struct {
+	assignmentID string
+	generation   int
 }
 
 func newFakeAssignmentStore(records ...reconcile.AssignmentRecord) *fakeAssignmentStore {
@@ -50,7 +56,7 @@ func newFakeAssignmentStore(records ...reconcile.AssignmentRecord) *fakeAssignme
 	for _, record := range records {
 		m[record.Assignment.ID] = record
 	}
-	return &fakeAssignmentStore{records: m}
+	return &fakeAssignmentStore{records: m, subnets: map[subnetKey]int{}}
 }
 
 // LoadActive mirrors the AssignmentStore.LoadActive contract: every
@@ -102,19 +108,105 @@ func (s *fakeAssignmentStore) CommitFailed(_ context.Context, id string, expecte
 	})
 }
 
+func (s *fakeAssignmentStore) CommitAbandoned(_ context.Context, id string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	record, found := s.records[id]
+	if !found {
+		return false, fmt.Errorf("fake store: unknown assignment %s", id)
+	}
+	if record.Version != expectedVersion || record.CampaignState != campaign.StateArchived || record.Assignment.Outcome != nil {
+		return false, nil
+	}
+	failed := campaign.OutcomeFailed
+	record.Assignment.Outcome = &failed
+	record.Assignment.FailureClass = class
+	record.Assignment.FailureMessage = message
+	record.Version++
+	s.records[id] = record
+	for key := range s.subnets {
+		if key.assignmentID == id {
+			delete(s.subnets, key)
+		}
+	}
+	return true, nil
+}
+
 func (s *fakeAssignmentStore) CommitRebuild(_ context.Context, id string, expectedVersion int64, nextGeneration int) (bool, error) {
-	return s.commit(id, expectedVersion, func(a *campaign.Assignment) { a.Generation = nextGeneration })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	record, found := s.records[id]
+	if !found {
+		return false, fmt.Errorf("fake store: unknown assignment %s", id)
+	}
+	if record.Version != expectedVersion {
+		return false, nil
+	}
+	if record.CampaignState == campaign.StateArchived || record.CampaignState == campaign.StateDiscarded {
+		return false, nil
+	}
+	if _, err := s.reserveSubnetLocked(id, nextGeneration); err != nil {
+		return false, err
+	}
+	record.Assignment.Generation = nextGeneration
+	record.Version++
+	s.records[id] = record
+	return true, nil
 }
 
 func (s *fakeAssignmentStore) CommitDestroyed(_ context.Context, id string, expectedVersion int64) (bool, error) {
 	destroyed := campaign.OutcomeDestroyed
-	return s.commit(id, expectedVersion, func(a *campaign.Assignment) { a.Outcome = &destroyed })
+	ok, err := s.commit(id, expectedVersion, func(a *campaign.Assignment) { a.Outcome = &destroyed })
+	if !ok || err != nil {
+		return ok, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key := range s.subnets {
+		if key.assignmentID == id {
+			delete(s.subnets, key)
+		}
+	}
+	return true, nil
+}
+
+func (s *fakeAssignmentStore) ReserveSubnet(_ context.Context, id string, generation int) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reserveSubnetLocked(id, generation)
+}
+
+func (s *fakeAssignmentStore) reserveSubnetLocked(id string, generation int) (int, error) {
+	key := subnetKey{assignmentID: id, generation: generation}
+	if index, found := s.subnets[key]; found {
+		return index, nil
+	}
+	used := make(map[int]struct{}, len(s.subnets))
+	for _, index := range s.subnets {
+		used[index] = struct{}{}
+	}
+	for index := 0; index < reconcile.SubnetIndexCapacity; index++ {
+		if _, found := used[index]; !found {
+			s.subnets[key] = index
+			return index, nil
+		}
+	}
+	return 0, reconcile.ErrSubnetExhausted
 }
 
 func (s *fakeAssignmentStore) get(id string) reconcile.AssignmentRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.records[id]
+}
+
+func (s *fakeAssignmentStore) hasSubnet(id string, generation int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, found := s.subnets[subnetKey{assignmentID: id, generation: generation}]
+	return found
 }
 
 // cancelSensitiveStore wraps a fakeAssignmentStore and fails the two terminal
@@ -163,6 +255,7 @@ type fakeSysbox struct {
 	destroyCalls []string
 	deleteCalls  []string
 	deleteErr    error
+	destroyPhase campaign.Phase
 }
 
 func newFakeSysbox() *fakeSysbox {
@@ -214,6 +307,14 @@ func (s *fakeSysbox) Destroy(_ context.Context, name string) error {
 	// Destroy 拆资源但保留 workspace 元数据（真实 sysbox 语义）：不删
 	// topology，Observe 仍返回它。删除元数据是 Delete 的职责。
 	s.destroyCalls = append(s.destroyCalls, name)
+	if status, found := s.topologies[name]; found {
+		if s.destroyPhase == "" {
+			status.Phase = campaign.PhaseGone
+		} else {
+			status.Phase = s.destroyPhase
+		}
+		s.topologies[name] = status
+	}
 	return nil
 }
 

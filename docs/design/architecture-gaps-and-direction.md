@@ -23,7 +23,10 @@
 
 ### 方向 1：多队独立环境 —— 风险低，架构已对
 
-「每队独立环境」在当前架构里**已经天然成立**：`assignment = (campaign, team, scenario)` 确定性派生，`DeriveAssignmentID` / `DeriveTopologyName` / `DeriveTeamIndex` / `DeriveTunnelIP` 各自哈希出独立 id、topology 名、网段、隧道 IP。多队并行只是「多行 assignment 各自收敛」，决策幂等保证互不干扰。
+「每队独立环境」由两类机制共同保证：`assignment = (campaign, team, scenario)`
+确定性派生 id、topology 名和隧道 IP；`assignment_subnets` 再为每个
+`(assignment, generation)` 持久分配全局唯一的 Docker CIDR 槽位。多队并行只是
+「多行 assignment 各自收敛」，决策幂等保证互不干扰。
 
 **真差距不在模型，在规模验证**：架构文档预估上限 ~300 assignment，但从未实测过 30 队 × 10 题的收敛时延、sysbox 并发 apply 的背压、以及「全体就绪」硬时间窗下的尾延迟。这是「多队」方向第一步该做的——不是加功能，是压测。
 
@@ -37,11 +40,11 @@
 |---|---|---|---|
 | 拓扑表达 | 单 node 单 network | 多 node 多 network + link + 路由 | **否**——这是 sysbox 的能力，CyberField 只管发布 bundle |
 | 连通性 | HCL 的 network/node/link 定义 | 同样是 HCL 定义 | **否**——连通性是场景作者的事，与 cidr 无关 |
-| 每队地址 | `DeriveTeamIndex` 注入单个 team_index，HCL 派生单 /24 | HCL 用嵌套 `cidrsubnet` 从同一 team_index 切出多子网 | **否**——CyberField 仍只注入那一个 team_index，可能一行不改 |
+| 每队地址 | `assignment_subnets` 注入单个 team_index，HCL 派生单 /24 | HCL 用嵌套 `cidrsubnet` 从同一 team_index 切出多子网 | **否**——CyberField 仍只注入那一个槽位，可能一行不改 |
 | canary | 单 `canary_variable` | 多 flag / flag 藏在深层节点 | **否，但这是唯一的 CyberField 改动点：canary 注入从单值变多值** |
 | allowed_ips | `DeriveAllowedIPs` 从 nodes 派生 | 多网段（dmz+internal 都可达） | **否**——已按 nodes 地址 /24 去重，天然多网段 |
 
-**边界污染风险只有一个，要盯住**：**CyberField 不得硬编码「多层网段布局」**。当前 `DeriveTeamIndex` 返回 `10.200.<n>` 的第三段，隐含了「一层 /24」的假设；多层若让 CyberField 去规定「dmz 用第 N 段、internal 用第 M 段」，就把「赛题作者的布局自由」抢走了——那正是 sysbox `cidrsubnet`/`cidrhost` 要解决的东西。
+**边界污染风险只有一个，要盯住**：**CyberField 不得硬编码「多层网段布局」**。它只分配一个独占 /24 槽位；多层若让 CyberField 去规定「dmz 用第 N 段、internal 用第 M 段」，就把「赛题作者的布局自由」抢走了——那正是 sysbox `cidrsubnet`/`cidrhost` 要解决的东西。
 
 **正确做法**：CyberField 只注入**每队唯一标识**（一个 team_index 或 team base CIDR），多层布局交给 HCL 用 `cidrsubnet` **嵌套派生**：
 
@@ -49,10 +52,10 @@
 variable "team_index" { type = number }
 
 resource "sysbox_network" "dmz" {
-  cidr = cidrsubnet(cidrsubnet("10.200.0.0/16", 8, var.team_index), 2, 0)  # 每队 /24 再切 dmz
+  cidr = cidrsubnet(cidrsubnet("10.204.0.0/14", 10, var.team_index), 2, 0)  # 每队 /24 再切 dmz
 }
 resource "sysbox_network" "internal" {
-  cidr = cidrsubnet(cidrsubnet("10.200.0.0/16", 8, var.team_index), 2, 1)
+  cidr = cidrsubnet(cidrsubnet("10.204.0.0/14", 10, var.team_index), 2, 1)
 }
 ```
 

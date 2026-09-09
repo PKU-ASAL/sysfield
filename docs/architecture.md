@@ -83,6 +83,13 @@ cf-<campaign_id>-<team_id>-<scenario_short>-g<generation>
 
 `generation` 处理重置/重建：不复用名字，所以上一代实例未销毁干净不会污染新一代，也让取证时旧实例可保留。
 
+`assignment_subnets` 只记录 `(assignment, generation)` 对 Docker 地址空间的独占
+槽位，不是 topology 名映射：名称仍完全由上式派生。在线赛题从
+`10.204.0.0/14` 切出 1024 个 `/24`；Docker 拒绝重叠 CIDR，而 reset 会保留旧代
+取证，因此槽位必须持久且在 archive 拆净全部代次前不得复用。
+reset 同时以 `CYBERFIELD_RESET_READY_TTL` 重置 readiness 窗口，且最多到
+`campaign.window_close_at`；不能让旧代的已过 deadline 立即判死新代。
+
 ### D3 · Campaign 状态机五个态，没有 `preparing` / `ready`
 
 ```
@@ -280,6 +287,7 @@ campaign_scenarios(campaign_id, revision_id, display_name, ordinal)
 assignments(id PK, campaign_id, team_id, revision_id,
             topology_name UNIQUE, inputs_digest, ready_deadline_at,
             outcome, failure_class, failure_message, generation, version)
+assignment_subnets(assignment_id, generation, subnet_index, allocated_at, released_at)
 assignment_events(...)                                  -- append-only
 canaries(assignment_id, key, digest)                    -- 无明文
 access_leases(assignment_id, peer_id, granted_at, revoked_at)  -- peer_id 是 WireGuard peer 标识
@@ -324,6 +332,7 @@ observations(assignment_id, source, external_ref, occurred_at, metadata)
 | 改历史迁移文件使存量库启动失败 | 测试：已存在迁移的 sha256 固化在代码中 |
 | `make clean` 与 `up` 的 compose profile 不对齐，容器全留而库已删 | clean 脚本从 compose.yaml 读 profile，新增 profile 即测试失败 |
 | 2×2 硬编码：领域层改了、preflight 漏改 | 矩阵参数化测试（1×1 / 1×N / N×1 / N×M）；模型中不存在「2」这个常量 |
+| assignment hash 压进 254 个 /24，12 个环境已撞 CIDR | `assignment_subnets` 的 `(assignment,generation)` 主键 + 活跃槽位 partial unique；四个在线赛题统一使用 `10.204.0.0/14` 的 1024 槽地址池 |
 | 三层影子状态机 | schema 断言：`assignments` 无 phase/stage 列 |
 | 10 小时卡死而 `failure_message` 全为 NULL | 落 `failed` 时 conditions 快照非空（DB 约束） |
 | 赛题服务单线程 `HTTPServer`，一个半开连接即永久堵死 | 赛题模板用 `ThreadingHTTPServer`；服务检查必须带自限超时 |

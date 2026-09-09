@@ -17,7 +17,10 @@ import (
 // has a scenarios row to reference through campaign_scenarios' foreign key.
 func seedScenario(t *testing.T, ctx context.Context, pool *pgxpool.Pool, revisionID string) {
 	t.Helper()
-	_, err := pool.Exec(ctx, `INSERT INTO scenarios (revision_id, digest, bundle_ref, published_at) VALUES ($1, 'digest', 'bundle-ref', now())`, revisionID)
+	_, err := pool.Exec(ctx, `
+		INSERT INTO scenarios (revision_id, digest, bundle_ref, published_at)
+		VALUES ($1, 'digest', 'bundle-ref', now())
+	`, revisionID)
 	require.NoError(t, err)
 }
 

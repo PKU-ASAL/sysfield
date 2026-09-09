@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
@@ -133,21 +134,122 @@ func (s *Store) CommitFailed(ctx context.Context, assignmentID string, expectedV
 	return tag.RowsAffected() == 1, nil
 }
 
-// CommitRebuild advances the assignment to nextGeneration. Unlike
-// CommitReady/CommitFailed this never touches outcome — a rebuild only ever
-// happens to a non-terminal assignment (campaign.Decide never returns
-// ActionRebuild for one that already has an outcome) — so the version CAS
-// alone is the whole guard.
+// CommitAbandoned writes the archive-only failure and releases any allocation
+// left by a generation that never produced a topology. The state predicate
+// keeps this cleanup operation from being reused for an active assignment.
+func (s *Store) CommitAbandoned(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("postgres: begin abandoned commit: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a documented no-op
+
+	if err := lockSubnetAllocations(ctx, tx); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE assignments AS a
+		SET outcome = 'failed', failure_class = $3, failure_message = $4,
+		    version = a.version + 1
+		FROM campaigns AS c
+		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL
+		  AND c.id = a.campaign_id AND c.state = 'archived'
+	`, assignmentID, expectedVersion, string(class), message)
+	if err != nil {
+		return false, fmt.Errorf("postgres: commit abandoned: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE assignment_subnets
+		SET released_at = now()
+		WHERE assignment_id = $1 AND released_at IS NULL
+	`, assignmentID); err != nil {
+		return false, fmt.Errorf("postgres: release abandoned assignment subnets: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("postgres: commit abandoned: %w", err)
+	}
+	return true, nil
+}
+
+// CommitRebuild advances the assignment to nextGeneration and reserves a fresh
+// subnet in the same transaction. Earlier generations deliberately retain
+// their allocations: a reset or a slow Docker teardown must never allow two
+// deterministic topology names to request the same CIDR.
 func (s *Store) CommitRebuild(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE assignments
-		SET generation = $3, version = version + 1
-		WHERE id = $1 AND version = $2
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("postgres: begin rebuild: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a documented no-op
+
+	if err := lockSubnetAllocations(ctx, tx); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE assignments AS a
+		SET generation = $3, version = a.version + 1
+		FROM campaigns AS c
+		WHERE a.id = $1 AND a.version = $2 AND c.id = a.campaign_id
+		  AND c.state NOT IN ('archived', 'discarded')
 	`, assignmentID, expectedVersion, nextGeneration)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit rebuild: %w", err)
 	}
-	return tag.RowsAffected() == 1, nil
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	if _, err := claimSubnet(ctx, tx, assignmentID, nextGeneration); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("postgres: commit rebuild: %w", err)
+	}
+	return true, nil
+}
+
+// CommitReset advances a manually reset assignment while clearing its prior
+// terminal projection. It intentionally keeps every older subnet allocation
+// because those topologies remain available to operators for forensics until
+// archive. The supplied fresh deadline never shortens an already-later one and
+// never extends past the campaign window. An archived or already-destroyed
+// assignment cannot be revived.
+func (s *Store) CommitReset(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int, readyDeadlineAt time.Time) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("postgres: begin reset: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a documented no-op
+
+	if err := lockSubnetAllocations(ctx, tx); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE assignments AS a
+		SET generation = $3, outcome = NULL, failure_class = NULL,
+		    failure_message = NULL,
+		    ready_deadline_at = LEAST(c.window_close_at, GREATEST(a.ready_deadline_at, $4)),
+		    version = a.version + 1
+		FROM campaigns AS c
+		WHERE a.id = $1 AND a.version = $2 AND c.id = a.campaign_id
+		  AND c.state NOT IN ('archived', 'discarded')
+		  AND a.outcome IS DISTINCT FROM 'destroyed'
+	`, assignmentID, expectedVersion, nextGeneration, readyDeadlineAt)
+	if err != nil {
+		return false, fmt.Errorf("postgres: commit reset: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	if _, err := claimSubnet(ctx, tx, assignmentID, nextGeneration); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("postgres: commit reset: %w", err)
+	}
+	return true, nil
 }
 
 // CommitDestroyed writes the terminal destroyed outcome over ready/failed once
@@ -156,7 +258,16 @@ func (s *Store) CommitRebuild(ctx context.Context, assignmentID string, expected
 // overwrites an earlier terminal outcome (archiving outranks convergence) —
 // and relies on the version CAS alone for idempotence under concurrent loops.
 func (s *Store) CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("postgres: begin destroy commit: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a documented no-op
+
+	if err := lockSubnetAllocations(ctx, tx); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `
 		UPDATE assignments
 		SET outcome = 'destroyed', version = version + 1
 		WHERE id = $1 AND version = $2
@@ -164,7 +275,20 @@ func (s *Store) CommitDestroyed(ctx context.Context, assignmentID string, expect
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit destroyed: %w", err)
 	}
-	return tag.RowsAffected() == 1, nil
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE assignment_subnets
+		SET released_at = now()
+		WHERE assignment_id = $1 AND released_at IS NULL
+	`, assignmentID); err != nil {
+		return false, fmt.Errorf("postgres: release assignment subnets: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("postgres: commit destroyed: %w", err)
+	}
+	return true, nil
 }
 
 // GetAssignment reads one assignment and its optimistic version by id, for the

@@ -4,14 +4,16 @@
 // its topology may carry an opponent's attack artifacts, and the contract says
 // reset must not reuse the name so forensics can inspect it first.
 //
-// The use case only bumps generation; the reconciler does the destroy/apply on
-// its next round, exactly like every other state change.
+// The use case re-arms the assignment at the next generation; the reconciler
+// applies that generation on its next round, exactly like every other state
+// change.
 package reset
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -21,22 +23,38 @@ type AssignmentReader interface {
 	GetAssignment(ctx context.Context, assignmentID string) (campaign.Assignment, int64, error)
 }
 
-// AssignmentRebuilder advances an assignment to the next generation under an
-// optimistic version check. It is the same CommitRebuild the reconciler uses.
+// AssignmentRebuilder advances an assignment to a fresh generation under an
+// optimistic version check while preserving the prior topology for forensics.
 type AssignmentRebuilder interface {
-	CommitRebuild(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int) (bool, error)
+	CommitReset(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int, readyDeadlineAt time.Time) (bool, error)
 }
+
+// Clock 让 reset 的新就绪窗口在测试中可控，生产实现直接使用 time.Now。
+type Clock interface {
+	Now() time.Time
+}
+
+// ClockFunc 将普通函数适配为 Clock。
+type ClockFunc func() time.Time
+
+func (f ClockFunc) Now() time.Time { return f() }
+
+// ErrConflict reports a concurrent reset or lifecycle transition that won the
+// assignment's optimistic version race.
+var ErrConflict = errors.New("reset: assignment changed concurrently")
 
 // UseCase is the reset orchestration. It holds no mutable state after
 // construction, so a single instance may be shared across goroutines.
 type UseCase struct {
-	reader    AssignmentReader
-	rebuilder AssignmentRebuilder
+	reader       AssignmentReader
+	rebuilder    AssignmentRebuilder
+	clock        Clock
+	readyTimeout time.Duration
 }
 
 // New builds a UseCase over the given ports.
-func New(reader AssignmentReader, rebuilder AssignmentRebuilder) *UseCase {
-	return &UseCase{reader: reader, rebuilder: rebuilder}
+func New(reader AssignmentReader, rebuilder AssignmentRebuilder, clock Clock, readyTimeout time.Duration) *UseCase {
+	return &UseCase{reader: reader, rebuilder: rebuilder, clock: clock, readyTimeout: readyTimeout}
 }
 
 // Reset advances the assignment to the next generation, returning that
@@ -52,8 +70,15 @@ func (u *UseCase) Reset(ctx context.Context, assignmentID string) (int, error) {
 	}
 
 	next := a.Generation + 1
-	if _, err := u.rebuilder.CommitRebuild(ctx, assignmentID, version, next); err != nil {
-		return 0, fmt.Errorf("reset: commit rebuild %s: %w", assignmentID, err)
+	// reset 是一次新的收敛尝试。沿用已经过期的绝对 deadline 会让下一轮
+	// Decide 立即写 timeout，因此至少给它一个新的 readyTimeout 窗口。
+	readyDeadlineAt := u.clock.Now().Add(u.readyTimeout)
+	ok, err := u.rebuilder.CommitReset(ctx, assignmentID, version, next, readyDeadlineAt)
+	if err != nil {
+		return 0, fmt.Errorf("reset: commit %s: %w", assignmentID, err)
+	}
+	if !ok {
+		return 0, ErrConflict
 	}
 	return next, nil
 }

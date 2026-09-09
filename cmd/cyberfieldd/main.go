@@ -43,6 +43,7 @@ type config struct {
 	wireguardURL      string
 	masterKey         []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
 	applyTTL          time.Duration
+	resetReadyTTL     time.Duration
 	rebuildBudget     int
 	listenAddr        string
 	reconcileInterval time.Duration
@@ -102,7 +103,7 @@ func run() error {
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	archiver := archive.New(campaignStateStore, campaignStateStore)
 	opener := open.New(campaignStateStore, campaignStateStore)
-	resetter := reset.New(store, store)
+	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.resetReadyTTL)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
 	api := httpapi.New(reader, sysboxClient, scenarioStore, publisher, builder, archiver, opener, resetter, accessUseCase, cfg.masterKey)
@@ -150,6 +151,13 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("CYBERFIELD_APPLY_TTL: %w", err)
 	}
+	resetReadyTTL, err := time.ParseDuration(getenv("CYBERFIELD_RESET_READY_TTL", "30m"))
+	if err != nil || resetReadyTTL <= 0 {
+		if err != nil {
+			return config{}, fmt.Errorf("CYBERFIELD_RESET_READY_TTL: %w", err)
+		}
+		return config{}, errors.New("CYBERFIELD_RESET_READY_TTL must be greater than zero")
+	}
 	reconcileInterval, err := time.ParseDuration(getenv("CYBERFIELD_RECONCILE_INTERVAL", "5s"))
 	if err != nil {
 		return config{}, fmt.Errorf("CYBERFIELD_RECONCILE_INTERVAL: %w", err)
@@ -165,6 +173,7 @@ func loadConfig() (config, error) {
 		wireguardURL:      getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
 		masterKey:         []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
 		applyTTL:          applyTTL,
+		resetReadyTTL:     resetReadyTTL,
 		rebuildBudget:     rebuildBudget,
 		listenAddr:        getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
 		reconcileInterval: reconcileInterval,

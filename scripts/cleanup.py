@@ -5,7 +5,7 @@
   1. docker compose stop cyberfieldd
   2. sysbox 逐个 cf-* topology：destroy（拆资源）+ delete（删元数据）
   3. docker 兜底：rm -f 残留 sysbox-lab-cf-* 容器 + rm 残留 sysbox/cf 网络
-  4. TRUNCATE 9 张业务表（schema_migrations 保留）
+   4. TRUNCATE 10 张业务表（schema_migrations 保留）
   5. docker compose start cyberfieldd（空库启动）
 """
 
@@ -65,10 +65,10 @@ def _clean_docker() -> None:
 def _truncate_db() -> None:
     tables = (
         "campaigns, scenarios, campaign_teams, campaign_scenarios, assignments, "
-        "canaries, access_leases, assignment_events, observations"
+        "canaries, access_leases, assignment_events, observations, assignment_subnets"
     )
     lib.db_exec(f"TRUNCATE TABLE {tables} RESTART IDENTITY CASCADE")
-    print("[reset] 已截断 9 张业务表", flush=True)
+    print("[reset] 已截断 10 张业务表", flush=True)
 
 
 def main() -> None:

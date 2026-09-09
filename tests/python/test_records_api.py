@@ -7,7 +7,7 @@ def _load_records_api():
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         "records_api",
-        "campaigns/scenarios/campaign-L3-easy/initialization/files/records-api.py",
+        "campaigns/scenarios/archive-L3/initialization/files/records-api.py",
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

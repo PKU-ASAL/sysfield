@@ -2,10 +2,18 @@ package reconcile
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
+
+// SubnetIndexCapacity is the number of /24 networks scenario HCL may allocate
+// from 10.204.0.0/14. A topology generation holds its slot until archive so a
+// retained reset generation can never overlap the replacement.
+const SubnetIndexCapacity = 1024
+
+var ErrSubnetExhausted = errors.New("reconcile: subnet allocation capacity exhausted")
 
 // Clock tells the reconciler the current time. campaign.Decide needs Now to
 // compare against a deadline; a real clock reads time.Now, a fake in tests
@@ -45,13 +53,18 @@ type AssignmentRecord struct {
 // this port's job: "从状态重新推导，不从队列" means the loop asks the store
 // for everything relevant and lets Decide sort out what, if anything, to do.
 //
-// The three Commit* methods use an optimistic version check: a caller passes
+	// The Commit* methods use an optimistic version check: a caller passes
 // back the version its record was loaded with, and ok is false when another
 // writer already committed first. That is decision idempotence in practice —
 // two reconciler instances racing on the same assignment is not an error,
 // the loser just does nothing further.
 type AssignmentStore interface {
 	LoadActive(ctx context.Context) ([]AssignmentRecord, error)
+
+	// ReserveSubnet returns the stable, globally exclusive address-space slot
+	// for one topology generation. Repeated calls for the same generation return
+	// the original slot; a released generation must never be recreated.
+	ReserveSubnet(ctx context.Context, assignmentID string, generation int) (int, error)
 
 	// CommitReady writes the terminal ready outcome.
 	CommitReady(ctx context.Context, assignmentID string, expectedVersion int64) (ok bool, err error)
@@ -60,15 +73,21 @@ type AssignmentStore interface {
 	// message.
 	CommitFailed(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (ok bool, err error)
 
-	// CommitRebuild advances the assignment to nextGeneration after its
-	// current generation's topology has been destroyed.
+	// CommitAbandoned writes the archived campaign's abandonment failure and
+	// releases allocations for an assignment with no topology to clean up.
+	CommitAbandoned(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (ok bool, err error)
+
+	// CommitRebuild advances the assignment to nextGeneration and reserves that
+	// generation's subnet atomically. Previous generations keep their slots for
+	// forensics until archive removes every generation.
 	CommitRebuild(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int) (ok bool, err error)
 
 	// CommitDestroyed writes the terminal destroyed outcome over ready/failed
 	// once an archived campaign's topology has been released. It is the one
 	// terminal write that may overwrite another terminal outcome — archiving
 	// outranks convergence — so it guards only on the version CAS, not on
-	// outcome IS NULL.
+	// outcome IS NULL. A successful commit also releases every subnet allocation
+	// after the caller has destroyed and deleted all generations.
 	CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64) (ok bool, err error)
 }
 

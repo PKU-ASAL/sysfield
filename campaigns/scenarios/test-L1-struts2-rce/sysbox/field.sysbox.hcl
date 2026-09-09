@@ -2,8 +2,8 @@ substrate "docker" {
   alias = "local"
 }
 
-# 每队独立网段：team_index 由 cyberfield 在 apply 时按 assignment 确定性派生
-# （1..254），赛题作者用 cidrsubnet/cidrhost 把它放进 base CIDR，类型化派生每队
+# 每个 topology generation 的独立网段：team_index 由 cyberfield 持久分配
+# （0..1023），赛题作者用 cidrsubnet/cidrhost 把它放进 base CIDR，类型化派生每队
 # 的 /24 与节点 IP，避免字符串拼接。非敏感 input，明文直传，不走 secret。
 variable "team_index" {
   type = number
@@ -14,7 +14,7 @@ variable "team_index" {
 # 引用——明文只在 exec 期物化，不进 state/outputs/日志。
 
 resource "sysbox_network" "lab" {
-  cidr = cidrsubnet("10.200.0.0/16", 8, var.team_index)
+  cidr = cidrsubnet("10.204.0.0/14", 10, var.team_index)
   nat  = true
 }
 
@@ -37,7 +37,7 @@ resource "sysbox_node" "web" {
   link "lab" {
     network = sysbox_network.lab.id
     # cidrhost 返回裸 IP，link.ip 需要 CIDR，故补 /24 前缀。
-    ip = "${cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 10)}/24"
+    ip = "${cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 10)}/24"
   }
 
   # flaglization 装配入口：藏 flag 的「落地逻辑」在 files/web/flaglization.sh，
@@ -67,6 +67,8 @@ resource "sysbox_node" "web" {
 check "struts2_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.web.id
+    # 与下方 60 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
+    timeout = 300
     # jetty 是容器 main 进程异步启动（约 2s），provisioner/check 在容器 running
     # 后立即 exec，可能早于 jetty ready。这里轮询等它起来（最多 300s）。
     argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
@@ -78,5 +80,5 @@ check "struts2_up" {
 }
 
 output "web_ip" {
-  value = cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 10)
+  value = cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 10)
 }

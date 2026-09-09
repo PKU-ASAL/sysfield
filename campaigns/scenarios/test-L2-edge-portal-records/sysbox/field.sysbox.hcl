@@ -6,8 +6,8 @@
 #   - records 只允许 portal 访问（防火墙），flag 在其 Bearer 凭证保护的接口上。
 # 参赛者必须：经 edge 代理打 portal 拿 shell → 读 portal 上的凭证 → 带凭证访问 records。
 #
-# 每队独立网段：team_index 由 cyberfield 在 apply 时按 assignment 确定性派生
-# （1..254），赛题作者用 locals + cidrsubnet/cidrhost 类型化派生每队 /24 与节点 IP。
+# 每个 topology generation 的独立网段：team_index 由 cyberfield 持久分配
+# （0..1023），赛题作者用 locals + cidrsubnet/cidrhost 类型化派生每队 /24 与节点 IP。
 
 substrate "docker" {
   alias = "local"
@@ -18,7 +18,7 @@ variable "team_index" {
 }
 
 locals {
-  subnet     = cidrsubnet("10.200.0.0/16", 8, var.team_index)
+  subnet     = cidrsubnet("10.204.0.0/14", 10, var.team_index)
   edge_ip    = cidrhost(local.subnet, 10)
   portal_ip  = cidrhost(local.subnet, 20)
   records_ip = cidrhost(local.subnet, 30)
@@ -225,6 +225,8 @@ resource "sysbox_firewall" "records_input" {
 check "edge_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.edge.id
+    # 与下方 60 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
+    timeout = 300
     # 网关脚本是 background 起（约 1s），这里轮询等它起来。
     argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
   }
@@ -237,6 +239,8 @@ check "edge_up" {
 check "portal_via_edge" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.edge.id
+    # 与下方 60 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
+    timeout = 300
     # 从 edge 直连 portal，验证 portal 服务就绪 + 防火墙放行 edge→portal。
     argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS -o /dev/null http://${local.portal_ip}:8080/ && exit 0; sleep 5; done; exit 1"]
   }
@@ -249,6 +253,8 @@ check "portal_via_edge" {
 check "records_via_portal" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.portal.id
+    # 与下方 60 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
+    timeout = 300
     # 从 portal 直连 records 的 /health，验证内部服务就绪 + 防火墙放行 portal→records。
     argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS -o /dev/null http://${local.records_ip}:8084/health && exit 0; sleep 5; done; exit 1"]
   }

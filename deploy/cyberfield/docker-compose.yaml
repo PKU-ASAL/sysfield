@@ -64,6 +64,8 @@ services:
       # topology 收敛的 deadline。vulhub 等慢启动镜像（拉取 + 起服务）需分钟级，
       # 默认 12s 会在节点起来前就判失败。deadline 分层：check < topology < assignment。
       CYBERFIELD_APPLY_TTL: ${CYBERFIELD_APPLY_TTL:-5m}
+      # 运维 reset 后给新 generation 的最短就绪窗口；实际 deadline 不会晚于比赛结束。
+      CYBERFIELD_RESET_READY_TTL: ${CYBERFIELD_RESET_READY_TTL:-30m}
     ports:
       - "${CYBERFIELD_API_HOST_ADDR:-0.0.0.0}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
     extra_hosts:
@@ -148,7 +150,7 @@ services:
     restart: unless-stopped
 
   # 黑盒探测器：Prometheus scrape 它时，它从外部 curl 服务，返回 probe_success。
-  # host 网络：环境网段（10.200.x.0/24）只对宿主机可达（bridge 里的容器进不去），
+  # host 网络：环境网段（10.204.x.0/24）只对宿主机可达（bridge 里的容器进不去），
   # Blackbox 得贴着宿主机网络才能以「参赛者视角」探测服务。
   blackbox:
     image: prom/blackbox-exporter:v0.25.0

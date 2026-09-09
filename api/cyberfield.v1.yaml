@@ -258,7 +258,7 @@ paths:
       operationId: resetAssignment
       summary: 重置环境到不可变基线（generation+1）
       description: 不复用 topology 名，因此上一代实例（可能留有对手攻击痕迹）
-        在取证前不被覆盖。
+        在取证前不被覆盖。新 generation 获得新的就绪窗口，但不会晚于比赛结束。
       parameters:
         - $ref: "#/components/parameters/AssignmentID"
       responses:
@@ -270,6 +270,10 @@ paths:
                 $ref: "#/components/schemas/ResetAssignmentResult"
         "404":
           description: assignment 不存在
+        "409":
+          description: assignment 已变化
+        "507":
+          description: Docker 地址槽位已耗尽，无法分配新的 generation
 
   /v1/assignments/{assignment_id}/observations:
     get:

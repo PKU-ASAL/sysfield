@@ -89,9 +89,9 @@ func TestAccessStoreReadsAssignmentAndCampaignState(t *testing.T) {
 	require.Equal(t, f.TeamID, assignment.TeamID)
 	require.Equal(t, f.RevisionID, assignment.ScenarioRevisionID)
 
-	state, err := store.GetCampaignState(ctx, f.CampaignID)
+	campaignRecord, err := store.GetCampaignState(ctx, f.CampaignID)
 	require.NoError(t, err)
-	require.Equal(t, campaign.StateOpen, state)
+	require.Equal(t, campaign.StateOpen, campaignRecord.State)
 
 	_, err = store.GetAssignment(ctx, randomID(t, "missing"))
 	require.ErrorIs(t, err, campaign.ErrNotFound)

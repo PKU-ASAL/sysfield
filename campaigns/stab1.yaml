@@ -1,0 +1,19 @@
+# 编排稳定性测试：3 队 × 4 题（全部可发布赛题），共 12 个 assignment。
+# L3-ecommerce 单实例 15 节点，3 队共 45 容器，压力主要来自它。
+campaign_id: stab1
+name: 编排稳定性测试 3x4
+teams:
+  - id: team-a
+    name: Team A
+  - id: team-b
+    name: Team B
+  - id: team-c
+    name: Team C
+scenarios:
+  - L1-struts2
+  - L2-struts2-records
+  - L2-edge-portal-records
+  - L3-ecommerce
+window_open_offset: -1m
+window_close_offset: 12h
+ready_deadline_offset: 90m
