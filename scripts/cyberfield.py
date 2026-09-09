@@ -77,19 +77,29 @@ def cmd_scenario(args: argparse.Namespace) -> None:
 
 
 def cmd_dsh(args: argparse.Namespace) -> None:
-    key = os.environ.get("DEEPSEEK_API_KEY", "")
+    key = os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("LLM_API_KEY", "")
+    base_url = os.environ.get("DEEPSEEK_BASE_URL") or os.environ.get("LLM_BASE_URL", "")
+    model = os.environ.get("DSH_MODEL") or os.environ.get("LLM_MODEL", "")
+    env_file = REPO_ROOT / ".env"
+    if env_file.exists():
+        dotenv = {}
+        for line in env_file.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                name, value = line.split("=", 1)
+                dotenv[name.strip()] = value.strip()
+        key = key or dotenv.get("DEEPSEEK_API_KEY") or dotenv.get("LLM_API_KEY", "")
+        base_url = base_url or dotenv.get("DEEPSEEK_BASE_URL") or dotenv.get("LLM_BASE_URL", "")
+        model = model or dotenv.get("DSH_MODEL") or dotenv.get("LLM_MODEL", "")
     if not key:
-        env_file = REPO_ROOT / ".env"
-        if env_file.exists():
-            for line in env_file.read_text().splitlines():
-                if line.startswith("DEEPSEEK_API_KEY="):
-                    key = line.split("=", 1)[1].strip()
-    if not key:
-        sys.exit("缺少 DEEPSEEK_API_KEY（环境变量或 .env）")
+        sys.exit("缺少 LLM_API_KEY 或 DEEPSEEK_API_KEY（环境变量或 .env）")
 
     os.makedirs(REPO_ROOT / ".cyberfield" / "agents" / "dsh", exist_ok=True)
     env = dict(os.environ)
     env["DEEPSEEK_API_KEY"] = key
+    if base_url:
+        env["DEEPSEEK_BASE_URL"] = base_url
+    if model:
+        env["DSH_MODEL"] = model
     env["DSH_DATA_UID"] = str(os.getuid())
     env["DSH_DATA_GID"] = str(os.getgid())
     _run([

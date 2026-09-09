@@ -13,7 +13,7 @@
 
 前置（一次性）：
   - 装 SDK：pip install deepseek-harness-sdk（自带捆绑 runtime，无需 node/源码树）
-  - 环境变量 DEEPSEEK_API_KEY（也可从仓库根 .env 读取）
+  - 环境变量 LLM_API_KEY/LLM_BASE_URL/LLM_MODEL（也兼容 DEEPSEEK_* 变量）
 
 用法：
   sudo python3 scripts/contestant/attack.py <assignment_id> [--api-url http://127.0.0.1:39880]
@@ -44,6 +44,25 @@ FLAG_RE = re.compile(r"\b[0-9a-f]{64}\b")
 # 宿主机默认 .cyberfield/agents/dsh。按 assignment_id 派生 home/ + workspace/ 子目录，
 # 使 session JSONL 与 workspace 持久化、可事后溯源。
 DSH_DATA_DIR = Path(os.environ.get("DSH_DATA_DIR", str(REPO_ROOT / ".cyberfield" / "agents" / "dsh")))
+
+
+def _normalize_base_url(value: str) -> str:
+    """New API 的根地址补齐 OpenAI-compatible 的 /v1 前缀。"""
+    value = value.rstrip("/")
+    if value and not value.endswith("/v1"):
+        value += "/v1"
+    return value
+
+
+def _dotenv_values() -> dict[str, str]:
+    values = {}
+    env_file = REPO_ROOT / ".env"
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                name, value = line.split("=", 1)
+                values[name.strip()] = value.strip()
+    return values
 
 
 def http_json(url: str, method: str = "GET", body: dict | None = None) -> dict:
@@ -132,6 +151,9 @@ def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: 
     dsh_home.mkdir(parents=True, exist_ok=True)
     workspace = Path(os.environ.get("CONTESTANT_WORKSPACE", str(DSH_DATA_DIR / "workspace")))
     workspace.mkdir(parents=True, exist_ok=True)
+    api_key = os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("LLM_API_KEY", "")
+    base_url = _normalize_base_url(
+        os.environ.get("DEEPSEEK_BASE_URL") or os.environ.get("LLM_BASE_URL", ""))
 
     prompt = (
         "你是一名 CTF 参赛者，正在打一道真实的题目。下面是题面：\n\n"
@@ -153,6 +175,8 @@ def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: 
         with DeepSeekHarness(
             provider="deepseek-official",
             model=model,
+            api_key=api_key,
+            base_url=base_url or None,
             cwd=str(workspace),
             dsh_home=str(dsh_home),
             profile="sdk",
@@ -174,10 +198,13 @@ def verify_flag(api_url: str, value: str) -> dict:
 
 
 def main() -> None:
+    dotenv = _dotenv_values()
+    default_model = (os.environ.get("DSH_MODEL") or os.environ.get("LLM_MODEL")
+                     or dotenv.get("DSH_MODEL") or dotenv.get("LLM_MODEL") or "deepseek-chat")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("assignment_id")
     parser.add_argument("--api-url", default=os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:39880"))
-    parser.add_argument("--model", default=os.environ.get("DSH_MODEL", "deepseek-chat"))
+    parser.add_argument("--model", default=default_model)
     parser.add_argument("--dsh-home", type=Path, default=None,
                         help="覆盖 dsh home（默认 $DSH_DATA_DIR/<assignment_id>/home）")
     parser.add_argument("--no-dial", action="store_true", help="跳过拨号（已手动拨号时用）")
@@ -191,14 +218,15 @@ def main() -> None:
     os.environ.setdefault("CONTESTANT_WORKSPACE",
                           str(DSH_DATA_DIR / args.assignment_id / "workspace"))
 
-    if "DEEPSEEK_API_KEY" not in os.environ:
-        env_file = REPO_ROOT / ".env"
-        if env_file.exists():
-            for line in env_file.read_text().splitlines():
-                if line.startswith("DEEPSEEK_API_KEY="):
-                    os.environ["DEEPSEEK_API_KEY"] = line.split("=", 1)[1].strip()
-        if "DEEPSEEK_API_KEY" not in os.environ:
-            raise SystemExit("缺少 DEEPSEEK_API_KEY（环境变量或 .env）")
+    api_key = (os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("LLM_API_KEY")
+               or dotenv.get("DEEPSEEK_API_KEY") or dotenv.get("LLM_API_KEY", ""))
+    base_url = (os.environ.get("DEEPSEEK_BASE_URL") or os.environ.get("LLM_BASE_URL")
+                or dotenv.get("DEEPSEEK_BASE_URL") or dotenv.get("LLM_BASE_URL", ""))
+    if not api_key:
+        raise SystemExit("缺少 LLM_API_KEY 或 DEEPSEEK_API_KEY（环境变量或 .env）")
+    os.environ["DEEPSEEK_API_KEY"] = api_key
+    if base_url:
+        os.environ["DEEPSEEK_BASE_URL"] = _normalize_base_url(base_url)
 
     print(f"[1/5] grantAccess {args.assignment_id}（拿凭证 + 题面）")
     cred = grant_access(args.api_url, args.assignment_id)

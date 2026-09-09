@@ -1,7 +1,8 @@
 # 参赛者（DeepSeek Harness / dsh）独立部署，与 cyberfield 赛题服务分开。
 #
 # 用法：
-#   DEEPSEEK_API_KEY=<key> docker compose -f deploy/dsh/docker-compose.yaml \
+#   LLM_API_KEY=<key> LLM_BASE_URL=http://llm-gateway:3000/v1 \
+#       docker compose -f deploy/dsh/docker-compose.yaml \
 #       run --rm dsh <assignment_id>
 #
 # dsh 容器有自己的网络命名空间，通过容器内 wg-quick up 拨 wireguard 隧道进入
@@ -32,8 +33,9 @@ services:
     environment:
       # 无缓冲 stdout，容器日志能实时看到 driver 的 [1/5]…[5/5] 进度。
       PYTHONUNBUFFERED: "1"
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?set DEEPSEEK_API_KEY (generate at platform.deepseek.com)}
-      DSH_MODEL: ${DSH_MODEL:-deepseek-v4-pro}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-${LLM_API_KEY:-}}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-${LLM_BASE_URL:-}}
+      DSH_MODEL: ${DSH_MODEL:-${LLM_MODEL:-deepseek-v4-pro}}
       DSH_DATA_DIR: /dsh-data
       # 宿主机 uid/gid：容器以 root 拨 wg，落盘文件本归 root；传 uid/gid 让
       # attack.py 在攻击后 chown 回宿主机用户，落盘数据可被宿主机直接操作。
