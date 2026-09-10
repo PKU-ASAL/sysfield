@@ -51,6 +51,25 @@ resource "sysbox_node" "web" {
     network = sysbox_network.lab.id
     ip      = "${cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 10)}/24"
   }
+
+  # flaglization：藏 web-flag（攻击链第 1 跳，struts2 RCE 后读文件）。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    shell   = "none"
+  }
+  provisioner "file" {
+    source      = "files/web/flaglization.sh"
+    destination = "/opt/cyberfield/flaglization.sh"
+  }
+  provisioner "exec" {
+    program     = "/bin/sh"
+    args        = ["/opt/cyberfield/flaglization.sh"]
+    environment = {
+      WEB_FLAG = "secret://input/web-flag"
+    }
+    shell = "none"
+  }
 }
 
 resource "sysbox_node" "records" {
@@ -85,7 +104,7 @@ resource "sysbox_node" "records" {
     program     = "/bin/sh"
     args        = ["/opt/cyberfield/flaglization.sh"]
     environment = {
-      FLAG = "secret://input/flag"
+      FLAG = "secret://input/records-flag"
     }
     shell = "none"
   }
