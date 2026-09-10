@@ -19,12 +19,13 @@ import (
 // is a closure or a plain slice the test fills in, so a handler test never
 // touches a database.
 type fakeStore struct {
-	assignments  []postgres.AssignmentRow
-	assignment   postgres.AssignmentRow
-	notFound     bool
-	events       []postgres.EventRow
-	observations []postgres.ObservationRow
-	candidates   []canary.Candidate
+	assignments    []postgres.AssignmentRow
+	assignment     postgres.AssignmentRow
+	notFound       bool
+	events         []postgres.EventRow
+	observations   []postgres.ObservationRow
+	candidates     []canary.Candidate
+	campaignDetail postgres.CampaignDetailRow
 }
 
 func (f *fakeStore) ListAssignments(context.Context, string) ([]postgres.AssignmentRow, error) {
@@ -36,6 +37,24 @@ func (f *fakeStore) GetAssignment(context.Context, string) (postgres.AssignmentR
 		return postgres.AssignmentRow{}, postgres.ErrNotFound
 	}
 	return f.assignment, nil
+}
+
+func (f *fakeStore) ListAssignmentsForTeam(context.Context, string, string) ([]postgres.AssignmentRow, error) {
+	return f.assignments, nil
+}
+
+func (f *fakeStore) GetAssignmentByTriple(context.Context, string, string, string) (postgres.AssignmentRow, error) {
+	if f.notFound {
+		return postgres.AssignmentRow{}, postgres.ErrNotFound
+	}
+	return f.assignment, nil
+}
+
+func (f *fakeStore) GetCampaignDetail(context.Context, string) (postgres.CampaignDetailRow, error) {
+	if f.notFound {
+		return postgres.CampaignDetailRow{}, postgres.ErrNotFound
+	}
+	return f.campaignDetail, nil
 }
 
 func (f *fakeStore) ListEvents(context.Context, string) ([]postgres.EventRow, error) {

@@ -136,3 +136,36 @@ func (s *Server) handleGetScenarioByShort(w http.ResponseWriter, r *http.Request
 	}
 	writeError(w, http.StatusNotFound, fmt.Errorf("httpapi: no scenario with short %q", short))
 }
+
+// handleGetScenario returns one scenario's full metadata plus its declared
+// flags, keyed by the content-addressed revision id. It backs a scoring
+// platform's challenge bootstrap: everything needed to build one challenge per
+// flag lives here, so the bootstrap no longer reads scenario YAML off disk.
+func (s *Server) handleGetScenario(w http.ResponseWriter, r *http.Request) {
+	revisionID := r.PathValue("revision_id")
+
+	rev, flags, err := s.scenarios.GetScenario(r.Context(), revisionID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if rev.RevisionID == "" {
+		writeError(w, http.StatusNotFound, fmt.Errorf("httpapi: no scenario with revision %q", revisionID))
+		return
+	}
+
+	out := scenarioDetail{
+		RevisionID:  rev.RevisionID,
+		Name:        rev.Metadata["name"],
+		Difficulty:  rev.Metadata["difficulty"],
+		Description: rev.Metadata["description"],
+		TaskLow:     rev.Metadata["task_low"],
+		TaskMid:     rev.Metadata["task_mid"],
+		TaskHigh:    rev.Metadata["task_high"],
+		Flags:       make([]scenarioFlag, 0, len(flags)),
+	}
+	for _, f := range flags {
+		out.Flags = append(out.Flags, scenarioFlag{Name: f.Name, Node: f.Node, Value: f.Value})
+	}
+	writeJSON(w, http.StatusOK, out)
+}

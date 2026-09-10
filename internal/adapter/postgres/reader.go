@@ -78,7 +78,7 @@ type ObservationRow struct {
 // a trap — reading it back and projecting phase from it would diverge from
 // the name the loop derives.
 const readAssignmentColumns = `
-		id, campaign_id, team_id, revision_id,
+		id, campaign_id, team_id, revision_id, canary_variable,
 		outcome, failure_class, failure_message, generation, version
 `
 
@@ -129,19 +129,69 @@ func (r *Reader) GetAssignment(ctx context.Context, assignmentID string) (Assign
 	return row, nil
 }
 
+// ListAssignmentsForTeam returns every assignment of one team within one
+// campaign, ordered by id. It backs the "one team's environments" overview a
+// scoring/access layer needs when it only knows the team, not the assignment ids.
+func (r *Reader) ListAssignmentsForTeam(ctx context.Context, campaignID, teamID string) ([]AssignmentRow, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+readAssignmentColumns+`
+		FROM assignments
+		WHERE campaign_id = $1 AND team_id = $2
+		ORDER BY id
+	`, campaignID, teamID)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list assignments for team %s in campaign %s: %w", teamID, campaignID, err)
+	}
+	defer rows.Close()
+
+	var out []AssignmentRow
+	for rows.Next() {
+		row, err := scanAssignmentRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("postgres: scan assignment: %w", err)
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: iterate assignments: %w", err)
+	}
+	return out, nil
+}
+
+// GetAssignmentByTriple returns the single assignment a team owns for one
+// scenario revision within a campaign, or ErrNotFound. The triple is unique:
+// DeriveAssignmentID derives the primary key from exactly these three inputs,
+// so a duplicate can never exist.
+func (r *Reader) GetAssignmentByTriple(ctx context.Context, campaignID, teamID, revisionID string) (AssignmentRow, error) {
+	row, err := scanAssignmentRow(r.pool.QueryRow(ctx, `
+		SELECT `+readAssignmentColumns+`
+		FROM assignments
+		WHERE campaign_id = $1 AND team_id = $2 AND revision_id = $3
+	`, campaignID, teamID, revisionID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AssignmentRow{}, ErrNotFound
+	}
+	if err != nil {
+		return AssignmentRow{}, fmt.Errorf("postgres: get assignment for team %s scenario %s: %w", teamID, revisionID, err)
+	}
+	return row, nil
+}
+
 func scanAssignmentRow(row rowScanner) (AssignmentRow, error) {
 	var (
 		a                     campaign.Assignment
 		version               int64
 		outcome, failureClass *string
 		failureMessage        *string
+		canaryRaw             string
 	)
 	if err := row.Scan(
-		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID,
+		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
 		&outcome, &failureClass, &failureMessage, &a.Generation, &version,
 	); err != nil {
 		return AssignmentRow{}, err
 	}
+	a.CanaryFlags = decodeFlags(canaryRaw)
 
 	if outcome != nil {
 		o := campaign.Outcome(*outcome)
@@ -278,4 +328,97 @@ func (r *Reader) ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, 
 		return nil, fmt.Errorf("postgres: iterate canary candidates: %w", err)
 	}
 	return out, nil
+}
+
+// CampaignTeamRow is one campaign_teams row read back for the campaign detail.
+type CampaignTeamRow struct {
+	ID   string
+	Name string
+}
+
+// CampaignScenarioRow is one campaign_scenarios row read back for the campaign
+// detail. Ordinal is the presentation order committed at build time.
+type CampaignScenarioRow struct {
+	RevisionID  string
+	DisplayName string
+	Ordinal     int
+}
+
+// CampaignDetailRow is a campaign's full read-back: the campaign row plus its
+// frozen team and scenario rosters. It backs GET /v1/campaigns/{id}.
+type CampaignDetailRow struct {
+	Campaign  campaign.Campaign
+	Teams     []CampaignTeamRow
+	Scenarios []CampaignScenarioRow
+}
+
+// GetCampaignDetail reads one campaign together with its committed team and
+// scenario rosters, or ErrNotFound when no such campaign exists. The rosters
+// are frozen snapshots (campaign_teams / campaign_scenarios), so this is a
+// stable view of what the campaign committed, independent of later builds.
+func (r *Reader) GetCampaignDetail(ctx context.Context, campaignID string) (CampaignDetailRow, error) {
+	var (
+		c       campaign.Campaign
+		state   string
+		version int64
+	)
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, name, state, disclosure, window_open_at, window_close_at, version
+		FROM campaigns
+		WHERE id = $1
+	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return CampaignDetailRow{}, ErrNotFound
+	}
+	if err != nil {
+		return CampaignDetailRow{}, fmt.Errorf("postgres: get campaign %s: %w", campaignID, err)
+	}
+	c.State = campaign.State(state)
+	c.Version = version
+
+	detail := CampaignDetailRow{Campaign: c}
+
+	teamRows, err := r.pool.Query(ctx, `
+		SELECT team_id, name
+		FROM campaign_teams
+		WHERE campaign_id = $1
+		ORDER BY team_id
+	`, campaignID)
+	if err != nil {
+		return CampaignDetailRow{}, fmt.Errorf("postgres: list teams for campaign %s: %w", campaignID, err)
+	}
+	defer teamRows.Close()
+	for teamRows.Next() {
+		var t CampaignTeamRow
+		if err := teamRows.Scan(&t.ID, &t.Name); err != nil {
+			return CampaignDetailRow{}, fmt.Errorf("postgres: scan campaign team: %w", err)
+		}
+		detail.Teams = append(detail.Teams, t)
+	}
+	if err := teamRows.Err(); err != nil {
+		return CampaignDetailRow{}, fmt.Errorf("postgres: iterate campaign teams: %w", err)
+	}
+
+	scenarioRows, err := r.pool.Query(ctx, `
+		SELECT revision_id, display_name, ordinal
+		FROM campaign_scenarios
+		WHERE campaign_id = $1
+		ORDER BY ordinal
+	`, campaignID)
+	if err != nil {
+		return CampaignDetailRow{}, fmt.Errorf("postgres: list scenarios for campaign %s: %w", campaignID, err)
+	}
+	defer scenarioRows.Close()
+	for scenarioRows.Next() {
+		var sc CampaignScenarioRow
+		if err := scenarioRows.Scan(&sc.RevisionID, &sc.DisplayName, &sc.Ordinal); err != nil {
+			return CampaignDetailRow{}, fmt.Errorf("postgres: scan campaign scenario: %w", err)
+		}
+		detail.Scenarios = append(detail.Scenarios, sc)
+	}
+	if err := scenarioRows.Err(); err != nil {
+		return CampaignDetailRow{}, fmt.Errorf("postgres: iterate campaign scenarios: %w", err)
+	}
+
+	return detail, nil
 }
