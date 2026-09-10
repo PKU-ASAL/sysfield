@@ -75,6 +75,31 @@ paths:
         "404":
           description: 无匹配的赛题 revision
 
+  /v1/scenarios/{revision_id}:
+    get:
+      operationId: getScenario
+      summary: 按 revision id 查赛题详情（题面 + flag 列表）
+      description: |
+        给计分平台（CTFd bootstrap）用的查询：返回一个赛题的完整元数据
+        （name/difficulty/description/task 各档位）和它声明的 canary flag 列表
+        （name/node/value）。bootstrap 据此为每个 flag 建一个 challenge，不再
+        读场景 YAML 文件。
+      parameters:
+        - name: revision_id
+          in: path
+          required: true
+          schema: { type: string }
+          description: 内容寻址的 revision id（sha256:<hex>）
+      responses:
+        "200":
+          description: 赛题详情（元数据 + flag 列表）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioDetail"
+        "404":
+          description: 无该 revision 的赛题
+
   /v1/campaigns:
     post:
       operationId: buildCampaign
@@ -101,6 +126,25 @@ paths:
           description: 名单无效（空队伍/赛题等）
         "404":
           description: 引用了不存在的赛题 revision
+
+  /v1/campaigns/{campaign_id}:
+    get:
+      operationId: getCampaign
+      summary: 查一场比赛详情（队伍 + 赛题名单 + 时间窗）
+      description: |
+        返回 campaign 行 + 建赛时冻结的队伍/赛题快照。供计分平台 bootstrap
+        和 dashboard 使用，不再读 campaign YAML 文件。
+      parameters:
+        - $ref: "#/components/parameters/CampaignID"
+      responses:
+        "200":
+          description: 比赛详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampaignDetail"
+        "404":
+          description: 无该 campaign
 
   /v1/campaigns/{campaign_id}/assignments:
     get:
@@ -132,6 +176,63 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/AssignmentSummary"
+
+  /v1/campaigns/{campaign_id}/teams/{team_id}/assignments:
+    get:
+      operationId: listAssignmentsForTeam
+      summary: 查一支队伍在一场比赛里的所有环境
+      description: |
+        与 listAssignments 相同的就绪总览，但只过滤一支队伍。供接入层在
+        只知队伍、不知 assignment id 时展示该队环境进度。
+      parameters:
+        - $ref: "#/components/parameters/CampaignID"
+        - $ref: "#/components/parameters/TeamID"
+      responses:
+        "200":
+          description: 该队的就绪总览
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaign_id, assignments]
+                properties:
+                  campaign_id:
+                    type: string
+                  ready_count:
+                    type: integer
+                  failed_count:
+                    type: integer
+                  assignments:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AssignmentSummary"
+
+  /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment:
+    get:
+      operationId: getAssignmentByTriple
+      summary: 查一支队伍在某赛题下的唯一 assignment（接入层的命门）
+      description: |
+        给定「队伍 + 赛题 revision」，返回该队在该赛题下唯一的 assignment。
+        三元组由 DeriveAssignmentID 确定性派生，故唯一。接入插件用它把
+        「选手在 CTFd 的身份（队伍+题目）」翻译成 grantAccess 需要的
+        assignment id。
+      parameters:
+        - $ref: "#/components/parameters/CampaignID"
+        - $ref: "#/components/parameters/TeamID"
+        - name: revision_id
+          in: path
+          required: true
+          schema: { type: string }
+          description: 赛题 revision id（sha256:<hex>）
+      responses:
+        "200":
+          description: 该队该赛题的 assignment 摘要
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssignmentSummary"
+        "404":
+          description: 无该 (campaign, team, scenario) 的 assignment
 
   /v1/campaigns/{campaign_id}/archive:
     post:
@@ -220,6 +321,47 @@ paths:
               schema:
                 $ref: "#/components/schemas/VerifyFlagResult"
 
+  /v1/ctfd/verify:
+    post:
+      operationId: ctfdVerify
+      summary: CTFd 计分桥接——只回答 success，不回显 owner
+      description: |
+        给 CTFd 内置 HTTP flag type 调用的薄桥接：CTFd 在选手提交时把值
+        POST 到这里，这里复用 verify-flag 的判定逻辑，但只回 {"success": bool}，
+        不回 team_id/flag_name，避免向 CTFd 暴露归属信息。
+
+        期望身份经查询参数传入（scenario=revision_id&flag=flag_name），因为
+        URL 是 bootstrap 为每个 flag 生成的静态配置，而 flag_name 在场景间
+        不全局唯一（如 L2 与 L3 都有 web-flag）。成功要求值恰好解析到该
+        (scenario, flag) 二元组。任何不匹配、缺参数、body 非法均回 200 且
+        success=false——对计分平台，只有「对」和「不对」，没有错误码。
+      parameters:
+        - name: scenario
+          in: query
+          required: true
+          description: 期望的 scenario revision_id（sha256:<hex>）
+          schema:
+            type: string
+        - name: flag
+          in: query
+          required: true
+          description: 期望的 canary flag 名（如 web-flag）
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CtfdVerifyRequest"
+      responses:
+        "200":
+          description: 判定结果（只有 success 布尔，无归属信息）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CtfdVerifyResult"
+
   /v1/assignments/{assignment_id}/access:
     post:
       operationId: grantAccess
@@ -306,6 +448,12 @@ components:
       required: true
       schema:
         type: string
+    TeamID:
+      name: team_id
+      in: path
+      required: true
+      schema:
+        type: string
 
   schemas:
     PublishScenarioRequest:
@@ -342,6 +490,90 @@ components:
         sla:
           type: string
           description: 该场景发布时附带的 sla.yaml 原文（metadata.sla）；无 sla 时为空字符串
+
+    ScenarioDetail:
+      type: object
+      required: [revision_id, name, flags]
+      properties:
+        revision_id:
+          type: string
+        name:
+          type: string
+        difficulty:
+          type: string
+        description:
+          type: string
+        task_low:
+          type: string
+        task_mid:
+          type: string
+        task_high:
+          type: string
+        flags:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScenarioFlag"
+
+    ScenarioFlag:
+      type: object
+      required: [name, value]
+      properties:
+        name:
+          type: string
+          description: canary flag 名（HCL secret 变量名）
+        node:
+          type: string
+          description: 该 flag 藏在哪个节点（放置元数据）
+        value:
+          type: integer
+          description: 动态分值初始值
+
+    CampaignDetail:
+      type: object
+      required: [id, name, state, teams, scenarios]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        state:
+          type: string
+          enum: [draft, committed, open, closed, archived, discarded]
+        disclosure:
+          type: string
+          enum: [low, mid, high]
+        window_open_at:
+          type: string
+          format: date-time
+        window_close_at:
+          type: string
+          format: date-time
+        teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/CampaignTeam"
+        scenarios:
+          type: array
+          items:
+            $ref: "#/components/schemas/CampaignScenario"
+
+    CampaignTeam:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+
+    CampaignScenario:
+      type: object
+      required: [revision_id, display_name]
+      properties:
+        revision_id:
+          type: string
+        display_name:
+          type: string
 
     BuildCampaignRequest:
       type: object
@@ -523,6 +755,22 @@ components:
         value:
           type: string
           description: 队伍提交的明文值。只用于与 HMAC digest 比对，不落库
+
+    CtfdVerifyRequest:
+      type: object
+      required: [flag]
+      properties:
+        flag:
+          type: string
+          description: CTFd HTTP flag type 提交的值（64 位 hex flag 明文）
+
+    CtfdVerifyResult:
+      type: object
+      required: [success]
+      properties:
+        success:
+          type: boolean
+          description: 是否命中期望的 (scenario, flag)。只回布尔，不回 owner/分值
 
     VerifyFlagResult:
       type: object

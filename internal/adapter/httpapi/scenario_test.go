@@ -12,14 +12,20 @@ import (
 )
 
 // fakeScenarioReader is an in-memory stand-in for the scenario read path the
-// SLA reverse-look-up depends on.
+// SLA reverse-look-up and the scenario detail query depend on.
 type fakeScenarioReader struct {
-	revs []scenario.Revision
-	err  error
+	revs  []scenario.Revision
+	rev   scenario.Revision
+	flags []campaign.FlagSpec
+	err   error
 }
 
 func (f *fakeScenarioReader) ListScenarios(_ context.Context) ([]scenario.Revision, error) {
 	return f.revs, f.err
+}
+
+func (f *fakeScenarioReader) GetScenario(_ context.Context, _ string) (scenario.Revision, []campaign.FlagSpec, error) {
+	return f.rev, f.flags, f.err
 }
 
 func TestGetScenarioByShortReturnsSLA(t *testing.T) {

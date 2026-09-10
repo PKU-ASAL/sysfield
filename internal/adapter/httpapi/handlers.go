@@ -60,6 +60,108 @@ func (s *Server) handleListAssignments(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleListAssignmentsForTeam returns one team's environments within a
+// campaign. It exists for a scoring/access layer that knows the team but not
+// its assignment ids: the response is the same assignmentList shape as the
+// whole-campaign overview, filtered to one team.
+func (s *Server) handleListAssignmentsForTeam(w http.ResponseWriter, r *http.Request) {
+	campaignID := r.PathValue("campaign_id")
+	teamID := r.PathValue("team_id")
+
+	rows, err := s.store.ListAssignmentsForTeam(r.Context(), campaignID, teamID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	summaries := make([]assignmentSummary, 0, len(rows))
+	readyCount, failedCount := 0, 0
+	for _, row := range rows {
+		phase, _, err := s.observeAssignment(r.Context(), row.Assignment)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		switch phase {
+		case string(campaign.PhaseReady):
+			readyCount++
+		case string(campaign.PhaseFailed):
+			failedCount++
+		}
+		summaries = append(summaries, summarize(row.Assignment, phase))
+	}
+
+	writeJSON(w, http.StatusOK, assignmentList{
+		CampaignID:  campaignID,
+		ReadyCount:  readyCount,
+		FailedCount: failedCount,
+		Assignments: summaries,
+	})
+}
+
+// handleGetAssignmentByTriple returns the single assignment one team owns for
+// one scenario revision within a campaign. It is the access layer's key: given
+// "team X, scenario Y", resolve the assignment id that grantAccess needs. The
+// triple is unique by construction (DeriveAssignmentID).
+func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Request) {
+	campaignID := r.PathValue("campaign_id")
+	teamID := r.PathValue("team_id")
+	revisionID := r.PathValue("revision_id")
+
+	row, err := s.store.GetAssignmentByTriple(r.Context(), campaignID, teamID, revisionID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	phase, _, err := s.observeAssignment(r.Context(), row.Assignment)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, summarize(row.Assignment, phase))
+}
+
+// handleGetCampaign returns one campaign's row plus its frozen team and
+// scenario rosters. It backs the scoring platform's bootstrap and any dashboard
+// that needs to show what a campaign committed to, without reading campaign
+// YAML off disk.
+func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
+	campaignID := r.PathValue("campaign_id")
+
+	detail, err := s.store.GetCampaignDetail(r.Context(), campaignID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	out := campaignDetail{
+		ID:            detail.Campaign.ID,
+		Name:          detail.Campaign.Name,
+		State:         string(detail.Campaign.State),
+		Disclosure:    detail.Campaign.Disclosure,
+		WindowOpenAt:  detail.Campaign.WindowOpenAt,
+		WindowCloseAt: detail.Campaign.WindowCloseAt,
+		Teams:         make([]campaignTeam, 0, len(detail.Teams)),
+		Scenarios:     make([]campaignScenario, 0, len(detail.Scenarios)),
+	}
+	for _, t := range detail.Teams {
+		out.Teams = append(out.Teams, campaignTeam{ID: t.ID, Name: t.Name})
+	}
+	for _, sc := range detail.Scenarios {
+		out.Scenarios = append(out.Scenarios, campaignScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // handleGetAssignment returns one assignment's detail: the projected phase,
 // the sysbox observer's latest conditions verbatim, and the event timeline.
 func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
@@ -144,24 +246,36 @@ func (s *Server) handleVerifyFlag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	candidates, err := s.store.ListCanaryCandidates(r.Context())
+	result, _, err := s.identifyValue(r.Context(), req.Value)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, result)
+}
 
-	assignmentID, flagName, ok := canary.Identify(s.masterKey, canary.Value(req.Value), candidates)
-	if !ok {
-		writeJSON(w, http.StatusOK, verifyFlagResult{Valid: false})
-		return
+// identifyValue resolves a submitted plaintext to its owning assignment. It
+// returns the full verifyFlagResult plus whether the value matched a canary at
+// all: ok=false means the value is not any known flag (a normal miss), while a
+// non-nil error means the store could not be read (a data-path failure).
+// handleVerifyFlag and the CTFd bridge share this so the bridge can add its own
+// (scenario, flag) pairing constraint without duplicating the digest search.
+func (s *Server) identifyValue(ctx context.Context, value string) (verifyFlagResult, bool, error) {
+	candidates, err := s.store.ListCanaryCandidates(ctx)
+	if err != nil {
+		return verifyFlagResult{}, false, err
 	}
 
-	row, err := s.store.GetAssignment(r.Context(), assignmentID)
+	assignmentID, flagName, ok := canary.Identify(s.masterKey, canary.Value(value), candidates)
+	if !ok {
+		return verifyFlagResult{Valid: false}, false, nil
+	}
+
+	row, err := s.store.GetAssignment(ctx, assignmentID)
 	if err != nil {
 		// A canary row always references a live assignment (foreign key), so
 		// this is a data-integrity failure, not a normal miss.
-		writeError(w, http.StatusInternalServerError, err)
-		return
+		return verifyFlagResult{}, false, err
 	}
 
 	teamID := row.Assignment.TeamID
@@ -173,14 +287,46 @@ func (s *Server) handleVerifyFlag(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	writeJSON(w, http.StatusOK, verifyFlagResult{
+	return verifyFlagResult{
 		Valid:              true,
 		TeamID:             &teamID,
 		AssignmentID:       &assignmentID,
 		ScenarioRevisionID: &revisionID,
 		FlagName:           &flagName,
 		FlagValue:          flagValue,
-	})
+	}, true, nil
+}
+
+// handleCtfdVerify is the CTFd scoring bridge. CTFd's HTTP flag type calls this
+// with the submitted flag and expects only a bare success/failure, so the
+// response never echoes team_id or flag_name. The expected identity arrives as
+// query params — scenario (revision_id) and flag (flag_name) — because the URL
+// is per-flag static config created by the bootstrap, and flag_name alone is
+// not globally unique across scenarios. Success requires the value to resolve
+// to exactly that (scenario, flag) pair.
+func (s *Server) handleCtfdVerify(w http.ResponseWriter, r *http.Request) {
+	scenarioID := r.URL.Query().Get("scenario")
+	flagName := r.URL.Query().Get("flag")
+	if scenarioID == "" || flagName == "" {
+		writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: false})
+		return
+	}
+
+	var req ctfdVerifyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Flag == "" {
+		writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: false})
+		return
+	}
+
+	result, ok, err := s.identifyValue(r.Context(), req.Flag)
+	if err != nil || !ok || !result.Valid {
+		writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: false})
+		return
+	}
+
+	success := result.ScenarioRevisionID != nil && *result.ScenarioRevisionID == scenarioID &&
+		result.FlagName != nil && *result.FlagName == flagName
+	writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: success})
 }
 
 // observeAssignment derives the assignment's current-generation topology name

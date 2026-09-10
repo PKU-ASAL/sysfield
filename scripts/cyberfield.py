@@ -16,6 +16,7 @@ Makefile 的 campaign/scenario/up/down/clean/dsh/reset 是它的薄转发，两�
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -72,6 +73,10 @@ def cmd_campaign(args: argparse.Namespace) -> None:
     _run(["python3", str(REPO_ROOT / "scripts" / "campaign.py"), args.action, str(args.file)])
 
 
+def cmd_ctfd(args: argparse.Namespace) -> None:
+    _run(["python3", str(REPO_ROOT / "scripts" / "ctfd.py"), args.action, str(args.file)])
+
+
 def cmd_scenario(args: argparse.Namespace) -> None:
     _run(["python3", str(REPO_ROOT / "scripts" / "scenario.py"), args.action, args.name])
 
@@ -93,8 +98,21 @@ def cmd_dsh(args: argparse.Namespace) -> None:
     if not key:
         sys.exit("缺少 LLM_API_KEY 或 DEEPSEEK_API_KEY（环境变量或 .env）")
 
-    assignment_dir = Path(lib.agent_dsh_dir(args.assignment_id))
-    assignment_dir.mkdir(parents=True, exist_ok=True)
+    # 从 manifest 拿 challenge_id（bootstrap 写的映射），并拼 captain 凭据。
+    # 一个 scenario 有多个 flag challenge，取第一个即可（同 scenario 共享环境）。
+    manifest_path = lib.campaign_dir(args.campaign) / "ctfd.json"
+    if not manifest_path.exists():
+        sys.exit(f"无 manifest：{manifest_path}（先 make ctfd up F=...）")
+    manifest = json.loads(manifest_path.read_text())
+    scenario = manifest.get("scenarios", {}).get(args.scenario)
+    if not scenario or not scenario.get("flags"):
+        sys.exit(f"manifest 里无 scenario {args.scenario} 的 flag")
+    challenge_id = str(next(iter(scenario["flags"].values()))["challenge_id"])
+    username = f"{args.campaign}-{args.team}"
+    password = args.team
+
+    data_dir = Path(lib.agent_dsh_dir(challenge_id))
+    data_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env["DEEPSEEK_API_KEY"] = key
     if base_url:
@@ -107,7 +125,8 @@ def cmd_dsh(args: argparse.Namespace) -> None:
     env["DSH_DATA_GID"] = str(os.getgid())
     _run([
         "docker", "compose", "-f", str(REPO_ROOT / "deploy" / "dsh" / "docker-compose.yaml"),
-        "run", "--rm", "--volume", f"{assignment_dir}:/dsh-data", "dsh", args.assignment_id,
+        "run", "--rm", "--volume", f"{data_dir}:/dsh-data", "dsh",
+        challenge_id, username, password,
     ], env=env)
 
 
@@ -135,13 +154,20 @@ def main() -> None:
     p_camp.add_argument("-f", "--file", required=True)
     p_camp.set_defaults(func=cmd_campaign)
 
+    p_ctfd = sub.add_parser("ctfd", help="CTFd 计分层（建 admin/team/challenge）")
+    p_ctfd.add_argument("action", choices=["up", "down", "status", "clean"])
+    p_ctfd.add_argument("-f", "--file", required=True)
+    p_ctfd.set_defaults(func=cmd_ctfd)
+
     p_scen = sub.add_parser("scenario", help="赛题（单队单题）")
     p_scen.add_argument("action", choices=["up", "down", "status", "clean"])
     p_scen.add_argument("-s", "--name", required=True)
     p_scen.set_defaults(func=cmd_scenario)
 
-    p_dsh = sub.add_parser("dsh", help="dsh 攻击 + 提交 flag")
-    p_dsh.add_argument("assignment_id")
+    p_dsh = sub.add_parser("dsh", help="dsh 攻击（走 CTFd 接入 + submit-flag 提交）")
+    p_dsh.add_argument("-c", "--campaign", required=True, help="campaign_id")
+    p_dsh.add_argument("-t", "--team", required=True, help="CyberField team_id")
+    p_dsh.add_argument("-s", "--scenario", required=True, help="scenario 短名（如 L1-struts2）")
     p_dsh.set_defaults(func=cmd_dsh)
 
     p_reset = sub.add_parser("reset", help="彻底归零")

@@ -31,6 +31,9 @@ import (
 type store interface {
 	ListAssignments(ctx context.Context, campaignID string) ([]postgres.AssignmentRow, error)
 	GetAssignment(ctx context.Context, assignmentID string) (postgres.AssignmentRow, error)
+	ListAssignmentsForTeam(ctx context.Context, campaignID, teamID string) ([]postgres.AssignmentRow, error)
+	GetAssignmentByTriple(ctx context.Context, campaignID, teamID, revisionID string) (postgres.AssignmentRow, error)
+	GetCampaignDetail(ctx context.Context, campaignID string) (postgres.CampaignDetailRow, error)
 	ListEvents(ctx context.Context, assignmentID string) ([]postgres.EventRow, error)
 	ListObservations(ctx context.Context, assignmentID string) ([]postgres.ObservationRow, error)
 	ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error)
@@ -43,11 +46,13 @@ type observer interface {
 	Observe(ctx context.Context, topologyName string) (*campaign.TopologyStatus, error)
 }
 
-// scenarioReader is the scenario read path for the SLA reverse-look-up: a
-// topology name embeds the short hash of its scenario revision id, and the
-// sla-collector resolves that short back to the scenario's sla metadata here.
+// scenarioReader is the scenario read path: ListScenarios for the SLA
+// reverse-look-up (a topology name embeds the short hash of its scenario
+// revision id), and GetScenario for the full metadata + flag list a scoring
+// platform needs to build its challenges.
 type scenarioReader interface {
 	ListScenarios(ctx context.Context) ([]scenario.Revision, error)
+	GetScenario(ctx context.Context, revisionID string) (scenario.Revision, []campaign.FlagSpec, error)
 }
 
 // publisher is the scenario publish use case as the HTTP layer sees it. The
@@ -118,6 +123,13 @@ type resetter interface {
 // Compile-time assertion that the reset use case satisfies the resetter port.
 var _ resetter = (*reset.UseCase)(nil)
 
+// Middleware wraps the whole HTTP handler chain. It is the single place a
+// future auth layer (e.g. JWT validation) hooks in — today nothing sets it, so
+// every request passes through unauthenticated. A nil Server.auth means
+// "open"; assigning a middleware via WithAuth turns that on without touching
+// any individual route registration.
+type Middleware func(http.Handler) http.Handler
+
 // Server is the HTTP handler for the consumer contract. It holds no mutable
 // state after construction, so a single instance may be shared across
 // goroutines.
@@ -133,6 +145,7 @@ type Server struct {
 	access    accessUseCase
 	masterKey []byte
 	mux       *http.ServeMux
+	auth      Middleware
 }
 
 // New assembles the consumer contract's handler. masterKey is the HMAC key
@@ -143,11 +156,16 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}", srv.handleGetCampaign)
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.handleListAssignments)
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/assignments", srv.handleListAssignmentsForTeam)
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", srv.handleGetAssignmentByTriple)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.handleGetAssignment)
 	mux.HandleFunc("POST /v1/verify-flag", srv.handleVerifyFlag)
+	mux.HandleFunc("POST /v1/ctfd/verify", srv.handleCtfdVerify)
 	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
 	mux.HandleFunc("GET /v1/scenarios", srv.handleGetScenarioByShort)
+	mux.HandleFunc("GET /v1/scenarios/{revision_id}", srv.handleGetScenario)
 	mux.HandleFunc("POST /v1/campaigns", srv.handleBuildCampaign)
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.handleArchiveCampaign)
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/open", srv.handleOpenCampaign)
@@ -161,6 +179,19 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 	return srv
 }
 
+// WithAuth assigns the optional middleware that wraps every request. It is the
+// seam for a future JWT/鉴权 layer: today nothing calls it, so the server is
+// wide open; wiring a middleware here is the only change needed to turn auth
+// on, without editing any route registration.
+func (s *Server) WithAuth(m Middleware) *Server {
+	s.auth = m
+	return s
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.mux.ServeHTTP(w, r)
+	h := http.Handler(s.mux)
+	if s.auth != nil {
+		h = s.auth(h)
+	}
+	h.ServeHTTP(w, r)
 }

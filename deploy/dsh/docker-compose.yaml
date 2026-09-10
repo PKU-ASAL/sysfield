@@ -39,7 +39,8 @@ services:
       # attack.py 在攻击后 chown 回宿主机用户，落盘数据可被宿主机直接操作。
       DSH_DATA_UID: ${DSH_DATA_UID:-0}
       DSH_DATA_GID: ${DSH_DATA_GID:-0}
-      CYBERFIELD_API_URL: ${CYBERFIELD_API_URL:-http://host.docker.internal:39880}
+      # 不给 agent 暴露 CyberField/CTFd 地址：attack.py 内部用固定默认值
+      # （host.docker.internal:39880 / :38000）触达它们，agent 只见 submit-flag。
     # 拨号是参赛者进程的生命周期动作，赛后无需常驻；用 run 而非 up。
     restart: "no"
 

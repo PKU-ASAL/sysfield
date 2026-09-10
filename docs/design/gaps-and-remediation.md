@@ -73,6 +73,37 @@ sysbox 的 destroy 是「拆资源、不删 HCL/state」（destroy ≠ delete �
 
 **修复**：后续多队并行时，每队一个独立 contestant 容器实例（compose 横向扩展或编排），或进一步用 netns 隔离。属「多队」大方向的子项，见架构推演文档。
 
+## 观测层 substrate 债（cyberfield 侧可自行落地）
+
+### 11. process_alive 存量盲区 + 观测层 substrate 绑定
+
+**问题（两层）**：
+
+1. **process_alive 存量盲区**：`cmd/process-exporter/main.go` 是纯增量状态机——`liveness.alive` 只消费 tetragon 的 `process_exec/exit` 事件流（`consume`），从不主动看「当前哪些进程活着」。环境 build 时（provisioner exec）启动的关键进程早于 exporter，其 exec 事件早已过去，故永远看不到 → 指标缺失；重启 exporter 后 `alive`/`meta` 清空 → 指标归零（实测 19→0）。
+
+2. **观测层 substrate 绑定**：观测层的「进节点」能力绑死了 docker——`process-exporter` 用 `docker inspect` 反查 `sysbox.topology` label（`dockerTopology`），要做进程存活探测也只能 `docker exec`。换 firecracker/libvirt 等 VM substrate，label/inspect/exec 全不成立。tetragon（eBPF）同样只看共享内核，对 VM 盲。黑盒探测（blackbox 的 external）是 substrate 无关的，internal（进程存活）这条却无 substrate 无关入口。
+
+**根因**：cyberfield 观测层绕过了 sysbox 抽象、直接摸 docker substrate。而 sysbox 早已提供 substrate 无关的一等能力，只是观测层没消费——不是 sysbox 的缺口。
+
+**修复方向**（sysbox 能力已现成，无需新增端点）：
+
+- **进程存活「存量快照」**：消费 sysbox 已有的 guest execution——`POST /v1/topologies/{topology}/nodes/{node}/executions`（创建，argv 传 `pgrep -f <binary+args>`）+ `GET /v1/executions/{execution}`（取 `exit_code`/`stdout`）。`GuestExec` 接口（`pkg/driver/capability.go`）三个 substrate（docker/firecracker/libvirt）都已实现，天然 substrate 无关。tetragon 事件流继续做「增量」。
+- **「事件 → topology」路由**：用 sysbox 已有的 `GET /v1/topologies/{topology}/resources`（每个 resource 带 driver + external id）做 substrate 无关反查，逐步去掉 `docker inspect`/label 依赖。这是比进程存活更广的观测层 substrate 债，可分期。
+
+**实施步骤**（晚些时候落地，按此操作）：
+
+第一步（核心，独立可交付）——存量快照：
+
+1. `process-exporter` 新增 sysbox client：加 `--sysbox-url` flag（默认 `host.docker.internal:39876`），封装 `GET /v1/topologies?prefix=cf-`（枚举 topology）+ `POST /v1/topologies/{topology}/nodes/{node}/executions` + `GET /v1/executions/{id}`。
+2. `liveness` 加一个 `snapshot map[procKey]bool`（service 级「有/没有」），与事件流的 `alive map[exec_id]procKey` 并存；渲染 `metrics()` 时 `alive = 事件流命中 OR snapshot 命中`。快照探测到的 procKey 也补进 `meta`，使 build 时就启动、事件流从未见过的 service 也能出现在指标里。
+3. `main()` 加一个定时 goroutine（启动即跑一次 + 每 30s）：枚举 topology → 逐个 `slaForTopology` 反查 internal → 每个 `(node, service)` 探测 → 刷新 `snapshot`。
+4. 探测命令映射：`process.args` 非空 → `pgrep -f "<args>"`；否则 `pgrep -x "<binary>"`。executions 是异步的：创建后轮询 `GET /v1/executions/{id}` 到 `status=completed`（`timeout_seconds=5` 兜底），`exit_code==0` 即存活。
+5. compose 给 `cyberfield-process-exporter` 补 `SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:39876}`。
+
+第二步（更大，可分期）——事件路由收敛：`dockerTopology`（`docker inspect` 读 label）改成走 sysbox `GET /v1/topologies/{topology}/resources` 反查（resource 带 driver + external id），逐步去掉 `docker inspect`/label。受 tetragon 对 VM 盲的固有限制，这一步只解决「docker substrate 内的反查方式」，不解决「VM 内进程观测」本身。
+
+**状态**：cyberfield 侧可自行落地（不依赖 sysbox 排期）。列入 P2 观测健壮性待办。
+
 ## 明确不做（设计决策，非缺口）
 
 CTFd 集成、内核 WireGuard（接口已留）、MCP / 平台给 agent 工具、独立 gateway、多租户、leader 选举 / 水平扩展、工作流引擎、断言 DSL、Windows/GOAD、前端复杂编排。

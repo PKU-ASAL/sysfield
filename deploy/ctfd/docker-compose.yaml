@@ -1,0 +1,60 @@
+# CTFd 计分层：派生镜像（官方 + cyberfield_flag 插件）+ redis（CTFd 3.x 缓存必需）。
+#
+# 职责边界（见 docs/architecture.md §九）：CyberField 不做计分/榜单/选手门户，
+# 交给 CTFd。CTFd 通过 cyberfield_flag flag-type 插件在选手提交时回调
+# cyberfieldd 的 /v1/ctfd/verify 判定，challenge 分值用 canary.yaml 声明的
+# 动态分值初始值（dynamic scoring）。
+#
+# 不覆盖 default network：让 ctfd 落在共享 cyberfield_default 网络，容器内用
+# http://cyberfieldd:39880 触达桥接端点（即 flag content 里的 URL）。
+# flag 明文永不进 CTFd 静态配置，只在提交时经桥接端点往返一次。
+services:
+  # sqlite 数据目录 /data 在官方镜像里不存在，named volume 首次挂载是 root 拥有，
+  # 而 CTFd 以用户 1001 运行写不进去。用一次性 init 把 /data chown 给 1001。
+  permissions:
+    image: alpine:3.20
+    user: root
+    volumes:
+      - ctfd-data:/data
+    command: chown -R 1001:1001 /data
+    restart: "no"
+
+  ctfd:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ctfd
+    depends_on:
+      permissions:
+        condition: service_completed_successfully
+    environment:
+      SECRET_KEY: ${CTFD_SECRET_KEY:?set CTFD_SECRET_KEY in .env — generate with `openssl rand -hex 32`}
+      # 预设 admin：CTFd 原生机制，bootstrap 用 CTFD_PRESET_ADMIN_TOKEN 免登录直取
+      # admin 权限（无需 docker exec 生成 token）。NAME/EMAIL/PASSWORD 供 generate_preset_admin 建号。
+      PRESET_ADMIN_NAME: ${CTFD_PRESET_ADMIN_NAME:-admin}
+      PRESET_ADMIN_EMAIL: ${CTFD_PRESET_ADMIN_EMAIL:-admin@cyberfield.local}
+      PRESET_ADMIN_PASSWORD: ${CTFD_PRESET_ADMIN_PASSWORD:-admin}
+      PRESET_ADMIN_TOKEN: ${CTFD_PRESET_ADMIN_TOKEN:-}
+      # 轻量部署：sqlite 落在具名卷，不额外起 MySQL。
+      DATABASE_URL: sqlite:////data/ctfd.db
+      # CTFd 3.x 的缓存/事件总线，必需。
+      REDIS_URL: redis://redis:6379
+      UPLOAD_FOLDER: /var/uploads
+      LOG_FOLDER: /var/log/CTFd
+    volumes:
+      - ctfd-data:/data
+      - ctfd-uploads:/var/uploads
+      - ctfd-logs:/var/log/CTFd
+    ports:
+      - "${CTFD_HOST_PORT:-38000}:8000"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: ctfd-redis
+    restart: unless-stopped
+
+volumes:
+  ctfd-data:
+  ctfd-uploads:
+  ctfd-logs:

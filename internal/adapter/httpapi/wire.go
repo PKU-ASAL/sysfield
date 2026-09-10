@@ -88,6 +88,17 @@ type verifyFlagRequest struct {
 	Value string `json:"value"`
 }
 
+// ctfdVerifyRequest is the body CTFd's HTTP flag type sends to the bridge:
+// the submitted flag string under the field name CTFd uses.
+type ctfdVerifyRequest struct {
+	Flag string `json:"flag"`
+}
+
+// ctfdVerifyResult is the bare success/failure the bridge returns to CTFd.
+type ctfdVerifyResult struct {
+	Success bool `json:"success"`
+}
+
 // publishScenarioRequest is the body of POST /v1/scenarios: a bundle already
 // read into path → base64 content. Each value is base64 because a bundle file
 // may be binary; the handler decodes them back into bytes before handing the
@@ -110,6 +121,54 @@ type publishScenarioResult struct {
 type scenarioByShortResult struct {
 	RevisionID string `json:"revision_id"`
 	SLA        string `json:"sla"`
+}
+
+// scenarioFlag is one canary flag in a scenario's declared list. name is the
+// HCL secret variable name; node is placement metadata; value is the dynamic
+// scoring seed.
+type scenarioFlag struct {
+	Name  string `json:"name"`
+	Node  string `json:"node"`
+	Value int    `json:"value"`
+}
+
+// scenarioDetail is the body of GET /v1/scenarios/{revision_id}: the scenario's
+// full metadata plus its declared flags, projected from Revision.Metadata and
+// the canary flag list.
+type scenarioDetail struct {
+	RevisionID  string         `json:"revision_id"`
+	Name        string         `json:"name"`
+	Difficulty  string         `json:"difficulty"`
+	Description string         `json:"description"`
+	TaskLow     string         `json:"task_low"`
+	TaskMid     string         `json:"task_mid"`
+	TaskHigh    string         `json:"task_high"`
+	Flags       []scenarioFlag `json:"flags"`
+}
+
+// campaignTeam is one team in a campaign's roster.
+type campaignTeam struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// campaignScenario is one scenario in a campaign's roster.
+type campaignScenario struct {
+	RevisionID  string `json:"revision_id"`
+	DisplayName string `json:"display_name"`
+}
+
+// campaignDetail is the body of GET /v1/campaigns/{id}: the campaign row plus
+// its frozen team and scenario rosters.
+type campaignDetail struct {
+	ID            string             `json:"id"`
+	Name          string             `json:"name"`
+	State         string             `json:"state"`
+	Disclosure    string             `json:"disclosure"`
+	WindowOpenAt  time.Time          `json:"window_open_at"`
+	WindowCloseAt time.Time          `json:"window_close_at"`
+	Teams         []campaignTeam     `json:"teams"`
+	Scenarios     []campaignScenario `json:"scenarios"`
 }
 
 // verifyFlagResult is components/schemas/VerifyFlagResult. The three owner
