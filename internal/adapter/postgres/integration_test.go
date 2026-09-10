@@ -84,7 +84,10 @@ func seedFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool, campaign
 	}
 	topologyName := randomID(t, "cf")
 
-	_, err := pool.Exec(ctx, `INSERT INTO scenarios (revision_id, digest, bundle_ref, published_at) VALUES ($1, 'digest', 'bundle_ref', now())`, f.RevisionID)
+	_, err := pool.Exec(ctx, `
+		INSERT INTO scenarios (revision_id, digest, bundle_ref, published_at)
+		VALUES ($1, 'digest', 'bundle_ref', now())
+	`, f.RevisionID)
 	require.NoError(t, err)
 
 	_, err = pool.Exec(ctx, `INSERT INTO campaigns (id, name, state, window_open_at, window_close_at) VALUES ($1, 'test campaign', $2, now(), now() + interval '1 hour')`,
@@ -256,6 +259,94 @@ func TestCommitRebuildLostCASReturnsOkFalse(t *testing.T) {
 	record := findRecord(t, records, f.AssignmentID)
 	require.Equal(t, 1, record.Assignment.Generation)
 	require.Equal(t, int64(2), record.Version)
+}
+
+func TestSubnetAllocationsStayUniqueAcrossGenerationsAndRecycleOnArchive(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewStore(pool, 2)
+
+	first := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(30*time.Minute))
+	second := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(30*time.Minute))
+
+	firstG0, err := store.ReserveSubnet(ctx, first.AssignmentID, 0)
+	require.NoError(t, err)
+	repeated, err := store.ReserveSubnet(ctx, first.AssignmentID, 0)
+	require.NoError(t, err)
+	require.Equal(t, firstG0, repeated, "a retry must keep the same topology CIDR")
+
+	secondG0, err := store.ReserveSubnet(ctx, second.AssignmentID, 0)
+	require.NoError(t, err)
+	require.NotEqual(t, firstG0, secondG0, "two live assignments must never share a Docker subnet")
+
+	ok, err := store.CommitRebuild(ctx, first.AssignmentID, 1, 1)
+	require.NoError(t, err)
+	require.True(t, ok)
+	firstG1, err := store.ReserveSubnet(ctx, first.AssignmentID, 1)
+	require.NoError(t, err)
+	require.NotEqual(t, firstG0, firstG1, "a retained generation needs a distinct subnet")
+	require.NotEqual(t, secondG0, firstG1)
+
+	ok, err = store.CommitDestroyed(ctx, first.AssignmentID, 2)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	third := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(30*time.Minute))
+	thirdG0, err := store.ReserveSubnet(ctx, third.AssignmentID, 0)
+	require.NoError(t, err)
+	require.Equal(t, firstG0, thirdG0, "archive releases every retained generation slot")
+}
+
+func TestCommitResetRearmsTerminalAssignmentWithFreshSubnet(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewStore(pool, 2)
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+
+	g0, err := store.ReserveSubnet(ctx, f.AssignmentID, 0)
+	require.NoError(t, err)
+	ok, err := store.CommitReady(ctx, f.AssignmentID, 1)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	resetDeadline := time.Now().Add(45 * time.Minute).UTC()
+	ok, err = store.CommitReset(ctx, f.AssignmentID, 2, 1, resetDeadline)
+	require.NoError(t, err)
+	require.True(t, ok)
+	g1, err := store.ReserveSubnet(ctx, f.AssignmentID, 1)
+	require.NoError(t, err)
+	require.NotEqual(t, g0, g1)
+
+	record := findRecord(t, mustLoadActive(t, ctx, store), f.AssignmentID)
+	require.Equal(t, 1, record.Assignment.Generation)
+	require.Nil(t, record.Assignment.Outcome)
+	require.Empty(t, record.Assignment.FailureClass)
+	require.Empty(t, record.Assignment.FailureMessage)
+	require.WithinDuration(t, resetDeadline, record.Assignment.ReadyDeadlineAt, time.Second)
+}
+
+func TestCommitResetCapsReadyDeadlineAtCampaignClose(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewStore(pool, 2)
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(-time.Minute))
+	windowCloseAt := time.Now().Add(10 * time.Minute).UTC()
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET window_close_at = $2 WHERE id = $1`, f.CampaignID, windowCloseAt)
+	require.NoError(t, err)
+
+	ok, err := store.CommitReset(ctx, f.AssignmentID, 1, 1, time.Now().Add(30*time.Minute))
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	record := findRecord(t, mustLoadActive(t, ctx, store), f.AssignmentID)
+	require.WithinDuration(t, windowCloseAt, record.Assignment.ReadyDeadlineAt, time.Second)
+}
+
+func mustLoadActive(t *testing.T, ctx context.Context, store *postgres.Store) []reconcile.AssignmentRecord {
+	t.Helper()
+	records, err := store.LoadActive(ctx)
+	require.NoError(t, err)
+	return records
 }
 
 // TestAppendPreservesObservedAndConditions round-trips an Event through

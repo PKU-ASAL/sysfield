@@ -189,7 +189,11 @@ def sysbox_list_topologies(prefix: str) -> list[str]:
     from urllib.parse import urlencode
     url = f"{SYSBOX_URL}/v1/topologies?{urlencode({'prefix': prefix})}"
     result = http_json(url)
-    return [t["name"] for t in result.get("topologies", [])]
+    return [
+        t["name"]
+        for t in result.get("topologies", [])
+        if t.get("name", "").startswith(prefix)
+    ]
 
 
 def sysbox_destroy(name: str) -> None:
@@ -215,7 +219,7 @@ def db_exec(sql: str) -> str:
 def db_delete_campaign(campaign_id: str) -> None:
     """按外键依赖顺序删掉一个 campaign 及其全部子行（外键是 NO ACTION，非 CASCADE）。"""
     # 叶子（引用 assignments）
-    for table in ("access_leases", "assignment_events", "canaries", "observations"):
+    for table in ("access_leases", "assignment_events", "canaries", "observations", "assignment_subnets"):
         db_exec(
             f"DELETE FROM {table} WHERE assignment_id IN "
             f"(SELECT id FROM assignments WHERE campaign_id = '{campaign_id}')"
@@ -224,4 +228,3 @@ def db_delete_campaign(campaign_id: str) -> None:
     db_exec(f"DELETE FROM campaign_scenarios WHERE campaign_id = '{campaign_id}'")
     db_exec(f"DELETE FROM campaign_teams WHERE campaign_id = '{campaign_id}'")
     db_exec(f"DELETE FROM campaigns WHERE id = '{campaign_id}'")
-

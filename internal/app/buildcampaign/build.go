@@ -155,7 +155,6 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 			revisionID := sc.RevisionID
 			rev := revisions[i]
 			canaryVariable := canaryVariables[i]
-
 			assignmentID := campaign.DeriveAssignmentID(input.CampaignID, team.ID, revisionID)
 			topologyName, err := campaign.DeriveTopologyName(input.CampaignID, team.ID, revisionID, 0)
 			if err != nil {

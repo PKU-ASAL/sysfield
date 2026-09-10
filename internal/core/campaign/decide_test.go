@@ -145,7 +145,7 @@ func TestDecideActionTable(t *testing.T) {
 			rebuildBudget: 2,
 			expected:      campaign.Action{Kind: campaign.ActionWait},
 		},
-		"terminal assignment already gone needs no destroy": {
+		"terminal assignment already gone is cleaned": {
 			assignment: func() campaign.Assignment {
 				a := pendingAssignment()
 				a.Outcome = &readyOutcome
@@ -154,7 +154,7 @@ func TestDecideActionTable(t *testing.T) {
 			observed:      statusWith(campaign.PhaseGone),
 			campaignState: campaign.StateArchived,
 			rebuildBudget: 2,
-			expected:      campaign.Action{Kind: campaign.ActionWait},
+			expected:      campaign.Action{Kind: campaign.ActionDestroy},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -197,14 +197,19 @@ func TestDecideArchivedCampaign(t *testing.T) {
 				FailureMessage: "campaign archived before the assignment converged",
 			},
 		},
-		"pending assignment whose topology is gone is abandoned": {
+		"reset generation without a current topology is destroyed": {
+			assignment: func() campaign.Assignment {
+				a := pendingAssignment()
+				a.Generation = 1
+				return a
+			}(),
+			observed: nil,
+			expected: campaign.Action{Kind: campaign.ActionDestroy},
+		},
+		"pending assignment with an explicit gone status is cleaned": {
 			assignment: pendingAssignment(),
 			observed:   statusWith(campaign.PhaseGone),
-			expected: campaign.Action{
-				Kind:           campaign.ActionCommitFailed,
-				FailureClass:   campaign.FailureAbandoned,
-				FailureMessage: "campaign archived before the assignment converged",
-			},
+			expected: campaign.Action{Kind: campaign.ActionDestroy},
 		},
 		"terminal assignment with a live topology is destroyed": {
 			assignment: func() campaign.Assignment {
@@ -215,14 +220,14 @@ func TestDecideArchivedCampaign(t *testing.T) {
 			observed: liveTopology,
 			expected: campaign.Action{Kind: campaign.ActionDestroy},
 		},
-		"terminal assignment already gone needs no destroy": {
+		"terminal assignment already gone is cleaned": {
 			assignment: func() campaign.Assignment {
 				a := pendingAssignment()
 				a.Outcome = &readyOutcome
 				return a
 			}(),
 			observed: statusWith(campaign.PhaseGone),
-			expected: campaign.Action{Kind: campaign.ActionWait},
+			expected: campaign.Action{Kind: campaign.ActionDestroy},
 		},
 		"destroyed assignment is left alone even with a live topology": {
 			assignment: func() campaign.Assignment {

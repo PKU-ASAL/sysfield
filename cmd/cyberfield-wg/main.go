@@ -102,14 +102,27 @@ const overlayGatewayCIDR = "100.64.0.1/24"
 // data plane SNATs when forwarding toward environment networks.
 const overlayCIDR = "100.64.0.0/24"
 
+const (
+	// environmentCIDR is the address space environment networks are carved from
+	// (10.204.0.0/14 → 1024 /24 slots). The control plane allocates one slot per
+	// generation; this pins the base range the HCL cidrsubnet's from.
+	environmentCIDR = "10.204.0.0/14"
+	// managementCIDR covers Docker bridge networks and the host's management
+	// services; contestants must never reach it.
+	managementCIDR = "172.16.0.0/12"
+	// dshCIDR is the contestant driver container's subnet; it is treated as
+	// untrusted the same way the overlay is.
+	dshCIDR = "172.30.252.0/24"
+)
+
 // setupRouting makes the tunnel actually reach the environment networks the
 // control plane registers peers against. It owns the overlay gateway address on
 // the TUN device, MASQUERADEs every tunneled packet (source 100.64.0.0/24)
 // to the host's own address — environment nodes have no route back to the
-// overlay, so without SNAT they could never reply — and installs the
-// FORWARD-chain accept that lets decrypted traffic cross the host. It knows
-// nothing about which competition networks exist: both rules cover the whole
-// overlay, which is exactly what keeps this process competition-blind.
+// overlay, so without SNAT they could never reply — installs the
+// FORWARD-chain accept that lets decrypted traffic cross the host, and adds
+// the isolation rules that keep the overlay (and the dsh driver) from reaching
+// management services.
 //
 // IPv4 forwarding is a host precondition, not set here: under host networking
 // the container's /proc/sys is read-only and Docker rejects host-net sysctls,
@@ -131,6 +144,28 @@ func setupRouting(policy forwardPolicy) error {
 	}
 	if err := installForwardRules(policy); err != nil {
 		return err
+	}
+	// 隔离规则：overlay 与 dsh 只能访问环境网段，禁止触达管理面。规则按链去重
+	// 后插入链首，先于任何后到的放行规则。
+	for _, rule := range inputIsolationRules() {
+		if err := ensureInsertedRule("INPUT", rule); err != nil {
+			return err
+		}
+	}
+	for _, rule := range forwardIsolationRules() {
+		if err := ensureInsertedRule("FORWARD", rule); err != nil {
+			return err
+		}
+	}
+	for _, rule := range dshInputIsolationRules() {
+		if err := ensureInsertedRule("INPUT", rule); err != nil {
+			return err
+		}
+	}
+	for _, rule := range dshForwardIsolationRules() {
+		if err := ensureInsertedRule("FORWARD", rule); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -158,6 +193,59 @@ func installForwardRules(policy forwardPolicy) error {
 	// 回程：conntrack 已建立/相关的连接回 cfwg0（不放开 NEW）。
 	if err := insertForwardRule(chain, "-o", tunName, "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"); err != nil {
 		return fmt.Errorf("allow overlay forward (out %s): %w", chain, err)
+	}
+	return nil
+}
+
+// inputIsolationRules drops traffic from the environment networks into the
+// host (INPUT) that is not part of a NAT'd reply: environment nodes must not
+// reach the host's own services, and the overlay must not reach the
+// environment or management ranges except through the forward path.
+func inputIsolationRules() [][]string {
+	return [][]string{
+		{"-s", environmentCIDR, "-j", "DROP"},
+		{"-i", tunName, "-s", overlayCIDR, "-d", environmentCIDR, "-j", "DROP"},
+		{"-i", tunName, "-s", overlayCIDR, "-d", managementCIDR, "-j", "DROP"},
+	}
+}
+
+// forwardIsolationRules drops forwarded traffic between the environment
+// networks and management networks, and from the overlay into management.
+func forwardIsolationRules() [][]string {
+	return [][]string{
+		{"-s", environmentCIDR, "-d", managementCIDR, "-j", "DROP"},
+		{"-i", tunName, "-s", overlayCIDR, "-d", managementCIDR, "-j", "DROP"},
+	}
+}
+
+// dshInputIsolationRules blocks the contestant driver container from reaching
+// the observability and control-plane management ports on the host.
+func dshInputIsolationRules() [][]string {
+	return [][]string{
+		{"-s", dshCIDR, "-p", "tcp", "-m", "multiport", "--dports", "3100,39090,9115,39876,39881", "-j", "DROP"},
+	}
+}
+
+// dshForwardIsolationRules blocks the contestant driver container from
+// reaching management networks via the forward path.
+func dshForwardIsolationRules() [][]string {
+	return [][]string{
+		{"-s", dshCIDR, "-d", managementCIDR, "-j", "DROP"},
+	}
+}
+
+// ensureInsertedRule inserts a rule at the top of chain if it is not already
+// present, so a restart never stacks duplicates and the drop wins over later
+// accepts.
+func ensureInsertedRule(chain string, rule []string) error {
+	checkArgs := append([]string{"-C", chain}, rule...)
+	if err := exec.Command("iptables", checkArgs...).Run(); err == nil {
+		return nil
+	}
+
+	insertArgs := append([]string{"-I", chain, "1"}, rule...)
+	if out, err := exec.Command("iptables", insertArgs...).CombinedOutput(); err != nil {
+		return fmt.Errorf("insert %s rule %v: %w: %s", chain, rule, err, out)
 	}
 	return nil
 }

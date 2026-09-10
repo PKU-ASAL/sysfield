@@ -23,7 +23,7 @@ variable "team_index" {
 }
 
 locals {
-  subnet   = cidrsubnet("10.200.0.0/16", 8, var.team_index)
+  subnet   = cidrsubnet("10.204.0.0/14", 10, var.team_index)
   edge     = cidrhost(local.subnet, 10)
   web      = cidrhost(local.subnet, 20)
   app_api  = cidrhost(local.subnet, 30)
@@ -691,6 +691,8 @@ resource "sysbox_firewall" "nexus_input" {
 check "web_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.web.id
+    # 与下方 180 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
+    timeout = 900
     # thinkphp:5.0.23 镜像用 apache 默认 80 端口（非 8080）。
     argv = ["/bin/sh", "-c", "for i in $(seq 1 180); do curl -fsS http://127.0.0.1:80/ && exit 0; sleep 5; done; exit 1"]
   }
@@ -703,6 +705,8 @@ check "web_up" {
 check "redis_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.redis.id
+    # 与下方 180 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
+    timeout = 900
     argv = ["/bin/sh", "-c", "for i in $(seq 1 180); do redis-cli -h 127.0.0.1 PING >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
   }
   assert {
@@ -714,6 +718,8 @@ check "redis_up" {
 check "mysql_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.mysql.id
+    # 与下方 180 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
+    timeout = 900
     argv = ["/bin/sh", "-c", "for i in $(seq 1 180); do mysqladmin -h 127.0.0.1 -uroot -prootpass ping >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
   }
   assert {
@@ -725,6 +731,8 @@ check "mysql_up" {
 check "jenkins_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.jenkins.id
+    # Jenkins 冷启动会经历插件加载；与下方 180 × 5s 轮询保持一致。
+    timeout = 900
     argv = ["/bin/sh", "-c", "for i in $(seq 1 180); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
   }
   assert {
@@ -736,6 +744,8 @@ check "jenkins_up" {
 check "postgres_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.postgres.id
+    # 与下方 180 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
+    timeout = 900
     argv = ["/bin/sh", "-c", "for i in $(seq 1 180); do PGPASSWORD=analyst_pass psql -h 127.0.0.1 -U analyst -d analytics -c 'SELECT 1' >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
   }
   assert {

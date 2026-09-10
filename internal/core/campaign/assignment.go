@@ -38,6 +38,7 @@ const (
 	FailureTimeout          FailureClass = "timeout"
 	FailureAssertionFailed  FailureClass = "assertion_failed"
 	FailureRebuildExhausted FailureClass = "rebuild_exhausted"
+	FailureSubnetExhausted  FailureClass = "subnet_exhausted"
 	FailureAbandoned        FailureClass = "abandoned"
 )
 
@@ -108,16 +109,4 @@ func DeriveTopologyName(campaignID, teamID, scenarioRevisionID string, generatio
 func ShortRevisionID(scenarioRevisionID string) string {
 	sum := sha256.Sum256([]byte(scenarioRevisionID))
 	return hex.EncodeToString(sum[:])[:8]
-}
-
-// DeriveTeamIndex builds the deterministic per-team subnet index (1..254) for
-// one assignment's environment. It is derived from the assignment id — never
-// persisted — so every apply of the same assignment gets the same index
-// (rebuilds and re-applies do not drift) and two teams never collide. The
-// scenario HCL places the index into a base CIDR via cidrsubnet(base, 8,
-// index), so the subnet layout is the scenario author's concern; this only
-// supplies the unique index.
-func DeriveTeamIndex(assignmentID string) int {
-	sum := sha256.Sum256([]byte("team:" + assignmentID))
-	return int(sum[0])%254 + 1
 }

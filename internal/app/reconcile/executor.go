@@ -2,6 +2,7 @@ package reconcile
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -14,6 +15,7 @@ import (
 // methods; Loop itself only decides which action to run.
 type executor struct {
 	store     AssignmentStore
+	observer  TopologyObserver
 	actuator  TopologyActuator
 	events    EventAppender
 	clock     Clock
@@ -41,10 +43,10 @@ func (e *executor) run(
 		return "", nil
 
 	case campaign.ActionCreate:
-		return "", e.create(ctx, record, currentName)
+		return "", e.create(ctx, record, currentName, observed)
 
 	case campaign.ActionRebuild:
-		return e.rebuild(ctx, record, action, currentName)
+		return e.rebuild(ctx, record, action, currentName, observed)
 
 	case campaign.ActionCommitReady:
 		return "", e.commitReady(ctx, record, observed)
@@ -53,7 +55,7 @@ func (e *executor) run(
 		return "", e.commitFailed(ctx, record, action, observed)
 
 	case campaign.ActionDestroy:
-		return "", e.destroyArchived(ctx, record, currentName)
+		return "", e.destroyArchived(ctx, record)
 
 	default:
 		return "", fmt.Errorf("reconcile: unknown action kind %q", action.Kind)
@@ -64,8 +66,19 @@ func (e *executor) run(
 // an upsert over a deterministic name (see TopologyActuator's doc), so this
 // needs no "does it already exist" check: two racing loops both calling
 // create just upsert the same name twice.
-func (e *executor) create(ctx context.Context, record AssignmentRecord, name string) error {
-	if err := e.actuator.Apply(ctx, name, record.Assignment.SysboxRevision, e.applyInputs(record)); err != nil {
+func (e *executor) create(ctx context.Context, record AssignmentRecord, name string, observed *campaign.TopologyStatus) error {
+	subnetIndex, err := e.store.ReserveSubnet(ctx, record.Assignment.ID, record.Assignment.Generation)
+	if err != nil {
+		if errors.Is(err, ErrSubnetExhausted) {
+			return e.commitFailed(ctx, record, campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureSubnetExhausted,
+				FailureMessage: "subnet allocation capacity exhausted",
+			}, observed)
+		}
+		return fmt.Errorf("reserve subnet: %w", err)
+	}
+	if err := e.actuator.Apply(ctx, name, record.Assignment.SysboxRevision, e.applyInputs(record, subnetIndex)); err != nil {
 		return fmt.Errorf("apply: %w", err)
 	}
 	if err := e.events.Append(ctx, NewCreatedEvent(record.Assignment.ID, e.clock.Now())); err != nil {
@@ -80,13 +93,13 @@ func (e *executor) create(ctx context.Context, record AssignmentRecord, name str
 // strategy whose whole point is that the reconciler can reproduce the value
 // at apply time without anyone persisting it. An assignment whose scenario
 // declared no canary variable gets an empty map, which is a legitimate apply.
-func (e *executor) applyInputs(record AssignmentRecord) map[string]string {
-	// team_index is always injected — every assignment needs its own subnet so
-	// two teams' environments never collide — and it is derived, never stored,
-	// exactly like the canary below. The scenario HCL places it into a base CIDR
-	// via cidrsubnet(base, 8, team_index).
+func (e *executor) applyInputs(record AssignmentRecord, subnetIndex int) map[string]string {
+	// team_index is the established scenario input name. Its value now comes
+	// from the persistent generation allocator rather than a lossy assignment-id
+	// hash, so concurrent environments and retained reset generations cannot
+	// request the same Docker CIDR.
 	inputs := map[string]string{
-		"team_index": strconv.Itoa(campaign.DeriveTeamIndex(record.Assignment.ID)),
+		"team_index": strconv.Itoa(subnetIndex),
 	}
 	if record.Assignment.CanaryVariable != "" {
 		inputs[record.Assignment.CanaryVariable] = string(canary.DeriveValue(e.masterKey, record.Assignment.ID))
@@ -94,20 +107,18 @@ func (e *executor) applyInputs(record AssignmentRecord) map[string]string {
 	return inputs
 }
 
-// rebuild destroys the assignment's current generation, then advances the
-// assignment to the next generation via CommitRebuild's optimistic version
-// check. Destroy runs unconditionally before the CAS attempt: it is
-// idempotent (sysbox accepts a destroy of a topology that is already gone),
-// so a racing loop that ends up losing the CAS has done nothing worse than a
-// redundant destroy call — it never touches the assignment store, and it
-// never applies the next generation.
-func (e *executor) rebuild(ctx context.Context, record AssignmentRecord, action campaign.Action, currentName string) (string, error) {
-	if err := e.actuator.Destroy(ctx, currentName); err != nil {
-		return "", fmt.Errorf("destroy current generation: %w", err)
-	}
-
+// rebuild first claims the next generation and its subnet, then tears down the
+// old topology. This makes a lost CAS harmless and keeps reset forensics intact.
+func (e *executor) rebuild(ctx context.Context, record AssignmentRecord, action campaign.Action, currentName string, observed *campaign.TopologyStatus) (string, error) {
 	ok, err := e.store.CommitRebuild(ctx, record.Assignment.ID, record.Version, action.NextGeneration)
 	if err != nil {
+		if errors.Is(err, ErrSubnetExhausted) {
+			return "", e.commitFailed(ctx, record, campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureSubnetExhausted,
+				FailureMessage: "subnet allocation capacity exhausted",
+			}, observed)
+		}
 		return "", fmt.Errorf("commit rebuild: %w", err)
 	}
 	if !ok {
@@ -121,7 +132,14 @@ func (e *executor) rebuild(ctx context.Context, record AssignmentRecord, action 
 	if err != nil {
 		return "", fmt.Errorf("derive next generation name: %w", err)
 	}
-	if err := e.actuator.Apply(ctx, nextName, record.Assignment.SysboxRevision, e.applyInputs(record)); err != nil {
+	if err := e.actuator.Destroy(ctx, currentName); err != nil {
+		return nextName, fmt.Errorf("destroy current generation: %w", err)
+	}
+	subnetIndex, err := e.store.ReserveSubnet(ctx, record.Assignment.ID, action.NextGeneration)
+	if err != nil {
+		return nextName, fmt.Errorf("reserve rebuilt subnet: %w", err)
+	}
+	if err := e.actuator.Apply(ctx, nextName, record.Assignment.SysboxRevision, e.applyInputs(record, subnetIndex)); err != nil {
 		return nextName, fmt.Errorf("apply next generation: %w", err)
 	}
 	if err := e.events.Append(ctx, NewRebuildEvent(record.Assignment.ID, e.clock.Now(), action.NextGeneration)); err != nil {
@@ -161,7 +179,11 @@ func (e *executor) commitReady(ctx context.Context, record AssignmentRecord, obs
 func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, action campaign.Action, observed *campaign.TopologyStatus) error {
 	detached := context.WithoutCancel(ctx)
 
-	ok, err := e.store.CommitFailed(detached, record.Assignment.ID, record.Version, action.FailureClass, action.FailureMessage)
+	commit := e.store.CommitFailed
+	if record.CampaignState == campaign.StateArchived && action.FailureClass == campaign.FailureAbandoned {
+		commit = e.store.CommitAbandoned
+	}
+	ok, err := commit(detached, record.Assignment.ID, record.Version, action.FailureClass, action.FailureMessage)
 	if err != nil {
 		return fmt.Errorf("commit failed: %w", err)
 	}
@@ -185,24 +207,39 @@ func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, ac
 	return nil
 }
 
-// destroyArchived releases the topology of an assignment whose campaign has
-// archived, then marks the assignment destroyed. The destroyed outcome is the
-// one terminal outcome that may overwrite ready/failed (archiving outranks
-// convergence), so CommitDestroyed guards only on the version CAS — not on
-// outcome IS NULL — and returns ok=false when another loop already wrote it.
-func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord, name string) error {
-	if err := e.actuator.Destroy(ctx, name); err != nil {
-		return fmt.Errorf("destroy archived topology: %w", err)
-	}
-	// Destroy releases resources but leaves sysbox's workspace metadata behind
-	// (has_hcl/has_state stay true). A fully-archived assignment must delete
-	// that metadata too, so the archive cleanup leaves no cf-* residue. Delete
-	// runs before CommitDestroyed: if it fails, the assignment is not yet
-	// marked destroyed and the next round retries — both Destroy and Delete are
-	// idempotent. If it ran after, a Delete failure would be invisible forever,
-	// because decideArchived sees OutcomeDestroyed and never destroys again.
-	if err := e.actuator.Delete(ctx, name); err != nil {
-		return fmt.Errorf("delete archived topology metadata: %w", err)
+// destroyArchived releases every topology generation of an archived assignment,
+// then marks the assignment destroyed. Reset deliberately keeps prior
+// generations for forensics, so archive must remove every deterministic name
+// before its address-space slots can be released.
+func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord) error {
+	for generation := 0; generation <= record.Assignment.Generation; generation++ {
+		name, err := campaign.DeriveTopologyName(
+			record.Assignment.CampaignID,
+			record.Assignment.TeamID,
+			record.Assignment.ScenarioRevisionID,
+			generation,
+		)
+		if err != nil {
+			return fmt.Errorf("derive archived topology name: %w", err)
+		}
+		if err := e.actuator.Destroy(ctx, name); err != nil {
+			return fmt.Errorf("destroy archived topology: %w", err)
+		}
+		status, err := e.observer.Observe(ctx, name)
+		if err != nil {
+			return fmt.Errorf("observe archived topology teardown: %w", err)
+		}
+		if status != nil && status.Phase != campaign.PhaseGone {
+			// sysbox accepted the destroy but has not finished releasing resources;
+			// keep metadata and the subnet claim until a later round observes gone.
+			return nil
+		}
+		// Destroy releases resources but leaves sysbox's workspace metadata behind
+		// (has_hcl/has_state stay true). Delete runs before CommitDestroyed so a
+		// failure remains retryable and no subnet is released prematurely.
+		if err := e.actuator.Delete(ctx, name); err != nil {
+			return fmt.Errorf("delete archived topology metadata: %w", err)
+		}
 	}
 
 	detached := context.WithoutCancel(ctx)

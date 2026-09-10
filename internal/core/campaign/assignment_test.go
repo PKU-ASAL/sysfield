@@ -33,14 +33,6 @@ func TestDeriveAssignmentIDIsDeterministicAndDistinct(t *testing.T) {
 		"different campaign must yield a different id")
 }
 
-func TestDeriveTeamIndexIsDeterministicAndInRange(t *testing.T) {
-	idx := campaign.DeriveTeamIndex("assign-1")
-	require.Equal(t, idx, campaign.DeriveTeamIndex("assign-1"),
-		"same assignment must yield the same index — re-applies must not drift")
-	require.GreaterOrEqual(t, idx, 1)
-	require.LessOrEqual(t, idx, 254)
-}
-
 func TestDeriveTopologyNameSeparatesTeamsScenariosAndGenerations(t *testing.T) {
 	base, err := campaign.DeriveTopologyName("spring25", "team-a", "sha256:abc123", 0)
 	require.NoError(t, err)

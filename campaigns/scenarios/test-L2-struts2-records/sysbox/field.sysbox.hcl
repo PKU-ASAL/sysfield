@@ -4,8 +4,8 @@
 # records 上。参赛者必须先在 web 上拿 shell，再横向访问 records —— 这是 L1 单节点
 # 「读 /flag」之外新引入的一层：flag 不在被攻破的节点上。
 #
-# 每队独立网段：team_index 由 cyberfield 在 apply 时按 assignment 确定性派生
-# （1..254），赛题作者用 cidrsubnet/cidrhost 把它放进 base CIDR，类型化派生每队
+# 每个 topology generation 的独立网段：team_index 由 cyberfield 持久分配
+# （0..1023），赛题作者用 cidrsubnet/cidrhost 把它放进 base CIDR，类型化派生每队
 # 的 /24 与节点 IP，避免字符串拼接。
 
 substrate "docker" {
@@ -17,7 +17,7 @@ variable "team_index" {
 }
 
 resource "sysbox_network" "lab" {
-  cidr = cidrsubnet("10.200.0.0/16", 8, var.team_index)
+  cidr = cidrsubnet("10.204.0.0/14", 10, var.team_index)
   nat  = true
 }
 
@@ -49,7 +49,7 @@ resource "sysbox_node" "web" {
 
   link "lab" {
     network = sysbox_network.lab.id
-    ip      = "${cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 10)}/24"
+    ip      = "${cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 10)}/24"
   }
 }
 
@@ -65,7 +65,7 @@ resource "sysbox_node" "records" {
 
   link "lab" {
     network = sysbox_network.lab.id
-    ip      = "${cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 20)}/24"
+    ip      = "${cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 20)}/24"
   }
 
   # flaglization 装配入口：藏 flag 的「落地逻辑」在 files/records/flaglization.sh，
@@ -119,7 +119,7 @@ resource "sysbox_firewall" "records_input" {
   rule "allow_records_from_web" {
     direction         = "input"
     protocol          = "tcp"
-    source_cidrs      = ["${cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 10)}/32"]
+    source_cidrs      = ["${cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 10)}/32"]
     destination_ports = ["8084"]
     states            = ["new"]
     verdict           = "accept"
@@ -129,6 +129,8 @@ resource "sysbox_firewall" "records_input" {
 check "web_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.web.id
+    # 与下方 60 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
+    timeout = 300
     # jetty 是容器 main 进程异步启动（约 2s），这里轮询等它起来（最多 300s）。
     argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
   }
@@ -141,9 +143,11 @@ check "web_up" {
 check "records_up" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.web.id
+    # 与下方 60 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
+    timeout = 300
     # 从 web 侧访问 records，同时验证内部服务可达 + 防火墙放行 web→8084。
     # -o /dev/null 丢弃响应体，flag 明文不进 check 日志。
-    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS -o /dev/null http://${cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 20)}:8084/health && exit 0; sleep 5; done; exit 1"]
+    argv = ["/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS -o /dev/null http://${cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 20)}:8084/health && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -152,9 +156,9 @@ check "records_up" {
 }
 
 output "web_ip" {
-  value = cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 10)
+  value = cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 10)
 }
 
 output "records_ip" {
-  value = cidrhost(cidrsubnet("10.200.0.0/16", 8, var.team_index), 20)
+  value = cidrhost(cidrsubnet("10.204.0.0/14", 10, var.team_index), 20)
 }
