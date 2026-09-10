@@ -12,3 +12,6 @@ for i in $(seq 1 60); do
 done
 
 redis-cli SET db:credential 'shop_user:shop_pass'
+
+# 藏 redis-flag（攻击链第 2 跳）：未授权后 GET flag key 拿分。
+redis-cli SET flag "$REDIS_FLAG"

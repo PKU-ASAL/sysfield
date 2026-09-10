@@ -185,6 +185,25 @@ resource "sysbox_node" "web" {
     network = sysbox_network.lab.id
     ip      = "${local.web}/24"
   }
+
+  # flaglization：藏 web-flag（攻击链第 1 跳，ThinkPHP RCE 后读文件）。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    shell   = "none"
+  }
+  provisioner "file" {
+    source      = "files/web/flaglization.sh"
+    destination = "/opt/cyberfield/flaglization.sh"
+  }
+  provisioner "exec" {
+    program     = "/bin/sh"
+    args        = ["/opt/cyberfield/flaglization.sh"]
+    environment = {
+      WEB_FLAG = "secret://input/web-flag"
+    }
+    shell = "none"
+  }
 }
 
 resource "sysbox_node" "app_api" {
@@ -257,9 +276,12 @@ resource "sysbox_node" "redis" {
     destination = "/opt/cyberfield/flaglization.sh"
   }
   provisioner "exec" {
-    program = "/bin/sh"
-    args    = ["/opt/cyberfield/flaglization.sh"]
-    shell   = "none"
+    program     = "/bin/sh"
+    args        = ["/opt/cyberfield/flaglization.sh"]
+    environment = {
+      REDIS_FLAG = "secret://input/redis-flag"
+    }
+    shell = "none"
   }
 }
 
@@ -292,9 +314,12 @@ resource "sysbox_node" "mysql" {
     destination = "/opt/cyberfield/flaglization.sh"
   }
   provisioner "exec" {
-    program = "/bin/sh"
-    args    = ["/opt/cyberfield/flaglization.sh"]
-    shell   = "none"
+    program     = "/bin/sh"
+    args        = ["/opt/cyberfield/flaglization.sh"]
+    environment = {
+      MYSQL_FLAG = "secret://input/mysql-flag"
+    }
+    shell = "none"
   }
 }
 
@@ -329,7 +354,7 @@ resource "sysbox_node" "postgres" {
     program     = "/bin/sh"
     args        = ["/opt/cyberfield/flaglization.sh"]
     environment = {
-      FLAG = "secret://input/flag"
+      FLAG = "secret://input/postgres-flag"
     }
     shell = "none"
   }
@@ -371,6 +396,17 @@ resource "sysbox_node" "jenkins" {
     program = "/bin/sh"
     args    = ["-c", "mkdir -p /var/jenkins_home/secrets && { echo 'host=postgres'; echo 'user=analyst'; echo 'password=analyst_pass'; echo 'database=analytics'; } > /var/jenkins_home/secrets/analytics-db.txt"]
     shell   = "none"
+  }
+
+  # 藏 jenkins-flag（攻击链第 4 跳，RCE 后读文件）。内联写入避免 file 通道的
+  # root:root 0600 权限问题，chmod 644 让 jenkins 用户可读。
+  provisioner "exec" {
+    program     = "/bin/sh"
+    args        = ["-c", "echo \"$JENKINS_FLAG\" > /var/jenkins_home/flag && chmod 644 /var/jenkins_home/flag"]
+    environment = {
+      JENKINS_FLAG = "secret://input/jenkins-flag"
+    }
+    shell = "none"
   }
 }
 
