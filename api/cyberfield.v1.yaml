@@ -541,6 +541,13 @@ components:
         scenario_revision_id:
           type: string
           nullable: true
+        flag_name:
+          type: string
+          nullable: true
+          description: 匹配到的 flag 名（多 flag 场景里区分是哪一层的 flag）。计分平台据此给对应 challenge 记分
+        flag_value:
+          type: integer
+          description: 该 flag 的动态分值初始值。计分平台据此给对应 challenge 设定分值
 
     AccessCredential:
       type: object

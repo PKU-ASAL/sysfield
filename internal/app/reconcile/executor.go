@@ -87,12 +87,12 @@ func (e *executor) create(ctx context.Context, record AssignmentRecord, name str
 	return nil
 }
 
-// applyInputs builds the sensitive inputs map for one assignment's apply. The
-// canary plaintext is never stored, so it is re-derived here from
-// (masterKey, assignmentID) via canary.DeriveValue — the deterministic
-// strategy whose whole point is that the reconciler can reproduce the value
-// at apply time without anyone persisting it. An assignment whose scenario
-// declared no canary variable gets an empty map, which is a legitimate apply.
+// applyInputs builds the sensitive inputs map for one assignment's apply. Each
+// flag's plaintext is never stored, so it is re-derived here from
+// (masterKey, assignmentID, flagName) via canary.DeriveValue — the
+// deterministic strategy whose whole point is that the reconciler can reproduce
+// the value at apply time without anyone persisting it. An assignment whose
+// scenario declared no flags gets only team_index, which is a legitimate apply.
 func (e *executor) applyInputs(record AssignmentRecord, subnetIndex int) map[string]string {
 	// team_index is the established scenario input name. Its value now comes
 	// from the persistent generation allocator rather than a lossy assignment-id
@@ -101,8 +101,8 @@ func (e *executor) applyInputs(record AssignmentRecord, subnetIndex int) map[str
 	inputs := map[string]string{
 		"team_index": strconv.Itoa(subnetIndex),
 	}
-	if record.Assignment.CanaryVariable != "" {
-		inputs[record.Assignment.CanaryVariable] = string(canary.DeriveValue(e.masterKey, record.Assignment.ID))
+	for _, flag := range record.Assignment.CanaryFlags {
+		inputs[flag.Name] = string(canary.DeriveValue(e.masterKey, record.Assignment.ID, flag.Name))
 	}
 	return inputs
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/app/publish"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"github.com/stretchr/testify/require"
 )
@@ -21,26 +22,26 @@ type fakeStore struct {
 
 type savedScenario struct {
 	rev            scenario.Revision
-	canaryVariable string
+	flags []campaign.FlagSpec
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{byID: map[string]savedScenario{}}
 }
 
-func (s *fakeStore) SaveScenario(_ context.Context, rev scenario.Revision, canaryVariable string) error {
-	record := savedScenario{rev: rev, canaryVariable: canaryVariable}
+func (s *fakeStore) SaveScenario(_ context.Context, rev scenario.Revision, flags []campaign.FlagSpec) error {
+	record := savedScenario{rev: rev, flags: flags}
 	s.saved = append(s.saved, record)
 	s.byID[rev.RevisionID] = record
 	return nil
 }
 
-func (s *fakeStore) GetScenario(_ context.Context, revisionID string) (scenario.Revision, string, error) {
+func (s *fakeStore) GetScenario(_ context.Context, revisionID string) (scenario.Revision, []campaign.FlagSpec, error) {
 	record, ok := s.byID[revisionID]
 	if !ok {
-		return scenario.Revision{}, "", errors.New("fake store: scenario not found")
+		return scenario.Revision{}, nil, errors.New("fake store: scenario not found")
 	}
-	return record.rev, record.canaryVariable, nil
+	return record.rev, record.flags, nil
 }
 
 // fakePublisher records the tree it was handed and returns a fixed revision.
@@ -64,8 +65,8 @@ func TestPublishRejectsIncompleteBundle(t *testing.T) {
 	u := publish.New(store, publisher, publish.ClockFunc(time.Now))
 
 	_, err := u.Publish(t.Context(), scenario.BundleFiles{
-		"canary.yaml": []byte("canary:\n  variable: flag\n"),
-	}, nil, "flag")
+		"canary.yaml": []byte("canary:\n  flags:\n    - name: flag\n"),
+	}, nil, []campaign.FlagSpec{{Name: "flag"}})
 
 	require.ErrorIs(t, err, scenario.ErrIncompleteBundle)
 	require.Nil(t, publisher.got, "a bundle with no sysbox/ subtree must never reach the publisher")
@@ -81,12 +82,12 @@ func TestPublishExtractsSysboxSubtreeAndStoresRevision(t *testing.T) {
 	files := scenario.BundleFiles{
 		"sysbox/main.hcl":         []byte(`variable "flag" { sensitive = true }`),
 		"sysbox/files/static.txt": []byte("static"),
-		"canary.yaml":             []byte("canary:\n  variable: flag\n"),
+		"canary.yaml":             []byte("canary:\n  flags:\n    - name: flag\n"),
 		"metadata.yaml":           []byte("name: demo\n"),
 	}
 	metadata := map[string]string{"name": "demo"}
 
-	rev, err := u.Publish(t.Context(), files, metadata, "flag")
+	rev, err := u.Publish(t.Context(), files, metadata, []campaign.FlagSpec{{Name: "flag"}})
 	require.NoError(t, err)
 
 	// The publisher receives only the re-rooted sysbox subtree, never the
@@ -102,7 +103,7 @@ func TestPublishExtractsSysboxSubtreeAndStoresRevision(t *testing.T) {
 	require.True(t, rev.PublishedAt.Equal(fixed), "published_at must come from the injected clock")
 
 	require.Len(t, store.saved, 1)
-	require.Equal(t, "flag", store.saved[0].canaryVariable)
+	require.Equal(t, []campaign.FlagSpec{{Name: "flag"}}, store.saved[0].flags)
 	require.Equal(t, metadata, store.saved[0].rev.Metadata)
 }
 
@@ -116,9 +117,9 @@ func TestPublishIsIdempotent(t *testing.T) {
 		"metadata.yaml":   []byte("name: a\n"),
 	}
 
-	first, err := u.Publish(t.Context(), files, nil, "")
+	first, err := u.Publish(t.Context(), files, nil, nil)
 	require.NoError(t, err)
-	second, err := u.Publish(t.Context(), files, nil, "")
+	second, err := u.Publish(t.Context(), files, nil, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, first.RevisionID, second.RevisionID, "same bundle must yield the same revision_id")

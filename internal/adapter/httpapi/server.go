@@ -55,7 +55,7 @@ type scenarioReader interface {
 // it decodes and parses a bundle into the use case's inputs and lets the use
 // case own validation, digest, and persistence.
 type publisher interface {
-	Publish(ctx context.Context, files scenario.BundleFiles, metadata map[string]string, canaryVariable string) (scenario.Revision, error)
+	Publish(ctx context.Context, files scenario.BundleFiles, metadata map[string]string, flags []campaign.FlagSpec) (scenario.Revision, error)
 }
 
 // Compile-time assertion that the publish use case satisfies the publisher

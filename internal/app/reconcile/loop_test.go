@@ -272,7 +272,7 @@ func TestActionCreateUsesTheDeterministicTopologyName(t *testing.T) {
 func TestActionCreateInjectsTheDerivedCanary(t *testing.T) {
 	masterKey := []byte("test-master-key")
 	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
-	assignment.CanaryVariable = "flag"
+	assignment.CanaryFlags = []campaign.FlagSpec{{Name: "flag"}}
 
 	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
 		Assignment: assignment, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 0,
@@ -290,7 +290,7 @@ func TestActionCreateInjectsTheDerivedCanary(t *testing.T) {
 	require.Equal(t, assignment.SysboxRevision, apply.Revision,
 		"apply must target the sysbox revision, not the whole-bundle revision id")
 	require.Equal(t, map[string]string{
-		"flag":       string(canary.DeriveValue(masterKey, assignment.ID)),
+		"flag":       string(canary.DeriveValue(masterKey, assignment.ID, "flag")),
 		"team_index": "0",
 	}, apply.Inputs)
 }

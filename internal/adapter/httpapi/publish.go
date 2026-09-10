@@ -34,7 +34,7 @@ func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 		files[path] = content
 	}
 
-	canaryVariable, err := parseCanaryVariable(files["canary.yaml"])
+	canaryFlags, err := parseCanaryFlags(files["canary.yaml"])
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -53,7 +53,7 @@ func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 		metadata["sla"] = string(slaRaw)
 	}
 
-	rev, err := s.publisher.Publish(r.Context(), files, metadata, canaryVariable)
+	rev, err := s.publisher.Publish(r.Context(), files, metadata, canaryFlags)
 	if err != nil {
 		if errors.Is(err, scenario.ErrIncompleteBundle) {
 			writeError(w, http.StatusBadRequest, err)
@@ -66,27 +66,25 @@ func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, publishScenarioResult{RevisionID: rev.RevisionID, Digest: rev.Digest})
 }
 
-// canaryFile is the shape of canary.yaml: a single "canary" mapping carrying
-// the sensitive variable name, and nothing else (docs/design/scenario-authoring.md
-// 四). Missing the file or an absent variable both mean "no canary declared".
+// canaryFile is the shape of canary.yaml: a "canary" mapping carrying the
+// multi-flag list. Missing the file means "no canary declared".
 type canaryFile struct {
 	Canary struct {
-		Variable string `yaml:"variable"`
+		Flags []campaign.FlagSpec `yaml:"flags"`
 	} `yaml:"canary"`
 }
 
-// parseCanaryVariable extracts the canary variable name from canary.yaml. An
-// absent file is not an error (canary.yaml is optional); a present-but-
-// malformed file is.
-func parseCanaryVariable(raw []byte) (string, error) {
+// parseCanaryFlags extracts the flag list from canary.yaml. An absent file is
+// not an error (canary.yaml is optional); a present-but-malformed file is.
+func parseCanaryFlags(raw []byte) ([]campaign.FlagSpec, error) {
 	if len(raw) == 0 {
-		return "", nil
+		return nil, nil
 	}
 	var doc canaryFile
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return "", fmt.Errorf("httpapi: parse canary.yaml: %w", err)
+		return nil, fmt.Errorf("httpapi: parse canary.yaml: %w", err)
 	}
-	return doc.Canary.Variable, nil
+	return doc.Canary.Flags, nil
 }
 
 // parseMetadata extracts metadata.yaml's top-level string-valued keys into a

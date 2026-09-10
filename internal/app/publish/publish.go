@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 )
 
@@ -32,8 +33,8 @@ func (f ClockFunc) Now() time.Time { return f() }
 // re-publishing an identical bundle succeeds quietly rather than failing on a
 // duplicate key.
 type ScenarioStore interface {
-	SaveScenario(ctx context.Context, rev scenario.Revision, canaryVariable string) error
-	GetScenario(ctx context.Context, revisionID string) (scenario.Revision, string, error)
+	SaveScenario(ctx context.Context, rev scenario.Revision, flags []campaign.FlagSpec) error
+	GetScenario(ctx context.Context, revisionID string) (scenario.Revision, []campaign.FlagSpec, error)
 }
 
 // TopologyPublisher uploads a sysbox project directory tree and returns its
@@ -61,7 +62,7 @@ func New(store ScenarioStore, publisher TopologyPublisher, clock Clock) *UseCase
 // revision_id equals the digest (content addressing), so publishing the same
 // bundle twice is idempotent in spirit: the digest is identical, the store
 // tolerates the already-existing row, and a repeated publish is not an error.
-func (u *UseCase) Publish(ctx context.Context, files scenario.BundleFiles, metadata map[string]string, canaryVariable string) (scenario.Revision, error) {
+func (u *UseCase) Publish(ctx context.Context, files scenario.BundleFiles, metadata map[string]string, flags []campaign.FlagSpec) (scenario.Revision, error) {
 	if err := scenario.ValidateShape(files); err != nil {
 		return scenario.Revision{}, err
 	}
@@ -84,7 +85,7 @@ func (u *UseCase) Publish(ctx context.Context, files scenario.BundleFiles, metad
 		return scenario.Revision{}, err
 	}
 
-	if err := u.store.SaveScenario(ctx, rev, canaryVariable); err != nil {
+	if err := u.store.SaveScenario(ctx, rev, flags); err != nil {
 		return scenario.Revision{}, err
 	}
 	return rev, nil

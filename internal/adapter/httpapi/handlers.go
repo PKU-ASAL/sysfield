@@ -150,7 +150,7 @@ func (s *Server) handleVerifyFlag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	assignmentID, ok := canary.Identify(s.masterKey, canary.Value(req.Value), candidates)
+	assignmentID, flagName, ok := canary.Identify(s.masterKey, canary.Value(req.Value), candidates)
 	if !ok {
 		writeJSON(w, http.StatusOK, verifyFlagResult{Valid: false})
 		return
@@ -166,11 +166,20 @@ func (s *Server) handleVerifyFlag(w http.ResponseWriter, r *http.Request) {
 
 	teamID := row.Assignment.TeamID
 	revisionID := row.Assignment.ScenarioRevisionID
+	flagValue := 0
+	for _, f := range row.Assignment.CanaryFlags {
+		if f.Name == flagName {
+			flagValue = f.Value
+			break
+		}
+	}
 	writeJSON(w, http.StatusOK, verifyFlagResult{
 		Valid:              true,
 		TeamID:             &teamID,
 		AssignmentID:       &assignmentID,
 		ScenarioRevisionID: &revisionID,
+		FlagName:           &flagName,
+		FlagValue:          flagValue,
 	})
 }
 

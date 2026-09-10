@@ -16,3 +16,10 @@ CREATE TABLE IF NOT EXISTS secrets (name VARCHAR(64) PRIMARY KEY, value VARCHAR(
 INSERT INTO secrets (name, value) VALUES ('jenkins_token', 'jenkins-token-abc123')
   ON DUPLICATE KEY UPDATE value = VALUES(value);
 SQL
+
+# 藏 mysql-flag（攻击链第 3 跳）：凭证后查 flag 表拿分。
+mysql -h 127.0.0.1 -uroot -prootpass shop <<SQL
+CREATE TABLE IF NOT EXISTS flag (value VARCHAR(255));
+INSERT INTO flag (value) VALUES ('$MYSQL_FLAG')
+  ON DUPLICATE KEY UPDATE value = VALUES(value);
+SQL

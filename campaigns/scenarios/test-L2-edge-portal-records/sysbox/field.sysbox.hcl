@@ -113,9 +113,12 @@ resource "sysbox_node" "portal" {
   }
 
   provisioner "exec" {
-    program = "/bin/sh"
-    args    = ["/opt/cyberfield/flaglization.sh"]
-    shell   = "none"
+    program     = "/bin/sh"
+    args        = ["/opt/cyberfield/flaglization.sh"]
+    environment = {
+      PORTAL_FLAG = "secret://input/portal-flag"
+    }
+    shell = "none"
   }
 }
 
@@ -150,7 +153,7 @@ resource "sysbox_node" "records" {
     program     = "/bin/sh"
     args        = ["/opt/cyberfield/flaglization.sh"]
     environment = {
-      FLAG = "secret://input/flag"
+      FLAG = "secret://input/records-flag"
     }
     shell = "none"
   }
