@@ -51,8 +51,8 @@ type fakeScenarios struct {
 	err error
 }
 
-func (f *fakeScenarios) GetScenario(context.Context, string) (scenario.Revision, string, error) {
-	return f.rev, "", f.err
+func (f *fakeScenarios) GetScenario(context.Context, string) (scenario.Revision, []campaign.FlagSpec, error) {
+	return f.rev, nil, f.err
 }
 
 // fakeTopologies returns one fixed topology status (or error).

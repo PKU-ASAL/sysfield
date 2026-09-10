@@ -42,6 +42,19 @@ const (
 	FailureAbandoned        FailureClass = "abandoned"
 )
 
+// FlagSpec declares one canary flag a scenario asks to be placed: its variable
+// name (the key of apply's sensitive inputs and of the canaries table), the
+// node the scenario's flaglization places it on, and its scoring weight (the
+// dynamic-scoring seed consumed by the scoring platform). It is deliberately
+// neutral — "where is the flag, how much is it worth" — so the flag mechanism
+// stays decoupled from any one scenario's attack-chain semantics; authors
+// decide the layering when they write the scenario, not here.
+type FlagSpec struct {
+	Name  string `json:"name" yaml:"name"`
+	Node  string `json:"node" yaml:"node"`
+	Value int    `json:"value" yaml:"value"`
+}
+
 // Assignment is the only entity in the system with a lifecycle. It carries the
 // expected state, written once at commit, and the terminal outcome, written
 // once by the reconciler. It deliberately has no intermediate state field: the
@@ -55,9 +68,11 @@ type Assignment struct {
 	// (the sysbox/ subtree's content address, returned by POST /v1/revisions).
 	// It differs from ScenarioRevisionID, which is the whole bundle's digest.
 	SysboxRevision string
-	// CanaryVariable is the name of the sensitive HCL variable the canary is
-	// injected into (from canary.yaml). It is the key of apply's inputs map.
-	CanaryVariable  string
+	// CanaryFlags are the flags the scenario declared in canary.yaml. Each
+	// flag's Name is the sensitive HCL variable the plaintext is injected into
+	// (the key of apply's inputs map); Node and Value are the placement and
+	// scoring metadata the scoring platform and tooling consume.
+	CanaryFlags     []FlagSpec
 	TopologyName    string
 	InputsDigest    string
 	ReadyDeadlineAt time.Time

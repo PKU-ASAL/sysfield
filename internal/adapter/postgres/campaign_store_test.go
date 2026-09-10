@@ -37,7 +37,7 @@ func TestCampaignStoreRoundTrip(t *testing.T) {
 
 	seedScenario(t, ctx, pool, revisionID)
 
-	canaryValue := canary.DeriveValue(masterKey, assignmentID)
+	canaryValue := canary.DeriveValue(masterKey, assignmentID, "flag")
 	digest := canary.ComputeDigest(masterKey, canaryValue)
 
 	commit := buildcampaign.CampaignCommit{
@@ -57,14 +57,13 @@ func TestCampaignStoreRoundTrip(t *testing.T) {
 				TeamID:             teamID,
 				ScenarioRevisionID: revisionID,
 				SysboxRevision:     "sha256:sysbox-rev",
-				CanaryVariable:     "flag",
+				CanaryFlags:        []campaign.FlagSpec{{Name: "flag"}},
 				TopologyName:       topologyName,
 				InputsDigest:       string(digest),
 				ReadyDeadlineAt:    time.Now().Add(30 * time.Minute).UTC().Truncate(time.Millisecond),
 				Generation:         0,
 			},
-			CanaryKey:    "flag",
-			CanaryDigest: digest,
+			Canaries: []buildcampaign.CanaryCommit{{Key: "flag", Digest: digest}},
 		}},
 	}
 
@@ -95,7 +94,7 @@ func TestCampaignStoreRoundTrip(t *testing.T) {
 	var gotSysboxRevision, gotCanaryVariable, gotInputsDigest string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT sysbox_revision, canary_variable, inputs_digest FROM assignments WHERE id = $1`, assignmentID).Scan(&gotSysboxRevision, &gotCanaryVariable, &gotInputsDigest))
 	require.Equal(t, "sha256:sysbox-rev", gotSysboxRevision)
-	require.Equal(t, "flag", gotCanaryVariable)
+	require.Equal(t, `[{"name":"flag","node":"","value":0}]`, gotCanaryVariable)
 	require.Equal(t, string(digest), gotInputsDigest)
 
 	// Canary.
@@ -127,10 +126,10 @@ func TestCampaignStoreRecommitIsIdempotent(t *testing.T) {
 			Assignment: campaign.Assignment{
 				ID: assignmentID, CampaignID: campaignID, TeamID: teamID,
 				ScenarioRevisionID: revisionID, SysboxRevision: "sha256:sysbox-rev",
-				CanaryVariable: "flag", TopologyName: randomID(t, "cf"),
+				CanaryFlags: []campaign.FlagSpec{{Name: "flag"}}, TopologyName: randomID(t, "cf"),
 				InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Minute),
 			},
-			CanaryKey: "flag", CanaryDigest: canary.Digest("digest"),
+			Canaries: []buildcampaign.CanaryCommit{{Key: "flag", Digest: canary.Digest("digest")}},
 		}},
 	}
 
@@ -173,7 +172,7 @@ func TestCampaignStoreSkipsCanaryRowWhenNoVariable(t *testing.T) {
 			Assignment: campaign.Assignment{
 				ID: assignmentID, CampaignID: campaignID, TeamID: teamID,
 				ScenarioRevisionID: revisionID, SysboxRevision: "sha256:sysbox-rev",
-				CanaryVariable: "", TopologyName: randomID(t, "cf"),
+				CanaryFlags: nil, TopologyName: randomID(t, "cf"),
 				InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Minute),
 			},
 		}},

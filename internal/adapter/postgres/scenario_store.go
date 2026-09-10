@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 )
 
@@ -35,8 +36,12 @@ var _ publish.ScenarioStore = (*ScenarioStore)(nil)
 // ON CONFLICT (revision_id) DO NOTHING means a repeated publish of the same
 // bundle — content-addressed to the same revision_id — is a no-op, not an
 // error.
-func (s *ScenarioStore) SaveScenario(ctx context.Context, rev scenario.Revision, canaryVariable string) error {
+func (s *ScenarioStore) SaveScenario(ctx context.Context, rev scenario.Revision, flags []campaign.FlagSpec) error {
 	metadataJSON, err := marshalMetadata(rev.Metadata)
+	if err != nil {
+		return err
+	}
+	flagsJSON, err := marshalFlags(flags)
 	if err != nil {
 		return err
 	}
@@ -45,38 +50,38 @@ func (s *ScenarioStore) SaveScenario(ctx context.Context, rev scenario.Revision,
 		INSERT INTO scenarios (revision_id, digest, bundle_ref, published_at, metadata, canary_variable)
 		VALUES ($1, $2, $3, $4, $5::jsonb, $6)
 		ON CONFLICT (revision_id) DO NOTHING
-	`, rev.RevisionID, rev.Digest, rev.BundleRef, rev.PublishedAt, metadataJSON, canaryVariable)
+	`, rev.RevisionID, rev.Digest, rev.BundleRef, rev.PublishedAt, metadataJSON, flagsJSON)
 	if err != nil {
 		return fmt.Errorf("postgres: save scenario %s: %w", rev.RevisionID, err)
 	}
 	return nil
 }
 
-// GetScenario reads one revision and its canary variable back, returning
+// GetScenario reads one revision and its flag list back, returning
 // scenario.ErrNotFound when no such row exists — the core-level sentinel, so
 // app-layer callers can recognise a missing scenario without importing this
 // adapter.
-func (s *ScenarioStore) GetScenario(ctx context.Context, revisionID string) (scenario.Revision, string, error) {
+func (s *ScenarioStore) GetScenario(ctx context.Context, revisionID string) (scenario.Revision, []campaign.FlagSpec, error) {
 	var (
-		rev            scenario.Revision
-		canaryVariable string
-		metadataRaw    []byte
+		rev         scenario.Revision
+		canaryRaw   string
+		metadataRaw []byte
 	)
 	err := s.pool.QueryRow(ctx, `
 		SELECT revision_id, digest, bundle_ref, published_at, metadata, canary_variable
 		FROM scenarios
 		WHERE revision_id = $1
 	`, revisionID).Scan(
-		&rev.RevisionID, &rev.Digest, &rev.BundleRef, &rev.PublishedAt, &metadataRaw, &canaryVariable,
+		&rev.RevisionID, &rev.Digest, &rev.BundleRef, &rev.PublishedAt, &metadataRaw, &canaryRaw,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return scenario.Revision{}, "", scenario.ErrNotFound
+		return scenario.Revision{}, nil, scenario.ErrNotFound
 	}
 	if err != nil {
-		return scenario.Revision{}, "", fmt.Errorf("postgres: get scenario %s: %w", revisionID, err)
+		return scenario.Revision{}, nil, fmt.Errorf("postgres: get scenario %s: %w", revisionID, err)
 	}
 	rev.Metadata = decodeMetadata(metadataRaw)
-	return rev, canaryVariable, nil
+	return rev, decodeFlags(canaryRaw), nil
 }
 
 // ListScenarios returns every published revision with its metadata. It backs
@@ -111,6 +116,35 @@ func (s *ScenarioStore) ListScenarios(ctx context.Context) ([]scenario.Revision,
 		return nil, fmt.Errorf("postgres: list scenarios: %w", err)
 	}
 	return out, nil
+}
+
+// marshalFlags serializes a flag list into the JSON text stored in the
+// canary_variable column (which is TEXT, not jsonb — its legacy role was a
+// single variable name). A nil list serializes as "[]" so the column never
+// holds NULL.
+func marshalFlags(flags []campaign.FlagSpec) (string, error) {
+	if flags == nil {
+		flags = []campaign.FlagSpec{}
+	}
+	raw, err := json.Marshal(flags)
+	if err != nil {
+		return "", fmt.Errorf("postgres: marshal scenario flags: %w", err)
+	}
+	return string(raw), nil
+}
+
+// decodeFlags parses the canary_variable column back into a flag list. An
+// empty column, or one that is not valid JSON (a legacy single-variable row),
+// yields nil — a scenario with no declared flags.
+func decodeFlags(raw string) []campaign.FlagSpec {
+	if raw == "" {
+		return nil
+	}
+	var flags []campaign.FlagSpec
+	if err := json.Unmarshal([]byte(raw), &flags); err != nil {
+		return nil
+	}
+	return flags
 }
 
 // marshalMetadata turns a metadata map into JSON text. A nil map serializes as

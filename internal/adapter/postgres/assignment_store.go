@@ -74,15 +74,17 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 		version               int64
 		outcome, failureClass *string
 		failureMessage        *string
+		canaryRaw             string
 	)
 
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.SysboxRevision,
-		&a.CanaryVariable, &a.TopologyName, &a.InputsDigest, &a.ReadyDeadlineAt,
+		&canaryRaw, &a.TopologyName, &a.InputsDigest, &a.ReadyDeadlineAt,
 		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &state,
 	); err != nil {
 		return reconcile.AssignmentRecord{}, err
 	}
+	a.CanaryFlags = decodeFlags(canaryRaw)
 
 	if outcome != nil {
 		o := campaign.Outcome(*outcome)

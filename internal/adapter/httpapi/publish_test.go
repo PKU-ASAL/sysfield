@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"github.com/stretchr/testify/require"
 )
@@ -21,13 +22,13 @@ type fakePublisher struct {
 
 	gotFiles    scenario.BundleFiles
 	gotMetadata map[string]string
-	gotCanary   string
+	gotFlags    []campaign.FlagSpec
 }
 
-func (f *fakePublisher) Publish(_ context.Context, files scenario.BundleFiles, metadata map[string]string, canaryVariable string) (scenario.Revision, error) {
+func (f *fakePublisher) Publish(_ context.Context, files scenario.BundleFiles, metadata map[string]string, flags []campaign.FlagSpec) (scenario.Revision, error) {
 	f.gotFiles = files
 	f.gotMetadata = metadata
-	f.gotCanary = canaryVariable
+	f.gotFlags = flags
 	if f.err != nil {
 		return scenario.Revision{}, f.err
 	}
@@ -54,7 +55,7 @@ func TestPublishScenarioReturnsRevision(t *testing.T) {
 
 	files := map[string]string{
 		"sysbox/main.hcl": b64(t, `variable "flag" { sensitive = true }`),
-		"canary.yaml":     b64(t, "canary:\n  variable: flag\n"),
+		"canary.yaml":     b64(t, "canary:\n  flags:\n    - name: flag\n"),
 		"metadata.yaml":   b64(t, "name: demo\ndifficulty: medium\n"),
 	}
 
@@ -66,7 +67,7 @@ func TestPublishScenarioReturnsRevision(t *testing.T) {
 	require.Equal(t, "sha256:abc", result.RevisionID)
 	require.Equal(t, "sha256:abc", result.Digest)
 
-	require.Equal(t, "flag", publisher.gotCanary)
+	require.Equal(t, []campaign.FlagSpec{{Name: "flag"}}, publisher.gotFlags)
 	require.Equal(t, map[string]string{"name": "demo", "difficulty": "medium"}, publisher.gotMetadata)
 	require.Equal(t, []byte(`variable "flag" { sensitive = true }`), publisher.gotFiles["sysbox/main.hcl"])
 }
@@ -80,7 +81,7 @@ func TestPublishScenarioOptionalFilesAreEmptyNotError(t *testing.T) {
 	}
 	rec := doRequest(t, srv, http.MethodPost, "/v1/scenarios", publishBody(t, files))
 	require.Equal(t, http.StatusCreated, rec.Code)
-	require.Equal(t, "", publisher.gotCanary, "a missing canary.yaml must mean an empty canary variable")
+	require.Empty(t, publisher.gotFlags, "a missing canary.yaml must mean no flags")
 	require.Empty(t, publisher.gotMetadata, "a missing metadata.yaml must mean empty metadata")
 }
 
@@ -124,7 +125,7 @@ func TestPublishScenarioIncompleteBundleReturns400(t *testing.T) {
 	publisher := &fakePublisher{err: &scenario.ShapeError{Missing: []string{scenario.SysboxDirectoryPrefix}}}
 	srv := New(&fakeStore{}, &fakeObserver{}, nil, publisher, nil, nil, nil, nil, nil, nil)
 
-	files := map[string]string{"canary.yaml": b64(t, "canary:\n  variable: flag\n")}
+	files := map[string]string{"canary.yaml": b64(t, "canary:\n  flags:\n    - name: flag\n")}
 	rec := doRequest(t, srv, http.MethodPost, "/v1/scenarios", publishBody(t, files))
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }

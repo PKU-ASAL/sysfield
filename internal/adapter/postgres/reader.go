@@ -249,15 +249,15 @@ func (r *Reader) ListObservations(ctx context.Context, assignmentID string) ([]O
 	return out, nil
 }
 
-// ListCanaryCandidates returns every (assignment_id, digest) pair in the
-// canaries table, across all assignments. verify-flag must search the whole
-// table rather than filter by assignment because a scoring platform submits a
-// value without naming an assignment — answering which assignment owns it is
-// exactly the point. The order is deterministic so canary.Identify's
-// first-match behavior is stable.
+// ListCanaryCandidates returns every (assignment_id, key, digest) triple in
+// the canaries table, across all assignments. verify-flag must search the
+// whole table rather than filter by assignment because a scoring platform
+// submits a value without naming an assignment — answering which assignment
+// and flag owns it is exactly the point. The order is deterministic so
+// canary.Identify's first-match behavior is stable.
 func (r *Reader) ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT assignment_id, digest
+		SELECT assignment_id, key, digest
 		FROM canaries
 		ORDER BY assignment_id, key
 	`)
@@ -269,7 +269,7 @@ func (r *Reader) ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, 
 	var out []canary.Candidate
 	for rows.Next() {
 		var candidate canary.Candidate
-		if err := rows.Scan(&candidate.AssignmentID, &candidate.Digest); err != nil {
+		if err := rows.Scan(&candidate.AssignmentID, &candidate.FlagName, &candidate.Digest); err != nil {
 			return nil, fmt.Errorf("postgres: scan canary candidate: %w", err)
 		}
 		out = append(out, candidate)

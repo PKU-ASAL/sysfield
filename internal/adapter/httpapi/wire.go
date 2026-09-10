@@ -121,6 +121,8 @@ type verifyFlagResult struct {
 	TeamID             *string `json:"team_id"`
 	AssignmentID       *string `json:"assignment_id"`
 	ScenarioRevisionID *string `json:"scenario_revision_id"`
+	FlagName           *string `json:"flag_name"`
+	FlagValue          int     `json:"flag_value"`
 }
 
 // buildCampaignRequest is the body of POST /v1/campaigns: the roster to commit.

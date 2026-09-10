@@ -48,20 +48,22 @@ func GenerateValue() (Value, error) {
 	return Value(hex.EncodeToString(buf)), nil
 }
 
-// DeriveValue deterministically derives the canary value for one assignment
-// from the master key and the assignment id. It is the generation strategy for
-// the campaign path, and the reason is a lifecycle one: the reconciler needs
-// the plaintext again at apply time to fill sysbox's sensitive inputs, but the
-// plaintext must never be stored. A random value (GenerateValue) cannot be
-// reproduced, so it would have to be persisted; a derived value is reproduced
-// from (masterKey, assignmentID) and therefore never needs to be stored.
+// DeriveValue deterministically derives one flag's canary value for one
+// assignment from the master key, the assignment id, and the flag name. It is
+// the generation strategy for the campaign path, and the reason is a lifecycle
+// one: the reconciler needs the plaintext again at apply time to fill sysbox's
+// sensitive inputs, but the plaintext must never be stored. A random value
+// (GenerateValue) cannot be reproduced, so it would have to be persisted; a
+// derived value is reproduced from (masterKey, assignmentID, flagName) and
+// therefore never needs to be stored. The flag name keeps each flag of a
+// multi-flag scenario a distinct value.
 //
 // Unpredictability still rests on the master key's secrecy: without it, an
 // HMAC output is indistinguishable from random, so a derived canary is exactly
 // as unguessable as a random one to anyone who does not hold the key.
-func DeriveValue(masterKey []byte, assignmentID string) Value {
+func DeriveValue(masterKey []byte, assignmentID, flagName string) Value {
 	mac := hmac.New(sha256.New, masterKey)
-	mac.Write([]byte("canary:" + assignmentID))
+	mac.Write([]byte("canary:" + assignmentID + ":" + flagName))
 	return Value(hex.EncodeToString(mac.Sum(nil)))
 }
 
@@ -83,29 +85,32 @@ func Verify(masterKey []byte, submitted Value, digest Digest) bool {
 	return hmac.Equal([]byte(computed), []byte(digest))
 }
 
-// Candidate pairs an assignment with its stored digest, for a caller that
-// must determine which assignment (if any) a submitted value belongs to.
+// Candidate pairs an assignment's one stored flag with its digest, for a
+// caller that must determine which assignment (if any) a submitted value
+// belongs to. FlagName is the canaries-table key the value was derived under,
+// so a multi-flag scenario's flags stay distinguishable.
 type Candidate struct {
 	AssignmentID string
+	FlagName     string
 	Digest       Digest
 }
 
 // Identify scans candidates for the one whose digest matches submitted, and
 // is the core of verify-flag's anti-flag-sharing behavior: it answers *which*
-// assignment a value belongs to, not just whether it is valid. A team
-// submitting another team's real value is not merely "valid" — it resolves
-// to that other team's assignment, which the caller can then compare against
-// who actually submitted it.
+// assignment and *which flag* a value belongs to, not just whether it is
+// valid. A team submitting another team's real value is not merely "valid" —
+// it resolves to that other team's assignment and flag, which the caller can
+// then compare against who actually submitted it.
 //
 // submitted's digest is computed once, then compared against every
 // candidate with hmac.Equal, so no single comparison leaks a timing signal
 // about how close a guess was.
-func Identify(masterKey []byte, submitted Value, candidates []Candidate) (assignmentID string, ok bool) {
+func Identify(masterKey []byte, submitted Value, candidates []Candidate) (assignmentID, flagName string, ok bool) {
 	computed := ComputeDigest(masterKey, submitted)
 	for _, candidate := range candidates {
 		if hmac.Equal([]byte(computed), []byte(candidate.Digest)) {
-			return candidate.AssignmentID, true
+			return candidate.AssignmentID, candidate.FlagName, true
 		}
 	}
-	return "", false
+	return "", "", false
 }

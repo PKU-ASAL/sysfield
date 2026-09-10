@@ -75,6 +75,10 @@ func (s *CampaignStore) CommitCampaign(ctx context.Context, commit buildcampaign
 
 	for _, ac := range commit.Assignments {
 		a := ac.Assignment
+		flagsJSON, err := marshalFlags(a.CanaryFlags)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO assignments
 				(id, campaign_id, team_id, revision_id, sysbox_revision, canary_variable,
@@ -83,23 +87,22 @@ func (s *CampaignStore) CommitCampaign(ctx context.Context, commit buildcampaign
 			ON CONFLICT (id) DO NOTHING
 		`,
 			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision,
-			a.CanaryVariable, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt,
+			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt,
 		); err != nil {
 			return fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)
 		}
 
-		// A scenario that declared no canary variable has no canary row: there
-		// is no variable to inject and no value to verify, so an empty-key row
-		// would be a lie the verify-flag search would have to ignore.
-		if ac.CanaryKey == "" {
-			continue
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO canaries (assignment_id, key, digest)
-			VALUES ($1, $2, $3)
-			ON CONFLICT (assignment_id, key) DO NOTHING
-		`, a.ID, ac.CanaryKey, string(ac.CanaryDigest)); err != nil {
-			return fmt.Errorf("postgres: insert canary for assignment %s: %w", a.ID, err)
+		// A scenario that declared no flags has no canary rows: there is no
+		// variable to inject and no value to verify, so an empty-key row would
+		// be a lie the verify-flag search would have to ignore.
+		for _, cc := range ac.Canaries {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO canaries (assignment_id, key, digest)
+				VALUES ($1, $2, $3)
+				ON CONFLICT (assignment_id, key) DO NOTHING
+			`, a.ID, cc.Key, string(cc.Digest)); err != nil {
+				return fmt.Errorf("postgres: insert canary for assignment %s: %w", a.ID, err)
+			}
 		}
 	}
 

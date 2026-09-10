@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"github.com/stretchr/testify/require"
 )
@@ -30,14 +31,14 @@ func TestScenarioStoreRoundTrip(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	require.NoError(t, store.SaveScenario(ctx, rev, "flag"))
+	require.NoError(t, store.SaveScenario(ctx, rev, []campaign.FlagSpec{{Name: "flag"}}))
 
-	got, canaryVariable, err := store.GetScenario(ctx, rev.RevisionID)
+	got, flags, err := store.GetScenario(ctx, rev.RevisionID)
 	require.NoError(t, err)
 	require.Equal(t, rev.RevisionID, got.RevisionID)
 	require.Equal(t, rev.Digest, got.Digest)
 	require.Equal(t, rev.BundleRef, got.BundleRef)
-	require.Equal(t, "flag", canaryVariable)
+	require.Equal(t, []campaign.FlagSpec{{Name: "flag"}}, flags)
 	require.Equal(t, map[string]string{"name": "demo"}, got.Metadata)
 	require.WithinDuration(t, publishedAt, got.PublishedAt, time.Second)
 }
@@ -54,8 +55,8 @@ func TestScenarioStoreSecondSaveIsNoOp(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	require.NoError(t, store.SaveScenario(ctx, rev, "flag"))
-	require.NoError(t, store.SaveScenario(ctx, rev, "flag"), "a repeated save of the same revision_id must not error")
+	require.NoError(t, store.SaveScenario(ctx, rev, []campaign.FlagSpec{{Name: "flag"}}))
+	require.NoError(t, store.SaveScenario(ctx, rev, []campaign.FlagSpec{{Name: "flag"}}), "a repeated save of the same revision_id must not error")
 }
 
 func TestScenarioStoreGetMissing(t *testing.T) {

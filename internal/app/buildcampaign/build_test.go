@@ -16,13 +16,13 @@ import (
 // fakeCatalog resolves revision ids to fixed revisions and canary variables.
 type fakeCatalog struct {
 	revisions map[string]scenario.Revision
-	canaries  map[string]string
+	canaries  map[string][]campaign.FlagSpec
 }
 
-func (c *fakeCatalog) GetScenario(_ context.Context, revisionID string) (scenario.Revision, string, error) {
+func (c *fakeCatalog) GetScenario(_ context.Context, revisionID string) (scenario.Revision, []campaign.FlagSpec, error) {
 	rev, ok := c.revisions[revisionID]
 	if !ok {
-		return scenario.Revision{}, "", errors.New("fake catalog: scenario not found")
+		return scenario.Revision{}, nil, errors.New("fake catalog: scenario not found")
 	}
 	return rev, c.canaries[revisionID], nil
 }
@@ -61,7 +61,7 @@ func TestBuildExpandsTheMatrixAndDerivesCanaries(t *testing.T) {
 		revisions: map[string]scenario.Revision{
 			"sha256:rev1": {RevisionID: "sha256:rev1", BundleRef: "sha256:sysbox-rev1"},
 		},
-		canaries: map[string]string{"sha256:rev1": "flag"},
+		canaries: map[string][]campaign.FlagSpec{"sha256:rev1": {{Name: "flag"}}},
 	}
 	store := &fakeStore{}
 	u := buildcampaign.New(catalog, store)
@@ -89,7 +89,7 @@ func TestBuildExpandsTheMatrixAndDerivesCanaries(t *testing.T) {
 		require.Equal(t, "sha256:rev1", a.ScenarioRevisionID)
 		require.Equal(t, "sha256:sysbox-rev1", a.SysboxRevision,
 			"assignment must carry the sysbox revision, not the whole-bundle id")
-		require.Equal(t, "flag", a.CanaryVariable)
+		require.Equal(t, []campaign.FlagSpec{{Name: "flag"}}, a.CanaryFlags)
 		require.Equal(t, 0, a.Generation)
 		require.Nil(t, a.Outcome)
 		require.Equal(t, validInput().ReadyDeadlineAt, a.ReadyDeadlineAt)
@@ -98,10 +98,10 @@ func TestBuildExpandsTheMatrixAndDerivesCanaries(t *testing.T) {
 		require.Equal(t, campaign.DeriveAssignmentID("spring25", a.TeamID, "sha256:rev1"), a.ID)
 
 		// The canary value and digest are deterministic and consistent.
-		wantValue := canary.DeriveValue(masterKey, a.ID)
-		require.Equal(t, canary.ComputeDigest(masterKey, wantValue), ac.CanaryDigest)
-		require.Equal(t, string(ac.CanaryDigest), a.InputsDigest)
-		require.Equal(t, "flag", ac.CanaryKey)
+		wantValue := canary.DeriveValue(masterKey, a.ID, "flag")
+		require.Equal(t, canary.ComputeDigest(masterKey, wantValue), ac.Canaries[0].Digest)
+		require.NotEmpty(t, a.InputsDigest)
+		require.Equal(t, "flag", ac.Canaries[0].Key)
 
 		wantName, err := campaign.DeriveTopologyName("spring25", a.TeamID, "sha256:rev1", 0)
 		require.NoError(t, err)
@@ -116,7 +116,7 @@ func TestBuildSkipsCanaryWhenScenarioDeclaresNone(t *testing.T) {
 		revisions: map[string]scenario.Revision{
 			"sha256:rev1": {RevisionID: "sha256:rev1", BundleRef: "sha256:sysbox-rev1"},
 		},
-		canaries: map[string]string{"sha256:rev1": ""},
+		canaries: map[string][]campaign.FlagSpec{"sha256:rev1": nil},
 	}
 	store := &fakeStore{}
 	u := buildcampaign.New(catalog, store)
@@ -128,13 +128,13 @@ func TestBuildSkipsCanaryWhenScenarioDeclaresNone(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, store.commit.Assignments, 2)
 	for _, ac := range store.commit.Assignments {
-		require.Empty(t, ac.Assignment.CanaryVariable)
-		require.Empty(t, ac.CanaryKey, "no canary row must be written for a scenario without a canary variable")
+		require.Empty(t, ac.Assignment.CanaryFlags)
+		require.Empty(t, ac.Canaries, "no canary row must be written for a scenario without flags")
 	}
 }
 
 func TestBuildRejectsMissingScenario(t *testing.T) {
-	catalog := &fakeCatalog{revisions: map[string]scenario.Revision{}, canaries: map[string]string{}}
+	catalog := &fakeCatalog{revisions: map[string]scenario.Revision{}, canaries: map[string][]campaign.FlagSpec{}}
 	store := &fakeStore{}
 	u := buildcampaign.New(catalog, store)
 
@@ -148,7 +148,7 @@ func TestBuildValidatesTheRoster(t *testing.T) {
 		revisions: map[string]scenario.Revision{
 			"sha256:rev1": {RevisionID: "sha256:rev1", BundleRef: "sha256:sysbox-rev1"},
 		},
-		canaries: map[string]string{"sha256:rev1": "flag"},
+		canaries: map[string][]campaign.FlagSpec{"sha256:rev1": {{Name: "flag"}}},
 	}
 	store := &fakeStore{}
 	u := buildcampaign.New(catalog, store)

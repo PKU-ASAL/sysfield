@@ -21,19 +21,19 @@ func TestGenerateValueIsUnguessableAndUnique(t *testing.T) {
 
 func TestDeriveValueIsDeterministicAndDistinct(t *testing.T) {
 	key := []byte("master-key")
-	first := canary.DeriveValue(key, "assign-1")
-	second := canary.DeriveValue(key, "assign-1")
+	first := canary.DeriveValue(key, "assign-1", "flag")
+	second := canary.DeriveValue(key, "assign-1", "flag")
 	require.Equal(t, first, second, "same (key, id) must yield the same value")
 
-	require.NotEqual(t, first, canary.DeriveValue(key, "assign-2"),
+	require.NotEqual(t, first, canary.DeriveValue(key, "assign-2", "flag"),
 		"different assignment must yield a different value")
-	require.NotEqual(t, first, canary.DeriveValue([]byte("other-key"), "assign-1"),
+	require.NotEqual(t, first, canary.DeriveValue([]byte("other-key"), "assign-1", "flag"),
 		"different master key must yield a different value")
 }
 
 func TestDeriveValueIsVerifiableAgainstItsDigest(t *testing.T) {
 	key := []byte("master-key")
-	value := canary.DeriveValue(key, "assign-1")
+	value := canary.DeriveValue(key, "assign-1", "flag")
 	digest := canary.ComputeDigest(key, value)
 	require.True(t, canary.Verify(key, value, digest))
 }
@@ -87,28 +87,29 @@ func TestIdentifyFindsTheOwningAssignmentAmongManyCandidates(t *testing.T) {
 	teamCValue := canary.Value("team-c-value")
 
 	candidates := []canary.Candidate{
-		{AssignmentID: "assignment-a", Digest: canary.ComputeDigest(key, teamAValue)},
-		{AssignmentID: "assignment-b", Digest: canary.ComputeDigest(key, teamBValue)},
-		{AssignmentID: "assignment-c", Digest: canary.ComputeDigest(key, teamCValue)},
+		{AssignmentID: "assignment-a", FlagName: "flag-a", Digest: canary.ComputeDigest(key, teamAValue)},
+		{AssignmentID: "assignment-b", FlagName: "flag-b", Digest: canary.ComputeDigest(key, teamBValue)},
+		{AssignmentID: "assignment-c", FlagName: "flag-c", Digest: canary.ComputeDigest(key, teamCValue)},
 	}
 
-	assignmentID, ok := canary.Identify(key, teamBValue, candidates)
+	assignmentID, flagName, ok := canary.Identify(key, teamBValue, candidates)
 	require.True(t, ok)
 	require.Equal(t, "assignment-b", assignmentID)
+	require.Equal(t, "flag-b", flagName)
 }
 
 func TestIdentifyReportsNoMatchForAnUnknownValue(t *testing.T) {
 	key := []byte("master-key")
 	candidates := []canary.Candidate{
-		{AssignmentID: "assignment-a", Digest: canary.ComputeDigest(key, canary.Value("team-a-value"))},
+		{AssignmentID: "assignment-a", FlagName: "flag-a", Digest: canary.ComputeDigest(key, canary.Value("team-a-value"))},
 	}
 
-	_, ok := canary.Identify(key, canary.Value("never-issued"), candidates)
+	_, _, ok := canary.Identify(key, canary.Value("never-issued"), candidates)
 	require.False(t, ok)
 }
 
 func TestIdentifyReportsNoMatchAgainstAnEmptyCandidateSet(t *testing.T) {
-	_, ok := canary.Identify([]byte("master-key"), canary.Value("whatever"), nil)
+	_, _, ok := canary.Identify([]byte("master-key"), canary.Value("whatever"), nil)
 	require.False(t, ok)
 }
 
@@ -122,12 +123,12 @@ func TestIdentifyDetectsCrossTeamSubmission(t *testing.T) {
 	teamBValue := canary.Value("team-b-value")
 
 	candidates := []canary.Candidate{
-		{AssignmentID: "assignment-a", Digest: canary.ComputeDigest(key, teamAValue)},
-		{AssignmentID: "assignment-b", Digest: canary.ComputeDigest(key, teamBValue)},
+		{AssignmentID: "assignment-a", FlagName: "flag-a", Digest: canary.ComputeDigest(key, teamAValue)},
+		{AssignmentID: "assignment-b", FlagName: "flag-b", Digest: canary.ComputeDigest(key, teamBValue)},
 	}
 
 	// Team A's submitted value is actually team B's canary.
-	assignmentID, ok := canary.Identify(key, teamBValue, candidates)
+	assignmentID, _, ok := canary.Identify(key, teamBValue, candidates)
 	require.True(t, ok)
 	require.Equal(t, "assignment-b", assignmentID, "the submitted value must resolve to its true owner, not the submitter")
 }

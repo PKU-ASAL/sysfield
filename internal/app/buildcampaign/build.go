@@ -10,8 +10,11 @@ package buildcampaign
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -29,9 +32,9 @@ var ErrInvalidCampaign = errors.New("buildcampaign: invalid campaign")
 var ErrScenarioNotFound = errors.New("buildcampaign: scenario revision not found")
 
 // ScenarioCatalog resolves a published scenario revision id back to its
-// immutable revision and the canary variable name its bundle declared.
+// immutable revision and the flag list its bundle declared.
 type ScenarioCatalog interface {
-	GetScenario(ctx context.Context, revisionID string) (scenario.Revision, string, error)
+	GetScenario(ctx context.Context, revisionID string) (scenario.Revision, []campaign.FlagSpec, error)
 }
 
 // CampaignStore commits a whole campaign atomically: campaign, team and
@@ -55,14 +58,19 @@ type ScenarioSnapshot struct {
 	DisplayName string
 }
 
-// AssignmentCommit pairs one assignment's expected state with its canary. The
-// canary plaintext is deliberately absent: only the digest is carried, and
-// the reconciler re-derives the plaintext from (masterKey, assignmentID)
-// when it applies.
+// CanaryCommit pairs one flag's name with its stored digest.
+type CanaryCommit struct {
+	Key    string
+	Digest canary.Digest
+}
+
+// AssignmentCommit pairs one assignment's expected state with its flag
+// digests. The plaintexts are deliberately absent: only the digests are
+// carried, and the reconciler re-derives each plaintext from
+// (masterKey, assignmentID, flagName) when it applies.
 type AssignmentCommit struct {
-	Assignment   campaign.Assignment
-	CanaryKey    string
-	CanaryDigest canary.Digest
+	Assignment campaign.Assignment
+	Canaries   []CanaryCommit
 }
 
 // CampaignCommit aggregates everything the store writes in one transaction.
@@ -135,9 +143,9 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 
 	scenarios := make([]ScenarioSnapshot, 0, len(input.Scenarios))
 	revisions := make([]scenario.Revision, 0, len(input.Scenarios))
-	canaryVariables := make([]string, 0, len(input.Scenarios))
+	scenarioFlags := make([][]campaign.FlagSpec, 0, len(input.Scenarios))
 	for _, sc := range input.Scenarios {
-		rev, canaryVariable, err := u.scenarios.GetScenario(ctx, sc.RevisionID)
+		rev, flags, err := u.scenarios.GetScenario(ctx, sc.RevisionID)
 		if errors.Is(err, scenario.ErrNotFound) {
 			return Result{}, fmt.Errorf("%w: %s", ErrScenarioNotFound, sc.RevisionID)
 		}
@@ -146,7 +154,7 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 		}
 		scenarios = append(scenarios, ScenarioSnapshot{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName})
 		revisions = append(revisions, rev)
-		canaryVariables = append(canaryVariables, canaryVariable)
+		scenarioFlags = append(scenarioFlags, flags)
 	}
 
 	assignments := make([]AssignmentCommit, 0, len(input.Teams)*len(input.Scenarios))
@@ -154,15 +162,14 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 		for i, sc := range input.Scenarios {
 			revisionID := sc.RevisionID
 			rev := revisions[i]
-			canaryVariable := canaryVariables[i]
+			flags := scenarioFlags[i]
 			assignmentID := campaign.DeriveAssignmentID(input.CampaignID, team.ID, revisionID)
 			topologyName, err := campaign.DeriveTopologyName(input.CampaignID, team.ID, revisionID, 0)
 			if err != nil {
 				return Result{}, fmt.Errorf("buildcampaign: derive topology name: %w", err)
 			}
 
-			canaryValue := canary.DeriveValue(masterKey, assignmentID)
-			canaryDigest := canary.ComputeDigest(masterKey, canaryValue)
+			canaryCommits, inputsDigest := deriveCanaries(masterKey, assignmentID, flags)
 
 			assignments = append(assignments, AssignmentCommit{
 				Assignment: campaign.Assignment{
@@ -171,14 +178,13 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 					TeamID:             team.ID,
 					ScenarioRevisionID: revisionID,
 					SysboxRevision:     rev.BundleRef,
-					CanaryVariable:     canaryVariable,
+					CanaryFlags:        flags,
 					TopologyName:       topologyName,
-					InputsDigest:       string(canaryDigest),
+					InputsDigest:       inputsDigest,
 					ReadyDeadlineAt:    input.ReadyDeadlineAt,
 					Generation:         0,
 				},
-				CanaryKey:    canaryVariable,
-				CanaryDigest: canaryDigest,
+				Canaries: canaryCommits,
 			})
 		}
 	}
@@ -202,6 +208,31 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 		return Result{}, fmt.Errorf("buildcampaign: commit campaign: %w", err)
 	}
 	return Result{CampaignID: input.CampaignID, AssignmentCount: len(assignments)}, nil
+}
+
+// deriveCanaries derives each flag's plaintext and digest for one assignment,
+// and returns the canary commits plus the inputs fingerprint. Flags are sorted
+// by name so the fingerprint is independent of declaration order. A scenario
+// with no flags yields no commits and an empty fingerprint.
+func deriveCanaries(masterKey []byte, assignmentID string, flags []campaign.FlagSpec) ([]CanaryCommit, string) {
+	if len(flags) == 0 {
+		return nil, ""
+	}
+	sorted := make([]campaign.FlagSpec, len(flags))
+	copy(sorted, flags)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+
+	commits := make([]CanaryCommit, 0, len(sorted))
+	h := sha256.New()
+	for _, f := range sorted {
+		value := canary.DeriveValue(masterKey, assignmentID, f.Name)
+		commits = append(commits, CanaryCommit{Key: f.Name, Digest: canary.ComputeDigest(masterKey, value)})
+		h.Write([]byte(f.Name))
+		h.Write([]byte{0})
+		h.Write([]byte(value))
+		h.Write([]byte{0})
+	}
+	return commits, hex.EncodeToString(h.Sum(nil))
 }
 
 func validate(input Input) error {
