@@ -46,11 +46,20 @@ flag，全部拿到并提交。
 
 ## 4. 读观测（蓝队）
 
-防御视角下，读本 assignment 的观测引用（攻击痕迹的外部引用）：
+防御视角下，读本 assignment 的观测。两条路径：
+
+**观测引用**（元数据，`external_ref` 指向冷归档文件）：
 
 ```bash
 python3 "$DSH_HOME/skills/cyberfield/scripts/observe.py" <token> <assignment_id>
 ```
 
-它经 agent 能力网关（带 contestant token）只读获取 observations 引用；观测原文按
-返回的 `external_ref` 再取。这是防御溯源（识别攻击、定位攻击者路径）的第一步。
+**实时遥测**（Tetragon syscall 事件原文，经 Loki 实时查询）：
+
+```bash
+python3 "$DSH_HOME/skills/cyberfield/scripts/observe-stream.py" <token> <assignment_id> \
+    --lookback 60 --limit 100 [--event-type process_kprobe]
+```
+
+都经 agent 能力网关（带 contestant token）只读获取；实时遥测由网关强制注入你的
+topology，只能查自己环境的事件。这是防御溯源（识别攻击、定位攻击者路径）的第一步。

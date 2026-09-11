@@ -24,19 +24,28 @@ cyberfieldd 的职责（见 `agent-interaction.md` 的三要素模型）。
 它**不做**：接入（access）、提交（submit）、计分（CTFd）、观测数据产出（Tetragon →
 cyberfield-obs）、选手门户（CTFd）。
 
-## 三、端点契约（P0）
+## 三、端点契约
+
+网关提供两个只读观测端点，都走「认证 + 授权」：
 
 ```
 GET /v1/assignments/{assignment_id}/observations
     Authorization: Bearer <contestant_token>
-    → 200 {observations:[{source, external_ref, occurred_at, metadata}]}
-    → 401 无效/缺失 token
-    → 403 assignment 不属于该 team
-    → 404 assignment 不存在
-    → 405 非 GET
+    → 200 {observations:[{source, external_ref, occurred_at, metadata}]}  # 引用（cyberfieldd）
+
+GET /v1/assignments/{assignment_id}/observations/stream
+    ?start=<unix_nano>&end=<unix_nano>&limit=<n>[&event_type=<type>]
+    Authorization: Bearer <contestant_token>
+    → 200 Loki query_range 响应原样                                    # 实时遥测（Loki）
 ```
 
-响应体契约不变——网关不重写，观测契约仍归 cyberfieldd 所有。
+两者的错误码一致：`401` 无效 token / `403` 非本队 assignment / `404` assignment 不存在 /
+`405` 非 GET。
+
+- 引用端点反代 cyberfieldd，响应契约归 cyberfieldd。
+- 遥测端点反代 Loki `query_range`，网关**服务端派生 topology 并注入 LogQL**
+  （`{topology="<自己的>"[, event_type="<type>"]}`），调用方不能写任意 LogQL，只能传
+  `start/end/limit/event_type`。
 
 ## 四、授权模型
 

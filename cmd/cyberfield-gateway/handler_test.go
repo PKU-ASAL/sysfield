@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -23,9 +24,9 @@ func (f fakeReader) GetAssignment(context.Context, string) (postgres.AssignmentR
 	return f.assignment, f.err
 }
 
-func newTestHandler(t *testing.T, reader assignmentReader, upstreamURL string) http.Handler {
+func newTestHandler(t *testing.T, reader assignmentReader, upstreamURL, lokiURL string) http.Handler {
 	t.Helper()
-	h, err := newHandler(testKey, reader, upstreamURL)
+	h, err := newHandler(testKey, reader, upstreamURL, lokiURL)
 	require.NoError(t, err)
 	return h
 }
@@ -51,7 +52,7 @@ func TestObservationsAuthorizedProxies(t *testing.T) {
 	reader := fakeReader{assignment: postgres.AssignmentRow{
 		Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a"},
 	}}
-	h := newTestHandler(t, reader, upstream.URL)
+	h := newTestHandler(t, reader, upstream.URL, "")
 	token := access.SignContestantToken(testKey, "campaign-1", "team-a")
 
 	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations", token)
@@ -65,7 +66,7 @@ func TestObservationsRejectsBadToken(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	h := newTestHandler(t, fakeReader{}, upstream.URL)
+	h := newTestHandler(t, fakeReader{}, upstream.URL, "")
 	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations", "not-a-token")
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
 }
@@ -80,7 +81,7 @@ func TestObservationsRejectsOtherTeam(t *testing.T) {
 	reader := fakeReader{assignment: postgres.AssignmentRow{
 		Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a"},
 	}}
-	h := newTestHandler(t, reader, upstream.URL)
+	h := newTestHandler(t, reader, upstream.URL, "")
 	token := access.SignContestantToken(testKey, "campaign-1", "team-b")
 
 	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations", token)
@@ -93,9 +94,44 @@ func TestObservationsRejectsNonGet(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	h := newTestHandler(t, fakeReader{}, upstream.URL)
+	h := newTestHandler(t, fakeReader{}, upstream.URL, "")
 	token := access.SignContestantToken(testKey, "campaign-1", "team-a")
 
 	rec := doRequest(h, http.MethodPost, "/v1/assignments/asg-1/observations", token)
 	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+}
+
+func TestObservationsStreamInjectsTopology(t *testing.T) {
+	var gotQuery string
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/loki/api/v1/query_range", r.URL.Path)
+		gotQuery = r.URL.Query().Get("query")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"success"}`))
+	}))
+	defer loki.Close()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("cyberfieldd upstream must not be reached for stream")
+	}))
+	defer upstream.Close()
+
+	reader := fakeReader{assignment: postgres.AssignmentRow{
+		Assignment: campaign.Assignment{
+			CampaignID: "campaign-1", TeamID: "team-a",
+			ScenarioRevisionID: "rev-9", Generation: 0,
+		},
+	}}
+	h := newTestHandler(t, reader, upstream.URL, loki.URL)
+	token := access.SignContestantToken(testKey, "campaign-1", "team-a")
+
+	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream?event_type=process_kprobe&limit=5", token)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `"status":"success"`)
+
+	// The topology label is derived server-side and injected into the LogQL —
+	// the caller cannot name another team's topology.
+	topology, err := campaign.DeriveTopologyName("campaign-1", "team-a", "rev-9", 0)
+	require.NoError(t, err)
+	require.Equal(t, fmt.Sprintf(`{topology="%s", event_type="process_kprobe"}`, topology), gotQuery)
 }
