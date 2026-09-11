@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CyberField 控制台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232f6fed'/%3E%3Ctext x='8' y='12' font-size='10' text-anchor='middle' fill='white'%3E%E2%9A%94%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">&#9876;</span>
+      <div>
+        <h1>CyberField</h1>
+        <p class="sub">靶场编排 · 管理控制台</p>
+      </div>
+    </div>
+    <nav class="tabs">
+      <button class="tab active" data-view="campaigns">比赛</button>
+      <button class="tab" data-view="build">建赛</button>
+      <button class="tab" data-view="scoreboard">计分</button>
+      <button class="tab" data-view="sla">SLA</button>
+    </nav>
+  </header>
+
+  <!-- 比赛总览 -->
+  <main id="view-campaigns" class="view">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>比赛列表</h2>
+        <div class="row">
+          <span class="muted" id="campaigns-refresh-hint"></span>
+          <button class="btn btn-sm" id="campaigns-refresh">刷新</button>
+          <button class="btn btn-primary btn-sm" data-view="build">+ 建赛</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="table-wrap">
+          <table id="campaigns-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>名称</th>
+                <th>状态</th>
+                <th>披露档位</th>
+                <th>开赛窗口</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="campaigns-tbody"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="campaigns-empty" hidden>还没有比赛，点「建赛」开始。</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 建赛表单 -->
+  <main id="view-build" class="view hidden">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>新建比赛</h2>
+        <button class="btn btn-sm" data-view="campaigns">返回列表</button>
+      </div>
+      <div class="panel-body">
+        <form id="build-form" class="form-grid">
+          <div class="field">
+            <label for="f-campaign-id">campaign_id</label>
+            <input id="f-campaign-id" placeholder="如 l1、medium" required>
+          </div>
+          <div class="field">
+            <label for="f-name">名称</label>
+            <input id="f-name" placeholder="如 L1 联测" required>
+          </div>
+          <div class="field">
+            <label for="f-disclosure">披露档位</label>
+            <select id="f-disclosure">
+              <option value="low" selected>low — 几乎不给提示</option>
+              <option value="mid">mid — 中档提示</option>
+              <option value="high">high — 详细提示</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-window-open">开赛时间</label>
+            <input type="datetime-local" id="f-window-open" required>
+          </div>
+          <div class="field">
+            <label for="f-window-close">结束时间</label>
+            <input type="datetime-local" id="f-window-close" required>
+          </div>
+          <div class="field">
+            <label for="f-ready-deadline">就绪截止</label>
+            <input type="datetime-local" id="f-ready-deadline" required>
+          </div>
+
+          <div class="field full">
+            <label>赛题（勾选至少一个）</label>
+            <div class="pick-list" id="scenario-picks"></div>
+            <div class="muted" id="scenario-picks-empty" hidden>没有已发布的赛题，先用脚本发布 scenario。</div>
+          </div>
+
+          <div class="field full">
+            <label>队伍（至少一行）</label>
+            <div id="team-rows"></div>
+            <button type="button" class="btn btn-sm" id="add-team">+ 加队伍</button>
+          </div>
+
+          <div class="field full row">
+            <button type="submit" class="btn btn-primary" id="build-submit">建赛</button>
+            <span class="muted" id="build-hint"></span>
+          </div>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <!-- 比赛详情 -->
+  <main id="view-detail" class="view hidden">
+    <div class="detail-head">
+      <button class="btn btn-sm" data-view="campaigns">&larr; 返回</button>
+      <h2 id="detail-title"></h2>
+      <span id="detail-state" class="pill pill-info"></span>
+      <div class="spacer"></div>
+      <button class="btn btn-sm" id="detail-open">开赛</button>
+      <button class="btn btn-sm" id="detail-archive">归档</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="num" id="stat-ready">—</div><div class="label">就绪</div></div>
+      <div class="stat"><div class="num" id="stat-failed">—</div><div class="label">失败</div></div>
+      <div class="stat"><div class="num" id="stat-total">—</div><div class="label">环境总数</div></div>
+    </div>
+
+    <div class="roster">
+      <div class="panel">
+        <div class="panel-head"><h2>队伍</h2></div>
+        <div class="panel-body"><ul id="detail-teams"></ul></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>赛题</h2></div>
+        <div class="panel-body"><ul id="detail-scenarios"></ul></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>环境状态</h2>
+        <span class="muted" id="detail-poll-hint">15s 轮询</span>
+      </div>
+      <div class="panel-body">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>assignment_id</th>
+                <th>队伍</th>
+                <th>赛题</th>
+                <th>阶段</th>
+                <th>结果</th>
+                <th>失败信息</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="assignments-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 计分榜 -->
+  <main id="view-scoreboard" class="view hidden">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>计分榜</h2>
+        <div class="row">
+          <select id="scoreboard-campaign"></select>
+          <button class="btn btn-sm" id="scoreboard-refresh">刷新</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div id="score-trend"></div>
+        <div class="table-wrap" style="margin-top:20px">
+          <table>
+            <thead>
+              <tr><th>名次</th><th>队伍</th><th>比赛</th><th>得分</th><th>成员</th></tr>
+            </thead>
+            <tbody id="scoreboard-tbody"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="scoreboard-empty" hidden>暂无计分数据。</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- SLA 看板 -->
+  <main id="view-sla" class="view hidden">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>服务可用性（SLA）</h2>
+        <div class="row">
+          <select id="sla-campaign"></select>
+          <select id="sla-window">
+            <option value="1h" selected>1 小时</option>
+            <option value="6h">6 小时</option>
+            <option value="24h">24 小时</option>
+          </select>
+          <button class="btn btn-sm" id="sla-refresh">刷新</button>
+          <span class="muted" id="sla-hint">30s 轮询</span>
+        </div>
+      </div>
+      <div class="panel-body" id="sla-body"></div>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>
