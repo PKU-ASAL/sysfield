@@ -26,5 +26,9 @@ __pycache__/
 # Challenge VM images (built/downloaded, too large for git)
 campaigns/scenarios/*/images/
 
+# dsh-web 持久化数据（session/workspace 运行时落盘）
+deploy/dsh-web/.dsh-web-home/
+deploy/dsh-web/.dsh-web-workspace/
+
 # Claude Code local state and artifacts
 .claude/

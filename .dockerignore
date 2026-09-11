@@ -4,6 +4,8 @@
 **/.sysbox/
 **/.cyberfield/
 **/.tmp/
+**/.dsh-web-home/
+**/.dsh-web-workspace/
 
 # Secrets and local config
 .env
@@ -19,3 +21,7 @@ __pycache__/
 *.pyc
 /bin/
 /coverage.out
+
+# 前端依赖与产物：node_modules 体积大且平台相关，dist 在镜像构建阶段重产。
+web/node_modules/
+web/dist/
