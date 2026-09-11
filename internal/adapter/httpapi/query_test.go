@@ -62,7 +62,7 @@ func TestGetCampaignReturnsDetail(t *testing.T) {
 	store := &fakeStore{campaignDetail: postgres.CampaignDetailRow{
 		Campaign: campaign.Campaign{
 			ID: "camp1", Name: "L1 联测", State: campaign.StateOpen, Disclosure: "low",
-			WindowOpenAt: time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC),
+			WindowOpenAt:  time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC),
 			WindowCloseAt: time.Date(2026, 9, 10, 18, 0, 0, 0, time.UTC),
 		},
 		Teams: []postgres.CampaignTeamRow{{ID: "team-a", Name: "Team A"}},

@@ -11,11 +11,10 @@ package httpapi
 
 import (
 	"context"
-	"embed"
-	"io/fs"
 	"net/http"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/adapter/ctfd"
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
@@ -29,14 +28,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 )
 
-// webFS holds the management console's static assets (index.html + app.js +
-// style.css), embedded into the binary so cyberfieldd serves the UI without a
-// separate asset directory or build step. The //go:embed pattern is relative to
-// this file, so it captures internal/adapter/httpapi/web.
-//
-//go:embed web
-var webFS embed.FS
-
 // store is the read half of the database the handlers need. It is narrower
 // than postgres.Reader on purpose: the handlers depend on these four methods
 // only, so a test can substitute an in-memory fake without a database.
@@ -47,6 +38,7 @@ type store interface {
 	GetAssignmentByTriple(ctx context.Context, campaignID, teamID, revisionID string) (postgres.AssignmentRow, error)
 	GetCampaignDetail(ctx context.Context, campaignID string) (postgres.CampaignDetailRow, error)
 	ListCampaigns(ctx context.Context) ([]postgres.CampaignRow, error)
+	TeamName(ctx context.Context, campaignID, teamID string) (string, error)
 	ListEvents(ctx context.Context, assignmentID string) ([]postgres.EventRow, error)
 	ListObservations(ctx context.Context, assignmentID string) ([]postgres.ObservationRow, error)
 	ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error)
@@ -86,6 +78,7 @@ var _ publisher = (*publish.UseCase)(nil)
 // expansion, canary derivation, and persistence.
 type builder interface {
 	Build(ctx context.Context, masterKey []byte, input buildcampaign.Input) (buildcampaign.Result, error)
+	AddTeam(ctx context.Context, masterKey []byte, input buildcampaign.AddTeamInput) (buildcampaign.AddTeamResult, error)
 }
 
 // Compile-time assertion that the build use case satisfies the builder port.
@@ -151,6 +144,14 @@ type slaSource interface {
 	ProbeSeries(ctx context.Context, campaignID string, start, end time.Time, step time.Duration) ([]dashboards.ProbeSeries, error)
 }
 
+// ctfdSource is the CTFd admin/access client behind the contestant-package
+// assembly. It is optional: without WithContestantPackage, the package and
+// contestant endpoints answer 503.
+type ctfdSource interface {
+	ChallengeID(ctx context.Context, revisionID string) (int, error)
+	Access(ctx context.Context, challengeID int, username, password string) (ctfd.Bundle, error)
+}
+
 // Middleware wraps the whole HTTP handler chain. It is the single place a
 // future auth layer (e.g. JWT validation) hooks in — today nothing sets it, so
 // every request passes through unauthenticated. A nil Server.auth means
@@ -173,9 +174,17 @@ type Server struct {
 	access     accessUseCase
 	scoreboard scoreboardSource
 	sla        slaSource
-	masterKey  []byte
-	mux        *http.ServeMux
-	auth       Middleware
+	ctfd       ctfdSource
+	adminUser  string
+	adminPass  string
+	// cyberfieldPublicURL / ctfdPublicURL are the contestant-facing addresses
+	// embedded into the submit-flag script (where the contestant reaches
+	// cyberfieldd's verify-flag and CTFd's attempt endpoints).
+	cyberfieldPublicURL string
+	ctfdPublicURL       string
+	masterKey           []byte
+	mux                 *http.ServeMux
+	auth                Middleware
 }
 
 // New assembles the consumer contract's handler. masterKey is the HMAC key
@@ -186,41 +195,45 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
-	mux.HandleFunc("GET /v1/campaigns", srv.handleListCampaigns)
-	mux.HandleFunc("GET /v1/campaigns/{campaign_id}", srv.handleGetCampaign)
-	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.handleListAssignments)
-	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/assignments", srv.handleListAssignmentsForTeam)
-	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", srv.handleGetAssignmentByTriple)
-	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.handleGetAssignment)
+
+	// 开放的系统间调用（机器对机器）：verify-flag / ctfd-verify / 接入插件与
+	// sla-collector / ctfd.py 依赖的解析与 grantAccess，不要求用户 token。
 	mux.HandleFunc("POST /v1/verify-flag", srv.handleVerifyFlag)
 	mux.HandleFunc("POST /v1/ctfd/verify", srv.handleCtfdVerify)
 	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
 	mux.HandleFunc("GET /v1/scenarios", srv.handleGetScenarioByShort)
 	mux.HandleFunc("GET /v1/scenarios/{revision_id}", srv.handleGetScenario)
-	mux.HandleFunc("POST /v1/campaigns", srv.handleBuildCampaign)
-	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.handleArchiveCampaign)
-	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/open", srv.handleOpenCampaign)
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}", srv.handleGetCampaign)
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/assignments", srv.handleListAssignmentsForTeam)
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", srv.handleGetAssignmentByTriple)
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.handleGetAssignment)
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.handleListObservations)
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/access", srv.handleGrantAccess)
 	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.handleRevokeAccess)
 
-	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.handleResetAssignment)
-	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.handleListObservations)
-	mux.HandleFunc("GET /v1/scoreboard", srv.handleScoreboard)
-	mux.HandleFunc("GET /v1/scoreboard/history", srv.handleScoreboardHistory)
-	mux.HandleFunc("GET /v1/sla", srv.handleSla)
+	// 鉴权
+	mux.HandleFunc("POST /v1/auth/admin/login", srv.handleAdminLogin)
 
-	// The management console is served as static files from the embedded web
-	// directory. "GET /" is the catch-all subtree pattern: every /v1/* and
-	// /health route above is more specific, so they win, and anything else —
-	// /, /index.html, /app.js, /style.css — falls through to FileServer. The
-	// sub-filesystem strips the "web" prefix so / serves index.html directly.
-	web, err := fs.Sub(webFS, "web")
-	if err != nil {
-		// unreachable: the directory is present at compile time, or //go:embed
-		// would not have compiled.
-		panic(err)
-	}
-	mux.Handle("GET /", http.FileServer(http.FS(web)))
+	// 管理控制台（requireAdmin）
+	mux.HandleFunc("GET /v1/campaigns", srv.requireAdmin(srv.handleListCampaigns))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.requireAdmin(srv.handleListAssignments))
+	mux.HandleFunc("POST /v1/campaigns", srv.requireAdmin(srv.handleBuildCampaign))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.requireAdmin(srv.handleArchiveCampaign))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/open", srv.requireAdmin(srv.handleOpenCampaign))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams", srv.requireAdmin(srv.handleListTeams))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams", srv.requireAdmin(srv.handleAddTeam))
+	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.requireAdmin(srv.handleResetAssignment))
+	mux.HandleFunc("GET /v1/scoreboard", srv.requireAdmin(srv.handleScoreboard))
+	mux.HandleFunc("GET /v1/scoreboard/history", srv.requireAdmin(srv.handleScoreboardHistory))
+	mux.HandleFunc("GET /v1/sla", srv.requireAdmin(srv.handleSla))
+	mux.HandleFunc("POST /v1/assignments/{assignment_id}/package", srv.requireAdmin(srv.handlePackage))
+	mux.HandleFunc("POST /v1/admin/tokens", srv.requireAdmin(srv.handleMintToken))
+
+	// 选手自助（requireContestant）
+	mux.HandleFunc("GET /v1/contestant/me", srv.requireContestant(srv.handleContestantMe))
+	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/package", srv.requireContestant(srv.handleContestantPackage))
+	mux.HandleFunc("GET /v1/contestant/scores", srv.requireContestant(srv.handleContestantScores))
+	mux.HandleFunc("GET /v1/contestant/sla", srv.requireContestant(srv.handleContestantSla))
 
 	srv.mux = mux
 	return srv
@@ -243,6 +256,24 @@ func (s *Server) WithAuth(m Middleware) *Server {
 func (s *Server) WithDashboards(scoreboard scoreboardSource, sla slaSource) *Server {
 	s.scoreboard = scoreboard
 	s.sla = sla
+	return s
+}
+
+// WithContestantPackage wires the CTFd admin/access client plus the two
+// contestant-facing URLs. It is the same optional seam as WithDashboards: the
+// package and /v1/contestant/* routes are always registered, but answer 503 (or
+// fail) until a client is attached.
+func (s *Server) WithContestantPackage(ctfd ctfdSource, cyberfieldURL, ctfdURL string) *Server {
+	s.ctfd = ctfd
+	s.cyberfieldPublicURL = cyberfieldURL
+	s.ctfdPublicURL = ctfdURL
+	return s
+}
+
+// WithAdmin sets the administrator credentials login checks against.
+func (s *Server) WithAdmin(user, password string) *Server {
+	s.adminUser = user
+	s.adminPass = password
 	return s
 }
 

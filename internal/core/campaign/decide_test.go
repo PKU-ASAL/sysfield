@@ -209,7 +209,7 @@ func TestDecideArchivedCampaign(t *testing.T) {
 		"pending assignment with an explicit gone status is cleaned": {
 			assignment: pendingAssignment(),
 			observed:   statusWith(campaign.PhaseGone),
-			expected: campaign.Action{Kind: campaign.ActionDestroy},
+			expected:   campaign.Action{Kind: campaign.ActionDestroy},
 		},
 		"terminal assignment with a live topology is destroyed": {
 			assignment: func() campaign.Assignment {

@@ -26,6 +26,8 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/campaigns/{campaign_id}", "get"},
 	{"/v1/campaigns/{campaign_id}/archive", "post"},
 	{"/v1/campaigns/{campaign_id}/assignments", "get"},
+	{"/v1/campaigns/{campaign_id}/teams", "get"},
+	{"/v1/campaigns/{campaign_id}/teams", "post"},
 	{"/v1/campaigns/{campaign_id}/teams/{team_id}/assignments", "get"},
 	{"/v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", "get"},
 	{"/v1/assignments/{assignment_id}", "get"},
@@ -34,6 +36,13 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/scoreboard", "get"},
 	{"/v1/scoreboard/history", "get"},
 	{"/v1/sla", "get"},
+	{"/v1/auth/admin/login", "post"},
+	{"/v1/admin/tokens", "post"},
+	{"/v1/assignments/{assignment_id}/package", "post"},
+	{"/v1/contestant/me", "get"},
+	{"/v1/contestant/assignments/{assignment_id}/package", "post"},
+	{"/v1/contestant/scores", "get"},
+	{"/v1/contestant/sla", "get"},
 }
 
 func TestCyberFieldContractDeclaresEveryConsumedOperation(t *testing.T) {
@@ -127,6 +136,22 @@ func TestSlaServiceDeclaresUptimeAndSegments(t *testing.T) {
 	for _, field := range []string{"service", "uptime", "segments"} {
 		_, found := properties[field]
 		require.Truef(t, found, "SlaService is missing field %s", field)
+	}
+}
+
+// TestContestantPackageCarriesWireguardAndSubmitFlag guards the contestant
+// package's two deliverables: the wg config a team pastes into a client, and the
+// submit-flag script their agent calls. Dropping either would leave a contestant
+// unable to connect or submit.
+func TestContestantPackageCarriesWireguardAndSubmitFlag(t *testing.T) {
+	document := loadCyberFieldContract(t)
+	schema := cyberfieldSchema(t, document, "ContestantPackage")
+	properties, ok := schema["properties"].(map[string]any)
+	require.True(t, ok, "ContestantPackage must declare properties")
+
+	for _, field := range []string{"wireguard_config", "submit_flag", "assignment_id", "team_token", "challenges"} {
+		_, found := properties[field]
+		require.Truef(t, found, "ContestantPackage is missing field %s", field)
 	}
 }
 

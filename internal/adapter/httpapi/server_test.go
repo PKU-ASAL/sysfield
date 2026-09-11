@@ -27,6 +27,7 @@ type fakeStore struct {
 	candidates     []canary.Candidate
 	campaignDetail postgres.CampaignDetailRow
 	campaigns      []postgres.CampaignRow
+	teamName       string
 }
 
 func (f *fakeStore) ListAssignments(context.Context, string) ([]postgres.AssignmentRow, error) {
@@ -62,6 +63,10 @@ func (f *fakeStore) ListCampaigns(context.Context) ([]postgres.CampaignRow, erro
 	return f.campaigns, nil
 }
 
+func (f *fakeStore) TeamName(context.Context, string, string) (string, error) {
+	return f.teamName, nil
+}
+
 func (f *fakeStore) ListEvents(context.Context, string) ([]postgres.EventRow, error) {
 	return f.events, nil
 }
@@ -84,8 +89,15 @@ func (f *fakeObserver) Observe(context.Context, string) (*campaign.TopologyStatu
 	return f.status, nil
 }
 
+// testKey is a fixed master key shared by the httpapi tests. It signs both the
+// admin and contestant tokens the helpers mint.
+var testKey = []byte("0123456789abcdef0123456789abcdef")
+
 func newServer(store store, observer observer, key []byte) *Server {
-	return New(store, observer, nil, nil, nil, nil, nil, nil, nil, key)
+	if key == nil {
+		key = testKey
+	}
+	return New(store, observer, nil, nil, nil, nil, nil, nil, nil, key).WithAdmin("admin", "admin")
 }
 
 func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -100,6 +112,9 @@ func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httpt
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// The management endpoints require an admin token; open and contestant
+	// endpoints simply ignore it.
+	req.Header.Set("Authorization", "Bearer "+signAdminToken(testKey))
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	return rec
@@ -109,28 +124,6 @@ func TestHealthReturnsOK(t *testing.T) {
 	srv := newServer(&fakeStore{}, &fakeObserver{}, nil)
 	rec := doRequest(t, srv, http.MethodGet, "/health", "")
 	require.Equal(t, http.StatusOK, rec.Code)
-}
-
-// TestServesEmbeddedFrontend pins the management console's static serving: the
-// embedded index.html is returned at /, and the API routes still win over the
-// catch-all (a GET to /v1/campaigns hits the handler, not the file server).
-func TestServesEmbeddedFrontend(t *testing.T) {
-	srv := newServer(&fakeStore{}, &fakeObserver{}, nil)
-
-	rec := doRequest(t, srv, http.MethodGet, "/", "")
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Contains(t, rec.Header().Get("Content-Type"), "text/html")
-	require.Contains(t, rec.Body.String(), "CyberField")
-
-	// A static asset is served from the same embedded tree.
-	rec = doRequest(t, srv, http.MethodGet, "/app.js", "")
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Contains(t, rec.Body.String(), "loadCampaigns")
-
-	// The API route is more specific than the catch-all and must still resolve.
-	rec = doRequest(t, srv, http.MethodGet, "/v1/campaigns", "")
-	require.Equal(t, http.StatusOK, rec.Code)
-	require.Contains(t, rec.Header().Get("Content-Type"), "application/json")
 }
 
 func TestProjectPhase(t *testing.T) {

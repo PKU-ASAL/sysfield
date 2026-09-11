@@ -1,15 +1,14 @@
 // Package buildcampaign turns a published scenario roster into a committed
-// campaign: it validates the roster, resolves each scenario revision against
-// the catalog, expands the team×scenario matrix into assignments, derives a
-// canary for each assignment, and hands the whole thing to the store in one
-// commit. It is the app-layer use case for C1
-// (docs/design/agent-native-and-access.md): the "建赛" step that closes the
-// gap between a published scenario and the expected state the reconciler
-// converges.
+// campaign, and — since teams are now added dynamically — expands one team into
+// its team×scenario assignments. Build commits the campaign frame (scenarios +
+// window + max-teams); AddTeam commits one team and its assignments, enforcing
+// the campaign's team cap. It is the app-layer use case for C1
+// (docs/design/agent-native-and-access.md).
 package buildcampaign
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -23,7 +22,7 @@ import (
 )
 
 // ErrInvalidCampaign reports a roster that cannot become a campaign: an empty
-// id or name, or a missing team/scenario side of the matrix.
+// id or name, or a missing scenario side of the roster.
 var ErrInvalidCampaign = errors.New("buildcampaign: invalid campaign")
 
 // ErrScenarioNotFound reports that a roster named a scenario revision id that
@@ -31,21 +30,27 @@ var ErrInvalidCampaign = errors.New("buildcampaign: invalid campaign")
 // the internal errors that should surface as 500.
 var ErrScenarioNotFound = errors.New("buildcampaign: scenario revision not found")
 
+// ErrTeamLimit reports that adding another team would exceed the campaign's
+// max_teams cap — a client mistake (409).
+var ErrTeamLimit = errors.New("buildcampaign: team limit reached")
+
 // ScenarioCatalog resolves a published scenario revision id back to its
 // immutable revision and the flag list its bundle declared.
 type ScenarioCatalog interface {
 	GetScenario(ctx context.Context, revisionID string) (scenario.Revision, []campaign.FlagSpec, error)
 }
 
-// CampaignStore commits a whole campaign atomically: campaign, team and
-// scenario snapshots, assignments, and canaries. CommitCampaign must be
-// idempotent — re-committing the same campaign id is not an error.
+// CampaignStore commits a whole campaign frame and, separately, one team at a
+// time. Every write is idempotent — re-committing the same ids is a no-op.
 type CampaignStore interface {
 	CommitCampaign(ctx context.Context, commit CampaignCommit) error
+	AddTeam(ctx context.Context, campaignID string, team TeamSnapshot, assignments []AssignmentCommit) error
+	TeamState(ctx context.Context, campaignID string) (TeamState, error)
+	ScenarioSnapshots(ctx context.Context, campaignID string) ([]ScenarioSnapshot, error)
 }
 
-// TeamSnapshot is one frozen team row at commit time: the id plus the name as
-// it was when the campaign committed.
+// TeamSnapshot is one frozen team row: the id plus the name as it was when the
+// team was added.
 type TeamSnapshot struct {
 	ID   string
 	Name string
@@ -73,33 +78,36 @@ type AssignmentCommit struct {
 	Canaries   []CanaryCommit
 }
 
-// CampaignCommit aggregates everything the store writes in one transaction.
+// CampaignCommit aggregates everything the store writes when a campaign is
+// built. Teams and Assignments are empty here — teams are added afterwards via
+// AddTeam.
 type CampaignCommit struct {
 	Campaign    campaign.Campaign
-	Teams       []TeamSnapshot
 	Scenarios   []ScenarioSnapshot
+	Teams       []TeamSnapshot
 	Assignments []AssignmentCommit
 }
 
-// Input is the roster the caller wants to commit. WindowOpenAt and
-// WindowCloseAt bound the competition; ReadyDeadlineAt is one deadline for
-// every assignment (per-assignment variation is YAGNI). Disclosure selects
-// which task text level the access use case hands out ("low"|"mid"|"high").
-type Input struct {
-	CampaignID      string
-	Name            string
-	Disclosure      string
-	Teams           []TeamInput
-	Scenarios       []ScenarioInput
-	WindowOpenAt    time.Time
-	WindowCloseAt   time.Time
-	ReadyDeadlineAt time.Time
+// TeamState is the campaign state AddTeam needs for its limit check.
+type TeamState struct {
+	MaxTeams      int
+	TeamCount     int
+	WindowCloseAt time.Time
 }
 
-// TeamInput is one team in the roster.
-type TeamInput struct {
-	ID   string
-	Name string
+// Input is the campaign frame the caller wants to commit. WindowOpenAt and
+// WindowCloseAt bound the competition; ReadyDeadlineAt is the fallback deadline
+// for teams added later. Disclosure selects which task text level the access
+// use case hands out ("low"|"mid"|"high"). MaxTeams caps the team count (0 =
+// unlimited).
+type Input struct {
+	CampaignID    string
+	Name          string
+	Disclosure    string
+	MaxTeams      int
+	Scenarios     []ScenarioInput
+	WindowOpenAt  time.Time
+	WindowCloseAt time.Time
 }
 
 // ScenarioInput is one scenario in the roster. RevisionID is the published
@@ -111,7 +119,23 @@ type ScenarioInput struct {
 
 // Result reports what Build committed.
 type Result struct {
+	CampaignID string
+}
+
+// AddTeamInput is one team to add to an already-built campaign. TeamID may be
+// empty, in which case a random id is generated; Name is optional. ReadyDeadlineAt
+// is the ready deadline for this team's assignments (capped at the campaign's
+// window close).
+type AddTeamInput struct {
 	CampaignID      string
+	TeamID          string
+	Name            string
+	ReadyDeadlineAt time.Time
+}
+
+// AddTeamResult reports what AddTeam committed.
+type AddTeamResult struct {
+	TeamID          string
 	AssignmentCount int
 }
 
@@ -127,66 +151,17 @@ func New(scenarios ScenarioCatalog, store CampaignStore) *UseCase {
 	return &UseCase{scenarios: scenarios, store: store}
 }
 
-// Build validates the roster, resolves each scenario, expands the matrix, and
-// commits. masterKey is the HMAC key the canary values are derived and digested
-// under; the same key must reach the reconciler and verify-flag for the chain
-// to hold.
+// Build validates the frame, resolves each scenario, and commits the campaign
+// plus its scenario snapshots. It commits no teams — those are added via
+// AddTeam. masterKey is retained only for symmetry; no canaries are derived here.
 func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Result, error) {
 	if err := validate(input); err != nil {
 		return Result{}, err
 	}
 
-	teams := make([]TeamSnapshot, 0, len(input.Teams))
-	for _, team := range input.Teams {
-		teams = append(teams, TeamSnapshot{ID: team.ID, Name: team.Name})
-	}
-
-	scenarios := make([]ScenarioSnapshot, 0, len(input.Scenarios))
-	revisions := make([]scenario.Revision, 0, len(input.Scenarios))
-	scenarioFlags := make([][]campaign.FlagSpec, 0, len(input.Scenarios))
-	for _, sc := range input.Scenarios {
-		rev, flags, err := u.scenarios.GetScenario(ctx, sc.RevisionID)
-		if errors.Is(err, scenario.ErrNotFound) {
-			return Result{}, fmt.Errorf("%w: %s", ErrScenarioNotFound, sc.RevisionID)
-		}
-		if err != nil {
-			return Result{}, fmt.Errorf("buildcampaign: resolve scenario %s: %w", sc.RevisionID, err)
-		}
-		scenarios = append(scenarios, ScenarioSnapshot{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName})
-		revisions = append(revisions, rev)
-		scenarioFlags = append(scenarioFlags, flags)
-	}
-
-	assignments := make([]AssignmentCommit, 0, len(input.Teams)*len(input.Scenarios))
-	for _, team := range input.Teams {
-		for i, sc := range input.Scenarios {
-			revisionID := sc.RevisionID
-			rev := revisions[i]
-			flags := scenarioFlags[i]
-			assignmentID := campaign.DeriveAssignmentID(input.CampaignID, team.ID, revisionID)
-			topologyName, err := campaign.DeriveTopologyName(input.CampaignID, team.ID, revisionID, 0)
-			if err != nil {
-				return Result{}, fmt.Errorf("buildcampaign: derive topology name: %w", err)
-			}
-
-			canaryCommits, inputsDigest := deriveCanaries(masterKey, assignmentID, flags)
-
-			assignments = append(assignments, AssignmentCommit{
-				Assignment: campaign.Assignment{
-					ID:                 assignmentID,
-					CampaignID:         input.CampaignID,
-					TeamID:             team.ID,
-					ScenarioRevisionID: revisionID,
-					SysboxRevision:     rev.BundleRef,
-					CanaryFlags:        flags,
-					TopologyName:       topologyName,
-					InputsDigest:       inputsDigest,
-					ReadyDeadlineAt:    input.ReadyDeadlineAt,
-					Generation:         0,
-				},
-				Canaries: canaryCommits,
-			})
-		}
+	scenarios, _, err := u.resolveScenarios(ctx, input.Scenarios)
+	if err != nil {
+		return Result{}, err
 	}
 
 	commit := CampaignCommit{
@@ -197,17 +172,133 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 			Disclosure:    input.Disclosure,
 			WindowOpenAt:  input.WindowOpenAt,
 			WindowCloseAt: input.WindowCloseAt,
+			MaxTeams:      input.MaxTeams,
 			Version:       1,
 		},
-		Teams:       teams,
-		Scenarios:   scenarios,
-		Assignments: assignments,
+		Scenarios: scenarios,
 	}
 
 	if err := u.store.CommitCampaign(ctx, commit); err != nil {
 		return Result{}, fmt.Errorf("buildcampaign: commit campaign: %w", err)
 	}
-	return Result{CampaignID: input.CampaignID, AssignmentCount: len(assignments)}, nil
+	return Result{CampaignID: input.CampaignID}, nil
+}
+
+// AddTeam adds one team to a committed campaign, generating a team id when the
+// caller left it empty, deriving the team's team×scenario assignments + canaries,
+// and enforcing the campaign's max_teams cap.
+func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamInput) (AddTeamResult, error) {
+	state, err := u.store.TeamState(ctx, input.CampaignID)
+	if err != nil {
+		return AddTeamResult{}, fmt.Errorf("buildcampaign: team state %s: %w", input.CampaignID, err)
+	}
+	if state.MaxTeams > 0 && state.TeamCount >= state.MaxTeams {
+		return AddTeamResult{}, fmt.Errorf("%w: %s (%d/%d)", ErrTeamLimit, input.CampaignID, state.TeamCount, state.MaxTeams)
+	}
+
+	teamID := input.TeamID
+	if teamID == "" {
+		teamID, err = randomTeamID()
+		if err != nil {
+			return AddTeamResult{}, err
+		}
+	}
+
+	snapshots, err := u.store.ScenarioSnapshots(ctx, input.CampaignID)
+	if err != nil {
+		return AddTeamResult{}, fmt.Errorf("buildcampaign: scenario snapshots %s: %w", input.CampaignID, err)
+	}
+	if len(snapshots) == 0 {
+		return AddTeamResult{}, fmt.Errorf("%w: campaign %s has no scenarios", ErrInvalidCampaign, input.CampaignID)
+	}
+
+	readyDeadline := input.ReadyDeadlineAt
+	if readyDeadline.IsZero() {
+		readyDeadline = state.WindowCloseAt
+	}
+	if !state.WindowCloseAt.IsZero() && readyDeadline.After(state.WindowCloseAt) {
+		readyDeadline = state.WindowCloseAt
+	}
+
+	inputs := make([]ScenarioInput, 0, len(snapshots))
+	for _, s := range snapshots {
+		inputs = append(inputs, ScenarioInput{RevisionID: s.RevisionID, DisplayName: s.DisplayName})
+	}
+	_, resolved, err := u.resolveScenarios(ctx, inputs)
+	if err != nil {
+		return AddTeamResult{}, err
+	}
+
+	assignments, err := deriveTeamAssignments(masterKey, input.CampaignID, teamID, readyDeadline, resolved)
+	if err != nil {
+		return AddTeamResult{}, err
+	}
+
+	team := TeamSnapshot{ID: teamID, Name: input.Name}
+	if err := u.store.AddTeam(ctx, input.CampaignID, team, assignments); err != nil {
+		return AddTeamResult{}, fmt.Errorf("buildcampaign: add team %s: %w", teamID, err)
+	}
+	return AddTeamResult{TeamID: teamID, AssignmentCount: len(assignments)}, nil
+}
+
+// resolvedScenario pairs a snapshot with its resolved revision + flags.
+type resolvedScenario struct {
+	snapshot ScenarioSnapshot
+	revision scenario.Revision
+	flags    []campaign.FlagSpec
+}
+
+// resolveScenarios resolves each scenario input to its revision + flags and
+// returns the snapshots alongside the resolved data.
+func (u *UseCase) resolveScenarios(ctx context.Context, inputs []ScenarioInput) ([]ScenarioSnapshot, []resolvedScenario, error) {
+	snapshots := make([]ScenarioSnapshot, 0, len(inputs))
+	resolved := make([]resolvedScenario, 0, len(inputs))
+	for _, sc := range inputs {
+		rev, flags, err := u.scenarios.GetScenario(ctx, sc.RevisionID)
+		if errors.Is(err, scenario.ErrNotFound) {
+			return nil, nil, fmt.Errorf("%w: %s", ErrScenarioNotFound, sc.RevisionID)
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("buildcampaign: resolve scenario %s: %w", sc.RevisionID, err)
+		}
+		snapshots = append(snapshots, ScenarioSnapshot{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName})
+		resolved = append(resolved, resolvedScenario{snapshot: snapshots[len(snapshots)-1], revision: rev, flags: flags})
+	}
+	return snapshots, resolved, nil
+}
+
+// deriveTeamAssignments expands one team across every scenario into its
+// assignments and canaries. Flags are digested; the plaintexts are re-derived by
+// the reconciler at apply time.
+func deriveTeamAssignments(masterKey []byte, campaignID, teamID string, readyDeadline time.Time, scenarios []resolvedScenario) ([]AssignmentCommit, error) {
+	assignments := make([]AssignmentCommit, 0, len(scenarios))
+	for _, sc := range scenarios {
+		revisionID := sc.snapshot.RevisionID
+		assignmentID := campaign.DeriveAssignmentID(campaignID, teamID, revisionID)
+		topologyName, err := campaign.DeriveTopologyName(campaignID, teamID, revisionID, 0)
+		if err != nil {
+			return nil, fmt.Errorf("buildcampaign: derive topology name: %w", err)
+		}
+
+		canaryCommits, inputsDigest := deriveCanaries(masterKey, assignmentID, sc.flags)
+
+		assignments = append(assignments, AssignmentCommit{
+			Assignment: campaign.Assignment{
+				ID:                 assignmentID,
+				CampaignID:         campaignID,
+				TeamID:             teamID,
+				ScenarioRevisionID: revisionID,
+				SysboxRevision:     sc.revision.BundleRef,
+				CanaryFlags:        sc.flags,
+				TopologyName:       topologyName,
+				InputsDigest:       inputsDigest,
+				ReadyDeadlineAt:    readyDeadline,
+				Generation:         0,
+			},
+			Canaries: canaryCommits,
+		})
+	}
+	return assignments, nil
 }
 
 // deriveCanaries derives each flag's plaintext and digest for one assignment,
@@ -235,6 +326,15 @@ func deriveCanaries(masterKey []byte, assignmentID string, flags []campaign.Flag
 	return commits, hex.EncodeToString(h.Sum(nil))
 }
 
+// randomTeamID generates a short random team id.
+func randomTeamID() (string, error) {
+	buf := make([]byte, 4)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("buildcampaign: generate team id: %w", err)
+	}
+	return "t-" + hex.EncodeToString(buf), nil
+}
+
 func validate(input Input) error {
 	if input.CampaignID == "" {
 		return fmt.Errorf("%w: campaign id is empty", ErrInvalidCampaign)
@@ -242,13 +342,8 @@ func validate(input Input) error {
 	if input.Name == "" {
 		return fmt.Errorf("%w: campaign name is empty", ErrInvalidCampaign)
 	}
-	if len(input.Teams) == 0 {
-		return fmt.Errorf("%w: at least one team is required", ErrInvalidCampaign)
-	}
-	for _, team := range input.Teams {
-		if team.ID == "" {
-			return fmt.Errorf("%w: team id is empty", ErrInvalidCampaign)
-		}
+	if input.MaxTeams < 0 {
+		return fmt.Errorf("%w: max teams cannot be negative", ErrInvalidCampaign)
 	}
 	if len(input.Scenarios) == 0 {
 		return fmt.Errorf("%w: at least one scenario is required", ErrInvalidCampaign)

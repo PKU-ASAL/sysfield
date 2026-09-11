@@ -24,7 +24,7 @@ func (f *fakeResetter) Reset(context.Context, string) (int, error) {
 }
 
 func newResetServer(r resetter) *Server {
-	return New(&fakeStore{}, &fakeObserver{}, nil, nil, nil, nil, nil, r, nil, nil)
+	return New(&fakeStore{}, &fakeObserver{}, nil, nil, nil, nil, nil, r, nil, testKey).WithAdmin("admin", "admin")
 }
 
 func TestResetAssignmentReturns202AndGeneration(t *testing.T) {

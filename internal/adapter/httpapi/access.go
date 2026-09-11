@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
+	"github.com/pku-asal/cyberfield/internal/core/access"
 )
 
 // accessCredential is components/schemas/AccessCredential: the full credential
@@ -20,6 +21,9 @@ type accessCredential struct {
 	Endpoint        string   `json:"endpoint"`
 	WireGuardConfig string   `json:"wireguard_config"`
 	Task            string   `json:"task"`
+	// ContestantToken is the bearer credential the team (or its agent) presents
+	// to the agent capability gateway (docs/design/agent-access-gateway.md).
+	ContestantToken string `json:"contestant_token"`
 }
 
 // handleGrantAccess grants a team access to its ready environment. It maps the
@@ -52,6 +56,7 @@ func (s *Server) handleGrantAccess(w http.ResponseWriter, r *http.Request) {
 		Endpoint:        grant.Endpoint,
 		WireGuardConfig: grant.WireGuardConfig,
 		Task:            grant.Task,
+		ContestantToken: access.SignContestantToken(s.masterKey, grant.CampaignID, grant.TeamID),
 	})
 }
 
