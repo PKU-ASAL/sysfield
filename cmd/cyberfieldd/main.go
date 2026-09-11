@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
@@ -41,6 +42,8 @@ type config struct {
 	databaseURL       string
 	sysboxURL         string
 	wireguardURL      string
+	ctfdURL           string
+	prometheusURL     string
 	masterKey         []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
 	applyTTL          time.Duration
 	resetReadyTTL     time.Duration
@@ -107,6 +110,7 @@ func run() error {
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
 	api := httpapi.New(reader, sysboxClient, scenarioStore, publisher, builder, archiver, opener, resetter, accessUseCase, cfg.masterKey)
+	api.WithDashboards(dashboards.NewCTFd(cfg.ctfdURL), dashboards.NewPrometheus(cfg.prometheusURL))
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 
@@ -171,6 +175,8 @@ func loadConfig() (config, error) {
 		databaseURL:       getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
 		sysboxURL:         getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
 		wireguardURL:      getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
+		ctfdURL:           getenv("CYBERFIELD_CTFD_URL", "http://ctfd:8000"),
+		prometheusURL:     getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),
 		masterKey:         []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
 		applyTTL:          applyTTL,
 		resetReadyTTL:     resetReadyTTL,

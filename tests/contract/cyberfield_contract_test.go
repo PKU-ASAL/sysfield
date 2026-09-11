@@ -22,6 +22,7 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/scenarios", "get"},
 	{"/v1/scenarios/{revision_id}", "get"},
 	{"/v1/campaigns", "post"},
+	{"/v1/campaigns", "get"},
 	{"/v1/campaigns/{campaign_id}", "get"},
 	{"/v1/campaigns/{campaign_id}/archive", "post"},
 	{"/v1/campaigns/{campaign_id}/assignments", "get"},
@@ -30,6 +31,9 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/assignments/{assignment_id}", "get"},
 	{"/v1/verify-flag", "post"},
 	{"/v1/ctfd/verify", "post"},
+	{"/v1/scoreboard", "get"},
+	{"/v1/scoreboard/history", "get"},
+	{"/v1/sla", "get"},
 }
 
 func TestCyberFieldContractDeclaresEveryConsumedOperation(t *testing.T) {
@@ -76,6 +80,53 @@ func TestCtfdVerifyResultLeaksNoOwnership(t *testing.T) {
 	for _, forbidden := range []string{"team_id", "assignment_id", "scenario_revision_id", "flag_name", "flag_value"} {
 		_, found = properties[forbidden]
 		require.Falsef(t, found, "CtfdVerifyResult must not leak %s", forbidden)
+	}
+}
+
+// TestScenarioSummaryDeclaresBuildFormFields guards the management console's
+// build form contract: the scenario list must carry revision_id (the identity
+// a build POST references) plus name/difficulty for display. Dropping
+// revision_id would make the list useless as a choice source.
+func TestScenarioSummaryDeclaresBuildFormFields(t *testing.T) {
+	document := loadCyberFieldContract(t)
+	schema := cyberfieldSchema(t, document, "ScenarioSummary")
+	properties, ok := schema["properties"].(map[string]any)
+	require.True(t, ok, "ScenarioSummary must declare properties")
+
+	for _, field := range []string{"revision_id", "name", "difficulty"} {
+		_, found := properties[field]
+		require.Truef(t, found, "ScenarioSummary is missing field %s", field)
+	}
+}
+
+// TestScoreboardEntryCarriesCampaignID guards the scoreboard's filter key: the
+// campaign id must be a first-class field (parsed server-side from the team
+// name prefix), so the frontend can filter by campaign without a second lookup.
+func TestScoreboardEntryCarriesCampaignID(t *testing.T) {
+	document := loadCyberFieldContract(t)
+	schema := cyberfieldSchema(t, document, "ScoreboardEntry")
+	properties, ok := schema["properties"].(map[string]any)
+	require.True(t, ok, "ScoreboardEntry must declare properties")
+
+	for _, field := range []string{"name", "score", "campaign_id"} {
+		_, found := properties[field]
+		require.Truef(t, found, "ScoreboardEntry is missing field %s", field)
+	}
+}
+
+// TestSlaServiceDeclaresUptimeAndSegments guards the uptime-bar contract: each
+// service must carry its uptime fraction and the merged up/down segments the
+// frontend draws as a bar. A contract that dropped segments would leave the
+// bar without its data.
+func TestSlaServiceDeclaresUptimeAndSegments(t *testing.T) {
+	document := loadCyberFieldContract(t)
+	schema := cyberfieldSchema(t, document, "SlaService")
+	properties, ok := schema["properties"].(map[string]any)
+	require.True(t, ok, "SlaService must declare properties")
+
+	for _, field := range []string{"service", "uptime", "segments"} {
+		_, found := properties[field]
+		require.Truef(t, found, "SlaService is missing field %s", field)
 	}
 }
 

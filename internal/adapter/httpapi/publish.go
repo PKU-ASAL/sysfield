@@ -110,24 +110,26 @@ func parseMetadata(raw []byte) (map[string]string, error) {
 	return out, nil
 }
 
-// handleGetScenarioByShort resolves a topology name's 8-hex short back to its
-// scenario and returns that scenario's SLA declaration. It exists for the
-// sla-collector: a topology name embeds the short hash of its scenario revision
-// id, and this is the reverse-look-up that maps a topology to the sla.yaml its
-// scenario was published with. Walking the scenarios table on every request is
-// fine — it is small, and the collector polls on a 30s cadence.
+// handleGetScenarioByShort serves GET /v1/scenarios two ways. With ?short= it
+// resolves a topology name's 8-hex short back to its scenario and returns that
+// scenario's SLA declaration — the sla-collector's reverse-look-up. Without
+// ?short= it returns the published-scenario list, which the management console's
+// build form uses to offer scenarios as checkable choices. Walking the
+// scenarios table on every request is fine — it is small, and the collector
+// polls on a 30s cadence.
 func (s *Server) handleGetScenarioByShort(w http.ResponseWriter, r *http.Request) {
-	short := r.URL.Query().Get("short")
-	if short == "" {
-		writeError(w, http.StatusBadRequest, errors.New("httpapi: missing short query parameter"))
-		return
-	}
-
 	revs, err := s.scenarios.ListScenarios(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+
+	short := r.URL.Query().Get("short")
+	if short == "" {
+		writeJSON(w, http.StatusOK, scenarioList{Scenarios: latestScenarioSummaries(revs)})
+		return
+	}
+
 	for _, rev := range revs {
 		if campaign.ShortRevisionID(rev.RevisionID) == short {
 			writeJSON(w, http.StatusOK, scenarioByShortResult{RevisionID: rev.RevisionID, SLA: rev.Metadata["sla"]})
@@ -135,6 +137,40 @@ func (s *Server) handleGetScenarioByShort(w http.ResponseWriter, r *http.Request
 		}
 	}
 	writeError(w, http.StatusNotFound, fmt.Errorf("httpapi: no scenario with short %q", short))
+}
+
+// latestScenarioSummaries collapses the published-scenario list to one entry per
+// scenario name, keeping the most recently published revision. Scenarios are
+// content-addressed and immutable: re-publishing a scenario (even after a
+// one-character edit) appends a new revision rather than replacing the old one,
+// so the raw list is a publish history the build form does not need. The store
+// returns revisions in ascending published_at order, so the last revision seen
+// for a name is its latest. A revision without a name keeps its revision id as
+// the key — there is nothing meaningful to deduplicate it against.
+func latestScenarioSummaries(revs []scenario.Revision) []scenarioSummary {
+	latest := make(map[string]scenario.Revision, len(revs))
+	order := make([]string, 0, len(revs))
+	for _, rev := range revs {
+		key := rev.Metadata["name"]
+		if key == "" {
+			key = rev.RevisionID
+		}
+		if _, seen := latest[key]; !seen {
+			order = append(order, key)
+		}
+		latest[key] = rev
+	}
+
+	summaries := make([]scenarioSummary, 0, len(order))
+	for _, key := range order {
+		rev := latest[key]
+		summaries = append(summaries, scenarioSummary{
+			RevisionID: rev.RevisionID,
+			Name:       rev.Metadata["name"],
+			Difficulty: rev.Metadata["difficulty"],
+		})
+	}
+	return summaries
 }
 
 // handleGetScenario returns one scenario's full metadata plus its declared

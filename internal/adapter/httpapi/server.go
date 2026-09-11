@@ -11,8 +11,12 @@ package httpapi
 
 import (
 	"context"
+	"embed"
+	"io/fs"
 	"net/http"
+	"time"
 
+	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/archive"
@@ -25,6 +29,14 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 )
 
+// webFS holds the management console's static assets (index.html + app.js +
+// style.css), embedded into the binary so cyberfieldd serves the UI without a
+// separate asset directory or build step. The //go:embed pattern is relative to
+// this file, so it captures internal/adapter/httpapi/web.
+//
+//go:embed web
+var webFS embed.FS
+
 // store is the read half of the database the handlers need. It is narrower
 // than postgres.Reader on purpose: the handlers depend on these four methods
 // only, so a test can substitute an in-memory fake without a database.
@@ -34,6 +46,7 @@ type store interface {
 	ListAssignmentsForTeam(ctx context.Context, campaignID, teamID string) ([]postgres.AssignmentRow, error)
 	GetAssignmentByTriple(ctx context.Context, campaignID, teamID, revisionID string) (postgres.AssignmentRow, error)
 	GetCampaignDetail(ctx context.Context, campaignID string) (postgres.CampaignDetailRow, error)
+	ListCampaigns(ctx context.Context) ([]postgres.CampaignRow, error)
 	ListEvents(ctx context.Context, assignmentID string) ([]postgres.EventRow, error)
 	ListObservations(ctx context.Context, assignmentID string) ([]postgres.ObservationRow, error)
 	ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error)
@@ -123,6 +136,21 @@ type resetter interface {
 // Compile-time assertion that the reset use case satisfies the resetter port.
 var _ resetter = (*reset.UseCase)(nil)
 
+// scoreboardSource returns the CTFd leaderboard. It is the read half of the
+// dashboard data the management console shows; nil means "not wired" and the
+// scoreboard endpoint answers 503 rather than erroring on a missing dependency.
+type scoreboardSource interface {
+	Standings(ctx context.Context) ([]dashboards.Standing, error)
+	TeamSolves(ctx context.Context, accountID int) ([]dashboards.Solve, error)
+}
+
+// slaSource returns the blackbox probe_success series the SLA view renders as
+// uptime bars. Like scoreboardSource it is optional: a server built without
+// WithDashboards reports the SLA endpoint as unconfigured.
+type slaSource interface {
+	ProbeSeries(ctx context.Context, campaignID string, start, end time.Time, step time.Duration) ([]dashboards.ProbeSeries, error)
+}
+
 // Middleware wraps the whole HTTP handler chain. It is the single place a
 // future auth layer (e.g. JWT validation) hooks in — today nothing sets it, so
 // every request passes through unauthenticated. A nil Server.auth means
@@ -134,18 +162,20 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
-	store     store
-	observer  observer
-	scenarios scenarioReader
-	publisher publisher
-	builder   builder
-	archiver  archiver
-	opener    opener
-	resetter  resetter
-	access    accessUseCase
-	masterKey []byte
-	mux       *http.ServeMux
-	auth      Middleware
+	store      store
+	observer   observer
+	scenarios  scenarioReader
+	publisher  publisher
+	builder    builder
+	archiver   archiver
+	opener     opener
+	resetter   resetter
+	access     accessUseCase
+	scoreboard scoreboardSource
+	sla        slaSource
+	masterKey  []byte
+	mux        *http.ServeMux
+	auth       Middleware
 }
 
 // New assembles the consumer contract's handler. masterKey is the HMAC key
@@ -156,6 +186,7 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
+	mux.HandleFunc("GET /v1/campaigns", srv.handleListCampaigns)
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}", srv.handleGetCampaign)
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.handleListAssignments)
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/assignments", srv.handleListAssignmentsForTeam)
@@ -174,6 +205,22 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.handleResetAssignment)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.handleListObservations)
+	mux.HandleFunc("GET /v1/scoreboard", srv.handleScoreboard)
+	mux.HandleFunc("GET /v1/scoreboard/history", srv.handleScoreboardHistory)
+	mux.HandleFunc("GET /v1/sla", srv.handleSla)
+
+	// The management console is served as static files from the embedded web
+	// directory. "GET /" is the catch-all subtree pattern: every /v1/* and
+	// /health route above is more specific, so they win, and anything else —
+	// /, /index.html, /app.js, /style.css — falls through to FileServer. The
+	// sub-filesystem strips the "web" prefix so / serves index.html directly.
+	web, err := fs.Sub(webFS, "web")
+	if err != nil {
+		// unreachable: the directory is present at compile time, or //go:embed
+		// would not have compiled.
+		panic(err)
+	}
+	mux.Handle("GET /", http.FileServer(http.FS(web)))
 
 	srv.mux = mux
 	return srv
@@ -185,6 +232,17 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 // on, without editing any route registration.
 func (s *Server) WithAuth(m Middleware) *Server {
 	s.auth = m
+	return s
+}
+
+// WithDashboards wires the two external dashboard data sources (CTFd and
+// Prometheus). It is the same optional seam as WithAuth: the scoreboard and SLA
+// routes are always registered, but answer 503 until a source is attached, so
+// a server without upstream access is explicit about it rather than silently
+// returning empty data.
+func (s *Server) WithDashboards(scoreboard scoreboardSource, sla slaSource) *Server {
+	s.scoreboard = scoreboard
+	s.sla = sla
 	return s
 }
 

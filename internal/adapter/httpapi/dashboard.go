@@ -1,0 +1,252 @@
+package httpapi
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+// handleScoreboard serves the CTFd leaderboard. It answers 503 when no CTFd
+// source is wired (see WithDashboards) and otherwise forwards a reshaped
+// standings list — the campaign id is parsed from each team's "[campaign_id]
+// name" convention so the frontend can filter without a second lookup.
+func (s *Server) handleScoreboard(w http.ResponseWriter, r *http.Request) {
+	if s.scoreboard == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: scoreboard not configured (missing CTFd source)"))
+		return
+	}
+
+	standings, err := s.scoreboard.Standings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	out := make([]scoreboardEntry, 0, len(standings))
+	for _, st := range standings {
+		members := make([]scoreboardMember, 0, len(st.Members))
+		for _, m := range st.Members {
+			members = append(members, scoreboardMember{Name: m.Name, Score: m.Score})
+		}
+		out = append(out, scoreboardEntry{
+			Pos:        st.Pos,
+			Name:       st.Name,
+			CampaignID: campaignIDFromTeamName(st.Name),
+			Score:      st.Score,
+			Members:    members,
+		})
+	}
+	writeJSON(w, http.StatusOK, scoreboardList{Standings: out})
+}
+
+// handleScoreboardHistory serves the per-team cumulative-score series the
+// scoreboard trend chart draws. It resolves the standings (for team ids and
+// names), then fetches each team's solve feed and accumulates solves by time
+// into a step series. It fails loudly on any team's fetch error — a partial
+// trend would be silently misleading.
+func (s *Server) handleScoreboardHistory(w http.ResponseWriter, r *http.Request) {
+	if s.scoreboard == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: scoreboard not configured (missing CTFd source)"))
+		return
+	}
+
+	standings, err := s.scoreboard.Standings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	series := make([]scoreSeries, 0, len(standings))
+	for _, st := range standings {
+		solves, err := s.scoreboard.TeamSolves(r.Context(), st.AccountID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		series = append(series, buildScoreSeries(st, solves))
+	}
+	writeJSON(w, http.StatusOK, scoreboardHistory{Series: series})
+}
+
+// buildScoreSeries accumulates one team's solves into a cumulative score line,
+// oldest solve first. A team with no solves yields an empty points slice.
+func buildScoreSeries(st dashboards.Standing, solves []dashboards.Solve) scoreSeries {
+	sort.SliceStable(solves, func(i, j int) bool { return solves[i].Date.Before(solves[j].Date) })
+	total := 0
+	points := make([]scorePoint, 0, len(solves))
+	for _, solve := range solves {
+		total += solve.Value
+		points = append(points, scorePoint{T: solve.Date.Unix(), Score: total})
+	}
+	return scoreSeries{
+		Name:       st.Name,
+		CampaignID: campaignIDFromTeamName(st.Name),
+		Points:     points,
+	}
+}
+
+// handleSla serves one campaign's service reachability as uptime bars. It is
+// per-campaign by design: an environment's services are meaningless without the
+// campaign that owns them, and the topology→team parse below needs the campaign
+// prefix. window and step are Prometheus-style duration strings (default 1h and
+// 30s, the blackbox scrape interval).
+func (s *Server) handleSla(w http.ResponseWriter, r *http.Request) {
+	if s.sla == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: SLA dashboard not configured (missing Prometheus source)"))
+		return
+	}
+
+	campaignID := r.URL.Query().Get("campaign_id")
+	if campaignID == "" {
+		writeError(w, http.StatusBadRequest, errors.New("httpapi: sla requires campaign_id"))
+		return
+	}
+	window, err := parseDurationParam(r.URL.Query().Get("window"), time.Hour)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	step, err := parseDurationParam(r.URL.Query().Get("step"), 30*time.Second)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	end := time.Now()
+	start := end.Add(-window)
+
+	series, err := s.sla.ProbeSeries(r.Context(), campaignID, start, end, step)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, buildSlaResult(campaignID, window, series, step))
+}
+
+// buildSlaResult groups probe series by topology into environments, then per
+// environment lists each service with its uptime and merged segments. Output is
+// sorted (environment by topology, service by name) so the response is stable.
+func buildSlaResult(campaignID string, window time.Duration, series []dashboards.ProbeSeries, step time.Duration) slaResult {
+	byTopology := make(map[string]*slaEnvironment, len(series))
+	for _, s := range series {
+		env, ok := byTopology[s.Topology]
+		if !ok {
+			teamID, _ := parseTeamFromTopology(s.Topology, campaignID)
+			env = &slaEnvironment{Topology: s.Topology, TeamID: teamID}
+			byTopology[s.Topology] = env
+		}
+		svc := buildSlaService(s.Samples, step)
+		svc.Service = s.Service
+		svc.Node = s.Node
+		env.Services = append(env.Services, svc)
+	}
+
+	topologies := make([]string, 0, len(byTopology))
+	for topo := range byTopology {
+		topologies = append(topologies, topo)
+	}
+	sort.Strings(topologies)
+
+	result := slaResult{
+		CampaignID:    campaignID,
+		WindowSeconds: int64(window.Seconds()),
+		Environments:  make([]slaEnvironment, 0, len(topologies)),
+	}
+	for _, topo := range topologies {
+		env := byTopology[topo]
+		sort.Slice(env.Services, func(i, j int) bool { return env.Services[i].Service < env.Services[j].Service })
+		result.Environments = append(result.Environments, *env)
+	}
+	return result
+}
+
+// buildSlaService collapses one service's sample stream into an uptime fraction
+// and a list of merged up/down segments. An empty stream yields zero segments
+// (the frontend renders "no data"), and uptime is up-samples / total-samples.
+func buildSlaService(samples []dashboards.Sample, step time.Duration) slaService {
+	svc := slaService{Segments: []slaSegment{}}
+	if len(samples) == 0 {
+		return svc
+	}
+
+	upCount := 0
+	var current *slaSegment
+	for _, sample := range samples {
+		if sample.Up {
+			upCount++
+		}
+		if current == nil || current.Up != sample.Up {
+			svc.Segments = append(svc.Segments, slaSegment{Up: sample.Up})
+			current = &svc.Segments[len(svc.Segments)-1]
+		}
+		current.DurationSeconds += step.Seconds()
+	}
+	svc.Uptime = float64(upCount) / float64(len(samples))
+	return svc
+}
+
+// campaignIDFromTeamName extracts the campaign id from a CTFd team name of the
+// form "[campaign_id] Team Name". It returns "" when the name carries no prefix.
+func campaignIDFromTeamName(name string) string {
+	if !strings.HasPrefix(name, "[") {
+		return ""
+	}
+	end := strings.Index(name, "]")
+	if end <= 1 {
+		return ""
+	}
+	return name[1:end]
+}
+
+// parseTeamFromTopology extracts the team id from a topology name given the
+// owning campaign. Topology names are cf-<campaign>-<team>-<8hex>-g<generation>
+// (campaign.DeriveTopologyName); with the campaign prefix known, the team is
+// everything before the trailing -<8hex>-g<generation> suffix.
+func parseTeamFromTopology(topology, campaignID string) (string, bool) {
+	if campaignID == "" {
+		return "", false
+	}
+	prefix := campaign.TopologyNamePrefix + campaignID + "-"
+	if !strings.HasPrefix(topology, prefix) {
+		return "", false
+	}
+	rest := strings.TrimPrefix(topology, prefix)
+
+	g := strings.LastIndex(rest, "-g")
+	if g < 0 {
+		return "", false
+	}
+	body := rest[:g]
+
+	dash := strings.LastIndex(body, "-")
+	if dash < 0 {
+		return "", false
+	}
+	if len(body)-dash-1 != 8 {
+		return "", false
+	}
+	return body[:dash], true
+}
+
+// parseDurationParam returns a Prometheus-style duration, falling back to def
+// when the query parameter is absent, and rejecting empty/zero/negative values.
+func parseDurationParam(raw string, def time.Duration) (time.Duration, error) {
+	if raw == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("httpapi: invalid duration %q", raw)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("httpapi: duration must be positive, got %q", raw)
+	}
+	return d, nil
+}

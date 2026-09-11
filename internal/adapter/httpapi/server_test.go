@@ -26,6 +26,7 @@ type fakeStore struct {
 	observations   []postgres.ObservationRow
 	candidates     []canary.Candidate
 	campaignDetail postgres.CampaignDetailRow
+	campaigns      []postgres.CampaignRow
 }
 
 func (f *fakeStore) ListAssignments(context.Context, string) ([]postgres.AssignmentRow, error) {
@@ -55,6 +56,10 @@ func (f *fakeStore) GetCampaignDetail(context.Context, string) (postgres.Campaig
 		return postgres.CampaignDetailRow{}, postgres.ErrNotFound
 	}
 	return f.campaignDetail, nil
+}
+
+func (f *fakeStore) ListCampaigns(context.Context) ([]postgres.CampaignRow, error) {
+	return f.campaigns, nil
 }
 
 func (f *fakeStore) ListEvents(context.Context, string) ([]postgres.EventRow, error) {
@@ -104,6 +109,28 @@ func TestHealthReturnsOK(t *testing.T) {
 	srv := newServer(&fakeStore{}, &fakeObserver{}, nil)
 	rec := doRequest(t, srv, http.MethodGet, "/health", "")
 	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+// TestServesEmbeddedFrontend pins the management console's static serving: the
+// embedded index.html is returned at /, and the API routes still win over the
+// catch-all (a GET to /v1/campaigns hits the handler, not the file server).
+func TestServesEmbeddedFrontend(t *testing.T) {
+	srv := newServer(&fakeStore{}, &fakeObserver{}, nil)
+
+	rec := doRequest(t, srv, http.MethodGet, "/", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Header().Get("Content-Type"), "text/html")
+	require.Contains(t, rec.Body.String(), "CyberField")
+
+	// A static asset is served from the same embedded tree.
+	rec = doRequest(t, srv, http.MethodGet, "/app.js", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), "loadCampaigns")
+
+	// The API route is more specific than the catch-all and must still resolve.
+	rec = doRequest(t, srv, http.MethodGet, "/v1/campaigns", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Header().Get("Content-Type"), "application/json")
 }
 
 func TestProjectPhase(t *testing.T) {
