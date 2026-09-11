@@ -4,8 +4,6 @@
 **/.sysbox/
 **/.cyberfield/
 **/.tmp/
-**/.dsh-web-home/
-**/.dsh-web-workspace/
 
 # Secrets and local config
 .env
