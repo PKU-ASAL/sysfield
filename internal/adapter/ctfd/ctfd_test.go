@@ -25,7 +25,27 @@ func TestChallengeIDFindsMatchingRevision(t *testing.T) {
 	defer srv.Close()
 
 	client := ctfd.NewClient(srv.URL, "secret")
-	id, err := client.ChallengeID(context.Background(), "rev-b")
+	id, err := client.ChallengeID(context.Background(), "l1", "rev-b")
+	require.NoError(t, err)
+	require.Equal(t, 2, id)
+}
+
+func TestChallengeIDDisambiguatesCampaign(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/challenges":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":1,"name":"a/flag"},{"id":2,"name":"b/flag"}]}`))
+		case "/api/v1/challenges/1":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":1,"connection_info":"{\"campaign_id\":\"l1\",\"scenario_revision_id\":\"rev-x\"}"}}`))
+		case "/api/v1/challenges/2":
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":2,"connection_info":"{\"campaign_id\":\"demo\",\"scenario_revision_id\":\"rev-x\"}"}}`))
+		}
+	}))
+	defer srv.Close()
+
+	client := ctfd.NewClient(srv.URL, "secret")
+	// Same revision shared by two campaigns: demo's challenge is #2, not #1.
+	id, err := client.ChallengeID(context.Background(), "demo", "rev-x")
 	require.NoError(t, err)
 	require.Equal(t, 2, id)
 }

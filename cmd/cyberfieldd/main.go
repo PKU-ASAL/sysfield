@@ -115,7 +115,7 @@ func run() error {
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.resetReadyTTL)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
-	api := httpapi.New(reader, sysboxClient, scenarioStore, publisher, builder, archiver, opener, resetter, accessUseCase, cfg.masterKey)
+	api := httpapi.New(reader, sysboxClient, scenarioStore, publisher, builder, archiver, opener, resetter, accessUseCase, postgres.NewTeamTokenStore(pool), cfg.masterKey)
 	api.WithDashboards(dashboards.NewCTFd(cfg.ctfdURL), dashboards.NewPrometheus(cfg.prometheusURL))
 	api.WithAdmin(cfg.adminUser, cfg.adminPassword)
 	if cfg.ctfdAdminToken != "" {

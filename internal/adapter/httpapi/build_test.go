@@ -41,7 +41,7 @@ func (f *fakeBuilder) AddTeam(_ context.Context, _ []byte, _ buildcampaign.AddTe
 func TestBuildCampaignReturns201(t *testing.T) {
 	masterKey := testKey
 	builder := &fakeBuilder{result: buildcampaign.Result{CampaignID: "spring25"}}
-	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, builder, nil, nil, nil, nil, masterKey).WithAdmin("admin", "admin")
+	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, builder, nil, nil, nil, nil, nil, masterKey).WithAdmin("admin", "admin")
 
 	body := `{
 		"campaign_id": "spring25",
@@ -70,7 +70,7 @@ func TestBuildCampaignReturns201(t *testing.T) {
 
 func TestBuildCampaignInvalidRosterReturns400(t *testing.T) {
 	builder := &fakeBuilder{err: buildcampaign.ErrInvalidCampaign}
-	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, builder, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
+	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, builder, nil, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns", `{"campaign_id":"","name":""}`)
 	require.Equal(t, http.StatusBadRequest, rec.Code)
@@ -78,14 +78,14 @@ func TestBuildCampaignInvalidRosterReturns400(t *testing.T) {
 
 func TestBuildCampaignInternalErrorReturns500(t *testing.T) {
 	builder := &fakeBuilder{err: context.Canceled}
-	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, builder, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
+	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, builder, nil, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns", `{"campaign_id":"spring25"}`)
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
 
 func TestBuildCampaignMalformedBodyReturns400(t *testing.T) {
-	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{}, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
+	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{}, nil, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns", `{`)
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }

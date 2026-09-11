@@ -38,6 +38,7 @@ var migrationChecksums = map[string]string{
 	"005_campaign_disclosure.sql":      "73712f10c6d416e3f7137e1f044963ebca524831fd16598d63da3b15f843ffcd",
 	"006_assignment_subnets.sql":       "72d88573839c1b9816fb2da1478d905efd1f83b42cd68b38d97eacc610f0ddc5",
 	"007_campaign_max_teams.sql":       "8d3008f6b14b86a991cb79c745394f522f8008fcca67c74fde97f3e34aeae183",
+	"008_team_tokens.sql":             "e1739ea10b55365d32105092f0cadc9b9529062827f5cedf7ae3563c2274747e",
 }
 
 // migration is one file from migrations/, verified against

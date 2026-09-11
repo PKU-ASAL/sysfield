@@ -79,7 +79,12 @@ type challengeResponse struct {
 // fetches each challenge singly to match scenario_revision_id — an N+1 walk,
 // but a CTF has few challenges. revisionID is globally unique (content hash),
 // so matching on it alone is unambiguous.
-func (c *Client) ChallengeID(ctx context.Context, revisionID string) (int, error) {
+// ChallengeID returns the CTFd challenge id belonging to one (campaign,
+// scenario revision) pair. A scenario revision may be reused across campaigns,
+// and each campaign has its own challenge, so both ids disambiguate. The admin
+// list endpoint omits connection_info, so it lists ids then fetches each
+// challenge singly — an N+1 walk, but a CTF has few challenges.
+func (c *Client) ChallengeID(ctx context.Context, campaignID, revisionID string) (int, error) {
 	var list challengeListResponse
 	if err := c.adminGet(ctx, "/api/v1/challenges", &list); err != nil {
 		return 0, err
@@ -100,11 +105,11 @@ func (c *Client) ChallengeID(ctx context.Context, revisionID string) (int, error
 		if err := json.Unmarshal([]byte(single.Data.ConnectionInfo), &info); err != nil {
 			continue
 		}
-		if info.ScenarioRevisionID == revisionID {
+		if info.CampaignID == campaignID && info.ScenarioRevisionID == revisionID {
 			return single.Data.ID, nil
 		}
 	}
-	return 0, fmt.Errorf("ctfd: no challenge for scenario revision %s", revisionID)
+	return 0, fmt.Errorf("ctfd: no challenge for campaign %s scenario revision %s", campaignID, revisionID)
 }
 
 type accessRequest struct {
@@ -168,6 +173,53 @@ func (c *Client) Access(ctx context.Context, challengeID int, username, password
 		Task:            out.Task,
 		Challenges:      out.Challenges,
 	}, nil
+}
+
+type attemptRequest struct {
+	ChallengeID int    `json:"challenge_id"`
+	Submission  string `json:"submission"`
+}
+
+type attemptResponse struct {
+	Success bool `json:"success"`
+	Data    struct {
+		Status string `json:"status"`
+	} `json:"data"`
+}
+
+// Attempt submits a flag to CTFd's scoring endpoint on behalf of the captain
+// whose token is passed in, returning CTFd's verdict ("correct"/"incorrect").
+func (c *Client) Attempt(ctx context.Context, teamToken string, challengeID int, submission string) (string, error) {
+	body, err := json.Marshal(attemptRequest{ChallengeID: challengeID, Submission: submission})
+	if err != nil {
+		return "", fmt.Errorf("ctfd: marshal attempt request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/challenges/attempt", bytes.NewReader(body))
+	if err != nil {
+		return "", fmt.Errorf("ctfd: build attempt request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Token "+teamToken)
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("ctfd: attempt: %w", err)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return "", fmt.Errorf("ctfd: read attempt: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("ctfd: attempt: status %d", resp.StatusCode)
+	}
+
+	var out attemptResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("ctfd: decode attempt: %w", err)
+	}
+	return out.Data.Status, nil
 }
 
 // adminGet issues an authenticated GET against the CTFd admin API and decodes

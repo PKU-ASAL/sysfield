@@ -23,12 +23,16 @@ type fakeCTFDSource struct {
 	bundle      ctfd.Bundle
 }
 
-func (f *fakeCTFDSource) ChallengeID(context.Context, string) (int, error) {
+func (f *fakeCTFDSource) ChallengeID(context.Context, string, string) (int, error) {
 	return f.challengeID, nil
 }
 
 func (f *fakeCTFDSource) Access(context.Context, int, string, string) (ctfd.Bundle, error) {
 	return f.bundle, nil
+}
+
+func (f *fakeCTFDSource) Attempt(context.Context, string, int, string) (string, error) {
+	return "correct", nil
 }
 
 func doAuthRequest(t *testing.T, srv *Server, method, path, token, body string) *httptest.ResponseRecorder {
@@ -71,7 +75,7 @@ func TestAdminLogin(t *testing.T) {
 }
 
 func TestAddTeamReturnsToken(t *testing.T) {
-	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{addTeamID: "t-abc"}, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
+	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{addTeamID: "t-abc"}, nil, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns/spring25/teams", `{"name":"Team A"}`)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -85,7 +89,7 @@ func TestAddTeamReturnsToken(t *testing.T) {
 }
 
 func TestAddTeamEnforcesLimit(t *testing.T) {
-	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{addTeamErr: buildcampaign.ErrTeamLimit}, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
+	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{addTeamErr: buildcampaign.ErrTeamLimit}, nil, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns/spring25/teams", `{}`)
 	require.Equal(t, http.StatusConflict, rec.Code)
@@ -153,7 +157,7 @@ func TestPackageAssemblesBundle(t *testing.T) {
 	var body packageResult
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, "[Interface]", body.WireGuardConfig)
-	require.Contains(t, body.SubmitFlag, "/v1/verify-flag")
+	require.Equal(t, access.SignContestantToken(testKey, "l1", "team-a"), body.ContestantToken)
 }
 
 func TestContestantPackageForbidsOtherTeam(t *testing.T) {

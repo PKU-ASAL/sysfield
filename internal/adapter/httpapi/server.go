@@ -148,8 +148,18 @@ type slaSource interface {
 // assembly. It is optional: without WithContestantPackage, the package and
 // contestant endpoints answer 503.
 type ctfdSource interface {
-	ChallengeID(ctx context.Context, revisionID string) (int, error)
+	ChallengeID(ctx context.Context, campaignID, revisionID string) (int, error)
 	Access(ctx context.Context, challengeID int, username, password string) (ctfd.Bundle, error)
+	Attempt(ctx context.Context, teamToken string, challengeID int, submission string) (string, error)
+}
+
+// teamTokenStore persists and reads the CTFd captain token and flag→challenge
+// map the submit flow needs to score. It is separate from the CTFd client: the
+// client only talks to CTFd, this store owns the row the package assembly
+// writes and submit reads back.
+type teamTokenStore interface {
+	SaveTeamToken(ctx context.Context, assignmentID, token string, challenges map[string]int) error
+	GetTeamToken(ctx context.Context, assignmentID string) (postgres.TeamToken, error)
 }
 
 // Middleware wraps the whole HTTP handler chain. It is the single place a
@@ -175,6 +185,7 @@ type Server struct {
 	scoreboard scoreboardSource
 	sla        slaSource
 	ctfd       ctfdSource
+	teamTokens teamTokenStore
 	adminUser  string
 	adminPass  string
 	// cyberfieldPublicURL / ctfdPublicURL are the contestant-facing addresses
@@ -190,8 +201,8 @@ type Server struct {
 // New assembles the consumer contract's handler. masterKey is the HMAC key
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
-func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archiver, op opener, r resetter, access accessUseCase, masterKey []byte) *Server {
-	srv := &Server{store: s, observer: o, scenarios: sc, publisher: p, builder: b, archiver: a, opener: op, resetter: r, access: access, masterKey: masterKey}
+func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archiver, op opener, r resetter, access accessUseCase, teamTokens teamTokenStore, masterKey []byte) *Server {
+	srv := &Server{store: s, observer: o, scenarios: sc, publisher: p, builder: b, archiver: a, opener: op, resetter: r, access: access, teamTokens: teamTokens, masterKey: masterKey}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
@@ -232,6 +243,7 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 	// 选手自助（requireContestant）
 	mux.HandleFunc("GET /v1/contestant/me", srv.requireContestant(srv.handleContestantMe))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/package", srv.requireContestant(srv.handleContestantPackage))
+	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.requireContestant(srv.handleContestantSubmit))
 	mux.HandleFunc("GET /v1/contestant/scores", srv.requireContestant(srv.handleContestantScores))
 	mux.HandleFunc("GET /v1/contestant/sla", srv.requireContestant(srv.handleContestantSla))
 

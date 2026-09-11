@@ -406,23 +406,15 @@ type contestantScore struct {
 	Score int    `json:"score"`
 }
 
-// packageChallenge is one flag→challenge mapping inside the contestant package.
-type packageChallenge struct {
-	FlagName    string `json:"flag_name"`
-	ChallengeID int    `json:"challenge_id"`
-}
-
 // packageResult is the body of the contestant-package endpoints: the WireGuard
-// config and the submit-flag script, together with the task and the data the
-// script embeds.
+// config, the task, and the contestant token the agent holds. The CTFd captain
+// token and flag→challenge map are platform-internal (persisted by the package
+// assembly, read back by submit), never handed to the agent.
 type packageResult struct {
-	AssignmentID       string             `json:"assignment_id"`
-	TeamID             string             `json:"team_id"`
-	ScenarioRevisionID string             `json:"scenario_revision_id"`
-	WireGuardConfig    string             `json:"wireguard_config"`
-	Task               string             `json:"task"`
-	SubmitFlag         string             `json:"submit_flag"`
-	TeamToken          string             `json:"team_token"`
-	ContestantToken    string             `json:"contestant_token"`
-	Challenges         []packageChallenge `json:"challenges"`
+	AssignmentID       string `json:"assignment_id"`
+	TeamID             string `json:"team_id"`
+	ScenarioRevisionID string `json:"scenario_revision_id"`
+	WireGuardConfig    string `json:"wireguard_config"`
+	Task               string `json:"task"`
+	ContestantToken    string `json:"contestant_token"`
 }
