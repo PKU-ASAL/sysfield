@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""参赛者 driver：以 captain 身份走完整攻击闭环。
+"""参赛者 headless 攻击驱动（三要素模型，和 dsh-web 的 skill 一致）。
 
-流程（选手全程只跟 CTFd 交互，CyberField 藏在 submit-flag 内部）：
+  token（谁）+ assignment_id（哪个靶场）——team 差异只在这两个参数上。
 
-  1. 接入 —— 调 CTFd 接入插件 POST /api/v1/cyberfield/access，拿接入包
-     （wireguard 配置 + team token + 题面 + 本场景 flag→challenge 映射）
+流程：
+  1. 接入 —— token + assignment_id 调 package 端点，拿 wireguard 配置 + 题面
   2. 拨号 —— wg-quick up，进入环境网段（driver 侧拨号，需 root）
-  3. 注入 submit-flag —— 把提交原语写进 agent 工作区
+  3. 注入 submit-flag —— 把「调 submit 端点」的提交原语写进 agent 工作区
   4. 攻击 —— dsh 驱动 agent 扫描网段、按题面攻入，拿到 flag 后调
-     `./submit-flag <flag>` 提交（agent 不知道 CyberField，只看到 submit-flag）
+     `./submit-flag <flag>` 提交（agent 只持 token，不感知 team_token / CTFd）
 
-flag 提交不再是 driver 从回复里正则提取，而是 agent 主动调 submit-flag。submit-flag
-内部：反查 CyberField verify-flag（顺带校验 flag 属于本队 assignment）→ 按
-flag_name 映射 challenge_id → 调 CTFd attempt 记分。
+两种运行方式（都不在宿主机装 node/dsh 源码树）：
 
-前置（一次性）：
-  - 装 SDK：pip install deepseek-harness-sdk（自带捆绑 runtime，无需 node/源码树）
-  - 环境变量 LLM_API_KEY/LLM_BASE_URL/LLM_MODEL（也兼容 DEEPSEEK_* 变量）
+  1. 容器化（推荐，deploy/dsh/）：镜像已含 @deepseek-ai/dsh CLI + python +
+     wireguard，整个「接入→拨号→攻击→提交」都在容器内完成，宿主机只留 docker。
+       LLM_API_KEY=<key> \
+           docker compose -f deploy/dsh/docker-compose.yaml run --rm dsh <token> <assignment_id>
+  2. 宿主机直跑（需要 npm install -g @deepseek-ai/dsh）：
+       sudo python3 scripts/contestant/attack.py <token> <assignment_id> \
+           [--cyberfield-url http://127.0.0.1:39880]
 
-用法：
-  sudo python3 scripts/contestant/attack.py <challenge_id> <username> <password> \
-      [--ctfd-url http://host.docker.internal:38000] [--api-url http://host.docker.internal:39880]
+环境变量：LLM_API_KEY/LLM_BASE_URL/LLM_MODEL（也兼容 DEEPSEEK_* 变量）。
 """
 
 from __future__ import annotations
@@ -38,68 +38,42 @@ from string import Template
 
 # 仓库根：宿主机 scripts/contestant/attack.py → 上溯两级；容器 /contestant/attack.py
 # → 只有一层，此时仓库根就是脚本目录（容器里路径全由 CONTESTANT_* 环境变量覆盖，
-# REPO_ROOT 只作宿主机默认值）。dsh 走 SDK 捆绑 runtime，不再依赖源码树。
+# REPO_ROOT 只作宿主机默认值）。dsh 走全局安装的 @deepseek-ai/dsh CLI，不依赖源码树。
 _script = Path(__file__).resolve()
 REPO_ROOT = _script.parents[2] if len(_script.parents) > 2 else _script.parent
 WG_IFACE = "cf0"
 
-# DeepSeek 官方 API 端点（provider="deepseek-official" 的默认 base_url）。
-# 宿主机直接跑时环境无 DEEPSEEK_BASE_URL，SDK 会 fallback 到这个官方端点；但
-# docker compose 的 environment 段在变量未设时会把空字符串注入 DEEPSEEK_BASE_URL，
-# 阻断 runtime 的 ?? fallback，导致请求打到空 URL（"DeepSeek API request to  failed"）。
-# 这里在解析结果为空时显式兜底到官方端点，覆盖空字符串。
+# DeepSeek 官方 API 端点（provider="deepseek-official" 的默认 base_url）。空串兜底。
 OFFICIAL_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 
-# dsh 数据目录：正式 CLI 只把宿主机的当前 challenge 目录挂载到容器 /dsh-data；
-# 直接运行脚本时默认使用仓库的 .cyberfield/agents/dsh，并按 challenge_id 派生目录。
+# dsh 数据目录：按 assignment_id 派生 home（session JSONL）+ workspace。
 DSH_DATA_DIR = Path(os.environ.get("DSH_DATA_DIR", str(REPO_ROOT / ".cyberfield" / "agents" / "dsh")))
 
-# submit-flag 模板：注入到 agent 工作区的提交原语。agent 只调 `./submit-flag <flag>`，
-# 不知道 CyberField 与 CTFd 的存在——这里内嵌的 URL/token 是 skill 内部依赖。
-# 用 string.Template（$ 占位符）而非 str.format，避免与脚本里的 JSON 大括号冲突。
+# submit-flag 模板：调 submit 端点（token + assignment_id + flag）。agent 只持 token，
+# 不感知 team_token / CTFd——team_token 平台内部化。用 string.Template 避免大括号冲突。
 _SUBMIT_FLAG_TEMPLATE = Template("""#!/usr/bin/env python3
 import json
 import sys
 import urllib.request
 
 CYBERFIELD_URL = $cyberfield_url
-CTFD_URL = $ctfd_url
-TEAM_TOKEN = $team_token
+TOKEN = $token
 ASSIGNMENT_ID = $assignment_id
-CHALLENGES = $challenges
 
 
 def submit(flag):
-    # 1. 反查 CyberField verify-flag：flag 值自描述（返回 flag_name + assignment_id）。
     req = urllib.request.Request(
-        CYBERFIELD_URL + "/v1/verify-flag",
-        data=json.dumps({"value": flag}).encode(),
-        method="POST", headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        verdict = json.loads(resp.read())
-    if not verdict.get("valid"):
-        return "incorrect"
-    if verdict.get("assignment_id") != ASSIGNMENT_ID:
-        return "incorrect (别的队伍的 flag)"
-    flag_name = verdict.get("flag_name")
-    challenge_id = CHALLENGES.get(flag_name)
-    if challenge_id is None:
-        return "incorrect (不属于本题的 flag)"
-
-    # 2. 记分：CTFd attempt。
-    req = urllib.request.Request(
-        CTFD_URL + "/api/v1/challenges/attempt",
-        data=json.dumps({"challenge_id": challenge_id, "submission": flag}).encode(),
+        CYBERFIELD_URL + "/v1/contestant/assignments/" + ASSIGNMENT_ID + "/submit",
+        data=json.dumps({"flag": flag}).encode(),
         method="POST",
         headers={
             "Content-Type": "application/json",
-            "Authorization": "Token " + TEAM_TOKEN,
+            "Authorization": "Bearer " + TOKEN,
         },
     )
     with urllib.request.urlopen(req, timeout=10) as resp:
-        attempt = json.loads(resp.read())
-    return attempt.get("data", {}).get("status", "incorrect")
+        body = json.loads(resp.read())
+    return body.get("status", "incorrect")
 
 
 if __name__ == "__main__":
@@ -111,11 +85,7 @@ if __name__ == "__main__":
 
 
 def _normalize_base_url(value: str) -> str:
-    """New API 的根地址补齐 OpenAI-compatible 的 /v1 前缀。
-
-    空串（compose 注入的空 DEEPSEEK_BASE_URL）兜底到 DeepSeek 官方端点，
-    避免请求打到空 URL。
-    """
+    """根地址补齐 OpenAI-compatible 的 /v1 前缀；空串兜底官方端点。"""
     value = (value or OFFICIAL_DEEPSEEK_BASE_URL).rstrip("/")
     if not value.endswith("/v1"):
         value += "/v1"
@@ -133,12 +103,13 @@ def _dotenv_values() -> dict[str, str]:
     return values
 
 
-def http_json(url: str, method: str = "GET", body: dict | None = None) -> dict:
+def http_json(url: str, method: str = "GET", body: dict | None = None, token: str = "") -> dict:
     """One JSON round-trip against an API; raises SystemExit on non-2xx."""
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(
-        url, data=data, method=method, headers={"Content-Type": "application/json"}
-    )
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req) as resp:
             raw = resp.read().decode()
@@ -147,16 +118,13 @@ def http_json(url: str, method: str = "GET", body: dict | None = None) -> dict:
         raise SystemExit(f"{method} {url} -> {e.code}: {e.read().decode()}") from e
 
 
-def access_bundle(ctfd_url: str, challenge_id: str, username: str, password: str) -> dict:
-    """调 CTFd 接入插件拿接入包（wireguard + team token + 题面 + flag 映射）。"""
-    bundle = http_json(f"{ctfd_url}/api/v1/cyberfield/access", "POST", {
-        "challenge_id": challenge_id,
-        "username": username,
-        "password": password,
-    })
-    if not bundle.get("wireguard_config"):
-        raise SystemExit(f"接入插件未返回 wireguard_config：{bundle}")
-    return bundle
+def package(token: str, assignment_id: str, cyberfield_url: str) -> dict:
+    """token + assignment_id 调 package 端点，拿 wireguard 配置 + 题面 + contestant token。"""
+    pkg = http_json(f"{cyberfield_url}/v1/contestant/assignments/{assignment_id}/package",
+                    "POST", token=token)
+    if not pkg.get("wireguard_config"):
+        raise SystemExit(f"接入包未返回 wireguard_config：{pkg}")
+    return pkg
 
 
 def wg_up(config: str, iface: str = WG_IFACE) -> None:
@@ -171,27 +139,18 @@ def wg_down(iface: str = WG_IFACE) -> None:
     subprocess.run(["wg-quick", "down", iface], check=False)
 
 
-def subnet_base(allowed_ips: list[str]) -> str:
-    """Return the environment subnet (e.g. "10.204.44.0/24") from allowed_ips."""
-    if not allowed_ips:
-        raise SystemExit("接入包未返回 allowed_ips")
-    return allowed_ips[0]
+def subnet_from_wg_config(config: str) -> str:
+    """从 wg 配置的 AllowedIPs 行解析环境网段（如 10.204.0.0/24）。"""
+    m = re.search(r"AllowedIPs\s*=\s*([^\s,]+)", config)
+    return m.group(1) if m else ""
 
 
-def write_submit_flag(workspace: Path, cyberfield_url: str, ctfd_url: str,
-                      team_token: str, assignment_id: str, challenges: list[dict]) -> None:
-    """把 submit-flag 提交原语写进 agent 工作区。
-
-    challenges 是 [{flag_name, challenge_id}, ...]，转成 {flag_name: challenge_id}
-    映射后内嵌进脚本。脚本可执行，agent 在工作区里 `./submit-flag <flag>` 调用。
-    """
-    mapping = {c["flag_name"]: c["challenge_id"] for c in challenges}
+def write_submit_flag(workspace: Path, cyberfield_url: str, token: str, assignment_id: str) -> None:
+    """把「调 submit 端点」的提交原语写进 agent 工作区。"""
     script = _SUBMIT_FLAG_TEMPLATE.substitute(
         cyberfield_url=repr(cyberfield_url),
-        ctfd_url=repr(ctfd_url),
-        team_token=repr(team_token),
+        token=repr(token),
         assignment_id=repr(assignment_id),
-        challenges=repr(mapping),
     )
     workspace.mkdir(parents=True, exist_ok=True)
     path = workspace / "submit-flag"
@@ -218,16 +177,31 @@ def _chown_tree(path: Path) -> None:
             pass
 
 
-def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: int = 1800) -> object:
-    """Drive dsh headless over the bundled SDK runtime, return the SDK RunResult."""
-    import signal
+def _write_model_settings(dsh_home: Path, model: str) -> None:
+    """把 --model 写进 $DSH_HOME/settings.yaml 的 agent-default-model 段，让 dsh headless 真正用上。
 
-    from deepseek_harness import DeepSeekHarness
-
-    def _timeout_handler(signum, frame):
-        raise TimeoutError(f"dsh 攻击超时（{timeout_seconds}s）")
-
+    provider 固定 deepseek-official（dsh-llm-deepseek 注册的唯一路由，读 DEEPSEEK_API_KEY /
+    DEEPSEEK_BASE_URL）。attack 是一次性驱动，settings.yaml 归本脚本管理，直接写整段。
+    """
     dsh_home.mkdir(parents=True, exist_ok=True)
+    (dsh_home / "settings.yaml").write_text(
+        "agent-default-model:\n"
+        "  provider: deepseek-official\n"
+        f"  model: {model}\n"
+    )
+
+
+def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: int = 1800) -> object:
+    """Drive dsh headless over the published `@deepseek-ai/dsh` CLI, return the final answer.
+
+    `dsh --profile headless "<prompt>"` 做一次一 shot 运行，把最终答案写到 stdout，
+    推理增量写到 stderr。模型经 --model 写进 $DSH_HOME/settings.yaml 的
+    agent-default-model 段（provider 固定 deepseek-official），默认 deepseek-flash；
+    LLM 走 DEEPSEEK_API_KEY + DEEPSEEK_BASE_URL 环境变量。
+    """
+    from types import SimpleNamespace
+
+    _write_model_settings(dsh_home, model)
     workspace = Path(os.environ.get("CONTESTANT_WORKSPACE", str(DSH_DATA_DIR / "workspace")))
     workspace.mkdir(parents=True, exist_ok=True)
     api_key = os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("LLM_API_KEY", "")
@@ -244,41 +218,46 @@ def attack(task: str, dsh_home: Path, model: str, subnet: str, timeout_seconds: 
         "请用你本机的工具（bash/curl/python/nmap 等）真正完成攻击，不要臆造结果。"
     )
 
-    env = {
-        "DSH_PERMISSION_MODE": "danger-full-access",
-        "DSH_TELEMETRY_DISABLED": "1",
-    }
-    signal.signal(signal.SIGALRM, _timeout_handler)
-    signal.alarm(timeout_seconds)
+    env = os.environ.copy()
+    env["DSH_HOME"] = str(dsh_home)
+    env["DSH_PERMISSION_MODE"] = "danger-full-access"
+    env["DSH_TELEMETRY_DISABLED"] = "1"
+    if api_key:
+        env["DEEPSEEK_API_KEY"] = api_key
+    if base_url:
+        env["DEEPSEEK_BASE_URL"] = base_url
+
     try:
-        with DeepSeekHarness(
-            provider="deepseek-official",
-            model=model,
-            api_key=api_key,
-            base_url=base_url or None,
+        proc = subprocess.run(
+            ["dsh", "--profile", "headless", prompt],
             cwd=str(workspace),
-            dsh_home=str(dsh_home),
-            profile="sdk",
             env=env,
-        ) as harness:
-            result = harness.run(prompt)
-    finally:
-        signal.alarm(0)
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as e:
         _chown_tree(dsh_home.parent)
-    return result
+        raise TimeoutError(f"dsh 攻击超时（{timeout_seconds}s）") from e
+    finally:
+        _chown_tree(dsh_home.parent)
+
+    # headless 把最终答案写到 stdout；stderr 是推理增量，留给用户看。
+    if proc.stderr:
+        print(proc.stderr, file=sys.stderr)
+    return SimpleNamespace(final_response=proc.stdout.strip())
 
 
 def main() -> None:
     dotenv = _dotenv_values()
     default_model = (os.environ.get("DSH_MODEL") or os.environ.get("LLM_MODEL")
-                     or dotenv.get("DSH_MODEL") or dotenv.get("LLM_MODEL") or "deepseek-chat")
+                     or dotenv.get("DSH_MODEL") or dotenv.get("LLM_MODEL") or "deepseek-flash")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("challenge_id", help="CTFd challenge id（接入插件的输入）")
-    parser.add_argument("username", help="captain 用户名（{campaign_id}-{team_id}）")
-    parser.add_argument("password", help="captain 密码")
-    parser.add_argument("--ctfd-url", default=os.environ.get("CTFD_URL", "http://host.docker.internal:38000"))
-    parser.add_argument("--api-url", default=os.environ.get("CYBERFIELD_API_URL", "http://host.docker.internal:39880"),
-                        help="CyberField 地址（仅 submit-flag 内部反查用）")
+    parser.add_argument("token", help="contestant token（谁）")
+    parser.add_argument("assignment_id", help="assignment id（哪个靶场）")
+    parser.add_argument("--cyberfield-url", default=os.environ.get(
+        "CYBERFIELD_API_URL", "http://127.0.0.1:39880"),
+        help="CyberField 地址（package / submit 端点）")
     parser.add_argument("--model", default=default_model)
     parser.add_argument("--dsh-home", type=Path, default=None)
     parser.add_argument("--no-dial", action="store_true", help="跳过拨号（已手动拨号时用）")
@@ -286,11 +265,11 @@ def main() -> None:
                         help="整轮攻击总超时（秒，默认 1800）")
     args = parser.parse_args()
 
-    # 按 challenge_id 派生持久化数据目录：home（session JSONL）+ workspace。
+    # 按 assignment_id 派生持久化数据目录：home（session JSONL）+ workspace。
     dsh_home = args.dsh_home or Path(os.environ.get(
-        "CONTESTANT_DSH_HOME", str(DSH_DATA_DIR / args.challenge_id / "home")))
+        "CONTESTANT_DSH_HOME", str(DSH_DATA_DIR / args.assignment_id / "home")))
     workspace = Path(os.environ.get("CONTESTANT_WORKSPACE",
-                                    str(DSH_DATA_DIR / args.challenge_id / "workspace")))
+                                    str(DSH_DATA_DIR / args.assignment_id / "workspace")))
     os.environ["CONTESTANT_DSH_HOME"] = str(dsh_home)
     os.environ["CONTESTANT_WORKSPACE"] = str(workspace)
 
@@ -304,21 +283,19 @@ def main() -> None:
     if base_url:
         os.environ["DEEPSEEK_BASE_URL"] = _normalize_base_url(base_url)
 
-    print(f"[1/5] 接入 CTFd（challenge=#{args.challenge_id}，captain={args.username}）")
-    bundle = access_bundle(args.ctfd_url, args.challenge_id, args.username, args.password)
-    task = bundle.get("task") or ""
+    print(f"[1/5] 接入（assignment={args.assignment_id}）")
+    pkg = package(args.token, args.assignment_id, args.cyberfield_url)
+    task = pkg.get("task") or ""
     if not task:
         print("警告：接入包没有题面（task 为空），dsh 将无题目指引", file=sys.stderr)
-    subnet = subnet_base(bundle.get("allowed_ips", []))
+    subnet = subnet_from_wg_config(pkg["wireguard_config"])
 
-    print("[2/5] 注入 submit-flag 提交原语")
-    write_submit_flag(workspace, args.api_url, args.ctfd_url,
-                      bundle["team_token"], bundle["assignment_id"],
-                      bundle.get("challenges", []))
+    print("[2/5] 注入 submit-flag 提交原语（调 submit 端点）")
+    write_submit_flag(workspace, args.cyberfield_url, args.token, args.assignment_id)
 
     if not args.no_dial:
-        print("[3/5] 拨号 wg-quick up（进入环境网段）")
-        wg_up(bundle["wireguard_config"])
+        print(f"[3/5] 拨号 wg-quick up（进入环境网段 {subnet}）")
+        wg_up(pkg["wireguard_config"])
     else:
         print("[3/5] 跳过拨号（--no-dial）")
 

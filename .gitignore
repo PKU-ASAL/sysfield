@@ -19,6 +19,8 @@ docs/superpowers/
 # Local build cache and runtime data
 .tmp/
 .cyberfield/
+# 本地开发辅助：dsh 源码引用 symlink（指向 .tmp）
+references/
 .sysbox/
 __pycache__/
 *.pyc
