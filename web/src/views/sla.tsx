@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { adminApi as api } from "../lib/api";
 import type { CampaignList, SlaResult, SlaService } from "../types";
-import { useToast } from "../components/toast";
+import { notify } from "../lib/notify";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
-import { Select } from "../components/ui/select";
+import { Empty, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { StatusDot } from "../components/status-dot";
 import { UptimeBar } from "../components/uptime-bar";
 
 export default function SlaView() {
-  const toast = useToast();
   const [campaigns, setCampaigns] = useState<CampaignList["campaigns"]>([]);
   const [campaignId, setCampaignId] = useState("");
   const [window, setWindow] = useState("1h");
@@ -22,7 +22,7 @@ export default function SlaView() {
       setCampaigns(cs);
       if (cs.length > 0) setCampaignId((prev) => prev || cs[0].id);
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "error");
+      notify(e instanceof Error ? e.message : String(e), "error");
     }
   }
 
@@ -35,7 +35,7 @@ export default function SlaView() {
         ),
       );
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "error");
+      notify(e instanceof Error ? e.message : String(e), "error");
     }
   }
 
@@ -63,20 +63,34 @@ export default function SlaView() {
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle>服务可用性（SLA）</CardTitle>
         <div className="flex items-center gap-2">
-          <Select value={campaignId} onChange={(e) => setCampaignId(e.target.value)} className="w-56">
-            {campaigns.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name || c.id}
-              </option>
-            ))}
+          <Select value={campaignId} onValueChange={(v) => setCampaignId(v as string)}>
+            <SelectTrigger className="w-56">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {campaigns.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name || c.id}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
           </Select>
-          <Select value={window} onChange={(e) => setWindow(e.target.value)} className="w-28">
-            <option value="1h">1 小时</option>
-            <option value="6h">6 小时</option>
-            <option value="24h">24 小时</option>
+          <Select value={window} onValueChange={(v) => setWindow(v as string)}>
+            <SelectTrigger className="w-28">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="1h">1 小时</SelectItem>
+                <SelectItem value="6h">6 小时</SelectItem>
+                <SelectItem value="24h">24 小时</SelectItem>
+              </SelectGroup>
+            </SelectContent>
           </Select>
           <Button size="sm" variant="outline" onClick={load}>
             刷新
@@ -100,18 +114,28 @@ export default function SlaView() {
             </span>
           </div>
         )}
-        {!data && <div className="py-8 text-center text-muted-foreground">选择一场比赛查看。</div>}
-        {data && data.environments.length === 0 && (
-          <div className="py-8 text-center text-muted-foreground">该比赛暂无环境或 SLA 数据。</div>
+        {!data && (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>选择一场比赛查看</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
         )}
-        <div className="space-y-4">
+        {data && data.environments.length === 0 && (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>该比赛暂无环境或 SLA 数据</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
+        )}
+        <div className="flex flex-col gap-4">
           {(data?.environments ?? []).map((env) => (
             <div key={env.topology} className="rounded-lg border p-4">
               <div className="mb-3 flex flex-wrap items-baseline gap-2">
                 <span className="font-semibold">{env.team_id || env.topology}</span>
                 <span className="font-mono text-xs text-muted-foreground">{env.topology}</span>
               </div>
-              <div className="space-y-2.5">
+              <div className="flex flex-col gap-2.5">
                 {env.services.map((s) => (
                   <ServiceRow key={s.service} s={s} />
                 ))}

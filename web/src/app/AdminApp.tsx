@@ -1,14 +1,30 @@
 import { useState, type FormEvent } from "react";
+import { Activity, BarChart3, Plus, Trophy, type LucideIcon } from "lucide-react";
 import { api } from "../lib/api";
 import type { AdminLoginResult } from "../types";
 import { clearAdminToken, getAdminToken, setAdminToken } from "../lib/auth";
-import { cn } from "../lib/utils";
-import { useToast, ToastProvider } from "../components/toast";
+import { notify } from "../lib/notify";
+import { Toaster } from "../components/ui/toast";
+import { TooltipProvider } from "../components/ui/tooltip";
 import { Brand } from "../components/brand";
 import { LoginShell } from "../components/login-shell";
+import { ThemeToggle } from "../components/theme-toggle";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Label } from "../components/ui/label";
+import { Field, FieldGroup, FieldLabel } from "../components/ui/field";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+} from "../components/ui/sidebar";
 import CampaignsView from "../views/campaigns";
 import BuildView from "../views/build";
 import DetailView from "../views/detail";
@@ -17,18 +33,20 @@ import SlaView from "../views/sla";
 
 type View = "campaigns" | "build" | "scoreboard" | "sla" | "detail";
 
-const NAV: { id: View; label: string }[] = [
-  { id: "campaigns", label: "比赛" },
-  { id: "build", label: "建赛" },
-  { id: "scoreboard", label: "计分" },
-  { id: "sla", label: "SLA" },
+const NAV: { id: View; label: string; icon: LucideIcon }[] = [
+  { id: "campaigns", label: "比赛", icon: Trophy },
+  { id: "build", label: "建赛", icon: Plus },
+  { id: "scoreboard", label: "计分", icon: BarChart3 },
+  { id: "sla", label: "SLA", icon: Activity },
 ];
 
 export default function AdminApp() {
   return (
-    <ToastProvider>
-      <AdminInner />
-    </ToastProvider>
+    <Toaster>
+      <TooltipProvider>
+        <AdminInner />
+      </TooltipProvider>
+    </Toaster>
   );
 }
 
@@ -51,30 +69,32 @@ function AdminInner() {
     setView("detail");
   }
 
+  const title = NAV.find((n) => n.id === view)?.label ?? "详情";
+
   return (
-    <div className="flex min-h-screen">
-      <aside className="relative w-56 shrink-0 border-r bg-card">
-        <div className="px-4 py-4">
+    <SidebarProvider>
+      <Sidebar>
+        <SidebarHeader className="px-4 py-4">
           <Brand subtitle="管理控制台" />
-        </div>
-        <nav className="flex flex-col gap-1 px-2">
-          {NAV.map((n) => (
-            <button
-              key={n.id}
-              onClick={() => nav(n.id)}
-              className={cn(
-                "rounded-md px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
-                view === n.id && "bg-accent text-accent-foreground",
-              )}
-            >
-              {n.label}
-            </button>
-          ))}
-        </nav>
-        <div className="absolute bottom-0 w-full border-t p-3">
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarMenu>
+              {NAV.map((n) => (
+                <SidebarMenuItem key={n.id}>
+                  <SidebarMenuButton isActive={view === n.id} onClick={() => nav(n.id)} tooltip={n.label}>
+                    <n.icon />
+                    <span>{n.label}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter>
           <Button
-            size="sm"
             variant="outline"
+            size="sm"
             className="w-full"
             onClick={() => {
               clearAdminToken();
@@ -83,21 +103,28 @@ function AdminInner() {
           >
             退出登录
           </Button>
-        </div>
-      </aside>
-      <main className="flex-1 p-6">
-        {view === "campaigns" && <CampaignsView onOpenDetail={openDetail} />}
-        {view === "build" && <BuildView onDone={() => nav("campaigns")} />}
-        {view === "scoreboard" && <ScoreboardView />}
-        {view === "sla" && <SlaView />}
-        {view === "detail" && detailId && <DetailView id={detailId} onBack={() => nav("campaigns")} />}
-      </main>
-    </div>
+        </SidebarFooter>
+      </Sidebar>
+      <SidebarInset>
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b px-4">
+          <SidebarTrigger />
+          <span className="text-sm font-medium">{title}</span>
+          <div className="flex-1" />
+          <ThemeToggle />
+        </header>
+        <main className="flex-1 p-6">
+          {view === "campaigns" && <CampaignsView onOpenDetail={openDetail} />}
+          {view === "build" && <BuildView onDone={() => nav("campaigns")} />}
+          {view === "scoreboard" && <ScoreboardView />}
+          {view === "sla" && <SlaView />}
+          {view === "detail" && detailId && <DetailView id={detailId} onBack={() => nav("campaigns")} />}
+        </main>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }
 
 function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
-  const toast = useToast();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
 
@@ -106,24 +133,26 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
     try {
       const res = await api.post<AdminLoginResult>("/v1/auth/admin/login", { username, password });
       setAdminToken(res.token);
-      toast("登录成功");
+      notify("登录成功");
       onSuccess();
     } catch (err) {
-      toast(`登录失败: ${err instanceof Error ? err.message : String(err)}`, "error");
+      notify(`登录失败: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   }
 
   return (
     <LoginShell subtitle="管理控制台" title="管理员登录" description="输入管理员账号密码进入控制台">
-      <form onSubmit={submit} className="space-y-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="a-user">用户名</Label>
-          <Input id="a-user" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="a-pass">密码</Label>
-          <Input id="a-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-        </div>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="a-user">用户名</FieldLabel>
+            <Input id="a-user" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="a-pass">密码</FieldLabel>
+            <Input id="a-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+          </Field>
+        </FieldGroup>
         <Button type="submit" className="w-full">
           登录
         </Button>

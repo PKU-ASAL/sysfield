@@ -1,15 +1,20 @@
 import { useEffect, useState } from "react";
-import { ApiError, withToken } from "../lib/api";
-import type { ContestantMe, ContestantPackage, ContestantScore, ScoreboardEntry, ScoreboardList, SlaResult } from "../types";
+import { Eye } from "lucide-react";
+import { api, ApiError, withToken } from "../lib/api";
+import type { ContestantMe, ContestantPackage, ContestantScore, ScenarioDetail, ScoreboardEntry, ScoreboardHistory, ScoreboardList, ScoreSeries, SlaResult } from "../types";
 import { PHASE } from "../lib/format";
-import { useToast } from "../components/toast";
+import { notify } from "../lib/notify";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
-import { Select } from "../components/ui/select";
+import { Empty, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { Skeleton } from "../components/ui/skeleton";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 import { UptimeBar } from "../components/uptime-bar";
 import { StatusDot } from "../components/status-dot";
+import { ScoreTrend } from "../components/score-trend";
 
 function downloadFile(name: string, content: string) {
   const blob = new Blob([content], { type: "text/plain" });
@@ -22,31 +27,34 @@ function downloadFile(name: string, content: string) {
 }
 
 export default function ContestantView({ token, onLogout }: { token: string; onLogout: () => void }) {
-  const toast = useToast();
   const [me, setMe] = useState<ContestantMe | null>(null);
   const [score, setScore] = useState<ContestantScore | null>(null);
   const [sla, setSla] = useState<SlaResult | null>(null);
   const [standings, setStandings] = useState<ScoreboardEntry[]>([]);
+  const [history, setHistory] = useState<ScoreSeries[]>([]);
   const [window, setWindow] = useState("1h");
+  const [taskDetail, setTaskDetail] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
       const c = withToken(token);
       try {
-        const [m, s, sb] = await Promise.all([
+        const [m, s, sb, sh] = await Promise.all([
           c.get<ContestantMe>("/v1/contestant/me"),
           c.get<ContestantScore>("/v1/contestant/scores"),
           c.get<ScoreboardList>("/v1/contestant/scoreboard"),
+          c.get<ScoreboardHistory>("/v1/contestant/scoreboard/history"),
         ]);
         setMe(m);
         setScore(s);
         setStandings(sb.standings || []);
+        setHistory(sh.series || []);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           onLogout();
           return;
         }
-        toast(err instanceof Error ? err.message : String(err), "error");
+        notify(err instanceof Error ? err.message : String(err), "error");
       }
     })();
   }, [token]);
@@ -56,7 +64,7 @@ export default function ContestantView({ token, onLogout }: { token: string; onL
       try {
         setSla(await withToken(token).get<SlaResult>(`/v1/contestant/sla?window=${encodeURIComponent(window)}`));
       } catch (err) {
-        toast(err instanceof Error ? err.message : String(err), "error");
+        notify(err instanceof Error ? err.message : String(err), "error");
       }
     };
     loadSla();
@@ -70,10 +78,30 @@ export default function ContestantView({ token, onLogout }: { token: string; onL
         `/v1/contestant/assignments/${encodeURIComponent(assignmentId)}/package`,
       );
       downloadFile("wg0.conf", pkg.wireguard_config);
-      toast("已下载 wg0.conf（wireguard 配置）");
-      if (pkg.task) toast(`题面：${pkg.task}`);
+      notify("已下载 wg0.conf（wireguard 配置）");
     } catch (err) {
-      toast(`下载失败: ${err instanceof Error ? err.message : String(err)}`, "error");
+      notify(`下载失败: ${err instanceof Error ? err.message : String(err)}`, "error");
+    }
+  }
+
+  async function viewTask(revisionId: string) {
+    try {
+      const d = await api.get<ScenarioDetail>(`/v1/scenarios/${encodeURIComponent(revisionId)}`);
+      const tasks = [d.task_low, d.task_mid, d.task_high].filter(Boolean).join("\n\n");
+      setTaskDetail(tasks ? `${d.description}\n\n${tasks}` : d.description || "该题暂无题面。");
+    } catch (err) {
+      notify(`加载题面失败: ${err instanceof Error ? err.message : String(err)}`, "error");
+    }
+  }
+
+  async function activate(assignmentId: string) {
+    try {
+      await withToken(token).post(`/v1/contestant/assignments/${encodeURIComponent(assignmentId)}/activate`);
+      notify("已切换到该题");
+      const m = await withToken(token).get<ContestantMe>("/v1/contestant/me");
+      setMe(m);
+    } catch (err) {
+      notify(`切换失败: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   }
 
@@ -90,7 +118,7 @@ export default function ContestantView({ token, onLogout }: { token: string; onL
   }
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
         <h2 className="text-lg font-semibold">我的环境</h2>
         {me && (
@@ -103,19 +131,19 @@ export default function ContestantView({ token, onLogout }: { token: string; onL
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card>
           <CardContent className="p-4">
-            <div className="text-2xl font-bold tabular-nums">{score?.score ?? 0}</div>
+            {me === null ? <Skeleton className="h-8 w-16" /> : <div className="text-2xl font-bold tabular-nums">{score?.score ?? 0}</div>}
             <div className="mt-1 text-xs text-muted-foreground">我的积分</div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
-            <div className="text-2xl font-bold tabular-nums">{score?.pos ?? "—"}</div>
+            {me === null ? <Skeleton className="h-8 w-16" /> : <div className="text-2xl font-bold tabular-nums">{score?.pos ?? "—"}</div>}
             <div className="mt-1 text-xs text-muted-foreground">名次</div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
-            <div className="text-2xl font-bold tabular-nums">{me?.assignments.length ?? 0}</div>
+            {me === null ? <Skeleton className="h-8 w-16" /> : <div className="text-2xl font-bold tabular-nums">{me?.assignments.length ?? 0}</div>}
             <div className="mt-1 text-xs text-muted-foreground">环境数</div>
           </CardContent>
         </Card>
@@ -125,32 +153,34 @@ export default function ContestantView({ token, onLogout }: { token: string; onL
         <CardHeader>
           <CardTitle className="text-base">计分榜</CardTitle>
         </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>名次</TableHead>
-                <TableHead>队伍</TableHead>
-                <TableHead className="text-right">得分</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {standings.map((s) => (
-                <TableRow key={s.pos}>
-                  <TableCell className="tabular-nums">{s.pos}</TableCell>
-                  <TableCell>{s.name.replace(/^\[.*?\]\s*/, "")}</TableCell>
-                  <TableCell className="text-right tabular-nums">{s.score}</TableCell>
-                </TableRow>
-              ))}
-              {standings.length === 0 && (
+        <CardContent className="flex flex-col gap-4">
+          <ScoreTrend series={history} />
+          {standings.length === 0 ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>暂无计分数据</EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
-                    暂无计分数据。
-                  </TableCell>
+                  <TableHead>名次</TableHead>
+                  <TableHead>队伍</TableHead>
+                  <TableHead className="text-right">得分</TableHead>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {standings.map((s) => (
+                  <TableRow key={s.pos}>
+                    <TableCell className="tabular-nums">{s.pos}</TableCell>
+                    <TableCell>{s.name.replace(/^\[.*?\]\s*/, "")}</TableCell>
+                    <TableCell className="text-right tabular-nums">{s.score}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 
@@ -159,60 +189,90 @@ export default function ContestantView({ token, onLogout }: { token: string; onL
           <CardTitle className="text-base">我的环境</CardTitle>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>assignment_id</TableHead>
-                <TableHead>赛题</TableHead>
-                <TableHead>阶段</TableHead>
-                <TableHead className="text-right">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(me?.assignments ?? []).map((a) => (
-                <TableRow key={a.assignment_id}>
-                  <TableCell className="font-mono text-xs text-muted-foreground">{a.assignment_id}</TableCell>
-                  <TableCell className="font-mono text-xs text-muted-foreground">{a.scenario_revision_id}</TableCell>
-                  <TableCell>
-                    <Badge variant={PHASE[a.phase].variant}>{PHASE[a.phase].label}</Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button size="sm" onClick={() => download(a.assignment_id)}>
-                      下载接入包
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {(me?.assignments ?? []).length === 0 && (
+          {(me?.assignments ?? []).length === 0 ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>暂无环境</EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
-                    暂无环境
-                  </TableCell>
+                  <TableHead>assignment_id</TableHead>
+                  <TableHead>赛题</TableHead>
+                  <TableHead>阶段</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead className="text-right">操作</TableHead>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {(me?.assignments ?? []).map((a) => (
+                  <TableRow key={a.assignment_id}>
+                    <TableCell className="font-mono text-xs text-muted-foreground">{a.assignment_id}</TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">{a.scenario_revision_id}</TableCell>
+                    <TableCell>
+                      <Badge variant={PHASE[a.phase].variant}>{PHASE[a.phase].label}</Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={a.active ? "ok" : "info"}>{a.active ? "活跃" : "休眠"}</Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right">
+                      {!a.active && (
+                        <Button size="sm" onClick={() => activate(a.assignment_id)}>
+                          切换到此题
+                        </Button>
+                      )}
+                      <Button size="sm" variant="outline" className="ml-1" onClick={() => viewTask(a.scenario_revision_id)}>
+                        <Eye data-icon="inline-start" />
+                        题面
+                      </Button>
+                      {a.active && (
+                        <Button size="sm" variant="outline" className="ml-1" onClick={() => download(a.assignment_id)}>
+                          下载接入包
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
           <CardTitle className="text-base">我的 SLA</CardTitle>
-          <Select value={window} onChange={(e) => setWindow(e.target.value)} className="w-28">
-            <option value="1h">1 小时</option>
-            <option value="6h">6 小时</option>
-            <option value="24h">24 小时</option>
+          <Select value={window} onValueChange={(v) => setWindow(v as string)}>
+            <SelectTrigger className="w-28">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="1h">1 小时</SelectItem>
+                <SelectItem value="6h">6 小时</SelectItem>
+                <SelectItem value="24h">24 小时</SelectItem>
+              </SelectGroup>
+            </SelectContent>
           </Select>
         </CardHeader>
         <CardContent>
           <div className="mb-3 text-sm text-muted-foreground">
             {svcTotal} 服务 · <span className="text-ok">{svcUp} 正常</span> · <span className="text-bad">{svcDown} 异常</span>
           </div>
-          <div className="space-y-3">
+          {sla && sla.environments.length === 0 && (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>暂无 SLA 数据</EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+          )}
+          <div className="flex flex-col gap-3">
             {(sla?.environments ?? []).map((env) => (
               <div key={env.topology} className="rounded-lg border p-3">
                 <div className="mb-2 font-mono text-xs text-muted-foreground">{env.topology}</div>
-                <div className="space-y-2">
+                <div className="flex flex-col gap-2">
                   {env.services.map((s) => {
                     const lastUp = s.segments.length ? s.segments[s.segments.length - 1].up : null;
                     const status = lastUp == null ? "unknown" : lastUp ? "up" : "down";
@@ -231,12 +291,18 @@ export default function ContestantView({ token, onLogout }: { token: string; onL
                 </div>
               </div>
             ))}
-            {sla && sla.environments.length === 0 && (
-              <div className="py-8 text-center text-muted-foreground">暂无 SLA 数据。</div>
-            )}
           </div>
         </CardContent>
       </Card>
+
+      <Dialog open={taskDetail !== null} onOpenChange={(o) => !o && setTaskDetail(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>题面</DialogTitle>
+          </DialogHeader>
+          <pre className="whitespace-pre-wrap rounded-md bg-muted p-3 text-sm leading-relaxed text-muted-foreground">{taskDetail}</pre>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
