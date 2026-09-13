@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
@@ -91,6 +92,66 @@ func (s *Server) handleContestantScoreboard(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, scoreboardList{Standings: buildScoreboardEntries(standings, id.CampaignID)})
+}
+
+// handleContestantScoreboardHistory returns the logged-in team's campaign
+// score trend (per-team cumulative-score series), filtered to this campaign.
+func (s *Server) handleContestantScoreboardHistory(w http.ResponseWriter, r *http.Request) {
+	id := contestantFrom(r.Context())
+	if s.scoreboard == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: scoreboard not configured (missing CTFd source)"))
+		return
+	}
+
+	standings, err := s.scoreboard.Standings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	series, err := s.buildScoreboardHistory(r.Context(), standings, id.CampaignID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, scoreboardHistory{Series: series})
+}
+
+// handleContestantActivate switches the team's active problem to the given
+// assignment: it marks the target active, suspends the team's other
+// assignments, and revokes their access so an old wg profile dies the moment
+// the team switches. Revocation is best-effort — a down data plane is already
+// not routing anyone, and reconcile's suspend-destroy releases the environment.
+func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request) {
+	id := contestantFrom(r.Context())
+	assignmentID := r.PathValue("assignment_id")
+
+	row, err := s.store.GetAssignment(r.Context(), assignmentID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if row.Assignment.TeamID != id.TeamID || row.Assignment.CampaignID != id.CampaignID {
+		writeError(w, http.StatusForbidden, errors.New("httpapi: assignment does not belong to this team"))
+		return
+	}
+
+	suspended, err := s.store.ActivateAssignment(r.Context(), id.CampaignID, id.TeamID, assignmentID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	if s.access != nil {
+		for _, oldID := range suspended {
+			_ = s.access.RevokeAccess(r.Context(), oldID) // best-effort; see doc comment
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"activated": assignmentID})
 }
 
 // handleContestantSla returns the logged-in team's environments' reachability,

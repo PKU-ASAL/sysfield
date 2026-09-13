@@ -81,6 +81,11 @@ type Assignment struct {
 	FailureClass   FailureClass
 	FailureMessage string
 	Generation     int
+
+	// Active marks this assignment as the team's currently-active problem. A
+	// suspended (inactive) assignment releases its topology and revokes access,
+	// but stays non-terminal so it can be reactivated later.
+	Active bool
 }
 
 func (a Assignment) IsTerminal() bool { return a.Outcome != nil }

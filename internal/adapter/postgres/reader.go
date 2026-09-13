@@ -79,7 +79,7 @@ type ObservationRow struct {
 // the name the loop derives.
 const readAssignmentColumns = `
 		id, campaign_id, team_id, revision_id, canary_variable,
-		outcome, failure_class, failure_message, generation, version
+		outcome, failure_class, failure_message, generation, version, active
 `
 
 // ListAssignments returns every assignment of one campaign, ordered by id.
@@ -187,7 +187,7 @@ func scanAssignmentRow(row rowScanner) (AssignmentRow, error) {
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
-		&outcome, &failureClass, &failureMessage, &a.Generation, &version,
+		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active,
 	); err != nil {
 		return AssignmentRow{}, err
 	}
@@ -481,4 +481,60 @@ func (r *Reader) GetCampaignDetail(ctx context.Context, campaignID string) (Camp
 	}
 
 	return detail, nil
+}
+
+// ActivateAssignment switches a team's active problem: the target assignment is
+// marked active and every other assignment of the same team is suspended. It
+// returns the ids of the assignments that were suspended, which the caller must
+// revoke access for. This is the max_active_per_team=1 special case; a larger
+// cap needs a ranking policy here instead of "all others".
+func (r *Reader) ActivateAssignment(ctx context.Context, campaignID, teamID, assignmentID string) ([]string, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: begin activate assignment: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	var belongs bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM assignments WHERE id = $1 AND campaign_id = $2 AND team_id = $3)
+	`, assignmentID, campaignID, teamID).Scan(&belongs); err != nil {
+		return nil, fmt.Errorf("postgres: check activate assignment: %w", err)
+	}
+	if !belongs {
+		return nil, ErrNotFound
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM assignments
+		WHERE campaign_id = $1 AND team_id = $2 AND active AND id <> $3
+		ORDER BY id
+	`, campaignID, teamID, assignmentID)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list active assignments: %w", err)
+	}
+	defer rows.Close()
+	var suspended []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("postgres: scan active assignment: %w", err)
+		}
+		suspended = append(suspended, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: iterate active assignments: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE assignments SET active = TRUE WHERE id = $1`, assignmentID); err != nil {
+		return nil, fmt.Errorf("postgres: activate assignment: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE assignments SET active = FALSE WHERE campaign_id = $1 AND team_id = $2 AND id <> $3`, campaignID, teamID, assignmentID); err != nil {
+		return nil, fmt.Errorf("postgres: suspend peers: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("postgres: commit activate assignment: %w", err)
+	}
+	return suspended, nil
 }

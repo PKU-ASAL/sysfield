@@ -19,6 +19,7 @@ type assignmentSummary struct {
 	Outcome            *string `json:"outcome"`
 	FailureClass       *string `json:"failure_class"`
 	FailureMessage     *string `json:"failure_message"`
+	Active             bool    `json:"active"`
 }
 
 // assignmentList is the body of GET /v1/campaigns/{id}/assignments.

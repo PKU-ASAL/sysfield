@@ -42,6 +42,7 @@ type store interface {
 	ListEvents(ctx context.Context, assignmentID string) ([]postgres.EventRow, error)
 	ListObservations(ctx context.Context, assignmentID string) ([]postgres.ObservationRow, error)
 	ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error)
+	ActivateAssignment(ctx context.Context, campaignID, teamID, assignmentID string) ([]string, error)
 }
 
 // observer reads one topology's current status, for phase projection. It is
@@ -245,8 +246,10 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 	mux.HandleFunc("GET /v1/contestant/me", srv.requireContestant(srv.handleContestantMe))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/package", srv.requireContestant(srv.handleContestantPackage))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.requireContestant(srv.handleContestantSubmit))
+	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/activate", srv.requireContestant(srv.handleContestantActivate))
 	mux.HandleFunc("GET /v1/contestant/scores", srv.requireContestant(srv.handleContestantScores))
 	mux.HandleFunc("GET /v1/contestant/scoreboard", srv.requireContestant(srv.handleContestantScoreboard))
+	mux.HandleFunc("GET /v1/contestant/scoreboard/history", srv.requireContestant(srv.handleContestantScoreboardHistory))
 	mux.HandleFunc("GET /v1/contestant/sla", srv.requireContestant(srv.handleContestantSla))
 
 	srv.mux = mux

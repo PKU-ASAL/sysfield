@@ -23,6 +23,7 @@ func pendingAssignment() campaign.Assignment {
 		ScenarioRevisionID: "sha256:abc123",
 		TopologyName:       "cf-spring25-team-a-6ca13d52-g0",
 		ReadyDeadlineAt:    afterNow,
+		Active:             true,
 	}
 }
 
@@ -315,4 +316,28 @@ func TestDecideIsPure(t *testing.T) {
 	require.Equal(t, first, second)
 	require.Equal(t, assignment, input.Assignment)
 	require.Equal(t, campaign.PhaseConverging, observed.Phase)
+}
+
+// TestDecideSuspendsInactiveAssignment locks in the reversible-release contract:
+// an inactive (suspended) assignment releases a live topology, and a gone or
+// absent topology is already released so it just waits.
+func TestDecideSuspendsInactiveAssignment(t *testing.T) {
+	assignment := pendingAssignment()
+	assignment.Active = false
+
+	live := campaign.Decide(campaign.DecisionInput{
+		Assignment:    assignment,
+		Observed:      statusWith(campaign.PhaseReady),
+		CampaignState: campaign.StateOpen,
+		Now:           reconcileNow,
+	})
+	require.Equal(t, campaign.ActionSuspend, live.Kind)
+
+	released := campaign.Decide(campaign.DecisionInput{
+		Assignment:    assignment,
+		Observed:      statusWith(campaign.PhaseGone),
+		CampaignState: campaign.StateOpen,
+		Now:           reconcileNow,
+	})
+	require.Equal(t, campaign.ActionWait, released.Kind)
 }
