@@ -2,10 +2,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { adminApi as api } from "../lib/api";
 import type { AddTeamResult, AssignmentList, AssignmentSummary, CampaignDetail, TokenResult } from "../types";
 import { CAMPAIGN_STATE, PHASE } from "../lib/format";
-import { useToast } from "../components/toast";
+import { notify } from "../lib/notify";
 import { Button } from "../components/ui/button";
 import { Badge, type BadgeVariant } from "../components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { Empty, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { Input } from "../components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 
@@ -16,7 +17,6 @@ const OUTCOME: Record<string, { label: string; variant: BadgeVariant }> = {
 };
 
 export default function DetailView({ id, onBack }: { id: string; onBack: () => void }) {
-  const toast = useToast();
   const [detail, setDetail] = useState<CampaignDetail | null>(null);
   const [assignments, setAssignments] = useState<AssignmentList | null>(null);
 
@@ -24,7 +24,7 @@ export default function DetailView({ id, onBack }: { id: string; onBack: () => v
     try {
       setDetail(await api.get<CampaignDetail>(`/v1/campaigns/${encodeURIComponent(id)}`));
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "error");
+      notify(e instanceof Error ? e.message : String(e), "error");
     }
   }
 
@@ -46,21 +46,21 @@ export default function DetailView({ id, onBack }: { id: string; onBack: () => v
   async function act(action: "open" | "archive") {
     try {
       await api.post(`/v1/campaigns/${encodeURIComponent(id)}/${action}`);
-      toast(action === "open" ? `已开赛 ${id}` : `已归档 ${id}`);
+      notify(action === "open" ? `已开赛 ${id}` : `已归档 ${id}`);
       loadDetail();
       if (action === "archive") onBack();
     } catch (e) {
-      toast(`${action} 失败: ${e instanceof Error ? e.message : String(e)}`, "error");
+      notify(`${action} 失败: ${e instanceof Error ? e.message : String(e)}`, "error");
     }
   }
 
   async function reset(assignmentId: string) {
     try {
       await api.post(`/v1/assignments/${encodeURIComponent(assignmentId)}/reset`);
-      toast(`已受理重置 ${assignmentId}`);
+      notify(`已受理重置 ${assignmentId}`);
       loadAssignments();
     } catch (e) {
-      toast(`重置失败: ${e instanceof Error ? e.message : String(e)}`, "error");
+      notify(`重置失败: ${e instanceof Error ? e.message : String(e)}`, "error");
     }
   }
 
@@ -71,11 +71,11 @@ export default function DetailView({ id, onBack }: { id: string; onBack: () => v
     try {
       const res = await api.post<AddTeamResult>(`/v1/campaigns/${encodeURIComponent(id)}/teams`, { name: newTeamName.trim() || undefined });
       setNewTeamName("");
-      toast(`已加队 ${res.team_id}，token 已复制`);
+      notify(`已加队 ${res.team_id}，token 已复制`);
       navigator.clipboard?.writeText(res.token);
       loadDetail();
     } catch (err) {
-      toast(`加队失败: ${err instanceof Error ? err.message : String(err)}`, "error");
+      notify(`加队失败: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   }
 
@@ -83,9 +83,9 @@ export default function DetailView({ id, onBack }: { id: string; onBack: () => v
     try {
       const res = await api.post<TokenResult>("/v1/admin/tokens", { campaign_id: id, team_id: teamId });
       navigator.clipboard?.writeText(res.token);
-      toast(`已复制 ${teamId} 的 token`);
+      notify(`已复制 ${teamId} 的 token`);
     } catch (err) {
-      toast(`复制失败: ${err instanceof Error ? err.message : String(err)}`, "error");
+      notify(`复制失败: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   }
 
@@ -93,7 +93,7 @@ export default function DetailView({ id, onBack }: { id: string; onBack: () => v
   const st = CAMPAIGN_STATE[detail.state];
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
         <Button size="sm" variant="outline" onClick={onBack}>
           &larr; 返回
@@ -170,31 +170,32 @@ export default function DetailView({ id, onBack }: { id: string; onBack: () => v
           <CardTitle className="text-base">环境状态</CardTitle>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>assignment_id</TableHead>
-                <TableHead>队伍</TableHead>
-                <TableHead>赛题</TableHead>
-                <TableHead>阶段</TableHead>
-                <TableHead>结果</TableHead>
-                <TableHead>失败信息</TableHead>
-                <TableHead className="text-right">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(assignments?.assignments ?? []).map((a) => (
-                <AssignmentRow key={a.assignment_id} a={a} onReset={() => reset(a.assignment_id)} />
-              ))}
-              {(assignments?.assignments ?? []).length === 0 && (
+          {(assignments?.assignments ?? []).length === 0 ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>暂无环境</EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                    暂无环境
-                  </TableCell>
+                  <TableHead>assignment_id</TableHead>
+                  <TableHead>队伍</TableHead>
+                  <TableHead>赛题</TableHead>
+                  <TableHead>阶段</TableHead>
+                  <TableHead>结果</TableHead>
+                  <TableHead>失败信息</TableHead>
+                  <TableHead className="text-right">操作</TableHead>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {(assignments?.assignments ?? []).map((a) => (
+                  <AssignmentRow key={a.assignment_id} a={a} onReset={() => reset(a.assignment_id)} />
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
     </div>

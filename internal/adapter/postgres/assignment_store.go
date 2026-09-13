@@ -24,7 +24,7 @@ const loadActiveQuery = `
 	SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.sysbox_revision,
 	       a.canary_variable, a.topology_name, a.inputs_digest,
 	       a.ready_deadline_at, a.outcome, a.failure_class,
-	       a.failure_message, a.generation, a.version, c.state
+	       a.failure_message, a.generation, a.version, a.active, c.state
 	FROM assignments a
 	JOIN campaigns c ON c.id = a.campaign_id
 	WHERE c.state NOT IN ('draft', 'discarded')
@@ -80,7 +80,7 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.SysboxRevision,
 		&canaryRaw, &a.TopologyName, &a.InputsDigest, &a.ReadyDeadlineAt,
-		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &state,
+		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state,
 	); err != nil {
 		return reconcile.AssignmentRecord{}, err
 	}

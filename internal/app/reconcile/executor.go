@@ -57,6 +57,9 @@ func (e *executor) run(
 	case campaign.ActionDestroy:
 		return "", e.destroyArchived(ctx, record)
 
+	case campaign.ActionSuspend:
+		return "", e.suspend(ctx, record)
+
 	default:
 		return "", fmt.Errorf("reconcile: unknown action kind %q", action.Kind)
 	}
@@ -259,6 +262,35 @@ func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord)
 	}
 	if err := e.events.Append(detached, NewDestroyedEvent(record.Assignment.ID, e.clock.Now(), fromPhase)); err != nil {
 		return fmt.Errorf("append destroyed event: %w", err)
+	}
+	return nil
+}
+
+// suspend releases a suspended assignment's topology and deletes its metadata,
+// without writing a terminal outcome or releasing its subnet slot. It is the
+// reversible half of destroyArchived: reactivation re-applies the same
+// generation and reclaims the same subnet. Access revocation is not done here —
+// the switch-active use case revokes the old peer synchronously, so the data
+// plane closes the door the moment a team switches, not on the next reconcile.
+func (e *executor) suspend(ctx context.Context, record AssignmentRecord) error {
+	name, err := campaign.DeriveTopologyName(
+		record.Assignment.CampaignID, record.Assignment.TeamID, record.Assignment.ScenarioRevisionID, record.Assignment.Generation)
+	if err != nil {
+		return fmt.Errorf("derive suspended topology name: %w", err)
+	}
+	if err := e.actuator.Destroy(ctx, name); err != nil {
+		return fmt.Errorf("destroy suspended topology: %w", err)
+	}
+	status, err := e.observer.Observe(ctx, name)
+	if err != nil {
+		return fmt.Errorf("observe suspended teardown: %w", err)
+	}
+	if status != nil && status.Phase != campaign.PhaseGone {
+		// sysbox accepted the destroy but has not finished releasing; retry next round.
+		return nil
+	}
+	if err := e.actuator.Delete(ctx, name); err != nil {
+		return fmt.Errorf("delete suspended topology metadata: %w", err)
 	}
 	return nil
 }

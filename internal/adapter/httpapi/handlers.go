@@ -467,6 +467,7 @@ func summarize(a campaign.Assignment, phase string) assignmentSummary {
 		Outcome:            nullableOutcome(a.Outcome),
 		FailureClass:       nullableString(string(a.FailureClass)),
 		FailureMessage:     nullableString(a.FailureMessage),
+		Active:             a.Active,
 	}
 }
 

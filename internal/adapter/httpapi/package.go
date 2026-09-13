@@ -43,6 +43,10 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusForbidden, errors.New("httpapi: assignment does not belong to this team"))
 		return
 	}
+	if !row.Assignment.Active {
+		writeError(w, http.StatusConflict, errors.New("httpapi: assignment is suspended; activate it first"))
+		return
+	}
 
 	result, err := s.assemblePackage(r, assignmentID)
 	if err != nil {

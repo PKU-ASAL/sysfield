@@ -53,6 +53,7 @@ export interface AssignmentSummary {
   outcome: string | null;
   failure_class: string | null;
   failure_message: string | null;
+  active: boolean;
 }
 
 export interface AssignmentList {
@@ -70,6 +71,23 @@ export interface ScenarioSummary {
 
 export interface ScenarioList {
   scenarios: ScenarioSummary[];
+}
+
+export interface ScenarioFlag {
+  name: string;
+  node: string;
+  value: number;
+}
+
+export interface ScenarioDetail {
+  revision_id: string;
+  name: string;
+  difficulty: string;
+  description: string;
+  task_low: string;
+  task_mid: string;
+  task_high: string;
+  flags: ScenarioFlag[];
 }
 
 export interface BuildScenario {

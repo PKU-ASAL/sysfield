@@ -84,12 +84,12 @@ func (s *CampaignStore) CommitCampaign(ctx context.Context, commit buildcampaign
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO assignments
 				(id, campaign_id, team_id, revision_id, sysbox_revision, canary_variable,
-				 topology_name, inputs_digest, ready_deadline_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+				 topology_name, inputs_digest, ready_deadline_at, active)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (id) DO NOTHING
 		`,
 			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision,
-			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt,
+			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active,
 		); err != nil {
 			return fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)
 		}
@@ -141,12 +141,12 @@ func (s *CampaignStore) AddTeam(ctx context.Context, campaignID string, team bui
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO assignments
 				(id, campaign_id, team_id, revision_id, sysbox_revision, canary_variable,
-				 topology_name, inputs_digest, ready_deadline_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+				 topology_name, inputs_digest, ready_deadline_at, active)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (id) DO NOTHING
 		`,
 			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision,
-			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt,
+			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active,
 		); err != nil {
 			return fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)
 		}
@@ -173,10 +173,11 @@ func (s *CampaignStore) AddTeam(ctx context.Context, campaignID string, team bui
 func (s *CampaignStore) TeamState(ctx context.Context, campaignID string) (buildcampaign.TeamState, error) {
 	var state buildcampaign.TeamState
 	err := s.pool.QueryRow(ctx, `
-		SELECT max_teams, window_close_at, (SELECT count(*) FROM campaign_teams WHERE campaign_id = $1)
+		SELECT max_teams, max_active_per_team, window_close_at,
+		       (SELECT count(*) FROM campaign_teams WHERE campaign_id = $1)
 		FROM campaigns
 		WHERE id = $1
-	`, campaignID).Scan(&state.MaxTeams, &state.WindowCloseAt, &state.TeamCount)
+	`, campaignID).Scan(&state.MaxTeams, &state.MaxActivePerTeam, &state.WindowCloseAt, &state.TeamCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return buildcampaign.TeamState{}, ErrNotFound
 	}

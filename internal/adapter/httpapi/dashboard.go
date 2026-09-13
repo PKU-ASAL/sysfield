@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -73,16 +74,31 @@ func (s *Server) handleScoreboardHistory(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	series, err := s.buildScoreboardHistory(r.Context(), standings, "")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, scoreboardHistory{Series: series})
+}
+
+// buildScoreboardHistory resolves each team's solve feed into a cumulative
+// score line, oldest solve first. A non-empty campaignFilter keeps only that
+// campaign's teams (the contestant history uses this). It fails on any team's
+// fetch error — a partial trend would be silently misleading.
+func (s *Server) buildScoreboardHistory(ctx context.Context, standings []dashboards.Standing, campaignFilter string) ([]scoreSeries, error) {
 	series := make([]scoreSeries, 0, len(standings))
 	for _, st := range standings {
-		solves, err := s.scoreboard.TeamSolves(r.Context(), st.AccountID)
+		if campaignFilter != "" && campaignIDFromTeamName(st.Name) != campaignFilter {
+			continue
+		}
+		solves, err := s.scoreboard.TeamSolves(ctx, st.AccountID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
+			return nil, err
 		}
 		series = append(series, buildScoreSeries(st, solves))
 	}
-	writeJSON(w, http.StatusOK, scoreboardHistory{Series: series})
+	return series, nil
 }
 
 // buildScoreSeries accumulates one team's solves into a cumulative score line,

@@ -79,6 +79,10 @@ func (f *fakeStore) ListCanaryCandidates(context.Context) ([]canary.Candidate, e
 	return f.candidates, nil
 }
 
+func (f *fakeStore) ActivateAssignment(context.Context, string, string, string) ([]string, error) {
+	return nil, nil
+}
+
 // fakeObserver returns one fixed status (or nil for "no topology") for every
 // name, which is all phase projection needs.
 type fakeObserver struct {

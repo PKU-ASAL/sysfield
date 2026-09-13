@@ -61,7 +61,10 @@ type Campaign struct {
 	WindowCloseAt time.Time
 	// MaxTeams caps how many teams may be added; 0 means unlimited.
 	MaxTeams int
-	Version  int64
+	// MaxActivePerTeam caps how many assignments a team keeps active at once;
+	// the rest are suspended. Default 1.
+	MaxActivePerTeam int
+	Version          int64
 }
 
 func (c *Campaign) TransitionTo(next State) error {

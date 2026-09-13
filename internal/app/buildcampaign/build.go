@@ -90,9 +90,10 @@ type CampaignCommit struct {
 
 // TeamState is the campaign state AddTeam needs for its limit check.
 type TeamState struct {
-	MaxTeams      int
-	TeamCount     int
-	WindowCloseAt time.Time
+	MaxTeams         int
+	MaxActivePerTeam int
+	TeamCount        int
+	WindowCloseAt    time.Time
 }
 
 // Input is the campaign frame the caller wants to commit. WindowOpenAt and
@@ -229,7 +230,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 		return AddTeamResult{}, err
 	}
 
-	assignments, err := deriveTeamAssignments(masterKey, input.CampaignID, teamID, readyDeadline, resolved)
+	assignments, err := deriveTeamAssignments(masterKey, input.CampaignID, teamID, readyDeadline, state.MaxActivePerTeam, resolved)
 	if err != nil {
 		return AddTeamResult{}, err
 	}
@@ -270,9 +271,9 @@ func (u *UseCase) resolveScenarios(ctx context.Context, inputs []ScenarioInput) 
 // deriveTeamAssignments expands one team across every scenario into its
 // assignments and canaries. Flags are digested; the plaintexts are re-derived by
 // the reconciler at apply time.
-func deriveTeamAssignments(masterKey []byte, campaignID, teamID string, readyDeadline time.Time, scenarios []resolvedScenario) ([]AssignmentCommit, error) {
+func deriveTeamAssignments(masterKey []byte, campaignID, teamID string, readyDeadline time.Time, maxActivePerTeam int, scenarios []resolvedScenario) ([]AssignmentCommit, error) {
 	assignments := make([]AssignmentCommit, 0, len(scenarios))
-	for _, sc := range scenarios {
+	for i, sc := range scenarios {
 		revisionID := sc.snapshot.RevisionID
 		assignmentID := campaign.DeriveAssignmentID(campaignID, teamID, revisionID)
 		topologyName, err := campaign.DeriveTopologyName(campaignID, teamID, revisionID, 0)
@@ -294,6 +295,8 @@ func deriveTeamAssignments(masterKey []byte, campaignID, teamID string, readyDea
 				InputsDigest:       inputsDigest,
 				ReadyDeadlineAt:    readyDeadline,
 				Generation:         0,
+				// 初始只活跃前 max_active_per_team 道题，其余休眠（环境不启动）。
+				Active: i < maxActivePerTeam,
 			},
 			Canaries: canaryCommits,
 		})
