@@ -1,19 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { ApiError, withToken } from "../lib/api";
-import type { ContestantMe, ContestantPackage, ContestantScore, SlaResult } from "../lib/types";
+import type { ContestantMe, ContestantPackage, ContestantScore, ScoreboardEntry, ScoreboardList, SlaResult } from "../types";
 import { PHASE } from "../lib/format";
 import { useToast } from "../components/toast";
-import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
-import { Input } from "../components/ui/input";
-import { Label } from "../components/ui/label";
 import { Select } from "../components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 import { UptimeBar } from "../components/uptime-bar";
 import { StatusDot } from "../components/status-dot";
-
-const TOKEN_KEY = "cyberfield_contestant_token";
 
 function downloadFile(name: string, content: string) {
   const blob = new Blob([content], { type: "text/plain" });
@@ -25,50 +21,29 @@ function downloadFile(name: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function ContestantView() {
+export default function ContestantView({ token, onLogout }: { token: string; onLogout: () => void }) {
   const toast = useToast();
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
-  const [tokenInput, setTokenInput] = useState("");
   const [me, setMe] = useState<ContestantMe | null>(null);
   const [score, setScore] = useState<ContestantScore | null>(null);
   const [sla, setSla] = useState<SlaResult | null>(null);
+  const [standings, setStandings] = useState<ScoreboardEntry[]>([]);
   const [window, setWindow] = useState("1h");
 
-  function logout() {
-    localStorage.removeItem(TOKEN_KEY);
-    setToken(null);
-    setMe(null);
-    setScore(null);
-    setSla(null);
-  }
-
-  function login(e: FormEvent) {
-    e.preventDefault();
-    const t = tokenInput.trim();
-    const parts = t.split(".");
-    if (parts.length !== 4 || parts[0] !== "cyberfield") {
-      toast("无效 token", "error");
-      return;
-    }
-    localStorage.setItem(TOKEN_KEY, t);
-    setToken(t);
-    toast("登录成功");
-  }
-
   useEffect(() => {
-    if (!token) return;
     (async () => {
       const c = withToken(token);
       try {
-        const [m, s] = await Promise.all([
+        const [m, s, sb] = await Promise.all([
           c.get<ContestantMe>("/v1/contestant/me"),
           c.get<ContestantScore>("/v1/contestant/scores"),
+          c.get<ScoreboardList>("/v1/contestant/scoreboard"),
         ]);
         setMe(m);
         setScore(s);
+        setStandings(sb.standings || []);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
-          logout();
+          onLogout();
           return;
         }
         toast(err instanceof Error ? err.message : String(err), "error");
@@ -77,7 +52,6 @@ export default function ContestantView() {
   }, [token]);
 
   useEffect(() => {
-    if (!token) return;
     const loadSla = async () => {
       try {
         setSla(await withToken(token).get<SlaResult>(`/v1/contestant/sla?window=${encodeURIComponent(window)}`));
@@ -91,40 +65,16 @@ export default function ContestantView() {
   }, [token, window]);
 
   async function download(assignmentId: string) {
-    if (!token) return;
     try {
       const pkg = await withToken(token).post<ContestantPackage>(
         `/v1/contestant/assignments/${encodeURIComponent(assignmentId)}/package`,
       );
       downloadFile("wg0.conf", pkg.wireguard_config);
-      downloadFile("submit-flag", pkg.submit_flag);
-      toast("已下载 wg0.conf + submit-flag");
-      if (pkg.task) toast(pkg.task);
+      toast("已下载 wg0.conf（wireguard 配置）");
+      if (pkg.task) toast(`题面：${pkg.task}`);
     } catch (err) {
       toast(`下载失败: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
-  }
-
-  if (!token) {
-    return (
-      <Card className="mx-auto max-w-sm">
-        <CardHeader>
-          <CardTitle>选手登录</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={login} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="c-token">登录 token</Label>
-              <Input id="c-token" type="password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} placeholder="粘贴管理员发放的 token" required />
-            </div>
-            <Button type="submit" className="w-full">
-              登录
-            </Button>
-            <p className="text-xs text-muted-foreground">token 形如 cyberfield.campaign.team.sig，粘贴后即登录。</p>
-          </form>
-        </CardContent>
-      </Card>
-    );
   }
 
   let svcTotal = 0;
@@ -148,10 +98,6 @@ export default function ContestantView() {
             {me.campaign_id} / {me.name}
           </Badge>
         )}
-        <div className="flex-1" />
-        <Button size="sm" variant="outline" onClick={logout}>
-          退出登录
-        </Button>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -174,6 +120,39 @@ export default function ContestantView() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">计分榜</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>名次</TableHead>
+                <TableHead>队伍</TableHead>
+                <TableHead className="text-right">得分</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {standings.map((s) => (
+                <TableRow key={s.pos}>
+                  <TableCell className="tabular-nums">{s.pos}</TableCell>
+                  <TableCell>{s.name.replace(/^\[.*?\]\s*/, "")}</TableCell>
+                  <TableCell className="text-right tabular-nums">{s.score}</TableCell>
+                </TableRow>
+              ))}
+              {standings.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
+                    暂无计分数据。
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

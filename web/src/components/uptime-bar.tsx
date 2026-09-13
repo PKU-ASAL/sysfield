@@ -1,5 +1,5 @@
 import { cn } from "../lib/utils";
-import type { SlaSegment } from "../lib/types";
+import type { SlaSegment } from "../types";
 
 export function UptimeBar({ segments }: { segments: SlaSegment[] }) {
   if (segments.length === 0) {

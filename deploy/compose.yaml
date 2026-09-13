@@ -15,4 +15,4 @@ include:
   - path: tetragon/docker-compose.yaml
   - path: cyberfield/docker-compose.yaml
   - path: ctfd/docker-compose.yaml
-  - path: web/docker-compose.yaml
+  - path: ../web/docker-compose.yaml

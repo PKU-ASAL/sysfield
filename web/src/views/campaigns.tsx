@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { adminApi as api } from "../lib/api";
-import type { CampaignList } from "../lib/types";
+import type { CampaignList } from "../types";
 import { CAMPAIGN_STATE, fmtTime } from "../lib/format";
 import { useToast } from "../components/toast";
 import { Button } from "../components/ui/button";

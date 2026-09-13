@@ -1,5 +1,5 @@
 import type { BadgeVariant } from "../components/ui/badge";
-import type { CampaignState, Phase } from "./types";
+import type { CampaignState, Phase } from "../types";
 
 export function fmtTime(iso: string | null | undefined): string {
   if (!iso) return "—";

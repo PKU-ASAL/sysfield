@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { adminApi as api } from "../lib/api";
-import type { CampaignList, SlaResult, SlaService } from "../lib/types";
+import type { CampaignList, SlaResult, SlaService } from "../types";
 import { useToast } from "../components/toast";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";

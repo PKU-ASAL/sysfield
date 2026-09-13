@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../lib/api";
-import type { AdminLoginResult } from "../lib/types";
+import type { AdminLoginResult } from "../types";
 import { clearAdminToken, getAdminToken, setAdminToken } from "../lib/auth";
 import { cn } from "../lib/utils";
 import { useToast, ToastProvider } from "../components/toast";
+import { Brand } from "../components/brand";
+import { LoginShell } from "../components/login-shell";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import CampaignsView from "../views/campaigns";
@@ -53,12 +54,8 @@ function AdminInner() {
   return (
     <div className="flex min-h-screen">
       <aside className="relative w-56 shrink-0 border-r bg-card">
-        <div className="flex items-center gap-2 px-4 py-4">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">&#9876;</div>
-          <div>
-            <div className="text-sm font-semibold">CyberField</div>
-            <div className="text-xs text-muted-foreground">管理控制台</div>
-          </div>
+        <div className="px-4 py-4">
+          <Brand subtitle="管理控制台" />
         </div>
         <nav className="flex flex-col gap-1 px-2">
           {NAV.map((n) => (
@@ -117,27 +114,20 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>管理员登录</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={submit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="a-user">用户名</Label>
-              <Input id="a-user" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="a-pass">密码</Label>
-              <Input id="a-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-            </div>
-            <Button type="submit" className="w-full">
-              登录
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+    <LoginShell subtitle="管理控制台" title="管理员登录" description="输入管理员账号密码进入控制台">
+      <form onSubmit={submit} className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="a-user">用户名</Label>
+          <Input id="a-user" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="a-pass">密码</Label>
+          <Input id="a-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+        </div>
+        <Button type="submit" className="w-full">
+          登录
+        </Button>
+      </form>
+    </LoginShell>
   );
 }

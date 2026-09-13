@@ -160,20 +160,13 @@ export interface ContestantScore {
   score: number;
 }
 
-export interface ContestantPackageChallenge {
-  flag_name: string;
-  challenge_id: number;
-}
-
 export interface ContestantPackage {
   assignment_id: string;
   team_id: string;
   scenario_revision_id: string;
   wireguard_config: string;
   task: string;
-  submit_flag: string;
-  team_token: string;
-  challenges: ContestantPackageChallenge[];
+  contestant_token: string;
 }
 
 export interface AdminLoginResult {

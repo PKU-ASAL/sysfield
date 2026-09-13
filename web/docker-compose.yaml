@@ -3,8 +3,8 @@
 services:
   web:
     build:
-      context: ../..
-      dockerfile: deploy/web/Dockerfile
+      context: ..
+      dockerfile: web/Dockerfile
     container_name: cyberfield-web
     depends_on:
       - cyberfieldd

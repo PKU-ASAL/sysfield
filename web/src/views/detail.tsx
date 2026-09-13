@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { adminApi as api } from "../lib/api";
-import type { AddTeamResult, AssignmentList, AssignmentSummary, CampaignDetail, TokenResult } from "../lib/types";
+import type { AddTeamResult, AssignmentList, AssignmentSummary, CampaignDetail, TokenResult } from "../types";
 import { CAMPAIGN_STATE, PHASE } from "../lib/format";
 import { useToast } from "../components/toast";
 import { Button } from "../components/ui/button";

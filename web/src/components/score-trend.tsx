@@ -1,4 +1,4 @@
-import type { ScoreSeries } from "../lib/types";
+import type { ScoreSeries } from "../types";
 
 const PALETTE = ["#3b82f6", "#16a34a", "#dc2626", "#ca8a04", "#8b5cf6", "#0891b2", "#db2777", "#65a30d"];
 

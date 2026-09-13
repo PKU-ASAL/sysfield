@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { adminApi as api } from "../lib/api";
-import type { BuildCampaignRequest, BuildCampaignResult, ScenarioList } from "../lib/types";
+import type { BuildCampaignRequest, BuildCampaignResult, ScenarioList } from "../types";
 import { shortRev, toISO, toLocalInputValue } from "../lib/format";
 import { cn } from "../lib/utils";
 import { useToast } from "../components/toast";
