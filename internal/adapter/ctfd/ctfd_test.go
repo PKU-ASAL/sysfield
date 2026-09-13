@@ -81,3 +81,54 @@ func TestAccessSurfacesPluginError(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "invalid credentials")
 }
+
+func TestEnsureCaptainCreatesAccount(t *testing.T) {
+	var posts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "Token secret", r.Header.Get("Authorization"))
+		if r.Method == http.MethodPost {
+			posts = append(posts, r.URL.Path)
+		}
+		switch {
+		case r.URL.Path == "/api/v1/users" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"success":true,"data":[]}`))
+		case r.URL.Path == "/api/v1/users" && r.Method == http.MethodPost:
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":3}}`))
+		case r.URL.Path == "/api/v1/teams" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"success":true,"data":[]}`))
+		case r.URL.Path == "/api/v1/teams" && r.Method == http.MethodPost:
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":2}}`))
+		case r.URL.Path == "/api/v1/teams/2/members" && r.Method == http.MethodPost:
+			_, _ = w.Write([]byte(`{"success":true}`))
+		}
+	}))
+	defer srv.Close()
+
+	client := ctfd.NewClient(srv.URL, "secret")
+	require.NoError(t, client.EnsureCaptain(context.Background(), "e2e", "team-a", "Team A"))
+	require.Equal(t, []string{"/api/v1/users", "/api/v1/teams", "/api/v1/teams/2/members"}, posts)
+}
+
+func TestEnsureCaptainReusesExisting(t *testing.T) {
+	var userPosts, teamPosts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/users" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":3,"email":"e2e-team-a@cyberfield.local"}]}`))
+		case r.URL.Path == "/api/v1/users" && r.Method == http.MethodPost:
+			userPosts++
+		case r.URL.Path == "/api/v1/teams" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":2,"email":"e2e-team-a@cyberfield.local"}]}`))
+		case r.URL.Path == "/api/v1/teams" && r.Method == http.MethodPost:
+			teamPosts++
+		case r.URL.Path == "/api/v1/teams/2/members" && r.Method == http.MethodPost:
+			_, _ = w.Write([]byte(`{"success":true}`))
+		}
+	}))
+	defer srv.Close()
+
+	client := ctfd.NewClient(srv.URL, "secret")
+	require.NoError(t, client.EnsureCaptain(context.Background(), "e2e", "team-a", "Team A"))
+	require.Zero(t, userPosts)
+	require.Zero(t, teamPosts)
+}

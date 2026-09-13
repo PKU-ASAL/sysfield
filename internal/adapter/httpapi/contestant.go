@@ -74,6 +74,25 @@ func (s *Server) handleContestantScores(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, result)
 }
 
+// handleContestantScoreboard returns the logged-in team's campaign leaderboard
+// (every team in the campaign, not just this one), so contestants see the
+// standings without an admin endpoint. It filters the cross-campaign CTFd
+// standings down to this team's campaign.
+func (s *Server) handleContestantScoreboard(w http.ResponseWriter, r *http.Request) {
+	id := contestantFrom(r.Context())
+	if s.scoreboard == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: scoreboard not configured (missing CTFd source)"))
+		return
+	}
+
+	standings, err := s.scoreboard.Standings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, scoreboardList{Standings: buildScoreboardEntries(standings, id.CampaignID)})
+}
+
 // handleContestantSla returns the logged-in team's environments' reachability,
 // filtered from the campaign's probe series down to this team's topologies.
 func (s *Server) handleContestantSla(w http.ResponseWriter, r *http.Request) {

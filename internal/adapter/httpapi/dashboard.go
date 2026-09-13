@@ -27,9 +27,20 @@ func (s *Server) handleScoreboard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, scoreboardList{Standings: buildScoreboardEntries(standings, "")})
+}
 
+// buildScoreboardEntries reshapes CTFd standings into the wire scoreboard rows,
+// parsing each team's campaign id from its "[campaign_id] name" convention.
+// A non-empty campaignFilter keeps only that campaign's rows (the contestant
+// scoreboard uses this to hide other campaigns).
+func buildScoreboardEntries(standings []dashboards.Standing, campaignFilter string) []scoreboardEntry {
 	out := make([]scoreboardEntry, 0, len(standings))
 	for _, st := range standings {
+		cid := campaignIDFromTeamName(st.Name)
+		if campaignFilter != "" && cid != campaignFilter {
+			continue
+		}
 		members := make([]scoreboardMember, 0, len(st.Members))
 		for _, m := range st.Members {
 			members = append(members, scoreboardMember{Name: m.Name, Score: m.Score})
@@ -37,12 +48,12 @@ func (s *Server) handleScoreboard(w http.ResponseWriter, r *http.Request) {
 		out = append(out, scoreboardEntry{
 			Pos:        st.Pos,
 			Name:       st.Name,
-			CampaignID: campaignIDFromTeamName(st.Name),
+			CampaignID: cid,
 			Score:      st.Score,
 			Members:    members,
 		})
 	}
-	writeJSON(w, http.StatusOK, scoreboardList{Standings: out})
+	return out
 }
 
 // handleScoreboardHistory serves the per-team cumulative-score series the

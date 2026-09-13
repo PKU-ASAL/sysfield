@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -41,6 +42,16 @@ func (s *Server) handleAddTeam(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err)
 		}
 		return
+	}
+
+	// 同步 CTFd 计分层：为动态队伍创建 captain 用户 + team + membership，否则该队
+	// 下载接入包时 CTFd access 插件校验 captain 凭据会失败（invalid credentials）。
+	// CTFd 未配置时跳过（与 package/contestant 端点一致）。
+	if s.ctfd != nil {
+		if err := s.ctfd.EnsureCaptain(r.Context(), campaignID, result.TeamID, req.Name); err != nil {
+			writeError(w, http.StatusInternalServerError, fmt.Errorf("ctfd: ensure captain: %w", err))
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, addTeamResult{

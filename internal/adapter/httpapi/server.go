@@ -151,6 +151,7 @@ type ctfdSource interface {
 	ChallengeID(ctx context.Context, campaignID, revisionID string) (int, error)
 	Access(ctx context.Context, challengeID int, username, password string) (ctfd.Bundle, error)
 	Attempt(ctx context.Context, teamToken string, challengeID int, submission string) (string, error)
+	EnsureCaptain(ctx context.Context, campaignID, teamID, teamName string) error
 }
 
 // teamTokenStore persists and reads the CTFd captain token and flag→challenge
@@ -245,6 +246,7 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/package", srv.requireContestant(srv.handleContestantPackage))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.requireContestant(srv.handleContestantSubmit))
 	mux.HandleFunc("GET /v1/contestant/scores", srv.requireContestant(srv.handleContestantScores))
+	mux.HandleFunc("GET /v1/contestant/scoreboard", srv.requireContestant(srv.handleContestantScoreboard))
 	mux.HandleFunc("GET /v1/contestant/sla", srv.requireContestant(srv.handleContestantSla))
 
 	srv.mux = mux

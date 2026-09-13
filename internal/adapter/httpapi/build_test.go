@@ -89,3 +89,17 @@ func TestBuildCampaignMalformedBodyReturns400(t *testing.T) {
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns", `{`)
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
+
+func TestAddTeamEnsuresCaptain(t *testing.T) {
+	builder := &fakeBuilder{addTeamID: "team-x"}
+	ctfdSrc := &fakeCTFDSource{}
+	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, builder, nil, nil, nil, nil, &fakeTeamTokenStore{}, testKey).
+		WithAdmin("admin", "admin").
+		WithContestantPackage(ctfdSrc, "http://cyberfield", "http://ctfd")
+
+	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns/e2e/teams", `{"name":"Team X"}`)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "e2e", ctfdSrc.ensureCaptainGot.campaignID)
+	require.Equal(t, "team-x", ctfdSrc.ensureCaptainGot.teamID)
+	require.Equal(t, "Team X", ctfdSrc.ensureCaptainGot.teamName)
+}

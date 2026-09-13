@@ -19,8 +19,14 @@ import (
 
 // fakeCTFDSource is an in-memory stand-in for the CTFd admin/access client.
 type fakeCTFDSource struct {
-	challengeID int
-	bundle      ctfd.Bundle
+	challengeID      int
+	bundle           ctfd.Bundle
+	ensureCaptainErr error
+	ensureCaptainGot struct {
+		campaignID string
+		teamID     string
+		teamName   string
+	}
 }
 
 func (f *fakeCTFDSource) ChallengeID(context.Context, string, string) (int, error) {
@@ -33,6 +39,13 @@ func (f *fakeCTFDSource) Access(context.Context, int, string, string) (ctfd.Bund
 
 func (f *fakeCTFDSource) Attempt(context.Context, string, int, string) (string, error) {
 	return "correct", nil
+}
+
+func (f *fakeCTFDSource) EnsureCaptain(_ context.Context, campaignID, teamID, teamName string) error {
+	f.ensureCaptainGot.campaignID = campaignID
+	f.ensureCaptainGot.teamID = teamID
+	f.ensureCaptainGot.teamName = teamName
+	return f.ensureCaptainErr
 }
 
 func doAuthRequest(t *testing.T, srv *Server, method, path, token, body string) *httptest.ResponseRecorder {
@@ -186,4 +199,24 @@ func TestContestantScoresFiltersToOwnTeam(t *testing.T) {
 	var body contestantScore
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, 300, body.Score)
+}
+
+func TestContestantScoreboardFiltersToOwnCampaign(t *testing.T) {
+	store := &fakeStore{teamName: "Team A"}
+	scoreboard := &fakeScoreboardSource{standings: []dashboards.Standing{
+		{Pos: 1, Name: "[l1] Team A", Score: 300, Members: []dashboards.Member{{Name: "l1-team-a", Score: 300}}},
+		{Pos: 2, Name: "[l1] Team B", Score: 100, Members: []dashboards.Member{{Name: "l1-team-b", Score: 100}}},
+		{Pos: 3, Name: "[other] Team C", Score: 50, Members: []dashboards.Member{{Name: "other-team-c", Score: 50}}},
+	}}
+	srv := newServer(store, &fakeObserver{}, nil).WithDashboards(scoreboard, nil)
+
+	token := access.SignContestantToken(testKey, "l1", "team-a")
+	rec := doAuthRequest(t, srv, http.MethodGet, "/v1/contestant/scoreboard", token, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var body scoreboardList
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Len(t, body.Standings, 2)
+	require.Equal(t, "l1", body.Standings[0].CampaignID)
+	require.Equal(t, "l1", body.Standings[1].CampaignID)
 }
