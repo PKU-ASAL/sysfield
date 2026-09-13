@@ -95,10 +95,13 @@ def campaign_id_for(name: str) -> str:
     return "sc-" + name.lower()
 
 
-def http_json(url: str, method: str = "GET", body: dict | None = None) -> dict:
+def http_json(url: str, method: str = "GET", body: dict | None = None, token: str | None = None) -> dict:
     data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
     req = urllib.request.Request(
-        url, data=data, method=method, headers={"Content-Type": "application/json"}
+        url, data=data, method=method, headers=headers
     )
     try:
         with urllib.request.urlopen(req) as resp:
@@ -107,6 +110,22 @@ def http_json(url: str, method: str = "GET", body: dict | None = None) -> dict:
     except urllib.error.HTTPError as e:
         detail = e.read().decode()
         raise SystemExit(f"{method} {url} -> {e.code}: {detail}") from e
+
+
+ADMIN_USER = os.environ.get("CYBERFIELD_ADMIN_USER", "admin")
+ADMIN_PASSWORD = os.environ.get("CYBERFIELD_ADMIN_PASSWORD", "admin")
+_admin_token_cache: str | None = None
+
+
+def admin_token(api_url: str) -> str:
+    """登录拿 admin token（admin:<hmac>），进程内缓存。"""
+    global _admin_token_cache
+    if _admin_token_cache is None:
+        result = http_json(f"{api_url}/v1/auth/admin/login", "POST", {
+            "username": ADMIN_USER, "password": ADMIN_PASSWORD,
+        })
+        _admin_token_cache = result["token"]
+    return _admin_token_cache
 
 
 def publish_scenario(api_url: str, name: str) -> str:
@@ -146,20 +165,29 @@ def build_campaign(
         "window_close_at": (now + timedelta(seconds=window_close_offset_s)).isoformat(),
         "ready_deadline_at": (now + timedelta(seconds=ready_deadline_offset_s)).isoformat(),
     }
-    result = http_json(f"{api_url}/v1/campaigns", "POST", body)
-    return result["assignment_count"]
+    result = http_json(f"{api_url}/v1/campaigns", "POST", body, token=admin_token(api_url))
+    # build 只提交 frame；assignment 数由 wait_ready 从投影查，这里返回 0 占位。
+    return 0
 
 
 def open_campaign(api_url: str, campaign_id: str) -> None:
-    http_json(f"{api_url}/v1/campaigns/{campaign_id}/open", "POST")
+    http_json(f"{api_url}/v1/campaigns/{campaign_id}/open", "POST", token=admin_token(api_url))
+
+
+def add_team(api_url: str, campaign_id: str, team_id: str, name: str) -> str:
+    """动态添加一支队伍（返回该队的 contestant token）。"""
+    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/teams", "POST", {
+        "team_id": team_id, "name": name,
+    }, token=admin_token(api_url))
+    return result["token"]
 
 
 def archive_campaign(api_url: str, campaign_id: str) -> None:
-    http_json(f"{api_url}/v1/campaigns/{campaign_id}/archive", "POST")
+    http_json(f"{api_url}/v1/campaigns/{campaign_id}/archive", "POST", token=admin_token(api_url))
 
 
 def list_assignments(api_url: str, campaign_id: str) -> list[dict]:
-    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/assignments")
+    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/assignments", token=admin_token(api_url))
     return result["assignments"]
 
 

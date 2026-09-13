@@ -14,6 +14,11 @@ import (
 // assembled from the two. ServerPublicKey and Endpoint are what /v1/info
 // reports; WireGuardConfig is the string a team pastes into its own client.
 type Grant struct {
+	// CampaignID and TeamID identify the grant's owner. The HTTP layer uses
+	// them to sign the contestant token that travels with the credential.
+	CampaignID string
+	TeamID     string
+
 	Profile         coreaccess.Profile
 	ServerPublicKey string
 	Endpoint        string
@@ -162,6 +167,8 @@ func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (Grant, 
 	}
 
 	return Grant{
+		CampaignID:      assignment.CampaignID,
+		TeamID:          assignment.TeamID,
 		Profile:         profile,
 		ServerPublicKey: serverPublicKey,
 		Endpoint:        endpoint,

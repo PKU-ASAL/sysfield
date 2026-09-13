@@ -26,6 +26,8 @@ type fakeStore struct {
 	observations   []postgres.ObservationRow
 	candidates     []canary.Candidate
 	campaignDetail postgres.CampaignDetailRow
+	campaigns      []postgres.CampaignRow
+	teamName       string
 }
 
 func (f *fakeStore) ListAssignments(context.Context, string) ([]postgres.AssignmentRow, error) {
@@ -57,6 +59,14 @@ func (f *fakeStore) GetCampaignDetail(context.Context, string) (postgres.Campaig
 	return f.campaignDetail, nil
 }
 
+func (f *fakeStore) ListCampaigns(context.Context) ([]postgres.CampaignRow, error) {
+	return f.campaigns, nil
+}
+
+func (f *fakeStore) TeamName(context.Context, string, string) (string, error) {
+	return f.teamName, nil
+}
+
 func (f *fakeStore) ListEvents(context.Context, string) ([]postgres.EventRow, error) {
 	return f.events, nil
 }
@@ -79,8 +89,34 @@ func (f *fakeObserver) Observe(context.Context, string) (*campaign.TopologyStatu
 	return f.status, nil
 }
 
+// fakeTeamTokenStore is an in-memory stand-in for the platform-internal team
+// token store the package assembly writes and submit reads.
+type fakeTeamTokenStore struct {
+	teamToken       postgres.TeamToken
+	err             error
+	savedToken      string
+	savedChallenges map[string]int
+}
+
+func (f *fakeTeamTokenStore) SaveTeamToken(_ context.Context, _ string, token string, challenges map[string]int) error {
+	f.savedToken = token
+	f.savedChallenges = challenges
+	return nil
+}
+
+func (f *fakeTeamTokenStore) GetTeamToken(context.Context, string) (postgres.TeamToken, error) {
+	return f.teamToken, f.err
+}
+
+// testKey is a fixed master key shared by the httpapi tests. It signs both the
+// admin and contestant tokens the helpers mint.
+var testKey = []byte("0123456789abcdef0123456789abcdef")
+
 func newServer(store store, observer observer, key []byte) *Server {
-	return New(store, observer, nil, nil, nil, nil, nil, nil, nil, key)
+	if key == nil {
+		key = testKey
+	}
+	return New(store, observer, nil, nil, nil, nil, nil, nil, nil, &fakeTeamTokenStore{}, key).WithAdmin("admin", "admin")
 }
 
 func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -95,6 +131,9 @@ func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httpt
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// The management endpoints require an admin token; open and contestant
+	// endpoints simply ignore it.
+	req.Header.Set("Authorization", "Bearer "+signAdminToken(testKey))
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	return rec

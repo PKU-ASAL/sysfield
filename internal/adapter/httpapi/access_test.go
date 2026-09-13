@@ -36,11 +36,13 @@ func (f *fakeAccess) RevokeAccess(_ context.Context, assignmentID string) error 
 }
 
 func newAccessServer(a accessUseCase) *Server {
-	return New(&fakeStore{}, &fakeObserver{}, nil, nil, nil, nil, nil, nil, a, nil)
+	return New(&fakeStore{}, &fakeObserver{}, nil, nil, nil, nil, nil, nil, a, nil, nil)
 }
 
 func TestGrantAccessReturns201WithCredential(t *testing.T) {
 	access := &fakeAccess{grant: appaccess.Grant{
+		CampaignID: "l1",
+		TeamID:     "team-a",
 		Profile: coreaccess.Profile{
 			PeerPublicKey:  "pub-key",
 			PeerPrivateKey: "priv-key",
@@ -66,6 +68,7 @@ func TestGrantAccessReturns201WithCredential(t *testing.T) {
 	require.Equal(t, "server-pub-key", credential.ServerPublicKey)
 	require.Equal(t, "10.0.0.1:51820", credential.Endpoint)
 	require.Equal(t, "[Interface]\nPrivateKey = priv-key\n", credential.WireGuardConfig)
+	require.Equal(t, coreaccess.SignContestantToken(nil, "l1", "team-a"), credential.ContestantToken)
 	require.Equal(t, "asg-1", access.gotGrantID)
 }
 

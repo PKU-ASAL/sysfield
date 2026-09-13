@@ -66,10 +66,43 @@ services:
       CYBERFIELD_APPLY_TTL: ${CYBERFIELD_APPLY_TTL:-5m}
       # 运维 reset 后给新 generation 的最短就绪窗口；实际 deadline 不会晚于比赛结束。
       CYBERFIELD_RESET_READY_TTL: ${CYBERFIELD_RESET_READY_TTL:-30m}
+      # 选手接入包/自助门户：复用 CTFd 的预设 admin token 查 challenge + 调接入插件。
+      CTFD_PRESET_ADMIN_TOKEN: ${CTFD_PRESET_ADMIN_TOKEN:-}
+      CYBERFIELD_PUBLIC_URL: ${CYBERFIELD_PUBLIC_URL:-http://host.docker.internal:39880}
+      CTFD_PUBLIC_URL: ${CTFD_PUBLIC_URL:-http://host.docker.internal:38000}
+      # 管理控制台登录凭据。
+      CYBERFIELD_ADMIN_USER: ${CYBERFIELD_ADMIN_USER:-admin}
+      CYBERFIELD_ADMIN_PASSWORD: ${CYBERFIELD_ADMIN_PASSWORD:-admin}
     ports:
       - "${CYBERFIELD_API_HOST_ADDR:-0.0.0.0}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  # agent 能力网关：agent 访问平台服务的统一受控入口（认证 + 授权 + 反代）。
+  # P0 只反代观测读取；接入/提交/LLM 出站是后续阶段（docs/design/agent-access-gateway.md）。
+  cyberfield-gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint: ["cyberfield-gateway"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cyberfieldd:
+        condition: service_started
+      loki:
+        condition: service_started
+    environment:
+      CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
+      CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
+      CYBERFIELD_GATEWAY_LISTEN_ADDR: 0.0.0.0:39882
+      # 反代目标：同 compose 网络里 cyberfieldd 的 DNS 名。
+      CYBERFIELD_GATEWAY_CYBERFIELD_URL: http://cyberfieldd:39880
+      # 实时遥测反代目标（LogQL query_range）。
+      CYBERFIELD_GATEWAY_LOKI_URL: http://loki:3100
+    ports:
+      - "${CYBERFIELD_GATEWAY_HOST_ADDR:-0.0.0.0}:${CYBERFIELD_GATEWAY_HOST_PORT:-39882}:39882"
+    restart: unless-stopped
 
   # 观测路由：消费 tetragon 事件流，按 sysbox.topology 路由到数据目录。
   # tetragon 是宿主机 eBPF 采集器（独立容器），这里经 docker.sock exec 它取

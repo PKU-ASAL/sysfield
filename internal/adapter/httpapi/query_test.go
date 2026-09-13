@@ -32,7 +32,7 @@ func TestGetScenarioReturnsDetail(t *testing.T) {
 			{Name: "flag", Node: "web", Value: 100},
 		},
 	}
-	srv := New(&fakeStore{}, &fakeObserver{}, reader, nil, nil, nil, nil, nil, nil, nil)
+	srv := New(&fakeStore{}, &fakeObserver{}, reader, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	rec := doRequest(t, srv, http.MethodGet, "/v1/scenarios/sha256:abc", "")
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -50,7 +50,7 @@ func TestGetScenarioReturnsDetail(t *testing.T) {
 
 // TestGetScenarioNotFound pins the 404 when the revision id is unknown.
 func TestGetScenarioNotFound(t *testing.T) {
-	srv := New(&fakeStore{}, &fakeObserver{}, &fakeScenarioReader{}, nil, nil, nil, nil, nil, nil, nil)
+	srv := New(&fakeStore{}, &fakeObserver{}, &fakeScenarioReader{}, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	rec := doRequest(t, srv, http.MethodGet, "/v1/scenarios/sha256:missing", "")
 	require.Equal(t, http.StatusNotFound, rec.Code)
@@ -62,7 +62,7 @@ func TestGetCampaignReturnsDetail(t *testing.T) {
 	store := &fakeStore{campaignDetail: postgres.CampaignDetailRow{
 		Campaign: campaign.Campaign{
 			ID: "camp1", Name: "L1 联测", State: campaign.StateOpen, Disclosure: "low",
-			WindowOpenAt: time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC),
+			WindowOpenAt:  time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC),
 			WindowCloseAt: time.Date(2026, 9, 10, 18, 0, 0, 0, time.UTC),
 		},
 		Teams: []postgres.CampaignTeamRow{{ID: "team-a", Name: "Team A"}},
@@ -91,6 +91,31 @@ func TestGetCampaignNotFound(t *testing.T) {
 
 	rec := doRequest(t, srv, http.MethodGet, "/v1/campaigns/missing", "")
 	require.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+// TestListCampaignsReturnsOverview pins the management console's overview: a
+// flat, roster-free list of every campaign, state and window included.
+func TestListCampaignsReturnsOverview(t *testing.T) {
+	store := &fakeStore{campaigns: []postgres.CampaignRow{
+		{
+			ID: "camp1", Name: "L1 联测", State: campaign.StateOpen, Disclosure: "low",
+			WindowOpenAt:  time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC),
+			WindowCloseAt: time.Date(2026, 9, 10, 18, 0, 0, 0, time.UTC),
+		},
+		{ID: "camp2", Name: "medium", State: campaign.StateArchived, Disclosure: "high"},
+	}}
+	srv := newServer(store, &fakeObserver{}, nil)
+
+	rec := doRequest(t, srv, http.MethodGet, "/v1/campaigns", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var body campaignList
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Len(t, body.Campaigns, 2)
+	require.Equal(t, "camp1", body.Campaigns[0].ID)
+	require.Equal(t, "open", body.Campaigns[0].State)
+	require.Equal(t, "archived", body.Campaigns[1].State)
+	require.Equal(t, "high", body.Campaigns[1].Disclosure)
 }
 
 // TestListAssignmentsForTeamReturnsOverview pins the per-team overview: same

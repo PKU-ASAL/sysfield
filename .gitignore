@@ -7,9 +7,17 @@ docs/superpowers/
 /coverage.out
 /data/
 
+# 编译产物：Go 二进制在 docker 多阶段构建里生成，前端 build 产物统一在 web/dist，
+# 本地不留编译产物（build 后即删、git 忽略）。
+dist/
+build/
+
 # Local configuration and secrets
 .env
 *.local.yaml
+
+# 参考文件（Shadcn Builder 的指南，仅作前端分层参考，非本项目代码）
+AGENTS.md
 
 # Editor and OS metadata
 .idea/
@@ -19,8 +27,11 @@ docs/superpowers/
 # Local build cache and runtime data
 .tmp/
 .cyberfield/
+# 本地开发辅助：dsh 源码引用 symlink（指向 .tmp）
+references/
 .sysbox/
 __pycache__/
+.pytest_cache/
 *.pyc
 
 # Challenge VM images (built/downloaded, too large for git)

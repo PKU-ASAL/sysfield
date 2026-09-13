@@ -344,6 +344,66 @@ type CampaignScenarioRow struct {
 	Ordinal     int
 }
 
+// CampaignRow is one campaigns row read back for the campaign list. It omits
+// the team/scenario rosters — those are only needed on the detail view.
+type CampaignRow struct {
+	ID            string
+	Name          string
+	State         campaign.State
+	Disclosure    string
+	WindowOpenAt  time.Time
+	WindowCloseAt time.Time
+}
+
+// ListCampaigns returns every campaign, ordered by id, without their team or
+// scenario rosters. It backs GET /v1/campaigns — the admin overview that lists
+// campaigns before drilling into one.
+func (r *Reader) ListCampaigns(ctx context.Context) ([]CampaignRow, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, name, state, disclosure, window_open_at, window_close_at
+		FROM campaigns
+		ORDER BY id
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list campaigns: %w", err)
+	}
+	defer rows.Close()
+
+	var out []CampaignRow
+	for rows.Next() {
+		var (
+			c     CampaignRow
+			state string
+		)
+		if err := rows.Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt); err != nil {
+			return nil, fmt.Errorf("postgres: scan campaign: %w", err)
+		}
+		c.State = campaign.State(state)
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: iterate campaigns: %w", err)
+	}
+	return out, nil
+}
+
+// TeamName returns one team's name within a campaign, or "" when the team does
+// not exist. It backs the contestant self view, which knows only (campaign,
+// team) from its token and wants a human label.
+func (r *Reader) TeamName(ctx context.Context, campaignID, teamID string) (string, error) {
+	var name string
+	err := r.pool.QueryRow(ctx, `
+		SELECT name FROM campaign_teams WHERE campaign_id = $1 AND team_id = $2
+	`, campaignID, teamID).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("postgres: team name: %w", err)
+	}
+	return name, nil
+}
+
 // CampaignDetailRow is a campaign's full read-back: the campaign row plus its
 // frozen team and scenario rosters. It backs GET /v1/campaigns/{id}.
 type CampaignDetailRow struct {
@@ -363,10 +423,10 @@ func (r *Reader) GetCampaignDetail(ctx context.Context, campaignID string) (Camp
 		version int64
 	)
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, name, state, disclosure, window_open_at, window_close_at, version
+		SELECT id, name, state, disclosure, window_open_at, window_close_at, max_teams, version
 		FROM campaigns
 		WHERE id = $1
-	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &version)
+	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &c.MaxTeams, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return CampaignDetailRow{}, ErrNotFound
 	}

@@ -59,7 +59,9 @@ type Campaign struct {
 	Disclosure    string
 	WindowOpenAt  time.Time
 	WindowCloseAt time.Time
-	Version       int64
+	// MaxTeams caps how many teams may be added; 0 means unlimited.
+	MaxTeams int
+	Version  int64
 }
 
 func (c *Campaign) TransitionTo(next State) error {

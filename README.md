@@ -91,15 +91,31 @@ label 路由 → `observations/<topology>/events.jsonl`。当前覆盖 docker �
 ## 仓库结构
 
 ```
-cyberfield        CLI 入口（sh wrapper → scripts/cyberfield.py）
-cmd/             二进制入口（cyberfieldd、cyberfield-wg、cyberfield-obs）
-internal/        Go 代码：core（内核）/ app（端口）/ adapter（协议）
-api/             契约（cyberfield.v1.yaml 对外、sysbox.v1.yaml 消费 sysbox）
-migrations/      DB 迁移
-campaigns/       比赛资产（scenarios/ 赛题库 + *.yaml 比赛定义）
-scripts/         运维脚本（cyberfield.py CLI + lib/scenario/campaign/cleanup）
-                 + 参赛者 driver（contestant/attack.py）
-deploy/          部署：compose.yaml 总入口 + sysbox/ tetragon/ cyberfield/ dsh/
-docs/            架构与设计文档（分层判据见 architecture.md，比赛参数见 campaign-definition.md）
-tests/           架构约束、契约完备性、赛题脚本
+平台代码（Go 服务 + 前端）：
+  cmd/          Go 二进制入口：cyberfieldd（编排 + API）、cyberfield-gateway（观测网关）、
+                cyberfield-obs（观测采集）、cyberfield-wg（wireguard 数据面）、
+                process-exporter（进程导出）、sla-collector（SLA 采集）
+  internal/     Go 库：core（内核，零 IO）/ app（用例编排）/ adapter（协议适配）
+  migrations/   DB 迁移（只允许追加）
+  web/          运维视图前端（React + Vite，自包含：源码 + Dockerfile + nginx.conf）
+
+契约：
+  api/          OpenAPI 契约（cyberfield.v1.yaml 对外 / sysbox.v1.yaml 消费 sysbox）
+
+内容与工具：
+  campaigns/    比赛资产（scenarios/ 赛题库 + *.yaml 比赛定义）
+  scripts/      运维脚本（cyberfield.py CLI + lib/scenario/campaign/ctfd/cleanup）
+                + 参赛者 driver（contestant/attack.py）
+
+部署与文档：
+  deploy/       部署编排：compose.yaml 总入口 + sysbox/ tetragon/ cyberfield/ ctfd/
+                dsh/ dsh-web/
+  docs/         架构与设计文档（分层判据见 architecture.md，比赛参数见 campaign-definition.md）
+  tests/        架构约束、契约完备性、赛题脚本
+
+  cyberfield    CLI 入口（sh wrapper → scripts/cyberfield.py）
 ```
+
+Go 的 `cmd/` + `internal/` 必须在 module 根（import 路径 `github.com/pku-asal/cyberfield/internal/...`），
+因此不采用 `apps/` 式前端 monorepo 分组——`web/` 作为唯一的非 Go 应用自包含在顶层。
+

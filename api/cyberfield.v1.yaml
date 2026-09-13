@@ -50,30 +50,34 @@ paths:
           description: bundle 形状不完整，或 canary.yaml/metadata.yaml 格式错误
 
     get:
-      operationId: getScenarioByShort
-      summary: 按 topology 名的 short 反查赛题及其 sla.yaml（运维内部）
+      operationId: getScenarios
+      summary: 列已发布赛题，或按 short 反查赛题及其 sla.yaml
       description: |
-        topology 名内嵌场景 revision id 的 8-hex short（cf-<campaign>-<team>-
-        <short>-g<generation>）。SLA 采集器用本端点把 topology 反查回它所属
-        赛题，取该赛题发布时附带的 sla.yaml（metadata.sla）。遍历 scenarios
-        表逐条算 short 匹配——表很小，采集器 30s 轮询一次，成本可忽略。
+        一个端点两种形态，由是否带 ?short= 区分：
+
+        - 不带 short：返回已发布赛题列表（revision_id + name + difficulty），
+          管理控制台的建赛表单用它把场景呈现为可勾选项。
+        - 带 short：按 topology 名内嵌的 8-hex short 反查赛题并返回其
+          sla.yaml（metadata.sla）。SLA 采集器用这个形态把 topology 反查回
+          它所属赛题。遍历 scenarios 表逐条算 short 匹配——表很小，采集器
+          30s 轮询一次，成本可忽略。
       parameters:
         - name: short
           in: query
-          required: true
+          required: false
           schema: { type: string }
-          description: 场景 revision id 的 8-hex short
+          description: 场景 revision id 的 8-hex short；缺省时返回赛题列表
       responses:
         "200":
-          description: 匹配到的赛题及其 sla.yaml（可能为空字符串，表示无 sla）
+          description: 赛题列表（无 short），或匹配到的赛题及其 sla.yaml（有 short）
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ScenarioByShortResult"
-        "400":
-          description: 缺少 short 查询参数
+                oneOf:
+                  - $ref: "#/components/schemas/ScenarioList"
+                  - $ref: "#/components/schemas/ScenarioByShortResult"
         "404":
-          description: 无匹配的赛题 revision
+          description: 带 short 但无匹配的赛题 revision
 
   /v1/scenarios/{revision_id}:
     get:
@@ -101,6 +105,21 @@ paths:
           description: 无该 revision 的赛题
 
   /v1/campaigns:
+    get:
+      operationId: listCampaigns
+      summary: 列所有比赛（管理控制台总览，不含名单）
+      description: |
+        返回所有 campaign 的扁平列表（按 id 排序），不含队伍/赛题名单——名单
+        只在 detail 视图需要。供管理控制台的总览页：运维一眼看到所有比赛，
+        再点进某一场看详情。
+      responses:
+        "200":
+          description: 比赛列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampaignList"
+
     post:
       operationId: buildCampaign
       summary: 建赛（运维操作）：提交队伍×赛题名单，生成期望状态
@@ -434,6 +453,259 @@ paths:
         "404":
           description: assignment 不存在
 
+  /v1/scoreboard:
+    get:
+      operationId: getScoreboard
+      summary: CTFd 计分榜（同源代理）
+      description: |
+        管理控制台的计分榜。CyberField 不做计分，得分在 CTFd；本端点由
+        cyberfieldd 反向代理 CTFd 的公开 /api/v1/scoreboard，并把每个队伍名
+        里的 [campaign_id] 前缀解析成 campaign_id 字段，使前端能按比赛过滤。
+        榜单与分值直接用 CTFd dynamic scoring 的结果，不做重算。
+      responses:
+        "200":
+          description: 计分榜
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScoreboardList"
+        "503":
+          description: 未接入 CTFd 数据源
+
+  /v1/scoreboard/history:
+    get:
+      operationId: getScoreboardHistory
+      summary: 各队累计得分随时间的变化（趋势图）
+      description: |
+        为每支队伍重建「累计得分随时间的阶梯」：解析 scoreboard 拿 team 与
+        account_id，再逐队拉取 CTFd 公开的 /api/v1/teams/{id}/solves，按时间
+        排序、累加 challenge 分值。注意 CTFd 返回的是题目当前 dynamic 分值，
+        非解题那一刻的分值，故早期点的分值可能与严格历史略有偏差。
+      responses:
+        "200":
+          description: 各队累计得分序列
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScoreboardHistory"
+        "503":
+          description: 未接入 CTFd 数据源
+
+  /v1/sla:
+    get:
+      operationId: getSla
+      summary: 某场比赛的服务可用性（Uptime Bar）
+      description: |
+        给定一场比赛，返回每个环境（队伍×赛题）的 external 服务可达性，按
+        黑盒探测 probe_success 聚合为 uptime（0..1 占比）与合并后的 up/down
+        段（segments），供前端画 Uptime Bar。数据来自 Prometheus，由
+        cyberfieldd 同源代理。仅覆盖 external 可达性；internal 进程存活有
+        存量盲区，后续再补。
+      parameters:
+        - name: campaign_id
+          in: query
+          required: true
+          schema: { type: string }
+          description: 比赛 id
+        - name: window
+          in: query
+          required: false
+          schema: { type: string }
+          description: 时间窗（Go duration 字符串，如 1h/6h/24h），默认 1h
+        - name: step
+          in: query
+          required: false
+          schema: { type: string }
+          description: 采样步长（如 30s），默认 30s（黑盒 scrape 间隔）
+      responses:
+        "200":
+          description: 该场比赛各环境的服务可用性
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlaResult"
+        "400":
+          description: 缺 campaign_id 或 window/step 非法
+        "503":
+          description: 未接入 Prometheus 数据源
+
+  /v1/auth/admin/login:
+    post:
+      operationId: adminLogin
+      summary: 管理员登录
+      description: 校验 env 配置的管理员凭据，签发 admin session token。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminLoginRequest"
+      responses:
+        "200":
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLoginResult"
+        "401":
+          description: 凭据错误
+
+  /v1/campaigns/{campaign_id}/teams:
+    get:
+      operationId: listTeams
+      summary: 列某场比赛的队伍
+      description: 需 admin token。
+      parameters:
+        - $ref: "#/components/parameters/CampaignID"
+      responses:
+        "200":
+          description: 队伍列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamList"
+        "401":
+          description: 缺/非法 admin token
+    post:
+      operationId: addTeam
+      summary: 加队（自动生成 team_id，返回登录 token）
+      description: 给某场比赛加一支队伍（team_id 缺省自动生成），返回该队登录 token。需 admin token。
+      parameters:
+        - $ref: "#/components/parameters/CampaignID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddTeamRequest"
+      responses:
+        "200":
+          description: 已加队，返回 token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddTeamResult"
+        "401":
+          description: 缺/非法 admin token
+        "404":
+          description: 比赛不存在
+        "409":
+          description: 超过 max_teams 上限
+
+  /v1/admin/tokens:
+    post:
+      operationId: mintToken
+      summary: 签发（重发）队伍登录 token
+      description: 无状态、幂等：同一 (campaign_id, team_id) 永远返回同一 token。需 admin token。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenRequest"
+      responses:
+        "200":
+          description: 返回 token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResult"
+        "401":
+          description: 缺/非法 admin token
+
+  /v1/assignments/{assignment_id}/package:
+    post:
+      operationId: getContestantPackage
+      summary: 下载某 assignment 的选手接入包（wg profile + submit-flag skill）
+      description: |
+        运营视角：为任意 assignment 组装完整接入包（wireguard 配置 + submit-flag
+        脚本 + 题面 + challenge 映射）。每次调用铸新凭据。
+      parameters:
+        - $ref: "#/components/parameters/AssignmentID"
+      responses:
+        "200":
+          description: 接入包
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContestantPackage"
+        "404":
+          description: assignment 不存在
+        "503":
+          description: 未接入 CTFd 数据源
+
+  /v1/contestant/me:
+    get:
+      operationId: contestantMe
+      summary: 选手自己的信息与作业列表
+      description: 需 Bearer token（来自 /v1/auth/login）。返回该队身份与所有 assignment。
+      responses:
+        "200":
+          description: 选手身份 + 作业
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContestantMe"
+        "401":
+          description: 缺/非法 token
+
+  /v1/contestant/assignments/{assignment_id}/package:
+    post:
+      operationId: contestantPackage
+      summary: 选手下载自己的接入包
+      description: 需 Bearer token；assignment 必须属于该队，否则 403。
+      parameters:
+        - $ref: "#/components/parameters/AssignmentID"
+      responses:
+        "200":
+          description: 接入包
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContestantPackage"
+        "401":
+          description: 缺/非法 token
+        "403":
+          description: assignment 不属于该队
+        "404":
+          description: assignment 不存在
+
+  /v1/contestant/scores:
+    get:
+      operationId: contestantScores
+      summary: 选手自己的积分
+      description: 需 Bearer token；返回该队的名次与得分（无解题时 0 分）。
+      responses:
+        "200":
+          description: 该队积分
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContestantScore"
+        "401":
+          description: 缺/非法 token
+
+  /v1/contestant/sla:
+    get:
+      operationId: contestantSla
+      summary: 选手自己环境的服务可用性
+      description: 需 Bearer token；返回该队所有环境的 external 可达性（Uptime Bar 数据）。
+      parameters:
+        - name: window
+          in: query
+          required: false
+          schema: { type: string }
+          description: 时间窗（Go duration，如 1h/6h/24h），默认 1h
+      responses:
+        "200":
+          description: 该队环境可用性
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlaResult"
+        "401":
+          description: 缺/非法 token
+
 components:
   parameters:
     CampaignID:
@@ -491,6 +763,29 @@ components:
           type: string
           description: 该场景发布时附带的 sla.yaml 原文（metadata.sla）；无 sla 时为空字符串
 
+    ScenarioList:
+      type: object
+      required: [scenarios]
+      properties:
+        scenarios:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScenarioSummary"
+
+    ScenarioSummary:
+      type: object
+      required: [revision_id]
+      properties:
+        revision_id:
+          type: string
+          description: 内容寻址的 revision id（sha256:<hex>）
+        name:
+          type: string
+          description: 场景作者名（metadata.name）；未声明时为空
+        difficulty:
+          type: string
+          description: 难度档位（metadata.difficulty）；未声明时为空
+
     ScenarioDetail:
       type: object
       required: [revision_id, name, flags]
@@ -527,6 +822,36 @@ components:
         value:
           type: integer
           description: 动态分值初始值
+
+    CampaignList:
+      type: object
+      required: [campaigns]
+      properties:
+        campaigns:
+          type: array
+          items:
+            $ref: "#/components/schemas/CampaignSummary"
+
+    CampaignSummary:
+      type: object
+      required: [id, name, state]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        state:
+          type: string
+          enum: [draft, committed, open, closed, archived, discarded]
+        disclosure:
+          type: string
+          enum: [low, mid, high]
+        window_open_at:
+          type: string
+          format: date-time
+        window_close_at:
+          type: string
+          format: date-time
 
     CampaignDetail:
       type: object
@@ -577,20 +902,15 @@ components:
 
     BuildCampaignRequest:
       type: object
-      required: [campaign_id, name, teams, scenarios, window_open_at, window_close_at, ready_deadline_at]
+      required: [campaign_id, name, scenarios, window_open_at, window_close_at]
       properties:
         campaign_id:
           type: string
         name:
           type: string
-        teams:
-          type: array
-          items:
-            type: object
-            required: [id, name]
-            properties:
-              id: { type: string }
-              name: { type: string }
+        max_teams:
+          type: integer
+          description: 队伍上限；0 表示不限
         scenarios:
           type: array
           items:
@@ -605,19 +925,13 @@ components:
         window_close_at:
           type: string
           format: date-time
-        ready_deadline_at:
-          type: string
-          format: date-time
-          description: 每个 assignment 的就绪截止时刻（本轮统一一个值）
 
     BuildCampaignResult:
       type: object
-      required: [campaign_id, assignment_count]
+      required: [campaign_id]
       properties:
         campaign_id:
           type: string
-        assignment_count:
-          type: integer
 
     ArchiveCampaignResult:
       type: object
@@ -863,3 +1177,271 @@ components:
         generation:
           type: integer
           description: 重置后 assignment 推进到的新 generation
+
+    ScoreboardList:
+      type: object
+      required: [standings]
+      properties:
+        standings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScoreboardEntry"
+
+    ScoreboardEntry:
+      type: object
+      required: [pos, name, campaign_id, score, members]
+      properties:
+        pos:
+          type: integer
+        name:
+          type: string
+          description: 队伍名（形如 [campaign_id] Team Name）
+        campaign_id:
+          type: string
+          description: 从队伍名的 [campaign_id] 前缀解析；无前缀时为空字符串
+        score:
+          type: integer
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScoreboardMember"
+
+    ScoreboardMember:
+      type: object
+      required: [name, score]
+      properties:
+        name:
+          type: string
+        score:
+          type: integer
+
+    ScoreboardHistory:
+      type: object
+      required: [series]
+      properties:
+        series:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScoreSeries"
+
+    ScoreSeries:
+      type: object
+      required: [name, campaign_id, points]
+      properties:
+        name:
+          type: string
+        campaign_id:
+          type: string
+          description: 从队伍名 [campaign_id] 前缀解析；无前缀时为空
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScorePoint"
+
+    ScorePoint:
+      type: object
+      required: [t, score]
+      properties:
+        t:
+          type: integer
+          format: int64
+          description: unix 时间戳（秒）
+        score:
+          type: integer
+          description: 该时刻的累计得分
+
+    SlaResult:
+      type: object
+      required: [campaign_id, window_seconds, environments]
+      properties:
+        campaign_id:
+          type: string
+        window_seconds:
+          type: integer
+        environments:
+          type: array
+          items:
+            $ref: "#/components/schemas/SlaEnvironment"
+
+    SlaEnvironment:
+      type: object
+      required: [topology, team_id, services]
+      properties:
+        topology:
+          type: string
+          description: cf-<campaign>-<team>-<short>-g<gen>
+        team_id:
+          type: string
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/SlaService"
+
+    SlaService:
+      type: object
+      required: [service, uptime, segments]
+      properties:
+        service:
+          type: string
+        node:
+          type: string
+        uptime:
+          type: number
+          format: double
+          description: 0..1 可达样本占比
+        segments:
+          type: array
+          description: 合并连续同值样本后的 up/down 段
+          items:
+            $ref: "#/components/schemas/SlaSegment"
+
+    SlaSegment:
+      type: object
+      required: [up, duration_seconds]
+      properties:
+        up:
+          type: boolean
+        duration_seconds:
+          type: number
+          format: double
+
+    AdminLoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+
+    AdminLoginResult:
+      type: object
+      required: [token, role]
+      properties:
+        token:
+          type: string
+        role:
+          type: string
+          enum: [admin]
+
+    AddTeamRequest:
+      type: object
+      properties:
+        team_id:
+          type: string
+          description: 缺省自动生成
+        name:
+          type: string
+
+    AddTeamResult:
+      type: object
+      required: [campaign_id, team_id, token]
+      properties:
+        campaign_id:
+          type: string
+        team_id:
+          type: string
+        name:
+          type: string
+        token:
+          type: string
+          description: 该队登录 token
+
+    TeamList:
+      type: object
+      required: [teams]
+      properties:
+        teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamEntry"
+
+    TeamEntry:
+      type: object
+      required: [campaign_id, team_id, name]
+      properties:
+        campaign_id:
+          type: string
+        team_id:
+          type: string
+        name:
+          type: string
+
+    TokenRequest:
+      type: object
+      required: [campaign_id, team_id]
+      properties:
+        campaign_id:
+          type: string
+        team_id:
+          type: string
+
+    TokenResult:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: 无状态签名 token（cyberfield.{campaign}.{team}.{sig}）
+
+    ContestantMe:
+      type: object
+      required: [campaign_id, team_id, assignments]
+      properties:
+        campaign_id:
+          type: string
+        team_id:
+          type: string
+        name:
+          type: string
+        assignments:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssignmentSummary"
+
+    ContestantScore:
+      type: object
+      required: [name, pos, score]
+      properties:
+        name:
+          type: string
+        pos:
+          type: integer
+        score:
+          type: integer
+
+    ContestantPackage:
+      type: object
+      required: [assignment_id, team_id, scenario_revision_id, wireguard_config, submit_flag]
+      properties:
+        assignment_id:
+          type: string
+        team_id:
+          type: string
+        scenario_revision_id:
+          type: string
+        wireguard_config:
+          type: string
+          description: 完整 wg-quick 配置，可直接写 wg0.conf
+        task:
+          type: string
+          description: 题面（可为空）
+        submit_flag:
+          type: string
+          description: 自包含的 submit-flag 提交脚本
+        team_token:
+          type: string
+          description: CTFd captain API token
+        challenges:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContestantPackageChallenge"
+
+    ContestantPackageChallenge:
+      type: object
+      required: [flag_name, challenge_id]
+      properties:
+        flag_name:
+          type: string
+        challenge_id:
+          type: integer

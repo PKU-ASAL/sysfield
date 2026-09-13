@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/adapter/ctfd"
+	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
@@ -38,15 +40,22 @@ import (
 // plain os.Getenv — no config framework. Defaults keep a local run working
 // against the compose stack in this repository.
 type config struct {
-	databaseURL       string
-	sysboxURL         string
-	wireguardURL      string
-	masterKey         []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
-	applyTTL          time.Duration
-	resetReadyTTL     time.Duration
-	rebuildBudget     int
-	listenAddr        string
-	reconcileInterval time.Duration
+	databaseURL         string
+	sysboxURL           string
+	wireguardURL        string
+	ctfdURL             string
+	prometheusURL       string
+	ctfdAdminToken      string
+	cyberfieldPublicURL string
+	ctfdPublicURL       string
+	adminUser           string
+	adminPassword       string
+	masterKey           []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
+	applyTTL            time.Duration
+	resetReadyTTL       time.Duration
+	rebuildBudget       int
+	listenAddr          string
+	reconcileInterval   time.Duration
 }
 
 func main() {
@@ -106,7 +115,12 @@ func run() error {
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.resetReadyTTL)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
-	api := httpapi.New(reader, sysboxClient, scenarioStore, publisher, builder, archiver, opener, resetter, accessUseCase, cfg.masterKey)
+	api := httpapi.New(reader, sysboxClient, scenarioStore, publisher, builder, archiver, opener, resetter, accessUseCase, postgres.NewTeamTokenStore(pool), cfg.masterKey)
+	api.WithDashboards(dashboards.NewCTFd(cfg.ctfdURL), dashboards.NewPrometheus(cfg.prometheusURL))
+	api.WithAdmin(cfg.adminUser, cfg.adminPassword)
+	if cfg.ctfdAdminToken != "" {
+		api.WithContestantPackage(ctfd.NewClient(cfg.ctfdURL, cfg.ctfdAdminToken), cfg.cyberfieldPublicURL, cfg.ctfdPublicURL)
+	}
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 
@@ -168,15 +182,22 @@ func loadConfig() (config, error) {
 	}
 
 	return config{
-		databaseURL:       getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
-		sysboxURL:         getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
-		wireguardURL:      getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
-		masterKey:         []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
-		applyTTL:          applyTTL,
-		resetReadyTTL:     resetReadyTTL,
-		rebuildBudget:     rebuildBudget,
-		listenAddr:        getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
-		reconcileInterval: reconcileInterval,
+		databaseURL:         getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
+		sysboxURL:           getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
+		wireguardURL:        getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
+		ctfdURL:             getenv("CYBERFIELD_CTFD_URL", "http://ctfd:8000"),
+		prometheusURL:       getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),
+		ctfdAdminToken:      os.Getenv("CTFD_PRESET_ADMIN_TOKEN"),
+		cyberfieldPublicURL: getenv("CYBERFIELD_PUBLIC_URL", "http://host.docker.internal:39880"),
+		ctfdPublicURL:       getenv("CTFD_PUBLIC_URL", "http://host.docker.internal:38000"),
+		adminUser:           getenv("CYBERFIELD_ADMIN_USER", "admin"),
+		adminPassword:       getenv("CYBERFIELD_ADMIN_PASSWORD", "admin"),
+		masterKey:           []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
+		applyTTL:            applyTTL,
+		resetReadyTTL:       resetReadyTTL,
+		rebuildBudget:       rebuildBudget,
+		listenAddr:          getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
+		reconcileInterval:   reconcileInterval,
 	}, nil
 }
 

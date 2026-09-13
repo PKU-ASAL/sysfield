@@ -53,7 +53,7 @@ type AssignmentRecord struct {
 // this port's job: "从状态重新推导，不从队列" means the loop asks the store
 // for everything relevant and lets Decide sort out what, if anything, to do.
 //
-	// The Commit* methods use an optimistic version check: a caller passes
+// The Commit* methods use an optimistic version check: a caller passes
 // back the version its record was loaded with, and ok is false when another
 // writer already committed first. That is decision idempotence in practice —
 // two reconciler instances racing on the same assignment is not an error,

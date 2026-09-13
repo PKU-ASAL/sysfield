@@ -126,6 +126,31 @@ func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, summarize(row.Assignment, phase))
 }
 
+// handleListCampaigns returns every campaign as a flat list, ordered by id,
+// without their team/scenario rosters. It backs the management console's
+// overview: an operator sees all campaigns at a glance and drills into one via
+// GET /v1/campaigns/{id}.
+func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.ListCampaigns(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	summaries := make([]campaignSummary, 0, len(rows))
+	for _, row := range rows {
+		summaries = append(summaries, campaignSummary{
+			ID:            row.ID,
+			Name:          row.Name,
+			State:         string(row.State),
+			Disclosure:    row.Disclosure,
+			WindowOpenAt:  row.WindowOpenAt,
+			WindowCloseAt: row.WindowCloseAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, campaignList{Campaigns: summaries})
+}
+
 // handleGetCampaign returns one campaign's row plus its frozen team and
 // scenario rosters. It backs the scoring platform's bootstrap and any dashboard
 // that needs to show what a campaign committed to, without reading campaign

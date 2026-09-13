@@ -1,0 +1,196 @@
+// 与 Go 侧 httpapi/wire.go 的 JSON 结构一一对应（snake_case）。字段只声明
+// 前端用到的部分，多余字段由 JSON 解析自然忽略。
+
+export type CampaignState =
+  | "draft"
+  | "committed"
+  | "open"
+  | "closed"
+  | "archived"
+  | "discarded";
+
+export type Phase = "converging" | "ready" | "failed" | "gone";
+
+export interface CampaignSummary {
+  id: string;
+  name: string;
+  state: CampaignState;
+  disclosure: string;
+  window_open_at: string;
+  window_close_at: string;
+}
+
+export interface CampaignList {
+  campaigns: CampaignSummary[];
+}
+
+export interface CampaignTeam {
+  id: string;
+  name: string;
+}
+
+export interface CampaignScenario {
+  revision_id: string;
+  display_name: string;
+}
+
+export interface CampaignDetail {
+  id: string;
+  name: string;
+  state: CampaignState;
+  disclosure: string;
+  window_open_at: string;
+  window_close_at: string;
+  teams: CampaignTeam[];
+  scenarios: CampaignScenario[];
+}
+
+export interface AssignmentSummary {
+  assignment_id: string;
+  team_id: string;
+  scenario_revision_id: string;
+  phase: Phase;
+  outcome: string | null;
+  failure_class: string | null;
+  failure_message: string | null;
+}
+
+export interface AssignmentList {
+  campaign_id: string;
+  ready_count: number;
+  failed_count: number;
+  assignments: AssignmentSummary[];
+}
+
+export interface ScenarioSummary {
+  revision_id: string;
+  name: string;
+  difficulty: string;
+}
+
+export interface ScenarioList {
+  scenarios: ScenarioSummary[];
+}
+
+export interface BuildScenario {
+  revision_id: string;
+  display_name: string;
+}
+
+export interface BuildCampaignRequest {
+  campaign_id: string;
+  name: string;
+  disclosure: string;
+  max_teams: number;
+  scenarios: BuildScenario[];
+  window_open_at: string;
+  window_close_at: string;
+}
+
+export interface BuildCampaignResult {
+  campaign_id: string;
+}
+
+export interface ScoreboardMember {
+  name: string;
+  score: number;
+}
+
+export interface ScoreboardEntry {
+  pos: number;
+  name: string;
+  campaign_id: string;
+  score: number;
+  members: ScoreboardMember[];
+}
+
+export interface ScoreboardList {
+  standings: ScoreboardEntry[];
+}
+
+export interface ScorePoint {
+  t: number;
+  score: number;
+}
+
+export interface ScoreSeries {
+  name: string;
+  campaign_id: string;
+  points: ScorePoint[];
+}
+
+export interface ScoreboardHistory {
+  series: ScoreSeries[];
+}
+
+export interface SlaSegment {
+  up: boolean;
+  duration_seconds: number;
+}
+
+export interface SlaService {
+  service: string;
+  node: string;
+  uptime: number;
+  segments: SlaSegment[];
+}
+
+export interface SlaEnvironment {
+  topology: string;
+  team_id: string;
+  services: SlaService[];
+}
+
+export interface SlaResult {
+  campaign_id: string;
+  window_seconds: number;
+  environments: SlaEnvironment[];
+}
+
+export interface ContestantMe {
+  campaign_id: string;
+  team_id: string;
+  name: string;
+  assignments: AssignmentSummary[];
+}
+
+export interface ContestantScore {
+  name: string;
+  pos: number;
+  score: number;
+}
+
+export interface ContestantPackage {
+  assignment_id: string;
+  team_id: string;
+  scenario_revision_id: string;
+  wireguard_config: string;
+  task: string;
+  contestant_token: string;
+}
+
+export interface AdminLoginResult {
+  token: string;
+  role: string;
+}
+
+export interface AddTeamResult {
+  campaign_id: string;
+  team_id: string;
+  name: string;
+  token: string;
+}
+
+export interface TeamEntry {
+  campaign_id: string;
+  team_id: string;
+  name: string;
+}
+
+export interface TeamList {
+  teams: TeamEntry[];
+}
+
+export interface TokenResult {
+  token: string;
+}

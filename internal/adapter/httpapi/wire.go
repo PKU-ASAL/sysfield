@@ -123,6 +123,20 @@ type scenarioByShortResult struct {
 	SLA        string `json:"sla"`
 }
 
+// scenarioSummary is one scenario in the published-scenario list
+// (GET /v1/scenarios without ?short=). It carries just enough for a build form
+// to offer choices: the identity plus the author-facing name and difficulty.
+type scenarioSummary struct {
+	RevisionID string `json:"revision_id"`
+	Name       string `json:"name"`
+	Difficulty string `json:"difficulty"`
+}
+
+// scenarioList is the body of GET /v1/scenarios without ?short=.
+type scenarioList struct {
+	Scenarios []scenarioSummary `json:"scenarios"`
+}
+
 // scenarioFlag is one canary flag in a scenario's declared list. name is the
 // HCL secret variable name; node is placement metadata; value is the dynamic
 // scoring seed.
@@ -144,6 +158,22 @@ type scenarioDetail struct {
 	TaskMid     string         `json:"task_mid"`
 	TaskHigh    string         `json:"task_high"`
 	Flags       []scenarioFlag `json:"flags"`
+}
+
+// campaignSummary is one campaign in the campaign list (GET /v1/campaigns). It
+// omits the team/scenario rosters — those only belong on the detail view.
+type campaignSummary struct {
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	State         string    `json:"state"`
+	Disclosure    string    `json:"disclosure"`
+	WindowOpenAt  time.Time `json:"window_open_at"`
+	WindowCloseAt time.Time `json:"window_close_at"`
+}
+
+// campaignList is the body of GET /v1/campaigns.
+type campaignList struct {
+	Campaigns []campaignSummary `json:"campaigns"`
 }
 
 // campaignTeam is one team in a campaign's roster.
@@ -184,23 +214,17 @@ type verifyFlagResult struct {
 	FlagValue          int     `json:"flag_value"`
 }
 
-// buildCampaignRequest is the body of POST /v1/campaigns: the roster to commit.
-// Times are RFC3339 strings, decoded by encoding/json into time.Time.
+// buildCampaignRequest is the body of POST /v1/campaigns: the campaign frame to
+// commit. Teams are no longer part of it — they are added afterwards via
+// POST /v1/campaigns/{id}/teams. Times are RFC3339 strings.
 type buildCampaignRequest struct {
-	CampaignID      string                  `json:"campaign_id"`
-	Name            string                  `json:"name"`
-	Disclosure      string                  `json:"disclosure"`
-	Teams           []buildCampaignTeam     `json:"teams"`
-	Scenarios       []buildCampaignScenario `json:"scenarios"`
-	WindowOpenAt    time.Time               `json:"window_open_at"`
-	WindowCloseAt   time.Time               `json:"window_close_at"`
-	ReadyDeadlineAt time.Time               `json:"ready_deadline_at"`
-}
-
-// buildCampaignTeam is one team in the roster.
-type buildCampaignTeam struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	CampaignID    string                  `json:"campaign_id"`
+	Name          string                  `json:"name"`
+	Disclosure    string                  `json:"disclosure"`
+	MaxTeams      int                     `json:"max_teams"`
+	Scenarios     []buildCampaignScenario `json:"scenarios"`
+	WindowOpenAt  time.Time               `json:"window_open_at"`
+	WindowCloseAt time.Time               `json:"window_close_at"`
 }
 
 // buildCampaignScenario is one scenario in the roster.
@@ -211,8 +235,7 @@ type buildCampaignScenario struct {
 
 // buildCampaignResult is the body of POST /v1/campaigns' 201 response.
 type buildCampaignResult struct {
-	CampaignID      string `json:"campaign_id"`
-	AssignmentCount int    `json:"assignment_count"`
+	CampaignID string `json:"campaign_id"`
 }
 
 // archiveCampaignResult is the body of POST /v1/campaigns/{id}/archive's 200
@@ -239,4 +262,159 @@ type openCampaignResult struct {
 type resetAssignmentResult struct {
 	AssignmentID string `json:"assignment_id"`
 	Generation   int    `json:"generation"`
+}
+
+// scoreboardMember is one account inside a team's scoreboard entry.
+type scoreboardMember struct {
+	Name  string `json:"name"`
+	Score int    `json:"score"`
+}
+
+// scoreboardEntry is one team's scoreboard row. CampaignID is parsed from the
+// team's "[campaign_id] name" convention so the frontend can filter without a
+// second lookup.
+type scoreboardEntry struct {
+	Pos        int                `json:"pos"`
+	Name       string             `json:"name"`
+	CampaignID string             `json:"campaign_id"`
+	Score      int                `json:"score"`
+	Members    []scoreboardMember `json:"members"`
+}
+
+// scoreboardList is the body of GET /v1/scoreboard.
+type scoreboardList struct {
+	Standings []scoreboardEntry `json:"standings"`
+}
+
+// scorePoint is one point on a team's cumulative score line: a unix timestamp
+// and the team's total score at that instant.
+type scorePoint struct {
+	T     int64 `json:"t"`
+	Score int   `json:"score"`
+}
+
+// scoreSeries is one team's cumulative score over time, built from its solves.
+type scoreSeries struct {
+	Name       string       `json:"name"`
+	CampaignID string       `json:"campaign_id"`
+	Points     []scorePoint `json:"points"`
+}
+
+// scoreboardHistory is the body of GET /v1/scoreboard/history.
+type scoreboardHistory struct {
+	Series []scoreSeries `json:"series"`
+}
+
+// slaSegment is one contiguous run of a service being up or down within the
+// SLA window. Consecutive equal samples are merged so the frontend draws one
+// bar segment per run, not per probe.
+type slaSegment struct {
+	Up              bool    `json:"up"`
+	DurationSeconds float64 `json:"duration_seconds"`
+}
+
+// slaService is one environment service's availability over the window. Uptime
+// is the fraction of samples the service was reachable (0..1); empty samples
+// yield zero segments and the frontend renders a "no data" bar.
+type slaService struct {
+	Service  string       `json:"service"`
+	Node     string       `json:"node"`
+	Uptime   float64      `json:"uptime"`
+	Segments []slaSegment `json:"segments"`
+}
+
+// slaEnvironment is one environment (team × scenario) in a campaign, grouped by
+// its topology. A team may own several environments within one campaign, so
+// grouping by team alone would merge services from different scenarios.
+type slaEnvironment struct {
+	Topology string       `json:"topology"`
+	TeamID   string       `json:"team_id"`
+	Services []slaService `json:"services"`
+}
+
+// slaResult is the body of GET /v1/sla.
+type slaResult struct {
+	CampaignID    string           `json:"campaign_id"`
+	WindowSeconds int64            `json:"window_seconds"`
+	Environments  []slaEnvironment `json:"environments"`
+}
+
+// adminLoginRequest is the body of POST /v1/auth/admin/login.
+type adminLoginRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+// adminLoginResult is the body of POST /v1/auth/admin/login's 200 response.
+type adminLoginResult struct {
+	Token string `json:"token"`
+	Role  string `json:"role"`
+}
+
+// addTeamRequest is the body of POST /v1/campaigns/{id}/teams. TeamID may be
+// empty (auto-generated); Name is optional.
+type addTeamRequest struct {
+	TeamID string `json:"team_id"`
+	Name   string `json:"name"`
+}
+
+// addTeamResult is the body of POST /v1/campaigns/{id}/teams' 200 response.
+type addTeamResult struct {
+	CampaignID string `json:"campaign_id"`
+	TeamID     string `json:"team_id"`
+	Name       string `json:"name"`
+	Token      string `json:"token"`
+}
+
+// teamEntry is one team in the campaign's team list.
+type teamEntry struct {
+	CampaignID string `json:"campaign_id"`
+	TeamID     string `json:"team_id"`
+	Name       string `json:"name"`
+}
+
+// teamListResult is the body of GET /v1/campaigns/{id}/teams.
+type teamListResult struct {
+	Teams []teamEntry `json:"teams"`
+}
+
+// tokenRequest is the body of POST /v1/admin/tokens.
+type tokenRequest struct {
+	CampaignID string `json:"campaign_id"`
+	TeamID     string `json:"team_id"`
+}
+
+// tokenResult is the body of POST /v1/admin/tokens' 200 response.
+type tokenResult struct {
+	Token string `json:"token"`
+}
+
+// contestantMe is the body of GET /v1/contestant/me: the logged-in team's
+// identity plus its assignments.
+type contestantMe struct {
+	CampaignID  string              `json:"campaign_id"`
+	TeamID      string              `json:"team_id"`
+	Name        string              `json:"name"`
+	Assignments []assignmentSummary `json:"assignments"`
+}
+
+// contestantScore is one team's scoreboard row, filtered for the contestant's
+// own team.
+type contestantScore struct {
+	Name  string `json:"name"`
+	Pos   int    `json:"pos"`
+	Score int    `json:"score"`
+}
+
+// packageResult is the body of the contestant-package endpoints: the WireGuard
+// config, the task, and the contestant token the agent holds. The CTFd captain
+// token and flag→challenge map are platform-internal (persisted by the package
+// assembly, read back by submit), never handed to the agent.
+type packageResult struct {
+	AssignmentID       string `json:"assignment_id"`
+	TeamID             string `json:"team_id"`
+	ScenarioRevisionID string `json:"scenario_revision_id"`
+	WireGuardConfig    string `json:"wireguard_config"`
+	Task               string `json:"task"`
+	ContestantToken    string `json:"contestant_token"`
 }

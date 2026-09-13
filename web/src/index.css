@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+/* 深色优先（参考 deepseek-harness 的 bluish-neutral）：微蓝中性灰底 + 蓝色主色。
+   shadcn 风格的语义 token 结构不变，只改配色。 */
+:root {
+  --background: #0e1116;
+  --foreground: #e6e9ef;
+  --card: #151920;
+  --card-foreground: #e6e9ef;
+  --popover: #151920;
+  --popover-foreground: #e6e9ef;
+  --primary: #4176e6;
+  --primary-foreground: #ffffff;
+  --secondary: #1b212c;
+  --secondary-foreground: #e6e9ef;
+  --muted: #1b212c;
+  --muted-foreground: #8b93a3;
+  --accent: #232a38;
+  --accent-foreground: #e6e9ef;
+  --destructive: #e5484d;
+  --destructive-foreground: #ffffff;
+  --border: #262d3a;
+  --input: #262d3a;
+  --ring: #4176e6;
+  --ok: #30a46c;
+  --ok-foreground: #052e16;
+  --warn: #e0a63e;
+  --warn-foreground: #3a2400;
+  --bad: #e5484d;
+  --bad-foreground: #3a0c0c;
+  --info: #8b93a3;
+  --info-foreground: #151920;
+  --radius: 0.625rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ok: var(--ok);
+  --color-ok-foreground: var(--ok-foreground);
+  --color-warn: var(--warn);
+  --color-warn-foreground: var(--warn-foreground);
+  --color-bad: var(--bad);
+  --color-bad-foreground: var(--bad-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+      "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+}
+
+/* Uptime 呼吸灯状态点动画 */
+@keyframes sla-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.animate-sla-breathe {
+  animation: sla-breathe 2s ease-in-out infinite;
+}

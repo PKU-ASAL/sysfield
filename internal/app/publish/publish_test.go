@@ -21,7 +21,7 @@ type fakeStore struct {
 }
 
 type savedScenario struct {
-	rev            scenario.Revision
+	rev   scenario.Revision
 	flags []campaign.FlagSpec
 }
 
