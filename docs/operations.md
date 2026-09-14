@@ -100,3 +100,7 @@ make scenario-import ALL=1
 接入包含 WireGuard 私钥，加密存储；切题/reset/撤销会使包失效，归档保留比赛记录并清理资源。从零清理必须先停收敛/销毁拓扑/撤销 peer，再清库，不能先删 assignment 导致孤儿资源。
 
 `/health` 是存活检查，不代表所有上游健康。上线前分别检查 UAAA、sysbox、WireGuard 和 PostgreSQL。当前控制面按单实例运行；多副本需要分布式操作协调。
+
+## 日志分析
+
+Grafana 作为 Loki 的探索界面运行在 `GRAFANA_HOST_PORT`（默认 33000）。首次部署后访问 `http://<host>:33000`，添加 Loki 数据源 `http://loki:3100`，再用 `topology`、`campaign_id`、`assignment_id` 和 `event_type` 标签筛选日志。Grafana 凭据只放在 `.env`，不要提交到仓库。
