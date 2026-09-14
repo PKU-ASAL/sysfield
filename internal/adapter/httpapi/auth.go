@@ -59,6 +59,17 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 // requireAdmin is a route-scoped auth wrapper for the admin-only endpoints.
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if bearerToken(r) == "" {
+			a, err := s.browserSession(r)
+			if err == nil && (a.User.Role == "admin" || a.User.Role == "super_admin") {
+				if !s.validSessionWrite(r, a) {
+					writeError(w, 403, errors.New("invalid CSRF token or origin"))
+					return
+				}
+				next(w, r)
+				return
+			}
+		}
 		if !verifyAdminToken(s.masterKey, bearerToken(r)) {
 			writeError(w, http.StatusUnauthorized, errors.New("httpapi: invalid or missing admin token"))
 			return
@@ -72,6 +83,25 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 // request context; a missing/invalid token answers 401.
 func (s *Server) requireContestant(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if bearerToken(r) == "" {
+			a, err := s.browserSession(r)
+			if err == nil && a.CampaignID != "" {
+				if !s.validSessionWrite(r, a) {
+					writeError(w, 403, errors.New("invalid CSRF token or origin"))
+					return
+				}
+				memberships, err := s.oauth.store.Memberships(r.Context(), a.User.StudentID)
+				if err == nil {
+					for _, m := range memberships {
+						if m.CampaignID == a.CampaignID && m.TeamID == a.TeamID {
+							ctx := context.WithValue(r.Context(), contestantKey{}, contestantIdentity{CampaignID: a.CampaignID, TeamID: a.TeamID})
+							next(w, r.WithContext(ctx))
+							return
+						}
+					}
+				}
+			}
+		}
 		campaignID, teamID, ok := access.VerifyContestantToken(s.masterKey, bearerToken(r))
 		if !ok {
 			writeError(w, http.StatusUnauthorized, errors.New("httpapi: invalid or missing token"))

@@ -26,6 +26,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
+	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
 	"github.com/pku-asal/cyberfield/internal/adapter/wireguard"
 	"github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/archive"
@@ -40,6 +41,7 @@ import (
 // plain os.Getenv — no config framework. Defaults keep a local run working
 // against the compose stack in this repository.
 type config struct {
+	oauth               uaaa.Config
 	databaseURL         string
 	sysboxURL           string
 	wireguardURL        string
@@ -118,6 +120,11 @@ func run() error {
 	api := httpapi.New(reader, sysboxClient, scenarioStore, publisher, builder, archiver, opener, resetter, accessUseCase, postgres.NewTeamTokenStore(pool), cfg.masterKey)
 	api.WithDashboards(dashboards.NewCTFd(cfg.ctfdURL), dashboards.NewPrometheus(cfg.prometheusURL))
 	api.WithAdmin(cfg.adminUser, cfg.adminPassword)
+	if cfg.oauth.ClientID != "" {
+		if err := api.WithOAuth(ctx, cfg.oauth, postgres.NewAuthStore(pool)); err != nil {
+			return fmt.Errorf("configure OAuth: %w", err)
+		}
+	}
 	if cfg.ctfdAdminToken != "" {
 		api.WithContestantPackage(ctfd.NewClient(cfg.ctfdURL, cfg.ctfdAdminToken), cfg.cyberfieldPublicURL, cfg.ctfdPublicURL)
 	}
@@ -126,6 +133,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go runReconciler(ctx, loop, cfg.reconcileInterval)
+	go runCampaignExpiry(ctx, campaignStateStore, cfg.reconcileInterval)
 
 	go func() {
 		<-ctx.Done()
@@ -145,6 +153,10 @@ func run() error {
 // Each round is fire-and-forget: a failed round is logged and the next tick
 // simply re-derives work from whatever state actually committed, per the
 // loop's own design.
+type expiredCampaignArchiver interface {
+	ArchiveExpiredOpen(context.Context, time.Time) ([]string, error)
+}
+
 func runReconciler(ctx context.Context, loop *reconcile.Loop, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -182,6 +194,17 @@ func loadConfig() (config, error) {
 	}
 
 	return config{
+		oauth: uaaa.Config{
+			ClientID: os.Getenv("OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_CLIENT_SECRET"),
+			Issuer:       getenv("OAUTH_ISSUER", "https://unifiedauth.pku.edu.cn"),
+			AuthorizeURL: getenv("OAUTH_AUTHORIZE_URL", "https://unifiedauth.pku.edu.cn/oauth/authorize"),
+			TokenURL:     getenv("OAUTH_TOKEN_URL", "https://unifiedauth.pku.edu.cn/oauth/token"),
+			UserInfoURL:  getenv("OAUTH_USERINFO_URL", "https://unifiedauth.pku.edu.cn/oauth/userinfo"),
+			JWKSURL:      getenv("OAUTH_JWKS_URL", "https://unifiedauth.pku.edu.cn/api/public/jwks"),
+			RedirectURL:  getenv("OAUTH_REDIRECT_URL", "http://localhost:39888/auth/oauth/callback"),
+			Scope:        getenv("OAUTH_SCOPE", "openid profile email student_id"),
+			StudentIDKey: getenv("OAUTH_STUDENT_ID_KEY", "student_id"), NameKey: getenv("OAUTH_NAME_KEY", "name"), EmailKey: getenv("OAUTH_EMAIL_KEY", "email"), SuperAdminStudentID: os.Getenv("OAUTH_SUPER_ADMIN_STUDENT_ID"),
+		},
 		databaseURL:         getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
 		sysboxURL:           getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
 		wireguardURL:        getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
@@ -206,4 +229,25 @@ func getenv(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// Expiry runs independently so a slow environment teardown cannot delay closure.
+func runCampaignExpiry(ctx context.Context, archiver expiredCampaignArchiver, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+		ids, err := archiver.ArchiveExpiredOpen(bounded, time.Now())
+		cancel()
+		if err != nil {
+			log.Printf("archive expired campaigns: %v", err)
+		} else if len(ids) > 0 {
+			log.Printf("auto-archived campaigns: %v", ids)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

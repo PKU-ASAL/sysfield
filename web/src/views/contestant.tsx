@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Eye } from "lucide-react";
+import { Eye, Layers, Medal, Star, type LucideIcon } from "lucide-react";
 import { api, ApiError, withToken } from "../lib/api";
 import type { ContestantMe, ContestantPackage, ContestantScore, ScenarioDetail, ScoreboardEntry, ScoreboardHistory, ScoreboardList, ScoreSeries, SlaResult } from "../types";
 import { PHASE } from "../lib/format";
@@ -129,24 +129,9 @@ export default function ContestantView({ token, onLogout }: { token: string; onL
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Card>
-          <CardContent className="p-4">
-            {me === null ? <Skeleton className="h-8 w-16" /> : <div className="text-2xl font-bold tabular-nums">{score?.score ?? 0}</div>}
-            <div className="mt-1 text-xs text-muted-foreground">我的积分</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            {me === null ? <Skeleton className="h-8 w-16" /> : <div className="text-2xl font-bold tabular-nums">{score?.pos ?? "—"}</div>}
-            <div className="mt-1 text-xs text-muted-foreground">名次</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            {me === null ? <Skeleton className="h-8 w-16" /> : <div className="text-2xl font-bold tabular-nums">{me?.assignments.length ?? 0}</div>}
-            <div className="mt-1 text-xs text-muted-foreground">环境数</div>
-          </CardContent>
-        </Card>
+        <StatTile icon={Star} label="我的积分" value={score?.score ?? 0} loading={me === null} />
+        <StatTile icon={Medal} label="名次" value={score?.pos ?? "—"} loading={me === null} />
+        <StatTile icon={Layers} label="环境数" value={me?.assignments.length ?? 0} loading={me === null} />
       </div>
 
       <Card>
@@ -229,7 +214,7 @@ export default function ContestantView({ token, onLogout }: { token: string; onL
                       </Button>
                       {a.active && (
                         <Button size="sm" variant="outline" className="ml-1" onClick={() => download(a.assignment_id)}>
-                          下载接入包
+                          下载接入配置
                         </Button>
                       )}
                     </TableCell>
@@ -304,5 +289,23 @@ export default function ContestantView({ token, onLogout }: { token: string; onL
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function StatTile({ icon: Icon, label, value, loading }: { icon: LucideIcon; label: string; value: number | string; loading?: boolean }) {
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <div className="flex items-center gap-3">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            <Icon className="size-4" />
+          </div>
+          <div className="min-w-0">
+            {loading ? <Skeleton className="h-8 w-16" /> : <div className="text-2xl leading-none font-bold tabular-nums">{value}</div>}
+            <div className="mt-1.5 text-xs text-muted-foreground">{label}</div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

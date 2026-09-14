@@ -1,18 +1,45 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import "./index.css";
+import { AuthProvider } from "./features/auth/session";
+import { AuthContinue } from "./features/auth/pages";
 import AdminApp from "./app/AdminApp";
 import ContestantApp from "./app/ContestantApp";
-
-// 主题初始化：默认深色（cyberfield 深色科技风），localStorage 覆盖为 light 时用浅色。
-if (localStorage.getItem("cyberfield_theme") !== "light") {
+import { Toaster } from "./components/ui/toast";
+import { TooltipProvider } from "./components/ui/tooltip";
+if (localStorage.getItem("cyberfield_theme") !== "light")
   document.documentElement.classList.add("dark");
+function NavigationFocus() {
+  const location = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    const timer = setTimeout(
+      () => document.querySelector<HTMLElement>("h1")?.focus(),
+      100,
+    );
+    return () => clearTimeout(timer);
+  }, [location.pathname]);
+  return null;
 }
-
-// URL 分流：/admin 是管理控制台，/ 是选手门户。nginx try_files 已把非文件请求
-// 回退到 index.html，前端据此按路径渲染对应入口。
-const isAdmin = window.location.pathname.startsWith("/admin");
-
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>{isAdmin ? <AdminApp /> : <ContestantApp />}</StrictMode>,
+  <StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <Toaster>
+          <TooltipProvider>
+            <a className="skip-link" href="#main-content">
+              跳到主要内容
+            </a>
+            <NavigationFocus />
+            <Routes>
+              <Route path="/auth/continue" element={<AuthContinue />} />
+              <Route path="/admin/*" element={<AdminApp />} />
+              <Route path="/*" element={<ContestantApp />} />
+            </Routes>
+          </TooltipProvider>
+        </Toaster>
+      </AuthProvider>
+    </BrowserRouter>
+  </StrictMode>,
 );

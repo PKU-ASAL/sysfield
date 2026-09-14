@@ -106,6 +106,7 @@ export interface BuildCampaignRequest {
 }
 
 export interface BuildCampaignResult {
+  scoring_sync_error?: string;
   campaign_id: string;
 }
 
@@ -151,6 +152,12 @@ export interface SlaService {
   node: string;
   uptime: number;
   segments: SlaSegment[];
+  checks?: SlaCheck[];
+}
+
+export interface SlaCheck {
+  timestamp: number;
+  status: "up" | "down" | "unknown";
 }
 
 export interface SlaEnvironment {
@@ -184,6 +191,8 @@ export interface ContestantPackage {
   scenario_revision_id: string;
   wireguard_config: string;
   task: string;
+  agents_md?: string;
+  bundle_zip_base64?: string;
   contestant_token: string;
 }
 
@@ -211,4 +220,21 @@ export interface TeamList {
 
 export interface TokenResult {
   token: string;
+}
+
+export interface ImportTeamsRequest {
+  csv: string;
+}
+
+export interface ImportTeamsResult {
+  campaign_id: string;
+  imported: number;
+  total: number;
+  failures?: string[];
+}
+
+export interface AccessCodeResult {
+  configured?: boolean;
+  needs_reset?: boolean;
+  access_code: string;
 }

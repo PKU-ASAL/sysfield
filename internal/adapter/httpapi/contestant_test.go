@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/ctfd"
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
@@ -19,6 +20,8 @@ import (
 
 // fakeCTFDSource is an in-memory stand-in for the CTFd admin/access client.
 type fakeCTFDSource struct {
+	syncSpecs        []ctfd.ScenarioScoring
+	syncErr          error
 	challengeID      int
 	bundle           ctfd.Bundle
 	ensureCaptainErr error
@@ -27,6 +30,11 @@ type fakeCTFDSource struct {
 		teamID     string
 		teamName   string
 	}
+}
+
+func (f *fakeCTFDSource) EnsureScenario(_ context.Context, spec ctfd.ScenarioScoring) (map[string]int, error) {
+	f.syncSpecs = append(f.syncSpecs, spec)
+	return map[string]int{"flag": f.challengeID}, f.syncErr
 }
 
 func (f *fakeCTFDSource) ChallengeID(context.Context, string, string) (int, error) {
@@ -162,7 +170,9 @@ func TestPackageAssemblesBundle(t *testing.T) {
 			Challenges:      []ctfd.ChallengeRef{{FlagName: "flag", ChallengeID: 7}},
 		},
 	}
+	store.campaignDetail.Campaign = campaign.Campaign{State: campaign.StateOpen, WindowOpenAt: time.Now().Add(-time.Hour), WindowCloseAt: time.Now().Add(time.Hour)}
 	srv := newServer(store, &fakeObserver{}, nil).WithContestantPackage(ctfdSrc, "http://cf", "http://ctfd")
+	srv.scenarios = &fakeScenarioReader{}
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/assignments/asg-1/package", "")
 	require.Equal(t, http.StatusOK, rec.Code)

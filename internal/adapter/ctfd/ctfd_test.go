@@ -109,6 +109,26 @@ func TestEnsureCaptainCreatesAccount(t *testing.T) {
 	require.Equal(t, []string{"/api/v1/users", "/api/v1/teams", "/api/v1/teams/2/members"}, posts)
 }
 
+func TestEnsureCaptainTreatsNumericMemberIDsAsExisting(t *testing.T) {
+	var membershipPosts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/users":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":3,"email":"e2e-team-a@cyberfield.local"}]}`))
+		case r.URL.Path == "/api/v1/teams":
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"id":2,"email":"e2e-team-a@cyberfield.local"}]}`))
+		case r.URL.Path == "/api/v1/teams/2/members" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"success":true,"data":[3]}`))
+		case r.URL.Path == "/api/v1/teams/2/members" && r.Method == http.MethodPost:
+			membershipPosts++
+		}
+	}))
+	defer srv.Close()
+	client := ctfd.NewClient(srv.URL, "secret")
+	require.NoError(t, client.EnsureCaptain(context.Background(), "e2e", "team-a", "Team A"))
+	require.Zero(t, membershipPosts)
+}
+
 func TestEnsureCaptainReusesExisting(t *testing.T) {
 	var userPosts, teamPosts int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

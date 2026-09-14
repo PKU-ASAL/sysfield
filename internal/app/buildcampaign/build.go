@@ -50,10 +50,12 @@ type CampaignStore interface {
 }
 
 // TeamSnapshot is one frozen team row: the id plus the name as it was when the
-// team was added.
+// team was added. StudentID is the owning contestant's student id, set when the
+// team was imported from a roster; it is the whitelist's sole source of truth.
 type TeamSnapshot struct {
-	ID   string
-	Name string
+	ID        string
+	Name      string
+	StudentID string
 }
 
 // ScenarioSnapshot is one frozen scenario row: which published revision the
@@ -124,13 +126,15 @@ type Result struct {
 }
 
 // AddTeamInput is one team to add to an already-built campaign. TeamID may be
-// empty, in which case a random id is generated; Name is optional. ReadyDeadlineAt
-// is the ready deadline for this team's assignments (capped at the campaign's
-// window close).
+// empty, in which case a random id is generated; Name is optional. StudentID,
+// when set, records the owning contestant and is the whitelist source of truth.
+// ReadyDeadlineAt is the ready deadline for this team's assignments (capped at
+// the campaign's window close).
 type AddTeamInput struct {
 	CampaignID      string
 	TeamID          string
 	Name            string
+	StudentID       string
 	ReadyDeadlineAt time.Time
 }
 
@@ -235,7 +239,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 		return AddTeamResult{}, err
 	}
 
-	team := TeamSnapshot{ID: teamID, Name: input.Name}
+	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID}
 	if err := u.store.AddTeam(ctx, input.CampaignID, team, assignments); err != nil {
 		return AddTeamResult{}, fmt.Errorf("buildcampaign: add team %s: %w", teamID, err)
 	}

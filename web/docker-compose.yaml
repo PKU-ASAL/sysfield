@@ -9,5 +9,5 @@ services:
     depends_on:
       - cyberfieldd
     ports:
-      - "${CYBERFIELD_WEB_PORT:-39888}:80"
+      - "${CYBERFIELD_WEB_PORT:-39888}:8080"
     restart: unless-stopped

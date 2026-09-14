@@ -1,34 +1,74 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Eye } from "lucide-react";
 import { adminApi as api } from "../lib/api";
-import type { BuildCampaignRequest, BuildCampaignResult, ScenarioDetail, ScenarioList } from "../types";
+import type {
+  BuildCampaignRequest,
+  BuildCampaignResult,
+  ScenarioDetail,
+  ScenarioList,
+} from "../types";
 import { shortRev, toISO, toLocalInputValue } from "../lib/format";
 import { cn } from "../lib/utils";
 import { notify } from "../lib/notify";
 import { Button } from "../components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Field, FieldGroup, FieldLabel } from "../components/ui/field";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
 
-export default function BuildView({ onDone }: { onDone: () => void }) {
+export default function BuildView({
+  onDone,
+  onBack,
+}: {
+  onDone: (campaignId: string) => void;
+  onBack: () => void;
+}) {
   const [scenarios, setScenarios] = useState<ScenarioList["scenarios"]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [campaignId, setCampaignId] = useState("");
   const [name, setName] = useState("");
   const [disclosure, setDisclosure] = useState("low");
   const [maxTeams, setMaxTeams] = useState(10);
-  const [windowOpen, setWindowOpen] = useState(() => toLocalInputValue(new Date(Date.now() + 5 * 60 * 1000)));
-  const [windowClose, setWindowClose] = useState(() => toLocalInputValue(new Date(Date.now() + 3 * 60 * 60 * 1000)));
+  const [windowOpen, setWindowOpen] = useState(() =>
+    toLocalInputValue(new Date(Date.now() + 5 * 60 * 1000)),
+  );
+  const [windowClose, setWindowClose] = useState(() =>
+    toLocalInputValue(new Date(Date.now() + 3 * 60 * 60 * 1000)),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
 
   async function viewDetail(revisionId: string) {
     try {
-      setDetail(await api.get<ScenarioDetail>(`/v1/scenarios/${encodeURIComponent(revisionId)}`));
+      setDetail(
+        await api.get<ScenarioDetail>(
+          `/v1/scenarios/${encodeURIComponent(revisionId)}`,
+        ),
+      );
     } catch (e) {
-      notify(`加载题面失败: ${e instanceof Error ? e.message : String(e)}`, "error");
+      notify(
+        `加载题面失败: ${e instanceof Error ? e.message : String(e)}`,
+        "error",
+      );
     }
   }
 
@@ -36,7 +76,9 @@ export default function BuildView({ onDone }: { onDone: () => void }) {
     api
       .get<ScenarioList>("/v1/scenarios")
       .then((d) => setScenarios(d.scenarios || []))
-      .catch((e) => notify(e instanceof Error ? e.message : String(e), "error"));
+      .catch((e) =>
+        notify(e instanceof Error ? e.message : String(e), "error"),
+      );
   }, []);
 
   function toggle(revisionId: string) {
@@ -52,7 +94,10 @@ export default function BuildView({ onDone }: { onDone: () => void }) {
     e.preventDefault();
     const chosen = scenarios
       .filter((s) => selected.has(s.revision_id))
-      .map((s) => ({ revision_id: s.revision_id, display_name: s.name || s.revision_id }));
+      .map((s) => ({
+        revision_id: s.revision_id,
+        display_name: s.name || s.revision_id,
+      }));
 
     if (chosen.length === 0) {
       notify("请至少勾选一个赛题", "error");
@@ -72,10 +117,17 @@ export default function BuildView({ onDone }: { onDone: () => void }) {
     setSubmitting(true);
     try {
       const res = await api.post<BuildCampaignResult>("/v1/campaigns", body);
-      notify(`建赛成功：${res.campaign_id}`);
-      onDone();
+      notify(
+        res.scoring_sync_error ??
+          `建赛成功：${res.campaign_id}，请继续导入参加者`,
+        res.scoring_sync_error ? "error" : "ok",
+      );
+      onDone(res.campaign_id);
     } catch (e) {
-      notify(`建赛失败: ${e instanceof Error ? e.message : String(e)}`, "error");
+      notify(
+        `建赛失败: ${e instanceof Error ? e.message : String(e)}`,
+        "error",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -85,7 +137,7 @@ export default function BuildView({ onDone }: { onDone: () => void }) {
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle>新建比赛</CardTitle>
-        <Button size="sm" variant="outline" onClick={onDone}>
+        <Button size="sm" variant="outline" onClick={onBack}>
           返回列表
         </Button>
       </CardHeader>
@@ -94,15 +146,30 @@ export default function BuildView({ onDone }: { onDone: () => void }) {
           <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="f-campaign-id">campaign_id</FieldLabel>
-              <Input id="f-campaign-id" value={campaignId} onChange={(e) => setCampaignId(e.target.value)} placeholder="如 l1、medium" required />
+              <Input
+                id="f-campaign-id"
+                value={campaignId}
+                onChange={(e) => setCampaignId(e.target.value)}
+                placeholder="如 l1、medium"
+                required
+              />
             </Field>
             <Field>
               <FieldLabel htmlFor="f-name">名称</FieldLabel>
-              <Input id="f-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="如 L1 联测" required />
+              <Input
+                id="f-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="如 L1 联测"
+                required
+              />
             </Field>
             <Field>
               <FieldLabel htmlFor="f-disclosure">披露档位</FieldLabel>
-              <Select value={disclosure} onValueChange={(v) => setDisclosure(v as string)}>
+              <Select
+                value={disclosure}
+                onValueChange={(v) => setDisclosure(v as string)}
+              >
                 <SelectTrigger id="f-disclosure" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -117,15 +184,33 @@ export default function BuildView({ onDone }: { onDone: () => void }) {
             </Field>
             <Field>
               <FieldLabel htmlFor="f-open">开赛时间</FieldLabel>
-              <Input id="f-open" type="datetime-local" value={windowOpen} onChange={(e) => setWindowOpen(e.target.value)} required />
+              <Input
+                id="f-open"
+                type="datetime-local"
+                value={windowOpen}
+                onChange={(e) => setWindowOpen(e.target.value)}
+                required
+              />
             </Field>
             <Field>
               <FieldLabel htmlFor="f-close">结束时间</FieldLabel>
-              <Input id="f-close" type="datetime-local" value={windowClose} onChange={(e) => setWindowClose(e.target.value)} required />
+              <Input
+                id="f-close"
+                type="datetime-local"
+                value={windowClose}
+                onChange={(e) => setWindowClose(e.target.value)}
+                required
+              />
             </Field>
             <Field>
               <FieldLabel htmlFor="f-max-teams">队伍上限</FieldLabel>
-              <Input id="f-max-teams" type="number" min={0} value={maxTeams} onChange={(e) => setMaxTeams(parseInt(e.target.value) || 0)} />
+              <Input
+                id="f-max-teams"
+                type="number"
+                min={0}
+                value={maxTeams}
+                onChange={(e) => setMaxTeams(parseInt(e.target.value) || 0)}
+              />
             </Field>
           </FieldGroup>
 
@@ -137,7 +222,9 @@ export default function BuildView({ onDone }: { onDone: () => void }) {
                   key={s.revision_id}
                   className={cn(
                     "flex cursor-pointer items-start gap-2 rounded-md border p-3 text-sm transition-colors",
-                    selected.has(s.revision_id) ? "border-primary bg-accent" : "hover:bg-accent/50",
+                    selected.has(s.revision_id)
+                      ? "border-primary bg-accent"
+                      : "hover:bg-accent/50",
                   )}
                 >
                   <input
@@ -147,9 +234,19 @@ export default function BuildView({ onDone }: { onDone: () => void }) {
                     onChange={() => toggle(s.revision_id)}
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="font-medium">{s.name || s.revision_id}</span>
-                    {s.difficulty && <span className="text-xs text-muted-foreground"> · {s.difficulty}</span>}
-                    <span className="block font-mono text-xs text-muted-foreground" title={s.revision_id}>
+                    <span className="font-medium">
+                      {s.name || s.revision_id}
+                    </span>
+                    {s.difficulty && (
+                      <span className="text-xs text-muted-foreground">
+                        {" "}
+                        · {s.difficulty}
+                      </span>
+                    )}
+                    <span
+                      className="block font-mono text-xs text-muted-foreground"
+                      title={s.revision_id}
+                    >
                       {shortRev(s.revision_id)}
                     </span>
                   </span>
@@ -168,7 +265,9 @@ export default function BuildView({ onDone }: { onDone: () => void }) {
                 </label>
               ))}
               {scenarios.length === 0 && (
-                <p className="text-sm text-muted-foreground sm:col-span-2">没有已发布的赛题，先用脚本发布 scenario。</p>
+                <p className="text-sm text-muted-foreground sm:col-span-2">
+                  没有已发布的赛题，先用脚本发布 scenario。
+                </p>
               )}
             </div>
           </Field>
@@ -178,16 +277,27 @@ export default function BuildView({ onDone }: { onDone: () => void }) {
           </Button>
         </form>
       </CardContent>
-      <Dialog open={detail !== null} onOpenChange={(o) => !o && setDetail(null)}>
+      <Dialog
+        open={detail !== null}
+        onOpenChange={(o) => !o && setDetail(null)}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{detail?.name}</DialogTitle>
-            {detail?.description && <DialogDescription>{detail.description}</DialogDescription>}
+            {detail?.description && (
+              <DialogDescription>{detail.description}</DialogDescription>
+            )}
           </DialogHeader>
           <div className="flex flex-col gap-4">
-            {detail?.task_low && <TaskBlock label="low 档题面" text={detail.task_low} />}
-            {detail?.task_mid && <TaskBlock label="mid 档题面" text={detail.task_mid} />}
-            {detail?.task_high && <TaskBlock label="high 档题面" text={detail.task_high} />}
+            {detail?.task_low && (
+              <TaskBlock label="low 档题面" text={detail.task_low} />
+            )}
+            {detail?.task_mid && (
+              <TaskBlock label="mid 档题面" text={detail.task_mid} />
+            )}
+            {detail?.task_high && (
+              <TaskBlock label="high 档题面" text={detail.task_high} />
+            )}
           </div>
         </DialogContent>
       </Dialog>
@@ -199,7 +309,9 @@ function TaskBlock({ label, text }: { label: string; text: string }) {
   return (
     <div className="flex flex-col gap-1">
       <div className="text-sm font-medium">{label}</div>
-      <pre className="whitespace-pre-wrap rounded-md bg-muted p-3 text-xs leading-relaxed text-muted-foreground">{text}</pre>
+      <pre className="whitespace-pre-wrap rounded-md bg-muted p-3 text-xs leading-relaxed text-muted-foreground">
+        {text}
+      </pre>
     </div>
   );
 }

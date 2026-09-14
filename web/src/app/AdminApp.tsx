@@ -1,11 +1,34 @@
-import { useState, type FormEvent } from "react";
-import { Activity, BarChart3, Plus, Trophy, type LucideIcon } from "lucide-react";
-import { api } from "../lib/api";
-import type { AdminLoginResult } from "../types";
-import { clearAdminToken, getAdminToken, setAdminToken } from "../lib/auth";
 import { notify } from "../lib/notify";
-import { Toaster } from "../components/ui/toast";
-import { TooltipProvider } from "../components/ui/tooltip";
+import { useAuthSession } from "../features/auth/session";
+import { UnifiedLogin } from "../features/auth/pages";
+import { Skeleton } from "../components/ui/skeleton";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  Link,
+  NavLink,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
+import {
+  Activity,
+  Trophy,
+  Users,
+  KeyRound,
+  Layers,
+  BookOpen,
+  LayoutDashboard,
+  BarChart3,
+  ChevronsUpDown,
+  Check,
+  Plus,
+  ArrowLeft,
+} from "lucide-react";
+import { api, adminApi } from "../lib/api";
+import type { CampaignList } from "../types";
+import { CAMPAIGN_STATE } from "../lib/format";
 import { Brand } from "../components/brand";
 import { LoginShell } from "../components/login-shell";
 import { ThemeToggle } from "../components/theme-toggle";
@@ -22,141 +45,373 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarGroupLabel,
   SidebarProvider,
   SidebarTrigger,
+  useSidebar,
 } from "../components/ui/sidebar";
-import CampaignsView from "../views/campaigns";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "../components/ui/breadcrumb";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
+import { Failure, NotFound } from "../components/page";
+import { useResource } from "../hooks/use-resource";
+import { CampaignBoundary, campaignUrl } from "../features/campaigns/context";
+import {
+  CampaignListPage,
+  OverviewPage,
+  ChallengePage,
+} from "../features/campaigns/pages";
+import {
+  ParticipantsPage,
+  ImportPage,
+  AccessPage,
+} from "../features/participants/pages";
+import {
+  EnvironmentPage,
+  EnvironmentDetail,
+} from "../features/environments/pages";
+import {
+  ScoreboardPage,
+  AvailabilityPage,
+  DashboardEntry,
+} from "../features/dashboards/pages";
 import BuildView from "../views/build";
-import DetailView from "../views/detail";
-import ScoreboardView from "../views/scoreboard";
-import SlaView from "../views/sla";
 
-type View = "campaigns" | "build" | "scoreboard" | "sla" | "detail";
-
-const NAV: { id: View; label: string; icon: LucideIcon }[] = [
-  { id: "campaigns", label: "比赛", icon: Trophy },
-  { id: "build", label: "建赛", icon: Plus },
-  { id: "scoreboard", label: "计分", icon: BarChart3 },
-  { id: "sla", label: "SLA", icon: Activity },
+const menu = [
+  { section: "", label: "比赛概览", icon: LayoutDashboard },
+  { section: "environments", label: "环境管理", icon: Layers },
+  { section: "availability", label: "服务状态", icon: Activity },
+  { section: "scoreboard", label: "比赛榜单", icon: BarChart3 },
+  { section: "challenges", label: "比赛赛题", icon: BookOpen },
+  { section: "participants", label: "参赛队伍", icon: Users },
+  { section: "access", label: "参赛准入", icon: KeyRound },
 ];
-
 export default function AdminApp() {
-  return (
-    <Toaster>
-      <TooltipProvider>
-        <AdminInner />
-      </TooltipProvider>
-    </Toaster>
-  );
-}
-
-function AdminInner() {
-  const [authed, setAuthed] = useState<boolean>(() => getAdminToken() != null);
-  const [view, setView] = useState<View>("campaigns");
-  const [detailId, setDetailId] = useState<string | null>(null);
-
-  if (!authed) {
-    return <AdminLogin onSuccess={() => setAuthed(true)} />;
-  }
-
-  function nav(id: View) {
-    setView(id);
-    if (id !== "detail") setDetailId(null);
-  }
-
-  function openDetail(id: string) {
-    setDetailId(id);
-    setView("detail");
-  }
-
-  const title = NAV.find((n) => n.id === view)?.label ?? "详情";
-
+  const authed = true;
+  const auth = useAuthSession();
+  if (auth.loading)
+    return <Skeleton className="m-6 h-64" aria-label="正在读取登录状态" />;
+  const oauthAdmin =
+    auth.user?.role === "admin" || auth.user?.role === "super_admin";
+  if (auth.user && !oauthAdmin) return <Navigate replace to="/auth/continue" />;
+  if (!oauthAdmin)
+    return (
+      <Navigate
+        replace
+        to={`/auth/continue?return_to=${encodeURIComponent(window.location.pathname + window.location.search)}`}
+      />
+    );
   return (
     <SidebarProvider>
+      <AdminShell
+        logout={async () => {
+          if (auth.user) {
+            try {
+              await auth.logout();
+            } catch {
+              notify("退出失败，请重试", "error");
+              return;
+            }
+          }
+        }}
+      />
+    </SidebarProvider>
+  );
+}
+function AdminShell({ logout }: { logout: () => void }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { setOpenMobile } = useSidebar();
+  const match = location.pathname.match(/^\/admin\/campaigns\/([^/]+)/);
+  const id = match && match[1] !== "new" ? decodeURIComponent(match[1]) : null;
+  const section = location.pathname.split("/")[4] ?? "";
+  const campaigns = useResource(
+    "admin-campaign-list",
+    () => adminApi.get<CampaignList>("/v1/campaigns"),
+    15000,
+  );
+  const selected = campaigns.data?.campaigns.find((c) => c.id === id);
+  useEffect(() => {
+    setOpenMobile(false);
+  }, [location.pathname, setOpenMobile]);
+  const label = id
+    ? (menu.find((m) => m.section === section)?.label ?? "详情")
+    : location.pathname.includes("new") || location.pathname.endsWith("build")
+      ? "新建比赛"
+      : location.pathname.endsWith("sla")
+        ? "服务状态"
+        : location.pathname.endsWith("scoreboard")
+          ? "比赛榜单"
+          : "比赛";
+  return (
+    <>
       <Sidebar>
-        <SidebarHeader className="px-4 py-4">
-          <Brand subtitle="管理控制台" />
+        <SidebarHeader className="gap-2 p-2">
+          {!id && <Brand subtitle="管理控制台" />}
+          {id && (
+            <CampaignSwitcher
+              id={id}
+              campaigns={campaigns.data?.campaigns ?? []}
+              onChange={(next) =>
+                navigate(
+                  campaignUrl(
+                    next,
+                    menu.some((m) => m.section === section) ? section : "",
+                  ),
+                )
+              }
+            />
+          )}
         </SidebarHeader>
         <SidebarContent>
-          <SidebarGroup>
-            <SidebarMenu>
-              {NAV.map((n) => (
-                <SidebarMenuItem key={n.id}>
-                  <SidebarMenuButton isActive={view === n.id} onClick={() => nav(n.id)} tooltip={n.label}>
-                    <n.icon />
-                    <span>{n.label}</span>
+          {id ? (
+            <SidebarGroup>
+              <SidebarGroupLabel>比赛工作区</SidebarGroupLabel>
+              <SidebarMenu>
+                {menu.map((m) => (
+                  <SidebarMenuItem key={m.section}>
+                    <SidebarMenuButton
+                      render={
+                        <NavLink
+                          to={campaignUrl(id, m.section)}
+                          end={!m.section}
+                        />
+                      }
+                      isActive={m.section === section}
+                    >
+                      <m.icon />
+                      <span>{m.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroup>
+          ) : (
+            <SidebarGroup>
+              <SidebarGroupLabel>工作台</SidebarGroupLabel>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    render={<NavLink to="/admin" end />}
+                    isActive={location.pathname === "/admin"}
+                  >
+                    <Trophy />
+                    <span>所有比赛</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroup>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    render={<NavLink to="/admin/scoreboard" />}
+                    isActive={location.pathname.endsWith("scoreboard")}
+                  >
+                    <BarChart3 />
+                    <span>全局榜单</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    render={<NavLink to="/admin/sla" />}
+                    isActive={location.pathname.endsWith("sla")}
+                  >
+                    <Activity />
+                    <span>全局服务状态</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroup>
+          )}
         </SidebarContent>
-        <SidebarFooter>
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full"
-            onClick={() => {
-              clearAdminToken();
-              setAuthed(false);
-            }}
-          >
+        <SidebarFooter className="p-4">
+          {id && (
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton render={<Link to="/admin" />}>
+                  <ArrowLeft />
+                  <span>返回整体管理</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          )}
+          <div className="mb-2 text-xs text-muted-foreground">当前管理员</div>
+          <Button variant="outline" onClick={logout}>
             退出登录
           </Button>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset>
-        <header className="flex h-12 shrink-0 items-center gap-3 border-b px-4">
-          <SidebarTrigger />
-          <span className="text-sm font-medium">{title}</span>
-          <div className="flex-1" />
-          <ThemeToggle />
+      <SidebarInset className="min-w-0">
+        <header className="flex min-h-12 min-w-0 shrink-0 items-center gap-2 border-b px-4 md:px-6">
+          <SidebarTrigger className="-ml-1" />
+          <Breadcrumb className="min-w-0">
+            <BreadcrumbList className="flex-nowrap">
+              <BreadcrumbItem className="hidden md:block">
+                <BreadcrumbLink render={<Link to="/admin" />}>
+                  比赛
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              {id && (
+                <>
+                  <BreadcrumbSeparator />
+                  <BreadcrumbItem className="hidden min-w-0 sm:flex">
+                    <BreadcrumbLink
+                      className="truncate"
+                      render={<Link to={campaignUrl(id)} />}
+                    >
+                      {selected?.name || id}
+                    </BreadcrumbLink>
+                  </BreadcrumbItem>
+                </>
+              )}
+              <BreadcrumbSeparator className="hidden sm:block" />
+              <BreadcrumbItem>
+                <BreadcrumbPage>{label}</BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
         </header>
-        <main className="flex-1 p-6">
-          {view === "campaigns" && <CampaignsView onOpenDetail={openDetail} />}
-          {view === "build" && <BuildView onDone={() => nav("campaigns")} />}
-          {view === "scoreboard" && <ScoreboardView />}
-          {view === "sla" && <SlaView />}
-          {view === "detail" && detailId && <DetailView id={detailId} onBack={() => nav("campaigns")} />}
+        <main id="main-content" className="w-full min-w-0 flex-1 p-4 md:px-6">
+          <Routes>
+            <Route index element={<CampaignListPage />} />
+            <Route
+              path="build"
+              element={<Navigate replace to="/admin/campaigns/new" />}
+            />
+            <Route path="campaigns/new" element={<BuildRoute />} />
+            <Route
+              path="sla"
+              element={<DashboardEntry kind="availability" />}
+            />
+            <Route
+              path="scoreboard"
+              element={<DashboardEntry kind="scoreboard" />}
+            />
+            <Route path="campaigns/:id" element={<CampaignBoundary />}>
+              <Route index element={<OverviewPage />} />
+              <Route path="overview" element={<Navigate replace to=".." />} />
+              <Route path="participants" element={<ParticipantsPage />} />
+              <Route path="participants/import" element={<ImportPage />} />
+              <Route path="access" element={<AccessPage />} />
+              <Route path="challenges" element={<ChallengePage />} />
+              <Route path="environments" element={<EnvironmentPage />} />
+              <Route
+                path="environments/:assignmentId"
+                element={<EnvironmentDetail />}
+              />
+              <Route path="scoreboard" element={<ScoreboardPage />} />
+              <Route path="availability" element={<AvailabilityPage />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
         </main>
       </SidebarInset>
-    </SidebarProvider>
+    </>
   );
 }
-
-function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    try {
-      const res = await api.post<AdminLoginResult>("/v1/auth/admin/login", { username, password });
-      setAdminToken(res.token);
-      notify("登录成功");
-      onSuccess();
-    } catch (err) {
-      notify(`登录失败: ${err instanceof Error ? err.message : String(err)}`, "error");
-    }
-  }
-
+function BuildRoute() {
+  const navigate = useNavigate();
   return (
-    <LoginShell subtitle="管理控制台" title="管理员登录" description="输入管理员账号密码进入控制台">
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="a-user">用户名</FieldLabel>
-            <Input id="a-user" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="a-pass">密码</FieldLabel>
-            <Input id="a-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-          </Field>
-        </FieldGroup>
-        <Button type="submit" className="w-full">
-          登录
-        </Button>
-      </form>
-    </LoginShell>
+    <BuildView
+      onDone={(id) => navigate(campaignUrl(id))}
+      onBack={() => navigate("/admin")}
+    />
+  );
+}
+function CampaignSwitcher({
+  id,
+  campaigns,
+  onChange,
+}: {
+  id: string;
+  campaigns: Array<CampaignList["campaigns"][number]>;
+  onChange: (id: string) => void;
+}) {
+  const { isMobile } = useSidebar();
+  const current = campaigns.find((c) => c.id === id);
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuButton
+                size="lg"
+                className="data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground"
+              />
+            }
+          >
+            <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+              <Trophy className="size-4" />
+            </div>
+            <div className="grid flex-1 text-left text-sm leading-tight">
+              <span className="truncate font-medium">
+                {current?.name || id}
+              </span>
+              <span className="truncate text-xs text-muted-foreground">
+                比赛 ·{" "}
+                {current
+                  ? (CAMPAIGN_STATE[current.state]?.label ?? current.state)
+                  : "当前工作区"}
+              </span>
+            </div>
+            <ChevronsUpDown className="ml-auto" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className="min-w-56 rounded-lg"
+            align="start"
+            side={isMobile ? "bottom" : "right"}
+            sideOffset={4}
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>切换比赛</DropdownMenuLabel>
+              {campaigns.map((c) => (
+                <DropdownMenuItem
+                  key={c.id}
+                  onClick={() => onChange(c.id)}
+                  className="gap-2 p-2"
+                >
+                  <div className="flex size-6 items-center justify-center rounded-md border">
+                    <Trophy className="size-3.5" />
+                  </div>
+                  <div className="min-w-0 flex-1 truncate">
+                    {c.name || c.id}
+                    <div className="text-xs text-muted-foreground">{c.id}</div>
+                  </div>
+                  {c.id === id && <Check className="size-4" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                render={<Link to="/admin" />}
+                className="gap-2 p-2"
+              >
+                <div className="flex size-6 items-center justify-center rounded-md border">
+                  <Plus />
+                </div>
+                返回所有比赛
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }

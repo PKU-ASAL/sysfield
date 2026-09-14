@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -40,6 +41,7 @@ type Bundle struct {
 // Client talks to CTFd's admin API (with the preset admin token) and to the
 // access plugin (with reconstructed captain credentials).
 type Client struct {
+	syncMu     sync.Mutex
 	baseURL    string
 	adminToken string
 	client     *http.Client
@@ -55,6 +57,7 @@ func NewClient(baseURL, adminToken string) *Client {
 }
 
 type connectionInfo struct {
+	FlagName           string `json:"flag_name,omitempty"`
 	CampaignID         string `json:"campaign_id"`
 	ScenarioRevisionID string `json:"scenario_revision_id"`
 }
@@ -75,11 +78,6 @@ type challengeResponse struct {
 	} `json:"data"`
 }
 
-// ChallengeID returns one CTFd challenge id belonging to the scenario
-// revision. The admin list endpoint omits connection_info, so it lists ids then
-// fetches each challenge singly to match scenario_revision_id — an N+1 walk,
-// but a CTF has few challenges. revisionID is globally unique (content hash),
-// so matching on it alone is unambiguous.
 // ChallengeID returns the CTFd challenge id belonging to one (campaign,
 // scenario revision) pair. A scenario revision may be reused across campaigns,
 // and each campaign has its own challenge, so both ids disambiguate. The admin
@@ -245,6 +243,9 @@ func (c *Client) adminGet(ctx context.Context, path string, out any) error {
 	if err != nil {
 		return fmt.Errorf("ctfd: read %s: %w", path, err)
 	}
+	if len(raw) == 0 {
+		return nil
+	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("ctfd: decode %s: %w", path, err)
 	}
@@ -320,8 +321,28 @@ func (c *Client) EnsureCaptain(ctx context.Context, campaignID, teamID, teamName
 	if err != nil {
 		return err
 	}
-	// membership 重复添加会报错，尽力而为：user + team 已就位，access 校验只
-	// 依赖 captain 用户凭据；重试本方法会复用账户并补齐 membership。
+	// Check membership first. CTFd returns 400 for duplicate membership, while
+	// this operation is intentionally idempotent for package retries.
+	var members struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	if err := c.adminGet(ctx, fmt.Sprintf("/api/v1/teams/%d/members", tid), &members); err != nil {
+		return err
+	}
+	for _, raw := range members.Data {
+		// CTFd 3.x returns member IDs; some installations return expanded users.
+		var id int
+		if json.Unmarshal(raw, &id) == nil && id == uid {
+			return nil
+		}
+		var member struct {
+			ID     int `json:"id"`
+			UserID int `json:"user_id"`
+		}
+		if json.Unmarshal(raw, &member) == nil && (member.ID == uid || member.UserID == uid) {
+			return nil
+		}
+	}
 	if err := c.adminPost(ctx, fmt.Sprintf("/api/v1/teams/%d/members", tid), map[string]any{"user_id": uid}, nil); err != nil {
 		return fmt.Errorf("ctfd: team %d add member %d: %w", tid, uid, err)
 	}

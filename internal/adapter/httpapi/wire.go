@@ -236,7 +236,8 @@ type buildCampaignScenario struct {
 
 // buildCampaignResult is the body of POST /v1/campaigns' 201 response.
 type buildCampaignResult struct {
-	CampaignID string `json:"campaign_id"`
+	ScoringSyncError string `json:"scoring_sync_error,omitempty"`
+	CampaignID       string `json:"campaign_id"`
 }
 
 // archiveCampaignResult is the body of POST /v1/campaigns/{id}/archive's 200
@@ -322,6 +323,15 @@ type slaService struct {
 	Node     string       `json:"node"`
 	Uptime   float64      `json:"uptime"`
 	Segments []slaSegment `json:"segments"`
+	Checks   []slaCheck   `json:"checks"`
+}
+
+// slaCheck is one raw probe heartbeat. It intentionally follows Kuma's core
+// status-page shape: a timestamp and a normalized up/down status. Segments are
+// retained for older clients, while new clients should render Checks.
+type slaCheck struct {
+	Timestamp int64  `json:"timestamp"`
+	Status    string `json:"status"`
 }
 
 // slaEnvironment is one environment (team × scenario) in a campaign, grouped by
@@ -365,6 +375,21 @@ type addTeamResult struct {
 	TeamID     string `json:"team_id"`
 	Name       string `json:"name"`
 	Token      string `json:"token"`
+}
+
+// importTeamsRequest is the body of POST /v1/campaigns/{id}/teams/import. CSV
+// is roster text: column 1 the student id, column 2 an optional name.
+type importTeamsRequest struct {
+	CSV string `json:"csv"`
+}
+
+// importTeamsResult is the body of POST /v1/campaigns/{id}/teams/import' 200
+// response. Failures is empty on full success and lists per-row errors otherwise.
+type importTeamsResult struct {
+	CampaignID string   `json:"campaign_id"`
+	Imported   int      `json:"imported"`
+	Total      int      `json:"total"`
+	Failures   []string `json:"failures,omitempty"`
 }
 
 // teamEntry is one team in the campaign's team list.
@@ -417,5 +442,7 @@ type packageResult struct {
 	ScenarioRevisionID string `json:"scenario_revision_id"`
 	WireGuardConfig    string `json:"wireguard_config"`
 	Task               string `json:"task"`
+	AgentsMarkdown     string `json:"agents_md"`
+	BundleZipBase64    string `json:"bundle_zip_base64"`
 	ContestantToken    string `json:"contestant_token"`
 }

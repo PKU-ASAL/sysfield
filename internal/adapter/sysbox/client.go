@@ -190,7 +190,72 @@ func (c *Client) Destroy(ctx context.Context, topologyName string) error {
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return c.statusError(resp, fmt.Sprintf("destroy %s", topologyName))
 	}
-	return nil
+	var accepted struct {
+		RunID string `json:"run_id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&accepted); err != nil || accepted.RunID == "" {
+		// Older sysbox versions returned an empty 202 body. They already
+		// completed the legacy destroy synchronously.
+		return nil
+	}
+	return c.waitForDestroyRun(ctx, accepted.RunID)
+}
+
+// DestroySynchronous tells the reconciler that Destroy waits for sysbox's
+// accepted run before returning, so it can safely remove metadata immediately.
+func (c *Client) DestroySynchronous() bool { return true }
+
+func (c *Client) waitForDestroyRun(ctx context.Context, runID string) error {
+	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		status, err := c.readRunStatus(waitCtx, runID)
+		if err != nil {
+			return fmt.Errorf("sysbox: wait destroy run %s: %w", runID, err)
+		}
+		switch status.Status {
+		case "done":
+			return nil
+		case "failed", "cancelled":
+			if status.Error == "" {
+				status.Error = status.Status
+			}
+			return fmt.Errorf("sysbox: destroy run %s failed: %s", runID, status.Error)
+		}
+		select {
+		case <-waitCtx.Done():
+			return fmt.Errorf("sysbox: destroy run %s timed out: %w", runID, waitCtx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+func (c *Client) readRunStatus(ctx context.Context, runID string) (struct {
+	Status string `json:"status"`
+	Error  string `json:"error"`
+}, error) {
+	var out struct {
+		Status string `json:"status"`
+		Error  string `json:"error"`
+	}
+	req, err := c.request(ctx, http.MethodGet, &url.URL{Path: "/v1/runs/" + runID}, nil)
+	if err != nil {
+		return out, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return out, c.statusError(resp, "read run "+runID)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 // Delete removes a topology's metadata/workspace from sysbox. It is the

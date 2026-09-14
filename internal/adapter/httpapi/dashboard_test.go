@@ -170,3 +170,15 @@ func TestParseTeamFromTopology(t *testing.T) {
 	_, ok = parseTeamFromTopology("cf-l1-team-a", "l1")
 	require.False(t, ok)
 }
+
+func TestSlaIncludesRawKumaChecks(t *testing.T) {
+	src := &fakeSlaSource{series: []dashboards.ProbeSeries{{Topology: "cf-l1-team-a-8595aa47-g0", Service: "web-http", Node: "web", Samples: []dashboards.Sample{{T: 100, Up: true}, {T: 130, Up: false}}}}}
+	srv := newServer(&fakeStore{}, &fakeObserver{}, nil).WithDashboards(nil, src)
+	rec := doRequest(t, srv, http.MethodGet, "/v1/sla?campaign_id=l1", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var body slaResult; require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body)); require.Len(t, body.Environments[0].Services[0].Checks, 2)
+	require.Equal(t, int64(100), body.Environments[0].Services[0].Checks[0].Timestamp)
+	require.Equal(t, "up", body.Environments[0].Services[0].Checks[0].Status)
+	require.Equal(t, int64(130), body.Environments[0].Services[0].Checks[1].Timestamp)
+	require.Equal(t, "down", body.Environments[0].Services[0].Checks[1].Status)
+}

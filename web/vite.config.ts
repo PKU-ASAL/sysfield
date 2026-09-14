@@ -16,6 +16,8 @@ export default defineConfig({
     proxy: {
       "/v1": "http://localhost:39880",
       "/health": "http://localhost:39880",
+      "^/auth/(oauth/(login|callback|join)|session|select|logout)(\\?|$)":
+        "http://localhost:39880",
     },
   },
 });

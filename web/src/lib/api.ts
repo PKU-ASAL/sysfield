@@ -1,3 +1,8 @@
+let sessionCSRFToken: string | undefined;
+export function setSessionCSRFToken(token?: string) {
+  sessionCSRFToken = token;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -7,7 +12,14 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, init);
+  const headers = new Headers(init.headers);
+  if (sessionCSRFToken && init.method && !["GET", "HEAD"].includes(init.method))
+    headers.set("X-CSRF-Token", sessionCSRFToken);
+  const res = await fetch(path, {
+    ...init,
+    headers,
+    credentials: "same-origin",
+  });
   const text = await res.text();
   let data: unknown = null;
   if (text) {
@@ -18,6 +30,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
   }
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      path !== "/auth/session" &&
+      !path.includes("/auth/admin/login")
+    )
+      window.dispatchEvent(new Event("cyberfield:session-expired"));
     const msg =
       data && typeof data === "object" && "error" in data
         ? String((data as { error: string }).error)
@@ -32,20 +50,26 @@ export const api = {
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, {
       method: "POST",
-      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      headers:
+        body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     }),
 };
 
 // withToken returns an authenticated client for the /v1/contestant/* endpoints.
 export function withToken(token: string) {
-  const auth = { Authorization: `Bearer ${token}` };
+  const auth: Record<string, string> = token
+    ? { Authorization: `Bearer ${token}` }
+    : {};
   return {
     get: <T>(path: string) => request<T>(path, { headers: auth }),
     post: <T>(path: string, body?: unknown) =>
       request<T>(path, {
         method: "POST",
-        headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...auth },
+        headers: {
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...auth,
+        },
         body: body !== undefined ? JSON.stringify(body) : undefined,
       }),
   };
@@ -59,10 +83,14 @@ export const adminApi = {
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, {
       method: "POST",
-      headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...adminAuth() },
+      headers: {
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...adminAuth(),
+      },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     }),
-  del: <T>(path: string) => request<T>(path, { method: "DELETE", headers: adminAuth() }),
+  del: <T>(path: string) =>
+    request<T>(path, { method: "DELETE", headers: adminAuth() }),
 };
 
 function adminAuth(): Record<string, string> {

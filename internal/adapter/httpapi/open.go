@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/app/open"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -15,6 +16,14 @@ import (
 func (s *Server) handleOpenCampaign(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")
 
+	if err := s.ensureCampaignScoring(r.Context(), campaignID); err != nil {
+		if errors.Is(err, postgres.ErrNotFound) {
+			writeError(w, http.StatusNotFound, err)
+			return
+		}
+		writeError(w, http.StatusBadGateway, errors.New("计分赛题同步失败，尚未开赛，请稍后重试"))
+		return
+	}
 	state, err := s.opener.Open(r.Context(), campaignID)
 	if err != nil {
 		switch {

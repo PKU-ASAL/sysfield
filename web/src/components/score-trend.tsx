@@ -1,113 +1,132 @@
+import { useMemo } from "react";
+import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import type { ScoreSeries } from "../types";
+import {
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "./ui/chart";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 
-const PALETTE = ["#3b82f6", "#16a34a", "#dc2626", "#ca8a04", "#8b5cf6", "#0891b2", "#db2777", "#65a30d"];
+const tickFormat = new Intl.DateTimeFormat("zh-CN", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+const detailFormat = new Intl.DateTimeFormat("zh-CN", {
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
 
 export function ScoreTrend({ series }: { series: ScoreSeries[] }) {
-  const nonEmpty = series.filter((s) => s.points.length > 0);
-  if (nonEmpty.length === 0) {
-    return (
-      <div className="py-8 text-center text-sm text-muted-foreground">
-        暂无解题数据，趋势图需至少一次提交。
-      </div>
-    );
-  }
-
-  let minT = Infinity;
-  let maxT = -Infinity;
-  let maxScore = 0;
-  for (const s of nonEmpty) {
-    for (const p of s.points) {
-      if (p.t < minT) minT = p.t;
-      if (p.t > maxT) maxT = p.t;
-      if (p.score > maxScore) maxScore = p.score;
+  const { data, config, lines } = useMemo(() => {
+    const lines = series
+      .filter((s) => s.points.length > 0)
+      .map((s, index) => ({ ...s, key: `team${index}` }));
+    const config: ChartConfig = {};
+    const rows = new Map<number, Record<string, number>>();
+    for (const [index, s] of lines.entries()) {
+      config[s.key] = {
+        label: lines.some(
+          (other) => other.key !== s.key && other.name === s.name,
+        )
+          ? `${s.name} · ${s.campaign_id}`
+          : s.name,
+        color: `var(--chart-${(index % 5) + 1})`,
+      };
+      for (const point of s.points) {
+        const row = rows.get(point.t) ?? { time: point.t };
+        row[s.key] = point.score;
+        rows.set(point.t, row);
+      }
     }
-  }
-  if (minT === maxT) maxT = minT + 3600;
-  if (maxScore <= 0) maxScore = 100;
+    // Scores are cumulative: carry known values forward, never invent values before the first sample.
+    const data = [...rows.values()].sort((a, b) => a.time - b.time);
+    const last: Record<string, number> = {};
+    for (const row of data) {
+      for (const s of lines) {
+        if (row[s.key] !== undefined) last[s.key] = row[s.key];
+        else if (last[s.key] !== undefined) row[s.key] = last[s.key];
+      }
+    }
+    return { data, config, lines };
+  }, [series]);
 
-  const W = 900;
-  const H = 300;
-  const padL = 52;
-  const padR = 16;
-  const padT = 12;
-  const padB = 30;
-  const iw = W - padL - padR;
-  const ih = H - padT - padB;
-  const x = (t: number) => padL + ((t - minT) / (maxT - minT)) * iw;
-  const y = (score: number) => padT + ih - (score / maxScore) * ih;
-
-  const yTicks = niceTicks(maxScore, 4);
-  const xTicks = timeTicks(minT, maxT, 5);
+  if (!data.length)
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>暂无得分趋势</EmptyTitle>
+          <EmptyDescription>
+            首次得分记录产生后，将在这里展示变化。
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
 
   return (
-    <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="得分随时间趋势">
-        {yTicks.map((tv) => (
-          <g key={`y-${tv}`}>
-            <line x1={padL} y1={y(tv)} x2={W - padR} y2={y(tv)} stroke="var(--border)" strokeWidth={1} />
-            <text x={padL - 8} y={y(tv) + 4} textAnchor="end" fontSize={11} fill="var(--muted-foreground)">
-              {tv}
-            </text>
-          </g>
+    <ChartContainer
+      config={config}
+      className="h-52 w-full min-w-0 sm:h-56"
+      aria-label="得分随时间趋势"
+    >
+      <LineChart
+        accessibilityLayer
+        data={data}
+        margin={{ top: 12, right: 16, left: 0, bottom: 4 }}
+      >
+        <CartesianGrid vertical={false} />
+        <XAxis
+          tick={{ fill: "var(--muted-foreground)" }}
+          dataKey="time"
+          type="number"
+          domain={["dataMin", "dataMax"]}
+          tickFormatter={(t) => tickFormat.format(new Date(t * 1000))}
+          tickLine={false}
+          axisLine={false}
+          minTickGap={40}
+        />
+        <YAxis
+          tick={{ fill: "var(--muted-foreground)" }}
+          width={44}
+          tickLine={false}
+          axisLine={false}
+        />
+        <ChartTooltip
+          content={
+            <ChartTooltipContent
+              labelFormatter={(_, payload) =>
+                detailFormat.format(
+                  new Date(Number(payload[0]?.payload.time) * 1000),
+                )
+              }
+            />
+          }
+        />
+        <ChartLegend content={<ChartLegendContent className="flex-wrap" />} />
+        {lines.map((s, index) => (
+          <Line
+            key={s.key}
+            dataKey={s.key}
+            type="stepAfter"
+            stroke={`var(--color-${s.key})`}
+            strokeWidth={2}
+            strokeDasharray={
+              index < 5 ? undefined : `${4 + Math.floor(index / 5) * 2} 3`
+            }
+            dot={data.filter((row) => row[s.key] !== undefined).length === 1}
+            activeDot={{ r: 4 }}
+            isAnimationActive={false}
+          />
         ))}
-        {xTicks.map((tv) => (
-          <text key={`x-${tv}`} x={x(tv)} y={H - padB + 18} textAnchor="middle" fontSize={11} fill="var(--muted-foreground)">
-            {fmtTick(tv)}
-          </text>
-        ))}
-        {nonEmpty.map((s, i) => {
-          const color = PALETTE[i % PALETTE.length];
-          const d = s.points
-            .map((p, j) => `${j === 0 ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.score).toFixed(1)}`)
-            .join(" ");
-          const last = s.points[s.points.length - 1];
-          return (
-            <g key={s.name}>
-              <path d={d} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" />
-              <circle cx={x(last.t)} cy={y(last.score)} r={3.5} fill={color} />
-            </g>
-          );
-        })}
-      </svg>
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-        {nonEmpty.map((s, i) => (
-          <span key={s.name} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: PALETTE[i % PALETTE.length] }} />
-            {s.name}
-          </span>
-        ))}
-      </div>
-    </div>
+      </LineChart>
+    </ChartContainer>
   );
-}
-
-function niceTicks(max: number, count: number): number[] {
-  const raw = max / count;
-  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const norm = raw / mag;
-  let step: number;
-  if (norm <= 1) step = 1;
-  else if (norm <= 2) step = 2;
-  else if (norm <= 5) step = 5;
-  else step = 10;
-  step *= mag;
-  const ticks: number[] = [];
-  for (let v = 0; v <= max; v += step) ticks.push(Math.round(v));
-  if (ticks[ticks.length - 1] < max) ticks.push(Math.round(max));
-  return ticks;
-}
-
-function timeTicks(minT: number, maxT: number, count: number): number[] {
-  const step = (maxT - minT) / count;
-  const ticks: number[] = [];
-  for (let i = 0; i <= count; i++) ticks.push(minT + i * step);
-  return ticks;
-}
-
-function fmtTick(t: number): string {
-  return new Date(t * 1000).toLocaleTimeString("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
 }

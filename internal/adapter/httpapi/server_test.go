@@ -19,6 +19,7 @@ import (
 // is a closure or a plain slice the test fills in, so a handler test never
 // touches a database.
 type fakeStore struct {
+	code           postgres.AccessCode
 	assignments    []postgres.AssignmentRow
 	assignment     postgres.AssignmentRow
 	notFound       bool
@@ -81,6 +82,14 @@ func (f *fakeStore) ListCanaryCandidates(context.Context) ([]canary.Candidate, e
 
 func (f *fakeStore) ActivateAssignment(context.Context, string, string, string) ([]string, error) {
 	return nil, nil
+}
+
+func (f *fakeStore) SetAccessCodeHash(context.Context, string, string) error {
+	return nil
+}
+
+func (f *fakeStore) UpsertUsers(context.Context, []postgres.UserProfile) error {
+	return nil
 }
 
 // fakeObserver returns one fixed status (or nil for "no topology") for every
@@ -331,4 +340,14 @@ func TestListObservationsReturnsReferences(t *testing.T) {
 	require.Len(t, result.Observations, 1)
 	require.Equal(t, "tetragon", result.Observations[0].Source)
 	require.Equal(t, "s3://obs/asg-1/events.jsonl", result.Observations[0].ExternalRef)
+}
+
+func (f *fakeStore) ReadAccessCode(context.Context, string) (postgres.AccessCode, error) {
+	return f.code, nil
+}
+func (f *fakeStore) SaveAccessCode(_ context.Context, _ string, hash, encrypted string, reset bool) (postgres.AccessCode, error) {
+	if reset || f.code.Hash == "" {
+		f.code = postgres.AccessCode{Hash: hash, Encrypted: encrypted}
+	}
+	return f.code, nil
 }

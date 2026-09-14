@@ -1,0 +1,179 @@
+import { test, expect } from "@playwright/test";
+const user = { student_id: "student-1", name: "测试同学", role: "contestant" };
+const membership = {
+  campaign_id: "l1",
+  campaign_name: "春季比赛",
+  team_id: "t1",
+  team_name: "第一队",
+  state: "open",
+};
+
+test("login exposes UAAA link and keeps deep link", async ({ page }) => {
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({ json: { enabled: true, user: null } }),
+  );
+  await page.goto("/?campaign=l1");
+  await expect(
+    page.getByRole("link", { name: "北京大学统一认证登录" }),
+  ).toHaveAttribute("href", "/auth/oauth/login?return_to=%2F%3Fcampaign%3Dl1");
+});
+test("OAuth failure has explicit retry", async ({ page }) => {
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({ json: { enabled: true, user: null } }),
+  );
+  await page.goto("/auth/continue?error=expired");
+  await expect(
+    page.getByText("登录请求已过期或已被使用，请重新登录。"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "重新统一认证登录" }),
+  ).toBeVisible();
+});
+test("multiple memberships offer selection and send CSRF before first action", async ({
+  page,
+}) => {
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        user,
+        memberships: [
+          membership,
+          { ...membership, campaign_id: "l2", campaign_name: "夏季比赛" },
+        ],
+        csrf_token: "csrf-fixture",
+      },
+    }),
+  );
+  await page.route("**/auth/select", async (route) => {
+    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
+    expect(route.request().postDataJSON().campaign_id).toBe("l2");
+    await route.fulfill({ status: 403, json: { error: "测试：无权加入" } });
+  });
+  await page.goto("/auth/continue");
+  await page.getByRole("button", { name: "夏季比赛 · 第一队" }).click();
+  await expect(page.getByText("测试：无权加入")).toBeVisible();
+});
+test("single membership automatic selection includes CSRF token", async ({
+  page,
+}) => {
+  let selected = false;
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        user,
+        memberships: [membership],
+        csrf_token: "csrf-fixture",
+      },
+    }),
+  );
+  await page.route("**/auth/select", async (route) => {
+    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
+    selected = true;
+    await route.fulfill({ status: 403, json: { error: "测试拒绝" } });
+  });
+  await page.goto("/auth/continue");
+  await expect.poll(() => selected).toBe(true);
+  await expect(page.getByText("测试拒绝")).toBeVisible();
+});
+test("new user joins through code and receives inline error", async ({
+  page,
+}) => {
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        user,
+        memberships: [],
+        csrf_token: "csrf-fixture",
+      },
+    }),
+  );
+  await page.route("**/auth/oauth/join", async (route) => {
+    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
+    expect(route.request().postDataJSON().access_code).toBe("wrong-code");
+    await route.fulfill({
+      status: 400,
+      json: { error: "比赛码无效或比赛已结束" },
+    });
+  });
+  await page.goto("/auth/continue");
+  await page.getByLabel("比赛码").fill("wrong-code");
+  await page.getByRole("button", { name: "加入比赛", exact: true }).click();
+  await expect(page.getByText("比赛码无效或比赛已结束")).toBeVisible();
+});
+test("OAuth administrator enters dashboard without legacy token", async ({
+  page,
+}) => {
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        user: { ...user, role: "super_admin" },
+        memberships: [],
+        csrf_token: "csrf-fixture",
+      },
+    }),
+  );
+  await page.route("**/v1/campaigns", (route) =>
+    route.fulfill({ json: { campaigns: [] } }),
+  );
+  await page.goto("/auth/continue");
+  await expect(page).toHaveURL("/admin");
+  await expect(
+    page.getByRole("heading", { name: "比赛", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => localStorage.getItem("cyberfield_admin_token")),
+  ).toBeNull();
+});
+
+test("expired OAuth session can logout without reloading", async ({ page }) => {
+  let expired = false;
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: expired
+        ? { enabled: true, user: null }
+        : {
+            enabled: true,
+            user: { ...user, role: "admin" },
+            memberships: [],
+            csrf_token: "csrf-fixture",
+          },
+    }),
+  );
+  await page.route("**/v1/campaigns", (route) =>
+    route.fulfill({ json: { campaigns: [] } }),
+  );
+  await page.route("**/auth/logout", (route) => {
+    expired = true;
+    return route.fulfill({ status: 401, json: { error: "expired" } });
+  });
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "退出登录", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "北京大学统一认证登录" }),
+  ).toBeVisible();
+});
+test("existing OAuth session can follow another campaign invitation", async ({
+  page,
+}) => {
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        user,
+        memberships: [membership],
+        selected: membership,
+        csrf_token: "csrf-fixture",
+      },
+    }),
+  );
+  await page.goto("/?campaign=l2");
+  await expect(page).toHaveURL(/\/auth\/continue\?/);
+  await expect(
+    page.getByText("你尚未加入链接中的比赛，请输入该比赛的准入码。"),
+  ).toBeVisible();
+  await expect(page.getByLabel("比赛码")).toBeVisible();
+});

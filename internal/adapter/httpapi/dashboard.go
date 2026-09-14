@@ -198,7 +198,7 @@ func buildSlaResult(campaignID string, window time.Duration, series []dashboards
 // and a list of merged up/down segments. An empty stream yields zero segments
 // (the frontend renders "no data"), and uptime is up-samples / total-samples.
 func buildSlaService(samples []dashboards.Sample, step time.Duration) slaService {
-	svc := slaService{Segments: []slaSegment{}}
+	svc := slaService{Segments: []slaSegment{}, Checks: make([]slaCheck, 0, len(samples))}
 	if len(samples) == 0 {
 		return svc
 	}
@@ -206,6 +206,11 @@ func buildSlaService(samples []dashboards.Sample, step time.Duration) slaService
 	upCount := 0
 	var current *slaSegment
 	for _, sample := range samples {
+		status := "down"
+		if sample.Up {
+			status = "up"
+		}
+		svc.Checks = append(svc.Checks, slaCheck{Timestamp: sample.T, Status: status})
 		if sample.Up {
 			upCount++
 		}

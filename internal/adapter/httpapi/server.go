@@ -43,6 +43,9 @@ type store interface {
 	ListObservations(ctx context.Context, assignmentID string) ([]postgres.ObservationRow, error)
 	ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error)
 	ActivateAssignment(ctx context.Context, campaignID, teamID, assignmentID string) ([]string, error)
+	ReadAccessCode(context.Context, string) (postgres.AccessCode, error)
+	SaveAccessCode(context.Context, string, string, string, bool) (postgres.AccessCode, error)
+	UpsertUsers(ctx context.Context, users []postgres.UserProfile) error
 }
 
 // observer reads one topology's current status, for phase projection. It is
@@ -149,6 +152,7 @@ type slaSource interface {
 // assembly. It is optional: without WithContestantPackage, the package and
 // contestant endpoints answer 503.
 type ctfdSource interface {
+	EnsureScenario(context.Context, ctfd.ScenarioScoring) (map[string]int, error)
 	ChallengeID(ctx context.Context, campaignID, revisionID string) (int, error)
 	Access(ctx context.Context, challengeID int, username, password string) (ctfd.Bundle, error)
 	Attempt(ctx context.Context, teamToken string, challengeID int, submission string) (string, error)
@@ -188,6 +192,7 @@ type Server struct {
 	sla        slaSource
 	ctfd       ctfdSource
 	teamTokens teamTokenStore
+	oauth      *oauthRuntime
 	adminUser  string
 	adminPass  string
 	// cyberfieldPublicURL / ctfdPublicURL are the contestant-facing addresses
@@ -208,6 +213,12 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
+	mux.HandleFunc("GET /auth/oauth/login", srv.handleOAuthLogin)
+	mux.HandleFunc("GET /auth/oauth/callback", srv.handleOAuthCallback)
+	mux.HandleFunc("GET /auth/session", srv.handleAuthSession)
+	mux.HandleFunc("POST /auth/select", srv.handleAuthSelect)
+	mux.HandleFunc("POST /auth/logout", srv.handleAuthLogout)
+	mux.HandleFunc("POST /auth/oauth/join", srv.handleOAuthJoin)
 
 	// 开放的系统间调用（机器对机器）：verify-flag / ctfd-verify / 接入插件与
 	// sla-collector / ctfd.py 依赖的解析与 grantAccess，不要求用户 token。
@@ -232,9 +243,14 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.requireAdmin(srv.handleListAssignments))
 	mux.HandleFunc("POST /v1/campaigns", srv.requireAdmin(srv.handleBuildCampaign))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.requireAdmin(srv.handleArchiveCampaign))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/scoring/sync", srv.requireAdmin(srv.handleSyncScoring))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/open", srv.requireAdmin(srv.handleOpenCampaign))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams", srv.requireAdmin(srv.handleListTeams))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams", srv.requireAdmin(srv.handleAddTeam))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/import", srv.requireAdmin(srv.handleImportTeams))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/access-code", srv.requireAdmin(srv.handleReadAccessCode))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/access-code/reset", srv.requireAdmin(srv.handleResetAccessCode))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/access-code", srv.requireAdmin(srv.handleGenerateAccessCode))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.requireAdmin(srv.handleResetAssignment))
 	mux.HandleFunc("GET /v1/scoreboard", srv.requireAdmin(srv.handleScoreboard))
 	mux.HandleFunc("GET /v1/scoreboard/history", srv.requireAdmin(srv.handleScoreboardHistory))

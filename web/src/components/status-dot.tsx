@@ -5,10 +5,14 @@ type Status = "up" | "down" | "unknown";
 export function StatusDot({ status }: { status: Status }) {
   return (
     <span
+      role="img"
+      aria-label={
+        status === "up" ? "正常" : status === "down" ? "异常" : "未知"
+      }
       className={cn(
-        "inline-block h-2 w-2 shrink-0 rounded-full",
-        status === "up" && "animate-sla-breathe bg-ok",
-        status === "down" && "animate-sla-breathe bg-bad",
+        "inline-block size-2 shrink-0 rounded-full",
+        status === "up" && "bg-ok",
+        status === "down" && "bg-bad",
         status === "unknown" && "bg-info",
       )}
     />

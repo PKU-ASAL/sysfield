@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -78,4 +79,27 @@ func (s *CampaignStateStore) UpdateCampaignState(ctx context.Context, campaignID
 		return false, fmt.Errorf("postgres: update campaign %s state: %w", campaignID, err)
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// ArchiveExpiredOpen atomically archives started, closed, or never-started campaigns whose configured
+// window has ended. It returns the campaign IDs changed in this pass; the
+// reconciler will clean their assignments on its next round.
+func (s *CampaignStateStore) ArchiveExpiredOpen(ctx context.Context, now time.Time) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+  UPDATE campaigns SET state = 'archived', version = version + 1
+  WHERE state IN ('open','closed','committed') AND window_close_at <= $1
+  RETURNING id`, now)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: archive expired campaigns: %w", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

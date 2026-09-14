@@ -43,5 +43,9 @@ func (s *Server) handleBuildCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, buildCampaignResult{CampaignID: result.CampaignID})
+	response := buildCampaignResult{CampaignID: result.CampaignID}
+	if err := s.ensureCampaignScoring(r.Context(), result.CampaignID); err != nil {
+		response.ScoringSyncError = "比赛已创建，但计分赛题同步失败；开赛时会自动重试。"
+	}
+	writeJSON(w, http.StatusCreated, response)
 }

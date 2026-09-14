@@ -228,6 +228,12 @@ func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord)
 		if err := e.actuator.Destroy(ctx, name); err != nil {
 			return fmt.Errorf("destroy archived topology: %w", err)
 		}
+		if syncDestroyer, ok := e.actuator.(interface{ DestroySynchronous() bool }); ok && syncDestroyer.DestroySynchronous() {
+			if err := e.actuator.Delete(ctx, name); err != nil {
+				return fmt.Errorf("delete archived topology metadata: %w", err)
+			}
+			continue
+		}
 		status, err := e.observer.Observe(ctx, name)
 		if err != nil {
 			return fmt.Errorf("observe archived topology teardown: %w", err)
@@ -280,6 +286,12 @@ func (e *executor) suspend(ctx context.Context, record AssignmentRecord) error {
 	}
 	if err := e.actuator.Destroy(ctx, name); err != nil {
 		return fmt.Errorf("destroy suspended topology: %w", err)
+	}
+	if syncDestroyer, ok := e.actuator.(interface{ DestroySynchronous() bool }); ok && syncDestroyer.DestroySynchronous() {
+		if err := e.actuator.Delete(ctx, name); err != nil {
+			return fmt.Errorf("delete suspended topology metadata: %w", err)
+		}
+		return nil
 	}
 	status, err := e.observer.Observe(ctx, name)
 	if err != nil {

@@ -125,10 +125,10 @@ func (s *CampaignStore) AddTeam(ctx context.Context, campaignID string, team bui
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO campaign_teams (campaign_id, team_id, name)
-		VALUES ($1, $2, $3)
+		INSERT INTO campaign_teams (campaign_id, team_id, name, student_id)
+		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (campaign_id, team_id) DO NOTHING
-	`, campaignID, team.ID, team.Name); err != nil {
+	`, campaignID, team.ID, team.Name, team.StudentID); err != nil {
 		return fmt.Errorf("postgres: insert team %s: %w", team.ID, err)
 	}
 

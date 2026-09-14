@@ -538,3 +538,53 @@ func (r *Reader) ActivateAssignment(ctx context.Context, campaignID, teamID, ass
 	}
 	return suspended, nil
 }
+
+// SetAccessCodeHash stores a campaign's access-code hash. The plaintext code is
+// never persisted — only its sha256.
+func (r *Reader) SetAccessCodeHash(ctx context.Context, campaignID, hash string) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE campaigns SET access_code_hash = $2 WHERE id = $1
+	`, campaignID, hash)
+	if err != nil {
+		return fmt.Errorf("postgres: set access code hash %s: %w", campaignID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UserProfile is one imported participant: a student id plus an optional name.
+type UserProfile struct {
+	StudentID string
+	Name      string
+}
+
+// UpsertUsers inserts or updates user rows by student id. A non-empty incoming
+// name overwrites a blank existing one; a blank incoming name keeps the old one.
+func (r *Reader) UpsertUsers(ctx context.Context, users []UserProfile) error {
+	if len(users) == 0 {
+		return nil
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("postgres: begin upsert users: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	for _, u := range users {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO users (student_id, name)
+			VALUES ($1, $2)
+			ON CONFLICT (student_id) DO UPDATE
+				SET name = COALESCE(NULLIF(users.name, ''), EXCLUDED.name)
+		`, u.StudentID, u.Name); err != nil {
+			return fmt.Errorf("postgres: upsert user %s: %w", u.StudentID, err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("postgres: commit upsert users: %w", err)
+	}
+	return nil
+}
