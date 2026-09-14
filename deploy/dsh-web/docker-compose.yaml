@@ -26,7 +26,6 @@ services:
       # 只映射到宿主 loopback，不暴露到局域网/公网。
       - "127.0.0.1:${DSH_WEB_PORT:-3080}:3080"
     extra_hosts:
-      # bridge 下 agent 经它触达宿主的 cyberfield(39880)/CTFd(38000)。
       - "host.docker.internal:host-gateway"
     environment:
       DSH_HOME: /dsh-home

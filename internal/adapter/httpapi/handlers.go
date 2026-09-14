@@ -283,7 +283,6 @@ func (s *Server) handleVerifyFlag(w http.ResponseWriter, r *http.Request) {
 // returns the full verifyFlagResult plus whether the value matched a canary at
 // all: ok=false means the value is not any known flag (a normal miss), while a
 // non-nil error means the store could not be read (a data-path failure).
-// handleVerifyFlag and the CTFd bridge share this so the bridge can add its own
 // (scenario, flag) pairing constraint without duplicating the digest search.
 func (s *Server) identifyValue(ctx context.Context, value string) (verifyFlagResult, bool, error) {
 	candidates, err := s.assignments.ListCanaryCandidates(ctx)

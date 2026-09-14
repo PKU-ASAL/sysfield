@@ -22,7 +22,6 @@ OPERATIONS = {
     'restart': '重启进程；更新代码或配置请用 deploy',
     'health': '检查网页入口与 OAuth 后端',
     'config-check': '校验 Compose 配置，不输出密钥',
-    'backup-db': '备份平台 PostgreSQL（不含 CTFd 和沙箱）',
 }
 
 

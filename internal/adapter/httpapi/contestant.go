@@ -47,12 +47,10 @@ func (s *Server) handleContestantMe(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleContestantScores returns the logged-in team's scoreboard row, matched by
-// its captain username (campaign_id-team_id) inside the CTFd standings' members.
 // A team with no solves yet yields a zero score.
 func (s *Server) handleContestantScores(w http.ResponseWriter, r *http.Request) {
 	id := contestantFrom(r.Context())
 	if s.scoreboard == nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: scoreboard not configured (missing CTFd source)"))
 		return
 	}
 
@@ -77,12 +75,10 @@ func (s *Server) handleContestantScores(w http.ResponseWriter, r *http.Request) 
 
 // handleContestantScoreboard returns the logged-in team's campaign leaderboard
 // (every team in the campaign, not just this one), so contestants see the
-// standings without an admin endpoint. It filters the cross-campaign CTFd
 // standings down to this team's campaign.
 func (s *Server) handleContestantScoreboard(w http.ResponseWriter, r *http.Request) {
 	id := contestantFrom(r.Context())
 	if s.scoreboard == nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: scoreboard not configured (missing CTFd source)"))
 		return
 	}
 
@@ -99,7 +95,6 @@ func (s *Server) handleContestantScoreboard(w http.ResponseWriter, r *http.Reque
 func (s *Server) handleContestantScoreboardHistory(w http.ResponseWriter, r *http.Request) {
 	id := contestantFrom(r.Context())
 	if s.scoreboard == nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: scoreboard not configured (missing CTFd source)"))
 		return
 	}
 

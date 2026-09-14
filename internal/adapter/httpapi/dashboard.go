@@ -13,13 +13,11 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
-// handleScoreboard serves the CTFd leaderboard. It answers 503 when no CTFd
 // source is wired (see WithDashboards) and otherwise forwards a reshaped
 // standings list — the campaign id is parsed from each team's "[campaign_id]
 // name" convention so the frontend can filter without a second lookup.
 func (s *Server) handleScoreboard(w http.ResponseWriter, r *http.Request) {
 	if s.scoreboard == nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: scoreboard not configured (missing CTFd source)"))
 		return
 	}
 
@@ -31,7 +29,6 @@ func (s *Server) handleScoreboard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, scoreboardList{Standings: buildScoreboardEntries(standings, "")})
 }
 
-// buildScoreboardEntries reshapes CTFd standings into the wire scoreboard rows,
 // parsing each team's campaign id from its "[campaign_id] name" convention.
 // A non-empty campaignFilter keeps only that campaign's rows (the contestant
 // scoreboard uses this to hide other campaigns).
@@ -64,7 +61,6 @@ func buildScoreboardEntries(standings []dashboards.Standing, campaignFilter stri
 // trend would be silently misleading.
 func (s *Server) handleScoreboardHistory(w http.ResponseWriter, r *http.Request) {
 	if s.scoreboard == nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: scoreboard not configured (missing CTFd source)"))
 		return
 	}
 
@@ -224,7 +220,6 @@ func buildSlaService(samples []dashboards.Sample, step time.Duration) slaService
 	return svc
 }
 
-// campaignIDFromTeamName extracts the campaign id from a CTFd team name of the
 // form "[campaign_id] Team Name". It returns "" when the name carries no prefix.
 func campaignIDFromTeamName(name string) string {
 	if !strings.HasPrefix(name, "[") {

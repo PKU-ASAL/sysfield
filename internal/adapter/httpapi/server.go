@@ -40,9 +40,7 @@ type Server struct {
 	sla          slaSource
 	scoring      scoringService
 	oauth        *oauthRuntime
-	// cyberfieldPublicURL / ctfdPublicURL are the contestant-facing addresses
 	// embedded into the submit-flag script (where the contestant reaches
-	// cyberfieldd's verify-flag and CTFd's attempt endpoints).
 	masterKey []byte
 	mux       *http.ServeMux
 	auth      Middleware
@@ -88,8 +86,6 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /auth/logout", srv.handleAuthLogout)
 	mux.HandleFunc("POST /auth/oauth/join", srv.handleOAuthJoin)
 
-	// 开放的系统间调用（机器对机器）：verify-flag / ctfd-verify / 接入插件与
-	// sla-collector / ctfd.py 依赖的解析与 grantAccess，不要求用户 token。
 	mux.HandleFunc("POST /v1/verify-flag", srv.handleVerifyFlag)
 	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
 	mux.HandleFunc("GET /v1/scenarios", srv.handleGetScenarioByShort)
@@ -144,7 +140,6 @@ func (s *Server) WithAuth(m Middleware) *Server {
 	return s
 }
 
-// WithDashboards wires the two external dashboard data sources (CTFd and
 // Prometheus). It is the same optional seam as WithAuth: the scoreboard and SLA
 // routes are always registered, but answer 503 until a source is attached, so
 // a server without upstream access is explicit about it rather than silently

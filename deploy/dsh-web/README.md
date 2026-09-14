@@ -48,7 +48,6 @@ skills/cyberfield/
 ├── SKILL.md              # 接入 → 攻击 → 提交 → 读观测 的完整指引
 └── scripts/
     ├── access.py         # 接入：access → wg 拨号 → 写运行时配置 .cyberfield.json
-    ├── submit-flag.py    # 提交：读配置 → verify-flag + CTFd attempt
     └── observe.py        # 观测：读配置 → 经能力网关只读 observations
 ```
 

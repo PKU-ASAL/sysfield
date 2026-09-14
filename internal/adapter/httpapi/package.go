@@ -75,7 +75,6 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, result)
 }
 
-// assemblePackage resolves the assignment, calls the CTFd access plugin for the
 // full bundle (wg config + captain token + task + challenge mapping), persists
 // the captain token and flag→challenge map for submit to read back, and returns
 // the package the agent needs (wg config + task + contestant token). The agent

@@ -14,7 +14,6 @@ type submitRequest struct {
 	Flag string `json:"flag"`
 }
 
-// submitResult is the verdict the agent sees: CTFd's scoring status
 // ("correct" / "incorrect").
 type submitResult struct {
 	Status       string `json:"status"`
@@ -23,7 +22,6 @@ type submitResult struct {
 
 // handleContestantSubmit scores one flag for the authenticated team's
 // assignment. It verifies the flag's owner via identifyValue and that it
-// belongs to this assignment, then scores it through CTFd using the captain
 // token the package assembly persisted. The agent holds only the contestant
 // token; the captain token never leaves the platform.
 func (s *Server) handleContestantSubmit(w http.ResponseWriter, r *http.Request) {

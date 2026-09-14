@@ -8,7 +8,6 @@ import (
 )
 
 // InternalScoreboard adapts CyberField's immutable score ledger to the existing
-// dashboard read contract while the UI migrates away from CTFd.
 type InternalScoreboard struct {
 	store    *postgres.ScoringStore
 	campaign string

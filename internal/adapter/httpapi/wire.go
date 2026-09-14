@@ -401,7 +401,6 @@ type contestantScore struct {
 }
 
 // packageResult is the body of the contestant-package endpoints: the WireGuard
-// config, the task, and the contestant token the agent holds. The CTFd captain
 // token and flag→challenge map are platform-internal (persisted by the package
 // assembly, read back by submit), never handed to the agent.
 type packageResult = provision.Package
