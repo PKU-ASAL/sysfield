@@ -124,17 +124,35 @@ def http_json(url: str, method: str = "GET", body: dict | None = None, authentic
         raise SystemExit(f"{method} {url} -> {error.code}: {error.read().decode()}") from error
 
 
-def publish_scenario(api_url: str, name: str) -> str:
-    """发布一个赛题 bundle，返回 revision_id（幂等，内容寻址）。"""
-    bundle_dir = scenario_dir(name)
+def read_scenario_bundle(bundle_dir: Path) -> dict[str, str]:
+    """Read a bundle without following links outside the selected directory."""
+    if not bundle_dir.is_dir():
+        raise ValueError(f"赛题目录不存在：{bundle_dir}")
     files: dict[str, str] = {}
-    for root, _, names in os.walk(bundle_dir):
-        for fname in names:
-            path = os.path.join(root, fname)
-            rel = os.path.relpath(path, bundle_dir)
-            files[rel] = base64.b64encode(Path(path).read_bytes()).decode()
-    result = http_json(f"{api_url}/v1/scenarios", "POST", {"files": files})
+    def fail_walk(error: OSError) -> None:
+        raise error
+
+    for root, directories, names in os.walk(bundle_dir, onerror=fail_walk):
+        directories[:] = sorted(d for d in directories if d not in {".git", "__pycache__"})
+        for name in directories + sorted(names):
+            path = Path(root) / name
+            if path.is_symlink():
+                raise ValueError(f"赛题目录不支持符号链接：{path}")
+            if path.is_file():
+                files[path.relative_to(bundle_dir).as_posix()] = base64.b64encode(path.read_bytes()).decode()
+    if not any(name.startswith("sysbox/") for name in files):
+        raise ValueError(f"赛题目录必须包含非空 sysbox/ 子目录：{bundle_dir}")
+    return files
+
+
+def publish_scenario_files(api_url: str, files: dict[str, str]) -> str:
+    result = http_json(f"{api_url.rstrip('/')}/v1/scenarios", "POST", {"files": files})
     return result["revision_id"]
+
+
+def publish_scenario(api_url: str, name: str) -> str:
+    """发布内置赛题；供现有比赛与联测脚本复用。"""
+    return publish_scenario_files(api_url, read_scenario_bundle(scenario_dir(name)))
 
 
 def build_campaign(

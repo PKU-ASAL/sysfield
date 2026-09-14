@@ -12,9 +12,13 @@ BACKUP_DIR ?= .cyberfield/backups
 ACTION ?= up
 S ?= L1-struts2
 F ?= campaigns/campaign.example.yaml
+DIR ?=
+ALL ?=
+DRY_RUN ?=
+API_URL ?= $(if $(CYBERFIELD_API_URL),$(CYBERFIELD_API_URL),http://127.0.0.1:39880)
 
 .PHONY: help build build-api build-web test test-unit test-module test-browser check fmt \
-	config-check up deploy down status logs restart health backup-db scenario campaign ctfd reset clean
+	config-check up deploy down status logs restart health backup-db scenario campaign ctfd reset clean scenario-import scenario-templates
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -74,6 +78,12 @@ backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含 CTFd 和环境资�
 	if $(COMPOSE) exec -T postgres pg_dump -U cyberfield -d cyberfield -Fc > "$$backup_file"; then \
 		printf '数据库备份：%s\n' "$$backup_file"; \
 	else rm -f "$$backup_file"; exit 1; fi
+
+scenario-templates: ## 列出内置赛题模板
+	./cyberfield scenario templates
+
+scenario-import: ## 仅导入赛题：S=模板名 / DIR=文件夹 / ALL=1；DRY_RUN=1 预览
+	./cyberfield scenario import $(if $(strip $(DIR)),--dir "$(DIR)",$(if $(filter 1,$(ALL)),--all,--template "$(S)")) --api-url "$(API_URL)" $(if $(filter 1,$(DRY_RUN)),--dry-run)
 
 scenario: ## 赛题脚本：ACTION=up|down|status|clean S=目录名
 	./cyberfield scenario $(ACTION) -s "$(S)"

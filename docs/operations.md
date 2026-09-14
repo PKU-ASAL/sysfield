@@ -44,6 +44,49 @@ make restart SERVICE=web
 
 已有混用 deploy/cyberfield 项目的环境需先盘点实际容器与网络，再逐服务更新，不直接启动第二套数据库。当前重构新增迁移 013_provisioned_packages，启动后端自动应用。部署后检查 `make health` 和后端日志。
 
+## 赛题导入与 CLI
+
+`./cyberfield` 不带参数显示帮助，各子命令支持 `--help`。运维命令复用 Makefile：
+
+```sh
+./cyberfield deploy
+./cyberfield deploy --service web
+./cyberfield status
+./cyberfield logs --service cyberfieldd web --tail 200
+./cyberfield health --web-url https://agentfield.pku.edu.cn
+./cyberfield backup-db --backup-dir /private/backups
+```
+
+Compose 命令支持 `--project` 和 `--env-file`。CLI 将相对配置/备份路径按调用目录解析，再从仓库根执行 Makefile，因此可以在其他目录调用 CLI。`up` 始终构建服务，`down` 保留数据卷，旧的顶层 `clean` 删卷命令已移除。
+
+只发布赛题（不创建比赛、不开赛、不启动参赛实例）：
+
+```sh
+./cyberfield scenario templates
+./cyberfield scenario import --template L1-struts2
+./cyberfield scenario import --dir ./my-scenario
+./cyberfield scenario import --all --dry-run
+./cyberfield scenario import --all
+```
+
+对应 Makefile：
+
+```sh
+make scenario-templates
+make scenario-import S=L1-struts2
+make scenario-import DIR=./my-scenario
+make scenario-import ALL=1 DRY_RUN=1
+make scenario-import ALL=1
+```
+
+导入脚本在 `scripts/import_scenarios.py`，也可直接调用，例如 `python3 scripts/import_scenarios.py --dir ./my-scenario`。API 默认是本机 `http://127.0.0.1:39880`，可用 `CYBERFIELD_API_URL` 环境变量、CLI `--api-url` 或 Makefile `API_URL` 覆盖。导入沿用现有服务端赛题发布协议，属于可信网络运维接口，与浏览器 OAuth 会话接口不同。
+
+文件夹须是单个 bundle 的根目录，包含非空 `sysbox/` 子目录，`metadata.yaml`、`canary.yaml`、`sla.yaml` 等可选文件与它并列。所有文件按相对路径上传；跳过 `.git` 和 `__pycache__` 目录，不支持符号链接。请使用专门的赛题目录。`--dry-run` 只检查本地目录与文件，不代替服务端对 HCL/YAML 的校验。
+
+`--all` 仅选择 `scripts/lib.py` 的 `SCENARIOS` 中当前 4 个模板，不包含历史 `archive-*`。批量导入先检查全部本地目录；若远端发布中途失败，保留已成功的赛题，输出失败项和完成数量并返回非零状态。相同内容重试幂等。导入后刷新建赛页面即可选择。
+
+`./cyberfield scenario up -s L1-struts2` 仍是完整单题联测：发布、建赛、开赛并等待环境就绪；支持 `--api-url` 和 `--timeout`。只补充赛题库时使用 `scenario import`。
+
 ## 认证/API 变更
 
 已删除 `/v1/auth/admin/login` 和 `/v1/admin/tokens`。旧 admin/contestant bearer 用户凭证无效。浏览器登录跳到 `/auth/continue`，再到 UAAA；未登录有明确提示，禁止尝试旧密码回退。

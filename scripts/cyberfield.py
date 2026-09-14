@@ -1,130 +1,123 @@
 #!/usr/bin/env python3
-"""cyberfield CLI：统一的命令入口（argparse 分发）。
-
-用法：
-  cyberfield up [--service xxx]           起服务（全套 / 单点）
-  cyberfield down [--service xxx]         停服务（全套 / 单点）
-  cyberfield clean                         停全套 + 删数据卷
-  cyberfield campaign <action> -f <file>   action = up|down|status|clean
-  cyberfield scenario <action> -s <name>   action = up|down|status|clean
-  cyberfield reset                         彻底归零
-
-Makefile 的 campaign/scenario/up/down/clean/dsh/reset 是它的薄转发，两条路等价。
-"""
-
+"""CyberField：服务运维、赛题导入与比赛联测。"""
 from __future__ import annotations
 
 import argparse
-import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent  # scripts/ 的上一级 = repo 根
-sys.path.insert(0, str(REPO_ROOT / "scripts"))
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / 'scripts'))
 
-import lib  # noqa: E402
+import import_scenarios
+import lib
 
-
-def _run(cmd: list[str], env: dict | None = None) -> None:
-    subprocess.run(cmd, check=True, env=env)
-
-
-def _compose(*args: str) -> list[str]:
-    return [
-        "docker", "compose", "--project-name", "cyberfield",
-        "--env-file", str(REPO_ROOT / ".env"),
-        "-f", str(REPO_ROOT / "deploy" / "compose.yaml"),
-        *args,
-    ]
-
-
-def _ensure_env() -> None:
-    if not (REPO_ROOT / ".env").exists():
-        sys.exit("先 cp .env.example .env 并填好变量")
-    os.makedirs(REPO_ROOT / ".cyberfield" / "campaigns", exist_ok=True)
-    os.makedirs(REPO_ROOT / ".cyberfield" / "agents" / "dsh", exist_ok=True)
+OPERATIONS = {
+    'up': '首次启动全栈（包含依赖）',
+    'deploy': '构建并更新应用（不重启数据库或 WireGuard）',
+    'down': '停止服务，保留数据卷',
+    'status': '查看容器状态',
+    'logs': '跟踪应用日志',
+    'restart': '重启进程；更新代码或配置请用 deploy',
+    'health': '检查网页入口与 OAuth 后端',
+    'config-check': '校验 Compose 配置，不输出密钥',
+    'backup-db': '备份平台 PostgreSQL（不含 CTFd 和沙箱）',
+}
 
 
-def cmd_up(args: argparse.Namespace) -> None:
-    _ensure_env()
-    if args.service:
-        _run(_compose("up", "-d", args.service))
-    else:
-        _run(_compose("up", "-d", "--build"))
+def _run(command: list[str]) -> None:
+    subprocess.run(command, check=True)
 
 
-def cmd_down(args: argparse.Namespace) -> None:
-    _ensure_env()
-    if args.service:
-        _run(_compose("stop", args.service))
-    else:
-        _run(_compose("down"))
+def cmd_operation(args: argparse.Namespace) -> None:
+    # Operations have one implementation, in Makefile. No scenario target calls back here.
+    command = ['make', '--no-print-directory', '-C', str(REPO_ROOT), args.cmd]
+    for option, variable in [('service', 'SERVICE'), ('tail', 'TAIL'), ('project', 'PROJECT'),
+                             ('env_file', 'ENV_FILE'), ('web_url', 'WEB_URL'), ('backup_dir', 'BACKUP_DIR')]:
+        value = getattr(args, option, None)
+        if value is not None:
+            if option == 'service':
+                value = ' '.join(value)
+            elif option in {'env_file', 'backup_dir'}:
+                value = str(Path(value).expanduser().resolve())
+            command.append(f'{variable}={value}')
+    _run(command)
 
 
-def cmd_clean(args: argparse.Namespace) -> None:
-    _ensure_env()
-    _run(_compose("down", "-v"))
+def cmd_script(args: argparse.Namespace) -> None:
+    command = [sys.executable, str(REPO_ROOT / 'scripts' / args.script)]
+    if args.script != 'cleanup.py':
+        command += [args.action, args.name if args.cmd == 'scenario' else args.file]
+        if args.cmd == 'scenario':
+            command += ['--api-url', args.api_url]
+            if args.action == 'up':
+                command += ['--timeout', str(args.timeout)]
+    _run(command)
 
 
-def cmd_campaign(args: argparse.Namespace) -> None:
-    _run(["python3", str(REPO_ROOT / "scripts" / "campaign.py"), args.action, str(args.file)])
-
-
-def cmd_ctfd(args: argparse.Namespace) -> None:
-    _run(["python3", str(REPO_ROOT / "scripts" / "ctfd.py"), args.action, str(args.file)])
-
-
-def cmd_scenario(args: argparse.Namespace) -> None:
-    _run(["python3", str(REPO_ROOT / "scripts" / "scenario.py"), args.action, args.name])
-
-
-def cmd_reset(args: argparse.Namespace) -> None:
-    _run(["python3", str(REPO_ROOT / "scripts" / "cleanup.py")])
+def positive_integer(value: str) -> int:
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError('必须是正整数')
+    return number
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="cyberfield", description=__doc__.splitlines()[1])
-    sub = parser.add_subparsers(dest="cmd")
+    parser = argparse.ArgumentParser(prog='cyberfield', description=__doc__)
+    sub = parser.add_subparsers(dest='cmd')
+    for name, description in OPERATIONS.items():
+        operation = sub.add_parser(name, help=description)
+        if name != 'health':
+            operation.add_argument('--project', help='Compose 项目名（默认 cyberfield）')
+            operation.add_argument('--env-file', help='环境配置路径（默认仓库 .env）')
+        if name in {'up', 'deploy', 'down', 'status', 'logs', 'restart'}:
+            operation.add_argument('--service', nargs='+', help='一个或多个 Compose 服务名')
+        if name == 'logs':
+            operation.add_argument('--tail', type=positive_integer, help='初始日志行数（默认 100）')
+        if name in {'health', 'deploy'}:
+            operation.add_argument('--web-url', help='健康检查地址（默认 http://127.0.0.1:39888）')
+        if name == 'backup-db':
+            operation.add_argument('--backup-dir', help='备份目录（默认 .cyberfield/backups）')
+        operation.set_defaults(func=cmd_operation)
 
-    p_up = sub.add_parser("up", help="起服务（全套 / --service 单点）")
-    p_up.add_argument("--service", default="")
-    p_up.set_defaults(func=cmd_up)
+    scenario = sub.add_parser('scenario', help='导入赛题、列出模板或运行单题联测')
+    actions = scenario.add_subparsers(dest='action', required=True)
+    importer = actions.add_parser('import', help='发布赛题，不建赛或启动参赛环境')
+    import_scenarios.add_import_arguments(importer)
+    importer.set_defaults(func=import_scenarios.run_import)
+    templates = actions.add_parser('templates', help='列出可导入的内置模板')
+    templates.set_defaults(func=lambda args: import_scenarios.list_templates())
+    for action, description in [('up', '发布、建赛、开赛并等就绪'), ('down', '归档联测比赛'),
+                                ('status', '查询联测状态'), ('clean', '删除联测环境和比赛记录')]:
+        item = actions.add_parser(action, help=description)
+        item.add_argument('-s', '--name', required=True)
+        item.add_argument('--api-url', default=lib.CYBERFIELD_API_URL)
+        if action == 'up':
+            item.add_argument('--timeout', type=positive_integer, default=900)
+        item.set_defaults(func=cmd_script, script='scenario.py')
 
-    p_down = sub.add_parser("down", help="停服务（全套 / --service 单点）")
-    p_down.add_argument("--service", default="")
-    p_down.set_defaults(func=cmd_down)
-
-    p_clean = sub.add_parser("clean", help="停全套 + 删数据卷")
-    p_clean.set_defaults(func=cmd_clean)
-
-    p_camp = sub.add_parser("campaign", help="比赛（多队多题）")
-    p_camp.add_argument("action", choices=["up", "down", "status", "clean"])
-    p_camp.add_argument("-f", "--file", required=True)
-    p_camp.set_defaults(func=cmd_campaign)
-
-    p_ctfd = sub.add_parser("ctfd", help="CTFd 计分层（建 admin/team/challenge）")
-    p_ctfd.add_argument("action", choices=["up", "down", "status", "clean"])
-    p_ctfd.add_argument("-f", "--file", required=True)
-    p_ctfd.set_defaults(func=cmd_ctfd)
-
-    p_scen = sub.add_parser("scenario", help="赛题（单队单题）")
-    p_scen.add_argument("action", choices=["up", "down", "status", "clean"])
-    p_scen.add_argument("-s", "--name", required=True)
-    p_scen.set_defaults(func=cmd_scenario)
-
-
-
-    p_reset = sub.add_parser("reset", help="彻底归零")
-    p_reset.set_defaults(func=cmd_reset)
+    for name, description in [('campaign', '多队多题比赛脚本'), ('ctfd', 'CTFd 计分层脚本')]:
+        item = sub.add_parser(name, help=description)
+        item.add_argument('action', choices=['up', 'down', 'status', 'clean'])
+        item.add_argument('-f', '--file', required=True)
+        item.set_defaults(func=cmd_script, script=f'{name}.py')
+    reset = sub.add_parser('reset', help='危险：直接清空测试数据与环境，无确认')
+    reset.set_defaults(func=cmd_script, script='cleanup.py')
 
     args = parser.parse_args()
     if args.cmd is None:
         parser.print_help()
-        sys.exit(0)
-    args.func(args)
+        return
+    try:
+        args.func(args)
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(error.returncode) from error
+    except (OSError, ValueError) as error:
+        parser.exit(1, f'{error}\n')
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

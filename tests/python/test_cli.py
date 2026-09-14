@@ -1,0 +1,182 @@
+"""CLI tests run against a local fake API; no Docker or live platform changes."""
+import base64
+import importlib.util
+import json
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import lib
+
+
+def cli(*args):
+    return subprocess.run([str(ROOT / "cyberfield"), *args], capture_output=True, text=True)
+
+
+@pytest.fixture
+def api():
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+            self.send_response(201)
+            self.end_headers()
+            self.wfile.write(b'{"revision_id":"sha256:test"}')
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f'http://127.0.0.1:{server.server_port}', requests
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+def test_directory_import_only_publishes_bundle(tmp_path, api):
+    bundle = tmp_path / 'a scenario'
+    (bundle / 'sysbox').mkdir(parents=True)
+    content = b'\x00\xffbinary'
+    (bundle / 'sysbox' / 'asset').write_bytes(content)
+    (bundle / 'metadata.yaml').write_text('name: example')
+    url, requests = api
+    result = cli('scenario', 'import', '--dir', str(bundle), '--api-url', url)
+    assert result.returncode == 0, result.stderr
+    assert 'sha256:test' in result.stdout
+    assert len(requests) == 1
+    path, body = requests[0]
+    assert path == '/v1/scenarios'
+    assert base64.b64decode(body['files']['sysbox/asset']) == content
+    assert 'metadata.yaml' in body['files']
+
+
+def test_templates_and_all_import(api):
+    result = cli('scenario', 'templates')
+    assert result.returncode == 0, result.stderr
+    for name in lib.SCENARIOS:
+        assert name in result.stdout
+    url, requests = api
+    result = cli('scenario', 'import', '--all', '--api-url', url)
+    assert result.returncode == 0, result.stderr
+    assert len(requests) == len(lib.SCENARIOS)
+
+
+def test_template_import(api):
+    url, requests = api
+    result = cli('scenario', 'import', '-s', 'L1-struts2', '--api-url', url)
+    assert result.returncode == 0, result.stderr
+    assert len(requests) == 1
+
+
+def test_invalid_bundle_never_contacts_api(tmp_path, api):
+    url, requests = api
+    result = cli('scenario', 'import', '--dir', str(tmp_path), '--api-url', url)
+    assert result.returncode != 0
+    assert 'sysbox' in result.stderr
+    assert requests == []
+
+
+def test_bundle_rejects_external_symlinks(tmp_path):
+    bundle = tmp_path / 'bundle'
+    (bundle / 'sysbox').mkdir(parents=True)
+    private = tmp_path / 'private'
+    private.write_text('private')
+    (bundle / 'sysbox' / 'link').symlink_to(private)
+    with pytest.raises(ValueError, match='symlink|符号链接'):
+        lib.read_scenario_bundle(bundle)
+
+
+def test_import_requires_exactly_one_source():
+    for args in [(), ('--all', '--dir', '.'), ('--template', 'not-a-template')]:
+        result = cli('scenario', 'import', *args)
+        assert result.returncode != 0
+
+
+def test_ops_dispatch_reuses_make(monkeypatch):
+    spec = importlib.util.spec_from_file_location('cyberfield_cli', ROOT / 'scripts/cyberfield.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls = []
+    monkeypatch.setattr(module, '_run', lambda command: calls.append(command))
+    monkeypatch.setattr(sys, 'argv', ['cyberfield', 'logs', '--service', 'web', 'cyberfieldd', '--tail', '20'])
+    module.main()
+    assert calls == [['make', '--no-print-directory', '-C', str(ROOT), 'logs', 'SERVICE=web cyberfieldd', 'TAIL=20']]
+
+
+def test_dry_run_does_not_publish(api):
+    url, requests = api
+    result = cli('scenario', 'import', '--all', '--dry-run', '--api-url', url)
+    assert result.returncode == 0, result.stderr
+    assert requests == []
+    assert '[检查]' in result.stdout
+
+
+def test_missing_directory_does_not_publish(tmp_path, api):
+    url, requests = api
+    result = cli('scenario', 'import', '--dir', str(tmp_path / 'missing'), '--api-url', url)
+    assert result.returncode != 0
+    assert '目录不存在' in result.stderr
+    assert requests == []
+
+
+def test_missing_template_is_validated_before_batch_publish(monkeypatch, tmp_path):
+    import import_scenarios
+    import argparse
+    good = tmp_path / 'good'
+    (good / 'sysbox').mkdir(parents=True)
+    (good / 'sysbox' / 'main.hcl').write_text('topology {}')
+    monkeypatch.setattr(lib, 'SCENARIOS', {'good': 'good', 'missing': 'missing'})
+    monkeypatch.setattr(lib, 'scenario_dir', lambda name: tmp_path / name)
+    calls = []
+    monkeypatch.setattr(lib, 'publish_scenario_files', lambda *args: calls.append(args))
+    args = argparse.Namespace(dir=None, all=True, dry_run=False, api_url='http://unused')
+    with pytest.raises(ValueError, match='目录不存在'):
+        import_scenarios.run_import(args)
+    assert calls == []
+
+
+def test_cli_can_list_templates_from_other_directory(tmp_path):
+    result = subprocess.run([str(ROOT / 'cyberfield'), 'scenario', 'templates'], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert 'L1-struts2' in result.stdout
+
+
+def test_unreadable_directory_fails_bundle_validation(tmp_path, monkeypatch):
+    (tmp_path / 'sysbox').mkdir()
+    (tmp_path / 'sysbox' / 'main.hcl').write_text('topology {}')
+
+    def walk(root, onerror=None):
+        yield str(root / 'sysbox'), [], ['main.hcl']
+        if onerror:
+            onerror(PermissionError('unreadable assets'))
+
+    monkeypatch.setattr(lib.os, 'walk', walk)
+    with pytest.raises(PermissionError, match='unreadable assets'):
+        lib.read_scenario_bundle(tmp_path)
+
+
+def test_network_failure_reports_completed_imports(monkeypatch):
+    import argparse
+    import import_scenarios
+    monkeypatch.setattr(lib, 'read_scenario_bundle', lambda path: {'sysbox/main.hcl': ''})
+    calls = []
+
+    def publish(*args):
+        calls.append(args)
+        if len(calls) == 2:
+            raise TimeoutError('read timed out')
+        return 'sha256:test'
+
+    monkeypatch.setattr(lib, 'publish_scenario_files', publish)
+    args = argparse.Namespace(dir=None, all=True, dry_run=False, api_url='http://unused')
+    with pytest.raises(SystemExit, match='L2-struts2-records；已完成 1/4'):
+        import_scenarios.run_import(args)
