@@ -130,7 +130,6 @@ def load(app):
             "endpoint": access.get("endpoint"),
             "allowed_ips": access.get("allowed_ips", []),
             "team_token": token.value,
-            "contestant_token": access.get("contestant_token"),
             "task": task,
             "challenges": _scenario_challenges(campaign_id, revision_id),
         })

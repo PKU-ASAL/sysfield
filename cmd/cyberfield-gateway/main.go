@@ -46,7 +46,7 @@ func run() error {
 		return fmt.Errorf("ping postgres: %w", err)
 	}
 
-	handler, err := newHandler(cfg.masterKey, postgres.NewReader(pool), cfg.cyberfieldURL, cfg.lokiURL)
+	handler, err := newHandler(postgres.NewIdentityRepository(pool), postgres.NewAssignmentRepository(pool), cfg.cyberfieldURL, cfg.lokiURL)
 	if err != nil {
 		return err
 	}

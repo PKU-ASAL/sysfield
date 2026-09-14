@@ -8,7 +8,6 @@
 #   make campaign [ACTION=up|down|status|clean] [F=xxx]   比赛（多队多题）
 #   make ctfd [ACTION=up|down|status|clean] [F=xxx]        CTFd 计分层（建题/建队）
 #   make scenario [ACTION=up|down|status|clean] [S=xxx]   赛题（单队单题）
-#   make dsh C=camp T=team S=scenario                      dsh 攻击（走 CTFd 接入 + submit-flag）
 #   make reset                                            彻底归零
 #
 # ACTION 默认 up。
@@ -21,7 +20,7 @@ T ?=
 SERVICE ?=
 
 .PHONY: build test test-unit test-module fmt up deploy down clean \
-	scenario campaign ctfd dsh reset
+	scenario campaign ctfd reset
 
 build:
 	go build ./...
@@ -57,8 +56,6 @@ campaign:
 ctfd:
 	./cyberfield ctfd $(ACTION) $(if $(F),-f $(F))
 
-dsh:
-	./cyberfield dsh -c $(C) -t $(T) -s $(S)
 
 reset:
 	./cyberfield reset

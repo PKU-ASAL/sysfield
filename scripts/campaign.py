@@ -65,8 +65,8 @@ def cmd_up(args: argparse.Namespace) -> None:
     print(f"[up] campaign={cid}", flush=True)
     # 动态队伍：build 后逐个 add team，每个 team 派生它的 assignments。
     for team in defn["teams"]:
-        token = lib.add_team(api, cid, team["id"], team.get("name", team["id"]))
-        print(f"[up] add team {team['id']} → token {token[:24]}…", flush=True)
+        created_team = lib.add_team(api, cid, team["id"], team.get("name", team["id"]))
+        print(f"[up] add team {team['id']} → {created_team}", flush=True)
     lib.open_campaign(api, cid)
 
     print("[up] 等待就绪…", flush=True)

@@ -288,7 +288,7 @@ def cmd_up(args: argparse.Namespace) -> None:
         conn_info = json.dumps({"campaign_id": cid, "scenario_revision_id": rev})
         for flag in flags:
             fname = flag["name"]
-            challenge_name = f"{short}/{fname}"  # 场景前缀避免 flag 名跨题撞名
+            challenge_name = f"[{cid}] {short}/{fname}"  # 场景前缀避免 flag 名跨题撞名
             bridge_url = (
                 f"{CYBERFIELD_BRIDGE_URL}/v1/ctfd/verify"
                 f"?scenario={urllib.parse.quote(rev, safe='')}&flag={urllib.parse.quote(fname, safe='')}"

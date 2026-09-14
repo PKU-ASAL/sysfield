@@ -12,8 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"crypto/sha256"
+	"encoding/hex"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
@@ -28,26 +29,26 @@ type assignmentReader interface {
 // metadata references to cyberfieldd, and the live telemetry to Loki. It holds
 // no business logic — the upstreams still own their contracts.
 type handler struct {
-	masterKey []byte
-	reader    assignmentReader
-	proxy     *httputil.ReverseProxy
-	lokiURL   string
-	client    *http.Client
+	sessions sessionReader
+	reader   assignmentReader
+	proxy    *httputil.ReverseProxy
+	lokiURL  string
+	client   *http.Client
 }
 
 // newHandler builds the gateway's mux. The GET method in each pattern is the
 // read-only fence (non-GET requests answer 405 before any auth runs).
-func newHandler(masterKey []byte, reader assignmentReader, cyberfieldURL, lokiURL string) (http.Handler, error) {
+func newHandler(sessions sessionReader, reader assignmentReader, cyberfieldURL, lokiURL string) (http.Handler, error) {
 	upstream, err := url.Parse(cyberfieldURL)
 	if err != nil {
 		return nil, err
 	}
 	h := &handler{
-		masterKey: masterKey,
-		reader:    reader,
-		proxy:     httputil.NewSingleHostReverseProxy(upstream),
-		lokiURL:   strings.TrimRight(lokiURL, "/"),
-		client:    &http.Client{Timeout: 15 * time.Second},
+		sessions: sessions,
+		reader:   reader,
+		proxy:    httputil.NewSingleHostReverseProxy(upstream),
+		lokiURL:  strings.TrimRight(lokiURL, "/"),
+		client:   &http.Client{Timeout: 15 * time.Second},
 	}
 
 	mux := http.NewServeMux()
@@ -61,9 +62,31 @@ func newHandler(masterKey []byte, reader assignmentReader, cyberfieldURL, lokiUR
 // the row (to derive the topology name) use it; the plain reference handler
 // only needs the ok.
 func (h *handler) authorize(w http.ResponseWriter, r *http.Request) (postgres.AssignmentRow, bool) {
-	campaignID, teamID, ok := access.VerifyContestantToken(h.masterKey, bearerToken(r))
-	if !ok {
-		writeError(w, http.StatusUnauthorized, errors.New("gateway: invalid or missing contestant token"))
+	cookie, err := r.Cookie("cyberfield_session")
+	if err != nil {
+		writeError(w, 401, errors.New("gateway: OAuth session required"))
+		return postgres.AssignmentRow{}, false
+	}
+	sum := sha256.Sum256([]byte(cookie.Value))
+	session, err := h.sessions.Session(r.Context(), hex.EncodeToString(sum[:]))
+	if err != nil || session.CampaignID == "" {
+		writeError(w, 401, errors.New("gateway: OAuth session required"))
+		return postgres.AssignmentRow{}, false
+	}
+	campaignID, teamID := session.CampaignID, session.TeamID
+	members, err := h.sessions.Memberships(r.Context(), session.User.StudentID)
+	if err != nil {
+		writeError(w, 503, err)
+		return postgres.AssignmentRow{}, false
+	}
+	authorized := false
+	for _, m := range members {
+		if m.CampaignID == campaignID && m.TeamID == teamID {
+			authorized = true
+		}
+	}
+	if !authorized {
+		writeError(w, 403, errors.New("gateway: membership revoked"))
 		return postgres.AssignmentRow{}, false
 	}
 	row, err := h.reader.GetAssignment(r.Context(), r.PathValue("assignment_id"))
@@ -141,20 +164,13 @@ func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Reques
 	_, _ = io.Copy(w, resp.Body)
 }
 
-// bearerToken extracts the raw token after a case-insensitive "Bearer " prefix.
-// It is a local copy of httpapi's unexported helper — the gateway is its own
-// process and cannot import adapter-internal functions.
-func bearerToken(r *http.Request) string {
-	h := r.Header.Get("Authorization")
-	const prefix = "Bearer "
-	if len(h) > len(prefix) && strings.EqualFold(h[:len(prefix)], prefix) {
-		return strings.TrimSpace(h[len(prefix):])
-	}
-	return ""
-}
-
 func writeError(w http.ResponseWriter, status int, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+type sessionReader interface {
+	Session(context.Context, string) (postgres.AuthSession, error)
+	Memberships(context.Context, string) ([]postgres.AuthMembership, error)
 }

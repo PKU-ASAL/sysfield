@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import base64
 import json
+import http.cookiejar
+import urllib.parse
 import os
 import subprocess
 import sys
@@ -95,37 +97,31 @@ def campaign_id_for(name: str) -> str:
     return "sc-" + name.lower()
 
 
-def http_json(url: str, method: str = "GET", body: dict | None = None, token: str | None = None) -> dict:
-    data = json.dumps(body).encode() if body is not None else None
+def http_json(url: str, method: str = "GET", body: dict | None = None, authenticated: bool = False) -> dict:
     headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = "Bearer " + token
-    req = urllib.request.Request(
-        url, data=data, method=method, headers=headers
-    )
+    opener = urllib.request.build_opener()
+    if authenticated:
+        cookie_file = os.environ.get("CYBERFIELD_COOKIE_FILE")
+        if not cookie_file:
+            raise SystemExit("OAuth session required: set CYBERFIELD_COOKIE_FILE to a protected Netscape cookie file")
+        jar = http.cookiejar.MozillaCookieJar(cookie_file)
+        jar.load(ignore_discard=True)
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        parsed = urllib.parse.urlsplit(url)
+        origin = parsed.scheme + "://" + parsed.netloc
+        with opener.open(origin + "/auth/session", timeout=15) as response:
+            session = json.load(response)
+        if not session.get("user"):
+            raise SystemExit("OAuth session expired; log in again")
+        headers["Origin"] = origin
+        headers["X-CSRF-Token"] = session["csrf_token"]
+    req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req) as resp:
-            raw = resp.read().decode()
+        with opener.open(req, timeout=60) as response:
+            raw = response.read().decode()
             return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode()
-        raise SystemExit(f"{method} {url} -> {e.code}: {detail}") from e
-
-
-ADMIN_USER = os.environ.get("CYBERFIELD_ADMIN_USER", "admin")
-ADMIN_PASSWORD = os.environ.get("CYBERFIELD_ADMIN_PASSWORD", "admin")
-_admin_token_cache: str | None = None
-
-
-def admin_token(api_url: str) -> str:
-    """登录拿 admin token（admin:<hmac>），进程内缓存。"""
-    global _admin_token_cache
-    if _admin_token_cache is None:
-        result = http_json(f"{api_url}/v1/auth/admin/login", "POST", {
-            "username": ADMIN_USER, "password": ADMIN_PASSWORD,
-        })
-        _admin_token_cache = result["token"]
-    return _admin_token_cache
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"{method} {url} -> {error.code}: {error.read().decode()}") from error
 
 
 def publish_scenario(api_url: str, name: str) -> str:
@@ -165,29 +161,29 @@ def build_campaign(
         "window_close_at": (now + timedelta(seconds=window_close_offset_s)).isoformat(),
         "ready_deadline_at": (now + timedelta(seconds=ready_deadline_offset_s)).isoformat(),
     }
-    result = http_json(f"{api_url}/v1/campaigns", "POST", body, token=admin_token(api_url))
+    result = http_json(f"{api_url}/v1/campaigns", "POST", body, authenticated=True)
     # build 只提交 frame；assignment 数由 wait_ready 从投影查，这里返回 0 占位。
     return 0
 
 
 def open_campaign(api_url: str, campaign_id: str) -> None:
-    http_json(f"{api_url}/v1/campaigns/{campaign_id}/open", "POST", token=admin_token(api_url))
+    http_json(f"{api_url}/v1/campaigns/{campaign_id}/open", "POST", authenticated=True)
 
 
 def add_team(api_url: str, campaign_id: str, team_id: str, name: str) -> str:
-    """动态添加一支队伍（返回该队的 contestant token）。"""
+    """动态添加一支队伍（返回该队的标识）。"""
     result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/teams", "POST", {
         "team_id": team_id, "name": name,
-    }, token=admin_token(api_url))
-    return result["token"]
+    }, authenticated=True)
+    return result["team_id"]
 
 
 def archive_campaign(api_url: str, campaign_id: str) -> None:
-    http_json(f"{api_url}/v1/campaigns/{campaign_id}/archive", "POST", token=admin_token(api_url))
+    http_json(f"{api_url}/v1/campaigns/{campaign_id}/archive", "POST", authenticated=True)
 
 
 def list_assignments(api_url: str, campaign_id: str) -> list[dict]:
-    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/assignments", token=admin_token(api_url))
+    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/assignments", authenticated=True)
     return result["assignments"]
 
 

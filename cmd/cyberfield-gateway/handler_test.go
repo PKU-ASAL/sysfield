@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +28,7 @@ func (f fakeReader) GetAssignment(context.Context, string) (postgres.AssignmentR
 
 func newTestHandler(t *testing.T, reader assignmentReader, upstreamURL, lokiURL string) http.Handler {
 	t.Helper()
-	h, err := newHandler(testKey, reader, upstreamURL, lokiURL)
+	h, err := newHandler(fakeSessions{}, reader, upstreamURL, lokiURL)
 	require.NoError(t, err)
 	return h
 }
@@ -34,7 +36,7 @@ func newTestHandler(t *testing.T, reader assignmentReader, upstreamURL, lokiURL 
 func doRequest(h http.Handler, method, path, token string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, nil)
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.AddCookie(&http.Cookie{Name: "cyberfield_session", Value: token})
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -53,7 +55,7 @@ func TestObservationsAuthorizedProxies(t *testing.T) {
 		Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a"},
 	}}
 	h := newTestHandler(t, reader, upstream.URL, "")
-	token := access.SignContestantToken(testKey, "campaign-1", "team-a")
+	token := "campaign-1/team-a"
 
 	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations", token)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -82,7 +84,7 @@ func TestObservationsRejectsOtherTeam(t *testing.T) {
 		Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a"},
 	}}
 	h := newTestHandler(t, reader, upstream.URL, "")
-	token := access.SignContestantToken(testKey, "campaign-1", "team-b")
+	token := "campaign-1/team-b"
 
 	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations", token)
 	require.Equal(t, http.StatusForbidden, rec.Code)
@@ -95,7 +97,7 @@ func TestObservationsRejectsNonGet(t *testing.T) {
 	defer upstream.Close()
 
 	h := newTestHandler(t, fakeReader{}, upstream.URL, "")
-	token := access.SignContestantToken(testKey, "campaign-1", "team-a")
+	token := "campaign-1/team-a"
 
 	rec := doRequest(h, http.MethodPost, "/v1/assignments/asg-1/observations", token)
 	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
@@ -123,7 +125,7 @@ func TestObservationsStreamInjectsTopology(t *testing.T) {
 		},
 	}}
 	h := newTestHandler(t, reader, upstream.URL, loki.URL)
-	token := access.SignContestantToken(testKey, "campaign-1", "team-a")
+	token := "campaign-1/team-a"
 
 	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream?event_type=process_kprobe&limit=5", token)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -134,4 +136,19 @@ func TestObservationsStreamInjectsTopology(t *testing.T) {
 	topology, err := campaign.DeriveTopologyName("campaign-1", "team-a", "rev-9", 0)
 	require.NoError(t, err)
 	require.Equal(t, fmt.Sprintf(`{topology="%s", event_type="process_kprobe"}`, topology), gotQuery)
+}
+
+type fakeSessions struct{}
+
+func (fakeSessions) Session(_ context.Context, hash string) (postgres.AuthSession, error) {
+	for _, team := range []string{"team-a", "team-b"} {
+		sum := sha256.Sum256([]byte("campaign-1/" + team))
+		if hex.EncodeToString(sum[:]) == hash {
+			return postgres.AuthSession{User: postgres.AuthUser{StudentID: team}, CampaignID: "campaign-1", TeamID: team}, nil
+		}
+	}
+	return postgres.AuthSession{}, errors.New("expired")
+}
+func (fakeSessions) Memberships(_ context.Context, student string) ([]postgres.AuthMembership, error) {
+	return []postgres.AuthMembership{{CampaignID: "campaign-1", TeamID: student}}, nil
 }
