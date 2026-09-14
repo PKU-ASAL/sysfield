@@ -112,6 +112,7 @@ export function AuthContinue() {
         )}
         {auth.error && <Failure error={auth.error} retry={auth.refresh} />}
         {!auth.user || callbackError ? (
+          <>
           <Button
             nativeButton={false}
             role="link"
@@ -133,6 +134,7 @@ export function AuthContinue() {
             <Field><FieldLabel htmlFor="team-token">队伍加入 token</FieldLabel><Input id="team-token" value={code} onChange={(e) => setCode(e.target.value)} placeholder="粘贴管理员提供的 token" required disabled={pending} /></Field>
             <Button type="submit" disabled={pending}>使用队伍 token 登录</Button>
           </form>
+          </>
         ) : (
           <>
             {error && <Failure error={error} />}

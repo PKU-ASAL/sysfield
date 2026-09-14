@@ -83,6 +83,7 @@ import {
 import {
   ScoreboardPage,
   AvailabilityPage,
+  LogsPage,
   DashboardEntry,
 } from "../features/dashboards/pages";
 import BuildView from "../features/campaigns/build";
@@ -91,7 +92,8 @@ const menu = [
   { section: "", label: "比赛筹备", icon: LayoutDashboard },
   { section: "participants", label: "队伍与准入", icon: Users },
   { section: "environments", label: "环境与服务", icon: Layers },
-  { section: "scoreboard", label: "成绩与日志", icon: BarChart3 },
+  { section: "scoreboard", label: "成绩", icon: BarChart3 },
+  { section: "logs", label: "日志分析", icon: Activity },
 ];
 export default function AdminApp() {
   const auth = useAuthSession();
@@ -306,6 +308,7 @@ function AdminShell({ logout }: { logout: () => void }) {
                 element={<EnvironmentDetail />}
               />
               <Route path="scoreboard" element={<ScoreboardPage />} />
+              <Route path="logs" element={<LogsPage />} />
               <Route path="availability" element={<AvailabilityPage />} />
               <Route path="*" element={<NotFound />} />
             </Route>
