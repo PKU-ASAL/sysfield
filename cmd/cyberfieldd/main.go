@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapter/ctfd"
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
@@ -46,11 +45,8 @@ type config struct {
 	databaseURL         string
 	sysboxURL           string
 	wireguardURL        string
-	ctfdURL             string
 	prometheusURL       string
-	ctfdAdminToken      string
 	cyberfieldPublicURL string
-	ctfdPublicURL       string
 	masterKey           []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
 	applyTTL            time.Duration
 	resetReadyTTL       time.Duration
@@ -142,9 +138,6 @@ func run() error {
 			return fmt.Errorf("configure OAuth: %w", err)
 		}
 	}
-	if cfg.ctfdAdminToken != "" {
-		api.WithContestantPackage(ctfd.NewClient(cfg.ctfdURL, cfg.ctfdAdminToken), cfg.cyberfieldPublicURL, cfg.ctfdPublicURL)
-	}
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 
@@ -222,20 +215,16 @@ func loadConfig() (config, error) {
 			Scope:        getenv("OAUTH_SCOPE", "openid profile email student_id"),
 			StudentIDKey: getenv("OAUTH_STUDENT_ID_KEY", "student_id"), NameKey: getenv("OAUTH_NAME_KEY", "name"), EmailKey: getenv("OAUTH_EMAIL_KEY", "email"), SuperAdminStudentID: os.Getenv("OAUTH_SUPER_ADMIN_STUDENT_ID"),
 		},
-		databaseURL:         getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
-		sysboxURL:           getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
-		wireguardURL:        getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
-		ctfdURL:             getenv("CYBERFIELD_CTFD_URL", "http://ctfd:8000"),
-		prometheusURL:       getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),
-		ctfdAdminToken:      os.Getenv("CTFD_PRESET_ADMIN_TOKEN"),
-		cyberfieldPublicURL: getenv("CYBERFIELD_PUBLIC_URL", "http://host.docker.internal:39880"),
-		ctfdPublicURL:       getenv("CTFD_PUBLIC_URL", "http://host.docker.internal:38000"),
-		masterKey:           []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
-		applyTTL:            applyTTL,
-		resetReadyTTL:       resetReadyTTL,
-		rebuildBudget:       rebuildBudget,
-		listenAddr:          getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
-		reconcileInterval:   reconcileInterval,
+		databaseURL:       getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
+		sysboxURL:         getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
+		wireguardURL:      getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
+		prometheusURL:     getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),
+		masterKey:         []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
+		applyTTL:          applyTTL,
+		resetReadyTTL:     resetReadyTTL,
+		rebuildBudget:     rebuildBudget,
+		listenAddr:        getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
+		reconcileInterval: reconcileInterval,
 	}, nil
 }
 
