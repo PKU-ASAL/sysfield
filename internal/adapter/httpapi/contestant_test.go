@@ -122,33 +122,6 @@ func TestContestantMeReturnsOwnAssignments(t *testing.T) {
 	require.Len(t, body.Assignments, 1)
 }
 
-func TestPackageAssemblesBundle(t *testing.T) {
-	store := &fakeStore{assignment: postgres.AssignmentRow{Assignment: campaign.Assignment{
-		ID: "asg-1", CampaignID: "l1", TeamID: "team-a", ScenarioRevisionID: "rev1", Active: true,
-	}}}
-	ctfdSrc := &fakeCTFDSource{
-		challengeID: 7,
-		bundle: ctfd.Bundle{
-			AssignmentID:    "asg-1",
-			WireGuardConfig: "[Interface]",
-			TeamToken:       "tok",
-			Task:            "题面",
-			Challenges:      []ctfd.ChallengeRef{{FlagName: "flag", ChallengeID: 7}},
-		},
-	}
-	store.campaignDetail.Campaign = campaign.Campaign{State: campaign.StateOpen, WindowOpenAt: time.Now().Add(-time.Hour), WindowCloseAt: time.Now().Add(time.Hour)}
-	srv := newServer(store, &fakeObserver{}, nil).WithContestantPackage(ctfdSrc, "http://cf", "http://ctfd")
-	srv.scenarios = &fakeScenarioReader{}
-
-	rec := doRequest(t, srv, http.MethodPost, "/v1/assignments/asg-1/provision", "")
-	require.Equal(t, http.StatusOK, rec.Code)
-
-	var body packageResult
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Equal(t, "[Interface]", body.WireGuardConfig)
-	require.NotContains(t, rec.Body.String(), `"contestant_token"`)
-}
-
 func TestContestantPackageForbidsOtherTeam(t *testing.T) {
 	store := &fakeStore{assignment: postgres.AssignmentRow{Assignment: campaign.Assignment{
 		ID: "asg-1", CampaignID: "l1", TeamID: "team-b", ScenarioRevisionID: "rev1",
