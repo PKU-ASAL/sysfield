@@ -41,7 +41,7 @@ export function AvailabilityPage() {
 export function LogsPage() {
   const { id } = useParams();
   const query = id ? `{campaign_id="${id}"}` : "{event_type=~\".+\"}";
-  const explore = `http://${window.location.hostname}:33000/explore?left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "CyberField Loki" }, queries: [{ refId: "A", expr: query }], range: { from: "now-1h", to: "now" } }))}`;
+  const explore = `/grafana/explore?left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "CyberField Loki" }, queries: [{ refId: "A", expr: query }], range: { from: "now-1h", to: "now" } }))}`;
   return <Page title="日志分析" description="使用 Grafana Explore 查询 Loki 事件流，支持按比赛、队伍、环境和事件类型筛选。">
     <div className="flex flex-col gap-4 rounded-xl border bg-card p-6">
       <p className="text-sm text-muted-foreground">Grafana 提供 LogQL、时间范围、日志流和聚合分析。{id ? `当前比赛：${id}` : ""}</p>

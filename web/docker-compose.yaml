@@ -10,4 +10,6 @@ services:
       - cyberfieldd
     ports:
       - "${CYBERFIELD_WEB_PORT:-39888}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
