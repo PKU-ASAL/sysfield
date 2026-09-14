@@ -85,7 +85,7 @@ import {
   AvailabilityPage,
   DashboardEntry,
 } from "../features/dashboards/pages";
-import BuildView from "../views/build";
+import BuildView from "../features/campaigns/build";
 
 const menu = [
   { section: "", label: "比赛概览", icon: LayoutDashboard },

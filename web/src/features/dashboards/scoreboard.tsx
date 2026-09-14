@@ -1,6 +1,10 @@
 import { useSearchParams } from "react-router-dom";
-import { api } from "../lib/api";
-import type { CampaignList, ScoreboardHistory, ScoreboardList } from "../types";
+import { api } from "../../lib/api";
+import type {
+  CampaignList,
+  ScoreboardHistory,
+  ScoreboardList,
+} from "../../types";
 import {
   Card,
   CardContent,
@@ -8,7 +12,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from "../components/ui/card";
+} from "../../components/ui/card";
 import {
   Table,
   TableBody,
@@ -16,10 +20,10 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "../components/ui/table";
-import { ScoreTrend } from "../components/score-trend";
-import { Blank, Choice, Refresh, ResourceState } from "../components/page";
-import { useResource } from "../hooks/use-resource";
+} from "../../components/ui/table";
+import { ScoreTrend } from "../../components/score-trend";
+import { Blank, Choice, Refresh, ResourceState } from "../../components/page";
+import { useResource } from "../../hooks/use-resource";
 
 export default function ScoreboardView({
   campaignId,
@@ -30,14 +34,15 @@ export default function ScoreboardView({
 }) {
   const [params, setParams] = useSearchParams();
   const client = api;
-  const endpoint =
-    contestant ? "/v1/contestant/scoreboard" : "/v1/scoreboard";
+  const endpoint = contestant ? "/v1/contestant/scoreboard" : "/v1/scoreboard";
   const filter = campaignId ?? params.get("campaign") ?? "";
-  const standings = useResource(`standings:${contestant ? "contestant" : "admin"}:${filter}`, () =>
-    client.get<ScoreboardList>(endpoint),
+  const standings = useResource(
+    `standings:${contestant ? "contestant" : "admin"}:${filter}`,
+    () => client.get<ScoreboardList>(endpoint),
   );
-  const history = useResource(`history:${contestant ? "contestant" : "admin"}:${filter}`, () =>
-    client.get<ScoreboardHistory>(`${endpoint}/history`),
+  const history = useResource(
+    `history:${contestant ? "contestant" : "admin"}:${filter}`,
+    () => client.get<ScoreboardHistory>(`${endpoint}/history`),
   );
   const filtered = (standings.data?.standings ?? []).filter(
     (s) => !filter || s.campaign_id === filter,

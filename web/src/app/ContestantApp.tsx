@@ -53,8 +53,8 @@ export default function ContestantApp() {
     return <Navigate replace to="/admin" />;
   if (
     !auth.user ||
-    (!auth.selected ||
-      (targetCampaign && targetCampaign !== auth.selected.campaign_id))
+    !auth.selected ||
+    (targetCampaign && targetCampaign !== auth.selected.campaign_id)
   )
     return (
       <Navigate
@@ -62,19 +62,10 @@ export default function ContestantApp() {
         to={`/auth/continue?return_to=${encodeURIComponent(window.location.pathname + window.location.search)}`}
       />
     );
-  return (
-    <ContestantShell
-      key={auth.user?.student_id}
-      logout={logout}
-    />
-  );
+  return <ContestantShell key={auth.user?.student_id} logout={logout} />;
 }
 
-function ContestantShell({
-  logout,
-}: {
-  logout: () => void;
-}) {
+function ContestantShell({ logout }: { logout: () => void }) {
   const auth = useAuthSession();
   const identity = useResource(
     `contestant:${auth.user?.student_id}:${auth.selected?.campaign_id}:${auth.selected?.team_id}`,
@@ -175,10 +166,7 @@ function ContestantShell({
                 <Route
                   path="campaigns/:id/challenges/:assignmentId"
                   element={
-                    <ContestantTask
-                      me={me}
-                                      refresh={identity.refresh}
-                    />
+                    <ContestantTask me={me} refresh={identity.refresh} />
                   }
                 />
                 <Route
@@ -188,10 +176,7 @@ function ContestantShell({
                       title="排行榜"
                       description="本场比赛的队伍成绩与趋势。"
                     >
-                      <ScoreboardView
-                        contestant
-                        campaignId={me.campaign_id}
-                                        />
+                      <ScoreboardView contestant campaignId={me.campaign_id} />
                     </Page>
                   }
                 />

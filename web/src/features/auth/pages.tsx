@@ -1,46 +1,17 @@
 import { useEffect, useState } from "react";
 import {
   Link,
-  useLocation,
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
-import { LogIn } from "lucide-react";
 import { api } from "../../lib/api";
 import { LoginShell } from "../../components/login-shell";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Field, FieldGroup, FieldLabel } from "../../components/ui/field";
 import { Skeleton } from "../../components/ui/skeleton";
-import { Separator } from "../../components/ui/separator";
 import { Failure } from "../../components/page";
 import { useAuthSession, type Membership } from "./session";
-
-export function UnifiedLogin() {
-  const auth = useAuthSession();
-  const location = useLocation();
-  if (!auth.enabled)
-    return auth.error ? (
-      <Failure error={auth.error} retry={auth.refresh} />
-    ) : null;
-  return (
-    <div className="flex flex-col gap-4">
-      <Button
-        nativeButton={false}
-        role="link"
-        render={
-          <a
-            href={`/auth/oauth/login?return_to=${encodeURIComponent(location.pathname + location.search)}`}
-          />
-        }
-      >
-        <LogIn data-icon="inline-start" />
-        北京大学统一认证登录
-      </Button>
-
-    </div>
-  );
-}
 
 const errors: Record<string, string> = {
   expired: "登录请求已过期或已被使用，请重新登录。",

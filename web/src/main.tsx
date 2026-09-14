@@ -1,11 +1,12 @@
-import { StrictMode, useEffect } from "react";
+import { StrictMode, useEffect, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import "./index.css";
 import { AuthProvider } from "./features/auth/session";
 import { AuthContinue } from "./features/auth/pages";
-import AdminApp from "./app/AdminApp";
-import ContestantApp from "./app/ContestantApp";
+const AdminApp = lazy(() => import("./app/AdminApp"));
+const ContestantApp = lazy(() => import("./app/ContestantApp"));
+import { Skeleton } from "./components/ui/skeleton";
 import { Toaster } from "./components/ui/toast";
 import { TooltipProvider } from "./components/ui/tooltip";
 if (localStorage.getItem("cyberfield_theme") !== "light")
@@ -32,11 +33,15 @@ createRoot(document.getElementById("root")!).render(
               跳到主要内容
             </a>
             <NavigationFocus />
-            <Routes>
-              <Route path="/auth/continue" element={<AuthContinue />} />
-              <Route path="/admin/*" element={<AdminApp />} />
-              <Route path="/*" element={<ContestantApp />} />
-            </Routes>
+            <Suspense
+              fallback={<Skeleton className="m-6 h-64" aria-label="加载页面" />}
+            >
+              <Routes>
+                <Route path="/auth/continue" element={<AuthContinue />} />
+                <Route path="/admin/*" element={<AdminApp />} />
+                <Route path="/*" element={<ContestantApp />} />
+              </Routes>
+            </Suspense>
           </TooltipProvider>
         </Toaster>
       </AuthProvider>

@@ -195,7 +195,6 @@ export interface ContestantPackage {
   bundle_zip_base64?: string;
 }
 
-
 export interface AddTeamResult {
   campaign_id: string;
   team_id: string;
@@ -211,7 +210,6 @@ export interface TeamEntry {
 export interface TeamList {
   teams: TeamEntry[];
 }
-
 
 export interface ImportTeamsRequest {
   csv: string;

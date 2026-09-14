@@ -14,7 +14,7 @@ test("login exposes UAAA link and keeps deep link", async ({ page }) => {
   );
   await page.goto("/?campaign=l1");
   await expect(
-    page.getByRole("link", { name: "北京大学统一认证登录" }),
+    page.getByRole("link", { name: "重新统一认证登录" }),
   ).toHaveAttribute("href", "/auth/oauth/login?return_to=%2F%3Fcampaign%3Dl1");
 });
 test("OAuth failure has explicit retry", async ({ page }) => {
@@ -153,7 +153,7 @@ test("expired OAuth session can logout without reloading", async ({ page }) => {
   await page.goto("/admin");
   await page.getByRole("button", { name: "退出登录", exact: true }).click();
   await expect(
-    page.getByRole("link", { name: "北京大学统一认证登录" }),
+    page.getByRole("link", { name: "重新统一认证登录" }),
   ).toBeVisible();
 });
 test("existing OAuth session can follow another campaign invitation", async ({

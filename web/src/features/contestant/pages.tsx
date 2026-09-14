@@ -51,11 +51,7 @@ function PhaseBadge({ assignment }: { assignment: AssignmentSummary }) {
   );
 }
 
-export function ContestantChallenges({
-  me,
-}: {
-  me: ContestantMe;
-}) {
+export function ContestantChallenges({ me }: { me: ContestantMe }) {
   const campaign = useResource(`contestant-campaign:${me.campaign_id}`, () =>
     api.get<CampaignDetail>(
       `/v1/campaigns/${encodeURIComponent(me.campaign_id)}`,
@@ -195,9 +191,9 @@ function Task({
     setPending(true);
     setError(undefined);
     try {
-      const result = await api.post<ContestantPackage>(
-        `/v1/contestant/assignments/${encodeURIComponent(assignment.assignment_id)}/package`,
-      );
+      const endpoint = `/v1/contestant/assignments/${encodeURIComponent(assignment.assignment_id)}`;
+      await api.post(`${endpoint}/provision`);
+      const result = await api.get<ContestantPackage>(`${endpoint}/package`);
       const content =
         kind === "zip"
           ? Uint8Array.from(atob(result.bundle_zip_base64 || ""), (c) =>

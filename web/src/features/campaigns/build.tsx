@@ -1,24 +1,24 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Eye } from "lucide-react";
-import { adminApi as api } from "../lib/api";
+import { adminApi as api } from "../../lib/api";
 import type {
   BuildCampaignRequest,
   BuildCampaignResult,
   ScenarioDetail,
   ScenarioList,
-} from "../types";
-import { shortRev, toISO, toLocalInputValue } from "../lib/format";
-import { cn } from "../lib/utils";
-import { notify } from "../lib/notify";
-import { Button } from "../components/ui/button";
+} from "../../types";
+import { shortRev, toISO, toLocalInputValue } from "../../lib/format";
+import { cn } from "../../lib/utils";
+import { notify } from "../../lib/notify";
+import { Button } from "../../components/ui/button";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
-} from "../components/ui/card";
-import { Input } from "../components/ui/input";
-import { Field, FieldGroup, FieldLabel } from "../components/ui/field";
+} from "../../components/ui/card";
+import { Input } from "../../components/ui/input";
+import { Field, FieldGroup, FieldLabel } from "../../components/ui/field";
 import {
   Select,
   SelectContent,
@@ -26,14 +26,14 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "../components/ui/select";
+} from "../../components/ui/select";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "../components/ui/dialog";
+} from "../../components/ui/dialog";
 
 export default function BuildView({
   onDone,

@@ -57,4 +57,7 @@ export const api = {
 };
 
 // All browser requests use the same OAuth session and CSRF policy.
-export const adminApi = { ...api, del: <T>(path: string) => request<T>(path, {method: "DELETE"}) };
+export const adminApi = {
+  ...api,
+  del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+};

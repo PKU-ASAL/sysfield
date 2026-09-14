@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:browser": "playwright test",
+    "test:auth": "playwright test oauth.spec.ts",
+    "check": "tsc --noEmit"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",

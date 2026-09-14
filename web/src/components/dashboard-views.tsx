@@ -1,8 +1,8 @@
 import { lazy, Suspense } from "react";
 import { Skeleton } from "./ui/skeleton";
 
-const Scores = lazy(() => import("../views/scoreboard"));
-const Availability = lazy(() => import("../views/sla"));
+const Scores = lazy(() => import("../features/dashboards/scoreboard"));
+const Availability = lazy(() => import("../features/dashboards/sla"));
 interface DashboardProps {
   campaignId?: string;
   contestant?: boolean;
