@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
+	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 	"testing"
@@ -14,8 +15,8 @@ func TestArchiveExpiredAndPersistentCode(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
-	store := postgres.NewCampaignStateStore(pool)
-	reader := postgres.NewReader(pool)
+	store := postgres.NewCampaignRepository(pool)
+	reader := newReadFixture(pool)
 	first, err := reader.SaveAccessCode(ctx, f.CampaignID, "hash", "ciphertext", false)
 	require.NoError(t, err)
 	second, err := reader.SaveAccessCode(ctx, f.CampaignID, "another", "another", false)
@@ -48,8 +49,8 @@ func TestAccessCodeReusableForMultipleStudents(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
-	r := postgres.NewReader(pool)
-	a := postgres.NewAuthStore(pool)
+	r := newReadFixture(pool)
+	a := postgres.NewIdentityRepository(pool)
 	_, err := r.SaveAccessCode(ctx, f.CampaignID, "reusable-"+f.CampaignID, "ciphertext", false)
 	require.NoError(t, err)
 	for i := 0; i < 2; i++ {
@@ -60,4 +61,28 @@ func TestAccessCodeReusableForMultipleStudents(t *testing.T) {
 	code, err := r.ReadAccessCode(ctx, f.CampaignID)
 	require.NoError(t, err)
 	require.Equal(t, "reusable-"+f.CampaignID, code.Hash)
+}
+
+func TestPackagePersistenceAndRevocation(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
+	assignments := postgres.NewAssignmentRepository(pool)
+	row, err := assignments.GetAssignment(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET active=true WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	packages := postgres.NewPackageStore(pool, []byte("test-encryption-key"))
+	record := provision.Record{Version: row.Version, ExpiresAt: time.Now().Add(time.Hour), Payload: provision.Package{WireGuardConfig: "private-wireguard-material"}}
+	require.NoError(t, packages.SavePackage(ctx, f.AssignmentID, record))
+	loaded, err := packages.ReadPackage(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	require.Equal(t, record.Payload, loaded.Payload)
+	var raw []byte
+	require.NoError(t, pool.QueryRow(ctx, `SELECT encrypted_payload FROM provisioned_packages WHERE assignment_id=$1`, f.AssignmentID).Scan(&raw))
+	require.NotContains(t, string(raw), "private-wireguard-material")
+	_, err = postgres.NewAccessStore(pool).RevokeLease(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	_, err = packages.ReadPackage(ctx, f.AssignmentID)
+	require.ErrorIs(t, err, provision.ErrNotPrepared)
 }

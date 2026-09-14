@@ -20,7 +20,7 @@ import (
 func TestReaderListAssignmentsFiltersByCampaign(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	reader := postgres.NewReader(pool)
+	reader := newReadFixture(pool)
 
 	deadline := time.Now().Add(30 * time.Minute)
 	wanted := seedFixture(t, ctx, pool, campaign.StateOpen, deadline)
@@ -39,7 +39,7 @@ func TestReaderListAssignmentsFiltersByCampaign(t *testing.T) {
 
 func TestReaderGetAssignmentNotFound(t *testing.T) {
 	pool := testPool(t)
-	reader := postgres.NewReader(pool)
+	reader := newReadFixture(pool)
 
 	_, err := reader.GetAssignment(t.Context(), randomID(t, "asg"))
 	require.ErrorIs(t, err, postgres.ErrNotFound)
@@ -52,8 +52,8 @@ func TestReaderGetAssignmentNotFound(t *testing.T) {
 func TestReaderListEventsAscendingAndNullConditions(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 2)
-	reader := postgres.NewReader(pool)
+	store := postgres.NewAssignmentRepository(pool, 2)
+	reader := newReadFixture(pool)
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
 
@@ -80,7 +80,7 @@ func TestReaderListEventsAscendingAndNullConditions(t *testing.T) {
 func TestReaderListCanaryCandidates(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	reader := postgres.NewReader(pool)
+	reader := newReadFixture(pool)
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
 	_, err := pool.Exec(ctx, `INSERT INTO canaries (assignment_id, key, digest) VALUES ($1, 'flag', 'digest-a'), ($1, 'secondary', 'digest-b')`, f.AssignmentID)
@@ -104,7 +104,7 @@ func TestReaderListCanaryCandidates(t *testing.T) {
 func TestReaderListCampaigns(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	reader := postgres.NewReader(pool)
+	reader := newReadFixture(pool)
 
 	deadline := time.Now().Add(30 * time.Minute)
 	open := seedFixture(t, ctx, pool, campaign.StateOpen, deadline)

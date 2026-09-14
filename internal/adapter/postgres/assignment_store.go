@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -31,7 +30,7 @@ const loadActiveQuery = `
 	ORDER BY a.id
 `
 
-func (s *Store) LoadActive(ctx context.Context) ([]reconcile.AssignmentRecord, error) {
+func (s *AssignmentRepository) LoadActive(ctx context.Context) ([]reconcile.AssignmentRecord, error) {
 	rows, err := s.pool.Query(ctx, loadActiveQuery)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: load active assignments: %w", err)
@@ -109,7 +108,7 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 // "outcome IS NULL" guard is a second line of defense alongside the version
 // CAS, so even a caller that (incorrectly) reused a stale version number
 // cannot flip an already-ready or already-failed assignment.
-func (s *Store) CommitReady(ctx context.Context, assignmentID string, expectedVersion int64) (bool, error) {
+func (s *AssignmentRepository) CommitReady(ctx context.Context, assignmentID string, expectedVersion int64) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE assignments
 		SET outcome = 'ready', version = version + 1
@@ -124,7 +123,7 @@ func (s *Store) CommitReady(ctx context.Context, assignmentID string, expectedVe
 // CommitFailed writes the terminal failed outcome with its class and
 // message. See CommitReady's doc for why the update also guards on
 // outcome IS NULL.
-func (s *Store) CommitFailed(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
+func (s *AssignmentRepository) CommitFailed(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE assignments
 		SET outcome = 'failed', failure_class = $3, failure_message = $4, version = version + 1
@@ -139,7 +138,7 @@ func (s *Store) CommitFailed(ctx context.Context, assignmentID string, expectedV
 // CommitAbandoned writes the archive-only failure and releases any allocation
 // left by a generation that never produced a topology. The state predicate
 // keeps this cleanup operation from being reused for an active assignment.
-func (s *Store) CommitAbandoned(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
+func (s *AssignmentRepository) CommitAbandoned(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("postgres: begin abandoned commit: %w", err)
@@ -180,7 +179,7 @@ func (s *Store) CommitAbandoned(ctx context.Context, assignmentID string, expect
 // subnet in the same transaction. Earlier generations deliberately retain
 // their allocations: a reset or a slow Docker teardown must never allow two
 // deterministic topology names to request the same CIDR.
-func (s *Store) CommitRebuild(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int) (bool, error) {
+func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("postgres: begin rebuild: %w", err)
@@ -218,7 +217,7 @@ func (s *Store) CommitRebuild(ctx context.Context, assignmentID string, expected
 // archive. The supplied fresh deadline never shortens an already-later one and
 // never extends past the campaign window. An archived or already-destroyed
 // assignment cannot be revived.
-func (s *Store) CommitReset(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int, readyDeadlineAt time.Time) (bool, error) {
+func (s *AssignmentRepository) CommitReset(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int, readyDeadlineAt time.Time) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("postgres: begin reset: %w", err)
@@ -259,7 +258,7 @@ func (s *Store) CommitReset(ctx context.Context, assignmentID string, expectedVe
 // CommitFailed it does NOT guard on outcome IS NULL — destroyed deliberately
 // overwrites an earlier terminal outcome (archiving outranks convergence) —
 // and relies on the version CAS alone for idempotence under concurrent loops.
-func (s *Store) CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64) (bool, error) {
+func (s *AssignmentRepository) CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("postgres: begin destroy commit: %w", err)
@@ -295,17 +294,10 @@ func (s *Store) CommitDestroyed(ctx context.Context, assignmentID string, expect
 
 // GetAssignment reads one assignment and its optimistic version by id, for the
 // reset use case. It returns campaign.ErrNotFound when no such row exists.
-func (s *Store) GetAssignment(ctx context.Context, assignmentID string) (campaign.Assignment, int64, error) {
-	row, err := scanAssignmentRow(s.pool.QueryRow(ctx, `
-		SELECT `+readAssignmentColumns+`
-		FROM assignments
-		WHERE id = $1
-	`, assignmentID))
-	if errors.Is(err, pgx.ErrNoRows) {
+func (s *AssignmentRepository) AssignmentForReset(ctx context.Context, id string) (campaign.Assignment, int64, error) {
+	row, err := s.GetAssignment(ctx, id)
+	if errors.Is(err, ErrNotFound) {
 		return campaign.Assignment{}, 0, campaign.ErrNotFound
 	}
-	if err != nil {
-		return campaign.Assignment{}, 0, fmt.Errorf("postgres: get assignment %s: %w", assignmentID, err)
-	}
-	return row.Assignment, row.Version, nil
+	return row.Assignment, row.Version, err
 }

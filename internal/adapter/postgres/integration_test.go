@@ -127,7 +127,7 @@ func findRecord(t *testing.T, records []reconcile.AssignmentRecord, id string) r
 func TestAssignmentRoundTrip(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 3)
+	store := postgres.NewAssignmentRepository(pool, 3)
 
 	deadline := time.Now().Add(30 * time.Minute).UTC().Truncate(time.Millisecond)
 	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
@@ -157,7 +157,7 @@ func TestAssignmentRoundTrip(t *testing.T) {
 func TestLoadActiveIncludesTerminalAssignments(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 3)
+	store := postgres.NewAssignmentRepository(pool, 3)
 
 	deadline := time.Now().Add(30 * time.Minute)
 	f := seedFixture(t, ctx, pool, campaign.StateArchived, deadline)
@@ -183,7 +183,7 @@ func TestLoadActiveIncludesTerminalAssignments(t *testing.T) {
 func TestLoadActiveExcludesDraftAndDiscarded(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 3)
+	store := postgres.NewAssignmentRepository(pool, 3)
 
 	deadline := time.Now().Add(30 * time.Minute)
 	draft := seedFixture(t, ctx, pool, campaign.StateDraft, deadline)
@@ -209,7 +209,7 @@ func TestLoadActiveExcludesDraftAndDiscarded(t *testing.T) {
 func TestCommitReadyLostCASReturnsOkFalse(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 3)
+	store := postgres.NewAssignmentRepository(pool, 3)
 
 	deadline := time.Now().Add(30 * time.Minute)
 	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
@@ -241,7 +241,7 @@ func TestCommitReadyLostCASReturnsOkFalse(t *testing.T) {
 func TestCommitRebuildLostCASReturnsOkFalse(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 3)
+	store := postgres.NewAssignmentRepository(pool, 3)
 
 	deadline := time.Now().Add(30 * time.Minute)
 	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
@@ -264,7 +264,7 @@ func TestCommitRebuildLostCASReturnsOkFalse(t *testing.T) {
 func TestSubnetAllocationsStayUniqueAcrossGenerationsAndRecycleOnArchive(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 2)
+	store := postgres.NewAssignmentRepository(pool, 2)
 
 	first := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(30*time.Minute))
 	second := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(30*time.Minute))
@@ -300,7 +300,7 @@ func TestSubnetAllocationsStayUniqueAcrossGenerationsAndRecycleOnArchive(t *test
 func TestCommitResetRearmsTerminalAssignmentWithFreshSubnet(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 2)
+	store := postgres.NewAssignmentRepository(pool, 2)
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
 
 	g0, err := store.ReserveSubnet(ctx, f.AssignmentID, 0)
@@ -328,7 +328,7 @@ func TestCommitResetRearmsTerminalAssignmentWithFreshSubnet(t *testing.T) {
 func TestCommitResetCapsReadyDeadlineAtCampaignClose(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 2)
+	store := postgres.NewAssignmentRepository(pool, 2)
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(-time.Minute))
 	windowCloseAt := time.Now().Add(10 * time.Minute).UTC()
 	_, err := pool.Exec(ctx, `UPDATE campaigns SET window_close_at = $2 WHERE id = $1`, f.CampaignID, windowCloseAt)
@@ -342,7 +342,7 @@ func TestCommitResetCapsReadyDeadlineAtCampaignClose(t *testing.T) {
 	require.WithinDuration(t, windowCloseAt, record.Assignment.ReadyDeadlineAt, time.Second)
 }
 
-func mustLoadActive(t *testing.T, ctx context.Context, store *postgres.Store) []reconcile.AssignmentRecord {
+func mustLoadActive(t *testing.T, ctx context.Context, store *postgres.AssignmentRepository) []reconcile.AssignmentRecord {
 	t.Helper()
 	records, err := store.LoadActive(ctx)
 	require.NoError(t, err)
@@ -358,7 +358,7 @@ func mustLoadActive(t *testing.T, ctx context.Context, store *postgres.Store) []
 func TestAppendPreservesObservedAndConditions(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 3)
+	store := postgres.NewAssignmentRepository(pool, 3)
 
 	deadline := time.Now().Add(30 * time.Minute)
 	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)

@@ -3,9 +3,11 @@ package httpapi
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"net/http"
 	"time"
@@ -19,14 +21,14 @@ var errPackageWindowClosed = errors.New("比赛尚未开放接入，请先开赛
 // token) for an arbitrary assignment. It is the operator-facing endpoint — no
 // auth — used by the management console.
 func (s *Server) handlePackage(w http.ResponseWriter, r *http.Request) {
-	result, err := s.assemblePackage(r, r.PathValue("assignment_id"))
+	result, err := s.packageOperation(r, r.PathValue("assignment_id"))
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
 	if err != nil {
 		status := http.StatusInternalServerError
-		if errors.Is(err, errPackageWindowClosed) {
+		if errors.Is(err, errPackageWindowClosed) || errors.Is(err, provision.ErrNotPrepared) {
 			status = http.StatusConflict
 		}
 		writeError(w, status, err)
@@ -60,10 +62,10 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	result, err := s.assemblePackage(r, assignmentID)
+	result, err := s.packageOperation(r, assignmentID)
 	if err != nil {
 		status := http.StatusInternalServerError
-		if errors.Is(err, errPackageWindowClosed) {
+		if errors.Is(err, errPackageWindowClosed) || errors.Is(err, provision.ErrNotPrepared) {
 			status = http.StatusConflict
 		}
 		writeError(w, status, err)
@@ -78,12 +80,12 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 // the captain token and flag→challenge map for submit to read back, and returns
 // the package the agent needs (wg config + task + contestant token). The agent
 // never sees the captain token or the challenge mapping.
-func (s *Server) assemblePackage(r *http.Request, assignmentID string) (packageResult, error) {
+func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (packageResult, error) {
 	if s.ctfd == nil {
 		return packageResult{}, errors.New("httpapi: contestant package not configured (missing CTFd source)")
 	}
 
-	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
+	row, err := s.assignments.GetAssignment(ctx, assignmentID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		return packageResult{}, err
 	}
@@ -91,7 +93,7 @@ func (s *Server) assemblePackage(r *http.Request, assignmentID string) (packageR
 		return packageResult{}, err
 	}
 	a := row.Assignment
-	detail, err := s.campaigns.GetCampaignDetail(r.Context(), a.CampaignID)
+	detail, err := s.campaigns.GetCampaignDetail(ctx, a.CampaignID)
 	if err != nil {
 		return packageResult{}, err
 	}
@@ -99,26 +101,26 @@ func (s *Server) assemblePackage(r *http.Request, assignmentID string) (packageR
 	if detail.Campaign.State != campaign.StateOpen || now.Before(detail.Campaign.WindowOpenAt) || !now.Before(detail.Campaign.WindowCloseAt) {
 		return packageResult{}, errPackageWindowClosed
 	}
-	if err := s.ensureScenarioScoring(r.Context(), a.CampaignID, a.ScenarioRevisionID); err != nil {
+	if err := s.ensureScenarioScoring(ctx, a.CampaignID, a.ScenarioRevisionID); err != nil {
 		return packageResult{}, err
 	}
 	// Historical CSV imports predate CTFd captain provisioning. This idempotent
 	// repair makes their first package download self-healing.
-	if err := s.ctfd.EnsureCaptain(r.Context(), a.CampaignID, a.TeamID, a.TeamID); err != nil {
+	if err := s.ctfd.EnsureCaptain(ctx, a.CampaignID, a.TeamID, a.TeamID); err != nil {
 		return packageResult{}, fmt.Errorf("ctfd captain provisioning failed: %w", err)
 	}
 
-	challengeID, err := s.ctfd.ChallengeID(r.Context(), a.CampaignID, a.ScenarioRevisionID)
+	challengeID, err := s.ctfd.ChallengeID(ctx, a.CampaignID, a.ScenarioRevisionID)
 	if err != nil {
 		return packageResult{}, err
 	}
 	// Captain credentials follow scripts/ctfd.py's convention.
-	bundle, err := s.ctfd.Access(r.Context(), challengeID, a.CampaignID+"-"+a.TeamID, a.TeamID)
+	bundle, err := s.ctfd.Access(ctx, challengeID, a.CampaignID+"-"+a.TeamID, a.TeamID)
 	if err != nil {
 		return packageResult{}, err
 	}
 
-	revision, _, err := s.scenarios.GetScenario(r.Context(), a.ScenarioRevisionID)
+	revision, _, err := s.scenarios.GetScenario(ctx, a.ScenarioRevisionID)
 	if err != nil {
 		return packageResult{}, err
 	}
@@ -169,7 +171,7 @@ func (s *Server) assemblePackage(r *http.Request, assignmentID string) (packageR
 	for _, c := range bundle.Challenges {
 		challengeMap[c.FlagName] = c.ChallengeID
 	}
-	if err := s.teamTokens.SaveTeamToken(r.Context(), assignmentID, bundle.TeamToken, challengeMap); err != nil {
+	if err := s.teamTokens.SaveTeamToken(ctx, assignmentID, bundle.TeamToken, challengeMap); err != nil {
 		return packageResult{}, err
 	}
 
@@ -182,4 +184,33 @@ func (s *Server) assemblePackage(r *http.Request, assignmentID string) (packageR
 		AgentsMarkdown:     agents,
 		BundleZipBase64:    base64.StdEncoding.EncodeToString(archive.Bytes()),
 	}, nil
+}
+
+func (s *Server) packageOperation(r *http.Request, id string) (packageResult, error) {
+	if s.packages == nil {
+		return packageResult{}, errors.New("接入包服务尚未配置")
+	}
+	if r.Method == http.MethodGet {
+		return s.packages.Read(r.Context(), id)
+	}
+	return s.packages.Ensure(r.Context(), id)
+}
+func (s *Server) validatePackage(ctx context.Context, id string) (int64, time.Time, error) {
+	row, err := s.assignments.GetAssignment(ctx, id)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	if !row.Assignment.Active {
+		return 0, time.Time{}, provision.ErrNotPrepared
+	}
+	detail, err := s.campaigns.GetCampaignDetail(ctx, row.Assignment.CampaignID)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	c := detail.Campaign
+	now := time.Now()
+	if c.State != campaign.StateOpen || now.Before(c.WindowOpenAt) || !now.Before(c.WindowCloseAt) {
+		return 0, time.Time{}, errPackageWindowClosed
+	}
+	return row.Version, c.WindowCloseAt, nil
 }

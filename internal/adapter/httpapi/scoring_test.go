@@ -53,7 +53,7 @@ func TestScoringFailureKeepsCreatedCampaignAndPreventsOpening(t *testing.T) {
 }
 func TestPackageRepairsHistoricalScoringMapping(t *testing.T) {
 	s, source, _ := scoringServer()
-	rec := doRequest(t, s, http.MethodPost, "/v1/assignments/a/package", "")
+	rec := doRequest(t, s, http.MethodPost, "/v1/assignments/a/provision", "")
 	require.Equal(t, 200, rec.Code, rec.Body.String())
 	require.Len(t, source.syncSpecs, 1)
 	require.Equal(t, "rev1", source.syncSpecs[0].RevisionID)
@@ -61,7 +61,7 @@ func TestPackageRepairsHistoricalScoringMapping(t *testing.T) {
 func TestPackageClearlyRejectsUnopenedCampaign(t *testing.T) {
 	s, source, _ := scoringServer()
 	s.campaigns.(*fakeStore).campaignDetail.Campaign.State = campaign.StateCommitted
-	rec := doRequest(t, s, http.MethodPost, "/v1/assignments/a/package", "")
+	rec := doRequest(t, s, http.MethodPost, "/v1/assignments/a/provision", "")
 	require.Equal(t, 409, rec.Code)
 	require.Contains(t, rec.Body.String(), "请先开赛")
 	require.Empty(t, source.syncSpecs)

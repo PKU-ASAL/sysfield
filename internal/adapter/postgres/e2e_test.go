@@ -88,8 +88,8 @@ func TestEndToEndConvergeAndVerifyFlag(t *testing.T) {
 	sysboxClient, err := sysbox.NewClient(fakeSysboxServer(t).URL, 12*time.Second)
 	require.NoError(t, err)
 
-	store := postgres.NewStore(pool, 2)
-	reader := postgres.NewReader(pool)
+	store := postgres.NewAssignmentRepository(pool, 2)
+	reader := newReadFixture(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
 	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now), masterKey)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))

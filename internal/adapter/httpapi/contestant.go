@@ -122,6 +122,10 @@ func (s *Server) handleContestantScoreboardHistory(w http.ResponseWriter, r *htt
 // the team switches. Revocation is best-effort — a down data plane is already
 // not routing anyone, and reconcile's suspend-destroy releases the environment.
 func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request) {
+	if s.gate != nil {
+		s.gate.Lock()
+		defer s.gate.Unlock()
+	}
 	id := contestantFrom(r.Context())
 	assignmentID := r.PathValue("assignment_id")
 

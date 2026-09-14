@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -89,11 +90,11 @@ func run() error {
 		return err
 	}
 
-	store := postgres.NewStore(pool, cfg.rebuildBudget)
-	reader := postgres.NewReader(pool)
+	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget)
+	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
-	campaignStore := postgres.NewCampaignStore(pool)
-	campaignStateStore := postgres.NewCampaignStateStore(pool)
+	campaignStore := postgres.NewCampaignRepository(pool)
+	campaignStateStore := campaignStore
 	accessStore := postgres.NewAccessStore(pool)
 
 	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
@@ -109,14 +110,15 @@ func run() error {
 	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now), cfg.masterKey)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
-	lifecycleService := lifecycle.New(campaignStateStore, time.Now)
+	operations := &sync.Mutex{}
+	lifecycleService := lifecycle.New(campaignStateStore, time.Now).Coordinate(operations)
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.resetReadyTTL)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
-	api := httpapi.New(httpapi.Dependencies{Campaigns: reader, Assignments: reader, Participants: reader, Codes: reader, Observer: sysboxClient, Scenarios: scenarioStore, Publisher: publisher, Builder: builder, Archiver: lifecycleService, Opener: lifecycleService, Resetter: resetter, Access: accessUseCase, TeamTokens: postgres.NewTeamTokenStore(pool), MasterKey: cfg.masterKey})
+	api := httpapi.New(httpapi.Dependencies{Operations: operations, Packages: postgres.NewPackageStore(pool, cfg.masterKey), Campaigns: campaignStore, Assignments: store, Participants: identities, Codes: campaignStore, Observer: sysboxClient, Scenarios: scenarioStore, Publisher: publisher, Builder: builder, Archiver: lifecycleService, Opener: lifecycleService, Resetter: resetter, Access: accessUseCase, TeamTokens: postgres.NewTeamTokenStore(pool), MasterKey: cfg.masterKey})
 	api.WithDashboards(dashboards.NewCTFd(cfg.ctfdURL), dashboards.NewPrometheus(cfg.prometheusURL))
 	if cfg.oauth.ClientID != "" {
-		if err := api.WithOAuth(ctx, cfg.oauth, postgres.NewAuthStore(pool)); err != nil {
+		if err := api.WithOAuth(ctx, cfg.oauth, identities); err != nil {
 			return fmt.Errorf("configure OAuth: %w", err)
 		}
 	}

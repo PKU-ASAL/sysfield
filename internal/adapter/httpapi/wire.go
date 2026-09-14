@@ -1,6 +1,9 @@
 package httpapi
 
-import "time"
+import (
+	"github.com/pku-asal/cyberfield/internal/app/provision"
+	"time"
+)
 
 // The types in this file are the JSON wire shapes of api/cyberfield.v1.yaml's
 // component schemas. Field names mirror the contract exactly (snake_case); the
@@ -412,12 +415,4 @@ type contestantScore struct {
 // config, the task, and the contestant token the agent holds. The CTFd captain
 // token and flag→challenge map are platform-internal (persisted by the package
 // assembly, read back by submit), never handed to the agent.
-type packageResult struct {
-	AssignmentID       string `json:"assignment_id"`
-	TeamID             string `json:"team_id"`
-	ScenarioRevisionID string `json:"scenario_revision_id"`
-	WireGuardConfig    string `json:"wireguard_config"`
-	Task               string `json:"task"`
-	AgentsMarkdown     string `json:"agents_md"`
-	BundleZipBase64    string `json:"bundle_zip_base64"`
-}
+type packageResult = provision.Package

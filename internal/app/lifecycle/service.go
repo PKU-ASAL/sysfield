@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"sync"
 	"time"
 )
 
@@ -18,6 +19,7 @@ type Repository interface {
 	FindExpiredCampaigns(context.Context, time.Time) ([]string, error)
 }
 type Service struct {
+	gate sync.Locker
 	repo Repository
 	now  func() time.Time
 }
@@ -47,6 +49,10 @@ func (s *Service) Expire(ctx context.Context) ([]string, error) {
 	return done, errors.Join(errs...)
 }
 func (s *Service) transition(ctx context.Context, id string, archive, expiredOnly bool) (campaign.State, error) {
+	if s.gate != nil {
+		s.gate.Lock()
+		defer s.gate.Unlock()
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		c, version, err := s.repo.GetCampaign(ctx, id)
 		if err != nil {
@@ -83,3 +89,5 @@ func (s *Service) transition(ctx context.Context, id string, archive, expiredOnl
 	}
 	return "", ErrConflict
 }
+
+func (s *Service) Coordinate(gate sync.Locker) *Service { s.gate = gate; return s }

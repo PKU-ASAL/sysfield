@@ -67,7 +67,7 @@ func TestCampaignStoreRoundTrip(t *testing.T) {
 		}},
 	}
 
-	store := postgres.NewCampaignStore(pool)
+	store := postgres.NewCampaignRepository(pool)
 	require.NoError(t, store.CommitCampaign(ctx, commit))
 
 	// Campaign.
@@ -133,7 +133,7 @@ func TestCampaignStoreRecommitIsIdempotent(t *testing.T) {
 		}},
 	}
 
-	store := postgres.NewCampaignStore(pool)
+	store := postgres.NewCampaignRepository(pool)
 	require.NoError(t, store.CommitCampaign(ctx, commit))
 	require.NoError(t, store.CommitCampaign(ctx, commit), "re-committing the same campaign must not error")
 
@@ -178,7 +178,7 @@ func TestCampaignStoreSkipsCanaryRowWhenNoVariable(t *testing.T) {
 		}},
 	}
 
-	store := postgres.NewCampaignStore(pool)
+	store := postgres.NewCampaignRepository(pool)
 	require.NoError(t, store.CommitCampaign(ctx, commit))
 
 	var canaryCount int

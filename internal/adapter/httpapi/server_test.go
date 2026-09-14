@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -136,7 +137,7 @@ func newServer(store testStore, observer observer, key []byte) *Server {
 	if key == nil {
 		key = testKey
 	}
-	return New(Dependencies{Campaigns: store, Assignments: store, Participants: store, Codes: store, Observer: observer, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: &fakeTeamTokenStore{}, MasterKey: key})
+	return New(Dependencies{Packages: &memoryPackages{records: map[string]provision.Record{}}, Campaigns: store, Assignments: store, Participants: store, Codes: store, Observer: observer, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: &fakeTeamTokenStore{}, MasterKey: key})
 }
 
 func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -371,4 +372,18 @@ func attachSession(s *Server, r *http.Request, role, campaignID, teamID string) 
 	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 	r.Header.Set("Origin", s.oauth.origin)
 	r.Header.Set("X-CSRF-Token", s.csrfToken(hash))
+}
+
+type memoryPackages struct{ records map[string]provision.Record }
+
+func (m *memoryPackages) ReadPackage(_ context.Context, id string) (provision.Record, error) {
+	r, ok := m.records[id]
+	if !ok {
+		return r, provision.ErrNotPrepared
+	}
+	return r, nil
+}
+func (m *memoryPackages) SavePackage(_ context.Context, id string, r provision.Record) error {
+	m.records[id] = r
+	return nil
 }

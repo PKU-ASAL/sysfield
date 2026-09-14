@@ -15,7 +15,7 @@ func TestPackageFilesUseDisclosureAndMatchZIP(t *testing.T) {
 	s.campaigns.(*fakeStore).campaignDetail.Campaign.Disclosure = "low"
 	s.scenarios.(*fakeScenarioReader).rev.Metadata = map[string]string{"task_low": "authorized task", "task_high": "private answer"}
 	source.bundle.Task = "private answer"
-	res := doRequest(t, s, "POST", "/v1/assignments/a/package", "")
+	res := doRequest(t, s, "POST", "/v1/assignments/a/provision", "")
 	require.Equal(t, 200, res.Code)
 	var p packageResult
 	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &p))
@@ -42,4 +42,20 @@ func TestPackageFilesUseDisclosureAndMatchZIP(t *testing.T) {
 			t.Fatal(f.Name)
 		}
 	}
+}
+
+func TestPackageGetDoesNotProvision(t *testing.T) {
+	s, source, _ := scoringServer()
+	first := doRequest(t, s, "GET", "/v1/assignments/a/package", "")
+	require.Equal(t, 409, first.Code)
+	require.Empty(t, source.syncSpecs)
+	generated := doRequest(t, s, "POST", "/v1/assignments/a/provision", "")
+	require.Equal(t, 200, generated.Code)
+	count := len(source.syncSpecs)
+	for i := 0; i < 2; i++ {
+		read := doRequest(t, s, "GET", "/v1/assignments/a/package", "")
+		require.Equal(t, 200, read.Code)
+		require.JSONEq(t, generated.Body.String(), read.Body.String())
+	}
+	require.Len(t, source.syncSpecs, count)
 }

@@ -10,23 +10,23 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 )
 
-// CampaignStore is the write half of the build use case: it commits a whole
+// CampaignRepository is the write half of the build use case: it commits a whole
 // campaign — campaign, team and scenario snapshots, assignments, and canaries —
 // in one transaction. It is deliberately separate from Store (the reconcile
 // assignment store) and Reader (the HTTP read path), the same way ScenarioStore
 // is: committing a campaign is a different concern from converging assignments
 // or projecting readiness.
-type CampaignStore struct {
+type CampaignRepository struct {
 	pool *pgxpool.Pool
 }
 
-// NewCampaignStore builds a CampaignStore over an already-connected pool.
-func NewCampaignStore(pool *pgxpool.Pool) *CampaignStore {
-	return &CampaignStore{pool: pool}
+// NewCampaignStore builds a CampaignRepository over an already-connected pool.
+func NewCampaignRepository(pool *pgxpool.Pool) *CampaignRepository {
+	return &CampaignRepository{pool: pool}
 }
 
-// Compile-time assertion that CampaignStore satisfies the buildcampaign port.
-var _ buildcampaign.CampaignStore = (*CampaignStore)(nil)
+// Compile-time assertion that CampaignRepository satisfies the buildcampaign port.
+var _ buildcampaign.CampaignStore = (*CampaignRepository)(nil)
 
 // CommitCampaign inserts the whole roster in one transaction. Idempotency is
 // ON CONFLICT DO NOTHING at every level: re-committing the same campaign id —
@@ -39,7 +39,7 @@ var _ buildcampaign.CampaignStore = (*CampaignStore)(nil)
 // assignments, canaries. A scenario whose revision_id is not already in
 // scenarios fails on the campaign_scenarios foreign key, which is correct —
 // a campaign can only commit to a published revision.
-func (s *CampaignStore) CommitCampaign(ctx context.Context, commit buildcampaign.CampaignCommit) error {
+func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcampaign.CampaignCommit) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("postgres: begin campaign commit: %w", err)
@@ -117,7 +117,7 @@ func (s *CampaignStore) CommitCampaign(ctx context.Context, commit buildcampaign
 // AddTeam inserts one team and its assignments + canaries in one transaction,
 // all idempotent (ON CONFLICT DO NOTHING). It does not touch the campaign row —
 // the campaign frame is committed by CommitCampaign.
-func (s *CampaignStore) AddTeam(ctx context.Context, campaignID string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
+func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("postgres: begin add team: %w", err)
@@ -170,7 +170,7 @@ func (s *CampaignStore) AddTeam(ctx context.Context, campaignID string, team bui
 
 // TeamState returns the campaign's team cap, current team count, and window
 // close. A missing campaign surfaces as ErrNotFound.
-func (s *CampaignStore) TeamState(ctx context.Context, campaignID string) (buildcampaign.TeamState, error) {
+func (s *CampaignRepository) TeamState(ctx context.Context, campaignID string) (buildcampaign.TeamState, error) {
 	var state buildcampaign.TeamState
 	err := s.pool.QueryRow(ctx, `
 		SELECT max_teams, max_active_per_team, window_close_at,
@@ -189,7 +189,7 @@ func (s *CampaignStore) TeamState(ctx context.Context, campaignID string) (build
 
 // ScenarioSnapshots returns the campaign's frozen scenario snapshots in
 // presentation order.
-func (s *CampaignStore) ScenarioSnapshots(ctx context.Context, campaignID string) ([]buildcampaign.ScenarioSnapshot, error) {
+func (s *CampaignRepository) ScenarioSnapshots(ctx context.Context, campaignID string) ([]buildcampaign.ScenarioSnapshot, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT revision_id, display_name
 		FROM campaign_scenarios

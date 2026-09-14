@@ -124,7 +124,7 @@ func TestContestantMeReturnsOwnAssignments(t *testing.T) {
 
 func TestPackageAssemblesBundle(t *testing.T) {
 	store := &fakeStore{assignment: postgres.AssignmentRow{Assignment: campaign.Assignment{
-		ID: "asg-1", CampaignID: "l1", TeamID: "team-a", ScenarioRevisionID: "rev1",
+		ID: "asg-1", CampaignID: "l1", TeamID: "team-a", ScenarioRevisionID: "rev1", Active: true,
 	}}}
 	ctfdSrc := &fakeCTFDSource{
 		challengeID: 7,
@@ -140,7 +140,7 @@ func TestPackageAssemblesBundle(t *testing.T) {
 	srv := newServer(store, &fakeObserver{}, nil).WithContestantPackage(ctfdSrc, "http://cf", "http://ctfd")
 	srv.scenarios = &fakeScenarioReader{}
 
-	rec := doRequest(t, srv, http.MethodPost, "/v1/assignments/asg-1/package", "")
+	rec := doRequest(t, srv, http.MethodPost, "/v1/assignments/asg-1/provision", "")
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	var body packageResult
@@ -156,7 +156,7 @@ func TestContestantPackageForbidsOtherTeam(t *testing.T) {
 	srv := newServer(store, &fakeObserver{}, nil).WithContestantPackage(&fakeCTFDSource{}, "http://cf", "http://ctfd")
 
 	token := "l1/team-a"
-	rec := doAuthRequest(t, srv, http.MethodPost, "/v1/contestant/assignments/asg-1/package", token, "")
+	rec := doAuthRequest(t, srv, http.MethodPost, "/v1/contestant/assignments/asg-1/provision", token, "")
 	require.Equal(t, http.StatusForbidden, rec.Code)
 }
 

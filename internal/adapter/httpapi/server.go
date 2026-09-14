@@ -10,20 +10,20 @@
 package httpapi
 
 import (
+	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"net/http"
+	"sync"
 )
 
-// Middleware wraps the whole HTTP handler chain. It is the single place a
-// future auth layer (e.g. JWT validation) hooks in — today nothing sets it, so
-// every request passes through unauthenticated. A nil Server.auth means
-// "open"; assigning a middleware via WithAuth turns that on without touching
-// any individual route registration.
+// Middleware adds transport instrumentation around the registered route policies.
 type Middleware func(http.Handler) http.Handler
 
 // Server is the HTTP handler for the consumer contract. It holds no mutable
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
+	gate         sync.Locker
+	packages     *provision.Service
 	campaigns    CampaignReader
 	assignments  AssignmentReader
 	participants ParticipantStore
@@ -55,6 +55,8 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
+	Operations   sync.Locker
+	Packages     provision.Repository
 	Campaigns    CampaignReader
 	Assignments  AssignmentReader
 	Participants ParticipantStore
@@ -72,8 +74,14 @@ type Dependencies struct {
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, teamTokens: d.TeamTokens, masterKey: d.MasterKey}
+	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, teamTokens: d.TeamTokens, masterKey: d.MasterKey}
 
+	if d.Packages != nil {
+		srv.packages = provision.New(d.Packages, srv.validatePackage, srv.assemblePackage)
+		if d.Operations != nil && d.Access != nil {
+			srv.packages.Coordinate(d.Operations, d.Access.RevokeAccess)
+		}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", srv.handleHealth)
 	mux.HandleFunc("GET /auth/oauth/login", srv.handleOAuthLogin)
@@ -117,11 +125,13 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/scoreboard", srv.requireAdmin(srv.handleScoreboard))
 	mux.HandleFunc("GET /v1/scoreboard/history", srv.requireAdmin(srv.handleScoreboardHistory))
 	mux.HandleFunc("GET /v1/sla", srv.requireAdmin(srv.handleSla))
-	mux.HandleFunc("POST /v1/assignments/{assignment_id}/package", srv.requireAdmin(srv.handlePackage))
+	mux.HandleFunc("POST /v1/assignments/{assignment_id}/provision", srv.requireAdmin(srv.handlePackage))
 
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}/package", srv.requireAdmin(srv.handlePackage))
+	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/package", srv.requireContestant(srv.handleContestantPackage))
 	// 选手自助（requireContestant）
 	mux.HandleFunc("GET /v1/contestant/me", srv.requireContestant(srv.handleContestantMe))
-	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/package", srv.requireContestant(srv.handleContestantPackage))
+	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/provision", srv.requireContestant(srv.handleContestantPackage))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.requireContestant(srv.handleContestantSubmit))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/activate", srv.requireContestant(srv.handleContestantActivate))
 	mux.HandleFunc("GET /v1/contestant/scores", srv.requireContestant(srv.handleContestantScores))
@@ -133,10 +143,7 @@ func New(d Dependencies) *Server {
 	return srv
 }
 
-// WithAuth assigns the optional middleware that wraps every request. It is the
-// seam for a future JWT/鉴权 layer: today nothing calls it, so the server is
-// wide open; wiring a middleware here is the only change needed to turn auth
-// on, without editing any route registration.
+// WithAuth attaches optional transport middleware; route authorization remains mandatory.
 func (s *Server) WithAuth(m Middleware) *Server {
 	s.auth = m
 	return s

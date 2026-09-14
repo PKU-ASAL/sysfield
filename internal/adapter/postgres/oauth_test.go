@@ -14,7 +14,7 @@ import (
 func TestOAuthIdentityBindingAndRolePersistence(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewAuthStore(pool)
+	store := postgres.NewIdentityRepository(pool)
 	student := randomID(t, "student")
 	issuer := "https://issuer.example/" + student
 	user, err := store.LoginUser(ctx, issuer, "subject", student, "Test", "", json.RawMessage(`{"role":"super_admin"}`), "")
@@ -38,7 +38,7 @@ func TestOAuthIdentityBindingAndRolePersistence(t *testing.T) {
 func TestOAuthFlowSessionAndMembershipPersistence(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewAuthStore(pool)
+	store := postgres.NewIdentityRepository(pool)
 	student := randomID(t, "student")
 	hash := randomID(t, "session")
 	user, err := store.LoginUser(ctx, "https://issuer.example", student, student, "Test", "", json.RawMessage(`{}`), "")
