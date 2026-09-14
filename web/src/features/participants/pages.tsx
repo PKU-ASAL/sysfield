@@ -59,6 +59,7 @@ export function ParticipantsPage() {
   const [name, setName] = useState("");
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<Error>();
+  const [joinTokens, setJoinTokens] = useState<Record<string, string>>({});
 
   const teams = campaign.teams;
   return (
@@ -99,6 +100,24 @@ export function ParticipantsPage() {
                   {row.original.id}
                 </span>
               ),
+            },
+            {
+              id: "actions",
+              header: "加入凭据",
+              cell: ({ row }) => {
+                const team = row.original;
+                const token = joinTokens[team.id];
+                return token ? (
+                  <CopyValue value={token} label="复制 token" />
+                ) : (
+                  <Button size="sm" variant="outline" onClick={async () => {
+                    try {
+                      const result = await adminApi.post<{token: string}>(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`);
+                      setJoinTokens((current) => ({ ...current, [team.id]: result.token }));
+                    } catch (e) { setError(e instanceof Error ? e : new Error(String(e))); }
+                  }}>生成 token</Button>
+                );
+              },
             },
           ] as ColumnDef<CampaignTeam, unknown>[]
         }
@@ -186,6 +205,7 @@ export function ImportPage() {
   const [result, setResult] = useState<ImportTeamsResult>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
+  const [joinTokens, setJoinTokens] = useState<Record<string, string>>({});
   const rows = previewRows(csv);
   async function submit() {
     setPending(true);
