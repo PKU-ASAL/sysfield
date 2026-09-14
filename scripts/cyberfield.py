@@ -97,7 +97,7 @@ def main() -> None:
             item.add_argument('--timeout', type=positive_integer, default=900)
         item.set_defaults(func=cmd_script, script='scenario.py')
 
-    for name, description in [('campaign', '多队多题比赛脚本'), ('ctfd', 'CTFd 计分层脚本')]:
+    for name, description in [('campaign', '多队多题比赛脚本')]:
         item = sub.add_parser(name, help=description)
         item.add_argument('action', choices=['up', 'down', 'status', 'clean'])
         item.add_argument('-f', '--file', required=True)

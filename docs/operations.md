@@ -38,9 +38,9 @@ make restart SERVICE=web
 
 `deploy` 不启动或重启依赖，要求数据库等基础服务已经运行。更新后端时会额外重启前端 nginx，使其重新解析后端容器 IP（包括 `SERVICE=cyberfieldd`）。`restart` 只重启进程；代码、环境变量或配置更新需要 `deploy`。`health` 默认访问本机 39888，可用 `WEB_URL=https://agentfield.pku.edu.cn` 覆盖；它不代表所有上游已就绪。
 
-首次安装准备好 `.env` 后使用 `make up` 启动全栈。`make down` 停止全栈并保留数据卷，`make down SERVICE=web` 只停止前端。旧的删卷 `make clean` 已禁用；从零清理的旧 `make reset` 会直接删除测试数据与环境，不提供交互确认。赛题、比赛和 CTFd 脚本继续通过 `make scenario/campaign/ctfd` 调用，使用 `ACTION`、`S`、`F` 参数；这些脚本使用固定的 `cyberfield` 项目，不接受 Makefile 的项目覆盖参数。
+首次安装准备好 `.env` 后使用 `make up` 启动全栈。`make down` 停止全栈并保留数据卷，`make down SERVICE=web` 只停止前端。旧的删卷 `make clean` 已禁用；从零清理的旧 `make reset` 会直接删除测试数据与环境，不提供交互确认。赛题和比赛脚本继续通过 `make scenario/campaign` 调用，使用 `ACTION`、`S`、`F` 参数；这些脚本使用固定的 `cyberfield` 项目，不接受 Makefile 的项目覆盖参数。
 
-`backup-db` 生成权限受限的 PostgreSQL custom-format 文件，默认存入 `.cyberfield/backups`（可用 `BACKUP_DIR` 覆盖）；恢复使用 `pg_restore`，先在独立数据库验证。此命令仅备份平台数据库，不包含 CTFd 数据、`.env` 密钥、观测文件及沙箱磁盘，不能视作全平台备份。
+`backup-db` 生成权限受限的 PostgreSQL custom-format 文件，默认存入 `.cyberfield/backups`（可用 `BACKUP_DIR` 覆盖）；恢复使用 `pg_restore`，先在独立数据库验证。此命令仅备份平台数据库，不包含 CTFd 等外部数据、`.env` 密钥、观测文件及沙箱磁盘，不能视作全平台备份。
 
 已有混用 deploy/cyberfield 项目的环境需先盘点实际容器与网络，再逐服务更新，不直接启动第二套数据库。当前重构新增迁移 013_provisioned_packages，启动后端自动应用。部署后检查 `make health` 和后端日志。
 
@@ -99,4 +99,4 @@ make scenario-import ALL=1
 
 接入包含 WireGuard 私钥，加密存储；切题/reset/撤销会使包失效，归档保留比赛记录并清理资源。从零清理必须先停收敛/销毁拓扑/撤销 peer，再清库，不能先删 assignment 导致孤儿资源。
 
-`/health` 是存活检查，不代表所有上游健康。上线前分别检查 UAAA、CTFd、sysbox、WireGuard 和 PostgreSQL。当前控制面按单实例运行；多副本需要分布式操作协调。
+`/health` 是存活检查，不代表所有上游健康。上线前分别检查 UAAA、sysbox、WireGuard 和 PostgreSQL。当前控制面按单实例运行；多副本需要分布式操作协调。

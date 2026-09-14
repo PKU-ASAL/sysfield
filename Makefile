@@ -18,7 +18,7 @@ DRY_RUN ?=
 API_URL ?= $(if $(CYBERFIELD_API_URL),$(CYBERFIELD_API_URL),http://127.0.0.1:39880)
 
 .PHONY: help build build-api build-web test test-unit test-module test-browser check fmt \
-	config-check up deploy down status logs restart health backup-db scenario campaign ctfd reset clean scenario-import scenario-templates
+	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -89,8 +89,6 @@ scenario: ## 赛题脚本：ACTION=up|down|status|clean S=目录名
 	./cyberfield scenario $(ACTION) -s "$(S)"
 campaign: ## 比赛脚本：ACTION=up|down|status|clean F=配置路径
 	./cyberfield campaign $(ACTION) -f "$(F)"
-ctfd: ## CTFd 脚本：ACTION=up|down|status|clean F=配置路径
-	./cyberfield ctfd $(ACTION) -f "$(F)"
 
 reset: ## 危险：直接清空测试平台数据与环境（无确认）
 	./cyberfield reset
