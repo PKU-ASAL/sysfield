@@ -32,7 +32,7 @@ const (
 // for forensics; only archived destroys them, and neither can be undone.
 var allowedTransitions = map[State][]State{
 	StateDraft:     {StateCommitted, StateDiscarded},
-	StateCommitted: {StateOpen, StateDiscarded},
+	StateCommitted: {StateOpen, StateArchived, StateDiscarded},
 	StateOpen:      {StateClosed, StateDiscarded},
 	StateClosed:    {StateArchived, StateDiscarded},
 	StateArchived:  nil,

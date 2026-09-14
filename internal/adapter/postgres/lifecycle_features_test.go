@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 	"testing"
@@ -24,18 +25,18 @@ func TestArchiveExpiredAndPersistentCode(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, first, got)
 	now := time.Now()
-	ids, err := store.ArchiveExpiredOpen(ctx, now)
+	ids, err := lifecycle.New(store, func() time.Time { return now }).Expire(ctx)
 	require.NoError(t, err)
 	require.NotContains(t, ids, f.CampaignID)
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET window_close_at=$2 WHERE id=$1`, f.CampaignID, now)
 	require.NoError(t, err)
-	ids, err = store.ArchiveExpiredOpen(ctx, now)
+	ids, err = lifecycle.New(store, func() time.Time { return now }).Expire(ctx)
 	require.NoError(t, err)
 	require.Contains(t, ids, f.CampaignID)
 	c, version, err := store.GetCampaign(ctx, f.CampaignID)
 	require.NoError(t, err)
 	require.Equal(t, campaign.StateArchived, c.State)
-	ids, err = store.ArchiveExpiredOpen(ctx, now)
+	ids, err = lifecycle.New(store, func() time.Time { return now }).Expire(ctx)
 	require.NoError(t, err)
 	require.NotContains(t, ids, f.CampaignID)
 	_, version2, err := store.GetCampaign(ctx, f.CampaignID)

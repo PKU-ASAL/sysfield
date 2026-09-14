@@ -29,9 +29,8 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
 	"github.com/pku-asal/cyberfield/internal/adapter/wireguard"
 	"github.com/pku-asal/cyberfield/internal/app/access"
-	"github.com/pku-asal/cyberfield/internal/app/archive"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/app/open"
+	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/app/reset"
@@ -110,12 +109,11 @@ func run() error {
 	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now), cfg.masterKey)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
-	archiver := archive.New(campaignStateStore, campaignStateStore)
-	opener := open.New(campaignStateStore, campaignStateStore)
+	lifecycleService := lifecycle.New(campaignStateStore, time.Now)
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.resetReadyTTL)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
-	api := httpapi.New(reader, sysboxClient, scenarioStore, publisher, builder, archiver, opener, resetter, accessUseCase, postgres.NewTeamTokenStore(pool), cfg.masterKey)
+	api := httpapi.New(httpapi.Dependencies{Campaigns: reader, Assignments: reader, Participants: reader, Codes: reader, Observer: sysboxClient, Scenarios: scenarioStore, Publisher: publisher, Builder: builder, Archiver: lifecycleService, Opener: lifecycleService, Resetter: resetter, Access: accessUseCase, TeamTokens: postgres.NewTeamTokenStore(pool), MasterKey: cfg.masterKey})
 	api.WithDashboards(dashboards.NewCTFd(cfg.ctfdURL), dashboards.NewPrometheus(cfg.prometheusURL))
 	if cfg.oauth.ClientID != "" {
 		if err := api.WithOAuth(ctx, cfg.oauth, postgres.NewAuthStore(pool)); err != nil {
@@ -130,7 +128,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go runReconciler(ctx, loop, cfg.reconcileInterval)
-	go runCampaignExpiry(ctx, campaignStateStore, cfg.reconcileInterval)
+	go runCampaignExpiry(ctx, lifecycleService, cfg.reconcileInterval)
 
 	go func() {
 		<-ctx.Done()
@@ -151,7 +149,7 @@ func run() error {
 // simply re-derives work from whatever state actually committed, per the
 // loop's own design.
 type expiredCampaignArchiver interface {
-	ArchiveExpiredOpen(context.Context, time.Time) ([]string, error)
+	Expire(context.Context) ([]string, error)
 }
 
 func runReconciler(ctx context.Context, loop *reconcile.Loop, interval time.Duration) {
@@ -232,7 +230,7 @@ func runCampaignExpiry(ctx context.Context, archiver expiredCampaignArchiver, in
 	defer ticker.Stop()
 	for {
 		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
-		ids, err := archiver.ArchiveExpiredOpen(bounded, time.Now())
+		ids, err := archiver.Expire(bounded)
 		cancel()
 		if err != nil {
 			log.Printf("archive expired campaigns: %v", err)

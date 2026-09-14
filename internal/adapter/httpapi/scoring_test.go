@@ -60,7 +60,7 @@ func TestPackageRepairsHistoricalScoringMapping(t *testing.T) {
 }
 func TestPackageClearlyRejectsUnopenedCampaign(t *testing.T) {
 	s, source, _ := scoringServer()
-	s.store.(*fakeStore).campaignDetail.Campaign.State = campaign.StateCommitted
+	s.campaigns.(*fakeStore).campaignDetail.Campaign.State = campaign.StateCommitted
 	rec := doRequest(t, s, http.MethodPost, "/v1/assignments/a/package", "")
 	require.Equal(t, 409, rec.Code)
 	require.Contains(t, rec.Body.String(), "请先开赛")

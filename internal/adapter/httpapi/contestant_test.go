@@ -74,7 +74,7 @@ func doAuthRequest(t *testing.T, srv *Server, method, path, token, body string) 
 }
 
 func TestAddTeamReturnsIdentity(t *testing.T) {
-	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{addTeamID: "t-abc"}, nil, nil, nil, nil, nil, testKey)
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: &fakeBuilder{addTeamID: "t-abc"}, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: testKey})
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns/spring25/teams", `{"name":"Team A"}`)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -87,7 +87,7 @@ func TestAddTeamReturnsIdentity(t *testing.T) {
 }
 
 func TestAddTeamEnforcesLimit(t *testing.T) {
-	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{addTeamErr: buildcampaign.ErrTeamLimit}, nil, nil, nil, nil, nil, testKey)
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: &fakeBuilder{addTeamErr: buildcampaign.ErrTeamLimit}, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: testKey})
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns/spring25/teams", `{}`)
 	require.Equal(t, http.StatusConflict, rec.Code)

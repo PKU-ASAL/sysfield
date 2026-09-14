@@ -12,7 +12,7 @@ import (
 
 func TestPackageFilesUseDisclosureAndMatchZIP(t *testing.T) {
 	s, source, _ := scoringServer()
-	s.store.(*fakeStore).campaignDetail.Campaign.Disclosure = "low"
+	s.campaigns.(*fakeStore).campaignDetail.Campaign.Disclosure = "low"
 	s.scenarios.(*fakeScenarioReader).rev.Metadata = map[string]string{"task_low": "authorized task", "task_high": "private answer"}
 	source.bundle.Task = "private answer"
 	res := doRequest(t, s, "POST", "/v1/assignments/a/package", "")

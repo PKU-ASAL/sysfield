@@ -8,8 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/app/archive"
-	"github.com/pku-asal/cyberfield/internal/app/open"
+	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
@@ -32,12 +31,7 @@ func NewCampaignStateStore(pool *pgxpool.Pool) *CampaignStateStore {
 // declared in internal/app/archive and both open ports declared in
 // internal/app/open. A failure to compile is a build break, not a test failure
 // someone could skip past.
-var (
-	_ archive.CampaignCatalog    = (*CampaignStateStore)(nil)
-	_ archive.CampaignStateStore = (*CampaignStateStore)(nil)
-	_ open.CampaignCatalog       = (*CampaignStateStore)(nil)
-	_ open.CampaignStateStore    = (*CampaignStateStore)(nil)
-)
+var _ lifecycle.Repository = (*CampaignStateStore)(nil)
 
 // GetCampaign reads one campaign's state, name, window and version back,
 // returning campaign.ErrNotFound when no such row exists — the core-level
@@ -81,14 +75,12 @@ func (s *CampaignStateStore) UpdateCampaignState(ctx context.Context, campaignID
 	return tag.RowsAffected() == 1, nil
 }
 
-// ArchiveExpiredOpen atomically archives started, closed, or never-started campaigns whose configured
+// FindExpiredCampaigns atomically archives started, closed, or never-started campaigns whose configured
 // window has ended. It returns the campaign IDs changed in this pass; the
 // reconciler will clean their assignments on its next round.
-func (s *CampaignStateStore) ArchiveExpiredOpen(ctx context.Context, now time.Time) ([]string, error) {
+func (s *CampaignStateStore) FindExpiredCampaigns(ctx context.Context, now time.Time) ([]string, error) {
 	rows, err := s.pool.Query(ctx, `
-  UPDATE campaigns SET state = 'archived', version = version + 1
-  WHERE state IN ('open','closed','committed') AND window_close_at <= $1
-  RETURNING id`, now)
+  SELECT id FROM campaigns WHERE state IN ('open','closed','committed') AND window_close_at <= $1 ORDER BY id`, now)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: archive expired campaigns: %w", err)
 	}

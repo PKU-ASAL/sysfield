@@ -64,7 +64,7 @@ func (s *Server) handleAddTeam(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")
 
-	detail, err := s.store.GetCampaignDetail(r.Context(), campaignID)
+	detail, err := s.campaigns.GetCampaignDetail(r.Context(), campaignID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return

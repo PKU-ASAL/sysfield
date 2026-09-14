@@ -16,13 +16,13 @@ import (
 func (s *Server) handleContestantMe(w http.ResponseWriter, r *http.Request) {
 	id := contestantFrom(r.Context())
 
-	name, err := s.store.TeamName(r.Context(), id.CampaignID, id.TeamID)
+	name, err := s.participants.TeamName(r.Context(), id.CampaignID, id.TeamID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
-	rows, err := s.store.ListAssignmentsForTeam(r.Context(), id.CampaignID, id.TeamID)
+	rows, err := s.assignments.ListAssignmentsForTeam(r.Context(), id.CampaignID, id.TeamID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -125,7 +125,7 @@ func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request
 	id := contestantFrom(r.Context())
 	assignmentID := r.PathValue("assignment_id")
 
-	row, err := s.store.GetAssignment(r.Context(), assignmentID)
+	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -139,7 +139,7 @@ func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	suspended, err := s.store.ActivateAssignment(r.Context(), id.CampaignID, id.TeamID, assignmentID)
+	suspended, err := s.assignments.ActivateAssignment(r.Context(), id.CampaignID, id.TeamID, assignmentID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

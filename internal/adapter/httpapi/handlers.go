@@ -25,7 +25,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleListAssignments(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")
 
-	rows, err := s.store.ListAssignments(r.Context(), campaignID)
+	rows, err := s.assignments.ListAssignments(r.Context(), campaignID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -68,7 +68,7 @@ func (s *Server) handleListAssignmentsForTeam(w http.ResponseWriter, r *http.Req
 	campaignID := r.PathValue("campaign_id")
 	teamID := r.PathValue("team_id")
 
-	rows, err := s.store.ListAssignmentsForTeam(r.Context(), campaignID, teamID)
+	rows, err := s.assignments.ListAssignmentsForTeam(r.Context(), campaignID, teamID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -108,7 +108,7 @@ func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Requ
 	teamID := r.PathValue("team_id")
 	revisionID := r.PathValue("revision_id")
 
-	row, err := s.store.GetAssignmentByTriple(r.Context(), campaignID, teamID, revisionID)
+	row, err := s.assignments.GetAssignmentByTriple(r.Context(), campaignID, teamID, revisionID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -131,7 +131,7 @@ func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Requ
 // overview: an operator sees all campaigns at a glance and drills into one via
 // GET /v1/campaigns/{id}.
 func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.store.ListCampaigns(r.Context())
+	rows, err := s.campaigns.ListCampaigns(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -158,7 +158,7 @@ func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")
 
-	detail, err := s.store.GetCampaignDetail(r.Context(), campaignID)
+	detail, err := s.campaigns.GetCampaignDetail(r.Context(), campaignID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -192,7 +192,7 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
-	row, err := s.store.GetAssignment(r.Context(), assignmentID)
+	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -202,7 +202,7 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	events, err := s.store.ListEvents(r.Context(), assignmentID)
+	events, err := s.assignments.ListEvents(r.Context(), assignmentID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -235,7 +235,7 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListObservations(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
-	if _, err := s.store.GetAssignment(r.Context(), assignmentID); err != nil {
+	if _, err := s.assignments.GetAssignment(r.Context(), assignmentID); err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err)
 			return
@@ -244,7 +244,7 @@ func (s *Server) handleListObservations(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	rows, err := s.store.ListObservations(r.Context(), assignmentID)
+	rows, err := s.assignments.ListObservations(r.Context(), assignmentID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -286,7 +286,7 @@ func (s *Server) handleVerifyFlag(w http.ResponseWriter, r *http.Request) {
 // handleVerifyFlag and the CTFd bridge share this so the bridge can add its own
 // (scenario, flag) pairing constraint without duplicating the digest search.
 func (s *Server) identifyValue(ctx context.Context, value string) (verifyFlagResult, bool, error) {
-	candidates, err := s.store.ListCanaryCandidates(ctx)
+	candidates, err := s.assignments.ListCanaryCandidates(ctx)
 	if err != nil {
 		return verifyFlagResult{}, false, err
 	}
@@ -296,7 +296,7 @@ func (s *Server) identifyValue(ctx context.Context, value string) (verifyFlagRes
 		return verifyFlagResult{Valid: false}, false, nil
 	}
 
-	row, err := s.store.GetAssignment(ctx, assignmentID)
+	row, err := s.assignments.GetAssignment(ctx, assignmentID)
 	if err != nil {
 		// A canary row always references a live assignment (foreign key), so
 		// this is a data-integrity failure, not a normal miss.

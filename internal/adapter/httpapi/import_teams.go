@@ -48,7 +48,7 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		profiles = append(profiles, postgres.UserProfile{StudentID: row.StudentID, Name: row.Name})
 	}
-	if err := s.store.UpsertUsers(r.Context(), profiles); err != nil {
+	if err := s.participants.UpsertUsers(r.Context(), profiles); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}

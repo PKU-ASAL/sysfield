@@ -28,7 +28,7 @@ func (s *Server) handleContestantSubmit(w http.ResponseWriter, r *http.Request) 
 	id := contestantFrom(r.Context())
 	assignmentID := r.PathValue("assignment_id")
 
-	row, err := s.store.GetAssignment(r.Context(), assignmentID)
+	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return

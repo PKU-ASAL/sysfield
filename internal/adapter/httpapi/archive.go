@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/pku-asal/cyberfield/internal/app/archive"
+	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
@@ -21,7 +21,7 @@ func (s *Server) handleArchiveCampaign(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, campaign.ErrNotFound):
 			writeError(w, http.StatusNotFound, err)
-		case errors.Is(err, archive.ErrInvalidState):
+		case errors.Is(err, lifecycle.ErrInvalidState):
 			writeError(w, http.StatusConflict, err)
 		default:
 			writeError(w, http.StatusInternalServerError, err)

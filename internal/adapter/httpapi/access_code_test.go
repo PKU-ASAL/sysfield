@@ -30,6 +30,6 @@ func TestCodeCipherBindsCampaign(t *testing.T) {
 	store := &fakeStore{}
 	store.code.Hash = "hash"
 	store.code.Encrypted = encrypted
-	s.store = store
+	s.codes = store
 	require.Equal(t, 500, doRequest(t, s, "GET", "/v1/campaigns/b/access-code", "").Code)
 }

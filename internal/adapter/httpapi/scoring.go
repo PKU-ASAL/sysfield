@@ -27,7 +27,7 @@ func (s *Server) ensureCampaignScoring(ctx context.Context, id string) error {
 	if s.ctfd == nil {
 		return nil
 	}
-	detail, err := s.store.GetCampaignDetail(ctx, id)
+	detail, err := s.campaigns.GetCampaignDetail(ctx, id)
 	if err != nil {
 		return err
 	}

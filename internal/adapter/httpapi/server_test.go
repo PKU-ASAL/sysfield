@@ -125,11 +125,18 @@ func (f *fakeTeamTokenStore) GetTeamToken(context.Context, string) (postgres.Tea
 // admin and contestant tokens the helpers mint.
 var testKey = []byte("0123456789abcdef0123456789abcdef")
 
-func newServer(store store, observer observer, key []byte) *Server {
+type testStore interface {
+	CampaignReader
+	AssignmentReader
+	ParticipantStore
+	AccessCodeStore
+}
+
+func newServer(store testStore, observer observer, key []byte) *Server {
 	if key == nil {
 		key = testKey
 	}
-	return New(store, observer, nil, nil, nil, nil, nil, nil, nil, &fakeTeamTokenStore{}, key)
+	return New(Dependencies{Campaigns: store, Assignments: store, Participants: store, Codes: store, Observer: observer, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: &fakeTeamTokenStore{}, MasterKey: key})
 }
 
 func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httptest.ResponseRecorder {

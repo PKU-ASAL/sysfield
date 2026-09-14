@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/app/archive"
+	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +29,7 @@ func (f *fakeArchiver) Archive(_ context.Context, campaignID string) (campaign.S
 }
 
 func newArchiveServer(a archiver) *Server {
-	return New(&fakeStore{}, &fakeObserver{}, nil, nil, nil, a, nil, nil, nil, nil, testKey)
+	return New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: a, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: testKey})
 }
 
 func TestArchiveCampaignReturns200AndState(t *testing.T) {
@@ -54,7 +54,7 @@ func TestArchiveCampaignNotFoundReturns404(t *testing.T) {
 }
 
 func TestArchiveCampaignInvalidStateReturns409(t *testing.T) {
-	srv := newArchiveServer(&fakeArchiver{err: archive.ErrInvalidState})
+	srv := newArchiveServer(&fakeArchiver{err: lifecycle.ErrInvalidState})
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns/draft-camp/archive", "")
 	require.Equal(t, http.StatusConflict, rec.Code)

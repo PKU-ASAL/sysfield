@@ -32,7 +32,7 @@ func TestGetScenarioReturnsDetail(t *testing.T) {
 			{Name: "flag", Node: "web", Value: 100},
 		},
 	}
-	srv := New(&fakeStore{}, &fakeObserver{}, reader, nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: reader, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
 
 	rec := doRequest(t, srv, http.MethodGet, "/v1/scenarios/sha256:abc", "")
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -50,7 +50,7 @@ func TestGetScenarioReturnsDetail(t *testing.T) {
 
 // TestGetScenarioNotFound pins the 404 when the revision id is unknown.
 func TestGetScenarioNotFound(t *testing.T) {
-	srv := New(&fakeStore{}, &fakeObserver{}, &fakeScenarioReader{}, nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: &fakeScenarioReader{}, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
 
 	rec := doRequest(t, srv, http.MethodGet, "/v1/scenarios/sha256:missing", "")
 	require.Equal(t, http.StatusNotFound, rec.Code)

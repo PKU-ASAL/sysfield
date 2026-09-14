@@ -98,7 +98,7 @@ func (s *Server) writeAccessCode(w http.ResponseWriter, id string, c postgres.Ac
 }
 func (s *Server) handleReadAccessCode(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("campaign_id")
-	c, err := s.store.ReadAccessCode(r.Context(), id)
+	c, err := s.codes.ReadAccessCode(r.Context(), id)
 	if err != nil {
 		accessCodeError(w, err)
 		return
@@ -123,7 +123,7 @@ func (s *Server) saveAccessCode(w http.ResponseWriter, r *http.Request, reset bo
 		accessCodeError(w, err)
 		return
 	}
-	c, err := s.store.SaveAccessCode(r.Context(), id, accessCodeHash(code), encrypted, reset)
+	c, err := s.codes.SaveAccessCode(r.Context(), id, accessCodeHash(code), encrypted, reset)
 	if err != nil {
 		accessCodeError(w, err)
 		return

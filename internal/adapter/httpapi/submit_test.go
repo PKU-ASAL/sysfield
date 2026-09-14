@@ -13,8 +13,8 @@ import (
 
 // newSubmitServer builds a Server wired with a fixed team-token store and CTFd
 // source so a submit test exercises the whole verify→score path.
-func newSubmitServer(store store, tt *fakeTeamTokenStore, ctfdSrc ctfdSource, masterKey []byte) *Server {
-	return New(store, &fakeObserver{}, nil, nil, nil, nil, nil, nil, nil, tt, masterKey).
+func newSubmitServer(store testStore, tt *fakeTeamTokenStore, ctfdSrc ctfdSource, masterKey []byte) *Server {
+	return New(Dependencies{Campaigns: store, Assignments: store, Participants: store, Codes: store, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: tt, MasterKey: masterKey}).
 		WithContestantPackage(ctfdSrc, "http://cf", "http://ctfd")
 }
 

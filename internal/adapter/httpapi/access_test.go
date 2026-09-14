@@ -36,7 +36,7 @@ func (f *fakeAccess) RevokeAccess(_ context.Context, assignmentID string) error 
 }
 
 func newAccessServer(a accessUseCase) *Server {
-	return New(&fakeStore{}, &fakeObserver{}, nil, nil, nil, nil, nil, nil, a, nil, nil)
+	return New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: a, TeamTokens: nil, MasterKey: nil})
 }
 
 func TestGrantAccessReturns201WithCredential(t *testing.T) {

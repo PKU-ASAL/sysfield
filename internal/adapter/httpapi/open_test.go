@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/app/open"
+	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +29,7 @@ func (f *fakeOpener) Open(_ context.Context, campaignID string) (campaign.State,
 }
 
 func newOpenServer(op opener) *Server {
-	return New(&fakeStore{}, &fakeObserver{}, nil, nil, nil, nil, op, nil, nil, nil, testKey)
+	return New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: op, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: testKey})
 }
 
 func TestOpenCampaignReturns200AndState(t *testing.T) {
@@ -54,7 +54,7 @@ func TestOpenCampaignNotFoundReturns404(t *testing.T) {
 }
 
 func TestOpenCampaignInvalidStateReturns409(t *testing.T) {
-	srv := newOpenServer(&fakeOpener{err: open.ErrInvalidState})
+	srv := newOpenServer(&fakeOpener{err: lifecycle.ErrInvalidState})
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns/draft-camp/open", "")
 	require.Equal(t, http.StatusConflict, rec.Code)

@@ -42,7 +42,7 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 	id := contestantFrom(r.Context())
 	assignmentID := r.PathValue("assignment_id")
 
-	row, err := s.store.GetAssignment(r.Context(), assignmentID)
+	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -83,7 +83,7 @@ func (s *Server) assemblePackage(r *http.Request, assignmentID string) (packageR
 		return packageResult{}, errors.New("httpapi: contestant package not configured (missing CTFd source)")
 	}
 
-	row, err := s.store.GetAssignment(r.Context(), assignmentID)
+	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		return packageResult{}, err
 	}
@@ -91,7 +91,7 @@ func (s *Server) assemblePackage(r *http.Request, assignmentID string) (packageR
 		return packageResult{}, err
 	}
 	a := row.Assignment
-	detail, err := s.store.GetCampaignDetail(r.Context(), a.CampaignID)
+	detail, err := s.campaigns.GetCampaignDetail(r.Context(), a.CampaignID)
 	if err != nil {
 		return packageResult{}, err
 	}
