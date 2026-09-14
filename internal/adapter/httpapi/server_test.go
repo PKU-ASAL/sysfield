@@ -106,7 +106,7 @@ func (f *fakeObserver) Observe(context.Context, string) (*campaign.TopologyStatu
 // fakeTeamTokenStore is an in-memory stand-in for the platform-internal team
 // token store the package assembly writes and submit reads.
 type fakeTeamTokenStore struct {
-	teamToken       postgres.TeamToken
+	teamToken       struct{}
 	err             error
 	savedToken      string
 	savedChallenges map[string]int
@@ -118,7 +118,7 @@ func (f *fakeTeamTokenStore) SaveTeamToken(_ context.Context, _ string, token st
 	return nil
 }
 
-func (f *fakeTeamTokenStore) GetTeamToken(context.Context, string) (postgres.TeamToken, error) {
+func (f *fakeTeamTokenStore) GetTeamToken(context.Context, string) (struct{}, error) {
 	return f.teamToken, f.err
 }
 
@@ -137,7 +137,7 @@ func newServer(store testStore, observer observer, key []byte) *Server {
 	if key == nil {
 		key = testKey
 	}
-	return New(Dependencies{Packages: &memoryPackages{records: map[string]provision.Record{}}, Campaigns: store, Assignments: store, Participants: store, Codes: store, Observer: observer, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: &fakeTeamTokenStore{}, MasterKey: key})
+	return New(Dependencies{Packages: &memoryPackages{records: map[string]provision.Record{}}, Campaigns: store, Assignments: store, Participants: store, Codes: store, Observer: observer, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil}, MasterKey: key})
 }
 
 func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httptest.ResponseRecorder {

@@ -29,7 +29,7 @@ func (f *fakeArchiver) Archive(_ context.Context, campaignID string) (campaign.S
 }
 
 func newArchiveServer(a archiver) *Server {
-	return New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: a, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: testKey})
+	return New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: a, Opener: nil, Resetter: nil, Access: nil, MasterKey: testKey})
 }
 
 func TestArchiveCampaignReturns200AndState(t *testing.T) {

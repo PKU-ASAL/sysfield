@@ -51,7 +51,7 @@ func publishBody(t *testing.T, files map[string]string) string {
 
 func TestPublishScenarioReturnsRevision(t *testing.T) {
 	publisher := &fakePublisher{rev: scenario.Revision{RevisionID: "sha256:abc", Digest: "sha256:abc"}}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	files := map[string]string{
 		"sysbox/main.hcl": b64(t, `variable "flag" { sensitive = true }`),
@@ -74,7 +74,7 @@ func TestPublishScenarioReturnsRevision(t *testing.T) {
 
 func TestPublishScenarioOptionalFilesAreEmptyNotError(t *testing.T) {
 	publisher := &fakePublisher{rev: scenario.Revision{RevisionID: "sha256:x", Digest: "sha256:x"}}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	files := map[string]string{
 		"sysbox/main.hcl": b64(t, "resource \"sysbox_node\" \"web\" {}"),
@@ -87,7 +87,7 @@ func TestPublishScenarioOptionalFilesAreEmptyNotError(t *testing.T) {
 
 func TestPublishScenarioStoresSlaInMetadata(t *testing.T) {
 	publisher := &fakePublisher{rev: scenario.Revision{RevisionID: "sha256:x", Digest: "sha256:x"}}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	slaYAML := "sla:\n  external:\n    - service: web-http\n      node: web\n"
 	files := map[string]string{
@@ -102,7 +102,7 @@ func TestPublishScenarioStoresSlaInMetadata(t *testing.T) {
 
 func TestPublishScenarioMalformedCanaryReturns400(t *testing.T) {
 	publisher := &fakePublisher{rev: scenario.Revision{RevisionID: "sha256:x", Digest: "sha256:x"}}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	files := map[string]string{
 		"sysbox/main.hcl": b64(t, "resource {}"),
@@ -115,7 +115,7 @@ func TestPublishScenarioMalformedCanaryReturns400(t *testing.T) {
 
 func TestPublishScenarioInvalidBase64Returns400(t *testing.T) {
 	publisher := &fakePublisher{}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/scenarios", `{"files": {"sysbox/main.hcl": "!!not-base64!!"}}`)
 	require.Equal(t, http.StatusBadRequest, rec.Code)
@@ -123,7 +123,7 @@ func TestPublishScenarioInvalidBase64Returns400(t *testing.T) {
 
 func TestPublishScenarioIncompleteBundleReturns400(t *testing.T) {
 	publisher := &fakePublisher{err: &scenario.ShapeError{Missing: []string{scenario.SysboxDirectoryPrefix}}}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	files := map[string]string{"canary.yaml": b64(t, "canary:\n  flags:\n    - name: flag\n")}
 	rec := doRequest(t, srv, http.MethodPost, "/v1/scenarios", publishBody(t, files))
@@ -132,7 +132,7 @@ func TestPublishScenarioIncompleteBundleReturns400(t *testing.T) {
 
 func TestPublishScenarioPublisherErrorReturns500(t *testing.T) {
 	publisher := &fakePublisher{err: errors.New("sysbox down")}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: publisher, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	files := map[string]string{"sysbox/main.hcl": b64(t, "resource {}")}
 	rec := doRequest(t, srv, http.MethodPost, "/v1/scenarios", publishBody(t, files))

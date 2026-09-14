@@ -128,7 +128,6 @@ func run() error {
 		Opener:       lifecycleService,
 		Resetter:     resetter,
 		Access:       accessUseCase,
-		TeamTokens:   postgres.NewTeamTokenStore(pool),
 		Scoring:      scoringService,
 		MasterKey:    cfg.masterKey,
 	})

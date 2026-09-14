@@ -24,7 +24,7 @@ func (f *fakeResetter) Reset(context.Context, string) (int, error) {
 }
 
 func newResetServer(r resetter) *Server {
-	return New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: r, Access: nil, TeamTokens: nil, MasterKey: testKey})
+	return New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: r, Access: nil, MasterKey: testKey})
 }
 
 func TestResetAssignmentReturns202AndGeneration(t *testing.T) {

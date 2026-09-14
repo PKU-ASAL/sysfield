@@ -29,7 +29,7 @@ func (f *fakeOpener) Open(_ context.Context, campaignID string) (campaign.State,
 }
 
 func newOpenServer(op opener) *Server {
-	return New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: op, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: testKey})
+	return New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: nil, Publisher: nil, Builder: nil, Archiver: nil, Opener: op, Resetter: nil, Access: nil, MasterKey: testKey})
 }
 
 func TestOpenCampaignReturns200AndState(t *testing.T) {

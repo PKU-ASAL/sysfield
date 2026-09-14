@@ -34,7 +34,7 @@ func TestGetScenarioByShortReturnsSLA(t *testing.T) {
 	reader := &fakeScenarioReader{revs: []scenario.Revision{
 		{RevisionID: revID, Metadata: map[string]string{"sla": "sla:\n  external:\n    - service: web-http\n"}},
 	}}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: reader, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: reader, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	rec := doRequest(t, srv, http.MethodGet, "/v1/scenarios?short="+short, "")
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -49,7 +49,7 @@ func TestGetScenarioByShortNotFound(t *testing.T) {
 	reader := &fakeScenarioReader{revs: []scenario.Revision{
 		{RevisionID: "sha256:other", Metadata: map[string]string{}},
 	}}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: reader, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: reader, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	rec := doRequest(t, srv, http.MethodGet, "/v1/scenarios?short=deadbeef", "")
 	require.Equal(t, http.StatusNotFound, rec.Code)
@@ -60,7 +60,7 @@ func TestGetScenarioWithoutShortReturnsList(t *testing.T) {
 		{RevisionID: "sha256:abc", Metadata: map[string]string{"name": "Struts2 RCE", "difficulty": "L1"}},
 		{RevisionID: "sha256:def", Metadata: map[string]string{"name": "Redis 未授权", "difficulty": "L2"}},
 	}}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: reader, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: reader, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	rec := doRequest(t, srv, http.MethodGet, "/v1/scenarios", "")
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -83,7 +83,7 @@ func TestGetScenarioWithoutShortDedupsToLatest(t *testing.T) {
 		{RevisionID: "sha256:newer", Metadata: map[string]string{"name": "Struts2 RCE", "difficulty": "L1"}},
 		{RevisionID: "sha256:other", Metadata: map[string]string{"name": "Redis 未授权", "difficulty": "L2"}},
 	}}
-	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: reader, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, TeamTokens: nil, MasterKey: nil})
+	srv := New(Dependencies{Campaigns: &fakeStore{}, Assignments: &fakeStore{}, Participants: &fakeStore{}, Codes: &fakeStore{}, Observer: &fakeObserver{}, Scenarios: reader, Publisher: nil, Builder: nil, Archiver: nil, Opener: nil, Resetter: nil, Access: nil, MasterKey: nil})
 
 	rec := doRequest(t, srv, http.MethodGet, "/v1/scenarios", "")
 	require.Equal(t, http.StatusOK, rec.Code)
