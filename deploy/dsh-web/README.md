@@ -1,3 +1,5 @@
+> 当前使用下载的 AGENTS.md / wg0.conf。旧静态 token 接入、观测和提交脚本已移除；认证契约见 ../../docs/operations.md。
+
 # dsh web —— DeepSeek Harness 交互式攻击控制台（平台无关）
 
 把 DeepSeek Harness 的 **web UI**（`dsh web`）容器化，暴露在宿主 `127.0.0.1:3080`。
