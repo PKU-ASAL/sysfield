@@ -350,18 +350,6 @@ type slaResult struct {
 	Environments  []slaEnvironment `json:"environments"`
 }
 
-// adminLoginRequest is the body of POST /v1/auth/admin/login.
-type adminLoginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-}
-
-// adminLoginResult is the body of POST /v1/auth/admin/login's 200 response.
-type adminLoginResult struct {
-	Token string `json:"token"`
-	Role  string `json:"role"`
-}
-
 // addTeamRequest is the body of POST /v1/campaigns/{id}/teams. TeamID may be
 // empty (auto-generated); Name is optional.
 type addTeamRequest struct {
@@ -374,7 +362,6 @@ type addTeamResult struct {
 	CampaignID string `json:"campaign_id"`
 	TeamID     string `json:"team_id"`
 	Name       string `json:"name"`
-	Token      string `json:"token"`
 }
 
 // importTeamsRequest is the body of POST /v1/campaigns/{id}/teams/import. CSV
@@ -402,17 +389,6 @@ type teamEntry struct {
 // teamListResult is the body of GET /v1/campaigns/{id}/teams.
 type teamListResult struct {
 	Teams []teamEntry `json:"teams"`
-}
-
-// tokenRequest is the body of POST /v1/admin/tokens.
-type tokenRequest struct {
-	CampaignID string `json:"campaign_id"`
-	TeamID     string `json:"team_id"`
-}
-
-// tokenResult is the body of POST /v1/admin/tokens' 200 response.
-type tokenResult struct {
-	Token string `json:"token"`
 }
 
 // contestantMe is the body of GET /v1/contestant/me: the logged-in team's
@@ -444,5 +420,4 @@ type packageResult struct {
 	Task               string `json:"task"`
 	AgentsMarkdown     string `json:"agents_md"`
 	BundleZipBase64    string `json:"bundle_zip_base64"`
-	ContestantToken    string `json:"contestant_token"`
 }

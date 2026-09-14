@@ -9,7 +9,6 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/core/access"
 )
 
 // addTeamReadyTTL is the grace period a newly added team gets to converge its
@@ -58,7 +57,6 @@ func (s *Server) handleAddTeam(w http.ResponseWriter, r *http.Request) {
 		CampaignID: campaignID,
 		TeamID:     result.TeamID,
 		Name:       req.Name,
-		Token:      access.SignContestantToken(s.masterKey, campaignID, result.TeamID),
 	})
 }
 
@@ -81,19 +79,4 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 		teams = append(teams, teamEntry{CampaignID: campaignID, TeamID: t.ID, Name: t.Name})
 	}
 	writeJSON(w, http.StatusOK, teamListResult{Teams: teams})
-}
-
-// handleMintToken (re)derives a team's login token. It is stateless and
-// idempotent: the same (campaign, team) always yields the same token.
-func (s *Server) handleMintToken(w http.ResponseWriter, r *http.Request) {
-	var req tokenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-	if req.CampaignID == "" || req.TeamID == "" {
-		writeError(w, http.StatusBadRequest, errors.New("httpapi: mint token requires campaign_id and team_id"))
-		return
-	}
-	writeJSON(w, http.StatusOK, tokenResult{Token: access.SignContestantToken(s.masterKey, req.CampaignID, req.TeamID)})
 }

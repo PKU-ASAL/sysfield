@@ -193,8 +193,6 @@ type Server struct {
 	ctfd       ctfdSource
 	teamTokens teamTokenStore
 	oauth      *oauthRuntime
-	adminUser  string
-	adminPass  string
 	// cyberfieldPublicURL / ctfdPublicURL are the contestant-facing addresses
 	// embedded into the submit-flag script (where the contestant reaches
 	// cyberfieldd's verify-flag and CTFd's attempt endpoints).
@@ -236,7 +234,6 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.handleRevokeAccess)
 
 	// 鉴权
-	mux.HandleFunc("POST /v1/auth/admin/login", srv.handleAdminLogin)
 
 	// 管理控制台（requireAdmin）
 	mux.HandleFunc("GET /v1/campaigns", srv.requireAdmin(srv.handleListCampaigns))
@@ -256,7 +253,6 @@ func New(s store, o observer, sc scenarioReader, p publisher, b builder, a archi
 	mux.HandleFunc("GET /v1/scoreboard/history", srv.requireAdmin(srv.handleScoreboardHistory))
 	mux.HandleFunc("GET /v1/sla", srv.requireAdmin(srv.handleSla))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/package", srv.requireAdmin(srv.handlePackage))
-	mux.HandleFunc("POST /v1/admin/tokens", srv.requireAdmin(srv.handleMintToken))
 
 	// 选手自助（requireContestant）
 	mux.HandleFunc("GET /v1/contestant/me", srv.requireContestant(srv.handleContestantMe))
@@ -300,13 +296,6 @@ func (s *Server) WithContestantPackage(ctfd ctfdSource, cyberfieldURL, ctfdURL s
 	s.ctfd = ctfd
 	s.cyberfieldPublicURL = cyberfieldURL
 	s.ctfdPublicURL = ctfdURL
-	return s
-}
-
-// WithAdmin sets the administrator credentials login checks against.
-func (s *Server) WithAdmin(user, password string) *Server {
-	s.adminUser = user
-	s.adminPass = password
 	return s
 }
 

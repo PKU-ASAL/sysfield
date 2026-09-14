@@ -29,7 +29,7 @@ func (f *fakeOpener) Open(_ context.Context, campaignID string) (campaign.State,
 }
 
 func newOpenServer(op opener) *Server {
-	return New(&fakeStore{}, &fakeObserver{}, nil, nil, nil, nil, op, nil, nil, nil, testKey).WithAdmin("admin", "admin")
+	return New(&fakeStore{}, &fakeObserver{}, nil, nil, nil, nil, op, nil, nil, nil, testKey)
 }
 
 func TestOpenCampaignReturns200AndState(t *testing.T) {

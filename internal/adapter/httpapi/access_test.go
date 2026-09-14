@@ -68,7 +68,7 @@ func TestGrantAccessReturns201WithCredential(t *testing.T) {
 	require.Equal(t, "server-pub-key", credential.ServerPublicKey)
 	require.Equal(t, "10.0.0.1:51820", credential.Endpoint)
 	require.Equal(t, "[Interface]\nPrivateKey = priv-key\n", credential.WireGuardConfig)
-	require.Equal(t, coreaccess.SignContestantToken(nil, "l1", "team-a"), credential.ContestantToken)
+	require.NotContains(t, rec.Body.String(), `"contestant_token"`)
 	require.Equal(t, "asg-1", access.gotGrantID)
 }
 

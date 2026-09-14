@@ -129,7 +129,7 @@ func newServer(store store, observer observer, key []byte) *Server {
 	if key == nil {
 		key = testKey
 	}
-	return New(store, observer, nil, nil, nil, nil, nil, nil, nil, &fakeTeamTokenStore{}, key).WithAdmin("admin", "admin")
+	return New(store, observer, nil, nil, nil, nil, nil, nil, nil, &fakeTeamTokenStore{}, key)
 }
 
 func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -146,7 +146,9 @@ func doRequest(t *testing.T, srv http.Handler, method, path, body string) *httpt
 	}
 	// The management endpoints require an admin token; open and contestant
 	// endpoints simply ignore it.
-	req.Header.Set("Authorization", "Bearer "+signAdminToken(testKey))
+	if server, ok := srv.(*Server); ok {
+		attachSession(server, req, "admin", "", "")
+	}
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	return rec
@@ -350,4 +352,16 @@ func (f *fakeStore) SaveAccessCode(_ context.Context, _ string, hash, encrypted 
 		f.code = postgres.AccessCode{Hash: hash, Encrypted: encrypted}
 	}
 	return f.code, nil
+}
+
+// Real middleware is exercised using persisted-session-shaped fixtures.
+func attachSession(s *Server, r *http.Request, role, campaignID, teamID string) {
+	user := postgres.AuthUser{StudentID: "test-user", Role: role}
+	token := "test-session"
+	hash := opaqueHash(token)
+	m := &memoryOAuth{flows: map[string]postgres.AuthFlow{}, sessions: map[string]postgres.AuthSession{hash: {TokenHash: hash, User: user, CampaignID: campaignID, TeamID: teamID, ExpiresAt: time.Now().Add(time.Hour)}}, user: user, members: []postgres.AuthMembership{{CampaignID: campaignID, TeamID: teamID}}}
+	s.oauth = &oauthRuntime{store: m, origin: "https://test.example"}
+	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+	r.Header.Set("Origin", s.oauth.origin)
+	r.Header.Set("X-CSRF-Token", s.csrfToken(hash))
 }

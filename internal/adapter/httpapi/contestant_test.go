@@ -13,7 +13,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
@@ -63,40 +62,19 @@ func doAuthRequest(t *testing.T, srv *Server, method, path, token, body string) 
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		parts := strings.SplitN(token, "/", 2)
+		if len(parts) != 2 {
+			t.Fatal("invalid session fixture")
+		}
+		attachSession(srv, req, "contestant", parts[0], parts[1])
 	}
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	return rec
 }
 
-func TestSignAndVerifyTokens(t *testing.T) {
-	admin := signAdminToken(testKey)
-	require.True(t, verifyAdminToken(testKey, admin))
-
-	ct := access.SignContestantToken(testKey, "l1", "team-a")
-	campaignID, teamID, ok := access.VerifyContestantToken(testKey, ct)
-	require.True(t, ok)
-	require.Equal(t, "l1", campaignID)
-	require.Equal(t, "team-a", teamID)
-	require.False(t, func() bool { _, _, ok := access.VerifyContestantToken(testKey, admin); return ok }())
-}
-
-func TestAdminLogin(t *testing.T) {
-	srv := newServer(&fakeStore{}, &fakeObserver{}, nil)
-
-	rec := doAuthRequest(t, srv, http.MethodPost, "/v1/auth/admin/login", "", `{"username":"admin","password":"admin"}`)
-	require.Equal(t, http.StatusOK, rec.Code)
-	var body adminLoginResult
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.True(t, verifyAdminToken(testKey, body.Token))
-
-	rec = doAuthRequest(t, srv, http.MethodPost, "/v1/auth/admin/login", "", `{"username":"admin","password":"wrong"}`)
-	require.Equal(t, http.StatusUnauthorized, rec.Code)
-}
-
-func TestAddTeamReturnsToken(t *testing.T) {
-	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{addTeamID: "t-abc"}, nil, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
+func TestAddTeamReturnsIdentity(t *testing.T) {
+	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{addTeamID: "t-abc"}, nil, nil, nil, nil, nil, testKey)
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns/spring25/teams", `{"name":"Team A"}`)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -105,26 +83,14 @@ func TestAddTeamReturnsToken(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, "spring25", body.CampaignID)
 	require.Equal(t, "t-abc", body.TeamID)
-	_, _, ok := access.VerifyContestantToken(testKey, body.Token)
-	require.True(t, ok)
+	require.NotContains(t, rec.Body.String(), `"token"`)
 }
 
 func TestAddTeamEnforcesLimit(t *testing.T) {
-	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{addTeamErr: buildcampaign.ErrTeamLimit}, nil, nil, nil, nil, nil, testKey).WithAdmin("admin", "admin")
+	srv := New(&fakeStore{}, &fakeObserver{}, nil, nil, &fakeBuilder{addTeamErr: buildcampaign.ErrTeamLimit}, nil, nil, nil, nil, nil, testKey)
 
 	rec := doRequest(t, srv, http.MethodPost, "/v1/campaigns/spring25/teams", `{}`)
 	require.Equal(t, http.StatusConflict, rec.Code)
-}
-
-func TestMintToken(t *testing.T) {
-	srv := newServer(&fakeStore{}, &fakeObserver{}, nil)
-
-	rec := doRequest(t, srv, http.MethodPost, "/v1/admin/tokens", `{"campaign_id":"l1","team_id":"team-a"}`)
-	require.Equal(t, http.StatusOK, rec.Code)
-
-	var body tokenResult
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Equal(t, access.SignContestantToken(testKey, "l1", "team-a"), body.Token)
 }
 
 func TestContestantEndpointRequiresToken(t *testing.T) {
@@ -145,7 +111,7 @@ func TestContestantMeReturnsOwnAssignments(t *testing.T) {
 		nil,
 	)
 
-	token := access.SignContestantToken(testKey, "l1", "team-a")
+	token := "l1/team-a"
 	rec := doAuthRequest(t, srv, http.MethodGet, "/v1/contestant/me", token, "")
 	require.Equal(t, http.StatusOK, rec.Code)
 
@@ -180,7 +146,7 @@ func TestPackageAssemblesBundle(t *testing.T) {
 	var body packageResult
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, "[Interface]", body.WireGuardConfig)
-	require.Equal(t, access.SignContestantToken(testKey, "l1", "team-a"), body.ContestantToken)
+	require.NotContains(t, rec.Body.String(), `"contestant_token"`)
 }
 
 func TestContestantPackageForbidsOtherTeam(t *testing.T) {
@@ -189,7 +155,7 @@ func TestContestantPackageForbidsOtherTeam(t *testing.T) {
 	}}}
 	srv := newServer(store, &fakeObserver{}, nil).WithContestantPackage(&fakeCTFDSource{}, "http://cf", "http://ctfd")
 
-	token := access.SignContestantToken(testKey, "l1", "team-a")
+	token := "l1/team-a"
 	rec := doAuthRequest(t, srv, http.MethodPost, "/v1/contestant/assignments/asg-1/package", token, "")
 	require.Equal(t, http.StatusForbidden, rec.Code)
 }
@@ -202,7 +168,7 @@ func TestContestantScoresFiltersToOwnTeam(t *testing.T) {
 	}}
 	srv := newServer(store, &fakeObserver{}, nil).WithDashboards(scoreboard, nil)
 
-	token := access.SignContestantToken(testKey, "l1", "team-a")
+	token := "l1/team-a"
 	rec := doAuthRequest(t, srv, http.MethodGet, "/v1/contestant/scores", token, "")
 	require.Equal(t, http.StatusOK, rec.Code)
 
@@ -220,7 +186,7 @@ func TestContestantScoreboardFiltersToOwnCampaign(t *testing.T) {
 	}}
 	srv := newServer(store, &fakeObserver{}, nil).WithDashboards(scoreboard, nil)
 
-	token := access.SignContestantToken(testKey, "l1", "team-a")
+	token := "l1/team-a"
 	rec := doAuthRequest(t, srv, http.MethodGet, "/v1/contestant/scoreboard", token, "")
 	require.Equal(t, http.StatusOK, rec.Code)
 

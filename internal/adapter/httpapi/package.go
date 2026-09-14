@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/core/access"
 )
 
 var errPackageWindowClosed = errors.New("比赛尚未开放接入，请先开赛并在比赛时间内下载")
@@ -182,6 +181,5 @@ func (s *Server) assemblePackage(r *http.Request, assignmentID string) (packageR
 		Task:               bundle.Task,
 		AgentsMarkdown:     agents,
 		BundleZipBase64:    base64.StdEncoding.EncodeToString(archive.Bytes()),
-		ContestantToken:    access.SignContestantToken(s.masterKey, a.CampaignID, a.TeamID),
 	}, nil
 }

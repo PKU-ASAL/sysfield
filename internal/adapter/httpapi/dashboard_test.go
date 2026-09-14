@@ -176,7 +176,9 @@ func TestSlaIncludesRawKumaChecks(t *testing.T) {
 	srv := newServer(&fakeStore{}, &fakeObserver{}, nil).WithDashboards(nil, src)
 	rec := doRequest(t, srv, http.MethodGet, "/v1/sla?campaign_id=l1", "")
 	require.Equal(t, http.StatusOK, rec.Code)
-	var body slaResult; require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body)); require.Len(t, body.Environments[0].Services[0].Checks, 2)
+	var body slaResult
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Len(t, body.Environments[0].Services[0].Checks, 2)
 	require.Equal(t, int64(100), body.Environments[0].Services[0].Checks[0].Timestamp)
 	require.Equal(t, "up", body.Environments[0].Services[0].Checks[0].Status)
 	require.Equal(t, int64(130), body.Environments[0].Services[0].Checks[1].Timestamp)

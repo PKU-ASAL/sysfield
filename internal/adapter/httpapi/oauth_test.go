@@ -206,3 +206,18 @@ func TestOAuthSelectProvisionsImportedCaptainAndRetries(t *testing.T) {
 	require.Equal(t, "Imported team", ctfd.ensureCaptainGot.teamName)
 	require.Equal(t, "l1", ctfd.ensureCaptainGot.campaignID)
 }
+
+func TestBrowserEndpointsRejectLegacyCredentials(t *testing.T) {
+	s := newServer(&fakeStore{}, &fakeObserver{}, nil)
+	for _, path := range []string{"/v1/campaigns", "/v1/contestant/me"} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer cyberfield.l1.team-a.signature")
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, req)
+		require.Equal(t, 401, rec.Code)
+	}
+	for _, path := range []string{"/v1/auth/admin/login", "/v1/admin/tokens"} {
+		rec := oauthRequest(s, "POST", path, `{}`, nil, "", "")
+		require.Equal(t, 404, rec.Code)
+	}
+}

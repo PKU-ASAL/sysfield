@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/stretchr/testify/require"
@@ -34,7 +33,7 @@ func TestContestantSubmitScoresFlag(t *testing.T) {
 	tt := &fakeTeamTokenStore{teamToken: postgres.TeamToken{Token: "tok", Challenges: map[string]int{"flag": 7}}}
 	srv := newSubmitServer(store, tt, &fakeCTFDSource{}, masterKey)
 
-	token := access.SignContestantToken(masterKey, "camp1", "team-a")
+	token := "camp1/team-a"
 	rec := doAuthRequest(t, srv, http.MethodPost, "/v1/contestant/assignments/asg-1/submit", token, `{"flag":"flag-abc-123"}`)
 	require.Equal(t, http.StatusOK, rec.Code)
 
@@ -50,7 +49,7 @@ func TestContestantSubmitForbidsOtherTeam(t *testing.T) {
 	}}}
 	srv := newSubmitServer(store, &fakeTeamTokenStore{}, &fakeCTFDSource{}, masterKey)
 
-	token := access.SignContestantToken(masterKey, "camp1", "team-a")
+	token := "camp1/team-a"
 	rec := doAuthRequest(t, srv, http.MethodPost, "/v1/contestant/assignments/asg-1/submit", token, `{"flag":"x"}`)
 	require.Equal(t, http.StatusForbidden, rec.Code)
 }
@@ -66,7 +65,7 @@ func TestContestantSubmitIncorrectFlag(t *testing.T) {
 	}
 	srv := newSubmitServer(store, &fakeTeamTokenStore{}, &fakeCTFDSource{}, masterKey)
 
-	token := access.SignContestantToken(masterKey, "camp1", "team-a")
+	token := "camp1/team-a"
 	rec := doAuthRequest(t, srv, http.MethodPost, "/v1/contestant/assignments/asg-1/submit", token, `{"flag":"not-a-flag"}`)
 	require.Equal(t, http.StatusOK, rec.Code)
 
@@ -90,7 +89,7 @@ func TestContestantSubmitMissingTeamToken(t *testing.T) {
 	tt := &fakeTeamTokenStore{err: postgres.ErrNotFound}
 	srv := newSubmitServer(store, tt, &fakeCTFDSource{}, masterKey)
 
-	token := access.SignContestantToken(masterKey, "camp1", "team-a")
+	token := "camp1/team-a"
 	rec := doAuthRequest(t, srv, http.MethodPost, "/v1/contestant/assignments/asg-1/submit", token, `{"flag":"flag-abc-123"}`)
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }

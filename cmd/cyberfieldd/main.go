@@ -50,8 +50,6 @@ type config struct {
 	ctfdAdminToken      string
 	cyberfieldPublicURL string
 	ctfdPublicURL       string
-	adminUser           string
-	adminPassword       string
 	masterKey           []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
 	applyTTL            time.Duration
 	resetReadyTTL       time.Duration
@@ -119,7 +117,6 @@ func run() error {
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
 	api := httpapi.New(reader, sysboxClient, scenarioStore, publisher, builder, archiver, opener, resetter, accessUseCase, postgres.NewTeamTokenStore(pool), cfg.masterKey)
 	api.WithDashboards(dashboards.NewCTFd(cfg.ctfdURL), dashboards.NewPrometheus(cfg.prometheusURL))
-	api.WithAdmin(cfg.adminUser, cfg.adminPassword)
 	if cfg.oauth.ClientID != "" {
 		if err := api.WithOAuth(ctx, cfg.oauth, postgres.NewAuthStore(pool)); err != nil {
 			return fmt.Errorf("configure OAuth: %w", err)
@@ -213,8 +210,6 @@ func loadConfig() (config, error) {
 		ctfdAdminToken:      os.Getenv("CTFD_PRESET_ADMIN_TOKEN"),
 		cyberfieldPublicURL: getenv("CYBERFIELD_PUBLIC_URL", "http://host.docker.internal:39880"),
 		ctfdPublicURL:       getenv("CTFD_PUBLIC_URL", "http://host.docker.internal:38000"),
-		adminUser:           getenv("CYBERFIELD_ADMIN_USER", "admin"),
-		adminPassword:       getenv("CYBERFIELD_ADMIN_PASSWORD", "admin"),
 		masterKey:           []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
 		applyTTL:            applyTTL,
 		resetReadyTTL:       resetReadyTTL,
