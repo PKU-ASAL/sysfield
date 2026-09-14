@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,8 +136,15 @@ func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Reques
 
 	labels := fmt.Sprintf(`topology="%s"`, topology)
 	if et := r.URL.Query().Get("event_type"); et != "" {
-		labels += fmt.Sprintf(`, event_type="%s"`, et)
+		for _, char := range et {
+			if !(char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || char == '_' || char == '-' || char == '.') {
+				writeError(w, 400, errors.New("gateway: invalid event_type"))
+				return
+			}
+		}
+		labels += `, event_type=` + strconv.Quote(et)
 	}
+
 	query := "{" + labels + "}"
 
 	lokiReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, h.lokiURL+"/loki/api/v1/query_range", nil)

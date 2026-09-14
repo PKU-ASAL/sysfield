@@ -152,3 +152,9 @@ func (fakeSessions) Session(_ context.Context, hash string) (postgres.AuthSessio
 func (fakeSessions) Memberships(_ context.Context, student string) ([]postgres.AuthMembership, error) {
 	return []postgres.AuthMembership{{CampaignID: "campaign-1", TeamID: student}}, nil
 }
+
+func TestObservationsStreamRejectsLogQLInjection(t *testing.T) {
+	h := newTestHandler(t, fakeReader{assignment: postgres.AssignmentRow{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://upstream.invalid", "http://loki.invalid")
+	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream?event_type=x%22%7D%20or%20%7Btopology%3D%22other", "campaign-1/team-a")
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
