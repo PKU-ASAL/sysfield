@@ -88,13 +88,10 @@ import {
 import BuildView from "../features/campaigns/build";
 
 const menu = [
-  { section: "", label: "比赛概览", icon: LayoutDashboard },
-  { section: "environments", label: "环境管理", icon: Layers },
-  { section: "availability", label: "服务状态", icon: Activity },
-  { section: "scoreboard", label: "比赛榜单", icon: BarChart3 },
-  { section: "challenges", label: "比赛赛题", icon: BookOpen },
-  { section: "participants", label: "参赛队伍", icon: Users },
-  { section: "access", label: "参赛准入", icon: KeyRound },
+  { section: "", label: "比赛筹备", icon: LayoutDashboard },
+  { section: "participants", label: "队伍与准入", icon: Users },
+  { section: "environments", label: "环境与服务", icon: Layers },
+  { section: "scoreboard", label: "成绩与日志", icon: BarChart3 },
 ];
 export default function AdminApp() {
   const auth = useAuthSession();
