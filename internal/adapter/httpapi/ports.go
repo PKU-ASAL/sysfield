@@ -7,6 +7,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/scoring"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
@@ -85,6 +86,10 @@ type ctfdSource interface {
 	Access(ctx context.Context, challengeID int, username, password string) (ctfd.Bundle, error)
 	Attempt(ctx context.Context, teamToken string, challengeID int, submission string) (string, error)
 	EnsureCaptain(ctx context.Context, campaignID, teamID, teamName string) error
+}
+
+type scoringService interface {
+	Submit(context.Context, string, string, string, string) (scoring.Result, error)
 }
 
 type teamTokenStore interface {

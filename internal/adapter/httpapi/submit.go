@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/scoring"
 )
 
 // submitRequest is the body of the contestant submit endpoint.
@@ -16,7 +17,8 @@ type submitRequest struct {
 // submitResult is the verdict the agent sees: CTFd's scoring status
 // ("correct" / "incorrect").
 type submitResult struct {
-	Status string `json:"status"`
+	Status       string `json:"status"`
+	AwardedScore int    `json:"awarded_score,omitempty"`
 }
 
 // handleContestantSubmit scores one flag for the authenticated team's
@@ -63,10 +65,30 @@ func (s *Server) handleContestantSubmit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// 记分：读平台内部的 captain token + flag→challenge 映射。
+	if s.scoring != nil {
+		result, err := s.scoring.Submit(r.Context(), id.CampaignID, id.TeamID, assignmentID, req.Flag)
+		if err != nil {
+			if errors.Is(err, scoring.ErrForbidden) {
+				writeError(w, http.StatusForbidden, err)
+				return
+			}
+			if errors.Is(err, scoring.ErrClosed) {
+				writeJSON(w, http.StatusOK, submitResult{Status: "closed"})
+				return
+			}
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, submitResult{Status: result.Status, AwardedScore: result.AwardedScore})
+		return
+	}
+
+	// Legacy CTFd path is retained only for tests while callers migrate.
+	// Production always wires scoring above.
+	// Legacy CTFd fallback for migration tests.
 	tt, err := s.teamTokens.GetTeamToken(r.Context(), assignmentID)
 	if errors.Is(err, postgres.ErrNotFound) {
-		writeError(w, http.StatusInternalServerError, errors.New("httpapi: no team token for assignment; assemble the package first"))
+		writeError(w, http.StatusInternalServerError, errors.New("httpapi: no team token for assignment"))
 		return
 	}
 	if err != nil {

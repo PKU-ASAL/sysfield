@@ -35,6 +35,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/app/reset"
+	appscoring "github.com/pku-asal/cyberfield/internal/app/scoring"
 )
 
 // config is everything the process needs, read from the environment with
@@ -114,6 +115,7 @@ func run() error {
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now).Coordinate(operations)
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.resetReadyTTL)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
+	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
 	api := httpapi.New(httpapi.Dependencies{
 		Operations:   operations,
@@ -131,6 +133,7 @@ func run() error {
 		Resetter:     resetter,
 		Access:       accessUseCase,
 		TeamTokens:   postgres.NewTeamTokenStore(pool),
+		Scoring:      scoringService,
 		MasterKey:    cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewCTFd(cfg.ctfdURL), dashboards.NewPrometheus(cfg.prometheusURL))

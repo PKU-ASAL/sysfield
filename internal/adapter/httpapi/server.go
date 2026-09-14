@@ -40,6 +40,7 @@ type Server struct {
 	sla          slaSource
 	ctfd         ctfdSource
 	teamTokens   teamTokenStore
+	scoring      scoringService
 	oauth        *oauthRuntime
 	// cyberfieldPublicURL / ctfdPublicURL are the contestant-facing addresses
 	// embedded into the submit-flag script (where the contestant reaches
@@ -70,11 +71,12 @@ type Dependencies struct {
 	Resetter     resetter
 	Access       accessUseCase
 	TeamTokens   teamTokenStore
+	Scoring      scoringService
 	MasterKey    []byte
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, teamTokens: d.TeamTokens, masterKey: d.MasterKey}
+	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, teamTokens: d.TeamTokens, scoring: d.Scoring, masterKey: d.MasterKey}
 
 	if d.Packages != nil {
 		srv.packages = provision.New(d.Packages, srv.validatePackage, srv.assemblePackage)
