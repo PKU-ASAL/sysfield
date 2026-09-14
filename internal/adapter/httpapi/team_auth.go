@@ -1,7 +1,7 @@
 package httpapi
 
 import (
-	"crypto/subtle"
+	"crypto/hmac"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -40,7 +40,14 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleTeamLogout(w http.ResponseWriter, r *http.Request) {
 	if s.enrollment != nil {
 		if c, e := r.Cookie(teamSessionCookie); e == nil {
-			_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(c.Value))
+			if !s.validTeamWrite(r, opaqueHash(c.Value)) {
+				writeError(w, 403, errors.New("请求来源或校验令牌无效"))
+				return
+			}
+			if err := s.enrollment.RevokeSession(r.Context(), opaqueHash(c.Value)); err != nil {
+				writeError(w, 503, errors.New("退出失败，请重试"))
+				return
+			}
 		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: teamSessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.oauth != nil && s.oauth.secure, SameSite: http.SameSiteLaxMode})
@@ -53,4 +60,9 @@ func max(a, b int) int {
 	return b
 }
 
-var _ = subtle.ConstantTimeCompare
+func (s *Server) validTeamWrite(r *http.Request, hash string) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return true
+	}
+	return s.oauth != nil && r.Header.Get("Origin") == s.oauth.origin && hmac.Equal([]byte(r.Header.Get("X-CSRF-Token")), []byte(s.csrfToken(hash)))
+}

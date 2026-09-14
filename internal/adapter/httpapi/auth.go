@@ -32,6 +32,10 @@ func (s *Server) requireContestant(next http.HandlerFunc) http.HandlerFunc {
 			if c, cookieErr := r.Cookie(teamSessionCookie); cookieErr == nil && s.enrollment != nil {
 				team, sessionErr := s.enrollment.Session(r.Context(), opaqueHash(c.Value))
 				if sessionErr == nil {
+					if !s.validTeamWrite(r, opaqueHash(c.Value)) {
+						writeError(w, 403, errors.New("请求来源或校验令牌无效"))
+						return
+					}
 					ctx := context.WithValue(r.Context(), contestantKey{}, contestantIdentity{CampaignID: team.CampaignID, TeamID: team.TeamID})
 					next(w, r.WithContext(ctx))
 					return
