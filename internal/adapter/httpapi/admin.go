@@ -69,3 +69,34 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, teamListResult{Teams: teams})
 }
+
+func (s *Server) handleIssueTeamToken(w http.ResponseWriter, r *http.Request) {
+	if s.enrollment == nil {
+		writeError(w, 503, errors.New("队伍加入凭据服务尚未配置"))
+		return
+	}
+	campaignID, teamID := r.PathValue("campaign_id"), r.PathValue("team_id")
+	detail, err := s.campaigns.GetCampaignDetail(r.Context(), campaignID)
+	if err != nil {
+		writeError(w, 404, err)
+		return
+	}
+	found := false
+	for _, t := range detail.Teams {
+		if t.ID == teamID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeError(w, 404, errors.New("队伍不存在"))
+		return
+	}
+	plain := randomOpaque()
+	expires := detail.Campaign.WindowCloseAt
+	if _, err := s.enrollment.Issue(r.Context(), campaignID, teamID, opaqueHash(plain), expires); err != nil {
+		writeError(w, 500, errors.New("生成队伍加入凭据失败"))
+		return
+	}
+	writeJSON(w, 201, map[string]any{"campaign_id": campaignID, "team_id": teamID, "token": plain, "expires_at": expires})
+}
