@@ -88,6 +88,10 @@ func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (pack
 	if err != nil {
 		return packageResult{}, err
 	}
+	row, err := s.assignments.GetAssignment(ctx, assignmentID)
+	if err != nil {
+		return packageResult{}, err
+	}
 	agents := fmt.Sprintf("# AGENTS.md\n\n## 赛题任务\n\n%s\n\n## 接入方式\n\n使用同目录的 wg0.conf 建立 WireGuard 连接；仅操作当前 assignment 的 AllowedIPs。\n", grant.Task)
 	var archive bytes.Buffer
 	zw := zip.NewWriter(&archive)
@@ -103,7 +107,7 @@ func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (pack
 	if err := zw.Close(); err != nil {
 		return packageResult{}, err
 	}
-	return packageResult{AssignmentID: assignmentID, TeamID: grant.TeamID, ScenarioRevisionID: "", WireGuardConfig: grant.WireGuardConfig, Task: grant.Task, AgentsMarkdown: agents, BundleZipBase64: base64.StdEncoding.EncodeToString(archive.Bytes())}, nil
+	return packageResult{AssignmentID: assignmentID, TeamID: grant.TeamID, ScenarioRevisionID: row.Assignment.ScenarioRevisionID, WireGuardConfig: grant.WireGuardConfig, Task: grant.Task, AgentsMarkdown: agents, BundleZipBase64: base64.StdEncoding.EncodeToString(archive.Bytes())}, nil
 }
 
 func (s *Server) packageOperation(r *http.Request, id string) (packageResult, error) {
