@@ -136,7 +136,7 @@ func run() error {
 		Scoring:      scoringService,
 		MasterKey:    cfg.masterKey,
 	})
-	api.WithDashboards(dashboards.NewCTFd(cfg.ctfdURL), dashboards.NewPrometheus(cfg.prometheusURL))
+	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))
 	if cfg.oauth.ClientID != "" {
 		if err := api.WithOAuth(ctx, cfg.oauth, identities); err != nil {
 			return fmt.Errorf("configure OAuth: %w", err)

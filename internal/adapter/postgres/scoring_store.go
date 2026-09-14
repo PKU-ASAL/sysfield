@@ -194,3 +194,53 @@ func (s *ScoringStore) History(ctx context.Context, campaignID string) ([]Histor
 	}
 	return out, rows.Err()
 }
+
+func (s *ScoringStore) AllTeamHistory(ctx context.Context, teamID string) ([]HistoryPoint, error) {
+	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM score_awards WHERE campaign_id||':'||team_id=$1 ORDER BY awarded_at,event_id`, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []HistoryPoint
+	for rows.Next() {
+		var x HistoryPoint
+		if err := rows.Scan(&x.TeamID, &x.AwardedAt, &x.Score); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+func (s *ScoringStore) TeamHistory(ctx context.Context, campaignID, teamID string) ([]HistoryPoint, error) {
+	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM score_awards WHERE campaign_id=$1 AND team_id=$2 ORDER BY awarded_at,event_id`, campaignID, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []HistoryPoint
+	for rows.Next() {
+		var x HistoryPoint
+		if err := rows.Scan(&x.TeamID, &x.AwardedAt, &x.Score); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+func (s *ScoringStore) AllStandings(ctx context.Context) ([]Standing, error) {
+	rows, err := s.pool.Query(ctx, `SELECT campaign_id||':'||team_id,SUM(awarded_score) FROM score_awards GROUP BY campaign_id,team_id ORDER BY SUM(awarded_score) DESC,team_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Standing
+	for rows.Next() {
+		var x Standing
+		if err := rows.Scan(&x.TeamID, &x.Score); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
