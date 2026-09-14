@@ -75,10 +75,7 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, result)
 }
 
-// full bundle (wg config + captain token + task + challenge mapping), persists
-// the captain token and flag→challenge map for submit to read back, and returns
 // the package the agent needs (wg config + task + contestant token). The agent
-// never sees the captain token or the challenge mapping.
 func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (packageResult, error) {
 	if s.access == nil {
 		return packageResult{}, errors.New("httpapi: access service not configured")

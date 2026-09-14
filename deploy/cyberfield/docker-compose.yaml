@@ -66,10 +66,7 @@ services:
       CYBERFIELD_APPLY_TTL: ${CYBERFIELD_APPLY_TTL:-5m}
       # 运维 reset 后给新 generation 的最短就绪窗口；实际 deadline 不会晚于比赛结束。
       CYBERFIELD_RESET_READY_TTL: ${CYBERFIELD_RESET_READY_TTL:-30m}
-      # 选手接入包/自助门户：复用 CTFd 的预设 admin token 查 challenge + 调接入插件。
-      CTFD_PRESET_ADMIN_TOKEN: ${CTFD_PRESET_ADMIN_TOKEN:-}
       CYBERFIELD_PUBLIC_URL: ${CYBERFIELD_PUBLIC_URL:-http://host.docker.internal:39880}
-      CTFD_PUBLIC_URL: ${CTFD_PUBLIC_URL:-http://host.docker.internal:38000}
       # 管理控制台登录凭据。
       OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
       OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}

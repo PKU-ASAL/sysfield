@@ -23,7 +23,6 @@ type submitResult struct {
 // handleContestantSubmit scores one flag for the authenticated team's
 // assignment. It verifies the flag's owner via identifyValue and that it
 // token the package assembly persisted. The agent holds only the contestant
-// token; the captain token never leaves the platform.
 func (s *Server) handleContestantSubmit(w http.ResponseWriter, r *http.Request) {
 	id := contestantFrom(r.Context())
 	assignmentID := r.PathValue("assignment_id")
