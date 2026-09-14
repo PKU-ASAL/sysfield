@@ -92,17 +92,6 @@ type verifyFlagRequest struct {
 	Value string `json:"value"`
 }
 
-// ctfdVerifyRequest is the body CTFd's HTTP flag type sends to the bridge:
-// the submitted flag string under the field name CTFd uses.
-type ctfdVerifyRequest struct {
-	Flag string `json:"flag"`
-}
-
-// ctfdVerifyResult is the bare success/failure the bridge returns to CTFd.
-type ctfdVerifyResult struct {
-	Success bool `json:"success"`
-}
-
 // publishScenarioRequest is the body of POST /v1/scenarios: a bundle already
 // read into path → base64 content. Each value is base64 because a bundle file
 // may be binary; the handler decodes them back into bytes before handing the

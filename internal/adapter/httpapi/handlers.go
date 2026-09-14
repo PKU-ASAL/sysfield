@@ -322,38 +322,6 @@ func (s *Server) identifyValue(ctx context.Context, value string) (verifyFlagRes
 	}, true, nil
 }
 
-// handleCtfdVerify is the CTFd scoring bridge. CTFd's HTTP flag type calls this
-// with the submitted flag and expects only a bare success/failure, so the
-// response never echoes team_id or flag_name. The expected identity arrives as
-// query params — scenario (revision_id) and flag (flag_name) — because the URL
-// is per-flag static config created by the bootstrap, and flag_name alone is
-// not globally unique across scenarios. Success requires the value to resolve
-// to exactly that (scenario, flag) pair.
-func (s *Server) handleCtfdVerify(w http.ResponseWriter, r *http.Request) {
-	scenarioID := r.URL.Query().Get("scenario")
-	flagName := r.URL.Query().Get("flag")
-	if scenarioID == "" || flagName == "" {
-		writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: false})
-		return
-	}
-
-	var req ctfdVerifyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Flag == "" {
-		writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: false})
-		return
-	}
-
-	result, ok, err := s.identifyValue(r.Context(), req.Flag)
-	if err != nil || !ok || !result.Valid {
-		writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: false})
-		return
-	}
-
-	success := result.ScenarioRevisionID != nil && *result.ScenarioRevisionID == scenarioID &&
-		result.FlagName != nil && *result.FlagName == flagName
-	writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: success})
-}
-
 // observeAssignment derives the assignment's current-generation topology name
 // the same way the convergence loop does, then projects its phase from the
 // sysbox observer's report. It returns the projected phase string and the

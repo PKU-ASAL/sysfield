@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"github.com/pku-asal/cyberfield/internal/adapter/ctfd"
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
@@ -80,19 +79,6 @@ type slaSource interface {
 	ProbeSeries(ctx context.Context, campaignID string, start, end time.Time, step time.Duration) ([]dashboards.ProbeSeries, error)
 }
 
-type ctfdSource interface {
-	EnsureScenario(context.Context, ctfd.ScenarioScoring) (map[string]int, error)
-	ChallengeID(ctx context.Context, campaignID, revisionID string) (int, error)
-	Access(ctx context.Context, challengeID int, username, password string) (ctfd.Bundle, error)
-	Attempt(ctx context.Context, teamToken string, challengeID int, submission string) (string, error)
-	EnsureCaptain(ctx context.Context, campaignID, teamID, teamName string) error
-}
-
 type scoringService interface {
 	Submit(context.Context, string, string, string, string) (scoring.Result, error)
-}
-
-type teamTokenStore interface {
-	SaveTeamToken(ctx context.Context, assignmentID, token string, challenges map[string]int) error
-	GetTeamToken(ctx context.Context, assignmentID string) (postgres.TeamToken, error)
 }

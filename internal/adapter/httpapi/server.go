@@ -38,18 +38,14 @@ type Server struct {
 	access       accessUseCase
 	scoreboard   scoreboardSource
 	sla          slaSource
-	ctfd         ctfdSource
-	teamTokens   teamTokenStore
 	scoring      scoringService
 	oauth        *oauthRuntime
 	// cyberfieldPublicURL / ctfdPublicURL are the contestant-facing addresses
 	// embedded into the submit-flag script (where the contestant reaches
 	// cyberfieldd's verify-flag and CTFd's attempt endpoints).
-	cyberfieldPublicURL string
-	ctfdPublicURL       string
-	masterKey           []byte
-	mux                 *http.ServeMux
-	auth                Middleware
+	masterKey []byte
+	mux       *http.ServeMux
+	auth      Middleware
 }
 
 // New assembles the consumer contract's handler. masterKey is the HMAC key
@@ -70,13 +66,12 @@ type Dependencies struct {
 	Opener       opener
 	Resetter     resetter
 	Access       accessUseCase
-	TeamTokens   teamTokenStore
 	Scoring      scoringService
 	MasterKey    []byte
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, teamTokens: d.TeamTokens, scoring: d.Scoring, masterKey: d.MasterKey}
+	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, masterKey: d.MasterKey}
 
 	if d.Packages != nil {
 		srv.packages = provision.New(d.Packages, srv.validatePackage, srv.assemblePackage)
@@ -96,7 +91,6 @@ func New(d Dependencies) *Server {
 	// 开放的系统间调用（机器对机器）：verify-flag / ctfd-verify / 接入插件与
 	// sla-collector / ctfd.py 依赖的解析与 grantAccess，不要求用户 token。
 	mux.HandleFunc("POST /v1/verify-flag", srv.handleVerifyFlag)
-	mux.HandleFunc("POST /v1/ctfd/verify", srv.handleCtfdVerify)
 	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
 	mux.HandleFunc("GET /v1/scenarios", srv.handleGetScenarioByShort)
 	mux.HandleFunc("GET /v1/scenarios/{revision_id}", srv.handleGetScenario)
@@ -115,7 +109,6 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.requireAdmin(srv.handleListAssignments))
 	mux.HandleFunc("POST /v1/campaigns", srv.requireAdmin(srv.handleBuildCampaign))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.requireAdmin(srv.handleArchiveCampaign))
-	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/scoring/sync", srv.requireAdmin(srv.handleSyncScoring))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/open", srv.requireAdmin(srv.handleOpenCampaign))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams", srv.requireAdmin(srv.handleListTeams))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams", srv.requireAdmin(srv.handleAddTeam))
@@ -161,18 +154,6 @@ func (s *Server) WithDashboards(scoreboard scoreboardSource, sla slaSource) *Ser
 	s.sla = sla
 	return s
 }
-
-// WithContestantPackage wires the CTFd admin/access client plus the two
-// contestant-facing URLs. It is the same optional seam as WithDashboards: the
-// package and /v1/contestant/* routes are always registered, but answer 503 (or
-// fail) until a client is attached.
-func (s *Server) WithContestantPackage(ctfd ctfdSource, cyberfieldURL, ctfdURL string) *Server {
-	s.ctfd = ctfd
-	s.cyberfieldPublicURL = cyberfieldURL
-	s.ctfdPublicURL = ctfdURL
-	return s
-}
-
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := http.Handler(s.mux)
 	if s.auth != nil {

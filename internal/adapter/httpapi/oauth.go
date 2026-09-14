@@ -237,12 +237,6 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, errors.New("当前账号未加入这支队伍"))
 		return
 	}
-	if s.ctfd != nil {
-		if err := s.ctfd.EnsureCaptain(r.Context(), member.CampaignID, member.TeamID, member.TeamName); err != nil {
-			writeError(w, 502, errors.New("计分账号同步失败，请重试"))
-			return
-		}
-	}
 	if err := s.oauth.store.SelectMembership(r.Context(), a.TokenHash, req.CampaignID, req.TeamID); err != nil {
 		writeError(w, 403, errors.New("当前账号未加入这支队伍"))
 		return
@@ -312,12 +306,6 @@ func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
 	if err := s.oauth.store.SelectMembership(r.Context(), a.TokenHash, id, teamID); err != nil {
 		writeError(w, 403, errors.New("队伍身份绑定冲突，请联系管理员"))
 		return
-	}
-	if s.ctfd != nil {
-		if err := s.ctfd.EnsureCaptain(r.Context(), id, teamID, a.User.Name); err != nil {
-			writeError(w, 502, errors.New("队伍已加入，但计分账号尚未同步，请重试"))
-			return
-		}
 	}
 	writeJSON(w, 200, map[string]string{"redirect": "/campaigns/" + url.PathEscape(id) + "/challenges"})
 }

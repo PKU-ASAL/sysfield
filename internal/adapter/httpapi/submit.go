@@ -3,9 +3,9 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"net/http"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
 )
 
@@ -83,32 +83,4 @@ func (s *Server) handleContestantSubmit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Legacy CTFd path is retained only for tests while callers migrate.
-	// Production always wires scoring above.
-	// Legacy CTFd fallback for migration tests.
-	tt, err := s.teamTokens.GetTeamToken(r.Context(), assignmentID)
-	if errors.Is(err, postgres.ErrNotFound) {
-		writeError(w, http.StatusInternalServerError, errors.New("httpapi: no team token for assignment"))
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	challengeID, ok := tt.Challenges[*verdict.FlagName]
-	if !ok {
-		writeJSON(w, http.StatusOK, submitResult{Status: "incorrect"})
-		return
-	}
-
-	if s.ctfd == nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("httpapi: scoring not configured (missing CTFd source)"))
-		return
-	}
-	status, err := s.ctfd.Attempt(r.Context(), tt.Token, challengeID, req.Flag)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, submitResult{Status: status})
 }

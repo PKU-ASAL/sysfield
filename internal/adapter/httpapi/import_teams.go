@@ -71,12 +71,6 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 			failures = append(failures, fmt.Sprintf("%s: %v", row.StudentID, err))
 			continue
 		}
-		if s.ctfd != nil {
-			if err := s.ctfd.EnsureCaptain(r.Context(), campaignID, row.StudentID, row.Name); err != nil {
-				failures = append(failures, fmt.Sprintf("%s: CTFd captain provisioning failed: %v", row.StudentID, err))
-				continue
-			}
-		}
 		imported++
 	}
 
