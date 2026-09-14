@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/ctfd"
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
