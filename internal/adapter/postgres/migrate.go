@@ -31,6 +31,7 @@ import (
 // ReadMigrations rejects any *.sql file this map does not mention, and the
 // checksum test rejects any pinned entry with no matching file.
 var migrationChecksums = map[string]string{
+	"016_team_enrollment.sql":           "78247d670e1175acaf7939b3d6d54bb8920964b05912b0a81b3fa65796cd2f9e",
 	"015_remove_legacy_team_tokens.sql": "c4d45afe402e68a23406e919e5b8e50a9c770acd511c0b52a92977df78ab324f",
 	"014_scoring.sql":                   "313a41f5b762127bf6185c7b97e027d6ae0d8bb3ebe5bad87999463a105a6967",
 	"013_provisioned_packages.sql":      "ecd7fc9fa9867269b2f5337361697acc4d200a788b2a201fc756eda2a4ec30b2",
