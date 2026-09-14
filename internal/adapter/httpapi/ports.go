@@ -79,6 +79,13 @@ type slaSource interface {
 	ProbeSeries(ctx context.Context, campaignID string, start, end time.Time, step time.Duration) ([]dashboards.ProbeSeries, error)
 }
 
+type teamEnrollmentStore interface {
+	Consume(context.Context, string) (postgres.TeamEnrollment, error)
+	SaveSession(context.Context, string, string, string, time.Time) error
+	Session(context.Context, string) (postgres.TeamSession, error)
+	RevokeSession(context.Context, string) error
+}
+
 type scoringService interface {
 	Submit(context.Context, string, string, string, string) (scoring.Result, error)
 }

@@ -129,6 +129,7 @@ func run() error {
 		Resetter:     resetter,
 		Access:       accessUseCase,
 		Scoring:      scoringService,
+		Enrollment:   postgres.NewTeamEnrollmentStore(pool),
 		MasterKey:    cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))

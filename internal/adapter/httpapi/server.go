@@ -39,6 +39,7 @@ type Server struct {
 	scoreboard   scoreboardSource
 	sla          slaSource
 	scoring      scoringService
+	enrollment   teamEnrollmentStore
 	oauth        *oauthRuntime
 	// embedded into the submit-flag script (where the contestant reaches
 	masterKey []byte
@@ -65,11 +66,12 @@ type Dependencies struct {
 	Resetter     resetter
 	Access       accessUseCase
 	Scoring      scoringService
+	Enrollment   teamEnrollmentStore
 	MasterKey    []byte
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, masterKey: d.MasterKey}
+	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, enrollment: d.Enrollment, masterKey: d.MasterKey}
 
 	if d.Packages != nil {
 		srv.packages = provision.New(d.Packages, srv.validatePackage, srv.assemblePackage)
@@ -85,6 +87,8 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /auth/select", srv.handleAuthSelect)
 	mux.HandleFunc("POST /auth/logout", srv.handleAuthLogout)
 	mux.HandleFunc("POST /auth/oauth/join", srv.handleOAuthJoin)
+	mux.HandleFunc("POST /auth/team/join", srv.handleTeamJoin)
+	mux.HandleFunc("POST /auth/team/logout", srv.handleTeamLogout)
 
 	mux.HandleFunc("POST /v1/verify-flag", srv.handleVerifyFlag)
 	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
