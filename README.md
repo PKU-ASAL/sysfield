@@ -1,3 +1,5 @@
+> 当前认证、架构和测试入口见 [架构](docs/architecture.md) 与 [运行指南](docs/operations.md)。旧用户 token 和 headless dsh driver 已退役。
+
 # CyberField
 
 CyberField 是**靶场编排层**：它决定「哪支队伍在哪道题上拥有哪个环境」，并保证这些环境在比赛时间窗内可用。

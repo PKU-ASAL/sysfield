@@ -115,7 +115,24 @@ func run() error {
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.resetReadyTTL)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
-	api := httpapi.New(httpapi.Dependencies{Operations: operations, Packages: postgres.NewPackageStore(pool, cfg.masterKey), Campaigns: campaignStore, Assignments: store, Participants: identities, Codes: campaignStore, Observer: sysboxClient, Scenarios: scenarioStore, Publisher: publisher, Builder: builder, Archiver: lifecycleService, Opener: lifecycleService, Resetter: resetter, Access: accessUseCase, TeamTokens: postgres.NewTeamTokenStore(pool), MasterKey: cfg.masterKey})
+	api := httpapi.New(httpapi.Dependencies{
+		Operations:   operations,
+		Packages:     postgres.NewPackageStore(pool, cfg.masterKey),
+		Campaigns:    campaignStore,
+		Assignments:  store,
+		Participants: identities,
+		Codes:        campaignStore,
+		Observer:     sysboxClient,
+		Scenarios:    scenarioStore,
+		Publisher:    publisher,
+		Builder:      builder,
+		Archiver:     lifecycleService,
+		Opener:       lifecycleService,
+		Resetter:     resetter,
+		Access:       accessUseCase,
+		TeamTokens:   postgres.NewTeamTokenStore(pool),
+		MasterKey:    cfg.masterKey,
+	})
 	api.WithDashboards(dashboards.NewCTFd(cfg.ctfdURL), dashboards.NewPrometheus(cfg.prometheusURL))
 	if cfg.oauth.ClientID != "" {
 		if err := api.WithOAuth(ctx, cfg.oauth, identities); err != nil {

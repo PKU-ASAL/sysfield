@@ -5,7 +5,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
 
-// Store implements both reconcile.AssignmentStore and reconcile.EventAppender
+// AssignmentRepository implements both reconcile.AssignmentStore and reconcile.EventAppender
 // over a single PostgreSQL connection pool. Splitting them into two Go types
 // would suggest they touch different data; in truth every method here reads
 // or writes assignments and assignment_events in the same database, so one
@@ -21,7 +21,7 @@ type AssignmentRepository struct {
 	rebuildBudget int
 }
 
-// NewStore builds a Store over an already-connected pool. rebuildBudget is
+// NewAssignmentRepository builds an assignment repository over an already-connected pool. rebuildBudget is
 // the generation ceiling campaign.Decide compares against
 // (DecisionInput.RebuildBudget); the caller — not this package — owns
 // deciding its value.

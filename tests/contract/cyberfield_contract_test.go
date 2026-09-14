@@ -36,11 +36,11 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/scoreboard", "get"},
 	{"/v1/scoreboard/history", "get"},
 	{"/v1/sla", "get"},
-	{"/v1/auth/admin/login", "post"},
-	{"/v1/admin/tokens", "post"},
-	{"/v1/assignments/{assignment_id}/package", "post"},
+	{"/v1/assignments/{assignment_id}/provision", "post"},
+	{"/v1/assignments/{assignment_id}/package", "get"},
 	{"/v1/contestant/me", "get"},
-	{"/v1/contestant/assignments/{assignment_id}/package", "post"},
+	{"/v1/contestant/assignments/{assignment_id}/provision", "post"},
+	{"/v1/contestant/assignments/{assignment_id}/package", "get"},
 	{"/v1/contestant/scores", "get"},
 	{"/v1/contestant/sla", "get"},
 }
@@ -139,19 +139,20 @@ func TestSlaServiceDeclaresUptimeAndSegments(t *testing.T) {
 	}
 }
 
-// TestContestantPackageCarriesWireguardAndSubmitFlag guards the contestant
-// package's two deliverables: the wg config a team pastes into a client, and the
-// submit-flag script their agent calls. Dropping either would leave a contestant
-// unable to connect or submit.
-func TestContestantPackageCarriesWireguardAndSubmitFlag(t *testing.T) {
+// User downloads carry only task/profile files; scoring tokens stay internal.
+func TestContestantPackageCarriesUserFilesOnly(t *testing.T) {
 	document := loadCyberFieldContract(t)
 	schema := cyberfieldSchema(t, document, "ContestantPackage")
 	properties, ok := schema["properties"].(map[string]any)
 	require.True(t, ok, "ContestantPackage must declare properties")
 
-	for _, field := range []string{"wireguard_config", "submit_flag", "assignment_id", "team_token", "challenges"} {
+	for _, field := range []string{"wireguard_config", "agents_md", "bundle_zip_base64", "assignment_id"} {
 		_, found := properties[field]
 		require.Truef(t, found, "ContestantPackage is missing field %s", field)
+	}
+	for _, field := range []string{"team_token", "contestant_token", "submit_flag"} {
+		_, found := properties[field]
+		require.False(t, found)
 	}
 }
 

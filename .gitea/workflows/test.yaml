@@ -66,3 +66,19 @@ jobs:
         # 赛题节点内的 HTTP 服务必须是多线程且检查带自限超时——单线程
         # HTTPServer 加一个半开连接曾让一次比赛卡死十小时。
         run: python3 -m pytest tests/python -q
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run test:browser
+        working-directory: web

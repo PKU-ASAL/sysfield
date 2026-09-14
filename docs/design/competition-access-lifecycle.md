@@ -10,11 +10,11 @@
 
 ## 到期
 
-独立后台任务启动即检查，之后每个 reconcile interval（默认 5 秒）原子归档截止时间已到的 committed/open/closed 比赛，递增版本。已归档不重复更新。环境清理由已有归档 reconcile 执行，名单、成绩、事件保留。列表和比赛上下文每 15 秒刷新。部署后也会处理已经过期的历史比赛。
+独立后台任务启动即检查，之后每个 reconcile interval（默认 5 秒）查询截止时间已到的 committed/open/closed 比赛，交给 lifecycle 服务复核并以 CAS 归档。已归档不重复更新。环境清理由已有归档 reconcile 执行，名单、成绩、事件保留。列表和比赛上下文每 15 秒刷新。部署后也会处理已经过期的历史比赛。
 
 ## 文件
 
-现有鉴权 POST package 在比赛有效窗口且题目活跃时签发一次 profile，并返回三个可下载内容：wg0.conf、AGENTS.md，以及包含这两个文件的 ZIP。菜单提供三个选项。ZIP 中的 profile 与本次返回完全一致。
+鉴权 POST provision 准备、GET package 只读下载 在比赛有效窗口且题目活跃时签发一次 profile，并返回三个可下载内容：wg0.conf、AGENTS.md，以及包含这两个文件的 ZIP。菜单提供三个选项。ZIP 中的 profile 与本次返回完全一致。
 
 AGENTS.md 包含对应披露级别的任务（缺失时兼容旧 task，再退 description）、比赛/队伍/版本身份、WireGuard 接入说明。不包含更高档位任务、CTFd captain token 或 flag 答案。不是额外的通用代理能力插件。
 
