@@ -28,8 +28,20 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 func (s *Server) requireContestant(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, err := s.browserSession(r)
-		if err != nil || a.CampaignID == "" {
-			writeError(w, 401, errors.New("请统一认证登录并选择比赛"))
+		if err != nil {
+			if c, cookieErr := r.Cookie(teamSessionCookie); cookieErr == nil && s.enrollment != nil {
+				team, sessionErr := s.enrollment.Session(r.Context(), opaqueHash(c.Value))
+				if sessionErr == nil {
+					ctx := context.WithValue(r.Context(), contestantKey{}, contestantIdentity{CampaignID: team.CampaignID, TeamID: team.TeamID})
+					next(w, r.WithContext(ctx))
+					return
+				}
+			}
+			writeError(w, 401, errors.New("请统一认证登录或输入队伍 token"))
+			return
+		}
+		if a.CampaignID == "" {
+			writeError(w, 401, errors.New("请先选择比赛"))
 			return
 		}
 		if !s.validSessionWrite(r, a) {
