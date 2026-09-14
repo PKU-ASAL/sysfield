@@ -173,6 +173,12 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	a, err := s.browserSession(r)
 	if errors.Is(err, postgres.ErrNotFound) {
+		if c, cookieErr := r.Cookie(teamSessionCookie); cookieErr == nil && s.enrollment != nil {
+			if team, sessionErr := s.enrollment.Session(r.Context(), opaqueHash(c.Value)); sessionErr == nil {
+				writeJSON(w, 200, map[string]any{"enabled": true, "user": map[string]string{"student_id": "team:" + team.TeamID, "name": team.TeamID, "role": "contestant"}, "memberships": []any{}, "selected": map[string]string{"campaign_id": team.CampaignID, "team_id": team.TeamID, "team_name": team.TeamID}, "csrf_token": ""})
+				return
+			}
+		}
 		writeJSON(w, 200, map[string]any{"enabled": s.oauth != nil, "user": nil})
 		return
 	}

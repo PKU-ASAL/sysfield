@@ -45,6 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await api.post("/auth/logout");
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) throw e;
+      await api.post("/auth/team/logout");
     }
     setSessionCSRFToken(undefined);
     setLoggedOut(true);

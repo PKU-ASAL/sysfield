@@ -123,6 +123,16 @@ export function AuthContinue() {
           >
             重新统一认证登录
           </Button>
+          <form className="flex flex-col gap-3 border-t pt-4" onSubmit={async (event) => {
+            event.preventDefault(); setPending(true); setError(undefined);
+            try {
+              const result = await api.post<{ campaign_id: string }>("/auth/team/join", { token: code });
+              window.location.assign(`/campaigns/${encodeURIComponent(result.campaign_id)}/challenges`);
+            } catch (e) { setError(e instanceof Error ? e : new Error(String(e))); setPending(false); }
+          }}>
+            <Field><FieldLabel htmlFor="team-token">队伍加入 token</FieldLabel><Input id="team-token" value={code} onChange={(e) => setCode(e.target.value)} placeholder="粘贴管理员提供的 token" required disabled={pending} /></Field>
+            <Button type="submit" disabled={pending}>使用队伍 token 登录</Button>
+          </form>
         ) : (
           <>
             {error && <Failure error={error} />}
