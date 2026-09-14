@@ -7,7 +7,6 @@ import type {
   AddTeamResult,
   ImportTeamsResult,
   AccessCodeResult,
-  TokenResult,
 } from "../../types";
 import {
   Page,
@@ -60,30 +59,12 @@ export function ParticipantsPage() {
   const [name, setName] = useState("");
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<Error>();
-  const [credential, setCredential] = useState<{
-    name: string;
-    token: string;
-  }>();
+
   const teams = campaign.teams;
-  async function token(teamId: string, name: string) {
-    setPending(teamId);
-    setError(undefined);
-    try {
-      const r = await adminApi.post<TokenResult>("/v1/admin/tokens", {
-        campaign_id: campaign.id,
-        team_id: teamId,
-      });
-      setCredential({ name, token: r.token });
-    } catch (e) {
-      setError(e as Error);
-    } finally {
-      setPending(undefined);
-    }
-  }
   return (
     <Page
       title="参赛队伍"
-      description="查看名单并发放队伍登录凭证。批量导入时，每个学号对应一支队伍。"
+      description="查看名单并通过统一认证完成队伍准入。批量导入时，每个学号对应一支队伍。"
       actions={
         <>
           <LinkButton
@@ -119,23 +100,6 @@ export function ParticipantsPage() {
                 </span>
               ),
             },
-            {
-              id: "actions",
-              enableSorting: false,
-              enableColumnFilter: false,
-              header: "接入",
-              cell: ({ row }) => (
-                <Button
-                  variant="outline"
-                  disabled={!!pending}
-                  onClick={() =>
-                    token(row.original.id, row.original.name || row.original.id)
-                  }
-                >
-                  {pending === row.original.id ? "获取中…" : "获取登录凭证"}
-                </Button>
-              ),
-            },
           ] as ColumnDef<CampaignTeam, unknown>[]
         }
         filters={[
@@ -166,7 +130,6 @@ export function ParticipantsPage() {
                 );
                 setCreating(false);
                 setName("");
-                setCredential({ name: r.name || r.team_id, token: r.token });
                 refresh();
               } catch (e) {
                 setError(e as Error);
@@ -191,22 +154,6 @@ export function ParticipantsPage() {
               {pending ? "创建中…" : "创建队伍"}
             </Button>
           </form>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={!!credential}
-        onOpenChange={(v) => !v && setCredential(undefined)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{credential?.name} · 登录凭证</DialogTitle>
-            <DialogDescription>
-              仅向该队伍成员分发。选手可在比赛入口粘贴凭证登录。
-            </DialogDescription>
-          </DialogHeader>
-          {credential && (
-            <CopyValue value={credential.token} label="复制登录凭证" />
-          )}
         </DialogContent>
       </Dialog>
     </Page>

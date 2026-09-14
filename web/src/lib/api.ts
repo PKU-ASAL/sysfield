@@ -56,44 +56,5 @@ export const api = {
     }),
 };
 
-// withToken returns an authenticated client for the /v1/contestant/* endpoints.
-export function withToken(token: string) {
-  const auth: Record<string, string> = token
-    ? { Authorization: `Bearer ${token}` }
-    : {};
-  return {
-    get: <T>(path: string) => request<T>(path, { headers: auth }),
-    post: <T>(path: string, body?: unknown) =>
-      request<T>(path, {
-        method: "POST",
-        headers: {
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-          ...auth,
-        },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-      }),
-  };
-}
-
-// adminApi is the authenticated client the management console uses: it attaches
-// the stored admin token when present (open endpoints ignore it; admin-only
-// endpoints require it).
-export const adminApi = {
-  get: <T>(path: string) => request<T>(path, { headers: adminAuth() }),
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, {
-      method: "POST",
-      headers: {
-        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-        ...adminAuth(),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    }),
-  del: <T>(path: string) =>
-    request<T>(path, { method: "DELETE", headers: adminAuth() }),
-};
-
-function adminAuth(): Record<string, string> {
-  const token = localStorage.getItem("cyberfield_admin_token");
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
+// All browser requests use the same OAuth session and CSRF policy.
+export const adminApi = { ...api, del: <T>(path: string) => request<T>(path, {method: "DELETE"}) };

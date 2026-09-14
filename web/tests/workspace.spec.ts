@@ -34,17 +34,11 @@ const assignments = [
   },
 ];
 async function mock(page: Page, role: "admin" | "contestant" = "admin") {
-  await page.addInitScript(
-    (role) =>
-      localStorage.setItem(
-        `cyberfield_${role}_token`,
-        role === "admin" ? "admin-token" : "cyberfield.l1.team-a.signature",
-      ),
-    role,
-  );
-  await page.route("**/auth/session", (route) =>
-    route.fulfill({ json: { enabled: false, user: null } }),
-  );
+  await page.route("**/auth/session", route => route.fulfill({json: {
+    enabled: true, user: {student_id: "test-user",name:"第一队",role}, csrf_token:"csrf-fixture",
+    memberships: role === "contestant" ? [{campaign_id:"l1",team_id:"team-a",campaign_name:campaign.name,team_name:"第一队"}] : [],
+    selected: role === "contestant" ? {campaign_id:"l1",team_id:"team-a"} : null,
+  }}));
   await page.route("**/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;

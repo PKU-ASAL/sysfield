@@ -37,8 +37,7 @@ export function UnifiedLogin() {
         <LogIn data-icon="inline-start" />
         北京大学统一认证登录
       </Button>
-      <Separator />
-      <p className="text-xs text-muted-foreground">或使用已有登录凭证</p>
+
     </div>
   );
 }

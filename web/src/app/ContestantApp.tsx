@@ -1,8 +1,7 @@
 import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
-import { UnifiedLogin } from "../features/auth/pages";
 import { Skeleton } from "../components/ui/skeleton";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect } from "react";
 import {
   Link,
   Navigate,
@@ -13,11 +12,8 @@ import {
 } from "react-router-dom";
 import { BookOpen, Trophy, Activity } from "lucide-react";
 import { Brand } from "../components/brand";
-import { LoginShell } from "../components/login-shell";
 import { ThemeToggle } from "../components/theme-toggle";
 import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
-import { Field, FieldGroup, FieldLabel } from "../components/ui/field";
 import {
   Failure,
   ResourceState,
@@ -26,7 +22,7 @@ import {
   NotFound,
 } from "../components/page";
 import { useResource } from "../hooks/use-resource";
-import { withToken } from "../lib/api";
+import { api } from "../lib/api";
 import type { ContestantMe } from "../types";
 import {
   ContestantChallenges,
@@ -41,7 +37,6 @@ export default function ContestantApp() {
   const targetCampaign = pathCampaign
     ? decodeURIComponent(pathCampaign)
     : new URLSearchParams(location.search).get("campaign");
-  const token = "";
   const logout = async () => {
     if (auth.user) {
       try {
@@ -57,7 +52,7 @@ export default function ContestantApp() {
   if (auth.user?.role === "admin" || auth.user?.role === "super_admin")
     return <Navigate replace to="/admin" />;
   if (
-    auth.user &&
+    !auth.user ||
     (!auth.selected ||
       (targetCampaign && targetCampaign !== auth.selected.campaign_id))
   )
@@ -70,23 +65,20 @@ export default function ContestantApp() {
   return (
     <ContestantShell
       key={auth.user?.student_id}
-      token={token}
       logout={logout}
     />
   );
 }
 
 function ContestantShell({
-  token,
   logout,
 }: {
-  token: string;
   logout: () => void;
 }) {
   const auth = useAuthSession();
   const identity = useResource(
-    `contestant:${token}`,
-    () => withToken(token).get<ContestantMe>("/v1/contestant/me"),
+    `contestant:${auth.user?.student_id}:${auth.selected?.campaign_id}:${auth.selected?.team_id}`,
+    () => api.get<ContestantMe>("/v1/contestant/me"),
     15000,
   );
   const location = useLocation();
@@ -178,15 +170,14 @@ function ContestantShell({
                 />
                 <Route
                   path="campaigns/:id/challenges"
-                  element={<ContestantChallenges me={me} token={token} />}
+                  element={<ContestantChallenges me={me} />}
                 />
                 <Route
                   path="campaigns/:id/challenges/:assignmentId"
                   element={
                     <ContestantTask
                       me={me}
-                      token={token}
-                      refresh={identity.refresh}
+                                      refresh={identity.refresh}
                     />
                   }
                 />
@@ -198,9 +189,9 @@ function ContestantShell({
                       description="本场比赛的队伍成绩与趋势。"
                     >
                       <ScoreboardView
+                        contestant
                         campaignId={me.campaign_id}
-                        token={token}
-                      />
+                                        />
                     </Page>
                   }
                 />
@@ -211,7 +202,7 @@ function ContestantShell({
                       title="我的服务状态"
                       description="当前队伍的服务采样与可用性。"
                     >
-                      <SlaView campaignId={me.campaign_id} token={token} />
+                      <SlaView contestant campaignId={me.campaign_id} />
                     </Page>
                   }
                 />

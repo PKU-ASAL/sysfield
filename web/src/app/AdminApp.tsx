@@ -1,8 +1,7 @@
 import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
-import { UnifiedLogin } from "../features/auth/pages";
 import { Skeleton } from "../components/ui/skeleton";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect } from "react";
 import {
   Link,
   NavLink,
@@ -26,15 +25,12 @@ import {
   Plus,
   ArrowLeft,
 } from "lucide-react";
-import { api, adminApi } from "../lib/api";
+import { adminApi } from "../lib/api";
 import type { CampaignList } from "../types";
 import { CAMPAIGN_STATE } from "../lib/format";
 import { Brand } from "../components/brand";
-import { LoginShell } from "../components/login-shell";
 import { ThemeToggle } from "../components/theme-toggle";
 import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
-import { Field, FieldGroup, FieldLabel } from "../components/ui/field";
 import {
   Sidebar,
   SidebarContent,
@@ -101,7 +97,6 @@ const menu = [
   { section: "access", label: "参赛准入", icon: KeyRound },
 ];
 export default function AdminApp() {
-  const authed = true;
   const auth = useAuthSession();
   if (auth.loading)
     return <Skeleton className="m-6 h-64" aria-label="正在读取登录状态" />;

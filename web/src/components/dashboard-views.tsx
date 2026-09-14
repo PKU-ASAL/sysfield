@@ -5,7 +5,7 @@ const Scores = lazy(() => import("../views/scoreboard"));
 const Availability = lazy(() => import("../views/sla"));
 interface DashboardProps {
   campaignId?: string;
-  token?: string;
+  contestant?: boolean;
 }
 
 export function ScoreboardView(props: DashboardProps) {

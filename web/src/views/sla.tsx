@@ -1,5 +1,5 @@
 import { useSearchParams } from "react-router-dom";
-import { adminApi as api, withToken } from "../lib/api";
+import { api } from "../lib/api";
 import type { CampaignList, SlaEnvironment, SlaResult } from "../types";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 import { Blank, Choice, Refresh, ResourceState } from "../components/page";
@@ -46,13 +46,13 @@ function Toolbar({
 }
 export default function SlaView({
   campaignId,
-  token,
+  contestant,
 }: {
   campaignId?: string;
-  token?: string;
+  contestant?: boolean;
 }) {
   return campaignId ? (
-    <Availability campaignId={campaignId} token={token} />
+    <Availability campaignId={campaignId} contestant={contestant} />
   ) : (
     <GlobalAvailability />
   );
@@ -157,20 +157,20 @@ function GlobalAvailability() {
 function Availability({
   campaignId,
   selector,
-  token,
+  contestant,
 }: {
   campaignId: string;
   selector?: React.ReactNode;
-  token?: string;
+  contestant?: boolean;
 }) {
   const [params, setParams] = useSearchParams();
   const requested = params.get("window") ?? "1h";
   const time = windows.some((w) => w.value === requested) ? requested : "1h";
   const resource = useResource(
-    `sla:${token ?? "admin"}:${campaignId}:${time}`,
+    `sla:${contestant ? "contestant" : "admin"}:${campaignId}:${time}`,
     () =>
-      token !== undefined
-        ? withToken(token).get<SlaResult>(`/v1/contestant/sla?window=${time}`)
+      contestant
+        ? api.get<SlaResult>(`/v1/contestant/sla?window=${time}`)
         : api.get<SlaResult>(
             `/v1/sla?campaign_id=${encodeURIComponent(campaignId)}&window=${time}`,
           ),

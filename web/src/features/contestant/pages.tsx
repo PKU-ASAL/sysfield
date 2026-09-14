@@ -8,7 +8,7 @@ import {
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { ArrowRight, Download } from "lucide-react";
-import { api, withToken } from "../../lib/api";
+import { api } from "../../lib/api";
 import type {
   AssignmentSummary,
   CampaignDetail,
@@ -53,10 +53,8 @@ function PhaseBadge({ assignment }: { assignment: AssignmentSummary }) {
 
 export function ContestantChallenges({
   me,
-  token,
 }: {
   me: ContestantMe;
-  token: string;
 }) {
   const campaign = useResource(`contestant-campaign:${me.campaign_id}`, () =>
     api.get<CampaignDetail>(
@@ -72,7 +70,7 @@ export function ContestantChallenges({
     <Page
       title="赛题"
       description={`${campaign.data?.name || me.campaign_id} · ${me.name}`}
-      actions={<PersonalScore token={token} />}
+      actions={<PersonalScore />}
     >
       {active && (
         <Card>
@@ -125,11 +123,9 @@ export function ContestantChallenges({
 
 export function ContestantTask({
   me,
-  token,
   refresh,
 }: {
   me: ContestantMe;
-  token: string;
   refresh: () => void;
 }) {
   const { assignmentId = "" } = useParams();
@@ -141,7 +137,6 @@ export function ContestantTask({
       key={assignmentId}
       me={me}
       assignment={assignment}
-      token={token}
       refresh={refresh}
     />
   ) : (
@@ -154,12 +149,10 @@ export function ContestantTask({
 function Task({
   me,
   assignment,
-  token,
   refresh,
 }: {
   me: ContestantMe;
   assignment: AssignmentSummary;
-  token: string;
   refresh: () => void;
 }) {
   const detail = useResource(`task:${assignment.scenario_revision_id}`, () =>
@@ -202,7 +195,7 @@ function Task({
     setPending(true);
     setError(undefined);
     try {
-      const result = await withToken(token).post<ContestantPackage>(
+      const result = await api.post<ContestantPackage>(
         `/v1/contestant/assignments/${encodeURIComponent(assignment.assignment_id)}/package`,
       );
       const content =
@@ -309,7 +302,7 @@ function Task({
                 title="切换当前赛题？"
                 description="原赛题的接入将停止，新环境准备完成后可下载配置。"
                 action={async () => {
-                  await withToken(token).post(
+                  await api.post(
                     `/v1/contestant/assignments/${encodeURIComponent(assignment.assignment_id)}/activate`,
                   );
                   notify("切换已受理，正在更新环境状态");
@@ -335,9 +328,9 @@ function Task({
   );
 }
 
-function PersonalScore({ token }: { token: string }) {
-  const score = useResource(`personal-score:${token}`, () =>
-    withToken(token).get<ContestantScore>("/v1/contestant/scores"),
+function PersonalScore() {
+  const score = useResource("personal-score", () =>
+    api.get<ContestantScore>("/v1/contestant/scores"),
   );
   if (score.error)
     return (

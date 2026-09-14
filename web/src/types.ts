@@ -193,19 +193,13 @@ export interface ContestantPackage {
   task: string;
   agents_md?: string;
   bundle_zip_base64?: string;
-  contestant_token: string;
 }
 
-export interface AdminLoginResult {
-  token: string;
-  role: string;
-}
 
 export interface AddTeamResult {
   campaign_id: string;
   team_id: string;
   name: string;
-  token: string;
 }
 
 export interface TeamEntry {
@@ -218,9 +212,6 @@ export interface TeamList {
   teams: TeamEntry[];
 }
 
-export interface TokenResult {
-  token: string;
-}
 
 export interface ImportTeamsRequest {
   csv: string;

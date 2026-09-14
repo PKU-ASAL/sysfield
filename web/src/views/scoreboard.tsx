@@ -1,5 +1,5 @@
 import { useSearchParams } from "react-router-dom";
-import { adminApi as api, withToken } from "../lib/api";
+import { api } from "../lib/api";
 import type { CampaignList, ScoreboardHistory, ScoreboardList } from "../types";
 import {
   Card,
@@ -23,20 +23,20 @@ import { useResource } from "../hooks/use-resource";
 
 export default function ScoreboardView({
   campaignId,
-  token,
+  contestant,
 }: {
   campaignId?: string;
-  token?: string;
+  contestant?: boolean;
 }) {
   const [params, setParams] = useSearchParams();
-  const client = token !== undefined ? withToken(token) : api;
+  const client = api;
   const endpoint =
-    token !== undefined ? "/v1/contestant/scoreboard" : "/v1/scoreboard";
+    contestant ? "/v1/contestant/scoreboard" : "/v1/scoreboard";
   const filter = campaignId ?? params.get("campaign") ?? "";
-  const standings = useResource(`standings:${token ?? "admin"}:${filter}`, () =>
+  const standings = useResource(`standings:${contestant ? "contestant" : "admin"}:${filter}`, () =>
     client.get<ScoreboardList>(endpoint),
   );
-  const history = useResource(`history:${token ?? "admin"}:${filter}`, () =>
+  const history = useResource(`history:${contestant ? "contestant" : "admin"}:${filter}`, () =>
     client.get<ScoreboardHistory>(`${endpoint}/history`),
   );
   const filtered = (standings.data?.standings ?? []).filter(

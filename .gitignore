@@ -39,3 +39,7 @@ campaigns/scenarios/*/images/
 
 # Claude Code local state and artifacts
 .claude/
+
+# Browser test output
+web/test-results/
+web/playwright-report/
