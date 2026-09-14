@@ -40,7 +40,7 @@ make restart SERVICE=web
 
 首次安装准备好 `.env` 后使用 `make up` 启动全栈。`make down` 停止全栈并保留数据卷，`make down SERVICE=web` 只停止前端。旧的删卷 `make clean` 已禁用；从零清理的旧 `make reset` 会直接删除测试数据与环境，不提供交互确认。赛题和比赛脚本继续通过 `make scenario/campaign` 调用，使用 `ACTION`、`S`、`F` 参数；这些脚本使用固定的 `cyberfield` 项目，不接受 Makefile 的项目覆盖参数。
 
-`backup-db` 生成权限受限的 PostgreSQL custom-format 文件，默认存入 `.cyberfield/backups`（可用 `BACKUP_DIR` 覆盖）；恢复使用 `pg_restore`，先在独立数据库验证。此命令仅备份平台数据库，不包含 CTFd 等外部数据、`.env` 密钥、观测文件及沙箱磁盘，不能视作全平台备份。
+`backup-db` 生成权限受限的 PostgreSQL custom-format 文件，默认存入 `.cyberfield/backups`（可用 `BACKUP_DIR` 覆盖）；恢复使用 `pg_restore`，先在独立数据库验证。此命令仅备份平台数据库，不包含外部服务数据、`.env` 密钥、观测文件及沙箱磁盘，不能视作全平台备份。
 
 已有混用 deploy/cyberfield 项目的环境需先盘点实际容器与网络，再逐服务更新，不直接启动第二套数据库。当前重构新增迁移 013_provisioned_packages，启动后端自动应用。部署后检查 `make health` 和后端日志。
 

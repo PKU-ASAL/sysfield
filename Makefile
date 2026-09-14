@@ -72,7 +72,7 @@ health: ## 检查网页入口及其 OAuth 后端；自定义端口用 WEB_URL
 	curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$(WEB_URL)/health"
 	curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$(WEB_URL)/auth/session"
 
-backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含 CTFd 和环境资源）
+backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环境资源）
 	@set -eu; umask 077; mkdir -p "$(BACKUP_DIR)"; \
 	backup_file=$$(mktemp "$(BACKUP_DIR)/postgres-$$(date +%Y%m%d-%H%M%S)-XXXXXX.dump"); \
 	if $(COMPOSE) exec -T postgres pg_dump -U cyberfield -d cyberfield -Fc > "$$backup_file"; then \

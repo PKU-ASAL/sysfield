@@ -31,20 +31,20 @@ import (
 // ReadMigrations rejects any *.sql file this map does not mention, and the
 // checksum test rejects any pinned entry with no matching file.
 var migrationChecksums = map[string]string{
-	"014_scoring.sql":                  "313a41f5b762127bf6185c7b97e027d6ae0d8bb3ebe5bad87999463a105a6967",
-	"013_provisioned_packages.sql":     "ecd7fc9fa9867269b2f5337361697acc4d200a788b2a201fc756eda2a4ec30b2",
-	"012_persistent_access_code.sql":   "978557980667c6b13416be4054fa8712bfea5633626e3e5c01e90386db3b49de",
-	"011_oauth_sessions.sql":           "d5317b5e831c5b7ce8f0f0360b292df41907fa5c67eb29929c9d14469d1b877f",
-	"001_init.sql":                     "595a20822873e6507c47b74b8e1ab4fc356b3214d3ac184f223571233444529d",
-	"002_scenario_publish.sql":         "8f2d214f0644942f398625151553eba16dad97fd03ac2ccae9827c1062e2da4d",
-	"003_assignment_sysbox_fields.sql": "2190a50aee8975c05c8b853133ca1519e4e3d7d93b4014da1a263152ef36455b",
-	"004_access_lease_peer.sql":        "c1ed4f0532e8a94438e6c96f4832bf888a0b7fb3cefc211a5bd49790f79f1dd9",
-	"005_campaign_disclosure.sql":      "73712f10c6d416e3f7137e1f044963ebca524831fd16598d63da3b15f843ffcd",
-	"006_assignment_subnets.sql":       "72d88573839c1b9816fb2da1478d905efd1f83b42cd68b38d97eacc610f0ddc5",
-	"007_campaign_max_teams.sql":       "8d3008f6b14b86a991cb79c745394f522f8008fcca67c74fde97f3e34aeae183",
-	"008_team_tokens.sql":              "e1739ea10b55365d32105092f0cadc9b9529062827f5cedf7ae3563c2274747e",
-	"009_active_assignment.sql":        "ae082888a53b8dacb90a83de2adcceb1c54e59ea4bc3d8fbd4b0e5157485774c",
-	"010_auth_access.sql":              "eee5ebc70193dc81cb2fd9db5a4225f804fa3360f6059e15ad02d00bb36c6246",
+	"015_remove_legacy_team_tokens.sql": "c4d45afe402e68a23406e919e5b8e50a9c770acd511c0b52a92977df78ab324f",
+	"014_scoring.sql":                   "313a41f5b762127bf6185c7b97e027d6ae0d8bb3ebe5bad87999463a105a6967",
+	"013_provisioned_packages.sql":      "ecd7fc9fa9867269b2f5337361697acc4d200a788b2a201fc756eda2a4ec30b2",
+	"012_persistent_access_code.sql":    "978557980667c6b13416be4054fa8712bfea5633626e3e5c01e90386db3b49de",
+	"011_oauth_sessions.sql":            "d5317b5e831c5b7ce8f0f0360b292df41907fa5c67eb29929c9d14469d1b877f",
+	"001_init.sql":                      "595a20822873e6507c47b74b8e1ab4fc356b3214d3ac184f223571233444529d",
+	"002_scenario_publish.sql":          "8f2d214f0644942f398625151553eba16dad97fd03ac2ccae9827c1062e2da4d",
+	"003_assignment_sysbox_fields.sql":  "2190a50aee8975c05c8b853133ca1519e4e3d7d93b4014da1a263152ef36455b",
+	"004_access_lease_peer.sql":         "c1ed4f0532e8a94438e6c96f4832bf888a0b7fb3cefc211a5bd49790f79f1dd9",
+	"005_campaign_disclosure.sql":       "73712f10c6d416e3f7137e1f044963ebca524831fd16598d63da3b15f843ffcd",
+	"006_assignment_subnets.sql":        "72d88573839c1b9816fb2da1478d905efd1f83b42cd68b38d97eacc610f0ddc5",
+	"007_campaign_max_teams.sql":        "8d3008f6b14b86a991cb79c745394f522f8008fcca67c74fde97f3e34aeae183",
+	"009_active_assignment.sql":         "ae082888a53b8dacb90a83de2adcceb1c54e59ea4bc3d8fbd4b0e5157485774c",
+	"010_auth_access.sql":               "eee5ebc70193dc81cb2fd9db5a4225f804fa3360f6059e15ad02d00bb36c6246",
 }
 
 // migration is one file from migrations/, verified against
