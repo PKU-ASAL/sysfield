@@ -108,7 +108,7 @@ export function ParticipantsPage() {
                 const team = row.original;
                 const token = joinTokens[team.id];
                 return token ? (
-                  <CopyValue value={token} label="复制 token" />
+                  <div className="flex items-center gap-2"><CopyValue value={token} label="复制 token" /><Button size="sm" variant="ghost" onClick={async () => { await adminApi.del(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`); setJoinTokens((current) => { const next = { ...current }; delete next[team.id]; return next; }); }}>撤销</Button></div>
                 ) : (
                   <Button size="sm" variant="outline" onClick={async () => {
                     try {

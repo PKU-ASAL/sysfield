@@ -100,3 +100,15 @@ func (s *Server) handleIssueTeamToken(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 201, map[string]any{"campaign_id": campaignID, "team_id": teamID, "token": plain, "expires_at": expires})
 }
+
+func (s *Server) handleRevokeTeamToken(w http.ResponseWriter, r *http.Request) {
+	if s.enrollment == nil {
+		writeError(w, 503, errors.New("队伍加入凭据服务尚未配置"))
+		return
+	}
+	if err := s.enrollment.Revoke(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id")); err != nil {
+		writeError(w, 500, errors.New("撤销队伍加入凭据失败"))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

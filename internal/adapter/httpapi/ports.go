@@ -81,6 +81,7 @@ type slaSource interface {
 
 type teamEnrollmentStore interface {
 	Issue(context.Context, string, string, string, time.Time) (postgres.TeamEnrollment, error)
+	Revoke(context.Context, string, string) error
 	Consume(context.Context, string) (postgres.TeamEnrollment, error)
 	SaveSession(context.Context, string, string, string, time.Time) error
 	Session(context.Context, string) (postgres.TeamSession, error)

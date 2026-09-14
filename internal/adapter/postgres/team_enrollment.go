@@ -39,6 +39,11 @@ func (s *TeamEnrollmentStore) Consume(ctx context.Context, hash string) (TeamEnr
 	}
 	return x, err
 }
+
+func (s *TeamEnrollmentStore) Revoke(ctx context.Context, campaignID, teamID string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE team_join_credentials SET revoked_at=now() WHERE campaign_id=$1 AND team_id=$2 AND consumed_at IS NULL AND revoked_at IS NULL`, campaignID, teamID)
+	return err
+}
 func (s *TeamEnrollmentStore) SaveSession(ctx context.Context, hash, campaign, team string, expires time.Time) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO team_sessions(token_hash,campaign_id,team_id,created_at,expires_at) VALUES($1,$2,$3,now(),$4)`, hash, campaign, team, expires)
 	return err
