@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/app/scoring"
+	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -71,6 +73,124 @@ func (s *ScoringStore) TeamScores(ctx context.Context, campaignID string) (map[s
 			return nil, err
 		}
 		out[t] = n
+	}
+	return out, rows.Err()
+}
+
+// Submit verifies a value and records its first award in one serializable transaction.
+func (s *ScoringStore) Submit(ctx context.Context, key []byte, campaignID, teamID, assignmentID, value string) (scoring.Result, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return scoring.Result{}, err
+	}
+	defer tx.Rollback(ctx)
+	var closeAt time.Time
+	var owner string
+	var flags []byte
+	err = tx.QueryRow(ctx, `SELECT c.window_close_at,a.team_id,a.canary_variable FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1 AND a.campaign_id=$2 FOR UPDATE`, assignmentID, campaignID).Scan(&closeAt, &owner, &flags)
+	if err == pgx.ErrNoRows {
+		return scoring.Result{Status: "incorrect"}, nil
+	}
+	if err != nil {
+		return scoring.Result{}, err
+	}
+	if owner != teamID {
+		return scoring.Result{}, scoring.ErrForbidden
+	}
+	if !time.Now().Before(closeAt) {
+		return scoring.Result{}, scoring.ErrClosed
+	}
+	var specs []struct {
+		Name  string `json:"name"`
+		Value int    `json:"value"`
+	}
+	if err = json.Unmarshal(flags, &specs); err != nil {
+		return scoring.Result{}, err
+	}
+	var flag string
+	var points int
+	for _, f := range specs {
+		if canary.Verify(key, canary.Value(value), canary.Digest(lookupDigest(tx, assignmentID, f.Name))) {
+			flag = f.Name
+			points = f.Value
+			break
+		}
+	}
+	if flag == "" {
+		if err = tx.Commit(ctx); err != nil {
+			return scoring.Result{}, err
+		}
+		return scoring.Result{Status: "incorrect"}, nil
+	}
+	var prior int
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM score_awards WHERE campaign_id=$1 AND scoring_key=$2`, campaignID, assignmentID+":"+flag).Scan(&prior)
+	if err != nil {
+		return scoring.Result{}, err
+	}
+	// Current rule is fixed until a scenario declares a decay policy.
+	var eventID int64
+	keyName := assignmentID + ":" + flag
+	err = tx.QueryRow(ctx, `INSERT INTO scoring_events(campaign_id,assignment_id,scoring_key,kind,base_score,occurred_at) VALUES($1,$2,$3,'flag',$4,now()) RETURNING id`, campaignID, assignmentID, keyName, points).Scan(&eventID)
+	if err != nil {
+		return scoring.Result{}, err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO score_awards(event_id,campaign_id,assignment_id,team_id,scoring_key,kind,awarded_score,awarded_at) VALUES($1,$2,$3,$4,$5,'flag',$6,now()) ON CONFLICT(assignment_id,scoring_key) DO NOTHING`, eventID, campaignID, assignmentID, teamID, keyName, points)
+	if err != nil {
+		return scoring.Result{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return scoring.Result{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return scoring.Result{Status: "already_solved", AwardedScore: points}, nil
+	}
+	return scoring.Result{Status: "correct", AwardedScore: points}, nil
+}
+func lookupDigest(tx pgx.Tx, assignment, key string) string {
+	var d string
+	_ = tx.QueryRow(context.Background(), `SELECT digest FROM canaries WHERE assignment_id=$1 AND key=$2`, assignment, key).Scan(&d)
+	return d
+}
+
+type Standing struct {
+	TeamID string
+	Score  int
+}
+type HistoryPoint struct {
+	TeamID    string
+	AwardedAt time.Time
+	Score     int
+}
+
+func (s *ScoringStore) Standings(ctx context.Context, campaignID string) ([]Standing, error) {
+	rows, err := s.pool.Query(ctx, `SELECT team_id,SUM(awarded_score) FROM score_awards WHERE campaign_id=$1 GROUP BY team_id ORDER BY SUM(awarded_score) DESC,team_id`, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Standing
+	for rows.Next() {
+		var x Standing
+		if err := rows.Scan(&x.TeamID, &x.Score); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+func (s *ScoringStore) History(ctx context.Context, campaignID string) ([]HistoryPoint, error) {
+	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM score_awards WHERE campaign_id=$1 ORDER BY awarded_at,event_id`, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []HistoryPoint
+	for rows.Next() {
+		var x HistoryPoint
+		if err := rows.Scan(&x.TeamID, &x.AwardedAt, &x.Score); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
 	}
 	return out, rows.Err()
 }
