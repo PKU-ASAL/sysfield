@@ -1,5 +1,6 @@
 import { useResource } from "../../hooks/use-resource";
 import { useState } from "react";
+import { Copy, Eye, EyeOff, RotateCcw } from "lucide-react";
 import { useCampaign, campaignUrl } from "../campaigns/context";
 import { adminApi } from "../../lib/api";
 import type {
@@ -59,6 +60,7 @@ export function ParticipantsPage() {
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<Error>();
   const [joinTokens, setJoinTokens] = useState<Record<string, { token: string; expires_at: string }>>({});
+  const [visibleTokens, setVisibleTokens] = useState<Record<string, boolean>>({});
 
   const teams = campaign.teams;
   return (
@@ -107,7 +109,7 @@ export function ParticipantsPage() {
                 const team = row.original;
                 const token = joinTokens[team.id];
                 return token ? (
-                  <div className="flex items-center gap-2"><CopyValue value={token.token} label="复制 token" /><span className="text-xs text-muted-foreground">至 {new Date(token.expires_at).toLocaleString("zh-CN")}</span><Button size="sm" variant="ghost" onClick={async () => { await adminApi.del(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`); setJoinTokens((current) => { const next = { ...current }; delete next[team.id]; return next; }); }}>撤销</Button></div>
+                  <div className="flex items-center gap-1"><span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">{visibleTokens[team.id] ? token.token : "••••••••••••"}</span><Button size="icon" variant="ghost" aria-label="复制队伍 token" onClick={() => navigator.clipboard.writeText(token.token)}><Copy /></Button><Button size="icon" variant="ghost" aria-label={visibleTokens[team.id] ? "隐藏队伍 token" : "显示队伍 token"} onClick={() => setVisibleTokens((current) => ({ ...current, [team.id]: !current[team.id] }))}>{visibleTokens[team.id] ? <EyeOff /> : <Eye />}</Button><Button size="icon" variant="ghost" aria-label="重新生成队伍 token" onClick={async () => { await adminApi.del(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`); const result = await adminApi.post<{token: string; expires_at: string}>(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`); setJoinTokens((current) => ({ ...current, [team.id]: result })); }}><RotateCcw /></Button></div>
                 ) : (
                   <Button size="sm" variant="outline" onClick={async () => {
                     try {
@@ -404,8 +406,9 @@ export function AccessPage() {
       title="准入信息"
       description="向参赛队伍分发比赛入口和登录凭证。比赛链接只用于定位比赛，不包含身份信息。"
     >
-      <div className="grid items-stretch gap-4 lg:grid-cols-2">
-        <Card>
+      <Card>
+        <div className="grid items-stretch lg:grid-cols-2">
+        <div>
           <CardHeader>
             <CardTitle>参赛链接</CardTitle>
             <CardDescription>选手登录后会进入这场比赛。</CardDescription>
@@ -413,8 +416,8 @@ export function AccessPage() {
           <CardContent>
             <CopyValue value={url} label="复制参赛链接" />
           </CardContent>
-        </Card>
-      <Card className="min-h-36">
+        </div>
+      <div className="border-t lg:border-t-0 lg:border-l">
         <CardHeader>
           <CardTitle>比赛码</CardTitle>
           <CardDescription>
@@ -457,6 +460,8 @@ export function AccessPage() {
             </div>
           </ResourceState>
         </CardContent>
+      </div>
+      </div>
       </Card>
       </div>
     </Page>
