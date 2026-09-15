@@ -67,6 +67,8 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { Failure, NotFound, Page, ResourceState, LinkButton } from "../components/page";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "../components/ui/chart";
 import { useResource } from "../hooks/use-resource";
 import { CampaignBoundary, campaignUrl } from "../features/campaigns/context";
 import {
@@ -328,7 +330,9 @@ function PlatformDashboard() {
   const campaigns = useResource("platform-dashboard-campaigns", () => adminApi.get<CampaignList>("/v1/campaigns"));
   const rows = campaigns.data?.campaigns ?? [];
   const counts = { total: rows.length, open: rows.filter(c => c.state === "open").length, archived: rows.filter(c => c.state === "archived").length };
-  return <div className="flex flex-col gap-6"><div><h1 className="text-2xl font-semibold tracking-tight">平台概况</h1><p className="mt-1 text-sm text-muted-foreground">比赛平台运行摘要与管理入口。</p></div><ResourceState resource={campaigns}><div className="grid gap-4 sm:grid-cols-3">{[["比赛总数",counts.total],["进行中",counts.open],["已归档",counts.archived]].map(([label,value])=><Card key={label} size="sm"><CardHeader><CardDescription>{label}</CardDescription></CardHeader><CardContent><strong className="text-3xl tabular-nums">{value}</strong></CardContent></Card>)}</div></ResourceState><Card><CardHeader><CardTitle>比赛管理</CardTitle><CardDescription>进入比赛配置、队伍、环境和日志工作区。</CardDescription></CardHeader><CardContent><LinkButton to="/admin/campaigns" variant="outline">查看全部比赛</LinkButton></CardContent></Card></div>;
+  const config: ChartConfig = { count: { label: "比赛数量", color: "var(--chart-1)" } };
+  const chartData = [{ state: "进行中", count: counts.open }, { state: "已归档", count: counts.archived }, { state: "其他", count: counts.total - counts.open - counts.archived }];
+  return <div className="flex flex-col gap-6"><div><h1 className="text-2xl font-semibold tracking-tight">平台概况</h1><p className="mt-1 text-sm text-muted-foreground">比赛平台运行摘要与管理入口。</p></div><ResourceState resource={campaigns}><div className="grid gap-4 sm:grid-cols-3">{[["比赛总数",counts.total],["进行中",counts.open],["已归档",counts.archived]].map(([label,value])=><Card key={label} size="sm"><CardHeader><CardDescription>{label}</CardDescription></CardHeader><CardContent><strong className="text-3xl tabular-nums">{value}</strong></CardContent></Card>)}</div><Card><CardHeader><CardTitle>比赛状态分布</CardTitle><CardDescription>平台当前比赛生命周期状态。</CardDescription></CardHeader><CardContent><ChartContainer config={config} className="h-56 w-full"><BarChart data={chartData} accessibilityLayer><CartesianGrid vertical={false}/><XAxis dataKey="state" tickLine={false} axisLine={false}/><YAxis allowDecimals={false}/><ChartTooltip content={<ChartTooltipContent/>}/><Bar dataKey="count" fill="var(--color-count)" radius={4}/></BarChart></ChartContainer></CardContent></Card></ResourceState><Card><CardHeader><CardTitle>比赛管理</CardTitle><CardDescription>进入比赛配置、队伍、环境和日志工作区。</CardDescription></CardHeader><CardContent><LinkButton to="/admin/campaigns" variant="outline">查看全部比赛</LinkButton></CardContent></Card></div>;
 }
 
 function CampaignWorkspace() {

@@ -58,6 +58,7 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
     ),
   );
   const active = me.assignments.find((a) => a.active);
+  const announcements = useResource(`contestant-announcements:${me.campaign_id}`, () => api.get<{announcements:{id:number;title:string;content:string;published_at:string;pinned:boolean}[]}>(`/v1/contestant/campaigns/${encodeURIComponent(me.campaign_id)}/announcements`), 30000);
   const name = (assignment: AssignmentSummary) =>
     campaign.data?.scenarios.find(
       (s) => s.revision_id === assignment.scenario_revision_id,
@@ -68,6 +69,7 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
       description={`${campaign.data?.name || me.campaign_id} · ${me.name}`}
       actions={<PersonalScore />}
     >
+      {announcements.data?.announcements?.length ? <Card><CardHeader><CardTitle>比赛公告</CardTitle></CardHeader><CardContent className="flex flex-col gap-3">{announcements.data.announcements.slice(0,3).map(a=><div key={a.id} className="rounded-lg border p-3"><div className="flex items-center gap-2 font-medium">{a.pinned && <Badge variant="secondary">置顶</Badge>}{a.title}</div><div className="mt-1 text-xs text-muted-foreground">{new Date(a.published_at).toLocaleString("zh-CN")}</div><p className="mt-2 whitespace-pre-wrap text-sm">{a.content}</p></div>)}</CardContent></Card> : null}
       {active && (
         <Card>
           <CardHeader>
