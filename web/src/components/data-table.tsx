@@ -38,6 +38,7 @@ type DataTableProps<TData, TValue> = {
   emptyTitle?: string;
   emptyDescription?: string;
   pageSize?: number;
+  resizable?: boolean;
 };
 
 export function DataTable<TData, TValue>({
@@ -47,6 +48,7 @@ export function DataTable<TData, TValue>({
   emptyTitle = "没有匹配的数据",
   emptyDescription,
   pageSize = 10,
+  resizable = false,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -60,6 +62,8 @@ export function DataTable<TData, TValue>({
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
+    enableColumnResizing: resizable,
+    columnResizeMode: "onChange",
     initialState: { pagination: { pageSize } },
   });
   const hasFilters = columnFilters.length > 0;
@@ -112,18 +116,19 @@ export function DataTable<TData, TValue>({
         </div>
       )}
       <div className="overflow-x-auto rounded-lg border">
-        <Table>
+        <Table style={resizable ? {tableLayout: "fixed", width: table.getTotalSize(), minWidth: "100%"} : undefined}>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id} className="whitespace-nowrap">
+                  <TableHead key={header.id} className="relative whitespace-nowrap" style={resizable ? {width: header.getSize()} : undefined}>
                     {header.isPlaceholder
                       ? null
                       : flexRender(
                           header.column.columnDef.header,
                           header.getContext(),
                         )}
+                    {resizable && header.column.getCanResize() && <div role="separator" aria-label={`调整 ${header.column.id} 列宽`} aria-orientation="vertical" tabIndex={0} onMouseDown={header.getResizeHandler()} onTouchStart={header.getResizeHandler()} onDoubleClick={() => header.column.resetSize()} onKeyDown={e => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); table.setColumnSizing(s => ({...s, [header.column.id]: Math.max(60, header.getSize() + (e.key === "ArrowRight" ? 20 : -20))})); } }} className="absolute inset-y-0 right-0 w-1 cursor-col-resize touch-none bg-border hover:bg-primary" />}
                   </TableHead>
                 ))}
               </TableRow>

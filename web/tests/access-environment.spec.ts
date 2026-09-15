@@ -77,3 +77,16 @@ test('campaign menu has one trigger and opens archive action', async ({page}) =>
  await expect(trigger).toHaveCount(1); await expect(trigger.locator('button')).toHaveCount(0);
  await trigger.click(); await expect(page.getByRole('menuitem',{name:'归档',exact:true})).toBeVisible();
 });
+
+test('environment list has compact SLA and resizable version column', async ({page}) => {
+ await mock(page); await page.goto('/admin/campaigns/l1/environments');
+ await expect(page.getByRole('columnheader',{name:'SLA · 24 小时'})).toBeVisible();
+ const version=page.getByRole('columnheader',{name:'版本'});
+ const before=(await version.boundingBox())!.width;
+ const handle=page.getByRole('separator',{name:'调整 scenario_revision_id 列宽'});
+ const box=(await handle.boundingBox())!;
+ await page.mouse.move(box.x+2,box.y+10); await page.mouse.down(); await page.mouse.move(box.x+102,box.y+10); await page.mouse.up();
+ expect((await version.boundingBox())!.width).toBeGreaterThan(before+50);
+ await expect(page.getByLabel('近24小时 SLA')).toHaveCount(2);
+ await expect(page.getByRole('heading',{name:'服务状态',exact:true})).toHaveCount(0);
+});

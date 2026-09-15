@@ -1,3 +1,6 @@
+import { EnvironmentSlaBar } from "./sla";
+import { SlaKumaDetail } from "../../components/sla-kuma-detail";
+import type { SlaResult } from "../../types";
 import { EnvironmentActions } from "./actions";
 import { lazy, Suspense } from "react";
 import { Skeleton } from "../../components/ui/skeleton";
@@ -22,8 +25,9 @@ const baseColumns: ColumnDef<Assignment>[] = [
   {
     accessorKey: "scenario_revision_id",
     header: sortableColumn<Assignment>("版本"),
+    size: 170, minSize: 100, maxSize: 800,
     cell: ({ row }) => (
-      <span className="font-mono text-xs text-muted-foreground">
+      <span className="block truncate font-mono text-xs text-muted-foreground" title={row.original.scenario_revision_id}>
         {row.original.scenario_revision_id}
       </span>
     ),
@@ -53,21 +57,25 @@ export function EnvironmentPage() {
       ),
     15000,
   );
+  const sla = useResource(`environment-sla:${campaign.id}`, () => adminApi.get<SlaResult>(`/v1/sla?campaign_id=${encodeURIComponent(campaign.id)}&window=24h&step=5m`), 30000);
   const columns: ColumnDef<Assignment>[] = [...baseColumns, {
+    id: "sla", header: "SLA · 24 小时", size: 250,
+    cell: ({ row }) => sla.error ? <span className="text-muted-foreground">SLA 加载失败</span> : <EnvironmentSlaBar environment={sla.data?.environments.find(e => e.topology === row.original.topology_name)} end={Math.floor((sla.updated ?? Date.now())/1000)} />,
+  }, {
     id: "actions", enableSorting: false, enableColumnFilter: false, header: "操作",
     cell: ({ row }) => <EnvironmentActions id={row.original.assignment_id} label={`${row.original.team_id} · ${row.original.scenario_name}`} onReset={resource.refresh} />,
   }];
   return (
     <Page
       title="环境管理"
-      description="按队伍、赛题和阶段定位环境问题。环境阶段表示编排状态，业务服务状态请查看服务状态页."
+      description="按队伍、赛题和阶段定位环境问题。环境阶段表示编排状态，健康条汇总近24小时采样，服务明细在环境详情中查看。"
     >
       <div className="flex justify-end">
         <Refresh resource={resource} />
       </div>
       <ResourceState resource={resource}>
         {resource.data?.assignments.length ? (
-          <DataTable
+          <DataTable resizable
             data={resource.data.assignments.map(a => ({ ...a, scenario_name: campaign.scenarios.find(s => s.revision_id === a.scenario_revision_id)?.display_name || "未命名赛题" }))}
             columns={columns}
             filters={[
@@ -100,6 +108,7 @@ export function EnvironmentDetail() {
   const { campaign } = useCampaign();
   const { assignmentId = "" } = useParams();
   const resource = useResource(`assignment:${assignmentId}`, () => adminApi.get<AssignmentDetail>(`/v1/assignments/${encodeURIComponent(assignmentId)}`), 15000);
+  const sla = useResource(`detail-sla:${campaign.id}:${assignmentId}`, () => adminApi.get<SlaResult>(`/v1/sla?campaign_id=${encodeURIComponent(campaign.id)}&window=24h&step=5m`), 30000);
   const detail = resource.data;
   const events = [...(detail?.events ?? [])].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
   const latestFailure = events.find((event) => event.to_phase === "failed" || ["apply_failed", "rebuild_apply_failed"].includes(event.reason));
@@ -112,6 +121,7 @@ export function EnvironmentDetail() {
           <Card size="sm"><CardHeader><CardTitle>当前状态</CardTitle><CardDescription>{campaign.teams.find(t => t.id === detail.team_id)?.name || detail.team_id} · {detail.assignment_id}</CardDescription></CardHeader>
             <CardContent className="flex flex-wrap items-center gap-3"><Badge variant={PHASE[detail.phase]?.variant}>{PHASE[detail.phase]?.label ?? detail.phase}</Badge><span>Sysbox 实时阶段：{detail.phase}</span><span>CyberField 结果：{detail.outcome ?? "处理中"}</span>{detail.failure_message && <span className="text-destructive">{detail.failure_class} · {detail.failure_message}</span>}{latestFailure && !detail.failure_message && <span className="text-destructive">最近失败：{latestFailure.reason} · {latestFailure.message}</span>}</CardContent>
           </Card>
+          <ResourceState resource={sla}>{sla.data && (sla.data.environments.find(e => e.topology === detail.topology?.name) ? <SlaKumaDetail environment={sla.data.environments.find(e => e.topology === detail.topology?.name)!} windowSeconds={86400} /> : <Blank title="当前环境暂无 SLA 采样" />)}</ResourceState>
           <Card><CardHeader><CardTitle>环境拓扑</CardTitle><CardDescription>Sysbox 当前节点和地址；暂无网络连线数据。可拖动画布、缩放查看节点。</CardDescription></CardHeader>
             <CardContent>{detail.topology?.nodes.length ? <Suspense fallback={<Skeleton className="h-80" />}><EnvironmentTopology topology={detail.topology} /></Suspense> : <Blank title="暂无拓扑节点" description="环境尚未创建或已回收时，不会显示节点。" />}</CardContent>
           </Card>

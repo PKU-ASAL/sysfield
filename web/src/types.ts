@@ -46,6 +46,7 @@ export interface CampaignDetail {
 }
 
 export interface AssignmentSummary {
+  topology_name?: string;
   assignment_id: string;
   team_id: string;
   scenario_revision_id: string;

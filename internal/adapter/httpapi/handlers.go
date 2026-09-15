@@ -442,7 +442,8 @@ func toConditionsFromSlice(conditions []campaign.Condition) []condition {
 }
 
 func summarize(a campaign.Assignment, phase string) assignmentSummary {
-	return assignmentSummary{
+	topology, _ := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.Generation)
+	return assignmentSummary{TopologyName: topology,
 		AssignmentID:       a.ID,
 		TeamID:             a.TeamID,
 		ScenarioRevisionID: a.ScenarioRevisionID,

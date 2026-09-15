@@ -342,7 +342,7 @@ function ParticipantsWorkspace() {
   return <ParticipantsPage />;
 }
 function EnvironmentWorkspace() {
-  return <div className="flex flex-col gap-6"><EnvironmentPage /><AvailabilityPage /></div>;
+  return <EnvironmentPage />;
 }
 function CampaignSwitcher({
   id,
