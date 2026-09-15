@@ -12,7 +12,7 @@ import (
 func TestCampaignStateStoreArchivesAndBumpsVersion(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewCampaignStateStore(pool)
+	store := postgres.NewCampaignRepository(pool)
 
 	campaignID := randomID(t, "camp")
 	_, err := pool.Exec(ctx, `
@@ -43,7 +43,7 @@ func TestCampaignStateStoreArchivesAndBumpsVersion(t *testing.T) {
 func TestCampaignStateStoreGetCampaignNotFoundReturnsSentinel(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewCampaignStateStore(pool)
+	store := postgres.NewCampaignRepository(pool)
 
 	_, _, err := store.GetCampaign(ctx, randomID(t, "missing"))
 	require.ErrorIs(t, err, campaign.ErrNotFound)
@@ -52,7 +52,7 @@ func TestCampaignStateStoreGetCampaignNotFoundReturnsSentinel(t *testing.T) {
 func TestCampaignStateStoreLostCASReturnsOkFalse(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewCampaignStateStore(pool)
+	store := postgres.NewCampaignRepository(pool)
 
 	campaignID := randomID(t, "camp")
 	_, err := pool.Exec(ctx, `

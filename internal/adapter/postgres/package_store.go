@@ -1,0 +1,64 @@
+package postgres
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/app/provision"
+)
+
+// PackageStore encrypts private WireGuard material before persistence.
+type PackageStore struct {
+	pool *pgxpool.Pool
+	aead cipher.AEAD
+}
+
+func NewPackageStore(pool *pgxpool.Pool, key []byte) *PackageStore {
+	derived := sha256.Sum256(append([]byte("cyberfield:package:v1:"), key...))
+	block, _ := aes.NewCipher(derived[:])
+	aead, _ := cipher.NewGCM(block)
+	return &PackageStore{pool: pool, aead: aead}
+}
+func (s *PackageStore) ReadPackage(ctx context.Context, id string) (provision.Record, error) {
+	var r provision.Record
+	var raw []byte
+	err := s.pool.QueryRow(ctx, `SELECT assignment_version,expires_at,encrypted_payload FROM provisioned_packages WHERE assignment_id=$1`, id).Scan(&r.Version, &r.ExpiresAt, &raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, provision.ErrNotPrepared
+	}
+	if err != nil {
+		return r, err
+	}
+	n := s.aead.NonceSize()
+	if len(raw) < n {
+		return r, errors.New("invalid encrypted package")
+	}
+	plain, err := s.aead.Open(nil, raw[:n], raw[n:], []byte(id))
+	if err != nil {
+		return r, err
+	}
+	err = json.Unmarshal(plain, &r.Payload)
+	return r, err
+}
+func (s *PackageStore) SavePackage(ctx context.Context, id string, r provision.Record) error {
+	raw, err := json.Marshal(r.Payload)
+	if err != nil {
+		return err
+	}
+	nonce := make([]byte, s.aead.NonceSize())
+	if _, err = rand.Read(nonce); err != nil {
+		return err
+	}
+	encrypted := s.aead.Seal(nonce, nonce, raw, []byte(id))
+	tag, err := s.pool.Exec(ctx, `INSERT INTO provisioned_packages(assignment_id,assignment_version,expires_at,encrypted_payload) SELECT id,$2,$3,$4 FROM assignments WHERE id=$1 AND version=$2 AND active ON CONFLICT(assignment_id) DO UPDATE SET assignment_version=EXCLUDED.assignment_version,expires_at=EXCLUDED.expires_at,encrypted_payload=EXCLUDED.encrypted_payload`, id, r.Version, r.ExpiresAt, encrypted)
+	if err == nil && tag.RowsAffected() == 0 {
+		return provision.ErrNotPrepared
+	}
+	return err
+}

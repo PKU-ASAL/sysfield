@@ -62,7 +62,11 @@ def cmd_up(args: argparse.Namespace) -> None:
         window_close_offset_s=parse_offset(defn.get("window_close_offset", "6h")),
         ready_deadline_offset_s=parse_offset(defn.get("ready_deadline_offset", "30m")),
     )
-    print(f"[up] campaign={cid}, assignments={count}", flush=True)
+    print(f"[up] campaign={cid}", flush=True)
+    # 动态队伍：build 后逐个 add team，每个 team 派生它的 assignments。
+    for team in defn["teams"]:
+        created_team = lib.add_team(api, cid, team["id"], team.get("name", team["id"]))
+        print(f"[up] add team {team['id']} → {created_team}", flush=True)
     lib.open_campaign(api, cid)
 
     print("[up] 等待就绪…", flush=True)

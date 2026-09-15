@@ -12,7 +12,7 @@ import (
 // row — this is the only write path this package exposes against that
 // table, which is what makes the ledger append-only in practice, not just in
 // the schema's shape.
-func (s *Store) Append(ctx context.Context, event reconcile.Event) error {
+func (s *AssignmentRepository) Append(ctx context.Context, event reconcile.Event) error {
 	conditionsJSON, err := encodeConditions(event)
 	if err != nil {
 		return err

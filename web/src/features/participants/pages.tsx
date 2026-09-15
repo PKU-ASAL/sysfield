@@ -1,0 +1,450 @@
+import { notify } from "../../lib/notify";
+import { useResource } from "../../hooks/use-resource";
+import { useState } from "react";
+import { Copy, Eye, EyeOff, RotateCcw } from "lucide-react";
+import { useCampaign, campaignUrl } from "../campaigns/context";
+import { adminApi } from "../../lib/api";
+import type {
+  AddTeamResult,
+  ImportTeamsResult,
+  AccessCodeResult,
+} from "../../types";
+import {
+  Page,
+  ResourceState,
+  Blank,
+  LinkButton,
+  CopyValue,
+  Failure,
+  Confirm,
+} from "../../components/page";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  CardDescription,
+} from "../../components/ui/card";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from "../../components/ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "../../components/ui/dialog";
+import {
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldDescription,
+} from "../../components/ui/field";
+import { Alert, AlertTitle, AlertDescription } from "../../components/ui/alert";
+import { Textarea } from "../../components/ui/textarea";
+import { Input } from "../../components/ui/input";
+import { Button } from "../../components/ui/button";
+import { DataTable, sortableColumn } from "../../components/data-table";
+import type { ColumnDef } from "@tanstack/react-table";
+import type { CampaignTeam } from "../../types";
+
+export function ParticipantsPage() {
+  const { campaign, refresh } = useCampaign();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [pending, setPending] = useState<string>();
+  const [error, setError] = useState<Error>();
+  const [joinTokens, setJoinTokens] = useState<Record<string, { token: string; expires_at: string }>>({});
+  const [visibleTokens, setVisibleTokens] = useState<Record<string, boolean>>({});
+
+  const teams = campaign.teams;
+  return (
+    <Page
+      title="队伍"
+      description="管理本场比赛的参赛队伍、准入信息与加入凭据。"
+      actions={
+        <>
+          <LinkButton
+            to={campaignUrl(campaign.id, "participants/import")}
+            variant="outline"
+          >
+            批量导入
+          </LinkButton>
+          <Button onClick={() => setCreating(true)}>新建队伍</Button>
+        </>
+      }
+    >
+      <AccessPage />
+      {error && <Failure error={error} />}
+      <DataTable<CampaignTeam, unknown>
+        data={teams}
+        columns={
+          [
+            {
+              accessorKey: "name",
+              header: sortableColumn<CampaignTeam>("队伍"),
+              cell: ({ row }) => (
+                <span className="font-medium">
+                  {row.original.name || row.original.id}
+                </span>
+              ),
+            },
+            {
+              accessorKey: "id",
+              header: sortableColumn<CampaignTeam>("标识"),
+              cell: ({ row }) => (
+                <span className="font-mono text-xs text-muted-foreground">
+                  {row.original.id}
+                </span>
+              ),
+            },
+            {
+              id: "actions",
+              header: "加入凭据",
+              cell: ({ row }) => {
+                const team = row.original;
+                const token = joinTokens[team.id];
+                return token ? (
+                  <div className="flex items-center gap-1"><span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">{visibleTokens[team.id] ? token.token : "••••••••••••"}</span><Button size="icon" variant="ghost" aria-label="复制队伍 token" onClick={() => navigator.clipboard.writeText(token.token)}><Copy /></Button><Button size="icon" variant="ghost" aria-label={visibleTokens[team.id] ? "隐藏队伍 token" : "显示队伍 token"} onClick={() => setVisibleTokens((current) => ({ ...current, [team.id]: !current[team.id] }))}>{visibleTokens[team.id] ? <EyeOff /> : <Eye />}</Button><Button size="icon" variant="ghost" aria-label="重新生成队伍 token" onClick={async () => { await adminApi.del(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`); const result = await adminApi.post<{token: string; expires_at: string}>(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`); setJoinTokens((current) => ({ ...current, [team.id]: result })); }}><RotateCcw /></Button></div>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={async () => {
+                    try {
+                      const result = await adminApi.post<{token: string; expires_at: string}>(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`);
+                      setJoinTokens((current) => ({ ...current, [team.id]: result }));
+                    } catch (e) { setError(e instanceof Error ? e : new Error(String(e))); }
+                  }}>生成 token</Button>
+                );
+              },
+            },
+          ] as ColumnDef<CampaignTeam, unknown>[]
+        }
+        filters={[
+          { id: "name", label: "队伍", placeholder: "筛选队伍名称" },
+          { id: "id", label: "标识", placeholder: "筛选队伍标识" },
+        ]}
+        emptyTitle="没有匹配的参赛队伍"
+        emptyDescription="导入名单或新建队伍后，即可在这里发放登录凭证。"
+      />
+      <Dialog open={creating} onOpenChange={(v) => !pending && setCreating(v)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>新建队伍</DialogTitle>
+            <DialogDescription>
+              创建后会返回该队伍的登录凭证。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setPending("create");
+              setError(undefined);
+              try {
+                const r = await adminApi.post<AddTeamResult>(
+                  `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams`,
+                  { name: name.trim() || undefined },
+                );
+                setCreating(false);
+                setName("");
+                refresh();
+              } catch (e) {
+                setError(e as Error);
+              } finally {
+                setPending(undefined);
+              }
+            }}
+          >
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="team-name">队伍名称</FieldLabel>
+                <Input
+                  id="team-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <FieldDescription>可留空，由系统分配标识。</FieldDescription>
+              </Field>
+            </FieldGroup>
+            {error && <Failure error={error} />}
+            <Button type="submit" disabled={!!pending}>
+              {pending ? "创建中…" : "创建队伍"}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </Page>
+  );
+}
+function previewRows(csv: string) {
+  return csv
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .filter((s) => s.trim())
+    .map((line, i) => {
+      const cells = line.split(",").map((s) => s.trim());
+      return {
+        line: i + 1,
+        id: cells[0],
+        name: cells[1] || "",
+        error:
+          cells.length > 2
+            ? "每行最多包含学号和姓名"
+            : !cells[0]
+              ? "缺少学号"
+              : "",
+      };
+    });
+}
+export function ImportPage() {
+  const { campaign, refresh } = useCampaign();
+  const [csv, setCsv] = useState("");
+  const [step, setStep] = useState<"input" | "preview" | "result">("input");
+  const [result, setResult] = useState<ImportTeamsResult>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<Error>();
+  const [joinTokens, setJoinTokens] = useState<Record<string, string>>({});
+  const rows = previewRows(csv);
+  async function submit() {
+    setPending(true);
+    setError(undefined);
+    try {
+      const r = await adminApi.post<ImportTeamsResult>(
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/import`,
+        { csv },
+      );
+      setResult(r);
+      setStep("result");
+      refresh();
+    } catch (e) {
+      setError(e as Error);
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <Page
+      title="导入参加者"
+      description="每行一个学号，或“学号,姓名”。每个学号将建立一支队伍，重复与容量限制由服务端检查。"
+      actions={
+        <LinkButton
+          to={campaignUrl(campaign.id, "participants")}
+          variant="outline"
+        >
+          返回队伍
+        </LinkButton>
+      }
+    >
+      <div className="max-w-3xl">
+        <ol
+          aria-label="导入步骤"
+          className="mb-6 flex gap-6 text-sm text-muted-foreground"
+        >
+          {[
+            ["input", "1. 输入名单"],
+            ["preview", "2. 检查内容"],
+            ["result", "3. 导入结果"],
+          ].map(([value, label]) => (
+            <li
+              aria-current={step === value ? "step" : undefined}
+              className={step === value ? "font-medium text-foreground" : ""}
+              key={value}
+            >
+              {label}
+            </li>
+          ))}
+        </ol>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              {step === "input"
+                ? "名单内容"
+                : step === "preview"
+                  ? "确认导入内容"
+                  : "导入结果"}
+            </CardTitle>
+            <CardDescription>
+              {step === "preview"
+                ? `共 ${rows.length} 行；预览只检查基础格式，最终结果以服务端返回为准。`
+                : "支持直接粘贴或上传 UTF-8 CSV / TXT 文件。"}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-5">
+            {error && <Failure error={error} />}{" "}
+            {step === "input" && (
+              <>
+                <FieldGroup>
+                  <Field>
+                    <FieldLabel htmlFor="csv-text">参加者名单</FieldLabel>
+                    <Textarea
+                      id="csv-text"
+                      value={csv}
+                      onChange={(e) => setCsv(e.target.value)}
+                      placeholder={"2000010001\n2000010002,张三"}
+                      className="min-h-60"
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="csv-file">上传文件</FieldLabel>
+                    <Input
+                      id="csv-file"
+                      type="file"
+                      accept=".csv,.txt"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          try {
+                            setCsv(await file.text());
+                            setError(undefined);
+                          } catch (e) {
+                            setError(e as Error);
+                          }
+                        }
+                      }}
+                    />
+                  </Field>
+                </FieldGroup>
+                <Button
+                  className="self-end"
+                  disabled={!csv.trim()}
+                  onClick={() => setStep("preview")}
+                >
+                  预览导入
+                </Button>
+              </>
+            )}
+            {step === "preview" && (
+              <>
+                <div className="max-h-80 overflow-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>行</TableHead>
+                        <TableHead>学号</TableHead>
+                        <TableHead>姓名</TableHead>
+                        <TableHead>格式</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {rows.map((r) => (
+                        <TableRow key={r.line}>
+                          <TableCell>{r.line}</TableCell>
+                          <TableCell>{r.id}</TableCell>
+                          <TableCell>{r.name || "未填写"}</TableCell>
+                          <TableCell>{r.error || "通过"}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <Button
+                    disabled={pending}
+                    variant="outline"
+                    onClick={() => setStep("input")}
+                  >
+                    返回修改
+                  </Button>
+                  <Button
+                    disabled={
+                      pending || !rows.length || rows.some((r) => !!r.error)
+                    }
+                    onClick={submit}
+                  >
+                    {pending ? "导入中…" : "确认导入"}
+                  </Button>
+                </div>
+              </>
+            )}
+            {step === "result" && result && (
+              <>
+                <Alert>
+                  <AlertTitle>
+                    已导入 {result.imported} / {result.total} 名参加者
+                  </AlertTitle>
+                  <AlertDescription>
+                    {result.failures?.length
+                      ? "部分内容未导入，请根据下方原因修正失败条目。成功条目无需再次提交。"
+                      : "名单已导入，可以返回队伍页面发放登录凭证。"}
+                  </AlertDescription>
+                </Alert>
+                {result.failures?.map((failure, i) => (
+                  <p key={i} className="break-words text-sm text-destructive">
+                    {failure}
+                  </p>
+                ))}
+                <div className="flex flex-wrap gap-3">
+                  <Button variant="outline" onClick={() => setStep("input")}>
+                    返回修改
+                  </Button>
+                  <LinkButton to={campaignUrl(campaign.id, "participants")}>
+                    查看参赛队伍
+                  </LinkButton>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </Page>
+  );
+}
+export function AccessPage() {
+  const { campaign } = useCampaign();
+  const codeResource = useResource(`access-code:${campaign.id}`, () =>
+    adminApi.get<AccessCodeResult>(
+      `/v1/campaigns/${encodeURIComponent(campaign.id)}/access-code`,
+    ),
+  );
+  const code = codeResource.data?.access_code;
+  const url = `${window.location.origin}/?campaign=${encodeURIComponent(campaign.id)}`;
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<Error>();
+  async function copy(value: string) {
+    try { await navigator.clipboard.writeText(value); notify("已复制"); }
+    catch { setError(new Error("复制失败，请手动选择内容复制")); }
+  }
+  async function saveCode() {
+    setSaving(true); setError(undefined);
+    try {
+      await adminApi.post(`/v1/campaigns/${encodeURIComponent(campaign.id)}/access-code${codeResource.data?.configured ? "/reset" : ""}`);
+      codeResource.refresh(); setConfirming(false);
+    } catch (e) { setError(e instanceof Error ? e : new Error(String(e))); }
+    finally { setSaving(false); }
+  }
+  return (
+    <Card>
+      <CardHeader><CardTitle>准入信息</CardTitle><CardDescription>分享参赛链接与比赛码；队伍专属 token 在下方管理。</CardDescription></CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <FieldLabel htmlFor="campaign-entry-url" className="w-16 shrink-0">参赛链接</FieldLabel>
+          <Input id="campaign-entry-url" readOnly value={url} className="min-w-0 flex-1 font-mono" />
+          <Button size="icon" variant="ghost" aria-label="复制参赛链接" title="复制参赛链接" onClick={() => copy(url)}><Copy /></Button>
+          <span className="size-8 shrink-0" aria-hidden="true" />
+        </div>
+        <ResourceState resource={codeResource}>
+          <div className="flex min-w-0 items-center gap-2">
+            <FieldLabel htmlFor="campaign-entry-code" className="w-16 shrink-0">比赛码</FieldLabel>
+            <Input id="campaign-entry-code" readOnly value={code ?? ""} placeholder="尚未生成比赛码" className="min-w-0 flex-1 font-mono" />
+            <Button size="icon" variant="ghost" disabled={!code} aria-label="复制比赛码" title="复制比赛码" onClick={() => code && copy(code)}><Copy /></Button>
+            <Button size="icon" variant="ghost" disabled={saving} aria-label={codeResource.data?.configured ? "重置比赛码" : "生成比赛码"} title={codeResource.data?.configured ? "重置比赛码" : "生成比赛码"} onClick={() => setConfirming(true)}><RotateCcw /></Button>
+          </div>
+        </ResourceState>
+        {error && <Failure error={error} />}
+      </CardContent>
+      <Dialog open={confirming} onOpenChange={(open) => !saving && setConfirming(open)}>
+        <DialogContent><DialogHeader><DialogTitle>{codeResource.data?.configured ? "重置比赛码？" : "生成比赛码？"}</DialogTitle><DialogDescription>新比赛码将持续显示。重置后旧码失效，已加入的队伍不受影响。</DialogDescription></DialogHeader>
+          {error && <Failure error={error} />}
+          <DialogFooter><Button variant="outline" disabled={saving} onClick={() => setConfirming(false)}>取消</Button><Button disabled={saving} onClick={saveCode}>{saving ? "保存中…" : "确认"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}

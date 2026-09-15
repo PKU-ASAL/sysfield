@@ -20,7 +20,7 @@ import (
 
 // AssignmentReader fetches one assignment plus its optimistic version.
 type AssignmentReader interface {
-	GetAssignment(ctx context.Context, assignmentID string) (campaign.Assignment, int64, error)
+	AssignmentForReset(ctx context.Context, assignmentID string) (campaign.Assignment, int64, error)
 }
 
 // AssignmentRebuilder advances an assignment to a fresh generation under an
@@ -61,7 +61,7 @@ func New(reader AssignmentReader, rebuilder AssignmentRebuilder, clock Clock, re
 // generation. The old topology is left in place for forensics; the reconciler
 // applies the new generation on its next round.
 func (u *UseCase) Reset(ctx context.Context, assignmentID string) (int, error) {
-	a, version, err := u.reader.GetAssignment(ctx, assignmentID)
+	a, version, err := u.reader.AssignmentForReset(ctx, assignmentID)
 	if err != nil {
 		if errors.Is(err, campaign.ErrNotFound) {
 			return 0, fmt.Errorf("%w: %s", campaign.ErrNotFound, assignmentID)

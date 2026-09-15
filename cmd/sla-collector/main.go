@@ -41,7 +41,7 @@ type slaConfig struct {
 type externalService struct {
 	Service string `yaml:"service"`
 	Node    string `yaml:"node"`
-	Probe   probe   `yaml:"probe"`
+	Probe   probe  `yaml:"probe"`
 }
 
 type probe struct {

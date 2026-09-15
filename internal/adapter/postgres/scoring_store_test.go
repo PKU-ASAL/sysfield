@@ -1,0 +1,86 @@
+package postgres_test
+
+import (
+	"context"
+	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/scoring"
+	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"github.com/stretchr/testify/require"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestInternalScoringConcurrentAndImmutable(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	cid := randomID(t, "score")
+	rev := randomID(t, "rev")
+	seedScenario(t, ctx, pool, rev)
+	_, err := pool.Exec(ctx, `INSERT INTO campaigns(id,name,state,window_open_at,window_close_at) VALUES($1,'Score test','open',now()-interval '1 hour',now()+interval '1 hour')`, cid)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO campaign_scenarios(campaign_id,revision_id,display_name,ordinal) VALUES($1,$2,'Example',0)`, cid, rev)
+	require.NoError(t, err)
+	key := []byte("test-scoring-key")
+	for i := 0; i < 3; i++ {
+		team := fmt.Sprint(i)
+		aid := cid + team
+		_, err = pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, cid, team)
+		require.NoError(t, err)
+		_, err = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,canary_variable) VALUES($1,$2,$3,$4,$1,'test',now()+interval '1 hour','[{"name":"flag","value":100}]')`, aid, cid, team, rev)
+		require.NoError(t, err)
+		_, err = pool.Exec(ctx, `INSERT INTO canaries(assignment_id,key,digest) VALUES($1,'flag',$2)`, aid, string(canary.ComputeDigest(key, canary.Value(aid))))
+		require.NoError(t, err)
+	}
+	service := scoring.New(postgres.NewScoringStore(pool), key)
+	var wg sync.WaitGroup
+	results := make(chan scoring.Result, 8)
+	failures := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r, e := service.Submit(ctx, cid, "0", cid+"0", cid+"0")
+			if e != nil {
+				failures <- e
+			} else {
+				results <- r
+			}
+		}()
+	}
+	wg.Wait()
+	close(results)
+	close(failures)
+	for err := range failures {
+		require.NoError(t, err)
+	}
+	correct := 0
+	for r := range results {
+		if r.Status == "correct" {
+			correct++
+		}
+		require.Equal(t, 100, r.AwardedScore)
+	}
+	require.Equal(t, 1, correct)
+	r, err := service.Submit(ctx, cid, "1", cid+"1", cid+"1")
+	require.NoError(t, err)
+	require.Equal(t, 90, r.AwardedScore)
+	r, err = service.Submit(ctx, cid, "2", cid+"2", cid+"0")
+	require.NoError(t, err)
+	require.Equal(t, "incorrect", r.Status)
+	r, err = service.Submit(ctx, cid, "1", cid+"0", cid+"0")
+	require.ErrorIs(t, err, scoring.ErrForbidden)
+	standings, err := postgres.NewScoringStore(pool).Standings(ctx, cid)
+	require.NoError(t, err)
+	require.Len(t, standings, 3)
+	require.Equal(t, 100, standings[0].Score)
+	require.Equal(t, 90, standings[1].Score)
+	history, err := postgres.NewScoringStore(pool).History(ctx, cid)
+	require.NoError(t, err)
+	require.Len(t, history, 2)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET window_close_at=$2 WHERE id=$1`, cid, time.Now().Add(-time.Minute))
+	require.NoError(t, err)
+	_, err = service.Submit(ctx, cid, "2", cid+"2", cid+"2")
+	require.ErrorIs(t, err, scoring.ErrClosed)
+}

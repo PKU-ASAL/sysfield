@@ -19,6 +19,10 @@ const (
 	ActionCommitFailed ActionKind = "commit_failed"
 	// ActionDestroy releases the topology of an already terminal assignment.
 	ActionDestroy ActionKind = "destroy"
+	// ActionSuspend releases a suspended assignment's topology and revokes its
+	// access, without writing a terminal outcome or releasing its subnet slot —
+	// so it can be reactivated later.
+	ActionSuspend ActionKind = "suspend"
 )
 
 // Action is what the reconciler should do about one assignment this pass. It

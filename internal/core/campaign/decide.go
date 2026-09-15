@@ -21,6 +21,10 @@ func Decide(in DecisionInput) Action {
 		return decideArchived(in)
 	}
 
+	if !in.Assignment.Active {
+		return decideSuspended(in)
+	}
+
 	if in.Assignment.IsTerminal() {
 		return Action{Kind: ActionWait}
 	}
@@ -60,6 +64,17 @@ func Decide(in DecisionInput) Action {
 		}
 	}
 
+	return Action{Kind: ActionWait}
+}
+
+// decideSuspended handles a suspended (inactive) assignment: its live topology,
+// if any, is released and its access revoked. It deliberately writes no
+// terminal outcome and releases no subnet slot, so reactivation re-applies the
+// same generation.
+func decideSuspended(in DecisionInput) Action {
+	if in.Observed != nil && in.Observed.Phase != PhaseGone {
+		return Action{Kind: ActionSuspend}
+	}
 	return Action{Kind: ActionWait}
 }
 

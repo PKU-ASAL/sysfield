@@ -17,7 +17,7 @@ import (
 // campaign state the grant flow gates on, and persists the lease record the
 // grant/revoke flow writes. It is deliberately separate from Reader (the HTTP
 // read path) and Store (the reconcile assignment store) for the same reason
-// CampaignStateStore is separate from Store: the access flow asks its own
+// CampaignRepository is separate from Store: the access flow asks its own
 // questions and writes its own rows.
 type AccessStore struct {
 	pool *pgxpool.Pool
@@ -41,59 +41,16 @@ var (
 // read-path columns only — the same shape Reader exposes — and campaign.ErrNotFound
 // when no such row exists, the core-level sentinel so the use case can
 // recognise a missing assignment without importing this adapter.
-func (s *AccessStore) GetAssignment(ctx context.Context, assignmentID string) (campaign.Assignment, error) {
-	var (
-		a                     campaign.Assignment
-		outcome, failureClass *string
-		failureMessage        *string
-	)
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, campaign_id, team_id, revision_id, outcome, failure_class, failure_message, generation
-		FROM assignments
-		WHERE id = $1
-	`, assignmentID).Scan(
-		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID,
-		&outcome, &failureClass, &failureMessage, &a.Generation,
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
+func (s *AccessStore) GetAssignment(ctx context.Context, id string) (campaign.Assignment, error) {
+	row, err := NewAssignmentRepository(s.pool).GetAssignment(ctx, id)
+	if errors.Is(err, ErrNotFound) {
 		return campaign.Assignment{}, campaign.ErrNotFound
 	}
-	if err != nil {
-		return campaign.Assignment{}, fmt.Errorf("postgres: get assignment %s: %w", assignmentID, err)
-	}
-	if outcome != nil {
-		o := campaign.Outcome(*outcome)
-		a.Outcome = &o
-	}
-	if failureClass != nil {
-		a.FailureClass = campaign.FailureClass(*failureClass)
-	}
-	if failureMessage != nil {
-		a.FailureMessage = *failureMessage
-	}
-	return a, nil
+	return row.Assignment, err
 }
-
-// GetCampaignState reads one campaign's state and access window, returning
-// campaign.ErrNotFound when no such row exists.
-func (s *AccessStore) GetCampaignState(ctx context.Context, campaignID string) (campaign.Campaign, error) {
-	var (
-		c     campaign.Campaign
-		state string
-	)
-	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, state, disclosure, window_open_at, window_close_at
-		FROM campaigns
-		WHERE id = $1
-	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return campaign.Campaign{}, campaign.ErrNotFound
-	}
-	if err != nil {
-		return campaign.Campaign{}, fmt.Errorf("postgres: get campaign %s state: %w", campaignID, err)
-	}
-	c.State = campaign.State(state)
-	return c, nil
+func (s *AccessStore) GetCampaignState(ctx context.Context, id string) (campaign.Campaign, error) {
+	c, _, err := NewCampaignRepository(s.pool).GetCampaign(ctx, id)
+	return c, err
 }
 
 // SaveLease inserts one lease row. The peer_id is freshly generated on every
@@ -119,7 +76,8 @@ func (s *AccessStore) SaveLease(ctx context.Context, lease coreaccess.AccessLeas
 func (s *AccessStore) RevokeLease(ctx context.Context, assignmentID string) (string, error) {
 	var peerID string
 	err := s.pool.QueryRow(ctx, `
-		UPDATE access_leases
+		WITH invalidated AS (DELETE FROM provisioned_packages WHERE assignment_id=$1)
+        UPDATE access_leases
 		SET revoked_at = now()
 		WHERE assignment_id = $1 AND revoked_at IS NULL
 		RETURNING peer_id

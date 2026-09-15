@@ -1,0 +1,114 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"net/http"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+)
+
+// addTeamReadyTTL is the grace period a newly added team gets to converge its
+// environments, capped at the campaign's window close inside AddTeam.
+const addTeamReadyTTL = 30 * time.Minute
+
+// handleAddTeam adds a team to a campaign (auto-id when the caller leaves it
+// empty), derives the team's assignments, and returns its login token.
+func (s *Server) handleAddTeam(w http.ResponseWriter, r *http.Request) {
+	campaignID := r.PathValue("campaign_id")
+	var req addTeamRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	result, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{
+		CampaignID:      campaignID,
+		TeamID:          req.TeamID,
+		Name:            req.Name,
+		ReadyDeadlineAt: time.Now().Add(addTeamReadyTTL),
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, buildcampaign.ErrTeamLimit):
+			writeError(w, http.StatusConflict, err)
+		case errors.Is(err, postgres.ErrNotFound):
+			writeError(w, http.StatusNotFound, err)
+		default:
+			writeError(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusOK, addTeamResult{
+		CampaignID: campaignID,
+		TeamID:     result.TeamID,
+		Name:       req.Name,
+	})
+}
+
+// handleListTeams returns a campaign's teams.
+func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
+	campaignID := r.PathValue("campaign_id")
+
+	detail, err := s.campaigns.GetCampaignDetail(r.Context(), campaignID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	teams := make([]teamEntry, 0, len(detail.Teams))
+	for _, t := range detail.Teams {
+		teams = append(teams, teamEntry{CampaignID: campaignID, TeamID: t.ID, Name: t.Name})
+	}
+	writeJSON(w, http.StatusOK, teamListResult{Teams: teams})
+}
+
+func (s *Server) handleIssueTeamToken(w http.ResponseWriter, r *http.Request) {
+	if s.enrollment == nil {
+		writeError(w, 503, errors.New("队伍加入凭据服务尚未配置"))
+		return
+	}
+	campaignID, teamID := r.PathValue("campaign_id"), r.PathValue("team_id")
+	detail, err := s.campaigns.GetCampaignDetail(r.Context(), campaignID)
+	if err != nil {
+		writeError(w, 404, err)
+		return
+	}
+	found := false
+	for _, t := range detail.Teams {
+		if t.ID == teamID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeError(w, 404, errors.New("队伍不存在"))
+		return
+	}
+	plain := randomOpaque()
+	expires := detail.Campaign.WindowCloseAt
+	if _, err := s.enrollment.Issue(r.Context(), campaignID, teamID, opaqueHash(plain), expires); err != nil {
+		writeError(w, 500, errors.New("生成队伍加入凭据失败"))
+		return
+	}
+	writeJSON(w, 201, map[string]any{"campaign_id": campaignID, "team_id": teamID, "token": plain, "expires_at": expires})
+}
+
+func (s *Server) handleRevokeTeamToken(w http.ResponseWriter, r *http.Request) {
+	if s.enrollment == nil {
+		writeError(w, 503, errors.New("队伍加入凭据服务尚未配置"))
+		return
+	}
+	if err := s.enrollment.Revoke(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id")); err != nil {
+		writeError(w, 500, errors.New("撤销队伍加入凭据失败"))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

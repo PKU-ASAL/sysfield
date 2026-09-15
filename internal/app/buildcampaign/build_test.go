@@ -2,7 +2,6 @@ package buildcampaign_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -22,15 +21,20 @@ type fakeCatalog struct {
 func (c *fakeCatalog) GetScenario(_ context.Context, revisionID string) (scenario.Revision, []campaign.FlagSpec, error) {
 	rev, ok := c.revisions[revisionID]
 	if !ok {
-		return scenario.Revision{}, nil, errors.New("fake catalog: scenario not found")
+		return scenario.Revision{}, nil, scenario.ErrNotFound
 	}
 	return rev, c.canaries[revisionID], nil
 }
 
-// fakeStore records the commit Build hands it.
+// fakeStore records the commit Build and AddTeam hand it, and returns the
+// campaign state AddTeam reads.
 type fakeStore struct {
-	commit buildcampaign.CampaignCommit
-	err    error
+	commit           buildcampaign.CampaignCommit
+	addedTeam        buildcampaign.TeamSnapshot
+	addedAssignments []buildcampaign.AssignmentCommit
+	teamState        buildcampaign.TeamState
+	snapshots        []buildcampaign.ScenarioSnapshot
+	err              error
 }
 
 func (s *fakeStore) CommitCampaign(_ context.Context, commit buildcampaign.CampaignCommit) error {
@@ -38,128 +42,149 @@ func (s *fakeStore) CommitCampaign(_ context.Context, commit buildcampaign.Campa
 	return s.err
 }
 
+func (s *fakeStore) AddTeam(_ context.Context, _ string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
+	s.addedTeam = team
+	s.addedAssignments = assignments
+	return s.err
+}
+
+func (s *fakeStore) TeamState(_ context.Context, _ string) (buildcampaign.TeamState, error) {
+	return s.teamState, s.err
+}
+
+func (s *fakeStore) ScenarioSnapshots(_ context.Context, _ string) ([]buildcampaign.ScenarioSnapshot, error) {
+	return s.snapshots, s.err
+}
+
+var testMasterKey = []byte("test-master-key")
+
 func validInput() buildcampaign.Input {
 	return buildcampaign.Input{
 		CampaignID: "spring25",
 		Name:       "Spring 2025",
-		Teams: []buildcampaign.TeamInput{
-			{ID: "team-a", Name: "Team A"},
-			{ID: "team-b", Name: "Team B"},
-		},
+		MaxTeams:   10,
 		Scenarios: []buildcampaign.ScenarioInput{
 			{RevisionID: "sha256:rev1", DisplayName: "RCE 单节点"},
 		},
-		WindowOpenAt:    time.Date(2026, 9, 6, 9, 0, 0, 0, time.UTC),
-		WindowCloseAt:   time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC),
-		ReadyDeadlineAt: time.Date(2026, 9, 6, 10, 0, 0, 0, time.UTC),
+		WindowOpenAt:  time.Date(2026, 9, 6, 9, 0, 0, 0, time.UTC),
+		WindowCloseAt: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC),
 	}
 }
 
-func TestBuildExpandsTheMatrixAndDerivesCanaries(t *testing.T) {
-	masterKey := []byte("test-master-key")
-	catalog := &fakeCatalog{
+func catalogWith(flags []campaign.FlagSpec) *fakeCatalog {
+	return &fakeCatalog{
 		revisions: map[string]scenario.Revision{
 			"sha256:rev1": {RevisionID: "sha256:rev1", BundleRef: "sha256:sysbox-rev1"},
 		},
-		canaries: map[string][]campaign.FlagSpec{"sha256:rev1": {{Name: "flag"}}},
+		canaries: map[string][]campaign.FlagSpec{"sha256:rev1": flags},
 	}
-	store := &fakeStore{}
-	u := buildcampaign.New(catalog, store)
+}
 
-	result, err := u.Build(t.Context(), masterKey, validInput())
+func TestBuildCommitsCampaignFrame(t *testing.T) {
+	store := &fakeStore{}
+	u := buildcampaign.New(catalogWith([]campaign.FlagSpec{{Name: "flag"}}), store)
+
+	result, err := u.Build(t.Context(), testMasterKey, validInput())
 	require.NoError(t, err)
 	require.Equal(t, "spring25", result.CampaignID)
-	require.Equal(t, 2, result.AssignmentCount)
 
 	require.Equal(t, campaign.StateCommitted, store.commit.Campaign.State)
-	require.Equal(t, "Spring 2025", store.commit.Campaign.Name)
-	require.Equal(t, "spring25", store.commit.Campaign.ID)
-
-	require.Len(t, store.commit.Teams, 2)
+	require.Equal(t, 10, store.commit.Campaign.MaxTeams)
 	require.Len(t, store.commit.Scenarios, 1)
 	require.Equal(t, "RCE 单节点", store.commit.Scenarios[0].DisplayName)
-	require.Len(t, store.commit.Assignments, 2)
-
-	seenTeams := map[string]bool{}
-	for _, ac := range store.commit.Assignments {
-		a := ac.Assignment
-		seenTeams[a.TeamID] = true
-
-		require.Equal(t, "spring25", a.CampaignID)
-		require.Equal(t, "sha256:rev1", a.ScenarioRevisionID)
-		require.Equal(t, "sha256:sysbox-rev1", a.SysboxRevision,
-			"assignment must carry the sysbox revision, not the whole-bundle id")
-		require.Equal(t, []campaign.FlagSpec{{Name: "flag"}}, a.CanaryFlags)
-		require.Equal(t, 0, a.Generation)
-		require.Nil(t, a.Outcome)
-		require.Equal(t, validInput().ReadyDeadlineAt, a.ReadyDeadlineAt)
-
-		// The assignment id is the deterministic triple hash.
-		require.Equal(t, campaign.DeriveAssignmentID("spring25", a.TeamID, "sha256:rev1"), a.ID)
-
-		// The canary value and digest are deterministic and consistent.
-		wantValue := canary.DeriveValue(masterKey, a.ID, "flag")
-		require.Equal(t, canary.ComputeDigest(masterKey, wantValue), ac.Canaries[0].Digest)
-		require.NotEmpty(t, a.InputsDigest)
-		require.Equal(t, "flag", ac.Canaries[0].Key)
-
-		wantName, err := campaign.DeriveTopologyName("spring25", a.TeamID, "sha256:rev1", 0)
-		require.NoError(t, err)
-		require.Equal(t, wantName, a.TopologyName)
-	}
-	require.Equal(t, map[string]bool{"team-a": true, "team-b": true}, seenTeams)
+	require.Empty(t, store.commit.Teams, "build commits no teams — those are added via AddTeam")
+	require.Empty(t, store.commit.Assignments)
 }
 
-func TestBuildSkipsCanaryWhenScenarioDeclaresNone(t *testing.T) {
-	masterKey := []byte("test-master-key")
-	catalog := &fakeCatalog{
-		revisions: map[string]scenario.Revision{
-			"sha256:rev1": {RevisionID: "sha256:rev1", BundleRef: "sha256:sysbox-rev1"},
+func TestAddTeamDerivesAssignmentsAndCanaries(t *testing.T) {
+	store := &fakeStore{
+		teamState: buildcampaign.TeamState{
+			MaxTeams:      10,
+			TeamCount:     0,
+			WindowCloseAt: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC),
 		},
-		canaries: map[string][]campaign.FlagSpec{"sha256:rev1": nil},
+		snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1", DisplayName: "RCE 单节点"}},
 	}
-	store := &fakeStore{}
-	u := buildcampaign.New(catalog, store)
+	u := buildcampaign.New(catalogWith([]campaign.FlagSpec{{Name: "flag"}}), store)
 
-	input := validInput()
-	input.Scenarios[0].RevisionID = "sha256:rev1"
-
-	_, err := u.Build(t.Context(), masterKey, input)
+	result, err := u.AddTeam(t.Context(), testMasterKey, buildcampaign.AddTeamInput{CampaignID: "spring25", Name: "Team A"})
 	require.NoError(t, err)
-	require.Len(t, store.commit.Assignments, 2)
-	for _, ac := range store.commit.Assignments {
-		require.Empty(t, ac.Assignment.CanaryFlags)
-		require.Empty(t, ac.Canaries, "no canary row must be written for a scenario without flags")
+	require.NotEmpty(t, result.TeamID)
+	require.Equal(t, 1, result.AssignmentCount)
+	require.Equal(t, "Team A", store.addedTeam.Name)
+
+	require.Len(t, store.addedAssignments, 1)
+	a := store.addedAssignments[0].Assignment
+	require.Equal(t, "spring25", a.CampaignID)
+	require.Equal(t, result.TeamID, a.TeamID)
+	require.Equal(t, "sha256:rev1", a.ScenarioRevisionID)
+	require.Equal(t, "sha256:sysbox-rev1", a.SysboxRevision)
+	require.Equal(t, []campaign.FlagSpec{{Name: "flag"}}, a.CanaryFlags)
+	require.Equal(t, 0, a.Generation)
+
+	require.Len(t, store.addedAssignments[0].Canaries, 1)
+	wantValue := canary.DeriveValue(testMasterKey, a.ID, "flag")
+	require.Equal(t, canary.ComputeDigest(testMasterKey, wantValue), store.addedAssignments[0].Canaries[0].Digest)
+
+	wantName, err := campaign.DeriveTopologyName("spring25", result.TeamID, "sha256:rev1", 0)
+	require.NoError(t, err)
+	require.Equal(t, wantName, a.TopologyName)
+}
+
+func TestAddTeamSkipsCanaryWhenScenarioDeclaresNone(t *testing.T) {
+	store := &fakeStore{
+		teamState: buildcampaign.TeamState{MaxTeams: 10, WindowCloseAt: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)},
+		snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1"}},
 	}
+	u := buildcampaign.New(catalogWith(nil), store)
+
+	_, err := u.AddTeam(t.Context(), testMasterKey, buildcampaign.AddTeamInput{CampaignID: "spring25"})
+	require.NoError(t, err)
+	require.Len(t, store.addedAssignments, 1)
+	require.Empty(t, store.addedAssignments[0].Canaries, "no canary row for a scenario without flags")
+}
+
+func TestAddTeamEnforcesMaxTeams(t *testing.T) {
+	store := &fakeStore{teamState: buildcampaign.TeamState{MaxTeams: 1, TeamCount: 1}}
+	u := buildcampaign.New(catalogWith(nil), store)
+
+	_, err := u.AddTeam(t.Context(), testMasterKey, buildcampaign.AddTeamInput{CampaignID: "spring25"})
+	require.ErrorIs(t, err, buildcampaign.ErrTeamLimit)
+}
+
+func TestAddTeamCapsReadyDeadlineAtWindowClose(t *testing.T) {
+	close := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
+	store := &fakeStore{
+		teamState: buildcampaign.TeamState{MaxTeams: 10, WindowCloseAt: close},
+		snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1"}},
+	}
+	u := buildcampaign.New(catalogWith(nil), store)
+
+	_, err := u.AddTeam(t.Context(), testMasterKey, buildcampaign.AddTeamInput{
+		CampaignID:      "spring25",
+		ReadyDeadlineAt: close.Add(24 * time.Hour),
+	})
+	require.NoError(t, err)
+	require.Len(t, store.addedAssignments, 1)
+	require.True(t, store.addedAssignments[0].Assignment.ReadyDeadlineAt.Equal(close))
 }
 
 func TestBuildRejectsMissingScenario(t *testing.T) {
-	catalog := &fakeCatalog{revisions: map[string]scenario.Revision{}, canaries: map[string][]campaign.FlagSpec{}}
-	store := &fakeStore{}
-	u := buildcampaign.New(catalog, store)
+	u := buildcampaign.New(&fakeCatalog{revisions: map[string]scenario.Revision{}, canaries: map[string][]campaign.FlagSpec{}}, &fakeStore{})
 
 	_, err := u.Build(t.Context(), []byte("k"), validInput())
-	require.Error(t, err)
-	require.Nil(t, store.commit.Assignments)
+	require.ErrorIs(t, err, buildcampaign.ErrScenarioNotFound)
 }
 
-func TestBuildValidatesTheRoster(t *testing.T) {
-	catalog := &fakeCatalog{
-		revisions: map[string]scenario.Revision{
-			"sha256:rev1": {RevisionID: "sha256:rev1", BundleRef: "sha256:sysbox-rev1"},
-		},
-		canaries: map[string][]campaign.FlagSpec{"sha256:rev1": {{Name: "flag"}}},
-	}
-	store := &fakeStore{}
-	u := buildcampaign.New(catalog, store)
+func TestBuildValidatesTheFrame(t *testing.T) {
+	u := buildcampaign.New(catalogWith([]campaign.FlagSpec{{Name: "flag"}}), &fakeStore{})
 
 	cases := map[string]func(*buildcampaign.Input){
-		"empty campaign id": func(in *buildcampaign.Input) { in.CampaignID = "" },
-		"empty name":        func(in *buildcampaign.Input) { in.Name = "" },
-		"no teams":          func(in *buildcampaign.Input) { in.Teams = nil },
-		"empty team id":     func(in *buildcampaign.Input) { in.Teams[0].ID = "" },
-		"no scenarios":      func(in *buildcampaign.Input) { in.Scenarios = nil },
-		"empty revision id": func(in *buildcampaign.Input) { in.Scenarios[0].RevisionID = "" },
+		"empty campaign id":  func(in *buildcampaign.Input) { in.CampaignID = "" },
+		"empty name":         func(in *buildcampaign.Input) { in.Name = "" },
+		"negative max teams": func(in *buildcampaign.Input) { in.MaxTeams = -1 },
+		"no scenarios":       func(in *buildcampaign.Input) { in.Scenarios = nil },
+		"empty revision id":  func(in *buildcampaign.Input) { in.Scenarios[0].RevisionID = "" },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

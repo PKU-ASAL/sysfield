@@ -19,7 +19,7 @@ const subnetAllocationLock int64 = 2026090806
 // atomically claims the lowest free slot. A generation whose slot was released
 // belongs to an archived topology and must never be recreated under the same
 // deterministic topology name.
-func (s *Store) ReserveSubnet(ctx context.Context, assignmentID string, generation int) (int, error) {
+func (s *AssignmentRepository) ReserveSubnet(ctx context.Context, assignmentID string, generation int) (int, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("postgres: begin subnet allocation: %w", err)

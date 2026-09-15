@@ -2,29 +2,31 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 )
 
-// CampaignStore is the write half of the build use case: it commits a whole
+// CampaignRepository is the write half of the build use case: it commits a whole
 // campaign — campaign, team and scenario snapshots, assignments, and canaries —
 // in one transaction. It is deliberately separate from Store (the reconcile
 // assignment store) and Reader (the HTTP read path), the same way ScenarioStore
 // is: committing a campaign is a different concern from converging assignments
 // or projecting readiness.
-type CampaignStore struct {
+type CampaignRepository struct {
 	pool *pgxpool.Pool
 }
 
-// NewCampaignStore builds a CampaignStore over an already-connected pool.
-func NewCampaignStore(pool *pgxpool.Pool) *CampaignStore {
-	return &CampaignStore{pool: pool}
+// NewCampaignStore builds a CampaignRepository over an already-connected pool.
+func NewCampaignRepository(pool *pgxpool.Pool) *CampaignRepository {
+	return &CampaignRepository{pool: pool}
 }
 
-// Compile-time assertion that CampaignStore satisfies the buildcampaign port.
-var _ buildcampaign.CampaignStore = (*CampaignStore)(nil)
+// Compile-time assertion that CampaignRepository satisfies the buildcampaign port.
+var _ buildcampaign.CampaignStore = (*CampaignRepository)(nil)
 
 // CommitCampaign inserts the whole roster in one transaction. Idempotency is
 // ON CONFLICT DO NOTHING at every level: re-committing the same campaign id —
@@ -37,7 +39,7 @@ var _ buildcampaign.CampaignStore = (*CampaignStore)(nil)
 // assignments, canaries. A scenario whose revision_id is not already in
 // scenarios fails on the campaign_scenarios foreign key, which is correct —
 // a campaign can only commit to a published revision.
-func (s *CampaignStore) CommitCampaign(ctx context.Context, commit buildcampaign.CampaignCommit) error {
+func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcampaign.CampaignCommit) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("postgres: begin campaign commit: %w", err)
@@ -46,10 +48,10 @@ func (s *CampaignStore) CommitCampaign(ctx context.Context, commit buildcampaign
 
 	c := commit.Campaign
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO campaigns (id, name, state, disclosure, window_open_at, window_close_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO campaigns (id, name, state, disclosure, window_open_at, window_close_at, max_teams)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (id) DO NOTHING
-	`, c.ID, c.Name, string(c.State), c.Disclosure, c.WindowOpenAt, c.WindowCloseAt); err != nil {
+	`, c.ID, c.Name, string(c.State), c.Disclosure, c.WindowOpenAt, c.WindowCloseAt, c.MaxTeams); err != nil {
 		return fmt.Errorf("postgres: insert campaign %s: %w", c.ID, err)
 	}
 
@@ -82,12 +84,12 @@ func (s *CampaignStore) CommitCampaign(ctx context.Context, commit buildcampaign
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO assignments
 				(id, campaign_id, team_id, revision_id, sysbox_revision, canary_variable,
-				 topology_name, inputs_digest, ready_deadline_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+				 topology_name, inputs_digest, ready_deadline_at, active)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (id) DO NOTHING
 		`,
 			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision,
-			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt,
+			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active,
 		); err != nil {
 			return fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)
 		}
@@ -110,4 +112,105 @@ func (s *CampaignStore) CommitCampaign(ctx context.Context, commit buildcampaign
 		return fmt.Errorf("postgres: commit campaign %s: %w", c.ID, err)
 	}
 	return nil
+}
+
+// AddTeam inserts one team and its assignments + canaries in one transaction,
+// all idempotent (ON CONFLICT DO NOTHING). It does not touch the campaign row —
+// the campaign frame is committed by CommitCampaign.
+func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("postgres: begin add team: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO campaign_teams (campaign_id, team_id, name, student_id)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (campaign_id, team_id) DO NOTHING
+	`, campaignID, team.ID, team.Name, team.StudentID); err != nil {
+		return fmt.Errorf("postgres: insert team %s: %w", team.ID, err)
+	}
+
+	for _, ac := range assignments {
+		a := ac.Assignment
+		flagsJSON, err := marshalFlags(a.CanaryFlags)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO assignments
+				(id, campaign_id, team_id, revision_id, sysbox_revision, canary_variable,
+				 topology_name, inputs_digest, ready_deadline_at, active)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			ON CONFLICT (id) DO NOTHING
+		`,
+			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision,
+			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active,
+		); err != nil {
+			return fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)
+		}
+
+		for _, cc := range ac.Canaries {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO canaries (assignment_id, key, digest)
+				VALUES ($1, $2, $3)
+				ON CONFLICT (assignment_id, key) DO NOTHING
+			`, a.ID, cc.Key, string(cc.Digest)); err != nil {
+				return fmt.Errorf("postgres: insert canary for assignment %s: %w", a.ID, err)
+			}
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("postgres: commit add team %s: %w", team.ID, err)
+	}
+	return nil
+}
+
+// TeamState returns the campaign's team cap, current team count, and window
+// close. A missing campaign surfaces as ErrNotFound.
+func (s *CampaignRepository) TeamState(ctx context.Context, campaignID string) (buildcampaign.TeamState, error) {
+	var state buildcampaign.TeamState
+	err := s.pool.QueryRow(ctx, `
+		SELECT max_teams, max_active_per_team, window_close_at,
+		       (SELECT count(*) FROM campaign_teams WHERE campaign_id = $1)
+		FROM campaigns
+		WHERE id = $1
+	`, campaignID).Scan(&state.MaxTeams, &state.MaxActivePerTeam, &state.WindowCloseAt, &state.TeamCount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return buildcampaign.TeamState{}, ErrNotFound
+	}
+	if err != nil {
+		return buildcampaign.TeamState{}, fmt.Errorf("postgres: team state %s: %w", campaignID, err)
+	}
+	return state, nil
+}
+
+// ScenarioSnapshots returns the campaign's frozen scenario snapshots in
+// presentation order.
+func (s *CampaignRepository) ScenarioSnapshots(ctx context.Context, campaignID string) ([]buildcampaign.ScenarioSnapshot, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT revision_id, display_name
+		FROM campaign_scenarios
+		WHERE campaign_id = $1
+		ORDER BY ordinal
+	`, campaignID)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: scenario snapshots %s: %w", campaignID, err)
+	}
+	defer rows.Close()
+
+	var out []buildcampaign.ScenarioSnapshot
+	for rows.Next() {
+		var s buildcampaign.ScenarioSnapshot
+		if err := rows.Scan(&s.RevisionID, &s.DisplayName); err != nil {
+			return nil, fmt.Errorf("postgres: scan scenario snapshot: %w", err)
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: iterate scenario snapshots: %w", err)
+	}
+	return out, nil
 }

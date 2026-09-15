@@ -20,7 +20,7 @@ import (
 func TestReaderListAssignmentsFiltersByCampaign(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	reader := postgres.NewReader(pool)
+	reader := newReadFixture(pool)
 
 	deadline := time.Now().Add(30 * time.Minute)
 	wanted := seedFixture(t, ctx, pool, campaign.StateOpen, deadline)
@@ -39,7 +39,7 @@ func TestReaderListAssignmentsFiltersByCampaign(t *testing.T) {
 
 func TestReaderGetAssignmentNotFound(t *testing.T) {
 	pool := testPool(t)
-	reader := postgres.NewReader(pool)
+	reader := newReadFixture(pool)
 
 	_, err := reader.GetAssignment(t.Context(), randomID(t, "asg"))
 	require.ErrorIs(t, err, postgres.ErrNotFound)
@@ -52,8 +52,8 @@ func TestReaderGetAssignmentNotFound(t *testing.T) {
 func TestReaderListEventsAscendingAndNullConditions(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	store := postgres.NewStore(pool, 2)
-	reader := postgres.NewReader(pool)
+	store := postgres.NewAssignmentRepository(pool, 2)
+	reader := newReadFixture(pool)
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
 
@@ -80,7 +80,7 @@ func TestReaderListEventsAscendingAndNullConditions(t *testing.T) {
 func TestReaderListCanaryCandidates(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	reader := postgres.NewReader(pool)
+	reader := newReadFixture(pool)
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
 	_, err := pool.Exec(ctx, `INSERT INTO canaries (assignment_id, key, digest) VALUES ($1, 'flag', 'digest-a'), ($1, 'secondary', 'digest-b')`, f.AssignmentID)
@@ -96,4 +96,37 @@ func TestReaderListCanaryCandidates(t *testing.T) {
 		}
 	}
 	require.ElementsMatch(t, []string{"digest-a", "digest-b"}, digests)
+}
+
+// TestReaderListCampaigns pins the management console's overview query: every
+// campaign comes back ordered by id, with its state and time window but without
+// the team/scenario rosters the detail view alone needs.
+func TestReaderListCampaigns(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	reader := newReadFixture(pool)
+
+	deadline := time.Now().Add(30 * time.Minute)
+	open := seedFixture(t, ctx, pool, campaign.StateOpen, deadline)
+	archived := seedFixture(t, ctx, pool, campaign.StateArchived, deadline)
+
+	rows, err := reader.ListCampaigns(ctx)
+	require.NoError(t, err)
+
+	byID := make(map[string]postgres.CampaignRow, len(rows))
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	require.Contains(t, byID, open.CampaignID)
+	require.Contains(t, byID, archived.CampaignID)
+
+	require.Equal(t, campaign.StateOpen, byID[open.CampaignID].State)
+	require.Equal(t, campaign.StateArchived, byID[archived.CampaignID].State)
+	require.Equal(t, "test campaign", byID[open.CampaignID].Name)
+
+	// The list must be ordered by id: the open fixture's id is randomized, so
+	// assert the relative order matches the ids' byte order, not insertion.
+	for i := 1; i < len(rows); i++ {
+		require.True(t, rows[i-1].ID < rows[i].ID, "campaigns must be ordered by id")
+	}
 }

@@ -388,3 +388,25 @@ func ioWrite(t *testing.T, w http.ResponseWriter, body string) {
 		t.Errorf("write response: %v", err)
 	}
 }
+
+func TestDestroyWaitsForAcceptedRun(t *testing.T) {
+	polls := 0
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			ioWrite(t, w, `{"run_id":"run-destroy"}`)
+			return
+		}
+		polls++
+		status := "running"
+		if polls >= 2 {
+			status = "done"
+		}
+		ioWrite(t, w, `{"id":"run-destroy","status":"`+status+`"}`)
+	}), time.Minute)
+	if err := client.Destroy(t.Context(), "cf-x"); err != nil {
+		t.Fatalf("Destroy: %v", err)
+	}
+	if polls < 2 {
+		t.Fatalf("Destroy returned before run completed, polls=%d", polls)
+	}
+}

@@ -42,7 +42,7 @@ func TestTransitionToAdvancesOrRejects(t *testing.T) {
 	require.NoError(t, subject.TransitionTo(campaign.StateCommitted))
 	require.Equal(t, campaign.StateCommitted, subject.State)
 
-	err := subject.TransitionTo(campaign.StateArchived)
+	err := subject.TransitionTo(campaign.StateDraft)
 	require.ErrorIs(t, err, campaign.ErrInvalidTransition)
 	require.Equal(t, campaign.StateCommitted, subject.State, "a rejected transition must not mutate state")
 }

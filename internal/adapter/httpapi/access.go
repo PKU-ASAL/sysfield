@@ -20,6 +20,8 @@ type accessCredential struct {
 	Endpoint        string   `json:"endpoint"`
 	WireGuardConfig string   `json:"wireguard_config"`
 	Task            string   `json:"task"`
+	// ContestantToken is the bearer credential the team (or its agent) presents
+	// to the agent capability gateway (docs/design/agent-access-gateway.md).
 }
 
 // handleGrantAccess grants a team access to its ready environment. It maps the
@@ -60,6 +62,10 @@ func (s *Server) handleGrantAccess(w http.ResponseWriter, r *http.Request) {
 // not an error — so the only failure path is a real store or data-plane error,
 // which is a 500. Success is 204.
 func (s *Server) handleRevokeAccess(w http.ResponseWriter, r *http.Request) {
+	if s.gate != nil {
+		s.gate.Lock()
+		defer s.gate.Unlock()
+	}
 	assignmentID := r.PathValue("assignment_id")
 
 	if err := s.access.RevokeAccess(r.Context(), assignmentID); err != nil {

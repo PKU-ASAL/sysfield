@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 )
@@ -17,23 +16,6 @@ import (
 // HTTP adapter maps it to 404; the reconcile store never needs it because
 // LoadActive works over a set, not a keyed lookup.
 var ErrNotFound = errors.New("postgres: not found")
-
-// Reader is the HTTP read path's view of the database, kept deliberately
-// separate from Store. Store implements the reconcile ports
-// (AssignmentStore/EventAppender) and is shaped for the convergence loop:
-// LoadActive hands back everything relevant and lets campaign.Decide sort out
-// what to do. The HTTP API asks different questions — "list one campaign's
-// assignments", "show one assignment's timeline", "which assignment owns this
-// value" — and answering them over the same pool is a different concern, not
-// a different database.
-type Reader struct {
-	pool *pgxpool.Pool
-}
-
-// NewReader builds a Reader over an already-connected pool.
-func NewReader(pool *pgxpool.Pool) *Reader {
-	return &Reader{pool: pool}
-}
 
 // AssignmentRow is one assignment as the read path sees it. TopologyName is
 // deliberately not populated: the stored column is a reconciliation artifact
@@ -79,14 +61,14 @@ type ObservationRow struct {
 // the name the loop derives.
 const readAssignmentColumns = `
 		id, campaign_id, team_id, revision_id, canary_variable,
-		outcome, failure_class, failure_message, generation, version
+		outcome, failure_class, failure_message, generation, version, active
 `
 
 // ListAssignments returns every assignment of one campaign, ordered by id.
 // It does not filter by campaign state: the overview is a projection over
 // whatever was committed, and hiding a draft campaign's rows would be a policy
 // decision the store has no business making.
-func (r *Reader) ListAssignments(ctx context.Context, campaignID string) ([]AssignmentRow, error) {
+func (r *AssignmentRepository) ListAssignments(ctx context.Context, campaignID string) ([]AssignmentRow, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+readAssignmentColumns+`
 		FROM assignments
@@ -114,7 +96,7 @@ func (r *Reader) ListAssignments(ctx context.Context, campaignID string) ([]Assi
 
 // GetAssignment returns one assignment by id, or ErrNotFound when no such row
 // exists.
-func (r *Reader) GetAssignment(ctx context.Context, assignmentID string) (AssignmentRow, error) {
+func (r *AssignmentRepository) GetAssignment(ctx context.Context, assignmentID string) (AssignmentRow, error) {
 	row, err := scanAssignmentRow(r.pool.QueryRow(ctx, `
 		SELECT `+readAssignmentColumns+`
 		FROM assignments
@@ -132,7 +114,7 @@ func (r *Reader) GetAssignment(ctx context.Context, assignmentID string) (Assign
 // ListAssignmentsForTeam returns every assignment of one team within one
 // campaign, ordered by id. It backs the "one team's environments" overview a
 // scoring/access layer needs when it only knows the team, not the assignment ids.
-func (r *Reader) ListAssignmentsForTeam(ctx context.Context, campaignID, teamID string) ([]AssignmentRow, error) {
+func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campaignID, teamID string) ([]AssignmentRow, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+readAssignmentColumns+`
 		FROM assignments
@@ -162,7 +144,7 @@ func (r *Reader) ListAssignmentsForTeam(ctx context.Context, campaignID, teamID 
 // scenario revision within a campaign, or ErrNotFound. The triple is unique:
 // DeriveAssignmentID derives the primary key from exactly these three inputs,
 // so a duplicate can never exist.
-func (r *Reader) GetAssignmentByTriple(ctx context.Context, campaignID, teamID, revisionID string) (AssignmentRow, error) {
+func (r *AssignmentRepository) GetAssignmentByTriple(ctx context.Context, campaignID, teamID, revisionID string) (AssignmentRow, error) {
 	row, err := scanAssignmentRow(r.pool.QueryRow(ctx, `
 		SELECT `+readAssignmentColumns+`
 		FROM assignments
@@ -187,7 +169,7 @@ func scanAssignmentRow(row rowScanner) (AssignmentRow, error) {
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
-		&outcome, &failureClass, &failureMessage, &a.Generation, &version,
+		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active,
 	); err != nil {
 		return AssignmentRow{}, err
 	}
@@ -210,7 +192,7 @@ func scanAssignmentRow(row rowScanner) (AssignmentRow, error) {
 // ListEvents returns one assignment's event timeline in ascending time order,
 // with the serial id as a tiebreaker so two events sharing a timestamp keep
 // their insertion order.
-func (r *Reader) ListEvents(ctx context.Context, assignmentID string) ([]EventRow, error) {
+func (r *AssignmentRepository) ListEvents(ctx context.Context, assignmentID string) ([]EventRow, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT occurred_at, actor, from_phase, to_phase, reason, message, observed, conditions
 		FROM assignment_events
@@ -267,7 +249,7 @@ func decodeConditions(raw []byte) []campaign.Condition {
 // ListObservations returns one assignment's observation references, ordered by
 // occurrence. Each row is bounded metadata plus an external reference — raw
 // sensor events stay in the external observability system, never here.
-func (r *Reader) ListObservations(ctx context.Context, assignmentID string) ([]ObservationRow, error) {
+func (r *AssignmentRepository) ListObservations(ctx context.Context, assignmentID string) ([]ObservationRow, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT source, external_ref, occurred_at, metadata
 		FROM observations
@@ -305,7 +287,7 @@ func (r *Reader) ListObservations(ctx context.Context, assignmentID string) ([]O
 // submits a value without naming an assignment — answering which assignment
 // and flag owns it is exactly the point. The order is deterministic so
 // canary.Identify's first-match behavior is stable.
-func (r *Reader) ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error) {
+func (r *AssignmentRepository) ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT assignment_id, key, digest
 		FROM canaries
@@ -344,6 +326,25 @@ type CampaignScenarioRow struct {
 	Ordinal     int
 }
 
+// CampaignRow is one campaigns row read back for the campaign list. It omits
+// the team/scenario rosters — those are only needed on the detail view.
+type CampaignRow struct {
+	ID            string
+	Name          string
+	State         campaign.State
+	Disclosure    string
+	WindowOpenAt  time.Time
+	WindowCloseAt time.Time
+}
+
+// ListCampaigns returns every campaign, ordered by id, without their team or
+// scenario rosters. It backs GET /v1/campaigns — the admin overview that lists
+// campaigns before drilling into one.
+
+// TeamName returns one team's name within a campaign, or "" when the team does
+// not exist. It backs the contestant self view, which knows only (campaign,
+// team) from its token and wants a human label.
+
 // CampaignDetailRow is a campaign's full read-back: the campaign row plus its
 // frozen team and scenario rosters. It backs GET /v1/campaigns/{id}.
 type CampaignDetailRow struct {
@@ -356,69 +357,68 @@ type CampaignDetailRow struct {
 // scenario rosters, or ErrNotFound when no such campaign exists. The rosters
 // are frozen snapshots (campaign_teams / campaign_scenarios), so this is a
 // stable view of what the campaign committed, independent of later builds.
-func (r *Reader) GetCampaignDetail(ctx context.Context, campaignID string) (CampaignDetailRow, error) {
-	var (
-		c       campaign.Campaign
-		state   string
-		version int64
-	)
-	err := r.pool.QueryRow(ctx, `
-		SELECT id, name, state, disclosure, window_open_at, window_close_at, version
-		FROM campaigns
-		WHERE id = $1
-	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &version)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return CampaignDetailRow{}, ErrNotFound
-	}
-	if err != nil {
-		return CampaignDetailRow{}, fmt.Errorf("postgres: get campaign %s: %w", campaignID, err)
-	}
-	c.State = campaign.State(state)
-	c.Version = version
 
-	detail := CampaignDetailRow{Campaign: c}
-
-	teamRows, err := r.pool.Query(ctx, `
-		SELECT team_id, name
-		FROM campaign_teams
-		WHERE campaign_id = $1
-		ORDER BY team_id
-	`, campaignID)
+// ActivateAssignment switches a team's active problem: the target assignment is
+// marked active and every other assignment of the same team is suspended. It
+// returns the ids of the assignments that were suspended, which the caller must
+// revoke access for. This is the max_active_per_team=1 special case; a larger
+// cap needs a ranking policy here instead of "all others".
+func (r *AssignmentRepository) ActivateAssignment(ctx context.Context, campaignID, teamID, assignmentID string) ([]string, error) {
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return CampaignDetailRow{}, fmt.Errorf("postgres: list teams for campaign %s: %w", campaignID, err)
+		return nil, fmt.Errorf("postgres: begin activate assignment: %w", err)
 	}
-	defer teamRows.Close()
-	for teamRows.Next() {
-		var t CampaignTeamRow
-		if err := teamRows.Scan(&t.ID, &t.Name); err != nil {
-			return CampaignDetailRow{}, fmt.Errorf("postgres: scan campaign team: %w", err)
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	var belongs bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM assignments WHERE id = $1 AND campaign_id = $2 AND team_id = $3)
+	`, assignmentID, campaignID, teamID).Scan(&belongs); err != nil {
+		return nil, fmt.Errorf("postgres: check activate assignment: %w", err)
+	}
+	if !belongs {
+		return nil, ErrNotFound
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM assignments
+		WHERE campaign_id = $1 AND team_id = $2 AND active AND id <> $3
+		ORDER BY id
+	`, campaignID, teamID, assignmentID)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list active assignments: %w", err)
+	}
+	defer rows.Close()
+	var suspended []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("postgres: scan active assignment: %w", err)
 		}
-		detail.Teams = append(detail.Teams, t)
+		suspended = append(suspended, id)
 	}
-	if err := teamRows.Err(); err != nil {
-		return CampaignDetailRow{}, fmt.Errorf("postgres: iterate campaign teams: %w", err)
-	}
-
-	scenarioRows, err := r.pool.Query(ctx, `
-		SELECT revision_id, display_name, ordinal
-		FROM campaign_scenarios
-		WHERE campaign_id = $1
-		ORDER BY ordinal
-	`, campaignID)
-	if err != nil {
-		return CampaignDetailRow{}, fmt.Errorf("postgres: list scenarios for campaign %s: %w", campaignID, err)
-	}
-	defer scenarioRows.Close()
-	for scenarioRows.Next() {
-		var sc CampaignScenarioRow
-		if err := scenarioRows.Scan(&sc.RevisionID, &sc.DisplayName, &sc.Ordinal); err != nil {
-			return CampaignDetailRow{}, fmt.Errorf("postgres: scan campaign scenario: %w", err)
-		}
-		detail.Scenarios = append(detail.Scenarios, sc)
-	}
-	if err := scenarioRows.Err(); err != nil {
-		return CampaignDetailRow{}, fmt.Errorf("postgres: iterate campaign scenarios: %w", err)
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: iterate active assignments: %w", err)
 	}
 
-	return detail, nil
+	if _, err := tx.Exec(ctx, `UPDATE assignments SET active = TRUE, version = version + 1 WHERE id = $1 AND NOT active`, assignmentID); err != nil {
+		return nil, fmt.Errorf("postgres: activate assignment: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE assignments SET active = FALSE, version = version + 1 WHERE campaign_id = $1 AND team_id = $2 AND id <> $3 AND active`, campaignID, teamID, assignmentID); err != nil {
+		return nil, fmt.Errorf("postgres: suspend peers: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("postgres: commit activate assignment: %w", err)
+	}
+	return suspended, nil
 }
+
+// UserProfile is one imported participant: a student id plus an optional name.
+type UserProfile struct {
+	StudentID string
+	Name      string
+}
+
+// UpsertUsers inserts or updates user rows by student id. A non-empty incoming
+// name overwrites a blank existing one; a blank incoming name keeps the old one.

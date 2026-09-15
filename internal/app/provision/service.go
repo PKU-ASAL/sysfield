@@ -1,0 +1,111 @@
+// Package provision separates resource provisioning from read-only package access.
+package provision
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+)
+
+var ErrNotPrepared = errors.New("接入包尚未生成或已失效，请先生成接入包")
+
+type Package struct {
+	AssignmentID       string `json:"assignment_id"`
+	TeamID             string `json:"team_id"`
+	ScenarioRevisionID string `json:"scenario_revision_id"`
+	WireGuardConfig    string `json:"wireguard_config"`
+	Task               string `json:"task"`
+	AgentsMarkdown     string `json:"agents_md"`
+	BundleZipBase64    string `json:"bundle_zip_base64"`
+}
+type Record struct {
+	Version   int64
+	ExpiresAt time.Time
+	Payload   Package
+}
+type Repository interface {
+	ReadPackage(context.Context, string) (Record, error)
+	SavePackage(context.Context, string, Record) error
+}
+type Validator func(context.Context, string) (int64, time.Time, error)
+type Builder func(context.Context, string) (Package, error)
+type Service struct {
+	gate     sync.Locker
+	cleanup  func(context.Context, string) error
+	repo     Repository
+	validate Validator
+	build    Builder
+}
+
+func New(repo Repository, validate Validator, build Builder) *Service {
+	return &Service{repo: repo, validate: validate, build: build, gate: &sync.Mutex{}}
+}
+func (s *Service) Read(ctx context.Context, id string) (Package, error) {
+	version, _, err := s.validate(ctx, id)
+	if err != nil {
+		return Package{}, err
+	}
+	r, err := s.repo.ReadPackage(ctx, id)
+	if err != nil {
+		return Package{}, err
+	}
+	if r.Version != version || !time.Now().Before(r.ExpiresAt) {
+		return Package{}, ErrNotPrepared
+	}
+	return r.Payload, nil
+}
+func (s *Service) Ensure(ctx context.Context, id string) (result Package, resultErr error) {
+	if s.gate != nil {
+		s.gate.Lock()
+		defer s.gate.Unlock()
+	}
+	version, expires, err := s.validate(ctx, id)
+	if err != nil {
+		return Package{}, err
+	}
+	if r, err := s.repo.ReadPackage(ctx, id); err == nil && r.Version == version && time.Now().Before(r.ExpiresAt) {
+		return r.Payload, nil
+	} else if err != nil && !errors.Is(err, ErrNotPrepared) {
+		return Package{}, err
+	}
+	p, err := s.build(ctx, id)
+	if err != nil {
+		if s.cleanup != nil {
+			err = errors.Join(err, s.compensate(ctx, id))
+		}
+		return Package{}, err
+	}
+	saved := false
+	defer func() {
+		if !saved && s.cleanup != nil {
+			resultErr = errors.Join(resultErr, s.compensate(ctx, id))
+		}
+	}()
+	current, _, err := s.validate(ctx, id)
+	if err != nil {
+		return Package{}, err
+	}
+	if current != version {
+		return Package{}, ErrNotPrepared
+	}
+	if err := s.repo.SavePackage(ctx, id, Record{Version: version, ExpiresAt: expires, Payload: p}); err != nil {
+		return Package{}, err
+	}
+	saved = true
+	return p, nil
+}
+
+// Coordinate makes grant creation mutually exclusive with lifecycle mutations
+// in the single control-plane process. Cleanup runs while the same lock is held.
+func (s *Service) Coordinate(gate sync.Locker, cleanup func(context.Context, string) error) *Service {
+	s.gate = gate
+	s.cleanup = cleanup
+	return s
+}
+
+func (s *Service) compensate(ctx context.Context, id string) error {
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	return s.cleanup(bounded, id)
+}

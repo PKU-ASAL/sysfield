@@ -25,7 +25,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleListAssignments(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")
 
-	rows, err := s.store.ListAssignments(r.Context(), campaignID)
+	rows, err := s.assignments.ListAssignments(r.Context(), campaignID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -68,7 +68,7 @@ func (s *Server) handleListAssignmentsForTeam(w http.ResponseWriter, r *http.Req
 	campaignID := r.PathValue("campaign_id")
 	teamID := r.PathValue("team_id")
 
-	rows, err := s.store.ListAssignmentsForTeam(r.Context(), campaignID, teamID)
+	rows, err := s.assignments.ListAssignmentsForTeam(r.Context(), campaignID, teamID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -108,7 +108,7 @@ func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Requ
 	teamID := r.PathValue("team_id")
 	revisionID := r.PathValue("revision_id")
 
-	row, err := s.store.GetAssignmentByTriple(r.Context(), campaignID, teamID, revisionID)
+	row, err := s.assignments.GetAssignmentByTriple(r.Context(), campaignID, teamID, revisionID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -126,6 +126,31 @@ func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, summarize(row.Assignment, phase))
 }
 
+// handleListCampaigns returns every campaign as a flat list, ordered by id,
+// without their team/scenario rosters. It backs the management console's
+// overview: an operator sees all campaigns at a glance and drills into one via
+// GET /v1/campaigns/{id}.
+func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.campaigns.ListCampaigns(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	summaries := make([]campaignSummary, 0, len(rows))
+	for _, row := range rows {
+		summaries = append(summaries, campaignSummary{
+			ID:            row.ID,
+			Name:          row.Name,
+			State:         string(row.State),
+			Disclosure:    row.Disclosure,
+			WindowOpenAt:  row.WindowOpenAt,
+			WindowCloseAt: row.WindowCloseAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, campaignList{Campaigns: summaries})
+}
+
 // handleGetCampaign returns one campaign's row plus its frozen team and
 // scenario rosters. It backs the scoring platform's bootstrap and any dashboard
 // that needs to show what a campaign committed to, without reading campaign
@@ -133,7 +158,7 @@ func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Requ
 func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")
 
-	detail, err := s.store.GetCampaignDetail(r.Context(), campaignID)
+	detail, err := s.campaigns.GetCampaignDetail(r.Context(), campaignID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -167,7 +192,7 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
-	row, err := s.store.GetAssignment(r.Context(), assignmentID)
+	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -177,20 +202,36 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	events, err := s.store.ListEvents(r.Context(), assignmentID)
+	events, err := s.assignments.ListEvents(r.Context(), assignmentID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
-	phase, conditions, err := s.observeAssignment(r.Context(), row.Assignment)
+	name, err := campaign.DeriveTopologyName(row.Assignment.CampaignID, row.Assignment.TeamID, row.Assignment.ScenarioRevisionID, row.Assignment.Generation)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		writeError(w, 500, err)
 		return
 	}
+	status, err := s.observer.Observe(r.Context(), name)
+	if err != nil {
+		writeError(w, 502, err)
+		return
+	}
+	var conditions []condition
+	var topology *assignmentTopology
+	if status != nil {
+		conditions = toConditions(status)
+		topology = &assignmentTopology{Name: name, Nodes: []topologyNode{}}
+		for _, node := range status.Nodes {
+			topology.Nodes = append(topology.Nodes, topologyNode{Name: node.Name, Address: node.Address, State: node.State})
+		}
+	}
+	phase := projectPhase(status)
 
 	a := row.Assignment
 	writeJSON(w, http.StatusOK, assignmentDetail{
+		Topology:           topology,
 		AssignmentID:       a.ID,
 		CampaignID:         a.CampaignID,
 		TeamID:             a.TeamID,
@@ -210,7 +251,7 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListObservations(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
-	if _, err := s.store.GetAssignment(r.Context(), assignmentID); err != nil {
+	if _, err := s.assignments.GetAssignment(r.Context(), assignmentID); err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err)
 			return
@@ -219,7 +260,7 @@ func (s *Server) handleListObservations(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	rows, err := s.store.ListObservations(r.Context(), assignmentID)
+	rows, err := s.assignments.ListObservations(r.Context(), assignmentID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -258,10 +299,9 @@ func (s *Server) handleVerifyFlag(w http.ResponseWriter, r *http.Request) {
 // returns the full verifyFlagResult plus whether the value matched a canary at
 // all: ok=false means the value is not any known flag (a normal miss), while a
 // non-nil error means the store could not be read (a data-path failure).
-// handleVerifyFlag and the CTFd bridge share this so the bridge can add its own
 // (scenario, flag) pairing constraint without duplicating the digest search.
 func (s *Server) identifyValue(ctx context.Context, value string) (verifyFlagResult, bool, error) {
-	candidates, err := s.store.ListCanaryCandidates(ctx)
+	candidates, err := s.assignments.ListCanaryCandidates(ctx)
 	if err != nil {
 		return verifyFlagResult{}, false, err
 	}
@@ -271,7 +311,7 @@ func (s *Server) identifyValue(ctx context.Context, value string) (verifyFlagRes
 		return verifyFlagResult{Valid: false}, false, nil
 	}
 
-	row, err := s.store.GetAssignment(ctx, assignmentID)
+	row, err := s.assignments.GetAssignment(ctx, assignmentID)
 	if err != nil {
 		// A canary row always references a live assignment (foreign key), so
 		// this is a data-integrity failure, not a normal miss.
@@ -295,38 +335,6 @@ func (s *Server) identifyValue(ctx context.Context, value string) (verifyFlagRes
 		FlagName:           &flagName,
 		FlagValue:          flagValue,
 	}, true, nil
-}
-
-// handleCtfdVerify is the CTFd scoring bridge. CTFd's HTTP flag type calls this
-// with the submitted flag and expects only a bare success/failure, so the
-// response never echoes team_id or flag_name. The expected identity arrives as
-// query params — scenario (revision_id) and flag (flag_name) — because the URL
-// is per-flag static config created by the bootstrap, and flag_name alone is
-// not globally unique across scenarios. Success requires the value to resolve
-// to exactly that (scenario, flag) pair.
-func (s *Server) handleCtfdVerify(w http.ResponseWriter, r *http.Request) {
-	scenarioID := r.URL.Query().Get("scenario")
-	flagName := r.URL.Query().Get("flag")
-	if scenarioID == "" || flagName == "" {
-		writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: false})
-		return
-	}
-
-	var req ctfdVerifyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Flag == "" {
-		writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: false})
-		return
-	}
-
-	result, ok, err := s.identifyValue(r.Context(), req.Flag)
-	if err != nil || !ok || !result.Valid {
-		writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: false})
-		return
-	}
-
-	success := result.ScenarioRevisionID != nil && *result.ScenarioRevisionID == scenarioID &&
-		result.FlagName != nil && *result.FlagName == flagName
-	writeJSON(w, http.StatusOK, ctfdVerifyResult{Success: success})
 }
 
 // observeAssignment derives the assignment's current-generation topology name
@@ -442,6 +450,7 @@ func summarize(a campaign.Assignment, phase string) assignmentSummary {
 		Outcome:            nullableOutcome(a.Outcome),
 		FailureClass:       nullableString(string(a.FailureClass)),
 		FailureMessage:     nullableString(a.FailureMessage),
+		Active:             a.Active,
 	}
 }
 

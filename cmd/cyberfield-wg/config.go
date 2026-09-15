@@ -13,11 +13,11 @@ import (
 // 127.0.0.1:39820 (override CYBERFIELD_WG_ENDPOINT with the host-reachable
 // address when running inside Docker with host networking).
 type config struct {
-	privateKeyHex  string // 64 hex chars; empty means generate one at startup
-	listenAddr     string // HTTP control address cyberfieldd talks to
-	endpoint       string // advertised WireGuard endpoint for peers
-	wgPort         uint16 // UDP port the device binds, taken from the endpoint
-	forwardPolicy  forwardPolicy
+	privateKeyHex string // 64 hex chars; empty means generate one at startup
+	listenAddr    string // HTTP control address cyberfieldd talks to
+	endpoint      string // advertised WireGuard endpoint for peers
+	wgPort        uint16 // UDP port the device binds, taken from the endpoint
+	forwardPolicy forwardPolicy
 }
 
 // forwardPolicy controls where the data plane installs its FORWARD accept rule
@@ -66,11 +66,11 @@ func loadConfig() (config, error) {
 	}
 
 	return config{
-		privateKeyHex:  os.Getenv("CYBERFIELD_WG_PRIVATE_KEY"),
-		listenAddr:     getenv("CYBERFIELD_WG_LISTEN_ADDR", ":39881"),
-		endpoint:       endpoint,
-		wgPort:         uint16(port),
-		forwardPolicy:  policy,
+		privateKeyHex: os.Getenv("CYBERFIELD_WG_PRIVATE_KEY"),
+		listenAddr:    getenv("CYBERFIELD_WG_LISTEN_ADDR", ":39881"),
+		endpoint:      endpoint,
+		wgPort:        uint16(port),
+		forwardPolicy: policy,
 	}, nil
 }
 

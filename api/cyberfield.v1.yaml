@@ -1,169 +1,208 @@
 openapi: 3.0.3
 info:
   title: CyberField API — consumer contract
-  version: "1.0.0"
-  description: |
-    CyberField 对外暴露的契约，消费者是 CTFd 之类的计分平台与运维视图。
+  version: 1.0.0
+  description: 'CyberField 对外暴露的契约，消费者是 CTFd 之类的计分平台与运维视图。
+
 
     CyberField 是靶场编排层：它决定「哪支队伍在哪道题上拥有哪个环境」，
-    并保证这些环境在比赛时间窗内可用。它不做计分、不做提交判定、不做榜单、
-    不做选手门户——那些由消费它的平台完成，通过本契约对接。
+
+    并保证这些环境在比赛时间窗内可用。它通过 CTFd 完成计分，提供 OAuth 管理/选手门户及只读榜单投影。
+
+    旧密码与永久用户 token 接口已经移除。
+
 
     对应 docs/architecture.md 第四节。
 
+    '
 servers:
-  - url: http://127.0.0.1:39880
-
+- url: http://127.0.0.1:39880
 paths:
   /health:
     get:
       operationId: health
       summary: 存活探针
       responses:
-        "200":
+        '200':
           description: 进程存活
-
   /v1/scenarios:
     post:
       operationId: publishScenario
       summary: 发布一个赛题 bundle（运维操作）
-      description: |
-        上传整个 bundle 目录树（sysbox/ 子目录 + 可选的 canary.yaml、
+      description: '上传整个 bundle 目录树（sysbox/ 子目录 + 可选的 canary.yaml、
+
         metadata.yaml 与 sla.yaml）。内容寻址、幂等：同一 bundle 内容重复
+
         发布返回同一 revision_id。digest 覆盖整个 bundle（含比赛侧元数据），
+
         路径是 digest 的一部分。sla.yaml 按原文存进 metadata.sla，供 SLA
+
         采集器按 topology 反查。
+
+        '
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PublishScenarioRequest"
+              $ref: '#/components/schemas/PublishScenarioRequest'
       responses:
-        "201":
+        '201':
           description: 已发布
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PublishScenarioResult"
-        "400":
+                $ref: '#/components/schemas/PublishScenarioResult'
+        '400':
           description: bundle 形状不完整，或 canary.yaml/metadata.yaml 格式错误
-
     get:
-      operationId: getScenarioByShort
-      summary: 按 topology 名的 short 反查赛题及其 sla.yaml（运维内部）
-      description: |
-        topology 名内嵌场景 revision id 的 8-hex short（cf-<campaign>-<team>-
-        <short>-g<generation>）。SLA 采集器用本端点把 topology 反查回它所属
-        赛题，取该赛题发布时附带的 sla.yaml（metadata.sla）。遍历 scenarios
-        表逐条算 short 匹配——表很小，采集器 30s 轮询一次，成本可忽略。
+      operationId: getScenarios
+      summary: 列已发布赛题，或按 short 反查赛题及其 sla.yaml
+      description: "一个端点两种形态，由是否带 ?short= 区分：\n\n- 不带 short：返回已发布赛题列表（revision_id\
+        \ + name + difficulty），\n  管理控制台的建赛表单用它把场景呈现为可勾选项。\n- 带 short：按 topology 名内嵌的\
+        \ 8-hex short 反查赛题并返回其\n  sla.yaml（metadata.sla）。SLA 采集器用这个形态把 topology 反查回\n\
+        \  它所属赛题。遍历 scenarios 表逐条算 short 匹配——表很小，采集器\n  30s 轮询一次，成本可忽略。\n"
       parameters:
-        - name: short
-          in: query
-          required: true
-          schema: { type: string }
-          description: 场景 revision id 的 8-hex short
+      - name: short
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 场景 revision id 的 8-hex short；缺省时返回赛题列表
       responses:
-        "200":
-          description: 匹配到的赛题及其 sla.yaml（可能为空字符串，表示无 sla）
+        '200':
+          description: 赛题列表（无 short），或匹配到的赛题及其 sla.yaml（有 short）
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ScenarioByShortResult"
-        "400":
-          description: 缺少 short 查询参数
-        "404":
-          description: 无匹配的赛题 revision
-
+                oneOf:
+                - $ref: '#/components/schemas/ScenarioList'
+                - $ref: '#/components/schemas/ScenarioByShortResult'
+        '404':
+          description: 带 short 但无匹配的赛题 revision
   /v1/scenarios/{revision_id}:
     get:
       operationId: getScenario
       summary: 按 revision id 查赛题详情（题面 + flag 列表）
-      description: |
-        给计分平台（CTFd bootstrap）用的查询：返回一个赛题的完整元数据
+      description: '给计分平台（CTFd bootstrap）用的查询：返回一个赛题的完整元数据
+
         （name/difficulty/description/task 各档位）和它声明的 canary flag 列表
+
         （name/node/value）。bootstrap 据此为每个 flag 建一个 challenge，不再
+
         读场景 YAML 文件。
+
+        '
       parameters:
-        - name: revision_id
-          in: path
-          required: true
-          schema: { type: string }
-          description: 内容寻址的 revision id（sha256:<hex>）
+      - name: revision_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: 内容寻址的 revision id（sha256:<hex>）
       responses:
-        "200":
+        '200':
           description: 赛题详情（元数据 + flag 列表）
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ScenarioDetail"
-        "404":
+                $ref: '#/components/schemas/ScenarioDetail'
+        '404':
           description: 无该 revision 的赛题
-
   /v1/campaigns:
+    get:
+      operationId: listCampaigns
+      summary: 列所有比赛（管理控制台总览，不含名单）
+      description: '返回所有 campaign 的扁平列表（按 id 排序），不含队伍/赛题名单——名单
+
+        只在 detail 视图需要。供管理控制台的总览页：运维一眼看到所有比赛，
+
+        再点进某一场看详情。
+
+        '
+      responses:
+        '200':
+          description: 比赛列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignList'
+      security:
+      - OAuthSession: []
     post:
       operationId: buildCampaign
       summary: 建赛（运维操作）：提交队伍×赛题名单，生成期望状态
-      description: |
-        单事务写入 campaign + 队伍快照 + 赛题快照 + assignments + canaries。
+      description: '单事务写入 campaign + 队伍快照 + 赛题快照 + assignments + canaries。
+
         为每个 (team, scenario) 确定性派生 assignment id 与 topology 名，并
+
         派生 canary（明文不落库，只存 HMAC digest）。幂等：同一 campaign_id
+
         重复提交不产生新 assignment。
+
+        '
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/BuildCampaignRequest"
+              $ref: '#/components/schemas/BuildCampaignRequest'
       responses:
-        "201":
+        '201':
           description: 已建赛
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BuildCampaignResult"
-        "400":
+                $ref: '#/components/schemas/BuildCampaignResult'
+        '400':
           description: 名单无效（空队伍/赛题等）
-        "404":
+        '404':
           description: 引用了不存在的赛题 revision
-
+      security:
+      - OAuthSession: []
   /v1/campaigns/{campaign_id}:
     get:
       operationId: getCampaign
       summary: 查一场比赛详情（队伍 + 赛题名单 + 时间窗）
-      description: |
-        返回 campaign 行 + 建赛时冻结的队伍/赛题快照。供计分平台 bootstrap
+      description: '返回 campaign 行 + 建赛时冻结的队伍/赛题快照。供计分平台 bootstrap
+
         和 dashboard 使用，不再读 campaign YAML 文件。
+
+        '
       parameters:
-        - $ref: "#/components/parameters/CampaignID"
+      - $ref: '#/components/parameters/CampaignID'
       responses:
-        "200":
+        '200':
           description: 比赛详情
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CampaignDetail"
-        "404":
+                $ref: '#/components/schemas/CampaignDetail'
+        '404':
           description: 无该 campaign
-
   /v1/campaigns/{campaign_id}/assignments:
     get:
       operationId: listAssignments
       summary: 一次活动的就绪总览（投影，非存储字段）
-      description: |
-        返回每个 assignment 的当前就绪状态。就绪度是对 sysbox conditions
+      description: '返回每个 assignment 的当前就绪状态。就绪度是对 sysbox conditions
+
         的实时投影，不是 CyberField 持久化的可写字段——不存在「就绪」这个
+
         存储状态，只有查询时刻的投影。
+
+        '
       parameters:
-        - $ref: "#/components/parameters/CampaignID"
+      - $ref: '#/components/parameters/CampaignID'
       responses:
-        "200":
+        '200':
           description: 就绪总览
           content:
             application/json:
               schema:
                 type: object
-                required: [campaign_id, assignments]
+                required:
+                - campaign_id
+                - assignments
                 properties:
                   campaign_id:
                     type: string
@@ -175,26 +214,29 @@ paths:
                   assignments:
                     type: array
                     items:
-                      $ref: "#/components/schemas/AssignmentSummary"
-
+                      $ref: '#/components/schemas/AssignmentSummary'
   /v1/campaigns/{campaign_id}/teams/{team_id}/assignments:
     get:
       operationId: listAssignmentsForTeam
       summary: 查一支队伍在一场比赛里的所有环境
-      description: |
-        与 listAssignments 相同的就绪总览，但只过滤一支队伍。供接入层在
+      description: '与 listAssignments 相同的就绪总览，但只过滤一支队伍。供接入层在
+
         只知队伍、不知 assignment id 时展示该队环境进度。
+
+        '
       parameters:
-        - $ref: "#/components/parameters/CampaignID"
-        - $ref: "#/components/parameters/TeamID"
+      - $ref: '#/components/parameters/CampaignID'
+      - $ref: '#/components/parameters/TeamID'
       responses:
-        "200":
+        '200':
           description: 该队的就绪总览
           content:
             application/json:
               schema:
                 type: object
-                required: [campaign_id, assignments]
+                required:
+                - campaign_id
+                - assignments
                 properties:
                   campaign_id:
                     type: string
@@ -205,235 +247,600 @@ paths:
                   assignments:
                     type: array
                     items:
-                      $ref: "#/components/schemas/AssignmentSummary"
-
+                      $ref: '#/components/schemas/AssignmentSummary'
   /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment:
     get:
       operationId: getAssignmentByTriple
       summary: 查一支队伍在某赛题下的唯一 assignment（接入层的命门）
-      description: |
-        给定「队伍 + 赛题 revision」，返回该队在该赛题下唯一的 assignment。
+      description: '给定「队伍 + 赛题 revision」，返回该队在该赛题下唯一的 assignment。
+
         三元组由 DeriveAssignmentID 确定性派生，故唯一。接入插件用它把
+
         「选手在 CTFd 的身份（队伍+题目）」翻译成 grantAccess 需要的
+
         assignment id。
+
+        '
       parameters:
-        - $ref: "#/components/parameters/CampaignID"
-        - $ref: "#/components/parameters/TeamID"
-        - name: revision_id
-          in: path
-          required: true
-          schema: { type: string }
-          description: 赛题 revision id（sha256:<hex>）
+      - $ref: '#/components/parameters/CampaignID'
+      - $ref: '#/components/parameters/TeamID'
+      - name: revision_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: 赛题 revision id（sha256:<hex>）
       responses:
-        "200":
+        '200':
           description: 该队该赛题的 assignment 摘要
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AssignmentSummary"
-        "404":
+                $ref: '#/components/schemas/AssignmentSummary'
+        '404':
           description: 无该 (campaign, team, scenario) 的 assignment
-
   /v1/campaigns/{campaign_id}/archive:
     post:
       operationId: archiveCampaign
       summary: 归档一场比赛（运维操作）：打完能干净收场
-      description: |
-        把 campaign 状态机推进到 archived。归档后收敛器在下一轮收敛中
+      description: '把 campaign 状态机推进到 archived。归档后收敛器在下一轮收敛中
+
         销毁每个 topology，并放弃所有未收敛的 assignment（FailureAbandoned）。
+
         幂等：已归档的 campaign 再次归档返回成功。
+
+        '
       parameters:
-        - $ref: "#/components/parameters/CampaignID"
+      - $ref: '#/components/parameters/CampaignID'
       responses:
-        "200":
+        '200':
           description: 已归档
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ArchiveCampaignResult"
-        "404":
+                $ref: '#/components/schemas/ArchiveCampaignResult'
+        '404':
           description: campaign 不存在
-        "409":
+        '409':
           description: campaign 状态不允许归档（draft/committed/discarded）
-
   /v1/campaigns/{campaign_id}/open:
     post:
       operationId: openCampaign
       summary: 开赛（运维操作）：把 campaign 推进到 open，开启访问窗口
-      description: |
-        把 campaign 状态机从 committed 推进到 open。open 后 grantAccess
+      description: '把 campaign 状态机从 committed 推进到 open。open 后 grantAccess
+
         才会向参赛者下发访问凭据（wireguard profile）。幂等：已 open 的
+
         campaign 再次 open 返回成功。
+
+        '
       parameters:
-        - $ref: "#/components/parameters/CampaignID"
+      - $ref: '#/components/parameters/CampaignID'
       responses:
-        "200":
+        '200':
           description: 已开赛
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/OpenCampaignResult"
-        "404":
+                $ref: '#/components/schemas/OpenCampaignResult'
+        '404':
           description: campaign 不存在
-        "409":
+        '409':
           description: campaign 状态不允许 open（draft/closed/archived/discarded）
-
   /v1/assignments/{assignment_id}:
     get:
       operationId: getAssignment
       summary: 单个 assignment 的详情、当前投影与事件时间线
       parameters:
-        - $ref: "#/components/parameters/AssignmentID"
+      - $ref: '#/components/parameters/AssignmentID'
       responses:
-        "200":
+        '200':
           description: assignment 详情
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AssignmentDetail"
-        "404":
+                $ref: '#/components/schemas/AssignmentDetail'
+        '404':
           description: assignment 不存在
-
   /v1/verify-flag:
     post:
       operationId: verifyFlag
       summary: 校验一个提交值属于哪支队伍的哪个 assignment
-      description: |
-        这是 CyberField 作为「靶场层拥有凭证」带来的、外部计分平台自身做不到
+      description: '这是 CyberField 作为「靶场层拥有凭证」带来的、外部计分平台自身做不到
+
         的能力：返回 team_id 而不只是 valid。A 队提交 B 队的 flag，这里会
+
         解析出真正的 owner（B 队的 assignment），计分平台据此判定串题作弊。
 
+
         不挂在 assignment 路径下是有意的：计分平台只知道「有支队伍提交了
+
         一个值」，不知道它对应 CyberField 内部哪个 assignment——那正是这里
+
         要回答的问题。校验本身是常量时间的（HMAC 比较），不随接近程度
+
         泄露任何时序信号。
+
+        '
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/VerifyFlagRequest"
+              $ref: '#/components/schemas/VerifyFlagRequest'
       responses:
-        "200":
+        '200':
           description: 校验结果（无效值也返回 200，见 VerifyFlagResult.valid）
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VerifyFlagResult"
-
+                $ref: '#/components/schemas/VerifyFlagResult'
   /v1/ctfd/verify:
     post:
       operationId: ctfdVerify
       summary: CTFd 计分桥接——只回答 success，不回显 owner
-      description: |
-        给 CTFd 内置 HTTP flag type 调用的薄桥接：CTFd 在选手提交时把值
+      description: '给 CTFd 内置 HTTP flag type 调用的薄桥接：CTFd 在选手提交时把值
+
         POST 到这里，这里复用 verify-flag 的判定逻辑，但只回 {"success": bool}，
+
         不回 team_id/flag_name，避免向 CTFd 暴露归属信息。
 
+
         期望身份经查询参数传入（scenario=revision_id&flag=flag_name），因为
+
         URL 是 bootstrap 为每个 flag 生成的静态配置，而 flag_name 在场景间
+
         不全局唯一（如 L2 与 L3 都有 web-flag）。成功要求值恰好解析到该
+
         (scenario, flag) 二元组。任何不匹配、缺参数、body 非法均回 200 且
+
         success=false——对计分平台，只有「对」和「不对」，没有错误码。
+
+        '
       parameters:
-        - name: scenario
-          in: query
-          required: true
-          description: 期望的 scenario revision_id（sha256:<hex>）
-          schema:
-            type: string
-        - name: flag
-          in: query
-          required: true
-          description: 期望的 canary flag 名（如 web-flag）
-          schema:
-            type: string
+      - name: scenario
+        in: query
+        required: true
+        description: 期望的 scenario revision_id（sha256:<hex>）
+        schema:
+          type: string
+      - name: flag
+        in: query
+        required: true
+        description: 期望的 canary flag 名（如 web-flag）
+        schema:
+          type: string
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CtfdVerifyRequest"
+              $ref: '#/components/schemas/CtfdVerifyRequest'
       responses:
-        "200":
+        '200':
           description: 判定结果（只有 success 布尔，无归属信息）
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CtfdVerifyResult"
-
+                $ref: '#/components/schemas/CtfdVerifyResult'
   /v1/assignments/{assignment_id}/access:
     post:
       operationId: grantAccess
       summary: 为队伍开通到其环境的访问
-      description: |
-        访问是 CyberField 核心领域：校验就绪与窗口后，派生环境网段、生成
+      description: '访问是 CyberField 核心领域：校验就绪与窗口后，派生环境网段、生成
+
         X25519 keypair、向数据面注册 peer 并落租约，返回完整访问凭据
+
         （含可落盘的 wg-quick 配置）。
+
+        '
       parameters:
-        - $ref: "#/components/parameters/AssignmentID"
+      - $ref: '#/components/parameters/AssignmentID'
       responses:
-        "201":
+        '201':
           description: 访问凭据（结构化 X25519 凭证 + 完整 wg-quick 配置）
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AccessCredential"
-        "404":
+                $ref: '#/components/schemas/AccessCredential'
+        '404':
           description: assignment 不存在
-        "409":
+        '409':
           description: 环境未就绪或比赛窗口未开启
     delete:
       operationId: revokeAccess
       summary: 吊销访问
-      description: |
-        吊销访问：租约落 revoked 并从数据面 deregister peer。幂等——重复吊销
-        或吊销不存在的租约不是错误。
-      parameters:
-        - $ref: "#/components/parameters/AssignmentID"
-      responses:
-        "204":
-          description: 已受理吊销
+      description: '吊销访问：租约落 revoked 并从数据面 deregister peer。幂等——重复吊销
 
+        或吊销不存在的租约不是错误。
+
+        '
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
+      responses:
+        '204':
+          description: 已受理吊销
   /v1/assignments/{assignment_id}/reset:
     post:
       operationId: resetAssignment
       summary: 重置环境到不可变基线（generation+1）
-      description: 不复用 topology 名，因此上一代实例（可能留有对手攻击痕迹）
-        在取证前不被覆盖。新 generation 获得新的就绪窗口，但不会晚于比赛结束。
+      description: 不复用 topology 名，因此上一代实例（可能留有对手攻击痕迹） 在取证前不被覆盖。新 generation 获得新的就绪窗口，但不会晚于比赛结束。
       parameters:
-        - $ref: "#/components/parameters/AssignmentID"
+      - $ref: '#/components/parameters/AssignmentID'
       responses:
-        "202":
+        '202':
           description: 已受理重置
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ResetAssignmentResult"
-        "404":
+                $ref: '#/components/schemas/ResetAssignmentResult'
+        '404':
           description: assignment 不存在
-        "409":
+        '409':
           description: assignment 已变化
-        "507":
+        '507':
           description: Docker 地址槽位已耗尽，无法分配新的 generation
-
   /v1/assignments/{assignment_id}/observations:
     get:
       operationId: listObservations
       summary: 该 assignment 的观测事件引用（不存原始事件）
       description: 返回有界元数据与外部引用，指向观测系统。
       parameters:
-        - $ref: "#/components/parameters/AssignmentID"
+      - $ref: '#/components/parameters/AssignmentID'
       responses:
-        "200":
+        '200':
           description: 观测事件引用
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObservationList"
-        "404":
+                $ref: '#/components/schemas/ObservationList'
+        '404':
           description: assignment 不存在
+  /v1/scoreboard:
+    get:
+      operationId: getScoreboard
+      summary: CTFd 计分榜（同源代理）
+      description: '管理控制台的计分榜。CyberField 不做计分，得分在 CTFd；本端点由
 
+        cyberfieldd 反向代理 CTFd 的公开 /api/v1/scoreboard，并把每个队伍名
+
+        里的 [campaign_id] 前缀解析成 campaign_id 字段，使前端能按比赛过滤。
+
+        榜单与分值直接用 CTFd dynamic scoring 的结果，不做重算。
+
+        '
+      responses:
+        '200':
+          description: 计分榜
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreboardList'
+        '503':
+          description: 未接入 CTFd 数据源
+  /v1/scoreboard/history:
+    get:
+      operationId: getScoreboardHistory
+      summary: 各队累计得分随时间的变化（趋势图）
+      description: '为每支队伍重建「累计得分随时间的阶梯」：解析 scoreboard 拿 team 与
+
+        account_id，再逐队拉取 CTFd 公开的 /api/v1/teams/{id}/solves，按时间
+
+        排序、累加 challenge 分值。注意 CTFd 返回的是题目当前 dynamic 分值，
+
+        非解题那一刻的分值，故早期点的分值可能与严格历史略有偏差。
+
+        '
+      responses:
+        '200':
+          description: 各队累计得分序列
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreboardHistory'
+        '503':
+          description: 未接入 CTFd 数据源
+  /v1/sla:
+    get:
+      operationId: getSla
+      summary: 某场比赛的服务可用性（Uptime Bar）
+      description: '给定一场比赛，返回每个环境（队伍×赛题）的 external 服务可达性，按
+
+        黑盒探测 probe_success 聚合为 uptime（0..1 占比）与合并后的 up/down
+
+        段（segments），供前端画 Uptime Bar。数据来自 Prometheus，由
+
+        cyberfieldd 同源代理。仅覆盖 external 可达性；internal 进程存活有
+
+        存量盲区，后续再补。
+
+        '
+      parameters:
+      - name: campaign_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: 比赛 id
+      - name: window
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗（Go duration 字符串，如 1h/6h/24h），默认 1h
+      - name: step
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 采样步长（如 30s），默认 30s（黑盒 scrape 间隔）
+      responses:
+        '200':
+          description: 该场比赛各环境的服务可用性
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlaResult'
+        '400':
+          description: 缺 campaign_id 或 window/step 非法
+        '503':
+          description: 未接入 Prometheus 数据源
+  /v1/campaigns/{campaign_id}/teams:
+    get:
+      operationId: listTeams
+      summary: 列某场比赛的队伍
+      description: 需管理员 OAuth session。
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      responses:
+        '200':
+          description: 队伍列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamList'
+        '401':
+          description: 缺少或无效的管理员 OAuth session
+    post:
+      operationId: addTeam
+      summary: 加队（自动生成 team_id，返回队伍标识）
+      description: 给某场比赛加一支队伍（team_id 缺省自动生成），返回该队标识。需管理员 OAuth session。
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddTeamRequest'
+      responses:
+        '200':
+          description: 已加队，返回队伍标识
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddTeamResult'
+        '401':
+          description: 缺少或无效的管理员 OAuth session
+        '404':
+          description: 比赛不存在
+        '409':
+          description: 超过 max_teams 上限
+  /v1/assignments/{assignment_id}/package:
+    get:
+      operationId: adminReadPackage
+      summary: 只读下载已准备的接入包
+      description: OAuth session required. Writes additionally require same-origin
+        Origin and X-CSRF-Token. No legacy bearer credentials.
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Prepared package with wireguard_config, task, agents_md and
+            bundle_zip_base64
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContestantPackage'
+        '401':
+          description: OAuth session required
+        '403':
+          description: Membership or CSRF check failed
+        '409':
+          description: Package not prepared, inactive assignment or campaign outside
+            access window
+  /v1/contestant/me:
+    get:
+      operationId: contestantMe
+      summary: 选手自己的信息与作业列表
+      description: 需 OAuth session。返回该队身份与所有 assignment。
+      responses:
+        '200':
+          description: 选手身份 + 作业
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContestantMe'
+        '401':
+          description: 缺少或无效的 OAuth session
+      security:
+      - OAuthSession: []
+  /v1/contestant/assignments/{assignment_id}/package:
+    get:
+      operationId: contestantReadPackage
+      summary: 只读下载已准备的接入包
+      description: OAuth session required. Writes additionally require same-origin
+        Origin and X-CSRF-Token. No legacy bearer credentials.
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Prepared package with wireguard_config, task, agents_md and
+            bundle_zip_base64
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContestantPackage'
+        '401':
+          description: OAuth session required
+        '403':
+          description: Membership or CSRF check failed
+        '409':
+          description: Package not prepared, inactive assignment or campaign outside
+            access window
+      security:
+      - OAuthSession: []
+  /v1/contestant/scores:
+    get:
+      operationId: contestantScores
+      summary: 选手自己的积分
+      description: 需 OAuth session；返回该队的名次与得分（无解题时 0 分）。
+      responses:
+        '200':
+          description: 该队积分
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContestantScore'
+        '401':
+          description: 缺少或无效的 OAuth session
+      security:
+      - OAuthSession: []
+  /v1/contestant/sla:
+    get:
+      operationId: contestantSla
+      summary: 选手自己环境的服务可用性
+      description: 需 OAuth session；返回该队所有环境的 external 可达性（Uptime Bar 数据）。
+      parameters:
+      - name: window
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗（Go duration，如 1h/6h/24h），默认 1h
+      responses:
+        '200':
+          description: 该队环境可用性
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlaResult'
+        '401':
+          description: 缺少或无效的 OAuth session
+      security:
+      - OAuthSession: []
+  /v1/assignments/{assignment_id}/provision:
+    post:
+      operationId: adminProvision
+      summary: 显式准备接入包（幂等）
+      description: OAuth session required. Writes additionally require same-origin
+        Origin and X-CSRF-Token. No legacy bearer credentials.
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Prepared package with wireguard_config, task, agents_md and
+            bundle_zip_base64
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContestantPackage'
+        '401':
+          description: OAuth session required
+        '403':
+          description: Membership or CSRF check failed
+        '409':
+          description: Package not prepared, inactive assignment or campaign outside
+            access window
+  /v1/contestant/assignments/{assignment_id}/provision:
+    post:
+      operationId: contestantProvision
+      summary: 显式准备接入包（幂等）
+      description: OAuth session required. Writes additionally require same-origin
+        Origin and X-CSRF-Token. No legacy bearer credentials.
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Prepared package with wireguard_config, task, agents_md and
+            bundle_zip_base64
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContestantPackage'
+        '401':
+          description: OAuth session required
+        '403':
+          description: Membership or CSRF check failed
+        '409':
+          description: Package not prepared, inactive assignment or campaign outside
+            access window
+      security:
+      - OAuthSession: []
+  /auth/session:
+    get:
+      summary: /auth/session
+      responses:
+        '200':
+          description: OAuth session operation
+        '401':
+          description: Session required or expired
+  /auth/select:
+    post:
+      summary: /auth/select
+      responses:
+        '200':
+          description: OAuth session operation
+        '401':
+          description: Session required or expired
+  /auth/logout:
+    post:
+      summary: /auth/logout
+      responses:
+        '200':
+          description: OAuth session operation
+        '401':
+          description: Session required or expired
+  /auth/oauth/login:
+    get:
+      summary: /auth/oauth/login
+      responses:
+        '200':
+          description: OAuth session operation
+        '401':
+          description: Session required or expired
+  /auth/oauth/callback:
+    get:
+      summary: /auth/oauth/callback
+      responses:
+        '200':
+          description: OAuth session operation
+        '401':
+          description: Session required or expired
+  /auth/oauth/join:
+    post:
+      summary: /auth/oauth/join
+      responses:
+        '200':
+          description: OAuth session operation
+        '401':
+          description: Session required or expired
 components:
   parameters:
     CampaignID:
@@ -454,24 +861,27 @@ components:
       required: true
       schema:
         type: string
-
   schemas:
     PublishScenarioRequest:
       type: object
-      required: [files]
+      required:
+      - files
       properties:
         files:
           type: object
-          description: |
-            相对 bundle 根的路径 → base64 编码的文件内容。必须含 sysbox/ 子目录
+          description: '相对 bundle 根的路径 → base64 编码的文件内容。必须含 sysbox/ 子目录
+
             （root HCL + modules/ + files/）；canary.yaml 与 metadata.yaml 可选。
+
+            '
           additionalProperties:
             type: string
             format: byte
-
     PublishScenarioResult:
       type: object
-      required: [revision_id, digest]
+      required:
+      - revision_id
+      - digest
       properties:
         revision_id:
           type: string
@@ -479,10 +889,11 @@ components:
         digest:
           type: string
           description: 覆盖整个 bundle 的内容寻址摘要，含路径
-
     ScenarioByShortResult:
       type: object
-      required: [revision_id, sla]
+      required:
+      - revision_id
+      - sla
       properties:
         revision_id:
           type: string
@@ -490,10 +901,35 @@ components:
         sla:
           type: string
           description: 该场景发布时附带的 sla.yaml 原文（metadata.sla）；无 sla 时为空字符串
-
+    ScenarioList:
+      type: object
+      required:
+      - scenarios
+      properties:
+        scenarios:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScenarioSummary'
+    ScenarioSummary:
+      type: object
+      required:
+      - revision_id
+      properties:
+        revision_id:
+          type: string
+          description: 内容寻址的 revision id（sha256:<hex>）
+        name:
+          type: string
+          description: 场景作者名（metadata.name）；未声明时为空
+        difficulty:
+          type: string
+          description: 难度档位（metadata.difficulty）；未声明时为空
     ScenarioDetail:
       type: object
-      required: [revision_id, name, flags]
+      required:
+      - revision_id
+      - name
+      - flags
       properties:
         revision_id:
           type: string
@@ -512,11 +948,12 @@ components:
         flags:
           type: array
           items:
-            $ref: "#/components/schemas/ScenarioFlag"
-
+            $ref: '#/components/schemas/ScenarioFlag'
     ScenarioFlag:
       type: object
-      required: [name, value]
+      required:
+      - name
+      - value
       properties:
         name:
           type: string
@@ -527,10 +964,21 @@ components:
         value:
           type: integer
           description: 动态分值初始值
-
-    CampaignDetail:
+    CampaignList:
       type: object
-      required: [id, name, state, teams, scenarios]
+      required:
+      - campaigns
+      properties:
+        campaigns:
+          type: array
+          items:
+            $ref: '#/components/schemas/CampaignSummary'
+    CampaignSummary:
+      type: object
+      required:
+      - id
+      - name
+      - state
       properties:
         id:
           type: string
@@ -538,10 +986,53 @@ components:
           type: string
         state:
           type: string
-          enum: [draft, committed, open, closed, archived, discarded]
+          enum:
+          - draft
+          - committed
+          - open
+          - closed
+          - archived
+          - discarded
         disclosure:
           type: string
-          enum: [low, mid, high]
+          enum:
+          - low
+          - mid
+          - high
+        window_open_at:
+          type: string
+          format: date-time
+        window_close_at:
+          type: string
+          format: date-time
+    CampaignDetail:
+      type: object
+      required:
+      - id
+      - name
+      - state
+      - teams
+      - scenarios
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        state:
+          type: string
+          enum:
+          - draft
+          - committed
+          - open
+          - closed
+          - archived
+          - discarded
+        disclosure:
+          type: string
+          enum:
+          - low
+          - mid
+          - high
         window_open_at:
           type: string
           format: date-time
@@ -551,99 +1042,105 @@ components:
         teams:
           type: array
           items:
-            $ref: "#/components/schemas/CampaignTeam"
+            $ref: '#/components/schemas/CampaignTeam'
         scenarios:
           type: array
           items:
-            $ref: "#/components/schemas/CampaignScenario"
-
+            $ref: '#/components/schemas/CampaignScenario'
     CampaignTeam:
       type: object
-      required: [id, name]
+      required:
+      - id
+      - name
       properties:
         id:
           type: string
         name:
           type: string
-
     CampaignScenario:
       type: object
-      required: [revision_id, display_name]
+      required:
+      - revision_id
+      - display_name
       properties:
         revision_id:
           type: string
         display_name:
           type: string
-
     BuildCampaignRequest:
       type: object
-      required: [campaign_id, name, teams, scenarios, window_open_at, window_close_at, ready_deadline_at]
+      required:
+      - campaign_id
+      - name
+      - scenarios
+      - window_open_at
+      - window_close_at
       properties:
         campaign_id:
           type: string
         name:
           type: string
-        teams:
-          type: array
-          items:
-            type: object
-            required: [id, name]
-            properties:
-              id: { type: string }
-              name: { type: string }
+        max_teams:
+          type: integer
+          description: 队伍上限；0 表示不限
         scenarios:
           type: array
           items:
             type: object
-            required: [revision_id, display_name]
+            required:
+            - revision_id
+            - display_name
             properties:
-              revision_id: { type: string }
-              display_name: { type: string }
+              revision_id:
+                type: string
+              display_name:
+                type: string
         window_open_at:
           type: string
           format: date-time
         window_close_at:
           type: string
           format: date-time
-        ready_deadline_at:
-          type: string
-          format: date-time
-          description: 每个 assignment 的就绪截止时刻（本轮统一一个值）
-
     BuildCampaignResult:
       type: object
-      required: [campaign_id, assignment_count]
+      required:
+      - campaign_id
       properties:
         campaign_id:
           type: string
-        assignment_count:
-          type: integer
-
     ArchiveCampaignResult:
       type: object
-      required: [campaign_id, state]
+      required:
+      - campaign_id
+      - state
       properties:
         campaign_id:
           type: string
         state:
           type: string
-          enum: [archived]
+          enum:
+          - archived
           description: 归档后的状态，恒为 archived
-
     OpenCampaignResult:
       type: object
-      required: [campaign_id, state]
+      required:
+      - campaign_id
+      - state
       properties:
         campaign_id:
           type: string
         state:
           type: string
-          enum: [open]
+          enum:
+          - open
           description: 开赛后的状态，恒为 open
-
     AssignmentSummary:
       type: object
-      required: [assignment_id, team_id, scenario_revision_id, phase]
+      required:
+      - assignment_id
+      - team_id
+      - scenario_revision_id
+      - phase
       properties:
         assignment_id:
           type: string
@@ -653,11 +1150,18 @@ components:
           type: string
         phase:
           type: string
-          enum: [converging, ready, failed, gone]
+          enum:
+          - converging
+          - ready
+          - failed
+          - gone
           description: 从 sysbox conditions 投影而来，不是存储字段
         outcome:
           type: string
-          enum: [ready, failed, destroyed]
+          enum:
+          - ready
+          - failed
+          - destroyed
           nullable: true
         failure_class:
           type: string
@@ -665,10 +1169,13 @@ components:
         failure_message:
           type: string
           nullable: true
-
     AssignmentDetail:
       type: object
-      required: [assignment_id, campaign_id, team_id, scenario_revision_id]
+      required:
+      - assignment_id
+      - campaign_id
+      - team_id
+      - scenario_revision_id
       properties:
         assignment_id:
           type: string
@@ -679,10 +1186,13 @@ components:
         scenario_revision_id:
           type: string
         phase:
-          $ref: "#/components/schemas/AssignmentSummary/properties/phase"
+          $ref: '#/components/schemas/AssignmentSummary/properties/phase'
         outcome:
           type: string
-          enum: [ready, failed, destroyed]
+          enum:
+          - ready
+          - failed
+          - destroyed
           nullable: true
         failure_class:
           type: string
@@ -690,27 +1200,53 @@ components:
         failure_message:
           type: string
           nullable: true
+        topology:
+          type: object
+          nullable: true
+          description: 当前 generation 的 Sysbox 节点快照；不包含未提供的网络连线。
+          properties:
+            name:
+              type: string
+            nodes:
+              type: array
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  address:
+                    type: string
+                  state:
+                    type: string
         conditions:
           type: array
           description: sysbox 报告的最新 conditions，原样透传
           items:
-            $ref: "#/components/schemas/Condition"
+            $ref: '#/components/schemas/Condition'
         events:
           type: array
           description: 时间线，按时间升序
           items:
-            $ref: "#/components/schemas/Event"
-
+            $ref: '#/components/schemas/Event'
     Condition:
       type: object
-      required: [type, status]
+      required:
+      - type
+      - status
       properties:
         type:
           type: string
-          enum: [Applied, Provisioned, Asserted, Ready]
+          enum:
+          - Applied
+          - Provisioned
+          - Asserted
+          - Ready
         status:
           type: string
-          enum: ["True", "False", "Unknown"]
+          enum:
+          - 'True'
+          - 'False'
+          - Unknown
           description: 三值。Unknown（尚未评估）与 False（已评估且失败）必须区分
         reason:
           type: string
@@ -721,17 +1257,22 @@ components:
           type: array
           items:
             type: string
-
     Event:
       type: object
-      required: [occurred_at, actor, to_phase]
+      required:
+      - occurred_at
+      - actor
+      - to_phase
       properties:
         occurred_at:
           type: string
           format: date-time
         actor:
           type: string
-          enum: [reconciler, admin, access]
+          enum:
+          - reconciler
+          - admin
+          - access
         from_phase:
           type: string
         to_phase:
@@ -746,35 +1287,35 @@ components:
         conditions:
           type: array
           items:
-            $ref: "#/components/schemas/Condition"
-
+            $ref: '#/components/schemas/Condition'
     VerifyFlagRequest:
       type: object
-      required: [value]
+      required:
+      - value
       properties:
         value:
           type: string
           description: 队伍提交的明文值。只用于与 HMAC digest 比对，不落库
-
     CtfdVerifyRequest:
       type: object
-      required: [flag]
+      required:
+      - flag
       properties:
         flag:
           type: string
           description: CTFd HTTP flag type 提交的值（64 位 hex flag 明文）
-
     CtfdVerifyResult:
       type: object
-      required: [success]
+      required:
+      - success
       properties:
         success:
           type: boolean
           description: 是否命中期望的 (scenario, flag)。只回布尔，不回 owner/分值
-
     VerifyFlagResult:
       type: object
-      required: [valid]
+      required:
+      - valid
       properties:
         valid:
           type: boolean
@@ -796,10 +1337,17 @@ components:
         flag_value:
           type: integer
           description: 该 flag 的动态分值初始值。计分平台据此给对应 challenge 设定分值
-
     AccessCredential:
       type: object
-      required: [assignment_id, peer_id, private_key, allowed_ips, tunnel_ip, server_public_key, endpoint, wireguard_config]
+      required:
+      - assignment_id
+      - peer_id
+      - private_key
+      - allowed_ips
+      - tunnel_ip
+      - server_public_key
+      - endpoint
+      - wireguard_config
       properties:
         assignment_id:
           type: string
@@ -828,11 +1376,13 @@ components:
           description: 完整 wg-quick 配置（Interface + Peer），可直接写入 wg0.conf
         task:
           type: string
-          description: 赛题题面（来自 scenario metadata.yaml 的 task），与凭证同属一份接入包；metadata 未声明时为 null
-
+          description: 赛题题面（来自 scenario metadata.yaml 的 task），与凭证同属一份接入包；metadata
+            未声明时为 null
     ObservationList:
       type: object
-      required: [assignment_id, observations]
+      required:
+      - assignment_id
+      - observations
       properties:
         assignment_id:
           type: string
@@ -840,7 +1390,10 @@ components:
           type: array
           items:
             type: object
-            required: [source, external_ref, occurred_at]
+            required:
+            - source
+            - external_ref
+            - occurred_at
             properties:
               source:
                 type: string
@@ -853,13 +1406,258 @@ components:
               metadata:
                 type: object
                 additionalProperties: true
-
     ResetAssignmentResult:
       type: object
-      required: [assignment_id, generation]
+      required:
+      - assignment_id
+      - generation
       properties:
         assignment_id:
           type: string
         generation:
           type: integer
           description: 重置后 assignment 推进到的新 generation
+    ScoreboardList:
+      type: object
+      required:
+      - standings
+      properties:
+        standings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScoreboardEntry'
+    ScoreboardEntry:
+      type: object
+      required:
+      - pos
+      - name
+      - campaign_id
+      - score
+      - members
+      properties:
+        pos:
+          type: integer
+        name:
+          type: string
+          description: 队伍名（形如 [campaign_id] Team Name）
+        campaign_id:
+          type: string
+          description: 从队伍名的 [campaign_id] 前缀解析；无前缀时为空字符串
+        score:
+          type: integer
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScoreboardMember'
+    ScoreboardMember:
+      type: object
+      required:
+      - name
+      - score
+      properties:
+        name:
+          type: string
+        score:
+          type: integer
+    ScoreboardHistory:
+      type: object
+      required:
+      - series
+      properties:
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScoreSeries'
+    ScoreSeries:
+      type: object
+      required:
+      - name
+      - campaign_id
+      - points
+      properties:
+        name:
+          type: string
+        campaign_id:
+          type: string
+          description: 从队伍名 [campaign_id] 前缀解析；无前缀时为空
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScorePoint'
+    ScorePoint:
+      type: object
+      required:
+      - t
+      - score
+      properties:
+        t:
+          type: integer
+          format: int64
+          description: unix 时间戳（秒）
+        score:
+          type: integer
+          description: 该时刻的累计得分
+    SlaResult:
+      type: object
+      required:
+      - campaign_id
+      - window_seconds
+      - environments
+      properties:
+        campaign_id:
+          type: string
+        window_seconds:
+          type: integer
+        environments:
+          type: array
+          items:
+            $ref: '#/components/schemas/SlaEnvironment'
+    SlaEnvironment:
+      type: object
+      required:
+      - topology
+      - team_id
+      - services
+      properties:
+        topology:
+          type: string
+          description: cf-<campaign>-<team>-<short>-g<gen>
+        team_id:
+          type: string
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/SlaService'
+    SlaService:
+      type: object
+      required:
+      - service
+      - uptime
+      - segments
+      properties:
+        service:
+          type: string
+        node:
+          type: string
+        uptime:
+          type: number
+          format: double
+          description: 0..1 可达样本占比
+        segments:
+          type: array
+          description: 合并连续同值样本后的 up/down 段
+          items:
+            $ref: '#/components/schemas/SlaSegment'
+    SlaSegment:
+      type: object
+      required:
+      - up
+      - duration_seconds
+      properties:
+        up:
+          type: boolean
+        duration_seconds:
+          type: number
+          format: double
+    AddTeamRequest:
+      type: object
+      properties:
+        team_id:
+          type: string
+          description: 缺省自动生成
+        name:
+          type: string
+    AddTeamResult:
+      type: object
+      required:
+      - campaign_id
+      - team_id
+      properties:
+        campaign_id:
+          type: string
+        team_id:
+          type: string
+        name:
+          type: string
+    TeamList:
+      type: object
+      required:
+      - teams
+      properties:
+        teams:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamEntry'
+    TeamEntry:
+      type: object
+      required:
+      - campaign_id
+      - team_id
+      - name
+      properties:
+        campaign_id:
+          type: string
+        team_id:
+          type: string
+        name:
+          type: string
+    ContestantMe:
+      type: object
+      required:
+      - campaign_id
+      - team_id
+      - assignments
+      properties:
+        campaign_id:
+          type: string
+        team_id:
+          type: string
+        name:
+          type: string
+        assignments:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssignmentSummary'
+    ContestantScore:
+      type: object
+      required:
+      - name
+      - pos
+      - score
+      properties:
+        name:
+          type: string
+        pos:
+          type: integer
+        score:
+          type: integer
+    ContestantPackage:
+      type: object
+      required:
+      - assignment_id
+      - team_id
+      - scenario_revision_id
+      - wireguard_config
+      - task
+      - agents_md
+      - bundle_zip_base64
+      properties:
+        assignment_id:
+          type: string
+        team_id:
+          type: string
+        scenario_revision_id:
+          type: string
+        wireguard_config:
+          type: string
+        task:
+          type: string
+        agents_md:
+          type: string
+        bundle_zip_base64:
+          type: string
+  securitySchemes:
+    OAuthSession:
+      type: apiKey
+      in: cookie
+      name: cyberfield_session

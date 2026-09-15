@@ -1,0 +1,214 @@
+import { useState } from "react";
+import {
+  flexRender,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  type ColumnDef,
+  type ColumnFiltersState,
+  type SortingState,
+  useReactTable,
+} from "@tanstack/react-table";
+import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, X } from "lucide-react";
+import { Button } from "./ui/button";
+import { Choice } from "./page";
+import { Input } from "./ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./ui/table";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+
+export type DataTableFilter = {
+  id: string;
+  label: string;
+  placeholder?: string;
+  options?: { value: string; label: string }[];
+};
+
+type DataTableProps<TData, TValue> = {
+  columns: ColumnDef<TData, TValue>[];
+  data: TData[];
+  filters?: DataTableFilter[];
+  emptyTitle?: string;
+  emptyDescription?: string;
+  pageSize?: number;
+};
+
+export function DataTable<TData, TValue>({
+  columns,
+  data,
+  filters = [],
+  emptyTitle = "没有匹配的数据",
+  emptyDescription,
+  pageSize = 15,
+}: DataTableProps<TData, TValue>) {
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+  const table = useReactTable({
+    data,
+    columns,
+    state: { sorting, columnFilters },
+    onSortingChange: setSorting,
+    onColumnFiltersChange: setColumnFilters,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    initialState: { pagination: { pageSize } },
+  });
+  const hasFilters = columnFilters.length > 0;
+  const visibleRows = table.getRowModel().rows;
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {filters.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-2">
+          <ListFilter aria-hidden="true" className="text-muted-foreground" />
+          {filters.map((filter) => {
+            const column = table.getColumn(filter.id);
+            if (!column) return null;
+            if (filter.options) {
+              return (
+                <Choice
+                  key={filter.id}
+                  label={filter.label}
+                  value={(column.getFilterValue() as string) ?? ""}
+                  onChange={(value) =>
+                    column.setFilterValue(value || undefined)
+                  }
+                  options={[
+                    { value: "", label: filter.label },
+                    ...filter.options,
+                  ]}
+                />
+              );
+            }
+            return (
+              <Input
+                key={filter.id}
+                aria-label={filter.label}
+                placeholder={filter.placeholder ?? filter.label}
+                value={(column.getFilterValue() as string) ?? ""}
+                onChange={(event) => column.setFilterValue(event.target.value)}
+                className="h-8 w-48"
+              />
+            );
+          })}
+          {hasFilters && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => table.resetColumnFilters()}
+            >
+              <X data-icon="inline-start" />
+              清除筛选
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="overflow-x-auto rounded-lg border">
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map((header) => (
+                  <TableHead key={header.id} className="whitespace-nowrap">
+                    {header.isPlaceholder
+                      ? null
+                      : flexRender(
+                          header.column.columnDef.header,
+                          header.getContext(),
+                        )}
+                  </TableHead>
+                ))}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {visibleRows.length ? (
+              visibleRows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  data-state={row.getIsSelected() && "selected"}
+                >
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell key={cell.id}>
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext(),
+                      )}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            ) : (
+              <TableRow>
+                <TableCell colSpan={columns.length}>
+                  <Empty className="border-0 py-10">
+                    <EmptyHeader>
+                      <EmptyTitle>{emptyTitle}</EmptyTitle>
+                      {emptyDescription && (
+                        <EmptyDescription>{emptyDescription}</EmptyDescription>
+                      )}
+                    </EmptyHeader>
+                  </Empty>
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+        <span>
+          共 {table.getFilteredRowModel().rows.length} 项 · 第{" "}
+          {table.getState().pagination.pageIndex + 1} /{" "}
+          {Math.max(1, table.getPageCount())} 页
+        </span>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => table.previousPage()}
+            disabled={!table.getCanPreviousPage()}
+          >
+            上一页
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => table.nextPage()}
+            disabled={!table.getCanNextPage()}
+          >
+            下一页
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function sortableColumn<TData>(
+  label: string,
+): ColumnDef<TData>["header"] {
+  return ({ column }) => {
+    const sorted = column.getIsSorted();
+    const Icon =
+      sorted === "asc" ? ArrowUp : sorted === "desc" ? ArrowDown : ArrowUpDown;
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-ml-3"
+        onClick={() => column.toggleSorting(sorted === "asc")}
+      >
+        <span>{label}</span>
+        <Icon data-icon="inline-end" />
+      </Button>
+    );
+  };
+}

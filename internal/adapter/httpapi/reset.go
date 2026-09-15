@@ -14,6 +14,10 @@ import (
 // not-found sentinel to 404, everything else (except success) to 500; success
 // returns 202 with the new generation.
 func (s *Server) handleResetAssignment(w http.ResponseWriter, r *http.Request) {
+	if s.gate != nil {
+		s.gate.Lock()
+		defer s.gate.Unlock()
+	}
 	assignmentID := r.PathValue("assignment_id")
 
 	next, err := s.resetter.Reset(r.Context(), assignmentID)

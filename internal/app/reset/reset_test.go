@@ -17,7 +17,7 @@ type fakeStore struct {
 	deadline   time.Time
 }
 
-func (s *fakeStore) GetAssignment(context.Context, string) (campaign.Assignment, int64, error) {
+func (s *fakeStore) AssignmentForReset(context.Context, string) (campaign.Assignment, int64, error) {
 	return s.assignment, s.version, nil
 }
 

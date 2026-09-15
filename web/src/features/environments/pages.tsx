@@ -1,0 +1,136 @@
+import { lazy, Suspense } from "react";
+import { Skeleton } from "../../components/ui/skeleton";
+const EnvironmentTopology = lazy(() => import("./topology"));
+import { Link, useParams } from "react-router-dom";
+import { useCampaign } from "../campaigns/context";
+import { useResource } from "../../hooks/use-resource";
+import { adminApi } from "../../lib/api";
+import type { AssignmentList, AssignmentDetail } from "../../types";
+import { PHASE } from "../../lib/format";
+import { Page, ResourceState, Blank, Refresh } from "../../components/page";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/ui/card";
+import { Badge } from "../../components/ui/badge";
+import { DataTable, sortableColumn } from "../../components/data-table";
+import type { ColumnDef } from "@tanstack/react-table";
+
+type Assignment = AssignmentList["assignments"][number] & { scenario_name: string };
+const columns: ColumnDef<Assignment>[] = [
+  { accessorKey: "team_id", header: sortableColumn<Assignment>("队伍") },
+  { accessorKey: "scenario_name", header: sortableColumn<Assignment>("赛题名称") },
+  {
+    accessorKey: "scenario_revision_id",
+    header: sortableColumn<Assignment>("版本"),
+    cell: ({ row }) => (
+      <span className="font-mono text-xs text-muted-foreground">
+        {row.original.scenario_revision_id}
+      </span>
+    ),
+  },
+  {
+    accessorKey: "phase",
+    header: "阶段",
+    cell: ({ row }) => (
+      <Badge variant={PHASE[row.original.phase].variant}>
+        {PHASE[row.original.phase].label}
+      </Badge>
+    ),
+  },
+  {
+    accessorKey: "outcome",
+    header: "结果",
+    cell: ({ row }) => row.original.outcome ?? "处理中",
+  },
+  {
+    id: "actions",
+    enableSorting: false,
+    enableColumnFilter: false,
+    header: "详情",
+    cell: ({ row }) => (
+      <Link
+        className="text-primary hover:underline"
+        to={row.original.assignment_id}
+      >
+        查看
+      </Link>
+    ),
+  },
+];
+export function EnvironmentPage() {
+  const { campaign } = useCampaign();
+  const resource = useResource(
+    `assignments:${campaign.id}`,
+    () =>
+      adminApi.get<AssignmentList>(
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/assignments`,
+      ),
+    15000,
+  );
+  return (
+    <Page
+      title="环境管理"
+      description="按队伍、赛题和阶段定位环境问题。环境阶段表示编排状态，业务服务状态请查看服务状态页."
+    >
+      <div className="flex justify-end">
+        <Refresh resource={resource} />
+      </div>
+      <ResourceState resource={resource}>
+        {resource.data?.assignments.length ? (
+          <DataTable
+            data={resource.data.assignments.map(a => ({ ...a, scenario_name: campaign.scenarios.find(s => s.revision_id === a.scenario_revision_id)?.display_name || "未命名赛题" }))}
+            columns={columns}
+            filters={[
+              { id: "team_id", label: "队伍", placeholder: "筛选队伍" },
+              {
+                id: "scenario_name",
+                label: "赛题名称",
+                placeholder: "筛选赛题名称",
+              },
+              {
+                id: "phase",
+                label: "环境阶段",
+                options: Object.entries(PHASE).map(([value, state]) => ({
+                  value,
+                  label: state.label,
+                })),
+              },
+              { id: "outcome", label: "结果", placeholder: "筛选结果" },
+            ]}
+            emptyTitle="没有匹配的环境"
+          />
+        ) : (
+          <Blank title="暂无环境" description="环境创建后会显示在这里." />
+        )}
+      </ResourceState>
+    </Page>
+  );
+}
+export function EnvironmentDetail() {
+  const { campaign } = useCampaign();
+  const { assignmentId = "" } = useParams();
+  const resource = useResource(`assignment:${assignmentId}`, () => adminApi.get<AssignmentDetail>(`/v1/assignments/${encodeURIComponent(assignmentId)}`), 15000);
+  const detail = resource.data;
+  const events = [...(detail?.events ?? [])].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+  const scenario = campaign.scenarios.find(s => s.revision_id === detail?.scenario_revision_id);
+  return (
+    <Page title="环境详情" description={scenario?.display_name ?? campaign.name} actions={<Refresh resource={resource} />}>
+      <ResourceState resource={resource}>
+        {detail && (detail.campaign_id !== campaign.id ? <Blank title="该环境不属于当前比赛" /> : <>
+          <Card size="sm"><CardHeader><CardTitle>当前状态</CardTitle><CardDescription>{campaign.teams.find(t => t.id === detail.team_id)?.name || detail.team_id} · {detail.assignment_id}</CardDescription></CardHeader>
+            <CardContent className="flex flex-wrap items-center gap-3"><Badge variant={PHASE[detail.phase]?.variant}>{PHASE[detail.phase]?.label ?? detail.phase}</Badge><span>结果：{detail.outcome ?? "处理中"}</span>{detail.failure_message && <span className="text-destructive">{detail.failure_class} · {detail.failure_message}</span>}</CardContent>
+          </Card>
+          <Card><CardHeader><CardTitle>环境拓扑</CardTitle><CardDescription>Sysbox 当前节点和地址；暂无网络连线数据。可拖动画布、缩放查看节点。</CardDescription></CardHeader>
+            <CardContent>{detail.topology?.nodes.length ? <Suspense fallback={<Skeleton className="h-80" />}><EnvironmentTopology topology={detail.topology} /></Suspense> : <Blank title="暂无拓扑节点" description="环境尚未创建或已回收时，不会显示节点。" />}</CardContent>
+          </Card>
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <Card><CardHeader><CardTitle>Sysbox 当前条件</CardTitle><CardDescription>最近一次观测到的健康与收敛条件。</CardDescription></CardHeader>
+              <CardContent className="flex flex-col gap-3">{(detail.conditions ?? []).length ? detail.conditions.map((c, i) => <div key={`${c.type}:${i}`} className="flex flex-col gap-1"><div className="flex items-center gap-2"><span className="font-medium">{c.type}</span><Badge variant={c.status === "True" ? "secondary" : "outline"}>{c.status}</Badge></div><span className="text-sm text-muted-foreground">{c.reason}</span><p className="break-words text-sm">{c.message}</p>{c.failed_checks?.length > 0 && <ul className="list-inside list-disc text-sm text-destructive">{c.failed_checks.map(check => <li key={check}>{check}</li>)}</ul>}</div>) : <Blank title="暂无状态条件" />}</CardContent>
+            </Card>
+            <Card><CardHeader><CardTitle>生命周期时间线</CardTitle><CardDescription>CyberField 收敛器记录的状态变化，包含 Sysbox 观测结果；最新事件在前。</CardDescription></CardHeader>
+              <CardContent>{events.length ? <ol aria-label="生命周期时间线" className="flex flex-col">{events.map((event, i) => <li key={`${event.occurred_at}:${i}`} className="relative ml-1 border-l pb-5 pl-5 last:border-transparent last:pb-0"><span className="absolute -left-1 top-1 size-2 rounded-full bg-primary" aria-hidden="true" /><div className="flex flex-wrap items-center gap-2"><Badge variant={event.to_phase === "failed" ? "destructive" : "secondary"}>{PHASE[event.to_phase as keyof typeof PHASE]?.label ?? event.to_phase}</Badge><time dateTime={event.occurred_at} className="text-xs text-muted-foreground">{new Date(event.occurred_at).toLocaleString("zh-CN")}</time></div><p className="mt-2 text-sm font-medium">{event.reason || "状态更新"}</p><p className="break-words text-sm">{event.message}</p><p className="mt-1 text-xs text-muted-foreground">{event.actor || "收敛器"} · {event.from_phase || "初始"} → {event.to_phase}</p></li>)}</ol> : <Blank title="暂无生命周期事件" />}</CardContent>
+            </Card>
+          </div>
+        </>)}
+      </ResourceState>
+    </Page>
+  );
+}

@@ -1,64 +1,99 @@
-# CyberField 测试与运维命令。
-#
-# 所有命令都是 ./cyberfield CLI 的薄转发；也可直接 `./cyberfield ...` 或 `make ...`。
-#
-#   make up [SERVICE=xxx]                                 起全套 / 单点
-#   make down [SERVICE=xxx]                               停全套 / 单点
-#   make clean                                            停全套 + 删卷
-#   make campaign [ACTION=up|down|status|clean] [F=xxx]   比赛（多队多题）
-#   make ctfd [ACTION=up|down|status|clean] [F=xxx]        CTFd 计分层（建题/建队）
-#   make scenario [ACTION=up|down|status|clean] [S=xxx]   赛题（单队单题）
-#   make dsh C=camp T=team S=scenario                      dsh 攻击（走 CTFd 接入 + submit-flag）
-#   make reset                                            彻底归零
-#
-# ACTION 默认 up。
+.DEFAULT_GOAL := help
 
+PROJECT ?= cyberfield
+ENV_FILE ?= .env
+SERVICE ?=
+APP_SERVICES := cyberfieldd cyberfield-gateway web
+TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
+COMPOSE = docker compose --project-name "$(PROJECT)" --env-file "$(ENV_FILE)" -f deploy/compose.yaml
+TAIL ?= 100
+WEB_URL ?= http://127.0.0.1:39888
+BACKUP_DIR ?= .cyberfield/backups
 ACTION ?= up
 S ?= L1-struts2
 F ?= campaigns/campaign.example.yaml
-C ?=
-T ?=
-SERVICE ?=
+DIR ?=
+ALL ?=
+DRY_RUN ?=
+API_URL ?= $(if $(CYBERFIELD_API_URL),$(CYBERFIELD_API_URL),http://127.0.0.1:39880)
 
-.PHONY: build test test-unit test-module fmt up deploy down clean \
-	scenario campaign ctfd dsh reset
+.PHONY: help build build-api build-web test test-unit test-module test-browser check fmt \
+	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates
 
-build:
+help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
+	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+build: build-api build-web ## 本地构建前后端（首次需 cd web && npm ci）
+build-api:
 	go build ./...
+build-web:
+	npm --prefix web run build
 
-# 默认测试 = 单元测试
-test: test-unit
+check: ## Go 静态检查和前端类型检查
+	go vet ./...
+	npm --prefix web run check
 
+test: test-unit test-module ## Go 和 Python 测试；数据库集成需独立测试库环境变量
 test-unit:
 	go test ./...
-
-# 模块测试：赛题节点内的 Python 脚本（不起沙箱）
 test-module:
 	python3 -m pytest tests/python -q
+test-browser: ## 构建前端并运行浏览器测试
+	npm --prefix web run test:browser
 
-fmt:
-	gofmt -w internal tests
+fmt: ## 格式化 Go 源码
+	gofmt -w cmd internal tests
 
-up deploy:
-	./cyberfield up $(if $(SERVICE),--service $(SERVICE))
+config-check: ## 校验 Compose 配置，不输出密钥
+	$(COMPOSE) config --quiet
 
-down:
-	./cyberfield down $(if $(SERVICE),--service $(SERVICE))
+up: config-check ## 首次启动全栈；SERVICE 可缩小范围（包含依赖）
+	$(COMPOSE) up -d --build $(SERVICE)
 
-clean:
-	./cyberfield clean
+deploy: config-check ## 重建并更新前后端、认证网关；不重启依赖
+	$(COMPOSE) build $(TARGET_SERVICES)
+	$(COMPOSE) up -d --no-deps --wait --wait-timeout 120 $(TARGET_SERVICES)
+	$(if $(filter cyberfieldd,$(TARGET_SERVICES)),$(COMPOSE) restart --no-deps web)
+	$(MAKE) health
 
-scenario:
-	./cyberfield scenario $(ACTION) $(if $(S),-s $(S))
+down: ## 停止全栈并保留数据卷；SERVICE 指定时只停止服务
+	$(COMPOSE) $(if $(strip $(SERVICE)),stop $(SERVICE),down)
 
-campaign:
-	./cyberfield campaign $(ACTION) $(if $(F),-f $(F))
+status: ## 查看容器状态（含已停止服务）
+	$(COMPOSE) ps -a $(SERVICE)
 
-ctfd:
-	./cyberfield ctfd $(ACTION) $(if $(F),-f $(F))
+logs: ## 跟踪应用日志；可指定 SERVICE 和 TAIL=100
+	$(COMPOSE) logs --follow --tail $(TAIL) $(TARGET_SERVICES)
 
-dsh:
-	./cyberfield dsh -c $(C) -t $(T) -s $(S)
+restart: ## 重启应用进程，不构建；配置或代码更新请用 deploy
+	$(COMPOSE) restart --no-deps $(TARGET_SERVICES)
 
-reset:
+health: ## 检查网页入口及其 OAuth 后端；自定义端口用 WEB_URL
+	curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$(WEB_URL)/health"
+	curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$(WEB_URL)/auth/session"
+
+backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环境资源）
+	@set -eu; umask 077; mkdir -p "$(BACKUP_DIR)"; \
+	backup_file=$$(mktemp "$(BACKUP_DIR)/postgres-$$(date +%Y%m%d-%H%M%S)-XXXXXX.dump"); \
+	if $(COMPOSE) exec -T postgres pg_dump -U cyberfield -d cyberfield -Fc > "$$backup_file"; then \
+		printf '数据库备份：%s\n' "$$backup_file"; \
+	else rm -f "$$backup_file"; exit 1; fi
+
+scenario-templates: ## 列出内置赛题模板
+	./cyberfield scenario templates
+
+scenario-import: ## 仅导入赛题：S=模板名 / DIR=文件夹 / ALL=1；DRY_RUN=1 预览
+	./cyberfield scenario import $(if $(strip $(DIR)),--dir "$(DIR)",$(if $(filter 1,$(ALL)),--all,--template "$(S)")) --api-url "$(API_URL)" $(if $(filter 1,$(DRY_RUN)),--dry-run)
+
+scenario: ## 赛题脚本：ACTION=up|down|status|clean S=目录名
+	./cyberfield scenario $(ACTION) -s "$(S)"
+campaign: ## 比赛脚本：ACTION=up|down|status|clean F=配置路径
+	./cyberfield campaign $(ACTION) -f "$(F)"
+
+reset: ## 危险：直接清空测试平台数据与环境（无确认）
 	./cyberfield reset
+
+# 旧 clean 会删除全部数据卷；不再提供这个易误用入口。
+clean:
+	@echo 'clean 已移除：停服务用 make down；从零清理用 make reset。'
+	@exit 1

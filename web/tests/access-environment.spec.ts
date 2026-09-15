@@ -1,0 +1,40 @@
+import { test, expect } from '@playwright/test';
+import { mock } from './fixtures';
+
+test('access information uses two compact rows and confirms reset', async ({ page }) => {
+  await mock(page);
+  let resets = 0;
+  await page.route('**/access-code', r => r.fulfill({json:{configured:true,access_code:'alpha-beta-gamma-delta'}}));
+  await page.route('**/access-code/reset', r => { resets++; return r.fulfill({json:{}}); });
+  await page.goto('/admin/campaigns/l1/participants');
+  const link = page.getByLabel('参赛链接', {exact:true});
+  const code = page.getByLabel('比赛码', {exact:true});
+  await expect(link).toBeVisible(); await expect(code).toHaveValue('alpha-beta-gamma-delta');
+  const a=await link.boundingBox(), b=await code.boundingBox();
+  expect(b!.y).toBeGreaterThan(a!.y); expect(b!.y-a!.y).toBeLessThan(80);
+  await page.getByRole('button',{name:'重置比赛码',exact:true}).click();
+  expect(resets).toBe(0);
+  await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+  expect(resets).toBe(0);
+});
+
+test('environment shows real nodes and reverse chronological timeline', async ({ page }) => {
+ await mock(page);
+ await page.route('**/v1/assignments/a1', r => r.fulfill({json:{assignment_id:'a1',campaign_id:'l1',team_id:'team-a',scenario_revision_id:'rev-1',phase:'ready',outcome:'ready',conditions:[{type:'Ready',status:'True',reason:'Converged',message:'running',failed_checks:[]}],events:[{occurred_at:'2026-09-15T00:00:00Z',actor:'reconciler',from_phase:'gone',to_phase:'converging',reason:'开始准备',message:''},{occurred_at:'2026-09-15T00:01:00Z',actor:'reconciler',from_phase:'converging',to_phase:'ready',reason:'就绪确认',message:''}],topology:{name:'fixture',nodes:[{name:'web-node',address:'10.0.0.2',state:'running'},{name:'database-node',address:'10.0.0.3',state:'running'}]}}}));
+ await page.goto('/admin/campaigns/l1/environments/a1');
+ await expect(page.getByText('web-node',{exact:true})).toBeVisible();
+ await expect(page.getByText('database-node',{exact:true})).toBeVisible();
+ const timeline=page.getByRole('list',{name:'生命周期时间线'});
+ await expect(timeline.getByRole('listitem').first()).toContainText('就绪确认');
+ await expect(page.locator('.react-flow__edge')).toHaveCount(0);
+});
+
+test('environment table resolves and filters scenario names', async ({ page }) => {
+ await mock(page);
+ await page.goto('/admin/campaigns/l1/environments');
+ await expect(page.getByRole('columnheader', {name:'赛题名称'})).toBeVisible();
+ await expect(page.getByRole('cell', {name:'边界门户',exact:true})).toBeVisible();
+ await page.getByPlaceholder('筛选赛题名称').fill('订单');
+ await expect(page.getByRole('cell', {name:'订单服务',exact:true})).toBeVisible();
+ await expect(page.getByRole('cell', {name:'边界门户',exact:true})).toHaveCount(0);
+});

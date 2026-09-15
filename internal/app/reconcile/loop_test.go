@@ -30,6 +30,7 @@ func testAssignment(id string, generation int, readyDeadlineAt time.Time) campai
 		SysboxRevision:     "sha256:sysbox-rev",
 		ReadyDeadlineAt:    readyDeadlineAt,
 		Generation:         generation,
+		Active:             true,
 	}
 }
 
