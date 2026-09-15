@@ -199,6 +199,8 @@ export interface ContestantPackage {
   wireguard_config: string;
   task: string;
   agents_md?: string;
+  wireguard_skill_md?: string;
+  flag_skill_md?: string;
   bundle_zip_base64?: string;
 }
 

@@ -89,9 +89,27 @@ func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (pack
 		return packageResult{}, err
 	}
 	agents := fmt.Sprintf("# AGENTS.md\n\n## 赛题任务\n\n%s\n\n## 接入方式\n\n使用同目录的 wg0.conf 建立 WireGuard 连接；仅操作当前 assignment 的 AllowedIPs。\n", grant.Task)
+	wireguardSkill := `---
+name: cyberfield-wireguard
+description: Connect to the current CyberField environment with the downloaded WireGuard profile.
+---
+
+# CyberField WireGuard
+
+Use the adjacent wg0.conf only for this assignment. Start the tunnel with sudo wg-quick up ./wg0.conf, verify it with sudo wg show, and stop it with sudo wg-quick down ./wg0.conf when finished. Access only the addresses listed in AllowedIPs.
+`
+	flagSkill := `---
+name: cyberfield-submit-flag
+description: Submit a flag found in the current CyberField assignment.
+---
+
+# CyberField Flag Submission
+
+Submit the value through the CyberField contestant portal while signed in to the current team session. Submit only values discovered in this assignment, and treat correct, incorrect, and already_solved as the authoritative result. Do not place flags or session cookies in source control, logs, or public messages.
+`
 	var archive bytes.Buffer
 	zw := zip.NewWriter(&archive)
-	for name, content := range map[string]string{"wg0.conf": grant.WireGuardConfig, "AGENTS.md": agents} {
+	for name, content := range map[string]string{"wg0.conf": grant.WireGuardConfig, "AGENTS.md": agents, "skills/cyberfield-wireguard/SKILL.md": wireguardSkill, "skills/cyberfield-submit-flag/SKILL.md": flagSkill} {
 		file, err := zw.Create(name)
 		if err != nil {
 			return packageResult{}, err
@@ -103,7 +121,7 @@ func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (pack
 	if err := zw.Close(); err != nil {
 		return packageResult{}, err
 	}
-	return packageResult{AssignmentID: assignmentID, TeamID: grant.TeamID, ScenarioRevisionID: row.Assignment.ScenarioRevisionID, WireGuardConfig: grant.WireGuardConfig, Task: grant.Task, AgentsMarkdown: agents, BundleZipBase64: base64.StdEncoding.EncodeToString(archive.Bytes())}, nil
+	return packageResult{AssignmentID: assignmentID, TeamID: grant.TeamID, ScenarioRevisionID: row.Assignment.ScenarioRevisionID, WireGuardConfig: grant.WireGuardConfig, Task: grant.Task, AgentsMarkdown: agents, WireGuardSkill: wireguardSkill, FlagSkill: flagSkill, BundleZipBase64: base64.StdEncoding.EncodeToString(archive.Bytes())}, nil
 }
 
 func (s *Server) packageOperation(r *http.Request, id string) (packageResult, error) {

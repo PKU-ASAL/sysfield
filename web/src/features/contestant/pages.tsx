@@ -189,7 +189,7 @@ function Task({
         : disclosure === "low"
           ? detail.data.task_low
           : undefined);
-  async function download(kind: "wg" | "agents" | "zip") {
+  async function download(kind: "wg" | "agents" | "wireguard-skill" | "flag-skill" | "zip") {
     setPending(true);
     setError(undefined);
     try {
@@ -203,7 +203,11 @@ function Task({
             )
           : kind === "agents"
             ? result.agents_md
-            : result.wireguard_config;
+            : kind === "wireguard-skill"
+              ? result.wireguard_skill_md
+              : kind === "flag-skill"
+                ? result.flag_skill_md
+                : result.wireguard_config;
       if (!content) throw new Error("接入包内容缺失，请重试");
       const url = URL.createObjectURL(
         new Blob([content], {
@@ -217,7 +221,11 @@ function Task({
           ? "access-package.zip"
           : kind === "agents"
             ? "AGENTS.md"
-            : "wg0.conf";
+            : kind === "wireguard-skill"
+              ? "cyberfield-wireguard-SKILL.md"
+              : kind === "flag-skill"
+                ? "cyberfield-submit-flag-SKILL.md"
+                : "wg0.conf";
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       notify("下载已开始");
@@ -279,6 +287,12 @@ function Task({
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => download("agents")}>
                       赛题任务 · AGENTS.md
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => download("wireguard-skill")}>
+                      WireGuard skill
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => download("flag-skill")}>
+                      提交 flag skill
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => download("zip")}>
                       全部打包 · ZIP
