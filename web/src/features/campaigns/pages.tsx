@@ -183,18 +183,14 @@ export function CampaignListPage() {
                           <DropdownMenuGroup>
                             {c.state === "committed" && (
                               <DropdownMenuItem
-                                onSelect={() =>
-                                  void campaignAction(c.id, "open")
-                                }
+                                onClick={(event) => { event.preventDefault(); event.stopPropagation(); void campaignAction(c.id, "open"); }}
                               >
                                 开赛
                               </DropdownMenuItem>
                             )}
                             {(c.state === "open" || c.state === "closed") && (
                               <DropdownMenuItem
-                                onSelect={() =>
-                                  void campaignAction(c.id, "archive")
-                                }
+                                onClick={(event) => { event.preventDefault(); event.stopPropagation(); void campaignAction(c.id, "archive"); }}
                               >
                                 归档
                               </DropdownMenuItem>

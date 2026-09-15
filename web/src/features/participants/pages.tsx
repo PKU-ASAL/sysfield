@@ -404,7 +404,7 @@ export function AccessPage() {
       title="准入信息"
       description="向参赛队伍分发比赛入口和登录凭证。比赛链接只用于定位比赛，不包含身份信息。"
     >
-      <div className="grid h-36 items-stretch gap-4 lg:grid-cols-2">
+      <div className="grid items-stretch gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>参赛链接</CardTitle>
@@ -414,7 +414,7 @@ export function AccessPage() {
             <CopyValue value={url} label="复制参赛链接" />
           </CardContent>
         </Card>
-      <Card className="h-36 max-w-3xl">
+      <Card className="min-h-36">
         <CardHeader>
           <CardTitle>比赛码</CardTitle>
           <CardDescription>
