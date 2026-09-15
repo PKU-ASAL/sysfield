@@ -52,7 +52,7 @@ function statusFor(environment: SlaEnvironment): EnvironmentStatus {
 function ServiceRow({ service }: { service: SlaService }) {
   const last = service.segments[service.segments.length - 1];
   return (
-    <div className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_5rem] sm:items-center sm:gap-4">
+    <div className="grid min-w-0 gap-1.5 py-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_5rem] sm:items-center sm:gap-3">
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium" title={service.service}>
@@ -87,7 +87,7 @@ export function SlaKumaDetail({
     ? sampled.reduce((total, s) => total + s.uptime, 0) / sampled.length
     : null;
   return (
-    <Card className="gap-0">
+    <Card className="gap-0" size="sm">
       <CardHeader className="gap-4 border-b pb-4 sm:flex-row sm:items-center">
         <div className="flex min-w-0 items-center gap-3">
           <div
