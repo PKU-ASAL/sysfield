@@ -54,3 +54,26 @@ test('environment more menu navigates and resets only after confirmation', async
  await page.getByRole('button',{name:'确认重置',exact:true}).click();
  await expect.poll(() => calls).toBe(1);
 });
+
+test('table menu trigger forwards its DOM ref and supports keyboard', async ({ page }) => {
+ await mock(page);
+ await page.goto('/admin/campaigns/l1/environments');
+ const trigger=page.getByRole('button',{name:'team-a · 边界门户的更多操作'});
+ await expect(trigger).toHaveCount(1);
+ await expect(trigger.locator('button')).toHaveCount(0);
+ await trigger.focus(); await page.keyboard.press('Enter');
+ await expect(trigger).toHaveAttribute('aria-expanded','true');
+ await expect(page.getByRole('menuitem',{name:'查看详情'})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(trigger).toBeFocused();
+ await trigger.click();
+ await page.getByRole('menuitem',{name:'查看详情'}).click();
+ await expect(page).toHaveURL(/environments\/a1$/);
+});
+
+test('campaign menu has one trigger and opens archive action', async ({page}) => {
+ await mock(page); await page.goto('/admin/campaigns');
+ const trigger=page.getByRole('button',{name:'春季攻防演练的更多操作'});
+ await expect(trigger).toHaveCount(1); await expect(trigger.locator('button')).toHaveCount(0);
+ await trigger.click(); await expect(page.getByRole('menuitem',{name:'归档',exact:true})).toBeVisible();
+});

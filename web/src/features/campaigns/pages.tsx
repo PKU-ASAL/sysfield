@@ -170,14 +170,8 @@ export function CampaignListPage() {
                     </TableCell>
                     <TableCell className="text-right">
                       <DropdownMenu>
-                        <DropdownMenuTrigger>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`${c.name}的更多操作`}
-                          >
+                        <DropdownMenuTrigger render={<Button variant="ghost" size="icon" />} aria-label={`${c.name}的更多操作`}>
                           <MoreHorizontal />
-                          </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuGroup>
