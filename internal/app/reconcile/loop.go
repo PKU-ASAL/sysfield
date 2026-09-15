@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -59,6 +60,7 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 	for _, record := range records {
 		name, err := l.processRecord(ctx, exec, record)
 		if err != nil {
+			log.Printf("reconcile assignment=%s topology=%s error=%v", record.Assignment.ID, record.Assignment.TopologyName, err)
 			errs = append(errs, fmt.Errorf("assignment %s: %w", record.Assignment.ID, err))
 		}
 		if name != "" {

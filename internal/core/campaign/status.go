@@ -58,6 +58,9 @@ type Node struct {
 // every field here; CyberField never writes one.
 type TopologyStatus struct {
 	Name             string
+	HasHCL           bool
+	HasState         bool
+	ArtifactKnown    bool
 	ObservedRevision string
 	Phase            Phase
 	DeadlineAt       time.Time

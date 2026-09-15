@@ -82,6 +82,8 @@ func (e *executor) create(ctx context.Context, record AssignmentRecord, name str
 		return fmt.Errorf("reserve subnet: %w", err)
 	}
 	if err := e.actuator.Apply(ctx, name, record.Assignment.SysboxRevision, e.applyInputs(record, subnetIndex)); err != nil {
+		saw, conditions := conditionsSnapshot(observed)
+		_ = e.events.Append(context.WithoutCancel(ctx), NewDiagnosticEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed), "apply_failed", err.Error(), saw, conditions))
 		return fmt.Errorf("apply: %w", err)
 	}
 	if err := e.events.Append(ctx, NewCreatedEvent(record.Assignment.ID, e.clock.Now())); err != nil {
@@ -143,6 +145,8 @@ func (e *executor) rebuild(ctx context.Context, record AssignmentRecord, action 
 		return nextName, fmt.Errorf("reserve rebuilt subnet: %w", err)
 	}
 	if err := e.actuator.Apply(ctx, nextName, record.Assignment.SysboxRevision, e.applyInputs(record, subnetIndex)); err != nil {
+		saw, conditions := conditionsSnapshot(observed)
+		_ = e.events.Append(context.WithoutCancel(ctx), NewDiagnosticEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed), "rebuild_apply_failed", err.Error(), saw, conditions))
 		return nextName, fmt.Errorf("apply next generation: %w", err)
 	}
 	if err := e.events.Append(ctx, NewRebuildEvent(record.Assignment.ID, e.clock.Now(), action.NextGeneration)); err != nil {

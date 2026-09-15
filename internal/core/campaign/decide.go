@@ -41,6 +41,15 @@ func Decide(in DecisionInput) Action {
 		}
 	}
 
+	// A persisted workspace without its HCL or state is corrupt, not a healthy
+	// converging topology. Rebuild it while the assignment still has budget.
+	if in.Observed != nil && in.Observed.ArtifactKnown && (!in.Observed.HasHCL || !in.Observed.HasState) {
+		if in.Assignment.Generation < in.RebuildBudget {
+			return Action{Kind: ActionRebuild, NextGeneration: in.Assignment.Generation + 1}
+		}
+		return Action{Kind: ActionCommitFailed, FailureClass: FailureRebuildExhausted, FailureMessage: "topology artifact or state is missing and rebuild budget is exhausted"}
+	}
+
 	if !in.Now.Before(in.Assignment.ReadyDeadlineAt) {
 		return Action{
 			Kind:           ActionCommitFailed,
