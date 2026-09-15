@@ -1,7 +1,7 @@
 import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
 import { Skeleton } from "../components/ui/skeleton";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   Link,
   NavLink,
@@ -31,6 +31,9 @@ import { CAMPAIGN_STATE } from "../lib/format";
 import { Brand } from "../components/brand";
 import { ThemeToggle } from "../components/theme-toggle";
 import { Button } from "../components/ui/button";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../components/ui/card";
+import { Input } from "../components/ui/input";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "../components/ui/table";
 import {
   Sidebar,
   SidebarContent,
@@ -63,7 +66,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { Failure, NotFound } from "../components/page";
+import { Failure, NotFound, Page, ResourceState, LinkButton } from "../components/page";
 import { useResource } from "../hooks/use-resource";
 import { CampaignBoundary, campaignUrl } from "../features/campaigns/context";
 import {
@@ -304,7 +307,12 @@ function AdminShell({ logout }: { logout: () => void }) {
     </>
   );
 }
-function AdminManagementPage() { return <Page title="管理员管理" description="仅超级管理员可以邀请和撤销管理员。"><Card><CardContent className="p-6"><p className="text-sm text-muted-foreground">管理员邀请功能已通过 API 提供，进入后续版本将接入完整列表与表单。</p></CardContent></Card></Page>; }
+function AdminManagementPage() {
+ const admins = useResource("platform-admins", () => adminApi.get<{admins: {student_id:string; status:string; created_at:string}[]}>("/v1/platform/admins"));
+ const [studentID,setStudentID] = useState("");
+ const [error,setError] = useState<Error>();
+ return <Page title="管理员管理" description="仅超级管理员可以邀请和撤销管理员。"><Card><CardHeader><CardTitle>邀请管理员</CardTitle><CardDescription>输入 UAAA 学号；对方下次统一认证登录后获得管理员权限。</CardDescription></CardHeader><CardContent className="flex gap-2"><Input value={studentID} onChange={e=>setStudentID(e.target.value)} placeholder="学号"/><Button onClick={async()=>{try{await adminApi.post("/v1/platform/admins",{student_id:studentID.trim()});setStudentID("");admins.refresh()}catch(e){setError(e instanceof Error?e:new Error(String(e)))}}}>邀请</Button></CardContent></Card>{error&&<Failure error={error}/>}<ResourceState resource={admins}><Card><CardHeader><CardTitle>管理员</CardTitle></CardHeader><CardContent><Table><TableHeader><TableRow><TableHead>学号</TableHead><TableHead>状态</TableHead><TableHead>创建时间</TableHead><TableHead>操作</TableHead></TableRow></TableHeader><TableBody>{(admins.data?.admins??[]).map(a=><TableRow key={a.student_id}><TableCell className="font-mono">{a.student_id}</TableCell><TableCell>{a.status}</TableCell><TableCell>{new Date(a.created_at).toLocaleString("zh-CN")}</TableCell><TableCell><Button size="sm" variant="outline" onClick={async()=>{await adminApi.del(`/v1/platform/admins/${encodeURIComponent(a.student_id)}`);admins.refresh()}}>撤销</Button></TableCell></TableRow>)}</TableBody></Table></CardContent></Card></ResourceState></Page>;
+}
 function BuildRoute() {
   const navigate = useNavigate();
   return (
