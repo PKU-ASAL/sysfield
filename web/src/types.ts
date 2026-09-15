@@ -62,6 +62,12 @@ export interface AssignmentList {
   failed_count: number;
   assignments: AssignmentSummary[];
 }
+export interface AssignmentDetail {
+  assignment_id: string; campaign_id: string; team_id: string; scenario_revision_id: string;
+  phase: Phase; outcome: string | null; failure_class: string | null; failure_message: string | null;
+  conditions: { type: string; status: string; reason: string; message: string; failed_checks: string[] }[];
+  events: { occurred_at: string; actor: string; from_phase: string; to_phase: string; reason: string; message: string }[];
+}
 
 export interface ScenarioSummary {
   revision_id: string;

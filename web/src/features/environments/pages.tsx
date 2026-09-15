@@ -1,10 +1,11 @@
-import { Link } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useCampaign } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
-import type { AssignmentList } from "../../types";
+import type { AssignmentList, AssignmentDetail } from "../../types";
 import { PHASE } from "../../lib/format";
 import { Page, ResourceState, Blank, Refresh } from "../../components/page";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -101,15 +102,14 @@ export function EnvironmentPage() {
 }
 export function EnvironmentDetail() {
   const { campaign } = useCampaign();
+  const { assignmentId = "" } = useParams();
+  const resource = useResource(`assignment:${assignmentId}`, () => adminApi.get<AssignmentDetail>(`/v1/assignments/${encodeURIComponent(assignmentId)}`));
   return (
     <Page
       title="环境详情"
       description={`查看 ${campaign.name} 的单个环境生命周期.`}
     >
-      <Blank
-        title="环境详情数据正在接入"
-        description="返回环境列表继续查看其他环境."
-      />
+      <ResourceState resource={resource}>{resource.data && <div className="grid gap-4 lg:grid-cols-2"><Card className="lg:col-span-2"><CardHeader><CardTitle>环境状态</CardTitle><CardDescription>{resource.data.team_id} · {resource.data.scenario_revision_id}</CardDescription></CardHeader><CardContent className="flex flex-wrap gap-3"><Badge variant={PHASE[resource.data.phase].variant}>{PHASE[resource.data.phase].label}</Badge><span className="text-sm text-muted-foreground">结果：{resource.data.outcome ?? "处理中"}</span>{resource.data.failure_message && <span className="text-sm text-destructive">{resource.data.failure_message}</span>}</CardContent></Card><Card><CardHeader><CardTitle>当前条件</CardTitle></CardHeader><CardContent className="space-y-3">{resource.data.conditions.length ? resource.data.conditions.map((condition) => <div key={`${condition.type}:${condition.reason}`} className="rounded-lg border p-3"><div className="font-medium">{condition.type} · {condition.status}</div><div className="text-sm text-muted-foreground">{condition.reason} {condition.message}</div></div>) : <Blank title="暂无状态条件" />}</CardContent></Card><Card><CardHeader><CardTitle>生命周期事件</CardTitle></CardHeader><CardContent className="space-y-3">{resource.data.events.length ? resource.data.events.map((event, index) => <div key={`${event.occurred_at}:${index}`} className="border-l-2 pl-3"><div className="text-sm font-medium">{event.from_phase} → {event.to_phase}</div><div className="text-xs text-muted-foreground">{new Date(event.occurred_at).toLocaleString("zh-CN")} · {event.reason}</div><div className="text-sm">{event.message}</div></div>) : <Blank title="暂无生命周期事件" />}</CardContent></Card></div>}</ResourceState>
     </Page>
   );
 }
