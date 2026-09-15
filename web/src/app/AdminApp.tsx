@@ -91,6 +91,7 @@ import BuildView from "../features/campaigns/build";
 const menu = [
   { section: "", label: "比赛筹备", icon: LayoutDashboard },
   { section: "participants", label: "队伍与准入", icon: Users },
+  { section: "challenges", label: "比赛与赛题", icon: BookOpen },
   { section: "environments", label: "环境与服务", icon: Layers },
   { section: "scoreboard", label: "成绩", icon: BarChart3 },
   { section: "logs", label: "日志分析", icon: Activity },

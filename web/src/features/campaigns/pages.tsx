@@ -199,6 +199,9 @@ export function CampaignListPage() {
                                 归档
                               </DropdownMenuItem>
                             )}
+                            {!["committed", "open", "closed"].includes(c.state) && (
+                              <DropdownMenuItem disabled>当前状态无可用操作</DropdownMenuItem>
+                            )}
                           </DropdownMenuGroup>
                         </DropdownMenuContent>
                       </DropdownMenu>
