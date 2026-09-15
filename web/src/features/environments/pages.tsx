@@ -2,19 +2,20 @@ import { lazy, Suspense } from "react";
 import { Skeleton } from "../../components/ui/skeleton";
 const EnvironmentTopology = lazy(() => import("./topology"));
 import { Link, useParams } from "react-router-dom";
+import { RotateCcw } from "lucide-react";
 import { useCampaign } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import type { AssignmentList, AssignmentDetail } from "../../types";
 import { PHASE } from "../../lib/format";
-import { Page, ResourceState, Blank, Refresh } from "../../components/page";
+import { Page, ResourceState, Blank, Refresh, Confirm } from "../../components/page";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 
 type Assignment = AssignmentList["assignments"][number] & { scenario_name: string };
-const columns: ColumnDef<Assignment>[] = [
+const baseColumns: ColumnDef<Assignment>[] = [
   { accessorKey: "team_id", header: sortableColumn<Assignment>("队伍") },
   { accessorKey: "scenario_name", header: sortableColumn<Assignment>("赛题名称") },
   {
@@ -40,20 +41,6 @@ const columns: ColumnDef<Assignment>[] = [
     header: "结果",
     cell: ({ row }) => row.original.outcome ?? "处理中",
   },
-  {
-    id: "actions",
-    enableSorting: false,
-    enableColumnFilter: false,
-    header: "详情",
-    cell: ({ row }) => (
-      <Link
-        className="text-primary hover:underline"
-        to={row.original.assignment_id}
-      >
-        查看
-      </Link>
-    ),
-  },
 ];
 export function EnvironmentPage() {
   const { campaign } = useCampaign();
@@ -65,6 +52,7 @@ export function EnvironmentPage() {
       ),
     15000,
   );
+  const columns: ColumnDef<Assignment>[] = [...baseColumns, { id: "actions", enableSorting: false, enableColumnFilter: false, header: "操作", cell: ({ row }) => <div className="flex items-center gap-1"><Link className="text-primary hover:underline" to={row.original.assignment_id}>查看</Link><Confirm label={<RotateCcw />} title="重置环境？" description="将撤销当前接入并重建该队伍的这道赛题环境。" destructive action={async () => { await adminApi.post(`/v1/assignments/${encodeURIComponent(row.original.assignment_id)}/reset`); resource.refresh(); }} /></div> }];
   return (
     <Page
       title="环境管理"
@@ -112,8 +100,9 @@ export function EnvironmentDetail() {
   const events = [...(detail?.events ?? [])].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
   const latestFailure = events.find((event) => event.to_phase === "failed" || ["apply_failed", "rebuild_apply_failed"].includes(event.reason));
   const scenario = campaign.scenarios.find(s => s.revision_id === detail?.scenario_revision_id);
+  const reset = async () => { await adminApi.post(`/v1/assignments/${encodeURIComponent(assignmentId)}/reset`); resource.refresh(); };
   return (
-    <Page title="环境详情" description={scenario?.display_name ?? campaign.name} actions={<Refresh resource={resource} />}>
+    <Page title="环境详情" description={scenario?.display_name ?? campaign.name} actions={<><Refresh resource={resource} /><Confirm label={<RotateCcw />} title="重置环境？" description="将撤销当前接入并重建环境，历史事件会保留。" destructive action={reset} /></>}>
       <ResourceState resource={resource}>
         {detail && (detail.campaign_id !== campaign.id ? <Blank title="该环境不属于当前比赛" /> : <>
           <Card size="sm"><CardHeader><CardTitle>当前状态</CardTitle><CardDescription>{campaign.teams.find(t => t.id === detail.team_id)?.name || detail.team_id} · {detail.assignment_id}</CardDescription></CardHeader>

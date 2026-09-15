@@ -190,7 +190,7 @@ export function Choice({
   options,
   onChange,
 }: {
-  label: string;
+  label: ReactNode;
   value: string;
   options: { value: string; label: string }[];
   onChange: (v: string) => void;
