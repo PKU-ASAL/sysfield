@@ -59,7 +59,7 @@ export function EnvironmentPage() {
   );
   const sla = useResource(`environment-sla:${campaign.id}`, () => adminApi.get<SlaResult>(`/v1/sla?campaign_id=${encodeURIComponent(campaign.id)}&window=24h&step=5m`), 30000);
   const columns: ColumnDef<Assignment>[] = [...baseColumns, {
-    id: "sla", header: "SLA · 24 小时", size: 250,
+    accessorKey: "sla_uptime", header: "SLA · 24 小时", size: 250,
     cell: ({ row }) => sla.error ? <span className="text-muted-foreground">SLA 加载失败</span> : <EnvironmentSlaBar environment={sla.data?.environments.find(e => e.topology === row.original.topology_name)} end={Math.floor((sla.updated ?? Date.now())/1000)} />,
   }, {
     id: "actions", enableSorting: false, enableColumnFilter: false, header: "操作",
@@ -76,7 +76,7 @@ export function EnvironmentPage() {
       <ResourceState resource={resource}>
         {resource.data?.assignments.length ? (
           <DataTable resizable
-            data={resource.data.assignments.map(a => ({ ...a, scenario_name: campaign.scenarios.find(s => s.revision_id === a.scenario_revision_id)?.display_name || "未命名赛题" }))}
+            data={resource.data.assignments.map(a => { const env = sla.data?.environments.find(e => e.topology === a.topology_name); const services = env?.services.filter(s => s.checks?.length) ?? []; const uptime = services.length ? services.reduce((sum, s) => sum + s.uptime, 0) / services.length : -1; return { ...a, scenario_name: campaign.scenarios.find(s => s.revision_id === a.scenario_revision_id)?.display_name || "未命名赛题", sla_uptime: uptime, sla_environment: env }; })}
             columns={columns}
             filters={[
               { id: "team_id", label: "队伍", placeholder: "筛选队伍" },

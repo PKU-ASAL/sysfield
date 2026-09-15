@@ -115,11 +115,11 @@ export function DataTable<TData, TValue>({
           )}
         </div>
       )}
-      <div className="overflow-x-auto rounded-lg border">
+      <div className="overflow-x-auto rounded-lg border border-border/70">
         <Table style={resizable ? {tableLayout: "fixed", width: table.getTotalSize(), minWidth: "100%"} : undefined}>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id}>
+              <TableRow key={headerGroup.id} className="border-border/50">
                 {headerGroup.headers.map((header) => (
                   <TableHead key={header.id} className="relative whitespace-nowrap" style={resizable ? {width: header.getSize()} : undefined}>
                     {header.isPlaceholder
@@ -139,6 +139,7 @@ export function DataTable<TData, TValue>({
               visibleRows.map((row) => (
                 <TableRow
                   key={row.id}
+                  className="border-border/40"
                   data-state={row.getIsSelected() && "selected"}
                 >
                   {row.getVisibleCells().map((cell) => (
