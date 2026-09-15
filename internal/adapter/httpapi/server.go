@@ -22,25 +22,26 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
-	gate         sync.Locker
-	packages     *provision.Service
-	campaigns    CampaignReader
-	assignments  AssignmentReader
-	participants ParticipantStore
-	codes        AccessCodeStore
-	observer     observer
-	scenarios    scenarioReader
-	publisher    publisher
-	builder      builder
-	archiver     archiver
-	opener       opener
-	resetter     resetter
-	access       accessUseCase
-	scoreboard   scoreboardSource
-	sla          slaSource
-	scoring      scoringService
-	enrollment   teamEnrollmentStore
-	oauth        *oauthRuntime
+	gate          sync.Locker
+	packages      *provision.Service
+	campaigns     CampaignReader
+	assignments   AssignmentReader
+	participants  ParticipantStore
+	codes         AccessCodeStore
+	observer      observer
+	scenarios     scenarioReader
+	publisher     publisher
+	builder       builder
+	archiver      archiver
+	opener        opener
+	resetter      resetter
+	access        accessUseCase
+	scoreboard    scoreboardSource
+	sla           slaSource
+	scoring       scoringService
+	announcements announcementStore
+	enrollment    teamEnrollmentStore
+	oauth         *oauthRuntime
 	// embedded into the submit-flag script (where the contestant reaches
 	masterKey []byte
 	mux       *http.ServeMux
@@ -51,23 +52,24 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
-	Operations   sync.Locker
-	Packages     provision.Repository
-	Campaigns    CampaignReader
-	Assignments  AssignmentReader
-	Participants ParticipantStore
-	Codes        AccessCodeStore
-	Observer     observer
-	Scenarios    scenarioReader
-	Publisher    publisher
-	Builder      builder
-	Archiver     archiver
-	Opener       opener
-	Resetter     resetter
-	Access       accessUseCase
-	Scoring      scoringService
-	Enrollment   teamEnrollmentStore
-	MasterKey    []byte
+	Operations    sync.Locker
+	Packages      provision.Repository
+	Campaigns     CampaignReader
+	Assignments   AssignmentReader
+	Participants  ParticipantStore
+	Codes         AccessCodeStore
+	Observer      observer
+	Scenarios     scenarioReader
+	Publisher     publisher
+	Builder       builder
+	Archiver      archiver
+	Opener        opener
+	Resetter      resetter
+	Access        accessUseCase
+	Scoring       scoringService
+	Announcements announcementStore
+	Enrollment    teamEnrollmentStore
+	MasterKey     []byte
 }
 
 func New(d Dependencies) *Server {
@@ -111,6 +113,9 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.requireAdmin(srv.handleArchiveCampaign))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/open", srv.requireAdmin(srv.handleOpenCampaign))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams", srv.requireAdmin(srv.handleListTeams))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/announcements", srv.requireAdmin(srv.handleListAnnouncements))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/announcements", srv.requireAdmin(srv.handleCreateAnnouncement))
+	mux.HandleFunc("GET /v1/contestant/campaigns/{campaign_id}/announcements", srv.requireContestant(srv.handleListContestantAnnouncements))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams", srv.requireAdmin(srv.handleAddTeam))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/{team_id}/join-token", srv.requireAdmin(srv.handleIssueTeamToken))
 	mux.HandleFunc("DELETE /v1/campaigns/{campaign_id}/teams/{team_id}/join-token", srv.requireAdmin(srv.handleRevokeTeamToken))

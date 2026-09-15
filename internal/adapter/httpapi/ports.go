@@ -13,6 +13,13 @@ import (
 	"time"
 )
 
+type announcementStore interface {
+	List(context.Context, string, bool) ([]postgres.Announcement, error)
+	Create(context.Context, string, string, string, string, bool) (postgres.Announcement, error)
+	Update(context.Context, int64, string, string, bool) (postgres.Announcement, error)
+	Archive(context.Context, int64) error
+}
+
 type CampaignReader interface {
 	GetCampaignDetail(context.Context, string) (postgres.CampaignDetailRow, error)
 	ListCampaigns(context.Context) ([]postgres.CampaignRow, error)
