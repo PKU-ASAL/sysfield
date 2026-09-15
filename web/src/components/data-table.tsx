@@ -46,7 +46,7 @@ export function DataTable<TData, TValue>({
   filters = [],
   emptyTitle = "没有匹配的数据",
   emptyDescription,
-  pageSize = 15,
+  pageSize = 10,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
