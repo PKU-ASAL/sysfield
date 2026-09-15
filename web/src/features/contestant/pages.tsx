@@ -237,8 +237,8 @@ function Task({
         </LinkButton>
       }
     >
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Card className="order-last lg:order-first">
+      <div className="flex flex-col gap-4">
+        <Card>
           <CardHeader>
             <CardTitle>题面</CardTitle>
             <CardDescription>{detail.data?.description}</CardDescription>
