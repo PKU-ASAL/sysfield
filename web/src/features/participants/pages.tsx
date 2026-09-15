@@ -463,7 +463,6 @@ export function AccessPage() {
       </div>
       </div>
       </Card>
-      </div>
     </Page>
   );
 }
