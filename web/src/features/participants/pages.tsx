@@ -67,8 +67,8 @@ export function ParticipantsPage() {
   const teams = campaign.teams;
   return (
     <Page
-      title="参赛队伍"
-      description="查看名单并通过统一认证完成队伍准入。批量导入时，每个学号对应一支队伍。"
+      title="队伍"
+      description="管理本场比赛的参赛队伍、准入信息与加入凭据。"
       actions={
         <>
           <LinkButton
@@ -81,6 +81,7 @@ export function ParticipantsPage() {
         </>
       }
     >
+      <AccessPage />
       {error && <Failure error={error} />}
       <DataTable<CampaignTeam, unknown>
         data={teams}
@@ -419,18 +420,18 @@ export function AccessPage() {
     finally { setSaving(false); }
   }
   return (
-    <Card size="sm">
+    <Card>
       <CardHeader><CardTitle>准入信息</CardTitle><CardDescription>分享参赛链接与比赛码；队伍专属 token 在下方管理。</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          <label htmlFor="campaign-entry-url" className="w-16 shrink-0 text-sm">参赛链接</label>
+          <FieldLabel htmlFor="campaign-entry-url" className="w-16 shrink-0">参赛链接</FieldLabel>
           <Input id="campaign-entry-url" readOnly value={url} className="min-w-0 flex-1 font-mono" />
           <Button size="icon" variant="ghost" aria-label="复制参赛链接" title="复制参赛链接" onClick={() => copy(url)}><Copy /></Button>
           <span className="size-8 shrink-0" aria-hidden="true" />
         </div>
         <ResourceState resource={codeResource}>
           <div className="flex min-w-0 items-center gap-2">
-            <label htmlFor="campaign-entry-code" className="w-16 shrink-0 text-sm">比赛码</label>
+            <FieldLabel htmlFor="campaign-entry-code" className="w-16 shrink-0">比赛码</FieldLabel>
             <Input id="campaign-entry-code" readOnly value={code ?? ""} placeholder="尚未生成比赛码" className="min-w-0 flex-1 font-mono" />
             <Button size="icon" variant="ghost" disabled={!code} aria-label="复制比赛码" title="复制比赛码" onClick={() => code && copy(code)}><Copy /></Button>
             <Button size="icon" variant="ghost" disabled={saving} aria-label={codeResource.data?.configured ? "重置比赛码" : "生成比赛码"} title={codeResource.data?.configured ? "重置比赛码" : "生成比赛码"} onClick={() => setConfirming(true)}><RotateCcw /></Button>

@@ -28,3 +28,13 @@ test('environment shows real nodes and reverse chronological timeline', async ({
  await expect(timeline.getByRole('listitem').first()).toContainText('就绪确认');
  await expect(page.locator('.react-flow__edge')).toHaveCount(0);
 });
+
+test('environment table resolves and filters scenario names', async ({ page }) => {
+ await mock(page);
+ await page.goto('/admin/campaigns/l1/environments');
+ await expect(page.getByRole('columnheader', {name:'赛题名称'})).toBeVisible();
+ await expect(page.getByRole('cell', {name:'边界门户',exact:true})).toBeVisible();
+ await page.getByPlaceholder('筛选赛题名称').fill('订单');
+ await expect(page.getByRole('cell', {name:'订单服务',exact:true})).toBeVisible();
+ await expect(page.getByRole('cell', {name:'边界门户',exact:true})).toHaveCount(0);
+});

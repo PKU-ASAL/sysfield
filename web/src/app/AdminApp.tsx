@@ -315,7 +315,7 @@ function CampaignWorkspace() {
   return <div className="flex flex-col gap-6"><OverviewPage /><ChallengePage /></div>;
 }
 function ParticipantsWorkspace() {
-  return <div className="flex min-h-[calc(100dvh-9rem)] flex-col gap-4"><AccessPage /><div className="min-h-0 flex-1 overflow-auto"><ParticipantsPage /></div></div>;
+  return <ParticipantsPage />;
 }
 function EnvironmentWorkspace() {
   return <div className="flex flex-col gap-6"><EnvironmentPage /><AvailabilityPage /></div>;

@@ -13,12 +13,13 @@ import { Badge } from "../../components/ui/badge";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 
-type Assignment = AssignmentList["assignments"][number];
+type Assignment = AssignmentList["assignments"][number] & { scenario_name: string };
 const columns: ColumnDef<Assignment>[] = [
   { accessorKey: "team_id", header: sortableColumn<Assignment>("队伍") },
+  { accessorKey: "scenario_name", header: sortableColumn<Assignment>("赛题名称") },
   {
     accessorKey: "scenario_revision_id",
-    header: sortableColumn<Assignment>("赛题"),
+    header: sortableColumn<Assignment>("版本"),
     cell: ({ row }) => (
       <span className="font-mono text-xs text-muted-foreground">
         {row.original.scenario_revision_id}
@@ -75,14 +76,14 @@ export function EnvironmentPage() {
       <ResourceState resource={resource}>
         {resource.data?.assignments.length ? (
           <DataTable
-            data={resource.data.assignments}
+            data={resource.data.assignments.map(a => ({ ...a, scenario_name: campaign.scenarios.find(s => s.revision_id === a.scenario_revision_id)?.display_name || "未命名赛题" }))}
             columns={columns}
             filters={[
               { id: "team_id", label: "队伍", placeholder: "筛选队伍" },
               {
-                id: "scenario_revision_id",
-                label: "赛题",
-                placeholder: "筛选赛题",
+                id: "scenario_name",
+                label: "赛题名称",
+                placeholder: "筛选赛题名称",
               },
               {
                 id: "phase",
