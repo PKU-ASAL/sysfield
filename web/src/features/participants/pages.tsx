@@ -1,5 +1,4 @@
 import { useResource } from "../../hooks/use-resource";
-import { useAuthSession } from "../auth/session";
 import { useState } from "react";
 import { useCampaign, campaignUrl } from "../campaigns/context";
 import { adminApi } from "../../lib/api";
@@ -392,7 +391,6 @@ export function ImportPage() {
   );
 }
 export function AccessPage() {
-  const auth = useAuthSession();
   const { campaign } = useCampaign();
   const codeResource = useResource(`access-code:${campaign.id}`, () =>
     adminApi.get<AccessCodeResult>(
@@ -403,10 +401,10 @@ export function AccessPage() {
   const url = `${window.location.origin}/?campaign=${encodeURIComponent(campaign.id)}`;
   return (
     <Page
-      title="参赛准入"
+      title="准入信息"
       description="向参赛队伍分发比赛入口和登录凭证。比赛链接只用于定位比赛，不包含身份信息。"
     >
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="grid h-36 items-stretch gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>参赛链接</CardTitle>
@@ -416,29 +414,8 @@ export function AccessPage() {
             <CopyValue value={url} label="复制参赛链接" />
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>登录凭证</CardTitle>
-            <CardDescription>
-              {auth.enabled
-                ? "支持学校统一认证，也可使用队伍凭证登录。"
-                : "使用队伍凭证登录。"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <p className="text-sm leading-6 text-muted-foreground">
-              到参赛队伍页面获取各队伍的凭证，分别发送给对应成员。
-            </p>
-            <LinkButton
-              to={campaignUrl(campaign.id, "participants")}
-              variant="outline"
-            >
-              管理队伍凭证
-            </LinkButton>
-          </CardContent>
-        </Card>
       </div>
-      <Card className="max-w-3xl">
+      <Card className="h-36 max-w-3xl">
         <CardHeader>
           <CardTitle>比赛码</CardTitle>
           <CardDescription>
