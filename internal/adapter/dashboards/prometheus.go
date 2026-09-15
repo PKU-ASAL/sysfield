@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -16,8 +17,9 @@ import (
 // Sample is one blackbox probe result for a service: the probe's unix
 // timestamp and whether the service was reachable (value "1").
 type Sample struct {
-	T  int64
-	Up bool
+	ResponseMS *float64
+	T          int64
+	Up         bool
 }
 
 // ProbeSeries is one service's reachability time series, labelled by the
@@ -104,6 +106,57 @@ func (c *Prometheus) ProbeSeries(ctx context.Context, campaignID string, start, 
 		return nil, fmt.Errorf("dashboards: query_range: status %s", payload.Status)
 	}
 
+	// Fetch durations on the same evaluation grid and match the full target labels.
+	params.Set("query", strings.Replace(query, "probe_success", "probe_duration_seconds", 1))
+	durationReq, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/v1/query_range?"+params.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	durationResp, err := c.client.Do(durationReq)
+	if err != nil {
+		return nil, fmt.Errorf("dashboards: probe duration: %w", err)
+	}
+	defer durationResp.Body.Close()
+	if durationResp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("dashboards: probe duration status %d", durationResp.StatusCode)
+	}
+	var durations queryRangeResponse
+	if err := json.NewDecoder(io.LimitReader(durationResp.Body, 8<<20)).Decode(&durations); err != nil {
+		return nil, err
+	}
+	if durations.Status != "success" {
+		return nil, fmt.Errorf("dashboards: probe duration query failed")
+	}
+	targetKey := func(labels map[string]string) string {
+		copy := make(map[string]string, len(labels))
+		for k, v := range labels {
+			if k != "__name__" {
+				copy[k] = v
+			}
+		}
+		raw, _ := json.Marshal(copy)
+		return string(raw)
+	}
+	latency := map[string]map[int64]float64{}
+	for _, r := range durations.Data.Result {
+		values := map[int64]float64{}
+		for _, pair := range r.Values {
+			if len(pair) != 2 {
+				continue
+			}
+			ts, ok := pair[0].(float64)
+			raw, valid := pair[1].(string)
+			if !ok || !valid {
+				continue
+			}
+			seconds, e := strconv.ParseFloat(raw, 64)
+			if e == nil && !math.IsNaN(seconds) && !math.IsInf(seconds, 0) && seconds >= 0 {
+				values[int64(ts)] = seconds * 1000
+			}
+		}
+		latency[targetKey(r.Metric)] = values
+	}
+
 	series := make([]ProbeSeries, 0, len(payload.Data.Result))
 	for _, r := range payload.Data.Result {
 		samples := make([]Sample, 0, len(r.Values))
@@ -116,7 +169,11 @@ func (c *Prometheus) ProbeSeries(ctx context.Context, campaignID string, start, 
 			if !tsOK || !valOK {
 				continue
 			}
-			samples = append(samples, Sample{T: int64(ts), Up: val == "1"})
+			sample := Sample{T: int64(ts), Up: val == "1"}
+			if ms, ok := latency[targetKey(r.Metric)][int64(ts)]; ok && sample.Up {
+				sample.ResponseMS = &ms
+			}
+			samples = append(samples, sample)
 		}
 		series = append(series, ProbeSeries{
 			Topology: r.Metric["topology"],

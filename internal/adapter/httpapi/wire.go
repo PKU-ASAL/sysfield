@@ -321,19 +321,21 @@ type slaSegment struct {
 // is the fraction of samples the service was reachable (0..1); empty samples
 // yield zero segments and the frontend renders a "no data" bar.
 type slaService struct {
-	Service  string       `json:"service"`
-	Node     string       `json:"node"`
-	Uptime   float64      `json:"uptime"`
-	Segments []slaSegment `json:"segments"`
-	Checks   []slaCheck   `json:"checks"`
+	AverageResponseMS *float64     `json:"average_response_ms"`
+	Service           string       `json:"service"`
+	Node              string       `json:"node"`
+	Uptime            float64      `json:"uptime"`
+	Segments          []slaSegment `json:"segments"`
+	Checks            []slaCheck   `json:"checks"`
 }
 
 // slaCheck is one raw probe heartbeat. It intentionally follows Kuma's core
 // status-page shape: a timestamp and a normalized up/down status. Segments are
 // retained for older clients, while new clients should render Checks.
 type slaCheck struct {
-	Timestamp int64  `json:"timestamp"`
-	Status    string `json:"status"`
+	ResponseMS *float64 `json:"response_ms"`
+	Timestamp  int64    `json:"timestamp"`
+	Status     string   `json:"status"`
 }
 
 // slaEnvironment is one environment (team × scenario) in a campaign, grouped by

@@ -155,6 +155,7 @@ export interface SlaSegment {
 }
 
 export interface SlaService {
+  average_response_ms?: number | null;
   service: string;
   node: string;
   uptime: number;
@@ -163,6 +164,7 @@ export interface SlaService {
 }
 
 export interface SlaCheck {
+  response_ms?: number | null;
   timestamp: number;
   status: "up" | "down" | "unknown";
 }
