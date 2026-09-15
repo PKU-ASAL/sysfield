@@ -296,13 +296,13 @@ function AdminShell({ logout }: { logout: () => void }) {
               element={<DashboardEntry kind="scoreboard" />}
             />
             <Route path="campaigns/:id" element={<CampaignBoundary />}>
-              <Route index element={<OverviewPage />} />
+              <Route index element={<CampaignWorkspace />} />
               <Route path="overview" element={<Navigate replace to=".." />} />
-              <Route path="participants" element={<ParticipantsPage />} />
+              <Route path="participants" element={<ParticipantsWorkspace />} />
               <Route path="participants/import" element={<ImportPage />} />
               <Route path="access" element={<AccessPage />} />
               <Route path="challenges" element={<ChallengePage />} />
-              <Route path="environments" element={<EnvironmentPage />} />
+              <Route path="environments" element={<EnvironmentWorkspace />} />
               <Route
                 path="environments/:assignmentId"
                 element={<EnvironmentDetail />}
@@ -327,6 +327,16 @@ function BuildRoute() {
       onBack={() => navigate("/admin")}
     />
   );
+}
+
+function CampaignWorkspace() {
+  return <div className="flex flex-col gap-6"><OverviewPage /><ChallengePage /></div>;
+}
+function ParticipantsWorkspace() {
+  return <div className="flex flex-col gap-6"><ParticipantsPage /><AccessPage /></div>;
+}
+function EnvironmentWorkspace() {
+  return <div className="flex flex-col gap-6"><EnvironmentPage /><AvailabilityPage /></div>;
 }
 function CampaignSwitcher({
   id,
