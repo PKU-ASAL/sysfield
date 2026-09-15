@@ -36,8 +36,8 @@ func (s *Server) handleCreateAnnouncement(w http.ResponseWriter, r *http.Request
 		writeError(w, 503, errors.New("公告服务未配置"))
 		return
 	}
-	a, ok := s.browserSession(r)
-	if !okSession(a) {
+	a, err := s.browserSession(r)
+	if err != nil {
 		writeError(w, 401, errors.New("请先登录"))
 		return
 	}
@@ -56,6 +56,5 @@ func (s *Server) handleCreateAnnouncement(w http.ResponseWriter, r *http.Request
 	}
 	writeJSON(w, 201, x)
 }
-func okSession(a postgres.AuthSession) bool { return a.User.StudentID != "" }
 
 var _ = strconv.Itoa
