@@ -130,6 +130,7 @@ func run() error {
 		Access:        accessUseCase,
 		Scoring:       scoringService,
 		Announcements: postgres.NewAnnouncementStore(pool),
+		Admins:        postgres.NewAdminStore(pool),
 		Enrollment:    postgres.NewTeamEnrollmentStore(pool),
 		MasterKey:     cfg.masterKey,
 	})

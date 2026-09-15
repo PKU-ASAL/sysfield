@@ -98,3 +98,9 @@ type teamEnrollmentStore interface {
 type scoringService interface {
 	Submit(context.Context, string, string, string, string) (scoring.Result, error)
 }
+
+type adminStore interface {
+	List(context.Context) ([]postgres.AdminInvite, error)
+	Invite(context.Context, string, string) error
+	Revoke(context.Context, string) error
+}

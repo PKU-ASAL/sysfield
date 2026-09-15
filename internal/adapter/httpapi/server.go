@@ -68,6 +68,7 @@ type Dependencies struct {
 	Access        accessUseCase
 	Scoring       scoringService
 	Announcements announcementStore
+	Admins        adminStore
 	Enrollment    teamEnrollmentStore
 	MasterKey     []byte
 }
@@ -107,6 +108,9 @@ func New(d Dependencies) *Server {
 	// 鉴权
 
 	// 管理控制台（requireAdmin）
+	mux.HandleFunc("GET /v1/platform/admins", srv.requireSuperAdmin(srv.handleListAdmins))
+	mux.HandleFunc("POST /v1/platform/admins", srv.requireSuperAdmin(srv.handleInviteAdmin))
+	mux.HandleFunc("DELETE /v1/platform/admins/{student_id}", srv.requireSuperAdmin(srv.handleRevokeAdmin))
 	mux.HandleFunc("GET /v1/campaigns", srv.requireAdmin(srv.handleListCampaigns))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.requireAdmin(srv.handleListAssignments))
 	mux.HandleFunc("POST /v1/campaigns", srv.requireAdmin(srv.handleBuildCampaign))
