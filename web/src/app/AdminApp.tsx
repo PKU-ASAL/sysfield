@@ -90,6 +90,7 @@ import {
   DashboardEntry,
 } from "../features/dashboards/pages";
 import BuildView from "../features/campaigns/build";
+import AnnouncementsPage from "../features/campaigns/announcements";
 
 const menu = [
   { section: "", label: "概况", icon: LayoutDashboard },
@@ -290,6 +291,7 @@ function AdminShell({ logout }: { logout: () => void }) {
               <Route path="participants/import" element={<ImportPage />} />
               <Route path="access" element={<AccessPage />} />
               <Route path="challenges" element={<CampaignWorkspace />} />
+              <Route path="announcements" element={<AnnouncementsPage />} />
               <Route path="environments" element={<EnvironmentWorkspace />} />
               <Route
                 path="environments/:assignmentId"
