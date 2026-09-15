@@ -52,7 +52,7 @@ export function EnvironmentPage() {
       ),
     15000,
   );
-  const columns: ColumnDef<Assignment>[] = [...baseColumns, { id: "actions", enableSorting: false, enableColumnFilter: false, header: "操作", cell: ({ row }) => <div className="flex items-center gap-1"><Link className="text-primary hover:underline" to={row.original.assignment_id}>查看</Link><Confirm label={<RotateCcw />} title="重置环境？" description="将撤销当前接入并重建该队伍的这道赛题环境。" destructive action={async () => { await adminApi.post(`/v1/assignments/${encodeURIComponent(row.original.assignment_id)}/reset`); resource.refresh(); }} /></div> }];
+  const columns: ColumnDef<Assignment>[] = [...baseColumns, { id: "actions", enableSorting: false, enableColumnFilter: false, header: "操作", cell: ({ row }) => <div className="flex items-center gap-1"><Link className="text-primary hover:underline" to={row.original.assignment_id}>查看</Link><Confirm label="重置" title="重置环境？" description="将撤销当前接入并重建该队伍的这道赛题环境。" destructive action={async () => { await adminApi.post(`/v1/assignments/${encodeURIComponent(row.original.assignment_id)}/reset`); resource.refresh(); }} /></div> }];
   return (
     <Page
       title="环境管理"
@@ -102,7 +102,7 @@ export function EnvironmentDetail() {
   const scenario = campaign.scenarios.find(s => s.revision_id === detail?.scenario_revision_id);
   const reset = async () => { await adminApi.post(`/v1/assignments/${encodeURIComponent(assignmentId)}/reset`); resource.refresh(); };
   return (
-    <Page title="环境详情" description={scenario?.display_name ?? campaign.name} actions={<><Refresh resource={resource} /><Confirm label={<RotateCcw />} title="重置环境？" description="将撤销当前接入并重建环境，历史事件会保留。" destructive action={reset} /></>}>
+    <Page title="环境详情" description={scenario?.display_name ?? campaign.name} actions={<><Refresh resource={resource} /><Confirm label="重置" title="重置环境？" description="将撤销当前接入并重建环境，历史事件会保留。" destructive action={reset} /></>}>
       <ResourceState resource={resource}>
         {detail && (detail.campaign_id !== campaign.id ? <Blank title="该环境不属于当前比赛" /> : <>
           <Card size="sm"><CardHeader><CardTitle>当前状态</CardTitle><CardDescription>{campaign.teams.find(t => t.id === detail.team_id)?.name || detail.team_id} · {detail.assignment_id}</CardDescription></CardHeader>
