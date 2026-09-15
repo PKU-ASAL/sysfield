@@ -268,13 +268,7 @@ export function OverviewPage() {
         </>
       }
     >
-      <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-        <Card><CardHeader className="pb-2"><CardTitle>环境概况</CardTitle><CardDescription>当前比赛环境收敛状态</CardDescription></CardHeader><CardContent><ChartContainer config={{ environments: { label: "环境", color: "var(--chart-1)" } } satisfies ChartConfig} className="h-36 w-full"><BarChart data={[{name:"就绪",value:resource.data?.ready_count ?? 0},{name:"失败",value:resource.data?.failed_count ?? 0},{name:"处理中",value:Math.max(0,(resource.data?.assignments.length ?? 0)-(resource.data?.ready_count ?? 0)-(resource.data?.failed_count ?? 0))}]}><CartesianGrid vertical={false} /><XAxis dataKey="name" tickLine={false} axisLine={false} /><YAxis allowDecimals={false} width={28} /><ChartTooltip content={<ChartTooltipContent />} /><Bar dataKey="value" fill="var(--color-environments)" radius={4} /></BarChart></ChartContainer></CardContent></Card>
-        <Card><CardHeader className="pb-2"><CardTitle>比赛配置</CardTitle><CardDescription>赛题和参赛规模</CardDescription></CardHeader><CardContent className="grid grid-cols-2 gap-3 text-sm"><div><div className="text-muted-foreground">赛题</div><strong>{c.scenarios.length}</strong></div><div><div className="text-muted-foreground">队伍</div><strong>{c.teams.length}</strong></div></CardContent></Card>
-      </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-7">
-        {[["开赛时间", fmtTime(c.window_open_at)], ["结束时间", fmtTime(c.window_close_at)], ["题面提示", ({low:"基础提示",mid:"适量提示",high:"详细提示"} as Record<string,string>)[c.disclosure] ?? c.disclosure], ["就绪环境", resource.data?.ready_count ?? "未知"], ["失败环境", resource.data?.failed_count ?? "未知"], ["环境总数", resource.data?.assignments.length ?? "未知"], ["参赛队伍", c.teams.length]].map(([label, value]) => <Card key={label}><CardHeader className="pb-2"><CardDescription>{label}</CardDescription></CardHeader><CardContent><strong className="text-sm tabular-nums">{value}</strong></CardContent></Card>)}
-      </div>
+      <div />
     </Page>
   );
 }

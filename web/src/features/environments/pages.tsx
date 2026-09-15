@@ -20,8 +20,8 @@ import type { ColumnDef } from "@tanstack/react-table";
 
 type Assignment = AssignmentList["assignments"][number] & { scenario_name: string };
 const baseColumns: ColumnDef<Assignment>[] = [
-  { accessorKey: "team_id", header: sortableColumn<Assignment>("队伍") },
-  { accessorKey: "scenario_name", header: sortableColumn<Assignment>("赛题名称") },
+  { accessorKey: "team_id", header: sortableColumn<Assignment>("队伍"), cell: ({row}) => <span className="block max-w-32 truncate" title={row.original.team_id}>{row.original.team_id}</span> },
+  { accessorKey: "scenario_name", header: sortableColumn<Assignment>("赛题名称"), cell: ({row}) => <span className="block max-w-48 truncate" title={row.original.scenario_name}>{row.original.scenario_name}</span> },
   {
     accessorKey: "scenario_revision_id",
     header: sortableColumn<Assignment>("版本"),
