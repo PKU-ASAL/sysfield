@@ -425,12 +425,10 @@ export function AccessPage() {
         <CardContent className="flex flex-col gap-5">
           <Alert>
             <AlertTitle>
-              {auth.enabled ? "统一认证后凭码入队" : "比赛码自助入队尚未启用"}
+              统一认证后凭比赛码入队
             </AlertTitle>
             <AlertDescription>
-              {auth.enabled
-                ? "未导入名单的同学可先完成学校统一认证，再输入比赛码加入。比赛结束后无法凭码加入。"
-                : "请先配置统一认证。当前可使用队伍登录凭证参赛。"}
+              未导入名单的同学可先完成学校统一认证，再输入比赛码加入。比赛结束后无法凭码加入。
             </AlertDescription>
           </Alert>
           <ResourceState resource={codeResource}>
