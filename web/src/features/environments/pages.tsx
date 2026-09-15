@@ -110,13 +110,14 @@ export function EnvironmentDetail() {
   const resource = useResource(`assignment:${assignmentId}`, () => adminApi.get<AssignmentDetail>(`/v1/assignments/${encodeURIComponent(assignmentId)}`), 15000);
   const detail = resource.data;
   const events = [...(detail?.events ?? [])].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+  const latestFailure = events.find((event) => event.to_phase === "failed" || ["apply_failed", "rebuild_apply_failed"].includes(event.reason));
   const scenario = campaign.scenarios.find(s => s.revision_id === detail?.scenario_revision_id);
   return (
     <Page title="环境详情" description={scenario?.display_name ?? campaign.name} actions={<Refresh resource={resource} />}>
       <ResourceState resource={resource}>
         {detail && (detail.campaign_id !== campaign.id ? <Blank title="该环境不属于当前比赛" /> : <>
           <Card size="sm"><CardHeader><CardTitle>当前状态</CardTitle><CardDescription>{campaign.teams.find(t => t.id === detail.team_id)?.name || detail.team_id} · {detail.assignment_id}</CardDescription></CardHeader>
-            <CardContent className="flex flex-wrap items-center gap-3"><Badge variant={PHASE[detail.phase]?.variant}>{PHASE[detail.phase]?.label ?? detail.phase}</Badge><span>结果：{detail.outcome ?? "处理中"}</span>{detail.failure_message && <span className="text-destructive">{detail.failure_class} · {detail.failure_message}</span>}</CardContent>
+            <CardContent className="flex flex-wrap items-center gap-3"><Badge variant={PHASE[detail.phase]?.variant}>{PHASE[detail.phase]?.label ?? detail.phase}</Badge><span>Sysbox 实时阶段：{detail.phase}</span><span>CyberField 结果：{detail.outcome ?? "处理中"}</span>{detail.failure_message && <span className="text-destructive">{detail.failure_class} · {detail.failure_message}</span>}{latestFailure && !detail.failure_message && <span className="text-destructive">最近失败：{latestFailure.reason} · {latestFailure.message}</span>}</CardContent>
           </Card>
           <Card><CardHeader><CardTitle>环境拓扑</CardTitle><CardDescription>Sysbox 当前节点和地址；暂无网络连线数据。可拖动画布、缩放查看节点。</CardDescription></CardHeader>
             <CardContent>{detail.topology?.nodes.length ? <Suspense fallback={<Skeleton className="h-80" />}><EnvironmentTopology topology={detail.topology} /></Suspense> : <Blank title="暂无拓扑节点" description="环境尚未创建或已回收时，不会显示节点。" />}</CardContent>
