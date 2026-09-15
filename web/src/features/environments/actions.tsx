@@ -10,14 +10,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 
 export function EnvironmentActions({ id, label, onReset }: { id: string; label: string; onReset: () => void }) {
   const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
   return <>
-    <DropdownMenu>
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={`${label}的更多操作`}><MoreHorizontal /></Button>} />
       <DropdownMenuContent align="end"><DropdownMenuGroup>
         <DropdownMenuItem render={<Link to={encodeURIComponent(id)} />}><Eye />查看详情</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => { setError(undefined); setOpen(true); }}><RotateCcw />重置环境</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => { setMenuOpen(false); setError(undefined); setOpen(true); }}><RotateCcw />重置环境</DropdownMenuItem>
       </DropdownMenuGroup></DropdownMenuContent>
     </DropdownMenu>
     <Dialog open={open} onOpenChange={v => !pending && setOpen(v)}>
