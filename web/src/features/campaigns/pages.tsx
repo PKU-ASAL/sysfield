@@ -183,7 +183,7 @@ export function CampaignListPage() {
                           <DropdownMenuGroup>
                             {c.state === "committed" && (
                               <DropdownMenuItem
-                                onClick={() =>
+                                onSelect={() =>
                                   void campaignAction(c.id, "open")
                                 }
                               >
@@ -192,7 +192,7 @@ export function CampaignListPage() {
                             )}
                             {(c.state === "open" || c.state === "closed") && (
                               <DropdownMenuItem
-                                onClick={() =>
+                                onSelect={() =>
                                   void campaignAction(c.id, "archive")
                                 }
                               >

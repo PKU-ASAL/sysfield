@@ -414,7 +414,6 @@ export function AccessPage() {
             <CopyValue value={url} label="复制参赛链接" />
           </CardContent>
         </Card>
-      </div>
       <Card className="h-36 max-w-3xl">
         <CardHeader>
           <CardTitle>比赛码</CardTitle>
@@ -459,6 +458,7 @@ export function AccessPage() {
           </ResourceState>
         </CardContent>
       </Card>
+      </div>
     </Page>
   );
 }
