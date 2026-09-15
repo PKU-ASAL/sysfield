@@ -89,11 +89,10 @@ import {
 import BuildView from "../features/campaigns/build";
 
 const menu = [
-  { section: "", label: "比赛筹备", icon: LayoutDashboard },
-  { section: "participants", label: "队伍与准入", icon: Users },
-  { section: "challenges", label: "比赛与赛题", icon: BookOpen },
-  { section: "environments", label: "环境与服务", icon: Layers },
-  { section: "scoreboard", label: "成绩", icon: BarChart3 },
+  { section: "", label: "概况", icon: LayoutDashboard },
+  { section: "challenges", label: "比赛", icon: BookOpen },
+  { section: "participants", label: "队伍", icon: Users },
+  { section: "environments", label: "环境", icon: Layers },
   { section: "logs", label: "日志分析", icon: Activity },
 ];
 export default function AdminApp() {
@@ -208,24 +207,6 @@ function AdminShell({ logout }: { logout: () => void }) {
                     <span>所有比赛</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<NavLink to="/admin/scoreboard" />}
-                    isActive={location.pathname.endsWith("scoreboard")}
-                  >
-                    <BarChart3 />
-                    <span>全局榜单</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<NavLink to="/admin/sla" />}
-                    isActive={location.pathname.endsWith("sla")}
-                  >
-                    <Activity />
-                    <span>全局服务状态</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroup>
           )}
@@ -297,12 +278,12 @@ function AdminShell({ logout }: { logout: () => void }) {
               element={<DashboardEntry kind="scoreboard" />}
             />
             <Route path="campaigns/:id" element={<CampaignBoundary />}>
-              <Route index element={<CampaignWorkspace />} />
+              <Route index element={<OverviewPage />} />
               <Route path="overview" element={<Navigate replace to=".." />} />
               <Route path="participants" element={<ParticipantsWorkspace />} />
               <Route path="participants/import" element={<ImportPage />} />
               <Route path="access" element={<AccessPage />} />
-              <Route path="challenges" element={<ChallengePage />} />
+              <Route path="challenges" element={<CampaignWorkspace />} />
               <Route path="environments" element={<EnvironmentWorkspace />} />
               <Route
                 path="environments/:assignmentId"
