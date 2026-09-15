@@ -1,3 +1,4 @@
+import { EnvironmentActions } from "./actions";
 import { lazy, Suspense } from "react";
 import { Skeleton } from "../../components/ui/skeleton";
 const EnvironmentTopology = lazy(() => import("./topology"));
@@ -52,7 +53,10 @@ export function EnvironmentPage() {
       ),
     15000,
   );
-  const columns: ColumnDef<Assignment>[] = [...baseColumns, { id: "actions", enableSorting: false, enableColumnFilter: false, header: "操作", cell: ({ row }) => <div className="flex items-center gap-1"><Link className="text-primary hover:underline" to={row.original.assignment_id}>查看</Link><Confirm label="重置" title="重置环境？" description="将撤销当前接入并重建该队伍的这道赛题环境。" destructive action={async () => { await adminApi.post(`/v1/assignments/${encodeURIComponent(row.original.assignment_id)}/reset`); resource.refresh(); }} /></div> }];
+  const columns: ColumnDef<Assignment>[] = [...baseColumns, {
+    id: "actions", enableSorting: false, enableColumnFilter: false, header: "操作",
+    cell: ({ row }) => <EnvironmentActions id={row.original.assignment_id} label={`${row.original.team_id} · ${row.original.scenario_name}`} onReset={resource.refresh} />,
+  }];
   return (
     <Page
       title="环境管理"

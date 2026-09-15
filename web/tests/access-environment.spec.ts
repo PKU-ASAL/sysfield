@@ -38,3 +38,19 @@ test('environment table resolves and filters scenario names', async ({ page }) =
  await expect(page.getByRole('cell', {name:'订单服务',exact:true})).toBeVisible();
  await expect(page.getByRole('cell', {name:'边界门户',exact:true})).toHaveCount(0);
 });
+
+test('environment more menu navigates and resets only after confirmation', async ({ page }) => {
+ await mock(page);
+ let calls = 0;
+ await page.route('**/v1/assignments/a1/reset', route => { calls++; return route.fulfill({status:202,json:{generation:1}}); });
+ await page.goto('/admin/campaigns/l1/environments');
+ const trigger = page.getByRole('button',{name:'team-a · 边界门户的更多操作'});
+ await trigger.click();
+ await expect(page.getByRole('menuitem',{name:'查看详情'})).toBeVisible();
+ await page.getByRole('menuitem',{name:'重置环境'}).click();
+ await expect(page.getByRole('dialog')).toBeVisible(); expect(calls).toBe(0);
+ await page.getByRole('button',{name:'取消',exact:true}).click(); expect(calls).toBe(0);
+ await trigger.click(); await page.getByRole('menuitem',{name:'重置环境'}).click();
+ await page.getByRole('button',{name:'确认重置',exact:true}).click();
+ await expect.poll(() => calls).toBe(1);
+});
