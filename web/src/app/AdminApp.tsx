@@ -207,6 +207,7 @@ function AdminShell({ logout }: { logout: () => void }) {
                     <span>所有比赛</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                <SidebarMenuItem><SidebarMenuButton render={<NavLink to="/admin/admins" />}><Users /><span>管理员</span></SidebarMenuButton></SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroup>
           )}
@@ -263,12 +264,14 @@ function AdminShell({ logout }: { logout: () => void }) {
         </header>
         <main id="main-content" className="w-full min-w-0 flex-1 p-4 md:px-6">
           <Routes>
-            <Route index element={<CampaignListPage />} />
+            <Route index element={<PlatformDashboard />} />
+            <Route path="campaigns" element={<CampaignListPage />} />
             <Route
               path="build"
               element={<Navigate replace to="/admin/campaigns/new" />}
             />
             <Route path="campaigns/new" element={<BuildRoute />} />
+            <Route path="admins" element={<AdminManagementPage />} />
             <Route
               path="sla"
               element={<DashboardEntry kind="availability" />}
@@ -301,6 +304,7 @@ function AdminShell({ logout }: { logout: () => void }) {
     </>
   );
 }
+function AdminManagementPage() { return <Page title="管理员管理" description="仅超级管理员可以邀请和撤销管理员。"><Card><CardContent className="p-6"><p className="text-sm text-muted-foreground">管理员邀请功能已通过 API 提供，进入后续版本将接入完整列表与表单。</p></CardContent></Card></Page>; }
 function BuildRoute() {
   const navigate = useNavigate();
   return (
@@ -309,6 +313,12 @@ function BuildRoute() {
       onBack={() => navigate("/admin")}
     />
   );
+}
+function PlatformDashboard() {
+  const campaigns = useResource("platform-dashboard-campaigns", () => adminApi.get<CampaignList>("/v1/campaigns"));
+  const rows = campaigns.data?.campaigns ?? [];
+  const counts = { total: rows.length, open: rows.filter(c => c.state === "open").length, archived: rows.filter(c => c.state === "archived").length };
+  return <div className="flex flex-col gap-6"><div><h1 className="text-2xl font-semibold tracking-tight">平台概况</h1><p className="mt-1 text-sm text-muted-foreground">比赛平台运行摘要与管理入口。</p></div><ResourceState resource={campaigns}><div className="grid gap-4 sm:grid-cols-3">{[["比赛总数",counts.total],["进行中",counts.open],["已归档",counts.archived]].map(([label,value])=><Card key={label} size="sm"><CardHeader><CardDescription>{label}</CardDescription></CardHeader><CardContent><strong className="text-3xl tabular-nums">{value}</strong></CardContent></Card>)}</div></ResourceState><Card><CardHeader><CardTitle>比赛管理</CardTitle><CardDescription>进入比赛配置、队伍、环境和日志工作区。</CardDescription></CardHeader><CardContent><LinkButton to="/admin/campaigns" variant="outline">查看全部比赛</LinkButton></CardContent></Card></div>;
 }
 
 function CampaignWorkspace() {
