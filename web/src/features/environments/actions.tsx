@@ -14,11 +14,7 @@ export function EnvironmentActions({ id, label, onReset }: { id: string; label: 
   const [error, setError] = useState<Error>();
   return <>
     <DropdownMenu>
-      <DropdownMenuTrigger>
-        <Button variant="ghost" size="icon" tabIndex={-1} aria-hidden="true">
-          <MoreHorizontal />
-        </Button>
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={`${label}的更多操作`}><MoreHorizontal /></Button>} />
       <DropdownMenuContent align="end"><DropdownMenuGroup>
         <DropdownMenuItem render={<Link to={encodeURIComponent(id)} />}><Eye />查看详情</DropdownMenuItem>
         <DropdownMenuItem onClick={() => { setError(undefined); setOpen(true); }}><RotateCcw />重置环境</DropdownMenuItem>
