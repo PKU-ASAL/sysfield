@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Plus, ArrowRight, MoreHorizontal, Trophy } from "lucide-react";
 import { adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
-import type { CampaignList, AssignmentList, ScenarioDetail } from "../../types";
+import type { CampaignList, AssignmentList, ScenarioDetail, CampaignScenario } from "../../types";
 import { CAMPAIGN_STATE, fmtTime } from "../../lib/format";
 import {
   Page,
@@ -18,6 +18,8 @@ import {
 } from "../../components/page";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { DataTable } from "../../components/data-table";
+import type { ColumnDef } from "@tanstack/react-table";
 import { Input } from "../../components/ui/input";
 import {
   Table,
@@ -273,124 +275,8 @@ export function OverviewPage() {
         </>
       }
     >
-      <div className="flex flex-wrap gap-x-10 gap-y-4 border-y py-5">
-        <div>
-          <div className="text-xs text-muted-foreground">开赛时间</div>
-          <div className="mt-2 text-sm">{fmtTime(c.window_open_at)}</div>
-        </div>
-        <div>
-          <div className="text-xs text-muted-foreground">结束时间</div>
-          <div className="mt-2 text-sm">{fmtTime(c.window_close_at)}</div>
-        </div>
-        <div>
-          <div className="text-xs text-muted-foreground">题面提示</div>
-          <div className="mt-2 text-sm">
-            {(
-              { low: "基础提示", mid: "适量提示", high: "详细提示" } as Record<
-                string,
-                string
-              >
-            )[c.disclosure] ?? c.disclosure}
-          </div>
-        </div>
-      </div>
-      <ResourceState resource={resource}>
-        <div className="grid grid-cols-2 gap-6 lg:grid-cols-4">
-          {[
-            [
-              "就绪环境",
-              resource.data?.ready_count,
-              "environments?phase=ready",
-            ],
-            [
-              "失败环境",
-              resource.data?.failed_count,
-              "environments?phase=failed",
-            ],
-            ["环境总数", resource.data?.assignments.length, "environments"],
-            ["参赛队伍", c.teams.length, "participants"],
-          ].map(([label, value, path]) => (
-            <Link
-              key={label}
-              to={campaignUrl(c.id, String(path))}
-              className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Card>
-                <CardHeader>
-                  <CardDescription>{label}</CardDescription>
-                </CardHeader>
-                <CardContent className="flex items-center justify-between">
-                  <strong className="text-3xl font-semibold tabular-nums">
-                    {value ?? "未知"}
-                  </strong>
-                  <ArrowRight className="size-4 text-muted-foreground" />
-                </CardContent>
-              </Card>
-            </Link>
-          ))}
-        </div>
-      </ResourceState>
-      <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle>下一步</CardTitle>
-            <CardDescription>
-              {c.state === "open"
-                ? "关注异常，保持比赛环境可用。"
-                : "检查比赛配置，完成参赛准备。"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {(c.state === "open"
-              ? [
-                  [
-                    "environments?phase=failed",
-                    "处理失败环境",
-                    "按队伍和赛题定位问题",
-                  ],
-                  [
-                    "availability",
-                    "检查服务状态",
-                    "查看业务服务的采样与可用率",
-                  ],
-                ]
-              : [
-                  ["participants", "管理参赛队伍", "导入学号名单或新建队伍"],
-                  ["access", "准备参赛准入", "分享比赛入口与登录凭证"],
-                ]
-            ).map(([path, title, desc]) => (
-              <Link
-                className="action-row"
-                key={path}
-                to={campaignUrl(c.id, path)}
-              >
-                <div>
-                  <div className="font-medium">{title}</div>
-                  <div className="mt-1 text-sm text-muted-foreground">
-                    {desc}
-                  </div>
-                </div>
-                <ArrowRight className="size-4" />
-              </Link>
-            ))}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>比赛内容</CardTitle>
-            <CardDescription>查看完整内容与比赛成绩。</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <Link className="action-row" to={campaignUrl(c.id, "challenges")}>
-              <span>{c.scenarios.length} 道比赛赛题</span>
-              <ArrowRight className="size-4" />
-            </Link>
-            <Link className="action-row" to={campaignUrl(c.id, "scoreboard")}>
-              <span>比赛榜单与趋势</span>
-              <Trophy className="size-4" />
-            </Link>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-7">
+        {[["开赛时间", fmtTime(c.window_open_at)], ["结束时间", fmtTime(c.window_close_at)], ["题面提示", ({low:"基础提示",mid:"适量提示",high:"详细提示"} as Record<string,string>)[c.disclosure] ?? c.disclosure], ["就绪环境", resource.data?.ready_count ?? "未知"], ["失败环境", resource.data?.failed_count ?? "未知"], ["环境总数", resource.data?.assignments.length ?? "未知"], ["参赛队伍", c.teams.length]].map(([label, value]) => <Card key={label}><CardHeader className="pb-2"><CardDescription>{label}</CardDescription></CardHeader><CardContent><strong className="text-sm tabular-nums">{value}</strong></CardContent></Card>)}
       </div>
     </Page>
   );
@@ -403,30 +289,7 @@ export function ChallengePage() {
       title="比赛赛题"
       description="查看本场比赛的赛题配置。已发布的赛题以固定版本参与比赛。"
     >
-      <div className="flex flex-col gap-3">
-        {campaign.scenarios.map((s, i) => (
-          <div
-            key={s.revision_id}
-            className="flex flex-wrap items-center gap-5 rounded-xl border bg-card p-5"
-          >
-            <span className="text-sm tabular-nums text-muted-foreground">
-              {String(i + 1).padStart(2, "0")}
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2 className="font-medium">{s.display_name}</h2>
-              <p className="mt-2 break-all font-mono text-xs text-muted-foreground">
-                {s.revision_id}
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              onClick={() => setRevision(s.revision_id)}
-            >
-              预览题面
-            </Button>
-          </div>
-        ))}
-      </div>
+      <DataTable data={campaign.scenarios} columns={[{accessorKey:"display_name",header:"赛题"},{accessorKey:"revision_id",header:"版本",cell:({row})=><span className="font-mono text-xs text-muted-foreground">{row.original.revision_id}</span>},{id:"actions",header:"操作",cell:({row})=><Button variant="outline" size="sm" onClick={()=>setRevision(row.original.revision_id)}>预览题面</Button>}] as ColumnDef<CampaignScenario, unknown>[]} />
       {!campaign.scenarios.length && <Blank title="暂无赛题" />}
       <Sheet
         open={!!revision}
