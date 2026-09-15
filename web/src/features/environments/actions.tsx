@@ -15,7 +15,7 @@ export function EnvironmentActions({ id, label, onReset }: { id: string; label: 
   return <>
     <DropdownMenu>
       <DropdownMenuTrigger>
-        <Button variant="ghost" size="icon" aria-label={`${label}的更多操作`}>
+        <Button variant="ghost" size="icon" tabIndex={-1} aria-hidden="true">
           <MoreHorizontal />
         </Button>
       </DropdownMenuTrigger>
