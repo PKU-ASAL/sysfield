@@ -264,19 +264,11 @@ function Task({
             <PhaseBadge assignment={assignment} />
             {assignment.active ? (
               <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      disabled={
-                        pending ||
-                        assignment.phase !== "ready" ||
-                        !!accessUnavailable
-                      }
-                    />
-                  }
-                >
-                  <Download data-icon="inline-start" />
-                  {pending ? "正在下载…" : "下载接入配置"}
+                <DropdownMenuTrigger>
+                  <Button disabled={pending || assignment.phase !== "ready" || !!accessUnavailable}>
+                    <Download data-icon="inline-start" />
+                    {pending ? "正在下载…" : "下载接入配置"}
+                  </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
                   <DropdownMenuGroup>
