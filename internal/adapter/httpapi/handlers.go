@@ -208,14 +208,30 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	phase, conditions, err := s.observeAssignment(r.Context(), row.Assignment)
+	name, err := campaign.DeriveTopologyName(row.Assignment.CampaignID, row.Assignment.TeamID, row.Assignment.ScenarioRevisionID, row.Assignment.Generation)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		writeError(w, 500, err)
 		return
 	}
+	status, err := s.observer.Observe(r.Context(), name)
+	if err != nil {
+		writeError(w, 502, err)
+		return
+	}
+	var conditions []condition
+	var topology *assignmentTopology
+	if status != nil {
+		conditions = toConditions(status)
+		topology = &assignmentTopology{Name: name, Nodes: []topologyNode{}}
+		for _, node := range status.Nodes {
+			topology.Nodes = append(topology.Nodes, topologyNode{Name: node.Name, Address: node.Address, State: node.State})
+		}
+	}
+	phase := projectPhase(status)
 
 	a := row.Assignment
 	writeJSON(w, http.StatusOK, assignmentDetail{
+		Topology:           topology,
 		AssignmentID:       a.ID,
 		CampaignID:         a.CampaignID,
 		TeamID:             a.TeamID,

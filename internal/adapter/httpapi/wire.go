@@ -36,17 +36,27 @@ type assignmentList struct {
 // assignmentDetail is components/schemas/AssignmentDetail. Conditions is the
 // sysbox observer's latest report, passed through verbatim; Events is the
 // append-only timeline in ascending order.
+type topologyNode struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	State   string `json:"state"`
+}
+type assignmentTopology struct {
+	Name  string         `json:"name"`
+	Nodes []topologyNode `json:"nodes"`
+}
 type assignmentDetail struct {
-	AssignmentID       string      `json:"assignment_id"`
-	CampaignID         string      `json:"campaign_id"`
-	TeamID             string      `json:"team_id"`
-	ScenarioRevisionID string      `json:"scenario_revision_id"`
-	Phase              string      `json:"phase"`
-	Outcome            *string     `json:"outcome"`
-	FailureClass       *string     `json:"failure_class"`
-	FailureMessage     *string     `json:"failure_message"`
-	Conditions         []condition `json:"conditions"`
-	Events             []event     `json:"events"`
+	Topology           *assignmentTopology `json:"topology"`
+	AssignmentID       string              `json:"assignment_id"`
+	CampaignID         string              `json:"campaign_id"`
+	TeamID             string              `json:"team_id"`
+	ScenarioRevisionID string              `json:"scenario_revision_id"`
+	Phase              string              `json:"phase"`
+	Outcome            *string             `json:"outcome"`
+	FailureClass       *string             `json:"failure_class"`
+	FailureMessage     *string             `json:"failure_message"`
+	Conditions         []condition         `json:"conditions"`
+	Events             []event             `json:"events"`
 }
 
 // condition is components/schemas/Condition. observed_at is deliberately

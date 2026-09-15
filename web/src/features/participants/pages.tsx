@@ -1,3 +1,4 @@
+import { notify } from "../../lib/notify";
 import { useResource } from "../../hooks/use-resource";
 import { useState } from "react";
 import { Copy, Eye, EyeOff, RotateCcw } from "lucide-react";
@@ -35,6 +36,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogDescription,
@@ -401,68 +403,47 @@ export function AccessPage() {
   );
   const code = codeResource.data?.access_code;
   const url = `${window.location.origin}/?campaign=${encodeURIComponent(campaign.id)}`;
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<Error>();
+  async function copy(value: string) {
+    try { await navigator.clipboard.writeText(value); notify("已复制"); }
+    catch { setError(new Error("复制失败，请手动选择内容复制")); }
+  }
+  async function saveCode() {
+    setSaving(true); setError(undefined);
+    try {
+      await adminApi.post(`/v1/campaigns/${encodeURIComponent(campaign.id)}/access-code${codeResource.data?.configured ? "/reset" : ""}`);
+      codeResource.refresh(); setConfirming(false);
+    } catch (e) { setError(e instanceof Error ? e : new Error(String(e))); }
+    finally { setSaving(false); }
+  }
   return (
-    <Page
-      title="准入信息"
-      description="向参赛队伍分发比赛入口和登录凭证。比赛链接只用于定位比赛，不包含身份信息。"
-    >
-      <Card>
-        <div className="grid items-stretch lg:grid-cols-2">
-        <div>
-          <CardHeader>
-            <CardTitle>参赛链接</CardTitle>
-            <CardDescription>选手登录后会进入这场比赛。</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <CopyValue value={url} label="复制参赛链接" />
-          </CardContent>
+    <Card size="sm">
+      <CardHeader><CardTitle>准入信息</CardTitle><CardDescription>分享参赛链接与比赛码；队伍专属 token 在下方管理。</CardDescription></CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <label htmlFor="campaign-entry-url" className="w-16 shrink-0 text-sm">参赛链接</label>
+          <Input id="campaign-entry-url" readOnly value={url} className="min-w-0 flex-1 font-mono" />
+          <Button size="icon" variant="ghost" aria-label="复制参赛链接" title="复制参赛链接" onClick={() => copy(url)}><Copy /></Button>
+          <span className="size-8 shrink-0" aria-hidden="true" />
         </div>
-      <div className="border-t lg:border-t-0 lg:border-l">
-        <CardHeader>
-          <CardTitle>比赛码</CardTitle>
-          <CardDescription>
-            同一比赛码可供多个用户加入，刷新后仍可查看。比赛结束后停止接受新加入。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-5">
-          <Alert>
-            <AlertTitle>
-              统一认证后凭比赛码入队
-            </AlertTitle>
-            <AlertDescription>
-              未导入名单的同学可先完成学校统一认证，再输入比赛码加入。比赛结束后无法凭码加入。
-            </AlertDescription>
-          </Alert>
-          <ResourceState resource={codeResource}>
-            {code ? (
-              <CopyValue value={code} label="复制比赛码" />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {codeResource.data?.needs_reset
-                  ? "旧版比赛码仅存有哈希，无法恢复显示。原码仍可使用；明确重置一次后，新码会持续显示。"
-                  : "尚未生成比赛码。"}
-              </p>
-            )}
-            <div>
-              <Confirm
-                label={
-                  codeResource.data?.configured ? "重置比赛码" : "生成比赛码"
-                }
-                title="生成新的比赛码？"
-                description="重置会使旧码失效，已加入队伍不受影响。新码将持续显示。"
-                action={async () => {
-                  await adminApi.post<AccessCodeResult>(
-                    `/v1/campaigns/${encodeURIComponent(campaign.id)}/access-code${codeResource.data?.configured ? "/reset" : ""}`,
-                  );
-                  codeResource.refresh();
-                }}
-              />
-            </div>
-          </ResourceState>
-        </CardContent>
-      </div>
-      </div>
-      </Card>
-    </Page>
+        <ResourceState resource={codeResource}>
+          <div className="flex min-w-0 items-center gap-2">
+            <label htmlFor="campaign-entry-code" className="w-16 shrink-0 text-sm">比赛码</label>
+            <Input id="campaign-entry-code" readOnly value={code ?? ""} placeholder="尚未生成比赛码" className="min-w-0 flex-1 font-mono" />
+            <Button size="icon" variant="ghost" disabled={!code} aria-label="复制比赛码" title="复制比赛码" onClick={() => code && copy(code)}><Copy /></Button>
+            <Button size="icon" variant="ghost" disabled={saving} aria-label={codeResource.data?.configured ? "重置比赛码" : "生成比赛码"} title={codeResource.data?.configured ? "重置比赛码" : "生成比赛码"} onClick={() => setConfirming(true)}><RotateCcw /></Button>
+          </div>
+        </ResourceState>
+        {error && <Failure error={error} />}
+      </CardContent>
+      <Dialog open={confirming} onOpenChange={(open) => !saving && setConfirming(open)}>
+        <DialogContent><DialogHeader><DialogTitle>{codeResource.data?.configured ? "重置比赛码？" : "生成比赛码？"}</DialogTitle><DialogDescription>新比赛码将持续显示。重置后旧码失效，已加入的队伍不受影响。</DialogDescription></DialogHeader>
+          {error && <Failure error={error} />}
+          <DialogFooter><Button variant="outline" disabled={saving} onClick={() => setConfirming(false)}>取消</Button><Button disabled={saving} onClick={saveCode}>{saving ? "保存中…" : "确认"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
   );
 }

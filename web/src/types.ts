@@ -63,6 +63,7 @@ export interface AssignmentList {
   assignments: AssignmentSummary[];
 }
 export interface AssignmentDetail {
+  topology?: { name: string; nodes: { name: string; address: string; state: string }[] } | null;
   assignment_id: string; campaign_id: string; team_id: string; scenario_revision_id: string;
   phase: Phase; outcome: string | null; failure_class: string | null; failure_message: string | null;
   conditions: { type: string; status: string; reason: string; message: string; failed_checks: string[] }[];

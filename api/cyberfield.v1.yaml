@@ -1200,6 +1200,24 @@ components:
         failure_message:
           type: string
           nullable: true
+        topology:
+          type: object
+          nullable: true
+          description: 当前 generation 的 Sysbox 节点快照；不包含未提供的网络连线。
+          properties:
+            name:
+              type: string
+            nodes:
+              type: array
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  address:
+                    type: string
+                  state:
+                    type: string
         conditions:
           type: array
           description: sysbox 报告的最新 conditions，原样透传

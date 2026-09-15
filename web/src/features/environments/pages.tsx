@@ -1,3 +1,6 @@
+import { lazy, Suspense } from "react";
+import { Skeleton } from "../../components/ui/skeleton";
+const EnvironmentTopology = lazy(() => import("./topology"));
 import { Link, useParams } from "react-router-dom";
 import { useCampaign } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
@@ -103,13 +106,30 @@ export function EnvironmentPage() {
 export function EnvironmentDetail() {
   const { campaign } = useCampaign();
   const { assignmentId = "" } = useParams();
-  const resource = useResource(`assignment:${assignmentId}`, () => adminApi.get<AssignmentDetail>(`/v1/assignments/${encodeURIComponent(assignmentId)}`));
+  const resource = useResource(`assignment:${assignmentId}`, () => adminApi.get<AssignmentDetail>(`/v1/assignments/${encodeURIComponent(assignmentId)}`), 15000);
+  const detail = resource.data;
+  const events = [...(detail?.events ?? [])].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+  const scenario = campaign.scenarios.find(s => s.revision_id === detail?.scenario_revision_id);
   return (
-    <Page
-      title="环境详情"
-      description={`查看 ${campaign.name} 的单个环境生命周期.`}
-    >
-      <ResourceState resource={resource}>{resource.data && <div className="grid gap-4 lg:grid-cols-2"><Card className="lg:col-span-2"><CardHeader><CardTitle>环境状态</CardTitle><CardDescription>{resource.data.team_id} · {resource.data.scenario_revision_id}</CardDescription></CardHeader><CardContent className="flex flex-wrap gap-3"><Badge variant={PHASE[resource.data.phase].variant}>{PHASE[resource.data.phase].label}</Badge><span className="text-sm text-muted-foreground">结果：{resource.data.outcome ?? "处理中"}</span>{resource.data.failure_message && <span className="text-sm text-destructive">{resource.data.failure_message}</span>}</CardContent></Card><Card><CardHeader><CardTitle>当前条件</CardTitle></CardHeader><CardContent className="space-y-3">{resource.data.conditions.length ? resource.data.conditions.map((condition) => <div key={`${condition.type}:${condition.reason}`} className="rounded-lg border p-3"><div className="font-medium">{condition.type} · {condition.status}</div><div className="text-sm text-muted-foreground">{condition.reason} {condition.message}</div></div>) : <Blank title="暂无状态条件" />}</CardContent></Card><Card><CardHeader><CardTitle>生命周期事件</CardTitle></CardHeader><CardContent className="space-y-3">{resource.data.events.length ? resource.data.events.map((event, index) => <div key={`${event.occurred_at}:${index}`} className="border-l-2 pl-3"><div className="text-sm font-medium">{event.from_phase} → {event.to_phase}</div><div className="text-xs text-muted-foreground">{new Date(event.occurred_at).toLocaleString("zh-CN")} · {event.reason}</div><div className="text-sm">{event.message}</div></div>) : <Blank title="暂无生命周期事件" />}</CardContent></Card></div>}</ResourceState>
+    <Page title="环境详情" description={scenario?.display_name ?? campaign.name} actions={<Refresh resource={resource} />}>
+      <ResourceState resource={resource}>
+        {detail && (detail.campaign_id !== campaign.id ? <Blank title="该环境不属于当前比赛" /> : <>
+          <Card size="sm"><CardHeader><CardTitle>当前状态</CardTitle><CardDescription>{campaign.teams.find(t => t.id === detail.team_id)?.name || detail.team_id} · {detail.assignment_id}</CardDescription></CardHeader>
+            <CardContent className="flex flex-wrap items-center gap-3"><Badge variant={PHASE[detail.phase]?.variant}>{PHASE[detail.phase]?.label ?? detail.phase}</Badge><span>结果：{detail.outcome ?? "处理中"}</span>{detail.failure_message && <span className="text-destructive">{detail.failure_class} · {detail.failure_message}</span>}</CardContent>
+          </Card>
+          <Card><CardHeader><CardTitle>环境拓扑</CardTitle><CardDescription>Sysbox 当前节点和地址；暂无网络连线数据。可拖动画布、缩放查看节点。</CardDescription></CardHeader>
+            <CardContent>{detail.topology?.nodes.length ? <Suspense fallback={<Skeleton className="h-80" />}><EnvironmentTopology topology={detail.topology} /></Suspense> : <Blank title="暂无拓扑节点" description="环境尚未创建或已回收时，不会显示节点。" />}</CardContent>
+          </Card>
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <Card><CardHeader><CardTitle>Sysbox 当前条件</CardTitle><CardDescription>最近一次观测到的健康与收敛条件。</CardDescription></CardHeader>
+              <CardContent className="flex flex-col gap-3">{(detail.conditions ?? []).length ? detail.conditions.map((c, i) => <div key={`${c.type}:${i}`} className="flex flex-col gap-1"><div className="flex items-center gap-2"><span className="font-medium">{c.type}</span><Badge variant={c.status === "True" ? "secondary" : "outline"}>{c.status}</Badge></div><span className="text-sm text-muted-foreground">{c.reason}</span><p className="break-words text-sm">{c.message}</p>{c.failed_checks?.length > 0 && <ul className="list-inside list-disc text-sm text-destructive">{c.failed_checks.map(check => <li key={check}>{check}</li>)}</ul>}</div>) : <Blank title="暂无状态条件" />}</CardContent>
+            </Card>
+            <Card><CardHeader><CardTitle>生命周期时间线</CardTitle><CardDescription>CyberField 收敛器记录的状态变化，包含 Sysbox 观测结果；最新事件在前。</CardDescription></CardHeader>
+              <CardContent>{events.length ? <ol aria-label="生命周期时间线" className="flex flex-col">{events.map((event, i) => <li key={`${event.occurred_at}:${i}`} className="relative ml-1 border-l pb-5 pl-5 last:border-transparent last:pb-0"><span className="absolute -left-1 top-1 size-2 rounded-full bg-primary" aria-hidden="true" /><div className="flex flex-wrap items-center gap-2"><Badge variant={event.to_phase === "failed" ? "destructive" : "secondary"}>{PHASE[event.to_phase as keyof typeof PHASE]?.label ?? event.to_phase}</Badge><time dateTime={event.occurred_at} className="text-xs text-muted-foreground">{new Date(event.occurred_at).toLocaleString("zh-CN")}</time></div><p className="mt-2 text-sm font-medium">{event.reason || "状态更新"}</p><p className="break-words text-sm">{event.message}</p><p className="mt-1 text-xs text-muted-foreground">{event.actor || "收敛器"} · {event.from_phase || "初始"} → {event.to_phase}</p></li>)}</ol> : <Blank title="暂无生命周期事件" />}</CardContent>
+            </Card>
+          </div>
+        </>)}
+      </ResourceState>
     </Page>
   );
 }
