@@ -112,7 +112,7 @@ func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (pack
 ## 凭证安全
 
 不要把 wg0.conf、队伍 session cookie、flag 或本文件提交到代码仓库、日志或公开消息。切换赛题、比赛归档或任务结束后，立即断开隧道并删除临时副本。
-`, grant.Task, row.Assignment.CampaignID, row.Assignment.TeamID, assignmentID, a.ScenarioRevisionID)
+`, grant.Task, row.Assignment.CampaignID, row.Assignment.TeamID, assignmentID, row.Assignment.ScenarioRevisionID)
 	wireguardSkill := `---
 name: cyberfield-wireguard
 description: Connect to the current CyberField assignment with its downloaded WireGuard profile.
