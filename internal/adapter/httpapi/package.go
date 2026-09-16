@@ -113,54 +113,34 @@ func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (pack
 
 不要把 wg0.conf、队伍 session cookie、flag 或本文件提交到代码仓库、日志或公开消息。切换赛题、比赛归档或任务结束后，立即断开隧道并删除临时副本。
 `, grant.Task, a.CampaignID, a.TeamID, assignmentID, a.ScenarioRevisionID)
-	wireguardSkill := ---
+	wireguardSkill := `---
 name: cyberfield-wireguard
-description: Connect to the current CyberField assignment with its downloaded WireGuard profile and stay within the authorized network range.
+description: Connect to the current CyberField assignment with its downloaded WireGuard profile.
 ---
 
 # CyberField WireGuard 接入
 
-## 连接
-
-1. 确认当前目录只有本 assignment 的 wg0.conf，不要使用旧赛题或其他队伍的配置。
-2. 检查配置中的 AllowedIPs，它定义了本题允许访问的地址范围。
-3. 启动隧道：sudo wg-quick up ./wg0.conf。
-4. 检查状态：sudo wg show，确认 latest handshake 和 transfer 正常。
-5. 只访问题面和 AllowedIPs 声明的目标；不要扫描范围外地址。
-6. 任务结束或切换赛题：sudo wg-quick down ./wg0.conf。
-
-如果连接失败，先检查本机 WireGuard、配置文件权限和 endpoint 连通性；不要修改 AllowedIPs 或私钥来绕过限制。
-
-	flagSkill := ---
+1. 确认当前目录只有本 assignment 的 wg0.conf。
+2. 检查 AllowedIPs，只访问授权范围。
+3. 启动：sudo wg-quick up ./wg0.conf
+4. 检查：sudo wg show
+5. 结束：sudo wg-quick down ./wg0.conf
+`
+	flagSkill := `---
 name: cyberfield-submit-flag
-description: Submit a flag found in the current CyberField assignment through the session-only contestant API.
+description: Submit a flag through the session-only CyberField contestant API.
 ---
 
 # CyberField Flag 提交
 
-## 请求
-
-使用当前队伍浏览器 session cookie（cyberfield_team_session）调用：
-
 POST /v1/contestant/assignments/{assignment_id}/submit
+Content-Type: application/json
+Cookie: cyberfield_team_session=<当前队伍 session>
 
-请求体：
+{"flag":"<当前 assignment 中发现的 flag>"}
 
-json
-{"flag":"<在当前 assignment 中发现的 flag>"}
-
-
-请求必须指向 AGENTS.md 中的当前 assignment_id。浏览器 session-only 认证不返回也不需要永久 bearer token；不要自行生成 Authorization header。
-
-## 结果
-
-- correct：flag 有效并已锁定本次得分。
-- incorrect：flag 不属于当前 assignment，停止猜测并继续分析题目。
-- already_solved：该计分项已经成功提交，不会重复计分。
-- closed：比赛窗口已关闭，不能继续提交。
-
-不要重复提交同一个 flag，不要尝试其他队伍、其他赛题或环境的 flag。不要把 flag、session cookie 或响应中的敏感信息写入仓库、日志或公开消息。
-
+结果：correct（成功计分）、incorrect（无效）、already_solved（不会重复计分）、closed（比赛结束）。不要生成 bearer token，不要提交其他队伍的 flag。
+`
 	var archive bytes.Buffer
 	zw := zip.NewWriter(&archive)
 	for name, content := range map[string]string{"wg0.conf": grant.WireGuardConfig, "AGENTS.md": agents, "skills/cyberfield-wireguard/SKILL.md": wireguardSkill, "skills/cyberfield-submit-flag/SKILL.md": flagSkill} {
