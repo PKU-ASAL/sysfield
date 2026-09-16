@@ -142,7 +142,7 @@ export function DataTable<TData, TValue>({
               visibleRows.map((row) => (
                 <TableRow
                   key={row.id}
-                  
+
                   data-state={row.getIsSelected() && "selected"}
                 >
                   {row.getVisibleCells().map((cell) => (
