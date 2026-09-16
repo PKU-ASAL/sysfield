@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 )
 
 var resourceTopologyName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
@@ -55,7 +56,7 @@ func (c *Client) Resources(ctx context.Context, topology string) ([]resourceusag
 	}
 	out := make([]resourceusage.Resource, 0, len(payload.Resources))
 	for _, r := range payload.Resources {
-		item := resourceusage.Resource{Resource: r.Resource, Name: r.Name, Type: r.Type, Provider: r.Provider, Status: r.Status}
+		item := resourceusage.Resource{Resource: r.Resource, Name: r.Name, Type: strings.TrimPrefix(r.Type, "sysbox_"), Provider: r.Provider, Status: r.Status}
 		if r.Observation != nil {
 			item.ExternalID = r.Observation.ExternalID
 		}

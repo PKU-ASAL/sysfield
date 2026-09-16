@@ -10,7 +10,7 @@ import (
 func TestResourceInventoryPreservesProviderIdentity(t *testing.T) {
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/v1/topologies/cf-example/resources", r.URL.Path)
-		ioWrite(t, w, `{"resources":[{"resource":"node.web","type":"node","name":"web","provider":"docker","status":"healthy","observation":{"external_id":"container-123","running":true}},{"resource":"node.vm","type":"node","name":"vm","provider":"libvirt","status":"unknown"}]}`)
+		ioWrite(t, w, `{"resources":[{"resource":"node.web","type":"sysbox_node","name":"web","provider":"docker","status":"healthy","observation":{"external_id":"container-123","running":true}},{"resource":"node.vm","type":"node","name":"vm","provider":"libvirt","status":"unknown"}]}`)
 	}), time.Minute)
 	resources, err := c.Resources(t.Context(), "cf-example")
 	require.NoError(t, err)

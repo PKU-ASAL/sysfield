@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"net/http"
 )
 
@@ -22,4 +23,20 @@ func (s *Server) handlePlatformResources(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, 200, values)
+}
+
+func (s *Server) handleResourceUsage(w http.ResponseWriter, r *http.Request) {
+	source, ok := s.sla.(interface {
+		Usage(context.Context, string) ([]dashboards.ResourceUsage, error)
+	})
+	if !ok {
+		writeError(w, 503, errors.New("资源采样未配置"))
+		return
+	}
+	rows, err := source.Usage(r.Context(), r.URL.Query().Get("campaign_id"))
+	if err != nil {
+		writeError(w, 502, errors.New("无法读取资源采样"))
+		return
+	}
+	writeJSON(w, 200, map[string]any{"nodes": rows})
 }

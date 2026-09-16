@@ -28,3 +28,12 @@ scrape_configs:
     scrape_interval: 30s
     static_configs:
       - targets: ["cyberfield-process-exporter:39891"]
+
+  - job_name: "resource-exporter"
+    scrape_interval: 30s
+    scrape_timeout: 25s
+    static_configs:
+      - targets: ["resource-exporter:39892"]
+  - job_name: "node-exporter"
+    static_configs:
+      - targets: ["node-exporter:9100"]

@@ -104,3 +104,18 @@ make scenario-import ALL=1
 ## 日志分析
 
 Grafana 作为 Loki 的探索界面运行在 `GRAFANA_HOST_PORT`（默认 33000）。首次部署后访问 `http://<host>:33000`，添加 Loki 数据源 `http://loki:3100`，再用 `topology`、`campaign_id`、`assignment_id` 和 `event_type` 标签筛选日志。Grafana 凭据只放在 `.env`，不要提交到仓库。
+
+## Docker 资源采样
+
+`resource-exporter` 通过 Sysbox `/resources` 中的真实容器 ID 调用本机 Docker stats，每 30 秒由 Prometheus 抓取。宿主由 Docker Engine ID 标识，指标包含 `campaign_id/team_id/assignment_id/generation/topology/node/container_id`。仅采集当前 open 比赛的 active Docker 环境；旧代次历史保留在 Prometheus，不写入业务数据库。
+
+- `cyberfield_resource_cpu_seconds_total`：累计 CPU 秒，通过 `rate(...[5m])` 得到使用核数。
+- `cyberfield_resource_memory_bytes`：使用量减去 inactive file cache 的工作集。
+- `cyberfield_resource_memory_limit_bytes`：Docker 返回的内存上限；未配置配额时可能是宿主上限，不等于预留内存。
+- `cyberfield_resource_network_{receive,transmit}_bytes_total`：累计网络字节。
+- `cyberfield_resource_sample_success`：单容器采样成功标志。
+- `cyberfield_resource_scrape_errors`：本次发现或采样失败数。
+
+管理员平台概况及环境详情的“资源用量”表支持节点、环境和队伍汇总；API 为 `GET /v1/platform/resource-usage?campaign_id=...`，要求管理员 session。缺少 CPU 样本显示暂无采样，至少两次抓取后才可计算速率。Node Exporter 提供宿主 CPU/内存，采样器端口不映射公网。
+
+第一版针对当前单 Docker Engine 部署；多宿主需要逐宿主部署采样器，并提供调度宿主归属。远端容器不能通过本机 socket 查询，不会伪造它们的数据。libvirt/Firecracker 用量、历史趋势 UI 和选手资源查看尚未接入。Docker socket 即便以只读文件挂载仍具有 Docker API 权限，仅可信采样器可以访问。

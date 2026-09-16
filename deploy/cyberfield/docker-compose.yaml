@@ -1,4 +1,25 @@
 services:
+  resource-exporter:
+    build:
+      context: ../..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint: ["resource-exporter"]
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
+      SYSBOX_URL: http://sysbox-api:9876
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    command: ["--path.rootfs=/host"]
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped
+
   postgres:
     image: postgres:16
     environment:
