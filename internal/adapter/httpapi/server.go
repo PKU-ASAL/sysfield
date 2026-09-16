@@ -131,6 +131,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.requireAdmin(srv.handleResetAssignment))
 	mux.HandleFunc("GET /v1/scoreboard", srv.requireAdmin(srv.handleScoreboard))
 	mux.HandleFunc("GET /v1/scoreboard/history", srv.requireAdmin(srv.handleScoreboardHistory))
+	mux.HandleFunc("GET /v1/platform/resources", srv.requireAdmin(srv.handlePlatformResources))
 	mux.HandleFunc("GET /v1/sla", srv.requireAdmin(srv.handleSla))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/provision", srv.requireAdmin(srv.handlePackage))
 

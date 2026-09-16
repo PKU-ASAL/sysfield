@@ -84,6 +84,16 @@ func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, stu
 	if bound != studentID {
 		return AuthUser{}, errors.New("OIDC subject is already bound to another student")
 	}
+	// Accept a pending invitation only after the provider identity has been verified.
+	tag, err := tx.Exec(ctx, `UPDATE admin_invites SET status='accepted',accepted_at=now() WHERE student_id=$1 AND status='pending'`, studentID)
+	if err != nil {
+		return AuthUser{}, err
+	}
+	if tag.RowsAffected() > 0 {
+		if _, err = tx.Exec(ctx, `UPDATE users SET role='admin' WHERE student_id=$1 AND role='contestant'`, studentID); err != nil {
+			return AuthUser{}, err
+		}
+	}
 	var u AuthUser
 	err = tx.QueryRow(ctx, `SELECT student_id,COALESCE(name,''),COALESCE(email,''),role FROM users WHERE student_id=$1`, studentID).Scan(&u.StudentID, &u.Name, &u.Email, &u.Role)
 	if err != nil {

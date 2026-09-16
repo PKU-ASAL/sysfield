@@ -93,125 +93,16 @@ export function CampaignListPage() {
         </LinkButton>
       }
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <Input
-          aria-label="搜索比赛"
-          placeholder="搜索比赛名称或标识"
-          value={q}
-          onChange={(e) => set("q", e.target.value)}
-          className="max-w-sm"
-        />
-        <Choice
-          label="比赛状态"
-          value={state}
-          onChange={(v) => set("state", v)}
-          options={[
-            { value: "", label: "全部状态" },
-            ...Object.entries(CAMPAIGN_STATE).map(([value, s]) => ({
-              value,
-              label: s.label,
-            })),
-          ]}
-        />
-        <div className="ml-auto">
-          <Refresh resource={resource} />
-        </div>
-      </div>
+      <Refresh resource={resource} />
       <ResourceState resource={resource}>
-        {filtered.length ? (
-          <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>比赛</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead>比赛时间</TableHead>
-                  <TableHead className="text-right">更多</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.slice((page - 1) * 15, page * 15).map((c) => (
-                  <TableRow key={c.id}>
-                    <TableCell>
-                      <Link
-                        className="font-medium hover:text-primary hover:underline"
-                        to={campaignUrl(c.id)}
-                      >
-                        {c.name}
-                      </Link>
-                      <div className="mt-1 font-mono text-xs text-muted-foreground">
-                        {c.id}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          (
-                            CAMPAIGN_STATE[c.state] ?? {
-                              variant: "info" as const,
-                            }
-                          ).variant
-                        }
-                      >
-                        {
-                          (
-                            CAMPAIGN_STATE[c.state] ?? {
-                              label: c.state || "未知状态",
-                            }
-                          ).label
-                        }
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      <div>{fmtTime(c.window_open_at)}</div>
-                      <div className="mt-1">
-                        至 {fmtTime(c.window_close_at)}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger render={<Button variant="ghost" size="icon" />} aria-label={`${c.name}的更多操作`}>
-                          <MoreHorizontal />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuGroup>
-                            {c.state === "committed" && (
-                              <DropdownMenuItem
-                                onClick={(event) => { event.preventDefault(); event.stopPropagation(); void campaignAction(c.id, "open"); }}
-                              >
-                                开赛
-                              </DropdownMenuItem>
-                            )}
-                            {(c.state === "open" || c.state === "closed") && (
-                              <DropdownMenuItem
-                                onClick={(event) => { event.preventDefault(); event.stopPropagation(); void campaignAction(c.id, "archive"); }}
-                              >
-                                归档
-                              </DropdownMenuItem>
-                            )}
-                            {!["committed", "open", "closed"].includes(c.state) && (
-                              <DropdownMenuItem disabled>当前状态无可用操作</DropdownMenuItem>
-                            )}
-                          </DropdownMenuGroup>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <Pagination
-              count={filtered.length}
-              page={page}
-              onChange={(v) => set("page", String(v))}
-            />
-          </>
-        ) : (
-          <Blank
-            title={q || state ? "没有匹配的比赛" : "还没有比赛"}
-            description="创建一场比赛，选择赛题后邀请参赛队伍。"
-          />
-        )}
+        <DataTable<CampaignList["campaigns"][number], unknown> data={resource.data?.campaigns ?? []}
+          filters={[{id:"name",label:"比赛",placeholder:"搜索比赛名称"},{id:"state",label:"状态",options:Object.entries(CAMPAIGN_STATE).map(([value,s])=>({value,label:s.label}))}]}
+          emptyTitle="暂无比赛" columns={[
+            {accessorKey:"name",header:"比赛",cell:({row})=><div><Link className="font-medium hover:underline" to={campaignUrl(row.original.id)}>{row.original.name}</Link><p className="text-xs text-muted-foreground">{row.original.id}</p></div>},
+            {accessorKey:"state",header:"状态",cell:({row})=><Badge variant={CAMPAIGN_STATE[row.original.state]?.variant}>{CAMPAIGN_STATE[row.original.state]?.label ?? row.original.state}</Badge>},
+            {accessorKey:"window_open_at",header:"比赛时间",cell:({row})=><div className="text-sm">{fmtTime(row.original.window_open_at)}<p className="text-muted-foreground">至 {fmtTime(row.original.window_close_at)}</p></div>},
+            {id:"actions",header:"更多",cell:({row})=><DropdownMenu><DropdownMenuTrigger aria-label={`${row.original.name}的更多操作`} render={<Button variant="ghost" size="icon" />}><MoreHorizontal /></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuGroup><DropdownMenuItem disabled={row.original.state!=="committed"} onClick={()=>void campaignAction(row.original.id,"open")}>开赛</DropdownMenuItem><DropdownMenuItem disabled={!["committed","open","closed"].includes(row.original.state)} onClick={()=>void campaignAction(row.original.id,"archive")}>归档</DropdownMenuItem></DropdownMenuGroup></DropdownMenuContent></DropdownMenu>}
+          ]}/>
       </ResourceState>
     </Page>
   );
