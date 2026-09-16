@@ -10,7 +10,7 @@ test("ready environment cannot download until administrator opens campaign", asy
   );
   await page.goto("/campaigns/l1/challenges/a1");
   await expect(
-    page.getByRole("button", { name: "下载接入配置", exact: true }),
+    page.getByRole("button", { name: "全部打包 · ZIP", exact: true }),
   ).toBeDisabled();
   await expect(
     page.getByText("比赛尚未开放接入，请联系管理员开赛。"),
@@ -18,9 +18,11 @@ test("ready environment cannot download until administrator opens campaign", asy
 });
 
 for (const [label, filename] of [
-  ["WireGuard 配置 · wg0.conf", "wg0.conf"],
-  ["赛题任务 · AGENTS.md", "AGENTS.md"],
+  ["下载 WireGuard 配置", "wg0.conf"],
+  ["下载 AGENTS.md", "AGENTS.md"],
   ["全部打包 · ZIP", "access-package.zip"],
+  ["下载 WireGuard skill", "cyberfield-wireguard-SKILL.md"],
+  ["下载 提交 flag skill", "cyberfield-submit-flag-SKILL.md"],
 ]) {
   test(`download selects ${filename}`, async ({ page }) => {
     await mock(page, "contestant");
@@ -38,16 +40,15 @@ for (const [label, filename] of [
         json: {
           wireguard_config: "fixture-profile",
           agents_md: "# Task\nAuthorized task",
+          wireguard_skill_md: "# WireGuard",
+          flag_skill_md: "# Submit",
           bundle_zip_base64: "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==",
         },
       }),
     );
     await page.goto("/campaigns/l1/challenges/a1");
-    await page
-      .getByRole("button", { name: "下载接入配置", exact: true })
-      .click();
     const downloaded = page.waitForEvent("download");
-    await page.getByRole("menuitem", { name: label, exact: true }).click();
+    await page.getByRole("button", { name: label, exact: true }).click();
     expect((await downloaded).suggestedFilename()).toBe(filename);
   });
 }
@@ -68,10 +69,9 @@ test("OAuth package download uses explicit provisioning then read-only GET", asy
     return route.fulfill({ json: { agents_md: "# Task" } });
   });
   await page.goto("/campaigns/l1/challenges/a1");
-  await page.getByRole("button", { name: "下载接入配置", exact: true }).click();
   const download = page.waitForEvent("download");
   await page
-    .getByRole("menuitem", { name: "赛题任务 · AGENTS.md", exact: true })
+    .getByRole("button", { name: "下载 AGENTS.md", exact: true })
     .click();
   await download;
   expect(methods).toEqual(["POST", "GET"]);
