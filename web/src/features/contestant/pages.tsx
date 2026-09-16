@@ -64,7 +64,11 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
       description={`${campaign.data?.name || me.campaign_id} · ${me.name}`}
       actions={<PersonalScore />}
     >
-      {announcements.data?.announcements?.length ? <Card><CardHeader><CardTitle>比赛公告</CardTitle></CardHeader><CardContent className="flex flex-col gap-3">{announcements.data.announcements.slice(0,3).map(a=><div key={a.id} className="rounded-lg border p-3"><div className="flex items-center gap-2 font-medium">{a.pinned && <Badge variant="secondary">置顶</Badge>}{a.title}</div><div className="mt-1 text-xs text-muted-foreground">{new Date(a.published_at).toLocaleString("zh-CN")}</div><p className="mt-2 whitespace-pre-wrap text-sm">{a.content}</p></div>)}</CardContent></Card> : null}
+      <ResourceState resource={announcements}>
+        <Card size="sm"><CardHeader><CardTitle>比赛公告</CardTitle><CardAction><LinkButton variant="ghost" to={`/campaigns/${encodeURIComponent(me.campaign_id)}/announcements`}>全部公告</LinkButton></CardAction></CardHeader><CardContent className="flex flex-col gap-3">
+        {(announcements.data?.announcements ?? []).length ? announcements.data!.announcements.slice(0,3).map(a=><div key={a.id}><p className="font-medium">{a.pinned && "置顶 · "}{a.title}</p><p className="line-clamp-2 whitespace-pre-wrap text-sm text-muted-foreground">{a.content}</p></div>) : <p className="text-sm text-muted-foreground">暂无公告</p>}
+        </CardContent></Card>
+      </ResourceState>
       {active && (
         <Card>
           <CardHeader>

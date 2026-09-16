@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
+	"strings"
 )
 
 func (s *Server) handleListAnnouncements(w http.ResponseWriter, r *http.Request) {
@@ -20,6 +20,10 @@ func (s *Server) handleListAnnouncements(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, 200, map[string]any{"announcements": v})
 }
 func (s *Server) handleListContestantAnnouncements(w http.ResponseWriter, r *http.Request) {
+	if contestantFrom(r.Context()).CampaignID != r.PathValue("campaign_id") {
+		writeError(w, 403, errors.New("无权查看其他比赛的公告"))
+		return
+	}
 	if s.announcements == nil {
 		writeError(w, 503, errors.New("公告服务未配置"))
 		return
@@ -45,7 +49,7 @@ func (s *Server) handleCreateAnnouncement(w http.ResponseWriter, r *http.Request
 		Title, Content string
 		Pinned         bool
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 22000)).Decode(&in) != nil || in.Title == "" || in.Content == "" {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 22000)).Decode(&in) != nil || strings.TrimSpace(in.Title) == "" || strings.TrimSpace(in.Content) == "" {
 		writeError(w, 400, errors.New("公告标题和内容不能为空"))
 		return
 	}
@@ -56,5 +60,3 @@ func (s *Server) handleCreateAnnouncement(w http.ResponseWriter, r *http.Request
 	}
 	writeJSON(w, 201, x)
 }
-
-var _ = strconv.Itoa

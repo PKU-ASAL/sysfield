@@ -8,11 +8,15 @@ import (
 )
 
 type Announcement struct {
-	ID                                          int64 `json:"id"`
-	CampaignID, Title, Content, AuthorStudentID string
-	PublishedAt, UpdatedAt                      time.Time
-	Pinned                                      bool
-	ArchivedAt                                  *time.Time
+	ID              int64      `json:"id"`
+	CampaignID      string     `json:"campaign_id"`
+	Title           string     `json:"title"`
+	Content         string     `json:"content"`
+	AuthorStudentID string     `json:"author_student_id"`
+	PublishedAt     time.Time  `json:"published_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	Pinned          bool       `json:"pinned"`
+	ArchivedAt      *time.Time `json:"archived_at"`
 }
 type AnnouncementStore struct{ pool *pgxpool.Pool }
 
@@ -30,7 +34,7 @@ func (s *AnnouncementStore) List(ctx context.Context, campaign string, includeAr
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Announcement
+	out := []Announcement{}
 	for rows.Next() {
 		var a Announcement
 		if err := rows.Scan(&a.ID, &a.CampaignID, &a.Title, &a.Content, &a.AuthorStudentID, &a.PublishedAt, &a.UpdatedAt, &a.Pinned, &a.ArchivedAt); err != nil {

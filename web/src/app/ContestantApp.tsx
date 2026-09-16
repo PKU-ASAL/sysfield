@@ -1,3 +1,4 @@
+import { ContestantAnnouncements } from "../features/contestant/announcements";
 import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
 import { Skeleton } from "../components/ui/skeleton";
@@ -10,7 +11,7 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
-import { BookOpen, Trophy, Activity } from "lucide-react";
+import { BookOpen, Trophy, Activity, Bell } from "lucide-react";
 import { Brand } from "../components/brand";
 import { ThemeToggle } from "../components/theme-toggle";
 import { Button } from "../components/ui/button";
@@ -90,6 +91,7 @@ function ContestantShell({ logout }: { logout: () => void }) {
               className="order-last flex w-full gap-2 sm:order-none sm:w-auto"
             >
               {[
+                { path: "announcements", label: "公告", icon: Bell },
                 { path: "challenges", label: "赛题", icon: BookOpen },
                 { path: "scoreboard", label: "排行榜", icon: Trophy },
                 { path: "availability", label: "服务状态", icon: Activity },
@@ -151,6 +153,7 @@ function ContestantShell({ logout }: { logout: () => void }) {
               </Page>
             ) : (
               <Routes>
+                <Route path="campaigns/:id/announcements" element={<ContestantAnnouncements campaignId={me.campaign_id} />} />
                 <Route
                   path="/"
                   element={<Navigate replace to={`${base}/challenges`} />}

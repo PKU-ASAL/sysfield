@@ -12,6 +12,7 @@ export function DashboardEntry({
   const { id } = useParams();
   return kind === "scoreboard" ? (
     <Page
+      actions={id ? <LinkButton to={`/admin/campaigns/${encodeURIComponent(id)}/announcements`}>管理公告</LinkButton> : undefined}
       title={id ? "比赛概览" : "比赛榜单"}
       description={
         id ? "当前比赛的队伍成绩与得分趋势。" : "查看各场比赛的成绩与趋势。"
