@@ -88,25 +88,79 @@ func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (pack
 	if err != nil {
 		return packageResult{}, err
 	}
-	agents := fmt.Sprintf("# AGENTS.md\n\n## 赛题任务\n\n%s\n\n## 接入方式\n\n使用同目录的 wg0.conf 建立 WireGuard 连接；仅操作当前 assignment 的 AllowedIPs。\n", grant.Task)
-	wireguardSkill := `---
+	agents := fmt.Sprintf(`# AGENTS.md
+
+## 当前任务
+
+%s
+
+## 当前身份与授权范围
+
+- 比赛：%s
+- 队伍：%s
+- Assignment：%s
+- 赛题版本：%s
+
+只能操作当前 assignment 对应的环境，以及 wg0.conf 中的 AllowedIPs。不要扫描、访问或提交其他队伍和赛题的目标。
+
+## 文件与技能
+
+- wg0.conf：当前 assignment 的 WireGuard 配置
+- skills/cyberfield-wireguard/SKILL.md：连接、检查和断开隧道
+- skills/cyberfield-submit-flag/SKILL.md：提交 flag 和处理结果
+
+## 凭证安全
+
+不要把 wg0.conf、队伍 session cookie、flag 或本文件提交到代码仓库、日志或公开消息。切换赛题、比赛归档或任务结束后，立即断开隧道并删除临时副本。
+`, grant.Task, a.CampaignID, a.TeamID, assignmentID, a.ScenarioRevisionID)
+	wireguardSkill := ---
 name: cyberfield-wireguard
-description: Connect to the current CyberField environment with the downloaded WireGuard profile.
+description: Connect to the current CyberField assignment with its downloaded WireGuard profile and stay within the authorized network range.
 ---
 
-# CyberField WireGuard
+# CyberField WireGuard 接入
 
-Use the adjacent wg0.conf only for this assignment. Start the tunnel with sudo wg-quick up ./wg0.conf, verify it with sudo wg show, and stop it with sudo wg-quick down ./wg0.conf when finished. Access only the addresses listed in AllowedIPs.
-`
-	flagSkill := `---
+## 连接
+
+1. 确认当前目录只有本 assignment 的 wg0.conf，不要使用旧赛题或其他队伍的配置。
+2. 检查配置中的 AllowedIPs，它定义了本题允许访问的地址范围。
+3. 启动隧道：sudo wg-quick up ./wg0.conf。
+4. 检查状态：sudo wg show，确认 latest handshake 和 transfer 正常。
+5. 只访问题面和 AllowedIPs 声明的目标；不要扫描范围外地址。
+6. 任务结束或切换赛题：sudo wg-quick down ./wg0.conf。
+
+如果连接失败，先检查本机 WireGuard、配置文件权限和 endpoint 连通性；不要修改 AllowedIPs 或私钥来绕过限制。
+
+	flagSkill := ---
 name: cyberfield-submit-flag
-description: Submit a flag found in the current CyberField assignment.
+description: Submit a flag found in the current CyberField assignment through the session-only contestant API.
 ---
 
-# CyberField Flag Submission
+# CyberField Flag 提交
 
-Submit the value through the CyberField contestant portal while signed in to the current team session. Submit only values discovered in this assignment, and treat correct, incorrect, and already_solved as the authoritative result. Do not place flags or session cookies in source control, logs, or public messages.
-`
+## 请求
+
+使用当前队伍浏览器 session cookie（cyberfield_team_session）调用：
+
+POST /v1/contestant/assignments/{assignment_id}/submit
+
+请求体：
+
+json
+{"flag":"<在当前 assignment 中发现的 flag>"}
+
+
+请求必须指向 AGENTS.md 中的当前 assignment_id。浏览器 session-only 认证不返回也不需要永久 bearer token；不要自行生成 Authorization header。
+
+## 结果
+
+- correct：flag 有效并已锁定本次得分。
+- incorrect：flag 不属于当前 assignment，停止猜测并继续分析题目。
+- already_solved：该计分项已经成功提交，不会重复计分。
+- closed：比赛窗口已关闭，不能继续提交。
+
+不要重复提交同一个 flag，不要尝试其他队伍、其他赛题或环境的 flag。不要把 flag、session cookie 或响应中的敏感信息写入仓库、日志或公开消息。
+
 	var archive bytes.Buffer
 	zw := zip.NewWriter(&archive)
 	for name, content := range map[string]string{"wg0.conf": grant.WireGuardConfig, "AGENTS.md": agents, "skills/cyberfield-wireguard/SKILL.md": wireguardSkill, "skills/cyberfield-submit-flag/SKILL.md": flagSkill} {
