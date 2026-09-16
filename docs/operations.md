@@ -119,3 +119,9 @@ Grafana 作为 Loki 的探索界面运行在 `GRAFANA_HOST_PORT`（默认 33000�
 管理员平台概况及环境详情的“资源用量”表支持节点、环境和队伍汇总；API 为 `GET /v1/platform/resource-usage?campaign_id=...`，要求管理员 session。缺少 CPU 样本显示暂无采样，至少两次抓取后才可计算速率。Node Exporter 提供宿主 CPU/内存，采样器端口不映射公网。
 
 第一版针对当前单 Docker Engine 部署；多宿主需要逐宿主部署采样器，并提供调度宿主归属。远端容器不能通过本机 socket 查询，不会伪造它们的数据。libvirt/Firecracker 用量、历史趋势 UI 和选手资源查看尚未接入。Docker socket 即便以只读文件挂载仍具有 Docker API 权限，仅可信采样器可以访问。
+
+### 资源历史与峰值
+
+管理员历史接口 `/v1/platform/resource-history` 接受 `campaign_id`、`team_id`、`assignment_id`、RFC3339 `start/end`，最大24小时。时间序列存 Prometheus；接口按同一时刻汇总再计算前端平均/P95/峰值，CPU 使用1分钟 rate，查询网格30秒，不插值填零。峰值 Top10 节点使用峰值时刻的 instant query，不把不同时间的节点最大值相加。
+
+资源抓取间隔更新为15秒；CPU 窗口和30秒历史网格仍可能平滑或漏掉更短突发，不能作为瞬时峰值承诺。并发环境数表示成功采样到的环境，不包括未发现、未运行或非 Docker 的资源。采样覆盖率只针对已经发现并输出 sample_success 的节点，不代表全平台资产覆盖率。环境历史图标记已记录的 create/rebuild/reset 事件；平台与比赛维度暂不聚合跨环境事件。

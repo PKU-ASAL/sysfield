@@ -1,3 +1,4 @@
+import ResourceHistory from "./resource-history";
 import { useMemo, useState } from "react";
 import { adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
@@ -20,7 +21,7 @@ export default function EnvironmentResources({campaignId,assignmentId}:{campaign
  old.sample_success=old.sample_success&&n.sample_success;
  }return [...groups.values()];
  },[r.data,group,assignmentId]);
- return <Card><CardHeader><CardTitle>资源用量</CardTitle><CardDescription>Docker 节点实时采样。CPU 为最近5分钟消耗核数，内存为工作集；首次 CPU 采样需等待两轮。</CardDescription></CardHeader><CardContent className="flex flex-col gap-3">
+ return <div className="flex flex-col gap-4"><ResourceHistory campaignId={campaignId} assignmentId={assignmentId}/><Card><CardHeader><CardTitle>资源用量</CardTitle><CardDescription>Docker 节点实时采样。CPU 为最近5分钟消耗核数，内存为工作集；首次 CPU 采样需等待两轮。</CardDescription></CardHeader><CardContent className="flex flex-col gap-3">
  <div className="flex items-center justify-between"><Choice label="汇总维度" value={group} onChange={setGroup} options={[{value:"node",label:"节点"},{value:"environment",label:"环境"},{value:"team",label:"队伍"}]}/><Refresh resource={r}/></div>
  <ResourceState resource={r}><DataTable data={rows} emptyTitle="暂无资源采样" emptyDescription="仅展示已采集的 Docker 节点；其他运行时暂不支持。" columns={[
  {accessorKey:"campaign_id",header:"比赛"},{accessorKey:"team_id",header:"队伍"},{accessorKey:"node",header:group==="node"?"节点":"汇总对象"},
@@ -28,5 +29,5 @@ export default function EnvironmentResources({campaignId,assignmentId}:{campaign
  {accessorKey:"memory_bytes",header:"内存工作集",cell:({row})=>memory(row.original.memory_bytes)},
  {accessorKey:"memory_limit_bytes",header:"内存上限",cell:({row})=>memory(row.original.memory_limit_bytes)},
  {accessorKey:"sample_success",header:"采样",cell:({row})=>row.original.sample_success?"正常":"部分缺失"}
- ]}/></ResourceState></CardContent></Card>;
+ ]}/></ResourceState></CardContent></Card></div>;
 }
