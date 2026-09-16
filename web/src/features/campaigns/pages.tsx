@@ -277,7 +277,7 @@ export function ChallengePage() {
   const [revision, setRevision] = useState<string>();
   return (
     <Page
-      title="比赛赛题"
+      title="赛题"
       description="查看本场比赛的赛题配置。已发布的赛题以固定版本参与比赛。"
     >
       <DataTable data={campaign.scenarios} columns={[{accessorKey:"display_name",header:"赛题"},{accessorKey:"revision_id",header:"版本",cell:({row})=><span className="font-mono text-xs text-muted-foreground">{row.original.revision_id}</span>},{id:"actions",header:"操作",cell:({row})=><Button variant="outline" size="sm" onClick={()=>setRevision(row.original.revision_id)}>预览题面</Button>}] as ColumnDef<CampaignScenario, unknown>[]} />

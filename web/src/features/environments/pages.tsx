@@ -1,8 +1,8 @@
 import { EnvironmentSlaBar } from "./sla";
 import { SlaKumaDetail } from "../../components/sla-kuma-detail";
-import type { SlaResult } from "../../types";
+import type { SlaResult, SlaEnvironment } from "../../types";
 import { EnvironmentActions } from "./actions";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { Skeleton } from "../../components/ui/skeleton";
 const EnvironmentTopology = lazy(() => import("./topology"));
 import { Link, useParams } from "react-router-dom";
@@ -18,10 +18,10 @@ import { Badge } from "../../components/ui/badge";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 
-type Assignment = AssignmentList["assignments"][number] & { scenario_name: string };
+type Assignment = AssignmentList["assignments"][number] & { scenario_name: string; sla_uptime: number | undefined; sla_environment?: SlaEnvironment };
 const baseColumns: ColumnDef<Assignment>[] = [
-  { accessorKey: "team_id", header: sortableColumn<Assignment>("队伍"), cell: ({row}) => <span className="block max-w-32 truncate" title={row.original.team_id}>{row.original.team_id}</span> },
-  { accessorKey: "scenario_name", header: sortableColumn<Assignment>("赛题名称"), cell: ({row}) => <span className="block max-w-48 truncate" title={row.original.scenario_name}>{row.original.scenario_name}</span> },
+  { accessorKey: "team_id", header: sortableColumn<Assignment>("队伍"), cell: ({row}) => <span className="block truncate" title={row.original.team_id}>{row.original.team_id}</span> },
+  { accessorKey: "scenario_name", header: sortableColumn<Assignment>("赛题名称"), cell: ({row}) => <span className="block truncate" title={row.original.scenario_name}>{row.original.scenario_name}</span> },
   {
     accessorKey: "scenario_revision_id",
     header: sortableColumn<Assignment>("版本"),
@@ -58,9 +58,19 @@ export function EnvironmentPage() {
     15000,
   );
   const sla = useResource(`environment-sla:${campaign.id}`, () => adminApi.get<SlaResult>(`/v1/sla?campaign_id=${encodeURIComponent(campaign.id)}&window=24h&step=5m`), 30000);
+  const rows = useMemo<Assignment[]>(() => {
+    const environments = new Map(sla.data?.environments.map(e => [e.topology, e]));
+    const names = new Map(campaign.scenarios.map(s => [s.revision_id, s.display_name]));
+    return (resource.data?.assignments ?? []).map(a => {
+      const environment = a.topology_name ? environments.get(a.topology_name) : undefined;
+      const services = environment?.services.filter(s => s.checks?.length) ?? [];
+      return {...a, scenario_name: names.get(a.scenario_revision_id) || "未命名赛题", sla_environment: environment,
+        sla_uptime: services.length ? services.reduce((n,s) => n+s.uptime,0)/services.length : undefined};
+    });
+  }, [resource.data, sla.data, campaign.scenarios]);
   const columns: ColumnDef<Assignment>[] = [...baseColumns, {
-    accessorKey: "sla_uptime", header: "SLA · 24 小时", size: 250,
-    cell: ({ row }) => sla.error ? <span className="text-muted-foreground">SLA 加载失败</span> : <EnvironmentSlaBar environment={sla.data?.environments.find(e => e.topology === row.original.topology_name)} end={Math.floor((sla.updated ?? Date.now())/1000)} />,
+    accessorKey: "sla_uptime", header: sortableColumn<Assignment>("SLA · 24 小时"), size: 250, sortUndefined: "last",
+    cell: ({ row }) => sla.error ? <span className="text-muted-foreground">SLA 加载失败</span> : <EnvironmentSlaBar environment={row.original.sla_environment} end={Math.floor((sla.updated ?? Date.now())/1000)} />,
   }, {
     id: "actions", enableSorting: false, enableColumnFilter: false, header: "操作",
     cell: ({ row }) => <EnvironmentActions id={row.original.assignment_id} label={`${row.original.team_id} · ${row.original.scenario_name}`} onReset={resource.refresh} />,
@@ -76,7 +86,8 @@ export function EnvironmentPage() {
       <ResourceState resource={resource}>
         {resource.data?.assignments.length ? (
           <DataTable resizable
-            data={resource.data.assignments.map(a => { const env = sla.data?.environments.find(e => e.topology === a.topology_name); const services = env?.services.filter(s => s.checks?.length) ?? []; const uptime = services.length ? services.reduce((sum, s) => sum + s.uptime, 0) / services.length : -1; return { ...a, scenario_name: campaign.scenarios.find(s => s.revision_id === a.scenario_revision_id)?.display_name || "未命名赛题", sla_uptime: uptime, sla_environment: env }; })}
+            data={rows}
+            getRowId={row => row.assignment_id}
             columns={columns}
             filters={[
               { id: "team_id", label: "队伍", placeholder: "筛选队伍" },

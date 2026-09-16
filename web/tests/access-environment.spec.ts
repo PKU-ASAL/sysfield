@@ -90,3 +90,34 @@ test('environment list has compact SLA and resizable version column', async ({pa
  await expect(page.getByLabel('近24小时 SLA')).toHaveCount(2);
  await expect(page.getByRole('heading',{name:'服务状态',exact:true})).toHaveCount(0);
 });
+
+test('SLA stays attached to assignment across repeated sorting', async ({page}) => {
+ await mock(page);
+ const timestamp=Math.floor(Date.now()/1000)-60;
+ await page.route('**/v1/campaigns/l1/assignments',r=>r.fulfill({json:{assignments:[
+ {assignment_id:'a1',team_id:'A-team',scenario_revision_id:'rev-1',topology_name:'top-a',phase:'ready',outcome:'ready'},
+ {assignment_id:'a2',team_id:'Z-team',scenario_revision_id:'rev-2',topology_name:'top-z',phase:'failed',outcome:'failed'}]}}));
+ await page.route('**/v1/sla?**',r=>r.fulfill({json:{window_seconds:86400,environments:[
+ {topology:'top-a',team_id:'A-team',services:[{service:'web',uptime:1,checks:[{timestamp,status:'up'}],segments:[]}]},
+ {topology:'top-z',team_id:'Z-team',services:[{service:'web',uptime:0,checks:[{timestamp,status:'down'}],segments:[]}]}]}}));
+ await page.goto('/admin/campaigns/l1/environments');
+ const rows=page.locator('tbody tr');
+ async function check() {
+  await expect(rows.filter({hasText:'A-team'}).locator('[aria-label="近24小时 SLA"] span').last()).toHaveAttribute('title',/正常/);
+  await expect(rows.filter({hasText:'Z-team'}).locator('[aria-label="近24小时 SLA"] span').last()).toHaveAttribute('title',/中断/);
+ }
+ await check();
+ for(let i=0;i<4;i++) {await page.getByRole('button',{name:'队伍',exact:true}).click(); await check();}
+ for(let i=0;i<4;i++) {await page.getByRole('button',{name:'SLA · 24 小时',exact:true}).click(); await check(); await expect(rows.first()).toContainText(i%2===0?'Z-team':'A-team');}
+});
+
+test('campaign overview shows scores while challenges only shows scenarios', async ({page}) => {
+ await mock(page);
+ await page.route('**/v1/scoreboard/history',r=>r.fulfill({json:{series:[]}}));
+ await page.route('**/v1/scoreboard',r=>r.fulfill({json:{standings:[]}}));
+ await page.goto('/admin/campaigns/l1');
+ await expect(page.getByText('得分趋势',{exact:true})).toBeVisible();
+ await page.goto('/admin/campaigns/l1/challenges');
+ await expect(page.getByRole('heading',{name:'赛题',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'比赛概览'})).toHaveCount(0);
+});

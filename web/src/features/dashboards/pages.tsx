@@ -12,7 +12,7 @@ export function DashboardEntry({
   const { id } = useParams();
   return kind === "scoreboard" ? (
     <Page
-      title="比赛榜单"
+      title={id ? "比赛概览" : "比赛榜单"}
       description={
         id ? "当前比赛的队伍成绩与得分趋势。" : "查看各场比赛的成绩与趋势。"
       }

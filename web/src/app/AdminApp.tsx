@@ -96,7 +96,7 @@ import AnnouncementsPage from "../features/campaigns/announcements";
 
 const menu = [
   { section: "", label: "概况", icon: LayoutDashboard },
-  { section: "challenges", label: "比赛", icon: BookOpen },
+  { section: "challenges", label: "赛题", icon: BookOpen },
   { section: "participants", label: "队伍", icon: Users },
   { section: "environments", label: "环境", icon: Layers },
   { section: "logs", label: "日志分析", icon: Activity },
@@ -287,12 +287,12 @@ function AdminShell({ logout }: { logout: () => void }) {
               element={<DashboardEntry kind="scoreboard" />}
             />
             <Route path="campaigns/:id" element={<CampaignBoundary />}>
-              <Route index element={<OverviewPage />} />
+              <Route index element={<ScoreboardPage />} />
               <Route path="overview" element={<Navigate replace to=".." />} />
               <Route path="participants" element={<ParticipantsWorkspace />} />
               <Route path="participants/import" element={<ImportPage />} />
               <Route path="access" element={<AccessPage />} />
-              <Route path="challenges" element={<CampaignWorkspace />} />
+              <Route path="challenges" element={<ChallengePage />} />
               <Route path="announcements" element={<AnnouncementsPage />} />
               <Route path="environments" element={<EnvironmentWorkspace />} />
               <Route
@@ -335,9 +335,6 @@ function PlatformDashboard() {
   return <div className="flex flex-col gap-6"><div><h1 className="text-2xl font-semibold tracking-tight">平台概况</h1><p className="mt-1 text-sm text-muted-foreground">比赛平台运行摘要与管理入口。</p></div><ResourceState resource={campaigns}><div className="grid gap-4 sm:grid-cols-3">{[["比赛总数",counts.total],["进行中",counts.open],["已归档",counts.archived]].map(([label,value])=><Card key={label} size="sm"><CardHeader><CardDescription>{label}</CardDescription></CardHeader><CardContent><strong className="text-3xl tabular-nums">{value}</strong></CardContent></Card>)}</div><Card><CardHeader><CardTitle>比赛状态分布</CardTitle><CardDescription>平台当前比赛生命周期状态。</CardDescription></CardHeader><CardContent><ChartContainer config={config} className="h-56 w-full"><BarChart data={chartData} accessibilityLayer><CartesianGrid vertical={false}/><XAxis dataKey="state" tickLine={false} axisLine={false}/><YAxis allowDecimals={false}/><ChartTooltip content={<ChartTooltipContent/>}/><Bar dataKey="count" fill="var(--color-count)" radius={4}/></BarChart></ChartContainer></CardContent></Card></ResourceState><Card><CardHeader><CardTitle>比赛管理</CardTitle><CardDescription>进入比赛配置、队伍、环境和日志工作区。</CardDescription></CardHeader><CardContent><LinkButton to="/admin/campaigns" variant="outline">查看全部比赛</LinkButton></CardContent></Card></div>;
 }
 
-function CampaignWorkspace() {
-  return <div className="flex flex-col gap-6"><OverviewPage /><ChallengePage /></div>;
-}
 function ParticipantsWorkspace() {
   return <ParticipantsPage />;
 }
