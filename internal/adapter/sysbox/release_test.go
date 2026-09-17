@@ -33,11 +33,21 @@ func TestReleaseMissingHCLChecksInventoryBeforeDelete(t *testing.T) {
 	}
 }
 
-func TestReleaseDoesNotDeleteWhenResourcesRemain(t *testing.T) {
+func TestReleaseUsesPersistedStateWhenResourcesRemain(t *testing.T) {
+	destroyCalls := 0
+	deleted := false
 	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"error":"read HCL file: no such file or directory"}`))
+			destroyCalls++
+			if destroyCalls == 1 {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"read HCL file: no such file or directory"}`))
+				return
+			}
+			if r.URL.Query().Get("allow_unsafe_state") != "true" {
+				t.Fatal("persisted-state destroy was not requested")
+			}
+			w.WriteHeader(http.StatusAccepted)
 			return
 		}
 		if r.Method == http.MethodGet {
@@ -45,9 +55,13 @@ func TestReleaseDoesNotDeleteWhenResourcesRemain(t *testing.T) {
 			_, _ = w.Write([]byte(`{"resources":[{"resource":"node.web"}]}`))
 			return
 		}
-		t.Fatal("metadata was deleted while resources remained")
+		deleted = true
+		w.WriteHeader(http.StatusOK)
 	}), time.Minute)
-	if err := client.Release(t.Context(), "cf-test"); err == nil {
-		t.Fatal("release ignored remaining resources")
+	if err := client.Release(t.Context(), "cf-test"); err != nil {
+		t.Fatal(err)
+	}
+	if destroyCalls != 2 || !deleted {
+		t.Fatalf("destroy calls=%d deleted=%v", destroyCalls, deleted)
 	}
 }

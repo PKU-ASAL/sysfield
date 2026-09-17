@@ -182,7 +182,15 @@ func (c *Client) Apply(ctx context.Context, topologyName string, revision string
 // the caller's property — sysbox accepts a destroy of a topology that is
 // already gone — so this just issues the call and reports the outcome.
 func (c *Client) Destroy(ctx context.Context, topologyName string) error {
-	req, err := c.request(ctx, http.MethodPost, &url.URL{Path: "/v1/topologies/" + topologyName + "/destroy"}, nil)
+	return c.destroy(ctx, topologyName, false)
+}
+
+func (c *Client) destroy(ctx context.Context, topologyName string, allowUnsafeState bool) error {
+	rel := &url.URL{Path: "/v1/topologies/" + topologyName + "/destroy"}
+	if allowUnsafeState {
+		rel.RawQuery = url.Values{"allow_unsafe_state": []string{"true"}}.Encode()
+	}
+	req, err := c.request(ctx, http.MethodPost, rel, nil)
 	if err != nil {
 		return err
 	}
@@ -231,7 +239,10 @@ func (c *Client) Release(ctx context.Context, topologyName string) error {
 		return fmt.Errorf("sysbox: verify missing-HCL resources %s: %w", topologyName, inventoryErr)
 	}
 	if len(resources) != 0 {
-		return fmt.Errorf("sysbox: cannot release %s: HCL is missing but %d resources remain", topologyName, len(resources))
+		if err := c.destroy(ctx, topologyName, true); err != nil {
+			return fmt.Errorf("sysbox: release %s from persisted state: %w", topologyName, err)
+		}
+		return c.Delete(ctx, topologyName)
 	}
 	return c.Delete(ctx, topologyName)
 }
