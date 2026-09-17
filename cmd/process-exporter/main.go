@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/serviceidentity"
 	"io"
 	"log"
 	"net/http"
@@ -260,44 +261,55 @@ func slaForTopology(cyberfieldURL, topology string, cache *sync.Map) slaConfig {
 	if v, ok := cache.Load(short); ok {
 		return v.(slaConfig)
 	}
-	cfg := fetchAndParse(cyberfieldURL, short)
-	cache.Store(short, cfg)
+	cfg, ok := fetchConfiguration(cyberfieldURL, short)
+	if ok {
+		cache.Store(short, cfg)
+	}
 	return cfg
 }
 
 func fetchAndParse(cyberfieldURL, short string) slaConfig {
+	cfg, _ := fetchConfiguration(cyberfieldURL, short)
+	return cfg
+}
+func fetchConfiguration(cyberfieldURL, short string) (slaConfig, bool) {
 	client := &http.Client{Timeout: 10 * time.Second}
 	req, err := http.NewRequest("GET", cyberfieldURL+"/v1/scenarios?short="+short, nil)
 	if err != nil {
-		return slaConfig{}
+		return slaConfig{}, false
 	}
-	req.Header.Set("Authorization", "Bearer "+os.Getenv("CYBERFIELD_API_TOKEN"))
+	token, tokenErr := serviceidentity.Read(os.Getenv("CYBERFIELD_INTERNAL_TOKEN_FILE"))
+	if tokenErr != nil {
+		log.Printf("service identity unavailable: %v", tokenErr)
+		return slaConfig{}, false
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Printf("fetch sla for short %s: %v", short, err)
-		return slaConfig{}
+		return slaConfig{}, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		log.Printf("fetch sla for short %s: status %d", short, resp.StatusCode)
-		return slaConfig{}
+		return slaConfig{}, false
 	}
 	var res struct {
 		SLA string `json:"sla"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
 		log.Printf("decode sla for short %s: %v", short, err)
-		return slaConfig{}
+		return slaConfig{}, false
 	}
 	if res.SLA == "" {
-		return slaConfig{}
+		return slaConfig{}, true
 	}
 	var f slaFile
 	if err := yaml.Unmarshal([]byte(res.SLA), &f); err != nil {
 		log.Printf("parse sla for short %s: %v", short, err)
-		return slaConfig{}
+		return slaConfig{}, false
 	}
-	return f.SLA
+	return f.SLA, true
 }
 
 // ── process-liveness state ───────────────────────────────────────────────────

@@ -60,3 +60,22 @@ func TestSessionWritesAndUnavailableStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type internalTokens struct{}
+
+func (internalTokens) Authenticate(context.Context, string) (identity.Principal, error) {
+	return identity.Principal{Kind: identity.Service, SubjectID: "samplers", TokenID: "internal:samplers", Scopes: []string{"scenario:read"}}, nil
+}
+func TestInternalIdentityDoesNotNeedUserTokens(t *testing.T) {
+	a := Authenticator{Internal: internalTokens{}}
+	r := httptest.NewRequest("GET", "/v1/scenarios", nil)
+	r.Header.Set("Authorization", "Bearer cf_internal_secret")
+	p, err := a.Authenticate(r)
+	if err != nil || p.SubjectID != "samplers" {
+		t.Fatalf("%v %v", p, err)
+	}
+	r.Header.Set("Authorization", "Bearer cf_user")
+	if _, err = a.Authenticate(r); !errors.Is(err, identity.ErrUnauthenticated) {
+		t.Fatal("user token reached internal verifier")
+	}
+}

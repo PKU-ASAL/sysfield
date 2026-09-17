@@ -59,33 +59,34 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
-	Sessions      authentication.Sessions
-	Credentials   *credentials.Service
-	Operations    sync.Locker
-	Packages      provision.Repository
-	Campaigns     CampaignReader
-	Assignments   AssignmentReader
-	Participants  ParticipantStore
-	Codes         AccessCodeStore
-	Observer      observer
-	Scenarios     scenarioReader
-	Publisher     publisher
-	Builder       builder
-	Archiver      archiver
-	Opener        opener
-	Resetter      resetter
-	Access        accessUseCase
-	Scoring       scoringService
-	Announcements announcementStore
-	Admins        adminStore
-	Enrollment    teamEnrollmentStore
-	MasterKey     []byte
+	InternalTokens authentication.Tokens
+	Sessions       authentication.Sessions
+	Credentials    *credentials.Service
+	Operations     sync.Locker
+	Packages       provision.Repository
+	Campaigns      CampaignReader
+	Assignments    AssignmentReader
+	Participants   ParticipantStore
+	Codes          AccessCodeStore
+	Observer       observer
+	Scenarios      scenarioReader
+	Publisher      publisher
+	Builder        builder
+	Archiver       archiver
+	Opener         opener
+	Resetter       resetter
+	Access         accessUseCase
+	Scoring        scoringService
+	Announcements  announcementStore
+	Admins         adminStore
+	Enrollment     teamEnrollmentStore
+	MasterKey      []byte
 }
 
 func New(d Dependencies) *Server {
 	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
 
-	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey}
+	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
 	srv.budget = newRequestBudget()
 	srv.credentials = d.Credentials
 	if d.Credentials != nil {

@@ -80,6 +80,7 @@ services:
       # cyberfield-wg 以 host 网络跑在宿主机，监听 :39881；bridge 里的
       # cyberfieldd 经 host.docker.internal 触达它。
       CYBERFIELD_WG_URL: ${CYBERFIELD_WG_URL:-http://host.docker.internal:39881}
+      CYBERFIELD_SERVICE_IDENTITY_PATH: /var/lib/cyberfield/service-tokens/sampler
       CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
       CYBERFIELD_LISTEN_ADDR: 0.0.0.0:39880
       # topology 收敛的 deadline。vulhub 等慢启动镜像（拉取 + 起服务）需分钟级，
@@ -102,6 +103,8 @@ services:
       OAUTH_NAME_KEY: ${OAUTH_NAME_KEY:-}
       OAUTH_EMAIL_KEY: ${OAUTH_EMAIL_KEY:-}
       OAUTH_SUPER_ADMIN_STUDENT_ID: ${OAUTH_SUPER_ADMIN_STUDENT_ID:-}
+    volumes:
+      - cyberfield-service-tokens:/var/lib/cyberfield/service-tokens
     ports:
       - "${CYBERFIELD_API_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
     extra_hosts:
@@ -172,10 +175,11 @@ services:
     # docker.sock 需 root（docker inspect 反查 label）；无其他特权需求。
     user: "0:0"
     volumes:
+      - cyberfield-service-tokens:/run/service-tokens:ro
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       CYBERFIELD_URL: http://cyberfieldd:39880
-      CYBERFIELD_API_TOKEN: ${CYBERFIELD_SAMPLER_API_TOKEN:-}
+      CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -203,10 +207,12 @@ services:
       context: ../..
       dockerfile: deploy/cyberfield/Dockerfile
     entrypoint: ["sla-collector"]
+    volumes:
+      - cyberfield-service-tokens:/run/service-tokens:ro
     environment:
       SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:39876}
       CYBERFIELD_URL: http://cyberfieldd:39880
-      CYBERFIELD_API_TOKEN: ${CYBERFIELD_SAMPLER_API_TOKEN:-}
+      CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -236,6 +242,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  cyberfield-service-tokens:
   cyberfield-pg:
   loki-data:
   prometheus-data:

@@ -25,6 +25,7 @@ type Tokens interface {
 	Authenticate(context.Context, string) (identity.Principal, error)
 }
 type Authenticator struct {
+	Internal Tokens
 	Sessions Sessions
 	Tokens   Tokens
 	Origin   string
@@ -50,7 +51,16 @@ func (a *Authenticator) Authenticate(r *http.Request) (identity.Principal, error
 			return identity.Principal{}, identity.ErrUnauthenticated
 		}
 		f := strings.Fields(values[0])
-		if len(f) != 2 || !strings.EqualFold(f[0], "Bearer") || a.Tokens == nil {
+		if len(f) != 2 || !strings.EqualFold(f[0], "Bearer") {
+			return identity.Principal{}, identity.ErrUnauthenticated
+		}
+		if strings.HasPrefix(f[1], "cf_internal_") {
+			if a.Internal == nil {
+				return identity.Principal{}, identity.ErrUnauthenticated
+			}
+			return a.Internal.Authenticate(r.Context(), f[1])
+		}
+		if a.Tokens == nil {
 			return identity.Principal{}, identity.ErrUnauthenticated
 		}
 		return a.Tokens.Authenticate(r.Context(), f[1])

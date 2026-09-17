@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/serviceidentity"
 	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"log"
 	"net/http"
@@ -114,28 +115,36 @@ func run() error {
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
+	serviceTokenPath := os.Getenv("CYBERFIELD_SERVICE_IDENTITY_PATH")
+
+	if serviceTokenPath != "" {
+		if err := serviceidentity.Ensure(serviceTokenPath); err != nil {
+			return fmt.Errorf("service identity: %w", err)
+		}
+	}
 	api := httpapi.New(httpapi.Dependencies{
-		Sessions:      postgres.NewSecurityStore(pool),
-		Credentials:   credentials.New(postgres.NewSecurityStore(pool)),
-		Operations:    operations,
-		Packages:      postgres.NewPackageStore(pool, cfg.masterKey),
-		Campaigns:     campaignStore,
-		Assignments:   store,
-		Participants:  identities,
-		Codes:         campaignStore,
-		Observer:      sysboxClient,
-		Scenarios:     scenarioStore,
-		Publisher:     publisher,
-		Builder:       builder,
-		Archiver:      lifecycleService,
-		Opener:        lifecycleService,
-		Resetter:      resetter,
-		Access:        accessUseCase,
-		Scoring:       scoringService,
-		Announcements: postgres.NewAnnouncementStore(pool),
-		Admins:        postgres.NewAdminStore(pool),
-		Enrollment:    postgres.NewTeamEnrollmentStore(pool),
-		MasterKey:     cfg.masterKey,
+		Sessions:       postgres.NewSecurityStore(pool),
+		Credentials:    credentials.New(postgres.NewSecurityStore(pool)),
+		InternalTokens: serviceidentity.Verifier{Files: map[string]string{"samplers": serviceTokenPath}},
+		Operations:     operations,
+		Packages:       postgres.NewPackageStore(pool, cfg.masterKey),
+		Campaigns:      campaignStore,
+		Assignments:    store,
+		Participants:   identities,
+		Codes:          campaignStore,
+		Observer:       sysboxClient,
+		Scenarios:      scenarioStore,
+		Publisher:      publisher,
+		Builder:        builder,
+		Archiver:       lifecycleService,
+		Opener:         lifecycleService,
+		Resetter:       resetter,
+		Access:         accessUseCase,
+		Scoring:        scoringService,
+		Announcements:  postgres.NewAnnouncementStore(pool),
+		Admins:         postgres.NewAdminStore(pool),
+		Enrollment:     postgres.NewTeamEnrollmentStore(pool),
+		MasterKey:      cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))
 	if cfg.oauth.ClientID != "" {

@@ -39,6 +39,8 @@ COPY --from=builder /out/cyberfield-gateway /usr/local/bin/cyberfield-gateway
 
 COPY --from=builder /out/resource-exporter /usr/local/bin/resource-exporter
 
+RUN mkdir -p /var/lib/cyberfield/service-tokens && chown app:app /var/lib/cyberfield/service-tokens && chmod 700 /var/lib/cyberfield/service-tokens
+
 USER app
 # 默认跑控制面；cyberfield-wg 服务在 compose 里覆盖 entrypoint。
 ENTRYPOINT ["cyberfieldd"]

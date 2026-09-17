@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/serviceidentity"
 	"log"
 	"net/http"
 	"os"
@@ -158,7 +159,11 @@ func fetchSLA(cyberfieldURL, short string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+os.Getenv("CYBERFIELD_API_TOKEN"))
+	token, tokenErr := serviceidentity.Read(os.Getenv("CYBERFIELD_INTERNAL_TOKEN_FILE"))
+	if tokenErr != nil {
+		return "", fmt.Errorf("read service identity: %w", tokenErr)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("GET scenarios?short=%s: %w", short, err)
