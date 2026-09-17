@@ -1,9 +1,10 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func TestAnnouncementWireNames(t *testing.T) {
 func TestAnnouncementRejectsOtherCampaign(t *testing.T) {
 	r := httptest.NewRequest("GET", "/v1/contestant/campaigns/other/announcements", nil)
 	r.SetPathValue("campaign_id", "other")
-	r = r.WithContext(context.WithValue(r.Context(), contestantKey{}, contestantIdentity{CampaignID: "mine", TeamID: "team"}))
+	r = r.WithContext(authentication.WithPrincipal(r.Context(), identity.Principal{CampaignID: "mine", TeamID: "team"}))
 	w := httptest.NewRecorder()
 	(&Server{}).handleListContestantAnnouncements(w, r)
 	if w.Code != 403 {

@@ -1,0 +1,50 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
+)
+
+// SecurityStore resolves current authority, never roles snapshotted in a credential.
+type SecurityStore struct{ pool *pgxpool.Pool }
+
+func NewSecurityStore(p *pgxpool.Pool) *SecurityStore { return &SecurityStore{pool: p} }
+func securityErr(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return identity.ErrUnauthenticated
+	}
+	return err
+}
+func (s *SecurityStore) AuthenticateSession(ctx context.Context, kind, hash string) (identity.Principal, error) {
+	p := identity.Principal{}
+	if kind == "user" {
+		p.Kind = identity.User
+		err := s.pool.QueryRow(ctx, `SELECT u.student_id,u.role,s.campaign_id,s.team_id FROM oauth_sessions s JOIN users u USING(student_id) WHERE token_hash=$1 AND expires_at>now()`, hash).Scan(&p.SubjectID, &p.Role, &p.CampaignID, &p.TeamID)
+		if err != nil {
+			return p, securityErr(err)
+		}
+		if p.CampaignID != "" {
+			var exists bool
+			err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND student_id=$3)`, p.CampaignID, p.TeamID, p.SubjectID).Scan(&exists)
+			if err != nil {
+				return identity.Principal{}, err
+			}
+			if !exists {
+				p.CampaignID = ""
+				p.TeamID = ""
+			}
+		}
+	} else if kind == "team" {
+		p.Kind = identity.Team
+		err := s.pool.QueryRow(ctx, `SELECT t.team_id,t.campaign_id,t.team_id FROM team_sessions s JOIN campaign_teams t USING(campaign_id,team_id) JOIN campaigns c ON c.id=t.campaign_id WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now() AND c.window_close_at>now() AND c.state='open'`, hash).Scan(&p.SubjectID, &p.CampaignID, &p.TeamID)
+		if err != nil {
+			return p, securityErr(err)
+		}
+	} else {
+		return p, identity.ErrUnauthenticated
+	}
+	return p, nil
+}

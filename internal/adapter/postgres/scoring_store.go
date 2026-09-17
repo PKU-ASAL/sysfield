@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -78,39 +80,69 @@ func (s *ScoringStore) TeamScores(ctx context.Context, campaignID string) (map[s
 }
 
 // Submit verifies a value and records its first award in one serializable transaction.
-func (s *ScoringStore) Submit(ctx context.Context, key []byte, campaignID, teamID, assignmentID, value string) (scoring.Result, error) {
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Principal, assignmentID, value string) (scoring.Result, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return scoring.Result{}, err
 	}
 	defer tx.Rollback(ctx)
-	var closeAt time.Time
-	var owner string
+	var openAt, closeAt time.Time
+	var campaignID, teamID, state string
+	var generation int
 	var flags []byte
-	err = tx.QueryRow(ctx, `SELECT c.window_close_at,a.team_id,a.canary_variable FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1 AND a.campaign_id=$2 FOR UPDATE`, assignmentID, campaignID).Scan(&closeAt, &owner, &flags)
-	if err == pgx.ErrNoRows {
-		return scoring.Result{Status: "incorrect"}, nil
+	// Lock lifecycle before assignment: serialize with archive/reset and duplicate submissions.
+	err = tx.QueryRow(ctx, `SELECT c.id,c.state,c.window_open_at,c.window_close_at FROM campaigns c JOIN assignments a ON a.campaign_id=c.id WHERE a.id=$1 FOR SHARE OF c`, assignmentID).Scan(&campaignID, &state, &openAt, &closeAt)
+	if err != nil {
+		return scoring.Result{}, securityErr(err)
 	}
+	err = tx.QueryRow(ctx, `SELECT team_id,generation,canary_variable FROM assignments WHERE id=$1 FOR UPDATE`, assignmentID).Scan(&teamID, &generation, &flags)
 	if err != nil {
 		return scoring.Result{}, err
 	}
-	if owner != teamID {
-		return scoring.Result{}, scoring.ErrForbidden
+	if err = authorization.Check(p, authorization.FlagSubmit, identity.Bounds{CampaignID: campaignID, TeamID: teamID, AssignmentID: assignmentID, Generation: generation}); err != nil {
+		return scoring.Result{}, err
 	}
-	if !time.Now().Before(closeAt) {
+	if p.Kind == identity.User {
+		var student string
+		err = tx.QueryRow(ctx, `SELECT student_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND student_id=$3 FOR SHARE`, campaignID, teamID, p.SubjectID).Scan(&student)
+		if err == pgx.ErrNoRows {
+			return scoring.Result{}, identity.ErrForbidden
+		}
+		if err != nil {
+			return scoring.Result{}, err
+		}
+	}
+	if p.TokenID != "" {
+		var valid bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM api_credentials WHERE id=$1 AND revoked_at IS NULL AND expires_at>now())`, p.TokenID).Scan(&valid)
+		if err != nil {
+			return scoring.Result{}, err
+		}
+		if !valid {
+			return scoring.Result{}, identity.ErrUnauthenticated
+		}
+	}
+	now := time.Now()
+	if state != "open" || now.Before(openAt) || !now.Before(closeAt) {
 		return scoring.Result{}, scoring.ErrClosed
 	}
 	var specs []struct {
 		Name  string `json:"name"`
 		Value int    `json:"value"`
 	}
-	if err = json.Unmarshal(flags, &specs); err != nil {
-		return scoring.Result{}, err
+	if len(flags) > 0 {
+		if err = json.Unmarshal(flags, &specs); err != nil {
+			return scoring.Result{}, err
+		}
 	}
 	var flag string
 	var points int
 	for _, f := range specs {
-		if canary.Verify(key, canary.Value(value), canary.Digest(lookupDigest(tx, assignmentID, f.Name))) {
+		digest, err := lookupDigest(ctx, tx, assignmentID, f.Name)
+		if err != nil {
+			return scoring.Result{}, err
+		}
+		if canary.Verify(key, canary.Value(value), canary.Digest(digest)) {
 			flag = f.Name
 			points = f.Value
 			break
@@ -146,10 +178,10 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, campaignID, teamI
 	}
 	return scoring.Result{Status: "correct", AwardedScore: points}, nil
 }
-func lookupDigest(tx pgx.Tx, assignment, key string) string {
+func lookupDigest(ctx context.Context, tx pgx.Tx, assignment, key string) (string, error) {
 	var d string
-	_ = tx.QueryRow(context.Background(), `SELECT digest FROM canaries WHERE assignment_id=$1 AND key=$2`, assignment, key).Scan(&d)
-	return d
+	err := tx.QueryRow(ctx, `SELECT digest FROM canaries WHERE assignment_id=$1 AND key=$2`, assignment, key).Scan(&d)
+	return d, err
 }
 
 type Standing struct {

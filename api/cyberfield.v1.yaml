@@ -2,24 +2,99 @@ openapi: 3.0.3
 info:
   title: CyberField API — consumer contract
   version: 1.0.0
-  description: 'CyberField 对外暴露的契约，消费者是 CTFd 之类的计分平台与运维视图。
-
-
-    CyberField 是靶场编排层：它决定「哪支队伍在哪道题上拥有哪个环境」，
-
-    并保证这些环境在比赛时间窗内可用。它通过 CTFd 完成计分，提供 OAuth 管理/选手门户及只读榜单投影。
-
-    旧密码与永久用户 token 接口已经移除。
-
-
-    对应 docs/architecture.md 第四节。
-
-    '
+  description: >-
+    CyberField competition API. Browser clients use HttpOnly sessions and CSRF
+    protection. Agents use scoped, revocable opaque Bearer credentials. Resource
+    ownership and current competition state are checked by CyberField.
+security:
+- OAuthSession: []
+- TeamSession: []
+- ApiToken: []
 servers:
 - url: http://127.0.0.1:39880
 paths:
+  /v1/credentials:
+    get:
+      summary: List credentials created by the current browser identity
+      parameters:
+      - name: assignment_id
+        in: query
+        schema: {type: string}
+      responses:
+        '200': {description: Credential metadata only; never the secret}
+        '403': {description: API tokens cannot manage credentials}
+    post:
+      summary: Create a scoped Agent or administrator-issued service credential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 80}
+                assignment_id: {type: string}
+                service: {type: string, description: Administrator-only service identity}
+                scopes:
+                  type: array
+                  items: {type: string}
+                expires_at: {type: string, format: date-time}
+      responses:
+        '201': {description: Metadata and token; plaintext is returned only at creation}
+        '400': {description: Invalid scope, resource or expiration; maximum lifetime 30 days}
+        '403': {description: Not authorized to delegate these permissions}
+        '429': {description: Creation rate limit exceeded}
+  /v1/credentials/{credential_id}:
+    delete:
+      summary: Revoke a credential created by the current browser identity
+      parameters:
+      - name: credential_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '204': {description: Credential revoked}
+        '403': {description: Not the credential issuer}
+  /v1/contestant/assignments/{assignment_id}/submit:
+    post:
+      summary: Submit a flag using a browser session or scoped API token
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [flag]
+              properties:
+                flag: {type: string}
+      responses:
+        '200': {description: correct, incorrect, or already_solved; duplicates never award twice}
+        '401': {description: Invalid or revoked credential}
+        '403': {description: Scope, ownership or generation mismatch}
+        '409': {description: Competition is not open for submissions}
+        '429': {description: Submission rate limit exceeded}
+  /auth/team/join:
+    post:
+      security: []
+      summary: Atomically redeem one-use team invitation; exact Origin and JSON required
+      responses:
+        '200': {description: Team session established}
+        '401': {description: Expired, revoked or consumed invitation}
+        '403': {description: Invalid request origin}
+  /auth/team/logout:
+    post:
+      summary: Revoke current team session; Origin and CSRF required
+      responses:
+        '204': {description: Logged out}
   /health:
     get:
+      security: []
       operationId: health
       summary: 存活探针
       responses:
@@ -129,6 +204,7 @@ paths:
                 $ref: '#/components/schemas/CampaignList'
       security:
       - OAuthSession: []
+      - TeamSession: []
     post:
       operationId: buildCampaign
       summary: 建赛（运维操作）：提交队伍×赛题名单，生成期望状态
@@ -160,6 +236,7 @@ paths:
           description: 引用了不存在的赛题 revision
       security:
       - OAuthSession: []
+      - TeamSession: []
   /v1/campaigns/{campaign_id}:
     get:
       operationId: getCampaign
@@ -375,54 +452,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VerifyFlagResult'
-  /v1/ctfd/verify:
-    post:
-      operationId: ctfdVerify
-      summary: CTFd 计分桥接——只回答 success，不回显 owner
-      description: '给 CTFd 内置 HTTP flag type 调用的薄桥接：CTFd 在选手提交时把值
 
-        POST 到这里，这里复用 verify-flag 的判定逻辑，但只回 {"success": bool}，
-
-        不回 team_id/flag_name，避免向 CTFd 暴露归属信息。
-
-
-        期望身份经查询参数传入（scenario=revision_id&flag=flag_name），因为
-
-        URL 是 bootstrap 为每个 flag 生成的静态配置，而 flag_name 在场景间
-
-        不全局唯一（如 L2 与 L3 都有 web-flag）。成功要求值恰好解析到该
-
-        (scenario, flag) 二元组。任何不匹配、缺参数、body 非法均回 200 且
-
-        success=false——对计分平台，只有「对」和「不对」，没有错误码。
-
-        '
-      parameters:
-      - name: scenario
-        in: query
-        required: true
-        description: 期望的 scenario revision_id（sha256:<hex>）
-        schema:
-          type: string
-      - name: flag
-        in: query
-        required: true
-        description: 期望的 canary flag 名（如 web-flag）
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CtfdVerifyRequest'
-      responses:
-        '200':
-          description: 判定结果（只有 success 布尔，无归属信息）
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CtfdVerifyResult'
   /v1/assignments/{assignment_id}/access:
     post:
       operationId: grantAccess
@@ -669,6 +699,7 @@ paths:
           description: 缺少或无效的 OAuth session
       security:
       - OAuthSession: []
+      - TeamSession: []
   /v1/contestant/assignments/{assignment_id}/package:
     get:
       operationId: contestantReadPackage
@@ -698,6 +729,7 @@ paths:
             access window
       security:
       - OAuthSession: []
+      - TeamSession: []
   /v1/contestant/scores:
     get:
       operationId: contestantScores
@@ -714,6 +746,7 @@ paths:
           description: 缺少或无效的 OAuth session
       security:
       - OAuthSession: []
+      - TeamSession: []
   /v1/contestant/sla:
     get:
       operationId: contestantSla
@@ -737,6 +770,7 @@ paths:
           description: 缺少或无效的 OAuth session
       security:
       - OAuthSession: []
+      - TeamSession: []
   /v1/assignments/{assignment_id}/provision:
     post:
       operationId: adminProvision
@@ -793,8 +827,10 @@ paths:
             access window
       security:
       - OAuthSession: []
+      - TeamSession: []
   /auth/session:
     get:
+      security: []
       summary: /auth/session
       responses:
         '200':
@@ -819,6 +855,7 @@ paths:
           description: Session required or expired
   /auth/oauth/login:
     get:
+      security: []
       summary: /auth/oauth/login
       responses:
         '200':
@@ -827,6 +864,7 @@ paths:
           description: Session required or expired
   /auth/oauth/callback:
     get:
+      security: []
       summary: /auth/oauth/callback
       responses:
         '200':
@@ -1296,22 +1334,8 @@ components:
         value:
           type: string
           description: 队伍提交的明文值。只用于与 HMAC digest 比对，不落库
-    CtfdVerifyRequest:
-      type: object
-      required:
-      - flag
-      properties:
-        flag:
-          type: string
-          description: CTFd HTTP flag type 提交的值（64 位 hex flag 明文）
-    CtfdVerifyResult:
-      type: object
-      required:
-      - success
-      properties:
-        success:
-          type: boolean
-          description: 是否命中期望的 (scenario, flag)。只回布尔，不回 owner/分值
+
+
     VerifyFlagResult:
       type: object
       required:
@@ -1657,6 +1681,14 @@ components:
         bundle_zip_base64:
           type: string
   securitySchemes:
+    ApiToken:
+      type: http
+      scheme: bearer
+      description: Opaque cf_ credential; server-side scopes and resource bounds apply.
+    TeamSession:
+      type: apiKey
+      in: cookie
+      name: cyberfield_team_session
     OAuthSession:
       type: apiKey
       in: cookie

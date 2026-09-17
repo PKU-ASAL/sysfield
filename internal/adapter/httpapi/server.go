@@ -10,6 +10,9 @@
 package httpapi
 
 import (
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"net/http"
 	"sync"
@@ -22,27 +25,30 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
-	gate          sync.Locker
-	packages      *provision.Service
-	campaigns     CampaignReader
-	assignments   AssignmentReader
-	participants  ParticipantStore
-	codes         AccessCodeStore
-	observer      observer
-	scenarios     scenarioReader
-	publisher     publisher
-	builder       builder
-	archiver      archiver
-	opener        opener
-	resetter      resetter
-	access        accessUseCase
-	scoreboard    scoreboardSource
-	sla           slaSource
-	scoring       scoringService
-	announcements announcementStore
-	admins        adminStore
-	enrollment    teamEnrollmentStore
-	oauth         *oauthRuntime
+	budget         *requestBudget
+	authentication authentication.Authenticator
+	credentials    *credentials.Service
+	gate           sync.Locker
+	packages       *provision.Service
+	campaigns      CampaignReader
+	assignments    AssignmentReader
+	participants   ParticipantStore
+	codes          AccessCodeStore
+	observer       observer
+	scenarios      scenarioReader
+	publisher      publisher
+	builder        builder
+	archiver       archiver
+	opener         opener
+	resetter       resetter
+	access         accessUseCase
+	scoreboard     scoreboardSource
+	sla            slaSource
+	scoring        scoringService
+	announcements  announcementStore
+	admins         adminStore
+	enrollment     teamEnrollmentStore
+	oauth          *oauthRuntime
 	// embedded into the submit-flag script (where the contestant reaches
 	masterKey []byte
 	mux       *http.ServeMux
@@ -53,6 +59,8 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
+	Sessions      authentication.Sessions
+	Credentials   *credentials.Service
 	Operations    sync.Locker
 	Packages      provision.Repository
 	Campaigns     CampaignReader
@@ -77,34 +85,41 @@ type Dependencies struct {
 func New(d Dependencies) *Server {
 	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
 
+	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey}
+	srv.budget = newRequestBudget()
+	srv.credentials = d.Credentials
+	if d.Credentials != nil {
+		srv.authentication.Tokens = d.Credentials
+	}
 	if d.Packages != nil {
 		srv.packages = provision.New(d.Packages, srv.validatePackage, srv.assemblePackage)
 		if d.Operations != nil && d.Access != nil {
 			srv.packages.Coordinate(d.Operations, d.Access.RevokeAccess)
 		}
 	}
+	public := http.NewServeMux()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", srv.handleHealth)
-	mux.HandleFunc("GET /auth/oauth/login", srv.handleOAuthLogin)
-	mux.HandleFunc("GET /auth/oauth/callback", srv.handleOAuthCallback)
-	mux.HandleFunc("GET /auth/session", srv.handleAuthSession)
-	mux.HandleFunc("POST /auth/select", srv.handleAuthSelect)
-	mux.HandleFunc("POST /auth/logout", srv.handleAuthLogout)
-	mux.HandleFunc("POST /auth/oauth/join", srv.handleOAuthJoin)
-	mux.HandleFunc("POST /auth/team/join", srv.handleTeamJoin)
-	mux.HandleFunc("POST /auth/team/logout", srv.handleTeamLogout)
+	public.HandleFunc("GET /health", srv.handleHealth)
+	public.HandleFunc("GET /auth/oauth/login", srv.handleOAuthLogin)
+	public.HandleFunc("GET /auth/oauth/callback", srv.handleOAuthCallback)
+	public.HandleFunc("GET /auth/session", srv.handleAuthSession)
+	public.HandleFunc("POST /auth/select", srv.handleAuthSelect)
+	public.HandleFunc("POST /auth/logout", srv.handleAuthLogout)
+	public.HandleFunc("POST /auth/oauth/join", srv.handleOAuthJoin)
+	public.HandleFunc("POST /auth/team/join", srv.handleTeamJoin)
+	public.HandleFunc("POST /auth/team/logout", srv.handleTeamLogout)
 
-	mux.HandleFunc("POST /v1/verify-flag", srv.handleVerifyFlag)
-	mux.HandleFunc("POST /v1/scenarios", srv.handlePublishScenario)
-	mux.HandleFunc("GET /v1/scenarios", srv.handleGetScenarioByShort)
-	mux.HandleFunc("GET /v1/scenarios/{revision_id}", srv.handleGetScenario)
-	mux.HandleFunc("GET /v1/campaigns/{campaign_id}", srv.handleGetCampaign)
-	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/assignments", srv.handleListAssignmentsForTeam)
-	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", srv.handleGetAssignmentByTriple)
-	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.handleGetAssignment)
-	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.handleListObservations)
-	mux.HandleFunc("POST /v1/assignments/{assignment_id}/access", srv.handleGrantAccess)
-	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.handleRevokeAccess)
+	mux.HandleFunc("POST /v1/verify-flag", srv.requireAdmin(srv.handleVerifyFlag))
+	mux.HandleFunc("POST /v1/scenarios", srv.requirePermission(authorization.ScenarioPublish, srv.handlePublishScenario))
+	mux.HandleFunc("GET /v1/scenarios", srv.requirePermission(authorization.ScenarioRead, srv.handleGetScenarioByShort))
+	mux.HandleFunc("GET /v1/scenarios/{revision_id}", srv.requireScenario(srv.handleGetScenario))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}", srv.requireCampaign(srv.handleGetCampaign))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/assignments", srv.requireAdmin(srv.handleListAssignmentsForTeam))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", srv.requireAdmin(srv.handleGetAssignmentByTriple))
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.requireAssignment(authorization.EnvironmentRead, srv.handleGetAssignment))
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.requireAssignment(authorization.EnvironmentRead, srv.handleListObservations))
+	mux.HandleFunc("POST /v1/assignments/{assignment_id}/access", srv.requireAdmin(srv.handleGrantAccess))
+	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.requireAdmin(srv.handleRevokeAccess))
 
 	// 鉴权
 
@@ -142,14 +157,18 @@ func New(d Dependencies) *Server {
 	// 选手自助（requireContestant）
 	mux.HandleFunc("GET /v1/contestant/me", srv.requireContestant(srv.handleContestantMe))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/provision", srv.requireContestant(srv.handleContestantPackage))
-	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.requireContestant(srv.handleContestantSubmit))
+	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.handleContestantSubmit)
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/activate", srv.requireContestant(srv.handleContestantActivate))
 	mux.HandleFunc("GET /v1/contestant/scores", srv.requireContestant(srv.handleContestantScores))
 	mux.HandleFunc("GET /v1/contestant/scoreboard", srv.requireContestant(srv.handleContestantScoreboard))
 	mux.HandleFunc("GET /v1/contestant/scoreboard/history", srv.requireContestant(srv.handleContestantScoreboardHistory))
 	mux.HandleFunc("GET /v1/contestant/sla", srv.requireContestant(srv.handleContestantSla))
 
-	srv.mux = mux
+	mux.HandleFunc("GET /v1/credentials", srv.handleListCredentials)
+	mux.HandleFunc("POST /v1/credentials", srv.handleCreateCredential)
+	mux.HandleFunc("DELETE /v1/credentials/{credential_id}", srv.handleRevokeCredential)
+	public.Handle("/v1/", srv.requireAuthentication(mux))
+	srv.mux = public
 	return srv
 }
 

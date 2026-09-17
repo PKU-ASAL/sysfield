@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"net/http"
 	"net/url"
 	"strings"
@@ -56,6 +57,7 @@ func (s *Server) WithOAuth(ctx context.Context, cfg uaaa.Config, store oauthStor
 	}
 	u, _ := url.Parse(cfg.RedirectURL)
 	s.oauth = &oauthRuntime{config: cfg, provider: provider, store: store, origin: u.Scheme + "://" + u.Host, secure: u.Scheme == "https"}
+	s.authentication.Origin = s.oauth.origin
 	return nil
 }
 func randomOpaque() string {
@@ -141,6 +143,7 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	if old, e := r.Cookie(sessionCookie); e == nil {
 		_ = s.oauth.store.DeleteSession(r.Context(), opaqueHash(old.Value))
 	}
+	s.setAuthCookie(w, teamSessionCookie, "", -1)
 	s.setAuthCookie(w, sessionCookie, token, 8*3600)
 	target := "/auth/continue"
 	if f.ReturnTo != "" {
@@ -158,11 +161,7 @@ func (s *Server) browserSession(r *http.Request) (postgres.AuthSession, error) {
 	}
 	return s.oauth.store.Session(r.Context(), opaqueHash(cookie.Value))
 }
-func (s *Server) csrfToken(hash string) string {
-	mac := hmac.New(sha256.New, s.masterKey)
-	mac.Write([]byte("csrf:" + hash))
-	return hex.EncodeToString(mac.Sum(nil))
-}
+func (s *Server) csrfToken(hash string) string { return authentication.CSRF(s.masterKey, hash) }
 func (s *Server) validSessionWrite(r *http.Request, a postgres.AuthSession) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true
@@ -170,11 +169,31 @@ func (s *Server) validSessionWrite(r *http.Request, a postgres.AuthSession) bool
 	return r.Header.Get("Origin") == s.oauth.origin && hmac.Equal([]byte(r.Header.Get("X-CSRF-Token")), []byte(s.csrfToken(a.TokenHash)))
 }
 func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
+	if _, ue := r.Cookie(sessionCookie); ue == nil {
+		if _, te := r.Cookie(teamSessionCookie); te == nil {
+			for _, name := range []string{sessionCookie, teamSessionCookie} {
+				http.SetCookie(w, &http.Cookie{Name: name, Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.oauth != nil && s.oauth.secure, SameSite: http.SameSiteLaxMode})
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, 200, map[string]any{"enabled": s.oauth != nil, "user": nil})
+			return
+		}
+	}
+
 	w.Header().Set("Cache-Control", "no-store")
 	a, err := s.browserSession(r)
 	if errors.Is(err, postgres.ErrNotFound) {
+		if _, cookieErr := r.Cookie(sessionCookie); cookieErr == nil {
+			writeJSON(w, 200, map[string]any{"enabled": s.oauth != nil, "user": nil})
+			return
+		}
 		if c, cookieErr := r.Cookie(teamSessionCookie); cookieErr == nil && s.enrollment != nil {
-			if team, sessionErr := s.enrollment.Session(r.Context(), opaqueHash(c.Value)); sessionErr == nil {
+			team, sessionErr := s.enrollment.Session(r.Context(), opaqueHash(c.Value))
+			if sessionErr != nil && !errors.Is(sessionErr, postgres.ErrNotFound) {
+				writeError(w, 503, errors.New("无法读取登录状态"))
+				return
+			}
+			if sessionErr == nil {
 				writeJSON(w, 200, map[string]any{"enabled": true, "user": map[string]string{"student_id": "team:" + team.TeamID, "name": team.TeamID, "role": "contestant"}, "memberships": []any{}, "selected": map[string]string{"campaign_id": team.CampaignID, "team_id": team.TeamID, "team_name": team.TeamID}, "csrf_token": s.csrfToken(opaqueHash(c.Value))})
 				return
 			}

@@ -1,0 +1,99 @@
+package httpapi
+
+import (
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"testing"
+)
+
+func TestAllAPIRoutesRejectAnonymous(t *testing.T) {
+	s := New(Dependencies{})
+	for _, path := range []string{"/v1/scenarios", "/v1/assignments/a/access", "/v1/assignments/a", "/v1/verify-flag", "/v1/not-yet-registered"} {
+		for _, method := range []string{"GET", "POST", "DELETE"} {
+			t.Run(method+path, func(t *testing.T) {
+				w := httptest.NewRecorder()
+				s.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+				if w.Code != 401 {
+					t.Fatalf("got %d want 401", w.Code)
+				}
+			})
+		}
+	}
+}
+
+func TestConfiguredTokenRequiredEvenForWellFormedBearer(t *testing.T) {
+	s := New(Dependencies{})
+	r := httptest.NewRequest("GET", "/v1/scenarios", nil)
+	r.Header.Set("Authorization", "Bearer cf_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatalf("got %d", w.Code)
+	}
+}
+
+func TestEveryRegisteredAPIRouteIsProtected(t *testing.T) {
+	source, err := os.ReadFile("server.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := regexp.MustCompile(`mux.HandleFunc\("(GET|POST|DELETE) (/v1/[^" ]+)"`).FindAllStringSubmatch(string(source), -1)
+	if len(routes) < 40 {
+		t.Fatal("route inventory unexpectedly incomplete")
+	}
+	s := New(Dependencies{})
+	for _, route := range routes {
+		path := regexp.MustCompile(`\{[^}]+\}`).ReplaceAllString(route[2], "example")
+		t.Run(route[1]+path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, httptest.NewRequest(route[1], path, nil))
+			if w.Code != 401 {
+				t.Fatalf("anonymous route status %d", w.Code)
+			}
+		})
+	}
+	public := regexp.MustCompile(`public.HandleFunc\("([^"]+)"`).FindAllStringSubmatch(string(source), -1)
+	allowed := map[string]bool{"GET /health": true, "GET /auth/oauth/login": true, "GET /auth/oauth/callback": true, "GET /auth/session": true, "POST /auth/select": true, "POST /auth/logout": true, "POST /auth/oauth/join": true, "POST /auth/team/join": true, "POST /auth/team/logout": true}
+	for _, route := range public {
+		if !allowed[route[1]] {
+			t.Fatalf("unreviewed public route %s", route[1])
+		}
+	}
+}
+
+func TestServiceScenarioReadPolicy(t *testing.T) {
+	s := New(Dependencies{})
+	called := false
+	handler := s.requireScenario(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(204) })
+	p := identity.Principal{Kind: identity.Service, SubjectID: "sampler", TokenID: "t", Scopes: []string{authorization.ScenarioRead}}
+	r := httptest.NewRequest("GET", "/v1/scenarios/revision", nil)
+	r.SetPathValue("revision_id", "revision")
+	r = r.WithContext(authentication.WithPrincipal(r.Context(), p))
+	w := httptest.NewRecorder()
+	handler(w, r)
+	if !called || w.Code != 204 {
+		t.Fatalf("service scenario read rejected: %d", w.Code)
+	}
+}
+
+func TestAmbiguousBrowserIdentityRequiresNewLogin(t *testing.T) {
+	s := New(Dependencies{})
+	r := httptest.NewRequest("GET", "/auth/session", nil)
+	r.AddCookie(&http.Cookie{Name: authentication.UserCookie, Value: "user"})
+	r.AddCookie(&http.Cookie{Name: authentication.TeamCookie, Value: "team"})
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != 200 || len(w.Result().Cookies()) != 2 {
+		t.Fatalf("ambiguous identity not cleared: %d %v", w.Code, w.Result().Cookies())
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.MaxAge >= 0 {
+			t.Fatal("cookie not expired")
+		}
+	}
+}

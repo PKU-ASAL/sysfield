@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"log"
 	"net/http"
 	"os"
@@ -46,7 +48,7 @@ func run() error {
 		return fmt.Errorf("ping postgres: %w", err)
 	}
 
-	handler, err := newHandler(postgres.NewIdentityRepository(pool), postgres.NewAssignmentRepository(pool), cfg.cyberfieldURL, cfg.lokiURL)
+	handler, err := newHandler(authentication.Authenticator{Sessions: postgres.NewSecurityStore(pool), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, postgres.NewAssignmentRepository(pool), cfg.cyberfieldURL, cfg.lokiURL)
 	if err != nil {
 		return err
 	}

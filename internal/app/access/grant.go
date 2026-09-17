@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -62,7 +64,10 @@ func New(assignments AssignmentReader, campaigns CampaignStateReader, scenarios 
 // keypair minted, the peer registered with the data plane, the data plane's own
 // identity fetched, and the lease saved; the returned Grant carries the full
 // WireGuard config to hand the team.
-func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (Grant, error) {
+func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
+	if p.SubjectID == "" {
+		return Grant{}, identity.ErrUnauthenticated
+	}
 	assignment, err := u.assignments.GetAssignment(ctx, assignmentID)
 	if errors.Is(err, campaign.ErrNotFound) {
 		return Grant{}, fmt.Errorf("%w: %s", ErrNotFound, assignmentID)
@@ -71,6 +76,9 @@ func (u *UseCase) GrantAccess(ctx context.Context, assignmentID string) (Grant, 
 		return Grant{}, fmt.Errorf("access: get assignment %s: %w", assignmentID, err)
 	}
 
+	if err := authorization.Check(p, authorization.AccessDownload, identity.Bounds{CampaignID: assignment.CampaignID, TeamID: assignment.TeamID, AssignmentID: assignment.ID, Generation: assignment.Generation}); err != nil {
+		return Grant{}, err
+	}
 	if assignment.Outcome == nil || *assignment.Outcome != campaign.OutcomeReady {
 		return Grant{}, fmt.Errorf("%w: %s", ErrNotReady, assignmentID)
 	}

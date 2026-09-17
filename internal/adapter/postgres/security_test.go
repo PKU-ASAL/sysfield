@@ -1,0 +1,233 @@
+package postgres_test
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/credentials"
+	"github.com/pku-asal/cyberfield/internal/app/scoring"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"github.com/stretchr/testify/require"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestAPICredentialLifecycle(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	store := postgres.NewSecurityStore(pool)
+	service := credentials.New(store)
+	issuer := identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	var generation int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT generation FROM assignments WHERE id=$1`, f.AssignmentID).Scan(&generation))
+	subject := issuer
+	subject.Scopes = []string{authorization.FlagSubmit}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID, AssignmentID: f.AssignmentID, Generation: generation}
+	issue := func() (credentials.Token, string) {
+		t.Helper()
+		token, raw, err := service.Issue(ctx, issuer, credentials.Token{Name: "Agent", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)})
+		require.NoError(t, err)
+		return token, raw
+	}
+	token, raw := issue()
+	p, err := service.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	require.Equal(t, token.ID, p.TokenID)
+	var stored string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT token_hash FROM api_credentials WHERE id=$1`, token.ID).Scan(&stored))
+	require.NotEqual(t, raw, stored)
+	require.NoError(t, service.Revoke(ctx, issuer, token.ID))
+	_, err = service.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+	_, raw = issue()
+	_, err = pool.Exec(ctx, `UPDATE assignments SET generation=generation+1 WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	_, err = service.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+}
+func TestEnrollmentRedeemIsAtomicAndOneUse(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	s := postgres.NewTeamEnrollmentStore(pool)
+	_, err := s.Issue(ctx, f.CampaignID, f.TeamID, "join-"+f.AssignmentID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	var wg sync.WaitGroup
+	out := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, e := s.Redeem(ctx, "join-"+f.AssignmentID, "session-"+f.AssignmentID)
+			out <- e
+		}()
+	}
+	wg.Wait()
+	close(out)
+	success := 0
+	for e := range out {
+		if e == nil {
+			success++
+		} else {
+			require.ErrorIs(t, e, postgres.ErrNotFound)
+		}
+	}
+	require.Equal(t, 1, success)
+}
+
+func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	student := randomID(t, "student")
+	_, err := pool.Exec(ctx, `INSERT INTO users(student_id) VALUES($1)`, student)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET student_id=$1 WHERE campaign_id=$2 AND team_id=$3`, student, f.CampaignID, f.TeamID)
+	require.NoError(t, err)
+	s := credentials.New(postgres.NewSecurityStore(pool))
+	p := identity.Principal{Kind: identity.User, SubjectID: student, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	subject := p
+	subject.Scopes = []string{authorization.FlagSubmit}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID, AssignmentID: f.AssignmentID}
+	token, raw, err := s.Issue(ctx, p, credentials.Token{Name: "Agent", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)})
+	require.NoError(t, err)
+	_, err = s.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET student_id=NULL WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, f.TeamID)
+	require.NoError(t, err)
+	_, err = s.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET student_id=$1 WHERE campaign_id=$2 AND team_id=$3`, student, f.CampaignID, f.TeamID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='archived' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	_, err = s.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+	other := p
+	other.SubjectID = "other"
+	require.ErrorIs(t, s.Revoke(ctx, other, token.ID), identity.ErrForbidden)
+}
+func TestFailedSessionInsertDoesNotConsumeInvitation(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	s := postgres.NewTeamEnrollmentStore(pool)
+	_, err := s.Issue(ctx, f.CampaignID, f.TeamID, "one-"+f.AssignmentID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	_, err = s.Redeem(ctx, "one-"+f.AssignmentID, "duplicate-"+f.AssignmentID)
+	require.NoError(t, err)
+	_, err = s.Issue(ctx, f.CampaignID, f.TeamID, "two-"+f.AssignmentID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	_, err = s.Redeem(ctx, "two-"+f.AssignmentID, "duplicate-"+f.AssignmentID)
+	require.Error(t, err)
+	_, err = s.Redeem(ctx, "two-"+f.AssignmentID, "new-"+f.AssignmentID)
+	require.NoError(t, err)
+}
+
+func TestBearerSubmissionHTTPAndRevocation(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	store := postgres.NewSecurityStore(pool)
+	creds := credentials.New(store)
+	p := identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	subject := p
+	subject.Scopes = []string{authorization.FlagSubmit}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID, AssignmentID: f.AssignmentID}
+	token, raw, err := creds.Issue(ctx, p, credentials.Token{Name: "Agent", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)})
+	require.NoError(t, err)
+	api := httpapi.New(httpapi.Dependencies{Sessions: store, Credentials: creds, Scoring: scoring.New(postgres.NewScoringStore(pool), []byte("key")), Assignments: postgres.NewAssignmentRepository(pool)})
+	request := func(method, path, secret string) int {
+		r := httptest.NewRequest(method, path, strings.NewReader(`{"flag":"wrong"}`))
+		r.Header.Set("Authorization", "Bearer "+secret)
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		return w.Code
+	}
+	_, submitErr := scoring.New(postgres.NewScoringStore(pool), []byte("key")).Submit(ctx, subject, f.AssignmentID, "wrong")
+	require.NoError(t, submitErr)
+	require.Equal(t, 200, request("POST", "/v1/contestant/assignments/"+f.AssignmentID+"/submit", raw))
+	require.Equal(t, 403, request("GET", "/v1/assignments/"+f.AssignmentID, raw))
+	require.Equal(t, 403, request("POST", "/v1/credentials", raw))
+	require.NoError(t, creds.Revoke(ctx, p, token.ID))
+	require.Equal(t, 401, request("POST", "/v1/contestant/assignments/"+f.AssignmentID+"/submit", raw))
+}
+
+func TestBrowserCSRFAndServiceCredential(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	student := randomID(t, "admin")
+	_, err := pool.Exec(ctx, `INSERT INTO users(student_id,role) VALUES($1,'admin')`, student)
+	require.NoError(t, err)
+	sessions := postgres.NewIdentityRepository(pool)
+	rawSession := "session-" + student
+	require.NoError(t, sessions.SaveSession(ctx, postgres.AuthSession{TokenHash: credentials.Hash(rawSession), User: postgres.AuthUser{StudentID: student}, ExpiresAt: time.Now().Add(time.Hour)}))
+	store := postgres.NewSecurityStore(pool)
+	key := []byte("01234567890123456789012345678901")
+	api := httpapi.New(httpapi.Dependencies{Sessions: store, Credentials: credentials.New(store), Scenarios: postgres.NewScenarioStore(pool), MasterKey: key})
+	require.NoError(t, api.WithOAuth(ctx, uaaa.Config{Scope: "openid", ClientID: "test", ClientSecret: "test", AuthorizeURL: "https://identity.test/authorize", TokenURL: "https://identity.test/token", UserInfoURL: "https://identity.test/userinfo", Issuer: "https://identity.test", JWKSURL: "https://identity.test/jwks", RedirectURL: "https://platform.test/auth/oauth/callback", StudentIDKey: "student_id"}, sessions))
+	body := `{"name":"sampler","service":"sampler","scopes":["scenario:read"],"expires_at":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}`
+	request := func(csrf string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "https://platform.test/v1/credentials", strings.NewReader(body))
+		r.AddCookie(&http.Cookie{Name: authentication.UserCookie, Value: rawSession})
+		r.Header.Set("Origin", "https://platform.test")
+		r.Header.Set("X-CSRF-Token", csrf)
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		return w
+	}
+	require.Equal(t, 403, request("wrong").Code)
+	response := request(authentication.CSRF(key, credentials.Hash(rawSession)))
+	require.Equal(t, 201, response.Code, response.Body.String())
+	var result struct {
+		Token string `json:"token"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+	p, err := credentials.New(store).Authenticate(ctx, result.Token)
+	require.NoError(t, err)
+	require.Equal(t, identity.Service, p.Kind)
+	rev := randomID(t, "service-revision")
+	seedScenario(t, ctx, pool, rev)
+	req := httptest.NewRequest("GET", "/v1/scenarios/"+rev, nil)
+	req.Header.Set("Authorization", "Bearer "+result.Token)
+	res := httptest.NewRecorder()
+	api.ServeHTTP(res, req)
+	require.Equal(t, 200, res.Code, res.Body.String())
+
+	require.NoError(t, authorization.Check(p, authorization.ScenarioRead, identity.Bounds{}))
+	require.ErrorIs(t, authorization.Check(p, authorization.ScenarioPublish, identity.Bounds{}), identity.ErrForbidden)
+	_, err = pool.Exec(ctx, `UPDATE users SET role='contestant' WHERE student_id=$1`, student)
+	require.NoError(t, err)
+	_, err = credentials.New(store).Authenticate(ctx, result.Token)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+}
+
+func TestInvitationRotationRevokesOnlyUnusedInvitations(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	s := postgres.NewTeamEnrollmentStore(pool)
+	first := "first-" + f.AssignmentID
+	second := "second-" + f.AssignmentID
+	_, err := s.Issue(ctx, f.CampaignID, f.TeamID, first, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	_, err = s.Issue(ctx, f.CampaignID, f.TeamID, second, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	_, err = s.Redeem(ctx, first, "old-session-"+f.AssignmentID)
+	require.ErrorIs(t, err, postgres.ErrNotFound)
+	_, err = s.Redeem(ctx, second, "session-"+f.AssignmentID)
+	require.NoError(t, err)
+	_, err = s.Issue(ctx, f.CampaignID, f.TeamID, "third-"+f.AssignmentID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	_, err = s.Session(ctx, "session-"+f.AssignmentID)
+	require.NoError(t, err)
+}

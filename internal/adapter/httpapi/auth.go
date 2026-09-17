@@ -3,23 +3,68 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
+	"strings"
+	"time"
 )
 
 type contestantIdentity struct{ CampaignID, TeamID string }
-type contestantKey struct{}
 
-// Browser authorization has one source: a revocable OAuth session, with roles
-// and membership read from storage. Caller-supplied bearer tokens are never used.
-func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		a, err := s.browserSession(r)
-		if err != nil || (a.User.Role != "admin" && a.User.Role != "super_admin") {
-			writeError(w, 401, errors.New("请使用管理员账号统一认证登录"))
+func contestantFrom(ctx context.Context) contestantIdentity {
+	p := authentication.Principal(ctx)
+	return contestantIdentity{p.CampaignID, p.TeamID}
+}
+func (s *Server) requireAuthentication(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.budget != nil && !s.budget.allow("authentication", 10000, time.Now()) {
+			w.Header().Set("Retry-After", "60")
+			writeError(w, 429, errors.New("request limit exceeded"))
 			return
 		}
-		if !s.validSessionWrite(r, a) {
-			writeError(w, 403, errors.New("invalid CSRF token or origin"))
+		p, err := s.authentication.Authenticate(r)
+		if err != nil {
+			writeSecurityError(w, err)
+			return
+		}
+		if r.Method == "POST" && (strings.HasSuffix(r.URL.Path, "/submit") || r.URL.Path == "/v1/credentials") {
+			limit := 120
+			if r.URL.Path == "/v1/credentials" {
+				limit = 10
+			}
+			key := string(p.Kind) + ":" + p.SubjectID + ":" + p.CampaignID + ":" + r.URL.Path
+			if s.budget != nil && !s.budget.allow(key, limit, time.Now()) {
+				w.Header().Set("Retry-After", "60")
+				writeError(w, 429, errors.New("request limit exceeded"))
+				return
+			}
+		}
+		next.ServeHTTP(w, r.WithContext(authentication.WithPrincipal(r.Context(), p)))
+	})
+}
+func writeSecurityError(w http.ResponseWriter, err error) {
+	status := http.StatusServiceUnavailable
+	switch {
+	case errors.Is(err, identity.ErrUnauthenticated):
+		status = 401
+	case errors.Is(err, identity.ErrForbidden), errors.Is(err, authentication.ErrCSRF):
+		status = 403
+	}
+	if status == 503 {
+		err = errors.New("authentication service unavailable")
+	}
+	writeError(w, status, err)
+}
+func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return s.requirePermission(authorization.PlatformManage, next)
+}
+func (s *Server) requirePermission(action string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := authorization.Check(authentication.Principal(r.Context()), action, authorization.Resource{}); err != nil {
+			writeSecurityError(w, err)
 			return
 		}
 		next(w, r)
@@ -27,47 +72,80 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 }
 func (s *Server) requireContestant(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		a, err := s.browserSession(r)
+		p := authentication.Principal(r.Context())
+		if p.CampaignID == "" || p.TeamID == "" || p.TokenID != "" {
+			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		row, err := s.assignments.GetAssignment(r.Context(), r.PathValue("assignment_id"))
 		if err != nil {
-			if c, cookieErr := r.Cookie(teamSessionCookie); cookieErr == nil && s.enrollment != nil {
-				team, sessionErr := s.enrollment.Session(r.Context(), opaqueHash(c.Value))
-				if sessionErr == nil {
-					if !s.validTeamWrite(r, opaqueHash(c.Value)) {
-						writeError(w, 403, errors.New("请求来源或校验令牌无效"))
-						return
-					}
-					ctx := context.WithValue(r.Context(), contestantKey{}, contestantIdentity{CampaignID: team.CampaignID, TeamID: team.TeamID})
-					next(w, r.WithContext(ctx))
-					return
-				}
+			writeError(w, 404, errors.New("assignment unavailable"))
+			return
+		}
+		a := row.Assignment
+		if err = authorization.Check(authentication.Principal(r.Context()), action, authorization.Resource{CampaignID: a.CampaignID, TeamID: a.TeamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
+			writeSecurityError(w, err)
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), assignmentRowKey{}, row)))
+	}
+}
+
+type assignmentRowKey struct{}
+
+func (s *Server) authorizedAssignment(r *http.Request) (postgres.AssignmentRow, error) {
+	if row, ok := r.Context().Value(assignmentRowKey{}).(postgres.AssignmentRow); ok {
+		return row, nil
+	}
+	return postgres.AssignmentRow{}, identity.ErrForbidden
+}
+
+// Browser campaign/scenario reads use the selected, freshly validated membership.
+func (s *Server) requireCampaign(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := authentication.Principal(r.Context())
+		if p.TokenID != "" || !p.IsAdmin() && (p.CampaignID == "" || p.CampaignID != r.PathValue("campaign_id")) {
+			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+func (s *Server) requireScenario(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := authentication.Principal(r.Context())
+		if p.Kind == identity.Service {
+			if err := authorization.Check(p, authorization.ScenarioRead, identity.Bounds{}); err != nil {
+				writeSecurityError(w, err)
+				return
 			}
-			writeError(w, 401, errors.New("请统一认证登录或输入队伍 token"))
+			next(w, r)
 			return
 		}
-		if a.CampaignID == "" {
-			writeError(w, 401, errors.New("请先选择比赛"))
+		if p.IsAdmin() && p.TokenID == "" {
+			next(w, r)
 			return
 		}
-		if !s.validSessionWrite(r, a) {
-			writeError(w, 403, errors.New("invalid CSRF token or origin"))
+		if p.TokenID != "" || p.CampaignID == "" {
+			writeSecurityError(w, identity.ErrForbidden)
 			return
 		}
-		memberships, err := s.oauth.store.Memberships(r.Context(), a.User.StudentID)
+		c, err := s.campaigns.GetCampaignDetail(r.Context(), p.CampaignID)
 		if err != nil {
-			writeError(w, 503, errors.New("无法读取参赛权限"))
+			writeError(w, 503, errors.New("campaign unavailable"))
 			return
 		}
-		for _, m := range memberships {
-			if m.CampaignID == a.CampaignID && m.TeamID == a.TeamID {
-				ctx := context.WithValue(r.Context(), contestantKey{}, contestantIdentity{CampaignID: a.CampaignID, TeamID: a.TeamID})
-				next(w, r.WithContext(ctx))
+		for _, sc := range c.Scenarios {
+			if sc.RevisionID == r.PathValue("revision_id") {
+				next(w, r)
 				return
 			}
 		}
-		writeError(w, 401, errors.New("当前参赛资格已失效"))
+		writeSecurityError(w, identity.ErrForbidden)
 	}
-}
-func contestantFrom(ctx context.Context) contestantIdentity {
-	id, _ := ctx.Value(contestantKey{}).(contestantIdentity)
-	return id
 }

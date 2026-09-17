@@ -9,6 +9,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"time"
 )
@@ -69,12 +70,12 @@ type opener interface {
 }
 
 type accessUseCase interface {
-	GrantAccess(ctx context.Context, assignmentID string) (appaccess.Grant, error)
+	GrantAccess(ctx context.Context, p identity.Principal, assignmentID string) (appaccess.Grant, error)
 	RevokeAccess(ctx context.Context, assignmentID string) error
 }
 
 type resetter interface {
-	Reset(ctx context.Context, assignmentID string) (int, error)
+	Reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error)
 }
 
 type scoreboardSource interface {
@@ -89,14 +90,13 @@ type slaSource interface {
 type teamEnrollmentStore interface {
 	Issue(context.Context, string, string, string, time.Time) (postgres.TeamEnrollment, error)
 	Revoke(context.Context, string, string) error
-	Consume(context.Context, string) (postgres.TeamEnrollment, error)
-	SaveSession(context.Context, string, string, string, time.Time) error
+	Redeem(context.Context, string, string) (postgres.TeamEnrollment, error)
 	Session(context.Context, string) (postgres.TeamSession, error)
 	RevokeSession(context.Context, string) error
 }
 
 type scoringService interface {
-	Submit(context.Context, string, string, string, string) (scoring.Result, error)
+	Submit(context.Context, identity.Principal, string, string) (scoring.Result, error)
 }
 
 type adminStore interface {

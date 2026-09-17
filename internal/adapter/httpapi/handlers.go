@@ -192,7 +192,7 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
-	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
+	row, err := s.authorizedAssignment(r)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -251,7 +251,7 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListObservations(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
-	if _, err := s.assignments.GetAssignment(r.Context(), assignmentID); err != nil {
+	if _, err := s.authorizedAssignment(r); err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err)
 			return

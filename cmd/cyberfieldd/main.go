@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"log"
 	"net/http"
 	"os"
@@ -114,6 +115,8 @@ func run() error {
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
 	api := httpapi.New(httpapi.Dependencies{
+		Sessions:      postgres.NewSecurityStore(pool),
+		Credentials:   credentials.New(postgres.NewSecurityStore(pool)),
 		Operations:    operations,
 		Packages:      postgres.NewPackageStore(pool, cfg.masterKey),
 		Campaigns:     campaignStore,

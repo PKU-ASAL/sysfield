@@ -94,6 +94,10 @@ func (s *Server) handleIssueTeamToken(w http.ResponseWriter, r *http.Request) {
 	}
 	plain := randomOpaque()
 	expires := detail.Campaign.WindowCloseAt
+	if string(detail.Campaign.State) == "archived" || !expires.After(time.Now()) {
+		writeError(w, 409, errors.New("比赛已结束，无法签发加入凭据"))
+		return
+	}
 	if _, err := s.enrollment.Issue(r.Context(), campaignID, teamID, opaqueHash(plain), expires); err != nil {
 		writeError(w, 500, errors.New("生成队伍加入凭据失败"))
 		return

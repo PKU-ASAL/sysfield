@@ -3,18 +3,16 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
 )
 
 func (s *Server) requireSuperAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		a, e := s.browserSession(r)
-		if e != nil || a.User.Role != "super_admin" {
-			writeError(w, 401, errors.New("仅超级管理员可管理管理员"))
-			return
-		}
-		if !s.validSessionWrite(r, a) {
-			writeError(w, 403, errors.New("请求来源或校验令牌无效"))
+		p := authentication.Principal(r.Context())
+		if p.Role != "super_admin" || p.TokenID != "" {
+			writeSecurityError(w, identity.ErrForbidden)
 			return
 		}
 		next(w, r)

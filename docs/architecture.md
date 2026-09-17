@@ -1,14 +1,14 @@
 # CyberField 当前架构
 
-状态：已实现。更新：2026-09-14。历史设计见 [archive](archive/architecture-before-oauth-cleanup.md)。
+状态：已实现。更新：2026-09-17。历史设计见 [archive](archive/architecture-before-oauth-cleanup.md)。
 
-CyberField 管理比赛、队伍、场景版本、环境收敛和接入。CTFd 负责计分，sysbox 负责环境资源，WireGuard 数据面负责接入。Vite/React Web 是管理员与选手共同的 OAuth 门户。
+CyberField 管理比赛、队伍、场景版本、环境收敛和接入。内部 scoring 模块负责计分，sysbox 负责环境资源，WireGuard 数据面负责接入。Vite/React Web 是管理员与选手共同的 OAuth 门户。
 
 ## 依赖边界
 
 - `internal/core`：纯业务模型、不变式和决策，无 IO。
 - `internal/app`：应用编排，通过端口访问外部系统。
-- `internal/adapter`：HTTP、PostgreSQL、UAAA、CTFd、sysbox、WireGuard 协议。
+- `internal/adapter`：HTTP、PostgreSQL、UAAA、sysbox、WireGuard 协议。
 - `cmd`：配置、具名依赖装配、HTTP 服务与后台循环。不要新增与现有三层重叠的 platform/domain/infra 目录。
 - `web/src/features`：唯一业务页面目录；`app` 放路由/布局；`components/ui` 为 shadcn 原语。
 
@@ -16,9 +16,9 @@ HTTP 构造使用 `httpapi.Dependencies`，存储按 CampaignReader、Assignment
 
 ## 用户身份
 
-用户使用 UAAA OIDC 授权码 + PKCE；后端验证 RS256、issuer、audience、nonce 和 UserInfo subject。浏览器与观测网关只接受数据库中的 OAuth session；写操作需要同源 Origin 和 CSRF header。
+用户使用 UAAA OIDC 授权码 + PKCE；后端验证 RS256、issuer、audience、nonce 和 UserInfo subject。浏览器使用数据库中的 OAuth 或队伍 session；写操作需要同源 Origin 和 CSRF header。Agent 和服务客户端使用限定权限的 opaque API token；观测网关复用同一认证模块。
 
-旧密码登录、永久 admin/contestant bearer token 签发和验证已删除。CTFd API token/captain token 属于内部服务凭证，不能当作用户登录身份。前端只有一个 cookie/CSRF 请求策略，dashboard 的 contestant 参数只选择端点，不传递 token。
+旧密码登录、永久 admin/contestant bearer token 签发和验证已删除。新 API 凭据具备独立的有效期、scope、资源范围和撤销机制，与队伍加入凭据分开。前端只有一个 cookie/CSRF 请求策略，dashboard 的 contestant 参数只选择端点，不传递 token。
 
 当前用户、选中队伍、会话过期由身份仓储查询。多用户比赛码不消耗，重复生成幂等、明确 reset 才换码。比赛码密文绑定 campaign ID；主密钥变更需要迁移密文，不能直接替换。
 
@@ -33,14 +33,14 @@ reconcile 从当前期望/观测状态推导动作。归档清理所有 generati
 ## 接入包
 
 - `POST /v1/contestant/assignments/{id}/provision`：显式准备接入；管理员路径去掉 contestant。
-- `GET /v1/contestant/assignments/{id}/package`：只读获取已准备的包，不创建账号、同步 CTFd、签发 WireGuard 或写入数据库。
+- `GET /v1/contestant/assignments/{id}/package`：只读获取已准备的包，不创建账号、签发 WireGuard 或写入数据库。
 - 未准备/已失效返回 409。前端先 provision，再 GET，然后选择 wg0.conf、AGENTS.md、ZIP 下载。
 
 `app/provision.Service` 协调校验、生成和存储。结果加密保存到 provisioned_packages，并绑定 assignment version 和比赛截止时间。切题/reset 后版本变化，撤销租约时删缓存。重复 provision 复用有效包。
 
 当前单控制平面使用共享操作锁协调 provision、切题、reset 和归档，防止旧生成覆盖新状态；失败生成会补偿撤销接入。数据库仍做版本条件写入。部署多 API 副本前应把这一协调升级为分布式事务/租约，不应误认为进程内锁提供跨副本隔离。
 
-现有内部 grantAccess/CTFd 回调协议仍独立于浏览器入口。生产应限制服务间端点的网络可达性；不要把“内部调用无需浏览器 session”理解为互联网访问授权。
+接入授权等原内部 HTTP 接口也纳入默认认证和权限检查。基础设施网络隔离是额外防线，不替代调用者认证。
 
 ## 持久化
 
@@ -49,7 +49,7 @@ reconcile 从当前期望/观测状态推导动作。归档清理所有 generati
 - IdentityRepository：档案、OIDC 绑定、会话、名单关系。
 - ScenarioStore：不可变发布版本。
 - AccessStore：访问租约，复用比赛与环境查询。
-- TeamTokenStore：内部计分 token/映射。
+- SecurityStore：API 凭据、当前身份权限及凭据审计；TeamEnrollmentStore：一次性加入凭据与队伍会话。
 - PackageStore：加密接入包缓存。
 
 不创建空壳通用 repository。事务跟随实际原子性边界；迁移只追加、校验和不修改。运行时不会修改历史场景版本。
@@ -57,3 +57,9 @@ reconcile 从当前期望/观测状态推导动作。归档清理所有 generati
 ## 验证与部署
 
 见 [operations.md](operations.md)。浏览器测试使用 production preview，按 auth/navigation/dashboard/lifecycle/package 分组，避免 Vite 开发缓存影响测试。
+
+## API security boundary (2026-09-17)
+
+See [API security](design/api-security.md) for the current model and rollout checklist. All `/v1/` requests require authentication. Browser sessions and scoped opaque credentials converge on `core/identity.Principal`; API and gateway share `adapter/authentication`. Application services may share the pure `app/authorization` policy, but still cannot import adapters or database drivers. Assignment access grants, resets and submissions require explicit caller identity. Existing internal cleanup/reconciliation methods remain trusted orchestration, not HTTP entry points.
+
+Agent submissions use API credentials rather than exported browser cookies. Team invitations are one-use login credentials, consumed atomically with session creation. API credential hashes and lifecycle records are separate from sessions and invitations. The contract and route-inventory tests cover the public boundary; no anonymous internal bypass is retained.
