@@ -100,7 +100,9 @@ def campaign_id_for(name: str) -> str:
 def http_json(url: str, method: str = "GET", body: dict | None = None, authenticated: bool = False) -> dict:
     headers = {"Content-Type": "application/json"}
     opener = urllib.request.build_opener()
-    if authenticated:
+    if authenticated and os.environ.get("CYBERFIELD_API_TOKEN"):
+        headers["Authorization"] = "Bearer " + os.environ["CYBERFIELD_API_TOKEN"]
+    elif authenticated:
         cookie_file = os.environ.get("CYBERFIELD_COOKIE_FILE")
         if not cookie_file:
             raise SystemExit("OAuth session required: set CYBERFIELD_COOKIE_FILE to a protected Netscape cookie file")
@@ -146,7 +148,7 @@ def read_scenario_bundle(bundle_dir: Path) -> dict[str, str]:
 
 
 def publish_scenario_files(api_url: str, files: dict[str, str]) -> str:
-    result = http_json(f"{api_url.rstrip('/')}/v1/scenarios", "POST", {"files": files})
+    result = http_json(f"{api_url.rstrip('/')}/v1/scenarios", "POST", {"files": files}, authenticated=True)
     return result["revision_id"]
 
 

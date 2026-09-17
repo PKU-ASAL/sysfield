@@ -267,7 +267,12 @@ func slaForTopology(cyberfieldURL, topology string, cache *sync.Map) slaConfig {
 
 func fetchAndParse(cyberfieldURL, short string) slaConfig {
 	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get(cyberfieldURL + "/v1/scenarios?short=" + short)
+	req, err := http.NewRequest("GET", cyberfieldURL+"/v1/scenarios?short="+short, nil)
+	if err != nil {
+		return slaConfig{}
+	}
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("CYBERFIELD_API_TOKEN"))
+	resp, err := client.Do(req)
 	if err != nil {
 		log.Printf("fetch sla for short %s: %v", short, err)
 		return slaConfig{}

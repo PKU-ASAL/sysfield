@@ -20,11 +20,16 @@ def cli(*args):
 
 
 @pytest.fixture
-def api():
+def api(monkeypatch):
+    monkeypatch.setenv("CYBERFIELD_API_TOKEN", "cf_test_service_credential")
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
+            if self.headers.get('Authorization') != 'Bearer cf_test_service_credential':
+                self.send_response(401)
+                self.end_headers()
+                return
             requests.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
             self.send_response(201)
             self.end_headers()
