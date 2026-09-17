@@ -1,3 +1,4 @@
+import { FlagSubmission } from "./flag-submission";
 import { AgentCredentials } from "./agent-credentials";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
@@ -297,6 +298,7 @@ function Task({
           </CardFooter>
         </Card>
       </div>
+ <FlagSubmission key={assignment.assignment_id} assignmentId={assignment.assignment_id} unavailable={accessUnavailable} />
     </Page>
   );
 }

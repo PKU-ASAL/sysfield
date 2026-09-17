@@ -62,7 +62,8 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
     const url = new URL(route.request().url());
     const path = url.pathname;
     let body: unknown = {};
-    if (path === "/v1/platform/resource-history") body = { points: [], step_seconds: 30, contributors: [] };
+    if (path.endsWith("/progress")) body = { items: [], solved: 0, score: 0 };
+    else if (path === "/v1/platform/resource-history") body = { points: [], step_seconds: 30, contributors: [] };
     else if (path === "/v1/platform/resource-usage") body = { nodes: [] };
     else if (path === "/v1/credentials") body = { credentials: [] };
     else if (path === "/v1/campaigns")

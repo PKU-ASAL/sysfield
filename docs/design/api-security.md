@@ -71,3 +71,9 @@ Unit tests cover credential selection, CSRF, default route denial, scopes and ge
 ## Validation record
 
 2026-09-17: the full Go suite passed with a dedicated PostgreSQL 16 database; the subsequent ambiguous-session regression passed in the HTTP package. The targeted browser suite passed 25 tests (OAuth, access/environment, packages, Agent credentials), and the CLI suite passed 13 tests. Frontend/backend Docker images built successfully, Compose configuration validated, and nginx syntax checked inside the built frontend image. Independent review findings were addressed. Production containers and their database have not been migrated or restarted by this change.
+
+## Browser flag submissions
+
+The assignment page offers single-flag and multiline submission. A batch contains at most 20 nonempty lines, processed through the existing single submission endpoint with concurrency limited to two. Each result remains independent; successful and incorrect entries are never automatically retried. Network/server failures can be retried individually. The browser uses its current session and CSRF header, not an Agent credential. Raw flag values are kept only in component memory for the active batch, never in local storage or the URL.
+
+`GET /v1/contestant/assignments/{assignment_id}/progress` returns ordinal checkpoints, solve timestamps and awarded scores. Current ownership is checked before any progress is returned. Internal canary names, values and digests are not disclosed. Progress reads use one consistent database snapshot and refresh after a batch and every 15 seconds, including when an Agent submits outside the browser. Resetting an environment does not erase existing solve awards.
