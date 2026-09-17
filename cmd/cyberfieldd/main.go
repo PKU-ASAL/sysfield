@@ -144,6 +144,7 @@ func run() error {
 		Announcements:  postgres.NewAnnouncementStore(pool),
 		Admins:         postgres.NewAdminStore(pool),
 		Enrollment:     postgres.NewTeamEnrollmentStore(pool),
+		ResetReadyTTL:  cfg.resetReadyTTL,
 		MasterKey:      cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))

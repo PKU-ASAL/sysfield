@@ -335,6 +335,7 @@ type CampaignRow struct {
 	Disclosure    string
 	WindowOpenAt  time.Time
 	WindowCloseAt time.Time
+	CleanupState  string
 }
 
 // ListCampaigns returns every campaign, ordered by id, without their team or
@@ -364,6 +365,16 @@ type CampaignDetailRow struct {
 // revoke access for. This is the max_active_per_team=1 special case; a larger
 // cap needs a ranking policy here instead of "all others".
 func (r *AssignmentRepository) ActivateAssignment(ctx context.Context, campaignID, teamID, assignmentID string) ([]string, error) {
+	return r.activateAssignment(ctx, campaignID, teamID, assignmentID, time.Time{})
+}
+
+// ActivateAssignmentWithDeadline re-arms a selected problem with a fresh
+// convergence window. The deadline is capped by the campaign close time in SQL.
+func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Context, campaignID, teamID, assignmentID string, deadline time.Time) ([]string, error) {
+	return r.activateAssignment(ctx, campaignID, teamID, assignmentID, deadline)
+}
+
+func (r *AssignmentRepository) activateAssignment(ctx context.Context, campaignID, teamID, assignmentID string, deadline time.Time) ([]string, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: begin activate assignment: %w", err)
@@ -401,7 +412,11 @@ func (r *AssignmentRepository) ActivateAssignment(ctx context.Context, campaignI
 		return nil, fmt.Errorf("postgres: iterate active assignments: %w", err)
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE assignments SET active = TRUE, version = version + 1 WHERE id = $1 AND NOT active`, assignmentID); err != nil {
+	if deadline.IsZero() {
+		if _, err := tx.Exec(ctx, `UPDATE assignments SET active = TRUE, version = version + 1 WHERE id = $1 AND NOT active`, assignmentID); err != nil {
+			return nil, fmt.Errorf("postgres: activate assignment: %w", err)
+		}
+	} else if _, err := tx.Exec(ctx, `UPDATE assignments a SET active = TRUE, ready_deadline_at = LEAST($4, c.window_close_at), version = version + 1 FROM campaigns c WHERE a.id = $1 AND a.campaign_id = c.id AND NOT a.active`, assignmentID, campaignID, teamID, deadline); err != nil {
 		return nil, fmt.Errorf("postgres: activate assignment: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE assignments SET active = FALSE, version = version + 1 WHERE campaign_id = $1 AND team_id = $2 AND id <> $3 AND active`, campaignID, teamID, assignmentID); err != nil {

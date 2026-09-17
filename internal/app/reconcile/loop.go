@@ -92,7 +92,6 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	if err != nil {
 		return "", fmt.Errorf("derive topology name: %w", err)
 	}
-
 	observed, err := l.observer.Observe(ctx, name)
 	if err != nil {
 		return name, fmt.Errorf("observe: %w", err)

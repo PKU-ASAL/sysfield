@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -25,6 +26,8 @@ import (
 // echoes into an error message, so a misbehaving server cannot force an
 // unbounded read.
 const maxErrorBody = 512
+
+var ErrTopologyNotFound = errors.New("sysbox: topology not found")
 
 // Client speaks the sysbox topology contract over HTTP. It holds no mutable
 // state after construction, so a single instance may be shared across
@@ -166,6 +169,9 @@ func (c *Client) Apply(ctx context.Context, topologyName string, revision string
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return ErrTopologyNotFound
+	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return c.statusError(resp, fmt.Sprintf("apply %s", topologyName))
 	}
@@ -199,6 +205,35 @@ func (c *Client) Destroy(ctx context.Context, topologyName string) error {
 		return nil
 	}
 	return c.waitForDestroyRun(ctx, accepted.RunID)
+}
+
+// Release is the idempotent archive operation. A workspace that was never
+// applied, or whose HCL was already removed after a successful destroy, has no
+// runtime to tear down. We verify that the Sysbox resource inventory is empty
+// before deleting metadata; a missing HCL alone is never treated as proof that
+// resources are safe to remove.
+func (c *Client) Release(ctx context.Context, topologyName string) error {
+	err := c.Destroy(ctx, topologyName)
+	if errors.Is(err, ErrTopologyNotFound) {
+		return nil
+	}
+	if err == nil {
+		return c.Delete(ctx, topologyName)
+	}
+	if !strings.Contains(err.Error(), "read HCL file") && !strings.Contains(err.Error(), "no such file or directory") {
+		return err
+	}
+	resources, inventoryErr := c.Resources(ctx, topologyName)
+	if inventoryErr != nil {
+		if errors.Is(inventoryErr, ErrTopologyNotFound) {
+			return c.Delete(ctx, topologyName)
+		}
+		return fmt.Errorf("sysbox: verify missing-HCL resources %s: %w", topologyName, inventoryErr)
+	}
+	if len(resources) != 0 {
+		return fmt.Errorf("sysbox: cannot release %s: HCL is missing but %d resources remain", topologyName, len(resources))
+	}
+	return c.Delete(ctx, topologyName)
 }
 
 // DestroySynchronous tells the reconciler that Destroy waits for sysbox's

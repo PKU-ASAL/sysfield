@@ -18,6 +18,7 @@ export interface CampaignSummary {
   disclosure: string;
   window_open_at: string;
   window_close_at: string;
+  cleanup_state?: "not_applicable" | "pending" | "complete";
 }
 
 export interface CampaignList {

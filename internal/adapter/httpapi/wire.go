@@ -173,6 +173,7 @@ type campaignSummary struct {
 	Disclosure    string    `json:"disclosure"`
 	WindowOpenAt  time.Time `json:"window_open_at"`
 	WindowCloseAt time.Time `json:"window_close_at"`
+	CleanupState  string    `json:"cleanup_state"`
 }
 
 // campaignList is the body of GET /v1/campaigns.

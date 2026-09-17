@@ -213,7 +213,7 @@ function AdminShell({ logout }: { logout: () => void }) {
                     render={<NavLink to="/admin" end />}
                     isActive={location.pathname === "/admin"}
                   >
-                    <Trophy />
+                    <LayoutDashboard />
                     <span>平台概况</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

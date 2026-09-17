@@ -51,6 +51,7 @@ reconcile 从当前期望/观测状态推导动作。归档清理所有 generati
 - AccessStore：访问租约，复用比赛与环境查询。
 - SecurityStore：API 凭据、当前身份权限及凭据审计；TeamEnrollmentStore：一次性加入凭据与队伍会话。
 - PackageStore：加密接入包缓存。
+- `assignment_cleanup`：归档资源清理的持久完成标记；历史成绩和环境事件仍保留。
 
 不创建空壳通用 repository。事务跟随实际原子性边界；迁移只追加、校验和不修改。运行时不会修改历史场景版本。
 
@@ -63,3 +64,9 @@ reconcile 从当前期望/观测状态推导动作。归档清理所有 generati
 See [API security](design/api-security.md) for the current model and rollout checklist. All `/v1/` requests require authentication. Browser sessions and scoped opaque credentials converge on `core/identity.Principal`; API and gateway share `adapter/authentication`. Application services may share the pure `app/authorization` policy, but still cannot import adapters or database drivers. Assignment access grants, resets and submissions require explicit caller identity. Existing internal cleanup/reconciliation methods remain trusted orchestration, not HTTP entry points.
 
 Agent submissions use API credentials rather than exported browser cookies. Team invitations are one-use login credentials, consumed atomically with session creation. API credential hashes and lifecycle records are separate from sessions and invitations. The contract and route-inventory tests cover the public boundary; no anonymous internal bypass is retained.
+
+## 归档资源清理
+
+归档只改变比赛生命周期，不代表运行资源已经回收。收敛器继续从 assignment 状态重试每个 generation 的清理：先销毁运行资源，再删除 Sysbox workspace 元数据，最后撤销 WireGuard lease、删除接入包缓存并释放子网。`assignment_cleanup` 持久化每个 assignment 的 pending/complete 状态；比赛列表据此同时显示“已归档”和“资源已清理”。
+
+Sysbox workspace 缺少 `field.sysbox.hcl` 时，适配器先查询资源清单。只有资源清单明确为空或 workspace 已不存在，才执行 force metadata delete；仍有资源或状态无法确认时保留 pending 并重试，避免因缺文件误删仍在运行的资源。重新激活停用赛题时会设置新的就绪 deadline，并受比赛结束时间限制。

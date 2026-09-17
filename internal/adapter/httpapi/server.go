@@ -16,6 +16,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"net/http"
 	"sync"
+	"time"
 )
 
 // Middleware adds transport instrumentation around the registered route policies.
@@ -48,6 +49,7 @@ type Server struct {
 	announcements  announcementStore
 	admins         adminStore
 	enrollment     teamEnrollmentStore
+	resetReadyTTL  time.Duration
 	oauth          *oauthRuntime
 	// embedded into the submit-flag script (where the contestant reaches
 	masterKey []byte
@@ -80,11 +82,12 @@ type Dependencies struct {
 	Announcements  announcementStore
 	Admins         adminStore
 	Enrollment     teamEnrollmentStore
+	ResetReadyTTL  time.Duration
 	MasterKey      []byte
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
+	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, resetReadyTTL: d.ResetReadyTTL, masterKey: d.MasterKey}
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
 	srv.budget = newRequestBudget()

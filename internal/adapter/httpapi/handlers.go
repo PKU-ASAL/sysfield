@@ -146,6 +146,7 @@ func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
 			Disclosure:    row.Disclosure,
 			WindowOpenAt:  row.WindowOpenAt,
 			WindowCloseAt: row.WindowCloseAt,
+			CleanupState:  row.CleanupState,
 		})
 	}
 	writeJSON(w, http.StatusOK, campaignList{Campaigns: summaries})

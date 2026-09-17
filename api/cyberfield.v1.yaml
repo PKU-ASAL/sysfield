@@ -1076,6 +1076,9 @@ components:
         window_close_at:
           type: string
           format: date-time
+        cleanup_state:
+          type: string
+          enum: [not_applicable, pending, complete]
     CampaignDetail:
       type: object
       required:

@@ -133,6 +133,13 @@ type TopologyActuator interface {
 	Delete(ctx context.Context, topologyName string) error
 }
 
+// ArchiveReleaser may provide an idempotent cleanup operation for runtimes
+// whose workspace metadata is already incomplete. Older test and adapter
+// implementations fall back to Destroy followed by Delete.
+type ArchiveReleaser interface {
+	Release(ctx context.Context, topologyName string) error
+}
+
 // EventAppender records the append-only history described in
 // docs/architecture.md 第三节's 事件账. Append never updates a row; every
 // call adds a new one.

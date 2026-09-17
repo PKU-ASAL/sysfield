@@ -9,8 +9,13 @@ import (
 
 func (r *CampaignRepository) ListCampaigns(ctx context.Context) ([]CampaignRow, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, name, state, disclosure, window_open_at, window_close_at
-		FROM campaigns
+		SELECT c.id, c.name, c.state, c.disclosure, c.window_open_at, c.window_close_at,
+		       CASE WHEN c.state <> 'archived' THEN 'not_applicable'
+		            WHEN NOT EXISTS (SELECT 1 FROM assignments a
+		                             LEFT JOIN assignment_cleanup ac ON ac.assignment_id = a.id
+		                             WHERE a.campaign_id = c.id AND COALESCE(ac.state, 'pending') <> 'complete')
+		            THEN 'complete' ELSE 'pending' END
+		FROM campaigns c
 		ORDER BY id
 	`)
 	if err != nil {
@@ -24,7 +29,7 @@ func (r *CampaignRepository) ListCampaigns(ctx context.Context) ([]CampaignRow, 
 			c     CampaignRow
 			state string
 		)
-		if err := rows.Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &c.CleanupState); err != nil {
 			return nil, fmt.Errorf("postgres: scan campaign: %w", err)
 		}
 		c.State = campaign.State(state)

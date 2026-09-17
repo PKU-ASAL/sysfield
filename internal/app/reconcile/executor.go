@@ -55,7 +55,7 @@ func (e *executor) run(
 		return "", e.commitFailed(ctx, record, action, observed)
 
 	case campaign.ActionDestroy:
-		return "", e.destroyArchived(ctx, record)
+		return "", e.destroyArchived(ctx, record, observed)
 
 	case campaign.ActionSuspend:
 		return "", e.suspend(ctx, record)
@@ -218,7 +218,26 @@ func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, ac
 // then marks the assignment destroyed. Reset deliberately keeps prior
 // generations for forensics, so archive must remove every deterministic name
 // before its address-space slots can be released.
-func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord) error {
+func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord, observed *campaign.TopologyStatus) error {
+	if releaser, ok := e.actuator.(ArchiveReleaser); ok {
+		for generation := 0; generation <= record.Assignment.Generation; generation++ {
+			name, err := campaign.DeriveTopologyName(record.Assignment.CampaignID, record.Assignment.TeamID, record.Assignment.ScenarioRevisionID, generation)
+			if err != nil {
+				return fmt.Errorf("derive archived topology name: %w", err)
+			}
+			if err := releaser.Release(ctx, name); err != nil {
+				return fmt.Errorf("release archived topology: %w", err)
+			}
+		}
+		ok, err := e.store.CommitDestroyed(context.WithoutCancel(ctx), record.Assignment.ID, record.Version)
+		if err != nil {
+			return fmt.Errorf("commit destroyed: %w", err)
+		}
+		if !ok {
+			return nil
+		}
+		return e.events.Append(context.WithoutCancel(ctx), NewDestroyedEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed)))
+	}
 	for generation := 0; generation <= record.Assignment.Generation; generation++ {
 		name, err := campaign.DeriveTopologyName(
 			record.Assignment.CampaignID,

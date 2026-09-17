@@ -169,6 +169,13 @@ func (s *AssignmentRepository) CommitAbandoned(ctx context.Context, assignmentID
 	`, assignmentID); err != nil {
 		return false, fmt.Errorf("postgres: release abandoned assignment subnets: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO assignment_cleanup (assignment_id, state, completed_at)
+		VALUES ($1, 'complete', now())
+		ON CONFLICT (assignment_id) DO UPDATE SET state = 'complete', completed_at = now()
+	`, assignmentID); err != nil {
+		return false, fmt.Errorf("postgres: mark abandoned cleanup: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("postgres: commit abandoned: %w", err)
 	}
@@ -285,6 +292,13 @@ func (s *AssignmentRepository) CommitDestroyed(ctx context.Context, assignmentID
 		WHERE assignment_id = $1 AND released_at IS NULL
 	`, assignmentID); err != nil {
 		return false, fmt.Errorf("postgres: release assignment subnets: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO assignment_cleanup (assignment_id, state, completed_at)
+		VALUES ($1, 'complete', now())
+		ON CONFLICT (assignment_id) DO UPDATE SET state = 'complete', completed_at = now()
+	`, assignmentID); err != nil {
+		return false, fmt.Errorf("postgres: mark destroyed cleanup: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("postgres: commit destroyed: %w", err)

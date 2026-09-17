@@ -29,6 +29,9 @@ func (c *Client) Resources(ctx context.Context, topology string) ([]resourceusag
 		return nil, fmt.Errorf("sysbox: resource inventory: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrTopologyNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("sysbox: resource inventory status %d", resp.StatusCode)
 	}
@@ -40,7 +43,7 @@ func (c *Client) Resources(ctx context.Context, topology string) ([]resourceusag
 		return nil, fmt.Errorf("sysbox: resource inventory exceeds size limit")
 	}
 	var payload struct {
-		Resources []struct {
+		Resources *[]struct {
 			Resource    string `json:"resource"`
 			Name        string `json:"name"`
 			Type        string `json:"type"`
@@ -54,8 +57,11 @@ func (c *Client) Resources(ctx context.Context, topology string) ([]resourceusag
 	if err = json.Unmarshal(raw, &payload); err != nil {
 		return nil, fmt.Errorf("sysbox: decode resource inventory: %w", err)
 	}
-	out := make([]resourceusage.Resource, 0, len(payload.Resources))
-	for _, r := range payload.Resources {
+	if payload.Resources == nil {
+		return nil, fmt.Errorf("sysbox: resource inventory missing resources field")
+	}
+	out := make([]resourceusage.Resource, 0, len(*payload.Resources))
+	for _, r := range *payload.Resources {
 		item := resourceusage.Resource{Resource: r.Resource, Name: r.Name, Type: strings.TrimPrefix(r.Type, "sysbox_"), Provider: r.Provider, Status: r.Status}
 		if r.Observation != nil {
 			item.ExternalID = r.Observation.ExternalID
