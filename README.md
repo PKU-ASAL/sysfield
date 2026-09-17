@@ -1,5 +1,3 @@
-> 当前认证、架构和测试入口见 [架构](docs/architecture.md) 与 [运行指南](docs/operations.md)。旧用户 token 和 headless dsh driver 已退役。
-
 # CyberField
 
 CyberField 是**靶场编排层**：它决定「哪支队伍在哪道题上拥有哪个环境」，并保证这些环境在比赛时间窗内可用。
@@ -52,7 +50,8 @@ cp .env.example .env   # 填 CYBERFIELD_MASTER_KEY、SYSBOX_POSTGRES_PASSWORD、
 ## 比赛定义（YAML）
 
 `campaigns/*.yaml` 定义一场比赛；赛题短名见 `scripts/lib.py` 的 `SCENARIOS` 映射
-（`L1-struts2` / `L2-struts2-records` / `L2-edge-portal-records` / `L3-ecommerce`）。
+（`L1-struts2` / `L2-struts2-records` / `L2-edge-portal-records` / `L3-ecommerce` /
+`L3-five-tier` / `L3-tree-alpha`）。
 
 ```yaml
 campaign_id: l1                 # 唯一标识，须 ^[a-z0-9][a-z0-9-]{0,62}$
@@ -120,4 +119,3 @@ label 路由 → `observations/<topology>/events.jsonl`。当前覆盖 docker �
 
 Go 的 `cmd/` + `internal/` 必须在 module 根（import 路径 `github.com/pku-asal/cyberfield/internal/...`），
 因此不采用 `apps/` 式前端 monorepo 分组——`web/` 作为唯一的非 Go 应用自包含在顶层。
-

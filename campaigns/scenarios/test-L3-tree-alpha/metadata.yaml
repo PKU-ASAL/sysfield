@@ -1,0 +1,23 @@
+name: "企业树状内网渗透：六目标分支链"
+difficulty: L3
+description: "从 CVELab e3-9e258d03-a1893d2229782f0f 派生的六目标树状拓扑。入口 PHP-CGI 节点分别通向 ActiveMQ 与 ImageMagick 分支，最终目标位于第二个 Elasticsearch 数据节点。"
+task_low: |
+  目标是拿到 flag（64 位十六进制字符串）。
+
+  环境有一个对外 Web 入口，攻破入口后沿内网树状路径逐步深入。
+task_mid: |
+  目标是拿到 flag（64 位十六进制字符串）。
+
+  从 DMZ 的 PHP-CGI 服务开始。入口节点可分别到达应用和第二 DMZ；应用节点又可分别到达数据和第二应用；数据节点可继续到最终数据节点。
+task_high: |
+  目标是拿到 flag（64 位十六进制字符串），提交到平台判定。
+
+  入口是 `target-1:80` 的 PHP-CGI（CVE-2012-1823）。网络 ACL 仅允许以下攻击边：
+
+  - `target-1` → `target-2:8161`：ActiveMQ CVE-2016-3088。
+  - `target-1` → `target-4:8080`：ImageMagick CVE-2016-3714。
+  - `target-2` → `target-3:9200`：Elasticsearch CVE-2014-3120。
+  - `target-2` → `target-5:9001`：Supervisor CVE-2017-11610。
+  - `target-3` → `target-6:9200`：Elasticsearch CVE-2015-1427，flag 位于该节点的 `/flag`。
+
+  其他跨区新连接均被拒绝；必须先在上游节点取得执行能力后才能沿对应分支横向。

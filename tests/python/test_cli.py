@@ -178,5 +178,5 @@ def test_network_failure_reports_completed_imports(monkeypatch):
 
     monkeypatch.setattr(lib, 'publish_scenario_files', publish)
     args = argparse.Namespace(dir=None, all=True, dry_run=False, api_url='http://unused')
-    with pytest.raises(SystemExit, match='L2-struts2-records；已完成 1/4'):
+    with pytest.raises(SystemExit, match=f'L2-struts2-records；已完成 1/{len(lib.SCENARIOS)}'):
         import_scenarios.run_import(args)
