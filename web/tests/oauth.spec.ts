@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { mock } from "./fixtures";
 const user = { student_id: "student-1", name: "测试同学", role: "contestant" };
 const membership = {
   campaign_id: "l1",
@@ -106,6 +107,7 @@ test("new user joins through code and receives inline error", async ({
 test("OAuth administrator enters dashboard without legacy token", async ({
   page,
 }) => {
+  await mock(page);
   await page.route("**/auth/session", (route) =>
     route.fulfill({
       json: {
@@ -122,7 +124,7 @@ test("OAuth administrator enters dashboard without legacy token", async ({
   await page.goto("/auth/continue");
   await expect(page).toHaveURL("/admin");
   await expect(
-    page.getByRole("heading", { name: "比赛", exact: true }),
+    page.getByRole("heading", { name: "平台概况", exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(() => localStorage.getItem("cyberfield_admin_token")),

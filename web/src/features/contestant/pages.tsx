@@ -1,3 +1,4 @@
+import { AgentCredentials } from "./agent-credentials";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { ArrowRight, Download, FileText, ShieldCheck, BookOpen, Archive } from "lucide-react";
@@ -275,6 +276,7 @@ function Task({
                 { name: "提交 flag skill", description: "提交接口、身份验证与结果处理指引", icon: BookOpen },
               ].map(file => <li key={file.name} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0"><file.icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><div className="min-w-0"><p className="text-sm font-medium">{file.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{file.description}</p></div></li>)}
             </ul>
+ <AgentCredentials key={assignment.assignment_id} assignmentId={assignment.assignment_id} disabled={!!accessUnavailable} />
             {!assignment.active && <Confirm label="切换到此题" title="切换当前赛题？" description="原赛题的接入将停止，新环境准备完成后可下载配置。" action={async () => {
               await api.post(`/v1/contestant/assignments/${encodeURIComponent(assignment.assignment_id)}/activate`);
               notify("切换已受理，正在更新环境状态"); refresh();
