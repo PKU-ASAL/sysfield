@@ -47,7 +47,8 @@ func (s *Server) handleContestantMe(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleContestantScores returns the logged-in team's scoreboard row, matched by
-// A team with no solves yet yields a zero score.
+// the "[campaign_id] team_id" display-name convention. A team with no solves yet
+// yields a zero score.
 func (s *Server) handleContestantScores(w http.ResponseWriter, r *http.Request) {
 	id := contestantFrom(r.Context())
 	if s.scoreboard == nil {
@@ -60,14 +61,13 @@ func (s *Server) handleContestantScores(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	username := id.CampaignID + "-" + id.TeamID
-	result := contestantScore{Name: username, Pos: 0, Score: 0}
+	// 内部计分账本没有成员级分数：队伍即账号，按约定展示名精确匹配。
+	name := "[" + id.CampaignID + "] " + id.TeamID
+	result := contestantScore{Name: name, Pos: 0, Score: 0}
 	for _, st := range standings {
-		for _, m := range st.Members {
-			if m.Name == username {
-				result = contestantScore{Name: st.Name, Pos: st.Pos, Score: st.Score}
-				break
-			}
+		if st.Name == name {
+			result = contestantScore{Name: st.Name, Pos: st.Pos, Score: st.Score}
+			break
 		}
 	}
 	writeJSON(w, http.StatusOK, result)
