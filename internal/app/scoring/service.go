@@ -7,6 +7,7 @@ import (
 )
 
 var ErrForbidden = identity.ErrForbidden
+var ErrNotFound = errors.New("assignment not found")
 var ErrClosed = errors.New("scoring: campaign is closed")
 
 type Result struct {
@@ -14,6 +15,7 @@ type Result struct {
 	AwardedScore int
 }
 type Store interface {
+	Progress(context.Context, identity.Principal, string) (Progress, error)
 	Submit(context.Context, []byte, identity.Principal, string, string) (Result, error)
 }
 type Service struct {

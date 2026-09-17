@@ -13,6 +13,39 @@ security:
 servers:
 - url: http://127.0.0.1:39880
 paths:
+  /v1/contestant/assignments/{assignment_id}/progress:
+    get:
+      summary: Current team's per-flag solve progress
+      description: Browser session required. Returns ordinal checkpoints, solved status, awarded scores and timestamps; never flag values, digests or internal names.
+      security:
+      - OAuthSession: []
+      - TeamSession: []
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Solve progress
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  solved: {type: integer}
+                  score: {type: integer}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        number: {type: integer}
+                        solved: {type: boolean}
+                        score: {type: integer}
+                        solved_at: {type: string, format: date-time}
+        '401': {description: Authentication required}
+        '403': {description: Assignment belongs to another team or membership revoked}
   /v1/credentials:
     get:
       summary: List credentials created by the current browser identity

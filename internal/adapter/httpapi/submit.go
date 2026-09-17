@@ -41,3 +41,21 @@ func (s *Server) handleContestantSubmit(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, 200, submitResult{Status: result.Status, AwardedScore: result.AwardedScore})
 }
+
+func (s *Server) handleFlagProgress(w http.ResponseWriter, r *http.Request) {
+	if s.scoring == nil {
+		writeError(w, 503, errors.New("scoring unavailable"))
+		return
+	}
+	result, err := s.scoring.Progress(r.Context(), authentication.Principal(r.Context()), r.PathValue("assignment_id"))
+	if err != nil {
+		if errors.Is(err, scoring.ErrNotFound) {
+			writeError(w, 404, err)
+			return
+		}
+		writeSecurityError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, result)
+}

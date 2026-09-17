@@ -96,6 +96,7 @@ type teamEnrollmentStore interface {
 }
 
 type scoringService interface {
+	Progress(context.Context, identity.Principal, string) (scoring.Progress, error)
 	Submit(context.Context, identity.Principal, string, string) (scoring.Result, error)
 }
 
