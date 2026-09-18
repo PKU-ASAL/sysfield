@@ -4,11 +4,9 @@
 # flag 提交等）由挂载进 $DSH_HOME/skills 的 skill 在 agent 会话里按需执行，容器只
 # 提供 NET_ADMIN + /dev/net/tun 等通用能力。
 #
-# 与 deploy/dsh（headless SDK，attack.py 直驱）不同：这是人在环里的 web 控制台，
-# agent 在浏览器里干活，提权由人审批。网络走 host 模式，因为 dsh web 出于安全
-# 拒绝绑 0.0.0.0（web UI = 远程代码执行，绑公网/局域网就是裸 RCE），只绑 127.0.0.1；
-# bridge + ports 映射打不到容器内 loopback，只有 host 网络能把它原样暴露在宿主
-# loopback。wg-quick up 与 web UI 的 bash 工具因此同处宿主 netns。
+# 这是人在环里的 web 控制台，agent 在浏览器里干活，提权由人审批。网络使用独立
+# bridge，平台接入通过挂载的 skill 完成。Web 端口只映射到宿主 loopback，避免把
+# 远程代码执行入口暴露到局域网或公网。
 FROM node:22-slim
 
 # 通用攻击/接入能力：wireguard 拨号、基础网络工具、sandbox backend、python。

@@ -40,8 +40,7 @@ CYBERFIELD_API_URL = os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:3988
 SYSBOX_URL = os.environ.get("SYSBOX_URL", "http://127.0.0.1:39876")
 POSTGRES_CONTAINER = os.environ.get("CYBERFIELD_POSTGRES_CONTAINER", "cyberfield-postgres-1")
 
-# 运行时数据根：观测事件、比赛日志、dsh session 都落到这里，整个目录可直接
-# 挂 S3/juicefs。默认仓库根下的 .cyberfield/（.gitignore 忽略）。
+# 运行时数据根：观测事件和比赛日志都落到这里，整个目录可直接挂载持久卷。
 CYBERFIELD_DATA_DIR = os.environ.get("CYBERFIELD_DATA_DIR", str(REPO_ROOT / ".cyberfield"))
 
 
@@ -53,11 +52,6 @@ def data_dir() -> Path:
 def campaign_dir(campaign_id: str) -> Path:
     """一场比赛的数据目录（observations/ + logs/）。"""
     return data_dir() / "campaigns" / campaign_id
-
-
-def agent_dsh_dir(assignment_id: str) -> Path:
-    """一次 dsh 攻击的数据目录（home/ + workspace/）。"""
-    return data_dir() / "agents" / "dsh" / assignment_id
 
 
 def campaign_log_path(campaign_id: str) -> Path:
@@ -166,7 +160,6 @@ def build_campaign(
     disclosure: str = "low",
     window_open_offset_s: int = -60,
     window_close_offset_s: int = 6 * 3600,
-    ready_deadline_offset_s: int = 30 * 60,
 ) -> int:
     now = datetime.now(timezone.utc)
     body = {
@@ -179,7 +172,6 @@ def build_campaign(
         ],
         "window_open_at": (now + timedelta(seconds=window_open_offset_s)).isoformat(),
         "window_close_at": (now + timedelta(seconds=window_close_offset_s)).isoformat(),
-        "ready_deadline_at": (now + timedelta(seconds=ready_deadline_offset_s)).isoformat(),
     }
     result = http_json(f"{api_url}/v1/campaigns", "POST", body, authenticated=True)
     # build 只提交 frame；assignment 数由 wait_ready 从投影查，这里返回 0 占位。

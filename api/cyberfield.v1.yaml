@@ -192,15 +192,9 @@ paths:
     get:
       operationId: getScenario
       summary: 按 revision id 查赛题详情（题面 + flag 列表）
-      description: '给计分平台（CTFd bootstrap）用的查询：返回一个赛题的完整元数据
+      description: 返回一个赛题的完整元数据、题面披露档位和 canary flag 计分点，供
 
-        （name/difficulty/description/task 各档位）和它声明的 canary flag 列表
-
-        （name/node/value）。bootstrap 据此为每个 flag 建一个 challenge，不再
-
-        读场景 YAML 文件。
-
-        '
+        CyberField 管理端、选手门户和导入工具使用。不读取运行时 YAML 文件。
       parameters:
       - name: revision_id
         in: path
@@ -366,7 +360,7 @@ paths:
 
         三元组由 DeriveAssignmentID 确定性派生，故唯一。接入插件用它把
 
-        「选手在 CTFd 的身份（队伍+题目）」翻译成 grantAccess 需要的
+        「选手的队伍和赛题」翻译成 grantAccess 需要的
 
         assignment id。
 
@@ -562,16 +556,10 @@ paths:
   /v1/scoreboard:
     get:
       operationId: getScoreboard
-      summary: CTFd 计分榜（同源代理）
-      description: '管理控制台的计分榜。CyberField 不做计分，得分在 CTFd；本端点由
+      summary: CyberField 计分榜
+      description: 管理控制台的比赛计分榜，由 CyberField scoring 模块读取 score_awards
 
-        cyberfieldd 反向代理 CTFd 的公开 /api/v1/scoreboard，并把每个队伍名
-
-        里的 [campaign_id] 前缀解析成 campaign_id 字段，使前端能按比赛过滤。
-
-        榜单与分值直接用 CTFd dynamic scoring 的结果，不做重算。
-
-        '
+        聚合生成。成绩按 team_id 汇总，不依赖外部计分平台。
       responses:
         '200':
           description: 计分榜
@@ -580,20 +568,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ScoreboardList'
         '503':
-          description: 未接入 CTFd 数据源
+          description: CyberField 计分数据暂不可用
   /v1/scoreboard/history:
     get:
       operationId: getScoreboardHistory
       summary: 各队累计得分随时间的变化（趋势图）
-      description: '为每支队伍重建「累计得分随时间的阶梯」：解析 scoreboard 拿 team 与
+      description: 从 CyberField score_awards 按时间重建每支队伍的累计得分序列。
 
-        account_id，再逐队拉取 CTFd 公开的 /api/v1/teams/{id}/solves，按时间
-
-        排序、累加 challenge 分值。注意 CTFd 返回的是题目当前 dynamic 分值，
-
-        非解题那一刻的分值，故早期点的分值可能与严格历史略有偏差。
-
-        '
+        分数取提交时确定的 awarded_score，不会因为当前规则变化而回溯历史。
       responses:
         '200':
           description: 各队累计得分序列
@@ -602,7 +584,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ScoreboardHistory'
         '503':
-          description: 未接入 CTFd 数据源
+          description: CyberField 计分数据暂不可用
   /v1/sla:
     get:
       operationId: getSla

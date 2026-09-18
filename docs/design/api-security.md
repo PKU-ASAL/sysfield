@@ -78,7 +78,7 @@ Unit tests cover credential selection, CSRF, default route denial, scopes and ge
 
 ## Validation record
 
-2026-09-17: the full Go suite passed with a dedicated PostgreSQL 16 database; the subsequent ambiguous-session regression passed in the HTTP package. The targeted browser suite passed 25 tests (OAuth, access/environment, packages, Agent credentials), and the CLI suite passed 13 tests. Frontend/backend Docker images built successfully, Compose configuration validated, and nginx syntax checked inside the built frontend image. Independent review findings were addressed. Production containers and their database have not been migrated or restarted by this change.
+Validation is maintained by the Go, PostgreSQL, Python CLI and Playwright suites. Production deployment applies additive migrations before restarting the control plane; health checks cover the same-origin API and OAuth session endpoint.
 
 ## Browser flag submissions
 

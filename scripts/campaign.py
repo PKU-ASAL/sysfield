@@ -60,7 +60,6 @@ def cmd_up(args: argparse.Namespace) -> None:
         disclosure=defn.get("disclosure", "low"),
         window_open_offset_s=parse_offset(defn.get("window_open_offset", "-1m")),
         window_close_offset_s=parse_offset(defn.get("window_close_offset", "6h")),
-        ready_deadline_offset_s=parse_offset(defn.get("ready_deadline_offset", "30m")),
     )
     print(f"[up] campaign={cid}", flush=True)
     # 动态队伍：build 后逐个 add team，每个 team 派生它的 assignments。

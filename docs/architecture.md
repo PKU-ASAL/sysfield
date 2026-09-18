@@ -1,8 +1,10 @@
 # CyberField 当前架构
 
-状态：已实现。更新：2026-09-17。历史设计见 [archive](archive/architecture-before-oauth-cleanup.md)。
+状态：当前实现。更新：2026-09-18。历史材料见 `docs/archive/`，不属于当前契约。
 
 CyberField 管理比赛、队伍、场景版本、环境收敛和接入。内部 scoring 模块负责计分，sysbox 负责环境资源，WireGuard 数据面负责接入。Vite/React Web 是管理员与选手共同的 OAuth 门户。
+
+当前不依赖 CTFd 计分或旧 headless dsh driver。选手通过 Web 门户、Agent API 或独立的 dsh-web 工具参与；dsh-web 不是控制面组件。
 
 ## 依赖边界
 
