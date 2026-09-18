@@ -115,6 +115,7 @@ func run() error {
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
+	loop.WithAccessReleaser(accessUseCase)
 	serviceTokenPath := os.Getenv("CYBERFIELD_SERVICE_IDENTITY_PATH")
 
 	if serviceTokenPath != "" {

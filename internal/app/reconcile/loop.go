@@ -18,12 +18,13 @@ import (
 // 从状态重新推导、不从队列 — a Loop is deliberately cheap to discard and
 // rebuild, because it carries no state of its own beyond its ports.
 type Loop struct {
-	store     AssignmentStore
-	observer  TopologyObserver
-	actuator  TopologyActuator
-	events    EventAppender
-	clock     Clock
-	masterKey []byte
+	store          AssignmentStore
+	observer       TopologyObserver
+	actuator       TopologyActuator
+	events         EventAppender
+	clock          Clock
+	masterKey      []byte
+	accessReleaser AccessReleaser
 }
 
 // NewLoop builds a Loop over the given ports. Every dependency is a port
@@ -35,6 +36,11 @@ type Loop struct {
 // sensitive inputs.
 func NewLoop(store AssignmentStore, observer TopologyObserver, actuator TopologyActuator, events EventAppender, clock Clock, masterKey []byte) *Loop {
 	return &Loop{store: store, observer: observer, actuator: actuator, events: events, clock: clock, masterKey: masterKey}
+}
+
+func (l *Loop) WithAccessReleaser(releaser AccessReleaser) *Loop {
+	l.accessReleaser = releaser
+	return l
 }
 
 // RunRound executes one convergence pass: load every active assignment,
@@ -53,7 +59,7 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 		return RoundReport{}, fmt.Errorf("reconcile: load active assignments: %w", err)
 	}
 
-	exec := &executor{store: l.store, observer: l.observer, actuator: l.actuator, events: l.events, clock: l.clock, masterKey: l.masterKey}
+	exec := &executor{store: l.store, observer: l.observer, actuator: l.actuator, events: l.events, clock: l.clock, masterKey: l.masterKey, accessReleaser: l.accessReleaser}
 
 	var errs []error
 	claimed := make([]campaign.Assignment, 0, len(records))

@@ -140,6 +140,13 @@ type ArchiveReleaser interface {
 	Release(ctx context.Context, topologyName string) error
 }
 
+// AccessReleaser revokes the assignment's platform access and deletes its
+// generated package. It is optional so the reconcile package remains usable
+// with lightweight test stores.
+type AccessReleaser interface {
+	RevokeAccess(ctx context.Context, assignmentID string) error
+}
+
 // EventAppender records the append-only history described in
 // docs/architecture.md 第三节's 事件账. Append never updates a row; every
 // call adds a new one.

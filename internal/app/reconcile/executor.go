@@ -14,12 +14,13 @@ import (
 // in this package that touches TopologyActuator or AssignmentStore's Commit
 // methods; Loop itself only decides which action to run.
 type executor struct {
-	store     AssignmentStore
-	observer  TopologyObserver
-	actuator  TopologyActuator
-	events    EventAppender
-	clock     Clock
-	masterKey []byte
+	store          AssignmentStore
+	observer       TopologyObserver
+	actuator       TopologyActuator
+	events         EventAppender
+	clock          Clock
+	masterKey      []byte
+	accessReleaser AccessReleaser
 }
 
 // run executes action against record. currentName is this round's derived
@@ -219,6 +220,11 @@ func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, ac
 // generations for forensics, so archive must remove every deterministic name
 // before its address-space slots can be released.
 func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord, observed *campaign.TopologyStatus) error {
+	if e.accessReleaser != nil {
+		if err := e.accessReleaser.RevokeAccess(context.WithoutCancel(ctx), record.Assignment.ID); err != nil {
+			return fmt.Errorf("revoke archived assignment access: %w", err)
+		}
+	}
 	if releaser, ok := e.actuator.(ArchiveReleaser); ok {
 		for generation := 0; generation <= record.Assignment.Generation; generation++ {
 			name, err := campaign.DeriveTopologyName(record.Assignment.CampaignID, record.Assignment.TeamID, record.Assignment.ScenarioRevisionID, generation)
