@@ -78,7 +78,7 @@ Content-Type: application/json
 docker compose --env-file .env -f deploy/dsh-web/docker-compose.yaml up --build
 ```
 
-当前仓库没有 headless `deploy/dsh`、`attack.py` 或 `./cyberfield dsh` 命令，因此 headless dsh 不属于现行回归测试入口。自动化测试使用 Go、PostgreSQL、Python CLI 和 Playwright。
+当前仓库没有 headless `deploy/dsh`、`attack.py` 或 `./cyberfield dsh` 命令。机器上即使全局安装了 dsh launcher，也没有仓库管理的 headless profile、CyberField skill 或自动化测试 harness，因此它不属于现行回归测试入口。自动化测试使用 Go、PostgreSQL、Python CLI 和 Playwright。
 
 ## 代码结构
 

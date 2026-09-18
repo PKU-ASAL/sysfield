@@ -95,7 +95,7 @@ export CYBERFIELD_API_TOKEN='...'
 
 ## dsh 测试入口
 
-当前仓库只有 `deploy/dsh-web`，没有 headless `deploy/dsh`、`attack.py` 或 `./cyberfield dsh`。dsh-web 是人在环的交互式测试工具，不是平台服务：
+当前仓库只有 `deploy/dsh-web`，没有 headless `deploy/dsh`、`attack.py` 或 `./cyberfield dsh`。即使系统有全局 dsh launcher，也没有仓库管理的 headless profile、CyberField skill 或自动化 harness。dsh-web 是人在环的交互式测试工具，不是平台服务：
 
 ```sh
 docker compose --env-file .env -f deploy/dsh-web/docker-compose.yaml up --build
