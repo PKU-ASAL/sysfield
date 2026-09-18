@@ -85,6 +85,30 @@ func (s *Server) requireContestant(next http.HandlerFunc) http.HandlerFunc {
 		next(w, r)
 	}
 }
+
+// requireContestantOrAgent permits browser team sessions and explicitly scoped
+// agent credentials for one assignment. Agent credentials never establish a
+// browser session and remain bounded by the assignment row.
+func (s *Server) requireContestantOrAgent(action string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := authentication.Principal(r.Context())
+		if p.TokenID == "" {
+			s.requireContestant(next)(w, r)
+			return
+		}
+		row, err := s.assignments.GetAssignment(r.Context(), r.PathValue("assignment_id"))
+		if err != nil {
+			writeError(w, http.StatusNotFound, errors.New("assignment unavailable"))
+			return
+		}
+		a := row.Assignment
+		if err := authorization.Check(p, action, authorization.Resource{CampaignID: a.CampaignID, TeamID: a.TeamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
+			writeSecurityError(w, err)
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), assignmentRowKey{}, row)))
+	}
+}
 func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		row, err := s.assignments.GetAssignment(r.Context(), r.PathValue("assignment_id"))

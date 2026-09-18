@@ -55,6 +55,7 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 
 	imported := 0
 	var failures []string
+	tokens := map[string]string{}
 	for _, row := range rows {
 		_, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{
 			CampaignID:      campaignID,
@@ -71,6 +72,12 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 			failures = append(failures, fmt.Sprintf("%s: %v", row.StudentID, err))
 			continue
 		}
+		if token, _, tokenErr := s.issueTeamToken(r.Context(), campaignID, row.StudentID); tokenErr != nil {
+			failures = append(failures, fmt.Sprintf("%s: team token: %v", row.StudentID, tokenErr))
+			continue
+		} else {
+			tokens[row.StudentID] = token
+		}
 		imported++
 	}
 
@@ -79,6 +86,7 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 		Imported:   imported,
 		Total:      len(rows),
 		Failures:   failures,
+		TeamTokens: tokens,
 	}
 	if len(failures) > 0 {
 		writeJSON(w, http.StatusOK, result)

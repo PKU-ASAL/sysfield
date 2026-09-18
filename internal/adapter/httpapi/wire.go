@@ -365,9 +365,11 @@ type addTeamRequest struct {
 
 // addTeamResult is the body of POST /v1/campaigns/{id}/teams' 200 response.
 type addTeamResult struct {
-	CampaignID string `json:"campaign_id"`
-	TeamID     string `json:"team_id"`
-	Name       string `json:"name"`
+	CampaignID string    `json:"campaign_id"`
+	TeamID     string    `json:"team_id"`
+	Name       string    `json:"name"`
+	TeamToken  string    `json:"team_token,omitempty"`
+	ExpiresAt  time.Time `json:"expires_at,omitempty"`
 }
 
 // importTeamsRequest is the body of POST /v1/campaigns/{id}/teams/import. CSV
@@ -379,10 +381,11 @@ type importTeamsRequest struct {
 // importTeamsResult is the body of POST /v1/campaigns/{id}/teams/import' 200
 // response. Failures is empty on full success and lists per-row errors otherwise.
 type importTeamsResult struct {
-	CampaignID string   `json:"campaign_id"`
-	Imported   int      `json:"imported"`
-	Total      int      `json:"total"`
-	Failures   []string `json:"failures,omitempty"`
+	CampaignID string            `json:"campaign_id"`
+	Imported   int               `json:"imported"`
+	Total      int               `json:"total"`
+	Failures   []string          `json:"failures,omitempty"`
+	TeamTokens map[string]string `json:"team_tokens,omitempty"`
 }
 
 // teamEntry is one team in the campaign's team list.

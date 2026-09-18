@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -54,34 +53,23 @@ func TestAPICredentialLifecycle(t *testing.T) {
 	_, err = service.Authenticate(ctx, raw)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 }
-func TestEnrollmentRedeemIsAtomicAndOneUse(t *testing.T) {
+func TestTeamTokenRedeemIsReusableAndRotatesAtomically(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
 	s := postgres.NewTeamEnrollmentStore(pool)
-	_, err := s.Issue(ctx, f.CampaignID, f.TeamID, "join-"+f.AssignmentID, time.Now().Add(time.Minute))
+	_, err := s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, "token-a-"+f.AssignmentID, time.Now().Add(time.Minute))
 	require.NoError(t, err)
-	var wg sync.WaitGroup
-	out := make(chan error, 2)
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, e := s.Redeem(ctx, "join-"+f.AssignmentID, "session-"+f.AssignmentID)
-			out <- e
-		}()
-	}
-	wg.Wait()
-	close(out)
-	success := 0
-	for e := range out {
-		if e == nil {
-			success++
-		} else {
-			require.ErrorIs(t, e, postgres.ErrNotFound)
-		}
-	}
-	require.Equal(t, 1, success)
+	_, err = s.RedeemTeamToken(ctx, "token-a-"+f.AssignmentID, "session-a-"+f.AssignmentID)
+	require.NoError(t, err)
+	_, err = s.RedeemTeamToken(ctx, "token-a-"+f.AssignmentID, "session-b-"+f.AssignmentID)
+	require.NoError(t, err)
+	_, err = s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, "token-b-"+f.AssignmentID, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	_, err = s.RedeemTeamToken(ctx, "token-a-"+f.AssignmentID, "session-c-"+f.AssignmentID)
+	require.ErrorIs(t, err, postgres.ErrNotFound)
+	_, err = s.RedeemTeamToken(ctx, "token-b-"+f.AssignmentID, "session-d-"+f.AssignmentID)
+	require.NoError(t, err)
 }
 
 func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
@@ -116,21 +104,21 @@ func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	other.SubjectID = "other"
 	require.ErrorIs(t, s.Revoke(ctx, other, token.ID), identity.ErrForbidden)
 }
-func TestFailedSessionInsertDoesNotConsumeInvitation(t *testing.T) {
+func TestTeamTokenRevocationDoesNotRevokeSessions(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
 	s := postgres.NewTeamEnrollmentStore(pool)
-	_, err := s.Issue(ctx, f.CampaignID, f.TeamID, "one-"+f.AssignmentID, time.Now().Add(time.Minute))
+	_, err := s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, "token-"+f.AssignmentID, time.Now().Add(time.Minute))
 	require.NoError(t, err)
-	_, err = s.Redeem(ctx, "one-"+f.AssignmentID, "duplicate-"+f.AssignmentID)
+	_, err = s.RedeemTeamToken(ctx, "token-"+f.AssignmentID, "session-"+f.AssignmentID)
 	require.NoError(t, err)
-	_, err = s.Issue(ctx, f.CampaignID, f.TeamID, "two-"+f.AssignmentID, time.Now().Add(time.Minute))
+	err = s.RevokeTeamToken(ctx, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
-	_, err = s.Redeem(ctx, "two-"+f.AssignmentID, "duplicate-"+f.AssignmentID)
-	require.Error(t, err)
-	_, err = s.Redeem(ctx, "two-"+f.AssignmentID, "new-"+f.AssignmentID)
+	_, err = s.Session(ctx, "session-"+f.AssignmentID)
 	require.NoError(t, err)
+	_, err = s.RedeemTeamToken(ctx, "token-"+f.AssignmentID, "session-new-"+f.AssignmentID)
+	require.ErrorIs(t, err, postgres.ErrNotFound)
 }
 
 func TestBearerSubmissionHTTPAndRevocation(t *testing.T) {
@@ -211,22 +199,22 @@ func TestBrowserCSRFAndServiceCredential(t *testing.T) {
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 }
 
-func TestInvitationRotationRevokesOnlyUnusedInvitations(t *testing.T) {
+func TestTeamTokenRotationRevokesPriorToken(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
 	s := postgres.NewTeamEnrollmentStore(pool)
 	first := "first-" + f.AssignmentID
 	second := "second-" + f.AssignmentID
-	_, err := s.Issue(ctx, f.CampaignID, f.TeamID, first, time.Now().Add(time.Minute))
+	_, err := s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, first, time.Now().Add(time.Minute))
 	require.NoError(t, err)
-	_, err = s.Issue(ctx, f.CampaignID, f.TeamID, second, time.Now().Add(time.Minute))
+	_, err = s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, second, time.Now().Add(time.Minute))
 	require.NoError(t, err)
-	_, err = s.Redeem(ctx, first, "old-session-"+f.AssignmentID)
+	_, err = s.RedeemTeamToken(ctx, first, "old-session-"+f.AssignmentID)
 	require.ErrorIs(t, err, postgres.ErrNotFound)
-	_, err = s.Redeem(ctx, second, "session-"+f.AssignmentID)
+	_, err = s.RedeemTeamToken(ctx, second, "session-"+f.AssignmentID)
 	require.NoError(t, err)
-	_, err = s.Issue(ctx, f.CampaignID, f.TeamID, "third-"+f.AssignmentID, time.Now().Add(time.Minute))
+	_, err = s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, "third-"+f.AssignmentID, time.Now().Add(time.Minute))
 	require.NoError(t, err)
 	_, err = s.Session(ctx, "session-"+f.AssignmentID)
 	require.NoError(t, err)

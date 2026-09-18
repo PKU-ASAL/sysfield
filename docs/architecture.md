@@ -51,7 +51,7 @@ reconcile 从当前期望/观测状态推导动作。归档清理所有 generati
 - IdentityRepository：档案、OIDC 绑定、会话、名单关系。
 - ScenarioStore：不可变发布版本。
 - AccessStore：访问租约，复用比赛与环境查询。
-- SecurityStore：API 凭据、当前身份权限及凭据审计；TeamEnrollmentStore：一次性加入凭据与队伍会话。
+- SecurityStore：API 凭据、当前身份权限及凭据审计；TeamEnrollmentStore：可轮换的队伍登录 token 与队伍会话。
 - PackageStore：加密接入包缓存。
 - `assignment_cleanup`：归档资源清理的持久完成标记；历史成绩和环境事件仍保留。
 

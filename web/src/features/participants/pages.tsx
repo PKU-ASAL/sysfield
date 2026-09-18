@@ -137,7 +137,7 @@ export function ParticipantsPage() {
           <DialogHeader>
             <DialogTitle>新建队伍</DialogTitle>
             <DialogDescription>
-              创建后会返回该队伍的登录凭证。
+              创建后会返回该队伍的可复用登录凭证；原文只在当前响应中显示。
             </DialogDescription>
           </DialogHeader>
           <form
@@ -151,6 +151,15 @@ export function ParticipantsPage() {
                   `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams`,
                   { name: name.trim() || undefined },
                 );
+                const teamToken = r.team_token;
+                const expiresAt = r.expires_at;
+                if (teamToken && expiresAt) {
+                  setJoinTokens((current) => ({
+                    ...current,
+                    [r.team_id]: { token: teamToken, expires_at: expiresAt },
+                  }));
+                  setVisibleTokens((current) => ({ ...current, [r.team_id]: true }));
+                }
                 setCreating(false);
                 setName("");
                 refresh();
@@ -209,7 +218,6 @@ export function ImportPage() {
   const [result, setResult] = useState<ImportTeamsResult>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
-  const [joinTokens, setJoinTokens] = useState<Record<string, string>>({});
   const rows = previewRows(csv);
   async function submit() {
     setPending(true);
@@ -379,6 +387,18 @@ export function ImportPage() {
                     {failure}
                   </p>
                 ))}
+                {result.team_tokens && Object.keys(result.team_tokens).length > 0 && (
+                  <div className="flex flex-col gap-2 rounded-md border p-3">
+                    <p className="text-sm font-medium">新生成的队伍登录 token</p>
+                    {Object.entries(result.team_tokens).map(([teamId, token]) => (
+                      <div key={teamId} className="flex items-center gap-2 text-sm">
+                        <span className="w-28 shrink-0 font-mono text-xs">{teamId}</span>
+                        <Input readOnly value={token} aria-label={`${teamId} 的队伍 token`} />
+                        <Button size="icon-sm" variant="ghost" aria-label={`复制 ${teamId} 的队伍 token`} onClick={() => navigator.clipboard.writeText(token)}><Copy /></Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-3">
                   <Button variant="outline" onClick={() => setStep("input")}>
                     返回修改

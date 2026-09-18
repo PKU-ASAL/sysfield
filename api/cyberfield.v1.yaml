@@ -115,10 +115,10 @@ paths:
   /auth/team/join:
     post:
       security: []
-      summary: Atomically redeem one-use team invitation; exact Origin and JSON required
+      summary: Redeem a reusable team login token; exact Origin and JSON required
       responses:
         '200': {description: Team session established}
-        '401': {description: Expired, revoked or consumed invitation}
+        '401': {description: Expired, revoked or rotated team token}
         '403': {description: Invalid request origin}
   /auth/team/logout:
     post:
@@ -671,6 +671,25 @@ paths:
           description: 比赛不存在
         '409':
           description: 超过 max_teams 上限
+  /v1/campaigns/{campaign_id}/teams/{team_id}/join-token:
+    post:
+      operationId: issueTeamToken
+      summary: 签发可复用队伍登录 token
+      description: 管理员签发一个绑定比赛和队伍、有效至比赛结束的可复用登录 token；旧 token 立即失效。
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - $ref: '#/components/parameters/TeamID'
+      responses:
+        '201': {description: Token 明文只在签发响应中返回}
+        '409': {description: 比赛已结束或已归档}
+    delete:
+      operationId: revokeTeamToken
+      summary: 撤销队伍登录 token
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - $ref: '#/components/parameters/TeamID'
+      responses:
+        '204': {description: Token 已撤销}
   /v1/assignments/{assignment_id}/package:
     get:
       operationId: adminReadPackage
@@ -1621,6 +1640,12 @@ components:
           type: string
         name:
           type: string
+        team_token:
+          type: string
+          description: Reusable team login token, returned only when a token is issued.
+        expires_at:
+          type: string
+          format: date-time
     TeamList:
       type: object
       required:

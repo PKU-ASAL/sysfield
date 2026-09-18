@@ -16,7 +16,7 @@ CyberField remains a modular Go monolith. UAAA proves personal identity using th
 
 The outer router exposes only the reviewed `/auth/*` endpoints and `/health`. All `/v1/` requests enter authentication before route dispatch, including unknown routes. Route-inventory tests exercise every registered API endpoint anonymously. Existing administrator endpoints remain role-protected; contestant browser pages use current membership. Assignment reads and gateway observations share resource policy.
 
-Explicit Authorization always takes precedence: malformed or invalid Bearer is rejected without cookie fallback. Two different browser identity cookies are rejected by the API; completing a login clears the other cookie. Browser mutations require exact configured Origin and CSRF. Team join requires exact Origin and JSON, and consumes the invitation in the same transaction that creates the session. Storage failures fail closed with 503.
+Explicit Authorization always takes precedence: malformed or invalid Bearer is rejected without cookie fallback. Two different browser identity cookies are rejected by the API; completing a login clears the other cookie. Browser mutations require exact configured Origin and CSRF. Team login requires exact Origin and JSON, and exchanges a reusable team token for a fresh session in one transaction. Storage failures fail closed with 503.
 
 ## Credentials
 
@@ -38,7 +38,7 @@ Default scope is `flag:submit`; `environment:read` can also be requested. Assign
 
 The response returns metadata and a `cf_` secret once, with `Cache-Control: no-store`. Only SHA-256 of 256 random bits is stored. List with `GET /v1/credentials?assignment_id=...`; revoke with `DELETE /v1/credentials/{id}`. Listing never returns secrets. Team issuers are bounded by campaign as well as team ID.
 
-Tokens are checked against current membership, campaign eligibility and generation on each request. Archive/expiry/reset disable environment credentials. Revocation affects subsequent authentication; an already executing operation may finish. Session logout does not revoke independently issued API credentials. Resetting an invitation does not mean revoke all sessions or API credentials.
+Tokens are checked against current membership, campaign eligibility and generation on each request. Archive/expiry/reset disable environment credentials. Revocation affects subsequent authentication; an already executing operation may finish. Session logout does not revoke independently issued API credentials. Rotating a team login token revokes that token but does not revoke already-created sessions; use explicit session revocation for that.
 
 ## Agent submission
 
@@ -74,7 +74,7 @@ In-process bounded rate budgets protect credential issuance and flag submission;
 
 ## Verification
 
-Unit tests cover credential selection, CSRF, default route denial, scopes and generation. PostgreSQL tests cover revocation, membership changes, archive/reset invalidation, atomic one-use invitation redemption, rollback on failed session creation and concurrent scoring. Browser tests cover one-time credential display/revocation and package downloads. Run DB tests with `CYBERFIELD_TEST_DATABASE_URL` targeting a disposable database; ordinary `go test` skips integration tests without it.
+Unit tests cover credential selection, CSRF, default route denial, scopes and generation. PostgreSQL tests cover revocation, membership changes, archive/reset invalidation, reusable team token rotation, session creation and concurrent scoring. Browser tests cover one-time Agent credential display/revocation and package downloads. Run DB tests with `CYBERFIELD_TEST_DATABASE_URL` targeting a disposable database; ordinary `go test` skips integration tests without it.
 
 ## Validation record
 

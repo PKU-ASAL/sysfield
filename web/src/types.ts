@@ -212,6 +212,8 @@ export interface AddTeamResult {
   campaign_id: string;
   team_id: string;
   name: string;
+  team_token?: string;
+  expires_at?: string;
 }
 
 export interface TeamEntry {
@@ -233,6 +235,7 @@ export interface ImportTeamsResult {
   imported: number;
   total: number;
   failures?: string[];
+  team_tokens?: Record<string, string>;
 }
 
 export interface AccessCodeResult {

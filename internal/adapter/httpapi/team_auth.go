@@ -1,14 +1,12 @@
 package httpapi
 
 import (
-	"context"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"mime"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -44,18 +42,7 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 	// The token is already a high-entropy opaque secret; only its hash crosses the storage boundary.
 	hash := opaqueHash(req.Token)
 	session := randomOpaque()
-	var enrollment postgres.TeamEnrollment
-	if strings.HasPrefix(req.Token, "cf_team_") {
-		if redeemer, ok := s.enrollment.(interface {
-			RedeemTeamToken(context.Context, string, string) (postgres.TeamEnrollment, error)
-		}); ok {
-			enrollment, err = redeemer.RedeemTeamToken(r.Context(), hash, opaqueHash(session))
-		} else {
-			err = postgres.ErrNotFound
-		}
-	} else {
-		enrollment, err = s.enrollment.Redeem(r.Context(), hash, opaqueHash(session))
-	}
+	enrollment, err := s.enrollment.RedeemTeamToken(r.Context(), hash, opaqueHash(session))
 	if err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
 			writeError(w, 401, errors.New("token 无效、已使用或已过期"))
