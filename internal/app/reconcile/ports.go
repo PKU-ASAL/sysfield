@@ -34,10 +34,12 @@ func (f ClockFunc) Now() time.Time { return f() }
 // needs it to recognize an archived campaign), the rebuild budget currently
 // in force, and the optimistic version the record was loaded with.
 type AssignmentRecord struct {
-	Assignment    campaign.Assignment
-	CampaignState campaign.State
-	RebuildBudget int
-	Version       int64
+	Assignment      campaign.Assignment
+	CampaignState   campaign.State
+	RebuildBudget   int
+	Version         int64
+	CleanupComplete bool
+	CleanupTracked  bool
 }
 
 // AssignmentStore is the port for the assignment half of the loop's state.

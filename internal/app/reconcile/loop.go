@@ -104,11 +104,13 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	}
 
 	action := campaign.Decide(campaign.DecisionInput{
-		Assignment:    record.Assignment,
-		Observed:      observed,
-		CampaignState: record.CampaignState,
-		RebuildBudget: record.RebuildBudget,
-		Now:           l.clock.Now(),
+		Assignment:      record.Assignment,
+		Observed:        observed,
+		CampaignState:   record.CampaignState,
+		RebuildBudget:   record.RebuildBudget,
+		Now:             l.clock.Now(),
+		CleanupComplete: record.CleanupComplete,
+		CleanupTracked:  record.CleanupTracked,
 	})
 
 	advancedName, err := exec.run(ctx, record, action, name, observed)

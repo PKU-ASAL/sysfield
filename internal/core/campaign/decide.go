@@ -98,7 +98,7 @@ func decideSuspended(in DecisionInput) Action {
 // is idempotent, so a pending assignment with a live topology is destroyed one
 // round and abandoned the next.
 func decideArchived(in DecisionInput) Action {
-	if in.Assignment.Outcome != nil && *in.Assignment.Outcome == OutcomeDestroyed {
+	if in.Assignment.Outcome != nil && *in.Assignment.Outcome == OutcomeDestroyed && (!in.CleanupTracked || in.CleanupComplete) {
 		// The topology was already released and the assignment marked
 		// destroyed; there is nothing left to do. This check must come before
 		// the "live topology → destroy" test, because sysbox's destroy keeps
