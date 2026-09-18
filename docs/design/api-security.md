@@ -20,6 +20,14 @@ Explicit Authorization always takes precedence: malformed or invalid Bearer is r
 
 ## Credentials
 
+Team login credentials use the `cf_team_` prefix and are reusable until their
+campaign close, revocation, or rotation. Each login exchanges the credential
+for a fresh HttpOnly team session; the token is not used as a general API
+Bearer. Agent credentials use the `cf_` prefix, remain assignment-scoped, and
+are accepted only on explicitly permitted API operations. Prefixes are routing
+hints and user-facing diagnostics, never the authorization decision; the
+server validates the stored hash and credential type.
+
 `POST /v1/credentials` (browser session only):
 
 ```json

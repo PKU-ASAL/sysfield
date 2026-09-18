@@ -93,3 +93,57 @@ func (s *TeamEnrollmentStore) Redeem(ctx context.Context, hash, sessionHash stri
 	}
 	return x, tx.Commit(ctx)
 }
+
+// IssueTeamToken creates a reusable team login credential and revokes prior
+// active credentials for the same campaign/team. Existing sessions remain
+// valid until their own expiry or explicit logout.
+func (s *TeamEnrollmentStore) IssueTeamToken(ctx context.Context, campaign, team, hash string, expires time.Time) (TeamEnrollment, error) {
+	x := TeamEnrollment{CampaignID: campaign, TeamID: team, TokenHash: hash, IssuedAt: time.Now().UTC(), ExpiresAt: expires}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return x, err
+	}
+	defer tx.Rollback(ctx)
+	var closeAt time.Time
+	if err = tx.QueryRow(ctx, `SELECT c.window_close_at FROM campaigns c JOIN campaign_teams t ON t.campaign_id=c.id WHERE c.id=$1 AND t.team_id=$2 AND c.state <> 'archived' AND c.window_close_at>now() FOR UPDATE OF t`, campaign, team).Scan(&closeAt); err != nil {
+		return x, err
+	}
+	if x.ExpiresAt.After(closeAt) {
+		x.ExpiresAt = closeAt
+	}
+	if !x.ExpiresAt.After(x.IssuedAt) {
+		return x, ErrNotFound
+	}
+	if _, err = tx.Exec(ctx, `UPDATE team_tokens SET revoked_at=now() WHERE campaign_id=$1 AND team_id=$2 AND revoked_at IS NULL`, campaign, team); err != nil {
+		return x, err
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO team_tokens(campaign_id,team_id,token_hash,issued_at,expires_at) VALUES($1,$2,$3,$4,$5) RETURNING issued_at`, campaign, team, hash, x.IssuedAt, x.ExpiresAt).Scan(&x.IssuedAt); err != nil {
+		return x, err
+	}
+	return x, tx.Commit(ctx)
+}
+
+func (s *TeamEnrollmentStore) RedeemTeamToken(ctx context.Context, hash, sessionHash string) (TeamEnrollment, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return TeamEnrollment{}, err
+	}
+	defer tx.Rollback(ctx)
+	var x TeamEnrollment
+	err = tx.QueryRow(ctx, `SELECT t.campaign_id,t.team_id,t.token_hash,t.issued_at,LEAST(t.expires_at,c.window_close_at) FROM team_tokens t JOIN campaigns c ON c.id=t.campaign_id WHERE t.token_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND c.window_close_at>now() AND c.state='open'`, hash).Scan(&x.CampaignID, &x.TeamID, &x.TokenHash, &x.IssuedAt, &x.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return x, ErrNotFound
+	}
+	if err != nil {
+		return x, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO team_sessions(token_hash,campaign_id,team_id,created_at,expires_at) VALUES($1,$2,$3,now(),$4)`, sessionHash, x.CampaignID, x.TeamID, x.ExpiresAt); err != nil {
+		return x, err
+	}
+	return x, tx.Commit(ctx)
+}
+
+func (s *TeamEnrollmentStore) RevokeTeamToken(ctx context.Context, campaign, team string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE team_tokens SET revoked_at=now() WHERE campaign_id=$1 AND team_id=$2 AND revoked_at IS NULL`, campaign, team)
+	return err
+}

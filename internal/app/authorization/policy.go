@@ -27,6 +27,16 @@ func Check(p identity.Principal, action string, r Resource) error {
 	if p.Kind != identity.User && p.Kind != identity.Team && p.Kind != identity.Service {
 		return identity.ErrForbidden
 	}
+	if p.Kind == identity.Service {
+		if p.TokenID == "" || !slices.Contains(p.Scopes, action) {
+			return identity.ErrForbidden
+		}
+		b := p.Bounds
+		if b.CampaignID != "" && b.CampaignID != r.CampaignID || b.TeamID != "" && b.TeamID != r.TeamID || b.AssignmentID != "" && b.AssignmentID != r.AssignmentID || b.AssignmentID != "" && b.Generation != r.Generation {
+			return identity.ErrForbidden
+		}
+		return nil
+	}
 	if p.TokenID != "" {
 		b := p.Bounds
 		if !slices.Contains(p.Scopes, action) || b.CampaignID != "" && b.CampaignID != r.CampaignID || b.TeamID != "" && b.TeamID != r.TeamID || b.AssignmentID != "" && b.AssignmentID != r.AssignmentID || b.AssignmentID != "" && b.Generation != r.Generation {
@@ -34,10 +44,6 @@ func Check(p identity.Principal, action string, r Resource) error {
 		}
 	}
 	if p.IsAdmin() {
-		return nil
-	}
-	// Service credentials have no browser authority; every operation must be explicit.
-	if p.Kind == identity.Service && p.TokenID != "" && action != CredentialsManage {
 		return nil
 	}
 	if action != FlagSubmit && action != EnvironmentRead && action != AccessDownload && action != CredentialsManage {

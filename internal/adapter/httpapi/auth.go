@@ -63,7 +63,12 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 }
 func (s *Server) requirePermission(action string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := authorization.Check(authentication.Principal(r.Context()), action, authorization.Resource{}); err != nil {
+		p := authentication.Principal(r.Context())
+		if action == authorization.PlatformManage && !p.IsAdmin() {
+			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
+		if err := authorization.Check(p, action, authorization.Resource{}); err != nil {
 			writeSecurityError(w, err)
 			return
 		}

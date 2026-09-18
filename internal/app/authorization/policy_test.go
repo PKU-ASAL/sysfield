@@ -31,6 +31,16 @@ func TestAssignmentPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceRequiresExplicitScope(t *testing.T) {
+	p := identity.Principal{Kind: identity.Service, SubjectID: "sampler", TokenID: "internal:sampler", Scopes: []string{"scenario:read"}}
+	if err := Check(p, ScenarioRead, Resource{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(p, PlatformManage, Resource{}); err == nil {
+		t.Fatal("service token escalated to platform management")
+	}
+}
 func withGrant(p identity.Principal, scopes []string, assignment string, generation int) identity.Principal {
 	p.TokenID = "token"
 	p.Scopes = scopes

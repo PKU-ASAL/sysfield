@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
@@ -92,13 +93,20 @@ func (s *Server) handleIssueTeamToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, errors.New("队伍不存在"))
 		return
 	}
-	plain := randomOpaque()
+	plain := "cf_team_" + randomOpaque()
 	expires := detail.Campaign.WindowCloseAt
 	if string(detail.Campaign.State) == "archived" || !expires.After(time.Now()) {
 		writeError(w, 409, errors.New("比赛已结束，无法签发加入凭据"))
 		return
 	}
-	if _, err := s.enrollment.Issue(r.Context(), campaignID, teamID, opaqueHash(plain), expires); err != nil {
+	if issuer, ok := s.enrollment.(interface {
+		IssueTeamToken(context.Context, string, string, string, time.Time) (postgres.TeamEnrollment, error)
+	}); ok {
+		if _, err := issuer.IssueTeamToken(r.Context(), campaignID, teamID, opaqueHash(plain), expires); err != nil {
+			writeError(w, 500, errors.New("生成队伍 token 失败"))
+			return
+		}
+	} else if _, err := s.enrollment.Issue(r.Context(), campaignID, teamID, opaqueHash(plain), expires); err != nil {
 		writeError(w, 500, errors.New("生成队伍加入凭据失败"))
 		return
 	}
@@ -110,7 +118,15 @@ func (s *Server) handleRevokeTeamToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, errors.New("队伍加入凭据服务尚未配置"))
 		return
 	}
-	if err := s.enrollment.Revoke(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id")); err != nil {
+	var err error
+	if revoker, ok := s.enrollment.(interface {
+		RevokeTeamToken(context.Context, string, string) error
+	}); ok {
+		err = revoker.RevokeTeamToken(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id"))
+	} else {
+		err = s.enrollment.Revoke(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id"))
+	}
+	if err != nil {
 		writeError(w, 500, errors.New("撤销队伍加入凭据失败"))
 		return
 	}
