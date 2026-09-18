@@ -160,6 +160,7 @@ func run() error {
 	errCh := make(chan error, 1)
 	go runReconciler(ctx, loop, cfg.reconcileInterval)
 	go runCampaignExpiry(ctx, lifecycleService, cfg.reconcileInterval)
+	go runAccessExpiry(ctx, accessUseCase, cfg.reconcileInterval)
 
 	go func() {
 		<-ctx.Done()
@@ -194,6 +195,26 @@ func runReconciler(ctx context.Context, loop *reconcile.Loop, interval time.Dura
 			if _, err := loop.RunRound(ctx); err != nil {
 				log.Printf("reconcile round: %v", err)
 			}
+		}
+	}
+}
+
+func runAccessExpiry(ctx context.Context, accessService *access.UseCase, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+			if err := accessService.ReconcileExpired(bounded, time.Now()); err != nil {
+				log.Printf("access expiry: %v", err)
+			}
+			if err := accessService.ReconcileRevocations(bounded); err != nil {
+				log.Printf("access revocation retry: %v", err)
+			}
+			cancel()
 		}
 	}
 }

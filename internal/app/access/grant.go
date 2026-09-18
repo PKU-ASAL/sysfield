@@ -151,6 +151,7 @@ func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignm
 		AssignmentID: assignmentID,
 		PeerID:       profile.PeerPublicKey,
 		GrantedAt:    u.clock.Now(),
+		ExpiresAt:    c.WindowCloseAt,
 		State:        coreaccess.LeaseGranted,
 	}
 	if err := u.leases.SaveLease(ctx, lease); err != nil {

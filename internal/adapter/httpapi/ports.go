@@ -93,6 +93,7 @@ type teamEnrollmentStore interface {
 	RedeemTeamToken(context.Context, string, string) (postgres.TeamEnrollment, error)
 	Session(context.Context, string) (postgres.TeamSession, error)
 	RevokeSession(context.Context, string) error
+	RevokeTeamSessions(context.Context, string, string) error
 }
 
 type scoringService interface {

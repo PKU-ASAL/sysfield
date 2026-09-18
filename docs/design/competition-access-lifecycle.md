@@ -21,6 +21,10 @@ assignment 必须达到 `ready`，且比赛处于有效窗口，才允许 provis
 
 Agent 凭据在赛题页面单独创建，绑定 assignment 和当前 generation。浏览器提交使用 session；Agent 提交使用 opaque API token。两者都经过同一资源授权和计分用例。
 
+WireGuard lease 保存 `expires_at` 和数据面删除状态。比赛窗口结束、assignment 归档或管理员撤销时，控制面撤销全部 peer；删除失败的 peer 在后台重试，直到 `deregistered_at` 完成。重复 grant 产生的多个 peer 会全部回收。
+
+管理员还可以单独撤销某支队伍的全部登录 session。轮换队伍登录 token 只阻止未来登录，不影响已经建立的 session；“撤销全部 session”是立即踢出队伍的显式操作。
+
 ## 归档
 
 到期归档和手动归档都进入同一生命周期服务。归档保留比赛、队伍、成绩、事件和历史 assignment；reconcile 异步释放全部 topology generation、Sysbox workspace、WireGuard lease、接入包和 subnet。

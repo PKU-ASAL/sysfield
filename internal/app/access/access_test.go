@@ -80,9 +80,19 @@ func (f *fakeLeases) SaveLease(_ context.Context, lease coreaccess.AccessLease) 
 	return f.saveErr
 }
 
-func (f *fakeLeases) RevokeLease(_ context.Context, assignmentID string) (string, error) {
+func (f *fakeLeases) RevokeLease(_ context.Context, assignmentID string) ([]string, error) {
 	f.revoked = append(f.revoked, assignmentID)
-	return f.revokePeerID, f.revokeErr
+	if f.revokePeerID == "" {
+		return nil, f.revokeErr
+	}
+	return []string{f.revokePeerID}, f.revokeErr
+}
+func (f *fakeLeases) MarkDeregistered(context.Context, []string) error { return nil }
+func (f *fakeLeases) PendingDeregistration(context.Context) ([]coreaccess.AccessLease, error) {
+	return nil, nil
+}
+func (f *fakeLeases) ExpiredAssignments(context.Context, time.Time) ([]string, error) {
+	return nil, nil
 }
 
 // fakeDataplane records the data-plane calls and returns fixed answers.

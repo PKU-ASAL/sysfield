@@ -35,6 +35,11 @@ func (s *TeamEnrollmentStore) RevokeSession(ctx context.Context, hash string) er
 	return err
 }
 
+func (s *TeamEnrollmentStore) RevokeTeamSessions(ctx context.Context, campaign, team string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE team_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE campaign_id=$1 AND team_id=$2`, campaign, team)
+	return err
+}
+
 // IssueTeamToken creates a reusable team login credential and revokes prior
 // active credentials for the same campaign/team. Existing sessions remain
 // valid until their own expiry or explicit logout.

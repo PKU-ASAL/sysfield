@@ -1,7 +1,7 @@
 import { notify } from "../../lib/notify";
 import { useResource } from "../../hooks/use-resource";
 import { useState } from "react";
-import { Copy, Eye, EyeOff, RotateCcw } from "lucide-react";
+import { Copy, Eye, EyeOff, RotateCcw, LogOut } from "lucide-react";
 import { useCampaign, campaignUrl } from "../campaigns/context";
 import { adminApi } from "../../lib/api";
 import type {
@@ -112,7 +112,7 @@ export function ParticipantsPage() {
                 const team = row.original;
                 const token = joinTokens[team.id];
                 return token ? (
-                  <div className="flex items-center gap-1"><span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">{visibleTokens[team.id] ? token.token : "••••••••••••"}</span><Button size="icon" variant="ghost" aria-label="复制队伍 token" onClick={() => navigator.clipboard.writeText(token.token)}><Copy /></Button><Button size="icon" variant="ghost" aria-label={visibleTokens[team.id] ? "隐藏队伍 token" : "显示队伍 token"} onClick={() => setVisibleTokens((current) => ({ ...current, [team.id]: !current[team.id] }))}>{visibleTokens[team.id] ? <EyeOff /> : <Eye />}</Button><Button size="icon" variant="ghost" aria-label="重新生成队伍 token" onClick={async () => { const result = await adminApi.post<{token: string; expires_at: string}>(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`); setJoinTokens((current) => ({ ...current, [team.id]: result })); }}><RotateCcw /></Button></div>
+                  <div className="flex items-center gap-1"><span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">{visibleTokens[team.id] ? token.token : "••••••••••••"}</span><Button size="icon" variant="ghost" aria-label="复制队伍 token" onClick={() => navigator.clipboard.writeText(token.token)}><Copy /></Button><Button size="icon" variant="ghost" aria-label={visibleTokens[team.id] ? "隐藏队伍 token" : "显示队伍 token"} onClick={() => setVisibleTokens((current) => ({ ...current, [team.id]: !current[team.id] }))}>{visibleTokens[team.id] ? <EyeOff /> : <Eye />}</Button><Button size="icon" variant="ghost" aria-label="重新生成队伍 token" onClick={async () => { const result = await adminApi.post<{token: string; expires_at: string}>(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`); setJoinTokens((current) => ({ ...current, [team.id]: result })); }}><RotateCcw /></Button><Button size="icon" variant="ghost" aria-label="撤销队伍登录 session" onClick={async () => { await adminApi.post(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/sessions/revoke`); notify("队伍登录 session 已撤销"); }}><LogOut /></Button></div>
                 ) : (
                   <Button size="sm" variant="outline" onClick={async () => {
                     try {

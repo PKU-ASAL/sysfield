@@ -690,6 +690,16 @@ paths:
       - $ref: '#/components/parameters/TeamID'
       responses:
         '204': {description: Token 已撤销}
+  /v1/campaigns/{campaign_id}/teams/{team_id}/sessions/revoke:
+    post:
+      operationId: revokeTeamSessions
+      summary: 撤销队伍全部登录 session
+      description: 立即使该队伍已建立的队伍 session 失效；不会撤销 Agent API token。
+      parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - $ref: '#/components/parameters/TeamID'
+      responses:
+        '204': {description: 全部队伍 session 已撤销}
   /v1/assignments/{assignment_id}/package:
     get:
       operationId: adminReadPackage

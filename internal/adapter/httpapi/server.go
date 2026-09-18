@@ -143,6 +143,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams", srv.requireAdmin(srv.handleAddTeam))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/{team_id}/join-token", srv.requireAdmin(srv.handleIssueTeamToken))
 	mux.HandleFunc("DELETE /v1/campaigns/{campaign_id}/teams/{team_id}/join-token", srv.requireAdmin(srv.handleRevokeTeamToken))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/{team_id}/sessions/revoke", srv.requireAdmin(srv.handleRevokeTeamSessions))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/import", srv.requireAdmin(srv.handleImportTeams))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/access-code", srv.requireAdmin(srv.handleReadAccessCode))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/access-code/reset", srv.requireAdmin(srv.handleResetAccessCode))

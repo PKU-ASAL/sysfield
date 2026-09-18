@@ -138,3 +138,11 @@ func (s *Server) handleRevokeTeamToken(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (s *Server) handleRevokeTeamSessions(w http.ResponseWriter, r *http.Request) {
+	if err := s.enrollment.RevokeTeamSessions(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id")); err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("撤销队伍登录 session 失败"))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

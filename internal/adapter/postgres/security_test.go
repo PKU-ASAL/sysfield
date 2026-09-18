@@ -117,6 +117,9 @@ func TestTeamTokenRevocationDoesNotRevokeSessions(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.Session(ctx, "session-"+f.AssignmentID)
 	require.NoError(t, err)
+	require.NoError(t, s.RevokeTeamSessions(ctx, f.CampaignID, f.TeamID))
+	_, err = s.Session(ctx, "session-"+f.AssignmentID)
+	require.ErrorIs(t, err, postgres.ErrNotFound)
 	_, err = s.RedeemTeamToken(ctx, "token-"+f.AssignmentID, "session-new-"+f.AssignmentID)
 	require.ErrorIs(t, err, postgres.ErrNotFound)
 }

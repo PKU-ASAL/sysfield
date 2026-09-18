@@ -40,6 +40,8 @@ The response returns metadata and a `cf_` secret once, with `Cache-Control: no-s
 
 Tokens are checked against current membership, campaign eligibility and generation on each request. Archive/expiry/reset disable environment credentials. Revocation affects subsequent authentication; an already executing operation may finish. Session logout does not revoke independently issued API credentials. Rotating a team login token revokes that token but does not revoke already-created sessions; use explicit session revocation for that.
 
+WireGuard leases carry an expiry at the campaign close time. The access worker revokes expired leases and retries peer deregistration until the data plane deletion is confirmed. A single assignment may have multiple historical peers; cleanup handles all of them.
+
 ## Agent submission
 
 Set `CYBERFIELD_API_TOKEN` on the trusted machine running the Agent. Keep it out of target environments, task files, repositories, command traces and logs. Generated AGENTS.md and skills describe the API and contain no credential.
