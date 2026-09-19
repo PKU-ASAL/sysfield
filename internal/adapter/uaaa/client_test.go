@@ -27,6 +27,15 @@ func TestAuthorizationUsesPKCEStateAndNonce(t *testing.T) {
 	require.Empty(t, u.Query().Get("client_secret"))
 }
 
+func TestRemoteHTTPRequiresExplicitDevelopmentOptIn(t *testing.T) {
+	cfg := Config{ClientID: "client", ClientSecret: "secret", Issuer: "http://mock-uaaa:8080", AuthorizeURL: "http://mock-uaaa:8080/authorize", TokenURL: "http://mock-uaaa:8080/token", UserInfoURL: "http://mock-uaaa:8080/userinfo", JWKSURL: "http://mock-uaaa:8080/jwks", RedirectURL: "http://localhost:39888/auth/oauth/callback", Scope: "openid", StudentIDKey: "student_id"}
+	_, err := New(context.Background(), cfg)
+	require.Error(t, err)
+	cfg.AllowInsecureHTTP = true
+	_, err = New(context.Background(), cfg)
+	require.NoError(t, err)
+}
+
 func TestProfileRequiresExplicitStudentID(t *testing.T) {
 	cfg := Config{StudentIDKey: "student_id", NameKey: "name", EmailKey: "email"}
 	_, err := extractProfile(cfg, []byte(`{"sub":"2006194065","name":"Test"}`))
