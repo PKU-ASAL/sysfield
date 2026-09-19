@@ -47,13 +47,15 @@ type AssignmentRecord struct {
 // LoadActive re-derives the round's work from storage on every call; nothing
 // survives between rounds but what is already committed, so a crashed or
 // discarded loop and a freshly built one over the same store pick up
-// identically. It must return every assignment whose campaign has been
-// committed and not discarded — terminal outcomes included, because a
+// identically. It must return every assignment whose campaign is open, plus
+// archived assignments that still need cleanup — terminal outcomes included, because a
 // terminal assignment in an archived campaign still needs to reach
 // campaign.Decide once more to trigger cleanup (see decideTerminal in
 // internal/core/campaign/decide.go). Filtering by phase or outcome is not
 // this port's job: "从状态重新推导，不从队列" means the loop asks the store
 // for everything relevant and lets Decide sort out what, if anything, to do.
+// Committed campaigns are deliberately excluded: the explicit open transition
+// is the resource-allocation boundary.
 //
 // The Commit* methods use an optimistic version check: a caller passes
 // back the version its record was loaded with, and ok is false when another

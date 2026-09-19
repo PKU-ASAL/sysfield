@@ -26,7 +26,7 @@ HTTP 构造使用 `httpapi.Dependencies`，存储按 CampaignReader、Assignment
 
 ## 比赛生命周期
 
-`app/lifecycle.Service` 是开赛、手动归档、到期归档的唯一写入入口，规则由 core Campaign 状态机维护。支持未开赛 committed 比赛直接归档，避免到期路径独有 SQL 状态规则。
+`app/lifecycle.Service` 是开赛、手动归档、到期归档的唯一写入入口，规则由 core Campaign 状态机维护。`committed` 只冻结比赛配置和 assignment，不分配 Sysbox 运行资源；只有显式切换到 `open` 后收敛器才会创建环境。支持未开赛 committed 比赛直接归档，避免到期路径独有 SQL 状态规则。
 
 状态写入使用版本 CAS；冲突后重新读取状态，不能把输掉的竞争误报为成功。截止时间已过时拒绝开赛。独立 expiry worker 只查询候选 ID，再交给同一服务复核截止时间并归档；一个失败不阻塞其他候选。
 

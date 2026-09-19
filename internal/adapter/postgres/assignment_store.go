@@ -15,10 +15,9 @@ import (
 // "从状态重新推导，不从队列" means this port hands back everything relevant
 // and lets campaign.Decide sort out what, if anything, to do — including
 // terminal assignments in an archived campaign, which still need one more
-// pass through Decide to trigger cleanup. The only filter here is on the
-// campaign's own state: draft (not yet committed, nothing to converge) and
-// discarded (never happened) are the two states LoadActive must never
-// surface.
+// pass through Decide to trigger cleanup. Runtime convergence starts only
+// after the explicit committed -> open transition. A committed campaign is
+// configuration only and must not allocate Sysbox resources.
 const loadActiveQuery = `
 	SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.sysbox_revision,
 	       a.canary_variable, a.topology_name, a.inputs_digest,
@@ -28,7 +27,7 @@ const loadActiveQuery = `
 	FROM assignments a
 	JOIN campaigns c ON c.id = a.campaign_id
 	LEFT JOIN assignment_cleanup ac ON ac.assignment_id = a.id
-	WHERE c.state NOT IN ('draft', 'discarded')
+	WHERE c.state IN ('open', 'archived')
 	ORDER BY a.id
 `
 

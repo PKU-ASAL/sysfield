@@ -36,7 +36,7 @@ make deploy
     → 异步释放 topology、lease、package 和 subnet
 ```
 
-比赛状态是 `draft → committed → open → closed → archived`。归档不删除成绩、事件或比赛配置；只有 `assignment_cleanup=complete` 才显示资源已经清理。
+比赛状态是 `draft → committed → open → closed → archived`。`committed` 只冻结配置，不启动环境；执行“开赛”进入 `open` 后才开始收敛和分配运行资源。归档不删除成绩、事件或比赛配置；只有 `assignment_cleanup=complete` 才显示资源已经清理。
 
 赛题从目录导入：
 

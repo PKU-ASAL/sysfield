@@ -71,6 +71,10 @@ PostgreSQL 测试必须指向一次性测试库，不能使用生产数据库。
 draft → committed → open → closed → archived
 ```
 
+提交比赛后不会启动 Sysbox 环境。`committed` 是配置冻结阶段；只有管理员执行“开赛”切换为 `open` 后，后台收敛器才会创建 active assignment 的环境。`archived` 仍会进入收敛器清理历史 topology、lease、接入包和 subnet。
+
+开赛时，active 且尚未终态的 assignment 会统一获得新的 `ready_deadline_at`：当前时间加 `CYBERFIELD_READY_TTL`，并截断到比赛结束时间。环境 reset 使用同一就绪窗口；inactive assignment 在选手激活时开始自己的就绪计时。
+
 结束时间到达后后台自动归档。归档保留比赛配置、队伍、成绩和事件，但异步释放所有 topology generation、Sysbox workspace、WireGuard lease、接入包和 subnet。比赛列表只有在所有 assignment 的 `assignment_cleanup` 为 `complete` 时显示“资源已清理”。
 
 如果清理失败，查看：

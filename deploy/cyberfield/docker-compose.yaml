@@ -86,8 +86,8 @@ services:
       # topology 收敛的 deadline。vulhub 等慢启动镜像（拉取 + 起服务）需分钟级，
       # 默认 12s 会在节点起来前就判失败。deadline 分层：check < topology < assignment。
       CYBERFIELD_APPLY_TTL: ${CYBERFIELD_APPLY_TTL:-5m}
-      # 运维 reset 后给新 generation 的最短就绪窗口；实际 deadline 不会晚于比赛结束。
-      CYBERFIELD_RESET_READY_TTL: ${CYBERFIELD_RESET_READY_TTL:-30m}
+      # 开赛和环境 reset 后的就绪窗口；实际 deadline 不会晚于比赛结束。
+      CYBERFIELD_READY_TTL: ${CYBERFIELD_READY_TTL:-30m}
       CYBERFIELD_PUBLIC_URL: ${CYBERFIELD_PUBLIC_URL:-http://host.docker.internal:39880}
       # 管理控制台登录凭据。
       OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}

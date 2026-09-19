@@ -143,8 +143,8 @@ func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request
 	if activator, ok := s.assignments.(interface {
 		ActivateAssignmentWithDeadline(context.Context, string, string, string, time.Time) ([]string, error)
 	}); ok {
-		deadline := time.Now().Add(s.resetReadyTTL)
-		if s.resetReadyTTL <= 0 {
+		deadline := time.Now().Add(s.readyTTL)
+		if s.readyTTL <= 0 {
 			deadline = time.Now().Add(30 * time.Minute)
 		}
 		suspended, err = activator.ActivateAssignmentWithDeadline(r.Context(), id.CampaignID, id.TeamID, assignmentID, deadline)

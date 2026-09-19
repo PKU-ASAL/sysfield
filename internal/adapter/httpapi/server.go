@@ -49,7 +49,7 @@ type Server struct {
 	announcements  announcementStore
 	admins         adminStore
 	enrollment     teamEnrollmentStore
-	resetReadyTTL  time.Duration
+	readyTTL       time.Duration
 	oauth          *oauthRuntime
 	// embedded into the submit-flag script (where the contestant reaches
 	masterKey []byte
@@ -82,12 +82,12 @@ type Dependencies struct {
 	Announcements  announcementStore
 	Admins         adminStore
 	Enrollment     teamEnrollmentStore
-	ResetReadyTTL  time.Duration
+	ReadyTTL       time.Duration
 	MasterKey      []byte
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, resetReadyTTL: d.ResetReadyTTL, masterKey: d.MasterKey}
+	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, readyTTL: d.ReadyTTL, masterKey: d.MasterKey}
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
 	srv.budget = newRequestBudget()

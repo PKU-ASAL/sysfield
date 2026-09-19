@@ -51,7 +51,7 @@ type config struct {
 	cyberfieldPublicURL string
 	masterKey           []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
 	applyTTL            time.Duration
-	resetReadyTTL       time.Duration
+	readyTTL            time.Duration
 	rebuildBudget       int
 	listenAddr          string
 	reconcileInterval   time.Duration
@@ -110,8 +110,8 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	operations := &sync.Mutex{}
-	lifecycleService := lifecycle.New(campaignStateStore, time.Now).Coordinate(operations)
-	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.resetReadyTTL)
+	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL).Coordinate(operations)
+	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
@@ -145,7 +145,7 @@ func run() error {
 		Announcements:  postgres.NewAnnouncementStore(pool),
 		Admins:         postgres.NewAdminStore(pool),
 		Enrollment:     postgres.NewTeamEnrollmentStore(pool),
-		ResetReadyTTL:  cfg.resetReadyTTL,
+		ReadyTTL:       cfg.readyTTL,
 		MasterKey:      cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))
@@ -224,12 +224,12 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("CYBERFIELD_APPLY_TTL: %w", err)
 	}
-	resetReadyTTL, err := time.ParseDuration(getenv("CYBERFIELD_RESET_READY_TTL", "30m"))
-	if err != nil || resetReadyTTL <= 0 {
+	readyTTL, err := time.ParseDuration(getenv("CYBERFIELD_READY_TTL", "30m"))
+	if err != nil || readyTTL <= 0 {
 		if err != nil {
-			return config{}, fmt.Errorf("CYBERFIELD_RESET_READY_TTL: %w", err)
+			return config{}, fmt.Errorf("CYBERFIELD_READY_TTL: %w", err)
 		}
-		return config{}, errors.New("CYBERFIELD_RESET_READY_TTL must be greater than zero")
+		return config{}, errors.New("CYBERFIELD_READY_TTL must be greater than zero")
 	}
 	reconcileInterval, err := time.ParseDuration(getenv("CYBERFIELD_RECONCILE_INTERVAL", "5s"))
 	if err != nil {
@@ -258,7 +258,7 @@ func loadConfig() (config, error) {
 		prometheusURL:     getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),
 		masterKey:         []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
 		applyTTL:          applyTTL,
-		resetReadyTTL:     resetReadyTTL,
+		readyTTL:          readyTTL,
 		rebuildBudget:     rebuildBudget,
 		listenAddr:        getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
 		reconcileInterval: reconcileInterval,
