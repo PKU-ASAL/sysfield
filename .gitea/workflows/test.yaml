@@ -41,14 +41,17 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Test
+      - name: Unit tests
+        run: go test ./... -count=1
+
+      - name: PostgreSQL integration tests
         env:
           # Enables the PostgreSQL integration tests in
           # internal/adapter/postgres. Without it they skip, which is
           # exactly how the previous store layer's zero test coverage
           # reached production — see docs/architecture.md 第八节.
           CYBERFIELD_TEST_DATABASE_URL: postgres://cyberfield:cyberfield@localhost:5432/cyberfield_test?sslmode=disable
-        run: go test ./... -count=1
+        run: make test-integration
 
   scenario-scripts:
     runs-on: ubuntu-latest

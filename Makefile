@@ -6,6 +6,7 @@ SERVICE ?=
 APP_SERVICES := cyberfieldd cyberfield-gateway web
 TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
 COMPOSE = docker compose --project-name "$(PROJECT)" --env-file "$(ENV_FILE)" -f deploy/compose.yaml
+TEST_DATABASE_PORT ?= 0
 TAIL ?= 100
 WEB_URL ?= http://127.0.0.1:39888
 BACKUP_DIR ?= .cyberfield/backups
@@ -17,7 +18,7 @@ ALL ?=
 DRY_RUN ?=
 API_URL ?= $(if $(CYBERFIELD_API_URL),$(CYBERFIELD_API_URL),http://127.0.0.1:39880)
 
-.PHONY: help build build-api build-web test test-unit test-module test-browser check fmt \
+.PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
@@ -33,9 +34,21 @@ check: ## Go 静态检查和前端类型检查
 	go vet ./...
 	npm --prefix web run check
 
-test: test-unit test-module ## Go 和 Python 测试；数据库集成需独立测试库环境变量
+test: test-unit test-db test-module ## Go、独立 PostgreSQL 集成和 Python 测试
 test-unit:
 	go test ./...
+test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository 集成测试
+	@test -n "$(CYBERFIELD_TEST_DATABASE_URL)" || { echo 'CYBERFIELD_TEST_DATABASE_URL 未设置；拒绝连接未知数据库' >&2; exit 2; }
+	CYBERFIELD_TEST_DATABASE_URL="$(CYBERFIELD_TEST_DATABASE_URL)" go test ./internal/adapter/postgres -count=1
+test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
+	@set -eu; \
+	test_project="$(PROJECT)-test-$$$$"; \
+	compose() { docker compose --project-name "$$test_project" -f deploy/test-postgres.compose.yaml "$$@"; }; \
+	cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || true; }; \
+	trap cleanup EXIT INT TERM; \
+	CYBERFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait; \
+	test_port=$$(compose port postgres-test 5432 | sed 's/.*://'); \
+	$(MAKE) test-integration CYBERFIELD_TEST_DATABASE_URL="postgres://cyberfield:cyberfield@127.0.0.1:$$test_port/cyberfield_test?sslmode=disable"
 test-module:
 	python3 -m pytest tests/python -q
 test-browser: ## 构建前端并运行浏览器测试

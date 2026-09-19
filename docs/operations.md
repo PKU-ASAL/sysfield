@@ -33,14 +33,14 @@ make deploy
 ```sh
 go vet ./...
 go test ./...
-CYBERFIELD_TEST_DATABASE_URL=postgres://... go test ./... -count=1
+make test-db
 python3 -m pytest tests/python -q
 npm --prefix web run check
 npm --prefix web run build
 npm --prefix web run test:browser
 ```
 
-PostgreSQL 测试必须指向一次性测试库，不能使用生产数据库。浏览器测试自行构建 Vite preview，不依赖正在运行的开发服务器。
+`make test-db` 使用独立的 tmpfs PostgreSQL，并在测试结束后自动删除容器。CI 已有 PostgreSQL service 时使用 `CYBERFIELD_TEST_DATABASE_URL=postgres://... make test-integration`；该目标拒绝在未显式指定测试库时运行。浏览器测试自行构建 Vite preview，不依赖正在运行的开发服务器。
 
 ## 赛题与比赛
 
