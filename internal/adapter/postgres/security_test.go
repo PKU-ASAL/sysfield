@@ -72,6 +72,18 @@ func TestTeamTokenRedeemIsReusableAndRotatesAtomically(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestTeamTokenRedeemReportsCommittedCampaign(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour))
+	s := postgres.NewTeamEnrollmentStore(pool)
+	token := "token-committed-" + f.AssignmentID
+	_, err := s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, token, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	_, err = s.RedeemTeamToken(ctx, token, "session-"+f.AssignmentID)
+	require.ErrorIs(t, err, postgres.ErrCampaignNotOpen)
+}
+
 func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()

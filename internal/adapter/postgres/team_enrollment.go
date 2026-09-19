@@ -16,6 +16,9 @@ type TeamSession struct {
 	CampaignID, TeamID string
 	ExpiresAt          time.Time
 }
+
+var ErrCampaignNotOpen = errors.New("postgres: campaign not open")
+
 type TeamEnrollmentStore struct{ pool *pgxpool.Pool }
 
 func NewTeamEnrollmentStore(pool *pgxpool.Pool) *TeamEnrollmentStore {
@@ -76,12 +79,16 @@ func (s *TeamEnrollmentStore) RedeemTeamToken(ctx context.Context, hash, session
 	}
 	defer tx.Rollback(ctx)
 	var x TeamEnrollment
-	err = tx.QueryRow(ctx, `SELECT t.campaign_id,t.team_id,t.token_hash,t.issued_at,LEAST(t.expires_at,c.window_close_at) FROM team_tokens t JOIN campaigns c ON c.id=t.campaign_id WHERE t.token_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND c.window_close_at>now() AND c.state='open'`, hash).Scan(&x.CampaignID, &x.TeamID, &x.TokenHash, &x.IssuedAt, &x.ExpiresAt)
+	var state string
+	err = tx.QueryRow(ctx, `SELECT t.campaign_id,t.team_id,t.token_hash,t.issued_at,LEAST(t.expires_at,c.window_close_at),c.state FROM team_tokens t JOIN campaigns c ON c.id=t.campaign_id WHERE t.token_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND c.window_close_at>now() AND c.state IN ('committed','open')`, hash).Scan(&x.CampaignID, &x.TeamID, &x.TokenHash, &x.IssuedAt, &x.ExpiresAt, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return x, ErrNotFound
 	}
 	if err != nil {
 		return x, err
+	}
+	if state != "open" {
+		return x, ErrCampaignNotOpen
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO team_sessions(token_hash,campaign_id,team_id,created_at,expires_at) VALUES($1,$2,$3,now(),$4)`, sessionHash, x.CampaignID, x.TeamID, x.ExpiresAt); err != nil {
 		return x, err

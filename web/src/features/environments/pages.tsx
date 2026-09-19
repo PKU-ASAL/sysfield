@@ -20,7 +20,7 @@ import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 
 type Assignment = AssignmentList["assignments"][number] & { scenario_name: string; sla_uptime: number | undefined; sla_environment?: SlaEnvironment };
-const baseColumns: ColumnDef<Assignment>[] = [
+const baseColumns = (awaitingOpen: boolean): ColumnDef<Assignment>[] => [
   { accessorKey: "team_id", header: sortableColumn<Assignment>("队伍"), cell: ({row}) => <span className="block truncate" title={row.original.team_id}>{row.original.team_id}</span> },
   { accessorKey: "scenario_name", header: sortableColumn<Assignment>("赛题名称"), cell: ({row}) => <span className="block truncate" title={row.original.scenario_name}>{row.original.scenario_name}</span> },
   {
@@ -37,19 +37,20 @@ const baseColumns: ColumnDef<Assignment>[] = [
     accessorKey: "phase",
     header: "阶段",
     cell: ({ row }) => (
-      <Badge variant={PHASE[row.original.phase].variant}>
-        {PHASE[row.original.phase].label}
+      <Badge variant={awaitingOpen ? "secondary" : PHASE[row.original.phase].variant}>
+        {awaitingOpen ? "待开赛" : PHASE[row.original.phase].label}
       </Badge>
     ),
   },
   {
     accessorKey: "outcome",
     header: "结果",
-    cell: ({ row }) => row.original.outcome ?? "处理中",
+    cell: ({ row }) => awaitingOpen ? "待开赛" : row.original.outcome ?? "处理中",
   },
 ];
 export function EnvironmentPage() {
   const { campaign } = useCampaign();
+  const awaitingOpen = campaign.state === "committed";
   const resource = useResource(
     `assignments:${campaign.id}`,
     () =>
@@ -69,12 +70,12 @@ export function EnvironmentPage() {
         sla_uptime: services.length ? services.reduce((n,s) => n+s.uptime,0)/services.length : undefined};
     });
   }, [resource.data, sla.data, campaign.scenarios]);
-  const columns: ColumnDef<Assignment>[] = [...baseColumns, {
+  const columns: ColumnDef<Assignment>[] = [...baseColumns(awaitingOpen), {
     accessorKey: "sla_uptime", header: sortableColumn<Assignment>("SLA · 24 小时"), size: 250, sortUndefined: "last",
-    cell: ({ row }) => sla.error ? <span className="text-muted-foreground">SLA 加载失败</span> : <EnvironmentSlaBar environment={row.original.sla_environment} end={Math.floor((sla.updated ?? Date.now())/1000)} />,
+    cell: ({ row }) => awaitingOpen ? <span className="text-muted-foreground">开赛后采样</span> : sla.error ? <span className="text-muted-foreground">SLA 加载失败</span> : <EnvironmentSlaBar environment={row.original.sla_environment} end={Math.floor((sla.updated ?? Date.now())/1000)} />,
   }, {
     id: "actions", enableSorting: false, enableColumnFilter: false, header: "操作",
-    cell: ({ row }) => <EnvironmentActions id={row.original.assignment_id} label={`${row.original.team_id} · ${row.original.scenario_name}`} onReset={resource.refresh} />,
+    cell: ({ row }) => <EnvironmentActions id={row.original.assignment_id} label={`${row.original.team_id} · ${row.original.scenario_name}`} onReset={resource.refresh} canReset={!awaitingOpen} />,
   }];
   return (
     <Page
@@ -118,6 +119,7 @@ export function EnvironmentPage() {
 }
 export function EnvironmentDetail() {
   const { campaign } = useCampaign();
+  const awaitingOpen = campaign.state === "committed";
   const { assignmentId = "" } = useParams();
   const resource = useResource(`assignment:${assignmentId}`, () => adminApi.get<AssignmentDetail>(`/v1/assignments/${encodeURIComponent(assignmentId)}`), 15000);
   const sla = useResource(`detail-sla:${campaign.id}:${assignmentId}`, () => adminApi.get<SlaResult>(`/v1/sla?campaign_id=${encodeURIComponent(campaign.id)}&window=24h&step=5m`), 30000);
@@ -127,14 +129,13 @@ export function EnvironmentDetail() {
   const scenario = campaign.scenarios.find(s => s.revision_id === detail?.scenario_revision_id);
   const reset = async () => { await adminApi.post(`/v1/assignments/${encodeURIComponent(assignmentId)}/reset`); resource.refresh(); };
   return (
-    <Page title="环境详情" description={scenario?.display_name ?? campaign.name} actions={<><Refresh resource={resource} /><Confirm label="重置" title="重置环境？" description="将撤销当前接入并重建环境，历史事件会保留。" destructive action={reset} /></>}>
+    <Page title="环境详情" description={scenario?.display_name ?? campaign.name} actions={<><Refresh resource={resource} />{!awaitingOpen && <Confirm label="重置" title="重置环境？" description="将撤销当前接入并重建环境，历史事件会保留。" destructive action={reset} />}</>}>
       <ResourceState resource={resource}>
         {detail && (detail.campaign_id !== campaign.id ? <Blank title="该环境不属于当前比赛" /> : <>
           <Card size="sm"><CardHeader><CardTitle>当前状态</CardTitle><CardDescription>{campaign.teams.find(t => t.id === detail.team_id)?.name || detail.team_id} · {detail.assignment_id}</CardDescription></CardHeader>
-            <CardContent className="flex flex-wrap items-center gap-3"><Badge variant={PHASE[detail.phase]?.variant}>{PHASE[detail.phase]?.label ?? detail.phase}</Badge><span>Sysbox 实时阶段：{detail.phase}</span><span>CyberField 结果：{detail.outcome ?? "处理中"}</span>{detail.failure_message && <span className="text-destructive">{detail.failure_class} · {detail.failure_message}</span>}{latestFailure && !detail.failure_message && <span className="text-destructive">最近失败：{latestFailure.reason} · {latestFailure.message}</span>}</CardContent>
+            <CardContent className="flex flex-wrap items-center gap-3">{awaitingOpen ? <><Badge variant="secondary">待开赛</Badge><span className="text-muted-foreground">开赛后将创建并收敛环境</span></> : <><Badge variant={PHASE[detail.phase]?.variant}>{PHASE[detail.phase]?.label ?? detail.phase}</Badge><span>Sysbox 实时阶段：{detail.phase}</span><span>CyberField 结果：{detail.outcome ?? "处理中"}</span>{detail.failure_message && <span className="text-destructive">{detail.failure_class} · {detail.failure_message}</span>}{latestFailure && !detail.failure_message && <span className="text-destructive">最近失败：{latestFailure.reason} · {latestFailure.message}</span>}</>}</CardContent>
           </Card>
-          <ResourceState resource={sla}>{sla.data && (sla.data.environments.find(e => e.topology === detail.topology?.name) ? <SlaKumaDetail environment={sla.data.environments.find(e => e.topology === detail.topology?.name)!} windowSeconds={86400} /> : <Blank title="当前环境暂无 SLA 采样" />)}</ResourceState>
-          <EnvironmentResources campaignId={campaign.id} assignmentId={assignmentId} />
+          {awaitingOpen ? <Blank title="环境待开赛" description="比赛开赛后将开始部署，并展示 SLA、资源用量和拓扑状态。" /> : <><ResourceState resource={sla}>{sla.data && (sla.data.environments.find(e => e.topology === detail.topology?.name) ? <SlaKumaDetail environment={sla.data.environments.find(e => e.topology === detail.topology?.name)!} windowSeconds={86400} /> : <Blank title="当前环境暂无 SLA 采样" />)}</ResourceState><EnvironmentResources campaignId={campaign.id} assignmentId={assignmentId} /></>}
           <Card><CardHeader><CardTitle>环境拓扑</CardTitle><CardDescription>Sysbox 当前节点和地址；暂无网络连线数据。可拖动画布、缩放查看节点。</CardDescription></CardHeader>
             <CardContent>{detail.topology?.nodes.length ? <Suspense fallback={<Skeleton className="h-80" />}><EnvironmentTopology topology={detail.topology} /></Suspense> : <Blank title="暂无拓扑节点" description="环境尚未创建或已回收时，不会显示节点。" />}</CardContent>
           </Card>

@@ -8,7 +8,7 @@ import { Button } from "../../components/ui/button";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem } from "../../components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "../../components/ui/dialog";
 
-export function EnvironmentActions({ id, label, onReset }: { id: string; label: string; onReset: () => void }) {
+export function EnvironmentActions({ id, label, onReset, canReset = true }: { id: string; label: string; onReset: () => void; canReset?: boolean }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
@@ -17,7 +17,7 @@ export function EnvironmentActions({ id, label, onReset }: { id: string; label: 
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon" />} aria-label={`${label}的更多操作`}><MoreHorizontal /></DropdownMenuTrigger>
       <DropdownMenuContent align="end"><DropdownMenuGroup>
         <DropdownMenuItem render={<Link to={encodeURIComponent(id)} />}><Eye />查看详情</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => { setError(undefined); setOpen(true); }}><RotateCcw />重置环境</DropdownMenuItem>
+        <DropdownMenuItem disabled={!canReset} onClick={() => { setError(undefined); setOpen(true); }}><RotateCcw />{canReset ? "重置环境" : "开赛后可重置"}</DropdownMenuItem>
       </DropdownMenuGroup></DropdownMenuContent>
     </DropdownMenu>
     <Dialog open={open} onOpenChange={v => !pending && setOpen(v)}>

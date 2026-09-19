@@ -44,7 +44,9 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 	session := randomOpaque()
 	enrollment, err := s.enrollment.RedeemTeamToken(r.Context(), hash, opaqueHash(session))
 	if err != nil {
-		if errors.Is(err, postgres.ErrNotFound) {
+		if errors.Is(err, postgres.ErrCampaignNotOpen) {
+			writeError(w, 409, errors.New("比赛尚未开赛，请等待管理员开赛"))
+		} else if errors.Is(err, postgres.ErrNotFound) {
 			writeError(w, 401, errors.New("token 无效、已使用或已过期"))
 		} else {
 			writeError(w, 503, errors.New("队伍登录暂不可用"))
