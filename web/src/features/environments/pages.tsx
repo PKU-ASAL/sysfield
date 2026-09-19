@@ -3,7 +3,7 @@ import { EnvironmentSlaBar } from "./sla";
 import { SlaKumaDetail } from "../../components/sla-kuma-detail";
 import type { SlaResult, SlaEnvironment } from "../../types";
 import { EnvironmentActions } from "./actions";
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Skeleton } from "../../components/ui/skeleton";
 const EnvironmentTopology = lazy(() => import("./topology"));
 import { Link, useParams } from "react-router-dom";
@@ -16,10 +16,21 @@ import { PHASE } from "../../lib/format";
 import { Page, ResourceState, Blank, Refresh, Confirm } from "../../components/page";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
+import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 
 type Assignment = AssignmentList["assignments"][number] & { scenario_name: string; sla_uptime: number | undefined; sla_environment?: SlaEnvironment };
+
+function remainingLabel(deadline: string, now: number) {
+  const remaining = Date.parse(deadline) - now;
+  if (remaining <= 0) return "已到期";
+  const minutes = Math.ceil(remaining / 60_000);
+  if (minutes < 60) return `${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} 小时 ${minutes % 60} 分钟`;
+}
+
 const baseColumns = (awaitingOpen: boolean): ColumnDef<Assignment>[] => [
   { accessorKey: "team_id", header: sortableColumn<Assignment>("队伍"), cell: ({row}) => <span className="block truncate" title={row.original.team_id}>{row.original.team_id}</span> },
   { accessorKey: "scenario_name", header: sortableColumn<Assignment>("赛题名称"), cell: ({row}) => <span className="block truncate" title={row.original.scenario_name}>{row.original.scenario_name}</span> },
@@ -51,6 +62,11 @@ const baseColumns = (awaitingOpen: boolean): ColumnDef<Assignment>[] => [
 export function EnvironmentPage() {
   const { campaign } = useCampaign();
   const awaitingOpen = campaign.state === "committed";
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const resource = useResource(
     `assignments:${campaign.id}`,
     () =>
@@ -70,6 +86,15 @@ export function EnvironmentPage() {
         sla_uptime: services.length ? services.reduce((n,s) => n+s.uptime,0)/services.length : undefined};
     });
   }, [resource.data, sla.data, campaign.scenarios]);
+  const preparation = useMemo(() => {
+    const active = rows.filter((row) => row.active);
+    const ready = active.filter((row) => row.outcome === "ready").length;
+    const timedOut = active.filter((row) => row.failure_class === "timeout" || (!row.outcome && Date.parse(row.ready_deadline_at) <= now)).length;
+    const failed = active.filter((row) => row.outcome === "failed" && row.failure_class !== "timeout").length;
+    const pending = active.filter((row) => !row.outcome && Date.parse(row.ready_deadline_at) > now);
+    const nextDeadline = pending.reduce<string | undefined>((next, row) => !next || Date.parse(row.ready_deadline_at) < Date.parse(next) ? row.ready_deadline_at : next, undefined);
+    return { ready, failed, timedOut, preparing: pending.length, total: active.length, nextDeadline };
+  }, [rows, now]);
   const columns: ColumnDef<Assignment>[] = [...baseColumns(awaitingOpen), {
     accessorKey: "sla_uptime", header: sortableColumn<Assignment>("SLA · 24 小时"), size: 250, sortUndefined: "last",
     cell: ({ row }) => awaitingOpen ? <span className="text-muted-foreground">开赛后采样</span> : sla.error ? <span className="text-muted-foreground">SLA 加载失败</span> : <EnvironmentSlaBar environment={row.original.sla_environment} end={Math.floor((sla.updated ?? Date.now())/1000)} />,
@@ -86,6 +111,18 @@ export function EnvironmentPage() {
         <Refresh resource={resource} />
       </div>
       <ResourceState resource={resource}>
+        {campaign.state === "open" && resource.data && (
+          <Alert>
+            <AlertTitle>环境准备</AlertTitle>
+            <AlertDescription className="flex flex-wrap gap-x-5 gap-y-1">
+              <span>已就绪 {preparation.ready} / {preparation.total}</span>
+              <span>准备中 {preparation.preparing}</span>
+              <span>失败 {preparation.failed}</span>
+              <span>准备超时 {preparation.timedOut}</span>
+              <span>{preparation.nextDeadline ? `下一截止 ${new Date(preparation.nextDeadline).toLocaleString("zh-CN")} · 剩余 ${remainingLabel(preparation.nextDeadline, now)}` : "没有待完成环境"}</span>
+            </AlertDescription>
+          </Alert>
+        )}
         {resource.data?.assignments.length ? (
           <DataTable resizable
             data={rows}
@@ -124,6 +161,11 @@ export function EnvironmentDetail() {
   const resource = useResource(`assignment:${assignmentId}`, () => adminApi.get<AssignmentDetail>(`/v1/assignments/${encodeURIComponent(assignmentId)}`), 15000);
   const sla = useResource(`detail-sla:${campaign.id}:${assignmentId}`, () => adminApi.get<SlaResult>(`/v1/sla?campaign_id=${encodeURIComponent(campaign.id)}&window=24h&step=5m`), 30000);
   const detail = resource.data;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const events = [...(detail?.events ?? [])].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
   const latestFailure = events.find((event) => event.to_phase === "failed" || ["apply_failed", "rebuild_apply_failed"].includes(event.reason));
   const scenario = campaign.scenarios.find(s => s.revision_id === detail?.scenario_revision_id);
@@ -133,7 +175,7 @@ export function EnvironmentDetail() {
       <ResourceState resource={resource}>
         {detail && (detail.campaign_id !== campaign.id ? <Blank title="该环境不属于当前比赛" /> : <>
           <Card size="sm"><CardHeader><CardTitle>当前状态</CardTitle><CardDescription>{campaign.teams.find(t => t.id === detail.team_id)?.name || detail.team_id} · {detail.assignment_id}</CardDescription></CardHeader>
-            <CardContent className="flex flex-wrap items-center gap-3">{awaitingOpen ? <><Badge variant="secondary">待开赛</Badge><span className="text-muted-foreground">开赛后将创建并收敛环境</span></> : <><Badge variant={PHASE[detail.phase]?.variant}>{PHASE[detail.phase]?.label ?? detail.phase}</Badge><span>Sysbox 实时阶段：{detail.phase}</span><span>CyberField 结果：{detail.outcome ?? "处理中"}</span>{detail.failure_message && <span className="text-destructive">{detail.failure_class} · {detail.failure_message}</span>}{latestFailure && !detail.failure_message && <span className="text-destructive">最近失败：{latestFailure.reason} · {latestFailure.message}</span>}</>}</CardContent>
+            <CardContent className="flex flex-wrap items-center gap-3">{awaitingOpen ? <><Badge variant="secondary">待开赛</Badge><span className="text-muted-foreground">开赛后将创建并收敛环境</span></> : <><Badge variant={PHASE[detail.phase]?.variant}>{PHASE[detail.phase]?.label ?? detail.phase}</Badge><span>Sysbox 实时阶段：{detail.phase}</span><span>CyberField 结果：{detail.outcome ?? "处理中"}</span><span className="text-muted-foreground">准备截止：{new Date(detail.ready_deadline_at).toLocaleString("zh-CN")}{!detail.outcome && ` · ${remainingLabel(detail.ready_deadline_at, now)}`}</span>{detail.failure_message && <span className="text-destructive">{detail.failure_class} · {detail.failure_message}</span>}{latestFailure && !detail.failure_message && <span className="text-destructive">最近失败：{latestFailure.reason} · {latestFailure.message}</span>}</>}</CardContent>
           </Card>
           {awaitingOpen ? <Blank title="环境待开赛" description="比赛开赛后将开始部署，并展示 SLA、资源用量和拓扑状态。" /> : <><ResourceState resource={sla}>{sla.data && (sla.data.environments.find(e => e.topology === detail.topology?.name) ? <SlaKumaDetail environment={sla.data.environments.find(e => e.topology === detail.topology?.name)!} windowSeconds={86400} /> : <Blank title="当前环境暂无 SLA 采样" />)}</ResourceState><EnvironmentResources campaignId={campaign.id} assignmentId={assignmentId} /></>}
           <Card><CardHeader><CardTitle>环境拓扑</CardTitle><CardDescription>Sysbox 当前节点和地址；暂无网络连线数据。可拖动画布、缩放查看节点。</CardDescription></CardHeader>

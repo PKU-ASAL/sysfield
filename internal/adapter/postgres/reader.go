@@ -55,13 +55,13 @@ type ObservationRow struct {
 }
 
 // readAssignmentColumns is the column list both assignment read queries
-// select. It omits topology_name, inputs_digest and ready_deadline_at on
-// purpose: none of them feed the HTTP API, and topology_name in particular is
+// select. It omits topology_name and inputs_digest because neither feeds the
+// HTTP API; topology_name in particular is
 // a trap — reading it back and projecting phase from it would diverge from
 // the name the loop derives.
 const readAssignmentColumns = `
 		id, campaign_id, team_id, revision_id, canary_variable,
-		outcome, failure_class, failure_message, generation, version, active
+		ready_deadline_at, outcome, failure_class, failure_message, generation, version, active
 `
 
 // ListAssignments returns every assignment of one campaign, ordered by id.
@@ -169,7 +169,7 @@ func scanAssignmentRow(row rowScanner) (AssignmentRow, error) {
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
-		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active,
+		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active,
 	); err != nil {
 		return AssignmentRow{}, err
 	}

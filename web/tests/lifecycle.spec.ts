@@ -48,3 +48,28 @@ test("committed campaign environments are shown as waiting for kickoff", async (
   await expect(page.getByText("待开赛", { exact: true })).toHaveCount(assignments.length * 2);
   await expect(page.getByText("开赛后采样", { exact: true })).toHaveCount(assignments.length);
 });
+
+test("open campaign shows a compact environment preparation summary", async ({ page }) => {
+  await mock(page);
+  await page.goto("/admin/campaigns/l1/environments");
+  await expect(page.getByText("环境准备", { exact: true })).toBeVisible();
+  await expect(page.getByText("已就绪 1 / 1", { exact: true })).toBeVisible();
+  await expect(page.getByText("准备中 0", { exact: true })).toBeVisible();
+  await expect(page.getByText("失败 0", { exact: true })).toBeVisible();
+  await expect(page.getByText("准备超时 0", { exact: true })).toBeVisible();
+});
+
+test("environment preparation summary includes non-timeout failures", async ({ page }) => {
+  await mock(page);
+  await page.route("**/v1/campaigns/l1/assignments", (route) =>
+    route.fulfill({
+      json: {
+        assignments: [{ ...assignments[0], phase: "failed", outcome: "failed", failure_class: "assertion_failed" }],
+        ready_count: 0,
+        failed_count: 1,
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/environments");
+  await expect(page.getByText("失败 1", { exact: true })).toBeVisible();
+});

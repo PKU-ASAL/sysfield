@@ -15,15 +15,16 @@ import (
 // assignmentSummary is components/schemas/AssignmentSummary. phase is the
 // projected string, never a stored value.
 type assignmentSummary struct {
-	TopologyName       string  `json:"topology_name"`
-	AssignmentID       string  `json:"assignment_id"`
-	TeamID             string  `json:"team_id"`
-	ScenarioRevisionID string  `json:"scenario_revision_id"`
-	Phase              string  `json:"phase"`
-	Outcome            *string `json:"outcome"`
-	FailureClass       *string `json:"failure_class"`
-	FailureMessage     *string `json:"failure_message"`
-	Active             bool    `json:"active"`
+	TopologyName       string    `json:"topology_name"`
+	AssignmentID       string    `json:"assignment_id"`
+	TeamID             string    `json:"team_id"`
+	ScenarioRevisionID string    `json:"scenario_revision_id"`
+	ReadyDeadlineAt    time.Time `json:"ready_deadline_at"`
+	Phase              string    `json:"phase"`
+	Outcome            *string   `json:"outcome"`
+	FailureClass       *string   `json:"failure_class"`
+	FailureMessage     *string   `json:"failure_message"`
+	Active             bool      `json:"active"`
 }
 
 // assignmentList is the body of GET /v1/campaigns/{id}/assignments.
@@ -52,6 +53,7 @@ type assignmentDetail struct {
 	CampaignID         string              `json:"campaign_id"`
 	TeamID             string              `json:"team_id"`
 	ScenarioRevisionID string              `json:"scenario_revision_id"`
+	ReadyDeadlineAt    time.Time           `json:"ready_deadline_at"`
 	Phase              string              `json:"phase"`
 	Outcome            *string             `json:"outcome"`
 	FailureClass       *string             `json:"failure_class"`

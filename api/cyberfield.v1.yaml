@@ -1226,6 +1226,7 @@ components:
       - team_id
       - scenario_revision_id
       - phase
+      - ready_deadline_at
       properties:
         assignment_id:
           type: string
@@ -1233,6 +1234,10 @@ components:
           type: string
         scenario_revision_id:
           type: string
+        ready_deadline_at:
+          type: string
+          format: date-time
+          description: 当前 generation 达到 ready 的截止时间
         phase:
           type: string
           enum:
@@ -1261,6 +1266,7 @@ components:
       - campaign_id
       - team_id
       - scenario_revision_id
+      - ready_deadline_at
       properties:
         assignment_id:
           type: string
@@ -1270,6 +1276,9 @@ components:
           type: string
         scenario_revision_id:
           type: string
+        ready_deadline_at:
+          type: string
+          format: date-time
         phase:
           $ref: '#/components/schemas/AssignmentSummary/properties/phase'
         outcome:
