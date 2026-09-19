@@ -29,6 +29,20 @@ const maxErrorBody = 512
 
 var ErrTopologyNotFound = errors.New("sysbox: topology not found")
 
+type statusError struct {
+	code   int
+	status string
+	what   string
+	detail string
+}
+
+func (e *statusError) Error() string {
+	if e.detail == "" {
+		return fmt.Sprintf("sysbox: %s: unexpected status %s", e.what, e.status)
+	}
+	return fmt.Sprintf("sysbox: %s: unexpected status %s: %s", e.what, e.status, e.detail)
+}
+
 // Client speaks the sysbox topology contract over HTTP. It holds no mutable
 // state after construction, so a single instance may be shared across
 // goroutines.
@@ -201,6 +215,9 @@ func (c *Client) destroy(ctx context.Context, topologyName string, allowUnsafeSt
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return ErrTopologyNotFound
+	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return c.statusError(resp, fmt.Sprintf("destroy %s", topologyName))
 	}
@@ -228,7 +245,8 @@ func (c *Client) Release(ctx context.Context, topologyName string) error {
 	if err == nil {
 		return c.Delete(ctx, topologyName)
 	}
-	if !strings.Contains(err.Error(), "read HCL file") && !strings.Contains(err.Error(), "no such file or directory") {
+	var responseErr *statusError
+	if !errors.As(err, &responseErr) || responseErr.code != http.StatusBadRequest || !missingHCL(responseErr.detail) {
 		return err
 	}
 	resources, inventoryErr := c.Resources(ctx, topologyName)
@@ -400,8 +418,15 @@ func (c *Client) jsonRequest(ctx context.Context, method string, rel *url.URL, p
 func (c *Client) statusError(resp *http.Response, what string) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	detail := strings.TrimSpace(string(body))
-	if detail == "" {
-		return fmt.Errorf("sysbox: %s: unexpected status %s", what, resp.Status)
+	return &statusError{code: resp.StatusCode, status: resp.Status, what: what, detail: detail}
+}
+
+func missingHCL(detail string) bool {
+	var payload struct {
+		Error string `json:"error"`
 	}
-	return fmt.Errorf("sysbox: %s: unexpected status %s: %s", what, resp.Status, detail)
+	if json.Unmarshal([]byte(detail), &payload) != nil {
+		return false
+	}
+	return strings.Contains(payload.Error, "read HCL file") && strings.Contains(payload.Error, "no such file or directory")
 }
