@@ -69,8 +69,8 @@ restart: ## 重启应用进程，不构建；配置或代码更新请用 deploy
 	$(COMPOSE) restart --no-deps $(TARGET_SERVICES)
 
 health: ## 检查网页入口及其 OAuth 后端；自定义端口用 WEB_URL
-	curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$(WEB_URL)/health"
-	curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$(WEB_URL)/auth/session"
+	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/health"
+	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/auth/session"
 
 backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环境资源）
 	@set -eu; umask 077; mkdir -p "$(BACKUP_DIR)"; \
