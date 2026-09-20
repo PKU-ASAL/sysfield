@@ -14,6 +14,7 @@ import pytest
 
 from tests.e2e.harness.auth import AdminSession
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
+from tests.e2e.harness.cleanup import CleanupAssertions
 from tests.e2e.harness.contestants.base import SolveContext
 from tests.e2e.harness.contestants.dsh import DshContestant, _model_env
 from tests.e2e.harness.report import Report
@@ -58,3 +59,6 @@ def test_headless_dsh_solves(platform) -> None:
 
     flow.archive()
     flow.wait_cleanup()
+
+    cleanup = CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
+    assert cleanup.clean, cleanup.residual()

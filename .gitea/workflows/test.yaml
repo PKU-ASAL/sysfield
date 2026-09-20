@@ -85,3 +85,26 @@ jobs:
         working-directory: web
       - run: npm run test:browser
         working-directory: web
+
+  e2e-platform:
+    # 确定性全流程 E2E，PR 阻断。需自托管 runner 标签 `cyberfield-e2e`：
+    # Docker + Sysbox（sysbox:archive-cleanup 镜像已构建，可用 SYSBOX_IMAGE
+    # 覆盖）+ WireGuard tun。无模型密钥。
+    runs-on: [self-hosted, cyberfield-e2e]
+    needs: [test, scenario-scripts]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: python3 -m pip install --quiet pytest pyyaml
+
+      - name: E2E platform
+        run: make e2e-platform
+
+      - name: Cleanup on failure
+        if: failure()
+        run: make e2e-clean

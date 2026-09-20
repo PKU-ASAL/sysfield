@@ -17,6 +17,7 @@ import pytest
 from tests.e2e.harness.api import APIClient, HTTPTransport, cookie_opener
 from tests.e2e.harness.auth import AdminSession
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
+from tests.e2e.harness.cleanup import CleanupAssertions
 from tests.e2e.harness.contestants.base import SolveContext
 from tests.e2e.harness.contestants.reference import ReferenceContestant
 from tests.e2e.harness.package import prepare_package
@@ -93,3 +94,6 @@ def test_reference_contestant_solves_and_scores(platform) -> None:
     flow.archive()
     flow.wait_cleanup()
     assert [s.name for s in report.stages] == ["prepare", "open", "wait_ready", "archive", "wait_cleanup"]
+
+    cleanup = CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
+    assert cleanup.clean, cleanup.residual()

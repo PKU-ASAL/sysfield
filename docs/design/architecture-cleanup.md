@@ -9,7 +9,7 @@
 - 接入包的 provision 与只读下载分离，包含 `AGENTS.md`、WireGuard 配置和提交说明。
 - 自动归档和手动归档复用同一生命周期服务；资源清理有独立的 `assignment_cleanup` 状态。
 - PostgreSQL 保存业务状态和事件；Prometheus 保存指标；Loki 保存运行日志。
-- dsh-web 是独立的交互式测试工具；仓库不再维护 headless dsh driver。
+- dsh 提供共享镜像的 `web`（人在环交互式）与 `headless`（`dsh --profile headless`）两个 target；headless 由仓库 E2E harness（`tests/e2e/harness/contestants/dsh.py`）驱动。
 
 当前控制面按单实例运行，进程内操作锁不提供多副本协调能力。若以后部署多个 API 副本，需要把 provision、reset、activate 和 archive cleanup 的协调升级为数据库租约或分布式工作流。
 

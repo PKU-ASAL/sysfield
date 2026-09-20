@@ -1,0 +1,60 @@
+# E2E 测试
+
+全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 发布赛题 → 建赛/组队 →
+开赛 → 选手接入 → 解题提交 → 计分/排行榜 → 归档 → 清理校验。
+
+两条流程共享同一个 `CompetitionFlow`（admin 生命周期）与 `ContestantDriver`
+接口，只有选手侧 driver 不同：
+
+| 套件 | driver | 触发 | 依赖 |
+|------|--------|------|------|
+| `e2e-platform` | `ReferenceContestant`（固定攻击步骤） | PR 阻断 | Docker + Sysbox + WireGuard，无模型密钥 |
+| `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | nightly/release | 额外需要模型网关密钥 |
+
+## 运行
+
+```sh
+make e2e-platform     # 确定性全流程，PR 阻断
+make e2e-dsh          # headless dsh 全流程，需 DEEPSEEK_API_KEY/LLM_API_KEY
+make e2e-clean        # 清理残留 E2E Compose 栈
+```
+
+或直接：
+
+```sh
+python3 -m pytest tests/e2e/test_platform.py -v
+python3 -m pytest tests/e2e/test_dsh.py -v
+```
+
+单测（无需 Docker/Sysbox）：
+
+```sh
+python3 -m pytest tests/e2e/unit -q
+```
+
+## 约束
+
+- 唯一 mock 是 UAAA 上游；CyberField、PostgreSQL、Sysbox、Docker topology、
+  WireGuard、赛题、team token、接入包、Agent token、提交、计分、排行榜、归档
+  清理全部用真实实现。
+- 每次运行使用唯一 Compose project、动态端口、tmpfs 数据与唯一 campaign ID。
+- 成功默认清理；失败保留脱敏日志（team token、API token、WireGuard 私钥、flag
+  原文不出现在日志或报告里）。
+- `e2e-dsh` 最多两次独立 Agent 尝试，每次新 workspace；不得回退到 reference
+  solver。
+- 运行需要宿主存在可用的 WireGuard 数据面；已有 `cfwg0` 时 `Stack.start()` 会
+  拒绝启动，避免与开发平台冲突。
+
+## 目录
+
+```
+tests/e2e/
+  compose.yaml          隔离栈（mock-uaaa、postgres、sysbox、cyberfield、web）
+  fixtures/campaign.yaml 比赛 fixture
+  harness/              编排与断言（api/auth/campaign/package/cleanup/report/stack）
+  harness/contestants/  ContestantDriver 实现（reference、dsh）
+  services/mock-uaaa/   Mock UAAA（authorize/token/userinfo/jwks）
+  unit/                 纯逻辑单测（fake transport，无需容器）
+  test_platform.py      e2e-platform 全流程
+  test_dsh.py           e2e-dsh 全流程
+```

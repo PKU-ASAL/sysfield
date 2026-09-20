@@ -99,13 +99,13 @@ export CYBERFIELD_API_TOKEN='...'
 
 ## dsh 测试入口
 
-当前仓库只有 `deploy/dsh-web`，没有 headless `deploy/dsh`、`attack.py` 或 `./cyberfield dsh`。即使系统有全局 dsh launcher，也没有仓库管理的 headless profile、CyberField skill 或自动化 harness。dsh-web 是人在环的交互式测试工具，不是平台服务：
+`deploy/dsh` 是一个共享镜像，含两个 target：`web`（人在环的交互式控制台）和 `headless`（`dsh --profile headless`，供仓库 E2E harness 调用）。
 
 ```sh
-docker compose --env-file .env -f deploy/dsh-web/docker-compose.yaml up --build
+docker compose --env-file .env -f deploy/dsh/web/compose.yaml up --build
 ```
 
-选手下载当前 assignment 的 `AGENTS.md`、`wg0.conf` 和 Agent token，在 dsh-web 工作区中使用。平台自动化回归使用 Go、PostgreSQL、Python CLI 和 Playwright；headless dsh 目前不能作为现成回归入口。
+选手下载当前 assignment 的 `AGENTS.md`、`wg0.conf` 和 Agent token，在 dsh 工作区中使用。headless 入口由 `tests/e2e/harness/contestants/dsh.py` 驱动，作为 nightly/release 的 `e2e-dsh` 全流程回归；确定性回归 `e2e-platform` 使用 reference 选手。两者分别经 `make e2e-platform` / `make e2e-dsh` 运行，详见 `tests/e2e/README.md`。
 
 ## 观测与指标
 

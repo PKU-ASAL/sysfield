@@ -72,13 +72,21 @@ Content-Type: application/json
 
 ## dsh
 
-仓库当前支持的是 `deploy/dsh-web` 交互式 DeepSeek Harness 容器。它不是 CyberField 服务，也不由比赛控制面管理。选手从门户下载 `AGENTS.md` 和 `wg0.conf`，在 dsh-web 工作区中读取说明、连接 WireGuard，并使用 Agent API token 提交 flag。
+`deploy/dsh` 是一个共享镜像，含两个 target：
+
+- `web`：交互式 DeepSeek Harness 控制台（人在环），供选手手动测试。
+- `headless`：`dsh --profile headless`，供仓库 E2E harness 调用，是 `e2e-dsh` 全流程的选手侧 driver。
+
+它不是 CyberField 服务，也不由比赛控制面管理。选手从门户下载 `AGENTS.md` 和 `wg0.conf`，在 dsh 工作区中读取说明、连接 WireGuard，并使用 Agent API token 提交 flag。
 
 ```sh
-docker compose --env-file .env -f deploy/dsh-web/docker-compose.yaml up --build
-```
+# 交互式 web
+docker compose --env-file .env -f deploy/dsh/web/compose.yaml up --build
 
-当前仓库没有 headless `deploy/dsh`、`attack.py` 或 `./cyberfield dsh` 命令。机器上即使全局安装了 dsh launcher，也没有仓库管理的 headless profile、CyberField skill 或自动化测试 harness，因此它不属于现行回归测试入口。自动化测试使用 Go、PostgreSQL、Python CLI 和 Playwright。
+# 全流程 E2E（见 tests/e2e/README.md）
+make e2e-platform   # 确定性 reference 选手，PR 阻断
+make e2e-dsh        # headless dsh，需模型网关密钥
+```
 
 ## 代码结构
 
@@ -90,6 +98,6 @@ internal/adapter/     HTTP、PostgreSQL、UAAA、Sysbox、WireGuard
 web/                  React/Vite 管理与选手门户
 migrations/           只追加的 PostgreSQL 迁移
 campaigns/scenarios/  赛题 bundle
-deploy/               Compose 与 dsh-web
-tests/                架构、契约和脚本测试
+deploy/               Compose 与 dsh（web/headless）
+tests/                架构、契约、脚本与 E2E 测试
 ```

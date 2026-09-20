@@ -19,7 +19,8 @@ DRY_RUN ?=
 API_URL ?= $(if $(CYBERFIELD_API_URL),$(CYBERFIELD_API_URL),http://127.0.0.1:39880)
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser check fmt \
-	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates
+	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
+	e2e-platform e2e-dsh e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -53,6 +54,20 @@ test-module:
 	python3 -m pytest tests/python -q
 test-browser: ## 构建前端并运行浏览器测试
 	npm --prefix web run test:browser
+
+e2e-platform: ## 确定性全流程 E2E（需 Docker + Sysbox + WireGuard，无模型密钥）
+	python3 -m pytest tests/e2e/test_platform.py -v
+
+e2e-dsh: ## headless dsh 全流程 E2E（需 DEEPSEEK_API_KEY/LLM_API_KEY 模型网关）
+	python3 -m pytest tests/e2e/test_dsh.py -v
+
+e2e-clean: ## 清理跑挂后残留的 E2E Compose 栈
+	@for project in $$(docker compose ls -q 2>/dev/null || true); do \
+		case "$$project" in \
+			cyberfield-e2e-*) \
+				docker compose -p "$$project" -f tests/e2e/compose.yaml down --volumes --remove-orphans >/dev/null 2>&1 || true ;; \
+		esac; \
+	done
 
 fmt: ## 格式化 Go 源码
 	gofmt -w cmd internal tests
