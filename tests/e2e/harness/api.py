@@ -90,3 +90,12 @@ class APIClient:
         if resp.status >= 400:
             raise APIError(resp.status, resp.body.decode(errors="replace"))
         return resp.json()
+
+    def post_bearer(self, path: str, payload: dict, token: str) -> Any:
+        """POST authenticated by a bearer credential (no session cookie or CSRF)."""
+        url = self.base_url + path
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+        resp = self.transport.request("POST", url, headers, json.dumps(payload).encode())
+        if resp.status >= 400:
+            raise APIError(resp.status, resp.body.decode(errors="replace"))
+        return resp.json()

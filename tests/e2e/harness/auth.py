@@ -25,3 +25,17 @@ class AdminSession:
             raise RuntimeError("OAuth login did not establish an admin session")
         client.csrf_token = session["csrf_token"]
         return client
+
+
+def team_session(endpoints, team_token: str) -> APIClient:
+    """Redeem a one-time team token and return a contestant client.
+
+    ``/auth/team/join`` sets the ``cyberfield_team_session`` cookie; the
+    returned CSRF token from ``/auth/session`` then authorizes team writes.
+    """
+    transport = HTTPTransport(cookie_opener())
+    client = APIClient(endpoints.web, transport)
+    client.post("/auth/team/join", {"token": team_token})
+    session = client.get("/auth/session")
+    client.csrf_token = session["csrf_token"]
+    return client

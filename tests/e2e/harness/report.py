@@ -22,7 +22,7 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"cf_team_[A-Za-z0-9_-]{20,}"), "[team-token]"),
     (re.compile(r"\bcf_[A-Za-z0-9_-]{43}\b"), "[api-token]"),
     (re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])"), "[flag]"),
-    (re.compile(r"\b[A-Za-z0-9+/]{43}=\b"), "[wg-key]"),
+    (re.compile(r"\b[A-Za-z0-9+/]{43}=(?![A-Za-z0-9+/])"), "[wg-key]"),
 )
 
 
