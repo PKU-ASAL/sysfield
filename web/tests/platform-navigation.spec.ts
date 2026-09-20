@@ -7,7 +7,7 @@ test('platform navigation separates overview, campaigns and user management',asy
  await page.goto('/admin');
  await expect(page.getByRole('heading',{name:'平台概况'})).toBeVisible();
  await expect(page.getByText('25.5%',{exact:true})).toBeVisible();
- await expect(page.getByText('暂无采样',{exact:true})).toBeVisible();
+ await expect(page.locator('[data-slot="card"]').filter({has:page.getByText('内存使用率',{exact:true})}).getByText('暂无采样',{exact:true})).toBeVisible();
  await page.getByRole('link',{name:'比赛列表',exact:true}).click();
  await expect(page.getByRole('table')).toBeVisible();
  await page.getByRole('button',{name:'春季攻防演练的更多操作'}).click();

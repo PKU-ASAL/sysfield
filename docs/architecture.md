@@ -18,7 +18,7 @@ HTTP 构造使用 `httpapi.Dependencies`，存储按 CampaignReader、Assignment
 
 ## 用户身份
 
-用户使用 UAAA OIDC 授权码 + PKCE；后端验证 RS256、issuer、audience、nonce 和 UserInfo subject。浏览器使用数据库中的 OAuth 或队伍 session；写操作需要同源 Origin 和 CSRF header。Agent 和服务客户端使用限定权限的 opaque API token；观测网关复用同一认证模块。
+用户使用 UAAA OIDC 授权码 + PKCE，或使用部署初始化的本地超级管理员；后端验证 RS256、issuer、audience、nonce 和 UserInfo subject。`users.id` UUID 是平台内部用户主键；OIDC `(issuer, subject)` 绑定该 UUID，学号只是 issuer 范围内的已验证外部属性，不能按相同学号或邮箱跨身份提供方自动合并。浏览器使用数据库中的 user 或队伍 session；写操作需要同源 Origin 和 CSRF header。Agent 和服务客户端使用限定权限的 opaque API token；观测网关复用同一认证模块。
 
 旧密码登录、永久 admin/contestant bearer token 签发和验证已删除。新 API 凭据具备独立的有效期、scope、资源范围和撤销机制，与队伍加入凭据分开。前端只有一个 cookie/CSRF 请求策略，dashboard 的 contestant 参数只选择端点，不传递 token。
 
@@ -55,7 +55,7 @@ reconcile 从当前期望/观测状态推导动作。归档清理所有 generati
 - PackageStore：加密接入包缓存。
 - `assignment_cleanup`：归档资源清理的持久完成标记；历史成绩和环境事件仍保留。
 
-不创建空壳通用 repository。事务跟随实际原子性边界；迁移只追加、校验和不修改。运行时不会修改历史场景版本。
+不创建空壳通用 repository。事务跟随实际原子性边界；v2 基线发布后迁移只追加、校验和不修改。身份 v2 是明确断代：旧 schema 必须备份后清库重建，运行器只拒绝旧库，绝不自动 DROP。运行时不会修改历史场景版本。
 
 ## 验证与部署
 

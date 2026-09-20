@@ -63,13 +63,13 @@ export default function ContestantApp() {
         to={`/auth/continue?return_to=${encodeURIComponent(window.location.pathname + window.location.search)}`}
       />
     );
-  return <ContestantShell key={auth.user?.student_id} logout={logout} />;
+  return <ContestantShell key={auth.user?.id} logout={logout} />;
 }
 
 function ContestantShell({ logout }: { logout: () => void }) {
   const auth = useAuthSession();
   const identity = useResource(
-    `contestant:${auth.user?.student_id}:${auth.selected?.campaign_id}:${auth.selected?.team_id}`,
+    `contestant:${auth.user?.id}:${auth.selected?.campaign_id}:${auth.selected?.team_id}`,
     () => api.get<ContestantMe>("/v1/contestant/me"),
     15000,
   );

@@ -88,13 +88,13 @@ func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
-	student := randomID(t, "student")
-	_, err := pool.Exec(ctx, `INSERT INTO users(student_id) VALUES($1)`, student)
+	var userID string
+	err := pool.QueryRow(ctx, `INSERT INTO users(name) VALUES($1) RETURNING id`, "Test").Scan(&userID)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET student_id=$1 WHERE campaign_id=$2 AND team_id=$3`, student, f.CampaignID, f.TeamID)
+	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$1 WHERE campaign_id=$2 AND team_id=$3`, userID, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
 	s := credentials.New(postgres.NewSecurityStore(pool))
-	p := identity.Principal{Kind: identity.User, SubjectID: student, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	p := identity.Principal{Kind: identity.User, SubjectID: userID, CampaignID: f.CampaignID, TeamID: f.TeamID}
 	subject := p
 	subject.Scopes = []string{authorization.FlagSubmit}
 	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID, AssignmentID: f.AssignmentID}
@@ -102,18 +102,18 @@ func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.Authenticate(ctx, raw)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET student_id=NULL WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, f.TeamID)
+	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=NULL WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
 	_, err = s.Authenticate(ctx, raw)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
-	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET student_id=$1 WHERE campaign_id=$2 AND team_id=$3`, student, f.CampaignID, f.TeamID)
+	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$1 WHERE campaign_id=$2 AND team_id=$3`, userID, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='archived' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
 	_, err = s.Authenticate(ctx, raw)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 	other := p
-	other.SubjectID = "other"
+	require.NoError(t, pool.QueryRow(ctx, `SELECT gen_random_uuid()`).Scan(&other.SubjectID))
 	require.ErrorIs(t, s.Revoke(ctx, other, token.ID), identity.ErrForbidden)
 }
 func TestTeamTokenRevocationDoesNotRevokeSessions(t *testing.T) {
@@ -168,12 +168,12 @@ func TestBearerSubmissionHTTPAndRevocation(t *testing.T) {
 func TestBrowserCSRFAndServiceCredential(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	student := randomID(t, "admin")
-	_, err := pool.Exec(ctx, `INSERT INTO users(student_id,role) VALUES($1,'admin')`, student)
+	var userID string
+	err := pool.QueryRow(ctx, `INSERT INTO users(name,role) VALUES($1,'admin') RETURNING id`, "Admin").Scan(&userID)
 	require.NoError(t, err)
 	sessions := postgres.NewIdentityRepository(pool)
-	rawSession := "session-" + student
-	require.NoError(t, sessions.SaveSession(ctx, postgres.AuthSession{TokenHash: credentials.Hash(rawSession), User: postgres.AuthUser{StudentID: student}, ExpiresAt: time.Now().Add(time.Hour)}))
+	rawSession := "session-" + userID
+	require.NoError(t, sessions.SaveSession(ctx, postgres.AuthSession{TokenHash: credentials.Hash(rawSession), User: postgres.AuthUser{ID: userID}, ExpiresAt: time.Now().Add(time.Hour)}))
 	store := postgres.NewSecurityStore(pool)
 	key := []byte("01234567890123456789012345678901")
 	api := httpapi.New(httpapi.Dependencies{Sessions: store, Credentials: credentials.New(store), Scenarios: postgres.NewScenarioStore(pool), MasterKey: key})
@@ -208,7 +208,7 @@ func TestBrowserCSRFAndServiceCredential(t *testing.T) {
 
 	require.NoError(t, authorization.Check(p, authorization.ScenarioRead, identity.Bounds{}))
 	require.ErrorIs(t, authorization.Check(p, authorization.ScenarioPublish, identity.Bounds{}), identity.ErrForbidden)
-	_, err = pool.Exec(ctx, `UPDATE users SET role='contestant' WHERE student_id=$1`, student)
+	_, err = pool.Exec(ctx, `UPDATE users SET role='contestant' WHERE id=$1`, userID)
 	require.NoError(t, err)
 	_, err = credentials.New(store).Authenticate(ctx, result.Token)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)

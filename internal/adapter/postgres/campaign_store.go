@@ -125,10 +125,11 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO campaign_teams (campaign_id, team_id, name, student_id)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO campaign_teams (campaign_id, team_id, name, invited_student_id, invited_issuer, member_user_id)
+		VALUES ($1, $2, $3, NULLIF($4,''), NULLIF($5,''),
+		    (SELECT user_id FROM oidc_identities WHERE issuer=$5 AND student_id=$4))
 		ON CONFLICT (campaign_id, team_id) DO NOTHING
-	`, campaignID, team.ID, team.Name, team.StudentID); err != nil {
+	`, campaignID, team.ID, team.Name, team.StudentID, team.Issuer); err != nil {
 		return fmt.Errorf("postgres: insert team %s: %w", team.ID, err)
 	}
 

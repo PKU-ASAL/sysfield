@@ -40,7 +40,7 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
     route.fulfill({
       json: {
         enabled: true,
-        user: { student_id: "test-user", name: "第一队", role },
+        user: { id: "test-user-id", student_id: "test-user", name: "第一队", role },
         csrf_token: "csrf-fixture",
         memberships:
           role === "contestant"

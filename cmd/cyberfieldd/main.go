@@ -44,6 +44,10 @@ import (
 // against the compose stack in this repository.
 type config struct {
 	oauth               uaaa.Config
+	authMode            string
+	authOrigin          string
+	localAdminUsername  string
+	localAdminPassword  string
 	databaseURL         string
 	sysboxURL           string
 	wireguardURL        string
@@ -58,6 +62,17 @@ type config struct {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || os.Args[1] != "local-admin-reset" {
+			fmt.Fprintln(os.Stderr, "usage: cyberfieldd [local-admin-reset]")
+			os.Exit(2)
+		}
+		if err := runLocalAdminReset(); err != nil {
+			fmt.Fprintln(os.Stderr, "cyberfieldd:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "cyberfieldd:", err)
 		os.Exit(1)
@@ -95,6 +110,11 @@ func run() error {
 	campaignStore := postgres.NewCampaignRepository(pool)
 	campaignStateStore := campaignStore
 	accessStore := postgres.NewAccessStore(pool)
+	if cfg.authMode == "local" {
+		if err := postgres.NewLocalAdminStore(pool).Bootstrap(ctx, cfg.localAdminUsername, cfg.localAdminPassword); err != nil {
+			return fmt.Errorf("initialize local administrator: %w", err)
+		}
+	}
 
 	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
 	if err != nil {
@@ -124,7 +144,7 @@ func run() error {
 		}
 	}
 	api := httpapi.New(httpapi.Dependencies{
-		Sessions:       postgres.NewSecurityStore(pool),
+		Sessions:       postgres.NewSecurityStore(pool).WithMode(cfg.authMode),
 		Credentials:    credentials.New(postgres.NewSecurityStore(pool)),
 		InternalTokens: serviceidentity.Verifier{Files: map[string]string{"samplers": serviceTokenPath}},
 		Operations:     operations,
@@ -143,16 +163,18 @@ func run() error {
 		Access:         accessUseCase,
 		Scoring:        scoringService,
 		Announcements:  postgres.NewAnnouncementStore(pool),
-		Admins:         postgres.NewAdminStore(pool),
+		Admins:         postgres.NewAdminStore(pool, cfg.oauth.Issuer),
 		Enrollment:     postgres.NewTeamEnrollmentStore(pool),
 		ReadyTTL:       cfg.readyTTL,
 		MasterKey:      cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))
-	if cfg.oauth.ClientID != "" {
+	if cfg.authMode == "oidc" {
 		if err := api.WithOAuth(ctx, cfg.oauth, identities); err != nil {
 			return fmt.Errorf("configure OAuth: %w", err)
 		}
+	} else {
+		api.WithLocal(cfg.authOrigin, identities, postgres.NewLocalAdminStore(pool))
 	}
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
@@ -220,6 +242,24 @@ func runAccessExpiry(ctx context.Context, accessService *access.UseCase, interva
 }
 
 func loadConfig() (config, error) {
+	mode, err := parseAuthMode(os.Getenv("CYBERFIELD_AUTH_MODE"))
+	if err != nil {
+		return config{}, err
+	}
+	if mode == "oidc" && os.Getenv("OAUTH_CLIENT_ID") == "" {
+		return config{}, errors.New("OAUTH_CLIENT_ID required in oidc mode")
+	}
+	if mode == "local" {
+		if os.Getenv("OAUTH_CLIENT_ID") != "" {
+			return config{}, errors.New("OAUTH_CLIENT_ID must be empty in local mode")
+		}
+		if os.Getenv("LOCAL_ADMIN_USERNAME") == "" {
+			return config{}, errors.New("LOCAL_ADMIN_USERNAME required in local mode")
+		}
+		if err := httpapi.ValidLocalOrigin(os.Getenv("CYBERFIELD_AUTH_ORIGIN")); err != nil {
+			return config{}, err
+		}
+	}
 	applyTTL, err := time.ParseDuration(getenv("CYBERFIELD_APPLY_TTL", "12s"))
 	if err != nil {
 		return config{}, fmt.Errorf("CYBERFIELD_APPLY_TTL: %w", err)
@@ -241,6 +281,10 @@ func loadConfig() (config, error) {
 	}
 
 	return config{
+		authMode:           mode,
+		authOrigin:         os.Getenv("CYBERFIELD_AUTH_ORIGIN"),
+		localAdminUsername: os.Getenv("LOCAL_ADMIN_USERNAME"),
+		localAdminPassword: os.Getenv("LOCAL_ADMIN_PASSWORD"),
 		oauth: uaaa.Config{
 			ClientID: os.Getenv("OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_CLIENT_SECRET"),
 			Issuer:       getenv("OAUTH_ISSUER", "https://unifiedauth.pku.edu.cn"),
@@ -264,6 +308,13 @@ func loadConfig() (config, error) {
 		listenAddr:        getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
 		reconcileInterval: reconcileInterval,
 	}, nil
+}
+
+func parseAuthMode(value string) (string, error) {
+	if value != "oidc" && value != "local" {
+		return "", errors.New("CYBERFIELD_AUTH_MODE must be oidc or local")
+	}
+	return value, nil
 }
 
 func getenv(key, fallback string) string {

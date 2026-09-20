@@ -1,6 +1,7 @@
 import EnvironmentResources from "../features/environments/resources";
 import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
+import { LocalPasswordDialog } from "../features/auth/local-password-dialog";
 import { Skeleton } from "../components/ui/skeleton";
 import { useEffect, useState } from "react";
 import {
@@ -137,6 +138,7 @@ export default function AdminApp() {
   );
 }
 function AdminShell({ logout }: { logout: () => void }) {
+  const auth = useAuthSession();
   const location = useLocation();
   const navigate = useNavigate();
   const { setOpenMobile } = useSidebar();
@@ -218,7 +220,7 @@ function AdminShell({ logout }: { logout: () => void }) {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem><SidebarMenuButton render={<NavLink to="/admin/campaigns" />} isActive={location.pathname === "/admin/campaigns"}><Trophy /><span>比赛列表</span></SidebarMenuButton></SidebarMenuItem>
-                <SidebarMenuItem><SidebarMenuButton render={<NavLink to="/admin/users" />} isActive={location.pathname === "/admin/users"}><Users /><span>用户管理</span></SidebarMenuButton></SidebarMenuItem>
+                {auth.mode !== "local" && <SidebarMenuItem><SidebarMenuButton render={<NavLink to="/admin/users" />} isActive={location.pathname === "/admin/users"}><Users /><span>用户管理</span></SidebarMenuButton></SidebarMenuItem>}
               </SidebarMenu>
             </SidebarGroup>
           )}
@@ -235,6 +237,7 @@ function AdminShell({ logout }: { logout: () => void }) {
             </SidebarMenu>
           )}
           <div className="mb-2 text-xs text-muted-foreground">当前管理员</div>
+          {auth.mode === "local" && <LocalPasswordDialog />}
           <Button variant="outline" onClick={logout}>
             退出登录
           </Button>
@@ -320,6 +323,7 @@ function AdminShell({ logout }: { logout: () => void }) {
 interface AdminRow { student_id: string; status: string; created_at: string }
 function AdminManagementPage() {
  const auth = useAuthSession();
+ if (auth.mode === "local") return <Page title="用户管理"><p className="text-sm text-muted-foreground">本地模式只使用一个超级管理员账号。</p></Page>;
  return auth.user?.role === "super_admin" ? <AdminManagementContent /> : <Page title="用户管理" description="管理员授权由超级管理员维护。"><p className="text-sm text-muted-foreground">当前账号可以管理比赛，不能邀请或撤销管理员。</p></Page>;
 }
 function AdminManagementContent() {

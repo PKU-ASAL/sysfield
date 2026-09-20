@@ -9,17 +9,22 @@ import (
 
 type AdminInvite struct {
 	StudentID  string     `json:"student_id"`
-	InvitedBy  string     `json:"invited_by"`
+	InvitedBy  string     `json:"invited_by_user_id"`
 	Status     string     `json:"status"`
 	CreatedAt  time.Time  `json:"created_at"`
 	AcceptedAt *time.Time `json:"accepted_at"`
 	RevokedAt  *time.Time `json:"revoked_at"`
 }
-type AdminStore struct{ pool *pgxpool.Pool }
+type AdminStore struct {
+	pool   *pgxpool.Pool
+	issuer string
+}
 
-func NewAdminStore(p *pgxpool.Pool) *AdminStore { return &AdminStore{pool: p} }
+func NewAdminStore(p *pgxpool.Pool, issuer string) *AdminStore {
+	return &AdminStore{pool: p, issuer: issuer}
+}
 func (s *AdminStore) List(ctx context.Context) ([]AdminInvite, error) {
-	rows, e := s.pool.Query(ctx, `SELECT student_id,invited_by,status,created_at,accepted_at,revoked_at FROM admin_invites ORDER BY created_at DESC`)
+	rows, e := s.pool.Query(ctx, `SELECT student_id,invited_by_user_id,status,created_at,accepted_at,revoked_at FROM admin_invites WHERE issuer=$1 ORDER BY created_at DESC`, s.issuer)
 	if e != nil {
 		return nil, e
 	}
@@ -34,41 +39,39 @@ func (s *AdminStore) List(ctx context.Context) ([]AdminInvite, error) {
 	}
 	return out, rows.Err()
 }
-func (s *AdminStore) Invite(ctx context.Context, id, by string) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, `INSERT INTO users(student_id,role) VALUES($1,'contestant') ON CONFLICT DO NOTHING`, id); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO admin_invites(student_id,invited_by,status) VALUES($1,$2,'pending') ON CONFLICT(student_id) DO UPDATE SET invited_by=$2,status='pending',created_at=now(),accepted_at=NULL,revoked_at=NULL`, id, by); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+func (s *AdminStore) Invite(ctx context.Context, studentID, inviterUserID string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO admin_invites(issuer,student_id,invited_by_user_id,status) VALUES($1,$2,$3,'pending') ON CONFLICT(issuer,student_id) DO UPDATE SET invited_by_user_id=$3,status='pending',created_at=now(),accepted_at=NULL,accepted_by_user_id=NULL,revoked_at=NULL`, s.issuer, studentID, inviterUserID)
+	return err
 }
-func (s *AdminStore) Revoke(ctx context.Context, id string) error {
+func (s *AdminStore) Revoke(ctx context.Context, studentID string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var role string
-	if err = tx.QueryRow(ctx, `SELECT role FROM users WHERE student_id=$1 FOR UPDATE`, id).Scan(&role); err != nil {
+	var acceptedUserID *string
+	if err = tx.QueryRow(ctx, `SELECT accepted_by_user_id FROM admin_invites WHERE issuer=$1 AND student_id=$2 FOR UPDATE`, s.issuer, studentID).Scan(&acceptedUserID); err != nil {
+		return authErr(err)
+	}
+	if acceptedUserID != nil {
+		var role string
+		if err = tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 FOR UPDATE`, *acceptedUserID).Scan(&role); err != nil {
+			return err
+		}
+		if role == "super_admin" {
+			return fmt.Errorf("不能撤销超级管理员")
+		}
+	}
+	if _, err = tx.Exec(ctx, `UPDATE admin_invites SET status='revoked',revoked_at=now() WHERE issuer=$1 AND student_id=$2`, s.issuer, studentID); err != nil {
 		return err
 	}
-	if role == "super_admin" {
-		return fmt.Errorf("不能撤销超级管理员")
-	}
-	if _, err = tx.Exec(ctx, `UPDATE admin_invites SET status='revoked',revoked_at=now() WHERE student_id=$1`, id); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(ctx, `UPDATE users SET role='contestant' WHERE student_id=$1 AND role='admin'`, id); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(ctx, `DELETE FROM oauth_sessions WHERE student_id=$1`, id); err != nil {
-		return err
+	if acceptedUserID != nil {
+		if _, err = tx.Exec(ctx, `UPDATE users SET role='contestant' WHERE id=$1 AND role='admin'`, *acceptedUserID); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `DELETE FROM browser_sessions WHERE user_id=$1`, *acceptedUserID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }

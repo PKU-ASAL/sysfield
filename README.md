@@ -2,13 +2,13 @@
 
 CyberField 是比赛控制面：管理比赛、队伍、赛题版本、assignment 环境、接入凭据和计分。Sysbox 负责拓扑收敛，WireGuard 负责网络接入，Prometheus/Loki 负责指标与日志。
 
-当前实现是 Go 模块化单体控制面、PostgreSQL、React/Vite 管理与选手门户。UAAA 提供 OIDC 身份，CyberField 负责比赛成员关系和资源授权。
+当前实现是 Go 模块化单体控制面、PostgreSQL、React/Vite 管理与选手门户。管理员可通过 UAAA OIDC 或离线本地账号登录；CyberField 负责比赛成员关系和资源授权。
 
 ## 快速开始
 
 ```sh
 cp .env.example .env
-# 填写主密钥、UAAA 和基础设施配置
+# 填写主密钥、认证模式和基础设施配置；离线部署的本地账号配置见 docs/operations.md
 make up
 make health
 ```
@@ -19,6 +19,8 @@ make health
 make backup-db
 make deploy
 ```
+
+需要部署到无外网的 Linux amd64 主机时，在联网构建机执行 `make offline-pack`。它生成一个同时携带平台和官方赛题、但可分组导入的 `tar.gz`；目标机使用 `make offline-up BUNDLE=... IMAGES=all ENV_FILE=.env` 校验、导入并启动。归档不包含 `.env`、数据库、备份或运行数据，完整步骤见运行指南。
 
 权威文档：
 
@@ -56,7 +58,7 @@ make deploy
 
 ## 认证与提交
 
-浏览器使用 UAAA OIDC 和 HttpOnly session。队伍加入凭据只用于建立队伍 session；它不是通用 API token。
+管理员浏览器登录使用 UAAA OIDC 或本地超管密码，均建立 HttpOnly session。队伍加入凭据只用于建立队伍 session；它不是通用 API token。
 
 Agent 使用页面创建的 assignment 范围 opaque token：
 
@@ -81,12 +83,14 @@ Content-Type: application/json
 
 ```sh
 # 交互式 web
-docker compose --env-file .env -f deploy/dsh/web/compose.yaml up --build
+docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
 
 # 全流程 E2E（见 tests/e2e/README.md）
 make e2e-platform   # 确定性 reference 选手，PR 阻断
 make e2e-dsh        # headless dsh，需模型网关密钥
 ```
+
+平台只使用 `.env`；dsh-web 使用从 `.env.dsh.example` 创建的 `.env.dsh`。`make e2e-dsh` 的模型密钥由当前进程环境或 CI 显式提供，不自动加载 dsh-web 配置。
 
 ## 代码结构
 
@@ -96,7 +100,7 @@ internal/core/        无 IO 的领域模型和决策
 internal/app/         用例编排与端口
 internal/adapter/     HTTP、PostgreSQL、UAAA、Sysbox、WireGuard
 web/                  React/Vite 管理与选手门户
-migrations/           只追加的 PostgreSQL 迁移
+migrations/           身份 v2 基线及其后的只追加 PostgreSQL 迁移
 campaigns/scenarios/  赛题 bundle
 deploy/               Compose 与 dsh（web/headless）
 tests/                架构、契约、脚本与 E2E 测试

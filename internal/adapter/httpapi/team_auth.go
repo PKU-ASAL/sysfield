@@ -13,7 +13,7 @@ import (
 const teamSessionCookie = "cyberfield_team_session"
 
 func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
-	if s.oauth == nil || r.Header.Get("Origin") != s.oauth.origin {
+	if s.authOrigin() == "" || r.Header.Get("Origin") != s.authOrigin() {
 		writeError(w, 403, errors.New("invalid login origin"))
 		return
 	}
@@ -53,9 +53,9 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1, Secure: s.oauth != nil && s.oauth.secure, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode})
 
-	http.SetCookie(w, &http.Cookie{Name: teamSessionCookie, Value: session, Path: "/", HttpOnly: true, Secure: s.oauth != nil && s.oauth.secure, SameSite: http.SameSiteLaxMode, MaxAge: max(0, int(time.Until(enrollment.ExpiresAt).Seconds()))})
+	http.SetCookie(w, &http.Cookie{Name: teamSessionCookie, Value: session, Path: "/", HttpOnly: true, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode, MaxAge: max(0, int(time.Until(enrollment.ExpiresAt).Seconds()))})
 	writeJSON(w, 200, map[string]string{"campaign_id": enrollment.CampaignID, "team_id": enrollment.TeamID})
 }
 func (s *Server) handleTeamLogout(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +71,7 @@ func (s *Server) handleTeamLogout(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: teamSessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.oauth != nil && s.oauth.secure, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: teamSessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode})
 	w.WriteHeader(http.StatusNoContent)
 }
 func max(a, b int) int {
@@ -85,5 +85,5 @@ func (s *Server) validTeamWrite(r *http.Request, hash string) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true
 	}
-	return s.oauth != nil && r.Header.Get("Origin") == s.oauth.origin && hmac.Equal([]byte(r.Header.Get("X-CSRF-Token")), []byte(s.csrfToken(hash)))
+	return s.authOrigin() != "" && r.Header.Get("Origin") == s.authOrigin() && hmac.Equal([]byte(r.Header.Get("X-CSRF-Token")), []byte(s.csrfToken(hash)))
 }

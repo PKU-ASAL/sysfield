@@ -31,7 +31,7 @@ func (s *ScoringStore) Progress(ctx context.Context, p identity.Principal, id st
 	}
 	if p.Kind == identity.User && !p.IsAdmin() {
 		var member bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND student_id=$3)`, resource.CampaignID, resource.TeamID, p.SubjectID).Scan(&member)
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND member_user_id=$3)`, resource.CampaignID, resource.TeamID, p.SubjectID).Scan(&member)
 		if err != nil {
 			return out, err
 		}

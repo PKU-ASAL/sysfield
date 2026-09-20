@@ -31,6 +31,10 @@ func (s *Server) handleListAdmins(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"admins": v})
 }
 func (s *Server) handleInviteAdmin(w http.ResponseWriter, r *http.Request) {
+	if s.authMode == "local" {
+		writeError(w, http.StatusConflict, errors.New("OIDC administrator invitations are unavailable in local mode"))
+		return
+	}
 	if s.admins == nil {
 		writeError(w, 503, errors.New("管理员服务未配置"))
 		return
@@ -47,7 +51,7 @@ func (s *Server) handleInviteAdmin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, errors.New("学号不能为空"))
 		return
 	}
-	if e = s.admins.Invite(r.Context(), in.StudentID, a.User.StudentID); e != nil {
+	if e = s.admins.Invite(r.Context(), in.StudentID, a.User.ID); e != nil {
 		writeError(w, 500, e)
 		return
 	}

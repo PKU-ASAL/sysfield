@@ -103,8 +103,8 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 		return scoring.Result{}, err
 	}
 	if p.Kind == identity.User {
-		var student string
-		err = tx.QueryRow(ctx, `SELECT student_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND student_id=$3 FOR SHARE`, campaignID, teamID, p.SubjectID).Scan(&student)
+		var userID string
+		err = tx.QueryRow(ctx, `SELECT member_user_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND member_user_id=$3 FOR SHARE`, campaignID, teamID, p.SubjectID).Scan(&userID)
 		if err == pgx.ErrNoRows {
 			return scoring.Result{}, identity.ErrForbidden
 		}

@@ -4,8 +4,11 @@
 
 ## 启动
 
+复制 `.env.dsh.example` 为 `.env.dsh`，填写模型网关密钥。该文件只供 dsh-web
+使用，不参与 CyberField 平台的 `make up` 或 `make deploy`。
+
 ```sh
-docker compose --env-file .env -f deploy/dsh/web/compose.yaml up --build
+docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
 ```
 
 容器端口只映射到宿主 `127.0.0.1:3080`。远程访问使用 SSH tunnel：

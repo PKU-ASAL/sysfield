@@ -53,7 +53,7 @@ func (s *Server) handleCreateAnnouncement(w http.ResponseWriter, r *http.Request
 		writeError(w, 400, errors.New("公告标题和内容不能为空"))
 		return
 	}
-	x, e := s.announcements.Create(r.Context(), r.PathValue("campaign_id"), in.Title, in.Content, a.User.StudentID, in.Pinned)
+	x, e := s.announcements.Create(r.Context(), r.PathValue("campaign_id"), in.Title, in.Content, a.User.ID, in.Pinned)
 	if e != nil {
 		writeError(w, 500, e)
 		return

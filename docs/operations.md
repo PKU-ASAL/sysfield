@@ -9,10 +9,28 @@
 必须配置：
 
 - `CYBERFIELD_MASTER_KEY`：保护 canary、比赛码和接入包。
-- `OAUTH_*`：UAAA OIDC 客户端、issuer、JWKS 和回调地址。
+- `CYBERFIELD_AUTH_MODE=oidc|local`：显式选择管理控制台登录方式。
+- `oidc` 模式配置 `OAUTH_*`：UAAA OIDC 客户端、issuer、JWKS 和回调地址。
+- `local` 模式配置 `CYBERFIELD_AUTH_ORIGIN` 和 `LOCAL_ADMIN_USERNAME`；新数据库首次启动还需 `LOCAL_ADMIN_PASSWORD`（至少 16 字节）。
 - PostgreSQL、Sysbox、WireGuard 和 Prometheus 地址。
 
 内置 SLA/process 采样器使用部署拥有的内部身份。API 首次启动在持久 volume 中生成凭据，采样器只读挂载，不需要用户创建 token 或填写环境变量。
+
+### 离线部署的本地管理员
+
+设置 `CYBERFIELD_AUTH_MODE=local`，清空 `OAUTH_CLIENT_ID`。`CYBERFIELD_AUTH_ORIGIN` 必须与浏览器地址的 scheme、host 和端口完全一致，例如 `https://field.example.org`；明文 HTTP 只允许本机 `localhost`/`127.0.0.1`。首次启动需配置 `LOCAL_ADMIN_USERNAME`（小写字母开头，后续可用小写字母、数字、`_` 和 `-`）及 `LOCAL_ADMIN_PASSWORD`（16 至 1024 字节）。平台将 Argon2id 密码哈希写入 PostgreSQL；没有默认密码。团队仍使用队伍加入 token。
+
+之后重启不会覆盖数据库中的密码。初始化完成后，从 `.env` 移除 `LOCAL_ADMIN_PASSWORD` 并重新创建 `cyberfieldd` 容器，以免后续通过容器配置读到明文密码。管理员在控制台“修改密码”时须输入当前密码；更新后全部本地管理员 session 立即失效。
+
+忘记密码时，由拥有 Docker 管理权限的运维人员在部署主机执行以下命令；新密码通过标准输入传递，不放到命令行参数或 shell 历史中：
+
+```sh
+read -rs -p '新密码: ' new_password; printf '\n'
+printf '%s\n' "$new_password" | docker compose --project-name cyberfield --env-file .env -f deploy/compose.yaml run --rm --no-deps -T --entrypoint cyberfieldd cyberfieldd local-admin-reset
+unset new_password
+```
+
+重置同样撤销全部本地管理员 session。`oidc` 和 `local` 模式不自动关联账号；切换模式后旧模式 session 不能访问管理接口。生产环境的 Web 入口应通过 HTTPS 暴露，本地密码环境变量在首次初始化期间可能被具备 Docker 管理权限的人读取，离线归档绝不能包含 `.env`。
 
 ## 日常命令
 
@@ -27,6 +45,39 @@ make deploy
 ```
 
 `make deploy` 默认更新 `cyberfieldd`、gateway 和 web；更新采样器时显式指定服务。部署保留数据库、WireGuard 和 Sysbox 数据卷。生产操作前先 `make backup-db`。
+
+### 离线打包与部署
+
+首版离线包只支持 Linux amd64。在能够访问镜像仓库的构建机上准备好用于解析 Compose 的平台 `.env`，然后执行：
+
+```sh
+make offline-pack ENV_FILE=.env OFFLINE_OUT=dist OFFLINE_VERSION=v1
+```
+
+命令先以 `linux/amd64` 构建当前源码的平台镜像，再解析 Compose 的最终镜像名，补拉 `campaigns/scenarios/test-*` 使用的官方赛题镜像并逐个核对架构。产物为 `dist/cyberfield-offline-v1-linux-amd64.tar.gz`，内部的 `images/platform.tar` 和 `images/scenarios.tar` 相互独立，并由 `manifest.json` 和 `checksums.sha256` 覆盖。构建机需为这些未压缩 Docker archive 和最终压缩包预留足够空间。
+
+离线目标机须预装 Docker Engine、Docker Compose plugin 和 Python 3.10+，并提供 `/dev/net/tun`、`net.ipv4.ip_forward=1` 与 `/sys/kernel/btf/vmlinux`。传入离线包以及一份由 `.env.example` 填写得到的目标机配置；不要从构建机复制生产 `.env`。在带有本仓库 Makefile 和安装脚本的目录执行：
+
+```sh
+# 同时导入平台与官方赛题镜像，然后启动平台
+make offline-up BUNDLE=/media/cyberfield-offline-v1-linux-amd64.tar.gz IMAGES=all ENV_FILE=.env
+
+# 只导入并启动平台，不导入赛题镜像
+make offline-up BUNDLE=/media/cyberfield-offline-v1-linux-amd64.tar.gz IMAGES=platform ENV_FILE=.env
+
+# 只导入官方赛题镜像，不读取 .env、不启动平台
+make offline-up BUNDLE=/media/cyberfield-offline-v1-linux-amd64.tar.gz IMAGES=scenarios
+```
+
+安装器先安全解压到 `.cyberfield/offline`，拒绝路径穿越并校验包内全部文件，然后才执行 `docker load`。平台启动固定使用归档中的 Compose project 名及 `--no-build --pull never`，断网时不会尝试构建或拉取。目标目录已存在时安装器拒绝覆盖；可通过 `OFFLINE_DEST=/other/path` 选择新目录。
+
+归档只包含 Compose 运行文件、平台镜像、官方 `test-*` 赛题目录及其镜像；不包含 `.env`、`.env.dsh`、Docker volume、PostgreSQL 数据、`.cyberfield`、`.sysbox`、缓存、备份或模型密钥。平台启动后用归档运行目录中的 `./cyberfield scenario import --all` 发布官方赛题；镜像导入本身不会修改平台数据库。
+
+### 身份 v2 数据库断代
+
+身份 v2 使用内部 UUID 作为用户主键，OIDC 学号只作为 `(issuer, student_id)` 外部属性。它不兼容历史 `users.student_id` 主键数据库；新后端检测到旧迁移校验和时会拒绝启动，并提示先备份和重建，不会自动删库。
+
+升级所有旧安装时，先归档活动比赛并等待资源清理，执行 `make backup-db`，再显式停止 CyberField 并删除 **CyberField PostgreSQL 数据卷**。不要因此删除共享 Sysbox 数据库、赛题镜像缓存、其他 Compose 项目或未经确认的监控数据。启动新栈后将得到单一 v2 schema 基线，旧比赛、成绩、用户和 session 不会自动导入。
 
 ## 测试
 
@@ -87,7 +138,7 @@ docker compose --project-name cyberfield --env-file .env -f deploy/compose.yaml 
 
 ## 认证与 Agent
 
-浏览器使用 UAAA OIDC 和 HttpOnly session。队伍加入 token 只建立队伍 session；它不是 API token。
+管理员浏览器使用所选的 OIDC 或本地认证模式建立 HttpOnly session。队伍加入 token 只建立队伍 session；它不是 API token。
 
 选手在赛题页面创建 assignment 范围的 Agent opaque token，原文只显示一次。Agent 使用：
 
@@ -102,8 +153,10 @@ export CYBERFIELD_API_TOKEN='...'
 `deploy/dsh` 是一个共享镜像，含两个 target：`web`（人在环的交互式控制台）和 `headless`（`dsh --profile headless`，供仓库 E2E harness 调用）。
 
 ```sh
-docker compose --env-file .env -f deploy/dsh/web/compose.yaml up --build
+docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
 ```
+
+`.env.dsh` 从 `.env.dsh.example` 创建，只给独立的 dsh-web 使用；平台 `.env` 不包含模型密钥。`make e2e-dsh` 不自动读取 `.env.dsh`，需由 CI secret 或当前 shell 显式提供 `DEEPSEEK_API_KEY` / `LLM_API_KEY`。
 
 选手下载当前 assignment 的 `AGENTS.md`、`wg0.conf` 和 Agent token，在 dsh 工作区中使用。headless 入口由 `tests/e2e/harness/contestants/dsh.py` 驱动，作为 nightly/release 的 `e2e-dsh` 全流程回归；确定性回归 `e2e-platform` 使用 reference 选手。两者分别经 `make e2e-platform` / `make e2e-dsh` 运行，详见 `tests/e2e/README.md`。
 

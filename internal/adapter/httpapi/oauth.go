@@ -39,6 +39,13 @@ type oauthStore interface {
 	FindAccessCampaign(context.Context, string) (string, error)
 	AllowJoinAttempt(context.Context, string) (bool, error)
 }
+type browserSessions interface {
+	SaveSession(context.Context, postgres.AuthSession) error
+	Session(context.Context, string) (postgres.AuthSession, error)
+	DeleteSession(context.Context, string) error
+	Memberships(context.Context, string) ([]postgres.AuthMembership, error)
+	SelectMembership(context.Context, string, string, string) error
+}
 type oauthRuntime struct {
 	config   uaaa.Config
 	provider oauthProvider
@@ -57,6 +64,10 @@ func (s *Server) WithOAuth(ctx context.Context, cfg uaaa.Config, store oauthStor
 	}
 	u, _ := url.Parse(cfg.RedirectURL)
 	s.oauth = &oauthRuntime{config: cfg, provider: provider, store: store, origin: u.Scheme + "://" + u.Host, secure: u.Scheme == "https"}
+	s.sessions = store
+	s.authMode = "oidc"
+	s.origin = s.oauth.origin
+	s.secure = s.oauth.secure
 	s.authentication.Origin = s.oauth.origin
 	return nil
 }
@@ -69,8 +80,36 @@ func randomOpaque() string {
 }
 func opaqueHash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
 func (s *Server) setAuthCookie(w http.ResponseWriter, name, value string, seconds int) {
-	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: s.oauth.secure, SameSite: http.SameSiteLaxMode, MaxAge: seconds})
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode, MaxAge: seconds})
 }
+func (s *Server) sessionStore() browserSessions {
+	if s.sessions != nil {
+		return s.sessions
+	}
+	if s.oauth != nil {
+		return s.oauth.store
+	}
+	return nil
+}
+func (s *Server) sessionMode() string {
+	if s.authMode != "" {
+		return s.authMode
+	}
+	if s.oauth != nil {
+		return "oidc"
+	}
+	return ""
+}
+func (s *Server) authOrigin() string {
+	if s.origin != "" {
+		return s.origin
+	}
+	if s.oauth != nil {
+		return s.oauth.origin
+	}
+	return ""
+}
+func (s *Server) authSecure() bool { return s.secure || s.oauth != nil && s.oauth.secure }
 func safeReturnTo(v string) string {
 	u, err := url.Parse(v)
 	if err != nil || u.IsAbs() || u.Host != "" || strings.ContainsAny(v, "\\\r\n") || strings.HasPrefix(v, "//") {
@@ -152,30 +191,35 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 func (s *Server) browserSession(r *http.Request) (postgres.AuthSession, error) {
-	if s.oauth == nil {
+	store := s.sessionStore()
+	if store == nil {
 		return postgres.AuthSession{}, postgres.ErrNotFound
 	}
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil || cookie.Value == "" {
 		return postgres.AuthSession{}, postgres.ErrNotFound
 	}
-	return s.oauth.store.Session(r.Context(), opaqueHash(cookie.Value))
+	a, err := store.Session(r.Context(), opaqueHash(cookie.Value))
+	if err == nil && a.Mode != s.sessionMode() {
+		return postgres.AuthSession{}, postgres.ErrNotFound
+	}
+	return a, err
 }
 func (s *Server) csrfToken(hash string) string { return authentication.CSRF(s.masterKey, hash) }
 func (s *Server) validSessionWrite(r *http.Request, a postgres.AuthSession) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true
 	}
-	return r.Header.Get("Origin") == s.oauth.origin && hmac.Equal([]byte(r.Header.Get("X-CSRF-Token")), []byte(s.csrfToken(a.TokenHash)))
+	return s.authOrigin() != "" && r.Header.Get("Origin") == s.authOrigin() && hmac.Equal([]byte(r.Header.Get("X-CSRF-Token")), []byte(s.csrfToken(a.TokenHash)))
 }
 func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	if _, ue := r.Cookie(sessionCookie); ue == nil {
 		if _, te := r.Cookie(teamSessionCookie); te == nil {
 			for _, name := range []string{sessionCookie, teamSessionCookie} {
-				http.SetCookie(w, &http.Cookie{Name: name, Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.oauth != nil && s.oauth.secure, SameSite: http.SameSiteLaxMode})
+				http.SetCookie(w, &http.Cookie{Name: name, Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode})
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, 200, map[string]any{"enabled": s.oauth != nil, "user": nil})
+			writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "user": nil})
 			return
 		}
 	}
@@ -184,7 +228,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	a, err := s.browserSession(r)
 	if errors.Is(err, postgres.ErrNotFound) {
 		if _, cookieErr := r.Cookie(sessionCookie); cookieErr == nil {
-			writeJSON(w, 200, map[string]any{"enabled": s.oauth != nil, "user": nil})
+			writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "user": nil})
 			return
 		}
 		if c, cookieErr := r.Cookie(teamSessionCookie); cookieErr == nil && s.enrollment != nil {
@@ -194,18 +238,18 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if sessionErr == nil {
-				writeJSON(w, 200, map[string]any{"enabled": true, "user": map[string]string{"student_id": "team:" + team.TeamID, "name": team.TeamID, "role": "contestant"}, "memberships": []any{}, "selected": map[string]string{"campaign_id": team.CampaignID, "team_id": team.TeamID, "team_name": team.TeamID}, "csrf_token": s.csrfToken(opaqueHash(c.Value))})
+				writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "user": map[string]string{"id": "team:" + team.TeamID, "name": team.TeamID, "role": "contestant"}, "memberships": []any{}, "selected": map[string]string{"campaign_id": team.CampaignID, "team_id": team.TeamID, "team_name": team.TeamID}, "csrf_token": s.csrfToken(opaqueHash(c.Value))})
 				return
 			}
 		}
-		writeJSON(w, 200, map[string]any{"enabled": s.oauth != nil, "user": nil})
+		writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "user": nil})
 		return
 	}
 	if err != nil {
 		writeError(w, 503, errors.New("无法读取登录状态"))
 		return
 	}
-	memberships, err := s.oauth.store.Memberships(r.Context(), a.User.StudentID)
+	memberships, err := s.sessionStore().Memberships(r.Context(), a.User.ID)
 	if err != nil {
 		writeError(w, 503, errors.New("无法读取参赛信息"))
 		return
@@ -218,7 +262,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	writeJSON(w, 200, map[string]any{"enabled": true, "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
+	writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
 }
 func (s *Server) requireBrowserWrite(w http.ResponseWriter, r *http.Request) (postgres.AuthSession, bool) {
 	a, err := s.browserSession(r)
@@ -245,7 +289,7 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, errors.New("比赛参数无效"))
 		return
 	}
-	memberships, err := s.oauth.store.Memberships(r.Context(), a.User.StudentID)
+	memberships, err := s.sessionStore().Memberships(r.Context(), a.User.ID)
 	if err != nil {
 		writeError(w, 503, errors.New("无法读取参赛信息"))
 		return
@@ -262,7 +306,7 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, errors.New("当前账号未加入这支队伍"))
 		return
 	}
-	if err := s.oauth.store.SelectMembership(r.Context(), a.TokenHash, req.CampaignID, req.TeamID); err != nil {
+	if err := s.sessionStore().SelectMembership(r.Context(), a.TokenHash, req.CampaignID, req.TeamID); err != nil {
 		writeError(w, 403, errors.New("当前账号未加入这支队伍"))
 		return
 	}
@@ -273,7 +317,7 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.oauth.store.DeleteSession(r.Context(), a.TokenHash); err != nil {
+	if err := s.sessionStore().DeleteSession(r.Context(), a.TokenHash); err != nil {
 		writeError(w, 500, errors.New("退出失败，请重试"))
 		return
 	}
@@ -281,6 +325,10 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
+	if s.oauth == nil {
+		writeError(w, http.StatusConflict, errors.New("OIDC join is unavailable in local mode"))
+		return
+	}
 	a, ok := s.requireBrowserWrite(w, r)
 	if !ok {
 		return
@@ -307,7 +355,7 @@ func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, errors.New("比赛码无效或比赛已结束"))
 		return
 	}
-	memberships, err := s.oauth.store.Memberships(r.Context(), a.User.StudentID)
+	memberships, err := s.oauth.store.Memberships(r.Context(), a.User.ID)
 	if err != nil {
 		writeError(w, 500, errors.New("无法读取参赛信息"))
 		return
@@ -320,7 +368,7 @@ func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if teamID == "" {
-		result, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{CampaignID: id, TeamID: a.User.StudentID, StudentID: a.User.StudentID, Name: a.User.Name, ReadyDeadlineAt: time.Now().Add(addTeamReadyTTL)})
+		result, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{CampaignID: id, TeamID: a.User.StudentID, StudentID: a.User.StudentID, Issuer: s.oauth.config.Issuer, Name: a.User.Name, ReadyDeadlineAt: time.Now().Add(addTeamReadyTTL)})
 		if err != nil {
 			writeError(w, 409, errors.New("无法加入比赛，比赛可能已满，请联系管理员"))
 			return

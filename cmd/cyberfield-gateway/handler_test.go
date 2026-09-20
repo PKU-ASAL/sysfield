@@ -7,6 +7,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"crypto/sha256"
@@ -146,13 +147,13 @@ func (fakeSessions) Session(_ context.Context, hash string) (postgres.AuthSessio
 	for _, team := range []string{"team-a", "team-b"} {
 		sum := sha256.Sum256([]byte("campaign-1/" + team))
 		if hex.EncodeToString(sum[:]) == hash {
-			return postgres.AuthSession{User: postgres.AuthUser{StudentID: team}, CampaignID: "campaign-1", TeamID: team}, nil
+			return postgres.AuthSession{User: postgres.AuthUser{ID: "user-" + team}, CampaignID: "campaign-1", TeamID: team}, nil
 		}
 	}
 	return postgres.AuthSession{}, errors.New("expired")
 }
-func (fakeSessions) Memberships(_ context.Context, student string) ([]postgres.AuthMembership, error) {
-	return []postgres.AuthMembership{{CampaignID: "campaign-1", TeamID: student}}, nil
+func (fakeSessions) Memberships(_ context.Context, userID string) ([]postgres.AuthMembership, error) {
+	return []postgres.AuthMembership{{CampaignID: "campaign-1", TeamID: strings.TrimPrefix(userID, "user-")}}, nil
 }
 
 func TestObservationsStreamRejectsLogQLInjection(t *testing.T) {
@@ -166,5 +167,5 @@ func (f fakeSessions) AuthenticateSession(ctx context.Context, kind, hash string
 	if err != nil {
 		return identity.Principal{}, identity.ErrUnauthenticated
 	}
-	return identity.Principal{Kind: identity.User, SubjectID: a.User.StudentID, CampaignID: a.CampaignID, TeamID: a.TeamID}, nil
+	return identity.Principal{Kind: identity.User, SubjectID: a.User.ID, CampaignID: a.CampaignID, TeamID: a.TeamID}, nil
 }

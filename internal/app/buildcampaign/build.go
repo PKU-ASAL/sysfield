@@ -50,12 +50,13 @@ type CampaignStore interface {
 }
 
 // TeamSnapshot is one frozen team row: the id plus the name as it was when the
-// team was added. StudentID is the owning contestant's student id, set when the
-// team was imported from a roster; it is the whitelist's sole source of truth.
+// team was added. StudentID and Issuer are a pending verified OIDC identifier;
+// authorization uses the bound member_user_id, never this external attribute.
 type TeamSnapshot struct {
 	ID        string
 	Name      string
 	StudentID string
+	Issuer    string
 }
 
 // ScenarioSnapshot is one frozen scenario row: which published revision the
@@ -135,6 +136,7 @@ type AddTeamInput struct {
 	TeamID          string
 	Name            string
 	StudentID       string
+	Issuer          string
 	ReadyDeadlineAt time.Time
 }
 
@@ -193,6 +195,9 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 // caller left it empty, deriving the team's team×scenario assignments + canaries,
 // and enforcing the campaign's max_teams cap.
 func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamInput) (AddTeamResult, error) {
+	if (input.StudentID == "") != (input.Issuer == "") {
+		return AddTeamResult{}, fmt.Errorf("%w: team external issuer and student id must be paired", ErrInvalidCampaign)
+	}
 	state, err := u.store.TeamState(ctx, input.CampaignID)
 	if err != nil {
 		return AddTeamResult{}, fmt.Errorf("buildcampaign: team state %s: %w", input.CampaignID, err)
@@ -239,7 +244,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 		return AddTeamResult{}, err
 	}
 
-	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID}
+	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer}
 	if err := u.store.AddTeam(ctx, input.CampaignID, team, assignments); err != nil {
 		return AddTeamResult{}, fmt.Errorf("buildcampaign: add team %s: %w", teamID, err)
 	}

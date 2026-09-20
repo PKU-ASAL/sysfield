@@ -428,12 +428,3 @@ func (r *AssignmentRepository) activateAssignment(ctx context.Context, campaignI
 	}
 	return suspended, nil
 }
-
-// UserProfile is one imported participant: a student id plus an optional name.
-type UserProfile struct {
-	StudentID string
-	Name      string
-}
-
-// UpsertUsers inserts or updates user rows by student id. A non-empty incoming
-// name overwrites a blank existing one; a blank incoming name keeps the old one.

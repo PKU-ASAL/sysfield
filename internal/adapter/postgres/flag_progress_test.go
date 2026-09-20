@@ -50,15 +50,15 @@ func TestProgressRechecksUserMembershipAndDoesNotExposeFlags(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
-	student := randomID(t, "student")
-	_, err := pool.Exec(ctx, `INSERT INTO users(student_id) VALUES($1)`, student)
+	var userID string
+	err := pool.QueryRow(ctx, `INSERT INTO users(name) VALUES($1) RETURNING id`, "Test").Scan(&userID)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET student_id=$1 WHERE campaign_id=$2 AND team_id=$3`, student, f.CampaignID, f.TeamID)
+	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$1 WHERE campaign_id=$2 AND team_id=$3`, userID, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE assignments SET canary_variable='[{"name":"secret_internal_checkpoint","value":100}]' WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
 	s := scoring.New(postgres.NewScoringStore(pool), nil)
-	p := identity.Principal{Kind: identity.User, SubjectID: student, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	p := identity.Principal{Kind: identity.User, SubjectID: userID, CampaignID: f.CampaignID, TeamID: f.TeamID}
 	result, err := s.Progress(ctx, p, f.AssignmentID)
 	require.NoError(t, err)
 	require.Len(t, result.Items, 1)
@@ -66,7 +66,7 @@ func TestProgressRechecksUserMembershipAndDoesNotExposeFlags(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "secret_internal_checkpoint")
 	require.NotContains(t, string(raw), "digest")
-	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET student_id=NULL WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, f.TeamID)
+	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=NULL WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
 	_, err = s.Progress(ctx, p, f.AssignmentID)
 	require.ErrorIs(t, err, identity.ErrForbidden)

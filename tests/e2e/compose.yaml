@@ -120,6 +120,7 @@ services:
       CYBERFIELD_APPLY_TTL: 5m
       CYBERFIELD_READY_TTL: 10m
       CYBERFIELD_RECONCILE_INTERVAL: 1s
+      CYBERFIELD_AUTH_MODE: oidc
       OAUTH_CLIENT_ID: cyberfield-e2e
       OAUTH_CLIENT_SECRET: cyberfield-e2e-secret
       OAUTH_ISSUER: http://127.0.0.1:${E2E_IDP_PORT}

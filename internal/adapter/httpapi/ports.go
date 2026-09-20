@@ -37,7 +37,6 @@ type AssignmentReader interface {
 }
 type ParticipantStore interface {
 	TeamName(context.Context, string, string) (string, error)
-	UpsertUsers(context.Context, []postgres.UserProfile) error
 }
 type AccessCodeStore interface {
 	ReadAccessCode(context.Context, string) (postgres.AccessCode, error)

@@ -51,6 +51,11 @@ type Server struct {
 	enrollment     teamEnrollmentStore
 	readyTTL       time.Duration
 	oauth          *oauthRuntime
+	sessions       browserSessions
+	local          localCredentials
+	authMode       string
+	origin         string
+	secure         bool
 	// embedded into the submit-flag script (where the contestant reaches
 	masterKey []byte
 	mux       *http.ServeMux
@@ -106,6 +111,8 @@ func New(d Dependencies) *Server {
 	public.HandleFunc("GET /health", srv.handleHealth)
 	public.HandleFunc("GET /auth/oauth/login", srv.handleOAuthLogin)
 	public.HandleFunc("GET /auth/oauth/callback", srv.handleOAuthCallback)
+	public.HandleFunc("POST /auth/local/login", srv.handleLocalLogin)
+	public.HandleFunc("POST /auth/local/password", srv.handleLocalPasswordChange)
 	public.HandleFunc("GET /auth/session", srv.handleAuthSession)
 	public.HandleFunc("POST /auth/select", srv.handleAuthSelect)
 	public.HandleFunc("POST /auth/logout", srv.handleAuthLogout)

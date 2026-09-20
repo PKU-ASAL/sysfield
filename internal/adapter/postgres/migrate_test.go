@@ -70,3 +70,33 @@ func TestReadMigrationsAppliesInFilenameOrder(t *testing.T) {
 			"migrations must be sorted by filename: %s did not sort before %s", loaded[i-1].name, loaded[i].name)
 	}
 }
+
+func TestV2BaselineUsesInternalUserIDs(t *testing.T) {
+	raw, err := migrations.FS.ReadFile("001_init.sql")
+	require.NoError(t, err)
+	sql := strings.ToLower(string(raw))
+	for _, declaration := range []string{
+		"create table public.users",
+		"id uuid default gen_random_uuid() not null",
+		"create table public.oidc_identities",
+		"user_id uuid not null",
+		"foreign key (user_id) references public.users(id)",
+		"create table public.local_admin_credentials",
+		"create table public.browser_sessions",
+	} {
+		require.Contains(t, sql, declaration)
+	}
+	require.NotContains(t, sql, "student_id text primary key")
+}
+
+func TestMigrationEpochRejectsLegacyInstallations(t *testing.T) {
+	legacy := map[string]string{"001_init.sql": "a-legacy-checksum"}
+	require.ErrorContains(t, validateMigrationEpoch(legacy), "reset")
+	require.NoError(t, validateMigrationEpoch(map[string]string{}))
+}
+
+func TestUntrackedExistingSchemaRequiresReset(t *testing.T) {
+	require.ErrorContains(t, validateSchemaPresence(false, true), "reset")
+	require.NoError(t, validateSchemaPresence(false, false))
+	require.NoError(t, validateSchemaPresence(true, true))
+}

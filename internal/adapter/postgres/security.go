@@ -9,9 +9,13 @@ import (
 )
 
 // SecurityStore resolves current authority, never roles snapshotted in a credential.
-type SecurityStore struct{ pool *pgxpool.Pool }
+type SecurityStore struct {
+	pool *pgxpool.Pool
+	mode string
+}
 
-func NewSecurityStore(p *pgxpool.Pool) *SecurityStore { return &SecurityStore{pool: p} }
+func NewSecurityStore(p *pgxpool.Pool) *SecurityStore        { return &SecurityStore{pool: p, mode: "oidc"} }
+func (s *SecurityStore) WithMode(mode string) *SecurityStore { s.mode = mode; return s }
 func securityErr(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.ErrUnauthenticated
@@ -22,13 +26,13 @@ func (s *SecurityStore) AuthenticateSession(ctx context.Context, kind, hash stri
 	p := identity.Principal{}
 	if kind == "user" {
 		p.Kind = identity.User
-		err := s.pool.QueryRow(ctx, `SELECT u.student_id,u.role,s.campaign_id,s.team_id FROM oauth_sessions s JOIN users u USING(student_id) WHERE token_hash=$1 AND expires_at>now()`, hash).Scan(&p.SubjectID, &p.Role, &p.CampaignID, &p.TeamID)
+		err := s.pool.QueryRow(ctx, `SELECT u.id,u.role,s.campaign_id,s.team_id FROM browser_sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=$1 AND expires_at>now() AND s.auth_mode=$2`, hash, s.mode).Scan(&p.SubjectID, &p.Role, &p.CampaignID, &p.TeamID)
 		if err != nil {
 			return p, securityErr(err)
 		}
 		if p.CampaignID != "" {
 			var exists bool
-			err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND student_id=$3)`, p.CampaignID, p.TeamID, p.SubjectID).Scan(&exists)
+			err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND member_user_id=$3)`, p.CampaignID, p.TeamID, p.SubjectID).Scan(&exists)
 			if err != nil {
 				return identity.Principal{}, err
 			}

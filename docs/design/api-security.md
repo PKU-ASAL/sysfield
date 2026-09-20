@@ -1,6 +1,6 @@
 # API authentication and authorization
 
-CyberField remains a modular Go monolith. UAAA proves personal identity using the existing OIDC code/PKCE flow. CyberField owns memberships, resource permissions and competition state. No authorization server, JWT issuer, Redis or policy engine is introduced.
+CyberField remains a modular Go monolith. UAAA proves an external identity using the existing OIDC code/PKCE flow; local mode proves the bootstrap administrator with a persisted Argon2id password hash. CyberField owns the stable internal user UUID, roles, memberships, resource permissions and competition state. OIDC profile fields never grant authority. No authorization server, JWT issuer, Redis or policy engine is introduced.
 
 ## Organization
 
@@ -70,7 +70,7 @@ Built-in SLA and process samplers are deployment-owned, not user-owned. Compose 
 
 This is a static deployment secret, without automatic expiration. Rotation/revocation is an operator action: replace or remove the file on the API's writable mount; removal fails authentication closed until a new identity is initialized. Samplers read the file for each metadata request. Do not remove the persistent volume during ordinary deployment. A future secret manager can replace the file provider without changing application authorization.
 
-Deploy API, collectors and web using the updated Compose definitions; migration 018 remains additive. There is no sampler credential bootstrap step in the UI. API/gateway ports default to loopback; collectors address the API through the Compose network. Check explicit old environment overrides.
+Deploy API, collectors and web using the updated Compose definitions. Identity v2 replaces the historical migration chain with one baseline and deliberately refuses old databases; every existing installation must back up and explicitly rebuild its CyberField database before deployment. There is no sampler credential bootstrap step in the UI. API/gateway ports default to loopback; collectors address the API through the Compose network. Check explicit old environment overrides.
 
 In-process bounded rate budgets protect credential issuance and flag submission; login and authentication have global overload budgets. These are safeguards for the current single control plane, not a distributed rate-limit service. Persistent authority and revocation always come from PostgreSQL.
 
@@ -80,7 +80,7 @@ Unit tests cover credential selection, CSRF, default route denial, scopes and ge
 
 ## Validation record
 
-Validation is maintained by the Go, PostgreSQL, Python CLI and Playwright suites. Production deployment applies additive migrations before restarting the control plane; health checks cover the same-origin API and OAuth session endpoint.
+Validation is maintained by the Go, PostgreSQL, Python CLI and Playwright suites. After the identity-v2 reset release, future production deployments apply additive migrations before restarting the control plane; health checks cover the same-origin API and browser session endpoint.
 
 ## Browser flag submissions
 
