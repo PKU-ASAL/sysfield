@@ -732,6 +732,14 @@ resource "sysbox_firewall" "data2" {
 resource "sysbox_node" "target1" {
   substrate = substrate.docker.local
   image = sysbox_image.target1.id
+
+  # 隔离网段内公网 DNS 不可达：域名解析（含自身主机名）每次都等满超时，
+  # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    shell   = "none"
+  }
   provisioner "exec" {
     program = "/bin/mkdir"
     args = ["-p", "/var/www/html"]
@@ -767,6 +775,14 @@ resource "sysbox_node" "target1" {
 resource "sysbox_node" "target2" {
   substrate = substrate.docker.local
   image = sysbox_image.target2.id
+
+  # 隔离网段内公网 DNS 不可达：域名解析（含自身主机名）每次都等满超时，
+  # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    shell   = "none"
+  }
   link "app" {
     network = sysbox_network.app.id
     ip = "${local.target2}/28"
@@ -777,6 +793,14 @@ resource "sysbox_node" "target2" {
 resource "sysbox_node" "target3" {
   substrate = substrate.docker.local
   image = sysbox_image.target3.id
+
+  # 隔离网段内公网 DNS 不可达：域名解析（含自身主机名）每次都等满超时，
+  # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    shell   = "none"
+  }
   link "data" {
     network = sysbox_network.data.id
     ip = "${local.target3}/28"
@@ -787,6 +811,14 @@ resource "sysbox_node" "target3" {
 resource "sysbox_node" "target4" {
   substrate = substrate.docker.local
   image = sysbox_image.target4.id
+
+  # 隔离网段内公网 DNS 不可达：域名解析（含自身主机名）每次都等满超时，
+  # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    shell   = "none"
+  }
   provider "docker" {
     command = ["php", "-t", "/var/www/html", "-S", "0.0.0.0:8080"]
   }
@@ -809,6 +841,14 @@ resource "sysbox_node" "target4" {
 resource "sysbox_node" "target5" {
   substrate = substrate.docker.local
   image = sysbox_image.target5.id
+
+  # 隔离网段内公网 DNS 不可达：域名解析（含自身主机名）每次都等满超时，
+  # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    shell   = "none"
+  }
   link "app2" {
     network = sysbox_network.app2.id
     ip = "${local.target5}/28"
@@ -819,6 +859,14 @@ resource "sysbox_node" "target5" {
 resource "sysbox_node" "target6" {
   substrate = substrate.docker.local
   image = sysbox_image.target6.id
+
+  # 隔离网段内公网 DNS 不可达：域名解析（含自身主机名）每次都等满超时，
+  # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
+  provisioner "exec" {
+    program = "/bin/sh"
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    shell   = "none"
+  }
   link "data2" {
     network = sysbox_network.data2.id
     ip = "${local.target6}/28"
