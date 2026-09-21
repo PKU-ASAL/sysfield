@@ -56,22 +56,23 @@ make offline-pack ENV_FILE=.env OFFLINE_OUT=dist OFFLINE_VERSION=v1
 
 命令先以 `linux/amd64` 构建当前源码的平台镜像，再解析 Compose 的最终镜像名，补拉 `campaigns/scenarios/test-*` 使用的官方赛题镜像并逐个核对架构。产物为 `dist/cyberfield-offline-v1-linux-amd64.tar.gz`，内部的 `images/platform.tar` 和 `images/scenarios.tar` 相互独立，并由 `manifest.json` 和 `checksums.sha256` 覆盖。构建机需为这些未压缩 Docker archive 和最终压缩包预留足够空间。
 
-离线目标机须预装 Docker Engine、Docker Compose plugin 和 Python 3.10+，并提供 `/dev/net/tun`、`net.ipv4.ip_forward=1` 与 `/sys/kernel/btf/vmlinux`。传入离线包以及一份由 `.env.example` 填写得到的目标机配置；不要从构建机复制生产 `.env`。在带有本仓库 Makefile 和安装脚本的目录执行：
+离线目标机须预装 Docker Engine、Docker Compose plugin 和 Python 3.10+，并提供 `/dev/net/tun`、`net.ipv4.ip_forward=1` 与 `/sys/kernel/btf/vmlinux`。离线包解压后自身就是运行目录；根据包内 `.env.example` 在包外创建配置，不要从构建机复制生产 `.env`：
 
 ```sh
-# 同时导入平台与官方赛题镜像，然后启动平台
-make offline-up BUNDLE=/media/cyberfield-offline-v1-linux-amd64.tar.gz IMAGES=all ENV_FILE=.env
+# 首次安装：校验、导入两组镜像、启动并发布官方赛题
+make install ENV_FILE=/etc/cyberfield/platform.env
 
-# 只导入并启动平台，不导入赛题镜像
-make offline-up BUNDLE=/media/cyberfield-offline-v1-linux-amd64.tar.gz IMAGES=platform ENV_FILE=.env
+# 只导入平台镜像并启动
+make load-platform
+make up ENV_FILE=/etc/cyberfield/platform.env
 
-# 只导入官方赛题镜像，不读取 .env、不启动平台
-make offline-up BUNDLE=/media/cyberfield-offline-v1-linux-amd64.tar.gz IMAGES=scenarios
+# 只导入官方赛题镜像，不启动平台
+make load-scenarios
 ```
 
-安装器先安全解压到 `.cyberfield/offline`，拒绝路径穿越并校验包内全部文件，然后才执行 `docker load`。平台启动固定使用归档中的 Compose project 名及 `--no-build --pull never`，断网时不会尝试构建或拉取。目标目录已存在时安装器拒绝覆盖；可通过 `OFFLINE_DEST=/other/path` 选择新目录。
+包内 `verify.sh` 校验主机和全部文件，`load.sh` 执行 `docker load`。包根 `compose.yaml` 是不含 `build:` 的最终态配置，平台启动固定使用 `--no-build --pull never`。`make down` 保留卷，只有显式 `make purge` 才删除该 Compose 项目数据。
 
-归档只包含 Compose 运行文件、平台镜像、官方 `test-*` 赛题目录及其镜像；不包含 `.env`、`.env.dsh`、Docker volume、PostgreSQL 数据、`.cyberfield`、`.sysbox`、缓存、备份或模型密钥。平台启动后用归档运行目录中的 `./cyberfield scenario import --all` 发布官方赛题；镜像导入本身不会修改平台数据库。
+归档只包含包根 Makefile、tools、最终 Compose、config、平台镜像、官方 `test-*` 赛题目录及其镜像；不包含 `.env`、`.env.dsh`、Docker volume、PostgreSQL 数据、`.cyberfield`、`.sysbox`、缓存、备份或模型密钥。`make install` 或 `make publish` 负责把官方赛题写入数据库；镜像导入本身不会修改平台数据库。
 
 ### 身份 v2 数据库断代
 

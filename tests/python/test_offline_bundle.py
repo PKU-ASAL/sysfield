@@ -8,9 +8,11 @@ import pytest
 from scripts.offline_bundle import (
     compose_up_command,
     copy_runtime_tree,
+    copy_bundle_tree,
     image_groups,
     resolve_bundle_file,
     read_image_list,
+    render_offline_compose,
     safe_extract,
     validate_host_platform,
     validate_scenario_manifest,
@@ -126,7 +128,7 @@ def test_compose_up_is_strictly_offline(tmp_path):
         "--env-file",
         str(env_file.resolve()),
         "-f",
-        "deploy/compose.yaml",
+        "compose.yaml",
         "up",
         "-d",
         "--no-build",
@@ -142,16 +144,23 @@ def test_runtime_copy_uses_allowlist_and_excludes_secrets(tmp_path):
     source = tmp_path / "source"
     destination = tmp_path / "runtime"
     for relative in (
-        "deploy/compose.yaml",
-        "web/docker-compose.yaml",
-        "campaigns/campaign.example.yaml",
+        "deploy/offline/Makefile",
+        "deploy/offline/README.md",
+        "deploy/offline/.env.example",
         "campaigns/scenarios/test-one/sysbox/field.sysbox.hcl",
-        "scripts/scenario.py",
-        "cyberfield",
-        "Makefile",
-        ".env.example",
-        "README.md",
-        "docs/operations.md",
+    ):
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(relative, encoding="utf-8")
+    for name in ("verify.sh", "load.sh", "up.sh", "down.sh", "status.sh", "health.sh", "logs.sh", "publish.sh", "publish_scenarios.py"):
+        path = source / "deploy/offline/tools" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name, encoding="utf-8")
+    for relative in (
+        "deploy/cyberfield/prometheus.yml",
+        "deploy/sysbox/sysbox.yaml",
+        "deploy/tetragon/tracingpolicy.yaml",
+        "deploy/grafana/provisioning/datasources/loki.yaml",
     ):
         path = source / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -161,12 +170,65 @@ def test_runtime_copy_uses_allowlist_and_excludes_secrets(tmp_path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("secret", encoding="utf-8")
 
-    copied = copy_runtime_tree(source, destination)
+    copied = copy_bundle_tree(source, destination)
 
-    assert (destination / "deploy/compose.yaml").is_file()
-    assert (destination / "campaigns/scenarios/test-one/sysbox/field.sysbox.hcl").is_file()
+    assert (destination / "Makefile").is_file()
+    assert (destination / "scenarios/test-one/sysbox/field.sysbox.hcl").is_file()
     assert not (destination / ".env").exists()
     assert not (destination / ".env.dsh").exists()
     assert not (destination / ".cyberfield").exists()
     assert not (destination / ".sysbox").exists()
+    assert copied == sorted(copied)
+
+
+def test_render_offline_compose_removes_build_and_rewrites_runtime_paths(tmp_path):
+    config = {
+        "services": {
+            "cyberfieldd": {
+                "build": {"context": str(tmp_path), "dockerfile": "deploy/cyberfield/Dockerfile"},
+                "volumes": [
+                    {"type": "bind", "source": str(tmp_path / "deploy/cyberfield/prometheus.yml"), "target": "/etc/prometheus/prometheus.yml"},
+                    {"type": "volume", "source": "cyberfield-pg", "target": "/var/lib/postgresql/data"},
+                ],
+            },
+        },
+        "volumes": {"cyberfield-pg": {"name": "cyberfield_cyberfield-pg"}},
+        "networks": {"default": {"name": "cyberfield_default"}},
+    }
+    rendered = render_offline_compose(config, tmp_path, "cyberfield")
+    service = rendered["services"]["cyberfieldd"]
+    assert service["image"] == "cyberfield-cyberfieldd"
+    assert "build" not in service
+    assert service["volumes"][0]["source"] == "./config/prometheus.yml"
+    assert service["volumes"][1]["type"] == "volume"
+
+
+def test_bundle_copy_is_artifact_oriented(tmp_path):
+    source = tmp_path / "source"
+    destination = tmp_path / "bundle"
+    for relative in (
+        "deploy/offline/.env.example",
+        "deploy/offline/Makefile",
+        "deploy/offline/README.md",
+        "deploy/offline/compose.yaml",
+        "deploy/cyberfield/prometheus.yml",
+        "deploy/sysbox/sysbox.yaml",
+        "deploy/tetragon/tracingpolicy.yaml",
+        "deploy/grafana/provisioning/datasources/loki.yaml",
+        "campaigns/scenarios/test-one/sysbox/field.sysbox.hcl",
+    ):
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(relative, encoding="utf-8")
+    for name in ("verify.sh", "load.sh", "up.sh", "down.sh", "status.sh", "health.sh", "logs.sh", "publish.sh", "publish_scenarios.py"):
+        path = source / "deploy/offline/tools" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name, encoding="utf-8")
+    copied = copy_bundle_tree(source, destination)
+    assert (destination / "config/prometheus.yml").is_file()
+    assert (destination / "config/sysbox.yaml").is_file()
+    assert (destination / "scenarios/test-one/sysbox/field.sysbox.hcl").is_file()
+    assert (destination / "Makefile").is_file()
+    assert not (destination / "deploy").exists()
+    assert not (destination / "scripts/offline_bundle.py").exists()
     assert copied == sorted(copied)

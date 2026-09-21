@@ -20,7 +20,7 @@ make backup-db
 make deploy
 ```
 
-需要部署到无外网的 Linux amd64 主机时，在联网构建机执行 `make offline-pack`。它生成一个同时携带平台和官方赛题、但可分组导入的 `tar.gz`；目标机使用 `make offline-up BUNDLE=... IMAGES=all ENV_FILE=.env` 校验、导入并启动。归档不包含 `.env`、数据库、备份或运行数据，完整步骤见运行指南。
+需要部署到无外网的 Linux amd64 主机时，在联网构建机执行 `make offline-pack`。它生成一个自包含运行时发行包；解压后直接在包根执行 `make install ENV_FILE=/etc/cyberfield/platform.env`，无需源码仓库。归档不包含 `.env`、数据库、备份或运行数据，完整步骤见运行指南。
 
 权威文档：
 

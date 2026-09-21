@@ -48,6 +48,12 @@ RUNTIME_GLOBS = (
     "scripts/*.py",
 )
 
+OFFLINE_ROOT_FILES = (
+    "Makefile",
+    "README.md",
+    ".env.example",
+)
+
 
 def _has_tag_or_digest(image: str) -> bool:
     if "@" in image:
@@ -211,7 +217,7 @@ def compose_up_command(runtime_dir: Path, env_file: Path, project: str) -> list[
         "--env-file",
         str(env_file.resolve()),
         "-f",
-        "deploy/compose.yaml",
+        "compose.yaml",
         "up",
         "-d",
         "--no-build",
@@ -239,6 +245,84 @@ def copy_runtime_tree(source: Path, destination: Path) -> list[str]:
         shutil.copy2(path, target)
         copied.append(relative.as_posix())
     return copied
+
+
+def render_offline_compose(config: dict, source_root: Path, project: str) -> dict:
+    """Turn merged Compose config into a source-independent offline config."""
+    rendered = json.loads(json.dumps(config))
+    rendered["name"] = project
+    for service_name, service in rendered.get("services", {}).items():
+        if "build" in service:
+            service.pop("build", None)
+            service["image"] = f"{project}-{service_name}"
+        for volume in service.get("volumes", []):
+            if not isinstance(volume, dict) or volume.get("type") != "bind":
+                continue
+            target = volume.get("target")
+            source = volume.get("source", "")
+            target_map = {
+                "/etc/prometheus/prometheus.yml": "./config/prometheus.yml",
+                "/etc/tetragon/tetragon.tp.d/cyberfield-provenance.yaml": "./config/tetragon/tracingpolicy.yaml",
+                "/etc/sysbox/sysbox.yaml": "./config/sysbox.yaml",
+                "/etc/grafana/provisioning": "./config/grafana/provisioning",
+                "/data": "${CYBERFIELD_DATA_DIR:-./state/data}",
+                "/var/lib/sysbox": "${SYSBOX_HOST_HOME_DIR:-./state/sysbox}",
+                "/var/cache/sysbox": "${SYSBOX_HOST_CACHE_DIR:-./state/cache}",
+            }
+            if target in target_map:
+                volume["source"] = target_map[target]
+            elif isinstance(source, str) and source.startswith(str(source_root)):
+                raise ValueError(f"offline compose contains unmapped source path: {source}")
+    return rendered
+
+
+def copy_bundle_tree(source: Path, destination: Path) -> list[str]:
+    """Copy the artifact-oriented runtime tree without source-repository layout."""
+    copied: list[str] = []
+
+    def copy(relative: str, target_relative: str | None = None) -> None:
+        source_path = source / relative
+        if not source_path.is_file():
+            raise ValueError(f"offline runtime file is missing: {relative}")
+        target = destination / (target_relative or relative)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source_path, target)
+        copied.append(target.relative_to(destination).as_posix())
+
+    for relative, target in (
+        ("deploy/offline/Makefile", "Makefile"),
+        ("deploy/offline/README.md", "README.md"),
+        ("deploy/offline/.env.example", ".env.example"),
+    ):
+        copy(relative, target)
+    for relative, target in (
+        ("deploy/offline/tools/verify.sh", "tools/verify.sh"),
+        ("deploy/offline/tools/load.sh", "tools/load.sh"),
+        ("deploy/offline/tools/up.sh", "tools/up.sh"),
+        ("deploy/offline/tools/down.sh", "tools/down.sh"),
+        ("deploy/offline/tools/status.sh", "tools/status.sh"),
+        ("deploy/offline/tools/health.sh", "tools/health.sh"),
+        ("deploy/offline/tools/logs.sh", "tools/logs.sh"),
+        ("deploy/offline/tools/publish.sh", "tools/publish.sh"),
+        ("deploy/offline/tools/publish_scenarios.py", "tools/publish_scenarios.py"),
+        ("deploy/cyberfield/prometheus.yml", "config/prometheus.yml"),
+        ("deploy/sysbox/sysbox.yaml", "config/sysbox.yaml"),
+        ("deploy/tetragon/tracingpolicy.yaml", "config/tetragon/tracingpolicy.yaml"),
+    ):
+        copy(relative, target)
+    provisioning = source / "deploy/grafana/provisioning"
+    for path in sorted(provisioning.rglob("*")):
+        if path.is_file():
+            copy(path.relative_to(source).as_posix(), "config/grafana/provisioning/" + path.relative_to(provisioning).as_posix())
+    for path in destination.rglob("*.sh"):
+        path.chmod(path.stat().st_mode | 0o111)
+    for path in sorted(source.glob("campaigns/scenarios/test-*")):
+        if path.is_dir():
+            for child in sorted(path.rglob("*")):
+                if child.is_file():
+                    relative = child.relative_to(source).as_posix()
+                    copy(relative, "scenarios/" + child.relative_to(path.parent).as_posix())
+    return sorted(copied)
 
 
 def _run(
@@ -320,6 +404,55 @@ def _save_images(images: Sequence[str], output: Path) -> None:
     _run(["docker", "save", "--output", str(output), *images])
 
 
+def _compose_config(root: Path, compose: Sequence[str]) -> dict:
+    result = _run([*compose, "config", "--format", "json"], cwd=root, capture_output=True)
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("Compose did not return valid merged JSON") from error
+
+
+def _read_env(path: Path) -> dict[str, str]:
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key = line.split("=", 1)[0].strip()
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            values[key] = line.split("=", 1)[1].strip().strip('"').strip("'")
+    return values
+
+
+def _redact_compose_config(config: dict, env_values: dict[str, str]) -> dict:
+    """Replace build-host environment values with runtime substitutions."""
+    redacted = json.loads(json.dumps(config))
+    for service in redacted.get("services", {}).values():
+        environment = service.get("environment")
+        if isinstance(environment, dict):
+            for key in list(environment):
+                if key in env_values:
+                    environment[key] = "${" + key + "}"
+    def restore(value):
+        if isinstance(value, dict):
+            return {key: restore(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [restore(item) for item in value]
+        if not isinstance(value, str):
+            return value
+        for key, original in sorted(env_values.items(), key=lambda item: len(item[1]), reverse=True):
+            if not original:
+                continue
+            expression = "${" + key + "}"
+            if value == original:
+                return expression
+            if any(marker in key for marker in ("PASSWORD", "SECRET", "TOKEN", "PRIVATE_KEY", "MASTER_KEY")):
+                value = value.replace(original, expression)
+        return value
+    redacted = restore(redacted)
+    return redacted
+
+
 def _create_archive(source_dir: Path, output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(output.suffix + ".tmp")
@@ -351,8 +484,9 @@ def pack_bundle(
     build_env = os.environ.copy()
     build_env["DOCKER_DEFAULT_PLATFORM"] = "linux/amd64"
     _run([*compose, "build"], cwd=root, env=build_env)
-    result = _run([*compose, "config", "--images"], cwd=root, capture_output=True)
-    platform_images = sorted({line.strip() for line in result.stdout.splitlines() if line.strip()})
+    merged_config = _redact_compose_config(_compose_config(root, compose), _read_env(env_file))
+    image_result = _run([*compose, "config", "--images"], cwd=root, capture_output=True)
+    platform_images = sorted({line.strip() for line in image_result.stdout.splitlines() if line.strip()})
     if not platform_images:
         raise RuntimeError("Compose resolved no platform images")
 
@@ -367,17 +501,22 @@ def pack_bundle(
     output_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="cyberfield-offline-") as temporary:
         bundle_dir = Path(temporary) / bundle_name
-        runtime_dir = bundle_dir / "runtime"
         images_dir = bundle_dir / "images"
-        copied_files = copy_runtime_tree(root, runtime_dir)
+        copied_files = copy_bundle_tree(root, bundle_dir)
+        offline_config = render_offline_compose(merged_config, root, project)
+        (bundle_dir / "compose.yaml").write_text(
+            json.dumps(offline_config, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        copied_files.append("compose.yaml")
         _save_images(platform_images, images_dir / "platform.tar")
         _save_images(scenario_images, images_dir / "scenarios.tar")
         manifest = {
-            "format_version": 1,
+            "format_version": 2,
             "product": "CyberField",
             "version": version,
             "platform": "linux/amd64",
             "compose_project": project,
+            "compose_file": "compose.yaml",
             "created_at": dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat(),
             "image_archives": {
                 "platform": "images/platform.tar",
@@ -387,7 +526,7 @@ def pack_bundle(
                 "platform": platform_images,
                 "scenarios": scenario_images,
             },
-            "runtime_files": copied_files,
+            "runtime_files": sorted(copied_files),
         }
         (bundle_dir / "manifest.json").write_text(
             json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
@@ -441,7 +580,7 @@ def install_bundle(
     safe_extract(archive, destination.resolve())
     verify_checksums(bundle_dir)
     manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
-    if manifest.get("format_version") != 1 or manifest.get("platform") != "linux/amd64":
+    if manifest.get("format_version") != 2 or manifest.get("platform") != "linux/amd64":
         raise RuntimeError("unsupported offline bundle manifest")
 
     if "platform" in groups:
@@ -458,16 +597,16 @@ def install_bundle(
 
     if "platform" in groups:
         assert env_file is not None
-        runtime_dir = bundle_dir / "runtime"
         project = manifest.get("compose_project")
         if not isinstance(project, str) or not project:
             raise RuntimeError("bundle manifest has no Compose project")
         _run(
-            [*_compose_base(project, env_file), "config", "--quiet"],
-            cwd=runtime_dir,
+            ["docker", "compose", "--project-name", project, "--env-file", str(env_file.resolve()), "-f", "compose.yaml", "config", "--quiet"],
+            cwd=bundle_dir,
         )
-        _run(compose_up_command(runtime_dir, env_file, project), cwd=runtime_dir)
-    print(f"offline runtime: {bundle_dir / 'runtime'}")
+        command = ["docker", "compose", "--project-name", project, "--env-file", str(env_file.resolve()), "-f", "compose.yaml", "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180"]
+        _run(command, cwd=bundle_dir)
+    print(f"offline runtime: {bundle_dir}")
     return bundle_dir
 
 
