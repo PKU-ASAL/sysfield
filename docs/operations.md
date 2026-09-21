@@ -114,6 +114,10 @@ npm --prefix web run test:browser
 
 `campaign down` 只归档比赛；资源由后台 reconcile 清理。不要直接删除 assignment 或 topology，否则会绕过 lease、package、subnet 和 cleanup 状态。
 
+管理控制台不再要求手填 `campaign_id`，服务端会生成 `cf-<16 hex>` 内部标识；比赛名称单独用于展示。CLI/自动化仍可显式传入合法的小写资源标识。队伍的内部 `team_id` 同样由服务端生成，名单导入的学号只作为外部身份属性。
+
+身份/资源标识约束迁移会拒绝已有非法 ID，不会自动改名。升级前先查询并处理异常记录；例如旧测试比赛 `测试` 应先归档并清理其 assignment，再执行新后端迁移。迁移完成后，非法 ID 无法再次通过 API 写入。
+
 ## 生命周期与清理
 
 比赛状态为：

@@ -1,6 +1,7 @@
 package campaign
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -16,8 +17,27 @@ var ErrInvalidAssignment = errors.New("invalid assignment")
 const TopologyNamePrefix = "cf-"
 
 // identifierPattern keeps derived names inside what DNS-like resource names
-// accept: lowercase, digits and dashes, never leading with a dash.
-var identifierPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+// accept: lowercase, digits and dashes, with no leading or trailing dash.
+var identifierPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// ValidateIdentifier checks identifiers that are embedded in topology names,
+// URLs, and Docker/Sysbox resource names.
+func ValidateIdentifier(value string) error {
+	if !identifierPattern.MatchString(value) {
+		return fmt.Errorf("invalid resource identifier %q", value)
+	}
+	return nil
+}
+
+// NewCampaignID creates an opaque, DNS-safe campaign identifier. The display
+// name remains the human-facing label; this ID is only for stable references.
+func NewCampaignID() (string, error) {
+	var random [8]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", fmt.Errorf("generate campaign id: %w", err)
+	}
+	return "cf-" + hex.EncodeToString(random[:]), nil
+}
 
 type Outcome string
 
@@ -103,10 +123,10 @@ func DeriveAssignmentID(campaignID, teamID, scenarioRevisionID string) string {
 // generation of one assignment. This name is the only mapping between an
 // assignment and its topology; no table records it.
 func DeriveTopologyName(campaignID, teamID, scenarioRevisionID string, generation int) (string, error) {
-	if !identifierPattern.MatchString(campaignID) {
+	if err := ValidateIdentifier(campaignID); err != nil {
 		return "", fmt.Errorf("%w: campaign id %q", ErrInvalidAssignment, campaignID)
 	}
-	if !identifierPattern.MatchString(teamID) {
+	if err := ValidateIdentifier(teamID); err != nil {
 		return "", fmt.Errorf("%w: team id %q", ErrInvalidAssignment, teamID)
 	}
 	if scenarioRevisionID == "" {

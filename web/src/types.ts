@@ -107,7 +107,7 @@ export interface BuildScenario {
 }
 
 export interface BuildCampaignRequest {
-  campaign_id: string;
+  campaign_id?: string;
   name: string;
   disclosure: string;
   max_teams: number;

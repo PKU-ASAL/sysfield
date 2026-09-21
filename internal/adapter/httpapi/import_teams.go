@@ -49,9 +49,8 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 	var failures []string
 	tokens := map[string]string{}
 	for _, row := range rows {
-		_, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{
+		added, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{
 			CampaignID:      campaignID,
-			TeamID:          row.StudentID,
 			Name:            row.Name,
 			StudentID:       row.StudentID,
 			Issuer:          s.oauth.config.Issuer,
@@ -65,11 +64,11 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 			failures = append(failures, fmt.Sprintf("%s: %v", row.StudentID, err))
 			continue
 		}
-		if token, _, tokenErr := s.issueTeamToken(r.Context(), campaignID, row.StudentID); tokenErr != nil {
+		if token, _, tokenErr := s.issueTeamToken(r.Context(), campaignID, added.TeamID); tokenErr != nil {
 			failures = append(failures, fmt.Sprintf("%s: team token: %v", row.StudentID, tokenErr))
 			continue
 		} else {
-			tokens[row.StudentID] = token
+			tokens[added.TeamID] = token
 		}
 		imported++
 	}

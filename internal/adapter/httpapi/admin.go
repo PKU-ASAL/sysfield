@@ -35,6 +35,8 @@ func (s *Server) handleAddTeam(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, buildcampaign.ErrTeamLimit):
 			writeError(w, http.StatusConflict, err)
+		case errors.Is(err, buildcampaign.ErrInvalidCampaign):
+			writeError(w, http.StatusBadRequest, err)
 		case errors.Is(err, postgres.ErrNotFound):
 			writeError(w, http.StatusNotFound, err)
 		default:

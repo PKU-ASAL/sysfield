@@ -368,7 +368,7 @@ func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if teamID == "" {
-		result, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{CampaignID: id, TeamID: a.User.StudentID, StudentID: a.User.StudentID, Issuer: s.oauth.config.Issuer, Name: a.User.Name, ReadyDeadlineAt: time.Now().Add(addTeamReadyTTL)})
+		result, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{CampaignID: id, StudentID: a.User.StudentID, Issuer: s.oauth.config.Issuer, Name: a.User.Name, ReadyDeadlineAt: time.Now().Add(addTeamReadyTTL)})
 		if err != nil {
 			writeError(w, 409, errors.New("无法加入比赛，比赛可能已满，请联系管理员"))
 			return

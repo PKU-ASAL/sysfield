@@ -235,13 +235,13 @@ paths:
     post:
       operationId: buildCampaign
       summary: 建赛（运维操作）：提交队伍×赛题名单，生成期望状态
-      description: '单事务写入 campaign + 队伍快照 + 赛题快照 + assignments + canaries。
+      description: '提交比赛框架并冻结赛题快照。campaign_id 可省略，省略时由服务端生成
 
-        为每个 (team, scenario) 确定性派生 assignment id 与 topology 名，并
+        DNS-safe 的 cf-<16 hex> 标识；显示名称与内部标识分离。为每个
 
-        派生 canary（明文不落库，只存 HMAC digest）。幂等：同一 campaign_id
+        (team, scenario) 确定性派生 assignment id 与 topology 名，并派生 canary
 
-        重复提交不产生新 assignment。
+        （明文不落库，只存 HMAC digest）。显式 campaign_id 必须匹配资源标识规则。
 
         '
       requestBody:
@@ -258,7 +258,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BuildCampaignResult'
         '400':
-          description: 名单无效（空队伍/赛题等）
+          description: 请求字段无效（名称、标识、时间窗口或赛题列表）
         '404':
           description: 引用了不存在的赛题 revision
       security:
@@ -606,6 +606,7 @@ paths:
         required: true
         schema:
           type: string
+          pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
         description: 比赛 id
       - name: window
         in: query
@@ -931,6 +932,7 @@ components:
       required: true
       schema:
         type: string
+        pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
     AssignmentID:
       name: assignment_id
       in: path
@@ -943,6 +945,7 @@ components:
       required: true
       schema:
         type: string
+        pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
   schemas:
     PublishScenarioRequest:
       type: object
@@ -1155,7 +1158,6 @@ components:
     BuildCampaignRequest:
       type: object
       required:
-      - campaign_id
       - name
       - scenarios
       - window_open_at
@@ -1163,6 +1165,8 @@ components:
       properties:
         campaign_id:
           type: string
+          pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+          description: 可选的自动化幂等标识；管理控制台省略，由服务端生成
         name:
           type: string
         max_teams:

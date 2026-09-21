@@ -222,8 +222,8 @@ type verifyFlagResult struct {
 }
 
 // buildCampaignRequest is the body of POST /v1/campaigns: the campaign frame to
-// commit. Teams are no longer part of it — they are added afterwards via
-// POST /v1/campaigns/{id}/teams. Times are RFC3339 strings.
+// commit. campaign_id is optional for browser clients; the use case generates
+// it when omitted. Teams are added afterwards via POST /v1/campaigns/{id}/teams.
 type buildCampaignRequest struct {
 	CampaignID    string                  `json:"campaign_id"`
 	Name          string                  `json:"name"`
