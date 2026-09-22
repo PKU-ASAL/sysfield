@@ -23,9 +23,9 @@ OFFLINE_OUT ?= dist
 OFFLINE_DEST ?= .cyberfield/offline
 OFFLINE_VERSION ?=
 
-.PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser check fmt \
+.PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-platform e2e-dsh e2e-clean offline-pack offline-up
+	e2e-allinone e2e-live e2e-dsh e2e-clean offline-pack offline-up
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -40,7 +40,32 @@ check: ## Go 静态检查和前端类型检查
 	go vet ./...
 	npm --prefix web run check
 
-test: test-unit test-db test-module ## Go、独立 PostgreSQL 集成和 Python 测试
+SUITE ?=
+ifeq ($(SUITE),)
+TEST_TARGETS := test-unit test-db test-module
+else ifeq ($(SUITE),unit)
+TEST_TARGETS := test-unit
+else ifeq ($(SUITE),db)
+TEST_TARGETS := test-db
+else ifeq ($(SUITE),module)
+TEST_TARGETS := test-module
+else ifeq ($(SUITE),contract)
+TEST_TARGETS := test-contract
+else ifeq ($(SUITE),browser)
+TEST_TARGETS := test-browser
+else ifeq ($(SUITE),e2e-allinone)
+TEST_TARGETS := e2e-allinone
+else ifeq ($(SUITE),e2e-live)
+TEST_TARGETS := e2e-live
+else ifeq ($(SUITE),e2e-dsh)
+TEST_TARGETS := e2e-dsh
+else ifeq ($(SUITE),all)
+TEST_TARGETS := test-unit test-db test-module test-browser e2e-allinone
+else
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-allinone, e2e-live, e2e-dsh, or all)
+endif
+
+test: $(TEST_TARGETS) ## 按 SUITE 选择测试；未指定时运行本地默认测试
 test-unit:
 	go test ./...
 test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository 集成测试
@@ -57,11 +82,16 @@ test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	$(MAKE) test-integration CYBERFIELD_TEST_DATABASE_URL="postgres://cyberfield:cyberfield@127.0.0.1:$$test_port/cyberfield_test?sslmode=disable"
 test-module:
 	python3 -m pytest tests/python -q
+test-contract:
+	go test ./tests/contract/... -count=1
 test-browser: ## 构建前端并运行浏览器测试
 	npm --prefix web run test:browser
 
-e2e-platform: ## 确定性全流程 E2E（需 Docker + Sysbox + WireGuard，无模型密钥）
-	python3 -m pytest tests/e2e/test_platform.py -v
+e2e-allinone: ## 隔离完整栈全流程 E2E（需 Docker + Sysbox + WireGuard，无模型密钥）
+	python3 -m pytest tests/e2e/test_allinone.py -v
+
+e2e-live: ## 指定平台全流程 E2E（需 E2E_BASE_URL 和 E2E_TOKEN_FILE）
+	python3 -m pytest tests/e2e/test_live.py -v
 
 e2e-dsh: ## headless dsh 全流程 E2E（需 DEEPSEEK_API_KEY/LLM_API_KEY 模型网关）
 	python3 -m pytest tests/e2e/test_dsh.py -v

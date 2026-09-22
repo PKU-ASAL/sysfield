@@ -1,10 +1,11 @@
-"""Full competition flow against an isolated stack — the ``e2e-platform`` suite.
+"""Full competition flow against an isolated stack — the ``e2e-allinone`` suite.
 
 This is the deterministic, PR-blocking test: it deploys an isolated platform
 stack, drives the admin lifecycle, runs the reference contestant through the
 real WireGuard tunnel, and asserts scoreboard, history, wrong-flag rejection
 and cleanup. It requires Docker, Sysbox and a root-capable WireGuard data plane,
-so it runs on a clean CI runner (``make e2e-platform``), not on a developer
+so it runs in an isolated environment (``make test SUITE=e2e-allinone``), not
+against an already-running platform.
 machine that already hosts the dev platform.
 """
 
@@ -31,7 +32,7 @@ FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "campaign.yaml"
 
 @pytest.fixture(scope="module")
 def platform(tmp_path_factory):
-    artifact = tmp_path_factory.mktemp("e2e-platform")
+    artifact = tmp_path_factory.mktemp("e2e-allinone")
     stack = Stack.create(artifact)
     try:
         endpoints = stack.start()
