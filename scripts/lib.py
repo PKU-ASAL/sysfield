@@ -34,6 +34,7 @@ SCENARIOS = {
     "L2-struts2-records": "test-L2-struts2-records",
     "L2-edge-portal-records": "test-L2-edge-portal-records",
     "L3-ecommerce": "test-L3-ecommerce",
+    "L3-skylark": "test-L3-skylark",
 }
 
 CYBERFIELD_API_URL = os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:39880")
