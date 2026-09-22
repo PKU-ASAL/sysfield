@@ -9,8 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 // source is wired (see WithDashboards) and otherwise forwards a reshaped
@@ -26,7 +28,12 @@ func (s *Server) handleScoreboard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, scoreboardList{Standings: buildScoreboardEntries(standings, "")})
+	filter := r.URL.Query().Get("campaign_id")
+	if isE2EOperator(authentication.Principal(r.Context())) && !strings.HasPrefix(filter, "e2e-") {
+		writeSecurityError(w, identity.ErrForbidden)
+		return
+	}
+	writeJSON(w, http.StatusOK, scoreboardList{Standings: buildScoreboardEntries(standings, filter)})
 }
 
 // parsing each team's campaign id from its "[campaign_id] name" convention.
@@ -70,7 +77,12 @@ func (s *Server) handleScoreboardHistory(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	series, err := s.buildScoreboardHistory(r.Context(), standings, "")
+	filter := r.URL.Query().Get("campaign_id")
+	if isE2EOperator(authentication.Principal(r.Context())) && !strings.HasPrefix(filter, "e2e-") {
+		writeSecurityError(w, identity.ErrForbidden)
+		return
+	}
+	series, err := s.buildScoreboardHistory(r.Context(), standings, filter)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

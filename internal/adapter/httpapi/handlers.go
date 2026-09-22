@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
@@ -138,7 +140,11 @@ func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
 	}
 
 	summaries := make([]campaignSummary, 0, len(rows))
+	e2eOnly := isE2EOperator(authentication.Principal(r.Context()))
 	for _, row := range rows {
+		if e2eOnly && !strings.HasPrefix(row.ID, "e2e-") {
+			continue
+		}
 		summaries = append(summaries, campaignSummary{
 			ID:            row.ID,
 			Name:          row.Name,

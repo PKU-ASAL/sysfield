@@ -10,7 +10,7 @@
 |------|--------|------|------|
 | `e2e-allinone` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | Docker + Sysbox + WireGuard，无模型密钥 |
 | `e2e-live` | `ReferenceContestant`（固定攻击步骤） | 指定平台 | `E2E_BASE_URL` + `E2E_TOKEN_FILE` |
-| `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | nightly/release | 额外需要模型网关密钥 |
+| `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | 显式选择 | 额外需要模型网关密钥 |
 
 ## 运行
 

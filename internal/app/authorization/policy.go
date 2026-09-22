@@ -5,6 +5,7 @@ package authorization
 import (
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"slices"
+	"strings"
 )
 
 const (
@@ -14,6 +15,7 @@ const (
 	EnvironmentReset  = "environment:reset"
 	ScenarioRead      = "scenario:read"
 	ScenarioPublish   = "scenario:publish"
+	E2ERun            = "e2e:run"
 	PlatformManage    = "platform:manage"
 	CredentialsManage = "credentials:manage"
 )
@@ -29,6 +31,9 @@ func Check(p identity.Principal, action string, r Resource) error {
 	}
 	if p.Kind == identity.Service {
 		if p.TokenID == "" || !slices.Contains(p.Scopes, action) {
+			return identity.ErrForbidden
+		}
+		if action == E2ERun && (p.SubjectID != "e2e-runner" || !strings.HasPrefix(r.CampaignID, "e2e-")) {
 			return identity.ErrForbidden
 		}
 		b := p.Bounds

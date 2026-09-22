@@ -43,7 +43,7 @@ CyberField 通过统一命令 `make test SUITE=<suite>` 选择测试能力。测
 `e2e-live` 使用 opaque Bearer Service Account token。第一版提供专用的 `e2e-runner` 服务权限，允许：
 
 - 发布测试场景；
-- 创建、读取、开赛和归档自己创建的 `e2e-*` 比赛；
+- 创建、读取、开赛和归档 `e2e-*` 命名空间内的测试比赛；
 - 管理这些比赛的测试队伍；
 - 读取这些比赛的 assignment、排行榜和清理状态。
 

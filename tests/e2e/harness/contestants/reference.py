@@ -4,7 +4,7 @@ This is fixed attack steps, not an API mock: it provisions the package through
 the real contestant endpoints, brings up the real WireGuard tunnel, exploits
 CVE-2017-5638 (S2-045) to read ``/flag``, and submits through the real submit
 endpoint with an assignment-scoped credential. It is the deterministic stand-in
-for ``e2e-platform``; ``e2e-dsh`` never falls back to it.
+for ``e2e-allinone``; ``e2e-dsh`` never falls back to it.
 """
 
 from __future__ import annotations

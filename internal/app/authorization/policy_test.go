@@ -41,6 +41,22 @@ func TestServiceRequiresExplicitScope(t *testing.T) {
 		t.Fatal("service token escalated to platform management")
 	}
 }
+
+func TestE2ERunnerScopeIsBoundToE2ECampaigns(t *testing.T) {
+	runner := identity.Principal{Kind: identity.Service, SubjectID: "e2e-runner", TokenID: "runner-token", Scopes: []string{E2ERun}}
+	if err := Check(runner, E2ERun, Resource{CampaignID: "e2e-run-1"}); err != nil {
+		t.Fatalf("e2e runner rejected: %v", err)
+	}
+	if err := Check(runner, E2ERun, Resource{CampaignID: "ordinary-1"}); err == nil {
+		t.Fatal("e2e runner may operate a non-e2e campaign")
+	}
+	other := runner
+	other.SubjectID = "other-service"
+	if err := Check(other, E2ERun, Resource{CampaignID: "e2e-run-1"}); err == nil {
+		t.Fatal("arbitrary service may use e2e scope")
+	}
+}
+
 func withGrant(p identity.Principal, scopes []string, assignment string, generation int) identity.Principal {
 	p.TokenID = "token"
 	p.Scopes = scopes

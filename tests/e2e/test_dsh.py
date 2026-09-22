@@ -1,9 +1,8 @@
 """Headless dsh against the isolated stack — the ``e2e-dsh`` suite.
 
 Runs the real ``dsh --profile headless`` image with a configured model gateway
-through the full competition flow. Unlike ``e2e-platform`` it never uses the
-reference solver. It is secret-gated and runs only in nightly/release jobs
-where a model key is present (``make e2e-dsh``).
+through the full competition flow. Unlike ``e2e-allinone`` it never uses the
+reference solver. A model key must be supplied when this suite is selected.
 """
 
 from __future__ import annotations

@@ -1,12 +1,11 @@
 """Full competition flow against an isolated stack — the ``e2e-allinone`` suite.
 
-This is the deterministic, PR-blocking test: it deploys an isolated platform
+This deterministic test deploys an isolated platform
 stack, drives the admin lifecycle, runs the reference contestant through the
 real WireGuard tunnel, and asserts scoreboard, history, wrong-flag rejection
 and cleanup. It requires Docker, Sysbox and a root-capable WireGuard data plane,
 so it runs in an isolated environment (``make test SUITE=e2e-allinone``), not
 against an already-running platform.
-machine that already hosts the dev platform.
 """
 
 from __future__ import annotations
