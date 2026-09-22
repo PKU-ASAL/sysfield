@@ -165,6 +165,19 @@ class CompetitionFlow:
             self._poll("campaign cleanup to complete", self._cleanup_state, self.cleanup_timeout)
         self._phase = "cleaned"
 
+    def best_effort_cleanup(self) -> None:
+        """Archive and wait for cleanup without masking the original failure."""
+        if not self.campaign_id or self._phase == "cleaned":
+            return
+        try:
+            if self._phase != "archived":
+                self.client.post(f"/v1/campaigns/{self.campaign_id}/archive")
+                self._phase = "archived"
+            self._poll("campaign cleanup to complete", self._cleanup_state, self.cleanup_timeout)
+            self._phase = "cleaned"
+        except Exception:
+            return
+
     # ── internals ──────────────────────────────────────────────────────
 
     def _expect(self, phase: str) -> None:

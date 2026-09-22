@@ -71,6 +71,9 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 			if scope != authorization.ScenarioRead && scope != authorization.ScenarioPublish && scope != authorization.E2ERun {
 				return identity.ErrForbidden
 			}
+			if p.SubjectID == "e2e-runner" && scope == authorization.ScenarioRead {
+				return identity.ErrForbidden
+			}
 		}
 	} else {
 		if p.Kind != issuer.Kind || p.SubjectID != issuer.SubjectID || b.AssignmentID == "" {

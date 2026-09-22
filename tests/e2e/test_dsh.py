@@ -8,6 +8,7 @@ reference solver. A model key must be supplied when this suite is selected.
 from __future__ import annotations
 
 from pathlib import Path
+import tempfile
 
 import pytest
 
@@ -51,9 +52,10 @@ def test_headless_dsh_solves(platform) -> None:
     flow.wait_ready()
 
     team_a = prepared.teams[0]
-    result = DshContestant().solve(
-        SolveContext(endpoints, team_a["team_token"], stack.artifact_dir / "team-a")
-    )
+    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-dsh-") as workspace:
+        result = DshContestant().solve(
+            SolveContext(endpoints, team_a["team_token"], Path(workspace))
+        )
     assert result.solved, result.error
 
     flow.archive()

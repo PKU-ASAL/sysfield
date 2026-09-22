@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
@@ -31,7 +32,7 @@ def _scoreboard_row(admin, campaign_id: str, team_id: str) -> dict | None:
     )
 
 
-def test_live_competition_flow(tmp_path: Path) -> None:
+def test_live_competition_flow(request) -> None:
     base_url = os.environ.get("E2E_BASE_URL", "")
     token_file = os.environ.get("E2E_TOKEN_FILE", "")
     admin = live_client(base_url, token_file)
@@ -42,24 +43,27 @@ def test_live_competition_flow(tmp_path: Path) -> None:
         load_fixture(FIXTURE_PATH),
         scenario_root=SCENARIO_ROOT,
     )
+    request.addfinalizer(flow.best_effort_cleanup)
 
     prepared = flow.prepare()
     flow.open()
     flow.wait_ready()
 
     team_a = prepared.teams[0]
-    result = ReferenceContestant().solve(
-        SolveContext(endpoints, team_a["team_token"], tmp_path / "team-a")
-    )
+    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-team-a-") as workspace:
+        result = ReferenceContestant().solve(
+            SolveContext(endpoints, team_a["team_token"], Path(workspace))
+        )
     assert result.solved, result.error
 
     team_b = prepared.teams[1]
-    prepared_b = prepare_package(endpoints, team_b["team_token"], tmp_path / "team-b")
-    wrong = admin.post_bearer(
-        f"/v1/contestant/assignments/{prepared_b.assignment_id}/submit",
-        {"flag": "0" * 64},
-        prepared_b.agent_token,
-    )
+    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-team-b-") as workspace:
+        prepared_b = prepare_package(endpoints, team_b["team_token"], Path(workspace))
+        wrong = admin.post_bearer(
+            f"/v1/contestant/assignments/{prepared_b.assignment_id}/submit",
+            {"flag": "0" * 64},
+            prepared_b.agent_token,
+        )
     assert wrong["status"] == "incorrect"
 
     row_a = _scoreboard_row(admin, flow.campaign_id, "team-a")

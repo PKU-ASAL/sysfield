@@ -11,6 +11,7 @@ against an already-running platform.
 from __future__ import annotations
 
 from pathlib import Path
+import tempfile
 
 import pytest
 
@@ -49,32 +50,35 @@ def _scoreboard_row(admin: APIClient, campaign_id: str, team_id: str) -> dict | 
     return None
 
 
-def test_reference_contestant_solves_and_scores(platform) -> None:
+def test_reference_contestant_solves_and_scores(platform, request) -> None:
     stack, endpoints = platform
     report = Report()
     admin = AdminSession().login(endpoints)
     flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
+    request.addfinalizer(flow.best_effort_cleanup)
 
     prepared = flow.prepare()
     flow.open()
     flow.wait_ready()
 
     team_a = prepared.teams[0]
-    result = ReferenceContestant().solve(
-        SolveContext(endpoints, team_a["team_token"], stack.artifact_dir / "team-a")
-    )
+    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-team-a-") as workspace:
+        result = ReferenceContestant().solve(
+            SolveContext(endpoints, team_a["team_token"], Path(workspace))
+        )
     assert result.solved, result.error
     assert result.score > 0
 
     # Wrong-flag rejection: the non-solving team submits a bogus flag.
     team_b = prepared.teams[1]
-    prepared_b = prepare_package(endpoints, team_b["team_token"], stack.artifact_dir / "team-b")
-    submit = APIClient(endpoints.web, HTTPTransport(cookie_opener()))
-    wrong = submit.post_bearer(
-        f"/v1/contestant/assignments/{prepared_b.assignment_id}/submit",
-        {"flag": "0" * 64},
-        prepared_b.agent_token,
-    )
+    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-team-b-") as workspace:
+        prepared_b = prepare_package(endpoints, team_b["team_token"], Path(workspace))
+        submit = APIClient(endpoints.web, HTTPTransport(cookie_opener()))
+        wrong = submit.post_bearer(
+            f"/v1/contestant/assignments/{prepared_b.assignment_id}/submit",
+            {"flag": "0" * 64},
+            prepared_b.agent_token,
+        )
     assert wrong["status"] == "incorrect"
 
     # Scoreboard: team-a scored; team-b (no solve) is absent or lower.
