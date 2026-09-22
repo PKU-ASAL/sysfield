@@ -15,10 +15,48 @@ make health
 
 生产更新前先备份并部署：
 
-```sh
-make backup-db
-make deploy
+## 命令
+
+统一入口 `./cyberfield`（CLI）；`make` 是它的薄别名，两者等价。
+
+| 命令 | 作用 |
+|---|---|
+| `./cyberfield up [--service xxx]` | 起全套服务 / 只起单点（首次 build 镜像）|
+| `./cyberfield down [--service xxx]` | 停全套 / 只停单点 |
+| `./cyberfield clean` | 停全套 + 删数据卷（连同 DB）|
+| `./cyberfield campaign {up,down,status,clean} -f xxx` | 读 yaml 建赛 / 归档 / 查状态 / 彻底删（多队多题）|
+| `./cyberfield scenario {up,down,status,clean} -s xxx` | 建赛 / 归档 / 查状态 / 彻底删（单队单题，只收敛）|
+| `./cyberfield dsh <assignment_id>` | dsh 容器拨号→攻击→提交 flag |
+| `./cyberfield reset` | 彻底归零（清 DB + sysbox 全部 `cf-*` topology）|
+
+`make` 别名：`make up [SERVICE=xxx]`、`make campaign [ACTION=up\|down\|status\|clean] [F=xxx]`、
+`make scenario [ACTION=...] [S=xxx]`、`make dsh A=xxx`、`make reset`。
+
+单点服务名（`--service` / `SERVICE=`）：`sysbox-api`、`sysbox-agent`、`sysbox-postgres`、
+`tetragon`、`cyberfieldd`、`cyberfield-wg`、`cyberfield-obs`、`postgres`。
+
+## 比赛定义（YAML）
+
+`campaigns/*.yaml` 定义一场比赛；赛题短名见 `scripts/lib.py` 的 `SCENARIOS` 映射
+（`L1-struts2` / `L2-struts2-records` / `L2-edge-portal-records` / `L3-ecommerce` /
+`L3-five-tier` / `L3-tree-alpha`）。
+
+```yaml
+campaign_id: l1                 # 唯一标识，须 ^[a-z0-9][a-z0-9-]{0,62}$
+name: L1 struts2 联测
+teams:
+  - id: team-a
+    name: Team A
+  - id: team-b
+    name: Team B
+scenarios:
+  - L1-struts2
+window_open_offset: -1m          # 相对「现在」的开赛偏移（s/m/h 后缀）
+window_close_offset: 6h
+ready_deadline_offset: 30m       # 每个 assignment 的就绪截止
 ```
+
+生产更新前先执行 `make backup-db`，再执行 `make deploy`。
 
 需要部署到无外网的 Linux amd64 主机时，在联网构建机执行 `make offline-pack`。它生成一个自包含运行时发行包；解压后直接在包根执行 `make install ENV_FILE=/etc/cyberfield/platform.env`，无需源码仓库。归档不包含 `.env`、数据库、备份或运行数据，完整步骤见运行指南。
 
@@ -47,6 +85,9 @@ make deploy
 ./cyberfield scenario import --template L1-struts2
 ./cyberfield scenario import --dir ./my-scenario
 ```
+
+Go 的 `cmd/` + `internal/` 必须在 module 根（import 路径 `github.com/pku-asal/cyberfield/internal/...`），
+因此不采用 `apps/` 式前端 monorepo 分组——`web/` 作为唯一的非 Go 应用自包含在顶层。
 
 比赛由 YAML 驱动：
 
@@ -91,17 +132,3 @@ make e2e-dsh        # headless dsh，需模型网关密钥
 ```
 
 平台只使用 `.env`；dsh-web 使用从 `.env.dsh.example` 创建的 `.env.dsh`。`make e2e-dsh` 的模型密钥由当前进程环境或 CI 显式提供，不自动加载 dsh-web 配置。
-
-## 代码结构
-
-```text
-cmd/                  服务入口与依赖装配
-internal/core/        无 IO 的领域模型和决策
-internal/app/         用例编排与端口
-internal/adapter/     HTTP、PostgreSQL、UAAA、Sysbox、WireGuard
-web/                  React/Vite 管理与选手门户
-migrations/           身份 v2 基线及其后的只追加 PostgreSQL 迁移
-campaigns/scenarios/  赛题 bundle
-deploy/               Compose 与 dsh（web/headless）
-tests/                架构、契约、脚本与 E2E 测试
-```

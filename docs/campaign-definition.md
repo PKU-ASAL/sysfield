@@ -45,6 +45,8 @@ window_close_offset: 6h
 | `L2-struts2-records` | `campaigns/scenarios/test-L2-struts2-records` |
 | `L2-edge-portal-records` | `campaigns/scenarios/test-L2-edge-portal-records` |
 | `L3-ecommerce` | `campaigns/scenarios/test-L3-ecommerce` |
+| `L3-five-tier` | `campaigns/scenarios/test-L3-five-tier` |
+| `L3-tree-alpha` | `campaigns/scenarios/test-L3-tree-alpha` |
 
 ## 两个时间偏移
 

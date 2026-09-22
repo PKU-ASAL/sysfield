@@ -1,0 +1,38 @@
+sla:
+  external:
+    - service: php-cgi
+      node: target1
+      probe:
+        type: http
+        port: 80
+        path: "/"
+  internal:
+    - service: php-cgi
+      node: target1
+      process:
+        binary: "apache2"
+    - service: activemq
+      node: target2
+      process:
+        binary: "java"
+        args: "activemq"
+    - service: elasticsearch-data
+      node: target3
+      process:
+        binary: "java"
+        args: "elasticsearch"
+    - service: imagemagick
+      node: target4
+      process:
+        binary: "php"
+        args: "0.0.0.0:8080"
+    - service: supervisor
+      node: target5
+      process:
+        binary: "python"
+        args: "supervisord"
+    - service: elasticsearch-flag
+      node: target6
+      process:
+        binary: "java"
+        args: "elasticsearch"

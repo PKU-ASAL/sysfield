@@ -31,6 +31,8 @@ services:
       - ${SYSBOX_HOST_HOME_DIR:-.sysbox/api}:/var/lib/sysbox
       # Shared artifact cache metadata. Execution agents mount the same path.
       - ${SYSBOX_HOST_CACHE_DIR:-~/.cache/sysbox}:/var/cache/sysbox
+      # 本地 agent 的资源健康检查通过 API 内置 Docker substrate 执行。
+      - ${SYSBOX_HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - ./sysbox.yaml:/etc/sysbox/sysbox.yaml:ro
     environment:
       SYSBOX_CONFIG: ${SYSBOX_CONFIG:-/etc/sysbox/sysbox.yaml}
