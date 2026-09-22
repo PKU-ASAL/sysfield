@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from tests.e2e.harness import stack as stack_module
 from tests.e2e.harness.stack import Stack
 
 
@@ -20,3 +23,11 @@ def test_stack_environment_uses_test_owned_paths(tmp_path: Path) -> None:
     assert environment["E2E_ARTIFACT_DIR"] == str((tmp_path / "run").resolve())
     assert environment["CYBERFIELD_MASTER_KEY"]
     assert environment["OAUTH_SUPER_ADMIN_STUDENT_ID"] == "e2e-admin"
+
+
+def test_wireguard_preflight_rejects_unprivileged_runner(monkeypatch) -> None:
+    monkeypatch.setattr(stack_module.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(stack_module.shutil, "which", lambda _: "/usr/bin/wg-quick")
+    monkeypatch.setattr(stack_module.Path, "exists", lambda self: True)
+    with pytest.raises(RuntimeError, match="root|CAP_NET_ADMIN"):
+        stack_module.check_wireguard_prerequisites()

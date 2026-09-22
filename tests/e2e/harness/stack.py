@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import shutil
 import socket
 import subprocess
 from dataclasses import dataclass
@@ -11,6 +12,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE_FILE = ROOT / "tests" / "e2e" / "compose.yaml"
 _CLAIMED_PORTS: set[int] = set()
+
+
+def check_wireguard_prerequisites() -> None:
+    if shutil.which("wg-quick") is None:
+        raise RuntimeError("e2e-allinone requires wg-quick on the host")
+    if not Path("/dev/net/tun").exists():
+        raise RuntimeError("e2e-allinone requires /dev/net/tun")
+    if os.geteuid() != 0:
+        raise RuntimeError("e2e-allinone must run as root with CAP_NET_ADMIN")
 
 
 def _free_port() -> int:
@@ -83,6 +93,7 @@ class Stack:
         )
 
     def start(self) -> Endpoints:
+        check_wireguard_prerequisites()
         if subprocess.run(["ip", "link", "show", "cfwg0"], capture_output=True).returncode == 0:
             raise RuntimeError("cfwg0 已存在；E2E WireGuard 数据面不能与现有平台并行运行")
         self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
