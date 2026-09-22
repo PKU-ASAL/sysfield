@@ -16,15 +16,19 @@ var ErrConflict = errors.New("campaign lifecycle: concurrent change; retry")
 type Repository interface {
 	GetCampaign(context.Context, string) (campaign.Campaign, int64, error)
 	UpdateCampaignState(context.Context, string, campaign.State, int64) (bool, error)
+	OpenCampaign(context.Context, string, int64, time.Time) (bool, error)
 	FindExpiredCampaigns(context.Context, time.Time) ([]string, error)
 }
 type Service struct {
-	gate sync.Locker
-	repo Repository
-	now  func() time.Time
+	gate     sync.Locker
+	repo     Repository
+	now      func() time.Time
+	readyTTL time.Duration
 }
 
-func New(repo Repository, now func() time.Time) *Service { return &Service{repo: repo, now: now} }
+func New(repo Repository, now func() time.Time, readyTTL time.Duration) *Service {
+	return &Service{repo: repo, now: now, readyTTL: readyTTL}
+}
 func (s *Service) Open(ctx context.Context, id string) (campaign.State, error) {
 	return s.transition(ctx, id, false, false)
 }
@@ -79,7 +83,16 @@ func (s *Service) transition(ctx context.Context, id string, archive, expiredOnl
 		if err = c.TransitionTo(target); err != nil {
 			return "", fmt.Errorf("%w: %v", ErrInvalidState, err)
 		}
-		ok, err := s.repo.UpdateCampaignState(ctx, id, target, version)
+		var ok bool
+		if target == campaign.StateOpen {
+			deadline := s.now().Add(s.readyTTL)
+			if deadline.After(c.WindowCloseAt) {
+				deadline = c.WindowCloseAt
+			}
+			ok, err = s.repo.OpenCampaign(ctx, id, version, deadline)
+		} else {
+			ok, err = s.repo.UpdateCampaignState(ctx, id, target, version)
+		}
 		if err != nil {
 			return "", err
 		}

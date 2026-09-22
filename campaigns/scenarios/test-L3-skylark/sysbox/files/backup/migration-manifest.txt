@@ -1,0 +1,7 @@
+migration manifest 2026-08-15:
+  full: portal-db-2026-08-15.sql.gz (offsite)
+  partial: portal-uploads-2026-08-15.tar (offsite)
+notes:
+  - risk database migration completed 2026-08-30 (old host 10.0.9.95 decommissioned)
+  - appsecrets in the 2026-08-15 backup are pre-rotation (expired)
+  - CI credential rotation 2026-09-01: legacy account ci_legacy remains read-only

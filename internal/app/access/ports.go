@@ -80,7 +80,10 @@ type TopologyObserver interface {
 // the data plane, and "" when there was no active lease to revoke.
 type AccessLeaseStore interface {
 	SaveLease(ctx context.Context, lease coreaccess.AccessLease) error
-	RevokeLease(ctx context.Context, assignmentID string) (string, error)
+	RevokeLease(ctx context.Context, assignmentID string) ([]string, error)
+	MarkDeregistered(ctx context.Context, peerIDs []string) error
+	PendingDeregistration(ctx context.Context) ([]coreaccess.AccessLease, error)
+	ExpiredAssignments(ctx context.Context, now time.Time) ([]string, error)
 }
 
 // Dataplane is the swappable WireGuard data plane the use case drives. It is a

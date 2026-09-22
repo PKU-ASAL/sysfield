@@ -9,9 +9,17 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"time"
 )
+
+type announcementStore interface {
+	List(context.Context, string, bool) ([]postgres.Announcement, error)
+	Create(context.Context, string, string, string, string, bool) (postgres.Announcement, error)
+	Update(context.Context, int64, string, string, bool) (postgres.Announcement, error)
+	Archive(context.Context, int64) error
+}
 
 type CampaignReader interface {
 	GetCampaignDetail(context.Context, string) (postgres.CampaignDetailRow, error)
@@ -29,7 +37,6 @@ type AssignmentReader interface {
 }
 type ParticipantStore interface {
 	TeamName(context.Context, string, string) (string, error)
-	UpsertUsers(context.Context, []postgres.UserProfile) error
 }
 type AccessCodeStore interface {
 	ReadAccessCode(context.Context, string) (postgres.AccessCode, error)
@@ -62,12 +69,12 @@ type opener interface {
 }
 
 type accessUseCase interface {
-	GrantAccess(ctx context.Context, assignmentID string) (appaccess.Grant, error)
+	GrantAccess(ctx context.Context, p identity.Principal, assignmentID string) (appaccess.Grant, error)
 	RevokeAccess(ctx context.Context, assignmentID string) error
 }
 
 type resetter interface {
-	Reset(ctx context.Context, assignmentID string) (int, error)
+	Reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error)
 }
 
 type scoreboardSource interface {
@@ -80,14 +87,21 @@ type slaSource interface {
 }
 
 type teamEnrollmentStore interface {
-	Issue(context.Context, string, string, string, time.Time) (postgres.TeamEnrollment, error)
-	Revoke(context.Context, string, string) error
-	Consume(context.Context, string) (postgres.TeamEnrollment, error)
-	SaveSession(context.Context, string, string, string, time.Time) error
+	IssueTeamToken(context.Context, string, string, string, time.Time) (postgres.TeamEnrollment, error)
+	RevokeTeamToken(context.Context, string, string) error
+	RedeemTeamToken(context.Context, string, string) (postgres.TeamEnrollment, error)
 	Session(context.Context, string) (postgres.TeamSession, error)
 	RevokeSession(context.Context, string) error
+	RevokeTeamSessions(context.Context, string, string) error
 }
 
 type scoringService interface {
-	Submit(context.Context, string, string, string, string) (scoring.Result, error)
+	Progress(context.Context, identity.Principal, string) (scoring.Progress, error)
+	Submit(context.Context, identity.Principal, string, string) (scoring.Result, error)
+}
+
+type adminStore interface {
+	List(context.Context) ([]postgres.AdminInvite, error)
+	Invite(context.Context, string, string) error
+	Revoke(context.Context, string) error
 }

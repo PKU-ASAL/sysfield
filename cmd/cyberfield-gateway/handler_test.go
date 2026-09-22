@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"crypto/sha256"
@@ -28,7 +31,7 @@ func (f fakeReader) GetAssignment(context.Context, string) (postgres.AssignmentR
 
 func newTestHandler(t *testing.T, reader assignmentReader, upstreamURL, lokiURL string) http.Handler {
 	t.Helper()
-	h, err := newHandler(fakeSessions{}, reader, upstreamURL, lokiURL)
+	h, err := newHandler(authentication.Authenticator{Sessions: fakeSessions{}}, reader, upstreamURL, lokiURL)
 	require.NoError(t, err)
 	return h
 }
@@ -144,17 +147,25 @@ func (fakeSessions) Session(_ context.Context, hash string) (postgres.AuthSessio
 	for _, team := range []string{"team-a", "team-b"} {
 		sum := sha256.Sum256([]byte("campaign-1/" + team))
 		if hex.EncodeToString(sum[:]) == hash {
-			return postgres.AuthSession{User: postgres.AuthUser{StudentID: team}, CampaignID: "campaign-1", TeamID: team}, nil
+			return postgres.AuthSession{User: postgres.AuthUser{ID: "user-" + team}, CampaignID: "campaign-1", TeamID: team}, nil
 		}
 	}
 	return postgres.AuthSession{}, errors.New("expired")
 }
-func (fakeSessions) Memberships(_ context.Context, student string) ([]postgres.AuthMembership, error) {
-	return []postgres.AuthMembership{{CampaignID: "campaign-1", TeamID: student}}, nil
+func (fakeSessions) Memberships(_ context.Context, userID string) ([]postgres.AuthMembership, error) {
+	return []postgres.AuthMembership{{CampaignID: "campaign-1", TeamID: strings.TrimPrefix(userID, "user-")}}, nil
 }
 
 func TestObservationsStreamRejectsLogQLInjection(t *testing.T) {
 	h := newTestHandler(t, fakeReader{assignment: postgres.AssignmentRow{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://upstream.invalid", "http://loki.invalid")
 	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream?event_type=x%22%7D%20or%20%7Btopology%3D%22other", "campaign-1/team-a")
 	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func (f fakeSessions) AuthenticateSession(ctx context.Context, kind, hash string) (identity.Principal, error) {
+	a, err := f.Session(ctx, hash)
+	if err != nil {
+		return identity.Principal{}, identity.ErrUnauthenticated
+	}
+	return identity.Principal{Kind: identity.User, SubjectID: a.User.ID, CampaignID: a.CampaignID, TeamID: a.TeamID}, nil
 }

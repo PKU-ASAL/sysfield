@@ -40,8 +40,10 @@ type Action struct {
 type DecisionInput struct {
 	Assignment Assignment
 	// Observed is nil when the topology does not exist at all.
-	Observed      *TopologyStatus
-	CampaignState State
-	RebuildBudget int
-	Now           time.Time
+	Observed        *TopologyStatus
+	CampaignState   State
+	RebuildBudget   int
+	Now             time.Time
+	CleanupComplete bool
+	CleanupTracked  bool
 }

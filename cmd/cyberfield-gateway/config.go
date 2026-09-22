@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 )
 
@@ -11,14 +12,20 @@ type config struct {
 	databaseURL   string // PostgreSQL pool URL (assignment ownership)
 	cyberfieldURL string // upstream for observations reads
 	lokiURL       string // upstream for live telemetry reads (LogQL query_range)
+	authMode      string // browser user sessions must match the control plane mode
 }
 
 func loadConfig() (config, error) {
+	authMode := os.Getenv("CYBERFIELD_AUTH_MODE")
+	if authMode != "oidc" && authMode != "local" {
+		return config{}, errors.New("CYBERFIELD_AUTH_MODE must be oidc or local")
+	}
 	cfg := config{
 		listenAddr:    getenv("CYBERFIELD_GATEWAY_LISTEN_ADDR", "127.0.0.1:39882"),
 		databaseURL:   getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
 		cyberfieldURL: getenv("CYBERFIELD_GATEWAY_CYBERFIELD_URL", "http://cyberfieldd:39880"),
 		lokiURL:       getenv("CYBERFIELD_GATEWAY_LOKI_URL", "http://loki:3100"),
+		authMode:      authMode,
 	}
 	return cfg, nil
 }

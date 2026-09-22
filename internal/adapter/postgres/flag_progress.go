@@ -1,0 +1,64 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/jackc/pgx/v5"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/scoring"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
+)
+
+func (s *ScoringStore) Progress(ctx context.Context, p identity.Principal, id string) (scoring.Progress, error) {
+	out := scoring.Progress{Items: []scoring.ProgressItem{}}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback(ctx)
+	var resource identity.Bounds
+	resource.AssignmentID = id
+	var raw []byte
+	err = tx.QueryRow(ctx, `SELECT campaign_id,team_id,generation,canary_variable FROM assignments WHERE id=$1`, id).Scan(&resource.CampaignID, &resource.TeamID, &resource.Generation, &raw)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return out, scoring.ErrNotFound
+		}
+		return out, err
+	}
+	if err = authorization.Check(p, authorization.EnvironmentRead, resource); err != nil {
+		return out, err
+	}
+	if p.Kind == identity.User && !p.IsAdmin() {
+		var member bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND member_user_id=$3)`, resource.CampaignID, resource.TeamID, p.SubjectID).Scan(&member)
+		if err != nil {
+			return out, err
+		}
+		if !member {
+			return out, identity.ErrForbidden
+		}
+	}
+	var flags []struct {
+		Name string `json:"name"`
+	}
+	if len(raw) > 0 {
+		if err = json.Unmarshal(raw, &flags); err != nil {
+			return out, err
+		}
+	}
+	for i, f := range flags {
+		item := scoring.ProgressItem{Number: i + 1}
+		err = tx.QueryRow(ctx, `SELECT awarded_score,awarded_at FROM score_awards WHERE assignment_id=$1 AND scoring_key=$2 AND kind='flag'`, id, id+":"+f.Name).Scan(&item.Score, &item.SolvedAt)
+		if err != nil && err != pgx.ErrNoRows {
+			return out, err
+		}
+		if err == nil {
+			item.Solved = true
+			out.Solved++
+			out.Score += item.Score
+		}
+		out.Items = append(out.Items, item)
+	}
+	return out, tx.Commit(ctx)
+}

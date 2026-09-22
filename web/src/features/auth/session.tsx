@@ -17,7 +17,8 @@ export interface Membership {
 }
 export interface AuthSession {
   enabled: boolean;
-  user: { student_id: string; name: string; role: string } | null;
+  mode?: "oidc" | "local";
+  user: { id: string; student_id?: string; name: string; role: string } | null;
   memberships?: Membership[];
   selected?: Membership | null;
   csrf_token?: string;

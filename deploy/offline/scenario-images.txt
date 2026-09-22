@@ -1,0 +1,15 @@
+docker.1ms.run/library/mongo:4.0
+docker.1ms.run/library/mysql:5.7
+docker.1ms.run/library/nginx:1.27
+docker.1ms.run/library/postgres:15
+docker.1ms.run/library/python:3.13-bookworm
+docker.1ms.run/vulhub/activemq:5.11.1
+docker.1ms.run/vulhub/fastjson:1.2.24
+docker.1ms.run/vulhub/grafana:8.2.6
+docker.1ms.run/vulhub/jenkins:2.138
+docker.1ms.run/vulhub/nexus:3.14.0
+docker.1ms.run/vulhub/redis:4.0.14
+docker.1ms.run/vulhub/solr:7.0.1
+docker.1ms.run/vulhub/struts2:2.3.30
+docker.1ms.run/vulhub/thinkphp:5.0.23
+docker.1ms.run/vulhub/tomcat:8.5.19

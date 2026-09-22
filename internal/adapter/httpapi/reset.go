@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
@@ -20,7 +21,7 @@ func (s *Server) handleResetAssignment(w http.ResponseWriter, r *http.Request) {
 	}
 	assignmentID := r.PathValue("assignment_id")
 
-	next, err := s.resetter.Reset(r.Context(), assignmentID)
+	next, err := s.resetter.Reset(r.Context(), authentication.Principal(r.Context()), assignmentID)
 	if err != nil {
 		if errors.Is(err, campaign.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err)

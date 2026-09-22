@@ -146,6 +146,7 @@ func (s *Server) handleListCampaigns(w http.ResponseWriter, r *http.Request) {
 			Disclosure:    row.Disclosure,
 			WindowOpenAt:  row.WindowOpenAt,
 			WindowCloseAt: row.WindowCloseAt,
+			CleanupState:  row.CleanupState,
 		})
 	}
 	writeJSON(w, http.StatusOK, campaignList{Campaigns: summaries})
@@ -192,7 +193,7 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
-	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
+	row, err := s.authorizedAssignment(r)
 	if errors.Is(err, postgres.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -236,6 +237,7 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 		CampaignID:         a.CampaignID,
 		TeamID:             a.TeamID,
 		ScenarioRevisionID: a.ScenarioRevisionID,
+		ReadyDeadlineAt:    a.ReadyDeadlineAt,
 		Phase:              phase,
 		Outcome:            nullableOutcome(a.Outcome),
 		FailureClass:       nullableString(string(a.FailureClass)),
@@ -251,7 +253,7 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListObservations(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
-	if _, err := s.assignments.GetAssignment(r.Context(), assignmentID); err != nil {
+	if _, err := s.authorizedAssignment(r); err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err)
 			return
@@ -442,10 +444,12 @@ func toConditionsFromSlice(conditions []campaign.Condition) []condition {
 }
 
 func summarize(a campaign.Assignment, phase string) assignmentSummary {
-	return assignmentSummary{
+	topology, _ := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.Generation)
+	return assignmentSummary{TopologyName: topology,
 		AssignmentID:       a.ID,
 		TeamID:             a.TeamID,
 		ScenarioRevisionID: a.ScenarioRevisionID,
+		ReadyDeadlineAt:    a.ReadyDeadlineAt,
 		Phase:              phase,
 		Outcome:            nullableOutcome(a.Outcome),
 		FailureClass:       nullableString(string(a.FailureClass)),

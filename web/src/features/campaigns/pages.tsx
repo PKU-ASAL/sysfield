@@ -19,6 +19,8 @@ import {
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DataTable } from "../../components/data-table";
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "../../components/ui/chart";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid } from "recharts";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Input } from "../../components/ui/input";
 import {
@@ -91,131 +93,16 @@ export function CampaignListPage() {
         </LinkButton>
       }
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <Input
-          aria-label="搜索比赛"
-          placeholder="搜索比赛名称或标识"
-          value={q}
-          onChange={(e) => set("q", e.target.value)}
-          className="max-w-sm"
-        />
-        <Choice
-          label="比赛状态"
-          value={state}
-          onChange={(v) => set("state", v)}
-          options={[
-            { value: "", label: "全部状态" },
-            ...Object.entries(CAMPAIGN_STATE).map(([value, s]) => ({
-              value,
-              label: s.label,
-            })),
-          ]}
-        />
-        <div className="ml-auto">
-          <Refresh resource={resource} />
-        </div>
-      </div>
+      <Refresh resource={resource} />
       <ResourceState resource={resource}>
-        {filtered.length ? (
-          <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>比赛</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead>比赛时间</TableHead>
-                  <TableHead className="text-right">更多</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.slice((page - 1) * 15, page * 15).map((c) => (
-                  <TableRow key={c.id}>
-                    <TableCell>
-                      <Link
-                        className="font-medium hover:text-primary hover:underline"
-                        to={campaignUrl(c.id)}
-                      >
-                        {c.name}
-                      </Link>
-                      <div className="mt-1 font-mono text-xs text-muted-foreground">
-                        {c.id}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          (
-                            CAMPAIGN_STATE[c.state] ?? {
-                              variant: "info" as const,
-                            }
-                          ).variant
-                        }
-                      >
-                        {
-                          (
-                            CAMPAIGN_STATE[c.state] ?? {
-                              label: c.state || "未知状态",
-                            }
-                          ).label
-                        }
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      <div>{fmtTime(c.window_open_at)}</div>
-                      <div className="mt-1">
-                        至 {fmtTime(c.window_close_at)}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`${c.name}的更多操作`}
-                          >
-                          <MoreHorizontal />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuGroup>
-                            {c.state === "committed" && (
-                              <DropdownMenuItem
-                                onClick={(event) => { event.preventDefault(); event.stopPropagation(); void campaignAction(c.id, "open"); }}
-                              >
-                                开赛
-                              </DropdownMenuItem>
-                            )}
-                            {(c.state === "open" || c.state === "closed") && (
-                              <DropdownMenuItem
-                                onClick={(event) => { event.preventDefault(); event.stopPropagation(); void campaignAction(c.id, "archive"); }}
-                              >
-                                归档
-                              </DropdownMenuItem>
-                            )}
-                            {!["committed", "open", "closed"].includes(c.state) && (
-                              <DropdownMenuItem disabled>当前状态无可用操作</DropdownMenuItem>
-                            )}
-                          </DropdownMenuGroup>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <Pagination
-              count={filtered.length}
-              page={page}
-              onChange={(v) => set("page", String(v))}
-            />
-          </>
-        ) : (
-          <Blank
-            title={q || state ? "没有匹配的比赛" : "还没有比赛"}
-            description="创建一场比赛，选择赛题后邀请参赛队伍。"
-          />
-        )}
+        <DataTable<CampaignList["campaigns"][number], unknown> data={resource.data?.campaigns ?? []}
+          filters={[{id:"name",label:"比赛",placeholder:"搜索比赛名称"},{id:"state",label:"状态",options:Object.entries(CAMPAIGN_STATE).map(([value,s])=>({value,label:s.label}))}]}
+          emptyTitle="暂无比赛" columns={[
+            {accessorKey:"name",header:"比赛",cell:({row})=><div><Link className="font-medium hover:underline" to={campaignUrl(row.original.id)}>{row.original.name}</Link><p className="text-xs text-muted-foreground">{row.original.id}</p></div>},
+            {accessorKey:"state",header:"状态",cell:({row})=><div className="flex flex-wrap gap-1"><Badge variant={CAMPAIGN_STATE[row.original.state]?.variant}>{CAMPAIGN_STATE[row.original.state]?.label ?? row.original.state}</Badge>{row.original.state === "archived" && <Badge variant={row.original.cleanup_state === "complete" ? "ok" : "warn"}>{row.original.cleanup_state === "complete" ? "资源已清理" : "资源清理中"}</Badge>}</div>},
+            {accessorKey:"window_open_at",header:"比赛时间",cell:({row})=><div className="text-sm">{fmtTime(row.original.window_open_at)}<p className="text-muted-foreground">至 {fmtTime(row.original.window_close_at)}</p></div>},
+            {id:"actions",header:"更多",cell:({row})=><DropdownMenu><DropdownMenuTrigger aria-label={`${row.original.name}的更多操作`} render={<Button variant="ghost" size="icon" />}><MoreHorizontal /></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuGroup><DropdownMenuItem disabled={row.original.state!=="committed"} onClick={()=>void campaignAction(row.original.id,"open")}>开赛</DropdownMenuItem><DropdownMenuItem disabled={!["committed","open","closed"].includes(row.original.state)} onClick={()=>void campaignAction(row.original.id,"archive")}>归档</DropdownMenuItem></DropdownMenuGroup></DropdownMenuContent></DropdownMenu>}
+          ]}/>
       </ResourceState>
     </Page>
   );
@@ -272,9 +159,7 @@ export function OverviewPage() {
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-7">
-        {[["开赛时间", fmtTime(c.window_open_at)], ["结束时间", fmtTime(c.window_close_at)], ["题面提示", ({low:"基础提示",mid:"适量提示",high:"详细提示"} as Record<string,string>)[c.disclosure] ?? c.disclosure], ["就绪环境", resource.data?.ready_count ?? "未知"], ["失败环境", resource.data?.failed_count ?? "未知"], ["环境总数", resource.data?.assignments.length ?? "未知"], ["参赛队伍", c.teams.length]].map(([label, value]) => <Card key={label}><CardHeader className="pb-2"><CardDescription>{label}</CardDescription></CardHeader><CardContent><strong className="text-sm tabular-nums">{value}</strong></CardContent></Card>)}
-      </div>
+      <div />
     </Page>
   );
 }
@@ -283,7 +168,7 @@ export function ChallengePage() {
   const [revision, setRevision] = useState<string>();
   return (
     <Page
-      title="比赛赛题"
+      title="赛题"
       description="查看本场比赛的赛题配置。已发布的赛题以固定版本参与比赛。"
     >
       <DataTable data={campaign.scenarios} columns={[{accessorKey:"display_name",header:"赛题"},{accessorKey:"revision_id",header:"版本",cell:({row})=><span className="font-mono text-xs text-muted-foreground">{row.original.revision_id}</span>},{id:"actions",header:"操作",cell:({row})=><Button variant="outline" size="sm" onClick={()=>setRevision(row.original.revision_id)}>预览题面</Button>}] as ColumnDef<CampaignScenario, unknown>[]} />

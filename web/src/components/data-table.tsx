@@ -38,6 +38,8 @@ type DataTableProps<TData, TValue> = {
   emptyTitle?: string;
   emptyDescription?: string;
   pageSize?: number;
+  getRowId?: (row: TData) => string;
+  resizable?: boolean;
 };
 
 export function DataTable<TData, TValue>({
@@ -46,13 +48,16 @@ export function DataTable<TData, TValue>({
   filters = [],
   emptyTitle = "没有匹配的数据",
   emptyDescription,
-  pageSize = 15,
+  pageSize = 10,
+  getRowId,
+  resizable = false,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const table = useReactTable({
     data,
     columns,
+    getRowId,
     state: { sorting, columnFilters },
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
@@ -60,14 +65,16 @@ export function DataTable<TData, TValue>({
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
+    enableColumnResizing: resizable,
+    columnResizeMode: "onChange",
     initialState: { pagination: { pageSize } },
   });
   const hasFilters = columnFilters.length > 0;
   const visibleRows = table.getRowModel().rows;
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="flex w-full min-w-0 flex-col gap-2.5">
       {filters.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ListFilter aria-hidden="true" className="text-muted-foreground" />
           {filters.map((filter) => {
             const column = table.getColumn(filter.id);
@@ -111,19 +118,20 @@ export function DataTable<TData, TValue>({
           )}
         </div>
       )}
-      <div className="overflow-x-auto rounded-lg border">
-        <Table>
+      <div className="overflow-x-auto rounded-md border">
+        <Table style={resizable ? {tableLayout: "fixed", width: table.getTotalSize(), minWidth: "100%"} : undefined}>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id}>
+              <TableRow key={headerGroup.id} >
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id} className="whitespace-nowrap">
+                  <TableHead key={header.id} className="group/header relative whitespace-nowrap" style={resizable ? {width: header.getSize()} : undefined}>
                     {header.isPlaceholder
                       ? null
                       : flexRender(
                           header.column.columnDef.header,
                           header.getContext(),
                         )}
+                    {resizable && header.column.getCanResize() && <div role="separator" aria-label={`调整 ${header.column.id} 列宽`} aria-orientation="vertical" tabIndex={0} onMouseDown={header.getResizeHandler()} onTouchStart={header.getResizeHandler()} onDoubleClick={() => header.column.resetSize()} onKeyDown={e => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); table.setColumnSizing(s => ({...s, [header.column.id]: Math.max(60, header.getSize() + (e.key === "ArrowRight" ? 20 : -20))})); } }} className="absolute inset-y-0 right-0 w-2 cursor-col-resize touch-none bg-transparent after:absolute after:inset-y-2 after:right-0 after:w-px after:bg-transparent hover:after:bg-primary focus-visible:after:bg-primary group-hover/header:after:bg-border" />}
                   </TableHead>
                 ))}
               </TableRow>
@@ -134,15 +142,16 @@ export function DataTable<TData, TValue>({
               visibleRows.map((row) => (
                 <TableRow
                   key={row.id}
+
                   data-state={row.getIsSelected() && "selected"}
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
+                    <TableCell key={cell.id} className="overflow-hidden"><div className="min-w-0 overflow-hidden">
                       {flexRender(
                         cell.column.columnDef.cell,
                         cell.getContext(),
                       )}
-                    </TableCell>
+                    </div></TableCell>
                   ))}
                 </TableRow>
               ))

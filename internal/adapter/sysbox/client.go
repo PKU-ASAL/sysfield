@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -25,6 +26,22 @@ import (
 // echoes into an error message, so a misbehaving server cannot force an
 // unbounded read.
 const maxErrorBody = 512
+
+var ErrTopologyNotFound = errors.New("sysbox: topology not found")
+
+type statusError struct {
+	code   int
+	status string
+	what   string
+	detail string
+}
+
+func (e *statusError) Error() string {
+	if e.detail == "" {
+		return fmt.Sprintf("sysbox: %s: unexpected status %s", e.what, e.status)
+	}
+	return fmt.Sprintf("sysbox: %s: unexpected status %s: %s", e.what, e.status, e.detail)
+}
 
 // Client speaks the sysbox topology contract over HTTP. It holds no mutable
 // state after construction, so a single instance may be shared across
@@ -166,6 +183,9 @@ func (c *Client) Apply(ctx context.Context, topologyName string, revision string
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return ErrTopologyNotFound
+	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return c.statusError(resp, fmt.Sprintf("apply %s", topologyName))
 	}
@@ -176,7 +196,15 @@ func (c *Client) Apply(ctx context.Context, topologyName string, revision string
 // the caller's property — sysbox accepts a destroy of a topology that is
 // already gone — so this just issues the call and reports the outcome.
 func (c *Client) Destroy(ctx context.Context, topologyName string) error {
-	req, err := c.request(ctx, http.MethodPost, &url.URL{Path: "/v1/topologies/" + topologyName + "/destroy"}, nil)
+	return c.destroy(ctx, topologyName, false)
+}
+
+func (c *Client) destroy(ctx context.Context, topologyName string, allowUnsafeState bool) error {
+	rel := &url.URL{Path: "/v1/topologies/" + topologyName + "/destroy"}
+	if allowUnsafeState {
+		rel.RawQuery = url.Values{"allow_unsafe_state": []string{"true"}}.Encode()
+	}
+	req, err := c.request(ctx, http.MethodPost, rel, nil)
 	if err != nil {
 		return err
 	}
@@ -187,6 +215,9 @@ func (c *Client) Destroy(ctx context.Context, topologyName string) error {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return ErrTopologyNotFound
+	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return c.statusError(resp, fmt.Sprintf("destroy %s", topologyName))
 	}
@@ -199,6 +230,39 @@ func (c *Client) Destroy(ctx context.Context, topologyName string) error {
 		return nil
 	}
 	return c.waitForDestroyRun(ctx, accepted.RunID)
+}
+
+// Release is the idempotent archive operation. A workspace that was never
+// applied, or whose HCL was already removed after a successful destroy, has no
+// runtime to tear down. We verify that the Sysbox resource inventory is empty
+// before deleting metadata; a missing HCL alone is never treated as proof that
+// resources are safe to remove.
+func (c *Client) Release(ctx context.Context, topologyName string) error {
+	err := c.Destroy(ctx, topologyName)
+	if errors.Is(err, ErrTopologyNotFound) {
+		return nil
+	}
+	if err == nil {
+		return c.Delete(ctx, topologyName)
+	}
+	var responseErr *statusError
+	if !errors.As(err, &responseErr) || responseErr.code != http.StatusBadRequest || !missingHCL(responseErr.detail) {
+		return err
+	}
+	resources, inventoryErr := c.Resources(ctx, topologyName)
+	if inventoryErr != nil {
+		if errors.Is(inventoryErr, ErrTopologyNotFound) {
+			return c.Delete(ctx, topologyName)
+		}
+		return fmt.Errorf("sysbox: verify missing-HCL resources %s: %w", topologyName, inventoryErr)
+	}
+	if len(resources) != 0 {
+		if err := c.destroy(ctx, topologyName, true); err != nil {
+			return fmt.Errorf("sysbox: release %s from persisted state: %w", topologyName, err)
+		}
+		return c.Delete(ctx, topologyName)
+	}
+	return c.Delete(ctx, topologyName)
 }
 
 // DestroySynchronous tells the reconciler that Destroy waits for sysbox's
@@ -354,8 +418,15 @@ func (c *Client) jsonRequest(ctx context.Context, method string, rel *url.URL, p
 func (c *Client) statusError(resp *http.Response, what string) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	detail := strings.TrimSpace(string(body))
-	if detail == "" {
-		return fmt.Errorf("sysbox: %s: unexpected status %s", what, resp.Status)
+	return &statusError{code: resp.StatusCode, status: resp.Status, what: what, detail: detail}
+}
+
+func missingHCL(detail string) bool {
+	var payload struct {
+		Error string `json:"error"`
 	}
-	return fmt.Errorf("sysbox: %s: unexpected status %s: %s", what, resp.Status, detail)
+	if json.Unmarshal([]byte(detail), &payload) != nil {
+		return false
+	}
+	return strings.Contains(payload.Error, "read HCL file") && strings.Contains(payload.Error, "no such file or directory")
 }

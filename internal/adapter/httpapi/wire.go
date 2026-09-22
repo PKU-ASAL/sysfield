@@ -15,14 +15,16 @@ import (
 // assignmentSummary is components/schemas/AssignmentSummary. phase is the
 // projected string, never a stored value.
 type assignmentSummary struct {
-	AssignmentID       string  `json:"assignment_id"`
-	TeamID             string  `json:"team_id"`
-	ScenarioRevisionID string  `json:"scenario_revision_id"`
-	Phase              string  `json:"phase"`
-	Outcome            *string `json:"outcome"`
-	FailureClass       *string `json:"failure_class"`
-	FailureMessage     *string `json:"failure_message"`
-	Active             bool    `json:"active"`
+	TopologyName       string    `json:"topology_name"`
+	AssignmentID       string    `json:"assignment_id"`
+	TeamID             string    `json:"team_id"`
+	ScenarioRevisionID string    `json:"scenario_revision_id"`
+	ReadyDeadlineAt    time.Time `json:"ready_deadline_at"`
+	Phase              string    `json:"phase"`
+	Outcome            *string   `json:"outcome"`
+	FailureClass       *string   `json:"failure_class"`
+	FailureMessage     *string   `json:"failure_message"`
+	Active             bool      `json:"active"`
 }
 
 // assignmentList is the body of GET /v1/campaigns/{id}/assignments.
@@ -51,6 +53,7 @@ type assignmentDetail struct {
 	CampaignID         string              `json:"campaign_id"`
 	TeamID             string              `json:"team_id"`
 	ScenarioRevisionID string              `json:"scenario_revision_id"`
+	ReadyDeadlineAt    time.Time           `json:"ready_deadline_at"`
 	Phase              string              `json:"phase"`
 	Outcome            *string             `json:"outcome"`
 	FailureClass       *string             `json:"failure_class"`
@@ -172,6 +175,7 @@ type campaignSummary struct {
 	Disclosure    string    `json:"disclosure"`
 	WindowOpenAt  time.Time `json:"window_open_at"`
 	WindowCloseAt time.Time `json:"window_close_at"`
+	CleanupState  string    `json:"cleanup_state"`
 }
 
 // campaignList is the body of GET /v1/campaigns.
@@ -218,8 +222,8 @@ type verifyFlagResult struct {
 }
 
 // buildCampaignRequest is the body of POST /v1/campaigns: the campaign frame to
-// commit. Teams are no longer part of it — they are added afterwards via
-// POST /v1/campaigns/{id}/teams. Times are RFC3339 strings.
+// commit. campaign_id is optional for browser clients; the use case generates
+// it when omitted. Teams are added afterwards via POST /v1/campaigns/{id}/teams.
 type buildCampaignRequest struct {
 	CampaignID    string                  `json:"campaign_id"`
 	Name          string                  `json:"name"`
@@ -321,19 +325,21 @@ type slaSegment struct {
 // is the fraction of samples the service was reachable (0..1); empty samples
 // yield zero segments and the frontend renders a "no data" bar.
 type slaService struct {
-	Service  string       `json:"service"`
-	Node     string       `json:"node"`
-	Uptime   float64      `json:"uptime"`
-	Segments []slaSegment `json:"segments"`
-	Checks   []slaCheck   `json:"checks"`
+	AverageResponseMS *float64     `json:"average_response_ms"`
+	Service           string       `json:"service"`
+	Node              string       `json:"node"`
+	Uptime            float64      `json:"uptime"`
+	Segments          []slaSegment `json:"segments"`
+	Checks            []slaCheck   `json:"checks"`
 }
 
 // slaCheck is one raw probe heartbeat. It intentionally follows Kuma's core
 // status-page shape: a timestamp and a normalized up/down status. Segments are
 // retained for older clients, while new clients should render Checks.
 type slaCheck struct {
-	Timestamp int64  `json:"timestamp"`
-	Status    string `json:"status"`
+	ResponseMS *float64 `json:"response_ms"`
+	Timestamp  int64    `json:"timestamp"`
+	Status     string   `json:"status"`
 }
 
 // slaEnvironment is one environment (team × scenario) in a campaign, grouped by
@@ -361,9 +367,11 @@ type addTeamRequest struct {
 
 // addTeamResult is the body of POST /v1/campaigns/{id}/teams' 200 response.
 type addTeamResult struct {
-	CampaignID string `json:"campaign_id"`
-	TeamID     string `json:"team_id"`
-	Name       string `json:"name"`
+	CampaignID string    `json:"campaign_id"`
+	TeamID     string    `json:"team_id"`
+	Name       string    `json:"name"`
+	TeamToken  string    `json:"team_token,omitempty"`
+	ExpiresAt  time.Time `json:"expires_at,omitempty"`
 }
 
 // importTeamsRequest is the body of POST /v1/campaigns/{id}/teams/import. CSV
@@ -375,10 +383,11 @@ type importTeamsRequest struct {
 // importTeamsResult is the body of POST /v1/campaigns/{id}/teams/import' 200
 // response. Failures is empty on full success and lists per-row errors otherwise.
 type importTeamsResult struct {
-	CampaignID string   `json:"campaign_id"`
-	Imported   int      `json:"imported"`
-	Total      int      `json:"total"`
-	Failures   []string `json:"failures,omitempty"`
+	CampaignID string            `json:"campaign_id"`
+	Imported   int               `json:"imported"`
+	Total      int               `json:"total"`
+	Failures   []string          `json:"failures,omitempty"`
+	TeamTokens map[string]string `json:"team_tokens,omitempty"`
 }
 
 // teamEntry is one team in the campaign's team list.

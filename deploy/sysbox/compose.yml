@@ -18,7 +18,7 @@ services:
       retries: 20
 
   sysbox-api:
-    image: ${SYSBOX_IMAGE:-sysbox:latest}
+    image: ${SYSBOX_API_IMAGE:-${SYSBOX_IMAGE:-sysbox:latest}}
     container_name: sysbox-api
     restart: unless-stopped
     depends_on:

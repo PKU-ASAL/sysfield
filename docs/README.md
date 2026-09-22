@@ -1,0 +1,12 @@
+# CyberField 文档
+
+当前实现只以以下文档为准：
+
+- [架构](architecture.md)：模块、认证、比赛生命周期、环境收敛和资源清理。
+- [运行指南](operations.md)：配置、测试、部署、赛题导入和故障处理。
+- [比赛定义](campaign-definition.md)：Campaign YAML。
+- [API 安全](design/api-security.md)：session、opaque token、Agent 和服务身份。
+- [准入与资源生命周期](design/competition-access-lifecycle.md)：比赛码、加入 token、接入包和归档清理。
+- [场景编写](design/scenario-authoring.md)：赛题 bundle、HCL、canary 和 SLA。
+
+`docs/archive/` 只保留历史记录，不描述当前接口。已删除的 headless dsh、旧 token、CTFd 同步和旧页面方案不再兼容。

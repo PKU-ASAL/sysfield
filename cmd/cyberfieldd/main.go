@@ -12,6 +12,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/serviceidentity"
+	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"log"
 	"net/http"
 	"os"
@@ -42,6 +44,10 @@ import (
 // against the compose stack in this repository.
 type config struct {
 	oauth               uaaa.Config
+	authMode            string
+	authOrigin          string
+	localAdminUsername  string
+	localAdminPassword  string
 	databaseURL         string
 	sysboxURL           string
 	wireguardURL        string
@@ -49,13 +55,24 @@ type config struct {
 	cyberfieldPublicURL string
 	masterKey           []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
 	applyTTL            time.Duration
-	resetReadyTTL       time.Duration
+	readyTTL            time.Duration
 	rebuildBudget       int
 	listenAddr          string
 	reconcileInterval   time.Duration
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || os.Args[1] != "local-admin-reset" {
+			fmt.Fprintln(os.Stderr, "usage: cyberfieldd [local-admin-reset]")
+			os.Exit(2)
+		}
+		if err := runLocalAdminReset(); err != nil {
+			fmt.Fprintln(os.Stderr, "cyberfieldd:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "cyberfieldd:", err)
 		os.Exit(1)
@@ -93,6 +110,11 @@ func run() error {
 	campaignStore := postgres.NewCampaignRepository(pool)
 	campaignStateStore := campaignStore
 	accessStore := postgres.NewAccessStore(pool)
+	if cfg.authMode == "local" {
+		if err := postgres.NewLocalAdminStore(pool).Bootstrap(ctx, cfg.localAdminUsername, cfg.localAdminPassword); err != nil {
+			return fmt.Errorf("initialize local administrator: %w", err)
+		}
+	}
 
 	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
 	if err != nil {
@@ -108,35 +130,51 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	operations := &sync.Mutex{}
-	lifecycleService := lifecycle.New(campaignStateStore, time.Now).Coordinate(operations)
-	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.resetReadyTTL)
+	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL).Coordinate(operations)
+	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL)
 	dataplane := wireguard.New(cfg.wireguardURL, nil)
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
+	loop.WithAccessReleaser(accessUseCase)
+	serviceTokenPath := os.Getenv("CYBERFIELD_SERVICE_IDENTITY_PATH")
+
+	if serviceTokenPath != "" {
+		if err := serviceidentity.Ensure(serviceTokenPath); err != nil {
+			return fmt.Errorf("service identity: %w", err)
+		}
+	}
 	api := httpapi.New(httpapi.Dependencies{
-		Operations:   operations,
-		Packages:     postgres.NewPackageStore(pool, cfg.masterKey),
-		Campaigns:    campaignStore,
-		Assignments:  store,
-		Participants: identities,
-		Codes:        campaignStore,
-		Observer:     sysboxClient,
-		Scenarios:    scenarioStore,
-		Publisher:    publisher,
-		Builder:      builder,
-		Archiver:     lifecycleService,
-		Opener:       lifecycleService,
-		Resetter:     resetter,
-		Access:       accessUseCase,
-		Scoring:      scoringService,
-		Enrollment:   postgres.NewTeamEnrollmentStore(pool),
-		MasterKey:    cfg.masterKey,
+		Sessions:       postgres.NewSecurityStore(pool).WithMode(cfg.authMode),
+		Credentials:    credentials.New(postgres.NewSecurityStore(pool)),
+		InternalTokens: serviceidentity.Verifier{Files: map[string]string{"samplers": serviceTokenPath}},
+		Operations:     operations,
+		Packages:       postgres.NewPackageStore(pool, cfg.masterKey),
+		Campaigns:      campaignStore,
+		Assignments:    store,
+		Participants:   identities,
+		Codes:          campaignStore,
+		Observer:       sysboxClient,
+		Scenarios:      scenarioStore,
+		Publisher:      publisher,
+		Builder:        builder,
+		Archiver:       lifecycleService,
+		Opener:         lifecycleService,
+		Resetter:       resetter,
+		Access:         accessUseCase,
+		Scoring:        scoringService,
+		Announcements:  postgres.NewAnnouncementStore(pool),
+		Admins:         postgres.NewAdminStore(pool, cfg.oauth.Issuer),
+		Enrollment:     postgres.NewTeamEnrollmentStore(pool),
+		ReadyTTL:       cfg.readyTTL,
+		MasterKey:      cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))
-	if cfg.oauth.ClientID != "" {
+	if cfg.authMode == "oidc" {
 		if err := api.WithOAuth(ctx, cfg.oauth, identities); err != nil {
 			return fmt.Errorf("configure OAuth: %w", err)
 		}
+	} else {
+		api.WithLocal(cfg.authOrigin, identities, postgres.NewLocalAdminStore(pool))
 	}
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
@@ -144,6 +182,7 @@ func run() error {
 	errCh := make(chan error, 1)
 	go runReconciler(ctx, loop, cfg.reconcileInterval)
 	go runCampaignExpiry(ctx, lifecycleService, cfg.reconcileInterval)
+	go runAccessExpiry(ctx, accessUseCase, cfg.reconcileInterval)
 
 	go func() {
 		<-ctx.Done()
@@ -182,17 +221,55 @@ func runReconciler(ctx context.Context, loop *reconcile.Loop, interval time.Dura
 	}
 }
 
+func runAccessExpiry(ctx context.Context, accessService *access.UseCase, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+			if err := accessService.ReconcileExpired(bounded, time.Now()); err != nil {
+				log.Printf("access expiry: %v", err)
+			}
+			if err := accessService.ReconcileRevocations(bounded); err != nil {
+				log.Printf("access revocation retry: %v", err)
+			}
+			cancel()
+		}
+	}
+}
+
 func loadConfig() (config, error) {
+	mode, err := parseAuthMode(os.Getenv("CYBERFIELD_AUTH_MODE"))
+	if err != nil {
+		return config{}, err
+	}
+	if mode == "oidc" && os.Getenv("OAUTH_CLIENT_ID") == "" {
+		return config{}, errors.New("OAUTH_CLIENT_ID required in oidc mode")
+	}
+	if mode == "local" {
+		if os.Getenv("OAUTH_CLIENT_ID") != "" {
+			return config{}, errors.New("OAUTH_CLIENT_ID must be empty in local mode")
+		}
+		if os.Getenv("LOCAL_ADMIN_USERNAME") == "" {
+			return config{}, errors.New("LOCAL_ADMIN_USERNAME required in local mode")
+		}
+		if err := httpapi.ValidLocalOrigin(os.Getenv("CYBERFIELD_AUTH_ORIGIN")); err != nil {
+			return config{}, err
+		}
+	}
 	applyTTL, err := time.ParseDuration(getenv("CYBERFIELD_APPLY_TTL", "12s"))
 	if err != nil {
 		return config{}, fmt.Errorf("CYBERFIELD_APPLY_TTL: %w", err)
 	}
-	resetReadyTTL, err := time.ParseDuration(getenv("CYBERFIELD_RESET_READY_TTL", "30m"))
-	if err != nil || resetReadyTTL <= 0 {
+	readyTTL, err := time.ParseDuration(getenv("CYBERFIELD_READY_TTL", "30m"))
+	if err != nil || readyTTL <= 0 {
 		if err != nil {
-			return config{}, fmt.Errorf("CYBERFIELD_RESET_READY_TTL: %w", err)
+			return config{}, fmt.Errorf("CYBERFIELD_READY_TTL: %w", err)
 		}
-		return config{}, errors.New("CYBERFIELD_RESET_READY_TTL must be greater than zero")
+		return config{}, errors.New("CYBERFIELD_READY_TTL must be greater than zero")
 	}
 	reconcileInterval, err := time.ParseDuration(getenv("CYBERFIELD_RECONCILE_INTERVAL", "5s"))
 	if err != nil {
@@ -204,6 +281,10 @@ func loadConfig() (config, error) {
 	}
 
 	return config{
+		authMode:           mode,
+		authOrigin:         os.Getenv("CYBERFIELD_AUTH_ORIGIN"),
+		localAdminUsername: os.Getenv("LOCAL_ADMIN_USERNAME"),
+		localAdminPassword: os.Getenv("LOCAL_ADMIN_PASSWORD"),
 		oauth: uaaa.Config{
 			ClientID: os.Getenv("OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_CLIENT_SECRET"),
 			Issuer:       getenv("OAUTH_ISSUER", "https://unifiedauth.pku.edu.cn"),
@@ -214,6 +295,7 @@ func loadConfig() (config, error) {
 			RedirectURL:  getenv("OAUTH_REDIRECT_URL", "http://localhost:39888/auth/oauth/callback"),
 			Scope:        getenv("OAUTH_SCOPE", "openid profile email student_id"),
 			StudentIDKey: getenv("OAUTH_STUDENT_ID_KEY", "student_id"), NameKey: getenv("OAUTH_NAME_KEY", "name"), EmailKey: getenv("OAUTH_EMAIL_KEY", "email"), SuperAdminStudentID: os.Getenv("OAUTH_SUPER_ADMIN_STUDENT_ID"),
+			AllowInsecureHTTP: getenv("OAUTH_ALLOW_INSECURE_HTTP", "false") == "true",
 		},
 		databaseURL:       getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
 		sysboxURL:         getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
@@ -221,11 +303,18 @@ func loadConfig() (config, error) {
 		prometheusURL:     getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),
 		masterKey:         []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
 		applyTTL:          applyTTL,
-		resetReadyTTL:     resetReadyTTL,
+		readyTTL:          readyTTL,
 		rebuildBudget:     rebuildBudget,
 		listenAddr:        getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
 		reconcileInterval: reconcileInterval,
 	}, nil
+}
+
+func parseAuthMode(value string) (string, error) {
+	if value != "oidc" && value != "local" {
+		return "", errors.New("CYBERFIELD_AUTH_MODE must be oidc or local")
+	}
+	return value, nil
 }
 
 func getenv(key, fallback string) string {

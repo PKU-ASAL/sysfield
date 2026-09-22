@@ -1,3 +1,5 @@
+import EnvironmentResources from "../environments/resources";
+import { Tabs } from "@base-ui/react/tabs";
 import { useParams } from "react-router-dom";
 import { ScoreboardView, SlaView } from "../../components/dashboard-views";
 import { Page } from "../../components/page";
@@ -12,12 +14,13 @@ export function DashboardEntry({
   const { id } = useParams();
   return kind === "scoreboard" ? (
     <Page
-      title="比赛榜单"
+      actions={id ? <LinkButton to={`/admin/campaigns/${encodeURIComponent(id)}/announcements`}>管理公告</LinkButton> : undefined}
+      title={id ? "比赛概览" : "比赛榜单"}
       description={
         id ? "当前比赛的队伍成绩与得分趋势。" : "查看各场比赛的成绩与趋势。"
       }
     >
-      <ScoreboardView campaignId={id} />
+      {id ? <Tabs.Root defaultValue="scores"><Tabs.List aria-label="比赛概览视图" className="flex gap-2"><Tabs.Tab value="scores" className="rounded-md px-3 py-2 data-active:bg-muted">成绩排名</Tabs.Tab><Tabs.Tab value="resources" className="rounded-md px-3 py-2 data-active:bg-muted">资源分析</Tabs.Tab></Tabs.List><Tabs.Panel value="scores" className="pt-4"><ScoreboardView campaignId={id}/></Tabs.Panel><Tabs.Panel value="resources" className="pt-4"><EnvironmentResources campaignId={id}/></Tabs.Panel></Tabs.Root> : <ScoreboardView />}
     </Page>
   ) : (
     <Page

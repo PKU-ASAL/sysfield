@@ -1,23 +1,32 @@
-# 比赛码、到期归档与选手接入文件
-
-2026-09-14。
+# 比赛准入与资源生命周期
 
 ## 比赛码
 
-管理员 GET /v1/campaigns/{id}/access-code 持续读取。POST 同一路径只在没有比赛码时创建，重复请求复用；POST /access-code/reset 明确替换，旧码失效，已加入的名单不变。比赛码可以多人使用，不按加入次数消耗；各用户仍须学校认证，并受比赛截止时间和队伍人数限制。
+比赛码与 campaign 绑定，创建后持续有效。重复读取和生成请求复用现有码；只有明确调用 reset 才替换。一个比赛码可以被多支队伍使用，但加入仍受比赛状态、时间窗口和队伍上限限制。
 
-数据库保留 hash 用于验证，并用主密钥派生的 AES-GCM 密钥加密保存可显示内容，campaign ID 作为 AAD。明文只由管理员认证接口返回，Cache-Control: no-store。旧版只有 hash 的记录不可恢复，页面提示需要明确重置一次；迁移不会自动使旧码失效。
+明文比赛码只在管理员接口显示；数据库保存 hash 和加密副本。比赛码不是 API 身份，也不直接授予环境访问权限。
 
-## 到期
+## 队伍加入
 
-独立后台任务启动即检查，之后每个 reconcile interval（默认 5 秒）查询截止时间已到的 committed/open/closed 比赛，交给 lifecycle 服务复核并以 CAS 归档。已归档不重复更新。环境清理由已有归档 reconcile 执行，名单、成绩、事件保留。列表和比赛上下文每 15 秒刷新。部署后也会处理已经过期的历史比赛。
+管理员为队伍生成可复用、可轮换的 `cf_team_` 登录 token。选手每次提交 token，服务端都会创建新的队伍 session；旧 token 在轮换或撤销后立即失效。队伍 session 受比赛截止时间和比赛状态约束。
 
-## 文件
+## 环境接入
 
-鉴权 POST provision 准备、GET package 只读下载 在比赛有效窗口且题目活跃时签发一次 profile，并返回三个可下载内容：wg0.conf、AGENTS.md，以及包含这两个文件的 ZIP。菜单提供三个选项。ZIP 中的 profile 与本次返回完全一致。
+assignment 必须达到 `ready`，且比赛处于有效窗口，才允许 provision 和下载接入包。接入包包含：
 
-AGENTS.md 包含对应披露级别的任务（缺失时兼容旧 task，再退 description）、比赛/队伍/版本身份、WireGuard 接入说明。不包含更高档位任务、CTFd captain token 或 flag 答案。不是额外的通用代理能力插件。
+- `wg0.conf`；
+- 当前披露级别的 `AGENTS.md`；
+- WireGuard skill 和 Flag 提交 skill；
+- 可选的完整 ZIP。
 
-## 验证
+Agent 凭据在赛题页面单独创建，绑定 assignment 和当前 generation。浏览器提交使用 session；Agent 提交使用 opaque API token。两者都经过同一资源授权和计分用例。
 
-HTTP 测试覆盖加密读取、重复生成/明确重置、管理员隔离、跨比赛密文不可解密，ZIP 文件名/内容一致、低档位不泄露高档位。独立 PostgreSQL 集成验证到期归档、重复执行幂等及持久存储。浏览器验证刷新后比赛码可见与三种下载文件名。
+WireGuard lease 保存 `expires_at` 和数据面删除状态。比赛窗口结束、assignment 归档或管理员撤销时，控制面撤销全部 peer；删除失败的 peer 在后台重试，直到 `deregistered_at` 完成。重复 grant 产生的多个 peer 会全部回收。
+
+管理员还可以单独撤销某支队伍的全部登录 session。轮换队伍登录 token 只阻止未来登录，不影响已经建立的 session；“撤销全部 session”是立即踢出队伍的显式操作。
+
+## 归档
+
+到期归档和手动归档都进入同一生命周期服务。归档保留比赛、队伍、成绩、事件和历史 assignment；reconcile 异步释放全部 topology generation、Sysbox workspace、WireGuard lease、接入包和 subnet。
+
+比赛只有在所有 assignment 的 `assignment_cleanup` 为 `complete` 时，才显示“资源已清理”。清理失败会保留 pending 状态并重试，不直接删除状态记录。

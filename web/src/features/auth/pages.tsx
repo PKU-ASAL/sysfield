@@ -26,6 +26,8 @@ export function AuthContinue() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [code, setCode] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
   const returnTo = params.get("return_to") ?? "";
@@ -50,6 +52,7 @@ export function AuthContinue() {
   const isAdmin =
     auth.user?.role === "admin" || auth.user?.role === "super_admin";
   const callbackError = params.get("error");
+  const isLocal = auth.mode === "local";
 
   async function select(membership: Membership) {
     setPending(true);
@@ -75,7 +78,7 @@ export function AuthContinue() {
     if (preferred && params.get("choose") !== "1") void select(preferred);
   }, [
     auth.loading,
-    auth.user?.student_id,
+    auth.user?.id,
     isAdmin,
     preferred?.campaign_id,
     preferred?.team_id,
@@ -90,16 +93,16 @@ export function AuthContinue() {
     );
   return (
     <LoginShell
-      subtitle="统一认证"
+      subtitle={isLocal ? "本地管理员" : "统一认证"}
       title={
         auth.user
-          ? `你好，${auth.user.name || auth.user.student_id}`
+          ? `你好，${auth.user.name || auth.user.student_id || auth.user.id}`
           : "继续登录"
       }
       description={
         auth.user
           ? "选择已加入的比赛，或输入管理员提供的比赛码。"
-          : "使用学校账号验证身份后继续。"
+          : isLocal ? "管理员登录" : "使用学校账号验证身份后继续。"
       }
     >
       <div className="flex flex-col gap-4">
@@ -113,7 +116,24 @@ export function AuthContinue() {
         {auth.error && <Failure error={auth.error} retry={auth.refresh} />}
         {!auth.user || callbackError ? (
           <>
-          <Button
+          {isLocal ? (
+            <form className="flex flex-col gap-3" onSubmit={async (event) => {
+              event.preventDefault(); setPending(true); setError(undefined);
+              try {
+                await api.post("/auth/local/login", { username, password });
+                setPassword("");
+                window.location.assign("/admin");
+              } catch (e) {
+                setError(e instanceof Error ? e : new Error(String(e)));
+                setPending(false);
+              }
+            }}>
+              {error && <Failure error={error} />}
+              <Field><FieldLabel htmlFor="local-username">管理员用户名</FieldLabel><Input id="local-username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required disabled={pending} /></Field>
+              <Field><FieldLabel htmlFor="local-password">管理员密码</FieldLabel><Input id="local-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required disabled={pending} /></Field>
+              <Button type="submit" disabled={pending}>登录</Button>
+            </form>
+          ) : <Button
             nativeButton={false}
             role="link"
             render={
@@ -123,7 +143,7 @@ export function AuthContinue() {
             }
           >
             重新统一认证登录
-          </Button>
+          </Button>}
           <form className="flex flex-col gap-3 border-t pt-4" onSubmit={async (event) => {
             event.preventDefault(); setPending(true); setError(undefined);
             try {
@@ -156,7 +176,7 @@ export function AuthContinue() {
                 你尚未加入链接中的比赛，请输入该比赛的准入码。
               </p>
             )}
-            <form
+            {!isLocal && <form
               className="flex flex-col gap-4"
               onSubmit={async (event) => {
                 event.preventDefault();
@@ -191,7 +211,7 @@ export function AuthContinue() {
               <Button type="submit" disabled={pending}>
                 加入比赛
               </Button>
-            </form>
+            </form>}
             <Button
               variant="ghost"
               disabled={pending}

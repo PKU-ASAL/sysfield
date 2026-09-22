@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -76,4 +77,23 @@ func TestCampaignStateStoreLostCASReturnsOkFalse(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, campaign.StateArchived, c.State)
 	require.Equal(t, int64(2), version, "a lost CAS must not advance the version again")
+}
+
+func TestOpenCampaignRearmsOnlyActivePendingAssignments(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewCampaignRepository(pool)
+	f := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(-time.Hour))
+	deadline := time.Now().Add(30 * time.Minute).UTC()
+
+	ok, err := store.OpenCampaign(ctx, f.CampaignID, 1, deadline)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	c, _, err := store.GetCampaign(ctx, f.CampaignID)
+	require.NoError(t, err)
+	require.Equal(t, campaign.StateOpen, c.State)
+	var got time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT ready_deadline_at FROM assignments WHERE id=$1`, f.AssignmentID).Scan(&got))
+	require.WithinDuration(t, deadline, got, time.Second)
 }

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
@@ -34,6 +35,8 @@ func (s *Server) handleAddTeam(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, buildcampaign.ErrTeamLimit):
 			writeError(w, http.StatusConflict, err)
+		case errors.Is(err, buildcampaign.ErrInvalidCampaign):
+			writeError(w, http.StatusBadRequest, err)
 		case errors.Is(err, postgres.ErrNotFound):
 			writeError(w, http.StatusNotFound, err)
 		default:
@@ -42,11 +45,31 @@ func (s *Server) handleAddTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	teamToken, expiresAt, tokenErr := s.issueTeamToken(r.Context(), campaignID, result.TeamID)
+	if tokenErr != nil {
+		writeError(w, http.StatusInternalServerError, tokenErr)
+		return
+	}
 	writeJSON(w, http.StatusOK, addTeamResult{
 		CampaignID: campaignID,
 		TeamID:     result.TeamID,
 		Name:       req.Name,
+		TeamToken:  teamToken,
+		ExpiresAt:  expiresAt,
 	})
+}
+
+func (s *Server) issueTeamToken(ctx context.Context, campaignID, teamID string) (string, time.Time, error) {
+	detail, err := s.campaigns.GetCampaignDetail(ctx, campaignID)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	plain := "cf_team_" + randomOpaque()
+	expires := detail.Campaign.WindowCloseAt
+	if _, err := s.enrollment.IssueTeamToken(ctx, campaignID, teamID, opaqueHash(plain), expires); err != nil {
+		return "", time.Time{}, err
+	}
+	return plain, expires, nil
 }
 
 // handleListTeams returns a campaign's teams.
@@ -92,9 +115,13 @@ func (s *Server) handleIssueTeamToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, errors.New("队伍不存在"))
 		return
 	}
-	plain := randomOpaque()
+	plain := "cf_team_" + randomOpaque()
 	expires := detail.Campaign.WindowCloseAt
-	if _, err := s.enrollment.Issue(r.Context(), campaignID, teamID, opaqueHash(plain), expires); err != nil {
+	if string(detail.Campaign.State) == "archived" || !expires.After(time.Now()) {
+		writeError(w, 409, errors.New("比赛已结束，无法签发加入凭据"))
+		return
+	}
+	if _, err := s.enrollment.IssueTeamToken(r.Context(), campaignID, teamID, opaqueHash(plain), expires); err != nil {
 		writeError(w, 500, errors.New("生成队伍加入凭据失败"))
 		return
 	}
@@ -106,8 +133,17 @@ func (s *Server) handleRevokeTeamToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, errors.New("队伍加入凭据服务尚未配置"))
 		return
 	}
-	if err := s.enrollment.Revoke(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id")); err != nil {
+	err := s.enrollment.RevokeTeamToken(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id"))
+	if err != nil {
 		writeError(w, 500, errors.New("撤销队伍加入凭据失败"))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleRevokeTeamSessions(w http.ResponseWriter, r *http.Request) {
+	if err := s.enrollment.RevokeTeamSessions(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id")); err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("撤销队伍登录 session 失败"))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -13,10 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"crypto/sha256"
-	"encoding/hex"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 // assignmentReader is the minimal ownership lookup the gateway needs; the
@@ -30,26 +31,26 @@ type assignmentReader interface {
 // metadata references to cyberfieldd, and the live telemetry to Loki. It holds
 // no business logic — the upstreams still own their contracts.
 type handler struct {
-	sessions sessionReader
-	reader   assignmentReader
-	proxy    *httputil.ReverseProxy
-	lokiURL  string
-	client   *http.Client
+	auth    authentication.Authenticator
+	reader  assignmentReader
+	proxy   *httputil.ReverseProxy
+	lokiURL string
+	client  *http.Client
 }
 
 // newHandler builds the gateway's mux. The GET method in each pattern is the
 // read-only fence (non-GET requests answer 405 before any auth runs).
-func newHandler(sessions sessionReader, reader assignmentReader, cyberfieldURL, lokiURL string) (http.Handler, error) {
+func newHandler(auth authentication.Authenticator, reader assignmentReader, cyberfieldURL, lokiURL string) (http.Handler, error) {
 	upstream, err := url.Parse(cyberfieldURL)
 	if err != nil {
 		return nil, err
 	}
 	h := &handler{
-		sessions: sessions,
-		reader:   reader,
-		proxy:    httputil.NewSingleHostReverseProxy(upstream),
-		lokiURL:  strings.TrimRight(lokiURL, "/"),
-		client:   &http.Client{Timeout: 15 * time.Second},
+		auth:    auth,
+		reader:  reader,
+		proxy:   httputil.NewSingleHostReverseProxy(upstream),
+		lokiURL: strings.TrimRight(lokiURL, "/"),
+		client:  &http.Client{Timeout: 15 * time.Second},
 	}
 
 	mux := http.NewServeMux()
@@ -63,31 +64,13 @@ func newHandler(sessions sessionReader, reader assignmentReader, cyberfieldURL, 
 // the row (to derive the topology name) use it; the plain reference handler
 // only needs the ok.
 func (h *handler) authorize(w http.ResponseWriter, r *http.Request) (postgres.AssignmentRow, bool) {
-	cookie, err := r.Cookie("cyberfield_session")
+	p, err := h.auth.Authenticate(r)
 	if err != nil {
-		writeError(w, 401, errors.New("gateway: OAuth session required"))
-		return postgres.AssignmentRow{}, false
-	}
-	sum := sha256.Sum256([]byte(cookie.Value))
-	session, err := h.sessions.Session(r.Context(), hex.EncodeToString(sum[:]))
-	if err != nil || session.CampaignID == "" {
-		writeError(w, 401, errors.New("gateway: OAuth session required"))
-		return postgres.AssignmentRow{}, false
-	}
-	campaignID, teamID := session.CampaignID, session.TeamID
-	members, err := h.sessions.Memberships(r.Context(), session.User.StudentID)
-	if err != nil {
-		writeError(w, 503, err)
-		return postgres.AssignmentRow{}, false
-	}
-	authorized := false
-	for _, m := range members {
-		if m.CampaignID == campaignID && m.TeamID == teamID {
-			authorized = true
+		status := 503
+		if errors.Is(err, identity.ErrUnauthenticated) {
+			status = 401
 		}
-	}
-	if !authorized {
-		writeError(w, 403, errors.New("gateway: membership revoked"))
+		writeError(w, status, errors.New("gateway: authentication failed"))
 		return postgres.AssignmentRow{}, false
 	}
 	row, err := h.reader.GetAssignment(r.Context(), r.PathValue("assignment_id"))
@@ -99,7 +82,7 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) (postgres.As
 		writeError(w, http.StatusInternalServerError, err)
 		return postgres.AssignmentRow{}, false
 	}
-	if row.Assignment.CampaignID != campaignID || row.Assignment.TeamID != teamID {
+	if authorization.Check(p, authorization.EnvironmentRead, identity.Bounds{CampaignID: row.Assignment.CampaignID, TeamID: row.Assignment.TeamID, AssignmentID: row.Assignment.ID, Generation: row.Assignment.Generation}) != nil {
 		writeError(w, http.StatusForbidden, errors.New("gateway: assignment does not belong to this team"))
 		return postgres.AssignmentRow{}, false
 	}
@@ -176,9 +159,4 @@ func writeError(w http.ResponseWriter, status int, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
-}
-
-type sessionReader interface {
-	Session(context.Context, string) (postgres.AuthSession, error)
-	Memberships(context.Context, string) ([]postgres.AuthMembership, error)
 }

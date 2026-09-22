@@ -34,10 +34,12 @@ func (f ClockFunc) Now() time.Time { return f() }
 // needs it to recognize an archived campaign), the rebuild budget currently
 // in force, and the optimistic version the record was loaded with.
 type AssignmentRecord struct {
-	Assignment    campaign.Assignment
-	CampaignState campaign.State
-	RebuildBudget int
-	Version       int64
+	Assignment      campaign.Assignment
+	CampaignState   campaign.State
+	RebuildBudget   int
+	Version         int64
+	CleanupComplete bool
+	CleanupTracked  bool
 }
 
 // AssignmentStore is the port for the assignment half of the loop's state.
@@ -45,13 +47,15 @@ type AssignmentRecord struct {
 // LoadActive re-derives the round's work from storage on every call; nothing
 // survives between rounds but what is already committed, so a crashed or
 // discarded loop and a freshly built one over the same store pick up
-// identically. It must return every assignment whose campaign has been
-// committed and not discarded — terminal outcomes included, because a
+// identically. It must return every assignment whose campaign is open, plus
+// archived assignments that still need cleanup — terminal outcomes included, because a
 // terminal assignment in an archived campaign still needs to reach
 // campaign.Decide once more to trigger cleanup (see decideTerminal in
 // internal/core/campaign/decide.go). Filtering by phase or outcome is not
 // this port's job: "从状态重新推导，不从队列" means the loop asks the store
 // for everything relevant and lets Decide sort out what, if anything, to do.
+// Committed campaigns are deliberately excluded: the explicit open transition
+// is the resource-allocation boundary.
 //
 // The Commit* methods use an optimistic version check: a caller passes
 // back the version its record was loaded with, and ok is false when another
@@ -131,6 +135,20 @@ type TopologyActuator interface {
 	// reset deliberately do not delete their superseded generation's metadata
 	// — those are kept for forensics.
 	Delete(ctx context.Context, topologyName string) error
+}
+
+// ArchiveReleaser may provide an idempotent cleanup operation for runtimes
+// whose workspace metadata is already incomplete. Older test and adapter
+// implementations fall back to Destroy followed by Delete.
+type ArchiveReleaser interface {
+	Release(ctx context.Context, topologyName string) error
+}
+
+// AccessReleaser revokes the assignment's platform access and deletes its
+// generated package. It is optional so the reconcile package remains usable
+// with lightweight test stores.
+type AccessReleaser interface {
+	RevokeAccess(ctx context.Context, assignmentID string) error
 }
 
 // EventAppender records the append-only history described in

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"net/http"
 
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
@@ -31,7 +32,7 @@ type accessCredential struct {
 func (s *Server) handleGrantAccess(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
-	grant, err := s.access.GrantAccess(r.Context(), assignmentID)
+	grant, err := s.access.GrantAccess(r.Context(), authentication.Principal(r.Context()), assignmentID)
 	if err != nil {
 		switch {
 		case errors.Is(err, appaccess.ErrNotFound):

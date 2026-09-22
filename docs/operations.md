@@ -1,106 +1,172 @@
-# 运行、验证与升级
+# 运行指南
+
+本文只描述当前实现。历史方案放在 `docs/archive/`，不属于现行接口或部署流程。
 
 ## 配置
 
-`.env.example` 是配置模板；实际密钥只存在 `.env`，不进入 git 或镜像。OAuth 由 OAUTH_CLIENT_ID/CLIENT_SECRET/REDIRECT_URL 等配置，超级管理员通过 OAUTH_SUPER_ADMIN_STUDENT_ID 引导。
+复制 `.env.example` 为 `.env`。密钥只放 `.env`，不进入 git、镜像、日志或赛题目录。
 
-主密钥用于 canary 和密文保护。更换前需迁移持久比赛码和接入包密文。
+必须配置：
+
+- `CYBERFIELD_MASTER_KEY`：保护 canary、比赛码和接入包。
+- `CYBERFIELD_AUTH_MODE=oidc|local`：显式选择管理控制台登录方式。
+- `oidc` 模式配置 `OAUTH_*`：UAAA OIDC 客户端、issuer、JWKS 和回调地址。
+- `local` 模式配置 `CYBERFIELD_AUTH_ORIGIN` 和 `LOCAL_ADMIN_USERNAME`；新数据库首次启动还需 `LOCAL_ADMIN_PASSWORD`（至少 16 字节）。
+- PostgreSQL、Sysbox、WireGuard 和 Prometheus 地址。
+
+内置 SLA/process 采样器使用部署拥有的内部身份。API 首次启动在持久 volume 中生成凭据，采样器只读挂载，不需要用户创建 token 或填写环境变量。
+
+### 离线部署的本地管理员
+
+设置 `CYBERFIELD_AUTH_MODE=local`，清空 `OAUTH_CLIENT_ID`。`CYBERFIELD_AUTH_ORIGIN` 必须与浏览器地址的 scheme、host 和端口完全一致，例如 `https://field.example.org`；明文 HTTP 只允许本机 `localhost`/`127.0.0.1`。首次启动需配置 `LOCAL_ADMIN_USERNAME`（小写字母开头，后续可用小写字母、数字、`_` 和 `-`）及 `LOCAL_ADMIN_PASSWORD`（16 至 1024 字节）。平台将 Argon2id 密码哈希写入 PostgreSQL；没有默认密码。团队仍使用队伍加入 token。
+
+之后重启不会覆盖数据库中的密码。初始化完成后，从 `.env` 移除 `LOCAL_ADMIN_PASSWORD` 并重新创建 `cyberfieldd` 容器，以免后续通过容器配置读到明文密码。管理员在控制台“修改密码”时须输入当前密码；更新后全部本地管理员 session 立即失效。
+
+忘记密码时，由拥有 Docker 管理权限的运维人员在部署主机执行以下命令；新密码通过标准输入传递，不放到命令行参数或 shell 历史中：
+
+```sh
+read -rs -p '新密码: ' new_password; printf '\n'
+printf '%s\n' "$new_password" | docker compose --project-name cyberfield --env-file .env -f deploy/compose.yaml run --rm --no-deps -T --entrypoint cyberfieldd cyberfieldd local-admin-reset
+unset new_password
+```
+
+重置同样撤销全部本地管理员 session。`oidc` 和 `local` 模式不自动关联账号；切换模式后旧模式 session 不能访问管理接口。生产环境的 Web 入口应通过 HTTPS 暴露，本地密码环境变量在首次初始化期间可能被具备 Docker 管理权限的人读取，离线归档绝不能包含 `.env`。
+
+## 日常命令
+
+```sh
+make config-check
+make up
+make status
+make health
+make logs SERVICE=cyberfieldd TAIL=200
+make backup-db
+make deploy
+```
+
+`make deploy` 默认更新 `cyberfieldd`、gateway 和 web；更新采样器时显式指定服务。部署保留数据库、WireGuard 和 Sysbox 数据卷。生产操作前先 `make backup-db`。
+
+### 离线打包与部署
+
+首版离线包只支持 Linux amd64。在能够访问镜像仓库的构建机上准备好用于解析 Compose 的平台 `.env`，然后执行：
+
+```sh
+make offline-pack ENV_FILE=.env OFFLINE_OUT=dist OFFLINE_VERSION=v1
+```
+
+命令先以 `linux/amd64` 构建当前源码的平台镜像，再解析 Compose 的最终镜像名，补拉 `campaigns/scenarios/test-*` 使用的官方赛题镜像并逐个核对架构。产物为 `dist/cyberfield-offline-v1-linux-amd64.tar.gz`，内部的 `images/platform.tar` 和 `images/scenarios.tar` 相互独立，并由 `manifest.json` 和 `checksums.sha256` 覆盖。构建机需为这些未压缩 Docker archive 和最终压缩包预留足够空间。
+
+离线目标机须预装 Docker Engine、Docker Compose plugin 和 Python 3.10+，并提供 `/dev/net/tun`、`net.ipv4.ip_forward=1` 与 `/sys/kernel/btf/vmlinux`。离线包解压后自身就是运行目录；根据包内 `.env.example` 在包外创建配置，不要从构建机复制生产 `.env`：
+
+```sh
+# 首次安装：校验、导入两组镜像、启动并发布官方赛题
+make install ENV_FILE=/etc/cyberfield/platform.env
+
+# 只导入平台镜像并启动
+make load-platform
+make up ENV_FILE=/etc/cyberfield/platform.env
+
+# 只导入官方赛题镜像，不启动平台
+make load-scenarios
+```
+
+包内 `verify.sh` 校验主机和全部文件，`load.sh` 执行 `docker load`。包根 `compose.yaml` 是不含 `build:` 的最终态配置，平台启动固定使用 `--no-build --pull never`。`make down` 保留卷，只有显式 `make purge` 才删除该 Compose 项目数据。
+
+归档只包含包根 Makefile、tools、最终 Compose、config、平台镜像、官方 `test-*` 赛题目录及其镜像；不包含 `.env`、`.env.dsh`、Docker volume、PostgreSQL 数据、`.cyberfield`、`.sysbox`、缓存、备份或模型密钥。`make install` 或 `make publish` 负责把官方赛题写入数据库；镜像导入本身不会修改平台数据库。
+
+### 身份 v2 数据库断代
+
+身份 v2 使用内部 UUID 作为用户主键，OIDC 学号只作为 `(issuer, student_id)` 外部属性。它不兼容历史 `users.student_id` 主键数据库；新后端检测到旧迁移校验和时会拒绝启动，并提示先备份和重建，不会自动删库。
+
+升级所有旧安装时，先归档活动比赛并等待资源清理，执行 `make backup-db`，再显式停止 CyberField 并删除 **CyberField PostgreSQL 数据卷**。不要因此删除共享 Sysbox 数据库、赛题镜像缓存、其他 Compose 项目或未经确认的监控数据。启动新栈后将得到单一 v2 schema 基线，旧比赛、成绩、用户和 session 不会自动导入。
 
 ## 测试
 
 ```sh
 go vet ./...
 go test ./...
-CYBERFIELD_TEST_DATABASE_URL=postgres://... go test ./internal/adapter/postgres -count=1
-cd web
-npm ci
-npm run check
-npm run build
-npm run test:browser
+make test-db
+python3 -m pytest tests/python -q
+npm --prefix web run check
+npm --prefix web run build
+npm --prefix web run test:browser
 ```
 
-数据库测试必须使用独立测试库，不能指向运行中的比赛库。不设置测试数据库时集成测试会跳过，不能据此宣称数据库集成通过。浏览器测试自行构建并启动 preview，端口 4179；不会复用未知开发进程。
+`make test-db` 使用独立的 tmpfs PostgreSQL，并在测试结束后自动删除容器。CI 已有 PostgreSQL service 时使用 `CYBERFIELD_TEST_DATABASE_URL=postgres://... make test-integration`；该目标拒绝在未显式指定测试库时运行。浏览器测试自行构建 Vite preview，不依赖正在运行的开发服务器。
 
-## 部署
+## 赛题与比赛
 
-日常使用 `make` 或 `make help` 查看命令。默认 Compose 项目名为 `cyberfield`，配置来自 `.env`，可通过 `PROJECT`、`ENV_FILE` 覆盖。
-
-```sh
-make config-check       # 校验配置，不打印密钥
-make backup-db          # 备份平台 PostgreSQL
-make deploy             # 构建并更新 cyberfieldd、cyberfield-gateway、web
-make status             # 查看全栈容器状态
-make logs SERVICE=cyberfieldd TAIL=200
-make health             # 检查网页入口及 OAuth 后端
-make deploy SERVICE=web # 只更新前端
-make restart SERVICE=web
-```
-
-`deploy` 不启动或重启依赖，要求数据库等基础服务已经运行。更新后端时会额外重启前端 nginx，使其重新解析后端容器 IP（包括 `SERVICE=cyberfieldd`）。`restart` 只重启进程；代码、环境变量或配置更新需要 `deploy`。`health` 默认访问本机 39888，可用 `WEB_URL=https://agentfield.pku.edu.cn` 覆盖；它不代表所有上游已就绪。
-
-首次安装准备好 `.env` 后使用 `make up` 启动全栈。`make down` 停止全栈并保留数据卷，`make down SERVICE=web` 只停止前端。旧的删卷 `make clean` 已禁用；从零清理的旧 `make reset` 会直接删除测试数据与环境，不提供交互确认。赛题和比赛脚本继续通过 `make scenario/campaign` 调用，使用 `ACTION`、`S`、`F` 参数；这些脚本使用固定的 `cyberfield` 项目，不接受 Makefile 的项目覆盖参数。
-
-`backup-db` 生成权限受限的 PostgreSQL custom-format 文件，默认存入 `.cyberfield/backups`（可用 `BACKUP_DIR` 覆盖）；恢复使用 `pg_restore`，先在独立数据库验证。此命令仅备份平台数据库，不包含外部服务数据、`.env` 密钥、观测文件及沙箱磁盘，不能视作全平台备份。
-
-已有混用 deploy/cyberfield 项目的环境需先盘点实际容器与网络，再逐服务更新，不直接启动第二套数据库。当前重构新增迁移 013_provisioned_packages，启动后端自动应用。部署后检查 `make health` 和后端日志。
-
-## 赛题导入与 CLI
-
-`./cyberfield` 不带参数显示帮助，各子命令支持 `--help`。运维命令复用 Makefile：
-
-```sh
-./cyberfield deploy
-./cyberfield deploy --service web
-./cyberfield status
-./cyberfield logs --service cyberfieldd web --tail 200
-./cyberfield health --web-url https://agentfield.pku.edu.cn
-./cyberfield backup-db --backup-dir /private/backups
-```
-
-Compose 命令支持 `--project` 和 `--env-file`。CLI 将相对配置/备份路径按调用目录解析，再从仓库根执行 Makefile，因此可以在其他目录调用 CLI。`up` 始终构建服务，`down` 保留数据卷，旧的顶层 `clean` 删卷命令已移除。
-
-只发布赛题（不创建比赛、不开赛、不启动参赛实例）：
+导入赛题 bundle：
 
 ```sh
 ./cyberfield scenario templates
 ./cyberfield scenario import --template L1-struts2
 ./cyberfield scenario import --dir ./my-scenario
 ./cyberfield scenario import --all --dry-run
-./cyberfield scenario import --all
 ```
 
-对应 Makefile：
+创建和运行比赛：
 
 ```sh
-make scenario-templates
-make scenario-import S=L1-struts2
-make scenario-import DIR=./my-scenario
-make scenario-import ALL=1 DRY_RUN=1
-make scenario-import ALL=1
+./cyberfield campaign up -f campaigns/campaign.example.yaml
+./cyberfield campaign status -f campaigns/campaign.example.yaml
+./cyberfield campaign down -f campaigns/campaign.example.yaml
 ```
 
-导入脚本在 `scripts/import_scenarios.py`，也可直接调用，例如 `python3 scripts/import_scenarios.py --dir ./my-scenario`。API 默认是本机 `http://127.0.0.1:39880`，可用 `CYBERFIELD_API_URL` 环境变量、CLI `--api-url` 或 Makefile `API_URL` 覆盖。导入沿用现有服务端赛题发布协议，属于可信网络运维接口，与浏览器 OAuth 会话接口不同。
+`campaign down` 只归档比赛；资源由后台 reconcile 清理。不要直接删除 assignment 或 topology，否则会绕过 lease、package、subnet 和 cleanup 状态。
 
-文件夹须是单个 bundle 的根目录，包含非空 `sysbox/` 子目录，`metadata.yaml`、`canary.yaml`、`sla.yaml` 等可选文件与它并列。所有文件按相对路径上传；跳过 `.git` 和 `__pycache__` 目录，不支持符号链接。请使用专门的赛题目录。`--dry-run` 只检查本地目录与文件，不代替服务端对 HCL/YAML 的校验。
+管理控制台不再要求手填 `campaign_id`，服务端会生成 `cf-<16 hex>` 内部标识；比赛名称单独用于展示。CLI/自动化仍可显式传入合法的小写资源标识。队伍的内部 `team_id` 同样由服务端生成，名单导入的学号只作为外部身份属性。
 
-`--all` 仅选择 `scripts/lib.py` 的 `SCENARIOS` 中当前 4 个模板，不包含历史 `archive-*`。批量导入先检查全部本地目录；若远端发布中途失败，保留已成功的赛题，输出失败项和完成数量并返回非零状态。相同内容重试幂等。导入后刷新建赛页面即可选择。
+身份/资源标识约束迁移会拒绝已有非法 ID，不会自动改名。升级前先查询并处理异常记录；例如旧测试比赛 `测试` 应先归档并清理其 assignment，再执行新后端迁移。迁移完成后，非法 ID 无法再次通过 API 写入。
 
-`./cyberfield scenario up -s L1-struts2` 仍是完整单题联测：发布、建赛、开赛并等待环境就绪；支持 `--api-url` 和 `--timeout`。只补充赛题库时使用 `scenario import`。
+## 生命周期与清理
 
-## 认证/API 变更
+比赛状态为：
 
-已删除 `/v1/auth/admin/login` 和 `/v1/admin/tokens`。旧 admin/contestant bearer 用户凭证无效。浏览器登录跳到 `/auth/continue`，再到 UAAA；未登录有明确提示，禁止尝试旧密码回退。
+```text
+draft → committed → open → closed → archived
+```
 
-旧 POST package 改为 POST provision + GET package。GET 只读，若失效先重新 provision。批量脚本如需管理员 API，可通过受保护的 Netscape cookie 文件提供一个现有 OAuth 会话：`CYBERFIELD_COOKIE_FILE=/private/path/cookies.txt`，请求域名必须与 cookie 对应。脚本不会自动登录或创建长期用户 token。
+提交比赛后不会启动 Sysbox 环境。`committed` 是配置冻结阶段；只有管理员执行“开赛”切换为 `open` 后，后台收敛器才会创建 active assignment 的环境。`archived` 仍会进入收敛器清理历史 topology、lease、接入包和 subnet。
 
-依赖旧静态 token 的 headless attack driver、dsh 接入/提交脚本已退役；通用 dsh-web 仍可使用下载的 AGENTS.md 和 wg0.conf，不再提供旧 token 兼容。自动代理身份委托应作为新的受限 OAuth 能力设计，不能重新嵌入永久管理员或队伍凭证。
+开赛时，active 且尚未终态的 assignment 会统一获得新的 `ready_deadline_at`：当前时间加 `CYBERFIELD_READY_TTL`，并截断到比赛结束时间。环境 reset 使用同一就绪窗口；inactive assignment 在选手激活时开始自己的就绪计时。
 
-## 缓存与资源清理
+结束时间到达后后台自动归档。归档保留比赛配置、队伍、成绩和事件，但异步释放所有 topology generation、Sysbox workspace、WireGuard lease、接入包和 subnet。比赛列表只有在所有 assignment 的 `assignment_cleanup` 为 `complete` 时显示“资源已清理”。
 
-接入包含 WireGuard 私钥，加密存储；切题/reset/撤销会使包失效，归档保留比赛记录并清理资源。从零清理必须先停收敛/销毁拓扑/撤销 peer，再清库，不能先删 assignment 导致孤儿资源。
+如果清理失败，查看：
 
-`/health` 是存活检查，不代表所有上游健康。上线前分别检查 UAAA、sysbox、WireGuard 和 PostgreSQL。当前控制面按单实例运行；多副本需要分布式操作协调。
+```sh
+docker compose --project-name cyberfield --env-file .env -f deploy/compose.yaml logs --tail 200 cyberfieldd
+```
 
-## 日志分析
+重点检查 Sysbox topology status、资源清单和 assignment event。缺少 HCL 时不能直接 force delete；系统会先验证资源清单，必要时使用持久 state 触发销毁。
 
-Grafana 作为 Loki 的探索界面运行在 `GRAFANA_HOST_PORT`（默认 33000）。首次部署后访问 `http://<host>:33000`，添加 Loki 数据源 `http://loki:3100`，再用 `topology`、`campaign_id`、`assignment_id` 和 `event_type` 标签筛选日志。Grafana 凭据只放在 `.env`，不要提交到仓库。
+## 认证与 Agent
+
+管理员浏览器使用所选的 OIDC 或本地认证模式建立 HttpOnly session。队伍加入 token 只建立队伍 session；它不是 API token。
+
+选手在赛题页面创建 assignment 范围的 Agent opaque token，原文只显示一次。Agent 使用：
+
+```sh
+export CYBERFIELD_API_TOKEN='...'
+```
+
+网页和 Agent 共用同一个提交用例。网页支持单条／批量 Flag；Agent 调用 `POST /v1/contestant/assignments/{assignment_id}/submit`。Token 具有 scope、资源范围、generation、有效期和撤销状态。
+
+## dsh 测试入口
+
+`deploy/dsh` 是一个共享镜像，含两个 target：`web`（人在环的交互式控制台）和 `headless`（`dsh --profile headless`，供仓库 E2E harness 调用）。
+
+```sh
+docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
+```
+
+`.env.dsh` 从 `.env.dsh.example` 创建，只给独立的 dsh-web 使用；平台 `.env` 不包含模型密钥。`make e2e-dsh` 不自动读取 `.env.dsh`，需由 CI secret 或当前 shell 显式提供 `DEEPSEEK_API_KEY` / `LLM_API_KEY`。
+
+选手下载当前 assignment 的 `AGENTS.md`、`wg0.conf` 和 Agent token，在 dsh 工作区中使用。headless 入口由 `tests/e2e/harness/contestants/dsh.py` 驱动，作为 nightly/release 的 `e2e-dsh` 全流程回归；确定性回归 `e2e-platform` 使用 reference 选手。两者分别经 `make e2e-platform` / `make e2e-dsh` 运行，详见 `tests/e2e/README.md`。
+
+## 观测与指标
+
+Grafana 通过 Loki 探索运行日志；Prometheus 保存 SLA、节点和 assignment 资源指标。CyberField 只保存事件账和外部观测引用，不把原始日志写入 PostgreSQL。
+
+平台资源接口和 Grafana 不对公网直接暴露。修改反向代理、端口或服务身份后，重新执行 `make config-check`、`make deploy` 和 `make health`。

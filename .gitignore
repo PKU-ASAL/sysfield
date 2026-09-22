@@ -14,6 +14,7 @@ build/
 
 # Local configuration and secrets
 .env
+.env.dsh
 *.local.yaml
 
 # 参考文件（Shadcn Builder 的指南，仅作前端分层参考，非本项目代码）

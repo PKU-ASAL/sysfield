@@ -35,6 +35,8 @@ func TestReaderListAssignmentsFiltersByCampaign(t *testing.T) {
 	}
 	require.Contains(t, ids, wanted.AssignmentID)
 	require.NotContains(t, ids, other.AssignmentID)
+	wantedRow := rows[0]
+	require.WithinDuration(t, deadline, wantedRow.Assignment.ReadyDeadlineAt, time.Second)
 }
 
 func TestReaderGetAssignmentNotFound(t *testing.T) {

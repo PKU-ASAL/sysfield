@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -202,6 +204,21 @@ func (s *Server) handleGetScenario(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, f := range flags {
 		out.Flags = append(out.Flags, scenarioFlag{Name: f.Name, Node: f.Node, Value: f.Value})
+	}
+	p := authentication.Principal(r.Context())
+	if !p.IsAdmin() && p.Kind != identity.Service {
+		c, err := s.campaigns.GetCampaignDetail(r.Context(), p.CampaignID)
+		if err != nil {
+			writeError(w, 503, err)
+			return
+		}
+		out.Flags = nil
+		if c.Campaign.Disclosure != "high" {
+			out.TaskHigh = ""
+		}
+		if c.Campaign.Disclosure == "low" {
+			out.TaskMid = ""
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

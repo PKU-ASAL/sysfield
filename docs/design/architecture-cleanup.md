@@ -1,18 +1,16 @@
-# 架构清理实施记录
+# 架构收敛记录
 
-用户批准的顺序：基线提交 → 删除旧页面 → OAuth-only → 统一生命周期 → HTTP 端口拆分 → 接入包生成/下载分离 → 仓储收敛 → bundle/文档/测试。
+当前代码已经完成以下收敛：
 
-- [x] 创建可回滚基线提交，忽略生成的浏览器产物。
-- [x] 删除旧 views 页面及 token UI。剩余业务页面迁入 features。
-- [x] 删除浏览器密码/bearer 用户认证与签发；遥测网关同样只接受 OAuth session；CTFd 内部凭证保留。
-- [x] lifecycle.Service 统一手动/自动状态推进，CAS 输家重读，不误报成功。
-- [x] httpapi.Dependencies 具名注入 CampaignReader、AssignmentReader、ParticipantStore、AccessCodeStore 等功能端口。
-- [x] provision.Service + migration013，将生成与只读获取分离；加密缓存按版本/截止/撤销失效。
-- [x] 合并 CampaignStore/CampaignStateStore 与 Reader 对应方法到 CampaignRepository，环境到 AssignmentRepository，身份到 IdentityRepository。
-- [x] 路由懒加载、production preview 测试、按功能拆分浏览器测试、现行架构/运维文档、历史文档归档。
+- 浏览器统一使用 UAAA OIDC、HttpOnly session 和 CSRF；旧密码与永久用户 token 已删除。
+- API、gateway 和 Agent 使用统一 Principal、scope、资源范围和当前成员关系检查。
+- Agent 使用 assignment 范围 opaque token；队伍加入 token 只建立队伍 session。
+- 比赛计分由 CyberField 内部 scoring 模块负责，提交和网页／Agent 共享同一用例。
+- 接入包的 provision 与只读下载分离，包含 `AGENTS.md`、WireGuard 配置和提交说明。
+- 自动归档和手动归档复用同一生命周期服务；资源清理有独立的 `assignment_cleanup` 状态。
+- PostgreSQL 保存业务状态和事件；Prometheus 保存指标；Loki 保存运行日志。
+- dsh 提供共享镜像的 `web`（人在环交互式）与 `headless`（`dsh --profile headless`）两个 target；headless 由仓库 E2E harness（`tests/e2e/harness/contestants/dsh.py`）驱动。
 
-当前进程内操作协调限定单控制面实例；这不是分布式锁。CI 的 PostgreSQL 测试必须使用测试库。变更不包含未经用户确认的比赛状态操作或再次清空数据。
+当前控制面按单实例运行，进程内操作锁不提供多副本协调能力。若以后部署多个 API 副本，需要把 provision、reset、activate 和 archive cleanup 的协调升级为数据库租约或分布式工作流。
 
-验证：Go 全量、go vet、lifecycle/provision/httpapi race 测试、独立 PostgreSQL 全量集成均通过。38 项浏览器全量通过，新增请求顺序用例后 package 定向 5 项通过；7 项 Python 场景测试通过。主入口 JavaScript 从约 571 kB 降至约 427 kB，管理和选手路由分包。
-
-最终只读评审修复了接入撤销缓存失效、生成失败补偿，以及网关 event_type LogQL 注入。
+历史设计和迁移记录只用于追溯，不是当前实现契约。当前契约以 `docs/architecture.md`、`docs/operations.md`、OpenAPI 文件和测试为准。

@@ -3,9 +3,11 @@ package scoring
 import (
 	"context"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
-var ErrForbidden = errors.New("scoring: assignment does not belong to team")
+var ErrForbidden = identity.ErrForbidden
+var ErrNotFound = errors.New("assignment not found")
 var ErrClosed = errors.New("scoring: campaign is closed")
 
 type Result struct {
@@ -13,7 +15,8 @@ type Result struct {
 	AwardedScore int
 }
 type Store interface {
-	Submit(context.Context, []byte, string, string, string, string) (Result, error)
+	Progress(context.Context, identity.Principal, string) (Progress, error)
+	Submit(context.Context, []byte, identity.Principal, string, string) (Result, error)
 }
 type Service struct {
 	store Store
@@ -21,9 +24,12 @@ type Service struct {
 }
 
 func New(store Store, key []byte) *Service { return &Service{store: store, key: key} }
-func (s *Service) Submit(ctx context.Context, campaignID, teamID, assignmentID, value string) (Result, error) {
+func (s *Service) Submit(ctx context.Context, p identity.Principal, assignmentID, value string) (Result, error) {
+	if p.SubjectID == "" {
+		return Result{}, identity.ErrUnauthenticated
+	}
 	if value == "" {
 		return Result{Status: "incorrect"}, nil
 	}
-	return s.store.Submit(ctx, s.key, campaignID, teamID, assignmentID, value)
+	return s.store.Submit(ctx, s.key, p, assignmentID, value)
 }
