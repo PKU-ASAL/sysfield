@@ -162,7 +162,7 @@ class CompetitionFlow:
     def wait_cleanup(self) -> None:
         self._expect("archived")
         with self.report.stage("wait_cleanup"):
-            self._poll("campaign cleanup to complete", self._cleanup_state, self.cleanup_timeout)
+            self._poll("campaign cleanup to complete", self._cleanup_state, min(self.cleanup_timeout, 30.0))
         self._phase = "cleaned"
 
     def best_effort_cleanup(self) -> None:
