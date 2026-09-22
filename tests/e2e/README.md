@@ -21,7 +21,7 @@ make test SUITE=e2e-dsh       # headless dsh 全流程，需模型密钥
 make e2e-clean        # 清理残留 E2E Compose 栈
 ```
 
-`make e2e-dsh` 只读取当前进程环境或 CI 注入的模型密钥；独立 dsh-web 使用的 `.env.dsh` 不会被自动加载。
+`make test SUITE=e2e-dsh` 只读取当前进程环境中的模型密钥；独立 dsh-web 使用的 `.env.dsh` 不会被自动加载。
 
 或直接：
 

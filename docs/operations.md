@@ -161,9 +161,9 @@ export CYBERFIELD_API_TOKEN='...'
 docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
 ```
 
-`.env.dsh` 从 `.env.dsh.example` 创建，只给独立的 dsh-web 使用；平台 `.env` 不包含模型密钥。`make e2e-dsh` 不自动读取 `.env.dsh`，需由 CI secret 或当前 shell 显式提供 `DEEPSEEK_API_KEY` / `LLM_API_KEY`。
+`.env.dsh` 从 `.env.dsh.example` 创建，只给独立的 dsh-web 使用；平台 `.env` 不包含模型密钥。`make test SUITE=e2e-dsh` 不自动读取 `.env.dsh`，需由当前 shell 显式提供 `DEEPSEEK_API_KEY` / `LLM_API_KEY`。
 
-选手下载当前 assignment 的 `AGENTS.md`、`wg0.conf` 和 Agent token，在 dsh 工作区中使用。headless 入口由 `tests/e2e/harness/contestants/dsh.py` 驱动，作为 nightly/release 的 `e2e-dsh` 全流程回归；确定性回归 `e2e-platform` 使用 reference 选手。两者分别经 `make e2e-platform` / `make e2e-dsh` 运行，详见 `tests/e2e/README.md`。
+选手下载当前 assignment 的 `AGENTS.md`、`wg0.conf` 和 Agent token，在 dsh 工作区中使用。headless 入口由 `tests/e2e/harness/contestants/dsh.py` 驱动；确定性全流程使用 `e2e-allinone` 的 reference 选手。通过 `make test SUITE=e2e-allinone` 或 `make test SUITE=e2e-dsh` 运行，详见 `tests/e2e/README.md`。
 
 ## 观测与指标
 

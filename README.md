@@ -127,8 +127,23 @@ Content-Type: application/json
 docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
 
 # 全流程 E2E（见 tests/e2e/README.md）
-make e2e-platform   # 确定性 reference 选手，PR 阻断
-make e2e-dsh        # headless dsh，需模型网关密钥
+make test SUITE=e2e-allinone  # 隔离完整栈 reference 选手
+make test SUITE=e2e-live      # 指定平台，需 E2E_BASE_URL/E2E_TOKEN_FILE
+make test SUITE=e2e-dsh       # headless dsh，需模型网关密钥
 ```
 
-平台只使用 `.env`；dsh-web 使用从 `.env.dsh.example` 创建的 `.env.dsh`。`make e2e-dsh` 的模型密钥由当前进程环境或 CI 显式提供，不自动加载 dsh-web 配置。
+平台只使用 `.env`；dsh-web 使用从 `.env.dsh.example` 创建的 `.env.dsh`。模型密钥由当前进程环境显式提供，不自动加载 dsh-web 配置。
+
+## 代码结构
+
+```text
+cmd/                  服务入口与依赖装配
+internal/core/        无 IO 的领域模型和决策
+internal/app/         用例编排与端口
+internal/adapter/     HTTP、PostgreSQL、UAAA、Sysbox、WireGuard
+web/                  React/Vite 管理与选手门户
+migrations/           身份 v2 基线及其后的只追加 PostgreSQL 迁移
+campaigns/scenarios/  赛题 bundle
+deploy/               Compose 与 dsh（web/headless）
+tests/                架构、契约、脚本与 E2E 测试
+```

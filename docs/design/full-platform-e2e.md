@@ -6,10 +6,11 @@
 
 建立两条共享同一比赛流程的端到端测试：
 
-- `e2e-platform` 使用确定性的 reference contestant，作为 PR 可重复运行的阻断测试。
-- `e2e-dsh` 使用真实 `dsh --profile headless` 和模型网关，作为 nightly、release 和人工验收测试。
+- `e2e-allinone` 使用确定性的 reference contestant，运行隔离完整栈。
+- `e2e-live` 使用受限 Service Account 连接调用者指定的平台，运行同一流程。
+- `e2e-dsh` 使用真实 `dsh --profile headless` 和模型网关，作为显式选择的额外 contestant 测试。
 
-两条流程都必须部署隔离平台、完成 OAuth 管理员登录、发布真实赛题、创建比赛和队伍、验证未开赛不分配资源、开赛并等待环境就绪、以队伍身份获取题目和接入包、经 WireGuard 访问题目、提交 flag、验证最终排名、归档比赛，并验证 topology、lease、package 和 subnet 全部回收。
+两条流程都必须发布真实赛题、创建比赛和队伍、验证未开赛不分配资源、开赛并等待环境就绪、以队伍身份获取题目和接入包、经 WireGuard 访问题目、提交 flag、验证最终排名、归档比赛，并验证资源清理完成。`e2e-allinone` 使用 OAuth 管理员登录和隔离栈；`e2e-live` 使用 Service Account 和调用者指定的平台。
 
 ## 目录边界
 
@@ -21,9 +22,9 @@
 
 ## 认证与真实性
 
-唯一 mock 是 UAAA 上游。Mock UAAA 提供 authorize、token、userinfo 和 JWKS，CyberField 仍执行真实 OAuth state、callback、session、角色和 CSRF 校验。
+`e2e-allinone` 唯一 mock 是 UAAA 上游。Mock UAAA 提供 authorize、token、userinfo 和 JWKS，CyberField 仍执行真实 OAuth state、callback、session、角色和 CSRF 校验。`e2e-live` 不切换认证配置，直接使用受限 Service Account。
 
-CyberField、PostgreSQL、Sysbox、Docker topology、WireGuard、赛题、team token、接入包、Agent token、提交、计分、排行榜和归档清理全部使用真实实现。`e2e-platform` 的 reference contestant 是固定攻击步骤，不是 API mock。`e2e-dsh` 不允许回退到 reference contestant。
+CyberField、PostgreSQL、Sysbox、Docker topology、WireGuard、赛题、team token、接入包、Agent token、提交、计分、排行榜和归档清理全部使用真实实现。`e2e-allinone` 和 `e2e-live` 的 reference contestant 是固定攻击步骤，不是 API mock。`e2e-dsh` 不允许回退到 reference contestant。
 
 ## 流程
 
@@ -44,6 +45,6 @@ CyberField、PostgreSQL、Sysbox、Docker topology、WireGuard、赛题、team t
 
 `e2e-dsh` 缺少模型配置时明确失败。允许最多两次独立 Agent 尝试，每次使用新 workspace 并单独保存日志；两次都失败才判失败，且不得执行 reference exploit。
 
-## CI
+## 运行
 
-PR 运行 `e2e-platform`。`e2e-dsh` 只在具备模型密钥的 nightly/release job 中运行。二者使用同一个 `run_competition_flow(driver)`，仅 contestant driver 不同。
+使用 `make test SUITE=e2e-allinone`、`make test SUITE=e2e-live` 或 `make test SUITE=e2e-dsh` 选择测试。三者使用同一个 `run_competition_flow(driver)`，仅认证方式和 contestant driver 不同。
