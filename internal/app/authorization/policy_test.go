@@ -47,6 +47,9 @@ func TestE2ERunnerScopeIsBoundToE2ECampaigns(t *testing.T) {
 	if err := Check(runner, E2ERun, Resource{CampaignID: "e2e-run-1"}); err != nil {
 		t.Fatalf("e2e runner rejected: %v", err)
 	}
+	if err := Check(runner, ScenarioRead, Resource{}); err == nil {
+		t.Fatal("e2e runner may read scenario details")
+	}
 	if err := Check(runner, E2ERun, Resource{CampaignID: "ordinary-1"}); err == nil {
 		t.Fatal("e2e runner may operate a non-e2e campaign")
 	}

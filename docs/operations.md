@@ -153,6 +153,19 @@ export CYBERFIELD_API_TOKEN='...'
 
 网页和 Agent 共用同一个提交用例。网页支持单条／批量 Flag；Agent 调用 `POST /v1/contestant/assignments/{assignment_id}/submit`。Token 具有 scope、资源范围、generation、有效期和撤销状态。
 
+创建 live E2E 使用的服务凭据时，先准备管理员的受保护 Netscape cookie 文件
+（或设置管理员 Bearer token），然后执行：
+
+```sh
+CYBERFIELD_COOKIE_FILE=/run/secrets/cyberfield-admin.cookies \
+  ./cyberfield auth create-service \
+  --output /run/secrets/cyberfield-e2e-token
+```
+
+命令默认创建 subject 为 `e2e-runner`、scope 为 `e2e:run,scenario:publish`、
+有效期 29 天的凭据；token 文件权限为 `0600`，原文只在不指定 `--output` 时打印一次。
+轮换时使用新输出路径或显式传 `--force`，旧 token 通过管理员凭据接口撤销。
+
 ## dsh 测试入口
 
 `deploy/dsh` 是一个共享镜像，含两个 target：`web`（人在环的交互式控制台）和 `headless`（`dsh --profile headless`，供仓库 E2E harness 调用）。

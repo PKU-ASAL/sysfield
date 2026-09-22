@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
+from tests.e2e.harness.api import APIError
 from tests.e2e.harness.contestants.base import SolveContext
 from tests.e2e.harness.contestants.reference import ReferenceContestant
 from tests.e2e.harness.live import live_client
@@ -36,6 +37,12 @@ def test_live_competition_flow(request) -> None:
     base_url = os.environ.get("E2E_BASE_URL", "")
     token_file = os.environ.get("E2E_TOKEN_FILE", "")
     admin = live_client(base_url, token_file)
+    try:
+        health = admin.get("/health")
+    except APIError as exc:
+        raise RuntimeError(f"E2E_BASE_URL health check failed: HTTP {exc.status}") from exc
+    if health.get("status") != "ok":
+        raise RuntimeError("E2E_BASE_URL health check returned a non-ok status")
     endpoints = Endpoints(web=admin.base_url, sysbox=admin.base_url, postgres_port=0)
     flow = CompetitionFlow(
         admin,

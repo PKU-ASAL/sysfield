@@ -53,9 +53,10 @@ authentication settings, or ordinary campaigns. The runner may publish the
 test scenario with `scenario:publish`, but it does not receive `scenario:read`
 and therefore cannot use the scenario detail endpoint to read unrelated flags.
 
-The command reads this credential from `E2E_TOKEN_FILE` and connects to the
-explicit `E2E_BASE_URL`. It never changes the target's OIDC configuration or
-uses a browser cookie.
+The credential is created by the operator CLI with an existing administrator
+cookie file, then stored as a `0600` file. The test command reads it from
+`E2E_TOKEN_FILE` and connects to the explicit `E2E_BASE_URL`. It never changes
+the target's OIDC configuration or uses a browser cookie.
 
 Set `CYBERFIELD_API_TOKEN` on the trusted machine running the Agent. Keep it out of target environments, task files, repositories, command traces and logs. Generated AGENTS.md and skills describe the API and contain no credential.
 
