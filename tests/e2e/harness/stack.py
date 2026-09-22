@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+import os
+import secrets
+import socket
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[3]
+COMPOSE_FILE = ROOT / "tests" / "e2e" / "compose.yaml"
+_CLAIMED_PORTS: set[int] = set()
+
+
+def _free_port() -> int:
+    while True:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = int(sock.getsockname()[1])
+        if port not in _CLAIMED_PORTS:
+            _CLAIMED_PORTS.add(port)
+            return port
+
+
+@dataclass(frozen=True)
+class Endpoints:
+    web: str
+    sysbox: str
+    postgres_port: int
+
+
+@dataclass
+class Stack:
+    artifact_dir: Path
+    project: str
+    ports: dict[str, int]
+    master_key: str
+
+    @classmethod
+    def create(cls, artifact_dir: Path) -> "Stack":
+        ports = {name: _free_port() for name in ("web", "idp", "sysbox", "wg_control", "wg_data", "postgres")}
+        return cls(
+            artifact_dir=artifact_dir.resolve(),
+            project=f"cyberfield-e2e-{secrets.token_hex(5)}",
+            ports=ports,
+            master_key=secrets.token_hex(32),
+        )
+
+    def environment(self) -> dict[str, str]:
+        env = os.environ.copy()
+        env.update(
+            {
+                "COMPOSE_PROJECT_NAME": self.project,
+                "E2E_ARTIFACT_DIR": str(self.artifact_dir),
+                "E2E_WEB_PORT": str(self.ports["web"]),
+                "E2E_IDP_PORT": str(self.ports["idp"]),
+                "E2E_SYSBOX_PORT": str(self.ports["sysbox"]),
+                "E2E_WG_CONTROL_PORT": str(self.ports["wg_control"]),
+                "E2E_WG_DATA_PORT": str(self.ports["wg_data"]),
+                "E2E_POSTGRES_PORT": str(self.ports["postgres"]),
+                "CYBERFIELD_MASTER_KEY": self.master_key,
+                "OAUTH_SUPER_ADMIN_STUDENT_ID": "e2e-admin",
+            }
+        )
+        return env
+
+    def endpoints(self) -> Endpoints:
+        return Endpoints(
+            web=f"http://127.0.0.1:{self.ports['web']}",
+            sysbox=f"http://127.0.0.1:{self.ports['sysbox']}",
+            postgres_port=self.ports["postgres"],
+        )
+
+    def _compose(self, *args: str, check: bool = True, capture_output: bool = False) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["docker", "compose", "-f", str(COMPOSE_FILE), *args],
+            cwd=ROOT,
+            env=self.environment(),
+            text=True,
+            check=check,
+            capture_output=capture_output,
+        )
+
+    def start(self) -> Endpoints:
+        if subprocess.run(["ip", "link", "show", "cfwg0"], capture_output=True).returncode == 0:
+            raise RuntimeError("cfwg0 已存在；E2E WireGuard 数据面不能与现有平台并行运行")
+        self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._compose("up", "-d", "--build", "--wait", "--wait-timeout", "180")
+        return self.endpoints()
+
+    def capture_diagnostics(self) -> None:
+        self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        result = self._compose("logs", "--no-color", check=False, capture_output=True)
+        (self.artifact_dir / "compose.log").write_text(result.stdout + result.stderr, encoding="utf-8")
+
+    def stop(self) -> None:
+        self._compose("down", "--volumes", "--remove-orphans", check=False)

@@ -1,31 +1,19 @@
 # CyberField
 
-CyberField 是**靶场编排层**：它决定「哪支队伍在哪道题上拥有哪个环境」，并保证这些环境在比赛时间窗内可用。
+CyberField 是比赛控制面：管理比赛、队伍、赛题版本、assignment 环境、接入凭据和计分。Sysbox 负责拓扑收敛，WireGuard 负责网络接入，Prometheus/Loki 负责指标与日志。
 
-它不做计分、不做提交判定、不做榜单、不做选手门户——那些交给 CTFd 之类的现成平台，
-通过 CyberField 的 API 对接。实例的真实状态由 [sysbox](https://github.com/PKU-ASAL/sysbox)
-拥有，CyberField 只维护期望状态并收敛。
+当前实现是 Go 模块化单体控制面、PostgreSQL、React/Vite 管理与选手门户。管理员可通过 UAAA OIDC 或离线本地账号登录；CyberField 负责比赛成员关系和资源授权。
 
-完整设计见 [`docs/architecture.md`](docs/architecture.md)。
+## 快速开始
 
-## Quickstart
-
-```bash
-# 1. 准备配置（一份 .env 管全部服务）
-cp .env.example .env   # 填 CYBERFIELD_MASTER_KEY、SYSBOX_POSTGRES_PASSWORD、DEEPSEEK_API_KEY
-
-# 2. 一键拉起全部服务（sysbox 环境编排 + tetragon 观测 + cyberfield 平台）
-./cyberfield up
-
-# 3. 跑一次 L1 比赛
-./cyberfield campaign up -f campaigns/l1.yaml   # 建赛+开赛+等 ready（打印 assignment_id）
-./cyberfield dsh <assignment_id>                # dsh 攻击 + 提交 flag
+```sh
+cp .env.example .env
+# 填写主密钥、认证模式和基础设施配置；离线部署的本地账号配置见 docs/operations.md
+make up
+make health
 ```
 
-> sysbox-agent 首次启动会自动注册身份并探测能力（有 docker.sock 就报 `docker`+`veth`，
-> 无 `/dev/kvm`/libvirt 则自动剔除，结果见 `substrate.*` label；可用
-> `SYSBOX_AGENT_SUBSTRATES` 显式声明）。identity 持久化到 `.sysbox/api`，
-> 之后重启免重复，无需手动执行 `agent register`。
+生产更新前先备份并部署：
 
 ## 命令
 
@@ -68,54 +56,79 @@ window_close_offset: 6h
 ready_deadline_offset: 30m       # 每个 assignment 的就绪截止
 ```
 
-各字段与三个时间偏移的详解见 [`docs/campaign-definition.md`](docs/campaign-definition.md)。
+生产更新前先执行 `make backup-db`，再执行 `make deploy`。
 
-## 运行时数据（`.cyberfield/`）
+需要部署到无外网的 Linux amd64 主机时，在联网构建机执行 `make offline-pack`。它生成一个自包含运行时发行包；解压后直接在包根执行 `make install ENV_FILE=/etc/cyberfield/platform.env`，无需源码仓库。归档不包含 `.env`、数据库、备份或运行数据，完整步骤见运行指南。
 
-运行产生的三类数据统一落到可配置的数据根 `CYBERFIELD_DATA_DIR`（默认 `.cyberfield/`），
-整个目录可挂 S3/juicefs：
+权威文档：
 
+- [架构](docs/architecture.md)：模块边界、身份、生命周期和清理语义。
+- [运行指南](docs/operations.md)：配置、测试、部署、迁移和故障处理。
+- [比赛定义](docs/campaign-definition.md)：Campaign YAML 字段与时间窗口。
+- [API 安全](docs/design/api-security.md)：浏览器 session、Agent opaque token、服务身份和权限边界。
+
+## 比赛流程
+
+```text
+导入赛题 → 创建比赛 → 加入队伍 → 开赛
+    → assignment 收敛 → 选手下载接入包
+    → 网页或 Agent 提交 flag → 归档
+    → 异步释放 topology、lease、package 和 subnet
 ```
-.cyberfield/
-├── campaigns/<campaign_id>/
-│   ├── observations/<topology>/events.jsonl   # cyberfield-obs 采集的赛题节点 syscall 事件
-│   └── logs/campaign.log                       # 比赛生命周期日志
-└── agents/dsh/<assignment_id>/
-    ├── home/                                   # dsh session（JSONL 推理留痕）
-    └── workspace/                              # agent 工作目录
-```
 
-观测链路：宿主机 Tetragon → `cyberfield-obs`（compose 常驻服务）按 `sysbox.topology`
-label 路由 → `observations/<topology>/events.jsonl`。当前覆盖 docker 节点；VM/firecracker
-节点需 guest 内采集，见 [`docs/design/observability-sensor.md`](docs/design/observability-sensor.md)。
+比赛状态是 `draft → committed → open → closed → archived`。`committed` 只冻结配置，不启动环境；执行“开赛”进入 `open` 后才开始收敛和分配运行资源。归档不删除成绩、事件或比赛配置；只有 `assignment_cleanup=complete` 才显示资源已经清理。
 
-## 仓库结构
+赛题从目录导入：
 
-```
-平台代码（Go 服务 + 前端）：
-  cmd/          Go 二进制入口：cyberfieldd（编排 + API）、cyberfield-gateway（观测网关）、
-                cyberfield-obs（观测采集）、cyberfield-wg（wireguard 数据面）、
-                process-exporter（进程导出）、sla-collector（SLA 采集）
-  internal/     Go 库：core（内核，零 IO）/ app（用例编排）/ adapter（协议适配）
-  migrations/   DB 迁移（只允许追加）
-  web/          运维视图前端（React + Vite，自包含：源码 + Dockerfile + nginx.conf）
-
-契约：
-  api/          OpenAPI 契约（cyberfield.v1.yaml 对外 / sysbox.v1.yaml 消费 sysbox）
-
-内容与工具：
-  campaigns/    比赛资产（scenarios/ 赛题库 + *.yaml 比赛定义）
-  scripts/      运维脚本（cyberfield.py CLI + lib/scenario/campaign/ctfd/cleanup）
-                + 参赛者 driver（contestant/attack.py）
-
-部署与文档：
-  deploy/       部署编排：compose.yaml 总入口 + sysbox/ tetragon/ cyberfield/ ctfd/
-                dsh/ dsh-web/
-  docs/         架构与设计文档（分层判据见 architecture.md，比赛参数见 campaign-definition.md）
-  tests/        架构约束、契约完备性、赛题脚本
-
-  cyberfield    CLI 入口（sh wrapper → scripts/cyberfield.py）
+```sh
+./cyberfield scenario templates
+./cyberfield scenario import --template L1-struts2
+./cyberfield scenario import --dir ./my-scenario
 ```
 
 Go 的 `cmd/` + `internal/` 必须在 module 根（import 路径 `github.com/pku-asal/cyberfield/internal/...`），
 因此不采用 `apps/` 式前端 monorepo 分组——`web/` 作为唯一的非 Go 应用自包含在顶层。
+
+比赛由 YAML 驱动：
+
+```sh
+./cyberfield campaign up -f campaigns/campaign.example.yaml
+./cyberfield campaign status -f campaigns/campaign.example.yaml
+./cyberfield campaign down -f campaigns/campaign.example.yaml
+```
+
+## 认证与提交
+
+管理员浏览器登录使用 UAAA OIDC 或本地超管密码，均建立 HttpOnly session。队伍加入凭据只用于建立队伍 session；它不是通用 API token。
+
+Agent 使用页面创建的 assignment 范围 opaque token：
+
+```http
+POST /v1/contestant/assignments/{assignment_id}/submit
+Authorization: Bearer <CYBERFIELD_API_TOKEN>
+Content-Type: application/json
+
+{"flag":"..."}
+```
+
+网页赛题页面支持单条或批量提交，批量最多 20 个 flag，逐条显示结果。成功、错误和重复提交分别处理，失败请求可以单独重试。
+
+## dsh
+
+`deploy/dsh` 是一个共享镜像，含两个 target：
+
+- `web`：交互式 DeepSeek Harness 控制台（人在环），供选手手动测试。
+- `headless`：`dsh --profile headless`，供仓库 E2E harness 调用，是 `e2e-dsh` 全流程的选手侧 driver。
+
+它不是 CyberField 服务，也不由比赛控制面管理。选手从门户下载 `AGENTS.md` 和 `wg0.conf`，在 dsh 工作区中读取说明、连接 WireGuard，并使用 Agent API token 提交 flag。
+
+```sh
+# 交互式 web
+docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
+
+# 全流程 E2E（见 tests/e2e/README.md）
+make e2e-platform   # 确定性 reference 选手，PR 阻断
+make e2e-dsh        # headless dsh，需模型网关密钥
+```
+
+平台只使用 `.env`；dsh-web 使用从 `.env.dsh.example` 创建的 `.env.dsh`。`make e2e-dsh` 的模型密钥由当前进程环境或 CI 显式提供，不自动加载 dsh-web 配置。

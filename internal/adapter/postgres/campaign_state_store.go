@@ -57,6 +57,32 @@ func (s *CampaignRepository) UpdateCampaignState(ctx context.Context, campaignID
 	return tag.RowsAffected() == 1, nil
 }
 
+// OpenCampaign makes the lifecycle transition and starts readiness clocks in
+// one statement. Only active, non-terminal assignments are re-armed; inactive
+// assignments receive a fresh deadline when a contestant activates them.
+func (s *CampaignRepository) OpenCampaign(ctx context.Context, campaignID string, expectedVersion int64, readyDeadline time.Time) (bool, error) {
+	var opened bool
+	err := s.pool.QueryRow(ctx, `
+		WITH opened AS (
+			UPDATE campaigns
+			SET state = 'open', version = version + 1
+			WHERE id = $1 AND version = $2 AND state = 'committed'
+			RETURNING id, window_close_at
+		), rearmed AS (
+			UPDATE assignments AS a
+			SET ready_deadline_at = LEAST($3, opened.window_close_at), version = version + 1
+			FROM opened
+			WHERE a.campaign_id = opened.id AND a.active AND a.outcome IS NULL
+			RETURNING a.id
+		)
+		SELECT EXISTS(SELECT 1 FROM opened)
+	`, campaignID, expectedVersion, readyDeadline).Scan(&opened)
+	if err != nil {
+		return false, fmt.Errorf("postgres: open campaign %s: %w", campaignID, err)
+	}
+	return opened, nil
+}
+
 // FindExpiredCampaigns atomically archives started, closed, or never-started campaigns whose configured
 // window has ended. It returns the campaign IDs changed in this pass; the
 // reconciler will clean their assignments on its next round.

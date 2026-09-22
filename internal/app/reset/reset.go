@@ -13,6 +13,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -60,7 +62,10 @@ func New(reader AssignmentReader, rebuilder AssignmentRebuilder, clock Clock, re
 // Reset advances the assignment to the next generation, returning that
 // generation. The old topology is left in place for forensics; the reconciler
 // applies the new generation on its next round.
-func (u *UseCase) Reset(ctx context.Context, assignmentID string) (int, error) {
+func (u *UseCase) Reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error) {
+	if p.SubjectID == "" {
+		return 0, identity.ErrUnauthenticated
+	}
 	a, version, err := u.reader.AssignmentForReset(ctx, assignmentID)
 	if err != nil {
 		if errors.Is(err, campaign.ErrNotFound) {
@@ -69,6 +74,9 @@ func (u *UseCase) Reset(ctx context.Context, assignmentID string) (int, error) {
 		return 0, fmt.Errorf("reset: get assignment %s: %w", assignmentID, err)
 	}
 
+	if err := authorization.Check(p, authorization.EnvironmentReset, identity.Bounds{CampaignID: a.CampaignID, TeamID: a.TeamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
+		return 0, err
+	}
 	next := a.Generation + 1
 	// reset 是一次新的收敛尝试。沿用已经过期的绝对 deadline 会让下一轮
 	// Decide 立即写 timeout，因此至少给它一个新的 readyTimeout 窗口。

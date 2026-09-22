@@ -59,16 +59,16 @@ func newFakeAssignmentStore(records ...reconcile.AssignmentRecord) *fakeAssignme
 	return &fakeAssignmentStore{records: m, subnets: map[subnetKey]int{}}
 }
 
-// LoadActive mirrors the AssignmentStore.LoadActive contract: every
-// assignment whose campaign is neither draft nor discarded, terminal
-// outcomes included.
+// LoadActive mirrors the AssignmentStore.LoadActive contract: open
+// assignments converge and archived assignments clean up. Committed campaigns
+// remain configuration-only until the explicit open transition.
 func (s *fakeAssignmentStore) LoadActive(context.Context) ([]reconcile.AssignmentRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	out := make([]reconcile.AssignmentRecord, 0, len(s.records))
 	for _, record := range s.records {
-		if record.CampaignState == campaign.StateDraft || record.CampaignState == campaign.StateDiscarded {
+		if record.CampaignState != campaign.StateOpen && record.CampaignState != campaign.StateArchived {
 			continue
 		}
 		out = append(out, record)

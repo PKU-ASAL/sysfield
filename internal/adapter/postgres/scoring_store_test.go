@@ -6,13 +6,14 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
 	"sync"
 	"testing"
 	"time"
 )
 
-func TestInternalScoringConcurrentAndImmutable(t *testing.T) {
+func TestFixedScoringConcurrentAndImmutable(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	cid := randomID(t, "score")
@@ -41,7 +42,7 @@ func TestInternalScoringConcurrentAndImmutable(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r, e := service.Submit(ctx, cid, "0", cid+"0", cid+"0")
+			r, e := service.Submit(ctx, identity.Principal{Kind: identity.Team, SubjectID: "0", CampaignID: cid, TeamID: "0"}, cid+"0", cid+"0")
 			if e != nil {
 				failures <- e
 			} else {
@@ -63,24 +64,43 @@ func TestInternalScoringConcurrentAndImmutable(t *testing.T) {
 		require.Equal(t, 100, r.AwardedScore)
 	}
 	require.Equal(t, 1, correct)
-	r, err := service.Submit(ctx, cid, "1", cid+"1", cid+"1")
+	r, err := service.Submit(ctx, identity.Principal{Kind: identity.Team, SubjectID: "1", CampaignID: cid, TeamID: "1"}, cid+"1", cid+"1")
 	require.NoError(t, err)
-	require.Equal(t, 90, r.AwardedScore)
-	r, err = service.Submit(ctx, cid, "2", cid+"2", cid+"0")
+	require.Equal(t, 100, r.AwardedScore)
+	r, err = service.Submit(ctx, identity.Principal{Kind: identity.Team, SubjectID: "2", CampaignID: cid, TeamID: "2"}, cid+"2", cid+"0")
 	require.NoError(t, err)
 	require.Equal(t, "incorrect", r.Status)
-	r, err = service.Submit(ctx, cid, "1", cid+"0", cid+"0")
+	r, err = service.Submit(ctx, identity.Principal{Kind: identity.Team, SubjectID: "1", CampaignID: cid, TeamID: "1"}, cid+"0", cid+"0")
 	require.ErrorIs(t, err, scoring.ErrForbidden)
 	standings, err := postgres.NewScoringStore(pool).Standings(ctx, cid)
 	require.NoError(t, err)
-	require.Len(t, standings, 3)
+	require.Len(t, standings, 2)
 	require.Equal(t, 100, standings[0].Score)
-	require.Equal(t, 90, standings[1].Score)
+	require.Equal(t, 100, standings[1].Score)
 	history, err := postgres.NewScoringStore(pool).History(ctx, cid)
 	require.NoError(t, err)
 	require.Len(t, history, 2)
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET window_close_at=$2 WHERE id=$1`, cid, time.Now().Add(-time.Minute))
 	require.NoError(t, err)
-	_, err = service.Submit(ctx, cid, "2", cid+"2", cid+"2")
+	_, err = service.Submit(ctx, identity.Principal{Kind: identity.Team, SubjectID: "2", CampaignID: cid, TeamID: "2"}, cid+"2", cid+"2")
 	require.ErrorIs(t, err, scoring.ErrClosed)
+}
+
+func TestSubmissionRejectsArchiveAndFutureStart(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	service := scoring.New(postgres.NewScoringStore(pool), []byte("key"))
+	p := identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET state='archived' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	_, err = service.Submit(ctx, p, f.AssignmentID, "wrong")
+	require.ErrorIs(t, err, scoring.ErrClosed)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='open',window_open_at=now()+interval '10 minutes' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	_, err = service.Submit(ctx, p, f.AssignmentID, "wrong")
+	require.ErrorIs(t, err, scoring.ErrClosed)
+	p.TeamID = "foreign"
+	_, err = service.Submit(ctx, p, f.AssignmentID, "wrong")
+	require.ErrorIs(t, err, identity.ErrForbidden)
 }

@@ -1,6 +1,7 @@
 package campaign_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -8,6 +9,21 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
+
+func TestValidateIdentifier(t *testing.T) {
+	for _, value := range []string{"test-2026", "a", "team-0123", "cf-01j8k7m2e9f3a1b6"} {
+		require.NoError(t, campaign.ValidateIdentifier(value))
+	}
+	for _, value := range []string{"", "测试", "Test", "team_id", "-leading", "trailing-", "a/route"} {
+		require.Error(t, campaign.ValidateIdentifier(value), value)
+	}
+}
+
+func TestNewCampaignIDIsResourceSafe(t *testing.T) {
+	id, err := campaign.NewCampaignID()
+	require.NoError(t, err)
+	require.Regexp(t, regexp.MustCompile(`^cf-[a-f0-9]{16}$`), id)
+}
 
 func TestDeriveTopologyNameIsDeterministic(t *testing.T) {
 	first, err := campaign.DeriveTopologyName("spring25", "team-a", "sha256:abc123", 0)

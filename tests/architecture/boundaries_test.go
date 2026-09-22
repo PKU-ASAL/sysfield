@@ -97,14 +97,15 @@ func TestAppImportsOnlyCoreAndTheStandardLibrary(t *testing.T) {
 	const coreModulePrefix = "github.com/pku-asal/cyberfield/internal/core"
 	for path, imports := range packages {
 		for _, imported := range imports {
-			if imported == coreModulePrefix || strings.HasPrefix(imported, coreModulePrefix+"/") {
+			// The shared pure authorization policy is the sole allowed application dependency.
+			if imported == "github.com/pku-asal/cyberfield/internal/app/authorization" || imported == coreModulePrefix || strings.HasPrefix(imported, coreModulePrefix+"/") {
 				continue
 			}
 			// Standard library import paths never contain a dot in their first
 			// segment; every module path does.
 			first := strings.Split(imported, "/")[0]
 			require.NotContainsf(t, first, ".",
-				"%s imports %s; internal/app may import internal/core and the standard library only", path, imported)
+				"%s imports %s; internal/app may import core, shared authorization policy and the standard library only", path, imported)
 		}
 	}
 }

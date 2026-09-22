@@ -15,18 +15,19 @@ import (
 // "从状态重新推导，不从队列" means this port hands back everything relevant
 // and lets campaign.Decide sort out what, if anything, to do — including
 // terminal assignments in an archived campaign, which still need one more
-// pass through Decide to trigger cleanup. The only filter here is on the
-// campaign's own state: draft (not yet committed, nothing to converge) and
-// discarded (never happened) are the two states LoadActive must never
-// surface.
+// pass through Decide to trigger cleanup. Runtime convergence starts only
+// after the explicit committed -> open transition. A committed campaign is
+// configuration only and must not allocate Sysbox resources.
 const loadActiveQuery = `
 	SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.sysbox_revision,
 	       a.canary_variable, a.topology_name, a.inputs_digest,
 	       a.ready_deadline_at, a.outcome, a.failure_class,
-	       a.failure_message, a.generation, a.version, a.active, c.state
+	       a.failure_message, a.generation, a.version, a.active, c.state,
+	       COALESCE(ac.state = 'complete', FALSE), ac.assignment_id IS NOT NULL
 	FROM assignments a
 	JOIN campaigns c ON c.id = a.campaign_id
-	WHERE c.state NOT IN ('draft', 'discarded')
+	LEFT JOIN assignment_cleanup ac ON ac.assignment_id = a.id
+	WHERE c.state IN ('open', 'archived')
 	ORDER BY a.id
 `
 
@@ -74,12 +75,14 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 		outcome, failureClass *string
 		failureMessage        *string
 		canaryRaw             string
+		cleanupComplete       bool
+		cleanupTracked        bool
 	)
 
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.SysboxRevision,
 		&canaryRaw, &a.TopologyName, &a.InputsDigest, &a.ReadyDeadlineAt,
-		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state,
+		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state, &cleanupComplete, &cleanupTracked,
 	); err != nil {
 		return reconcile.AssignmentRecord{}, err
 	}
@@ -97,9 +100,11 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 	}
 
 	return reconcile.AssignmentRecord{
-		Assignment:    a,
-		CampaignState: campaign.State(state),
-		Version:       version,
+		Assignment:      a,
+		CampaignState:   campaign.State(state),
+		Version:         version,
+		CleanupComplete: cleanupComplete,
+		CleanupTracked:  cleanupTracked,
 	}, nil
 }
 
@@ -168,6 +173,13 @@ func (s *AssignmentRepository) CommitAbandoned(ctx context.Context, assignmentID
 		WHERE assignment_id = $1 AND released_at IS NULL
 	`, assignmentID); err != nil {
 		return false, fmt.Errorf("postgres: release abandoned assignment subnets: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO assignment_cleanup (assignment_id, state, completed_at)
+		VALUES ($1, 'complete', now())
+		ON CONFLICT (assignment_id) DO UPDATE SET state = 'complete', completed_at = now()
+	`, assignmentID); err != nil {
+		return false, fmt.Errorf("postgres: mark abandoned cleanup: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("postgres: commit abandoned: %w", err)
@@ -285,6 +297,13 @@ func (s *AssignmentRepository) CommitDestroyed(ctx context.Context, assignmentID
 		WHERE assignment_id = $1 AND released_at IS NULL
 	`, assignmentID); err != nil {
 		return false, fmt.Errorf("postgres: release assignment subnets: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO assignment_cleanup (assignment_id, state, completed_at)
+		VALUES ($1, 'complete', now())
+		ON CONFLICT (assignment_id) DO UPDATE SET state = 'complete', completed_at = now()
+	`, assignmentID); err != nil {
+		return false, fmt.Errorf("postgres: mark destroyed cleanup: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("postgres: commit destroyed: %w", err)

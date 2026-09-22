@@ -37,7 +37,7 @@ func assignmentsTableBody(t *testing.T, migrationPath string) string {
 	require.NoError(t, err)
 
 	sql := string(raw)
-	marker := "CREATE TABLE assignments ("
+	marker := "CREATE TABLE public.assignments ("
 	start := strings.Index(sql, marker)
 	require.GreaterOrEqualf(t, start, 0, "%s must define CREATE TABLE assignments", migrationPath)
 

@@ -41,6 +41,15 @@ func Decide(in DecisionInput) Action {
 		}
 	}
 
+	// A persisted workspace without its HCL or state is corrupt, not a healthy
+	// converging topology. Rebuild it while the assignment still has budget.
+	if in.Observed != nil && in.Observed.ArtifactKnown && (!in.Observed.HasHCL || !in.Observed.HasState) {
+		if in.Assignment.Generation < in.RebuildBudget {
+			return Action{Kind: ActionRebuild, NextGeneration: in.Assignment.Generation + 1}
+		}
+		return Action{Kind: ActionCommitFailed, FailureClass: FailureRebuildExhausted, FailureMessage: "topology artifact or state is missing and rebuild budget is exhausted"}
+	}
+
 	if !in.Now.Before(in.Assignment.ReadyDeadlineAt) {
 		return Action{
 			Kind:           ActionCommitFailed,
@@ -89,7 +98,7 @@ func decideSuspended(in DecisionInput) Action {
 // is idempotent, so a pending assignment with a live topology is destroyed one
 // round and abandoned the next.
 func decideArchived(in DecisionInput) Action {
-	if in.Assignment.Outcome != nil && *in.Assignment.Outcome == OutcomeDestroyed {
+	if in.Assignment.Outcome != nil && *in.Assignment.Outcome == OutcomeDestroyed && (!in.CleanupTracked || in.CleanupComplete) {
 		// The topology was already released and the assignment marked
 		// destroyed; there is nothing left to do. This check must come before
 		// the "live topology → destroy" test, because sysbox's destroy keeps

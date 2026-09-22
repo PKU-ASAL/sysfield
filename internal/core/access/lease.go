@@ -24,11 +24,13 @@ const (
 // active; State mirrors that projection for callers that do not want to test
 // the timestamp.
 type AccessLease struct {
-	AssignmentID string
-	PeerID       string
-	GrantedAt    time.Time
-	RevokedAt    time.Time
-	State        LeaseState
+	AssignmentID   string
+	PeerID         string
+	GrantedAt      time.Time
+	ExpiresAt      time.Time
+	RevokedAt      time.Time
+	DeregisteredAt time.Time
+	State          LeaseState
 }
 
 // Revoked reports whether the lease has been revoked.

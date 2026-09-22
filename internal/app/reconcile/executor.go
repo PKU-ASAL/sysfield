@@ -14,12 +14,13 @@ import (
 // in this package that touches TopologyActuator or AssignmentStore's Commit
 // methods; Loop itself only decides which action to run.
 type executor struct {
-	store     AssignmentStore
-	observer  TopologyObserver
-	actuator  TopologyActuator
-	events    EventAppender
-	clock     Clock
-	masterKey []byte
+	store          AssignmentStore
+	observer       TopologyObserver
+	actuator       TopologyActuator
+	events         EventAppender
+	clock          Clock
+	masterKey      []byte
+	accessReleaser AccessReleaser
 }
 
 // run executes action against record. currentName is this round's derived
@@ -55,7 +56,7 @@ func (e *executor) run(
 		return "", e.commitFailed(ctx, record, action, observed)
 
 	case campaign.ActionDestroy:
-		return "", e.destroyArchived(ctx, record)
+		return "", e.destroyArchived(ctx, record, observed)
 
 	case campaign.ActionSuspend:
 		return "", e.suspend(ctx, record)
@@ -82,6 +83,8 @@ func (e *executor) create(ctx context.Context, record AssignmentRecord, name str
 		return fmt.Errorf("reserve subnet: %w", err)
 	}
 	if err := e.actuator.Apply(ctx, name, record.Assignment.SysboxRevision, e.applyInputs(record, subnetIndex)); err != nil {
+		saw, conditions := conditionsSnapshot(observed)
+		_ = e.events.Append(context.WithoutCancel(ctx), NewDiagnosticEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed), "apply_failed", err.Error(), saw, conditions))
 		return fmt.Errorf("apply: %w", err)
 	}
 	if err := e.events.Append(ctx, NewCreatedEvent(record.Assignment.ID, e.clock.Now())); err != nil {
@@ -143,6 +146,8 @@ func (e *executor) rebuild(ctx context.Context, record AssignmentRecord, action 
 		return nextName, fmt.Errorf("reserve rebuilt subnet: %w", err)
 	}
 	if err := e.actuator.Apply(ctx, nextName, record.Assignment.SysboxRevision, e.applyInputs(record, subnetIndex)); err != nil {
+		saw, conditions := conditionsSnapshot(observed)
+		_ = e.events.Append(context.WithoutCancel(ctx), NewDiagnosticEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed), "rebuild_apply_failed", err.Error(), saw, conditions))
 		return nextName, fmt.Errorf("apply next generation: %w", err)
 	}
 	if err := e.events.Append(ctx, NewRebuildEvent(record.Assignment.ID, e.clock.Now(), action.NextGeneration)); err != nil {
@@ -214,7 +219,31 @@ func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, ac
 // then marks the assignment destroyed. Reset deliberately keeps prior
 // generations for forensics, so archive must remove every deterministic name
 // before its address-space slots can be released.
-func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord) error {
+func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord, observed *campaign.TopologyStatus) error {
+	if e.accessReleaser != nil {
+		if err := e.accessReleaser.RevokeAccess(context.WithoutCancel(ctx), record.Assignment.ID); err != nil {
+			return fmt.Errorf("revoke archived assignment access: %w", err)
+		}
+	}
+	if releaser, ok := e.actuator.(ArchiveReleaser); ok {
+		for generation := 0; generation <= record.Assignment.Generation; generation++ {
+			name, err := campaign.DeriveTopologyName(record.Assignment.CampaignID, record.Assignment.TeamID, record.Assignment.ScenarioRevisionID, generation)
+			if err != nil {
+				return fmt.Errorf("derive archived topology name: %w", err)
+			}
+			if err := releaser.Release(ctx, name); err != nil {
+				return fmt.Errorf("release archived topology: %w", err)
+			}
+		}
+		ok, err := e.store.CommitDestroyed(context.WithoutCancel(ctx), record.Assignment.ID, record.Version)
+		if err != nil {
+			return fmt.Errorf("commit destroyed: %w", err)
+		}
+		if !ok {
+			return nil
+		}
+		return e.events.Append(context.WithoutCancel(ctx), NewDestroyedEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed)))
+	}
 	for generation := 0; generation <= record.Assignment.Generation; generation++ {
 		name, err := campaign.DeriveTopologyName(
 			record.Assignment.CampaignID,

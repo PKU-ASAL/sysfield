@@ -47,11 +47,15 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 	defer tx.Rollback(ctx) //nolint:errcheck // rollback after a committed tx is a documented no-op
 
 	c := commit.Campaign
+	disclosure := c.Disclosure
+	if disclosure == "" {
+		disclosure = "low"
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO campaigns (id, name, state, disclosure, window_open_at, window_close_at, max_teams)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (id) DO NOTHING
-	`, c.ID, c.Name, string(c.State), c.Disclosure, c.WindowOpenAt, c.WindowCloseAt, c.MaxTeams); err != nil {
+	`, c.ID, c.Name, string(c.State), disclosure, c.WindowOpenAt, c.WindowCloseAt, c.MaxTeams); err != nil {
 		return fmt.Errorf("postgres: insert campaign %s: %w", c.ID, err)
 	}
 
@@ -125,10 +129,11 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO campaign_teams (campaign_id, team_id, name, student_id)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO campaign_teams (campaign_id, team_id, name, invited_student_id, invited_issuer, member_user_id)
+		VALUES ($1, $2, $3, NULLIF($4,''), NULLIF($5,''),
+		    (SELECT user_id FROM oidc_identities WHERE issuer=$5 AND student_id=$4))
 		ON CONFLICT (campaign_id, team_id) DO NOTHING
-	`, campaignID, team.ID, team.Name, team.StudentID); err != nil {
+	`, campaignID, team.ID, team.Name, team.StudentID, team.Issuer); err != nil {
 		return fmt.Errorf("postgres: insert team %s: %w", team.ID, err)
 	}
 
@@ -185,6 +190,22 @@ func (s *CampaignRepository) TeamState(ctx context.Context, campaignID string) (
 		return buildcampaign.TeamState{}, fmt.Errorf("postgres: team state %s: %w", campaignID, err)
 	}
 	return state, nil
+}
+
+// ExistingTeamID resolves a roster identity to its stable internal team ID.
+func (s *CampaignRepository) ExistingTeamID(ctx context.Context, campaignID, issuer, studentID string) (string, bool, error) {
+	var teamID string
+	err := s.pool.QueryRow(ctx, `
+		SELECT team_id FROM campaign_teams
+		WHERE campaign_id=$1 AND invited_issuer=$2 AND invited_student_id=$3
+	`, campaignID, issuer, studentID).Scan(&teamID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("postgres: lookup external team %s: %w", studentID, err)
+	}
+	return teamID, true, nil
 }
 
 // ScenarioSnapshots returns the campaign's frozen scenario snapshots in

@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-const user = { student_id: "student-1", name: "测试同学", role: "contestant" };
+import { mock } from "./fixtures";
+const user = { id: "user-1", student_id: "student-1", name: "测试同学", role: "contestant" };
 const membership = {
   campaign_id: "l1",
   campaign_name: "春季比赛",
@@ -7,6 +8,60 @@ const membership = {
   team_name: "第一队",
   state: "open",
 };
+
+test("local administrator signs in without an OIDC link", async ({ page }) => {
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({ json: { enabled: true, mode: "local", user: null } }),
+  );
+  await page.route("**/auth/local/login", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ username: "admin", password: "secret" });
+    await route.fulfill({ status: 401, json: { error: "用户名或密码无效" } });
+  });
+  await page.goto("/auth/continue");
+  await expect(page.getByRole("link", { name: "重新统一认证登录" })).toHaveCount(0);
+  await page.getByLabel("管理员用户名").fill("admin");
+  await page.getByLabel("管理员密码").fill("secret");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page.getByText("用户名或密码无效")).toBeVisible();
+});
+
+test("local administrator login enters dashboard", async ({ page }) => {
+  await mock(page);
+  let signedIn = false;
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({ json: { enabled: true, mode: "local", user: signedIn ? { id: "local-user-id", name: "admin", role: "super_admin" } : null, csrf_token: "csrf-fixture", memberships: [] } }),
+  );
+  await page.route("**/auth/local/login", async (route) => {
+    signedIn = true;
+    await route.fulfill({ json: { redirect: "/admin" } });
+  });
+  await page.goto("/auth/continue");
+  await page.getByLabel("管理员用户名").fill("admin");
+  await page.getByLabel("管理员密码").fill("correct-password");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL("/admin");
+  await expect(page.getByRole("heading", { name: "平台概况", exact: true })).toBeVisible();
+});
+
+test("local administrator changes password and leaves the old session", async ({ page }) => {
+  await mock(page);
+  let changed = false;
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({ json: { enabled: true, mode: "local", user: changed ? null : { id: "local-user-id", name: "admin", role: "super_admin" }, csrf_token: "csrf-fixture", memberships: [] } }),
+  );
+  await page.route("**/auth/local/password", async (route) => {
+    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
+    expect(route.request().postDataJSON()).toEqual({ current_password: "old-password", new_password: "replacement-password" });
+    changed = true;
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "修改密码" }).click();
+  await page.getByLabel("当前密码").fill("old-password");
+  await page.getByLabel("新密码").fill("replacement-password");
+  await page.getByRole("button", { name: "确认修改" }).click();
+  await expect(page).toHaveURL(/\/auth\/continue/);
+});
 
 test("login exposes UAAA link and keeps deep link", async ({ page }) => {
   await page.route("**/auth/session", (route) =>
@@ -106,6 +161,7 @@ test("new user joins through code and receives inline error", async ({
 test("OAuth administrator enters dashboard without legacy token", async ({
   page,
 }) => {
+  await mock(page);
   await page.route("**/auth/session", (route) =>
     route.fulfill({
       json: {
@@ -122,7 +178,7 @@ test("OAuth administrator enters dashboard without legacy token", async ({
   await page.goto("/auth/continue");
   await expect(page).toHaveURL("/admin");
   await expect(
-    page.getByRole("heading", { name: "比赛", exact: true }),
+    page.getByRole("heading", { name: "平台概况", exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(() => localStorage.getItem("cyberfield_admin_token")),

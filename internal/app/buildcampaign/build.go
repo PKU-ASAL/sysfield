@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -21,8 +22,8 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 )
 
-// ErrInvalidCampaign reports a roster that cannot become a campaign: an empty
-// id or name, or a missing scenario side of the roster.
+// ErrInvalidCampaign reports a frame that cannot become a campaign: an invalid
+// explicit id, name, time window, or missing scenario side of the roster.
 var ErrInvalidCampaign = errors.New("buildcampaign: invalid campaign")
 
 // ErrScenarioNotFound reports that a roster named a scenario revision id that
@@ -49,13 +50,20 @@ type CampaignStore interface {
 	ScenarioSnapshots(ctx context.Context, campaignID string) ([]ScenarioSnapshot, error)
 }
 
+// externalTeamLookup lets roster imports remain idempotent while keeping the
+// internal team ID separate from an external student identity.
+type externalTeamLookup interface {
+	ExistingTeamID(ctx context.Context, campaignID, issuer, studentID string) (string, bool, error)
+}
+
 // TeamSnapshot is one frozen team row: the id plus the name as it was when the
-// team was added. StudentID is the owning contestant's student id, set when the
-// team was imported from a roster; it is the whitelist's sole source of truth.
+// team was added. StudentID and Issuer are a pending verified OIDC identifier;
+// authorization uses the bound member_user_id, never this external attribute.
 type TeamSnapshot struct {
 	ID        string
 	Name      string
 	StudentID string
+	Issuer    string
 }
 
 // ScenarioSnapshot is one frozen scenario row: which published revision the
@@ -135,6 +143,7 @@ type AddTeamInput struct {
 	TeamID          string
 	Name            string
 	StudentID       string
+	Issuer          string
 	ReadyDeadlineAt time.Time
 }
 
@@ -160,6 +169,16 @@ func New(scenarios ScenarioCatalog, store CampaignStore) *UseCase {
 // plus its scenario snapshots. It commits no teams — those are added via
 // AddTeam. masterKey is retained only for symmetry; no canaries are derived here.
 func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Result, error) {
+	if input.CampaignID == "" {
+		generated, err := campaign.NewCampaignID()
+		if err != nil {
+			return Result{}, err
+		}
+		input.CampaignID = generated
+	}
+	if strings.TrimSpace(input.Disclosure) == "" {
+		input.Disclosure = "low"
+	}
 	if err := validate(input); err != nil {
 		return Result{}, err
 	}
@@ -193,6 +212,9 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 // caller left it empty, deriving the team's team×scenario assignments + canaries,
 // and enforcing the campaign's max_teams cap.
 func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamInput) (AddTeamResult, error) {
+	if (input.StudentID == "") != (input.Issuer == "") {
+		return AddTeamResult{}, fmt.Errorf("%w: team external issuer and student id must be paired", ErrInvalidCampaign)
+	}
 	state, err := u.store.TeamState(ctx, input.CampaignID)
 	if err != nil {
 		return AddTeamResult{}, fmt.Errorf("buildcampaign: team state %s: %w", input.CampaignID, err)
@@ -202,11 +224,25 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	}
 
 	teamID := input.TeamID
+	if teamID == "" && input.StudentID != "" && input.Issuer != "" {
+		if lookup, ok := u.store.(externalTeamLookup); ok {
+			existing, found, lookupErr := lookup.ExistingTeamID(ctx, input.CampaignID, input.Issuer, input.StudentID)
+			if lookupErr != nil {
+				return AddTeamResult{}, fmt.Errorf("buildcampaign: lookup external team: %w", lookupErr)
+			}
+			if found {
+				teamID = existing
+			}
+		}
+	}
 	if teamID == "" {
 		teamID, err = randomTeamID()
 		if err != nil {
 			return AddTeamResult{}, err
 		}
+	}
+	if err := campaign.ValidateIdentifier(teamID); err != nil {
+		return AddTeamResult{}, fmt.Errorf("%w: team id must use lowercase letters, digits, and hyphens", ErrInvalidCampaign)
 	}
 
 	snapshots, err := u.store.ScenarioSnapshots(ctx, input.CampaignID)
@@ -239,7 +275,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 		return AddTeamResult{}, err
 	}
 
-	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID}
+	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer}
 	if err := u.store.AddTeam(ctx, input.CampaignID, team, assignments); err != nil {
 		return AddTeamResult{}, fmt.Errorf("buildcampaign: add team %s: %w", teamID, err)
 	}
@@ -343,14 +379,20 @@ func randomTeamID() (string, error) {
 }
 
 func validate(input Input) error {
-	if input.CampaignID == "" {
-		return fmt.Errorf("%w: campaign id is empty", ErrInvalidCampaign)
+	if err := campaign.ValidateIdentifier(input.CampaignID); err != nil {
+		return fmt.Errorf("%w: campaign id must use lowercase letters, digits, and hyphens", ErrInvalidCampaign)
 	}
-	if input.Name == "" {
+	if strings.TrimSpace(input.Name) == "" {
 		return fmt.Errorf("%w: campaign name is empty", ErrInvalidCampaign)
+	}
+	if input.Disclosure != "low" && input.Disclosure != "mid" && input.Disclosure != "high" {
+		return fmt.Errorf("%w: disclosure must be low, mid, or high", ErrInvalidCampaign)
 	}
 	if input.MaxTeams < 0 {
 		return fmt.Errorf("%w: max teams cannot be negative", ErrInvalidCampaign)
+	}
+	if !input.WindowCloseAt.After(input.WindowOpenAt) {
+		return fmt.Errorf("%w: window close must be after window open", ErrInvalidCampaign)
 	}
 	if len(input.Scenarios) == 0 {
 		return fmt.Errorf("%w: at least one scenario is required", ErrInvalidCampaign)

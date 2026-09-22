@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"net/http"
@@ -80,7 +81,7 @@ func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (pack
 	if s.access == nil {
 		return packageResult{}, errors.New("httpapi: access service not configured")
 	}
-	grant, err := s.access.GrantAccess(ctx, assignmentID)
+	grant, err := s.access.GrantAccess(ctx, authentication.Principal(ctx), assignmentID)
 	if err != nil {
 		return packageResult{}, err
 	}
@@ -88,10 +89,70 @@ func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (pack
 	if err != nil {
 		return packageResult{}, err
 	}
-	agents := fmt.Sprintf("# AGENTS.md\n\n## 赛题任务\n\n%s\n\n## 接入方式\n\n使用同目录的 wg0.conf 建立 WireGuard 连接；仅操作当前 assignment 的 AllowedIPs。\n", grant.Task)
+	return refreshPackageDocuments(packageResult{AssignmentID: assignmentID, TeamID: grant.TeamID, ScenarioRevisionID: row.Assignment.ScenarioRevisionID, WireGuardConfig: grant.WireGuardConfig, Task: grant.Task}, row.Assignment.CampaignID)
+}
+
+// Documents are rendered on read so valid cached network credentials do not
+// need to be rotated merely because the downloadable guide format changed.
+func refreshPackageDocuments(p packageResult, campaignID string) (packageResult, error) {
+	agents := fmt.Sprintf(`# AGENTS.md
+
+## 当前任务
+
+%s
+
+## 当前身份与授权范围
+
+- 比赛：%s
+- 队伍：%s
+- Assignment：%s
+- 赛题版本：%s
+
+只能操作当前 assignment 对应的环境，以及 wg0.conf 中的 AllowedIPs。不要扫描、访问或提交其他队伍和赛题的目标。
+
+## 文件与技能
+
+- wg0.conf：当前 assignment 的 WireGuard 配置
+- skills/cyberfield-wireguard/SKILL.md：连接、检查和断开隧道
+- skills/cyberfield-submit-flag/SKILL.md：提交 flag 和处理结果
+
+## 凭证安全
+
+不要把 wg0.conf、API token、flag 或本文件提交到代码仓库、日志或公开消息。切换赛题、比赛归档或任务结束后，立即断开隧道并删除临时副本。
+`, p.Task, campaignID, p.TeamID, p.AssignmentID, p.ScenarioRevisionID)
+	wireguardSkill := `---
+name: cyberfield-wireguard
+description: Connect to the current CyberField assignment with its downloaded WireGuard profile.
+---
+
+# CyberField WireGuard 接入
+
+1. 确认当前目录只有本 assignment 的 wg0.conf。
+2. 检查 AllowedIPs，只访问授权范围。
+3. 启动：sudo wg-quick up ./wg0.conf
+4. 检查：sudo wg show
+5. 结束：sudo wg-quick down ./wg0.conf
+`
+	flagSkill := `---
+name: cyberfield-submit-flag
+description: Submit a flag with a narrowly scoped CyberField API credential.
+---
+
+# CyberField Flag 提交
+
+POST /v1/contestant/assignments/{assignment_id}/submit
+Content-Type: application/json
+Authorization: Bearer <CYBERFIELD_API_TOKEN>
+
+{"flag":"<当前 assignment 中发现的 flag>"}
+
+在赛题页面点击“创建凭据”，将一次性展示的值保存在运行 Agent 的本地环境变量 CYBERFIELD_API_TOKEN 中。不要使用浏览器 cookie，也不要把 token 放入赛题环境。
+
+结果：correct（成功计分）、incorrect（无效）、already_solved（不会重复计分）。HTTP 401 表示凭据无效或失效，403 表示越权，409 表示比赛未开始或已结束。遇到 401/403 停止重试，请选手检查凭据；环境重置后重新创建凭据。不要提交其他队伍的 flag。
+`
 	var archive bytes.Buffer
 	zw := zip.NewWriter(&archive)
-	for name, content := range map[string]string{"wg0.conf": grant.WireGuardConfig, "AGENTS.md": agents} {
+	for name, content := range map[string]string{"wg0.conf": p.WireGuardConfig, "AGENTS.md": agents, "skills/cyberfield-wireguard/SKILL.md": wireguardSkill, "skills/cyberfield-submit-flag/SKILL.md": flagSkill} {
 		file, err := zw.Create(name)
 		if err != nil {
 			return packageResult{}, err
@@ -103,17 +164,35 @@ func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (pack
 	if err := zw.Close(); err != nil {
 		return packageResult{}, err
 	}
-	return packageResult{AssignmentID: assignmentID, TeamID: grant.TeamID, ScenarioRevisionID: row.Assignment.ScenarioRevisionID, WireGuardConfig: grant.WireGuardConfig, Task: grant.Task, AgentsMarkdown: agents, BundleZipBase64: base64.StdEncoding.EncodeToString(archive.Bytes())}, nil
+	p.AgentsMarkdown = agents
+	p.WireGuardSkill = wireguardSkill
+	p.FlagSkill = flagSkill
+	p.BundleZipBase64 = base64.StdEncoding.EncodeToString(archive.Bytes())
+	return p, nil
 }
 
 func (s *Server) packageOperation(r *http.Request, id string) (packageResult, error) {
 	if s.packages == nil {
 		return packageResult{}, errors.New("接入包服务尚未配置")
 	}
+	var p packageResult
+	var err error
 	if r.Method == http.MethodGet {
-		return s.packages.Read(r.Context(), id)
+		p, err = s.packages.Read(r.Context(), id)
+	} else {
+		p, err = s.packages.Ensure(r.Context(), id)
 	}
-	return s.packages.Ensure(r.Context(), id)
+	if err != nil {
+		return packageResult{}, err
+	}
+	row, err := s.assignments.GetAssignment(r.Context(), id)
+	if err != nil {
+		return packageResult{}, err
+	}
+	p.AssignmentID = id
+	p.TeamID = row.Assignment.TeamID
+	p.ScenarioRevisionID = row.Assignment.ScenarioRevisionID
+	return refreshPackageDocuments(p, row.Assignment.CampaignID)
 }
 func (s *Server) validatePackage(ctx context.Context, id string) (int64, time.Time, error) {
 	row, err := s.assignments.GetAssignment(ctx, id)

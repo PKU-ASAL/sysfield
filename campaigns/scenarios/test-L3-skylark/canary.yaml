@@ -1,0 +1,17 @@
+canary:
+  flags:
+    - name: portal-flag
+      node: portal
+      value: 100
+    - name: gateway-flag
+      node: config
+      value: 200
+    - name: workflow-flag
+      node: approval
+      value: 300
+    - name: billing-flag
+      node: mysql
+      value: 400
+    - name: audit-flag
+      node: postgres
+      value: 600

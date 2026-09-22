@@ -18,6 +18,7 @@ export const assignments = [
     assignment_id: "a1",
     team_id: "team-a",
     scenario_revision_id: "rev-1",
+    ready_deadline_at: "2099-01-01T00:00:00Z",
     phase: "ready",
     outcome: "ready",
     active: true,
@@ -27,6 +28,7 @@ export const assignments = [
     assignment_id: "a2",
     team_id: "team-a",
     scenario_revision_id: "rev-2",
+    ready_deadline_at: "2099-01-01T00:00:00Z",
     phase: "gone",
     outcome: "destroyed",
     active: false,
@@ -38,7 +40,7 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
     route.fulfill({
       json: {
         enabled: true,
-        user: { student_id: "test-user", name: "第一队", role },
+        user: { id: "test-user-id", student_id: "test-user", name: "第一队", role },
         csrf_token: "csrf-fixture",
         memberships:
           role === "contestant"
@@ -62,7 +64,11 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
     const url = new URL(route.request().url());
     const path = url.pathname;
     let body: unknown = {};
-    if (path === "/v1/campaigns")
+    if (path.endsWith("/progress")) body = { items: [], solved: 0, score: 0 };
+    else if (path === "/v1/platform/resource-history") body = { points: [], step_seconds: 30, contributors: [] };
+    else if (path === "/v1/platform/resource-usage") body = { nodes: [] };
+    else if (path === "/v1/credentials") body = { credentials: [] };
+    else if (path === "/v1/campaigns")
       body = {
         campaigns: [campaign, { ...campaign, id: "l2", name: "夏季演练" }],
       };

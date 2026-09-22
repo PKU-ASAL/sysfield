@@ -18,6 +18,7 @@ export interface CampaignSummary {
   disclosure: string;
   window_open_at: string;
   window_close_at: string;
+  cleanup_state?: "not_applicable" | "pending" | "complete";
 }
 
 export interface CampaignList {
@@ -46,9 +47,11 @@ export interface CampaignDetail {
 }
 
 export interface AssignmentSummary {
+  topology_name?: string;
   assignment_id: string;
   team_id: string;
   scenario_revision_id: string;
+  ready_deadline_at: string;
   phase: Phase;
   outcome: string | null;
   failure_class: string | null;
@@ -65,6 +68,7 @@ export interface AssignmentList {
 export interface AssignmentDetail {
   topology?: { name: string; nodes: { name: string; address: string; state: string }[] } | null;
   assignment_id: string; campaign_id: string; team_id: string; scenario_revision_id: string;
+  ready_deadline_at: string;
   phase: Phase; outcome: string | null; failure_class: string | null; failure_message: string | null;
   conditions: { type: string; status: string; reason: string; message: string; failed_checks: string[] }[];
   events: { occurred_at: string; actor: string; from_phase: string; to_phase: string; reason: string; message: string }[];
@@ -103,7 +107,7 @@ export interface BuildScenario {
 }
 
 export interface BuildCampaignRequest {
-  campaign_id: string;
+  campaign_id?: string;
   name: string;
   disclosure: string;
   max_teams: number;
@@ -155,6 +159,7 @@ export interface SlaSegment {
 }
 
 export interface SlaService {
+  average_response_ms?: number | null;
   service: string;
   node: string;
   uptime: number;
@@ -163,6 +168,7 @@ export interface SlaService {
 }
 
 export interface SlaCheck {
+  response_ms?: number | null;
   timestamp: number;
   status: "up" | "down" | "unknown";
 }
@@ -199,6 +205,8 @@ export interface ContestantPackage {
   wireguard_config: string;
   task: string;
   agents_md?: string;
+  wireguard_skill_md?: string;
+  flag_skill_md?: string;
   bundle_zip_base64?: string;
 }
 
@@ -206,6 +214,8 @@ export interface AddTeamResult {
   campaign_id: string;
   team_id: string;
   name: string;
+  team_token?: string;
+  expires_at?: string;
 }
 
 export interface TeamEntry {
@@ -227,6 +237,7 @@ export interface ImportTeamsResult {
   imported: number;
   total: number;
   failures?: string[];
+  team_tokens?: Record<string, string>;
 }
 
 export interface AccessCodeResult {

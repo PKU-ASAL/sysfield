@@ -1,4 +1,25 @@
 services:
+  resource-exporter:
+    build:
+      context: ../..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint: ["resource-exporter"]
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
+      SYSBOX_URL: http://sysbox-api:9876
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    command: ["--path.rootfs=/host"]
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped
+
   postgres:
     image: postgres:16
     environment:
@@ -59,15 +80,20 @@ services:
       # cyberfield-wg 以 host 网络跑在宿主机，监听 :39881；bridge 里的
       # cyberfieldd 经 host.docker.internal 触达它。
       CYBERFIELD_WG_URL: ${CYBERFIELD_WG_URL:-http://host.docker.internal:39881}
+      CYBERFIELD_SERVICE_IDENTITY_PATH: /var/lib/cyberfield/service-tokens/sampler
       CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
       CYBERFIELD_LISTEN_ADDR: 0.0.0.0:39880
       # topology 收敛的 deadline。vulhub 等慢启动镜像（拉取 + 起服务）需分钟级，
       # 默认 12s 会在节点起来前就判失败。deadline 分层：check < topology < assignment。
       CYBERFIELD_APPLY_TTL: ${CYBERFIELD_APPLY_TTL:-5m}
-      # 运维 reset 后给新 generation 的最短就绪窗口；实际 deadline 不会晚于比赛结束。
-      CYBERFIELD_RESET_READY_TTL: ${CYBERFIELD_RESET_READY_TTL:-30m}
+      # 开赛和环境 reset 后的就绪窗口；实际 deadline 不会晚于比赛结束。
+      CYBERFIELD_READY_TTL: ${CYBERFIELD_READY_TTL:-30m}
       CYBERFIELD_PUBLIC_URL: ${CYBERFIELD_PUBLIC_URL:-http://host.docker.internal:39880}
       # 管理控制台登录凭据。
+      CYBERFIELD_AUTH_MODE: ${CYBERFIELD_AUTH_MODE:-oidc}
+      CYBERFIELD_AUTH_ORIGIN: ${CYBERFIELD_AUTH_ORIGIN:-}
+      LOCAL_ADMIN_USERNAME: ${LOCAL_ADMIN_USERNAME:-}
+      LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
       OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
       OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
       OAUTH_AUTHORIZE_URL: ${OAUTH_AUTHORIZE_URL:-}
@@ -81,8 +107,10 @@ services:
       OAUTH_NAME_KEY: ${OAUTH_NAME_KEY:-}
       OAUTH_EMAIL_KEY: ${OAUTH_EMAIL_KEY:-}
       OAUTH_SUPER_ADMIN_STUDENT_ID: ${OAUTH_SUPER_ADMIN_STUDENT_ID:-}
+    volumes:
+      - cyberfield-service-tokens:/var/lib/cyberfield/service-tokens
     ports:
-      - "${CYBERFIELD_API_HOST_ADDR:-0.0.0.0}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
+      - "${CYBERFIELD_API_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -103,13 +131,14 @@ services:
     environment:
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
       CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
+      CYBERFIELD_AUTH_MODE: ${CYBERFIELD_AUTH_MODE:-oidc}
       CYBERFIELD_GATEWAY_LISTEN_ADDR: 0.0.0.0:39882
       # 反代目标：同 compose 网络里 cyberfieldd 的 DNS 名。
       CYBERFIELD_GATEWAY_CYBERFIELD_URL: http://cyberfieldd:39880
       # 实时遥测反代目标（LogQL query_range）。
       CYBERFIELD_GATEWAY_LOKI_URL: http://loki:3100
     ports:
-      - "${CYBERFIELD_GATEWAY_HOST_ADDR:-0.0.0.0}:${CYBERFIELD_GATEWAY_HOST_PORT:-39882}:39882"
+      - "${CYBERFIELD_GATEWAY_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_GATEWAY_HOST_PORT:-39882}:39882"
     restart: unless-stopped
 
   # 观测路由：消费 tetragon 事件流，按 sysbox.topology 路由到数据目录。
@@ -151,9 +180,11 @@ services:
     # docker.sock 需 root（docker inspect 反查 label）；无其他特权需求。
     user: "0:0"
     volumes:
+      - cyberfield-service-tokens:/run/service-tokens:ro
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
-      CYBERFIELD_URL: http://host.docker.internal:${CYBERFIELD_API_HOST_PORT:-39880}
+      CYBERFIELD_URL: http://cyberfieldd:39880
+      CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -181,9 +212,12 @@ services:
       context: ../..
       dockerfile: deploy/cyberfield/Dockerfile
     entrypoint: ["sla-collector"]
+    volumes:
+      - cyberfield-service-tokens:/run/service-tokens:ro
     environment:
       SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:39876}
-      CYBERFIELD_URL: http://host.docker.internal:${CYBERFIELD_API_HOST_PORT:-39880}
+      CYBERFIELD_URL: http://cyberfieldd:39880
+      CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -213,6 +247,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  cyberfield-service-tokens:
   cyberfield-pg:
   loki-data:
   prometheus-data:

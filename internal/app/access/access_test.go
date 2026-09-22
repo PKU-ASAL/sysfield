@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"testing"
 	"time"
 
@@ -79,9 +80,19 @@ func (f *fakeLeases) SaveLease(_ context.Context, lease coreaccess.AccessLease) 
 	return f.saveErr
 }
 
-func (f *fakeLeases) RevokeLease(_ context.Context, assignmentID string) (string, error) {
+func (f *fakeLeases) RevokeLease(_ context.Context, assignmentID string) ([]string, error) {
 	f.revoked = append(f.revoked, assignmentID)
-	return f.revokePeerID, f.revokeErr
+	if f.revokePeerID == "" {
+		return nil, f.revokeErr
+	}
+	return []string{f.revokePeerID}, f.revokeErr
+}
+func (f *fakeLeases) MarkDeregistered(context.Context, []string) error { return nil }
+func (f *fakeLeases) PendingDeregistration(context.Context) ([]coreaccess.AccessLease, error) {
+	return nil, nil
+}
+func (f *fakeLeases) ExpiredAssignments(context.Context, time.Time) ([]string, error) {
+	return nil, nil
 }
 
 // fakeDataplane records the data-plane calls and returns fixed answers.
@@ -155,7 +166,7 @@ func TestGrantAccessReturnsGrantAndSavesLease(t *testing.T) {
 		ClockFunc(func() time.Time { return fixed }),
 	)
 
-	grant, err := u.GrantAccess(t.Context(), "assign-1")
+	grant, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.NoError(t, err)
 
 	profile := grant.Profile
@@ -199,7 +210,7 @@ func TestGrantAccessSelectsTaskByDisclosure(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	grant, err := u.GrantAccess(t.Context(), "assign-1")
+	grant, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.NoError(t, err)
 	require.Equal(t, "low task", grant.Task, "disclosure=low must select task_low")
 }
@@ -219,7 +230,7 @@ func TestGrantAccessFallsBackToLegacyTask(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	grant, err := u.GrantAccess(t.Context(), "assign-1")
+	grant, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.NoError(t, err)
 	require.Equal(t, "legacy task", grant.Task, "missing task_high must fall back to legacy task")
 }
@@ -236,7 +247,7 @@ func TestGrantAccessRegistersPeerBeforeSavingLease(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	grant, err := u.GrantAccess(t.Context(), "assign-1")
+	grant, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.NoError(t, err)
 	require.NotEmpty(t, dataplane.registered)
 	require.NotEmpty(t, leases.saved, "the lease must be saved after the peer is registered")
@@ -258,7 +269,7 @@ func TestGrantAccessRefusesNotReadyAssignment(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	_, err := u.GrantAccess(t.Context(), "assign-1")
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.ErrorIs(t, err, ErrNotReady)
 	require.Empty(t, leases.saved, "a not-ready assignment must not reach the lease store")
 	require.Empty(t, dataplane.registered, "a not-ready assignment must not reach the data plane")
@@ -278,7 +289,7 @@ func TestGrantAccessRefusesMissingOutcome(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	_, err := u.GrantAccess(t.Context(), "assign-1")
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.ErrorIs(t, err, ErrNotReady)
 	require.Empty(t, leases.saved)
 }
@@ -295,7 +306,7 @@ func TestGrantAccessRefusesClosedWindow(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	_, err := u.GrantAccess(t.Context(), "assign-1")
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.ErrorIs(t, err, ErrWindowClosed)
 	require.Empty(t, leases.saved, "a closed window must not reach the lease store")
 }
@@ -313,7 +324,7 @@ func TestGrantAccessRefusesBeforeWindowOpens(t *testing.T) {
 		ClockFunc(func() time.Time { return fixed }),
 	)
 
-	_, err := u.GrantAccess(t.Context(), "assign-1")
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.ErrorIs(t, err, ErrWindowClosed)
 	require.Empty(t, leases.saved, "an open-but-not-yet-started window must not reach the lease store")
 }
@@ -331,7 +342,7 @@ func TestGrantAccessRefusesAfterWindowCloses(t *testing.T) {
 		ClockFunc(func() time.Time { return fixed }),
 	)
 
-	_, err := u.GrantAccess(t.Context(), "assign-1")
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.ErrorIs(t, err, ErrWindowClosed)
 	require.Empty(t, leases.saved, "an open-but-already-ended window must not reach the lease store")
 }
@@ -348,7 +359,7 @@ func TestGrantAccessRefusesMissingAssignment(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	_, err := u.GrantAccess(t.Context(), "missing")
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "missing")
 	require.ErrorIs(t, err, ErrNotFound)
 	require.Empty(t, leases.saved)
 }
@@ -365,7 +376,7 @@ func TestGrantAccessRefusesVanishedTopology(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	_, err := u.GrantAccess(t.Context(), "assign-1")
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.ErrorIs(t, err, ErrNotReady)
 	require.Empty(t, leases.saved)
 }
@@ -382,7 +393,7 @@ func TestGrantAccessPropagatesStoreError(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	_, err := u.GrantAccess(t.Context(), "assign-1")
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.Error(t, err)
 	// The peer was registered but the lease could not be saved, so the use
 	// case must deregister it rather than leave an orphan peer.
@@ -403,7 +414,7 @@ func TestGrantAccessFailsWhenRegisterPeerFails(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	_, err := u.GrantAccess(t.Context(), "assign-1")
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.Error(t, err)
 	require.Empty(t, leases.saved, "a failed registration must not save a lease")
 }
@@ -421,7 +432,7 @@ func TestGrantAccessFailsWhenInfoFailsAndDeregisters(t *testing.T) {
 		ClockFunc(time.Now),
 	)
 
-	_, err := u.GrantAccess(t.Context(), "assign-1")
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.Error(t, err)
 	require.Empty(t, leases.saved, "a failed info must not save a lease")
 	require.Len(t, dataplane.deregistered, 1, "a registered peer with no completed credential must be deregistered")
@@ -492,4 +503,9 @@ func TestRevokeAccessPropagatesDeregisterError(t *testing.T) {
 
 	require.Error(t, u.RevokeAccess(t.Context(), "assign-1"))
 	require.Equal(t, []string{"peer-pub-key"}, dataplane.deregistered)
+}
+
+func TestGrantRejectsAnonymous(t *testing.T) {
+	_, err := (&UseCase{}).GrantAccess(t.Context(), identity.Principal{}, "assign-1")
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 }

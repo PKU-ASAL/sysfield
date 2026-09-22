@@ -130,7 +130,7 @@ func TestAssignmentRoundTrip(t *testing.T) {
 	store := postgres.NewAssignmentRepository(pool, 3)
 
 	deadline := time.Now().Add(30 * time.Minute).UTC().Truncate(time.Millisecond)
-	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, deadline)
 
 	records, err := store.LoadActive(ctx)
 	require.NoError(t, err)
@@ -143,7 +143,7 @@ func TestAssignmentRoundTrip(t *testing.T) {
 	require.WithinDuration(t, deadline, record.Assignment.ReadyDeadlineAt, time.Second)
 	require.Equal(t, 0, record.Assignment.Generation)
 	require.Equal(t, int64(1), record.Version)
-	require.Equal(t, campaign.StateCommitted, record.CampaignState)
+	require.Equal(t, campaign.StateOpen, record.CampaignState)
 	require.Equal(t, 3, record.RebuildBudget)
 	require.False(t, record.Assignment.IsTerminal())
 }
@@ -176,19 +176,21 @@ func TestLoadActiveIncludesTerminalAssignments(t *testing.T) {
 	require.Equal(t, campaign.StateArchived, record.CampaignState)
 }
 
-// TestLoadActiveExcludesDraftAndDiscarded mirrors fakeAssignmentStore's
-// LoadActive contract in internal/app/reconcile/fakes_test.go: draft (not
-// yet committed) and discarded (never happened) campaigns must never
-// surface their assignments.
-func TestLoadActiveExcludesDraftAndDiscarded(t *testing.T) {
+// TestLoadActiveStartsRuntimeWorkOnlyForOpenCampaigns mirrors the reconciler
+// boundary: draft and committed campaigns have no runtime resources yet and
+// must not surface assignments. Archived assignments remain visible so the
+// next round can clean them up.
+func TestLoadActiveStartsRuntimeWorkOnlyForOpenCampaigns(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	store := postgres.NewAssignmentRepository(pool, 3)
 
 	deadline := time.Now().Add(30 * time.Minute)
 	draft := seedFixture(t, ctx, pool, campaign.StateDraft, deadline)
-	discarded := seedFixture(t, ctx, pool, campaign.StateDiscarded, deadline)
 	committed := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
+	open := seedFixture(t, ctx, pool, campaign.StateOpen, deadline)
+	closed := seedFixture(t, ctx, pool, campaign.StateClosed, deadline)
+	discarded := seedFixture(t, ctx, pool, campaign.StateDiscarded, deadline)
 
 	records, err := store.LoadActive(ctx)
 	require.NoError(t, err)
@@ -198,8 +200,10 @@ func TestLoadActiveExcludesDraftAndDiscarded(t *testing.T) {
 		seen = append(seen, r.Assignment.ID)
 	}
 	require.NotContains(t, seen, draft.AssignmentID)
+	require.NotContains(t, seen, committed.AssignmentID)
+	require.Contains(t, seen, open.AssignmentID)
+	require.NotContains(t, seen, closed.AssignmentID)
 	require.NotContains(t, seen, discarded.AssignmentID)
-	require.Contains(t, seen, committed.AssignmentID)
 }
 
 // TestCommitReadyLostCASReturnsOkFalse proves the CAS contract
@@ -212,7 +216,7 @@ func TestCommitReadyLostCASReturnsOkFalse(t *testing.T) {
 	store := postgres.NewAssignmentRepository(pool, 3)
 
 	deadline := time.Now().Add(30 * time.Minute)
-	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, deadline)
 
 	// A first writer commits successfully at the version the row was
 	// created with.
@@ -244,7 +248,7 @@ func TestCommitRebuildLostCASReturnsOkFalse(t *testing.T) {
 	store := postgres.NewAssignmentRepository(pool, 3)
 
 	deadline := time.Now().Add(30 * time.Minute)
-	f := seedFixture(t, ctx, pool, campaign.StateCommitted, deadline)
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, deadline)
 
 	ok, err := store.CommitRebuild(ctx, f.AssignmentID, 1, 1)
 	require.NoError(t, err)
@@ -266,8 +270,8 @@ func TestSubnetAllocationsStayUniqueAcrossGenerationsAndRecycleOnArchive(t *test
 	ctx := context.Background()
 	store := postgres.NewAssignmentRepository(pool, 2)
 
-	first := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(30*time.Minute))
-	second := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(30*time.Minute))
+	first := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+	second := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
 
 	firstG0, err := store.ReserveSubnet(ctx, first.AssignmentID, 0)
 	require.NoError(t, err)
@@ -291,7 +295,7 @@ func TestSubnetAllocationsStayUniqueAcrossGenerationsAndRecycleOnArchive(t *test
 	require.NoError(t, err)
 	require.True(t, ok)
 
-	third := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(30*time.Minute))
+	third := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
 	thirdG0, err := store.ReserveSubnet(ctx, third.AssignmentID, 0)
 	require.NoError(t, err)
 	require.Equal(t, firstG0, thirdG0, "archive releases every retained generation slot")

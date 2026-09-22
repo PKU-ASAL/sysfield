@@ -7,21 +7,21 @@ test("admin deep links survive reload and browser history", async ({
   await mock(page);
   await page.goto("/admin/campaigns/l1/participants");
   await expect(
-    page.getByRole("heading", { name: "参赛队伍", exact: true }),
+    page.getByRole("heading", { name: "队伍", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("第一队", { exact: true })).toBeVisible();
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "参赛队伍", exact: true }),
+    page.getByRole("heading", { name: "队伍", exact: true }),
   ).toBeVisible();
   await page
-    .getByRole("link", { name: "环境管理", exact: true })
+    .getByRole("link", { name: "环境", exact: true })
     .first()
     .click();
   await expect(page).toHaveURL(/\/environments$/);
   await page.goBack();
   await expect(
-    page.getByRole("heading", { name: "参赛队伍", exact: true }),
+    page.getByRole("heading", { name: "队伍", exact: true }),
   ).toBeVisible();
 });
 
@@ -64,7 +64,7 @@ for (const width of [375, 768, 1440]) {
     await mock(page, "contestant");
     await page.goto("/campaigns/l1/challenges/a1");
     await expect(
-      page.getByRole("button", { name: "下载接入配置" }),
+      page.getByRole("button", { name: "下载 WireGuard 配置" }),
     ).toBeVisible();
     expect(
       await page.evaluate(
@@ -93,7 +93,7 @@ for (const width of [375, 1440]) {
     await page.getByRole("menuitem", { name: /夏季演练/ }).click();
     await expect(page).toHaveURL("/admin/campaigns/l2/participants");
     await expect(
-      page.getByRole("heading", { name: "参赛队伍", exact: true }),
+      page.getByRole("heading", { name: "队伍", exact: true }),
     ).toBeVisible();
     if (width < 768)
       await page.getByRole("button", { name: "Toggle Sidebar" }).click();

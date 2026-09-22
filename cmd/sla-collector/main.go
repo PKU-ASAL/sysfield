@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/serviceidentity"
 	"log"
 	"net/http"
 	"os"
@@ -154,7 +155,16 @@ func parseSLA(raw []byte) (slaConfig, error) {
 // scenario or the scenario published no sla.yaml — the caller skips it.
 func fetchSLA(cyberfieldURL, short string) (string, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get(cyberfieldURL + "/v1/scenarios?short=" + short)
+	req, err := http.NewRequest("GET", cyberfieldURL+"/v1/scenarios?short="+short, nil)
+	if err != nil {
+		return "", err
+	}
+	token, tokenErr := serviceidentity.Read(os.Getenv("CYBERFIELD_INTERNAL_TOKEN_FILE"))
+	if tokenErr != nil {
+		return "", fmt.Errorf("read service identity: %w", tokenErr)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("GET scenarios?short=%s: %w", short, err)
 	}

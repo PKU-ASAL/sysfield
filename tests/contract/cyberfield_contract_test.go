@@ -32,7 +32,9 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", "get"},
 	{"/v1/assignments/{assignment_id}", "get"},
 	{"/v1/verify-flag", "post"},
-	{"/v1/ctfd/verify", "post"},
+	{"/v1/credentials", "post"},
+	{"/v1/credentials", "get"},
+	{"/v1/contestant/assignments/{assignment_id}/submit", "post"},
 	{"/v1/scoreboard", "get"},
 	{"/v1/scoreboard/history", "get"},
 	{"/v1/sla", "get"},
@@ -71,24 +73,6 @@ func TestVerifyFlagReturnsTheOwnerNotJustValidity(t *testing.T) {
 	for _, field := range []string{"valid", "team_id", "assignment_id"} {
 		_, found := properties[field]
 		require.Truef(t, found, "VerifyFlagResult is missing field %s", field)
-	}
-}
-
-// TestCtfdVerifyResultLeaksNoOwnership guards the bridge's privacy contract:
-// CTFd only ever learns success/failure, never the owning team, assignment, or
-// flag name — those belong to verify-flag, not the CTFd bridge.
-func TestCtfdVerifyResultLeaksNoOwnership(t *testing.T) {
-	document := loadCyberFieldContract(t)
-	schema := cyberfieldSchema(t, document, "CtfdVerifyResult")
-	properties, ok := schema["properties"].(map[string]any)
-	require.True(t, ok, "CtfdVerifyResult must declare properties")
-
-	_, found := properties["success"]
-	require.True(t, found, "CtfdVerifyResult is missing field success")
-
-	for _, forbidden := range []string{"team_id", "assignment_id", "scenario_revision_id", "flag_name", "flag_value"} {
-		_, found = properties[forbidden]
-		require.Falsef(t, found, "CtfdVerifyResult must not leak %s", forbidden)
 	}
 }
 

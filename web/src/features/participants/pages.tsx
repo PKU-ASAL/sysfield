@@ -1,7 +1,7 @@
 import { notify } from "../../lib/notify";
 import { useResource } from "../../hooks/use-resource";
-import { useState } from "react";
-import { Copy, Eye, EyeOff, RotateCcw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Copy, Eye, EyeOff, RotateCcw, LogOut } from "lucide-react";
 import { useCampaign, campaignUrl } from "../campaigns/context";
 import { adminApi } from "../../lib/api";
 import type {
@@ -51,6 +51,11 @@ import { Alert, AlertTitle, AlertDescription } from "../../components/ui/alert";
 import { Textarea } from "../../components/ui/textarea";
 import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "../../components/ui/tooltip";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { CampaignTeam } from "../../types";
@@ -63,8 +68,31 @@ export function ParticipantsPage() {
   const [error, setError] = useState<Error>();
   const [joinTokens, setJoinTokens] = useState<Record<string, { token: string; expires_at: string }>>({});
   const [visibleTokens, setVisibleTokens] = useState<Record<string, boolean>>({});
+  const [now, setNow] = useState(() => Date.now());
 
   const teams = campaign.teams;
+  const tokenUnavailable =
+    campaign.state === "archived" ||
+    now >= Date.parse(campaign.window_close_at);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function issueToken(teamId: string) {
+    try {
+      const result = await adminApi.post<{ token: string; expires_at: string }>(
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(teamId)}/join-token`,
+      );
+      setJoinTokens((current) => ({ ...current, [teamId]: result }));
+      setVisibleTokens((current) => ({ ...current, [teamId]: true }));
+      notify("队伍 token 已生成");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), "error");
+    }
+  }
+
   return (
     <Page
       title="队伍"
@@ -82,7 +110,6 @@ export function ParticipantsPage() {
       }
     >
       <AccessPage />
-      {error && <Failure error={error} />}
       <DataTable<CampaignTeam, unknown>
         data={teams}
         columns={
@@ -112,14 +139,9 @@ export function ParticipantsPage() {
                 const team = row.original;
                 const token = joinTokens[team.id];
                 return token ? (
-                  <div className="flex items-center gap-1"><span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">{visibleTokens[team.id] ? token.token : "••••••••••••"}</span><Button size="icon" variant="ghost" aria-label="复制队伍 token" onClick={() => navigator.clipboard.writeText(token.token)}><Copy /></Button><Button size="icon" variant="ghost" aria-label={visibleTokens[team.id] ? "隐藏队伍 token" : "显示队伍 token"} onClick={() => setVisibleTokens((current) => ({ ...current, [team.id]: !current[team.id] }))}>{visibleTokens[team.id] ? <EyeOff /> : <Eye />}</Button><Button size="icon" variant="ghost" aria-label="重新生成队伍 token" onClick={async () => { await adminApi.del(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`); const result = await adminApi.post<{token: string; expires_at: string}>(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`); setJoinTokens((current) => ({ ...current, [team.id]: result })); }}><RotateCcw /></Button></div>
+                  <div className="flex items-center gap-1"><span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">{visibleTokens[team.id] ? token.token : "••••••••••••"}</span><Button size="icon" variant="ghost" aria-label="复制队伍 token" title="复制队伍 token" onClick={async () => { try { await navigator.clipboard.writeText(token.token); notify("队伍 token 已复制"); } catch { notify("复制失败，请手动复制", "error"); } }}><Copy /></Button><Button size="icon" variant="ghost" aria-label={visibleTokens[team.id] ? "隐藏队伍 token" : "显示队伍 token"} title={visibleTokens[team.id] ? "隐藏队伍 token" : "显示队伍 token"} onClick={() => setVisibleTokens((current) => ({ ...current, [team.id]: !current[team.id] }))}>{visibleTokens[team.id] ? <EyeOff /> : <Eye />}</Button><Tooltip><TooltipTrigger render={<span className="inline-flex" />}><Button size="icon" variant="ghost" disabled={tokenUnavailable} aria-label="重新生成队伍 token" title={tokenUnavailable ? "比赛已结束，无法重新生成 token" : "重新生成队伍 token"} onClick={() => issueToken(team.id)}><RotateCcw /></Button></TooltipTrigger><TooltipContent>{tokenUnavailable ? "比赛已结束，无法重新生成 token" : "重新生成队伍 token"}</TooltipContent></Tooltip><Button size="icon" variant="ghost" aria-label="撤销队伍登录 session" title="撤销队伍登录 session" onClick={async () => { try { await adminApi.post(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/sessions/revoke`); notify("队伍登录 session 已撤销"); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }}><LogOut /></Button></div>
                 ) : (
-                  <Button size="sm" variant="outline" onClick={async () => {
-                    try {
-                      const result = await adminApi.post<{token: string; expires_at: string}>(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/join-token`);
-                      setJoinTokens((current) => ({ ...current, [team.id]: result }));
-                    } catch (e) { setError(e instanceof Error ? e : new Error(String(e))); }
-                  }}>生成 token</Button>
+                  <Tooltip><TooltipTrigger render={<span className="inline-flex" />}><Button size="sm" variant="outline" disabled={tokenUnavailable} title={tokenUnavailable ? "比赛已结束，无法生成 token" : "生成队伍 token"} onClick={() => issueToken(team.id)}>生成 token</Button></TooltipTrigger><TooltipContent>{tokenUnavailable ? "比赛已结束，无法生成 token" : "生成队伍 token"}</TooltipContent></Tooltip>
                 );
               },
             },
@@ -137,7 +159,7 @@ export function ParticipantsPage() {
           <DialogHeader>
             <DialogTitle>新建队伍</DialogTitle>
             <DialogDescription>
-              创建后会返回该队伍的登录凭证。
+              创建后会返回该队伍的可复用登录凭证；原文只在当前响应中显示。
             </DialogDescription>
           </DialogHeader>
           <form
@@ -151,9 +173,19 @@ export function ParticipantsPage() {
                   `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams`,
                   { name: name.trim() || undefined },
                 );
+                const teamToken = r.team_token;
+                const expiresAt = r.expires_at;
+                if (teamToken && expiresAt) {
+                  setJoinTokens((current) => ({
+                    ...current,
+                    [r.team_id]: { token: teamToken, expires_at: expiresAt },
+                  }));
+                  setVisibleTokens((current) => ({ ...current, [r.team_id]: true }));
+                }
                 setCreating(false);
                 setName("");
                 refresh();
+                notify("队伍已创建");
               } catch (e) {
                 setError(e as Error);
               } finally {
@@ -209,7 +241,6 @@ export function ImportPage() {
   const [result, setResult] = useState<ImportTeamsResult>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
-  const [joinTokens, setJoinTokens] = useState<Record<string, string>>({});
   const rows = previewRows(csv);
   async function submit() {
     setPending(true);
@@ -379,6 +410,18 @@ export function ImportPage() {
                     {failure}
                   </p>
                 ))}
+                {result.team_tokens && Object.keys(result.team_tokens).length > 0 && (
+                  <div className="flex flex-col gap-2 rounded-md border p-3">
+                    <p className="text-sm font-medium">新生成的队伍登录 token</p>
+                    {Object.entries(result.team_tokens).map(([teamId, token]) => (
+                      <div key={teamId} className="flex items-center gap-2 text-sm">
+                        <span className="w-28 shrink-0 font-mono text-xs">{teamId}</span>
+                        <Input readOnly value={token} aria-label={`${teamId} 的队伍 token`} />
+                        <Button size="icon-sm" variant="ghost" aria-label={`复制 ${teamId} 的队伍 token`} onClick={() => navigator.clipboard.writeText(token)}><Copy /></Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-3">
                   <Button variant="outline" onClick={() => setStep("input")}>
                     返回修改
@@ -406,17 +449,16 @@ export function AccessPage() {
   const url = `${window.location.origin}/?campaign=${encodeURIComponent(campaign.id)}`;
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<Error>();
   async function copy(value: string) {
     try { await navigator.clipboard.writeText(value); notify("已复制"); }
-    catch { setError(new Error("复制失败，请手动选择内容复制")); }
+    catch { notify("复制失败，请手动选择内容复制", "error"); }
   }
   async function saveCode() {
-    setSaving(true); setError(undefined);
+    setSaving(true);
     try {
       await adminApi.post(`/v1/campaigns/${encodeURIComponent(campaign.id)}/access-code${codeResource.data?.configured ? "/reset" : ""}`);
-      codeResource.refresh(); setConfirming(false);
-    } catch (e) { setError(e instanceof Error ? e : new Error(String(e))); }
+      codeResource.refresh(); setConfirming(false); notify(codeResource.data?.configured ? "比赛码已重置" : "比赛码已生成");
+    } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
     finally { setSaving(false); }
   }
   return (
@@ -437,11 +479,9 @@ export function AccessPage() {
             <Button size="icon" variant="ghost" disabled={saving} aria-label={codeResource.data?.configured ? "重置比赛码" : "生成比赛码"} title={codeResource.data?.configured ? "重置比赛码" : "生成比赛码"} onClick={() => setConfirming(true)}><RotateCcw /></Button>
           </div>
         </ResourceState>
-        {error && <Failure error={error} />}
       </CardContent>
       <Dialog open={confirming} onOpenChange={(open) => !saving && setConfirming(open)}>
         <DialogContent><DialogHeader><DialogTitle>{codeResource.data?.configured ? "重置比赛码？" : "生成比赛码？"}</DialogTitle><DialogDescription>新比赛码将持续显示。重置后旧码失效，已加入的队伍不受影响。</DialogDescription></DialogHeader>
-          {error && <Failure error={error} />}
           <DialogFooter><Button variant="outline" disabled={saving} onClick={() => setConfirming(false)}>取消</Button><Button disabled={saving} onClick={saveCode}>{saving ? "保存中…" : "确认"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>

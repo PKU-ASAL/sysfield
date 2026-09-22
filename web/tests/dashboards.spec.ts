@@ -13,7 +13,7 @@ test("campaign entry resolves identity without requiring scoreboard", async ({
   await page.getByRole("link", { name: /继续当前赛题/ }).click();
   await expect(page).toHaveURL("/campaigns/l1/challenges/a1");
   await expect(
-    page.getByRole("button", { name: "下载接入配置" }),
+    page.getByRole("button", { name: "下载 WireGuard 配置" }),
   ).toBeVisible();
   await expect(page.getByText("高档答案")).toHaveCount(0);
 });
@@ -270,11 +270,11 @@ test("late SLA response cannot replace a newer time window", async ({
   await page.goto("/admin/campaigns/l1/availability");
   await expect.poll(() => slowStarted).toBe(true);
   await page.getByRole("button", { name: "6 小时", exact: true }).click();
-  await expect(page.getByText("新窗口结果", { exact: true })).toBeVisible();
+  await expect(page.getByText(/新窗口结果 · 最近 6 小时/)).toBeVisible();
   release();
   await expect.poll(() => slowFinished).toBe(true);
-  await expect(page.getByText("旧窗口结果", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("新窗口结果", { exact: true })).toBeVisible();
+  await expect(page.getByText(/旧窗口结果/)).toHaveCount(0);
+  await expect(page.getByText(/新窗口结果 · 最近 6 小时/)).toBeVisible();
 });
 
 test("global SLA shows all environments as a selectable matrix", async ({
@@ -336,7 +336,7 @@ test("campaign SLA uses Kuma detail cards with service status", async ({
                 service: "Web 门户",
                 node: "web",
                 uptime: 1,
-                segments: [{ up: true, duration_seconds: 3600 }],
+                checks: [{ timestamp: 1789365600, status: "up", response_ms: 12 }],
               },
             ],
           },
@@ -346,9 +346,9 @@ test("campaign SLA uses Kuma detail cards with service status", async ({
   );
   await page.goto("/admin/campaigns/l1/availability");
   await expect(
-    page.getByText("training-network", { exact: true }),
+    page.getByText(/training-network · 最近 1 小时/),
   ).toBeVisible();
   await expect(page.getByText("Web 门户", { exact: true })).toBeVisible();
-  await expect(page.getByText("正常", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("listitem", { name: /Web 门户.*up/ })).toBeVisible();
   await expect(page.getByText("100.0%", { exact: true })).toBeVisible();
 });

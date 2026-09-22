@@ -1,0 +1,99 @@
+"""Full competition flow against an isolated stack — the ``e2e-platform`` suite.
+
+This is the deterministic, PR-blocking test: it deploys an isolated platform
+stack, drives the admin lifecycle, runs the reference contestant through the
+real WireGuard tunnel, and asserts scoreboard, history, wrong-flag rejection
+and cleanup. It requires Docker, Sysbox and a root-capable WireGuard data plane,
+so it runs on a clean CI runner (``make e2e-platform``), not on a developer
+machine that already hosts the dev platform.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.harness.api import APIClient, HTTPTransport, cookie_opener
+from tests.e2e.harness.auth import AdminSession
+from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
+from tests.e2e.harness.cleanup import CleanupAssertions
+from tests.e2e.harness.contestants.base import SolveContext
+from tests.e2e.harness.contestants.reference import ReferenceContestant
+from tests.e2e.harness.package import prepare_package
+from tests.e2e.harness.report import Report
+from tests.e2e.harness.stack import Stack
+
+ROOT = Path(__file__).resolve().parents[2]
+SCENARIO_ROOT = ROOT / "campaigns" / "scenarios"
+FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "campaign.yaml"
+
+
+@pytest.fixture(scope="module")
+def platform(tmp_path_factory):
+    artifact = tmp_path_factory.mktemp("e2e-platform")
+    stack = Stack.create(artifact)
+    try:
+        endpoints = stack.start()
+        yield stack, endpoints
+    finally:
+        stack.capture_diagnostics()
+        stack.stop()
+
+
+def _scoreboard_row(admin: APIClient, campaign_id: str, team_id: str) -> dict | None:
+    standings = admin.get("/v1/scoreboard").get("standings", [])
+    for entry in standings:
+        if entry.get("campaign_id") == campaign_id and entry.get("name", "").endswith(team_id):
+            return entry
+    return None
+
+
+def test_reference_contestant_solves_and_scores(platform) -> None:
+    stack, endpoints = platform
+    report = Report()
+    admin = AdminSession().login(endpoints)
+    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
+
+    prepared = flow.prepare()
+    flow.open()
+    flow.wait_ready()
+
+    team_a = prepared.teams[0]
+    result = ReferenceContestant().solve(
+        SolveContext(endpoints, team_a["team_token"], stack.artifact_dir / "team-a")
+    )
+    assert result.solved, result.error
+    assert result.score > 0
+
+    # Wrong-flag rejection: the non-solving team submits a bogus flag.
+    team_b = prepared.teams[1]
+    prepared_b = prepare_package(endpoints, team_b["team_token"], stack.artifact_dir / "team-b")
+    submit = APIClient(endpoints.web, HTTPTransport(cookie_opener()))
+    wrong = submit.post_bearer(
+        f"/v1/contestant/assignments/{prepared_b.assignment_id}/submit",
+        {"flag": "0" * 64},
+        prepared_b.agent_token,
+    )
+    assert wrong["status"] == "incorrect"
+
+    # Scoreboard: team-a scored; team-b (no solve) is absent or lower.
+    row_a = _scoreboard_row(admin, flow.campaign_id, "team-a")
+    assert row_a is not None and row_a["score"] > 0
+    row_b = _scoreboard_row(admin, flow.campaign_id, "team-b")
+    assert row_b is None or row_b["score"] < row_a["score"]
+
+    # History: team-a's cumulative series reaches its awarded score.
+    series = {
+        s["name"]: s for s in admin.get("/v1/scoreboard/history").get("series", [])
+    }
+    row = next(s for name, s in series.items() if name.endswith("team-a"))
+    assert row["points"]
+    assert row["points"][-1]["score"] == row_a["score"]
+
+    flow.archive()
+    flow.wait_cleanup()
+    assert [s.name for s in report.stages] == ["prepare", "open", "wait_ready", "archive", "wait_cleanup"]
+
+    cleanup = CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
+    assert cleanup.clean, cleanup.residual()

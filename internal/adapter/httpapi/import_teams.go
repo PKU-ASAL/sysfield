@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 )
 
@@ -20,11 +19,14 @@ type teamRow struct {
 }
 
 // handleImportTeams bulk-adds a roster to a campaign. Each student becomes one
-// team (team_id = student_id, so the team id is stable and predictable), the
-// student's archive row is upserted, and campaign_teams.student_id is set as
-// the whitelist's source of truth. The roster is CSV text — column 1 is the
+// team (team_id = student_id, so the team id is stable and predictable), and
+// stores a pending verified OIDC identifier without creating a user. The roster is CSV text — column 1 is the
 // student id, column 2 an optional name.
 func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
+	if s.oauth == nil {
+		writeError(w, http.StatusConflict, errors.New("student roster import requires OIDC authentication"))
+		return
+	}
 	campaignID := r.PathValue("campaign_id")
 
 	var req importTeamsRequest
@@ -43,24 +45,15 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 先写档案（users），再建队。档案 upsert 幂等，重复导入只更新姓名。
-	profiles := make([]postgres.UserProfile, 0, len(rows))
-	for _, row := range rows {
-		profiles = append(profiles, postgres.UserProfile{StudentID: row.StudentID, Name: row.Name})
-	}
-	if err := s.participants.UpsertUsers(r.Context(), profiles); err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-
 	imported := 0
 	var failures []string
+	tokens := map[string]string{}
 	for _, row := range rows {
-		_, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{
+		added, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{
 			CampaignID:      campaignID,
-			TeamID:          row.StudentID,
 			Name:            row.Name,
 			StudentID:       row.StudentID,
+			Issuer:          s.oauth.config.Issuer,
 			ReadyDeadlineAt: time.Now().Add(addTeamReadyTTL),
 		})
 		if err != nil {
@@ -71,6 +64,12 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 			failures = append(failures, fmt.Sprintf("%s: %v", row.StudentID, err))
 			continue
 		}
+		if token, _, tokenErr := s.issueTeamToken(r.Context(), campaignID, added.TeamID); tokenErr != nil {
+			failures = append(failures, fmt.Sprintf("%s: team token: %v", row.StudentID, tokenErr))
+			continue
+		} else {
+			tokens[added.TeamID] = token
+		}
 		imported++
 	}
 
@@ -79,6 +78,7 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 		Imported:   imported,
 		Total:      len(rows),
 		Failures:   failures,
+		TeamTokens: tokens,
 	}
 	if len(failures) > 0 {
 		writeJSON(w, http.StatusOK, result)

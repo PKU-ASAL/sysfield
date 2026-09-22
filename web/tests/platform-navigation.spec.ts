@@ -1,0 +1,27 @@
+import { test, expect } from '@playwright/test';
+import { mock } from './fixtures';
+
+test('platform navigation separates overview, campaigns and user management',async({page})=>{
+ await mock(page);
+ await page.route('**/v1/platform/resources',r=>r.fulfill({json:{cpu_percent:25.5,memory_percent:null,sla_percent:99.2}}));
+ await page.goto('/admin');
+ await expect(page.getByRole('heading',{name:'平台概况'})).toBeVisible();
+ await expect(page.getByText('25.5%',{exact:true})).toBeVisible();
+ await expect(page.locator('[data-slot="card"]').filter({has:page.getByText('内存使用率',{exact:true})}).getByText('暂无采样',{exact:true})).toBeVisible();
+ await page.getByRole('link',{name:'比赛列表',exact:true}).click();
+ await expect(page.getByRole('table')).toBeVisible();
+ await page.getByRole('button',{name:'春季攻防演练的更多操作'}).click();
+ await expect(page.getByRole('menuitem',{name:'归档',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'开赛',exact:true})).toBeDisabled();
+ await page.keyboard.press('Escape');
+ await page.getByRole('link',{name:'用户管理',exact:true}).click();
+ await expect(page.getByText('当前账号可以管理比赛，不能邀请或撤销管理员。')).toBeVisible();
+});
+test('campaign announcement entry is discoverable',async({page})=>{
+ await mock(page);
+ await page.route('**/announcements',r=>r.fulfill({json:{announcements:[]}}));
+ await page.goto('/admin/campaigns/l1');
+ await page.getByRole('link',{name:'公告',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'比赛公告'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'发布公告',exact:true})).toBeVisible();
+});

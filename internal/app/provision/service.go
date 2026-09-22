@@ -17,6 +17,8 @@ type Package struct {
 	WireGuardConfig    string `json:"wireguard_config"`
 	Task               string `json:"task"`
 	AgentsMarkdown     string `json:"agents_md"`
+	WireGuardSkill     string `json:"wireguard_skill_md"`
+	FlagSkill          string `json:"flag_skill_md"`
 	BundleZipBase64    string `json:"bundle_zip_base64"`
 }
 type Record struct {

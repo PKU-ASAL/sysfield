@@ -8,6 +8,7 @@ services:
     container_name: cyberfield-web
     depends_on:
       - cyberfieldd
+      - cyberfield-gateway
     ports:
       - "${CYBERFIELD_WEB_PORT:-39888}:8080"
     extra_hosts:

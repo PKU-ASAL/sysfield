@@ -18,7 +18,7 @@ import {
   CardTitle,
 } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
-import { Field, FieldGroup, FieldLabel } from "../../components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "../../components/ui/field";
 import {
   Select,
   SelectContent,
@@ -44,7 +44,6 @@ export default function BuildView({
 }) {
   const [scenarios, setScenarios] = useState<ScenarioList["scenarios"]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [campaignId, setCampaignId] = useState("");
   const [name, setName] = useState("");
   const [disclosure, setDisclosure] = useState("low");
   const [maxTeams, setMaxTeams] = useState(10);
@@ -105,7 +104,6 @@ export default function BuildView({
     }
 
     const body: BuildCampaignRequest = {
-      campaign_id: campaignId.trim(),
       name: name.trim(),
       disclosure,
       max_teams: maxTeams,
@@ -145,16 +143,6 @@ export default function BuildView({
         <form onSubmit={submit} className="flex flex-col gap-4">
           <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field>
-              <FieldLabel htmlFor="f-campaign-id">campaign_id</FieldLabel>
-              <Input
-                id="f-campaign-id"
-                value={campaignId}
-                onChange={(e) => setCampaignId(e.target.value)}
-                placeholder="如 l1、medium"
-                required
-              />
-            </Field>
-            <Field>
               <FieldLabel htmlFor="f-name">名称</FieldLabel>
               <Input
                 id="f-name"
@@ -163,6 +151,7 @@ export default function BuildView({
                 placeholder="如 L1 联测"
                 required
               />
+              <FieldDescription>资源标识由系统生成，名称仅用于展示。</FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="f-disclosure">披露档位</FieldLabel>

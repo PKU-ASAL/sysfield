@@ -2,6 +2,7 @@ package buildcampaign_test
 
 import (
 	"context"
+	"regexp"
 	"testing"
 	"time"
 
@@ -62,6 +63,7 @@ func validInput() buildcampaign.Input {
 	return buildcampaign.Input{
 		CampaignID: "spring25",
 		Name:       "Spring 2025",
+		Disclosure: "low",
 		MaxTeams:   10,
 		Scenarios: []buildcampaign.ScenarioInput{
 			{RevisionID: "sha256:rev1", DisplayName: "RCE 单节点"},
@@ -180,11 +182,13 @@ func TestBuildValidatesTheFrame(t *testing.T) {
 	u := buildcampaign.New(catalogWith([]campaign.FlagSpec{{Name: "flag"}}), &fakeStore{})
 
 	cases := map[string]func(*buildcampaign.Input){
-		"empty campaign id":  func(in *buildcampaign.Input) { in.CampaignID = "" },
-		"empty name":         func(in *buildcampaign.Input) { in.Name = "" },
-		"negative max teams": func(in *buildcampaign.Input) { in.MaxTeams = -1 },
-		"no scenarios":       func(in *buildcampaign.Input) { in.Scenarios = nil },
-		"empty revision id":  func(in *buildcampaign.Input) { in.Scenarios[0].RevisionID = "" },
+		"invalid campaign id": func(in *buildcampaign.Input) { in.CampaignID = "测试" },
+		"empty name":          func(in *buildcampaign.Input) { in.Name = " " },
+		"invalid disclosure":  func(in *buildcampaign.Input) { in.Disclosure = "secret" },
+		"negative max teams":  func(in *buildcampaign.Input) { in.MaxTeams = -1 },
+		"reversed window":     func(in *buildcampaign.Input) { in.WindowCloseAt = in.WindowOpenAt },
+		"no scenarios":        func(in *buildcampaign.Input) { in.Scenarios = nil },
+		"empty revision id":   func(in *buildcampaign.Input) { in.Scenarios[0].RevisionID = "" },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -194,4 +198,17 @@ func TestBuildValidatesTheFrame(t *testing.T) {
 			require.ErrorIs(t, err, buildcampaign.ErrInvalidCampaign)
 		})
 	}
+}
+
+func TestBuildGeneratesCampaignIDWhenOmitted(t *testing.T) {
+	store := &fakeStore{}
+	u := buildcampaign.New(catalogWith([]campaign.FlagSpec{{Name: "flag"}}), store)
+	input := validInput()
+	input.CampaignID = ""
+	input.Disclosure = ""
+
+	result, err := u.Build(t.Context(), []byte("k"), input)
+	require.NoError(t, err)
+	require.Regexp(t, regexp.MustCompile(`^cf-[a-f0-9]{16}$`), result.CampaignID)
+	require.Equal(t, "low", store.commit.Campaign.Disclosure)
 }

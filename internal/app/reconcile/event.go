@@ -127,6 +127,13 @@ func NewCreatedEvent(assignmentID string, occurredAt time.Time) Event {
 	}
 }
 
+// NewDiagnosticEvent records a transient apply/provision/assert failure without
+// prematurely making the assignment terminal. The raw error remains in Loki;
+// this row carries only a bounded summary and classification.
+func NewDiagnosticEvent(assignmentID string, occurredAt time.Time, phase, reason, message string, observed bool, conditions []campaign.Condition) Event {
+	return Event{AssignmentID: assignmentID, OccurredAt: occurredAt, Actor: ActorReconciler, FromPhase: phase, ToPhase: phase, Reason: reason, Message: message, Observed: observed, Conditions: conditions}
+}
+
 // NewRebuildEvent builds the event for a destroy-and-recreate cycle. Its
 // message names the new generation, since that number is the only trace of
 // how many times this assignment has been rebuilt.

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -138,7 +139,18 @@ func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	suspended, err := s.assignments.ActivateAssignment(r.Context(), id.CampaignID, id.TeamID, assignmentID)
+	var suspended []string
+	if activator, ok := s.assignments.(interface {
+		ActivateAssignmentWithDeadline(context.Context, string, string, string, time.Time) ([]string, error)
+	}); ok {
+		deadline := time.Now().Add(s.readyTTL)
+		if s.readyTTL <= 0 {
+			deadline = time.Now().Add(30 * time.Minute)
+		}
+		suspended, err = activator.ActivateAssignmentWithDeadline(r.Context(), id.CampaignID, id.TeamID, assignmentID, deadline)
+	} else {
+		suspended, err = s.assignments.ActivateAssignment(r.Context(), id.CampaignID, id.TeamID, assignmentID)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

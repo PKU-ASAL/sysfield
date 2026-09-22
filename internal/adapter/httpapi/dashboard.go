@@ -200,21 +200,31 @@ func buildSlaService(samples []dashboards.Sample, step time.Duration) slaService
 	}
 
 	upCount := 0
+	var responseTotal float64
+	responseCount := 0
 	var current *slaSegment
 	for _, sample := range samples {
 		status := "down"
 		if sample.Up {
 			status = "up"
 		}
-		svc.Checks = append(svc.Checks, slaCheck{Timestamp: sample.T, Status: status})
+		svc.Checks = append(svc.Checks, slaCheck{Timestamp: sample.T, Status: status, ResponseMS: sample.ResponseMS})
 		if sample.Up {
 			upCount++
+			if sample.ResponseMS != nil {
+				responseTotal += *sample.ResponseMS
+				responseCount++
+			}
 		}
 		if current == nil || current.Up != sample.Up {
 			svc.Segments = append(svc.Segments, slaSegment{Up: sample.Up})
 			current = &svc.Segments[len(svc.Segments)-1]
 		}
 		current.DurationSeconds += step.Seconds()
+	}
+	if responseCount > 0 {
+		average := responseTotal / float64(responseCount)
+		svc.AverageResponseMS = &average
 	}
 	svc.Uptime = float64(upCount) / float64(len(samples))
 	return svc

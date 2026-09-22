@@ -14,9 +14,10 @@ import (
 // feed access derivation, outputs are the scenario's declared values (e.g.
 // output "web_ip") that form part of the contestant's environment overview.
 type topologyWire struct {
-	Name   string             `json:"name"`
-	HasHCL bool               `json:"has_hcl"`
-	Status topologyStatusWire `json:"status"`
+	Name     string             `json:"name"`
+	HasHCL   bool               `json:"has_hcl"`
+	HasState bool               `json:"has_state"`
+	Status   topologyStatusWire `json:"status"`
 }
 
 // topologyStatusWire is components/schemas/TopologyStatus. deadline_at is a
@@ -116,6 +117,9 @@ func (t topologyWire) toCore() (*campaign.TopologyStatus, error) {
 
 	return &campaign.TopologyStatus{
 		Name:             t.Name,
+		HasHCL:           t.HasHCL,
+		HasState:         t.HasState,
+		ArtifactKnown:    true,
 		ObservedRevision: t.Status.ObservedRevision,
 		Phase:            campaign.Phase(t.Status.Phase),
 		DeadlineAt:       deadline,

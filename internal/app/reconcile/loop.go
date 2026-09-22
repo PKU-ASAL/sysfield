@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -17,12 +18,13 @@ import (
 // 从状态重新推导、不从队列 — a Loop is deliberately cheap to discard and
 // rebuild, because it carries no state of its own beyond its ports.
 type Loop struct {
-	store     AssignmentStore
-	observer  TopologyObserver
-	actuator  TopologyActuator
-	events    EventAppender
-	clock     Clock
-	masterKey []byte
+	store          AssignmentStore
+	observer       TopologyObserver
+	actuator       TopologyActuator
+	events         EventAppender
+	clock          Clock
+	masterKey      []byte
+	accessReleaser AccessReleaser
 }
 
 // NewLoop builds a Loop over the given ports. Every dependency is a port
@@ -34,6 +36,11 @@ type Loop struct {
 // sensitive inputs.
 func NewLoop(store AssignmentStore, observer TopologyObserver, actuator TopologyActuator, events EventAppender, clock Clock, masterKey []byte) *Loop {
 	return &Loop{store: store, observer: observer, actuator: actuator, events: events, clock: clock, masterKey: masterKey}
+}
+
+func (l *Loop) WithAccessReleaser(releaser AccessReleaser) *Loop {
+	l.accessReleaser = releaser
+	return l
 }
 
 // RunRound executes one convergence pass: load every active assignment,
@@ -52,13 +59,14 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 		return RoundReport{}, fmt.Errorf("reconcile: load active assignments: %w", err)
 	}
 
-	exec := &executor{store: l.store, observer: l.observer, actuator: l.actuator, events: l.events, clock: l.clock, masterKey: l.masterKey}
+	exec := &executor{store: l.store, observer: l.observer, actuator: l.actuator, events: l.events, clock: l.clock, masterKey: l.masterKey, accessReleaser: l.accessReleaser}
 
 	var errs []error
 	claimed := make([]campaign.Assignment, 0, len(records))
 	for _, record := range records {
 		name, err := l.processRecord(ctx, exec, record)
 		if err != nil {
+			log.Printf("reconcile assignment=%s topology=%s error=%v", record.Assignment.ID, record.Assignment.TopologyName, err)
 			errs = append(errs, fmt.Errorf("assignment %s: %w", record.Assignment.ID, err))
 		}
 		if name != "" {
@@ -90,18 +98,19 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	if err != nil {
 		return "", fmt.Errorf("derive topology name: %w", err)
 	}
-
 	observed, err := l.observer.Observe(ctx, name)
 	if err != nil {
 		return name, fmt.Errorf("observe: %w", err)
 	}
 
 	action := campaign.Decide(campaign.DecisionInput{
-		Assignment:    record.Assignment,
-		Observed:      observed,
-		CampaignState: record.CampaignState,
-		RebuildBudget: record.RebuildBudget,
-		Now:           l.clock.Now(),
+		Assignment:      record.Assignment,
+		Observed:        observed,
+		CampaignState:   record.CampaignState,
+		RebuildBudget:   record.RebuildBudget,
+		Now:             l.clock.Now(),
+		CleanupComplete: record.CleanupComplete,
+		CleanupTracked:  record.CleanupTracked,
 	})
 
 	advancedName, err := exec.run(ctx, record, action, name, observed)

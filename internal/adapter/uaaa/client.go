@@ -20,6 +20,7 @@ import (
 type Config struct {
 	ClientID, ClientSecret, AuthorizeURL, TokenURL, UserInfoURL, Issuer, JWKSURL, RedirectURL string
 	Scope, StudentIDKey, NameKey, EmailKey, SuperAdminStudentID                               string
+	AllowInsecureHTTP                                                                         bool
 }
 
 type Profile struct {
@@ -39,7 +40,8 @@ func New(ctx context.Context, cfg Config) (*Client, error) {
 	}
 	for _, raw := range []string{cfg.AuthorizeURL, cfg.TokenURL, cfg.UserInfoURL, cfg.Issuer, cfg.JWKSURL, cfg.RedirectURL} {
 		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+		localHTTP := u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
+		if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && !localHTTP && !cfg.AllowInsecureHTTP) {
 			return nil, errors.New("OAuth URLs must use HTTPS (HTTP allowed only for localhost)")
 		}
 	}

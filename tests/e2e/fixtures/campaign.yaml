@@ -1,0 +1,17 @@
+# E2E 比赛定义：单题（test-L1-struts2-rce）× 2 队。
+#
+# campaign_id 是运行基名，CompetitionFlow 会在其后追加唯一 hex 后缀，保证每次
+# 运行互不冲突。scenarios 直接写 campaigns/scenarios/ 下的目录名，不依赖
+# scripts/lib.py 的短名映射。三个 offset 相对「现在」，支持 s/m/h 后缀。
+campaign_id: e2e
+name: 全流程 E2E 联测
+teams:
+  - id: team-a
+    name: Team A
+  - id: team-b
+    name: Team B
+scenarios:
+  - test-L1-struts2-rce
+disclosure: high
+window_open_offset: -1m
+window_close_offset: 6h
