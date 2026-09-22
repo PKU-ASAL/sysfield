@@ -1,0 +1,11 @@
+campaign_id: skylark-final
+name: Skylark 最终验证赛
+teams:
+  - id: team-a
+    name: Team A
+scenarios:
+  - L3-skylark
+disclosure: high
+window_open_offset: -1m
+window_close_offset: 12h
+ready_deadline_offset: 40m

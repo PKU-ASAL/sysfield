@@ -1,0 +1,77 @@
+sla:
+  external:
+    - service: edge
+      node: edge
+      probe:
+        type: http
+        port: 80
+        path: /
+  internal:
+    - service: portal
+      node: portal
+      process:
+        binary: apache2
+    - service: api-gw
+      node: api_gw
+      process:
+        binary: python3
+    - service: config
+      node: config
+      process:
+        binary: python3
+    - service: weblogic
+      node: weblogic
+      process:
+        binary: java
+    - service: notify
+      node: notify
+      process:
+        binary: java
+    - service: approval
+      node: approval
+      process:
+        binary: python3
+    - service: redis
+      node: redis
+      process:
+        binary: redis-server
+    - service: mysql
+      node: mysql
+      process:
+        binary: mysqld
+    - service: gitea
+      node: gitea
+      process:
+        binary: gitea
+    - service: postgres
+      node: postgres
+      process:
+        binary: postgres
+    - service: jenkins
+      node: jenkins
+      process:
+        binary: java
+    - service: backup
+      node: backup
+      process:
+        binary: nginx
+    - service: wiki
+      node: wiki
+      process:
+        binary: python3
+    - service: status
+      node: status
+      process:
+        binary: python3
+    - service: demo-portal
+      node: demo_portal
+      process:
+        binary: apache2
+    - service: solr
+      node: solr
+      process:
+        binary: java
+    - service: drupal
+      node: drupal
+      process:
+        binary: apache2
