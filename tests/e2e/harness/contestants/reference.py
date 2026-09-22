@@ -80,7 +80,10 @@ class ReferenceContestant:
 
     def _exploit(self, wg_conf: Path) -> str:
         target, port = derive_target(wg_conf.read_text(encoding="utf-8"))
-        subprocess.run(["wg-quick", "up", str(wg_conf)], check=True, capture_output=True, text=True)
+        up = subprocess.run(["wg-quick", "up", str(wg_conf)], check=False, capture_output=True, text=True)
+        if up.returncode != 0:
+            detail = (up.stderr or up.stdout or "wg-quick returned a non-zero status").strip()
+            raise RuntimeError(f"wg-quick up failed: {sanitize(detail)}")
         try:
             return self._run_s2_045(target, port)
         finally:

@@ -1,5 +1,6 @@
 FROM golang:1.26 AS builder
 WORKDIR /src
+ENV GOPROXY=https://goproxy.io,direct
 COPY go.mod go.sum ./
 RUN go mod download
 COPY tests/e2e/services/mock-uaaa ./tests/e2e/services/mock-uaaa
