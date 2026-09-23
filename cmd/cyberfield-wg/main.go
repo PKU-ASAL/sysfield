@@ -204,7 +204,6 @@ func installForwardRules(policy forwardPolicy) error {
 func inputIsolationRules() [][]string {
 	return [][]string{
 		{"-s", environmentCIDR, "-j", "DROP"},
-		{"-i", tunName, "-s", overlayCIDR, "-d", environmentCIDR, "-j", "DROP"},
 		{"-i", tunName, "-s", overlayCIDR, "-d", managementCIDR, "-j", "DROP"},
 	}
 }
