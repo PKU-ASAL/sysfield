@@ -34,7 +34,7 @@ def files_for(path: Path) -> dict[str, str]:
 
 
 def login(opener, api_url: str, cookie_file: Path | None) -> None:
-    origin = os.environ.get("AUTH_ORIGIN") or f"{urllib.parse.urlsplit(api_url).scheme}://{urllib.parse.urlsplit(api_url).netloc}"
+    origin = os.environ.get("AUTH_ORIGIN") or os.environ.get("CYBERFIELD_AUTH_ORIGIN") or f"{urllib.parse.urlsplit(api_url).scheme}://{urllib.parse.urlsplit(api_url).netloc}"
     username = os.environ.get("LOCAL_ADMIN_USERNAME")
     if not username:
         if cookie_file and cookie_file.is_file():
@@ -55,7 +55,7 @@ def main() -> int:
     if args.cookie_file and args.cookie_file.is_file():
         jar.load(ignore_discard=True)
     login(opener, args.api_url, args.cookie_file)
-    origin = os.environ.get("AUTH_ORIGIN") or f"{urllib.parse.urlsplit(args.api_url).scheme}://{urllib.parse.urlsplit(args.api_url).netloc}"
+    origin = os.environ.get("AUTH_ORIGIN") or os.environ.get("CYBERFIELD_AUTH_ORIGIN") or f"{urllib.parse.urlsplit(args.api_url).scheme}://{urllib.parse.urlsplit(args.api_url).netloc}"
     session = request(opener, args.api_url.rstrip("/") + "/auth/session")
     headers = {"Origin": origin, "X-CSRF-Token": session["csrf_token"]}
     for scenario in sorted(path for path in args.scenario_root.glob("test-*") if path.is_dir()):

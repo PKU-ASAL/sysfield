@@ -24,6 +24,7 @@ verify:
 	@for variable in CYBERFIELD_MASTER_KEY CYBERFIELD_AUTH_MODE CYBERFIELD_AUTH_ORIGIN LOCAL_ADMIN_USERNAME LOCAL_ADMIN_PASSWORD SYSBOX_IMAGE SYSBOX_POSTGRES_PASSWORD CYBERFIELD_WG_ENDPOINT CYBERFIELD_WG_PRIVATE_KEY; do \
 		grep -Eq "^$${variable}=.+$$" "$(ENV_FILE)" || { echo "环境变量 $${variable} 未填写：$(ENV_FILE)" >&2; exit 2; }; \
 	done
+	@mkdir -p state/data state/sysbox state/cache
 	@ENV_FILE="$(ENV_FILE)" PROJECT="$(PROJECT)" tools/verify.sh
 
 load-platform:
