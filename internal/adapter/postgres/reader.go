@@ -416,7 +416,7 @@ func (r *AssignmentRepository) activateAssignment(ctx context.Context, campaignI
 		if _, err := tx.Exec(ctx, `UPDATE assignments SET active = TRUE, version = version + 1 WHERE id = $1 AND NOT active`, assignmentID); err != nil {
 			return nil, fmt.Errorf("postgres: activate assignment: %w", err)
 		}
-	} else if _, err := tx.Exec(ctx, `UPDATE assignments a SET active = TRUE, ready_deadline_at = LEAST($4, c.window_close_at), version = version + 1 FROM campaigns c WHERE a.id = $1 AND a.campaign_id = c.id AND NOT a.active`, assignmentID, campaignID, teamID, deadline); err != nil {
+	} else if _, err := tx.Exec(ctx, `UPDATE assignments a SET active = TRUE, ready_deadline_at = LEAST($2, c.window_close_at), version = a.version + 1 FROM campaigns c WHERE a.id = $1 AND a.campaign_id = c.id AND NOT a.active`, assignmentID, deadline); err != nil {
 		return nil, fmt.Errorf("postgres: activate assignment: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE assignments SET active = FALSE, version = version + 1 WHERE campaign_id = $1 AND team_id = $2 AND id <> $3 AND active`, campaignID, teamID, assignmentID); err != nil {
