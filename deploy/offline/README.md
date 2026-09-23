@@ -5,7 +5,7 @@
 ## 首次安装
 
 ```sh
-cp .env.example /etc/cyberfield/platform.env
+cp platform.env.example /etc/cyberfield/platform.env
 # 编辑外部配置，至少填写主密钥、local 管理员密码、Sysbox/Grafana 密码
 make install ENV_FILE=/etc/cyberfield/platform.env
 ```

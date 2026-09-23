@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 
 SHELL := /bin/sh
-ENV_FILE ?= .env
+ENV_FILE ?= platform.env
 PROJECT ?= cyberfield
 API_URL ?= http://127.0.0.1:39880
 WEB_URL ?= http://127.0.0.1:39888
@@ -20,6 +20,10 @@ help:
 	  '  make purge  # destructive: removes this Compose project volumes'
 
 verify:
+	@test -f "$(ENV_FILE)" || { echo "缺少环境配置：$(ENV_FILE)；先 cp platform.env.example platform.env 并填写配置" >&2; exit 2; }
+	@for variable in CYBERFIELD_MASTER_KEY CYBERFIELD_AUTH_MODE CYBERFIELD_AUTH_ORIGIN LOCAL_ADMIN_USERNAME LOCAL_ADMIN_PASSWORD SYSBOX_IMAGE SYSBOX_POSTGRES_PASSWORD CYBERFIELD_WG_ENDPOINT CYBERFIELD_WG_PRIVATE_KEY; do \
+		grep -Eq "^$${variable}=.+$$" "$(ENV_FILE)" || { echo "环境变量 $${variable} 未填写：$(ENV_FILE)" >&2; exit 2; }; \
+	done
 	@ENV_FILE="$(ENV_FILE)" PROJECT="$(PROJECT)" tools/verify.sh
 
 load-platform:

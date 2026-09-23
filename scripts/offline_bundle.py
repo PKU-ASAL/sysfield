@@ -247,11 +247,15 @@ def copy_runtime_tree(source: Path, destination: Path) -> list[str]:
     return copied
 
 
-def render_offline_compose(config: dict, source_root: Path, project: str) -> dict:
+def render_offline_compose(
+    config: dict, source_root: Path, project: str, *, sysbox_image: str | None = None
+) -> dict:
     """Turn merged Compose config into a source-independent offline config."""
     rendered = json.loads(json.dumps(config))
     rendered["name"] = project
     for service_name, service in rendered.get("services", {}).items():
+        if service_name == "sysbox-api" and not service.get("image") and sysbox_image:
+            service["image"] = sysbox_image
         if "build" in service:
             service.pop("build", None)
             service["image"] = f"{project}-{service_name}"
@@ -293,6 +297,7 @@ def copy_bundle_tree(source: Path, destination: Path) -> list[str]:
         ("deploy/offline/Makefile", "Makefile"),
         ("deploy/offline/README.md", "README.md"),
         ("deploy/offline/.env.example", ".env.example"),
+        ("deploy/offline/.env.example", "platform.env.example"),
     ):
         copy(relative, target)
     for relative, target in (
@@ -484,9 +489,16 @@ def pack_bundle(
     build_env = os.environ.copy()
     build_env["DOCKER_DEFAULT_PLATFORM"] = "linux/amd64"
     _run([*compose, "build"], cwd=root, env=build_env)
-    merged_config = _redact_compose_config(_compose_config(root, compose), _read_env(env_file))
+    env_values = _read_env(env_file)
+    sysbox_image = env_values.get("SYSBOX_API_IMAGE") or env_values.get("SYSBOX_IMAGE")
+    if not sysbox_image:
+        raise RuntimeError("ENV_FILE must set SYSBOX_IMAGE (or SYSBOX_API_IMAGE) for offline Sysbox")
+    merged_config = _redact_compose_config(_compose_config(root, compose), env_values)
     image_result = _run([*compose, "config", "--images"], cwd=root, capture_output=True)
     platform_images = sorted({line.strip() for line in image_result.stdout.splitlines() if line.strip()})
+    if sysbox_image not in platform_images:
+        platform_images.append(sysbox_image)
+        platform_images.sort()
     if not platform_images:
         raise RuntimeError("Compose resolved no platform images")
 
@@ -503,7 +515,7 @@ def pack_bundle(
         bundle_dir = Path(temporary) / bundle_name
         images_dir = bundle_dir / "images"
         copied_files = copy_bundle_tree(root, bundle_dir)
-        offline_config = render_offline_compose(merged_config, root, project)
+        offline_config = render_offline_compose(merged_config, root, project, sysbox_image=sysbox_image)
         (bundle_dir / "compose.yaml").write_text(
             json.dumps(offline_config, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
