@@ -18,6 +18,11 @@ make install
 `make up`、`make status` 等命令默认读取当前目录的 `platform.env`，也可以显式指定
 `ENV_FILE=/path/to/platform.env`。
 
+当前离线包使用固定的 Compose project `cyberfield`。请在一台 Docker 主机上只运行
+一套该离线平台，不要为同一包传入其他 `PROJECT` 值，也不要并行安装第二套实例；
+否则 Docker 可能提示 `cyberfield_default` 网络由另一个 project 创建。未来版本会
+移除这个固定 project 限制，支持多实例并行运行。
+
 ## 必填配置
 
 本地离线部署默认使用 `local` 认证，不需要 UAAA/OIDC。必须填写：
@@ -63,6 +68,7 @@ make down
 ```
 
 `down` 保留 Docker volumes。`purge` 才会删除本 Compose 项目的数据库和监控数据。
+日常命令不需要传 `PROJECT`；保持默认值 `cyberfield` 即可。
 
 赛题镜像也可以独立导入：
 
