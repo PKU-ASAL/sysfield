@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 type fakeScoreboard struct {
@@ -33,7 +35,7 @@ func TestContestantScoresMatchesInternalStanding(t *testing.T) {
 
 	call := func(campaignID, teamID string) (int, contestantScore) {
 		req := httptest.NewRequest(http.MethodGet, "/v1/contestant/scores", nil)
-		ctx := context.WithValue(req.Context(), contestantKey{}, contestantIdentity{CampaignID: campaignID, TeamID: teamID})
+		ctx := authentication.WithPrincipal(req.Context(), identity.Principal{Kind: identity.Team, CampaignID: campaignID, TeamID: teamID})
 		rec := httptest.NewRecorder()
 		s.handleContestantScores(rec, req.WithContext(ctx))
 		var got contestantScore
