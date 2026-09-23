@@ -98,12 +98,23 @@ class ReferenceContestant:
             conn.request("GET", "/", headers={"Content-Type": payload, "User-Agent": "cyberfield-e2e"})
             resp = conn.getresponse()
             body = resp.read().decode(errors="replace")
+        except TimeoutError as exc:
+            raise RuntimeError(f"target timed out; wireguard diagnostics: {self._wireguard_diagnostics()}") from exc
         finally:
             conn.close()
         match = _FLAG.search(body)
         if match is None:
             raise RuntimeError("S2-045 exploit returned no 64-hex flag")
         return match.group(0)
+
+    @staticmethod
+    def _wireguard_diagnostics() -> str:
+        commands = (["wg", "show"], ["ip", "route", "show", "table", "51820"], ["ip", "rule", "show"])
+        parts: list[str] = []
+        for command in commands:
+            result = subprocess.run(command, capture_output=True, text=True, check=False)
+            parts.append(f"{' '.join(command)}={result.stdout.strip() or result.stderr.strip()}")
+        return " | ".join(parts)
 
     def _submit(self, endpoints, agent_token: str, assignment_id: str, flag: str) -> tuple[str, int]:
         client = APIClient(endpoints.web, HTTPTransport(cookie_opener()))
