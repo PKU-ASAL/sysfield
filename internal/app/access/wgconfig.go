@@ -12,14 +12,19 @@ import (
 // section points at the data plane's identity and the environment networks the
 // team may reach.
 func wgConfig(peerPrivateKey, tunnelIP, serverPublicKey string, allowedIPs []string, endpoint string) string {
+	var routes strings.Builder
+	for _, allowedIP := range allowedIPs {
+		fmt.Fprintf(&routes, "PostUp = ip rule add to %s table 51820\n", allowedIP)
+		fmt.Fprintf(&routes, "PostDown = ip rule delete to %s table 51820\n", allowedIP)
+	}
 	return fmt.Sprintf(`[Interface]
 PrivateKey = %s
 Address = %s/32
 Table = 51820
-
+%s
 [Peer]
 PublicKey = %s
 AllowedIPs = %s
 Endpoint = %s
-`, peerPrivateKey, tunnelIP, serverPublicKey, strings.Join(allowedIPs, ", "), endpoint)
+`, peerPrivateKey, tunnelIP, routes.String(), serverPublicKey, strings.Join(allowedIPs, ", "), endpoint)
 }
