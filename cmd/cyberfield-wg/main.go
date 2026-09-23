@@ -63,12 +63,12 @@ func run() error {
 	if err := dev.Up(); err != nil {
 		return fmt.Errorf("bring device up: %w", err)
 	}
-	if err := setupRouting(cfg.forwardPolicy); err != nil {
+	if err := setupRouting(cfg.forwardPolicy, cfg.wgPort); err != nil {
 		return err
 	}
 	// Best-effort: remove our FORWARD accept rules when the process exits, so a
 	// restart (or a teardown) never leaves a stale accept behind on the host.
-	defer cleanupRouting(cfg.forwardPolicy)
+	defer cleanupRouting(cfg.forwardPolicy, cfg.wgPort)
 
 	store := newPeerStore()
 	handler := newServer(id, cfg.endpoint, dev, store)
@@ -127,7 +127,7 @@ const (
 // IPv4 forwarding is a host precondition, not set here: under host networking
 // the container's /proc/sys is read-only and Docker rejects host-net sysctls,
 // so the operator must ensure net.ipv4.ip_forward=1 on the host.
-func setupRouting(policy forwardPolicy) error {
+func setupRouting(policy forwardPolicy, wgPort uint16) error {
 	// ip addr replace is idempotent (unlike add, which fails on a re-run).
 	if out, err := exec.Command("ip", "addr", "replace", overlayGatewayCIDR, "dev", tunName).CombinedOutput(); err != nil {
 		return fmt.Errorf("assign overlay gateway %s: %w: %s", overlayGatewayCIDR, err, out)
@@ -141,6 +141,9 @@ func setupRouting(policy forwardPolicy) error {
 	_ = exec.Command("iptables", "-t", "nat", "-D", "POSTROUTING", "-s", overlayCIDR, "-j", "MASQUERADE").Run()
 	if out, err := exec.Command("iptables", "-t", "nat", "-A", "POSTROUTING", "-s", overlayCIDR, "-j", "MASQUERADE").CombinedOutput(); err != nil {
 		return fmt.Errorf("masquerade overlay %s: %w: %s", overlayCIDR, err, out)
+	}
+	if out, err := exec.Command("iptables", "-I", "INPUT", "-p", "udp", "--dport", fmt.Sprint(wgPort), "-j", "ACCEPT").CombinedOutput(); err != nil {
+		return fmt.Errorf("allow wireguard UDP port %d: %w: %s", wgPort, err, out)
 	}
 	if err := installForwardRules(policy); err != nil {
 		return err
@@ -294,7 +297,8 @@ var chainExists = func(chain string) bool {
 // cleanupRouting removes the forward accept rules installForwardRules added. It
 // is best-effort: failing to remove a rule on shutdown is not an error, and a
 // duplicate -D on an already-removed rule is harmless.
-func cleanupRouting(policy forwardPolicy) {
+func cleanupRouting(policy forwardPolicy, wgPort uint16) {
+	_ = exec.Command("iptables", "-D", "INPUT", "-p", "udp", "--dport", fmt.Sprint(wgPort), "-j", "ACCEPT").Run()
 	chain, err := resolveForwardChain(policy)
 	if err != nil || chain == "" {
 		return
