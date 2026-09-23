@@ -15,6 +15,7 @@ func wgConfig(peerPrivateKey, tunnelIP, serverPublicKey string, allowedIPs []str
 	return fmt.Sprintf(`[Interface]
 PrivateKey = %s
 Address = %s/32
+Table = 51820
 
 [Peer]
 PublicKey = %s
