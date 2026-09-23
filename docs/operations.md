@@ -86,7 +86,7 @@ make load-scenarios
 go vet ./...
 go test ./...
 make test-db
-python3 -m pytest tests/python -q
+uv run --with pytest --with pyyaml python -m pytest tests/python -q
 npm --prefix web run check
 npm --prefix web run build
 npm --prefix web run test:browser

@@ -26,14 +26,14 @@ make e2e-clean        # 清理残留 E2E Compose 栈
 或直接：
 
 ```sh
-python3 -m pytest tests/e2e/test_allinone.py -v
-python3 -m pytest tests/e2e/test_dsh.py -v
+uv run --with pytest --with pyyaml python -m pytest tests/e2e/test_allinone.py -v
+uv run --with pytest --with pyyaml python -m pytest tests/e2e/test_dsh.py -v
 ```
 
 单测（无需 Docker/Sysbox）：
 
 ```sh
-python3 -m pytest tests/e2e/unit -q
+uv run --with pytest --with pyyaml python -m pytest tests/e2e/unit -q
 ```
 
 ## 约束
