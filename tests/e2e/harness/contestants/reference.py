@@ -76,7 +76,10 @@ class ReferenceContestant:
             )
             return SolveResult(status=status, score=score)
         except Exception as exc:  # noqa: BLE001 - a solve failure is a result, not a crash
-            return SolveResult(status="error", error=sanitize(str(exc)))
+            message = str(exc)
+            if message == "timed out":
+                message = f"target timed out; wireguard diagnostics: {self._wireguard_diagnostics()}"
+            return SolveResult(status="error", error=sanitize(message))
 
     def _exploit(self, wg_conf: Path) -> str:
         target, port = derive_target(wg_conf.read_text(encoding="utf-8"))
