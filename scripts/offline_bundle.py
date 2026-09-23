@@ -254,7 +254,7 @@ def render_offline_compose(
     rendered = json.loads(json.dumps(config))
     rendered["name"] = project
     for service_name, service in rendered.get("services", {}).items():
-        if service_name == "sysbox-api" and not service.get("image") and sysbox_image:
+        if service_name == "sysbox-api" and sysbox_image:
             service["image"] = sysbox_image
         if "build" in service:
             service.pop("build", None)
