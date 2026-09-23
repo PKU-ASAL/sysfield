@@ -106,4 +106,8 @@ class Stack:
         (self.artifact_dir / "compose.log").write_text(result.stdout + result.stderr, encoding="utf-8")
 
     def stop(self) -> None:
+        if os.environ.get("E2E_KEEP_STACK") == "1":
+            print(f"E2E_KEEP_STACK=1: retaining Compose project {self.project} for diagnostics", flush=True)
+            print(f"  docker compose -p {self.project} -f {COMPOSE_FILE} ps", flush=True)
+            return
         self._compose("down", "--volumes", "--remove-orphans", check=False)

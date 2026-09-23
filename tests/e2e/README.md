@@ -48,6 +48,7 @@ uv run --with pytest --with pyyaml python -m pytest tests/e2e/unit -q
   solver。
 - 运行需要宿主存在可用的 WireGuard 数据面；已有 `cfwg0` 时 `Stack.start()` 会
   拒绝启动，避免与开发平台冲突。
+- 调试数据面失败时可设置 `E2E_KEEP_STACK=1` 保留失败栈；默认测试结束自动删除容器、网络和临时卷。
 
 ## 目录
 
