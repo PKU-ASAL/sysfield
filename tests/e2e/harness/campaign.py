@@ -169,6 +169,9 @@ class CompetitionFlow:
         """Archive and wait for cleanup without masking the original failure."""
         if not self.campaign_id or self._phase == "cleaned":
             return
+        if os.environ.get("E2E_KEEP_STACK") == "1":
+            print(f"E2E_KEEP_STACK=1: retaining campaign {self.campaign_id} for diagnostics", flush=True)
+            return
         try:
             if self._phase != "archived":
                 self.client.post(f"/v1/campaigns/{self.campaign_id}/archive")
