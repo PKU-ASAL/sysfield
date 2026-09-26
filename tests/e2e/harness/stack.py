@@ -17,10 +17,22 @@ _CLAIMED_PORTS: set[int] = set()
 def check_wireguard_prerequisites() -> None:
     if shutil.which("wg-quick") is None:
         raise RuntimeError("e2e-allinone requires wg-quick on the host")
+    if shutil.which("ip") is None:
+        raise RuntimeError("e2e-allinone requires ip on the host")
     if not Path("/dev/net/tun").exists():
         raise RuntimeError("e2e-allinone requires /dev/net/tun")
     if os.geteuid() != 0:
         raise RuntimeError("e2e-allinone must run as root with CAP_NET_ADMIN")
+    _check_netns_capability()
+
+
+def _check_netns_capability() -> None:
+    """Probe CAP_NET_ADMIN by creating and deleting a throwaway network namespace."""
+    name = f"cfprobe-{secrets.token_hex(4)}"
+    add = subprocess.run(["ip", "netns", "add", name], check=False, capture_output=True, text=True)
+    if add.returncode != 0:
+        raise RuntimeError("e2e-allinone requires ip netns and CAP_NET_ADMIN")
+    subprocess.run(["ip", "netns", "del", name], check=False, capture_output=True, text=True)
 
 
 def _free_port() -> int:

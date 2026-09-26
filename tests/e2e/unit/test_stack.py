@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -30,4 +31,29 @@ def test_wireguard_preflight_rejects_unprivileged_runner(monkeypatch) -> None:
     monkeypatch.setattr(stack_module.shutil, "which", lambda _: "/usr/bin/wg-quick")
     monkeypatch.setattr(stack_module.Path, "exists", lambda self: True)
     with pytest.raises(RuntimeError, match="root|CAP_NET_ADMIN"):
+        stack_module.check_wireguard_prerequisites()
+
+
+def test_preflight_requires_ip_binary(monkeypatch) -> None:
+    monkeypatch.setattr(
+        stack_module.shutil, "which", lambda name: None if name == "ip" else f"/usr/bin/{name}"
+    )
+    monkeypatch.setattr(stack_module.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(stack_module.Path, "exists", lambda self: True)
+    with pytest.raises(RuntimeError, match="requires ip on the host"):
+        stack_module.check_wireguard_prerequisites()
+
+
+def test_preflight_requires_netns_capability(monkeypatch) -> None:
+    monkeypatch.setattr(stack_module.shutil, "which", lambda _: "/usr/bin/x")
+    monkeypatch.setattr(stack_module.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(stack_module.Path, "exists", lambda self: True)
+
+    def fake_run(cmd, **kwargs):
+        if cmd[:3] == ["ip", "netns", "add"]:
+            return subprocess.CompletedProcess(cmd, 1, "", "permission denied")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="netns|CAP_NET_ADMIN"):
         stack_module.check_wireguard_prerequisites()
