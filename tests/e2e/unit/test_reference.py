@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from tests.e2e.harness.netns import NetworkNamespace
 from tests.e2e.harness.wgconf import rewrite_endpoint
 
 WG_CONF = (
@@ -29,3 +31,42 @@ def test_rewrite_endpoint_requires_port(tmp_path: Path) -> None:
     wg.write_text("[Interface]\n\n[Peer]\nEndpoint = 10.0.0.1\n", encoding="utf-8")
     with pytest.raises(ValueError, match="no port"):
         rewrite_endpoint(wg, "host.docker.internal")
+
+
+class _FakeRunner:
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def __call__(self, command, **kwargs):
+        self.calls.append(list(command))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+
+def test_network_namespace_names_are_unique_and_short() -> None:
+    names = {NetworkNamespace(runner=_FakeRunner()).name for _ in range(64)}
+    assert len(names) == 64
+    assert all(len(name) <= 15 for name in names)
+
+
+def test_network_namespace_setup_and_run_sequence() -> None:
+    fake = _FakeRunner()
+    with NetworkNamespace(runner=fake) as ns:
+        ns.run(["wg-quick", "up", "wg0.conf"])
+    host = [c for c in fake.calls if c[:3] != ["ip", "netns", "exec"]]
+    assert host[0][:3] == ["ip", "netns", "add"]
+    assert host[1][:3] == ["ip", "link", "add"]
+    assert any(c[:3] == ["ip", "addr", "add"] for c in host)
+    execd = [c[4:] for c in fake.calls if c[:3] == ["ip", "netns", "exec"]]
+    assert ["wg-quick", "up", "wg0.conf"] in execd
+    assert any(c[:3] == ["ip", "link", "del"] for c in host)
+    assert any(c[:3] == ["ip", "netns", "del"] for c in host)
+
+
+def test_network_namespace_cleans_up_on_exception() -> None:
+    fake = _FakeRunner()
+    with pytest.raises(RuntimeError, match="boom"):
+        with NetworkNamespace(runner=fake):
+            raise RuntimeError("boom")
+    host = [c for c in fake.calls if c[:3] != ["ip", "netns", "exec"]]
+    assert any(c[:3] == ["ip", "link", "del"] for c in host)
+    assert any(c[:3] == ["ip", "netns", "del"] for c in host)
