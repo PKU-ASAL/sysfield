@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import http.server
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
 
+from tests.e2e.harness.contestants.s2_045 import fetch_flag
 from tests.e2e.harness.netns import NetworkNamespace
 from tests.e2e.harness.wgconf import rewrite_endpoint
 
@@ -88,3 +91,42 @@ def test_network_namespace_setup_failure_raises_and_cleans_up() -> None:
         NetworkNamespace(runner=runner).__enter__()
     assert any(c[:3] == ["ip", "link", "del"] for c in runner.calls)
     assert any(c[:3] == ["ip", "netns", "del"] for c in runner.calls)
+
+
+def test_fetch_flag_extracts_64_hex_flag() -> None:
+    flag = "a" * 64
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"output: " + flag.encode() + b" done")
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert fetch_flag("127.0.0.1", server.server_address[1], 5.0) == flag
+    finally:
+        server.shutdown()
+
+
+def test_fetch_flag_raises_without_flag() -> None:
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"no flag here")
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(RuntimeError, match="no 64-hex flag"):
+            fetch_flag("127.0.0.1", server.server_address[1], 5.0)
+    finally:
+        server.shutdown()
