@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import http.server
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
 import pytest
 
+from tests.e2e.harness.contestants.reference import ReferenceContestant
 from tests.e2e.harness.contestants.s2_045 import fetch_flag
 from tests.e2e.harness.netns import NetworkNamespace
 from tests.e2e.harness.wgconf import rewrite_endpoint
@@ -130,3 +132,42 @@ def test_fetch_flag_raises_without_flag() -> None:
             fetch_flag("127.0.0.1", server.server_address[1], 5.0)
     finally:
         server.shutdown()
+
+
+def test_exploit_runs_wireguard_and_exploit_inside_namespace(tmp_path: Path) -> None:
+    wg_conf = tmp_path / "wg0.conf"
+    wg_conf.write_text(WG_CONF, encoding="utf-8")
+    flag = "f" * 64
+    calls: list[list[str]] = []
+
+    def fake_run(command, **kwargs):
+        calls.append(list(command))
+        if command[:3] == ["ip", "netns", "exec"]:
+            inner = command[4:]
+            if inner[:2] == ["wg-quick", "up"]:
+                return subprocess.CompletedProcess(command, 0, "", "")
+            if inner[:2] == ["wg-quick", "down"]:
+                return subprocess.CompletedProcess(command, 0, "", "")
+            if inner and inner[0] == sys.executable:
+                return subprocess.CompletedProcess(command, 0, flag + "\n", "")
+            return subprocess.CompletedProcess(command, 0, "", "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    contestant = ReferenceContestant(netns_factory=lambda: NetworkNamespace(runner=fake_run))
+    assert contestant._exploit(wg_conf) == flag
+    assert "Endpoint = 169.254.240.1:51820" in wg_conf.read_text(encoding="utf-8")
+    assert any(c[:3] == ["ip", "netns", "exec"] and c[4] == sys.executable for c in calls)
+
+
+def test_exploit_reports_wireguard_up_failure(tmp_path: Path) -> None:
+    wg_conf = tmp_path / "wg0.conf"
+    wg_conf.write_text(WG_CONF, encoding="utf-8")
+
+    def fake_run(command, **kwargs):
+        if command[:3] == ["ip", "netns", "exec"] and command[4:6] == ["wg-quick", "up"]:
+            return subprocess.CompletedProcess(command, 1, "", "wg-quick failed")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    contestant = ReferenceContestant(netns_factory=lambda: NetworkNamespace(runner=fake_run))
+    with pytest.raises(RuntimeError, match="wg-quick up failed"):
+        contestant._exploit(wg_conf)
