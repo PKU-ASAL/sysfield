@@ -128,6 +128,9 @@ const (
 // the container's /proc/sys is read-only and Docker rejects host-net sysctls,
 // so the operator must ensure net.ipv4.ip_forward=1 on the host.
 func setupRouting(policy forwardPolicy, wgPort uint16) error {
+	removeOwnedRoutingRules(wgPort)
+	removeLegacyRoutingRules()
+
 	// ip addr replace is idempotent (unlike add, which fails on a re-run).
 	if out, err := exec.Command("ip", "addr", "replace", overlayGatewayCIDR, "dev", tunName).CombinedOutput(); err != nil {
 		return fmt.Errorf("assign overlay gateway %s: %w: %s", overlayGatewayCIDR, err, out)
@@ -137,13 +140,11 @@ func setupRouting(policy forwardPolicy, wgPort uint16) error {
 	if out, err := exec.Command("ip", "link", "set", tunName, "up").CombinedOutput(); err != nil {
 		return fmt.Errorf("bring overlay device up: %w: %s", err, out)
 	}
-	// Delete-then-add so a restart never stacks duplicate rules.
-	_ = exec.Command("iptables", "-t", "nat", "-D", "POSTROUTING", "-s", overlayCIDR, "-j", "MASQUERADE").Run()
 	if out, err := exec.Command("iptables", "-t", "nat", "-A", "POSTROUTING", "-s", overlayCIDR, "-j", "MASQUERADE").CombinedOutput(); err != nil {
 		return fmt.Errorf("masquerade overlay %s: %w: %s", overlayCIDR, err, out)
 	}
-	if out, err := exec.Command("iptables", "-I", "INPUT", "-p", "udp", "--dport", fmt.Sprint(wgPort), "-j", "ACCEPT").CombinedOutput(); err != nil {
-		return fmt.Errorf("allow wireguard UDP port %d: %w: %s", wgPort, err, out)
+	if err := ensureInsertedRule("INPUT", []string{"-p", "udp", "--dport", fmt.Sprint(wgPort), "-j", "ACCEPT"}); err != nil {
+		return fmt.Errorf("allow wireguard UDP port %d: %w", wgPort, err)
 	}
 	if err := installForwardRules(policy); err != nil {
 		return err
@@ -236,6 +237,60 @@ func dshForwardIsolationRules() [][]string {
 	}
 }
 
+// legacyInputIsolationRules are rules emitted by older releases that block
+// the data plane's intended overlay-to-environment path. They are never active
+// rules, but startup removes them so upgrading or restarting heals the host.
+func legacyInputIsolationRules() [][]string {
+	return [][]string{
+		{"-i", tunName, "-s", overlayCIDR, "-d", environmentCIDR, "-j", "DROP"},
+	}
+}
+
+type iptablesRule struct {
+	table string
+	chain string
+	args  []string
+}
+
+func ownedRoutingRules(wgPort uint16) []iptablesRule {
+	rules := []iptablesRule{
+		{table: "nat", chain: "POSTROUTING", args: []string{"-s", overlayCIDR, "-j", "MASQUERADE"}},
+		{table: "filter", chain: "INPUT", args: []string{"-p", "udp", "--dport", fmt.Sprint(wgPort), "-j", "ACCEPT"}},
+	}
+	for _, rule := range inputIsolationRules() {
+		rules = append(rules, iptablesRule{table: "filter", chain: "INPUT", args: rule})
+	}
+	for _, rule := range forwardIsolationRules() {
+		rules = append(rules, iptablesRule{table: "filter", chain: "FORWARD", args: rule})
+	}
+	for _, rule := range dshInputIsolationRules() {
+		rules = append(rules, iptablesRule{table: "filter", chain: "INPUT", args: rule})
+	}
+	for _, rule := range dshForwardIsolationRules() {
+		rules = append(rules, iptablesRule{table: "filter", chain: "FORWARD", args: rule})
+	}
+	return rules
+}
+
+func removeOwnedRoutingRules(wgPort uint16) {
+	for _, rule := range ownedRoutingRules(wgPort) {
+		removeIptablesRule(rule)
+	}
+}
+
+func removeLegacyRoutingRules() {
+	for _, args := range legacyInputIsolationRules() {
+		removeIptablesRule(iptablesRule{table: "filter", chain: "INPUT", args: args})
+	}
+}
+
+func removeIptablesRule(rule iptablesRule) {
+	args := []string{"-t", rule.table, "-D", rule.chain}
+	args = append(args, rule.args...)
+	for exec.Command("iptables", args...).Run() == nil {
+	}
+}
+
 // ensureInsertedRule inserts a rule at the top of chain if it is not already
 // present, so a restart never stacks duplicates and the drop wins over later
 // accepts.
@@ -298,7 +353,8 @@ var chainExists = func(chain string) bool {
 // is best-effort: failing to remove a rule on shutdown is not an error, and a
 // duplicate -D on an already-removed rule is harmless.
 func cleanupRouting(policy forwardPolicy, wgPort uint16) {
-	_ = exec.Command("iptables", "-D", "INPUT", "-p", "udp", "--dport", fmt.Sprint(wgPort), "-j", "ACCEPT").Run()
+	removeOwnedRoutingRules(wgPort)
+	removeLegacyRoutingRules()
 	chain, err := resolveForwardChain(policy)
 	if err != nil || chain == "" {
 		return

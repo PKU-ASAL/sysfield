@@ -22,3 +22,17 @@ func TestIsolationRules(t *testing.T) {
 		{"-s", "172.30.252.0/24", "-d", "172.16.0.0/12", "-j", "DROP"},
 	}, dshForwardIsolationRules())
 }
+
+func TestLegacyInputIsolationRules(t *testing.T) {
+	require.Equal(t, [][]string{
+		{"-i", "cfwg0", "-s", "100.64.0.0/24", "-d", "10.204.0.0/14", "-j", "DROP"},
+	}, legacyInputIsolationRules())
+}
+
+func TestOwnedRoutingRules(t *testing.T) {
+	rules := ownedRoutingRules(49873)
+	require.Contains(t, rules, iptablesRule{table: "filter", chain: "INPUT", args: []string{"-p", "udp", "--dport", "49873", "-j", "ACCEPT"}})
+	require.Contains(t, rules, iptablesRule{table: "nat", chain: "POSTROUTING", args: []string{"-s", "100.64.0.0/24", "-j", "MASQUERADE"}})
+	require.Contains(t, rules, iptablesRule{table: "filter", chain: "INPUT", args: []string{"-s", "10.204.0.0/14", "-j", "DROP"}})
+	require.NotContains(t, rules, iptablesRule{table: "filter", chain: "INPUT", args: legacyInputIsolationRules()[0]})
+}
