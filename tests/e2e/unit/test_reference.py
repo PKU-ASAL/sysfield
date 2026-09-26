@@ -70,3 +70,21 @@ def test_network_namespace_cleans_up_on_exception() -> None:
     host = [c for c in fake.calls if c[:3] != ["ip", "netns", "exec"]]
     assert any(c[:3] == ["ip", "link", "del"] for c in host)
     assert any(c[:3] == ["ip", "netns", "del"] for c in host)
+
+
+def test_network_namespace_setup_failure_raises_and_cleans_up() -> None:
+    class FailingAddRunner:
+        def __init__(self) -> None:
+            self.calls: list[list[str]] = []
+
+        def __call__(self, command, **kwargs):
+            self.calls.append(list(command))
+            if command[:3] == ["ip", "netns", "add"]:
+                return subprocess.CompletedProcess(command, 1, "", "permission denied")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+    runner = FailingAddRunner()
+    with pytest.raises(RuntimeError, match="failed"):
+        NetworkNamespace(runner=runner).__enter__()
+    assert any(c[:3] == ["ip", "link", "del"] for c in runner.calls)
+    assert any(c[:3] == ["ip", "netns", "del"] for c in runner.calls)
