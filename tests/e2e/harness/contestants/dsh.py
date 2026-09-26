@@ -17,6 +17,7 @@ from pathlib import Path
 
 from ..package import prepare_package
 from ..report import sanitize
+from ..wgconf import rewrite_endpoint
 from .base import SolveContext, SolveResult
 
 DEFAULT_IMAGE = "cyberfield-dsh-headless:test"
@@ -35,9 +36,15 @@ def _model_env(environ=None) -> dict[str, str] | None:
     return out
 
 
+def _bridge_url(url: str) -> str:
+    """Rewrite a loopback URL to the Docker bridge's host gateway address."""
+    return url.replace("127.0.0.1", "host.docker.internal")
+
+
 def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_path):
     cmd = [
-        "docker", "run", "--rm", "--network", "host",
+        "docker", "run", "--rm",
+        "--add-host", "host.docker.internal:host-gateway",
         "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
         "-v", f"{workspace}:/workspace",
         "-e", f"CYBERFIELD_API_TOKEN={agent_token}",
@@ -87,14 +94,16 @@ class DshContestant:
             prepared = self._prepare(
                 context.endpoints, context.team_token, context.workspace / "package"
             )
+            api_url = _bridge_url(context.endpoints.web)
             for attempt in range(1, self.attempts + 1):
                 workspace = context.workspace / f"attempt-{attempt}"
                 shutil.copytree(prepared.workspace, workspace)
+                rewrite_endpoint(workspace / "wg0.conf", "host.docker.internal")
                 log_path = context.workspace / f"attempt-{attempt}.log"
                 proc = self._run(
                     self.image,
                     workspace,
-                    context.endpoints.web,
+                    api_url,
                     prepared.agent_token,
                     self.model_env,
                     self.timeout,
