@@ -57,3 +57,43 @@ def test_preflight_requires_netns_capability(monkeypatch) -> None:
     monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
     with pytest.raises(RuntimeError, match="netns|CAP_NET_ADMIN"):
         stack_module.check_wireguard_prerequisites()
+
+
+def test_ensure_dsh_network_creates_when_missing(monkeypatch, tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        if cmd[:3] == ["docker", "network", "inspect"]:
+            return subprocess.CompletedProcess(cmd, 1, "", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
+    Stack.create(tmp_path / "run")._ensure_dsh_network()
+    assert ["docker", "network", "inspect", stack_module.DSH_NETWORK] in calls
+    assert ["docker", "network", "create", "--subnet", stack_module.DSH_SUBNET, stack_module.DSH_NETWORK] in calls
+
+
+def test_ensure_dsh_network_reuses_existing(monkeypatch, tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
+    Stack.create(tmp_path / "run")._ensure_dsh_network()
+    assert ["docker", "network", "inspect", stack_module.DSH_NETWORK] in calls
+    assert not any(c[:3] == ["docker", "network", "create"] for c in calls)
+
+
+def test_remove_dsh_network_removes(monkeypatch, tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
+    Stack.create(tmp_path / "run")._remove_dsh_network()
+    assert ["docker", "network", "rm", stack_module.DSH_NETWORK] in calls

@@ -13,6 +13,12 @@ ROOT = Path(__file__).resolve().parents[3]
 COMPOSE_FILE = ROOT / "tests" / "e2e" / "compose.yaml"
 _CLAIMED_PORTS: set[int] = set()
 
+# The dsh contestant runs on a dedicated Docker network whose subnet matches the
+# cyberfield-wg dshCIDR (see cmd/cyberfield-wg/main.go), so the data plane's
+# source-IP isolation rules for the untrusted dsh container actually match.
+DSH_NETWORK = "cyberfield-dsh"
+DSH_SUBNET = "172.30.252.0/24"
+
 
 def check_wireguard_prerequisites() -> None:
     if shutil.which("wg-quick") is None:
@@ -104,11 +110,29 @@ class Stack:
             capture_output=capture_output,
         )
 
+    def _ensure_dsh_network(self) -> None:
+        """Create the dedicated dsh network, reusing it if it already exists."""
+        inspect = subprocess.run(
+            ["docker", "network", "inspect", DSH_NETWORK], check=False, capture_output=True, text=True
+        )
+        if inspect.returncode != 0:
+            subprocess.run(
+                ["docker", "network", "create", "--subnet", DSH_SUBNET, DSH_NETWORK],
+                check=True, capture_output=True, text=True,
+            )
+
+    def _remove_dsh_network(self) -> None:
+        """Best-effort removal of the dedicated dsh network."""
+        subprocess.run(
+            ["docker", "network", "rm", DSH_NETWORK], check=False, capture_output=True, text=True
+        )
+
     def start(self) -> Endpoints:
         check_wireguard_prerequisites()
         if subprocess.run(["ip", "link", "show", "cfwg0"], capture_output=True).returncode == 0:
             raise RuntimeError("cfwg0 已存在；E2E WireGuard 数据面不能与现有平台并行运行")
         self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._ensure_dsh_network()
         self._compose("up", "-d", "--build", "--wait", "--wait-timeout", "180")
         return self.endpoints()
 
@@ -123,3 +147,4 @@ class Stack:
             print(f"  docker compose -p {self.project} -f {COMPOSE_FILE} ps", flush=True)
             return
         self._compose("down", "--volumes", "--remove-orphans", check=False)
+        self._remove_dsh_network()

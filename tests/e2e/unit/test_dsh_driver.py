@@ -133,7 +133,7 @@ def test_bridge_url_rewrites_loopback() -> None:
     assert dsh_module._bridge_url("http://example.com") == "http://example.com"
 
 
-def test_docker_run_uses_bridge_not_host(monkeypatch, tmp_path: Path) -> None:
+def test_docker_run_uses_dedicated_dsh_network(monkeypatch, tmp_path: Path) -> None:
     captured: list[list[str]] = []
 
     def fake_run(cmd, **kwargs):
@@ -145,7 +145,7 @@ def test_docker_run_uses_bridge_not_host(monkeypatch, tmp_path: Path) -> None:
     log.write_text("", encoding="utf-8")
     dsh_module._docker_run("img", tmp_path, "http://host.docker.internal:8080", "tok", {}, 10.0, log)
     cmd = captured[0]
-    assert "--network" not in cmd
+    assert cmd[cmd.index("--network") + 1] == dsh_module.DSH_NETWORK
     assert cmd[cmd.index("--add-host") + 1] == "host.docker.internal:host-gateway"
 
 

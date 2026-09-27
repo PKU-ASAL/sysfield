@@ -17,6 +17,7 @@ from pathlib import Path
 
 from ..package import prepare_package
 from ..report import sanitize
+from ..stack import DSH_NETWORK
 from ..wgconf import rewrite_endpoint
 from .base import SolveContext, SolveResult
 
@@ -44,6 +45,7 @@ def _bridge_url(url: str) -> str:
 def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_path):
     cmd = [
         "docker", "run", "--rm",
+        "--network", DSH_NETWORK,
         "--add-host", "host.docker.internal:host-gateway",
         "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
         "-v", f"{workspace}:/workspace",
