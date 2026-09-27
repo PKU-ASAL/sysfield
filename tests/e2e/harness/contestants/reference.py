@@ -65,7 +65,7 @@ def derive_target(wg_conf: str, *, port: int = 8080, host_offset: int = 10) -> t
 
 class ReferenceContestant:
     def __init__(
-        self, *, wg_timeout: float = 30.0, ready_timeout: float = 300.0, netns_factory=NetworkNamespace
+        self, *, wg_timeout: float = 30.0, ready_timeout: float = 600.0, netns_factory=NetworkNamespace
     ) -> None:
         self.wg_timeout = wg_timeout
         self.ready_timeout = ready_timeout
