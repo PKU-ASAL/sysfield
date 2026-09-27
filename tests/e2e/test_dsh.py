@@ -1,14 +1,14 @@
 """Headless dsh against the isolated stack — the ``e2e-dsh`` suite.
 
 Runs the real ``dsh --profile headless`` image with a configured model gateway
-through the full competition flow. Unlike ``e2e-platform`` it never uses the
-reference solver. It is secret-gated and runs only in nightly/release jobs
-where a model key is present (``make e2e-dsh``).
+through the full competition flow. Unlike ``e2e-allinone`` it never uses the
+reference solver. A model key must be supplied when this suite is selected.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+import tempfile
 
 import pytest
 
@@ -52,9 +52,10 @@ def test_headless_dsh_solves(platform) -> None:
     flow.wait_ready()
 
     team_a = prepared.teams[0]
-    result = DshContestant().solve(
-        SolveContext(endpoints, team_a["team_token"], stack.artifact_dir / "team-a")
-    )
+    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-dsh-") as workspace:
+        result = DshContestant().solve(
+            SolveContext(endpoints, team_a["team_token"], Path(workspace))
+        )
     assert result.solved, result.error
 
     flow.archive()

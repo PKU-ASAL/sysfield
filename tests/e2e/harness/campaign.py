@@ -162,8 +162,24 @@ class CompetitionFlow:
     def wait_cleanup(self) -> None:
         self._expect("archived")
         with self.report.stage("wait_cleanup"):
-            self._poll("campaign cleanup to complete", self._cleanup_state, self.cleanup_timeout)
+            self._poll("campaign cleanup to complete", self._cleanup_state, min(self.cleanup_timeout, 30.0))
         self._phase = "cleaned"
+
+    def best_effort_cleanup(self) -> None:
+        """Archive and wait for cleanup without masking the original failure."""
+        if not self.campaign_id or self._phase == "cleaned":
+            return
+        if os.environ.get("E2E_KEEP_STACK") == "1":
+            print(f"E2E_KEEP_STACK=1: retaining campaign {self.campaign_id} for diagnostics", flush=True)
+            return
+        try:
+            if self._phase != "archived":
+                self.client.post(f"/v1/campaigns/{self.campaign_id}/archive")
+                self._phase = "archived"
+            self._poll("campaign cleanup to complete", self._cleanup_state, self.cleanup_timeout)
+            self._phase = "cleaned"
+        except Exception:
+            return
 
     # ── internals ──────────────────────────────────────────────────────
 
@@ -216,7 +232,11 @@ class CompetitionFlow:
                 f"assignment {failed[0].get('assignment_id')} failed: "
                 f"{failed[0].get('failure_message') or ''}"
             )
-        ready = bool(assignments) and all(a.get("outcome") == "ready" for a in assignments)
+        # A campaign may keep several assignments per team but only the active
+        # ones converge at open; the suspended ones stay non-terminal until the
+        # contestant activates them. Wait for the active assignments only.
+        active = [a for a in assignments if a.get("active")]
+        ready = bool(active) and all(a.get("outcome") == "ready" for a in active)
         return ready, assignments
 
     def _cleanup_state(self) -> tuple[bool, None]:

@@ -94,7 +94,7 @@ services:
     environment:
       CYBERFIELD_WG_PRIVATE_KEY: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
       CYBERFIELD_WG_ENDPOINT: 127.0.0.1:${E2E_WG_DATA_PORT}
-      CYBERFIELD_WG_LISTEN_ADDR: 127.0.0.1:${E2E_WG_CONTROL_PORT}
+      CYBERFIELD_WG_LISTEN_ADDR: 0.0.0.0:${E2E_WG_CONTROL_PORT}
       CYBERFIELD_WG_FORWARD_POLICY: auto
 
   cyberfieldd:
@@ -138,6 +138,24 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  cyberfield-gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/cyberfield/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cyberfieldd:
+        condition: service_started
+    entrypoint: ["cyberfield-gateway"]
+    environment:
+      CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
+      CYBERFIELD_GATEWAY_CYBERFIELD_URL: http://cyberfieldd:39880
+      CYBERFIELD_GATEWAY_LISTEN_ADDR: 0.0.0.0:39882
+      CYBERFIELD_AUTH_MODE: oidc
+      CYBERFIELD_AUTH_ORIGIN: http://127.0.0.1:${E2E_WEB_PORT}
+      CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY}
+
   web:
     build:
       context: ../..
@@ -145,8 +163,10 @@ services:
     depends_on:
       cyberfieldd:
         condition: service_started
+      cyberfield-gateway:
+        condition: service_started
     ports:
-      - "127.0.0.1:${E2E_WEB_PORT}:8080"
+      - "0.0.0.0:${E2E_WEB_PORT}:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:

@@ -3,7 +3,10 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
+	"strings"
 
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 )
@@ -15,6 +18,10 @@ func (s *Server) handleBuildCampaign(w http.ResponseWriter, r *http.Request) {
 	var req buildCampaignRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if isE2EOperator(authentication.Principal(r.Context())) && !strings.HasPrefix(req.CampaignID, "e2e-") {
+		writeSecurityError(w, identity.ErrForbidden)
 		return
 	}
 

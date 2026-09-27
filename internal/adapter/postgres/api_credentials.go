@@ -6,6 +6,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"slices"
 	"time"
 )
 
@@ -63,8 +64,14 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 		if p.SubjectID == "" || b != (identity.Bounds{}) {
 			return credentials.ErrInvalidRequest
 		}
+		if p.SubjectID != "e2e-runner" && slices.Contains(p.Scopes, authorization.E2ERun) {
+			return identity.ErrForbidden
+		}
 		for _, scope := range p.Scopes {
-			if scope != authorization.ScenarioRead && scope != authorization.ScenarioPublish {
+			if scope != authorization.ScenarioRead && scope != authorization.ScenarioPublish && scope != authorization.E2ERun {
+				return identity.ErrForbidden
+			}
+			if p.SubjectID == "e2e-runner" && scope == authorization.ScenarioRead {
 				return identity.ErrForbidden
 			}
 		}

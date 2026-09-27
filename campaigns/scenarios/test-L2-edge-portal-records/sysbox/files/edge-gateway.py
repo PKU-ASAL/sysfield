@@ -21,6 +21,27 @@ LANDING = (
 )
 
 
+def _read_body(resp) -> bytes:
+    """Read a response body, tolerating the truncated stream S2-045 produces.
+
+    The OGNL payload on the portal writes the command output straight to the
+    response stream, so the portal's ``Content-Length`` is wrong and the body is
+    cut short. ``resp.read()`` raises ``http.client.IncompleteRead`` on that
+    truncation, which would drop the flag before it reaches the contestant. Read
+    one byte at a time and keep whatever arrives before the drop instead.
+    """
+    data = bytearray()
+    while True:
+        try:
+            chunk = resp.read(1)
+        except (http.client.IncompleteRead, ConnectionResetError):
+            break
+        if not chunk:
+            break
+        data.extend(chunk)
+    return bytes(data)
+
+
 class GatewayHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self._route()
@@ -66,7 +87,7 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         try:
             conn.request(self.command, target, body=body, headers=headers)
             resp = conn.getresponse()
-            data = resp.read()
+            data = _read_body(resp)
             self.send_response(resp.status)
             for key, value in resp.getheaders():
                 if key.lower() in ("connection", "transfer-encoding", "content-length"):

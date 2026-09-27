@@ -8,30 +8,32 @@
 
 | 套件 | driver | 触发 | 依赖 |
 |------|--------|------|------|
-| `e2e-platform` | `ReferenceContestant`（固定攻击步骤） | PR 阻断 | Docker + Sysbox + WireGuard，无模型密钥 |
-| `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | nightly/release | 额外需要模型网关密钥 |
+| `e2e-allinone` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | Docker + Sysbox + WireGuard，无模型密钥 |
+| `e2e-live` | `ReferenceContestant`（固定攻击步骤） | 指定平台 | `E2E_BASE_URL` + `E2E_TOKEN_FILE` |
+| `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | 显式选择 | 额外需要模型网关密钥 |
 
 ## 运行
 
 ```sh
-make e2e-platform     # 确定性全流程，PR 阻断
-make e2e-dsh          # headless dsh 全流程，需 DEEPSEEK_API_KEY/LLM_API_KEY
+make test SUITE=e2e-allinone  # 隔离完整栈全流程
+make test SUITE=e2e-live      # 指定平台全流程
+make test SUITE=e2e-dsh       # headless dsh 全流程，需模型密钥
 make e2e-clean        # 清理残留 E2E Compose 栈
 ```
 
-`make e2e-dsh` 只读取当前进程环境或 CI 注入的模型密钥；独立 dsh-web 使用的 `.env.dsh` 不会被自动加载。
+`make test SUITE=e2e-dsh` 只读取当前进程环境中的模型密钥；独立 dsh-web 使用的 `.env.dsh` 不会被自动加载。
 
 或直接：
 
 ```sh
-python3 -m pytest tests/e2e/test_platform.py -v
-python3 -m pytest tests/e2e/test_dsh.py -v
+uv run --with pytest --with pyyaml python -m pytest tests/e2e/test_allinone.py -v
+uv run --with pytest --with pyyaml python -m pytest tests/e2e/test_dsh.py -v
 ```
 
 单测（无需 Docker/Sysbox）：
 
 ```sh
-python3 -m pytest tests/e2e/unit -q
+uv run --with pytest --with pyyaml python -m pytest tests/e2e/unit -q
 ```
 
 ## 约束
@@ -46,6 +48,8 @@ python3 -m pytest tests/e2e/unit -q
   solver。
 - 运行需要宿主存在可用的 WireGuard 数据面；已有 `cfwg0` 时 `Stack.start()` 会
   拒绝启动，避免与开发平台冲突。
+- 调试数据面失败时可设置 `E2E_KEEP_STACK=1` 保留失败栈、比赛和 topology；默认测试结束自动归档并删除容器、网络和临时卷。调试完成后必须手动归档/销毁。
+- 若需要验证本地 Sysbox 修复，可先构建 `sysbox:cyberfield-current`，再通过 `SYSBOX_IMAGE=sysbox:cyberfield-current` 传给 E2E；不要把本地镜像名写入默认 Compose 配置。
 
 ## 目录
 
@@ -57,6 +61,7 @@ tests/e2e/
   harness/contestants/  ContestantDriver 实现（reference、dsh）
   services/mock-uaaa/   Mock UAAA（authorize/token/userinfo/jwks）
   unit/                 纯逻辑单测（fake transport，无需容器）
-  test_platform.py      e2e-platform 全流程
+  test_allinone.py      e2e-allinone 全流程
+  test_live.py          e2e-live 全流程
   test_dsh.py           e2e-dsh 全流程
 ```

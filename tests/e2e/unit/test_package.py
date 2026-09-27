@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.harness.contestants.reference import derive_target
-from tests.e2e.harness.package import REQUIRED_ENTRIES, extract_package
+from tests.e2e.harness.package import REQUIRED_ENTRIES, extract_package, list_assignments
 from tests.e2e.harness.report import sanitize
 
 
@@ -90,3 +90,19 @@ def test_sanitize_redacts_wireguard_private_key() -> None:
     out = sanitize(f"leaked {key} kept")
     assert key not in out
     assert "kept" in out
+
+
+def test_list_assignments_sorts_by_ordinal() -> None:
+    class FakeClient:
+        def get(self, path):
+            assert path == "/v1/contestant/me"
+            return {
+                "assignments": [
+                    {"assignment_id": "c", "display_name": "three", "ordinal": 2},
+                    {"assignment_id": "a", "display_name": "one", "ordinal": 0},
+                    {"assignment_id": "b", "display_name": "two", "ordinal": 1},
+                ]
+            }
+
+    got = list_assignments(None, None, client=FakeClient())
+    assert [a["assignment_id"] for a in got] == ["a", "b", "c"]

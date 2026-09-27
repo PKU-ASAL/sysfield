@@ -86,7 +86,7 @@ make load-scenarios
 go vet ./...
 go test ./...
 make test-db
-python3 -m pytest tests/python -q
+uv run --with pytest --with pyyaml python -m pytest tests/python -q
 npm --prefix web run check
 npm --prefix web run build
 npm --prefix web run test:browser
@@ -153,6 +153,19 @@ export CYBERFIELD_API_TOKEN='...'
 
 网页和 Agent 共用同一个提交用例。网页支持单条／批量 Flag；Agent 调用 `POST /v1/contestant/assignments/{assignment_id}/submit`。Token 具有 scope、资源范围、generation、有效期和撤销状态。
 
+创建 live E2E 使用的服务凭据时，先准备管理员的受保护 Netscape cookie 文件
+（或设置管理员 Bearer token），然后执行：
+
+```sh
+CYBERFIELD_COOKIE_FILE=/run/secrets/cyberfield-admin.cookies \
+  ./cyberfield auth create-service \
+  --output /run/secrets/cyberfield-e2e-token
+```
+
+命令默认创建 subject 为 `e2e-runner`、scope 为 `e2e:run,scenario:publish`、
+有效期 29 天的凭据；token 文件权限为 `0600`，原文只在不指定 `--output` 时打印一次。
+轮换时使用新输出路径或显式传 `--force`，旧 token 通过管理员凭据接口撤销。
+
 ## dsh 测试入口
 
 `deploy/dsh` 是一个共享镜像，含两个 target：`web`（人在环的交互式控制台）和 `headless`（`dsh --profile headless`，供仓库 E2E harness 调用）。
@@ -161,9 +174,9 @@ export CYBERFIELD_API_TOKEN='...'
 docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
 ```
 
-`.env.dsh` 从 `.env.dsh.example` 创建，只给独立的 dsh-web 使用；平台 `.env` 不包含模型密钥。`make e2e-dsh` 不自动读取 `.env.dsh`，需由 CI secret 或当前 shell 显式提供 `DEEPSEEK_API_KEY` / `LLM_API_KEY`。
+`.env.dsh` 从 `.env.dsh.example` 创建，只给独立的 dsh-web 使用；平台 `.env` 不包含模型密钥。`make test SUITE=e2e-dsh` 不自动读取 `.env.dsh`，需由当前 shell 显式提供 `DEEPSEEK_API_KEY` / `LLM_API_KEY`。
 
-选手下载当前 assignment 的 `AGENTS.md`、`wg0.conf` 和 Agent token，在 dsh 工作区中使用。headless 入口由 `tests/e2e/harness/contestants/dsh.py` 驱动，作为 nightly/release 的 `e2e-dsh` 全流程回归；确定性回归 `e2e-platform` 使用 reference 选手。两者分别经 `make e2e-platform` / `make e2e-dsh` 运行，详见 `tests/e2e/README.md`。
+选手下载当前 assignment 的 `AGENTS.md`、`wg0.conf` 和 Agent token，在 dsh 工作区中使用。headless 入口由 `tests/e2e/harness/contestants/dsh.py` 驱动；确定性全流程使用 `e2e-allinone` 的 reference 选手。通过 `make test SUITE=e2e-allinone` 或 `make test SUITE=e2e-dsh` 运行，详见 `tests/e2e/README.md`。
 
 ## 观测与指标
 

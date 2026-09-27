@@ -126,3 +126,57 @@ def test_never_falls_back_to_reference(tmp_path: Path) -> None:
     # Structural: the dsh driver must not import the reference solver.
     source = Path(dsh_module.__file__).read_text(encoding="utf-8")
     assert "ReferenceContestant" not in source
+
+
+def test_bridge_url_rewrites_loopback() -> None:
+    assert dsh_module._bridge_url("http://127.0.0.1:8080") == "http://host.docker.internal:8080"
+    assert dsh_module._bridge_url("http://example.com") == "http://example.com"
+
+
+def test_docker_run_uses_dedicated_dsh_network(monkeypatch, tmp_path: Path) -> None:
+    captured: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        captured.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(dsh_module.subprocess, "run", fake_run)
+    log = tmp_path / "attempt.log"
+    log.write_text("", encoding="utf-8")
+    dsh_module._docker_run("img", tmp_path, "http://host.docker.internal:8080", "tok", {}, 10.0, log)
+    cmd = captured[0]
+    assert cmd[cmd.index("--network") + 1] == dsh_module.DSH_NETWORK
+    assert cmd[cmd.index("--add-host") + 1] == "host.docker.internal:host-gateway"
+
+
+def test_solve_rewrites_endpoint_and_api_url(tmp_path: Path) -> None:
+    pkg = tmp_path / "package"
+    pkg.mkdir()
+    (pkg / "wg0.conf").write_text(
+        "[Interface]\n\n[Peer]\nAllowedIPs = 10.204.5.0/24\nEndpoint = 127.0.0.1:51820\n",
+        encoding="utf-8",
+    )
+    (pkg / "AGENTS.md").write_text("task\n", encoding="utf-8")
+    prep = PreparedPackage("a-1", "team-a", "cf_" + "B" * 43, pkg / "wg0.conf", pkg)
+
+    seen: dict[str, str] = {}
+
+    def run(image, workspace, api_url, agent_token, model_env, timeout, log_path):
+        seen["api_url"] = api_url
+        seen["wg"] = (workspace / "wg0.conf").read_text(encoding="utf-8")
+        return ok()
+
+    driver = DshContestant(
+        model_env={"DEEPSEEK_API_KEY": "k"},
+        attempts=1,
+        prepare=lambda *a, **k: prep,
+        run=run,
+        verify=lambda *a, **k: {"solved": 1, "score": 100},
+    )
+    context = SolveContext(
+        Endpoints("http://127.0.0.1:8080", "http://sysbox", 1), "cf_team_" + "A" * 43, tmp_path
+    )
+    result = driver.solve(context)
+    assert result.status == "correct"
+    assert seen["api_url"] == "http://host.docker.internal:8080"
+    assert "Endpoint = host.docker.internal:51820" in seen["wg"]

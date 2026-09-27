@@ -81,6 +81,32 @@ func TestServiceScenarioReadPolicy(t *testing.T) {
 	}
 }
 
+func TestE2ERunnerMayOperateOnlyE2ECampaignPaths(t *testing.T) {
+	s := New(Dependencies{})
+	p := identity.Principal{Kind: identity.Service, SubjectID: "e2e-runner", TokenID: "runner", Scopes: []string{authorization.E2ERun}}
+	called := false
+	handler := s.requireOperator(func(w http.ResponseWriter, _ *http.Request) { called = true; w.WriteHeader(204) })
+
+	allowed := httptest.NewRequest("POST", "/v1/campaigns/e2e-run/open", nil)
+	allowed.SetPathValue("campaign_id", "e2e-run")
+	allowed = allowed.WithContext(authentication.WithPrincipal(allowed.Context(), p))
+	w := httptest.NewRecorder()
+	handler(w, allowed)
+	if !called || w.Code != 204 {
+		t.Fatalf("e2e campaign rejected: called=%v status=%d", called, w.Code)
+	}
+
+	called = false
+	denied := httptest.NewRequest("POST", "/v1/campaigns/real/open", nil)
+	denied.SetPathValue("campaign_id", "real")
+	denied = denied.WithContext(authentication.WithPrincipal(denied.Context(), p))
+	w = httptest.NewRecorder()
+	handler(w, denied)
+	if called || w.Code != 403 {
+		t.Fatalf("non-e2e campaign accepted: called=%v status=%d", called, w.Code)
+	}
+}
+
 func TestAmbiguousBrowserIdentityRequiresNewLogin(t *testing.T) {
 	s := New(Dependencies{})
 	r := httptest.NewRequest("GET", "/auth/session", nil)

@@ -117,6 +117,47 @@ def test_ops_dispatch_reuses_make(monkeypatch):
     assert calls == [['make', '--no-print-directory', '-C', str(ROOT), 'logs', 'SERVICE=web cyberfieldd', 'TAIL=20']]
 
 
+def test_create_e2e_service_writes_restricted_token_file(monkeypatch, tmp_path, capsys):
+    spec = importlib.util.spec_from_file_location('cyberfield_cli', ROOT / 'scripts/cyberfield.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    captured = {}
+
+    def fake_http_json(url, method, body, authenticated):
+        captured.update(url=url, method=method, body=body, authenticated=authenticated)
+        return {"token": "cf_" + "A" * 43}
+
+    monkeypatch.setattr(module.lib, 'http_json', fake_http_json)
+    output = tmp_path / 'e2e-token'
+    monkeypatch.setattr(sys, 'argv', [
+        'cyberfield', 'auth', 'create-service', '--api-url', 'https://example.test',
+        '--output', str(output),
+    ])
+    module.main()
+
+    assert output.read_text() == 'cf_' + 'A' * 43 + '\n'
+    assert output.stat().st_mode & 0o777 == 0o600
+    assert captured['authenticated'] is True
+    assert captured['body']['service'] == 'e2e-runner'
+    assert captured['body']['scopes'] == ['e2e:run', 'scenario:publish']
+    assert 'cf_' + 'A' * 43 not in capsys.readouterr().out
+
+
+def test_create_service_refuses_overwrite(monkeypatch, tmp_path):
+    spec = importlib.util.spec_from_file_location('cyberfield_cli', ROOT / 'scripts/cyberfield.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    output = tmp_path / 'e2e-token'
+    output.write_text('existing\n')
+    monkeypatch.setattr(module.lib, 'http_json', lambda *args, **kwargs: {"token": "cf_" + "A" * 43})
+    monkeypatch.setattr(sys, 'argv', [
+        'cyberfield', 'auth', 'create-service', '--output', str(output),
+    ])
+    with pytest.raises(SystemExit):
+        module.main()
+    assert output.read_text() == 'existing\n'
+
+
 def test_dry_run_does_not_publish(api):
     url, requests = api
     result = cli('scenario', 'import', '--all', '--dry-run', '--api-url', url)

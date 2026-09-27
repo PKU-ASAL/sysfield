@@ -19,6 +19,8 @@ type assignmentSummary struct {
 	AssignmentID       string    `json:"assignment_id"`
 	TeamID             string    `json:"team_id"`
 	ScenarioRevisionID string    `json:"scenario_revision_id"`
+	DisplayName        string    `json:"display_name"`
+	Ordinal            int       `json:"ordinal"`
 	ReadyDeadlineAt    time.Time `json:"ready_deadline_at"`
 	Phase              string    `json:"phase"`
 	Outcome            *string   `json:"outcome"`

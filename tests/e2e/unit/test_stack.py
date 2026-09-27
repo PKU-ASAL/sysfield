@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
+import pytest
+
+from tests.e2e.harness import stack as stack_module
 from tests.e2e.harness.stack import Stack
 
 
@@ -20,3 +24,76 @@ def test_stack_environment_uses_test_owned_paths(tmp_path: Path) -> None:
     assert environment["E2E_ARTIFACT_DIR"] == str((tmp_path / "run").resolve())
     assert environment["CYBERFIELD_MASTER_KEY"]
     assert environment["OAUTH_SUPER_ADMIN_STUDENT_ID"] == "e2e-admin"
+
+
+def test_wireguard_preflight_rejects_unprivileged_runner(monkeypatch) -> None:
+    monkeypatch.setattr(stack_module.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(stack_module.shutil, "which", lambda _: "/usr/bin/wg-quick")
+    monkeypatch.setattr(stack_module.Path, "exists", lambda self: True)
+    with pytest.raises(RuntimeError, match="root|CAP_NET_ADMIN"):
+        stack_module.check_wireguard_prerequisites()
+
+
+def test_preflight_requires_ip_binary(monkeypatch) -> None:
+    monkeypatch.setattr(
+        stack_module.shutil, "which", lambda name: None if name == "ip" else f"/usr/bin/{name}"
+    )
+    monkeypatch.setattr(stack_module.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(stack_module.Path, "exists", lambda self: True)
+    with pytest.raises(RuntimeError, match="requires ip on the host"):
+        stack_module.check_wireguard_prerequisites()
+
+
+def test_preflight_requires_netns_capability(monkeypatch) -> None:
+    monkeypatch.setattr(stack_module.shutil, "which", lambda _: "/usr/bin/x")
+    monkeypatch.setattr(stack_module.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(stack_module.Path, "exists", lambda self: True)
+
+    def fake_run(cmd, **kwargs):
+        if cmd[:3] == ["ip", "netns", "add"]:
+            return subprocess.CompletedProcess(cmd, 1, "", "permission denied")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="netns|CAP_NET_ADMIN"):
+        stack_module.check_wireguard_prerequisites()
+
+
+def test_ensure_dsh_network_creates_when_missing(monkeypatch, tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        if cmd[:3] == ["docker", "network", "inspect"]:
+            return subprocess.CompletedProcess(cmd, 1, "", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
+    Stack.create(tmp_path / "run")._ensure_dsh_network()
+    assert ["docker", "network", "inspect", stack_module.DSH_NETWORK] in calls
+    assert ["docker", "network", "create", "--subnet", stack_module.DSH_SUBNET, stack_module.DSH_NETWORK] in calls
+
+
+def test_ensure_dsh_network_reuses_existing(monkeypatch, tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
+    Stack.create(tmp_path / "run")._ensure_dsh_network()
+    assert ["docker", "network", "inspect", stack_module.DSH_NETWORK] in calls
+    assert not any(c[:3] == ["docker", "network", "create"] for c in calls)
+
+
+def test_remove_dsh_network_removes(monkeypatch, tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
+    Stack.create(tmp_path / "run")._remove_dsh_network()
+    assert ["docker", "network", "rm", stack_module.DSH_NETWORK] in calls

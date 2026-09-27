@@ -2,6 +2,10 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 : "${ENV_FILE:=$ROOT/.env}"
+case "$ENV_FILE" in
+  /*) ;;
+  *) ENV_FILE="$ROOT/$ENV_FILE" ;;
+esac
 if [ -f "$ENV_FILE" ]; then
   set -a
   . "$ENV_FILE"

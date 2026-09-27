@@ -36,7 +36,7 @@ func (s *Server) handleContestantMe(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		summaries = append(summaries, summarize(row.Assignment, phase))
+		summaries = append(summaries, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
 	}
 
 	writeJSON(w, http.StatusOK, contestantMe{

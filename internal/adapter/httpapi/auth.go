@@ -8,6 +8,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -60,6 +61,30 @@ func writeSecurityError(w http.ResponseWriter, err error) {
 }
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return s.requirePermission(authorization.PlatformManage, next)
+}
+
+func isE2EOperator(p identity.Principal) bool {
+	return p.Kind == identity.Service && p.SubjectID == "e2e-runner" && slices.Contains(p.Scopes, authorization.E2ERun)
+}
+
+func (s *Server) requireOperator(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := authentication.Principal(r.Context())
+		if p.IsAdmin() {
+			next(w, r)
+			return
+		}
+		if !isE2EOperator(p) {
+			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
+		campaignID := r.PathValue("campaign_id")
+		if campaignID != "" && !strings.HasPrefix(campaignID, "e2e-") {
+			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
+		next(w, r)
+	}
 }
 func (s *Server) requirePermission(action string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +163,10 @@ func (s *Server) authorizedAssignment(r *http.Request) (postgres.AssignmentRow, 
 func (s *Server) requireCampaign(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := authentication.Principal(r.Context())
+		if isE2EOperator(p) && strings.HasPrefix(r.PathValue("campaign_id"), "e2e-") {
+			next(w, r)
+			return
+		}
 		if p.TokenID != "" || !p.IsAdmin() && (p.CampaignID == "" || p.CampaignID != r.PathValue("campaign_id")) {
 			writeSecurityError(w, identity.ErrForbidden)
 			return

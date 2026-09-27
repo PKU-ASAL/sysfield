@@ -173,6 +173,7 @@ def test_runtime_copy_uses_allowlist_and_excludes_secrets(tmp_path):
     copied = copy_bundle_tree(source, destination)
 
     assert (destination / "Makefile").is_file()
+    assert (destination / "platform.env.example").is_file()
     assert (destination / "scenarios/test-one/sysbox/field.sysbox.hcl").is_file()
     assert not (destination / ".env").exists()
     assert not (destination / ".env.dsh").exists()
@@ -201,6 +202,12 @@ def test_render_offline_compose_removes_build_and_rewrites_runtime_paths(tmp_pat
     assert "build" not in service
     assert service["volumes"][0]["source"] == "./config/prometheus.yml"
     assert service["volumes"][1]["type"] == "volume"
+
+
+def test_render_offline_compose_pins_sysbox_api_image(tmp_path):
+    config = {"services": {"sysbox-api": {}}}
+    rendered = render_offline_compose(config, tmp_path, "cyberfield", sysbox_image="sysbox:test")
+    assert rendered["services"]["sysbox-api"]["image"] == "sysbox:test"
 
 
 def test_bundle_copy_is_artifact_oriented(tmp_path):

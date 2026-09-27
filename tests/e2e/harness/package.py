@@ -79,11 +79,27 @@ class PreparedPackage:
     workspace: Path
 
 
+def list_assignments(endpoints, team_token, *, client=None) -> list[dict]:
+    """Return the team's assignments ordered by scenario ordinal.
+
+    Each entry carries at least ``assignment_id``, ``display_name``, ``ordinal``
+    and ``active`` (the fields the multi-scenario contestant needs). The team
+    token is one-time, so callers solving several assignments must pass a shared
+    ``client`` rather than redeeming the token per assignment.
+    """
+    if client is None:
+        client = team_session(endpoints, team_token)
+    me = client.get("/v1/contestant/me")
+    assignments = me.get("assignments") or []
+    return sorted(assignments, key=lambda a: a.get("ordinal", 0))
+
+
 def prepare_package(
-    endpoints, team_token: str, workspace: Path, *, assignment_id: str | None = None
+    endpoints, team_token, workspace, *, assignment_id: str | None = None, client=None
 ) -> PreparedPackage:
     """Log in as a team, provision and download its package, and mint an agent token."""
-    client = team_session(endpoints, team_token)
+    if client is None:
+        client = team_session(endpoints, team_token)
     if assignment_id is None:
         me = client.get("/v1/contestant/me")
         assignments = me.get("assignments") or []

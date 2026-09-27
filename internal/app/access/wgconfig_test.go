@@ -18,6 +18,9 @@ func TestWgConfigSerializesInterfaceAndPeer(t *testing.T) {
 	require.Equal(t, `[Interface]
 PrivateKey = peer-priv-key
 Address = 100.64.0.7/32
+Table = 51820
+PostUp = ip rule add to 10.0.1.0/24 table 51820
+PostDown = ip rule delete to 10.0.1.0/24 table 51820
 
 [Peer]
 PublicKey = server-pub-key

@@ -63,12 +63,12 @@ func run() error {
 	if err := dev.Up(); err != nil {
 		return fmt.Errorf("bring device up: %w", err)
 	}
-	if err := setupRouting(cfg.forwardPolicy); err != nil {
+	if err := setupRouting(cfg.forwardPolicy, cfg.wgPort); err != nil {
 		return err
 	}
 	// Best-effort: remove our FORWARD accept rules when the process exits, so a
 	// restart (or a teardown) never leaves a stale accept behind on the host.
-	defer cleanupRouting(cfg.forwardPolicy)
+	defer cleanupRouting(cfg.forwardPolicy, cfg.wgPort)
 
 	store := newPeerStore()
 	handler := newServer(id, cfg.endpoint, dev, store)
@@ -127,7 +127,10 @@ const (
 // IPv4 forwarding is a host precondition, not set here: under host networking
 // the container's /proc/sys is read-only and Docker rejects host-net sysctls,
 // so the operator must ensure net.ipv4.ip_forward=1 on the host.
-func setupRouting(policy forwardPolicy) error {
+func setupRouting(policy forwardPolicy, wgPort uint16) error {
+	removeOwnedRoutingRules(wgPort)
+	removeLegacyRoutingRules()
+
 	// ip addr replace is idempotent (unlike add, which fails on a re-run).
 	if out, err := exec.Command("ip", "addr", "replace", overlayGatewayCIDR, "dev", tunName).CombinedOutput(); err != nil {
 		return fmt.Errorf("assign overlay gateway %s: %w: %s", overlayGatewayCIDR, err, out)
@@ -137,10 +140,11 @@ func setupRouting(policy forwardPolicy) error {
 	if out, err := exec.Command("ip", "link", "set", tunName, "up").CombinedOutput(); err != nil {
 		return fmt.Errorf("bring overlay device up: %w: %s", err, out)
 	}
-	// Delete-then-add so a restart never stacks duplicate rules.
-	_ = exec.Command("iptables", "-t", "nat", "-D", "POSTROUTING", "-s", overlayCIDR, "-j", "MASQUERADE").Run()
 	if out, err := exec.Command("iptables", "-t", "nat", "-A", "POSTROUTING", "-s", overlayCIDR, "-j", "MASQUERADE").CombinedOutput(); err != nil {
 		return fmt.Errorf("masquerade overlay %s: %w: %s", overlayCIDR, err, out)
+	}
+	if err := ensureInsertedRule("INPUT", []string{"-p", "udp", "--dport", fmt.Sprint(wgPort), "-j", "ACCEPT"}); err != nil {
+		return fmt.Errorf("allow wireguard UDP port %d: %w", wgPort, err)
 	}
 	if err := installForwardRules(policy); err != nil {
 		return err
@@ -204,7 +208,6 @@ func installForwardRules(policy forwardPolicy) error {
 func inputIsolationRules() [][]string {
 	return [][]string{
 		{"-s", environmentCIDR, "-j", "DROP"},
-		{"-i", tunName, "-s", overlayCIDR, "-d", environmentCIDR, "-j", "DROP"},
 		{"-i", tunName, "-s", overlayCIDR, "-d", managementCIDR, "-j", "DROP"},
 	}
 }
@@ -231,6 +234,60 @@ func dshInputIsolationRules() [][]string {
 func dshForwardIsolationRules() [][]string {
 	return [][]string{
 		{"-s", dshCIDR, "-d", managementCIDR, "-j", "DROP"},
+	}
+}
+
+// legacyInputIsolationRules are rules emitted by older releases that block
+// the data plane's intended overlay-to-environment path. They are never active
+// rules, but startup removes them so upgrading or restarting heals the host.
+func legacyInputIsolationRules() [][]string {
+	return [][]string{
+		{"-i", tunName, "-s", overlayCIDR, "-d", environmentCIDR, "-j", "DROP"},
+	}
+}
+
+type iptablesRule struct {
+	table string
+	chain string
+	args  []string
+}
+
+func ownedRoutingRules(wgPort uint16) []iptablesRule {
+	rules := []iptablesRule{
+		{table: "nat", chain: "POSTROUTING", args: []string{"-s", overlayCIDR, "-j", "MASQUERADE"}},
+		{table: "filter", chain: "INPUT", args: []string{"-p", "udp", "--dport", fmt.Sprint(wgPort), "-j", "ACCEPT"}},
+	}
+	for _, rule := range inputIsolationRules() {
+		rules = append(rules, iptablesRule{table: "filter", chain: "INPUT", args: rule})
+	}
+	for _, rule := range forwardIsolationRules() {
+		rules = append(rules, iptablesRule{table: "filter", chain: "FORWARD", args: rule})
+	}
+	for _, rule := range dshInputIsolationRules() {
+		rules = append(rules, iptablesRule{table: "filter", chain: "INPUT", args: rule})
+	}
+	for _, rule := range dshForwardIsolationRules() {
+		rules = append(rules, iptablesRule{table: "filter", chain: "FORWARD", args: rule})
+	}
+	return rules
+}
+
+func removeOwnedRoutingRules(wgPort uint16) {
+	for _, rule := range ownedRoutingRules(wgPort) {
+		removeIptablesRule(rule)
+	}
+}
+
+func removeLegacyRoutingRules() {
+	for _, args := range legacyInputIsolationRules() {
+		removeIptablesRule(iptablesRule{table: "filter", chain: "INPUT", args: args})
+	}
+}
+
+func removeIptablesRule(rule iptablesRule) {
+	args := []string{"-t", rule.table, "-D", rule.chain}
+	args = append(args, rule.args...)
+	for exec.Command("iptables", args...).Run() == nil {
 	}
 }
 
@@ -295,7 +352,9 @@ var chainExists = func(chain string) bool {
 // cleanupRouting removes the forward accept rules installForwardRules added. It
 // is best-effort: failing to remove a rule on shutdown is not an error, and a
 // duplicate -D on an already-removed rule is harmless.
-func cleanupRouting(policy forwardPolicy) {
+func cleanupRouting(policy forwardPolicy, wgPort uint16) {
+	removeOwnedRoutingRules(wgPort)
+	removeLegacyRoutingRules()
 	chain, err := resolveForwardChain(policy)
 	if err != nil || chain == "" {
 		return

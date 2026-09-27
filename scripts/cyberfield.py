@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -62,6 +63,37 @@ def positive_integer(value: str) -> int:
     return number
 
 
+def cmd_create_service(args: argparse.Namespace) -> None:
+    scopes = [scope.strip() for scope in args.scopes.split(",") if scope.strip()]
+    if not scopes:
+        raise ValueError("至少需要一个 service scope")
+    expires_at = datetime.now(timezone.utc) + timedelta(days=args.days)
+    result = lib.http_json(
+        f"{args.api_url.rstrip('/')}/v1/credentials",
+        "POST",
+        {
+            "name": args.name,
+            "service": args.service,
+            "scopes": scopes,
+            "expires_at": expires_at.isoformat(),
+        },
+        authenticated=True,
+    )
+    token = result.get("token")
+    if not token:
+        raise ValueError("服务端未返回 service token")
+    if args.output:
+        path = Path(args.output).expanduser()
+        if path.exists() and not args.force:
+            raise ValueError(f"token 文件已存在（使用 --force 覆盖）：{path}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(token + "\n", encoding="utf-8")
+        path.chmod(0o600)
+        print(f"service token 已写入 {path}（权限 0600；原文不会打印）")
+    else:
+        print(token)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog='cyberfield', description=__doc__)
     sub = parser.add_subparsers(dest='cmd')
@@ -101,6 +133,18 @@ def main() -> None:
         item.add_argument('action', choices=['up', 'down', 'status', 'clean'])
         item.add_argument('-f', '--file', required=True)
         item.set_defaults(func=cmd_script, script=f'{name}.py')
+
+    auth = sub.add_parser('auth', help='创建受限 API service credential')
+    auth_actions = auth.add_subparsers(dest='action', required=True)
+    service = auth_actions.add_parser('create-service', help='创建一次性显示的 service token')
+    service.add_argument('--service', default='e2e-runner', help='service subject（默认 e2e-runner）')
+    service.add_argument('--name', default='CyberField E2E runner', help='凭据显示名')
+    service.add_argument('--scopes', default='e2e:run,scenario:publish', help='逗号分隔的 scopes')
+    service.add_argument('--days', type=positive_integer, choices=range(1, 30), default=29, help='有效天数（1-29）')
+    service.add_argument('--api-url', default=lib.CYBERFIELD_API_URL)
+    service.add_argument('--output', help='写入 token 文件；不指定时只打印一次 token')
+    service.add_argument('--force', action='store_true', help='允许覆盖已有 token 文件')
+    service.set_defaults(func=cmd_create_service)
     reset = sub.add_parser('reset', help='危险：直接清空测试数据与环境，无确认')
     reset.set_defaults(func=cmd_script, script='cleanup.py')
 
