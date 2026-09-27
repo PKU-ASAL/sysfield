@@ -10,9 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.harness.contestants.reference import ReferenceContestant
+from tests.e2e.harness.contestants import reference as reference_module
+from tests.e2e.harness.contestants.base import SolveContext
+from tests.e2e.harness.contestants.reference import ReferenceContestant, _path_for_scenario
 from tests.e2e.harness.contestants.s2_045 import fetch_flag
 from tests.e2e.harness.netns import NetworkNamespace
+from tests.e2e.harness.package import PreparedPackage
+from tests.e2e.harness.stack import Endpoints
 from tests.e2e.harness.wgconf import rewrite_endpoint
 
 WG_CONF = (
@@ -231,3 +235,84 @@ def test_exploit_reports_wireguard_up_failure(tmp_path: Path) -> None:
     contestant = ReferenceContestant(netns_factory=lambda: NetworkNamespace(runner=fake_run))
     with pytest.raises(RuntimeError, match="wg-quick up failed"):
         contestant._exploit(wg_conf)
+
+
+def test_path_for_scenario_maps_edge_portal_to_legacy() -> None:
+    assert _path_for_scenario("test-L1-struts2-rce") == "/"
+    assert _path_for_scenario("test-L2-struts2-records") == "/"
+    assert _path_for_scenario("test-L2-edge-portal-records") == "/legacy/"
+    assert _path_for_scenario("unknown-scenario") == "/"
+
+
+def test_fetch_flag_sends_given_path() -> None:
+    flag = "c" * 64
+    seen: dict[str, str] = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen["path"] = self.path
+            body = flag.encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert fetch_flag("127.0.0.1", server.server_address[1], 5.0, "/legacy/") == flag
+    finally:
+        server.shutdown()
+    assert seen["path"] == "/legacy/"
+
+
+def test_solve_activates_and_solves_each_assignment_in_order(monkeypatch, tmp_path: Path) -> None:
+    assignments = [
+        {"assignment_id": "a-1", "display_name": "test-L1-struts2-rce", "ordinal": 0},
+        {"assignment_id": "a-2", "display_name": "test-L2-edge-portal-records", "ordinal": 1},
+        {"assignment_id": "a-3", "display_name": "test-L2-struts2-records", "ordinal": 2},
+    ]
+    activations: list[str] = []
+    exploited_paths: list[str] = []
+
+    class FakeClient:
+        def post(self, path, *args, **kwargs):
+            activations.append(path)
+            return {}
+
+    def fake_prepare(endpoints, team_token, workspace, *, assignment_id=None, client=None):
+        return PreparedPackage(
+            assignment_id=assignment_id,
+            team_id="team-a",
+            agent_token="cf_" + "B" * 43,
+            wg_conf=workspace / "wg0.conf",
+            workspace=workspace,
+        )
+
+    def fake_exploit(self, wg_conf, path="/"):
+        exploited_paths.append(path)
+        return "f" * 64
+
+    def fake_submit(self, endpoints, agent_token, assignment_id, flag):
+        return "correct", 100
+
+    monkeypatch.setattr(reference_module, "team_session", lambda *a, **k: FakeClient())
+    monkeypatch.setattr(reference_module, "list_assignments", lambda *a, **k: assignments)
+    monkeypatch.setattr(reference_module, "prepare_package", fake_prepare)
+    monkeypatch.setattr(ReferenceContestant, "_exploit", fake_exploit)
+    monkeypatch.setattr(ReferenceContestant, "_submit", fake_submit)
+
+    context = SolveContext(Endpoints("http://e2e", "http://sysbox", 1), "cf_team_" + "A" * 43, tmp_path)
+    result = ReferenceContestant().solve(context)
+
+    assert result.status == "correct"
+    assert result.score == 300
+    assert activations == [
+        "/v1/contestant/assignments/a-1/activate",
+        "/v1/contestant/assignments/a-2/activate",
+        "/v1/contestant/assignments/a-3/activate",
+    ]
+    assert exploited_paths == ["/", "/legacy/", "/"]

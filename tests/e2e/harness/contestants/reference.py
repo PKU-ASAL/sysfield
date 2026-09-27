@@ -1,11 +1,13 @@
-"""Deterministic reference contestant for the L1 Struts2 S2-045 scenario.
+"""Deterministic reference contestant for the S2-045 scenario family.
 
-This is fixed attack steps, not an API mock: it provisions the package through
-the real contestant endpoints, brings up the real WireGuard tunnel inside a
-dedicated network namespace, exploits CVE-2017-5638 (S2-045) to read ``/flag``,
-and submits through the real submit endpoint with an assignment-scoped
-credential. It is the deterministic stand-in for ``e2e-allinone``; ``e2e-dsh``
-never falls back to it.
+It is fixed attack steps, not an API mock: it lists the team's assignments in
+ordinal order, and for each activates it, provisions the package, brings up the
+real WireGuard tunnel inside a dedicated network namespace, exploits
+CVE-2017-5638 (S2-045) to read the scenario's first flag, and submits through
+the real submit endpoint. Solving one assignment then activating the next is
+what exercises the platform's scenario switch and environment recycling. It is
+the deterministic stand-in for ``e2e-allinone``; ``e2e-dsh`` never falls back
+to it.
 """
 
 from __future__ import annotations
@@ -15,8 +17,9 @@ import sys
 from pathlib import Path
 
 from ..api import APIClient, HTTPTransport, cookie_opener
+from ..auth import team_session
 from ..netns import NetworkNamespace
-from ..package import prepare_package
+from ..package import list_assignments, prepare_package
 from ..report import sanitize
 from ..wgconf import rewrite_endpoint
 from .base import SolveContext, SolveResult
@@ -24,6 +27,20 @@ from .base import SolveContext, SolveResult
 # The self-contained exploit script run inside the network namespace so the HTTP
 # request traverses the namespace's wg0.
 S2_045_SCRIPT = Path(__file__).resolve().with_name("s2_045.py")
+
+# The S2-045 entry path per scenario. L1 and L2-struts2-records expose the
+# vulnerable Struts2 app directly on "/"; L2-edge-portal-records hides it behind
+# an edge gateway that reverse-proxies "/legacy/*" to the portal.
+_SCENARIO_PATHS = {
+    "test-L1-struts2-rce": "/",
+    "test-L2-struts2-records": "/",
+    "test-L2-edge-portal-records": "/legacy/",
+}
+
+
+def _path_for_scenario(display_name: str) -> str:
+    """Map a scenario display name to the HTTP path its S2-045 entry lives on."""
+    return _SCENARIO_PATHS.get(display_name, "/")
 
 
 def derive_target(wg_conf: str, *, port: int = 8080, host_offset: int = 10) -> tuple[str, int]:
@@ -52,16 +69,34 @@ class ReferenceContestant:
 
     def solve(self, context: SolveContext) -> SolveResult:
         try:
-            prepared = prepare_package(context.endpoints, context.team_token, context.workspace)
-            flag = self._exploit(prepared.wg_conf)
-            status, score = self._submit(
-                context.endpoints, prepared.agent_token, prepared.assignment_id, flag
-            )
-            return SolveResult(status=status, score=score)
+            client = team_session(context.endpoints, context.team_token)
+            assignments = list_assignments(context.endpoints, context.team_token, client=client)
+            total_score = 0
+            for index, assignment in enumerate(assignments):
+                assignment_id = assignment["assignment_id"]
+                # Activate switches the team's active problem to this assignment
+                # and suspends the others (releasing their environments).
+                client.post(f"/v1/contestant/assignments/{assignment_id}/activate")
+                workspace = context.workspace / f"scenario-{index}"
+                workspace.mkdir(parents=True, exist_ok=True, mode=0o700)
+                prepared = prepare_package(
+                    context.endpoints, context.team_token, workspace,
+                    assignment_id=assignment_id, client=client,
+                )
+                flag = self._exploit(
+                    prepared.wg_conf, _path_for_scenario(assignment.get("display_name", ""))
+                )
+                status, score = self._submit(
+                    context.endpoints, prepared.agent_token, prepared.assignment_id, flag
+                )
+                if status != "correct":
+                    return SolveResult(status=status, score=score)
+                total_score += score
+            return SolveResult(status="correct", score=total_score)
         except Exception as exc:  # noqa: BLE001 - a solve failure is a result, not a crash
             return SolveResult(status="error", error=sanitize(str(exc)))
 
-    def _exploit(self, wg_conf: Path) -> str:
+    def _exploit(self, wg_conf: Path, path: str = "/") -> str:
         target, port = derive_target(wg_conf.read_text(encoding="utf-8"))
         with self._netns_factory() as ns:
             rewrite_endpoint(wg_conf, ns.host_ip)
@@ -71,7 +106,7 @@ class ReferenceContestant:
                 raise RuntimeError(f"wg-quick up failed: {sanitize(detail)}")
             try:
                 result = ns.run(
-                    [sys.executable, str(S2_045_SCRIPT), target, str(port), str(self.wg_timeout)],
+                    [sys.executable, str(S2_045_SCRIPT), target, str(port), str(self.wg_timeout), path],
                     timeout=self.wg_timeout + 10,
                 )
                 if result.returncode != 0:

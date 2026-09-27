@@ -51,7 +51,7 @@ func (s *Server) handleListAssignments(w http.ResponseWriter, r *http.Request) {
 		case string(campaign.PhaseFailed):
 			failedCount++
 		}
-		summaries = append(summaries, summarize(row.Assignment, phase))
+		summaries = append(summaries, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
 	}
 
 	writeJSON(w, http.StatusOK, assignmentList{
@@ -90,7 +90,7 @@ func (s *Server) handleListAssignmentsForTeam(w http.ResponseWriter, r *http.Req
 		case string(campaign.PhaseFailed):
 			failedCount++
 		}
-		summaries = append(summaries, summarize(row.Assignment, phase))
+		summaries = append(summaries, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
 	}
 
 	writeJSON(w, http.StatusOK, assignmentList{
@@ -125,7 +125,7 @@ func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, summarize(row.Assignment, phase))
+	writeJSON(w, http.StatusOK, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
 }
 
 // handleListCampaigns returns every campaign as a flat list, ordered by id,
@@ -449,12 +449,14 @@ func toConditionsFromSlice(conditions []campaign.Condition) []condition {
 	return out
 }
 
-func summarize(a campaign.Assignment, phase string) assignmentSummary {
+func summarize(a campaign.Assignment, phase string, displayName string, ordinal int) assignmentSummary {
 	topology, _ := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.Generation)
 	return assignmentSummary{TopologyName: topology,
 		AssignmentID:       a.ID,
 		TeamID:             a.TeamID,
 		ScenarioRevisionID: a.ScenarioRevisionID,
+		DisplayName:        displayName,
+		Ordinal:            ordinal,
 		ReadyDeadlineAt:    a.ReadyDeadlineAt,
 		Phase:              phase,
 		Outcome:            nullableOutcome(a.Outcome),

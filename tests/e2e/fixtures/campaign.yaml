@@ -12,6 +12,8 @@ teams:
     name: Team B
 scenarios:
   - test-L1-struts2-rce
+  - test-L2-struts2-records
+  - test-L2-edge-portal-records
 disclosure: high
 window_open_offset: -1m
 window_close_offset: 6h

@@ -69,6 +69,16 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
     assert result.solved, result.error
     assert result.score > 0
 
+    # Scenario switching recycled the solved scenarios' environments: after
+    # solving all three in ordinal order, only the last stays active and the
+    # earlier two are released (phase "gone").
+    team_a_id = prepared.teams[0]["team_id"]
+    rows = admin.get(f"/v1/campaigns/{flow.campaign_id}/assignments")["assignments"]
+    team_a_rows = [a for a in rows if a.get("team_id") == team_a_id]
+    assert len(team_a_rows) == 3, f"expected 3 assignments for team-a, got {len(team_a_rows)}"
+    assert sum(1 for a in team_a_rows if a.get("active")) == 1
+    assert sum(1 for a in team_a_rows if a.get("phase") == "gone") == 2
+
     # Wrong-flag rejection: the non-solving team submits a bogus flag.
     team_b = prepared.teams[1]
     with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-team-b-") as workspace:

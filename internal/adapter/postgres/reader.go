@@ -25,6 +25,13 @@ var ErrNotFound = errors.New("postgres: not found")
 type AssignmentRow struct {
 	Assignment campaign.Assignment
 	Version    int64
+	// DisplayName and Ordinal are the assignment's scenario identity within its
+	// campaign. They are populated only by ListAssignmentsForTeam (the
+	// contestant overview); the operator's ListAssignments and the single-row
+	// reads leave them zero-valued. A contestant uses them to know which problem
+	// an assignment is and in what order to solve them.
+	DisplayName string
+	Ordinal     int
 }
 
 // EventRow is one assignment_events row read back for the timeline. Conditions
@@ -112,14 +119,20 @@ func (r *AssignmentRepository) GetAssignment(ctx context.Context, assignmentID s
 }
 
 // ListAssignmentsForTeam returns every assignment of one team within one
-// campaign, ordered by id. It backs the "one team's environments" overview a
-// scoring/access layer needs when it only knows the team, not the assignment ids.
+// campaign, ordered by the scenario's ordinal (the order the campaign presents
+// them in), with the scenario display name and ordinal attached so a contestant
+// can tell which problem each assignment is. It backs the "one team's
+// environments" overview a scoring/access layer needs when it only knows the
+// team, not the assignment ids.
 func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campaignID, teamID string) ([]AssignmentRow, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT `+readAssignmentColumns+`
-		FROM assignments
-		WHERE campaign_id = $1 AND team_id = $2
-		ORDER BY id
+		SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.canary_variable,
+			a.ready_deadline_at, a.outcome, a.failure_class, a.failure_message, a.generation, a.version, a.active,
+			cs.display_name, cs.ordinal
+		FROM assignments a
+		JOIN campaign_scenarios cs ON cs.campaign_id = a.campaign_id AND cs.revision_id = a.revision_id
+		WHERE a.campaign_id = $1 AND a.team_id = $2
+		ORDER BY cs.ordinal
 	`, campaignID, teamID)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: list assignments for team %s in campaign %s: %w", teamID, campaignID, err)
@@ -128,7 +141,7 @@ func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campa
 
 	var out []AssignmentRow
 	for rows.Next() {
-		row, err := scanAssignmentRow(rows)
+		row, err := scanAssignmentRowWithScenario(rows)
 		if err != nil {
 			return nil, fmt.Errorf("postgres: scan assignment: %w", err)
 		}
@@ -173,8 +186,39 @@ func scanAssignmentRow(row rowScanner) (AssignmentRow, error) {
 	); err != nil {
 		return AssignmentRow{}, err
 	}
-	a.CanaryFlags = decodeFlags(canaryRaw)
+	return finishAssignmentRow(a, version, canaryRaw, outcome, failureClass, failureMessage), nil
+}
 
+// scanAssignmentRowWithScenario scans the same columns as scanAssignmentRow plus
+// the campaign scenario's display name and ordinal, which ListAssignmentsForTeam
+// joins in for the contestant overview.
+func scanAssignmentRowWithScenario(row rowScanner) (AssignmentRow, error) {
+	var (
+		a                     campaign.Assignment
+		version               int64
+		outcome, failureClass *string
+		failureMessage        *string
+		canaryRaw             string
+		displayName           string
+		ordinal               int
+	)
+	if err := row.Scan(
+		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
+		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active,
+		&displayName, &ordinal,
+	); err != nil {
+		return AssignmentRow{}, err
+	}
+	out := finishAssignmentRow(a, version, canaryRaw, outcome, failureClass, failureMessage)
+	out.DisplayName = displayName
+	out.Ordinal = ordinal
+	return out, nil
+}
+
+// finishAssignmentRow decodes the raw nullable columns shared by every
+// assignment scan into a filled AssignmentRow.
+func finishAssignmentRow(a campaign.Assignment, version int64, canaryRaw string, outcome, failureClass, failureMessage *string) AssignmentRow {
+	a.CanaryFlags = decodeFlags(canaryRaw)
 	if outcome != nil {
 		o := campaign.Outcome(*outcome)
 		a.Outcome = &o
@@ -185,8 +229,7 @@ func scanAssignmentRow(row rowScanner) (AssignmentRow, error) {
 	if failureMessage != nil {
 		a.FailureMessage = *failureMessage
 	}
-
-	return AssignmentRow{Assignment: a, Version: version}, nil
+	return AssignmentRow{Assignment: a, Version: version}
 }
 
 // ListEvents returns one assignment's event timeline in ascending time order,
