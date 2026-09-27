@@ -89,7 +89,12 @@ class ReferenceContestant:
                     assignment_id=assignment_id, client=client,
                 )
                 path, flag_path = _scenario_config(assignment.get("display_name", ""))
-                flag = self._exploit(prepared.wg_conf, path, flag_path)
+                try:
+                    flag = self._exploit(prepared.wg_conf, path, flag_path)
+                except Exception as exc:  # noqa: BLE001 - attach scenario context to the failure
+                    raise RuntimeError(
+                        f"scenario ordinal={index} display_name={assignment.get('display_name', 'unknown')!r}: {exc}"
+                    ) from exc
                 status, score = self._submit(
                     context.endpoints, prepared.agent_token, prepared.assignment_id, flag
                 )
