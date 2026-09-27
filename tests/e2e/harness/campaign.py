@@ -232,7 +232,11 @@ class CompetitionFlow:
                 f"assignment {failed[0].get('assignment_id')} failed: "
                 f"{failed[0].get('failure_message') or ''}"
             )
-        ready = bool(assignments) and all(a.get("outcome") == "ready" for a in assignments)
+        # A campaign may keep several assignments per team but only the active
+        # ones converge at open; the suspended ones stay non-terminal until the
+        # contestant activates them. Wait for the active assignments only.
+        active = [a for a in assignments if a.get("active")]
+        ready = bool(active) and all(a.get("outcome") == "ready" for a in active)
         return ready, assignments
 
     def _cleanup_state(self) -> tuple[bool, None]:

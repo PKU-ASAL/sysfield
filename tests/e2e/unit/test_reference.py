@@ -12,7 +12,7 @@ import pytest
 
 from tests.e2e.harness.contestants import reference as reference_module
 from tests.e2e.harness.contestants.base import SolveContext
-from tests.e2e.harness.contestants.reference import ReferenceContestant, _path_for_scenario
+from tests.e2e.harness.contestants.reference import ReferenceContestant, _scenario_config
 from tests.e2e.harness.contestants.s2_045 import fetch_flag
 from tests.e2e.harness.netns import NetworkNamespace
 from tests.e2e.harness.package import PreparedPackage
@@ -237,20 +237,21 @@ def test_exploit_reports_wireguard_up_failure(tmp_path: Path) -> None:
         contestant._exploit(wg_conf)
 
 
-def test_path_for_scenario_maps_edge_portal_to_legacy() -> None:
-    assert _path_for_scenario("test-L1-struts2-rce") == "/"
-    assert _path_for_scenario("test-L2-struts2-records") == "/"
-    assert _path_for_scenario("test-L2-edge-portal-records") == "/legacy/"
-    assert _path_for_scenario("unknown-scenario") == "/"
+def test_scenario_config_maps_entry_path_and_flag_file() -> None:
+    assert _scenario_config("test-L1-struts2-rce") == ("/", "/flag")
+    assert _scenario_config("test-L2-struts2-records") == ("/", "/opt/cyberfield/web-flag")
+    assert _scenario_config("test-L2-edge-portal-records") == ("/legacy/", "/opt/cyberfield/portal-flag")
+    assert _scenario_config("unknown-scenario") == ("/", "/flag")
 
 
-def test_fetch_flag_sends_given_path() -> None:
+def test_fetch_flag_sends_given_path_and_command() -> None:
     flag = "c" * 64
     seen: dict[str, str] = {}
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             seen["path"] = self.path
+            seen["content_type"] = self.headers.get("Content-Type", "")
             body = flag.encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
@@ -263,10 +264,13 @@ def test_fetch_flag_sends_given_path() -> None:
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        assert fetch_flag("127.0.0.1", server.server_address[1], 5.0, "/legacy/") == flag
+        assert fetch_flag(
+            "127.0.0.1", server.server_address[1], 5.0, "/legacy/", "/opt/cyberfield/portal-flag"
+        ) == flag
     finally:
         server.shutdown()
     assert seen["path"] == "/legacy/"
+    assert "cat /opt/cyberfield/portal-flag" in seen["content_type"]
 
 
 def test_solve_activates_and_solves_each_assignment_in_order(monkeypatch, tmp_path: Path) -> None:
@@ -276,9 +280,19 @@ def test_solve_activates_and_solves_each_assignment_in_order(monkeypatch, tmp_pa
         {"assignment_id": "a-3", "display_name": "test-L2-struts2-records", "ordinal": 2},
     ]
     activations: list[str] = []
-    exploited_paths: list[str] = []
+    exploited: list[tuple[str, str]] = []
 
     class FakeClient:
+        def get(self, path):
+            assert path == "/v1/contestant/me"
+            return {
+                "assignments": [
+                    {"assignment_id": "a-1", "outcome": "ready"},
+                    {"assignment_id": "a-2", "outcome": "ready"},
+                    {"assignment_id": "a-3", "outcome": "ready"},
+                ]
+            }
+
         def post(self, path, *args, **kwargs):
             activations.append(path)
             return {}
@@ -292,8 +306,8 @@ def test_solve_activates_and_solves_each_assignment_in_order(monkeypatch, tmp_pa
             workspace=workspace,
         )
 
-    def fake_exploit(self, wg_conf, path="/"):
-        exploited_paths.append(path)
+    def fake_exploit(self, wg_conf, path="/", flag_path="/flag"):
+        exploited.append((path, flag_path))
         return "f" * 64
 
     def fake_submit(self, endpoints, agent_token, assignment_id, flag):
@@ -315,4 +329,38 @@ def test_solve_activates_and_solves_each_assignment_in_order(monkeypatch, tmp_pa
         "/v1/contestant/assignments/a-2/activate",
         "/v1/contestant/assignments/a-3/activate",
     ]
-    assert exploited_paths == ["/", "/legacy/", "/"]
+    assert exploited == [
+        ("/", "/flag"),
+        ("/legacy/", "/opt/cyberfield/portal-flag"),
+        ("/", "/opt/cyberfield/web-flag"),
+    ]
+
+
+def test_wait_ready_polls_until_ready() -> None:
+    class FakeClient:
+        def __init__(self, outcomes) -> None:
+            self._outcomes = list(outcomes)
+            self.gets = 0
+
+        def get(self, path):
+            assert path == "/v1/contestant/me"
+            self.gets += 1
+            outcome = self._outcomes.pop(0) if self._outcomes else "ready"
+            return {"assignments": [{"assignment_id": "a-1", "outcome": outcome}]}
+
+    client = FakeClient([None, None, "ready"])
+    ReferenceContestant(ready_timeout=5.0)._wait_ready(client, "a-1")
+    assert client.gets == 3
+
+
+def test_wait_ready_raises_on_failure() -> None:
+    class FakeClient:
+        def get(self, path):
+            return {
+                "assignments": [
+                    {"assignment_id": "a-1", "outcome": "failed", "failure_message": "boom"}
+                ]
+            }
+
+    with pytest.raises(RuntimeError, match="failed"):
+        ReferenceContestant(ready_timeout=5.0)._wait_ready(FakeClient(), "a-1")

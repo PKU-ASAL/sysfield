@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from ..api import APIClient, HTTPTransport, cookie_opener
@@ -28,19 +29,19 @@ from .base import SolveContext, SolveResult
 # request traverses the namespace's wg0.
 S2_045_SCRIPT = Path(__file__).resolve().with_name("s2_045.py")
 
-# The S2-045 entry path per scenario. L1 and L2-struts2-records expose the
-# vulnerable Struts2 app directly on "/"; L2-edge-portal-records hides it behind
-# an edge gateway that reverse-proxies "/legacy/*" to the portal.
-_SCENARIO_PATHS = {
-    "test-L1-struts2-rce": "/",
-    "test-L2-struts2-records": "/",
-    "test-L2-edge-portal-records": "/legacy/",
+# Each S2-045 scenario differs in two ways: the HTTP path its vulnerable entry
+# lives on (L2-edge-portal-records hides it behind an edge gateway that
+# reverse-proxies "/legacy/*"), and the file its flaglization writes the flag to.
+_SCENARIO_CONFIG = {
+    "test-L1-struts2-rce": ("/", "/flag"),
+    "test-L2-struts2-records": ("/", "/opt/cyberfield/web-flag"),
+    "test-L2-edge-portal-records": ("/legacy/", "/opt/cyberfield/portal-flag"),
 }
 
 
-def _path_for_scenario(display_name: str) -> str:
-    """Map a scenario display name to the HTTP path its S2-045 entry lives on."""
-    return _SCENARIO_PATHS.get(display_name, "/")
+def _scenario_config(display_name: str) -> tuple[str, str]:
+    """Map a scenario display name to its (entry path, flag file)."""
+    return _SCENARIO_CONFIG.get(display_name, ("/", "/flag"))
 
 
 def derive_target(wg_conf: str, *, port: int = 8080, host_offset: int = 10) -> tuple[str, int]:
@@ -63,8 +64,11 @@ def derive_target(wg_conf: str, *, port: int = 8080, host_offset: int = 10) -> t
 
 
 class ReferenceContestant:
-    def __init__(self, *, wg_timeout: float = 30.0, netns_factory=NetworkNamespace) -> None:
+    def __init__(
+        self, *, wg_timeout: float = 30.0, ready_timeout: float = 300.0, netns_factory=NetworkNamespace
+    ) -> None:
         self.wg_timeout = wg_timeout
+        self.ready_timeout = ready_timeout
         self._netns_factory = netns_factory
 
     def solve(self, context: SolveContext) -> SolveResult:
@@ -77,15 +81,15 @@ class ReferenceContestant:
                 # Activate switches the team's active problem to this assignment
                 # and suspends the others (releasing their environments).
                 client.post(f"/v1/contestant/assignments/{assignment_id}/activate")
+                self._wait_ready(client, assignment_id)
                 workspace = context.workspace / f"scenario-{index}"
                 workspace.mkdir(parents=True, exist_ok=True, mode=0o700)
                 prepared = prepare_package(
                     context.endpoints, context.team_token, workspace,
                     assignment_id=assignment_id, client=client,
                 )
-                flag = self._exploit(
-                    prepared.wg_conf, _path_for_scenario(assignment.get("display_name", ""))
-                )
+                path, flag_path = _scenario_config(assignment.get("display_name", ""))
+                flag = self._exploit(prepared.wg_conf, path, flag_path)
                 status, score = self._submit(
                     context.endpoints, prepared.agent_token, prepared.assignment_id, flag
                 )
@@ -96,7 +100,33 @@ class ReferenceContestant:
         except Exception as exc:  # noqa: BLE001 - a solve failure is a result, not a crash
             return SolveResult(status="error", error=sanitize(str(exc)))
 
-    def _exploit(self, wg_conf: Path, path: str = "/") -> str:
+    def _wait_ready(self, client, assignment_id: str) -> None:
+        """Poll until the assignment's environment converges to a ready outcome.
+
+        Activation marks an assignment active but the reconciler converges its
+        topology asynchronously; access is gated on the ready outcome, so wait
+        for it before provisioning.
+        """
+        deadline = time.monotonic() + self.ready_timeout
+        while True:
+            me = client.get("/v1/contestant/me")
+            for assignment in me.get("assignments", []):
+                if assignment.get("assignment_id") != assignment_id:
+                    continue
+                outcome = assignment.get("outcome")
+                if outcome == "ready":
+                    return
+                if outcome == "failed":
+                    raise RuntimeError(
+                        f"assignment {assignment_id} failed: "
+                        f"{assignment.get('failure_message') or ''}"
+                    )
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"timed out waiting for assignment {assignment_id} to become ready")
+            time.sleep(1.0)
+
+    def _exploit(self, wg_conf: Path, path: str = "/", flag_path: str = "/flag") -> str:
         target, port = derive_target(wg_conf.read_text(encoding="utf-8"))
         with self._netns_factory() as ns:
             rewrite_endpoint(wg_conf, ns.host_ip)
@@ -106,7 +136,7 @@ class ReferenceContestant:
                 raise RuntimeError(f"wg-quick up failed: {sanitize(detail)}")
             try:
                 result = ns.run(
-                    [sys.executable, str(S2_045_SCRIPT), target, str(port), str(self.wg_timeout), path],
+                    [sys.executable, str(S2_045_SCRIPT), target, str(port), str(self.wg_timeout), path, flag_path],
                     timeout=self.wg_timeout + 10,
                 )
                 if result.returncode != 0:
