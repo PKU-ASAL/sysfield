@@ -67,7 +67,11 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
             SolveContext(endpoints, team_a["team_token"], Path(workspace))
         )
     assert result.solved, result.error
-    assert result.score > 0
+    # Each scenario's first flag is worth 100 (canary value) and scoring is
+    # fixed until a scenario declares a decay policy, so a full 3-scenario solve
+    # is exactly 300. Pinning the exact total (not just "> 0") catches a
+    # "correct" submit that awards 0 for any scenario.
+    assert result.score == 300
 
     # Scenario switching recycled the solved scenarios' environments: after
     # solving all three in ordinal order, only the last stays active and the
@@ -93,7 +97,7 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
 
     # Scoreboard: team-a scored; team-b (no solve) is absent or lower.
     row_a = _scoreboard_row(admin, flow.campaign_id, "team-a")
-    assert row_a is not None and row_a["score"] > 0
+    assert row_a is not None and row_a["score"] == 300
     row_b = _scoreboard_row(admin, flow.campaign_id, "team-b")
     assert row_b is None or row_b["score"] < row_a["score"]
 
