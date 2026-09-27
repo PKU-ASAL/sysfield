@@ -132,3 +132,40 @@ func TestReaderListCampaigns(t *testing.T) {
 		require.True(t, rows[i-1].ID < rows[i].ID, "campaigns must be ordered by id")
 	}
 }
+
+// TestActivateAssignmentWithDeadline 回归：带截止时间的激活 SQL 里 version 必须
+// 限定为 assignments 的列—— campaigns 表也有 version 列，不限定会报
+// "column reference version is ambiguous"（SQLSTATE 42702），选手切换赛题直接 500。
+func TestActivateAssignmentWithDeadline(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewAssignmentRepository(pool, 2)
+
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+	// 同队第二个 assignment：初始挂起，等待被激活。
+	second := randomID(t, "asg")
+	_, err := pool.Exec(ctx, `
+		INSERT INTO assignments (id, campaign_id, team_id, revision_id, topology_name, inputs_digest, ready_deadline_at, active)
+		VALUES ($1, $2, $3, $4, $5, 'inputs-digest', now(), FALSE)
+	`, second, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
+	require.NoError(t, err)
+
+	deadline := time.Now().Add(45 * time.Minute)
+	suspended, err := store.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, second, deadline)
+	require.NoError(t, err)
+	require.Equal(t, []string{f.AssignmentID}, suspended)
+
+	var active bool
+	var readyDeadline time.Time
+	require.NoError(t, pool.QueryRow(ctx, `SELECT active, ready_deadline_at FROM assignments WHERE id=$1`, second).Scan(&active, &readyDeadline))
+	require.True(t, active)
+	require.WithinDuration(t, deadline, readyDeadline, time.Second)
+
+	var peerActive bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT active FROM assignments WHERE id=$1`, f.AssignmentID).Scan(&peerActive))
+	require.False(t, peerActive)
+
+	// 无截止时间分支同样不应再报 ambiguous。
+	_, err = store.ActivateAssignment(ctx, f.CampaignID, f.TeamID, f.AssignmentID)
+	require.NoError(t, err)
+}
