@@ -97,13 +97,15 @@ e2e-live: ## 指定平台全流程 E2E（需 E2E_BASE_URL 和 E2E_TOKEN_FILE）
 e2e-dsh: ## headless dsh 全流程 E2E（需 DEEPSEEK_API_KEY/LLM_API_KEY 模型网关）
 	$(PYTHON) -m pytest tests/e2e/test_dsh.py -v
 
-e2e-clean: ## 清理跑挂后残留的 E2E Compose 栈
+e2e-clean: ## 清理跑挂后残留的 E2E Compose 栈与 Sysbox 靶机/网络
 	@for project in $$(docker compose ls -q 2>/dev/null || true); do \
 		case "$$project" in \
 			cyberfield-e2e-*) \
 				docker compose -p "$$project" -f tests/e2e/compose.yaml down --volumes --remove-orphans >/dev/null 2>&1 || true ;; \
 		esac; \
 	done
+	@docker rm -f $$(docker ps -aq --filter "name=sysbox-lab-cf-" 2>/dev/null) >/dev/null 2>&1 || true
+	@docker network rm $$(docker network ls -q --filter "name=sysbox-nat-lab-cf-" 2>/dev/null) >/dev/null 2>&1 || true
 
 fmt: ## 格式化 Go 源码
 	gofmt -w cmd internal tests
