@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import http.server
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -132,6 +134,64 @@ def test_fetch_flag_raises_without_flag() -> None:
             fetch_flag("127.0.0.1", server.server_address[1], 5.0)
     finally:
         server.shutdown()
+
+
+def test_fetch_flag_extracts_flag_from_truncated_response() -> None:
+    flag = "a" * 64
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = b"prefix " + flag.encode() + b" suffix"
+            self.send_response(200)
+            # Claim more bytes than we send, then close: the body is truncated.
+            self.send_header("Content-Length", str(len(body) + 100))
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+            self.close_connection = True
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert fetch_flag("127.0.0.1", server.server_address[1], 5.0) == flag
+    finally:
+        server.shutdown()
+
+
+def test_fetch_flag_extracts_flag_from_reset_response() -> None:
+    flag = "b" * 64
+    body = b"prefix " + flag.encode() + b" suffix"
+    response = (
+        b"HTTP/1.1 200 OK\r\n"
+        b"Content-Type: text/plain\r\n"
+        + f"Content-Length: {len(body) + 100}\r\n".encode()
+        + b"\r\n"
+        + body
+    )
+
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def serve() -> None:
+        conn, _ = server.accept()
+        try:
+            conn.recv(65536)
+            conn.sendall(response)
+            # A zero-timeout linger turns the close into a RST — the WG path
+            # drops the truncated response with a RST rather than a FIN.
+            conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        finally:
+            conn.close()
+            server.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    assert fetch_flag("127.0.0.1", port, 5.0) == flag
 
 
 def test_exploit_runs_wireguard_and_exploit_inside_namespace(tmp_path: Path) -> None:
