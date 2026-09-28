@@ -82,7 +82,7 @@ test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	test_port=$$(compose port postgres-test 5432 | sed 's/.*://'); \
 	$(MAKE) test-integration CYBERFIELD_TEST_DATABASE_URL="postgres://cyberfield:cyberfield@127.0.0.1:$$test_port/cyberfield_test?sslmode=disable"
 test-module:
-	$(PYTHON) -m pytest tests/python -q
+	$(PYTHON) -m pytest tests/python tests/e2e/unit -q
 test-contract:
 	go test ./tests/contract/... -count=1
 test-browser: ## 构建前端并运行浏览器测试
@@ -97,15 +97,8 @@ e2e-live: ## 指定平台全流程 E2E（需 E2E_BASE_URL 和 E2E_TOKEN_FILE）
 e2e-dsh: ## headless dsh 全流程 E2E（需 DEEPSEEK_API_KEY/LLM_API_KEY 模型网关）
 	$(PYTHON) -m pytest tests/e2e/test_dsh.py -v
 
-e2e-clean: ## 清理跑挂后残留的 E2E Compose 栈与 Sysbox 靶机/网络
-	@for project in $$(docker compose ls -q 2>/dev/null || true); do \
-		case "$$project" in \
-			cyberfield-e2e-*) \
-				docker compose -p "$$project" -f tests/e2e/compose.yaml down --volumes --remove-orphans >/dev/null 2>&1 || true ;; \
-		esac; \
-	done
-	@docker rm -f $$(docker ps -aq --filter "name=sysbox-lab-cf-" 2>/dev/null) >/dev/null 2>&1 || true
-	@docker network rm $$(docker network ls -q --filter "name=sysbox-nat-lab-cf-" 2>/dev/null) >/dev/null 2>&1 || true
+e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标记的 Sysbox 残留
+	$(PYTHON) scripts/e2e_cleanup.py
 
 fmt: ## 格式化 Go 源码
 	gofmt -w cmd internal tests
