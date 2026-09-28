@@ -2,9 +2,9 @@
 // process that owns one TUN device and answers three data-plane questions over
 // HTTP for the unprivileged control plane (cyberfieldd):
 //
-//   - GET  /v1/info                 → its public key and advertised endpoint
-//   - POST /v1/peers                → register a peer (public key + allowed IPs)
-//   - DELETE /v1/peers/{public_key} → remove a peer
+//   - GET  /v2/info                 → its public key and advertised endpoint
+//   - POST /v2/peers                → register a peer (public key + allowed IPs)
+//   - DELETE /v2/peers/{public_key} → remove a peer
 //
 // It knows nothing about the control plane's competition domain — none of its
 // domain vocabulary appears anywhere in this package. The control plane owns
@@ -51,7 +51,8 @@ func run() error {
 		log.Print("generated an ephemeral WireGuard identity; configure CYBERFIELD_WG_PRIVATE_KEY for a stable identity across restarts")
 	}
 
-	dev, err := newDevice()
+	store := newPeerStore()
+	dev, err := newDevice(store)
 	if err != nil {
 		return err
 	}
@@ -70,7 +71,6 @@ func run() error {
 	// restart (or a teardown) never leaves a stale accept behind on the host.
 	defer cleanupRouting(cfg.forwardPolicy, cfg.wgPort)
 
-	store := newPeerStore()
 	handler := newServer(id, cfg.endpoint, cfg.controlToken, dev, store)
 
 	httpServer := &http.Server{Addr: cfg.listenAddr, Handler: handler}

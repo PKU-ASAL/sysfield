@@ -74,6 +74,8 @@ func DeriveAllowedIPs(nodeAddrs []string) []string {
 	return out
 }
 
+// Deprecated: unsafe legacy hash mapping, retained only for historical tests.
+// New grants must use the persisted lease allocator.
 // DeriveTunnelIP derives a stable per-assignment tunnel address in the overlay
 // subnet 100.64.0.0/24 (the CGNAT range, conventionally used for WireGuard
 // overlays). It is deterministic — not random — so a team's tunnel address is

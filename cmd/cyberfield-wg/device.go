@@ -27,12 +27,12 @@ const (
 // This is the only place the process needs privilege: creating the TUN device
 // requires /dev/net/tun and CAP_NET_ADMIN, and reaching peers requires host
 // networking. Those are the compose service's concern (C3b-2), not this code's.
-func newDevice() (wgDevice, error) {
+func newDevice(peers *peerStore) (wgDevice, error) {
 	tunDevice, err := tun.CreateTUN(tunName, tunMTU)
 	if err != nil {
 		return nil, fmt.Errorf("create TUN %q: %w", tunName, err)
 	}
 	bind := conn.NewDefaultBind()
 	logger := device.NewLogger(device.LogLevelError, logPrefix)
-	return device.NewDevice(tunDevice, bind, logger), nil
+	return device.NewDevice(&filteredTUN{Device: tunDevice, peers: peers}, bind, logger), nil
 }

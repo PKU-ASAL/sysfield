@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"sync"
+	"time"
 
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -31,9 +33,10 @@ type Grant struct {
 	Task string
 }
 
-// UseCase is the access orchestration. It holds no mutable state after
-// construction, so a single instance may be shared across goroutines.
+// UseCase serializes grant/revoke mutations within the single control plane.
+// Lease ownership and allocation remain persistent database state.
 type UseCase struct {
+	mutation    sync.Mutex
 	assignments AssignmentReader
 	campaigns   CampaignStateReader
 	scenarios   ScenarioReader
@@ -65,6 +68,8 @@ func New(assignments AssignmentReader, campaigns CampaignStateReader, scenarios 
 // identity fetched, and the lease saved; the returned Grant carries the full
 // WireGuard config to hand the team.
 func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
+	u.mutation.Lock()
+	defer u.mutation.Unlock()
 	if p.SubjectID == "" {
 		return Grant{}, identity.ErrUnauthenticated
 	}
@@ -79,7 +84,7 @@ func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignm
 	if err := authorization.Check(p, authorization.AccessDownload, identity.Bounds{CampaignID: assignment.CampaignID, TeamID: assignment.TeamID, AssignmentID: assignment.ID, Generation: assignment.Generation}); err != nil {
 		return Grant{}, err
 	}
-	if assignment.Outcome == nil || *assignment.Outcome != campaign.OutcomeReady {
+	if !assignment.Active || assignment.Outcome == nil || *assignment.Outcome != campaign.OutcomeReady {
 		return Grant{}, fmt.Errorf("%w: %s", ErrNotReady, assignmentID)
 	}
 
@@ -117,62 +122,46 @@ func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignm
 	}
 
 	allowedIPs := coreaccess.DeriveAllowedIPs(nodeAddresses(status))
-	tunnelIP := coreaccess.DeriveTunnelIP(assignmentID)
-
-	profile, err := coreaccess.NewProfile(tunnelIP, allowedIPs)
+	if len(allowedIPs) == 0 {
+		return Grant{}, ErrNotReady
+	}
+	rev, _, err := u.scenarios.GetScenario(ctx, assignment.ScenarioRevisionID)
+	if err != nil {
+		return Grant{}, fmt.Errorf("access: get scenario: %w", err)
+	}
+	task := rev.Metadata["task_"+c.Disclosure]
+	if task == "" {
+		task = rev.Metadata["task"]
+	}
+	serverPublicKey, endpoint, err := u.dataplane.Info(ctx)
+	if err != nil {
+		return Grant{}, fmt.Errorf("access: data plane info: %w", err)
+	}
+	profile, err := coreaccess.NewProfile("", allowedIPs)
 	if err != nil {
 		return Grant{}, err
 	}
-
-	// Register the peer with the data plane before anything is persisted. The
-	// lease is the paper trail of a peer that exists; doing the registration
-	// first means the "lease saved but peer registration failed" partial state
-	// is impossible by construction. If registration fails, nothing was minted
-	// into the lease store and there is no peer to clean up.
-	//
-	// The data plane uses allowed_ips to decide which source addresses belong to
-	// this peer, so it must be the contestant's tunnel IP (100.64.0.x/32) — the
-	// environment subnet (profile.AllowedIPs) belongs in the wg config handed to
-	// the contestant, not in the server-side peer entry. Confusing the two makes
-	// the server drop every tunneled packet as a wrong-source.
-	if err := u.dataplane.RegisterPeer(ctx, profile.PeerPublicKey, []string{profile.TunnelIP + "/32"}, profile.TunnelIP); err != nil {
-		return Grant{}, fmt.Errorf("access: register peer %s: %w", assignmentID, err)
-	}
-
-	serverPublicKey, endpoint, err := u.dataplane.Info(ctx)
+	// Persist the address before touching the data plane, so every possible peer is revocable.
+	lease, err := u.leases.ReserveLease(ctx, coreaccess.AccessLease{
+		AssignmentID: assignmentID, PeerID: profile.PeerPublicKey, Generation: assignment.Generation,
+		DestinationCIDRs: allowedIPs, GrantedAt: u.clock.Now(), ExpiresAt: c.WindowCloseAt, State: coreaccess.LeaseGranted,
+	})
 	if err != nil {
-		// The peer is registered but its credential cannot be completed, so
-		// deregister it rather than leave a peer with no revocable lease.
-		_ = u.dataplane.DeregisterPeer(ctx, profile.PeerPublicKey)
-		return Grant{}, fmt.Errorf("access: data plane info: %w", err)
+		return Grant{}, fmt.Errorf("access: reserve lease: %w", err)
 	}
-
-	lease := coreaccess.AccessLease{
-		AssignmentID: assignmentID,
-		PeerID:       profile.PeerPublicKey,
-		GrantedAt:    u.clock.Now(),
-		ExpiresAt:    c.WindowCloseAt,
-		State:        coreaccess.LeaseGranted,
-	}
-	if err := u.leases.SaveLease(ctx, lease); err != nil {
-		// The peer has no paper trail, so undo the registration to avoid an
-		// orphaned peer nobody can revoke.
-		_ = u.dataplane.DeregisterPeer(ctx, profile.PeerPublicKey)
-		return Grant{}, fmt.Errorf("access: save lease %s: %w", assignmentID, err)
-	}
-
-	// The task text travels with the credential as one access package. A missing
-	// scenario here is a data inconsistency (the assignment references it), so
-	// it is an error. The campaign's disclosure level (low|mid|high) picks which
-	// task text to hand out; an absent level falls back to the legacy "task".
-	task := ""
-	rev, _, err := u.scenarios.GetScenario(ctx, assignment.ScenarioRevisionID)
-	if err != nil {
-		return Grant{}, fmt.Errorf("access: get scenario %s: %w", assignment.ScenarioRevisionID, err)
-	}
-	task = rev.Metadata["task_"+c.Disclosure]
-	if task == "" {
-		task = rev.Metadata["task"]
+	profile.TunnelIP = lease.TunnelIP
+	if err = u.dataplane.RegisterPeer(ctx, lease.PeerAccess()); err != nil {
+		// A timeout can mean registration succeeded. Do not release its address until deletion is confirmed.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		cleanupErr := u.leases.RevokePeer(cleanupCtx, lease.PeerID)
+		if cleanupErr == nil {
+			cleanupErr = u.dataplane.DeregisterPeer(cleanupCtx, lease.PeerID)
+			if cleanupErr == nil {
+				cleanupErr = u.leases.MarkDeregistered(cleanupCtx, []string{lease.PeerID})
+			}
+		}
+		return Grant{}, errors.Join(fmt.Errorf("access: register peer: %w", err), cleanupErr)
 	}
 
 	return Grant{

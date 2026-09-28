@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
+	"time"
 )
 
 // wgDevice is the sliver of wireguard-go's *device.Device the handlers need:
@@ -29,15 +31,19 @@ type infoResponse struct {
 }
 
 type registerPeerRequest struct {
-	PublicKey  string   `json:"public_key"`
-	AllowedIPs []string `json:"allowed_ips"`
-	TunnelIP   string   `json:"tunnel_ip"`
+	DestinationCIDRs []string  `json:"destination_cidrs"`
+	ExpiresAt        time.Time `json:"expires_at"`
+	PublicKey        string    `json:"public_key"`
+	AllowedIPs       []string  `json:"allowed_ips"`
+	TunnelIP         string    `json:"tunnel_ip"`
 }
 
 // server answers the three data-plane questions: "what is my public key and
 // endpoint", "register this peer", "remove this peer". It knows nothing about
 // the control plane's competition domain; only peer vocabulary appears here.
 type server struct {
+	mutation     sync.Mutex
+	revoked      map[string]struct{}
 	controlToken string
 	identity     identity
 	endpoint     string
@@ -47,13 +53,13 @@ type server struct {
 }
 
 func newServer(id identity, endpoint, controlToken string, dev wgDevice, store *peerStore) *server {
-	s := &server{controlToken: controlToken, identity: id, endpoint: endpoint, device: dev, store: store}
+	s := &server{revoked: make(map[string]struct{}), controlToken: controlToken, identity: id, endpoint: endpoint, device: dev, store: store}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
-	mux.HandleFunc("GET /v1/info", s.handleInfo)
-	mux.HandleFunc("POST /v1/peers", s.handleRegisterPeer)
-	mux.HandleFunc("DELETE /v1/peers/{public_key}", s.handleDeregisterPeer)
+	mux.HandleFunc("GET /v2/info", s.handleInfo)
+	mux.HandleFunc("POST /v2/peers", s.handleRegisterPeer)
+	mux.HandleFunc("DELETE /v2/peers/{public_key}", s.handleDeregisterPeer)
 	s.mux = mux
 	return s
 }
@@ -99,18 +105,45 @@ func (s *server) handleRegisterPeer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	for _, ip := range req.AllowedIPs {
-		if _, err := netip.ParsePrefix(ip); err != nil {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("allowed_ips: %q is not a valid CIDR: %w", ip, err))
+	ip, err := netip.ParseAddr(req.TunnelIP)
+	overlay := netip.MustParsePrefix(overlayCIDR)
+	if err != nil || !ip.Is4() || !overlay.Contains(ip) || ip.As4()[3] < 2 || ip.As4()[3] == 255 {
+		writeError(w, 400, errors.New("invalid peer tunnel address"))
+		return
+	}
+	if len(req.AllowedIPs) != 1 || req.AllowedIPs[0] != ip.String()+"/32" {
+		writeError(w, 400, errors.New("allowed_ips must be exactly the peer tunnel /32"))
+		return
+	}
+	if len(req.DestinationCIDRs) == 0 || len(req.DestinationCIDRs) > 128 || !req.ExpiresAt.After(time.Now()) {
+		writeError(w, 400, errors.New("nonempty destinations and a future expiry are required"))
+		return
+	}
+	environment := netip.MustParsePrefix(environmentCIDR)
+	for i, raw := range req.DestinationCIDRs {
+		prefix, e := netip.ParsePrefix(raw)
+		if e != nil || !prefix.Addr().Is4() || prefix.Bits() < environment.Bits() || !environment.Contains(prefix.Masked().Addr()) {
+			writeError(w, 400, errors.New("destination outside the environment range"))
 			return
 		}
+		req.DestinationCIDRs[i] = prefix.Masked().String()
 	}
-	if req.TunnelIP != "" {
-		if _, err := netip.ParseAddr(req.TunnelIP); err != nil {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("tunnel_ip: %q is not a valid IP address: %w", req.TunnelIP, err))
-			return
-		}
+	s.mutation.Lock()
+	defer s.mutation.Unlock()
+	key := base64.StdEncoding.EncodeToString(raw)
+	if _, revoked := s.revoked[key]; revoked {
+		writeError(w, 409, errors.New("peer key was revoked; create a new grant"))
+		return
 	}
+	if r.Context().Err() != nil {
+		return
+	}
+	if owner := s.store.owner(ip); owner != "" && owner != key {
+		writeError(w, 409, errors.New("tunnel address already belongs to another peer"))
+		return
+	}
+	// Reconfiguration is fail-closed: no packet is admitted until UAPI succeeds.
+	s.store.remove(key)
 
 	pubHex := hex.EncodeToString(raw)
 	if err := s.device.IpcSetOperation(strings.NewReader(peerConfig(pubHex, req.AllowedIPs))); err != nil {
@@ -119,29 +152,33 @@ func (s *server) handleRegisterPeer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.store.upsert(peer{
-		PublicKey:  base64.StdEncoding.EncodeToString(raw),
-		AllowedIPs: append([]string{}, req.AllowedIPs...),
-		TunnelIP:   req.TunnelIP,
+		PublicKey:        base64.StdEncoding.EncodeToString(raw),
+		AllowedIPs:       append([]string{}, req.AllowedIPs...),
+		TunnelIP:         req.TunnelIP,
+		DestinationCIDRs: append([]string(nil), req.DestinationCIDRs...),
+		ExpiresAt:        req.ExpiresAt,
 	})
 	w.WriteHeader(http.StatusAccepted)
 }
 
 func (s *server) handleDeregisterPeer(w http.ResponseWriter, r *http.Request) {
+	s.mutation.Lock()
+	defer s.mutation.Unlock()
 	raw, err := decodePublicKey(r.PathValue("public_key"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
+	s.revoked[base64.StdEncoding.EncodeToString(raw)] = struct{}{}
+	s.store.remove(base64.StdEncoding.EncodeToString(raw))
 	pubHex := hex.EncodeToString(raw)
 	if err := s.device.IpcSetOperation(strings.NewReader(removePeerConfig(pubHex))); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("cyberfield-wg: deregister peer: %w", err))
 		return
 	}
 
-	// Deregistering an absent peer is a successful no-op, so the store's
-	// boolean result is discarded and the answer is always 204.
-	s.store.remove(base64.StdEncoding.EncodeToString(raw))
+	// An absent peer is also acknowledged, after UAPI confirmed deletion.
 	w.WriteHeader(http.StatusNoContent)
 }
 

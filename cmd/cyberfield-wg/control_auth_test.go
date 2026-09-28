@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	wgclient "github.com/pku-asal/cyberfield/internal/adapter/wireguard"
 )
@@ -24,7 +26,7 @@ func TestControlClientRoundTrip(t *testing.T) {
 	require.Equal(t, "pub", key)
 	require.Equal(t, "10.0.0.1:51820", endpoint)
 	peerKey := pubKey(t)
-	require.NoError(t, client.RegisterPeer(t.Context(), peerKey, []string{"100.64.0.77/32"}, "100.64.0.77"))
+	require.NoError(t, client.RegisterPeer(t.Context(), coreaccess.PeerAccess{PublicKey: peerKey, TunnelIP: "100.64.0.77", DestinationCIDRs: []string{"10.204.1.0/24"}, ExpiresAt: time.Now().Add(time.Hour)}))
 	_, exists := store.get(peerKey)
 	require.True(t, exists)
 	before := dev.last()
@@ -44,7 +46,7 @@ func TestControlAPIRejectsUnauthenticatedMutations(t *testing.T) {
 			t.Run(method+strings.Join(headers, ","), func(t *testing.T) {
 				srv, dev, _ := testServer()
 				body, _ := json.Marshal(registerPeerRequest{PublicKey: pubKey(t), AllowedIPs: []string{"100.64.0.77/32"}, TunnelIP: "100.64.0.77"})
-				path := "/v1/peers"
+				path := "/v2/peers"
 				if method == http.MethodDelete {
 					path += "/" + pubKey(t)
 				}
@@ -64,7 +66,7 @@ func TestControlAPIRejectsUnauthenticatedMutations(t *testing.T) {
 
 func TestControlAPIHealthRemainsPublicAndInfoRequiresAuthentication(t *testing.T) {
 	srv, _, _ := testServer()
-	for path, want := range map[string]int{"/health": 200, "/v1/info": 401} {
+	for path, want := range map[string]int{"/health": 200, "/v2/info": 401} {
 		res := httptest.NewRecorder()
 		srv.ServeHTTP(res, httptest.NewRequest(http.MethodGet, path, nil))
 		require.Equal(t, want, res.Code)

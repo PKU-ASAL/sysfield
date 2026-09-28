@@ -42,7 +42,7 @@
 
 ### F02 · P0：缺少服务端按 peer 限制环境目的网段的规则
 
-- 状态：OPEN。证据：静态确定 ACL 缺口；跨队实际可达性需隔离实机验证。
+- 状态：IMPLEMENTED（2026-09-29）；数据库及单元回归通过，真实隧道验收待完成。证据：静态确定 ACL 缺口；跨队实际可达性需隔离实机验证。
 - [grant.go](../internal/app/access/grant.go) 注册 peer 时仅传入隧道源 `/32`，授权环境网段只放在客户端下载的配置里。
 - [WireGuard main.go](../cmd/cyberfield-wg/main.go) 放行整个 overlay 源段的转发；其隔离规则没有把一个 peer 限制到自己的环境目的网段。
 - 用户可改变客户端路由；因此客户端配置不能作为服务端队伍隔离的依据。其他环境是否最终可达还取决于宿主机路由和场景自身规则。
@@ -51,7 +51,7 @@
 
 ### F03 · P1：隧道地址哈希分配会碰撞并覆盖 peer 路由
 
-- 状态：OPEN。证据：已复现。
+- 状态：IMPLEMENTED（2026-09-29）；数据库及单元回归通过，真实隧道验收待完成。证据：已复现。
 - [profile.go](../internal/core/access/profile.go) 仅使用 SHA-256 首字节取模 253，且没有唯一性检查。
 - 使用生产 `DeriveAssignmentID` 为 campaign=review、revision=rev-review、team-000 起生成合法 assignment；第 14 个样本中，team-009 与 team-013 同为 `100.64.0.15`。
 - 使用项目实际 wireguard-go 依赖的 AllowedIPs 表插入相同 `/32`，后注册 peer 覆盖前一个 peer 的路由归属。无需等待地址池耗尽才发生。
@@ -132,3 +132,9 @@
 - 未修改真实比赛网络、peer 或数据；临时 HTTP 测试经授权在本机执行。F06 镜像清单仍是已知失败，没有用忽略测试掩盖。
 
 首批提交：cd139b3（R0-A）、56e1452（R0-B/F13）。最终 Go 回归、WireGuard race、vet、两份 Compose 校验通过；Python 123 通过、1 个原有 F06 失败。真实数据面和数据库验收仍未完成，未部署或推送远端。
+
+## R1 进展（2026-09-29，Asia/Shanghai）
+
+F02/F03 已实施：持久化唯一地址、服务端双向目的地址/到期策略、v2 控制协议与删除确认、旧租约升级保护。已增加并发分配、池耗尽、双向拒绝、迟到注册、失败补偿和协议混部署回归。F09 的快速错误短路已修，整轮超时公平性留待后续验收；F04 的自动重启恢复尚未实施。旧审查中“数据库测试因权限阻断”的记录保留为当时事实，本批已获授权使用隔离临时 PostgreSQL 完成集成验证。升级步骤见 operations.md。
+
+R1 最终验证：Go 全量测试、WireGuard/access/adapter race、go vet 通过；make test-db PROJECT=cyberfield-r1 在独立一次性 PostgreSQL 上通过，覆盖并发分配、池耗尽与升级拒绝。旧迁移文件未修改。没有部署或修改真实比赛网络，F04 仍待实现。

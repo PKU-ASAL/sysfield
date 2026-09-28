@@ -30,6 +30,8 @@ var ErrNotReady = errors.New("access: assignment not ready")
 // ErrWindowClosed reports that the campaign's access window is not open. The
 // HTTP adapter maps it to 409 — no credentials may be handed out outside the
 // competition window.
+var ErrAddressExhausted = errors.New("access: tunnel address pool exhausted")
+
 var ErrWindowClosed = errors.New("access: campaign window closed")
 
 // Clock tells the use case the current time, so the granted timestamp is
@@ -74,12 +76,12 @@ type TopologyObserver interface {
 	Observe(ctx context.Context, topologyName string) (*campaign.TopologyStatus, error)
 }
 
-// AccessLeaseStore persists and revokes the lease record. RevokeLease is
-// idempotent: revoking an already-revoked or absent lease is not an error; it
-// returns the revoked peer's public key so the caller can deregister it from
-// the data plane, and "" when there was no active lease to revoke.
+// AccessLeaseStore reserves a unique address before registration and retains it
+// until deregistration is confirmed. RevokeLease returns all pending peers,
+// including already-revoked ones, so an interrupted revoke remains retryable.
 type AccessLeaseStore interface {
-	SaveLease(ctx context.Context, lease coreaccess.AccessLease) error
+	ReserveLease(ctx context.Context, lease coreaccess.AccessLease) (coreaccess.AccessLease, error)
+	RevokePeer(ctx context.Context, peerID string) error
 	RevokeLease(ctx context.Context, assignmentID string) ([]string, error)
 	MarkDeregistered(ctx context.Context, peerIDs []string) error
 	PendingDeregistration(ctx context.Context) ([]coreaccess.AccessLease, error)
@@ -93,6 +95,6 @@ type AccessLeaseStore interface {
 // use case never knows how the bytes move.
 type Dataplane interface {
 	Info(ctx context.Context) (serverPublicKey, endpoint string, err error)
-	RegisterPeer(ctx context.Context, peerPublicKey string, allowedIPs []string, tunnelIP string) error
+	RegisterPeer(ctx context.Context, peer coreaccess.PeerAccess) error
 	DeregisterPeer(ctx context.Context, peerPublicKey string) error
 }

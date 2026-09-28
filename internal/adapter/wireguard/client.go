@@ -11,10 +11,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
 )
@@ -51,23 +53,25 @@ func New(baseURL string, httpClient *http.Client, controlToken string) *Client {
 // failure someone could skip past.
 var _ appaccess.Dataplane = (*Client)(nil)
 
-// infoResponse is the wire shape of GET /v1/info.
+// infoResponse is the wire shape of GET /v2/info.
 type infoResponse struct {
 	PublicKey string `json:"public_key"`
 	Endpoint  string `json:"endpoint"`
 }
 
-// registerPeerRequest is the wire shape of POST /v1/peers.
+// registerPeerRequest is the wire shape of POST /v2/peers.
 type registerPeerRequest struct {
-	PublicKey  string   `json:"public_key"`
-	AllowedIPs []string `json:"allowed_ips"`
-	TunnelIP   string   `json:"tunnel_ip"`
+	DestinationCIDRs []string  `json:"destination_cidrs"`
+	ExpiresAt        time.Time `json:"expires_at"`
+	PublicKey        string    `json:"public_key"`
+	AllowedIPs       []string  `json:"allowed_ips"`
+	TunnelIP         string    `json:"tunnel_ip"`
 }
 
 // Info asks the data plane for its own public key and advertised endpoint, the
 // two values the control plane serializes into a peer's WireGuard config.
 func (c *Client) Info(ctx context.Context) (publicKey, endpoint string, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/info", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v2/info", nil)
 	if err != nil {
 		return "", "", fmt.Errorf("wireguard: build info request: %w", err)
 	}
@@ -91,17 +95,19 @@ func (c *Client) Info(ctx context.Context) (publicKey, endpoint string, err erro
 
 // RegisterPeer registers one peer with the data plane. The data plane answers
 // 202 on success; any other status is an error.
-func (c *Client) RegisterPeer(ctx context.Context, publicKey string, allowedIPs []string, tunnelIP string) error {
+func (c *Client) RegisterPeer(ctx context.Context, peer coreaccess.PeerAccess) error {
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(registerPeerRequest{
-		PublicKey:  publicKey,
-		AllowedIPs: allowedIPs,
-		TunnelIP:   tunnelIP,
+		PublicKey:        peer.PublicKey,
+		AllowedIPs:       []string{peer.TunnelIP + "/32"},
+		TunnelIP:         peer.TunnelIP,
+		DestinationCIDRs: peer.DestinationCIDRs,
+		ExpiresAt:        peer.ExpiresAt,
 	}); err != nil {
 		return fmt.Errorf("wireguard: encode register peer body: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1/peers", &buf)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v2/peers", &buf)
 	if err != nil {
 		return fmt.Errorf("wireguard: build register peer request: %w", err)
 	}
@@ -119,17 +125,13 @@ func (c *Client) RegisterPeer(ctx context.Context, publicKey string, allowedIPs 
 	return nil
 }
 
-// DeregisterPeer removes one peer from the data plane. It is idempotent from
-// the caller's perspective: 204 is success, and 404 is treated as success too,
-// because "the peer is already gone" is exactly the state a deregister is
-// meant to reach. The data plane in this repository always answers 204 (its own
-// deregister is a no-op for an absent peer), so the 404 branch is defence
-// against a different data plane that reports absence more literally.
+// DeregisterPeer requires an explicit v2 deletion acknowledgement.
+// A 404 can mean an old data plane or wrong route and must not release an address.
 func (c *Client) DeregisterPeer(ctx context.Context, publicKey string) error {
 	// WireGuard base64 keys can contain '/', '+', and '=', all of which are
 	// unsafe raw in a path segment; url.PathEscape encodes them so the data
 	// plane's PathValue hands back the unescaped key.
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseURL+"/v1/peers/"+url.PathEscape(publicKey), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseURL+"/v2/peers/"+url.PathEscape(publicKey), nil)
 	if err != nil {
 		return fmt.Errorf("wireguard: build deregister peer request: %w", err)
 	}
@@ -141,7 +143,7 @@ func (c *Client) DeregisterPeer(ctx context.Context, publicKey string) error {
 	defer resp.Body.Close()
 
 	switch resp.StatusCode {
-	case http.StatusNoContent, http.StatusNotFound:
+	case http.StatusNoContent:
 		return nil
 	default:
 		return c.statusError(resp, "deregister peer")
