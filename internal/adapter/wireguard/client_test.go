@@ -72,11 +72,28 @@ func TestInfoReturnsPublicKeyAndEndpoint(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
-	client := New(srv.URL, srv.Client())
+	client := New(srv.URL, srv.Client(), "test-only-wireguard-control-token-0123456789")
 	pub, endpoint, err := client.Info(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, "server-pub", pub)
 	require.Equal(t, "10.0.0.1:51820", endpoint)
+}
+
+func TestControlTokenIsNotForwardedThroughRedirect(t *testing.T) {
+	forwarded := false
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		forwarded = true
+		_ = json.NewEncoder(w).Encode(infoResponse{PublicKey: "unexpected", Endpoint: "unexpected"})
+	}))
+	t.Cleanup(destination.Close)
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, destination.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(source.Close)
+	client := New(source.URL, source.Client(), "test-only-wireguard-control-token-0123456789")
+	_, _, err := client.Info(t.Context())
+	require.Error(t, err)
+	require.False(t, forwarded, "a service credential must stay at its configured endpoint")
 }
 
 func TestInfoPropagatesUnexpectedStatus(t *testing.T) {
@@ -84,7 +101,7 @@ func TestInfoPropagatesUnexpectedStatus(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
-	client := New(srv.URL, srv.Client())
+	client := New(srv.URL, srv.Client(), "test-only-wireguard-control-token-0123456789")
 	_, _, err := client.Info(t.Context())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "info")
@@ -92,7 +109,7 @@ func TestInfoPropagatesUnexpectedStatus(t *testing.T) {
 
 func TestInfoPropagatesNetworkError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	client := New(srv.URL, srv.Client())
+	client := New(srv.URL, srv.Client(), "test-only-wireguard-control-token-0123456789")
 	srv.Close() // nothing is listening any more
 
 	_, _, err := client.Info(t.Context())
@@ -104,7 +121,7 @@ func TestRegisterPeerSendsWireShapeAndAccepts202(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
-	client := New(srv.URL, srv.Client())
+	client := New(srv.URL, srv.Client(), "test-only-wireguard-control-token-0123456789")
 	err := client.RegisterPeer(t.Context(), "peer-pub", []string{"10.0.1.0/24"}, "100.64.0.7")
 	require.NoError(t, err)
 
@@ -119,7 +136,7 @@ func TestRegisterPeerPropagatesUnexpectedStatus(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
-	client := New(srv.URL, srv.Client())
+	client := New(srv.URL, srv.Client(), "test-only-wireguard-control-token-0123456789")
 	err := client.RegisterPeer(t.Context(), "peer-pub", nil, "")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "register peer")
@@ -130,7 +147,7 @@ func TestDeregisterPeerAccepts204(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
-	client := New(srv.URL, srv.Client())
+	client := New(srv.URL, srv.Client(), "test-only-wireguard-control-token-0123456789")
 	require.NoError(t, client.DeregisterPeer(t.Context(), "peer-pub"))
 	require.Equal(t, "/v1/peers/peer-pub", h.lastPath)
 }
@@ -140,7 +157,7 @@ func TestDeregisterPeerTreats404AsSuccess(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
-	client := New(srv.URL, srv.Client())
+	client := New(srv.URL, srv.Client(), "test-only-wireguard-control-token-0123456789")
 	require.NoError(t, client.DeregisterPeer(t.Context(), "peer-pub"),
 		"an already-absent peer is the state a deregister aims for, not an error")
 }
@@ -150,7 +167,7 @@ func TestDeregisterPeerPropagatesUnexpectedStatus(t *testing.T) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
-	client := New(srv.URL, srv.Client())
+	client := New(srv.URL, srv.Client(), "test-only-wireguard-control-token-0123456789")
 	err := client.DeregisterPeer(t.Context(), "peer-pub")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "deregister peer")
@@ -165,7 +182,7 @@ func TestDeregisterPeerEscapesBase64Key(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	key := "ab/cd+ef="
-	client := New(srv.URL, srv.Client())
+	client := New(srv.URL, srv.Client(), "test-only-wireguard-control-token-0123456789")
 	require.NoError(t, client.DeregisterPeer(t.Context(), key))
 
 	require.Equal(t, http.MethodDelete, h.lastMethod)

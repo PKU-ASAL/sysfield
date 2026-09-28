@@ -7,6 +7,7 @@ import (
 )
 
 func TestLoadConfigDefaults(t *testing.T) {
+	t.Setenv("CYBERFIELD_WG_CONTROL_TOKEN", testControlToken)
 	t.Setenv("CYBERFIELD_WG_PRIVATE_KEY", "")
 	t.Setenv("CYBERFIELD_WG_LISTEN_ADDR", "")
 	t.Setenv("CYBERFIELD_WG_ENDPOINT", "")
@@ -20,6 +21,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 }
 
 func TestLoadConfigFromEnv(t *testing.T) {
+	t.Setenv("CYBERFIELD_WG_CONTROL_TOKEN", testControlToken)
 	t.Setenv("CYBERFIELD_WG_PRIVATE_KEY", "aa")
 	t.Setenv("CYBERFIELD_WG_LISTEN_ADDR", "127.0.0.1:9999")
 	t.Setenv("CYBERFIELD_WG_ENDPOINT", "wg.example.com:51821")
@@ -33,6 +35,7 @@ func TestLoadConfigFromEnv(t *testing.T) {
 }
 
 func TestLoadConfigRejectsEndpointWithoutPort(t *testing.T) {
+	t.Setenv("CYBERFIELD_WG_CONTROL_TOKEN", testControlToken)
 	t.Setenv("CYBERFIELD_WG_ENDPOINT", "wg.example.com")
 
 	_, err := loadConfig()
@@ -40,6 +43,7 @@ func TestLoadConfigRejectsEndpointWithoutPort(t *testing.T) {
 }
 
 func TestLoadConfigRejectsBadPort(t *testing.T) {
+	t.Setenv("CYBERFIELD_WG_CONTROL_TOKEN", testControlToken)
 	t.Setenv("CYBERFIELD_WG_ENDPOINT", "wg.example.com:notaport")
 
 	_, err := loadConfig()
@@ -47,6 +51,7 @@ func TestLoadConfigRejectsBadPort(t *testing.T) {
 }
 
 func TestLoadConfigRejectsEmptyHost(t *testing.T) {
+	t.Setenv("CYBERFIELD_WG_CONTROL_TOKEN", testControlToken)
 	t.Setenv("CYBERFIELD_WG_ENDPOINT", ":39820")
 
 	_, err := loadConfig()
@@ -79,6 +84,7 @@ func TestParseForwardPolicy(t *testing.T) {
 }
 
 func TestLoadConfigForwardPolicy(t *testing.T) {
+	t.Setenv("CYBERFIELD_WG_CONTROL_TOKEN", testControlToken)
 	t.Setenv("CYBERFIELD_WG_ENDPOINT", "")
 
 	t.Run("default is auto", func(t *testing.T) {

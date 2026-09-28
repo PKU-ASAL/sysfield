@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 )
 
 // config is everything the process needs, read from the environment with
@@ -13,6 +14,7 @@ import (
 // 127.0.0.1:39820 (override CYBERFIELD_WG_ENDPOINT with the host-reachable
 // address when running inside Docker with host networking).
 type config struct {
+	controlToken  string
 	privateKeyHex string // 64 hex chars; empty means generate one at startup
 	listenAddr    string // HTTP control address cyberfieldd talks to
 	endpoint      string // advertised WireGuard endpoint for peers
@@ -47,6 +49,10 @@ func parseForwardPolicy(s string) (forwardPolicy, error) {
 }
 
 func loadConfig() (config, error) {
+	token := os.Getenv("CYBERFIELD_WG_CONTROL_TOKEN")
+	if len(token) < 32 || strings.ContainsAny(token, " \t\r\n") {
+		return config{}, fmt.Errorf("CYBERFIELD_WG_CONTROL_TOKEN must contain at least 32 characters without whitespace")
+	}
 	endpoint := getenv("CYBERFIELD_WG_ENDPOINT", "127.0.0.1:39820")
 	host, portStr, err := net.SplitHostPort(endpoint)
 	if err != nil {
@@ -66,6 +72,7 @@ func loadConfig() (config, error) {
 	}
 
 	return config{
+		controlToken:  token,
 		privateKeyHex: os.Getenv("CYBERFIELD_WG_PRIVATE_KEY"),
 		listenAddr:    getenv("CYBERFIELD_WG_LISTEN_ADDR", ":39881"),
 		endpoint:      endpoint,

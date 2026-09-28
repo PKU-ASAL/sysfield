@@ -53,7 +53,7 @@ func (f *fakeDevice) last() string {
 func testServer() (*server, *fakeDevice, *peerStore) {
 	dev := &fakeDevice{}
 	store := newPeerStore()
-	srv := newServer(identity{privateKeyHex: "00", publicKeyB64: "pub"}, "10.0.0.1:51820", dev, store)
+	srv := newServer(identity{privateKeyHex: "00", publicKeyB64: "pub"}, "10.0.0.1:51820", testControlToken, dev, store)
 	return srv, dev, store
 }
 
@@ -68,7 +68,7 @@ func TestHandleHealth(t *testing.T) {
 	srv, _, _ := testServer()
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req := authorizedRequest(http.MethodGet, "/health", nil)
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -78,7 +78,7 @@ func TestHandleInfo(t *testing.T) {
 	srv, _, _ := testServer()
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/v1/info", nil)
+	req := authorizedRequest(http.MethodGet, "/v1/info", nil)
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -100,7 +100,7 @@ func TestHandleRegisterPeer(t *testing.T) {
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/peers", bytes.NewReader(body))
+	req := authorizedRequest(http.MethodPost, "/v1/peers", bytes.NewReader(body))
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusAccepted, rec.Code)
@@ -122,7 +122,7 @@ func TestHandleRegisterPeerFeedsHexPublicKey(t *testing.T) {
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/peers", bytes.NewReader(body))
+	req := authorizedRequest(http.MethodPost, "/v1/peers", bytes.NewReader(body))
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusAccepted, rec.Code)
@@ -135,7 +135,7 @@ func TestHandleRegisterPeerRejectsBadPublicKey(t *testing.T) {
 	body := []byte(`{"public_key":"not-base64","allowed_ips":["10.200.1.0/24"],"tunnel_ip":"100.64.0.2"}`)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/peers", strings.NewReader(string(body)))
+	req := authorizedRequest(http.MethodPost, "/v1/peers", strings.NewReader(string(body)))
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
@@ -146,7 +146,7 @@ func TestHandleRegisterPeerRejectsMissingPublicKey(t *testing.T) {
 	body := []byte(`{"allowed_ips":["10.200.1.0/24"]}`)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/peers", strings.NewReader(string(body)))
+	req := authorizedRequest(http.MethodPost, "/v1/peers", strings.NewReader(string(body)))
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
@@ -158,7 +158,7 @@ func TestHandleRegisterPeerRejectsBadAllowedIP(t *testing.T) {
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/peers", bytes.NewReader(body))
+	req := authorizedRequest(http.MethodPost, "/v1/peers", bytes.NewReader(body))
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
@@ -170,7 +170,7 @@ func TestHandleRegisterPeerRejectsBadTunnelIP(t *testing.T) {
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/peers", bytes.NewReader(body))
+	req := authorizedRequest(http.MethodPost, "/v1/peers", bytes.NewReader(body))
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
@@ -182,7 +182,7 @@ func TestHandleDeregisterPeer(t *testing.T) {
 	store.upsert(peer{PublicKey: key})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/peers/"+url.PathEscape(key), nil)
+	req := authorizedRequest(http.MethodDelete, "/v1/peers/"+url.PathEscape(key), nil)
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusNoContent, rec.Code)
@@ -197,7 +197,7 @@ func TestHandleDeregisterPeerIdempotent(t *testing.T) {
 
 	for i := 0; i < 2; i++ {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodDelete, "/v1/peers/"+url.PathEscape(key), nil)
+		req := authorizedRequest(http.MethodDelete, "/v1/peers/"+url.PathEscape(key), nil)
 		srv.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusNoContent, rec.Code)
 	}
@@ -214,7 +214,7 @@ func TestHandleDeregisterPeerWithSlashInKey(t *testing.T) {
 	require.True(t, strings.Contains(key, "/"))
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/peers/"+url.PathEscape(key), nil)
+	req := authorizedRequest(http.MethodDelete, "/v1/peers/"+url.PathEscape(key), nil)
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusNoContent, rec.Code)
@@ -225,8 +225,14 @@ func TestHandleDeregisterPeerRejectsBadKey(t *testing.T) {
 	srv, _, _ := testServer()
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/peers/not-base64", nil)
+	req := authorizedRequest(http.MethodDelete, "/v1/peers/not-base64", nil)
 	srv.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func authorizedRequest(method, target string, body io.Reader) *http.Request {
+	r := httptest.NewRequest(method, target, body)
+	r.Header.Set("Authorization", "Bearer "+testControlToken)
+	return r
 }

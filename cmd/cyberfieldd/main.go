@@ -43,22 +43,23 @@ import (
 // plain os.Getenv — no config framework. Defaults keep a local run working
 // against the compose stack in this repository.
 type config struct {
-	oauth               uaaa.Config
-	authMode            string
-	authOrigin          string
-	localAdminUsername  string
-	localAdminPassword  string
-	databaseURL         string
-	sysboxURL           string
-	wireguardURL        string
-	prometheusURL       string
-	cyberfieldPublicURL string
-	masterKey           []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
-	applyTTL            time.Duration
-	readyTTL            time.Duration
-	rebuildBudget       int
-	listenAddr          string
-	reconcileInterval   time.Duration
+	oauth                 uaaa.Config
+	authMode              string
+	authOrigin            string
+	localAdminUsername    string
+	localAdminPassword    string
+	databaseURL           string
+	sysboxURL             string
+	wireguardURL          string
+	wireguardControlToken string
+	prometheusURL         string
+	cyberfieldPublicURL   string
+	masterKey             []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
+	applyTTL              time.Duration
+	readyTTL              time.Duration
+	rebuildBudget         int
+	listenAddr            string
+	reconcileInterval     time.Duration
 }
 
 func main() {
@@ -82,6 +83,9 @@ func main() {
 func run() error {
 	cfg, err := loadConfig()
 	if err != nil {
+		return err
+	}
+	if err := wireguard.ValidateControlToken(cfg.wireguardControlToken); err != nil {
 		return err
 	}
 	if len(cfg.masterKey) < 32 {
@@ -132,7 +136,7 @@ func run() error {
 	operations := &sync.Mutex{}
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL).Coordinate(operations)
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL)
-	dataplane := wireguard.New(cfg.wireguardURL, nil)
+	dataplane := wireguard.New(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
 	loop.WithAccessReleaser(accessUseCase)
@@ -297,16 +301,17 @@ func loadConfig() (config, error) {
 			StudentIDKey: getenv("OAUTH_STUDENT_ID_KEY", "student_id"), NameKey: getenv("OAUTH_NAME_KEY", "name"), EmailKey: getenv("OAUTH_EMAIL_KEY", "email"), SuperAdminStudentID: os.Getenv("OAUTH_SUPER_ADMIN_STUDENT_ID"),
 			AllowInsecureHTTP: getenv("OAUTH_ALLOW_INSECURE_HTTP", "false") == "true",
 		},
-		databaseURL:       getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
-		sysboxURL:         getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
-		wireguardURL:      getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
-		prometheusURL:     getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),
-		masterKey:         []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
-		applyTTL:          applyTTL,
-		readyTTL:          readyTTL,
-		rebuildBudget:     rebuildBudget,
-		listenAddr:        getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
-		reconcileInterval: reconcileInterval,
+		databaseURL:           getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
+		sysboxURL:             getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
+		wireguardControlToken: os.Getenv("CYBERFIELD_WG_CONTROL_TOKEN"),
+		wireguardURL:          getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
+		prometheusURL:         getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),
+		masterKey:             []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
+		applyTTL:              applyTTL,
+		readyTTL:              readyTTL,
+		rebuildBudget:         rebuildBudget,
+		listenAddr:            getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
+		reconcileInterval:     reconcileInterval,
 	}, nil
 }
 

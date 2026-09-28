@@ -16,6 +16,16 @@
 
 内置 SLA/process 采样器使用部署拥有的内部身份。API 首次启动在持久 volume 中生成凭据，采样器只读挂载，不需要用户创建 token 或填写环境变量。
 
+### WireGuard 控制口凭据与升级
+
+cyberfieldd 与 cyberfield-wg 必须配置相同的 CYBERFIELD_WG_CONTROL_TOKEN：至少 32 个字符且不含空白，建议用 openssl rand -hex 32 生成，保存在受保护的环境配置中。该凭据独立于主密钥、选手 token 和采样器身份，只授予控制面。不要把它写入接入包、公开日志或离线发行包。
+
+数据面的 info、注册和删除 peer 接口均要求此服务 Bearer；health 保持公开。缺失或格式不合法时进程拒绝启动，错误凭据返回 401。数据面拒绝经 cfwg0 到宿主机的 INPUT 流量，不影响经过 FORWARD 到靶场节点的流量；如需通过隧道访问宿主服务，应另外评估，不能直接放开控制口。宿主其他入口的控制口仍应通过监听地址或防火墙限制，不建议对公网开放。
+
+升级顺序：先备份并配置新凭据，在维护窗口同步重建部署 cyberfieldd 与 cyberfield-wg。默认 make deploy 不包含 WireGuard，需显式选择两个服务；不能只更新一端或保留匿名兼容。轮换凭据同样需要同步重建两个服务。
+
+当前有效 peer 的重启恢复尚未修复（Review F04）。升级/轮换若重启数据面，不能假设旧接入包会自动恢复；维护窗口中应先按现有管理接口撤销旧接入，再重新 provision。不要在比赛中直接滚动重启。专用测试环境验证鉴权、正常签发和隧道隔离后再投入多队使用。
+
 ### 离线部署的本地管理员
 
 设置 `CYBERFIELD_AUTH_MODE=local`，清空 `OAUTH_CLIENT_ID`。`CYBERFIELD_AUTH_ORIGIN` 必须与浏览器地址的 scheme、host 和端口完全一致，例如 `https://field.example.org`；明文 HTTP 只允许本机 `localhost`/`127.0.0.1`。首次启动需配置 `LOCAL_ADMIN_USERNAME`（小写字母开头，后续可用小写字母、数字、`_` 和 `-`）及 `LOCAL_ADMIN_PASSWORD`（16 至 1024 字节）。平台将 Argon2id 密码哈希写入 PostgreSQL；没有默认密码。团队仍使用队伍加入 token。

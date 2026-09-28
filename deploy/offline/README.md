@@ -37,6 +37,7 @@ SYSBOX_IMAGE=ghcr.io/pku-asal/sysbox:v0.3.2
 SYSBOX_POSTGRES_PASSWORD=<随机密码>
 CYBERFIELD_WG_ENDPOINT=127.0.0.1:39820
 CYBERFIELD_WG_PRIVATE_KEY=<64 位十六进制私钥>
+CYBERFIELD_WG_CONTROL_TOKEN=<独立生成的至少 32 字符控制口凭据，不能与主密钥共用>
 ```
 
 如果启用 Grafana 管理界面，再填写：

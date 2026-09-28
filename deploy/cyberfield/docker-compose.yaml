@@ -52,6 +52,7 @@ services:
       - "/dev/net/tun"
     network_mode: host
     environment:
+      CYBERFIELD_WG_CONTROL_TOKEN: ${CYBERFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
       # 数据面持久 X25519 身份。留空则每次启动生成新 key（作废所有已签发
       # config）；生产须固定。生成：openssl rand -hex 32
       CYBERFIELD_WG_PRIVATE_KEY: ${CYBERFIELD_WG_PRIVATE_KEY:-}
@@ -71,6 +72,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      CYBERFIELD_WG_CONTROL_TOKEN: ${CYBERFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
       # 容器内 postgres 的 DNS 名就是服务名 "postgres"
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
       # sysbox 是宿主机服务（管 docker/firecracker/libvirt，需特权），不在本 compose 里。

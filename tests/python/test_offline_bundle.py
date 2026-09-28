@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from scripts.offline_bundle import (
+    _redact_compose_config,
     compose_up_command,
     copy_runtime_tree,
     copy_bundle_tree,
@@ -19,6 +20,14 @@ from scripts.offline_bundle import (
     verify_checksums,
     write_checksums,
 )
+
+
+def test_wireguard_control_secret_is_redacted_when_only_in_process_environment():
+    token = "test-only-build-control-token-0123456789"
+    config = {"services": {"cyberfield-wg": {"environment": {"CYBERFIELD_WG_CONTROL_TOKEN": token}}}}
+    sanitized = _redact_compose_config(config, {})
+    assert sanitized["services"]["cyberfield-wg"]["environment"]["CYBERFIELD_WG_CONTROL_TOKEN"] != token
+    assert config["services"]["cyberfield-wg"]["environment"]["CYBERFIELD_WG_CONTROL_TOKEN"] == token
 
 
 def test_official_scenario_manifest_covers_every_oci_source():

@@ -64,6 +64,7 @@ class Stack:
     project: str
     ports: dict[str, int]
     master_key: str
+    control_token: str
 
     @classmethod
     def create(cls, artifact_dir: Path) -> "Stack":
@@ -73,6 +74,7 @@ class Stack:
             project=f"cyberfield-e2e-{secrets.token_hex(5)}",
             ports=ports,
             master_key=secrets.token_hex(32),
+            control_token=secrets.token_hex(32),
         )
 
     def environment(self) -> dict[str, str]:
@@ -88,6 +90,7 @@ class Stack:
                 "E2E_WG_DATA_PORT": str(self.ports["wg_data"]),
                 "E2E_POSTGRES_PORT": str(self.ports["postgres"]),
                 "CYBERFIELD_MASTER_KEY": self.master_key,
+                "CYBERFIELD_WG_CONTROL_TOKEN": self.control_token,
                 "OAUTH_SUPER_ADMIN_STUDENT_ID": "e2e-admin",
             }
         )

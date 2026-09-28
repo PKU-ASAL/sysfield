@@ -23,6 +23,9 @@ def test_stack_environment_uses_test_owned_paths(tmp_path: Path) -> None:
     assert environment["COMPOSE_PROJECT_NAME"] == stack.project
     assert environment["E2E_ARTIFACT_DIR"] == str((tmp_path / "run").resolve())
     assert environment["CYBERFIELD_MASTER_KEY"]
+    assert len(environment["CYBERFIELD_WG_CONTROL_TOKEN"]) >= 32
+    assert environment["CYBERFIELD_WG_CONTROL_TOKEN"] != environment["CYBERFIELD_MASTER_KEY"]
+    assert stack.environment()["CYBERFIELD_WG_CONTROL_TOKEN"] == environment["CYBERFIELD_WG_CONTROL_TOKEN"]
     assert environment["OAUTH_SUPER_ADMIN_STUDENT_ID"] == "e2e-admin"
 
 

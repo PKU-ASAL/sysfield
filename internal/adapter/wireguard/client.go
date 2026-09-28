@@ -27,18 +27,23 @@ const maxErrorBody = 512
 // Client speaks the cyberfield-wg HTTP contract. It holds no mutable state
 // after construction, so a single instance may be shared across goroutines.
 type Client struct {
-	baseURL string
-	http    *http.Client
+	controlToken string
+	baseURL      string
+	http         *http.Client
 }
 
 // New builds a Client rooted at baseURL, e.g. "http://127.0.0.1:9881". A nil
 // httpClient falls back to http.DefaultClient. baseURL must be a well-formed
 // absolute http(s) URL; a malformed value surfaces at request time, not here.
-func New(baseURL string, httpClient *http.Client) *Client {
+func New(baseURL string, httpClient *http.Client, controlToken string) *Client {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpClient}
+	// This credential belongs only to the configured service, including its
+	// port. Never forward it through redirects or mutate a shared client.
+	client := *httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Client{controlToken: controlToken, baseURL: strings.TrimRight(baseURL, "/"), http: &client}
 }
 
 // Compile-time assertion that Client satisfies the Dataplane port declared in
@@ -67,7 +72,7 @@ func (c *Client) Info(ctx context.Context) (publicKey, endpoint string, err erro
 		return "", "", fmt.Errorf("wireguard: build info request: %w", err)
 	}
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return "", "", fmt.Errorf("wireguard: info: %w", err)
 	}
@@ -102,7 +107,7 @@ func (c *Client) RegisterPeer(ctx context.Context, publicKey string, allowedIPs 
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return fmt.Errorf("wireguard: register peer: %w", err)
 	}
@@ -129,7 +134,7 @@ func (c *Client) DeregisterPeer(ctx context.Context, publicKey string) error {
 		return fmt.Errorf("wireguard: build deregister peer request: %w", err)
 	}
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return fmt.Errorf("wireguard: deregister peer: %w", err)
 	}
@@ -152,4 +157,20 @@ func (c *Client) statusError(resp *http.Response, what string) error {
 		return fmt.Errorf("wireguard: %s: unexpected status %s", what, resp.Status)
 	}
 	return fmt.Errorf("wireguard: %s: unexpected status %s: %s", what, resp.Status, detail)
+}
+
+// ValidateControlToken rejects unconfigured credentials without disclosing them.
+func ValidateControlToken(token string) error {
+	if len(token) < 32 || strings.ContainsAny(token, " \t\r\n") {
+		return fmt.Errorf("CYBERFIELD_WG_CONTROL_TOKEN must contain at least 32 characters without whitespace")
+	}
+	return nil
+}
+
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if err := ValidateControlToken(c.controlToken); err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.controlToken)
+	return c.http.Do(req)
 }

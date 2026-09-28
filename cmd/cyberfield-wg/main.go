@@ -48,7 +48,7 @@ func run() error {
 		return err
 	}
 	if generated {
-		log.Printf("generated a new private key; set CYBERFIELD_WG_PRIVATE_KEY=%s to persist it across restarts (changing the key invalidates every already-issued peer config)", id.privateKeyHex)
+		log.Print("generated an ephemeral WireGuard identity; configure CYBERFIELD_WG_PRIVATE_KEY for a stable identity across restarts")
 	}
 
 	dev, err := newDevice()
@@ -71,7 +71,7 @@ func run() error {
 	defer cleanupRouting(cfg.forwardPolicy, cfg.wgPort)
 
 	store := newPeerStore()
-	handler := newServer(id, cfg.endpoint, dev, store)
+	handler := newServer(id, cfg.endpoint, cfg.controlToken, dev, store)
 
 	httpServer := &http.Server{Addr: cfg.listenAddr, Handler: handler}
 
@@ -207,6 +207,7 @@ func installForwardRules(policy forwardPolicy) error {
 // environment or management ranges except through the forward path.
 func inputIsolationRules() [][]string {
 	return [][]string{
+		{"-i", tunName, "-j", "DROP"},
 		{"-s", environmentCIDR, "-j", "DROP"},
 		{"-i", tunName, "-s", overlayCIDR, "-d", managementCIDR, "-j", "DROP"},
 	}

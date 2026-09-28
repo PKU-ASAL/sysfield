@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -37,15 +38,16 @@ type registerPeerRequest struct {
 // endpoint", "register this peer", "remove this peer". It knows nothing about
 // the control plane's competition domain; only peer vocabulary appears here.
 type server struct {
-	identity identity
-	endpoint string
-	device   wgDevice
-	store    *peerStore
-	mux      *http.ServeMux
+	controlToken string
+	identity     identity
+	endpoint     string
+	device       wgDevice
+	store        *peerStore
+	mux          *http.ServeMux
 }
 
-func newServer(id identity, endpoint string, dev wgDevice, store *peerStore) *server {
-	s := &server{identity: id, endpoint: endpoint, device: dev, store: store}
+func newServer(id identity, endpoint, controlToken string, dev wgDevice, store *peerStore) *server {
+	s := &server{controlToken: controlToken, identity: id, endpoint: endpoint, device: dev, store: store}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
@@ -57,6 +59,19 @@ func newServer(id identity, endpoint string, dev wgDevice, store *peerStore) *se
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/health" {
+		headers := r.Header.Values("Authorization")
+		authorized := false
+		if len(headers) == 1 && len(s.controlToken) >= 32 {
+			parts := strings.Fields(headers[0])
+			authorized = len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") && subtle.ConstantTimeCompare([]byte(parts[1]), []byte(s.controlToken)) == 1
+		}
+		if !authorized {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeError(w, http.StatusUnauthorized, errors.New("wireguard control authentication required"))
+			return
+		}
+	}
 	s.mux.ServeHTTP(w, r)
 }
 

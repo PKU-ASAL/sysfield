@@ -436,7 +436,9 @@ def _redact_compose_config(config: dict, env_values: dict[str, str]) -> dict:
         environment = service.get("environment")
         if isinstance(environment, dict):
             for key in list(environment):
-                if key in env_values:
+                # The control credential may come from the build shell rather
+                # than ENV_FILE. It must never be embedded in the runtime bundle.
+                if key in env_values or key == "CYBERFIELD_WG_CONTROL_TOKEN":
                     environment[key] = "${" + key + "}"
     def restore(value):
         if isinstance(value, dict):
