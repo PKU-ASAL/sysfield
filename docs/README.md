@@ -8,5 +8,11 @@
 - [API 安全](design/api-security.md)：session、opaque token、Agent 和服务身份。
 - [准入与资源生命周期](design/competition-access-lifecycle.md)：比赛码、加入 token、接入包和归档清理。
 - [场景编写](design/scenario-authoring.md)：赛题 bundle、HCL、canary 和 SLA。
+- [仓库实施审查与跟踪](repository-review.md)：当前进度、验证记录、问题优先级和复验顺序。
 
 `docs/archive/` 只保留历史记录，不描述当前接口。已删除的 headless dsh、旧 token、CTFd 同步和旧页面方案不再兼容。
+
+## 部署图与演进方案
+
+- [架构 Review 与修复优先级](design/architecture-review.md)：当前架构取舍、修复批次、依赖关系和验收门槛；与问题清单关联。
+- [单机容器化部署架构](design/single-host-deployment.md)：现有容器、动态演练环境与持久化关系；虚线标注拟新增 OTel 和可选 SysArmor/VM 链路，不代表已实现。
