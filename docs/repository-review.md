@@ -60,12 +60,13 @@
 
 ### F04 · P1：WireGuard 重启丢失 peer，接入包缓存不会自动修复
 
-- 状态：OPEN。证据：静态确定状态缺口；完整重启恢复需实机验收。
+- 状态：IMPLEMENTED。证据：静态确定的缺口已由 R2 修复并补回归；真实隧道重启验收待完成。
 - [WireGuard main.go](../cmd/cyberfield-wg/main.go) 启动时重建设备和内存 peerStore；没有持久恢复路径。
 - [provision/service.go](../internal/app/provision/service.go) 的 Ensure 对有效缓存直接返回；[validatePackage](../internal/adapter/httpapi/package.go) 只检查 assignment 与比赛窗口，没有验证 peer 是否存在。
-- [控制面后台循环](../cmd/cyberfieldd/main.go) 仅处理过期和撤销，没有恢复有效租约的 peer。即使固定服务器私钥，这一缺口仍存在。
-- 最小处理：选择一种明确恢复机制，例如根据持久有效租约重建 peer；恢复所需地址和授权网段需要可靠保存。不要用重置整个环境作为常规恢复办法。
-- 验收：只重启 WireGuard 服务，已有有效接入能够恢复；已撤销和已过期 peer 不复活。
+- [控制面后台循环](../cmd/cyberfieldd/main.go) 原先仅处理过期和撤销，没有恢复有效租约的 peer。即使固定服务器私钥，这一缺口仍存在。
+- 已实施：控制面按轮重放仍有效的持久化租约，按原公钥/地址/授权网段/到期注册；查询层拒绝已撤销、已过期、已归档、旧 generation 和窗口外租约，注册前后各校验一次以覆盖恢复中被撤销和响应丢失；数据面把未变更的重放视为空操作，避免每轮重放造成周期性丢包或授权空窗。接入包与数据面状态因此保持一致，反复下载失效缓存不再被当作恢复方式。
+- 已实施：回撤路径只在数据面确认删除后才释放地址（否则地址会被让给下一队、被数据面以冲突拒绝，且已标记 deregistered 的行不再进入待注销扫描）；`CYBERFIELD_WG_PRIVATE_KEY` 留空改为启动错误，否则默认部署会静默使用临时身份，本项修复完全失效。
+- 验收：只重启 WireGuard 服务，已有有效接入能够恢复；已撤销和已过期 peer 不复活。单元与数据库用例已覆盖，实机验收未执行。
 
 ### F05 · P1：e2e-clean 会把普通比赛资源纳入删除
 
@@ -89,7 +90,7 @@
 |---|---|---|
 | F07 · P2 | [eventType](../cmd/cyberfield-obs/main.go) 从 JSON map 取第一个非 time 键；临时测试同一含 node_name 的事件重复处理 1000 次，得到两种类型 | 明确识别事件字段并补测试，不需要 OTel |
 | F08 · P2 | [campaignDir](../cmd/cyberfield-obs/main.go) 依赖 -team- 分隔符；合法 team ID 不必有该前缀，campaign ID 也可能含该文本 | 原始记录按完整 topology 定位，业务归属使用已知映射；不要继续扩大字符串解析规则 |
-| F09 · P2 | [ReconcileExpired / ReconcileRevocations](../internal/app/access/revoke.go) 首项错误会结束本轮剩余处理；外层周期会重试，因此不是所有失败都永久卡死 | 逐项继续、聚合错误；同批检查超时预算，无需新建队列服务 |
+| F09 · P2 | [ReconcileExpired / ReconcileRevocations](../internal/app/access/revoke.go) 首项错误会结束本轮剩余处理；外层周期会重试，因此不是所有失败都永久卡死。已实施（R1 逐项继续并聚合错误，R2 恢复路径同样不因单项失败终止，并给每项加 2s 限时、两个清理循环各自独立 10s 轮预算）；真实规模验收待完成 | 逐项继续、聚合错误；同批检查超时预算，无需新建队列服务 |
 | F10 · P2 | [Vite proxy](../web/vite.config.ts) 全部 /v1 发往 cyberfieldd，而生产 [Nginx](../web/nginx.conf) 将 observations/stream 发往 gateway | 对齐开发与生产路由，补 smoke test |
 | F11 · P3 | [scoring Submit](../internal/adapter/postgres/scoring_store.go) 的 prior 查询结果未使用 | 删除无效查询；保留事务和唯一约束，不改变计分规则 |
 | F12 · P3 | internal/core/scoring 的动态计分规则、ScoringStore.Award 当前未查到生产调用，实际提交走 ScoringStore.Submit | 标记为删除候选并核对引用；不为使用抽象而重写当前计分链 |
@@ -119,13 +120,13 @@
 
 ## 跟踪方式
 
-每项以 OPEN → IN_PROGRESS → VERIFIED 跟踪；记录修复提交和验收命令。静态缺口补丁完成后，涉及真实网络和恢复行为的事项必须补实机证据才能标为 VERIFIED。F01、F05、F13 已实施首批修复；其他事项保持待处理，F12 只是精简候选。实现通过单元测试不等同于真实网络验收完成。
+每项以 OPEN → IN_PROGRESS → VERIFIED 跟踪；记录修复提交和验收命令。静态缺口补丁完成后，涉及真实网络和恢复行为的事项必须补实机证据才能标为 VERIFIED。F01、F05、F13 已实施首批修复，F02/F03 已在 R1 实施，F04/F09 已在 R2 实施；F06 保持未修复，F07/F08、F10–F12 待处理，F12 只是精简候选。实现通过单元测试不等同于真实网络验收完成。
 
 ## 严格复核与首批修复补充（2026-09-28）
 
 - F01–F06 核心结论保留。P0 是项目上线门槛；不能由 httptest 推断现场、公网或跨队攻击已成功。F03 的数据库分配及 R1/R2 顺序是推荐方案，非唯一可行路径。
 - F08 影响 campaign 目录和标签正确性；完整 topology 仍参与分流，未证明因此发生跨队读权限绕过。F10 当前没有前端页面调用 stream，属于开发接口一致性，不是已复现的浏览器用户故障。
-- F09 撤销标记成功后的失败会由 pending 扫描重试，应描述为本轮拖延而非必然永久卡死。新恢复机制必须与撤销协调，避免已清理 peer 被重新注册；当前尚未实现自动恢复，不能把这一竞态描述为现有事故。
+- F09 撤销标记成功后的失败会由 pending 扫描重试，应描述为本轮拖延而非必然永久卡死。新恢复机制必须与撤销协调，避免已清理 peer 被重新注册；当时尚未实现自动恢复，不能把这一竞态描述为现有事故。该要求已在 R2 实现时落实（见下文 R2 进展）。
 - 本仓库 .gitea/workflows/test.yaml 配置了 PostgreSQL 集成测试；本地跳过不能说明 CI 未运行。复核额外发现该工作流调用已删除的 make e2e-platform，已与 F13 测试入口一起修正。
 - 首批 F01：增加专用 Bearer 服务凭据和隧道到宿主 INPUT 拒绝规则，移除私钥日志；客户端禁止转发凭据到重定向目标。需要在维护窗口同步更新两个服务并配置 CYBERFIELD_WG_CONTROL_TOKEN。
 - 首批 F05：按严格 E2E Compose 项目名和 project 标签清理，全部清单成功后先 stop 再 rm；无标签的 Sysbox 残留不自动删除，避免误删普通比赛。
@@ -138,3 +139,15 @@
 F02/F03 已实施：持久化唯一地址、服务端双向目的地址/到期策略、v2 控制协议与删除确认、旧租约升级保护。已增加并发分配、池耗尽、双向拒绝、迟到注册、失败补偿和协议混部署回归。F09 的快速错误短路已修，整轮超时公平性留待后续验收；F04 的自动重启恢复尚未实施。旧审查中“数据库测试因权限阻断”的记录保留为当时事实，本批已获授权使用隔离临时 PostgreSQL 完成集成验证。升级步骤见 operations.md。
 
 R1 最终验证：Go 全量测试、WireGuard/access/adapter race、go vet 通过；make test-db PROJECT=cyberfield-r1 在独立一次性 PostgreSQL 上通过，覆盖并发分配、池耗尽与升级拒绝。旧迁移文件未修改。没有部署或修改真实比赛网络，F04 仍待实现。
+
+## R2 进展（2026-09-29，Asia/Shanghai）
+
+F04 已实施：控制面按轮重放仍有效的持久化租约，按原公钥、原隧道地址、原授权网段和原到期时间重新注册，不生成密钥、不分配地址、不重建接入包，因此选手用手里的接入包重连即可，接入状态与数据面保持一致。资格判断落在查询层和调用方两处，已撤销、已过期、已确认注销、assignment 非 active/ready、generation 变更、比赛非 open 或窗口外的租约都不会恢复。注册前后各读一次租约，覆盖「读到有效状态后立即撤销」与「注册成功但响应丢失」两种交错：前者回撤刚注册的 peer，后者保留租约等待幂等重放。数据面把未变更的重放视为空操作，否则每轮重放都会给在线队伍造成周期性丢包和授权空窗。
+
+F09 在 R2 补齐恢复路径同样逐项继续；撤销与过期清理的每一项各自限时 2s，两个清理循环各自获得独立的 10s 轮预算，数据面停止响应时第一项不再吃掉整轮，被截断的项由 pending 扫描重试。
+
+恢复新增独立周期 CYBERFIELD_ACCESS_RECOVERY_INTERVAL（默认 30s）与固定数据面私钥前提，见运行指南。
+
+R2 最终验证：go test ./... -count=1、cmd/cyberfield-wg、app/access、adapter/wireguard、adapter/postgres 的 race、go vet 通过；make test-db PROJECT=cyberfield-r2 在独立一次性 PostgreSQL 上通过，新增用例覆盖全部失效条件与租约字段一致性。既有用例的租约清理已补齐，套件不再依赖执行顺序。真实 WireGuard 隧道上的「仅重启数据面即恢复」尚未验收，F04 记为 IMPLEMENTED。本批没有部署或推送。
+
+R2 独立复核：锁序、数据面空操作条件、恢复查询的资格判断、生产组装与轮次上界均未发现问题。修正了复核指出的回撤路径未确认删除即释放地址（会把手里的地址让给下一队并被数据面拒绝，且不再重试）、数据面身份留空时静默使用临时身份使恢复能力在默认部署下失效、恢复周期缺少下限、被跳过的轮次静默无日志、恢复 worker 组装无测试覆盖、以及一处修复前后都成立的空断言。`CYBERFIELD_WG_PRIVATE_KEY` 留空现在是启动错误（compose 亦为必填），一次性自测用 `CYBERFIELD_WG_ALLOW_EPHEMERAL_IDENTITY=true` 显式选择。复核确认的两处有意选择（单项预算含等锁时间、恢复不重复 Observe）已写入注释。
