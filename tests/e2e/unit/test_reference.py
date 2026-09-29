@@ -17,7 +17,7 @@ from tests.e2e.harness.contestants.s2_045 import fetch_flag
 from tests.e2e.harness.netns import NetworkNamespace
 from tests.e2e.harness.package import PreparedPackage
 from tests.e2e.harness.stack import Endpoints
-from tests.e2e.harness.wgconf import rewrite_endpoint
+from tests.e2e.harness.wgconf import allowed_subnets, rewrite_endpoint, widen_allowed_ips
 
 WG_CONF = (
     "[Interface]\nPrivateKey = aGVsbG9oZWxsb2hlbGxvaGVsbG9oZWxsb2g=\nAddress = 100.64.0.7/32\n\n"
@@ -303,6 +303,67 @@ def test_read_flag_uses_the_scenario_entry_path_and_provisions_nothing(monkeypat
 
     assert ReferenceContestant().read_flag(access) == "f" * 64
     assert exploited == [("/legacy/", "/opt/cyberfield/portal-flag")]
+
+
+def test_allowed_subnets_reads_the_allowed_ips_line(tmp_path: Path) -> None:
+    wg = tmp_path / "wg0.conf"
+    wg.write_text(WG_CONF, encoding="utf-8")
+    assert allowed_subnets(wg.read_text(encoding="utf-8")) == ["10.204.5.0/24"]
+
+
+def test_widen_allowed_ips_moves_both_halves_of_the_routing(tmp_path: Path) -> None:
+    wg = tmp_path / "wg0.conf"
+    wg.write_text(
+        WG_CONF.replace(
+            "[Peer]",
+            "PostUp = ip rule add to 10.204.5.0/24 table 51820\n"
+            "PostDown = ip rule delete to 10.204.5.0/24 table 51820\n\n[Peer]",
+        ),
+        encoding="utf-8",
+    )
+
+    widen_allowed_ips(wg, ["10.204.9.0/24", "100.64.0.1/32"])
+
+    text = wg.read_text(encoding="utf-8")
+    # Claiming a destination only in AllowedIPs would leave it unroutable, and
+    # the isolation assertion would then pass because nothing was ever sent.
+    assert allowed_subnets(text) == ["10.204.5.0/24", "10.204.9.0/24", "100.64.0.1/32"]
+    for cidr in ("10.204.9.0/24", "100.64.0.1/32"):
+        assert f"PostUp = ip rule add to {cidr} table 51820" in text
+        assert f"PostDown = ip rule delete to {cidr} table 51820" in text
+    assert text.count("PostUp = ip rule add to 10.204.5.0/24 table 51820") == 1, "no duplicates"
+
+
+def test_widen_allowed_ips_is_a_no_op_for_subnets_already_held(tmp_path: Path) -> None:
+    wg = tmp_path / "wg0.conf"
+    wg.write_text(WG_CONF, encoding="utf-8")
+    before = wg.read_text(encoding="utf-8")
+
+    widen_allowed_ips(wg, ["10.204.5.0/24"])
+
+    assert wg.read_text(encoding="utf-8") == before
+
+
+def test_reachability_asks_every_target_inside_one_namespace(tmp_path: Path) -> None:
+    commands: list[list[str]] = []
+
+    class FakeRunner:
+        def __call__(self, command, **kwargs):
+            commands.append(list(command))
+            stdout = "reachable" if "10.204.5.10" in " ".join(command) else "unreachable"
+            return subprocess.CompletedProcess(command, 0, stdout, "")
+
+    wg = tmp_path / "wg0.conf"
+    wg.write_text(WG_CONF, encoding="utf-8")
+    access = ConnectedAccess(
+        assignment_id="a-1", display_name="test-L1-struts2-rce", wg_conf=wg
+    )
+    contestant = ReferenceContestant(netns_factory=lambda: NetworkNamespace(runner=FakeRunner()))
+
+    assert contestant.reachability(access, [("10.204.5.10", 8080), ("10.204.9.10", 8080)]) == [True, False]
+    ups = [c for c in commands if c[-3:] == ["wg-quick", "up", str(wg)]]
+    assert len(ups) == 1, "one tunnel setup for the whole target list"
+    assert any(c[-3:] == ["wg-quick", "down", str(wg)] for c in commands), "and it is torn down again"
 
 
 def test_fetch_flag_sends_given_path_and_command() -> None:

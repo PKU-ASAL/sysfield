@@ -3,11 +3,13 @@
 This deterministic test deploys an isolated platform
 stack, drives the admin lifecycle, runs the reference contestant through the
 real WireGuard tunnel, and asserts scoreboard, history, wrong-flag rejection
-and cleanup. A second test restarts only the data plane and asserts that access
-already handed out comes back, and that a revoked lease does not. It requires
-Docker, Sysbox and a root-capable WireGuard data plane, so it runs in an
-isolated environment (``make test SUITE=e2e-allinone``), not against an
-already-running platform.
+and cleanup. Two further tests attack the access path directly: one restarts
+only the data plane and asserts that access already handed out comes back (and
+that a revoked lease does not), and one edits a contestant's own routing to
+claim another team's environment and the data plane's own address, which must
+still be refused. It requires Docker, Sysbox and a root-capable WireGuard data
+plane, so it runs in an isolated environment (``make test SUITE=e2e-allinone``),
+not against an already-running platform.
 """
 
 from __future__ import annotations
@@ -23,14 +25,20 @@ from tests.e2e.harness.auth import AdminSession
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
 from tests.e2e.harness.cleanup import CleanupAssertions
 from tests.e2e.harness.contestants.base import SolveContext
-from tests.e2e.harness.contestants.reference import ConnectedAccess, ReferenceContestant
+from tests.e2e.harness.contestants.reference import ConnectedAccess, ReferenceContestant, derive_target
 from tests.e2e.harness.package import prepare_package
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.stack import Stack
+from tests.e2e.harness.wgconf import allowed_subnets, widen_allowed_ips
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIO_ROOT = ROOT / "campaigns" / "scenarios"
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "campaign.yaml"
+
+# The data plane's own address on the tunnel (overlayGatewayCIDR in
+# cmd/cyberfield-wg/main.go). It runs the control API, so a peer that can reach
+# it from inside the tunnel has reached the host.
+DATA_PLANE_OVERLAY_ADDRESS = "100.64.0.1"
 
 # The E2E control plane replays live leases every 2s
 # (CYBERFIELD_ACCESS_RECOVERY_INTERVAL in tests/e2e/compose.yaml), so this window
@@ -145,6 +153,7 @@ def test_handed_out_access_survives_a_data_plane_restart(platform, request) -> N
 
     prepared = flow.prepare()
     flow.open()
+    flow.wait_ready()
 
     # A short per-attempt timeout: a probe against a peer that is gone has to
     # fail quickly so the retry loop below stays the thing that bounds the wait.
@@ -193,3 +202,55 @@ def _read_flag_until_the_tunnel_recovers(
             last = exc
         if time.monotonic() >= deadline:
             raise AssertionError(f"access did not recover within {deadline_seconds:g}s: {last}") from last
+
+
+def test_widened_tunnel_reaches_only_its_own_environment(platform, request) -> None:
+    """Editing the client's own routing does not widen what the team can reach.
+
+    This is the R1/R0-A acceptance (docs/design/architecture-review.md): the
+    client's config is under the contestant's control, so team A is given a
+    config that claims team B's network and the data plane's own address, and the
+    server-side rules have to refuse all of it. B's environment is reached by B
+    first — otherwise "A cannot reach B" would pass on a target that was never up.
+    """
+    stack, endpoints = platform
+    report = Report()
+    admin = AdminSession().login(endpoints)
+    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
+    request.addfinalizer(flow.best_effort_cleanup)
+
+    prepared = flow.prepare()
+    flow.open()
+    flow.wait_ready()
+
+    contestant = ReferenceContestant()
+    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-isolation-") as raw:
+        workspace = Path(raw)
+        team_a, team_b = prepared.teams[0], prepared.teams[1]
+        own = contestant.connect(SolveContext(endpoints, team_a["team_token"], workspace / "a"))
+        other = contestant.connect(SolveContext(endpoints, team_b["team_token"], workspace / "b"))
+
+        own_target = derive_target(own.wg_conf.read_text(encoding="utf-8"))
+        other_target = derive_target(other.wg_conf.read_text(encoding="utf-8"))
+        other_subnets = allowed_subnets(other.wg_conf.read_text(encoding="utf-8"))
+        assert set(other_subnets).isdisjoint(
+            allowed_subnets(own.wg_conf.read_text(encoding="utf-8"))
+        ), "the two teams must be given different environment networks for this to mean anything"
+
+        assert contestant.reachability(other, [other_target]) == [True], (
+            "team B must be able to reach its own environment, or A's failure below proves nothing"
+        )
+
+        # A claims B's network and the data plane's own address on the tunnel,
+        # exactly as a contestant editing its own config would.
+        widen_allowed_ips(own.wg_conf, other_subnets + [DATA_PLANE_OVERLAY_ADDRESS + "/32"])
+        own_env, other_env, control_port = contestant.reachability(
+            own,
+            [own_target, other_target, (DATA_PLANE_OVERLAY_ADDRESS, stack.ports["wg_control"])],
+        )
+        assert own_env, "the widened config must still reach the team's own environment"
+        assert not other_env, "a widened client config must not reach another team's environment"
+        assert not control_port, "a widened client config must not reach the data plane's control port"
+
+    flow.archive()
+    flow.wait_cleanup()

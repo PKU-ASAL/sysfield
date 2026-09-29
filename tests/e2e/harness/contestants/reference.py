@@ -17,6 +17,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Sequence
 
 from ..api import APIClient, HTTPTransport, cookie_opener
 from ..auth import team_session
@@ -29,6 +30,9 @@ from .base import SolveContext, SolveResult
 # The self-contained exploit script run inside the network namespace so the HTTP
 # request traverses the namespace's wg0.
 S2_045_SCRIPT = Path(__file__).resolve().with_name("s2_045.py")
+
+# The TCP probe used by the isolation acceptance, run the same way.
+TCP_PROBE_SCRIPT = Path(__file__).resolve().with_name("tcp_probe.py")
 
 # Each S2-045 scenario differs in two ways: the HTTP path its vulnerable entry
 # lives on (L2-edge-portal-records hides it behind an edge gateway that
@@ -148,6 +152,34 @@ class ReferenceContestant:
         """
         path, flag_path = _scenario_config(access.display_name)
         return self._exploit(access.wg_conf, path, flag_path)
+
+    def reachability(
+        self, access: ConnectedAccess, targets: Sequence[tuple[str, int]], *, timeout: float = 5.0
+    ) -> list[bool]:
+        """Report, per target, whether a TCP connection succeeds over this credential.
+
+        One namespace and one ``wg-quick up`` for the whole list, so several
+        destinations are asked about without paying the tunnel setup each time.
+        Nothing is provisioned: this is the raw "can this peer reach that
+        address" question behind the isolation acceptance.
+        """
+        with self._netns_factory() as ns:
+            rewrite_endpoint(access.wg_conf, ns.host_ip)
+            up = ns.run(["wg-quick", "up", str(access.wg_conf)])
+            if up.returncode != 0:
+                detail = (up.stderr or up.stdout or "wg-quick returned a non-zero status").strip()
+                raise RuntimeError(f"wg-quick up failed: {sanitize(detail)}")
+            try:
+                results = []
+                for host, port in targets:
+                    probe = ns.run(
+                        [sys.executable, str(TCP_PROBE_SCRIPT), host, str(port), str(timeout)],
+                        timeout=timeout + 10,
+                    )
+                    results.append(probe.stdout.strip() == "reachable")
+                return results
+            finally:
+                ns.run(["wg-quick", "down", str(access.wg_conf)])
 
     def _wait_ready(self, client, assignment_id: str) -> None:
         """Poll until the assignment's environment converges to a ready outcome.
