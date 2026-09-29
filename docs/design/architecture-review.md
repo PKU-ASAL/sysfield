@@ -221,3 +221,5 @@ P0 是多队或对外部署前的验收门槛；F06 是离线发行门槛，不�
 - 运行后宿主无残留：无 cfwg0、无 E2E 容器与网络。
 
 同时发现一个**覆盖缺口并已补**：E2E 此前没有任何跨队可达性断言（PR #24 做的是把选手移进 network namespace 以免污染宿主路由，不是隔离验证），所以 R1 的「A 队仅能访问自己环境；改客户端路由后仍无法访问 B 队和管理面」在本轮运行中没有被覆盖。新增用例 `test_widened_tunnel_reaches_only_its_own_environment`：先证明 B 能到达自己的环境（否则「A 到不了 B」可能只是因为 B 从未起来），再把 A 的配置按选手改配置的方式同时放宽 `AllowedIPs` 与配套 `ip rule` 行，声明 B 的网段和数据面自身地址 `100.64.0.1/32`，然后断言 A 仍只能到达自己的环境、到不了 B 的环境、也到不了数据面控制口。两半必须同时改，只放宽 `AllowedIPs` 会因缺路由而让断言假通过。该用例尚未执行。
+
+再补一条跨队 **API** 权限用例 `test_contestant_cannot_act_on_another_teams_assignment`：A 的浏览器 session 打 B 的 assignment（activate / provision / progress / submit）必须全部 403，且不得给 B 计分；同一批调用打在 A 自己的 assignment 上必须不被 403（否则「全是 403」也能骗过断言）。之所以要单独测：浏览器队伍的守卫 `requireContestant` 只验「是某队 session 且不是 agent token」，**不比对路径里的 assignment 归属**，归属检查全在 handler（package/activate）和 scoring store（submit/progress）里，这几处是承重的，而此前没有任何跨队断言覆盖它们。该用例不激活 assignment，因此不产生环境，只花数秒。agent token 那条分支在守卫里做 bounds 比对，仍缺一条专门的跨队断言（需要真实 agent token，即活接入包）。

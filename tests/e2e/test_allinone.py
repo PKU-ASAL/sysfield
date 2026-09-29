@@ -14,6 +14,7 @@ not against an already-running platform.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import tempfile
 import time
@@ -21,7 +22,7 @@ import time
 import pytest
 
 from tests.e2e.harness.api import APIClient, HTTPTransport, cookie_opener
-from tests.e2e.harness.auth import AdminSession
+from tests.e2e.harness.auth import AdminSession, team_session
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
 from tests.e2e.harness.cleanup import CleanupAssertions
 from tests.e2e.harness.contestants.base import SolveContext
@@ -202,6 +203,78 @@ def _read_flag_until_the_tunnel_recovers(
             last = exc
         if time.monotonic() >= deadline:
             raise AssertionError(f"access did not recover within {deadline_seconds:g}s: {last}") from last
+
+
+def test_contestant_cannot_act_on_another_teams_assignment(platform, request) -> None:
+    """A team session may only act on that team's own assignment.
+
+    The session guard for browser clients checks that the caller *is* a team; it
+    does not compare the assignment in the path against that team, so the
+    handlers and the scoring store are the ones that have to. Nothing here
+    activates an assignment, so no environment is ever built — which is also why
+    this test lets the finalizer archive instead of using the flow's
+    wait_ready/archive sequence: with nothing activated, nothing converges.
+
+    Network isolation between two teams' environments is a different property and
+    is covered by test_widened_tunnel_reaches_only_its_own_environment.
+    """
+    _, endpoints = platform
+    report = Report()
+    admin = AdminSession().login(endpoints)
+    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
+    request.addfinalizer(flow.best_effort_cleanup)
+
+    prepared = flow.prepare()
+    flow.open()
+
+    team_a, team_b = prepared.teams[0], prepared.teams[1]
+    rows = admin.get(f"/v1/campaigns/{flow.campaign_id}/assignments")["assignments"]
+    own_id = next(a["assignment_id"] for a in rows if a["team_id"] == team_a["team_id"])
+    foreign_id = next(a["assignment_id"] for a in rows if a["team_id"] == team_b["team_id"])
+    assert own_id != foreign_id
+
+    contestant = team_session(endpoints, team_a["team_token"])
+    bogus = "0" * 64
+
+    # A's own calls are not refused: without this the denials below would only
+    # prove that every contestant call is 403, which is not the property under
+    # test. Provision refuses because nothing is activated yet (409), not on
+    # ownership, and submitting a bogus flag to the team's own assignment really
+    # does reach scoring ("incorrect").
+    assert _http_status(contestant, "POST", f"/v1/contestant/assignments/{own_id}/provision") != 403
+    assert contestant.post(
+        f"/v1/contestant/assignments/{own_id}/submit", {"flag": bogus}
+    )["status"] == "incorrect"
+
+    # Every team-facing endpoint that names an assignment must refuse a foreign
+    # one, whichever layer owns the decision.
+    for method, path, payload in (
+        ("POST", f"/v1/contestant/assignments/{foreign_id}/activate", None),
+        ("POST", f"/v1/contestant/assignments/{foreign_id}/provision", None),
+        ("GET", f"/v1/contestant/assignments/{foreign_id}/progress", None),
+        ("POST", f"/v1/contestant/assignments/{foreign_id}/submit", {"flag": bogus}),
+    ):
+        assert _http_status(contestant, method, path, payload) == 403, (
+            f"{method} {path} must be forbidden for another team's assignment"
+        )
+
+    # No side effect on the other team: a refused submission must not score.
+    for entry in admin.get("/v1/scoreboard").get("standings", []):
+        if entry.get("campaign_id") == flow.campaign_id:
+            assert entry["score"] == 0, f"a refused cross-team submission scored: {entry}"
+
+
+def _http_status(client: APIClient, method: str, path: str, payload: dict | None = None) -> int:
+    """The real HTTP status of one call, without APIClient's raise-on-error.
+
+    Going through the client's own transport keeps the cookie jar and CSRF header
+    that the session-based assertions depend on.
+    """
+    headers = {"Content-Type": "application/json", "Origin": client.base_url}
+    if client.csrf_token:
+        headers["X-CSRF-Token"] = client.csrf_token
+    body = json.dumps(payload).encode() if payload is not None else None
+    return client.transport.request(method, client.base_url + path, headers, body).status
 
 
 def test_widened_tunnel_reaches_only_its_own_environment(platform, request) -> None:
