@@ -53,9 +53,11 @@ services:
     network_mode: host
     environment:
       CYBERFIELD_WG_CONTROL_TOKEN: ${CYBERFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
-      # 数据面持久 X25519 身份。留空则每次启动生成新 key（作废所有已签发
-      # config）；生产须固定。生成：openssl rand -hex 32
-      CYBERFIELD_WG_PRIVATE_KEY: ${CYBERFIELD_WG_PRIVATE_KEY:-}
+      # 数据面持久 X25519 身份，64 位十六进制。生成：openssl rand -hex 32
+      # 必须固定：每次启动生成新 key 会作废所有已签发的 peer config，数据面
+      # 重启后既有接入无法恢复。自测要临时身份时另设
+      # CYBERFIELD_WG_ALLOW_EPHEMERAL_IDENTITY=true，不要用它跑比赛。
+      CYBERFIELD_WG_PRIVATE_KEY: ${CYBERFIELD_WG_PRIVATE_KEY:?set a fixed 64-hex data-plane identity (openssl rand -hex 32)}
       # 向参赛者广播的 WireGuard 端点。host 网络下须是宿主机可达地址
       # （公网 IP 或内网 IP）；127.0.0.1 只在单机自测时成立。
       CYBERFIELD_WG_ENDPOINT: ${CYBERFIELD_WG_ENDPOINT:-127.0.0.1:39820}

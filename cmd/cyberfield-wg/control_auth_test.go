@@ -75,6 +75,7 @@ func TestControlAPIHealthRemainsPublicAndInfoRequiresAuthentication(t *testing.T
 
 func TestControlConfigRejectsMissingOrWeakToken(t *testing.T) {
 	t.Setenv("CYBERFIELD_WG_ENDPOINT", "127.0.0.1:39820")
+	t.Setenv("CYBERFIELD_WG_PRIVATE_KEY", testPrivateKey)
 	for _, token := range []string{"", "short", strings.Repeat("x", 31), strings.Repeat("x", 32) + "\nheader"} {
 		t.Setenv("CYBERFIELD_WG_CONTROL_TOKEN", token)
 		_, err := loadConfig()
