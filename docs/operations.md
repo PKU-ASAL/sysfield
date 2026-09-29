@@ -83,34 +83,6 @@ make deploy
 
 `make deploy` 默认更新 `cyberfieldd`、gateway 和 web；更新采样器时显式指定服务。部署保留数据库、WireGuard 和 Sysbox 数据卷。生产操作前先 `make backup-db`。
 
-### 离线打包与部署
-
-首版离线包只支持 Linux amd64。在能够访问镜像仓库的构建机上准备好用于解析 Compose 的平台 `.env`，然后执行：
-
-```sh
-make offline-pack ENV_FILE=.env OFFLINE_OUT=dist OFFLINE_VERSION=v1
-```
-
-命令先以 `linux/amd64` 构建当前源码的平台镜像，再解析 Compose 的最终镜像名，补拉 `campaigns/scenarios/test-*` 使用的官方赛题镜像并逐个核对架构。产物为 `dist/cyberfield-offline-v1-linux-amd64.tar.gz`，内部的 `images/platform.tar` 和 `images/scenarios.tar` 相互独立，并由 `manifest.json` 和 `checksums.sha256` 覆盖。构建机需为这些未压缩 Docker archive 和最终压缩包预留足够空间。
-
-离线目标机须预装 Docker Engine、Docker Compose plugin 和 Python 3.10+，并提供 `/dev/net/tun`、`net.ipv4.ip_forward=1` 与 `/sys/kernel/btf/vmlinux`。离线包解压后自身就是运行目录；根据包内 `.env.example` 在包外创建配置，不要从构建机复制生产 `.env`：
-
-```sh
-# 首次安装：校验、导入两组镜像、启动并发布官方赛题
-make install ENV_FILE=/etc/cyberfield/platform.env
-
-# 只导入平台镜像并启动
-make load-platform
-make up ENV_FILE=/etc/cyberfield/platform.env
-
-# 只导入官方赛题镜像，不启动平台
-make load-scenarios
-```
-
-包内 `verify.sh` 校验主机和全部文件，`load.sh` 执行 `docker load`。包根 `compose.yaml` 是不含 `build:` 的最终态配置，平台启动固定使用 `--no-build --pull never`。`make down` 保留卷，只有显式 `make purge` 才删除该 Compose 项目数据。
-
-归档只包含包根 Makefile、tools、最终 Compose、config、平台镜像、官方 `test-*` 赛题目录及其镜像；不包含 `.env`、`.env.dsh`、Docker volume、PostgreSQL 数据、`.cyberfield`、`.sysbox`、缓存、备份或模型密钥。`make install` 或 `make publish` 负责把官方赛题写入数据库；镜像导入本身不会修改平台数据库。
-
 ### 身份 v2 数据库断代
 
 身份 v2 使用内部 UUID 作为用户主键，OIDC 学号只作为 `(issuer, student_id)` 外部属性。它不兼容历史 `users.student_id` 主键数据库；新后端检测到旧迁移校验和时会拒绝启动，并提示先备份和重建，不会自动删库。

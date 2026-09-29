@@ -19,14 +19,11 @@ DRY_RUN ?=
 API_URL ?= $(if $(CYBERFIELD_API_URL),$(CYBERFIELD_API_URL),http://127.0.0.1:39880)
 BUNDLE ?=
 IMAGES ?= all
-OFFLINE_OUT ?= dist
-OFFLINE_DEST ?= .cyberfield/offline
-OFFLINE_VERSION ?=
 PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-allinone e2e-live e2e-dsh e2e-clean offline-pack offline-up
+	e2e-allinone e2e-live e2e-dsh e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -137,13 +134,6 @@ backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环�
 	if $(COMPOSE) exec -T postgres pg_dump -U cyberfield -d cyberfield -Fc > "$$backup_file"; then \
 		printf '数据库备份：%s\n' "$$backup_file"; \
 	else rm -f "$$backup_file"; exit 1; fi
-
-offline-pack: ## 构建 Linux amd64 平台+官方赛题离线包；OFFLINE_OUT=dist
-	python3 scripts/offline_bundle.py pack --env-file "$(ENV_FILE)" --output "$(OFFLINE_OUT)" --project "$(PROJECT)" $(if $(strip $(OFFLINE_VERSION)),--version "$(OFFLINE_VERSION)")
-
-offline-up: ## 校验并导入离线包；BUNDLE=... IMAGES=platform|scenarios|all
-	@test -n "$(BUNDLE)" || { echo '必须指定 BUNDLE=/path/to/cyberfield-offline-*.tar.gz' >&2; exit 2; }
-	python3 scripts/offline_bundle.py up --bundle "$(BUNDLE)" --images "$(IMAGES)" --env-file "$(ENV_FILE)" --destination "$(OFFLINE_DEST)"
 
 scenario-templates: ## 列出内置赛题模板
 	./cyberfield scenario templates

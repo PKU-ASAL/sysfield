@@ -76,13 +76,18 @@
 - 最小处理：按测试运行记录、标签或明确的测试 campaign/topology 清理，移除全局前缀兜底。
 - 验收：普通比赛和 E2E 资源同时存在时，只清理本次测试资源；无法确认归属时不删除。
 
-### F06 · P1（离线发行阻塞）：镜像清单缺失 16 个引用
+### F06 · P1（离线发行阻塞）：镜像清单缺失 16 个引用 —— 已作废
 
-- 状态：OPEN。证据：现有 Python 测试可复现。
-- [manifest 校验](../scripts/offline_bundle.py) 与 [镜像清单](../deploy/offline/scenario-images.txt) 比较结果为 missing=16、unused=0。初版文档所述存在未使用镜像不准确，本版更正。
-- pack_bundle 会在构建和导出镜像前执行同一校验，因此阻止离线打包，不代表在线平台不能运行。
-- 最小处理：确定正式场景范围并同步清单；缺失引用含 cvelab-runtime 本地构建镜像，还应确认其构建或导入来源，不能只补字符串后假设全部能从 registry 拉取。
-- 验收：manifest 测试通过，并在准备好正式场景镜像的构建机完成一次离线打包与安装验证。
+- 状态：**WITHDRAWN（2026-09-29）**。原证据：Python 用例 `test_official_scenario_manifest_covers_every_oci_source` 可复现 missing=16、unused=0。
+- 作废理由：决定不再沿用现有离线实现，离线能力另行设计。随该实现一并删除的是 `scripts/offline_bundle.py`、`deploy/offline/`（含清单与 tools）、离线用例、Makefile 的 `offline-pack`/`offline-up` 与文档；因此"离线发行"这条验收项本身撤销，而不是把它算作已修。
+- 作废**不覆盖**的遗留问题，单独立项：`campaigns/scenarios/test-L3-tree-alpha` 与 `test-L3-five-tier` 的 `sysbox_image` 资源引用 11 个 `cvelab-runtime-<CVE>-<hash>:latest`，并各钉了 sha256 摘要。全仓库没有任何构建脚本或 Dockerfile 产出这些 tag，本机 docker 中为 0，也不属于任何 registry 命名空间；HCL 用的是 `kind = "oci"` + `substrate.docker.local`，即要求本机镜像已存在。**这两个 L3 场景当前在任何环境都建不起来**，与离线打包无关。需要确认其构建/导入来源，或决定这两个场景是否继续留在官方场景集。
+
+### F06b · P1：L3 场景引用的 cvelab-runtime 镜像无来源
+
+- 状态：OPEN。证据：`grep -rl cvelab-runtime` 仅命中那两个 HCL 与本清单文档；`docker images | grep -c cvelab-runtime` = 0；仓库内唯一的镜像装载代码已随 F06 一并删除。
+- 影响：`test-L3-five-tier`（6 个 target）与 `test-L3-tree-alpha`（5 个 target）无法创建环境；平台侧表现为拓扑收敛失败，而不是启动期报错。
+- 最小处理：给出构建或导入来源（构建机、内网 registry 或某个 cvelab 工具），或在场景集内显式标记这两个场景未就绪 / 暂不纳入，避免"看着有、实际建不起来"。
+- 验收：在目标主机上实际把这两个场景的拓扑拉起来（或明确标记为不可交付），不靠清单字符串判断。
 
 ## 局部修复与精简，不需要架构改造
 
@@ -115,12 +120,12 @@
 1. R0-A / R0-B：F01 控制口安全、F05 清理误删保护，独立补丁并行推进。
 2. R1：F03 唯一地址分配与 F02 服务端目的 ACL，同批实施；地址唯一性先于 ACL 最终验收。
 3. R2：F04 重启恢复建议在 R1 后合入，但可独立实现并处理冲突及并发撤销；F09 可独立修复。
-4. R-Publish：F06 离线镜像与 F13 测试入口，可与接入修复并行，协调 Makefile 修改。
+4. R-Publish：F13 测试入口已实施；F06 随旧离线实现作废（2026-09-29），其遗留的 L3 场景镜像来源问题改记 F06b，独立于发布路径。
 5. R3 / R4：F07–F08、F10–F12 的小范围修复与精简；F12 保持候选，不混入额外平台建设。
 
 ## 跟踪方式
 
-每项以 OPEN → IN_PROGRESS → VERIFIED 跟踪；记录修复提交和验收命令。静态缺口补丁完成后，涉及真实网络和恢复行为的事项必须补实机证据才能标为 VERIFIED。F01–F04 已在 2026-09-29 的隔离栈验收中转为 VERIFIED（各自的证据来源与未覆盖面写在条目内）；F05 与 F13 仍只有替身/单元证据，F06 保持未修复，F07/F08、F10–F12 待处理，F12 只是精简候选。验收命令：`sudo env "PATH=$PATH" make e2e-allinone PYTHON=python3`（4 passed in 284s），边界见 [架构 Review 第 9 节](design/architecture-review.md#9-实机验收记录)。
+每项以 OPEN → IN_PROGRESS → VERIFIED 跟踪；记录修复提交和验收命令。静态缺口补丁完成后，涉及真实网络和恢复行为的事项必须补实机证据才能标为 VERIFIED。F01–F04 已在 2026-09-29 的隔离栈验收中转为 VERIFIED（各自的证据来源与未覆盖面写在条目内）；F05 与 F13 仍只有替身/单元证据；F06 已作废（其遗留的 L3 镜像来源问题另记 F06b，状态 OPEN），F07/F08、F10–F12 待处理，F12 只是精简候选。验收命令：`sudo env "PATH=$PATH" make e2e-allinone PYTHON=python3`（4 passed in 284s），边界见 [架构 Review 第 9 节](design/architecture-review.md#9-实机验收记录)。
 
 ## 严格复核与首批修复补充（2026-09-28）
 
@@ -130,7 +135,7 @@
 - 本仓库 .gitea/workflows/test.yaml 配置了 PostgreSQL 集成测试；本地跳过不能说明 CI 未运行。复核额外发现该工作流调用已删除的 make e2e-platform，已与 F13 测试入口一起修正。
 - 首批 F01：增加专用 Bearer 服务凭据和隧道到宿主 INPUT 拒绝规则，移除私钥日志；客户端禁止转发凭据到重定向目标。需要在维护窗口同步更新两个服务并配置 CYBERFIELD_WG_CONTROL_TOKEN。
 - 首批 F05：按严格 E2E Compose 项目名和 project 标签清理，全部清单成功后先 stop 再 rm；无标签的 Sysbox 残留不自动删除，避免误删普通比赛。
-- 未修改真实比赛网络、peer 或数据；临时 HTTP 测试经授权在本机执行。F06 镜像清单仍是已知失败，没有用忽略测试掩盖。
+- 未修改真实比赛网络、peer 或数据；临时 HTTP 测试经授权在本机执行。F06 当时是已知失败，没有用忽略测试掩盖；该实现已于 2026-09-29 整体作废并删除，Python 模块测试随之恢复全绿。
 
 首批提交：cd139b3（R0-A）、56e1452（R0-B/F13）。最终 Go 回归、WireGuard race、vet、两份 Compose 校验通过；Python 123 通过、1 个原有 F06 失败。真实数据面和数据库验收仍未完成，未部署或推送远端。
 
