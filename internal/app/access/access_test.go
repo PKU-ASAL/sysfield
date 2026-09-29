@@ -560,3 +560,37 @@ func TestRevocationReconcileContinuesAfterFirstFailure(t *testing.T) {
 	require.Equal(t, []string{"bad", "good"}, data.deregistered)
 	require.Equal(t, []string{"good"}, leases.marked)
 }
+
+// hangingPlane answers the first deregistration only when its own context is
+// done, standing in for a data plane that accepts the connection and never
+// replies.
+type hangingPlane struct{ fakeDataplane }
+
+func (d *hangingPlane) DeregisterPeer(ctx context.Context, id string) error {
+	d.deregistered = append(d.deregistered, id)
+	if id != "bad" {
+		return nil
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A data plane that stops answering must cost one item its slice, not the whole
+// round: otherwise the first pending peer is retried forever and every peer
+// behind it waits. This test deliberately spends one sweepItemTimeout.
+func TestRevocationSweepBoundsOneUnresponsivePeer(t *testing.T) {
+	leases := &pendingLeaseFake{}
+	data := &hangingPlane{}
+	u := newUseCase(nil, nil, nil, leases, data, ClockFunc(time.Now))
+	require.Error(t, u.ReconcileRevocations(t.Context()))
+	require.Equal(t, []string{"bad", "good"}, data.deregistered,
+		"the peer behind an unresponsive one must still be attempted")
+	require.Equal(t, []string{"good"}, leases.marked, "a timed-out peer is never marked deregistered")
+}
+
+func (f *fakeLeases) RecoveryCandidates(context.Context, time.Time) ([]string, error) {
+	return nil, nil
+}
+func (f *fakeLeases) RecoverableLease(context.Context, string, time.Time) (coreaccess.AccessLease, bool, error) {
+	return coreaccess.AccessLease{}, false, nil
+}

@@ -80,6 +80,8 @@ type TopologyObserver interface {
 // until deregistration is confirmed. RevokeLease returns all pending peers,
 // including already-revoked ones, so an interrupted revoke remains retryable.
 type AccessLeaseStore interface {
+	RecoveryCandidates(ctx context.Context, now time.Time) ([]string, error)
+	RecoverableLease(ctx context.Context, peerID string, now time.Time) (coreaccess.AccessLease, bool, error)
 	ReserveLease(ctx context.Context, lease coreaccess.AccessLease) (coreaccess.AccessLease, error)
 	RevokePeer(ctx context.Context, peerID string) error
 	RevokeLease(ctx context.Context, assignmentID string) ([]string, error)

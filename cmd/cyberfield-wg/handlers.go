@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -142,6 +143,15 @@ func (s *server) handleRegisterPeer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, errors.New("tunnel address already belongs to another peer"))
 		return
 	}
+	// The control plane replays every valid grant on a timer, so an unchanged
+	// request is the common case and must be a no-op. Falling through to the
+	// fail-closed path below would drop the peer's authorization for the
+	// duration of a UAPI write on every round — and leave it dropped until a
+	// later round succeeded — turning a replay into periodic packet loss.
+	if current, registered := s.store.get(key); registered && samePeerPolicy(current, req) {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
 	// Reconfiguration is fail-closed: no packet is admitted until UAPI succeeds.
 	s.store.remove(key)
 
@@ -180,6 +190,16 @@ func (s *server) handleDeregisterPeer(w http.ResponseWriter, r *http.Request) {
 
 	// An absent peer is also acknowledged, after UAPI confirmed deletion.
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// samePeerPolicy compares every field the packet filter or the device reads. A
+// difference in any of them — a new address, a narrowed or widened set of
+// destinations, a changed expiry — still takes the reconfiguration path.
+func samePeerPolicy(current peer, req registerPeerRequest) bool {
+	return current.TunnelIP == req.TunnelIP &&
+		current.ExpiresAt.Equal(req.ExpiresAt) &&
+		slices.Equal(current.AllowedIPs, req.AllowedIPs) &&
+		slices.Equal(current.DestinationCIDRs, req.DestinationCIDRs)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

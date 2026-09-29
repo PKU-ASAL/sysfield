@@ -43,23 +43,24 @@ import (
 // plain os.Getenv — no config framework. Defaults keep a local run working
 // against the compose stack in this repository.
 type config struct {
-	oauth                 uaaa.Config
-	authMode              string
-	authOrigin            string
-	localAdminUsername    string
-	localAdminPassword    string
-	databaseURL           string
-	sysboxURL             string
-	wireguardURL          string
-	wireguardControlToken string
-	prometheusURL         string
-	cyberfieldPublicURL   string
-	masterKey             []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
-	applyTTL              time.Duration
-	readyTTL              time.Duration
-	rebuildBudget         int
-	listenAddr            string
-	reconcileInterval     time.Duration
+	oauth                  uaaa.Config
+	authMode               string
+	authOrigin             string
+	localAdminUsername     string
+	localAdminPassword     string
+	databaseURL            string
+	sysboxURL              string
+	wireguardURL           string
+	wireguardControlToken  string
+	prometheusURL          string
+	cyberfieldPublicURL    string
+	masterKey              []byte // HMAC key shared by canary derivation, apply inputs, and verify-flag; empty is allowed for dev but means every derived canary shares one key
+	applyTTL               time.Duration
+	readyTTL               time.Duration
+	rebuildBudget          int
+	listenAddr             string
+	reconcileInterval      time.Duration
+	accessRecoveryInterval time.Duration
 }
 
 func main() {
@@ -138,7 +139,7 @@ func run() error {
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL)
 	dataplane := wireguard.New(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
-	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
+	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now)).CoordinateRecovery(operations)
 	loop.WithAccessReleaser(accessUseCase)
 	serviceTokenPath := os.Getenv("CYBERFIELD_SERVICE_IDENTITY_PATH")
 
@@ -187,6 +188,7 @@ func run() error {
 	go runReconciler(ctx, loop, cfg.reconcileInterval)
 	go runCampaignExpiry(ctx, lifecycleService, cfg.reconcileInterval)
 	go runAccessExpiry(ctx, accessUseCase, cfg.reconcileInterval)
+	go runAccessRecovery(ctx, accessUseCase, cfg.accessRecoveryInterval)
 
 	go func() {
 		<-ctx.Done()
@@ -233,12 +235,37 @@ func runAccessExpiry(ctx context.Context, accessService *access.UseCase, interva
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
-			if err := accessService.ReconcileExpired(bounded, time.Now()); err != nil {
+			// Each sweep gets its own budget: sharing one window let a slow
+			// expiry round leave the revocation retry with nothing.
+			expiry, cancelExpiry := context.WithTimeout(ctx, 10*time.Second)
+			if err := accessService.ReconcileExpired(expiry, time.Now()); err != nil {
 				log.Printf("access expiry: %v", err)
 			}
-			if err := accessService.ReconcileRevocations(bounded); err != nil {
+			cancelExpiry()
+			revocations, cancelRevocations := context.WithTimeout(ctx, 10*time.Second)
+			if err := accessService.ReconcileRevocations(revocations); err != nil {
 				log.Printf("access revocation retry: %v", err)
+			}
+			cancelRevocations()
+		}
+	}
+}
+
+// runAccessRecovery re-registers the peers of still-valid leases on every tick,
+// so a WireGuard data plane that restarted is repopulated without any team
+// having to fetch a new package. The data plane treats a replay of an unchanged
+// grant as a no-op, so a healthy round costs one request per live peer.
+func runAccessRecovery(ctx context.Context, accessService *access.UseCase, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+			if err := accessService.ReconcileActive(bounded); err != nil {
+				log.Printf("access recovery: %v", err)
 			}
 			cancel()
 		}
@@ -279,6 +306,17 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("CYBERFIELD_RECONCILE_INTERVAL: %w", err)
 	}
+	// Recovery replays every live peer, so it runs on its own slower tick than
+	// the convergence loop: it is a safety net for a restarted data plane, not a
+	// hot path. The floor keeps a typo from turning it into a busy loop that
+	// competes for the same gate every operation takes.
+	accessRecoveryInterval, err := time.ParseDuration(getenv("CYBERFIELD_ACCESS_RECOVERY_INTERVAL", "30s"))
+	if err != nil {
+		return config{}, fmt.Errorf("CYBERFIELD_ACCESS_RECOVERY_INTERVAL: %w", err)
+	}
+	if accessRecoveryInterval < time.Second {
+		return config{}, fmt.Errorf("CYBERFIELD_ACCESS_RECOVERY_INTERVAL must be at least 1s; got %s", accessRecoveryInterval)
+	}
 	rebuildBudget, err := strconv.Atoi(getenv("CYBERFIELD_REBUILD_BUDGET", "2"))
 	if err != nil {
 		return config{}, fmt.Errorf("CYBERFIELD_REBUILD_BUDGET: %w", err)
@@ -301,17 +339,18 @@ func loadConfig() (config, error) {
 			StudentIDKey: getenv("OAUTH_STUDENT_ID_KEY", "student_id"), NameKey: getenv("OAUTH_NAME_KEY", "name"), EmailKey: getenv("OAUTH_EMAIL_KEY", "email"), SuperAdminStudentID: os.Getenv("OAUTH_SUPER_ADMIN_STUDENT_ID"),
 			AllowInsecureHTTP: getenv("OAUTH_ALLOW_INSECURE_HTTP", "false") == "true",
 		},
-		databaseURL:           getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
-		sysboxURL:             getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
-		wireguardControlToken: os.Getenv("CYBERFIELD_WG_CONTROL_TOKEN"),
-		wireguardURL:          getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
-		prometheusURL:         getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),
-		masterKey:             []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
-		applyTTL:              applyTTL,
-		readyTTL:              readyTTL,
-		rebuildBudget:         rebuildBudget,
-		listenAddr:            getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
-		reconcileInterval:     reconcileInterval,
+		databaseURL:            getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
+		sysboxURL:              getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
+		wireguardControlToken:  os.Getenv("CYBERFIELD_WG_CONTROL_TOKEN"),
+		wireguardURL:           getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
+		prometheusURL:          getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),
+		masterKey:              []byte(os.Getenv("CYBERFIELD_MASTER_KEY")),
+		applyTTL:               applyTTL,
+		readyTTL:               readyTTL,
+		rebuildBudget:          rebuildBudget,
+		listenAddr:             getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
+		reconcileInterval:      reconcileInterval,
+		accessRecoveryInterval: accessRecoveryInterval,
 	}, nil
 }
 

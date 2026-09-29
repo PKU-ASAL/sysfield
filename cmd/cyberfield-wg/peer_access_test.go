@@ -12,6 +12,40 @@ import (
 	"time"
 )
 
+// The control plane replays every valid grant on a timer, so an unchanged
+// request must reach the device exactly once and leave the store entry intact.
+func TestRepeatedRegistrationPreservesLiveDeviceState(t *testing.T) {
+	srv, dev, store := testServer()
+	key := pubKey(t)
+	body, err := json.Marshal(map[string]any{"public_key": key, "allowed_ips": []string{"100.64.0.2/32"}, "tunnel_ip": "100.64.0.2", "destination_cidrs": []string{"10.204.1.0/24"}, "expires_at": time.Now().Add(time.Hour)})
+	require.NoError(t, err)
+
+	for i := 0; i < 3; i++ {
+		res := httptest.NewRecorder()
+		srv.ServeHTTP(res, authorizedRequest(http.MethodPost, "/v2/peers", bytes.NewReader(body)))
+		require.Equal(t, http.StatusAccepted, res.Code)
+	}
+
+	require.Len(t, dev.configs, 1, "a replayed grant must not flap a live peer's policy or device")
+	_, registered := store.get(key)
+	require.True(t, registered, "a replayed grant must not drop the peer's authorization")
+}
+
+// The shortcut above must stay narrow: any field the filter reads still
+// reconfigures the peer.
+func TestChangedDestinationsReconfigurePeer(t *testing.T) {
+	srv, dev, store := testServer()
+	key := pubKey(t)
+	require.Equal(t, http.StatusAccepted, registerAccess(t, srv, key, "100.64.0.2", []string{"10.204.1.0/24"}).Code)
+
+	res := registerAccess(t, srv, key, "100.64.0.2", []string{"10.204.2.0/24"})
+	require.Equal(t, http.StatusAccepted, res.Code)
+
+	require.Len(t, dev.configs, 2, "a changed authorization must reach the device")
+	current, _ := store.get(key)
+	require.Equal(t, []string{"10.204.2.0/24"}, current.DestinationCIDRs)
+}
+
 func TestDeleteBeforeDelayedRegisterKeepsPeerRevoked(t *testing.T) {
 	srv, _, _ := testServer()
 	key := pubKey(t)

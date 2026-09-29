@@ -20,6 +20,11 @@ func TestAccessLeaseGrantRoundTrips(t *testing.T) {
 	store := postgres.NewAccessStore(pool)
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+	// A live lease holds its address until deregistration is confirmed, so this
+	// test hands it back rather than leaving the pool depleted for later tests.
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "UPDATE access_leases SET revoked_at=now(),deregistered_at=now() WHERE assignment_id=$1", f.AssignmentID)
+	})
 
 	grantedAt := time.Now().UTC().Truncate(time.Millisecond)
 	allocated, err := store.ReserveLease(ctx, coreaccess.AccessLease{

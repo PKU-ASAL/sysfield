@@ -36,14 +36,17 @@ type Grant struct {
 // UseCase serializes grant/revoke mutations within the single control plane.
 // Lease ownership and allocation remain persistent database state.
 type UseCase struct {
-	mutation    sync.Mutex
-	assignments AssignmentReader
-	campaigns   CampaignStateReader
-	scenarios   ScenarioReader
-	topologies  TopologyObserver
-	leases      AccessLeaseStore
-	dataplane   Dataplane
-	clock       Clock
+	recovery       sync.Mutex
+	recoveryGate   sync.Locker
+	recoveryCursor string
+	mutation       sync.Mutex
+	assignments    AssignmentReader
+	campaigns      CampaignStateReader
+	scenarios      ScenarioReader
+	topologies     TopologyObserver
+	leases         AccessLeaseStore
+	dataplane      Dataplane
+	clock          Clock
 }
 
 // New builds a UseCase over the given ports.
