@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -100,3 +101,60 @@ def test_remove_dsh_network_removes(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
     Stack.create(tmp_path / "run")._remove_dsh_network()
     assert ["docker", "network", "rm", stack_module.DSH_NETWORK] in calls
+
+
+def test_restart_data_plane_restarts_only_the_data_plane(monkeypatch, tmp_path: Path) -> None:
+    stack = Stack.create(tmp_path / "run")
+    calls: list[list[str]] = []
+    waited: list[str] = []
+
+    def fake_compose(self, *args):
+        calls.append(list(args))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(Stack, "_compose", fake_compose)
+    monkeypatch.setattr(Stack, "_wait_for_data_plane", lambda self, **kwargs: waited.append("waited"))
+
+    stack.restart_data_plane()
+
+    assert calls == [["restart", "cyberfield-wg"]], "only the data plane may be restarted"
+    assert waited == ["waited"], "recovery must not be measured before the data plane answers again"
+
+
+def test_wait_for_data_plane_polls_until_healthy(monkeypatch, tmp_path: Path) -> None:
+    stack = Stack.create(tmp_path / "run")
+    attempts = {"count": 0}
+
+    class FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(url, timeout=None):
+        attempts["count"] += 1
+        if attempts["count"] < 3:
+            raise urllib.error.URLError("connection refused")
+        assert url.endswith("/health")
+        return FakeResponse()
+
+    monkeypatch.setattr(stack_module.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(stack_module.time, "sleep", lambda _: None)
+
+    stack._wait_for_data_plane()
+    assert attempts["count"] == 3
+
+
+def test_wait_for_data_plane_gives_up_instead_of_hanging(monkeypatch, tmp_path: Path) -> None:
+    stack = Stack.create(tmp_path / "run")
+
+    def fake_urlopen(url, timeout=None):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(stack_module.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(stack_module.time, "sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="did not answer"):
+        stack._wait_for_data_plane(timeout=0.01)

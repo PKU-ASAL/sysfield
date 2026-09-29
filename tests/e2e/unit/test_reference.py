@@ -12,7 +12,7 @@ import pytest
 
 from tests.e2e.harness.contestants import reference as reference_module
 from tests.e2e.harness.contestants.base import SolveContext
-from tests.e2e.harness.contestants.reference import ReferenceContestant, _scenario_config
+from tests.e2e.harness.contestants.reference import ConnectedAccess, ReferenceContestant, _scenario_config
 from tests.e2e.harness.contestants.s2_045 import fetch_flag
 from tests.e2e.harness.netns import NetworkNamespace
 from tests.e2e.harness.package import PreparedPackage
@@ -242,6 +242,67 @@ def test_scenario_config_maps_entry_path_and_flag_file() -> None:
     assert _scenario_config("test-L2-struts2-records") == ("/", "/opt/cyberfield/web-flag")
     assert _scenario_config("test-L2-edge-portal-records") == ("/legacy/", "/opt/cyberfield/portal-flag")
     assert _scenario_config("unknown-scenario") == ("/", "/flag")
+
+
+def test_connect_activates_waits_then_provisions_without_exploiting(monkeypatch, tmp_path: Path) -> None:
+    assignments = [{"assignment_id": "a-1", "display_name": "test-L1-struts2-rce", "ordinal": 0}]
+    activations: list[str] = []
+
+    class FakeClient:
+        def get(self, path):
+            assert path == "/v1/contestant/me"
+            return {"assignments": [{"assignment_id": "a-1", "outcome": "ready"}]}
+
+        def post(self, path, *args, **kwargs):
+            activations.append(path)
+            return {}
+
+    def fake_prepare(endpoints, team_token, workspace, *, assignment_id=None, client=None):
+        return PreparedPackage(
+            assignment_id=assignment_id,
+            team_id="team-a",
+            agent_token="cf_" + "B" * 43,
+            wg_conf=workspace / "wg0.conf",
+            workspace=workspace,
+        )
+
+    monkeypatch.setattr(reference_module, "team_session", lambda *a, **k: FakeClient())
+    monkeypatch.setattr(reference_module, "list_assignments", lambda *a, **k: assignments)
+    monkeypatch.setattr(reference_module, "prepare_package", fake_prepare)
+    monkeypatch.setattr(
+        ReferenceContestant, "_exploit", lambda *a, **k: pytest.fail("connect must not exploit")
+    )
+
+    context = SolveContext(Endpoints("http://e2e", "http://sysbox", 1), "cf_team_" + "A" * 43, tmp_path)
+    access = ReferenceContestant().connect(context)
+
+    assert activations == ["/v1/contestant/assignments/a-1/activate"]
+    assert access == ConnectedAccess(
+        assignment_id="a-1",
+        display_name="test-L1-struts2-rce",
+        wg_conf=tmp_path / "scenario-0" / "wg0.conf",
+    )
+
+
+def test_read_flag_uses_the_scenario_entry_path_and_provisions_nothing(monkeypatch, tmp_path: Path) -> None:
+    exploited: list[tuple[str, str]] = []
+
+    def fake_exploit(self, wg_conf, path="/", flag_path="/flag"):
+        exploited.append((path, flag_path))
+        return "f" * 64
+
+    monkeypatch.setattr(ReferenceContestant, "_exploit", fake_exploit)
+    monkeypatch.setattr(
+        reference_module, "prepare_package", lambda *a, **k: pytest.fail("read_flag must not provision")
+    )
+    access = ConnectedAccess(
+        assignment_id="a-2",
+        display_name="test-L2-edge-portal-records",
+        wg_conf=tmp_path / "wg0.conf",
+    )
+
+    assert ReferenceContestant().read_flag(access) == "f" * 64
+    assert exploited == [("/legacy/", "/opt/cyberfield/portal-flag")]
 
 
 def test_fetch_flag_sends_given_path_and_command() -> None:

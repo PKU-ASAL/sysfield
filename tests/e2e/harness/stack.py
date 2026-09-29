@@ -5,6 +5,9 @@ import secrets
 import shutil
 import socket
 import subprocess
+import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -143,6 +146,38 @@ class Stack:
         self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         result = self._compose("logs", "--no-color", check=False, capture_output=True)
         (self.artifact_dir / "compose.log").write_text(result.stdout + result.stderr, encoding="utf-8")
+
+    def restart_data_plane(self) -> None:
+        """Restart only the WireGuard data plane, leaving the control plane running.
+
+        The data plane keeps its peers in memory, so the restart drops every
+        handed-out access while the control plane's leases survive: exactly the
+        state recovery has to repair. The E2E compose pins
+        CYBERFIELD_WG_PRIVATE_KEY, so the server identity — and therefore every
+        config already given to a team — stays valid across the restart.
+        """
+        self._compose("restart", "cyberfield-wg")
+        self._wait_for_data_plane()
+
+    def _wait_for_data_plane(self, *, timeout: float = 60.0) -> None:
+        """Block until the data plane answers its (public) health endpoint again.
+
+        ``compose restart`` returns as soon as the container is started, before
+        the TUN device and the control listener are back, so recovery must not be
+        measured from there.
+        """
+        health = f"http://127.0.0.1:{self.ports['wg_control']}/health"
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                with urllib.request.urlopen(health, timeout=2) as response:
+                    if response.status == 200:
+                        return
+            except (urllib.error.URLError, OSError):
+                pass
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"data plane did not answer {health} again within {timeout:g}s")
+            time.sleep(0.5)
 
     def stop(self) -> None:
         if os.environ.get("E2E_KEEP_STACK") == "1":

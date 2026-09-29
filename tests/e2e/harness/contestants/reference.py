@@ -15,6 +15,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..api import APIClient, HTTPTransport, cookie_opener
@@ -63,6 +64,16 @@ def derive_target(wg_conf: str, *, port: int = 8080, host_offset: int = 10) -> t
     raise ValueError("wg0.conf has no /24 AllowedIPs to derive a target from")
 
 
+@dataclass(frozen=True)
+class ConnectedAccess:
+    """One live credential as the contestant holds it: the assignment it belongs
+    to, the tunnel config for it, and the scenario whose flag that config reaches."""
+
+    assignment_id: str
+    display_name: str
+    wg_conf: Path
+
+
 class ReferenceContestant:
     def __init__(
         self, *, wg_timeout: float = 30.0, ready_timeout: float = 600.0, netns_factory=NetworkNamespace
@@ -104,6 +115,39 @@ class ReferenceContestant:
             return SolveResult(status="correct", score=total_score)
         except Exception as exc:  # noqa: BLE001 - a solve failure is a result, not a crash
             return SolveResult(status="error", error=sanitize(str(exc)))
+
+    def connect(self, context: SolveContext, *, index: int = 0) -> ConnectedAccess:
+        """Activate one assignment, wait for readiness, and provision its package.
+
+        This is the solve loop's setup without the exploit, so a test that only
+        needs a live credential — the data-plane restart acceptance — does not
+        have to solve every scenario to get one.
+        """
+        client = team_session(context.endpoints, context.team_token)
+        assignment = list_assignments(context.endpoints, context.team_token, client=client)[index]
+        assignment_id = assignment["assignment_id"]
+        client.post(f"/v1/contestant/assignments/{assignment_id}/activate")
+        self._wait_ready(client, assignment_id)
+        workspace = context.workspace / f"scenario-{index}"
+        workspace.mkdir(parents=True, exist_ok=True, mode=0o700)
+        prepared = prepare_package(
+            context.endpoints, context.team_token, workspace,
+            assignment_id=assignment_id, client=client,
+        )
+        return ConnectedAccess(
+            assignment_id=assignment_id,
+            display_name=assignment.get("display_name", ""),
+            wg_conf=prepared.wg_conf,
+        )
+
+    def read_flag(self, access: ConnectedAccess) -> str:
+        """Read the scenario's flag through the credential the team already holds.
+
+        It provisions nothing: the credential has to carry traffic on its own,
+        which is what the data-plane restart acceptance asserts.
+        """
+        path, flag_path = _scenario_config(access.display_name)
+        return self._exploit(access.wg_conf, path, flag_path)
 
     def _wait_ready(self, client, assignment_id: str) -> None:
         """Poll until the assignment's environment converges to a ready outcome.

@@ -3,15 +3,18 @@
 This deterministic test deploys an isolated platform
 stack, drives the admin lifecycle, runs the reference contestant through the
 real WireGuard tunnel, and asserts scoreboard, history, wrong-flag rejection
-and cleanup. It requires Docker, Sysbox and a root-capable WireGuard data plane,
-so it runs in an isolated environment (``make test SUITE=e2e-allinone``), not
-against an already-running platform.
+and cleanup. A second test restarts only the data plane and asserts that access
+already handed out comes back, and that a revoked lease does not. It requires
+Docker, Sysbox and a root-capable WireGuard data plane, so it runs in an
+isolated environment (``make test SUITE=e2e-allinone``), not against an
+already-running platform.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 import tempfile
+import time
 
 import pytest
 
@@ -20,7 +23,7 @@ from tests.e2e.harness.auth import AdminSession
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
 from tests.e2e.harness.cleanup import CleanupAssertions
 from tests.e2e.harness.contestants.base import SolveContext
-from tests.e2e.harness.contestants.reference import ReferenceContestant
+from tests.e2e.harness.contestants.reference import ConnectedAccess, ReferenceContestant
 from tests.e2e.harness.package import prepare_package
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.stack import Stack
@@ -28,6 +31,12 @@ from tests.e2e.harness.stack import Stack
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIO_ROOT = ROOT / "campaigns" / "scenarios"
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "campaign.yaml"
+
+# The E2E control plane replays live leases every 2s
+# (CYBERFIELD_ACCESS_RECOVERY_INTERVAL in tests/e2e/compose.yaml), so this window
+# is several rounds: long enough that a revoked lease would have been restored if
+# the eligibility check were wrong, short enough not to slow the suite.
+RECOVERY_WINDOW_SECONDS = 10.0
 
 
 @pytest.fixture(scope="module")
@@ -115,3 +124,72 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
 
     cleanup = CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
     assert cleanup.clean, cleanup.residual()
+
+
+def test_handed_out_access_survives_a_data_plane_restart(platform, request) -> None:
+    """Restart only the WireGuard data plane; access already handed out comes back.
+
+    This is the R2 acceptance (docs/design/architecture-review.md) at the real
+    components. The data plane keeps its peers in memory, so the restart drops
+    them while the control plane's leases survive; the control plane has to
+    replay them. The contestant never provisions again — it keeps the credential
+    it holds — so the same wg0.conf must carry traffic to the same environment
+    afterwards, and the flag must be unchanged, which is only true if the
+    environment was left alone rather than rebuilt.
+    """
+    stack, endpoints = platform
+    report = Report()
+    admin = AdminSession().login(endpoints)
+    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
+    request.addfinalizer(flow.best_effort_cleanup)
+
+    prepared = flow.prepare()
+    flow.open()
+
+    # A short per-attempt timeout: a probe against a peer that is gone has to
+    # fail quickly so the retry loop below stays the thing that bounds the wait.
+    contestant = ReferenceContestant(wg_timeout=10.0)
+    team_a = prepared.teams[0]
+    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-recovery-") as workspace:
+        access = contestant.connect(
+            SolveContext(endpoints, team_a["team_token"], Path(workspace))
+        )
+        # The credential works before the restart; otherwise the assertion below
+        # would be measuring an environment that was never reachable.
+        before = contestant.read_flag(access)
+
+        stack.restart_data_plane()
+
+        after = _read_flag_until_the_tunnel_recovers(contestant, access)
+        assert after == before, "recovery must restore the same environment, not rebuild one"
+
+        # Negative control: a lease the control plane has revoked must not come
+        # back through the same restart. The environment stays up, so a failure
+        # here can only mean the peer is gone — not that the target is.
+        admin.request("DELETE", f"/v1/assignments/{access.assignment_id}/access")
+        stack.restart_data_plane()
+        time.sleep(RECOVERY_WINDOW_SECONDS)
+        with pytest.raises(RuntimeError, match="exploit|timed out"):
+            contestant.read_flag(access)
+
+    flow.archive()
+    flow.wait_cleanup()
+
+
+def _read_flag_until_the_tunnel_recovers(
+    contestant: ReferenceContestant, access: ConnectedAccess, *, deadline_seconds: float = 60.0
+) -> str:
+    """Retry the same credential until traffic flows again.
+
+    A contestant reconnects on its own; the first attempts can land before the
+    control plane's next replay, which is expected rather than a failure.
+    """
+    deadline = time.monotonic() + deadline_seconds
+    last: RuntimeError | None = None
+    while True:
+        try:
+            return contestant.read_flag(access)
+        except RuntimeError as exc:
+            last = exc
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"access did not recover within {deadline_seconds:g}s: {last}") from last

@@ -122,6 +122,9 @@ services:
       CYBERFIELD_APPLY_TTL: 5m
       CYBERFIELD_READY_TTL: 10m
       CYBERFIELD_RECONCILE_INTERVAL: 1s
+      # Restart recovery is exercised by test_allinone.py; a short tick keeps
+      # that test bounded without changing the code path it covers.
+      CYBERFIELD_ACCESS_RECOVERY_INTERVAL: 2s
       CYBERFIELD_AUTH_MODE: oidc
       OAUTH_CLIENT_ID: cyberfield-e2e
       OAUTH_CLIENT_SECRET: cyberfield-e2e-secret

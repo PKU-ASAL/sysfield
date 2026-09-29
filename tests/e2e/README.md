@@ -3,6 +3,9 @@
 全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 发布赛题 → 建赛/组队 →
 开赛 → 选手接入 → 解题提交 → 计分/排行榜 → 归档 → 清理校验。
 
+`e2e-allinone` 另含数据面重启验收：只重启 cyberfield-wg，已签发的接入必须以
+同一份 wg0.conf 恢复（环境不重建，flag 不变），已撤销的租约则不得恢复。
+
 两条流程共享同一个 `CompetitionFlow`（admin 生命周期）与 `ContestantDriver`
 接口，只有选手侧 driver 不同：
 
