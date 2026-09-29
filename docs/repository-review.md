@@ -151,3 +151,5 @@ F09 在 R2 补齐恢复路径同样逐项继续；撤销与过期清理的每一
 R2 最终验证：go test ./... -count=1、cmd/cyberfield-wg、app/access、adapter/wireguard、adapter/postgres 的 race、go vet 通过；make test-db PROJECT=cyberfield-r2 在独立一次性 PostgreSQL 上通过，新增用例覆盖全部失效条件与租约字段一致性。既有用例的租约清理已补齐，套件不再依赖执行顺序。真实 WireGuard 隧道上的「仅重启数据面即恢复」尚未验收，F04 记为 IMPLEMENTED。本批没有部署或推送。
 
 R2 独立复核：锁序、数据面空操作条件、恢复查询的资格判断、生产组装与轮次上界均未发现问题。修正了复核指出的回撤路径未确认删除即释放地址（会把手里的地址让给下一队并被数据面拒绝，且不再重试）、数据面身份留空时静默使用临时身份使恢复能力在默认部署下失效、恢复周期缺少下限、被跳过的轮次静默无日志、恢复 worker 组装无测试覆盖、以及一处修复前后都成立的空断言。`CYBERFIELD_WG_PRIVATE_KEY` 留空现在是启动错误（compose 亦为必填），一次性自测用 `CYBERFIELD_WG_ALLOW_EPHEMERAL_IDENTITY=true` 显式选择。复核确认的两处有意选择（单项预算含等锁时间、恢复不重复 Observe）已写入注释。
+
+R2 E2E 载体：复核指出 `tests/e2e/` 没有重启/恢复用例，验收项缺自动化载体。已在 e2e-allinone 补一条只重启数据面的用例（同一份 wg0.conf 恢复、flag 不变、不再 provision），并带撤销后的负向对照；配套 `Stack.restart_data_plane()`、`ReferenceContestant.connect()/read_flag()`、E2E 侧 2s 恢复周期，以及 5 个 harness 单元用例。**该用例尚未在真实专用环境执行**，本次只验证了收集与 compose 渲染。F04 因此仍是 IMPLEMENTED。

@@ -203,3 +203,12 @@ P0 是多队或对外部署前的验收门槛；F06 是离线发行门槛，不�
 - 复核确认但不改：`ReconcileRevocations` 的单项预算包含等待 mutation 锁的时间——这是有意的，预算要覆盖单项对整轮的全部占用；恢复路径的 `TryLock` 与操作锁本身不感知 context，唯一暴露面是持锁操作无限阻塞，已由上面的日志覆盖。
 - 复核确认但不改：恢复查询不重复 `GrantAccess` 的 `Observe`，因为放弃 topology 的两条提交（destroyed/abandoned）在同一事务里写入终态并释放子网，而这些终态都被查询拒绝；已在 SQL 注释中写明该依赖。
 - 证据分级更正：`TestChangedDestinationsReconfigurePeer` 在修复前也通过，它是防止空操作过宽的守卫，不作为缺陷证据；真正红→绿的是 `TestRepeatedRegistrationPreservesLiveDeviceState`（复核用 `git archive HEAD` 影子验证过）。
+
+### R2 实机验收用例（2026-09-29，未执行）
+
+复核指出 `tests/e2e/` 没有任何重启/恢复用例，验收项因此没有自动化载体。已补：
+
+- `e2e-allinone` 新增 `test_handed_out_access_survives_a_data_plane_restart`：开赛后选手激活一个 assignment、领取接入包并真实读回 flag，然后只重启 cyberfield-wg。验收点是同一份 wg0.conf 重新通（全程不再 provision），且 flag 与重启前一致——flag 变化就说明环境被重建而不是恢复。
+- 负向对照：控制面撤销该租约后再重启一次数据面，等待超过恢复周期，同一配置必须读不到 flag。环境此时仍然在线，所以失败只可能来自 peer 缺失。
+- 配套：`Stack.restart_data_plane()`（只重启数据面并等 health，避免把容器启动当成数据面就绪）、`ReferenceContestant.connect()/read_flag()`（只取一份凭据，不跑完整解题）、E2E compose 把 `CYBERFIELD_ACCESS_RECOVERY_INTERVAL` 设为 2s 以限定用例时长；`APIClient` 的 CSRF 头扩展到所有写方法（服务端本来就要求，此前只有 POST 带）。
+- 覆盖是替身/单元级：新增用例在 `tests/e2e/unit` 有 5 个（重启调用序列、health 轮询与放弃、connect 不触发利用、read_flag 不做 provision）。**整条用例尚未在真实专用环境执行**，本次只到收集与渲染校验（`--collect-only`、E2E compose 渲染出固定私钥与 2s 周期）。
