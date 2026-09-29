@@ -32,7 +32,7 @@
 
 ### F01 · P0：WireGuard 控制 API 缺少服务鉴权和完整访问隔离
 
-- 状态：IMPLEMENTED，HTTP 回归通过；实际网络验收待完成。证据：基线 handler 行为已复现。
+- 状态：VERIFIED（2026-09-29 实机）。证据：基线 handler 行为已复现；隔离栈上选手从隧道内到不了数据面控制口 `100.64.0.1:<控制口>`，同一轮运行控制面正常签发并打通 3 个赛题。
 - [handlers.go](../cmd/cyberfield-wg/handlers.go) 直接暴露注册和删除 peer；[Compose](../deploy/cyberfield/docker-compose.yaml) 使用 host network、默认监听 `:39881`。
 - [main.go](../cmd/cyberfield-wg/main.go) 的 INPUT 规则阻止环境网段和 overlay 到管理网段，但没有显式阻止隧道客户端访问 overlay 网关 `100.64.0.1` 的控制口。
 - 隔离 httptest：不带身份凭据的 POST 返回 202，并修改了 fake WireGuard device。宿主机 INPUT 默认允许且无其他防护时，隧道用户具备触达控制 API 的路径；本轮没有进行网络攻击测试。
@@ -42,7 +42,7 @@
 
 ### F02 · P0：缺少服务端按 peer 限制环境目的网段的规则
 
-- 状态：IMPLEMENTED（2026-09-29）；数据库及单元回归通过，真实隧道验收待完成。证据：静态确定 ACL 缺口；跨队实际可达性需隔离实机验证。
+- 状态：VERIFIED（2026-09-29 实机）。证据：静态确定的 ACL 缺口已复现；隔离栈上放宽 A 队客户端路由（AllowedIPs + 配套 ip rule 同时改）去声明 B 队网段后，A 仍到不了 B 队环境，也到不了数据面控制口，而 B 能到达自己的环境。未用真实报文单独验证 Docker 管理网段 172.16.0.0/12 的两条规则。
 - [grant.go](../internal/app/access/grant.go) 注册 peer 时仅传入隧道源 `/32`，授权环境网段只放在客户端下载的配置里。
 - [WireGuard main.go](../cmd/cyberfield-wg/main.go) 放行整个 overlay 源段的转发；其隔离规则没有把一个 peer 限制到自己的环境目的网段。
 - 用户可改变客户端路由；因此客户端配置不能作为服务端队伍隔离的依据。其他环境是否最终可达还取决于宿主机路由和场景自身规则。
@@ -51,7 +51,7 @@
 
 ### F03 · P1：隧道地址哈希分配会碰撞并覆盖 peer 路由
 
-- 状态：IMPLEMENTED（2026-09-29）；数据库及单元回归通过，真实隧道验收待完成。证据：已复现。
+- 状态：VERIFIED（2026-09-29；数据库证据）。证据：碰撞样例已复现；真实 PostgreSQL 上 32 并发分配无重复、撤销未确认不释放、池耗尽显式报错。地址唯一性的实机表现随 R1 的跨队验收一并确认（两队分到不同网段）。
 - [profile.go](../internal/core/access/profile.go) 仅使用 SHA-256 首字节取模 253，且没有唯一性检查。
 - 使用生产 `DeriveAssignmentID` 为 campaign=review、revision=rev-review、team-000 起生成合法 assignment；第 14 个样本中，team-009 与 team-013 同为 `100.64.0.15`。
 - 使用项目实际 wireguard-go 依赖的 AllowedIPs 表插入相同 `/32`，后注册 peer 覆盖前一个 peer 的路由归属。无需等待地址池耗尽才发生。
@@ -60,7 +60,7 @@
 
 ### F04 · P1：WireGuard 重启丢失 peer，接入包缓存不会自动修复
 
-- 状态：IMPLEMENTED。证据：静态确定的缺口已由 R2 修复并补回归；真实隧道重启验收待完成。
+- 状态：VERIFIED（2026-09-29 实机）。证据：隔离栈上只重启 cyberfield-wg，同一份 wg0.conf 恢复读到同一个 flag（环境未重建）、全程未重新 provision；撤销该租约后再重启并等过恢复周期，同一配置读不到 flag。过期/归档/旧 generation 分支为真实 PostgreSQL 证据。
 - [WireGuard main.go](../cmd/cyberfield-wg/main.go) 启动时重建设备和内存 peerStore；没有持久恢复路径。
 - [provision/service.go](../internal/app/provision/service.go) 的 Ensure 对有效缓存直接返回；[validatePackage](../internal/adapter/httpapi/package.go) 只检查 assignment 与比赛窗口，没有验证 peer 是否存在。
 - [控制面后台循环](../cmd/cyberfieldd/main.go) 原先仅处理过期和撤销，没有恢复有效租约的 peer。即使固定服务器私钥，这一缺口仍存在。
@@ -120,7 +120,7 @@
 
 ## 跟踪方式
 
-每项以 OPEN → IN_PROGRESS → VERIFIED 跟踪；记录修复提交和验收命令。静态缺口补丁完成后，涉及真实网络和恢复行为的事项必须补实机证据才能标为 VERIFIED。F01、F05、F13 已实施首批修复，F02/F03 已在 R1 实施，F04/F09 已在 R2 实施；F06 保持未修复，F07/F08、F10–F12 待处理，F12 只是精简候选。实现通过单元测试不等同于真实网络验收完成。
+每项以 OPEN → IN_PROGRESS → VERIFIED 跟踪；记录修复提交和验收命令。静态缺口补丁完成后，涉及真实网络和恢复行为的事项必须补实机证据才能标为 VERIFIED。F01–F04 已在 2026-09-29 的隔离栈验收中转为 VERIFIED（各自的证据来源与未覆盖面写在条目内）；F05 与 F13 仍只有替身/单元证据，F06 保持未修复，F07/F08、F10–F12 待处理，F12 只是精简候选。验收命令：`sudo env "PATH=$PATH" make e2e-allinone PYTHON=python3`（4 passed in 284s），边界见 [架构 Review 第 9 节](design/architecture-review.md#9-实机验收记录)。
 
 ## 严格复核与首批修复补充（2026-09-28）
 
