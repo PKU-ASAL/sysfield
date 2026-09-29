@@ -212,3 +212,12 @@ P0 是多队或对外部署前的验收门槛；F06 是离线发行门槛，不�
 - 负向对照：控制面撤销该租约后再重启一次数据面，等待超过恢复周期，同一配置必须读不到 flag。环境此时仍然在线，所以失败只可能来自 peer 缺失。
 - 配套：`Stack.restart_data_plane()`（只重启数据面并等 health，避免把容器启动当成数据面就绪）、`ReferenceContestant.connect()/read_flag()`（只取一份凭据，不跑完整解题）、E2E compose 把 `CYBERFIELD_ACCESS_RECOVERY_INTERVAL` 设为 2s 以限定用例时长；`APIClient` 的 CSRF 头扩展到所有写方法（服务端本来就要求，此前只有 POST 带）。
 - 覆盖是替身/单元级：新增用例在 `tests/e2e/unit` 有 5 个（重启调用序列、health 轮询与放弃、connect 不触发利用、read_flag 不做 provision）。**整条用例尚未在真实专用环境执行**，本次只到收集与渲染校验（`--collect-only`、E2E compose 渲染出固定私钥与 2s 周期）。
+
+首次实机运行（2026-09-29，本机隔离栈，`sudo make e2e-allinone`）：
+
+- R2 的三条实质断言**在真实组件上全部通过**：重启前凭据可用；只重启 cyberfield-wg 后同一份 wg0.conf 恢复读到同一个 flag（环境未被重建）；撤销该租约后再重启并等过恢复周期，同一配置读不到 flag。数据面重启是同步的、重启后先等 health，peer 只存在于进程内存，所以恢复只能来自控制面重放。
+- 该次运行整体仍判 FAILED：用例自身在收尾调 `flow.archive()` 时缺 `flow.wait_ready()`，流程状态机报 `invalid state: expected ready, got opened`。这是用例编排缺陷，不是产品缺陷；已修正，待复跑确认整条转绿后再把 R2 记为 VERIFIED。
+- 已过期的归档/旧 generation 分支仍只由真实 PostgreSQL 集成用例覆盖，E2E 只覆盖了撤销分支。
+- 运行后宿主无残留：无 cfwg0、无 E2E 容器与网络。
+
+同时发现一个**覆盖缺口并已补**：E2E 此前没有任何跨队可达性断言（PR #24 做的是把选手移进 network namespace 以免污染宿主路由，不是隔离验证），所以 R1 的「A 队仅能访问自己环境；改客户端路由后仍无法访问 B 队和管理面」在本轮运行中没有被覆盖。新增用例 `test_widened_tunnel_reaches_only_its_own_environment`：先证明 B 能到达自己的环境（否则「A 到不了 B」可能只是因为 B 从未起来），再把 A 的配置按选手改配置的方式同时放宽 `AllowedIPs` 与配套 `ip rule` 行，声明 B 的网段和数据面自身地址 `100.64.0.1/32`，然后断言 A 仍只能到达自己的环境、到不了 B 的环境、也到不了数据面控制口。两半必须同时改，只放宽 `AllowedIPs` 会因缺路由而让断言假通过。该用例尚未执行。

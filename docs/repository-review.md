@@ -152,4 +152,6 @@ R2 最终验证：go test ./... -count=1、cmd/cyberfield-wg、app/access、adap
 
 R2 独立复核：锁序、数据面空操作条件、恢复查询的资格判断、生产组装与轮次上界均未发现问题。修正了复核指出的回撤路径未确认删除即释放地址（会把手里的地址让给下一队并被数据面拒绝，且不再重试）、数据面身份留空时静默使用临时身份使恢复能力在默认部署下失效、恢复周期缺少下限、被跳过的轮次静默无日志、恢复 worker 组装无测试覆盖、以及一处修复前后都成立的空断言。`CYBERFIELD_WG_PRIVATE_KEY` 留空现在是启动错误（compose 亦为必填），一次性自测用 `CYBERFIELD_WG_ALLOW_EPHEMERAL_IDENTITY=true` 显式选择。复核确认的两处有意选择（单项预算含等锁时间、恢复不重复 Observe）已写入注释。
 
-R2 E2E 载体：复核指出 `tests/e2e/` 没有重启/恢复用例，验收项缺自动化载体。已在 e2e-allinone 补一条只重启数据面的用例（同一份 wg0.conf 恢复、flag 不变、不再 provision），并带撤销后的负向对照；配套 `Stack.restart_data_plane()`、`ReferenceContestant.connect()/read_flag()`、E2E 侧 2s 恢复周期，以及 5 个 harness 单元用例。**该用例尚未在真实专用环境执行**，本次只验证了收集与 compose 渲染。F04 因此仍是 IMPLEMENTED。
+R2 E2E 载体：复核指出 `tests/e2e/` 没有重启/恢复用例，验收项缺自动化载体。已在 e2e-allinone 补一条只重启数据面的用例（同一份 wg0.conf 恢复、flag 不变、不再 provision），并带撤销后的负向对照；配套 `Stack.restart_data_plane()`、`ReferenceContestant.connect()/read_flag()`、E2E 侧 2s 恢复周期，以及 5 个 harness 单元用例。首次实机运行中该用例的三条实质断言全部通过（恢复、环境未重建、撤销不复活），整条因用例自身缺 `wait_ready()` 在收尾失败，已修待复跑；R2 因此仍是 IMPLEMENTED。
+
+R1 覆盖缺口（同次运行发现并已补）：E2E 此前没有跨队可达性断言，F02 的「改客户端路由后仍无法访问 B 队与管理面」在实机上没有被覆盖。新增 `test_widened_tunnel_reaches_only_its_own_environment`：先证明 B 能到自己环境，再把 A 的配置同时放宽 AllowedIPs 与配套 ip rule 行去声明 B 的网段和数据面自身地址，断言 A 仍只到得了自己的环境、到不了 B、也到不了数据面控制口。尚未执行。
