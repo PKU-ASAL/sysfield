@@ -201,13 +201,20 @@ func installForwardRules(policy forwardPolicy) error {
 	return nil
 }
 
-// inputIsolationRules drops traffic from the environment networks into the
-// host (INPUT) that is not part of a NAT'd reply: environment nodes must not
-// reach the host's own services, and the overlay must not reach the
-// environment or management ranges except through the forward path.
+// inputIsolationRules blocks unsolicited environment traffic to the host.
+// ESTABLISHED and RELATED traffic continues through the host's remaining INPUT
+// rules; it is not unconditionally accepted. This permits replies to host-initiated
+// connections without allowing environment nodes to initiate host connections.
+// Normal replies to SNAT'd overlay traffic use FORWARD after reverse NAT, not
+// INPUT. Overlay traffic to host addresses in the management range is blocked.
+//
+// The state match is deliberately "not ESTABLISHED,RELATED" rather than
+// "NEW". Matching NEW alone would let INVALID and UNTRACKED packets bypass
+// this drop and fall through to the chain's accept policy, which weakens the
+// isolation: "not a new connection" is not the same as "a legitimate reply".
 func inputIsolationRules() [][]string {
 	return [][]string{
-		{"-s", environmentCIDR, "-m", "conntrack", "--ctstate", "NEW", "-j", "DROP"},
+		{"-s", environmentCIDR, "-m", "conntrack", "!", "--ctstate", "ESTABLISHED,RELATED", "-j", "DROP"},
 		{"-i", tunName, "-s", overlayCIDR, "-d", managementCIDR, "-j", "DROP"},
 	}
 }
@@ -237,12 +244,15 @@ func dshForwardIsolationRules() [][]string {
 	}
 }
 
-// legacyInputIsolationRules are rules emitted by older releases that block
-// the data plane's intended overlay-to-environment path. They are never active
-// rules, but startup removes them so upgrading or restarting heals the host.
+// legacyInputIsolationRules lists obsolete rules for removal only. Startup
+// removes every copy, including rules left behind after an unclean shutdown.
 func legacyInputIsolationRules() [][]string {
 	return [][]string{
 		{"-i", tunName, "-s", overlayCIDR, "-d", environmentCIDR, "-j", "DROP"},
+		// The unconditional drop also blocked replies to host-initiated traffic.
+		{"-s", environmentCIDR, "-j", "DROP"},
+		// Superseded by the stricter ! ESTABLISHED,RELATED state match.
+		{"-s", environmentCIDR, "-m", "conntrack", "--ctstate", "NEW", "-j", "DROP"},
 	}
 }
 
