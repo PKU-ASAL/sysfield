@@ -207,7 +207,7 @@ func installForwardRules(policy forwardPolicy) error {
 // environment or management ranges except through the forward path.
 func inputIsolationRules() [][]string {
 	return [][]string{
-		{"-s", environmentCIDR, "-j", "DROP"},
+		{"-s", environmentCIDR, "-m", "conntrack", "--ctstate", "NEW", "-j", "DROP"},
 		{"-i", tunName, "-s", overlayCIDR, "-d", managementCIDR, "-j", "DROP"},
 	}
 }

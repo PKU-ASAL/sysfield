@@ -93,6 +93,9 @@ resource "sysbox_node" "portal" {
   image     = sysbox_image.portal.id
   vcpus     = 1
   memory    = "768"
+  env = {
+    JAVA_TOOL_OPTIONS = "-Xmx460m -XX:MaxMetaspaceSize=192m"
+  }
 
   link "lab" {
     network = sysbox_network.lab.id

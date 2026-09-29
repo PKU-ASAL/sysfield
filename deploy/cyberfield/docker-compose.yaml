@@ -22,6 +22,7 @@ services:
 
   postgres:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: cyberfield
       POSTGRES_PASSWORD: cyberfield
@@ -42,6 +43,7 @@ services:
       context: ../..
       dockerfile: deploy/cyberfield/Dockerfile
     entrypoint: ["cyberfield-wg"]
+    restart: unless-stopped
     # 数据面是特权进程：创建 TUN 需 CAP_NET_ADMIN，而 capability 在 setuid 到
     # 非 root（Dockerfile 的 USER app）时会被清掉，导致 create TUN 报 EPERM。
     # 故这里以 root 运行；控制面 cyberfieldd 保持非 root。
@@ -109,10 +111,13 @@ services:
       OAUTH_SUPER_ADMIN_STUDENT_ID: ${OAUTH_SUPER_ADMIN_STUDENT_ID:-}
     volumes:
       - cyberfield-service-tokens:/var/lib/cyberfield/service-tokens
+    # 控制面崩溃后必须自动恢复：无此策略时一次 panic 会变成持续 502 故障。
+    # 兄弟服务（gateway/obs/sla-collector 等）均已配置同一策略。
+    restart: unless-stopped
     ports:
       - "${CYBERFIELD_API_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
 
   # agent 能力网关：agent 访问平台服务的统一受控入口（认证 + 授权 + 反代）。
   # P0 只反代观测读取；接入/提交/LLM 出站是后续阶段（docs/design/agent-access-gateway.md）。
@@ -186,7 +191,7 @@ services:
       CYBERFIELD_URL: http://cyberfieldd:39880
       CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
     ports:
       - "${PROCESS_EXPORTER_HOST_PORT:-39891}:39891"
     depends_on:
@@ -219,7 +224,7 @@ services:
       CYBERFIELD_URL: http://cyberfieldd:39880
       CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
     depends_on:
       - cyberfieldd
     restart: unless-stopped
@@ -243,7 +248,7 @@ services:
     ports:
       - "${PROMETHEUS_HOST_PORT:-39090}:9090"
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
     restart: unless-stopped
 
 volumes:
