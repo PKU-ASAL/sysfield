@@ -828,6 +828,26 @@ paths:
                 $ref: '#/components/schemas/PublishScenarioResult'
         '400':
           description: bundle 形状不完整，或 canary.yaml/metadata.yaml 格式错误
+    delete:
+      operationId: removeScenarios
+      summary: 批量移除未被比赛使用的赛题 revision（管理员操作）
+      description: 所有目标必须存在且未被 campaign_scenarios 引用；整批操作具有原子性，不删除 Sysbox revision。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveScenariosRequest'
+      responses:
+        '200':
+          description: 已移除全部目标 revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoveScenariosResult'
+        '400': {description: revision_ids 为空、重复或格式错误}
+        '404': {description: 至少一个 revision 不存在，未删除任何内容}
+        '409': {description: 至少一个 revision 已被比赛使用，未删除任何内容}
     get:
       operationId: getScenarios
       summary: 列已发布赛题，或按 short 反查赛题及其 sla.yaml
@@ -1955,6 +1975,26 @@ components:
         digest:
           type: string
           description: 覆盖整个 bundle 的内容寻址摘要，含路径
+    RemoveScenariosRequest:
+      type: object
+      required:
+      - revision_ids
+      properties:
+        revision_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+    RemoveScenariosResult:
+      type: object
+      required:
+      - removed
+      properties:
+        removed:
+          type: array
+          items:
+            type: string
     ScenarioByShortResult:
       type: object
       required:

@@ -1,10 +1,11 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
-import { Eye, FolderUp } from "lucide-react";
+import { Eye, FolderUp, Trash2 } from "lucide-react";
 import { adminApi as api } from "../../lib/api";
 import type {
   BuildCampaignRequest,
   BuildCampaignResult,
   PublishScenarioResult,
+  RemoveScenariosResult,
   ScenarioDetail,
   ScenarioList,
 } from "../../types";
@@ -68,6 +69,7 @@ export default function BuildView({
   const [submitting, setSubmitting] = useState(false);
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
 
   async function loadScenarios(selectRevision?: string) {
     const data = await api.get<ScenarioList>("/v1/scenarios");
@@ -108,6 +110,30 @@ export default function BuildView({
         "error",
       );
     }
+  }
+
+  async function removeScenarios(revisionIds: string[]) {
+    const result = await api.del<RemoveScenariosResult>("/v1/scenarios", {
+      revision_ids: revisionIds,
+    });
+    const removed = new Set(result.removed);
+    setScenarios((current) =>
+      current.filter((scenario) => !removed.has(scenario.revision_id)),
+    );
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const revisionId of removed) next.delete(revisionId);
+      return next;
+    });
+    try {
+      await loadScenarios();
+    } catch (e) {
+      notify(
+        `赛题已移除，但列表刷新失败: ${e instanceof Error ? e.message : String(e)}`,
+        "error",
+      );
+    }
+    notify(`已移除 ${removed.size} 个赛题`);
   }
 
   function toggle(revisionId: string) {
@@ -160,6 +186,10 @@ export default function BuildView({
       setSubmitting(false);
     }
   }
+
+  const scenariosToRemove = scenarios.filter((scenario) =>
+    selected.has(scenario.revision_id),
+  );
 
   return (
     <Card>
@@ -238,15 +268,27 @@ export default function BuildView({
           <Field>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <FieldLabel>赛题（勾选至少一个）</FieldLabel>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setImportOpen(true)}
-              >
-                <FolderUp />
-                导入赛题
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setImportOpen(true)}
+                >
+                  <FolderUp />
+                  导入赛题
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  disabled={scenariosToRemove.length === 0}
+                  onClick={() => setRemoveOpen(true)}
+                >
+                  <Trash2 />
+                  移除赛题
+                </Button>
+              </div>
             </div>
             <div className="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
               {scenarios.map((s) => (
@@ -338,7 +380,104 @@ export default function BuildView({
         onOpenChange={setImportOpen}
         onPublished={scenarioPublished}
       />
+      <ScenarioRemoveDialog
+        open={removeOpen}
+        scenarios={scenariosToRemove}
+        onOpenChange={setRemoveOpen}
+        onRemove={removeScenarios}
+      />
     </Card>
+  );
+}
+
+function ScenarioRemoveDialog({
+  open,
+  scenarios,
+  onOpenChange,
+  onRemove,
+}: {
+  open: boolean;
+  scenarios: ScenarioList["scenarios"];
+  onOpenChange: (open: boolean) => void;
+  onRemove: (revisionIds: string[]) => Promise<void>;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<Error>();
+
+  function changeOpen(next: boolean) {
+    if (pending) return;
+    setError(undefined);
+    onOpenChange(next);
+  }
+
+  async function remove() {
+    setPending(true);
+    setError(undefined);
+    try {
+      await onRemove(scenarios.map((scenario) => scenario.revision_id));
+      onOpenChange(false);
+    } catch (e) {
+      setError(e instanceof Error ? e : new Error(String(e)));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={changeOpen}>
+      <DialogContent className="sm:max-w-lg" showCloseButton={!pending}>
+        <DialogHeader>
+          <DialogTitle>移除 {scenarios.length} 个赛题？</DialogTitle>
+          <DialogDescription>
+            将删除所选的具体版本。已被任何比赛使用的赛题无法删除；若其中一个无法删除，本次操作不会删除任何赛题。
+          </DialogDescription>
+        </DialogHeader>
+        <ul className="max-h-60 overflow-y-auto rounded-md border p-3 text-sm">
+          {scenarios.map((scenario) => (
+            <li
+              key={scenario.revision_id}
+              className="flex items-baseline justify-between gap-4 py-1"
+            >
+              <span className="min-w-0 truncate font-medium">
+                {scenario.name || "未命名赛题"}
+              </span>
+              <span
+                className="shrink-0 font-mono text-xs text-muted-foreground"
+                title={scenario.revision_id}
+              >
+                {shortRev(scenario.revision_id)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {error && (
+          <Alert variant="destructive">
+            <AlertTitle>移除失败</AlertTitle>
+            <AlertDescription className="break-words">
+              {error.message}
+            </AlertDescription>
+          </Alert>
+        )}
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={() => changeOpen(false)}
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={pending || scenarios.length === 0}
+            onClick={remove}
+          >
+            {pending ? "移除中…" : "确认移除"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

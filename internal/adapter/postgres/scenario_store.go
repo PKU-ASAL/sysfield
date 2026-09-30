@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -116,6 +118,93 @@ func (s *ScenarioStore) ListScenarios(ctx context.Context) ([]scenario.Revision,
 		return nil, fmt.Errorf("postgres: list scenarios: %w", err)
 	}
 	return out, nil
+}
+
+// DeleteScenarios atomically removes revisions that have never been attached
+// to a campaign. Locking every requested scenario row keeps a concurrent
+// campaign commit from acquiring the foreign-key key-share lock between the
+// reference check and the delete.
+func (s *ScenarioStore) DeleteScenarios(ctx context.Context, revisionIDs []string) error {
+	ids := append([]string(nil), revisionIDs...)
+	sort.Strings(ids)
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("postgres: begin delete scenarios: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck -- commit below decides the outcome
+
+	found, err := queryRevisionIDs(ctx, tx, `
+		SELECT revision_id
+		FROM scenarios
+		WHERE revision_id = ANY($1)
+		ORDER BY revision_id
+		FOR UPDATE
+	`, ids)
+	if err != nil {
+		return fmt.Errorf("postgres: lock scenarios for deletion: %w", err)
+	}
+	if len(found) != len(ids) {
+		missing := missingRevisionIDs(ids, found)
+		return fmt.Errorf("%w: %s", scenario.ErrNotFound, strings.Join(missing, ", "))
+	}
+
+	inUse, err := queryRevisionIDs(ctx, tx, `
+		SELECT DISTINCT revision_id
+		FROM campaign_scenarios
+		WHERE revision_id = ANY($1)
+		ORDER BY revision_id
+	`, ids)
+	if err != nil {
+		return fmt.Errorf("postgres: check scenario references: %w", err)
+	}
+	if len(inUse) > 0 {
+		return fmt.Errorf("%w: %s", scenario.ErrInUse, strings.Join(inUse, ", "))
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM scenarios WHERE revision_id = ANY($1)`, ids); err != nil {
+		return fmt.Errorf("postgres: delete scenarios: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("postgres: commit delete scenarios: %w", err)
+	}
+	return nil
+}
+
+type revisionIDQuerier interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func queryRevisionIDs(ctx context.Context, q revisionIDQuerier, sql string, ids []string) ([]string, error) {
+	rows, err := q.Query(ctx, sql, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func missingRevisionIDs(requested, found []string) []string {
+	known := make(map[string]struct{}, len(found))
+	for _, id := range found {
+		known[id] = struct{}{}
+	}
+	missing := make([]string, 0, len(requested)-len(found))
+	for _, id := range requested {
+		if _, ok := known[id]; !ok {
+			missing = append(missing, id)
+		}
+	}
+	return missing
 }
 
 // marshalFlags serializes a flag list into the JSON text stored in the

@@ -8,6 +8,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
+	"strings"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
@@ -66,6 +67,44 @@ func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, publishScenarioResult{RevisionID: rev.RevisionID, Digest: rev.Digest})
+}
+
+func (s *Server) handleRemoveScenarios(w http.ResponseWriter, r *http.Request) {
+	var req removeScenariosRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if len(req.RevisionIDs) == 0 {
+		writeError(w, http.StatusBadRequest, errors.New("httpapi: remove scenarios requires at least one revision_id"))
+		return
+	}
+
+	seen := make(map[string]struct{}, len(req.RevisionIDs))
+	for _, revisionID := range req.RevisionIDs {
+		if strings.TrimSpace(revisionID) == "" {
+			writeError(w, http.StatusBadRequest, errors.New("httpapi: revision_id must not be empty"))
+			return
+		}
+		if _, duplicate := seen[revisionID]; duplicate {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("httpapi: duplicate revision_id %q", revisionID))
+			return
+		}
+		seen[revisionID] = struct{}{}
+	}
+
+	if err := s.scenarios.DeleteScenarios(r.Context(), req.RevisionIDs); err != nil {
+		switch {
+		case errors.Is(err, scenario.ErrNotFound):
+			writeError(w, http.StatusNotFound, err)
+		case errors.Is(err, scenario.ErrInUse):
+			writeError(w, http.StatusConflict, err)
+		default:
+			writeError(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, removeScenariosResult{Removed: req.RevisionIDs})
 }
 
 // canaryFile is the shape of canary.yaml: a "canary" mapping carrying the

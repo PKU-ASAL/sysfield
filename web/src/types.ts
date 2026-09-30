@@ -106,6 +106,10 @@ export interface PublishScenarioResult {
   digest: string;
 }
 
+export interface RemoveScenariosResult {
+  removed: string[];
+}
+
 export interface ScenarioFlag {
   name: string;
   node: string;

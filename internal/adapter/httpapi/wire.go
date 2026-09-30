@@ -123,6 +123,14 @@ type publishScenarioResult struct {
 	Digest     string `json:"digest"`
 }
 
+type removeScenariosRequest struct {
+	RevisionIDs []string `json:"revision_ids"`
+}
+
+type removeScenariosResult struct {
+	Removed []string `json:"removed"`
+}
+
 // scenarioByShortResult is the body of GET /v1/scenarios?short=: the scenario
 // whose short matched, and its raw sla.yaml (metadata["sla"]), which the SLA
 // collector parses. sla is empty when the scenario published no sla.yaml.
