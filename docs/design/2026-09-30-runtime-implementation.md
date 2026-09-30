@@ -8,7 +8,7 @@
 |---|---|---|
 | B0 | Go 镜像明确复制源码；排除本地环境文件/备份；声明 Docker socket 能力；新增部署导航 | 真 BuildKit 使用临时假秘密验证 .env/.env.dsh 排除；没有读取真实秘密 |
 | B1 | 统一实例与绝对路径；CLI/Make 共用 Compose argv；比赛脚本传递实例路径；reset/clean 复用认证归档流程 | 路径、profile、清理范围、错误保留等单测；不执行全局前缀删除或 TRUNCATE |
-| B2 | E2E 使用平台基础 Compose + 36 行 overlay；生产参数不继承；数据库为测试 tmpfs；DSH 网络验证 owner | 真 Compose 解析验证端口/挂载；一次性 PostgreSQL 集成通过；完整网络 E2E 尚未重跑 |
+| B2 | E2E 使用平台基础 Compose + 36 行 overlay；生产参数不继承；数据库为测试 tmpfs；DSH 网络验证 owner | 真 Compose 解析验证端口/挂载；一次性 PostgreSQL 集成通过；完整比赛 E2E 已实机通过 4 项（见后续验收补充） |
 | B3 | images/config/scripts 归位，旧分片与独立 E2E 服务清单移除，前端 Dockerfile 保留在 web | 配置解析、源码引用、Go/前端构建验证；本机旧数据目录未移动或删除 |
 | B4 | 新增 state preflight/copy/backup/verify；保留源、权限和身份；校验实际挂载及本地数据库归属 | 临时文件故障与校验测试通过；未复制用户数据，未执行真实完整备份/恢复演练 |
 | B5 | 分离 /health 与 /ready；web 健康检查使用 /ready；原始观测分卷、句柄上限；取流错误可见；日志和指标容量配置 | Go 回归与前端构建/浏览器用例通过；真实 Tetragon→Loki→gateway 专项未验收 |
@@ -39,9 +39,13 @@
 - 真 BuildKit scratch 构建：只使用 /tmp 假配置，公共 fixture 保留，.env 与 .env.dsh 不进入导出上下文。
 - 配置解析、文档链接与 git diff --check 通过。
 
+## 实机验收补充
+
+2026-09-30，基于 7620c6e 的共享部署栈完整比赛 E2E：4 passed in 270.71s。管理网段真实报文、跨队访问、数据面重启恢复与归档清理均通过，测试项目及隧道零残留。运行条件和历史网络残留边界见 [完整流程验收](../operations/2026-09-30-fullflow-acceptance.md)。
+
 ## 下一阶段的实机门槛
 
-1. 专用 runner 上执行共享部署版本的 4 项比赛 E2E，包含管理网段真实报文、重启恢复、跨队访问与归档。
+1. 已完成共享部署版本的 4 项比赛 E2E；后续部署或数据面修改后复验。
 2. 专门启用观测层验证采集、查询、拒绝越权及依赖失败恢复。
 3. 维护窗口中按运行清单迁移真实 home/日志/必要制品，执行独立恢复演练；不能用本次 fixture 测试宣称完成。
 4. 获取并验收 F06b 对应镜像。

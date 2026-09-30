@@ -1,5 +1,7 @@
 # E2E 测试
 
+共享部署重构后的实机记录与复跑清单：[2026-09-30 完整流程验收](../../docs/operations/2026-09-30-fullflow-acceptance.md)，4 项通过；不包含模型驱动选手、观测专项和恢复演练。
+
 部署复用 deploy/compose.yaml，差异在 tests/e2e/compose.override.yaml，参数在 tests/e2e/env/e2e.env。需要支持 !override 的 Compose（本次配置验证使用 v5.0.1）。测试忽略继承的生产配置，DSH 网络须归属本次 project；专用 runner 上串行运行数据面。
 
 全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 发布赛题 → 建赛/组队 →
@@ -60,7 +62,7 @@ uv run --with pytest --with pyyaml python -m pytest tests/e2e/unit -q
   原文不出现在日志或报告里）。
 - `e2e-dsh` 最多两次独立 Agent 尝试，每次新 workspace；不得回退到 reference
   solver。
-- 运行需要宿主存在可用的 WireGuard 数据面；已有 `cfwg0` 时 `Stack.start()` 会
+- 运行需要宿主具备 wg-quick、ip、/dev/net/tun、root 与网络管理能力；套件自行启动数据面。已有 `cfwg0` 时 `Stack.start()` 会
   拒绝启动，避免与开发平台冲突。
 - 调试数据面失败时可设置 `E2E_KEEP_STACK=1` 保留失败栈、比赛和 topology；默认测试结束自动归档并删除容器、网络和临时卷。调试完成后必须手动归档/销毁。
 - 若需要验证本地 Sysbox 修复，可先构建 `sysbox:cyberfield-current`，再通过 `SYSBOX_IMAGE=sysbox:cyberfield-current` 传给 E2E；不要把本地镜像名写入默认 Compose 配置。
