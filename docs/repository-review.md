@@ -100,8 +100,8 @@
 | F08 · P2 | [campaignDir](../cmd/cyberfield-obs/main.go) 依赖 -team- 分隔符；合法 team ID 不必有该前缀，campaign ID 也可能含该文本 | 原始记录按完整 topology 定位，业务归属使用已知映射；不要继续扩大字符串解析规则 |
 | F09 · P2 | [ReconcileExpired / ReconcileRevocations](../internal/app/access/revoke.go) 首项错误会结束本轮剩余处理；外层周期会重试，因此不是所有失败都永久卡死。已实施（R1 逐项继续并聚合错误，R2 恢复路径同样不因单项失败终止，并给每项加 2s 限时、两个清理循环各自独立 10s 轮预算）；真实规模验收待完成 | 逐项继续、聚合错误；同批检查超时预算，无需新建队列服务 |
 | F10 · P2 | [Vite proxy](../web/vite.config.ts) 全部 /v1 发往 cyberfieldd，而生产 [Nginx](../web/nginx.conf) 将 observations/stream 发往 gateway | 对齐开发与生产路由，补 smoke test |
-| F11 · P3 | [scoring Submit](../internal/adapter/postgres/scoring_store.go) 的 prior 查询结果未使用 | 删除无效查询；保留事务和唯一约束，不改变计分规则 |
-| F12 · P3 | internal/core/scoring 的动态计分规则、ScoringStore.Award 当前未查到生产调用，实际提交走 ScoringStore.Submit | 标记为删除候选并核对引用；不为使用抽象而重写当前计分链 |
+| F11 · P3 | [scoring Submit](../internal/adapter/postgres/scoring_store.go) 的 prior 查询结果未使用。**已实施**：删除该 count 查询（它算的是动态计分所需的 prior solves，而规则从未接入）；事务、唯一约束与计分行为不变，真实 PostgreSQL 用例通过 | 删除无效查询；保留事务和唯一约束，不改变计分规则 |
+| F12 · P3 | internal/core/scoring 的 `Event`/`Award`/`Rule`/`LockedDynamic`/`Fixed`/`ErrInvalidEvent` **全部零包外引用**，只被自身单测覆盖；生产提交在 store 里内联套用固定分。**核对结论：不删，保状态标注**——它是已执行计划 `docs/superpowers/plans/2026-09-14-internal-scoring-migration.md` Task 1 的交付项（"初期实现固定分和解题时锁定的衰减分"），删掉会抹掉该计分语义的唯一书面表达。已在包注释写明「规则词汇，不是活路径」与实践落差；若要删，重新立项即可（git 可回滚） | 核对后决定是否删；不为使用抽象而重写当前计分链 |
 | F13 · P2 | make test-module 仅执行 tests/python，遗漏本轮已运行的 67 个 tests/e2e/unit 用例。**已实施**（R0-B 批次）：默认模块测试纳入 `tests/e2e/unit`，CI 改用有效的 `e2e-allinone` 入口并显式指定 Python | 纳入默认模块测试入口 |
 
 观测文件没有轮转、Loki 推送失败缺少补发属于现有运维限制。若当前运行时间或磁盘占用已经受影响，优先加容量监测及最小轮转；不能仅凭未来多机设想就把 OTel、通用归档系统设为发布前置条件。
