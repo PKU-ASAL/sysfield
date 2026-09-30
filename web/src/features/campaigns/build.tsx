@@ -1,4 +1,9 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { Eye, FolderUp, Trash2 } from "lucide-react";
 import { adminApi as api } from "../../lib/api";
 import type {
@@ -12,7 +17,7 @@ import type {
 import { shortRev, toISO, toLocalInputValue } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { notify } from "../../lib/notify";
-import { Button } from "../../components/ui/button";
+import { Button, buttonVariants } from "../../components/ui/button";
 import {
   Card,
   CardContent,
@@ -340,7 +345,7 @@ export default function BuildView({
               ))}
               {scenarios.length === 0 && (
                 <p className="text-sm text-muted-foreground sm:col-span-2">
-                  没有已发布的赛题，请先导入赛题。
+                  暂无已发布赛题。
                 </p>
               )}
             </div>
@@ -649,14 +654,35 @@ function ScenarioImportDialog({
           <div className="flex flex-col gap-4">
             <Field>
               <FieldLabel htmlFor="scenario-bundle">赛题 bundle 文件夹</FieldLabel>
-              <Input
-                id="scenario-bundle"
-                type="file"
-                multiple
-                disabled={pending}
-                {...directoryPickerProps}
-                onChange={chooseBundle}
-              />
+              <div className="flex min-w-0 items-center gap-3">
+                <div
+                  className="relative rounded-lg focus-within:ring-3 focus-within:ring-ring/50"
+                >
+                  <div
+                    aria-hidden="true"
+                    className={cn(
+                      buttonVariants({ variant: "outline" }),
+                      "pointer-events-none",
+                      pending && "opacity-50",
+                    )}
+                  >
+                    <FolderUp />
+                    选择文件夹
+                  </div>
+                  <Input
+                    id="scenario-bundle"
+                    type="file"
+                    multiple
+                    disabled={pending}
+                    className="absolute inset-0 h-full cursor-pointer opacity-0"
+                    {...directoryPickerProps}
+                    onChange={chooseBundle}
+                  />
+                </div>
+                <span className="min-w-0 truncate text-sm text-muted-foreground">
+                  {bundle?.name ?? "未选择文件夹"}
+                </span>
+              </div>
             </Field>
 
             {bundle && (
