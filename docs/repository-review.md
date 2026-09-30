@@ -33,7 +33,7 @@
 ### F01 · P0：WireGuard 控制 API 缺少服务鉴权和完整访问隔离
 
 - 状态：VERIFIED（2026-09-29 实机）。证据：基线 handler 行为已复现；隔离栈上选手从隧道内到不了数据面控制口 `100.64.0.1:<控制口>`，同一轮运行控制面正常签发并打通 3 个赛题。
-- [handlers.go](../cmd/cyberfield-wg/handlers.go) 直接暴露注册和删除 peer；[Compose](../deploy/cyberfield/docker-compose.yaml) 使用 host network、默认监听 `:39881`。
+- [handlers.go](../cmd/cyberfield-wg/handlers.go) 直接暴露注册和删除 peer；[Compose](../deploy/compose.yaml) 使用 host network、默认监听 `:39881`。
 - [main.go](../cmd/cyberfield-wg/main.go) 的 INPUT 规则阻止环境网段和 overlay 到管理网段，但没有显式阻止隧道客户端访问 overlay 网关 `100.64.0.1` 的控制口。
 - 隔离 httptest：不带身份凭据的 POST 返回 202，并修改了 fake WireGuard device。宿主机 INPUT 默认允许且无其他防护时，隧道用户具备触达控制 API 的路径；本轮没有进行网络攻击测试。
 - 最小处理：控制 API 增加服务鉴权；限制监听/网络可达范围并显式拒绝选手访问控制口。无需建立新的通用权限框架。

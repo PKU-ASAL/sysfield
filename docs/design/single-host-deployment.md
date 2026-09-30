@@ -180,13 +180,11 @@ SysArmor 保持 Agent ↔ Manager 原生流程；是否向平台观测链路导�
 
 ## 配置依据
 
-- [Compose 总入口](../../deploy/compose.yaml)
-- [CyberField 平台服务](../../deploy/cyberfield/docker-compose.yaml)
-- [Web 容器](../../web/docker-compose.yaml) 与 [Nginx 路由](../../web/nginx.conf)
-- [Sysbox API 与数据库](../../deploy/sysbox/compose.yml)
-- [Sysbox Agent](../../deploy/sysbox/compose.agent.yml) 与 [provider 配置](../../deploy/sysbox/sysbox.yaml)
-- [Tetragon](../../deploy/tetragon/docker-compose.yaml)
+- [Compose 总入口（唯一栈定义）](../../deploy/compose.yaml)：全部 18 个服务集中在这一个文件，按层（控制面 / 环境编排 / 数据面 / 观测 / 前端 / 看板）分段；E2E 与生产共用它，只换参数文件与 Compose 项目名。
+- [Nginx 路由](../../web/nginx.conf)
+- [Sysbox provider 配置](../../deploy/sysbox/sysbox.yaml)
+- [Tetragon 采集策略](../../deploy/tetragon/tracingpolicy.yaml)
 - [Prometheus 采集配置](../../deploy/cyberfield/prometheus.yml)
-- [Grafana](../../deploy/grafana/docker-compose.yaml)
+- [Grafana provisioning](../../deploy/grafana/provisioning)
 
 后续变更 Compose 或实施 OTel 时，同步更新本图的实线/虚线状态、持久化说明和配置依据。

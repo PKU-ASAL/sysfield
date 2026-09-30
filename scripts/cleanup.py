@@ -22,7 +22,7 @@ import lib
 COMPOSE = [
     "docker", "compose",
     "--env-file", str(lib.REPO_ROOT / ".env"),
-    "-f", str(lib.REPO_ROOT / "deploy" / "cyberfield" / "docker-compose.yaml"),
+    "-f", str(lib.REPO_ROOT / "deploy" / "compose.yaml"),
 ]
 
 

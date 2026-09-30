@@ -51,7 +51,7 @@ P0 是多队或对外部署前的验收门槛；F06 是离线发行门槛，不�
 
 ### R0-A：收紧控制口
 
-- 范围：[WireGuard handlers/config/main](../../cmd/cyberfield-wg/)、[控制面客户端](../../internal/adapter/wireguard/client.go)、[部署配置](../../deploy/cyberfield/docker-compose.yaml)、[运行文档](../operations.md)。
+- 范围：[WireGuard handlers/config/main](../../cmd/cyberfield-wg/)、[控制面客户端](../../internal/adapter/wireguard/client.go)、[部署配置](../../deploy/compose.yaml)、[运行文档](../operations.md)。
 - 在现有部署方式内增加数据面服务鉴权，凭据与选手身份、采样器身份分开；不建立通用权限平台。
 - 限制控制口可达范围，显式阻断选手隧道访问控制入口，同时保留 bridge 内控制面的合法连通路径。仅改为 loopback 可能破坏当前控制面访问方式，需要一起验证。
 - 移除自动生成私钥时输出明文私钥的日志；保留不包含秘密的操作提示。
