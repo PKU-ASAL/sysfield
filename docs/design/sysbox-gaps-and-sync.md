@@ -1,8 +1,8 @@
-# 给 sysbox 的缺口同步：firewall / locals / provisioner file / rebuild 竞态
+# 给 sysbox 的缺口同步：firewall / locals / provisioner file / rebuild 竞态 / OCI preflight
 
-日期：2026-09-07
+日期：2026-09-07（§7、§8 于 2026-09-30 更新）
 状态：待评审（同步给 sysbox-project）
-前置：`docs/design/scenario-authoring.md`（赛题 = 标准 sysbox project + 比赛元数据）
+前置：`docs/design/scenario-authoring.md`（赛题 = 标准 sysbox project + 比赛元数据）、`docs/design/scenario-artifacts.md`（§7 的 cyberfield 侧分析）
 
 本文是 cyberfield 在接入 sysbox、用 `sysbox/field.sysbox.hcl` 出多节点赛题（L1/L2/L3）时遇到的 4 个 sysbox 侧问题。它们不是 cyberfield 的设计缺陷，而是 sysbox 当前实现与「多节点 + 网络分段 + 装配脚本」这一赛题形态之间的差距。每个问题按「现象 → 根因 → 建议」给出，并附 cyberfield 侧已采用的绕过方式。
 
@@ -168,7 +168,46 @@ create sysbox_network.lab: create nat network lab: create docker bridge network
 
 **cyberfield 侧绕过**：暂无——run 完成上报不回传，收敛判定就永远等不到 `ready`。需合掉 run 完成上报的可靠性修复后，L3 才能带 firewall 完整收敛。
 
-## 七、汇总（更新后）
+## 七、`sysbox_image` 的 OCI 分支在 preflight 里被跳过（2026-09-30 新增）
+
+**现象**：`GET /v1/topologies/{topology}/preflight` 对 `kind = "oci"` 的镜像不做任何检查。当某镜像既不在本机 docker 中、其名字也不是可拉取的引用时，preflight 返回全绿；直到 apply 才在 `docker pull <source>` 处失败。cyberfield 的 L3 赛题（`test-L3-five-tier`、`test-L3-tree-alpha`）引用的 11 个 `cvelab-runtime-<CVE>-<hash>:latest` 正是这种情况：协作者在别处构建，本机没有、registry 也没有。
+
+**根因**：`pkg/runtime/resource_image.go:132` 的 `ImageResourceHandler.PreflightResource` 只在 `cfg.Kind != substrate.ArtifactOCI` 时调 `ArtifactPreflightCheck`，OCI 分支为空：
+
+```go
+if substrate.ArtifactKind(cfg.Kind) != substrate.ArtifactOCI {
+    if check := ArtifactPreflightCheck("image:"+r.Name+":"+cfg.Kind, cfg.Source, cfg.SHA256); check != nil {
+        checks = append(checks, *check)
+    }
+}
+```
+
+于是同一份 HCL 里，非 OCI 制品（`qcow2`/`kernel`/`iso`/`rootfs` 走 `file://` 或 URL）缺失会在 preflight 直接报 error + hint，而 OCI 镜像缺失没有任何早期信号。这是**不对称**，而不是"OCI 不需要检查"：两种情况下"制品在不在本机"是同一类事实。
+
+**建议（必须）**：给 OCI 分支补一个**只 inspect、不 pull** 的检查，保持"镜像已缓存时离线可用"的既有前提（`ResolveImage` 的注释即以此为目标）：
+
+| 本地状态 | 建议结论 |
+|---|---|
+| 存在且镜像 ID == 钉的 `sha256` | `info`，message 写镜像 ID |
+| 存在但镜像 ID != 钉的 `sha256` | **`error`**——这正是 apply 时会以"digest mismatch"失败的情形，提前暴露成本几乎为零 |
+| 不存在 | `warning`，message 写"本机未缓存，apply 时按名 pull"；hint 给两条路：本机构建的镜像先 `docker load` 进 daemon，或改用可拉取的引用 |
+
+第三档**不要**做成 `error`：全新主机上每个 registry 镜像在首次 apply 前都未缓存，若判 error，preflight 会在健康主机上恒红，失去意义。severity 的用法与本文件既有的 `required` 语义一致（`pkg/substrate/preflight.go`：`required=true` 时能力缺失才是 error）——这里缺的不是"能力"，是"缓存"。
+
+**建议（可选，用于让本地产物有处可声明）**：目前 `kind = "oci"` 只接受 docker 镜像引用（`ResolveImage` 只做 inspect/pull），因此协作者**本机构建的镜像在 HCL 里没有可声明的供给方式**。若希望这类产物能随赛题交付，可让 OCI 也接受 tar/URL 源并走 `docker load`——那样 `ArtifactPreflightCheck` 的 `file://` 与 URL 语义对 OCI 同样生效，第一档的 warning 也能变成"要么能 load，要么明确缺失"。这是增量能力，不是本次的阻塞项。
+
+**cyberfield 侧绕过**：无绕过，也不打算绕。运维在 apply 失败信息里能看到镜像名（`docker pull cvelab-runtime-…:latest: …`），只是晚。cyberfield **不会**为此新增镜像清单或"制品契约"：那会把 substrate 的知识复制进控制面并必然漂移，理由见 [scenario-artifacts](scenario-artifacts.md)。
+
+**验收**：
+
+1. 对一个只引用本机已有镜像的拓扑（如 L1/L2 用 registry 镜像、但本机尚未缓存），preflight 返回 `ok: true`，只有 warning 提到未缓存；
+2. 对一个引用本机缺失且不可拉取镜像的拓扑（L3 两场景），preflight 明确指出缺失的镜像名与两条处置路径；
+3. 对本机已有但 ID 与 `sha256` 不符的镜像，preflight 报 error（而不是等到 apply）；
+4. preflight 全程不产生网络拉取，离线主机可用。
+
+**版本影响**：cyberfield 以 `SYSBOX_IMAGE` 固化版本消费（当前 `ghcr.io/pku-asal/sysbox:v0.3.2`），修好后需要一次版本 bump 才能用上；不修也能跑，只是缺镜像的发现时机晚到 apply。
+
+## 八、汇总（更新后）
 
 | # | 问题 | 状态 |
 |---|---|---|
@@ -179,6 +218,7 @@ create sysbox_network.lab: create nat network lab: create docker bridge network
 | 6.1 | firewall 缺 CAP_SYS_PTRACE（非 root PID1） | ✅ 已修（apply 成功、分段生效） |
 | 6.2 | rebuild Pool overlaps | ✅ 已修（provisioner 清理 + 网络删除不静默） |
 | 6.3 | converge 卡死（observe → check 超时 → run 完成上报） | ⚠️ 前两层已修，第三层待合 fix/run-completion-reliability |
+| 7 | OCI 镜像被 preflight 跳过（缺镜像只有 apply 才暴露） | 🆕 OPEN（2026-09-30，见 §7） |
 
-**优先级**：当前唯一剩余阻塞是 §6.3 的第三层——run 完成上报（`ReportRunComplete`）失败被吞，导致 apply 成功后 `Applied` 仍卡 `Unknown`。合掉 `fix/run-completion-reliability` 分支即可闭环。
+**优先级**：§6.3 第三层仍是阻塞项——run 完成上报（`ReportRunComplete`）失败被吞，导致 apply 成功后 `Applied` 仍卡 `Unknown`，合掉 `fix/run-completion-reliability` 分支即可闭环。§7 不是阻塞项，但代价小、收益明确：它把「这台机器能不能跑这个比赛」从"apply 后才知道"变成"一次只读调用就能问"，并与既有非 OCI 行为对称；建议随下次 sysbox 版本一并带上。
 

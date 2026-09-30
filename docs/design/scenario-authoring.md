@@ -179,6 +179,16 @@ scenario-bundle/
 
 **`sysbox/` 里的 HCL 是自包含的**：镜像用 `source` 指定、文件用 `env()` 引用或 provisioner 内联。revision 内容寻址单个 HCL blob 因此是完整的——不遗漏 `files/`（其内容经 provisioner 引用时已进 HCL 或 env）。
 
+### 镜像：`source` 是身份，`sha256` 的含义随 kind 变化
+
+HCL 自包含描述的是**拓扑**，不是**制品供给**。`source` 对 registry 镜像恰好同时是供给路径（名字本身可拉取），但对本地构建的镜像只是身份——没有任何地方声明那些字节从哪来。因此引用本地构建镜像的场景必须在交付时另行说明来源（建构配方 / 镜像制品 / 可拉取的引用），否则它在别人机器上建不起来。分析见 [场景制品](scenario-artifacts.md)。
+
+`sha256` 在不同 `kind` 下承诺的不是同一件事，混用会报出难懂的 mismatch：
+
+- `kind = "oci"`：与**本地镜像 ID**（config 摘要）比对。这**不是** `docker pull` 输出里的 manifest `Digest: sha256:…`——两者不在同一命名空间。取本机镜像 ID：`docker inspect --format '{{.Id}}' <ref>`。
+- `kind` 为 `rootfs` / `qcow2` / `raw` / `kernel` / `iso`：`source` 是文件路径（`file://` 或绝对路径）或 URL；路径源必须是**文件**且存在，URL 源会按需拉取（未钉 sha256 时 sysbox preflight 会提醒"无法可复现缓存"）。
+- 若交付的是**构建配方**，重建出的镜像 config 摘要未必等于当初钉的那个值（构建时间戳、标签等都会影响 config）。此时要么以制品为准钉摘要，要么接受摘要变化并随配方交付期望摘要。
+
 ## 六、与 agent 原生闭环的衔接
 
 出题者工作流补上了端到端闭环的第一环：

@@ -84,10 +84,13 @@
 
 ### F06b · P1：L3 场景引用的 cvelab-runtime 镜像无来源
 
-- 状态：OPEN。证据：`grep -rl cvelab-runtime` 仅命中那两个 HCL 与本清单文档；`docker images | grep -c cvelab-runtime` = 0；仓库内唯一的镜像装载代码已随 F06 一并删除。
-- 影响：`test-L3-five-tier`（6 个 target）与 `test-L3-tree-alpha`（5 个 target）无法创建环境；平台侧表现为拓扑收敛失败，而不是启动期报错。
-- 最小处理：给出构建或导入来源（构建机、内网 registry 或某个 cvelab 工具），或在场景集内显式标记这两个场景未就绪 / 暂不纳入，避免"看着有、实际建不起来"。
-- 验收：在目标主机上实际把这两个场景的拓扑拉起来（或明确标记为不可交付），不靠清单字符串判断。
+- 状态：OPEN。证据：`grep -rl cvelab-runtime` 仅命中那两个 HCL；`docker images | grep -c cvelab-runtime` = 0；仓库内唯一的镜像装载代码已随 F06 一并删除。
+- 影响：`test-L3-five-tier`（6 个 target）与 `test-L3-tree-alpha`（5 个 target）无法创建环境；平台侧表现为拓扑收敛失败（apply 时 `docker pull <source>` 失败，错误里带镜像名），而不是启动期报错。
+- 性质：这两个场景是**外部贡献**的，镜像由贡献者在别处构建。根因不是"漏填清单"，而是场景契约只描述拓扑、不描述制品供给——分析见 [场景制品](design/scenario-artifacts.md)。
+- 处置分两半：
+  1. **来源**（贡献者）：构建配方 / 镜像制品 / 可拉取的 registry 引用，三选一；确定前这两个场景应视为**不可交付**，不要留在"看起来能用"的状态。
+  2. **早发现**（sysbox）：`sysbox_image` 的 OCI 分支在 preflight 里被跳过，缺镜像只有 apply 才暴露；请求见 [缺口同步 §7](design/sysbox-gaps-and-sync.md)。cyberfield 侧不新增清单、不新增契约，只可选地把 preflight 结果映射进已有失败字段。
+- 验收：在目标主机上把这两个场景的拓扑拉起来（或明确标记不可交付）；sysbox 侧修好后，对 L3 拓扑跑 `GET /v1/topologies/{t}/preflight` 能直接指出缺失的镜像名。
 
 ## 局部修复与精简，不需要架构改造
 

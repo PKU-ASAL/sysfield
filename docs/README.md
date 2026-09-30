@@ -15,4 +15,5 @@
 ## 部署图与演进方案
 
 - [架构 Review 与修复优先级](design/architecture-review.md)：当前架构取舍、修复批次、依赖关系和验收门槛；与问题清单关联。
+- [场景制品：多 substrate 与镜像供给](design/scenario-artifacts.md)：docker/VM 制品身份已在 sysbox 词汇内、OCI preflight 的不对称、摘要语义与"不做什么"；sysbox 侧请求见 [缺口同步](design/sysbox-gaps-and-sync.md) §7。
 - [单机容器化部署架构](design/single-host-deployment.md)：现有容器、动态演练环境与持久化关系；虚线标注拟新增 OTel 和可选 SysArmor/VM 链路，不代表已实现。
