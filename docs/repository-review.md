@@ -70,7 +70,7 @@
 
 ### F05 · P1：e2e-clean 会把普通比赛资源纳入删除
 
-- 状态：IMPLEMENTED，替身回归通过；实际破坏命令未执行。证据：基线已通过命令替身复现。
+- 状态：VERIFIED（2026-09-30 真实 daemon）。证据：基线已通过命令替身复现；新增可选用例在真实 Docker 上自建一个生成的 E2E 项目与两个 decoy（`sysbox-lab-cf-decoy` 容器、`sysbox-nat-lab-cf-decoy` 网络，即旧实现按前缀删除的形态），跑真实 `make e2e-clean` 后项目资源全清、decoy 原样存活且仍在运行、其他 compose 项目零损失、重复清理为幂等空操作。**该用例只作用于自己创建的资源**，默认 skip（`CYBERFIELD_E2E_CLEANUP_REAL=1` 才跑）。同批修掉一个只有真实 daemon 才暴露的缺陷：`docker stop --timeout 20` 在本机 Docker CLI 上是未知选项（exit 125），导致「先正常停止再删除」这一步从未真正执行——替身测试只断言参数列表，看不出来。
 - [Makefile](../Makefile) 的 e2e-clean 前半段限定了测试 Compose 项目，后两行却全局筛选 `sysbox-lab-cf-` 容器和 `sysbox-nat-lab-cf-` 网络。普通比赛使用相同 cf- 命名空间。
 - 在没有任何 E2E Compose 项目的模拟中，只要普通比赛资源匹配该前缀，仍会执行对应 rm 命令。
 - 最小处理：按测试运行记录、标签或明确的测试 campaign/topology 清理，移除全局前缀兜底。
@@ -98,7 +98,7 @@
 |---|---|---|
 | F07 · P2 | [eventType](../cmd/cyberfield-obs/main.go) 从 JSON map 取第一个非 time 键；同一含 node_name 的事件重复处理 1000 次得到两种类型。**已实施**：显式列出 Tetragon 信封字段（time/node_name/cluster_name），事件类型是剩下的唯一键；出现两个候选时报 "unknown" 而不是随机挑一个——新信封字段会显式暴露，不会静默错标。回归覆盖 1000 次一致性与 6 个边界 | 明确识别事件字段并补测试，不需要 OTel |
 | F08 · P2 | [campaignDir](../cmd/cyberfield-obs/main.go) 依赖 `-team-` 分隔符，而 `DeriveTopologyName` 产出 `cf-<campaign>-<team>-<short>-g<N>`——**该分隔符根本不存在**，只在 team id 恰好以 `team-` 开头时命中；磁盘上已留下 `<base>/cf-test-kickoff-1-2401112011-…-g0/observations/<同名>/` 这类错误归档。**已实施**：删除该推导，原始记录按完整 topology 落盘（`<base>/observations/<topology>/`），Loki 标签去掉无法得知的 `campaign`（宁缺勿错）。campaign 归属留给能读数据库的消费者，与包注释声明的「竞赛盲」一致。无活引用被破坏：`observations` 表没有写入方（已知缺口），`external_ref` 尚无生产者，文档已改指 topology 路径 | 原始记录按完整 topology 定位；不要继续扩大字符串解析规则 |
-| F09 · P2 | [ReconcileExpired / ReconcileRevocations](../internal/app/access/revoke.go) 首项错误会结束本轮剩余处理；外层周期会重试，因此不是所有失败都永久卡死。已实施（R1 逐项继续并聚合错误，R2 恢复路径同样不因单项失败终止，并给每项加 2s 限时、两个清理循环各自独立 10s 轮预算）；真实规模验收待完成 | 逐项继续、聚合错误；同批检查超时预算，无需新建队列服务 |
+| F09 · P2 | [ReconcileExpired / ReconcileRevocations](../internal/app/access/revoke.go) 首项错误会结束本轮剩余处理；外层周期会重试，因此不是所有失败都永久卡死。**已实施并补真实规模验收**（R1 逐项继续并聚合错误；每项 2s 限时；两个清理循环各自独立轮预算）。真实库上补做的规模用例又暴露一个同类缺陷并已修：两个清理循环此前每轮都从同一队首开始，少数「永远吃掉自己那一份预算」的项会让**待注销集合永不排空**——实测两轮受限预算下 40 个待注销项零释放。现改为轮转游标 + 到点即停（到点即停是游标有意义的前提：在已过期 ctx 上继续遍历会把游标推到列表末尾，正好抵消轮转），修后同样两轮释放其余 38 项 | 逐项继续、聚合错误；同批检查超时预算，无需新建队列服务 |
 | F10 · P2 | [Vite proxy](../web/vite.config.ts) 全部 /v1 发往 cyberfieldd，而生产 [Nginx](../web/nginx.conf) 将 observations/stream 发往 gateway——开发侧该路径要么 404，要么绕过网关鉴权。**已实施**：Vite 增加同一条 stream 规则指向网关（本机 39882）并排在 `/v1` 前缀之前；新增 `tests/python/test_web_proxy_routes.py` 把两份配置当数据比对（谁服务 stream、谁服务其余 API、规则顺序、匹配方式），三种分叉注入均使对应断言失败 | 对齐开发与生产路由，补 smoke test |
 | F11 · P3 | [scoring Submit](../internal/adapter/postgres/scoring_store.go) 的 prior 查询结果未使用。**已实施**：删除该 count 查询（它算的是动态计分所需的 prior solves，而规则从未接入）；事务、唯一约束与计分行为不变，真实 PostgreSQL 用例通过 | 删除无效查询；保留事务和唯一约束，不改变计分规则 |
 | F12 · P3 | internal/core/scoring 的 `Event`/`Award`/`Rule`/`LockedDynamic`/`Fixed`/`ErrInvalidEvent` **全部零包外引用**，只被自身单测覆盖；生产提交在 store 里内联套用固定分。**核对结论：不删，保状态标注**——它是已执行计划 `docs/superpowers/plans/2026-09-14-internal-scoring-migration.md` Task 1 的交付项（"初期实现固定分和解题时锁定的衰减分"），删掉会抹掉该计分语义的唯一书面表达。已在包注释写明「规则词汇，不是活路径」与实践落差；若要删，重新立项即可（git 可回滚） | 核对后决定是否删；不为使用抽象而重写当前计分链 |
