@@ -5,9 +5,13 @@ ENV_FILE ?= .env
 SERVICE ?=
 APP_SERVICES := cyberfieldd cyberfield-gateway web
 TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
+# 分层：与 deploy/compose.yaml 的 x-cyberfield-tiers 必须一致
+# （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
+PROFILES ?= dataplane telemetry host-observer host-metrics
 # COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
 # (deploy/cyberfield/tetragon-stream.sh) 按 label 里的项目名过滤容器。
-COMPOSE = COMPOSE_PROJECT_NAME="$(PROJECT)" docker compose --project-name "$(PROJECT)" --env-file "$(ENV_FILE)" -f deploy/compose.yaml
+# --profile 是全局 flag，必须位于子命令之前。
+COMPOSE = COMPOSE_PROJECT_NAME="$(PROJECT)" docker compose --project-name "$(PROJECT)" --env-file "$(ENV_FILE)" $(addprefix --profile ,$(PROFILES)) -f deploy/compose.yaml
 TEST_DATABASE_PORT ?= 0
 TAIL ?= 100
 WEB_URL ?= http://127.0.0.1:39888
@@ -74,10 +78,13 @@ test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository �
 test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	@set -eu; \
 	test_project="$(PROJECT)-test-$$$$"; \
-	compose() { docker compose --project-name "$$test_project" -f deploy/test-postgres.compose.yaml "$$@"; }; \
+	compose() { COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
+		--env-file deploy/env/e2e.env --profile test -f deploy/compose.yaml "$$@"; }; \
 	cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || true; }; \
 	trap cleanup EXIT INT TERM; \
-	CYBERFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait; \
+	CYBERFIELD_MASTER_KEY=$${CYBERFIELD_MASTER_KEY:-test-only-master-key-0123456789abcdef} \
+	CYBERFIELD_WG_CONTROL_TOKEN=$${CYBERFIELD_WG_CONTROL_TOKEN:-test-only-control-token-0123456789} \
+	CYBERFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait postgres-test; \
 	test_port=$$(compose port postgres-test 5432 | sed 's/.*://'); \
 	$(MAKE) test-integration CYBERFIELD_TEST_DATABASE_URL="postgres://cyberfield:cyberfield@127.0.0.1:$$test_port/cyberfield_test?sslmode=disable"
 test-module:

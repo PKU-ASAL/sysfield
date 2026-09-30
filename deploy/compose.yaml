@@ -15,10 +15,21 @@
 #
 # 注意：`docker compose -f deploy/compose.yaml` **不会**加载仓库根的 .env，
 # 参数一律由 --env-file 或进程环境提供（E2E 用 deploy/env/e2e.env）。
+#
+# 分层：无 profile 的服务永远启动（postgres、cyberfieldd、cyberfield-gateway、
+# web、sysbox-postgres、sysbox-api）；其余按下面这组 profile 选择性启动。
+# 生产与 E2E 默认启用全部四层；一台拿不到 NET_ADMIN/tun 的机器可以只起控制面。
+# 两个消费者必须与本列表一致：Makefile 的 PROFILES、tests/python/test_stack_parity.py。
+x-cyberfield-tiers:
+  - dataplane
+  - telemetry
+  - host-observer
+  - host-metrics
 
 services:
   # ══ 平台控制面与遥测（原 deploy/cyberfield/docker-compose.yaml）══════════
   resource-exporter:
+    profiles: ["telemetry"]
     build:
       context: ..
       dockerfile: deploy/cyberfield/Dockerfile
@@ -37,6 +48,7 @@ services:
     restart: unless-stopped
 
   node-exporter:
+    profiles: ["host-metrics"]
     image: prom/node-exporter:v1.8.2
     command: ["--path.rootfs=/host"]
     pid: host
@@ -63,6 +75,7 @@ services:
   # 只回答「我的公钥与地址」「注册 peer」「吊销 peer」。控制面经
   # host.docker.internal 访问它的 HTTP 控制口（见下方 CYBERFIELD_WG_URL）。
   cyberfield-wg:
+    profiles: ["dataplane"]
     build:
       context: ..
       dockerfile: deploy/cyberfield/Dockerfile
@@ -163,8 +176,11 @@ services:
         condition: service_healthy
       cyberfieldd:
         condition: service_started
+      # loki 属 telemetry 层：未启用该层时它不存在，gateway 对它是软依赖
+      # （Go 侧 CYBERFIELD_GATEWAY_LOKI_URL 有默认值）。
       loki:
         condition: service_started
+        required: false
     environment:
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
       CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
@@ -184,6 +200,7 @@ services:
   # 不假定它叫 tetragon，好让同一份栈在不同项目名下运行。
   # 挂 docker.sock（inspect + exec）+ data 目录，restart 常驻。
   cyberfield-obs:
+    profiles: ["host-observer"]
     build:
       context: ..
       dockerfile: deploy/cyberfield/Dockerfile
@@ -203,14 +220,20 @@ services:
       # 推送到 Loki（蓝队查询入口）；为空则只写 events.jsonl。
       CYBERFIELD_LOKI_URL: http://loki:3100/loki/api/v1/push
     depends_on:
-      - cyberfieldd
-      - loki
+      cyberfieldd:
+        condition: service_started
+      # 与 gateway 同理：loki 属 telemetry 层，未启用时不应阻止 obs 启动
+      # （它只是少一个推送目标）。
+      loki:
+        condition: service_started
+        required: false
     restart: unless-stopped
 
   # 进程存活：消费 tetragon process_exec/exit 事件，按 topology 反查场景
   # sla.yaml 的 internal 声明（binary+args），暴露 process_alive 指标给
   # Prometheus。与 obs 并行走同一条事件流，但 obs 竞赛盲、它竞赛感知。
   cyberfield-process-exporter:
+    profiles: ["host-observer"]
     build:
       context: ..
       dockerfile: deploy/cyberfield/Dockerfile
@@ -238,6 +261,7 @@ services:
 
   # 日志聚合（obs 事件的查询入口）：蓝队用 LogQL 检索 syscall 事件。单二进制。
   loki:
+    profiles: ["telemetry"]
     image: grafana/loki:3.3.2
     command: -config.file=/etc/loki/local-config.yaml
     volumes:
@@ -250,6 +274,7 @@ services:
   # 解析节点地址，暴露 http_sd 供 Prometheus 发现。sla.yaml 不再硬编码挂载，
   # 而是随场景发布存进 cyberfield，由 GET /v1/scenarios?short= 反查。
   sla-collector:
+    profiles: ["telemetry"]
     build:
       context: ..
       dockerfile: deploy/cyberfield/Dockerfile
@@ -270,12 +295,14 @@ services:
   # host 网络：环境网段（10.204.x.0/24）只对宿主机可达（bridge 里的容器进不去），
   # Blackbox 得贴着宿主机网络才能以「参赛者视角」探测服务。
   blackbox:
+    profiles: ["telemetry"]
     image: prom/blackbox-exporter:v0.25.0
     network_mode: host
     restart: unless-stopped
 
   # 时序库：scrape blackbox，存 probe_success 等服务可用性时间序列。
   prometheus:
+    profiles: ["telemetry"]
     image: prom/prometheus:v2.54.1
     volumes:
       - ./cyberfield/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -327,6 +354,9 @@ services:
       PATH: /opt/sysbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
   sysbox-agent:
+    # 宿主级执行面：与 cyberfield-wg 同类——都要 privileged/宿主网络才能干活，
+    # 因此不进"永远启动"集合，否则一台拿不到特权的机器连控制面都起不来。
+    profiles: ["dataplane"]
     image: ${SYSBOX_IMAGE:-sysbox:latest}
     restart: unless-stopped
     # 创建隔离 netns/桥接与跨 netns 路由需要宿主网络命名空间的完整管理能力；
@@ -387,6 +417,7 @@ services:
   # 只覆盖 docker 节点（共享宿主机内核）；VM/firecracker 节点需 guest 内采集，
   # 见 docs/design/observability-sensor.md §3.4。
   tetragon:
+    profiles: ["host-observer"]
     image: quay.io/cilium/tetragon:v1.0.0
     privileged: true
     pid: host
@@ -423,6 +454,7 @@ services:
 
   # ══ 看板（原 deploy/grafana/docker-compose.yaml）════════════════════════
   grafana:
+    profiles: ["telemetry"]
     image: grafana/grafana:11.2.0
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
@@ -439,6 +471,26 @@ services:
     depends_on:
       - loki
     restart: unless-stopped
+
+  # ══ 测试用一次性库（make test-db --profile test）══════════════════════════
+  # 集成测试要一个空库：tmpfs 数据、只监听回环、用完即删（make test-db 用
+  # trap 收尾）。它属于同一份栈，因此与其余服务共享参数与生命周期约定。
+  postgres-test:
+    profiles: ["test"]
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cyberfield
+      POSTGRES_PASSWORD: cyberfield
+      POSTGRES_DB: cyberfield_test
+    ports:
+      - "127.0.0.1:${CYBERFIELD_TEST_DATABASE_PORT:-0}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cyberfield -d cyberfield_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
 
 volumes:
   cyberfield-service-tokens:
