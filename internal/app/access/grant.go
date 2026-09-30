@@ -39,14 +39,20 @@ type UseCase struct {
 	recovery       sync.Mutex
 	recoveryGate   sync.Locker
 	recoveryCursor string
-	mutation       sync.Mutex
-	assignments    AssignmentReader
-	campaigns      CampaignStateReader
-	scenarios      ScenarioReader
-	topologies     TopologyObserver
-	leases         AccessLeaseStore
-	dataplane      Dataplane
-	clock          Clock
+	// sweepMu plus the two cursors keep a bounded background sweep making
+	// progress: a round that runs out of budget on its first items resumes past
+	// them instead of spending every round on the same head.
+	sweepMu      sync.Mutex
+	revokeCursor string
+	expiryCursor string
+	mutation     sync.Mutex
+	assignments  AssignmentReader
+	campaigns    CampaignStateReader
+	scenarios    ScenarioReader
+	topologies   TopologyObserver
+	leases       AccessLeaseStore
+	dataplane    Dataplane
+	clock        Clock
 }
 
 // New builds a UseCase over the given ports.
