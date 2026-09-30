@@ -66,18 +66,18 @@ local.export.file.max_segments: 16
 
 **采集**：宿主机跑**一个**裸 Tetragon（`--pid=host`），全局采集所有 syscall 事件（靶场节点 + 宿主机 + 其它容器），`tetra getevents -o json` 输出 JSONL 到 stdout。每个事件带 `process.docker`（容器 id，可能是 sysbox 的 inner id）与 `pid`（host pid）。
 
-**路由**：`cyberfield-obs` 消费该 JSONL 流，把每条事件反查回它的 `sysbox.topology` label，落到 `$CYBERFIELD_DATA_DIR/campaigns/<campaign_id>/observations/<topology>/events.jsonl`：
+**路由**：`cyberfield-obs` 消费该 JSONL 流，把每条事件反查回它的 `sysbox.topology` label，落到 `$CYBERFIELD_DATA_DIR/campaigns/observations/<topology>/events.jsonl`。目录只按 topology 分：obs 是**竞赛盲**的，而 topology 名 `cf-<campaign_id>-<team_id>-<short>-g<N>` 里 campaign 与 team 的边界在字符串上不可恢复（两者都可含连字符），任何解析都是在编造归属。campaign 归属由能读数据库的消费者负责（见下方「映射」）。
 
 ```
 host 单 Tetragon（tetra getevents -o json）
-      └─▶ cyberfield-obs ──▶ campaigns/<campaign_id>/observations/<topology>/events.jsonl（仅赛题节点事件）
+      └─▶ cyberfield-obs ──▶ campaigns/observations/<topology>/events.jsonl（仅赛题节点事件）
 ```
 
 - 反查链：`process.docker`（inner id）→ `docker inspect` 读 `sysbox.topology`；inner id 反查不到时，回退 `pid → /proc/<pid>/cgroup → docker-<id>.scope`（outer id）再 inspect。
 - **只留赛题节点事件**：无 `sysbox.topology` label 的事件（宿主机进程、非 sysbox 容器）直接丢弃，不落盘——观测只采集 sysbox 启动的赛题节点，不存宿主机噪声。
 - 无需「观测汇聚节点」：label 即拓扑，事件直接落到对应拓扑目录，天然按拓扑隔离。
 
-**映射**：CyberField 落 `observations` 表，`external_ref` 指向 `campaigns/<campaign_id>/observations/<topology>/events.jsonl`。
+**映射**：CyberField 落 `observations` 表，`external_ref` 指向 `campaigns/observations/<topology>/events.jsonl`——引用按 topology（事件流的身份）而不是 campaign。**写入方目前不存在**：本仓库没有任何 INSERT，也没有接收观测的 HTTP 端点，这是已知功能缺口；实现它时按上面这条路径，不要按名字去推 campaign。
 
 **读取**：蓝队 dsh 通过 `GET /v1/assignments/{id}/observations` 拿引用，去对应 topology 目录读事件，溯源 + 加固。
 
@@ -129,7 +129,7 @@ host 单 Tetragon（tetra getevents -o json）
 ## 四、不变式（贯穿两阶段）
 
 1. **采集 host 单实例（覆盖 docker）**：宿主机一个 Tetragon 全局采集 docker 节点，采集器不进赛题（零侵入、不可被感知/破坏）；VM 节点由 guest 内采集器覆盖（§3.4）。
-2. **汇聚按拓扑 label**：`cyberfield-obs` 按 `sysbox.topology` label 把事件落到 `campaigns/<campaign_id>/observations/<topology>/`，天然按拓扑隔离；无 label 的宿主机事件丢弃。
-3. **CyberField 只存引用**：`observations` 表存 `external_ref`，原文永远在 `campaigns/<campaign_id>/observations/<topology>/events.jsonl`。
+2. **汇聚按拓扑 label**：`cyberfield-obs` 按 `sysbox.topology` label 把事件落到 `campaigns/observations/<topology>/`，天然按拓扑隔离；无 label 的宿主机事件丢弃。目录不含 campaign 层（obs 竞赛盲，见 §3.2）。
+3. **CyberField 只存引用**：`observations` 表存 `external_ref`，原文永远在 `campaigns/observations/<topology>/events.jsonl`。
 4. **蓝队同构接入**：蓝队 dsh 走和红队一样的接入，读引用溯源，不特殊对待。
 

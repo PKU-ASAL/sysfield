@@ -53,7 +53,8 @@ def data_dir() -> Path:
 
 
 def campaign_dir(campaign_id: str) -> Path:
-    """一场比赛的数据目录（observations/ + logs/）。"""
+    """一场比赛的数据目录（logs/ 等比赛级文件）。观测原始事件按 topology 落盘，
+    不在本目录下——见 cmd/cyberfield-obs 的包注释。"""
     return data_dir() / "campaigns" / campaign_id
 
 

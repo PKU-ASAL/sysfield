@@ -32,6 +32,35 @@ func TestContainerIDExtractsFromTetragonEvent(t *testing.T) {
 	}
 }
 
+// TestEventTypeIsStableForEventsCarryingMetadata pins the reason eventType
+// cannot just take "whatever key comes first": Tetragon events carry envelope
+// fields (node_name, cluster_name) beside their type, and Go map iteration order
+// is random, so the old implementation returned process_exec or node_name for
+// the same line from run to run — corrupting both the event_type label and the
+// Loki stream key.
+func TestEventTypeIsStableForEventsCarryingMetadata(t *testing.T) {
+	line := `{"process_exec":{"process":{"docker":"abc123def4567890"}},"node_name":"node-1","time":"2026-01-02T03:04:05Z"}`
+	for i := 0; i < 1000; i++ {
+		require.Equal(t, "process_exec", eventType(line), "iteration %d", i)
+	}
+}
+
+func TestEventTypeCases(t *testing.T) {
+	cases := []struct{ name, line, want string }{
+		{"plain event", `{"process_exec":{}}`, "process_exec"},
+		{"all envelope fields", `{"time":"t","node_name":"n","cluster_name":"c"}`, "unknown"},
+		{"no keys", `{}`, "unknown"},
+		{"malformed json", `not json`, "unknown"},
+		{"event plus an unknown envelope field", `{"process_exec":{},"some_future_metadata":1}`, "unknown"},
+		{"kprobe with metadata", `{"process_kprobe":{},"time":"t","node_name":"n"}`, "process_kprobe"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.want, eventType(c.line))
+		})
+	}
+}
+
 // TestTopologyForUsesCacheAndEmpty pins the two docker-inspect-free paths:
 // an empty id resolves to "" (dropped downstream) and a cached id never reaches
 // the docker subprocess.
@@ -43,32 +72,37 @@ func TestTopologyForUsesCacheAndEmpty(t *testing.T) {
 	require.Equal(t, "cf-multi4-team-a-g0", r.topologyFor("known-id"))
 }
 
-// TestCampaignDir pins the campaign-directory derivation from a topology name:
-// the substring between "cf-" and the first "-team-" separator, with a fallback
-// to the whole topology name when the separator is absent.
-func TestCampaignDir(t *testing.T) {
-	cases := []struct{ topology, want string }{
-		{"cf-l1-team-a-958ca3fc-g0", "l1"},
-		{"cf-sc-l1-struts2-team-b-14503ab7-g2", "sc-l1-struts2"},
-		{"cf-multi4-team-a-g0", "multi4"},
-		{"cf-noteamseparator", "cf-noteamseparator"}, // fallback: no -team-
-	}
-	for _, c := range cases {
-		require.Equal(t, c.want, campaignDir(c.topology))
+// TestAppendIsKeyedByTopologyOnly pins the archive layout: raw events are filed
+// under the topology, the only identity the stream carries. A topology whose team
+// id contains no "team-" separator — the common case, since team ids are arbitrary
+// identifiers — must land in exactly the same place as one that does.
+func TestAppendIsKeyedByTopologyOnly(t *testing.T) {
+	for _, topology := range []string{
+		"cf-multi4-team-a-g0",                      // team id happens to start with team-
+		"cf-test-kickoff-1-2401112011-8595aa47-g0", // and this one does not
+	} {
+		r := newRouter(t.TempDir())
+
+		require.NoError(t, r.append(topology, `{"a":1}`))
+		require.NoError(t, r.append(topology, `{"a":2}`))
+
+		got, err := os.ReadFile(filepath.Join(r.base, "observations", topology, "events.jsonl"))
+		require.NoError(t, err, topology)
+		require.Equal(t, "{\"a\":1}\n{\"a\":2}\n", string(got))
+
+		// No campaign-level directory is invented from the name.
+		entries, err := os.ReadDir(r.base)
+		require.NoError(t, err)
+		require.Equal(t, []string{"observations"}, names(entries))
 	}
 }
 
-// TestAppendRoutesToCampaignDir pins the router's core contract: each raw event
-// line lands in <base>/<campaign>/observations/<topology>/events.jsonl.
-func TestAppendRoutesToCampaignDir(t *testing.T) {
-	r := newRouter(t.TempDir())
-
-	require.NoError(t, r.append("cf-multi4-team-a-g0", `{"a":1}`))
-	require.NoError(t, r.append("cf-multi4-team-a-g0", `{"a":2}`))
-
-	got, err := os.ReadFile(filepath.Join(r.base, "multi4", "observations", "cf-multi4-team-a-g0", "events.jsonl"))
-	require.NoError(t, err)
-	require.Equal(t, "{\"a\":1}\n{\"a\":2}\n", string(got))
+func names(entries []os.DirEntry) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	return out
 }
 
 // TestRunStreamsStdinToRoutedFiles exercises the full pipeline: an event whose
@@ -87,10 +121,10 @@ func TestRunStreamsStdinToRoutedFiles(t *testing.T) {
 	require.NoError(t, r.run(in, nil))
 
 	// The empty-docker event (no topology) is dropped, not stored in unknown/.
-	_, err := os.Stat(filepath.Join(r.base, "unknown"))
+	_, err := os.Stat(filepath.Join(r.base, "observations", "unknown"))
 	require.True(t, os.IsNotExist(err))
 
-	got, err := os.ReadFile(filepath.Join(r.base, "l1", "observations", "cf-l1-team-a-g0", "events.jsonl"))
+	got, err := os.ReadFile(filepath.Join(r.base, "observations", "cf-l1-team-a-g0", "events.jsonl"))
 	require.NoError(t, err)
 	require.Equal(t, "{\"process_exec\":{\"process\":{\"docker\":\"0123456789abcdef\"}}}\n", string(got))
 }
@@ -105,6 +139,6 @@ func TestRunDropsNonCfTopology(t *testing.T) {
 
 	require.NoError(t, r.run(in, nil))
 
-	_, err := os.Stat(filepath.Join(r.base, "sandbox-d517e2f98c1746c8"))
+	_, err := os.Stat(filepath.Join(r.base, "observations", "sandbox-d517e2f98c1746c8"))
 	require.True(t, os.IsNotExist(err), "non-cf topology must be dropped, not stored")
 }
