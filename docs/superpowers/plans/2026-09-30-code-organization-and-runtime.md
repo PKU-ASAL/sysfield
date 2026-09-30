@@ -8,6 +8,8 @@
 
 **Tech Stack:** Go、PostgreSQL、Python、Docker Compose、React/Vite、Sysbox、WireGuard、Prometheus/Loki。版本以当前锁文件和已验收服务镜像为准，本计划不顺带升级依赖。
 
+**实施状态（2026-09-30）：** B0–B5 的代码与运维工具已落地，B6 已标注制品依赖；逐批验证结果见 [实施记录](../../design/2026-09-30-runtime-implementation.md)。下面的原始复选项包含实际迁移、全栈验收和恢复演练，不因单测通过而批量勾选。清理实现采用已存在的认证归档流程，保留历史，不再提供直接删库路径。
+
 ## Global Constraints
 
 - 日期 2026-09-30；基线 `fb118f2`；状态为规划，所有实施复选项初始未完成。

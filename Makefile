@@ -9,13 +9,13 @@ TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
 # （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
 PROFILES ?= dataplane telemetry host-observer host-metrics
 # COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
-# (deploy/cyberfield/tetragon-stream.sh) 按 label 里的项目名过滤容器。
+# (deploy/scripts/tetragon-stream.sh) 按 label 里的项目名过滤容器。
 # --profile 是全局 flag，必须位于子命令之前。
-COMPOSE = COMPOSE_PROJECT_NAME="$(PROJECT)" docker compose --project-name "$(PROJECT)" --env-file "$(ENV_FILE)" $(addprefix --profile ,$(PROFILES)) -f deploy/compose.yaml
+COMPOSE = python3 scripts/compose.py --project "$(PROJECT)" --env-file "$(ENV_FILE)" --profiles $(PROFILES) --
 TEST_DATABASE_PORT ?= 0
 TAIL ?= 100
 WEB_URL ?= http://127.0.0.1:39888
-BACKUP_DIR ?= .cyberfield/backups
+BACKUP_DIR ?= .cyberfield-backups/$(PROJECT)
 ACTION ?= up
 S ?= L1-struts2
 F ?= campaigns/campaign.example.yaml
@@ -78,13 +78,13 @@ test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository �
 test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	@set -eu; \
 	test_project="$(PROJECT)-test-$$$$"; \
-	compose() { COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
-		--env-file deploy/env/e2e.env --profile test -f deploy/compose.yaml "$$@"; }; \
+	compose() { CYBERFIELD_DATA_DIR="/tmp/$$test_project-state" CYBERFIELD_MASTER_KEY="test-only-master-key-0123456789abcdef" CYBERFIELD_WG_CONTROL_TOKEN="test-only-control-token-0123456789" COMPOSE_PROFILES=test COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
+		--env-file tests/e2e/env/e2e.env --profile test -f deploy/compose.yaml "$$@"; }; \
 	cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || true; }; \
 	trap cleanup EXIT INT TERM; \
 	CYBERFIELD_MASTER_KEY=$${CYBERFIELD_MASTER_KEY:-test-only-master-key-0123456789abcdef} \
 	CYBERFIELD_WG_CONTROL_TOKEN=$${CYBERFIELD_WG_CONTROL_TOKEN:-test-only-control-token-0123456789} \
-	CYBERFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait postgres-test; \
+	CYBERFIELD_DATA_DIR="/tmp/$$test_project-state" CYBERFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait postgres-test; \
 	test_port=$$(compose port postgres-test 5432 | sed 's/.*://'); \
 	$(MAKE) test-integration CYBERFIELD_TEST_DATABASE_URL="postgres://cyberfield:cyberfield@127.0.0.1:$$test_port/cyberfield_test?sslmode=disable"
 test-module:
@@ -136,6 +136,7 @@ restart: ## 重启应用进程，不构建；配置或代码更新请用 deploy
 health: ## 检查网页入口及其 OAuth 后端；自定义端口用 WEB_URL
 	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/health"
 	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/auth/session"
+	curl --fail --silent --show-error --max-time 5 "$(WEB_URL)/ready"
 
 backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环境资源）
 	@set -eu; umask 077; mkdir -p "$(BACKUP_DIR)"; \
@@ -151,12 +152,12 @@ scenario-import: ## 仅导入赛题：S=模板名 / DIR=文件夹 / ALL=1；DRY_
 	./cyberfield scenario import $(if $(strip $(DIR)),--dir "$(DIR)",$(if $(filter 1,$(ALL)),--all,--template "$(S)")) --api-url "$(API_URL)" $(if $(filter 1,$(DRY_RUN)),--dry-run)
 
 scenario: ## 赛题脚本：ACTION=up|down|status|clean S=目录名
-	./cyberfield scenario $(ACTION) -s "$(S)"
+	./cyberfield scenario $(ACTION) -s "$(S)" --project "$(PROJECT)" --env-file "$(ENV_FILE)"
 campaign: ## 比赛脚本：ACTION=up|down|status|clean F=配置路径
-	./cyberfield campaign $(ACTION) -f "$(F)"
+	./cyberfield campaign $(ACTION) -f "$(F)" --project "$(PROJECT)" --env-file "$(ENV_FILE)"
 
-reset: ## 危险：直接清空测试平台数据与环境（无确认）
-	./cyberfield reset
+reset: ## 归档本实例全部比赛并等待资源释放（保留成绩和记录）
+	./cyberfield reset --project "$(PROJECT)" --env-file "$(ENV_FILE)"
 
 # 旧 clean 会删除全部数据卷；不再提供这个易误用入口。
 clean:

@@ -226,3 +226,26 @@ def test_network_failure_reports_completed_imports(monkeypatch):
     args = argparse.Namespace(dir=None, all=True, dry_run=False, api_url='http://unused')
     with pytest.raises(SystemExit, match=f'L2-struts2-records；已完成 1/{len(lib.SCENARIOS)}'):
         import_scenarios.run_import(args)
+
+
+def test_template_listing_marks_unverified_external_l3_images(capsys):
+    import import_scenarios
+    import_scenarios.list_templates()
+    lines=capsys.readouterr().out.splitlines()
+    for name in ('L3-five-tier','L3-tree-alpha'):
+        line=next(line for line in lines if line.startswith(name))
+        assert '外部镜像' in line and '未验收' in line
+
+
+def test_campaign_dispatch_passes_instance_paths_and_public_endpoint(monkeypatch,tmp_path):
+    spec=importlib.util.spec_from_file_location('cyberfield_cli',ROOT/'scripts/cyberfield.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    env=tmp_path/'instance.env';env.write_text(f'CYBERFIELD_DATA_DIR={tmp_path}/state\nCYBERFIELD_AUTH_ORIGIN=https://review.example\n')
+    calls=[]
+    monkeypatch.setattr(module.subprocess,'run',lambda argv,**kw:calls.append((argv,kw)))
+    monkeypatch.setattr(sys,'argv',['cyberfield','campaign','status','-f','campaigns/campaign.example.yaml','--project','review','--env-file',str(env)])
+    module.main()
+    argv,options=calls[0]
+    assert argv[-2:]==['--api-url','https://review.example']
+    assert options['env']['CYBERFIELD_DATA_DIR']==str(tmp_path/'state')
+    assert options['env']['CYBERFIELD_COMPOSE_PROJECT']=='review'

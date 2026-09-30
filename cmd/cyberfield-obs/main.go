@@ -44,13 +44,21 @@ const topologyLabel = "sysbox.topology"
 func main() {
 	base := flag.String("base", defaultBase(), "campaign event root directory")
 	lokiURL := flag.String("loki-url", os.Getenv("CYBERFIELD_LOKI_URL"), "Loki push URL (empty disables Loki)")
+	maxBytes := flag.Int64("max-file-bytes", 64<<20, "rotate event files at this size; archives are retained")
+	maxOpen := flag.Int("max-open-files", 64, "maximum concurrently open topology files")
 	flag.Parse()
+	if *maxBytes <= 0 || *maxOpen <= 0 {
+		fmt.Fprintln(os.Stderr, "file limits must be positive")
+		os.Exit(2)
+	}
 
 	r := newRouter(*base)
+	r.maxBytes, r.maxOpenFiles = *maxBytes, *maxOpen
 	if err := r.run(os.Stdin, newLokiSink(*lokiURL)); err != nil {
 		fmt.Fprintln(os.Stderr, "cyberfield-obs:", err)
 		os.Exit(1)
 	}
+	fmt.Fprintln(os.Stderr, "cyberfield-obs: event stream ended; collector will restart")
 }
 
 // defaultBase resolves the event root: CYBERFIELD_OBS_DIR wins, otherwise it is
@@ -253,7 +261,9 @@ func nowNano() string {
 
 // router holds the per-topology writers and the container-id → topology cache.
 type router struct {
-	base string
+	base         string
+	maxBytes     int64
+	maxOpenFiles int
 
 	mu      sync.Mutex
 	cache   map[string]string
@@ -263,14 +273,17 @@ type router struct {
 
 func newRouter(base string) *router {
 	return &router{
-		base:    base,
-		cache:   map[string]string{},
-		writers: map[string]*bufio.Writer{},
-		files:   map[string]*os.File{},
+		base:         base,
+		maxBytes:     64 << 20,
+		maxOpenFiles: 64,
+		cache:        map[string]string{},
+		writers:      map[string]*bufio.Writer{},
+		files:        map[string]*os.File{},
 	}
 }
 
 func (r *router) run(in io.Reader, loki *lokiSink) error {
+	defer r.closeFiles()
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
 	for scanner.Scan() {
@@ -450,29 +463,4 @@ func (r *router) topologyForPID(line string) string {
 		return ""
 	}
 	return r.topologyFor(cid)
-}
-
-// append writes one raw event line to <base>/observations/<topology>/events.jsonl.
-func (r *router) append(topology, line string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	w, ok := r.writers[topology]
-	if !ok {
-		dir := filepath.Join(r.base, "observations", topology)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("mkdir %s: %w", dir, err)
-		}
-		f, err := os.OpenFile(filepath.Join(dir, "events.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-		if err != nil {
-			return fmt.Errorf("open %s: %w", filepath.Join(dir, "events.jsonl"), err)
-		}
-		w = bufio.NewWriter(f)
-		r.writers[topology] = w
-		r.files[topology] = f
-	}
-	if _, err := w.WriteString(line + "\n"); err != nil {
-		return err
-	}
-	return w.Flush()
 }

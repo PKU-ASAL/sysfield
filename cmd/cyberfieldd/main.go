@@ -148,7 +148,14 @@ func run() error {
 			return fmt.Errorf("service identity: %w", err)
 		}
 	}
+	runtimeID, err := os.Hostname()
+	if err != nil {
+		return fmt.Errorf("runtime identity: %w", err)
+	}
 	api := httpapi.New(httpapi.Dependencies{
+		RuntimeID:      runtimeID,
+		Readiness:      pool.Ping,
+		InstanceID:     os.Getenv("COMPOSE_PROJECT_NAME"),
 		Sessions:       postgres.NewSecurityStore(pool).WithMode(cfg.authMode),
 		Credentials:    credentials.New(postgres.NewSecurityStore(pool)),
 		InternalTokens: serviceidentity.Verifier{Files: map[string]string{"samplers": serviceTokenPath}},

@@ -1,5 +1,7 @@
 # E2E 测试
 
+部署复用 deploy/compose.yaml，差异在 tests/e2e/compose.override.yaml，参数在 tests/e2e/env/e2e.env。需要支持 !override 的 Compose（本次配置验证使用 v5.0.1）。测试忽略继承的生产配置，DSH 网络须归属本次 project；专用 runner 上串行运行数据面。
+
 全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 发布赛题 → 建赛/组队 →
 开赛 → 选手接入 → 解题提交 → 计分/排行榜 → 归档 → 清理校验。
 
@@ -73,7 +75,8 @@ e2e-clean 只删除严格匹配生成格式的 E2E Compose 项目标签资源，
 
 ```
 tests/e2e/
-  compose.yaml          隔离栈（mock-uaaa、postgres、sysbox、cyberfield、web）
+  compose.override.yaml 测试差异和 mock-uaaa（复用平台基础定义）
+  env/e2e.env           测试静态参数
   fixtures/campaign.yaml 比赛 fixture
   harness/              编排与断言（api/auth/campaign/package/cleanup/report/stack）
   harness/contestants/  ContestantDriver 实现（reference、dsh）

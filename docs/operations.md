@@ -1,5 +1,7 @@
 # 运行指南
 
+部署布局见 [deploy/README](../deploy/README.md)。旧安装更新前参照 [状态迁移与恢复](operations/state-and-recovery.md)。reset/clean 现在归档并等待资源释放，保留成绩和记录，不再直接删除数据库。
+
 本文只描述当前实现。历史方案放在 `docs/archive/`，不属于现行接口或部署流程。
 
 ## 配置
@@ -87,7 +89,7 @@ make deploy
 
 身份 v2 使用内部 UUID 作为用户主键，OIDC 学号只作为 `(issuer, student_id)` 外部属性。它不兼容历史 `users.student_id` 主键数据库；新后端检测到旧迁移校验和时会拒绝启动，并提示先备份和重建，不会自动删库。
 
-升级所有旧安装时，先归档活动比赛并等待资源清理，执行 `make backup-db`，再显式停止 CyberField 并删除 **CyberField PostgreSQL 数据卷**。不要因此删除共享 Sysbox 数据库、赛题镜像缓存、其他 Compose 项目或未经确认的监控数据。启动新栈后将得到单一 v2 schema 基线，旧比赛、成绩、用户和 session 不会自动导入。
+仅从 identity v2 之前的 schema 升级时（本次目录迁移不适用），先归档活动比赛并等待资源清理，执行 `make backup-db`，再显式停止 CyberField 并删除 **CyberField PostgreSQL 数据卷**。不要因此删除共享 Sysbox 数据库、赛题镜像缓存、其他 Compose 项目或未经确认的监控数据。启动新栈后将得到单一 v2 schema 基线，旧比赛、成绩、用户和 session 不会自动导入。
 
 ## 测试
 

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import os
+import json
 import secrets
 import shutil
 import socket
 import subprocess
 import time
+import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -13,7 +15,12 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-COMPOSE_FILE = ROOT / "tests" / "e2e" / "compose.yaml"
+sys.path.insert(0, str(ROOT / 'scripts'))
+from instance import resolve_instance
+from compose import compose_argv
+COMPOSE_FILE = ROOT / "deploy" / "compose.yaml"
+COMPOSE_FILES = (COMPOSE_FILE, ROOT / 'tests/e2e/compose.override.yaml')
+E2E_ENV = ROOT / 'tests/e2e/env/e2e.env'
 _CLAIMED_PORTS: set[int] = set()
 
 # The dsh contestant runs on a dedicated Docker network whose subnet matches the
@@ -68,10 +75,11 @@ class Stack:
     ports: dict[str, int]
     master_key: str
     control_token: str
+    owns_dsh_network: bool = False
 
     @classmethod
     def create(cls, artifact_dir: Path) -> "Stack":
-        ports = {name: _free_port() for name in ("web", "idp", "sysbox", "wg_control", "wg_data", "postgres")}
+        ports = {name: _free_port() for name in ("web", "idp", "sysbox", "wg_control", "wg_data", "postgres", "sysbox_postgres", "api", "gateway")}
         return cls(
             artifact_dir=artifact_dir.resolve(),
             project=f"cyberfield-e2e-{secrets.token_hex(5)}",
@@ -81,10 +89,36 @@ class Stack:
         )
 
     def environment(self) -> dict[str, str]:
-        env = os.environ.copy()
+        # Explicit deployment overrides must never inherit production secrets or paths.
+        prefixes = ('CYBERFIELD_', 'SYSBOX_', 'OAUTH_', 'LOCAL_ADMIN_', 'COMPOSE_', 'E2E_', 'GRAFANA_', 'LOKI_', 'PROMETHEUS_', 'PROCESS_EXPORTER_')
+        env = {k: v for k, v in os.environ.items() if not k.startswith(prefixes) and k not in {'PROJECT', 'PROFILES', 'BACKUP_DIR'}}
+        if os.environ.get('SYSBOX_IMAGE'):
+            env['SYSBOX_IMAGE'] = os.environ['SYSBOX_IMAGE']
         env.update(
             {
                 "COMPOSE_PROJECT_NAME": self.project,
+                "COMPOSE_PROFILES": "dataplane",
+                "CYBERFIELD_DATA_DIR": str(self.artifact_dir / 'state'),
+                "CYBERFIELD_API_HOST_PORT": str(self.ports['api']),
+                "CYBERFIELD_GATEWAY_HOST_PORT": str(self.ports['gateway']),
+                "CYBERFIELD_WEB_PORT": str(self.ports['web']),
+                "SYSBOX_API_HOST_PORT": str(self.ports['sysbox']),
+                "SYSBOX_API_HOST_ADDR": "127.0.0.1",
+                "SYSBOX_POSTGRES_HOST_PORT": str(self.ports['sysbox_postgres']),
+                "SYSBOX_AGENT_API": f"http://127.0.0.1:{self.ports['sysbox']}",
+                "SYSBOX_AGENT_ID": f"e2e-{self.project}",
+                "SYSBOX_AGENT_SUBSTRATES": "docker",
+                "CYBERFIELD_WG_ENDPOINT": f"127.0.0.1:{self.ports['wg_data']}",
+                "CYBERFIELD_WG_LISTEN_ADDR": f"0.0.0.0:{self.ports['wg_control']}",
+                "CYBERFIELD_WG_URL": f"http://host.docker.internal:{self.ports['wg_control']}",
+                "CYBERFIELD_PUBLIC_URL": f"http://127.0.0.1:{self.ports['web']}",
+                "CYBERFIELD_AUTH_ORIGIN": f"http://127.0.0.1:{self.ports['web']}",
+                "OAUTH_ISSUER": f"http://127.0.0.1:{self.ports['idp']}",
+                "OAUTH_AUTHORIZE_URL": f"http://127.0.0.1:{self.ports['idp']}/oauth/authorize",
+                "OAUTH_TOKEN_URL": "http://mock-uaaa:8080/oauth/token",
+                "OAUTH_USERINFO_URL": "http://mock-uaaa:8080/oauth/userinfo",
+                "OAUTH_JWKS_URL": "http://mock-uaaa:8080/api/public/jwks",
+                "OAUTH_REDIRECT_URL": f"http://127.0.0.1:{self.ports['web']}/auth/oauth/callback",
                 "E2E_ARTIFACT_DIR": str(self.artifact_dir),
                 "E2E_WEB_PORT": str(self.ports["web"]),
                 "E2E_IDP_PORT": str(self.ports["idp"]),
@@ -107,31 +141,49 @@ class Stack:
         )
 
     def _compose(self, *args: str, check: bool = True, capture_output: bool = False) -> subprocess.CompletedProcess[str]:
+        environment = self.environment()
+        instance = resolve_instance(project=self.project, env_file=E2E_ENV, caller_cwd=ROOT,
+                                    environ=environment, profiles=('dataplane',))
         return subprocess.run(
-            ["docker", "compose", "-f", str(COMPOSE_FILE), *args],
+            compose_argv(instance, compose_files=COMPOSE_FILES, args=args),
             cwd=ROOT,
-            env=self.environment(),
+            env=instance.environment(environment),
             text=True,
             check=check,
             capture_output=capture_output,
         )
 
     def _ensure_dsh_network(self) -> None:
-        """Create the dedicated dsh network, reusing it if it already exists."""
-        inspect = subprocess.run(
-            ["docker", "network", "inspect", DSH_NETWORK], check=False, capture_output=True, text=True
-        )
-        if inspect.returncode != 0:
-            subprocess.run(
-                ["docker", "network", "create", "--subnet", DSH_SUBNET, DSH_NETWORK],
-                check=True, capture_output=True, text=True,
-            )
+        """Reuse only this run's network; a familiar name is not ownership."""
+        result = subprocess.run(['docker', 'network', 'inspect', DSH_NETWORK],
+                                check=False, capture_output=True, text=True)
+        if result.returncode != 0:
+            if not any(message in result.stderr.lower() for message in ('not found', 'no such network')):
+                raise RuntimeError('cannot determine dsh network ownership')
+            subprocess.run(['docker', 'network', 'create', '--subnet', DSH_SUBNET,
+                            '--label', 'cyberfield.e2e.project=' + self.project, DSH_NETWORK],
+                           check=True, capture_output=True, text=True)
+        else:
+            try:
+                network = json.loads(result.stdout)[0]
+                owner = (network.get('Labels') or {}).get('cyberfield.e2e.project')
+                subnets = {entry['Subnet'] for entry in network['IPAM']['Config']}
+            except (ValueError, KeyError, IndexError, TypeError):
+                raise RuntimeError('cannot verify dsh network ownership') from None
+            if owner != self.project or subnets != {DSH_SUBNET}:
+                raise RuntimeError('dsh network ownership/subnet conflict; use a dedicated runner')
+        self.owns_dsh_network = True
 
     def _remove_dsh_network(self) -> None:
-        """Best-effort removal of the dedicated dsh network."""
-        subprocess.run(
-            ["docker", "network", "rm", DSH_NETWORK], check=False, capture_output=True, text=True
-        )
+        if not self.owns_dsh_network:
+            return
+        result = subprocess.run(['docker', 'network', 'inspect', DSH_NETWORK],
+                                check=True, capture_output=True, text=True)
+        network = json.loads(result.stdout)[0]
+        if (network.get('Labels') or {}).get('cyberfield.e2e.project') != self.project:
+            raise RuntimeError('dsh network ownership changed; refusing removal')
+        subprocess.run(['docker', 'network', 'rm', DSH_NETWORK], check=True, capture_output=True, text=True)
+        self.owns_dsh_network = False
 
     def start(self) -> Endpoints:
         check_wireguard_prerequisites()

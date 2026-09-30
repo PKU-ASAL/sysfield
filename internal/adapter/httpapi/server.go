@@ -10,6 +10,7 @@
 package httpapi
 
 import (
+	"context"
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/credentials"
@@ -26,6 +27,9 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
+	readiness      func(context.Context) error
+	instanceID     string
+	runtimeID      string
 	budget         *requestBudget
 	authentication authentication.Authenticator
 	credentials    *credentials.Service
@@ -66,6 +70,9 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
+	Readiness      func(context.Context) error
+	InstanceID     string
+	RuntimeID      string
 	InternalTokens authentication.Tokens
 	Sessions       authentication.Sessions
 	Credentials    *credentials.Service
@@ -92,7 +99,7 @@ type Dependencies struct {
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, readyTTL: d.ReadyTTL, masterKey: d.MasterKey}
+	srv := &Server{readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, readyTTL: d.ReadyTTL, masterKey: d.MasterKey}
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
 	srv.budget = newRequestBudget()
@@ -109,6 +116,7 @@ func New(d Dependencies) *Server {
 	public := http.NewServeMux()
 	mux := http.NewServeMux()
 	public.HandleFunc("GET /health", srv.handleHealth)
+	public.HandleFunc("GET /ready", srv.handleReadiness)
 	public.HandleFunc("GET /auth/oauth/login", srv.handleOAuthLogin)
 	public.HandleFunc("GET /auth/oauth/callback", srv.handleOAuthCallback)
 	public.HandleFunc("POST /auth/local/login", srv.handleLocalLogin)
@@ -137,6 +145,7 @@ func New(d Dependencies) *Server {
 	// 管理控制台（requireAdmin）
 	mux.HandleFunc("GET /v1/platform/admins", srv.requireSuperAdmin(srv.handleListAdmins))
 	mux.HandleFunc("POST /v1/platform/admins", srv.requireSuperAdmin(srv.handleInviteAdmin))
+	mux.HandleFunc("GET /v1/platform/instance", srv.requireSuperAdmin(srv.handleInstance))
 	mux.HandleFunc("DELETE /v1/platform/admins/{student_id}", srv.requireSuperAdmin(srv.handleRevokeAdmin))
 	mux.HandleFunc("GET /v1/campaigns", srv.requireOperator(srv.handleListCampaigns))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.requireOperator(srv.handleListAssignments))

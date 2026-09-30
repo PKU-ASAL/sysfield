@@ -42,13 +42,13 @@ FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "campaign.yaml"
 # it from inside the tunnel has reached the host.
 DATA_PLANE_OVERLAY_ADDRESS = "100.64.0.1"
 
-# The platform's own containers live in this range (deploy/cyberfield declares
+# The platform's own containers live in this range (the data plane declares
 # 172.16.0.0/12 as management), and cyberfieldd listens on this port inside it.
 MANAGEMENT_RANGE = "172.16.0.0/12"
 CONTROL_PLANE_PORT = 39880
 
 # The E2E control plane replays live leases every 2s
-# (CYBERFIELD_ACCESS_RECOVERY_INTERVAL in tests/e2e/compose.yaml), so this window
+# (CYBERFIELD_ACCESS_RECOVERY_INTERVAL in tests/e2e/compose.override.yaml), so this window
 # is several rounds: long enough that a revoked lease would have been restored if
 # the eligibility check were wrong, short enough not to slow the suite.
 RECOVERY_WINDOW_SECONDS = 10.0

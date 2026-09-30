@@ -44,3 +44,6 @@ campaigns/scenarios/*/images/
 # Browser test output
 web/test-results/
 web/playwright-report/
+
+# Instance backup artifacts
+.cyberfield-backups/

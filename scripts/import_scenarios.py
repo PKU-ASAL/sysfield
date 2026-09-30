@@ -19,7 +19,8 @@ def add_import_arguments(parser: argparse.ArgumentParser) -> None:
 
 def list_templates() -> None:
     for name, directory in lib.SCENARIOS.items():
-        print(f'{name:26} campaigns/scenarios/{directory}')
+        note = lib.SCENARIO_DELIVERY_NOTES.get(name, '')
+        print(f'{name:26} campaigns/scenarios/{directory}  {note}'.rstrip())
 
 
 def run_import(args: argparse.Namespace) -> None:
@@ -32,6 +33,8 @@ def run_import(args: argparse.Namespace) -> None:
     bundles = [(name, lib.read_scenario_bundle(path)) for name, path in sources]
     completed = 0
     for name, files in bundles:
+        if name in lib.SCENARIO_DELIVERY_NOTES:
+            print(f'[依赖] {name}: {lib.SCENARIO_DELIVERY_NOTES[name]}；导入不等于环境可运行', flush=True)
         if args.dry_run:
             print(f'[检查] {name}: {len(files)} 个文件', flush=True)
             continue

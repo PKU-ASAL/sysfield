@@ -1,5 +1,7 @@
 # CyberField
 
+部署配置与实例参数见 [deploy/README.md](deploy/README.md)，运行数据更新见 [状态迁移与恢复](docs/operations/state-and-recovery.md)。旧安装必须先预检路径，不能直接用新默认目录替换旧数据挂载。
+
 CyberField 是比赛控制面：管理比赛、队伍、赛题版本、assignment 环境、接入凭据和计分。Sysbox 负责拓扑收敛，WireGuard 负责网络接入，Prometheus/Loki 负责指标与日志。
 
 当前实现是 Go 模块化单体控制面、PostgreSQL、React/Vite 管理与选手门户。管理员可通过 UAAA OIDC 或离线本地账号登录；CyberField 负责比赛成员关系和资源授权。
@@ -23,11 +25,11 @@ make health
 |---|---|
 | `./cyberfield up [--service xxx]` | 起全套服务 / 只起单点（首次 build 镜像）|
 | `./cyberfield down [--service xxx]` | 停全套 / 只停单点 |
-| `./cyberfield clean` | 停全套 + 删数据卷（连同 DB）|
-| `./cyberfield campaign {up,down,status,clean} -f xxx` | 读 yaml 建赛 / 归档 / 查状态 / 彻底删（多队多题）|
-| `./cyberfield scenario {up,down,status,clean} -s xxx` | 建赛 / 归档 / 查状态 / 彻底删（单队单题，只收敛）|
+| `./cyberfield state preflight ...` | 只读检查运行状态迁移 |
+| `./cyberfield campaign {up,down,status,clean} -f xxx` | 读 yaml 建赛 / 归档 / 查状态 / 等待回收（多队多题；保留历史）|
+| `./cyberfield scenario {up,down,status,clean} -s xxx` | 建赛 / 归档 / 查状态 / 等待回收（单队单题；保留历史）|
 | `./cyberfield dsh <assignment_id>` | dsh 容器拨号→攻击→提交 flag |
-| `./cyberfield reset` | 彻底归零（清 DB + sysbox 全部 `cf-*` topology）|
+| `./cyberfield reset` | 核对实例身份后归档比赛，等待资源释放；保留成绩、身份和记录 |
 
 `make` 别名：`make up [SERVICE=xxx]`、`make campaign [ACTION=up\|down\|status\|clean] [F=xxx]`、
 `make scenario [ACTION=...] [S=xxx]`、`make dsh A=xxx`、`make reset`。

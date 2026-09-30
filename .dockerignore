@@ -7,6 +7,12 @@
 
 # Secrets and local config
 .env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!.env.dsh.example
+.cyberfield-backups/
 
 # VCS and local tooling state
 .git/

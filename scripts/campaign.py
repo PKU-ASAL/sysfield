@@ -4,7 +4,7 @@
   up <file>    读 YAML → 发布全部赛题 → 建赛（多队×多题）→ 开赛 → 等 ready
   down <file>  归档
   status <file> 查询就绪状态（phase / outcome）
-  clean <file> 归档 + 直接删 sysbox 元数据 + 删 DB 记录
+  clean <file> 归档并等待资源释放（保留成绩和记录）
 
 YAML 形状见 campaign.example.yaml。依赖 pyyaml。
 """
@@ -93,27 +93,10 @@ def cmd_status(args: argparse.Namespace) -> None:
 
 
 def cmd_clean(args: argparse.Namespace) -> None:
-    api = args.api_url
-    defn = load_def(args.file)
-    cid = defn["campaign_id"]
-    sys.stdout = lib.Tee(lib.campaign_log_path(cid))  # 比赛日志落盘
-
-    try:
-        lib.archive_campaign(api, cid)
-    except SystemExit:
-        pass
-
-    prefix = f"cf-{cid}-"
-    for topo in lib.sysbox_list_topologies(prefix):
-        for fn in (lib.sysbox_destroy, lib.sysbox_delete):
-            try:
-                fn(topo)
-            except SystemExit:
-                pass
-        print(f"[clean] 删 topology {topo}", flush=True)
-
-    lib.db_delete_campaign(cid)
-    print(f"[clean] {cid} 已彻底删除", flush=True)
+    from cleanup import archive_and_wait
+    cid = load_def(args.file)["campaign_id"]
+    archive_and_wait(args.api_url, [cid])
+    print(f"[clean] {cid} resources released; scores and records retained", flush=True)
 
 
 def main() -> None:
@@ -133,7 +116,7 @@ def main() -> None:
     p_status.add_argument("file", type=Path)
     p_status.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
 
-    p_clean = sub.add_parser("clean", help="归档+删 sysbox 元数据+删 DB")
+    p_clean = sub.add_parser("clean", help="归档并等待资源释放（保留成绩和记录）")
     p_clean.add_argument("file", type=Path)
     p_clean.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
 

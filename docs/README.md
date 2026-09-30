@@ -4,6 +4,8 @@
 
 - [架构](architecture.md)：模块、认证、比赛生命周期、环境收敛和资源清理。
 - [运行指南](operations.md)：配置、测试、部署、赛题导入和故障处理。
+- [部署与实例边界](../deploy/README.md)：共用 Compose、实例路径和清理语义。
+- [状态迁移与恢复](operations/state-and-recovery.md)：离线复制、备份清单、恢复演练及覆盖范围。
 - [比赛定义](campaign-definition.md)：Campaign YAML。
 - [API 安全](design/api-security.md)：session、opaque token、Agent 和服务身份。
 - [准入与资源生命周期](design/competition-access-lifecycle.md)：比赛码、加入 token、接入包和归档清理。
@@ -13,6 +15,8 @@
 `docs/archive/` 只保留历史记录，不描述当前接口。已删除的 headless dsh、旧 token、CTFd 同步和旧页面方案不再兼容。
 
 ## 部署图与演进方案
+
+- [部署与运行状态实施记录](design/2026-09-30-runtime-implementation.md)：已落地代码、自动化证据、清理语义变更和待实机验收边界。
 
 - [代码组织、部署与运行状态设计](superpowers/specs/2026-09-30-code-organization-and-runtime-design.md)：基于 `fb118f2` 的设计提案；包含目标目录、实例上下文、数据归属、迁移边界与架构问题清单，尚未实施。
 - [组织与运行状态实施批次](superpowers/plans/2026-09-30-code-organization-and-runtime.md)：各批文件范围、依赖与验收门槛；目录归位和真实数据迁移分开执行。

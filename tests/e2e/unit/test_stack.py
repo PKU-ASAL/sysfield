@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import json
 import urllib.error
 from pathlib import Path
 
@@ -69,38 +70,29 @@ def test_ensure_dsh_network_creates_when_missing(monkeypatch, tmp_path: Path) ->
     def fake_run(cmd, **kwargs):
         calls.append(list(cmd))
         if cmd[:3] == ["docker", "network", "inspect"]:
-            return subprocess.CompletedProcess(cmd, 1, "", "")
+            return subprocess.CompletedProcess(cmd, 1, "", "No such network")
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
-    Stack.create(tmp_path / "run")._ensure_dsh_network()
+    stack = Stack.create(tmp_path / "run")
+    stack._ensure_dsh_network()
     assert ["docker", "network", "inspect", stack_module.DSH_NETWORK] in calls
-    assert ["docker", "network", "create", "--subnet", stack_module.DSH_SUBNET, stack_module.DSH_NETWORK] in calls
+    assert ["docker", "network", "create", "--subnet", stack_module.DSH_SUBNET, "--label", "cyberfield.e2e.project=" + stack.project, stack_module.DSH_NETWORK] in calls
 
 
-def test_ensure_dsh_network_reuses_existing(monkeypatch, tmp_path: Path) -> None:
-    calls: list[list[str]] = []
-
+def test_ensure_dsh_network_reuses_only_owned_network(monkeypatch, tmp_path: Path) -> None:
+    stack=Stack.create(tmp_path / 'run')
+    calls=[]
+    network={'Labels':{'cyberfield.e2e.project':stack.project},'IPAM':{'Config':[{'Subnet':stack_module.DSH_SUBNET}]}}
     def fake_run(cmd, **kwargs):
-        calls.append(list(cmd))
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-
-    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
-    Stack.create(tmp_path / "run")._ensure_dsh_network()
-    assert ["docker", "network", "inspect", stack_module.DSH_NETWORK] in calls
-    assert not any(c[:3] == ["docker", "network", "create"] for c in calls)
-
-
-def test_remove_dsh_network_removes(monkeypatch, tmp_path: Path) -> None:
-    calls: list[list[str]] = []
-
-    def fake_run(cmd, **kwargs):
-        calls.append(list(cmd))
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-
-    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
-    Stack.create(tmp_path / "run")._remove_dsh_network()
-    assert ["docker", "network", "rm", stack_module.DSH_NETWORK] in calls
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd,0,json.dumps([network]),'')
+    monkeypatch.setattr(stack_module.subprocess,'run',fake_run)
+    stack._ensure_dsh_network()
+    assert stack.owns_dsh_network
+    assert not any(c[:3]==['docker','network','create'] for c in calls)
+    stack._remove_dsh_network()
+    assert ['docker','network','rm',stack_module.DSH_NETWORK] in calls
 
 
 def test_restart_data_plane_restarts_only_the_data_plane(monkeypatch, tmp_path: Path) -> None:
@@ -180,3 +172,16 @@ def test_service_ip_refuses_when_the_service_is_absent(monkeypatch, tmp_path: Pa
     )
     with pytest.raises(RuntimeError, match="no container"):
         stack.service_ip("cyberfieldd")
+
+
+def test_existing_dsh_network_without_ownership_is_rejected(monkeypatch,tmp_path):
+    monkeypatch.setattr(stack_module.subprocess,'run',lambda cmd,**kw:subprocess.CompletedProcess(cmd,0,'[{"Labels":{},"IPAM":{"Config":[{"Subnet":"172.30.252.0/24"}]}}]',''))
+    with pytest.raises(RuntimeError,match='ownership'):
+        Stack(tmp_path/'run', 'cyberfield-e2e-0123456789', {}, 'key', 'token')._ensure_dsh_network()
+
+
+def test_failed_preflight_does_not_remove_a_shared_network(monkeypatch,tmp_path):
+    calls=[]
+    monkeypatch.setattr(stack_module.subprocess,'run',lambda cmd,**kw:calls.append(cmd) or subprocess.CompletedProcess(cmd,0,'',''))
+    Stack(tmp_path/'run', 'cyberfield-e2e-0123456789', {}, 'key', 'token')._remove_dsh_network()
+    assert calls==[]
