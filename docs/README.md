@@ -14,6 +14,8 @@
 
 ## 部署图与演进方案
 
+- [代码组织、部署与运行状态设计](superpowers/specs/2026-09-30-code-organization-and-runtime-design.md)：基于 `fb118f2` 的设计提案；包含目标目录、实例上下文、数据归属、迁移边界与架构问题清单，尚未实施。
+- [组织与运行状态实施批次](superpowers/plans/2026-09-30-code-organization-and-runtime.md)：各批文件范围、依赖与验收门槛；目录归位和真实数据迁移分开执行。
 - [架构 Review 与修复优先级](design/architecture-review.md)：当前架构取舍、修复批次、依赖关系和验收门槛；与问题清单关联。
 - [场景制品：多 substrate 与镜像供给](design/scenario-artifacts.md)：docker/VM 制品身份已在 sysbox 词汇内、OCI preflight 的不对称、摘要语义与"不做什么"；sysbox 侧请求见 [缺口同步](design/sysbox-gaps-and-sync.md) §7。
 - [单机容器化部署架构](design/single-host-deployment.md)：现有容器、动态演练环境与持久化关系；虚线标注拟新增 OTel 和可选 SysArmor/VM 链路，不代表已实现。
