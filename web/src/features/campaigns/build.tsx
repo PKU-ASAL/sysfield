@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Eye } from "lucide-react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { Eye, FolderUp } from "lucide-react";
 import { adminApi as api } from "../../lib/api";
 import type {
   BuildCampaignRequest,
   BuildCampaignResult,
+  PublishScenarioResult,
   ScenarioDetail,
   ScenarioList,
 } from "../../types";
@@ -36,9 +37,15 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "../../components/ui/alert";
 
 export default function BuildView({
   onDone,
@@ -60,6 +67,16 @@ export default function BuildView({
   );
   const [submitting, setSubmitting] = useState(false);
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+
+  async function loadScenarios(selectRevision?: string) {
+    const data = await api.get<ScenarioList>("/v1/scenarios");
+    const next = data.scenarios || [];
+    setScenarios(next);
+    if (selectRevision && next.some((s) => s.revision_id === selectRevision)) {
+      setSelected((current) => new Set(current).add(selectRevision));
+    }
+  }
 
   async function viewDetail(revisionId: string) {
     try {
@@ -77,13 +94,21 @@ export default function BuildView({
   }
 
   useEffect(() => {
-    api
-      .get<ScenarioList>("/v1/scenarios")
-      .then((d) => setScenarios(d.scenarios || []))
-      .catch((e) =>
-        notify(e instanceof Error ? e.message : String(e), "error"),
-      );
+    void loadScenarios().catch((e) =>
+      notify(e instanceof Error ? e.message : String(e), "error"),
+    );
   }, []);
+
+  async function scenarioPublished(revisionId: string) {
+    try {
+      await loadScenarios(revisionId);
+    } catch (e) {
+      notify(
+        `赛题已导入，但列表刷新失败: ${e instanceof Error ? e.message : String(e)}`,
+        "error",
+      );
+    }
+  }
 
   function toggle(revisionId: string) {
     setSelected((prev) => {
@@ -211,7 +236,18 @@ export default function BuildView({
           </FieldGroup>
 
           <Field>
-            <FieldLabel>赛题（勾选至少一个）</FieldLabel>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <FieldLabel>赛题（勾选至少一个）</FieldLabel>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setImportOpen(true)}
+              >
+                <FolderUp />
+                导入赛题
+              </Button>
+            </div>
             <div className="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
               {scenarios.map((s) => (
                 <label
@@ -262,7 +298,7 @@ export default function BuildView({
               ))}
               {scenarios.length === 0 && (
                 <p className="text-sm text-muted-foreground sm:col-span-2">
-                  没有已发布的赛题，先用脚本发布 scenario。
+                  没有已发布的赛题，请先导入赛题。
                 </p>
               )}
             </div>
@@ -297,7 +333,243 @@ export default function BuildView({
           </div>
         </DialogContent>
       </Dialog>
+      <ScenarioImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onPublished={scenarioPublished}
+      />
     </Card>
+  );
+}
+
+type BundleEntry = {
+  path: string;
+  file: File;
+};
+
+type BundleSelection = {
+  name: string;
+  entries: BundleEntry[];
+  totalSize: number;
+};
+
+const ignoredBundleDirectories = new Set([".git", "__pycache__"]);
+const directoryPickerProps = { webkitdirectory: "" };
+
+function readBundle(files: FileList | null): BundleSelection {
+  const selected = Array.from(files ?? []);
+  if (selected.length === 0) throw new Error("请选择赛题 bundle 文件夹");
+
+  const roots = new Set<string>();
+  const paths = new Set<string>();
+  const entries: BundleEntry[] = [];
+
+  for (const file of selected) {
+    const parts = file.webkitRelativePath.split("/");
+    if (
+      parts.length < 2 ||
+      parts.some((part) => !part || part === "." || part === "..")
+    ) {
+      throw new Error(
+        "无法读取所选文件夹的相对路径，请重新选择 bundle 文件夹",
+      );
+    }
+    roots.add(parts[0]);
+    const relativeParts = parts.slice(1);
+    if (relativeParts.some((part) => ignoredBundleDirectories.has(part))) continue;
+
+    const path = relativeParts.join("/");
+    if (paths.has(path)) throw new Error(`bundle 中存在重复路径：${path}`);
+    paths.add(path);
+    entries.push({ path, file });
+  }
+
+  if (roots.size !== 1) throw new Error("请选择一个完整的赛题 bundle 文件夹");
+  if (entries.length === 0) throw new Error("赛题 bundle 中没有可导入的文件");
+  if (
+    !entries.some(
+      ({ path }) => path.startsWith("sysbox/") && path.length > 7,
+    )
+  ) {
+    throw new Error("赛题 bundle 必须包含非空的 sysbox/ 子目录");
+  }
+
+  entries.sort((a, b) => a.path.localeCompare(b.path));
+  return {
+    name: roots.values().next().value ?? "bundle",
+    entries,
+    totalSize: entries.reduce((total, entry) => total + entry.file.size, 0),
+  };
+}
+
+function fileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () =>
+      reject(reader.error ?? new Error(`读取文件失败：${file.name}`));
+    reader.onload = () => {
+      const dataURL = typeof reader.result === "string" ? reader.result : "";
+      const separator = dataURL.indexOf(",");
+      if (separator < 0) {
+        reject(new Error(`编码文件失败：${file.name}`));
+        return;
+      }
+      resolve(dataURL.slice(separator + 1));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+function ScenarioImportDialog({
+  open,
+  onOpenChange,
+  onPublished,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onPublished: (revisionId: string) => Promise<void>;
+}) {
+  const [bundle, setBundle] = useState<BundleSelection>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<Error>();
+  const [result, setResult] = useState<PublishScenarioResult>();
+
+  function reset() {
+    setBundle(undefined);
+    setError(undefined);
+    setResult(undefined);
+  }
+
+  function changeOpen(next: boolean) {
+    if (pending) return;
+    if (!next) reset();
+    onOpenChange(next);
+  }
+
+  function chooseBundle(event: ChangeEvent<HTMLInputElement>) {
+    setError(undefined);
+    setResult(undefined);
+    try {
+      setBundle(readBundle(event.target.files));
+    } catch (e) {
+      setBundle(undefined);
+      setError(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  async function publish() {
+    if (!bundle) return;
+    setPending(true);
+    setError(undefined);
+    try {
+      const encoded = await Promise.all(
+        bundle.entries.map(
+          async ({ path, file }) =>
+            [path, await fileAsBase64(file)] as const,
+        ),
+      );
+      const published = await api.post<PublishScenarioResult>("/v1/scenarios", {
+        files: Object.fromEntries(encoded),
+      });
+      setResult(published);
+      await onPublished(published.revision_id);
+    } catch (e) {
+      setError(e instanceof Error ? e : new Error(String(e)));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={changeOpen}>
+      <DialogContent className="sm:max-w-xl" showCloseButton={!pending}>
+        <DialogHeader>
+          <DialogTitle>导入赛题</DialogTitle>
+          <DialogDescription>
+            选择包含 sysbox/ 子目录的赛题 bundle
+            文件夹。文件将在确认后发布为不可变版本。
+          </DialogDescription>
+        </DialogHeader>
+
+        {result ? (
+          <Alert>
+            <AlertTitle>赛题导入成功</AlertTitle>
+            <AlertDescription>
+              版本{" "}
+              <span className="font-mono">{shortRev(result.revision_id)}</span>{" "}
+              已发布，赛题列表已刷新。
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <Field>
+              <FieldLabel htmlFor="scenario-bundle">赛题 bundle 文件夹</FieldLabel>
+              <Input
+                id="scenario-bundle"
+                type="file"
+                multiple
+                disabled={pending}
+                {...directoryPickerProps}
+                onChange={chooseBundle}
+              />
+            </Field>
+
+            {bundle && (
+              <div className="flex flex-col gap-2 rounded-md border p-3">
+                <div className="flex flex-wrap justify-between gap-2 text-sm">
+                  <span className="font-medium">{bundle.name}</span>
+                  <span className="text-muted-foreground">
+                    {bundle.entries.length} 个文件 · {formatBytes(bundle.totalSize)}
+                  </span>
+                </div>
+                <ul className="max-h-52 overflow-y-auto rounded-md bg-muted p-2 font-mono text-xs text-muted-foreground">
+                  {bundle.entries.map(({ path, file }) => (
+                    <li key={path} className="flex justify-between gap-4 py-0.5">
+                      <span className="min-w-0 break-all">{path}</span>
+                      <span className="shrink-0">{formatBytes(file.size)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <Alert variant="destructive">
+            <AlertTitle>导入失败</AlertTitle>
+            <AlertDescription className="break-words">
+              {error.message}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <DialogFooter>
+          {result ? (
+            <Button onClick={() => changeOpen(false)}>完成</Button>
+          ) : (
+            <>
+              <Button
+                variant="outline"
+                disabled={pending}
+                onClick={() => changeOpen(false)}
+              >
+                取消
+              </Button>
+              <Button disabled={!bundle || pending} onClick={publish}>
+                {pending ? "导入中…" : "确认导入"}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
