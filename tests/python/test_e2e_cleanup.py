@@ -54,9 +54,9 @@ def test_cleanup_selects_only_exact_test_project_labels(tmp_path):
     removed = deletes(calls)
     assert removed
     assert all(not any("ordinary" in arg for arg in c) for c in removed)
-    assert ["stop", "--timeout", "20", "test-container"] in removed
+    assert ["stop", "-t", "20", "test-container"] in removed
     assert ["rm", "test-container"] in removed
-    assert calls.index(["stop", "--timeout", "20", "test-container"]) < calls.index(["rm", "test-container"])
+    assert calls.index(["stop", "-t", "20", "test-container"]) < calls.index(["rm", "test-container"])
     assert ["network", "rm", "test-network"] in removed
     assert ["volume", "rm", "test-volume"] in removed
 

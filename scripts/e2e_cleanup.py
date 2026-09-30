@@ -49,7 +49,9 @@ def cleanup() -> None:
                 if remove == ("rm",):
                     # Give host-network WireGuard time to remove its owned
                     # firewall rules on SIGTERM before deleting the container.
-                    removals.append(["docker", "stop", "--timeout", "20", *ids])
+                    # Short flag on purpose: this Docker CLI build rejects
+                    # --timeout ("unknown flag", exit 125) on `docker stop`.
+                    removals.append(["docker", "stop", "-t", "20", *ids])
                 removals.append(["docker", *remove, *ids])
 
     for command in removals:
