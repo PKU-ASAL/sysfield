@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import socket
 import tempfile
 import time
 
@@ -40,6 +41,11 @@ FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "campaign.yaml"
 # cmd/cyberfield-wg/main.go). It runs the control API, so a peer that can reach
 # it from inside the tunnel has reached the host.
 DATA_PLANE_OVERLAY_ADDRESS = "100.64.0.1"
+
+# The platform's own containers live in this range (deploy/cyberfield declares
+# 172.16.0.0/12 as management), and cyberfieldd listens on this port inside it.
+MANAGEMENT_RANGE = "172.16.0.0/12"
+CONTROL_PLANE_PORT = 39880
 
 # The E2E control plane replays live leases every 2s
 # (CYBERFIELD_ACCESS_RECOVERY_INTERVAL in tests/e2e/compose.yaml), so this window
@@ -282,9 +288,11 @@ def test_widened_tunnel_reaches_only_its_own_environment(platform, request) -> N
 
     This is the R1/R0-A acceptance (docs/design/architecture-review.md): the
     client's config is under the contestant's control, so team A is given a
-    config that claims team B's network and the data plane's own address, and the
-    server-side rules have to refuse all of it. B's environment is reached by B
-    first — otherwise "A cannot reach B" would pass on a target that was never up.
+    config that claims team B's network, the data plane's own address, and the
+    management range the platform's containers live in; the server-side rules
+    have to refuse all of it. B's environment is reached by B first, and the
+    control plane answers on the host — otherwise the refusals would pass on
+    targets that were never up.
     """
     stack, endpoints = platform
     report = Report()
@@ -314,16 +322,32 @@ def test_widened_tunnel_reaches_only_its_own_environment(platform, request) -> N
             "team B must be able to reach its own environment, or A's failure below proves nothing"
         )
 
-        # A claims B's network and the data plane's own address on the tunnel,
-        # exactly as a contestant editing its own config would.
-        widen_allowed_ips(own.wg_conf, other_subnets + [DATA_PLANE_OVERLAY_ADDRESS + "/32"])
-        own_env, other_env, control_port = contestant.reachability(
+        # A claims B's network, the data plane's own address on the tunnel, and
+        # the management range the platform's containers live in — exactly as a
+        # contestant editing its own config would.
+        control_address = stack.service_ip("cyberfieldd")
+        widen_allowed_ips(
+            own.wg_conf,
+            other_subnets + [DATA_PLANE_OVERLAY_ADDRESS + "/32", MANAGEMENT_RANGE],
+        )
+        own_env, other_env, control_port, management = contestant.reachability(
             own,
-            [own_target, other_target, (DATA_PLANE_OVERLAY_ADDRESS, stack.ports["wg_control"])],
+            [
+                own_target,
+                other_target,
+                (DATA_PLANE_OVERLAY_ADDRESS, stack.ports["wg_control"]),
+                (control_address, CONTROL_PLANE_PORT),
+            ],
         )
         assert own_env, "the widened config must still reach the team's own environment"
         assert not other_env, "a widened client config must not reach another team's environment"
         assert not control_port, "a widened client config must not reach the data plane's control port"
+        assert not management, f"a widened client config must not reach {control_address}:{CONTROL_PLANE_PORT}"
+
+        # Non-vacuity: the same address and port answer on the host, so the probe
+        # above failed because of the data plane's rule, not a dead service.
+        with socket.create_connection((control_address, CONTROL_PLANE_PORT), timeout=5):
+            pass
 
     flow.archive()
     flow.wait_cleanup()

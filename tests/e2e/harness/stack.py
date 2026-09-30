@@ -147,6 +147,26 @@ class Stack:
         result = self._compose("logs", "--no-color", check=False, capture_output=True)
         (self.artifact_dir / "compose.log").write_text(result.stdout + result.stderr, encoding="utf-8")
 
+    def service_ip(self, service: str) -> str:
+        """One compose service's address on the project network.
+
+        The isolation acceptance needs a real destination inside the management
+        range (172.16.0.0/12, where the platform's own containers live) rather
+        than a rule snapshot: the address only proves something if the service
+        actually answers there, which the caller checks separately.
+        """
+        container = self._compose("ps", "-q", service, capture_output=True).stdout.strip()
+        if not container:
+            raise RuntimeError(f"service {service} has no container in project {self.project}")
+        inspect = subprocess.run(
+            ["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}\n{{end}}", container],
+            check=True, capture_output=True, text=True,
+        )
+        addresses = [line.strip() for line in inspect.stdout.splitlines() if line.strip()]
+        if not addresses:
+            raise RuntimeError(f"service {service} has no network address")
+        return addresses[0]
+
     def restart_data_plane(self) -> None:
         """Restart only the WireGuard data plane, leaving the control plane running.
 

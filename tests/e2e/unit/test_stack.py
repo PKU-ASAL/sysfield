@@ -158,3 +158,25 @@ def test_wait_for_data_plane_gives_up_instead_of_hanging(monkeypatch, tmp_path: 
     monkeypatch.setattr(stack_module.time, "sleep", lambda _: None)
     with pytest.raises(RuntimeError, match="did not answer"):
         stack._wait_for_data_plane(timeout=0.01)
+
+
+def test_service_ip_returns_the_first_network_address(monkeypatch, tmp_path: Path) -> None:
+    stack = Stack.create(tmp_path / "run")
+
+    def fake_run(cmd, **kwargs):
+        if cmd[1] == "compose":
+            return subprocess.CompletedProcess(cmd, 0, "container-id\n", "")
+        return subprocess.CompletedProcess(cmd, 0, "172.18.0.7\n172.19.0.3\n", "")
+
+    monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
+    assert stack.service_ip("cyberfieldd") == "172.18.0.7"
+
+
+def test_service_ip_refuses_when_the_service_is_absent(monkeypatch, tmp_path: Path) -> None:
+    stack = Stack.create(tmp_path / "run")
+    monkeypatch.setattr(
+        stack_module.subprocess, "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, "", ""),
+    )
+    with pytest.raises(RuntimeError, match="no container"):
+        stack.service_ip("cyberfieldd")
