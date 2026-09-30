@@ -400,12 +400,12 @@ function ScenarioRemoveDialog({
   scenarios,
   onOpenChange,
   onRemove,
-}: {
+}: Readonly<{
   open: boolean;
   scenarios: ScenarioList["scenarios"];
   onOpenChange: (open: boolean) => void;
   onRemove: (revisionIds: string[]) => Promise<void>;
-}) {
+}>) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
 
@@ -574,11 +574,11 @@ function ScenarioImportDialog({
   open,
   onOpenChange,
   onPublished,
-}: {
+}: Readonly<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPublished: (revisionId: string) => Promise<void>;
-}) {
+}>) {
   const [bundle, setBundle] = useState<BundleSelection>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
@@ -738,7 +738,7 @@ function ScenarioImportDialog({
   );
 }
 
-function TaskBlock({ label, text }: { label: string; text: string }) {
+function TaskBlock({ label, text }: Readonly<{ label: string; text: string }>) {
   return (
     <div className="flex flex-col gap-1">
       <div className="text-sm font-medium">{label}</div>
