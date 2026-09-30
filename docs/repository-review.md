@@ -102,7 +102,7 @@
 | F10 · P2 | [Vite proxy](../web/vite.config.ts) 全部 /v1 发往 cyberfieldd，而生产 [Nginx](../web/nginx.conf) 将 observations/stream 发往 gateway | 对齐开发与生产路由，补 smoke test |
 | F11 · P3 | [scoring Submit](../internal/adapter/postgres/scoring_store.go) 的 prior 查询结果未使用 | 删除无效查询；保留事务和唯一约束，不改变计分规则 |
 | F12 · P3 | internal/core/scoring 的动态计分规则、ScoringStore.Award 当前未查到生产调用，实际提交走 ScoringStore.Submit | 标记为删除候选并核对引用；不为使用抽象而重写当前计分链 |
-| F13 · P2 | make test-module 仅执行 tests/python，遗漏本轮已运行的 67 个 tests/e2e/unit 用例 | 纳入默认模块测试入口 |
+| F13 · P2 | make test-module 仅执行 tests/python，遗漏本轮已运行的 67 个 tests/e2e/unit 用例。**已实施**（R0-B 批次）：默认模块测试纳入 `tests/e2e/unit`，CI 改用有效的 `e2e-allinone` 入口并显式指定 Python | 纳入默认模块测试入口 |
 
 观测文件没有轮转、Loki 推送失败缺少补发属于现有运维限制。若当前运行时间或磁盘占用已经受影响，优先加容量监测及最小轮转；不能仅凭未来多机设想就把 OTel、通用归档系统设为发布前置条件。
 
@@ -128,7 +128,7 @@
 
 ## 跟踪方式
 
-每项以 OPEN → IN_PROGRESS → VERIFIED 跟踪；记录修复提交和验收命令。静态缺口补丁完成后，涉及真实网络和恢复行为的事项必须补实机证据才能标为 VERIFIED。F01–F04 已在 2026-09-29 的隔离栈验收中转为 VERIFIED（各自的证据来源与未覆盖面写在条目内）；F05 与 F13 仍只有替身/单元证据；F06 已作废（其遗留的 L3 镜像来源问题另记 F06b，状态 OPEN），F07/F08、F10–F12 待处理，F12 只是精简候选。验收命令：`sudo env "PATH=$PATH" make e2e-allinone PYTHON=python3`（4 passed in 284s），边界见 [架构 Review 第 9 节](design/architecture-review.md#9-实机验收记录)。
+每项以 OPEN → IN_PROGRESS → VERIFIED 跟踪；记录修复提交和验收命令。静态缺口补丁完成后，涉及真实网络和恢复行为的事项必须补实机证据才能标为 VERIFIED。F01–F04 已在 2026-09-29 的隔离栈验收中转为 VERIFIED（各自的证据来源与未覆盖面写在条目内）；F13 已实施且为单元证据；F05 只有替身证据（真实破坏性清理未执行）；F06 已作废（其遗留的 L3 镜像来源问题另记 F06b，状态 OPEN），F07/F08、F10–F12 待处理，F12 只是精简候选。验收命令：`sudo env "PATH=$PATH" make e2e-allinone PYTHON=python3`（4 passed in 284s），边界见 [架构 Review 第 9 节](design/architecture-review.md#9-实机验收记录)。
 
 ## 严格复核与首批修复补充（2026-09-28）
 
