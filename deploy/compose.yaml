@@ -179,8 +179,10 @@ services:
     restart: unless-stopped
 
   # 观测路由：消费 tetragon 事件流，按 sysbox.topology 路由到数据目录。
-  # tetragon 是宿主机 eBPF 采集器（独立容器），这里经 docker.sock exec 它取
-  # `tetra getevents` 流。挂 docker.sock（inspect + exec）+ data 目录，restart 常驻。
+  # tetragon 是宿主机 eBPF 采集器（独立容器），这里经 docker.sock 用
+  # tetragon-stream.sh 取 `tetra getevents` 流——该脚本按 compose 标签解析容器，
+  # 不假定它叫 tetragon，好让同一份栈在不同项目名下运行。
+  # 挂 docker.sock（inspect + exec）+ data 目录，restart 常驻。
   cyberfield-obs:
     build:
       context: ..
@@ -188,13 +190,15 @@ services:
     entrypoint:
       - /bin/sh
       - -c
-      - docker exec tetragon tetra getevents -o json 2>/dev/null | cyberfield-obs
+      - tetragon-stream.sh 2>/dev/null | cyberfield-obs
     # docker.sock 需 root；观测只写文件 + 读 docker，无特权需求。
     user: "0:0"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${CYBERFIELD_DATA_DIR:-../.cyberfield}:/data
     environment:
+      # tetragon-stream.sh 用它过滤出本项目的 tetragon 容器。
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-cyberfield}
       CYBERFIELD_OBS_DIR: /data/campaigns
       # 推送到 Loki（蓝队查询入口）；为空则只写 events.jsonl。
       CYBERFIELD_LOKI_URL: http://loki:3100/loki/api/v1/push
@@ -213,13 +217,15 @@ services:
     entrypoint:
       - /bin/sh
       - -c
-      - docker exec tetragon tetra getevents -o json 2>/dev/null | process-exporter
+      - tetragon-stream.sh 2>/dev/null | process-exporter
     # docker.sock 需 root（docker inspect 反查 label）；无其他特权需求。
     user: "0:0"
     volumes:
       - cyberfield-service-tokens:/run/service-tokens:ro
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
+      # tetragon-stream.sh 用它过滤出本项目的 tetragon 容器。
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-cyberfield}
       CYBERFIELD_URL: http://cyberfieldd:39880
       CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
     extra_hosts:
@@ -233,7 +239,6 @@ services:
   # 日志聚合（obs 事件的查询入口）：蓝队用 LogQL 检索 syscall 事件。单二进制。
   loki:
     image: grafana/loki:3.3.2
-    container_name: loki
     command: -config.file=/etc/loki/local-config.yaml
     volumes:
       - loki-data:/loki
@@ -266,14 +271,12 @@ services:
   # Blackbox 得贴着宿主机网络才能以「参赛者视角」探测服务。
   blackbox:
     image: prom/blackbox-exporter:v0.25.0
-    container_name: blackbox
     network_mode: host
     restart: unless-stopped
 
   # 时序库：scrape blackbox，存 probe_success 等服务可用性时间序列。
   prometheus:
     image: prom/prometheus:v2.54.1
-    container_name: prometheus
     volumes:
       - ./cyberfield/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -286,7 +289,6 @@ services:
   # ══ 环境编排（原 deploy/sysbox/compose.yml + compose.agent.yml）══════════
   sysbox-postgres:
     image: postgres:16-alpine
-    container_name: sysbox-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${SYSBOX_POSTGRES_DATABASE:-sysbox}
@@ -304,7 +306,6 @@ services:
 
   sysbox-api:
     image: ${SYSBOX_API_IMAGE:-${SYSBOX_IMAGE:-sysbox:latest}}
-    container_name: sysbox-api
     restart: unless-stopped
     depends_on:
       sysbox-postgres:
@@ -327,7 +328,6 @@ services:
 
   sysbox-agent:
     image: ${SYSBOX_IMAGE:-sysbox:latest}
-    container_name: sysbox-agent
     restart: unless-stopped
     # 创建隔离 netns/桥接与跨 netns 路由需要宿主网络命名空间的完整管理能力；
     # 只加 NET_ADMIN/SYS_ADMIN 在部分内核/容器配置下仍无法进入已创建 netns。
@@ -380,14 +380,14 @@ services:
 
   # ══ 宿主 eBPF 采集（原 deploy/tetragon/docker-compose.yaml）══════════════
   # 宿主机 Tetragon（eBPF syscall 采集器）——cyberfield 观测链路的上游。
-  # cyberfield-obs 经 `docker exec tetragon tetra getevents -o json` 消费
+  # cyberfield-obs 与 cyberfield-process-exporter 经 tetragon-stream.sh（按 compose
+  # 标签解析本项目的 tetragon 容器）消费
   # 它的输出，按 sysbox.topology label 路由到 .cyberfield/campaigns/observations/<topology>/。
   # obs 竞赛盲：只认 topology，不从名字推 campaign（边界在字符串上不可恢复）。
   # 只覆盖 docker 节点（共享宿主机内核）；VM/firecracker 节点需 guest 内采集，
   # 见 docs/design/observability-sensor.md §3.4。
   tetragon:
     image: quay.io/cilium/tetragon:v1.0.0
-    container_name: tetragon
     privileged: true
     pid: host
     restart: unless-stopped
@@ -407,7 +407,6 @@ services:
     build:
       context: ..
       dockerfile: web/Dockerfile
-    container_name: cyberfield-web
     depends_on:
       - cyberfieldd
       - cyberfield-gateway
@@ -425,7 +424,6 @@ services:
   # ══ 看板（原 deploy/grafana/docker-compose.yaml）════════════════════════
   grafana:
     image: grafana/grafana:11.2.0
-    container_name: cyberfield-grafana
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}

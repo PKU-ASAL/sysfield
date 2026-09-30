@@ -5,7 +5,9 @@ ENV_FILE ?= .env
 SERVICE ?=
 APP_SERVICES := cyberfieldd cyberfield-gateway web
 TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
-COMPOSE = docker compose --project-name "$(PROJECT)" --env-file "$(ENV_FILE)" -f deploy/compose.yaml
+# COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
+# (deploy/cyberfield/tetragon-stream.sh) 按 label 里的项目名过滤容器。
+COMPOSE = COMPOSE_PROJECT_NAME="$(PROJECT)" docker compose --project-name "$(PROJECT)" --env-file "$(ENV_FILE)" -f deploy/compose.yaml
 TEST_DATABASE_PORT ?= 0
 TAIL ?= 100
 WEB_URL ?= http://127.0.0.1:39888

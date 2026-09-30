@@ -8,7 +8,8 @@
 - campaign_id 的合法字符是 ^[a-z0-9][a-z0-9-]{0,62}$（见 internal/core/campaign/
   assignment.go 的 identifierPattern），所以短名（含大写）统一小写化 + `sc-` 前缀。
 - sysbox URL 是宿主机视角（http://127.0.0.1:39876），不是容器内的
-  host.docker.internal；DB 直连走 docker exec cyberfield-postgres-1 psql。
+  host.docker.internal；DB 直连走 docker exec + psql，目标容器按 compose 标签
+  解析（见 postgres_container()），不依赖容器名。
 """
 
 from __future__ import annotations
@@ -41,7 +42,6 @@ SCENARIOS = {
 
 CYBERFIELD_API_URL = os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:39880")
 SYSBOX_URL = os.environ.get("SYSBOX_URL", "http://127.0.0.1:39876")
-POSTGRES_CONTAINER = os.environ.get("CYBERFIELD_POSTGRES_CONTAINER", "cyberfield-postgres-1")
 
 # 运行时数据根：观测事件和比赛日志都落到这里，整个目录可直接挂载持久卷。
 CYBERFIELD_DATA_DIR = os.environ.get("CYBERFIELD_DATA_DIR", str(REPO_ROOT / ".cyberfield"))
@@ -247,9 +247,35 @@ def sysbox_delete(name: str) -> None:
 
 # ── DB 直连（docker exec psql）────────────────────────────────────────────
 
+def postgres_container() -> str:
+    """解析控制面 Postgres 容器。
+
+    默认按 compose 标签查，不再依赖容器名：栈已不再钉 `container_name`，而且同一份
+    栈会在不同项目名下运行（生产 cyberfield、E2E cyberfield-e2e-<10hex>）。
+    显式覆盖：CYBERFIELD_POSTGRES_CONTAINER；项目名：CYBERFIELD_COMPOSE_PROJECT。
+    """
+    explicit = os.environ.get("CYBERFIELD_POSTGRES_CONTAINER")
+    if explicit:
+        return explicit
+    project = os.environ.get("CYBERFIELD_COMPOSE_PROJECT", "cyberfield")
+    proc = subprocess.run(
+        ["docker", "ps", "-q",
+         "--filter", f"label=com.docker.compose.project={project}",
+         "--filter", "label=com.docker.compose.service=postgres"],
+        capture_output=True, text=True, check=False,
+    )
+    ids = proc.stdout.split()
+    if not ids:
+        raise RuntimeError(
+            f"找不到 compose 项目 {project} 的 postgres 容器；"
+            "用 CYBERFIELD_POSTGRES_CONTAINER 指定容器，或用 CYBERFIELD_COMPOSE_PROJECT 指定项目名"
+        )
+    return ids[0]
+
+
 def db_exec(sql: str) -> str:
     proc = subprocess.run(
-        ["docker", "exec", POSTGRES_CONTAINER, "psql",
+        ["docker", "exec", postgres_container(), "psql",
          "-U", "cyberfield", "-d", "cyberfield", "-tAc", sql],
         check=True, capture_output=True, text=True,
     )
