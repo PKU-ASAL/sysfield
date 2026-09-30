@@ -1,0 +1,172 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
+)
+
+// assignmentStub answers the one AssignmentReader method the guard uses. The
+// rest exist to satisfy the port.
+type assignmentStub struct{ row postgres.AssignmentRow }
+
+func (s assignmentStub) GetAssignment(context.Context, string) (postgres.AssignmentRow, error) {
+	return s.row, nil
+}
+func (assignmentStub) ListAssignments(context.Context, string) ([]postgres.AssignmentRow, error) {
+	return nil, nil
+}
+func (assignmentStub) ListAssignmentsForTeam(context.Context, string, string) ([]postgres.AssignmentRow, error) {
+	return nil, nil
+}
+func (assignmentStub) GetAssignmentByTriple(context.Context, string, string, string) (postgres.AssignmentRow, error) {
+	return postgres.AssignmentRow{}, nil
+}
+func (assignmentStub) ListEvents(context.Context, string) ([]postgres.EventRow, error) {
+	return nil, nil
+}
+func (assignmentStub) ListObservations(context.Context, string) ([]postgres.ObservationRow, error) {
+	return nil, nil
+}
+func (assignmentStub) ListCanaryCandidates(context.Context) ([]canary.Candidate, error) {
+	return nil, nil
+}
+func (assignmentStub) ActivateAssignment(context.Context, string, string, string) ([]string, error) {
+	return nil, nil
+}
+
+// TestAgentCredentialIsBoundedToItsOwnAssignment covers the guard branch that
+// agent credentials take: unlike a browser session, it resolves the assignment
+// in the path and checks the credential's bounds against it. A credential is
+// issued for one assignment, so it must not act on the team beside it, and it
+// must stop working once that assignment is rebuilt at a new generation.
+func TestAgentCredentialIsBoundedToItsOwnAssignment(t *testing.T) {
+	credential := func(mutate func(*identity.Principal)) identity.Principal {
+		p := identity.Principal{
+			Kind:      identity.Service,
+			SubjectID: "agent",
+			TokenID:   "cred-1",
+			Scopes:    []string{authorization.FlagSubmit},
+			Bounds:    identity.Bounds{CampaignID: "c1", TeamID: "team-a", AssignmentID: "asg-a", Generation: 3},
+		}
+		mutate(&p)
+		return p
+	}
+
+	assignment := func(id, campaignID, teamID string, generation int) postgres.AssignmentRow {
+		return postgres.AssignmentRow{Assignment: campaign.Assignment{
+			ID: id, CampaignID: campaignID, TeamID: teamID, Generation: generation,
+		}}
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*identity.Principal)
+		row    postgres.AssignmentRow
+		want   int
+	}{
+		{
+			name:   "its own assignment",
+			mutate: func(*identity.Principal) {},
+			row:    assignment("asg-a", "c1", "team-a", 3),
+			want:   http.StatusNoContent,
+		},
+		{
+			// A credential can be bound more coarsely than one assignment; every
+			// dimension it does carry has to be enforced on its own, so the cases
+			// below drop the finer bound to isolate one check at a time.
+			name: "team-scoped credential on that team's assignment",
+			mutate: func(p *identity.Principal) {
+				p.Bounds = identity.Bounds{CampaignID: "c1", TeamID: "team-a"}
+			},
+			row:  assignment("asg-anything", "c1", "team-a", 3),
+			want: http.StatusNoContent,
+		},
+		{
+			// Only the team bound stands between this credential and the
+			// neighbouring team's assignment.
+			name: "team-scoped credential on another team's assignment",
+			mutate: func(p *identity.Principal) {
+				p.Bounds = identity.Bounds{CampaignID: "c1", TeamID: "team-a"}
+			},
+			row:  assignment("asg-b", "c1", "team-b", 3),
+			want: http.StatusForbidden,
+		},
+		{
+			// Likewise for the campaign bound.
+			name: "campaign-scoped credential on another campaign's assignment",
+			mutate: func(p *identity.Principal) {
+				p.Bounds = identity.Bounds{CampaignID: "c1"}
+			},
+			row:  assignment("asg-a", "c2", "team-a", 3),
+			want: http.StatusForbidden,
+		},
+		{
+			name:   "the team's other assignment",
+			mutate: func(*identity.Principal) {},
+			row:    assignment("asg-b", "c1", "team-a", 3),
+			want:   http.StatusForbidden,
+		},
+		{
+			name:   "another team's assignment",
+			mutate: func(*identity.Principal) {},
+			row:    assignment("asg-b", "c1", "team-b", 3),
+			want:   http.StatusForbidden,
+		},
+		{
+			name:   "another campaign",
+			mutate: func(*identity.Principal) {},
+			row:    assignment("asg-a", "c2", "team-a", 3),
+			want:   http.StatusForbidden,
+		},
+		{
+			// A reset rebuilds the environment at a new generation; the credential
+			// issued for the old one must not survive it.
+			name:   "same assignment after a rebuild",
+			mutate: func(*identity.Principal) {},
+			row:    assignment("asg-a", "c1", "team-a", 4),
+			want:   http.StatusForbidden,
+		},
+		{
+			name:   "credential without the action's scope",
+			mutate: func(p *identity.Principal) { p.Scopes = []string{authorization.EnvironmentRead} },
+			row:    assignment("asg-a", "c1", "team-a", 3),
+			want:   http.StatusForbidden,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// The guard reads whatever the path names; the credential is what has
+			// to be constrained, so the server serves this case's row.
+			served := false
+			guard := (&Server{assignments: assignmentStub{row: c.row}}).requireContestantOrAgent(
+				authorization.FlagSubmit,
+				func(w http.ResponseWriter, _ *http.Request) {
+					served = true
+					w.WriteHeader(http.StatusNoContent)
+				},
+			)
+
+			req := httptest.NewRequest(http.MethodPost, "/v1/contestant/assignments/x/submit", nil)
+			req.SetPathValue("assignment_id", c.row.Assignment.ID)
+			req = req.WithContext(authentication.WithPrincipal(req.Context(), credential(c.mutate)))
+			rec := httptest.NewRecorder()
+
+			guard(rec, req)
+
+			require.Equal(t, c.want, rec.Code)
+			require.Equal(t, c.want == http.StatusNoContent, served)
+		})
+	}
+}
