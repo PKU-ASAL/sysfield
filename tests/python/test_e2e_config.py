@@ -62,3 +62,18 @@ def test_resolved_e2e_mounts_and_ports_are_test_owned(tmp_path):
     for name in ('postgres','sysbox-postgres'):
         assert any(v['type']=='tmpfs' and v['target']=='/var/lib/postgresql/data' for v in services[name]['volumes'])
         assert not any(v['type']=='volume' and v['target']=='/var/lib/postgresql/data' for v in services[name]['volumes'])
+
+
+def test_observability_stack_enables_real_consumers_and_private_runtime(tmp_path):
+    s=stack(tmp_path)
+    s.profiles=('dataplane','telemetry','host-observer')
+    s.ports.update(loki=42109,prometheus=42110,grafana=42111,process_exporter=42112)
+    config=json.loads(s._compose('config','--format','json',capture_output=True).stdout)
+    services=config['services']
+    assert {'tetragon','cyberfield-obs','cyberfield-process-exporter','loki','prometheus'}<=set(services)
+    mount=next(v for v in services['tetragon']['volumes'] if v['target']=='/var/run/cilium/tetragon')
+    assert Path(mount['source']).is_relative_to(tmp_path)
+    for name in ('loki','prometheus','grafana','cyberfield-process-exporter'):
+        assert len(services[name]['ports'])==1
+        assert services[name]['ports'][0]['host_ip']=='127.0.0.1'
+    assert services['tetragon']['image']=='quay.io/cilium/tetragon:v1.0.0'

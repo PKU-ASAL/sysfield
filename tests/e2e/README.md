@@ -1,5 +1,7 @@
 # E2E 测试
 
+新增 [Tetragon 观测专项](../../docs/operations/2026-09-30-observability-acceptance.md)：e2e-observability，9 项实机通过。
+
 共享部署重构后的实机记录与复跑清单：[2026-09-30 完整流程验收](../../docs/operations/2026-09-30-fullflow-acceptance.md)，4 项通过；不包含模型驱动选手、观测专项和恢复演练。
 
 部署复用 deploy/compose.yaml，差异在 tests/e2e/compose.override.yaml，参数在 tests/e2e/env/e2e.env。需要支持 !override 的 Compose（本次配置验证使用 v5.0.1）。测试忽略继承的生产配置，DSH 网络须归属本次 project；专用 runner 上串行运行数据面。
@@ -18,19 +20,20 @@
   必须全部 403，且不得给 B 计分；同一批调用打在 A 自己的 assignment 上必须不被 403，
   否则「全是 403」也能骗过断言。这条不需要环境，因此不激活任何 assignment。
 
-两条流程共享同一个 `CompetitionFlow`（admin 生命周期）与 `ContestantDriver`
-接口，只有选手侧 driver 不同：
+比赛套件共享 `CompetitionFlow`（admin 生命周期）与 `ContestantDriver` 接口；观测套件复用建赛/收敛流程，在赛题节点执行受控事件探针：
 
 | 套件 | driver | 触发 | 依赖 |
 |------|--------|------|------|
 | `e2e-allinone` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | Docker + Sysbox + WireGuard，无模型密钥 |
 | `e2e-live` | `ReferenceContestant`（固定攻击步骤） | 指定平台 | `E2E_BASE_URL` + `E2E_TOKEN_FILE` |
 | `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | 显式选择 | 额外需要模型网关密钥 |
+| `e2e-observability` | 真实事件探针，无模型 | 隔离完整栈 + 观测层 | 额外需要内核 BTF/eBPF 与特权采集能力 |
 
 ## 运行
 
 ```sh
 make test SUITE=e2e-allinone  # 隔离完整栈全流程
+make test SUITE=e2e-observability # Tetragon/文件/Loki/鉴权/进程指标与恢复
 make test SUITE=e2e-live      # 指定平台全流程
 make test SUITE=e2e-dsh       # headless dsh 全流程，需模型密钥
 make e2e-clean        # 清理残留 E2E Compose 栈
@@ -87,4 +90,5 @@ tests/e2e/
   test_allinone.py      e2e-allinone 全流程
   test_live.py          e2e-live 全流程
   test_dsh.py           e2e-dsh 全流程
+  test_observability.py Tetragon 观测专项（9 个用例）
 ```

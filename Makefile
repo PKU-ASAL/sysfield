@@ -29,7 +29,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-allinone e2e-live e2e-dsh e2e-clean
+	e2e-allinone e2e-observability e2e-live e2e-dsh e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -59,15 +59,20 @@ else ifeq ($(SUITE),browser)
 TEST_TARGETS := test-browser
 else ifeq ($(SUITE),e2e-allinone)
 TEST_TARGETS := e2e-allinone
+else ifeq ($(SUITE),e2e-observability)
+TEST_TARGETS := e2e-observability
 else ifeq ($(SUITE),e2e-live)
 TEST_TARGETS := e2e-live
 else ifeq ($(SUITE),e2e-dsh)
 TEST_TARGETS := e2e-dsh
 else ifeq ($(SUITE),all)
-TEST_TARGETS := test-unit test-db test-module test-browser e2e-allinone
+TEST_TARGETS := test-unit test-db test-module test-browser e2e-allinone e2e-observability
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-allinone, e2e-live, e2e-dsh, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-allinone, e2e-observability, e2e-live, e2e-dsh, or all)
 endif
+
+# A host has only one WireGuard data plane; aggregate suites must be serial.
+.NOTPARALLEL: test
 
 test: $(TEST_TARGETS) ## 按 SUITE 选择测试；未指定时运行本地默认测试
 test-unit:
@@ -96,6 +101,9 @@ test-browser: ## 构建前端并运行浏览器测试
 
 e2e-allinone: ## 隔离完整栈全流程 E2E（需 Docker + Sysbox + WireGuard，无模型密钥）
 	$(PYTHON) -m pytest tests/e2e/test_allinone.py -v
+
+e2e-observability: ## 真实 Tetragon、文件、Loki、网关与进程指标 E2E
+	$(PYTHON) -m pytest tests/e2e/test_observability.py -v
 
 e2e-live: ## 指定平台全流程 E2E（需 E2E_BASE_URL 和 E2E_TOKEN_FILE）
 	$(PYTHON) -m pytest tests/e2e/test_live.py -v

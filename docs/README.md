@@ -7,6 +7,7 @@
 - [部署与实例边界](../deploy/README.md)：共用 Compose、实例路径和清理语义。
 - [状态迁移与恢复](operations/state-and-recovery.md)：离线复制、备份清单、恢复演练及覆盖范围。
 - [完整流程实机验收](operations/2026-09-30-fullflow-acceptance.md)：共享部署重构后的 4 项 E2E 结果、回收核对与复跑步骤。
+- [Tetragon 观测实机验收](operations/2026-09-30-observability-acceptance.md)：9 项真实采集、查询隔离、指标与故障恢复测试，以及 exporter EOF 修复。
 - [比赛定义](campaign-definition.md)：Campaign YAML。
 - [API 安全](design/api-security.md)：session、opaque token、Agent 和服务身份。
 - [准入与资源生命周期](design/competition-access-lifecycle.md)：比赛码、加入 token、接入包和归档清理。

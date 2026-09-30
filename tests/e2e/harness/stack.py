@@ -76,11 +76,15 @@ class Stack:
     master_key: str
     control_token: str
     owns_dsh_network: bool = False
+    profiles: tuple[str, ...] = ("dataplane",)
 
     @classmethod
-    def create(cls, artifact_dir: Path) -> "Stack":
+    def create(cls, artifact_dir: Path, *, profiles: tuple[str, ...] = ("dataplane",)) -> "Stack":
         ports = {name: _free_port() for name in ("web", "idp", "sysbox", "wg_control", "wg_data", "postgres", "sysbox_postgres", "api", "gateway")}
+        if "telemetry" in profiles or "host-observer" in profiles:
+            ports.update({name: _free_port() for name in ("loki", "prometheus", "grafana", "process_exporter")})
         return cls(
+            profiles=profiles,
             artifact_dir=artifact_dir.resolve(),
             project=f"cyberfield-e2e-{secrets.token_hex(5)}",
             ports=ports,
@@ -97,7 +101,7 @@ class Stack:
         env.update(
             {
                 "COMPOSE_PROJECT_NAME": self.project,
-                "COMPOSE_PROFILES": "dataplane",
+                "COMPOSE_PROFILES": ",".join(self.profiles),
                 "CYBERFIELD_DATA_DIR": str(self.artifact_dir / 'state'),
                 "CYBERFIELD_API_HOST_PORT": str(self.ports['api']),
                 "CYBERFIELD_GATEWAY_HOST_PORT": str(self.ports['gateway']),
@@ -131,6 +135,14 @@ class Stack:
                 "OAUTH_SUPER_ADMIN_STUDENT_ID": "e2e-admin",
             }
         )
+        if 'telemetry' in self.profiles or 'host-observer' in self.profiles:
+            env.update({
+                'LOKI_HOST_PORT': str(self.ports['loki']),
+                'PROMETHEUS_HOST_PORT': str(self.ports['prometheus']),
+                'GRAFANA_HOST_PORT': str(self.ports['grafana']),
+                'PROCESS_EXPORTER_HOST_PORT': str(self.ports['process_exporter']),
+                'CYBERFIELD_TETRAGON_RUN_DIR': str(self.artifact_dir / 'state/tetragon-run'),
+            })
         return env
 
     def endpoints(self) -> Endpoints:
@@ -143,7 +155,7 @@ class Stack:
     def _compose(self, *args: str, check: bool = True, capture_output: bool = False) -> subprocess.CompletedProcess[str]:
         environment = self.environment()
         instance = resolve_instance(project=self.project, env_file=E2E_ENV, caller_cwd=ROOT,
-                                    environ=environment, profiles=('dataplane',))
+                                    environ=environment, profiles=self.profiles)
         return subprocess.run(
             compose_argv(instance, compose_files=COMPOSE_FILES, args=args),
             cwd=ROOT,
@@ -187,6 +199,8 @@ class Stack:
 
     def start(self) -> Endpoints:
         check_wireguard_prerequisites()
+        if 'host-observer' in self.profiles and not Path('/sys/kernel/btf/vmlinux').is_file():
+            raise RuntimeError('e2e-observability requires host kernel BTF at /sys/kernel/btf/vmlinux')
         if subprocess.run(["ip", "link", "show", "cfwg0"], capture_output=True).returncode == 0:
             raise RuntimeError("cfwg0 已存在；E2E WireGuard 数据面不能与现有平台并行运行")
         self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)

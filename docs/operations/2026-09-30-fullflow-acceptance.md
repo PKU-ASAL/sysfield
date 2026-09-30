@@ -2,6 +2,8 @@
 
 代码基线：7620c6e。结果：**4 passed in 270.71s**，测试进程退出码 0。
 
+后续独立的 [Tetragon 观测专项](2026-09-30-observability-acceptance.md) 已完成 9 项实机验收；本记录仍描述核心比赛套件的覆盖范围。
+
 这是目录与部署重构后第一次本轮实机验收。测试使用 deploy/compose.yaml 与 tests/e2e/compose.override.yaml，未改回旧服务清单，也没有绕过 root、接入或清理断言。
 
 ## 已验证的业务闭环
