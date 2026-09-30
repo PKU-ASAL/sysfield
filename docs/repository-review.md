@@ -96,10 +96,10 @@
 
 | 编号 | 问题与证据 | 最小处理 |
 |---|---|---|
-| F07 · P2 | [eventType](../cmd/cyberfield-obs/main.go) 从 JSON map 取第一个非 time 键；临时测试同一含 node_name 的事件重复处理 1000 次，得到两种类型 | 明确识别事件字段并补测试，不需要 OTel |
-| F08 · P2 | [campaignDir](../cmd/cyberfield-obs/main.go) 依赖 -team- 分隔符；合法 team ID 不必有该前缀，campaign ID 也可能含该文本 | 原始记录按完整 topology 定位，业务归属使用已知映射；不要继续扩大字符串解析规则 |
+| F07 · P2 | [eventType](../cmd/cyberfield-obs/main.go) 从 JSON map 取第一个非 time 键；同一含 node_name 的事件重复处理 1000 次得到两种类型。**已实施**：显式列出 Tetragon 信封字段（time/node_name/cluster_name），事件类型是剩下的唯一键；出现两个候选时报 "unknown" 而不是随机挑一个——新信封字段会显式暴露，不会静默错标。回归覆盖 1000 次一致性与 6 个边界 | 明确识别事件字段并补测试，不需要 OTel |
+| F08 · P2 | [campaignDir](../cmd/cyberfield-obs/main.go) 依赖 `-team-` 分隔符，而 `DeriveTopologyName` 产出 `cf-<campaign>-<team>-<short>-g<N>`——**该分隔符根本不存在**，只在 team id 恰好以 `team-` 开头时命中；磁盘上已留下 `<base>/cf-test-kickoff-1-2401112011-…-g0/observations/<同名>/` 这类错误归档。**已实施**：删除该推导，原始记录按完整 topology 落盘（`<base>/observations/<topology>/`），Loki 标签去掉无法得知的 `campaign`（宁缺勿错）。campaign 归属留给能读数据库的消费者，与包注释声明的「竞赛盲」一致。无活引用被破坏：`observations` 表没有写入方（已知缺口），`external_ref` 尚无生产者，文档已改指 topology 路径 | 原始记录按完整 topology 定位；不要继续扩大字符串解析规则 |
 | F09 · P2 | [ReconcileExpired / ReconcileRevocations](../internal/app/access/revoke.go) 首项错误会结束本轮剩余处理；外层周期会重试，因此不是所有失败都永久卡死。已实施（R1 逐项继续并聚合错误，R2 恢复路径同样不因单项失败终止，并给每项加 2s 限时、两个清理循环各自独立 10s 轮预算）；真实规模验收待完成 | 逐项继续、聚合错误；同批检查超时预算，无需新建队列服务 |
-| F10 · P2 | [Vite proxy](../web/vite.config.ts) 全部 /v1 发往 cyberfieldd，而生产 [Nginx](../web/nginx.conf) 将 observations/stream 发往 gateway | 对齐开发与生产路由，补 smoke test |
+| F10 · P2 | [Vite proxy](../web/vite.config.ts) 全部 /v1 发往 cyberfieldd，而生产 [Nginx](../web/nginx.conf) 将 observations/stream 发往 gateway——开发侧该路径要么 404，要么绕过网关鉴权。**已实施**：Vite 增加同一条 stream 规则指向网关（本机 39882）并排在 `/v1` 前缀之前；新增 `tests/python/test_web_proxy_routes.py` 把两份配置当数据比对（谁服务 stream、谁服务其余 API、规则顺序、匹配方式），三种分叉注入均使对应断言失败 | 对齐开发与生产路由，补 smoke test |
 | F11 · P3 | [scoring Submit](../internal/adapter/postgres/scoring_store.go) 的 prior 查询结果未使用。**已实施**：删除该 count 查询（它算的是动态计分所需的 prior solves，而规则从未接入）；事务、唯一约束与计分行为不变，真实 PostgreSQL 用例通过 | 删除无效查询；保留事务和唯一约束，不改变计分规则 |
 | F12 · P3 | internal/core/scoring 的 `Event`/`Award`/`Rule`/`LockedDynamic`/`Fixed`/`ErrInvalidEvent` **全部零包外引用**，只被自身单测覆盖；生产提交在 store 里内联套用固定分。**核对结论：不删，保状态标注**——它是已执行计划 `docs/superpowers/plans/2026-09-14-internal-scoring-migration.md` Task 1 的交付项（"初期实现固定分和解题时锁定的衰减分"），删掉会抹掉该计分语义的唯一书面表达。已在包注释写明「规则词汇，不是活路径」与实践落差；若要删，重新立项即可（git 可回滚） | 核对后决定是否删；不为使用抽象而重写当前计分链 |
 | F13 · P2 | make test-module 仅执行 tests/python，遗漏本轮已运行的 67 个 tests/e2e/unit 用例。**已实施**（R0-B 批次）：默认模块测试纳入 `tests/e2e/unit`，CI 改用有效的 `e2e-allinone` 入口并显式指定 Python | 纳入默认模块测试入口 |
@@ -128,7 +128,7 @@
 
 ## 跟踪方式
 
-每项以 OPEN → IN_PROGRESS → VERIFIED 跟踪；记录修复提交和验收命令。静态缺口补丁完成后，涉及真实网络和恢复行为的事项必须补实机证据才能标为 VERIFIED。F01–F04 已在 2026-09-29 的隔离栈验收中转为 VERIFIED（各自的证据来源与未覆盖面写在条目内）；F13 已实施且为单元证据；F05 只有替身证据（真实破坏性清理未执行）；F06 已作废（其遗留的 L3 镜像来源问题另记 F06b，状态 OPEN），F07/F08、F10–F12 待处理，F12 只是精简候选。验收命令：`sudo env "PATH=$PATH" make e2e-allinone PYTHON=python3`（4 passed in 284s），边界见 [架构 Review 第 9 节](design/architecture-review.md#9-实机验收记录)。
+每项以 OPEN → IN_PROGRESS → VERIFIED 跟踪；记录修复提交和验收命令。静态缺口补丁完成后，涉及真实网络和恢复行为的事项必须补实机证据才能标为 VERIFIED。F01–F04 已在 2026-09-29 的隔离栈验收中转为 VERIFIED（各自的证据来源与未覆盖面写在条目内）；F13 已实施且为单元证据；F05 只有替身证据（真实破坏性清理未执行）；F06 已作废（其遗留的 L3 镜像来源问题另记 F06b，状态 OPEN）；F07/F08/F10/F11 已实施并补回归，F12 已核对并决定保留 + 标注状态（不删）。验收命令：`sudo env "PATH=$PATH" make e2e-allinone PYTHON=python3`（4 passed in 284s），边界见 [架构 Review 第 9 节](design/architecture-review.md#9-实机验收记录)。
 
 ## 严格复核与首批修复补充（2026-09-28）
 
