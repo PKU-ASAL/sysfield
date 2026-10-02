@@ -35,7 +35,7 @@ func TestObservationWriterCountIsBounded(t *testing.T) {
 		require.NoError(t, r.append(topology, "event"))
 	}
 	require.LessOrEqual(t, len(r.files), 2)
-	b, err := os.ReadFile(filepath.Join(r.base, "observations", "cf-a", "events.jsonl"))
+	b, err := readSegments(r.base, "cf-a")
 	require.NoError(t, err)
 	require.Equal(t, 2, strings.Count(string(b), "event\n"))
 }
@@ -44,4 +44,33 @@ func TestObservationPathCannotEscapeRoot(t *testing.T) {
 	r := newRouter(t.TempDir())
 	defer r.closeFiles()
 	require.Error(t, r.append("../../outside", "event"))
+}
+
+func readSegments(base, topology string) ([]byte, error) {
+	paths, err := filepath.Glob(filepath.Join(base, "observations", topology, "events*.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	var data []byte
+	for _, p := range paths {
+		b, e := os.ReadFile(p)
+		if e != nil {
+			return nil, e
+		}
+		data = append(data, b...)
+	}
+	return data, nil
+}
+
+func TestArchiveDirectoryCannotBeRedirectedThroughSymlink(t *testing.T) {
+	base := t.TempDir()
+	outside := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(base, "observations"), 0700))
+	require.NoError(t, os.Symlink(outside, filepath.Join(base, "observations", "cf-test")))
+	r := newRouter(base)
+	defer r.closeFiles()
+	require.Error(t, r.append("cf-test", "event"))
+	entries, err := os.ReadDir(outside)
+	require.NoError(t, err)
+	require.Empty(t, entries)
 }

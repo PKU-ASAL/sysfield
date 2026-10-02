@@ -77,3 +77,14 @@ def test_observability_stack_enables_real_consumers_and_private_runtime(tmp_path
         assert len(services[name]['ports'])==1
         assert services[name]['ports'][0]['host_ip']=='127.0.0.1'
     assert services['tetragon']['image']=='quay.io/cilium/tetragon:v1.0.0'
+
+
+def test_observation_writer_identity_is_not_mounted_by_samplers(tmp_path):
+    s=stack(tmp_path);s.profiles=('dataplane','telemetry','host-observer')
+    s.ports.update(loki=42109,prometheus=42110,grafana=42111,process_exporter=42112)
+    services=json.loads(s._compose('config','--format','json',capture_output=True).stdout)['services']
+    def mounts(name):return {m.get('source') for m in services[name].get('volumes',[]) if m['type']=='volume'}
+    writer=next(m['source'] for m in services['cyberfield-obs']['volumes'] if m['target']=='/run/observation-identity')
+    assert writer in mounts('cyberfieldd')
+    assert writer not in mounts('cyberfield-process-exporter')
+    assert writer not in mounts('sla-collector')

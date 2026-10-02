@@ -92,9 +92,24 @@ def test_all_suite_serializes_host_mutating_tests_even_with_parallel_make(tmp_pa
     probe.write_text('import pathlib,time\np=pathlib.Path('+repr(str(lock))+')\nwith p.open("x"):\n time.sleep(0.3)\np.unlink()\n')
     substitutes=tmp_path/'substitutes.mk'
     content=''
-    for target in ('test-unit','test-db','test-module','test-browser','e2e-allinone','e2e-observability'):
+    for target in ('test-unit','test-db','test-module','test-browser','e2e-allinone','e2e-observability','e2e-recovery'):
         command='python3 '+shlex.quote(str(probe)) if target.startswith('e2e-') else 'true'
         content+=f'{target}:\n\t@{command}\n'
     substitutes.write_text(content)
     result=subprocess.run(['make','--no-print-directory','-f',str(ROOT/'Makefile'),'-f',str(substitutes),'-j4','test','SUITE=all'],cwd=ROOT,capture_output=True,text=True)
     assert result.returncode==0,result.stderr
+
+def test_recovery_suite_has_explicit_entrypoint():
+    result=make_dry_run('SUITE=e2e-recovery')
+    assert result.returncode==0,result.stderr
+    assert 'tests/e2e/test_recovery.py' in result.stdout
+
+
+def test_recovery_ci_is_serial_after_observability():
+    config=yaml.safe_load((ROOT/'.gitea/workflows/test.yaml').read_text())
+    steps=config['jobs']['e2e-platform']['steps']
+    observer=next(i for i,s in enumerate(steps) if s.get('name')=='E2E observability')
+    recovery=next((i for i,s in enumerate(steps) if s.get('name')=='E2E recovery'),None)
+    assert recovery is not None
+    assert recovery>observer
+    assert 'SUITE=e2e-recovery' in steps[recovery]['run']

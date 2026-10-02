@@ -1,5 +1,7 @@
 # CyberField 仓库实施审查与跟踪
 
+2026-10-02 更新：Loki 故障补发与 observations 引用写入已实现，新增 e2e-recovery；见 [补发与恢复验收](operations/2026-10-02-replay-recovery-acceptance.md)。下文旧审查对观测缺口的描述保留为当时事实。
+
 2026-09-30 补充：共享部署栈 4 项完整比赛 E2E 已通过，包含此前缺少的 Docker 管理网段真实报文断言；详见 [验收记录](operations/2026-09-30-fullflow-acceptance.md)。下文历史批次记录保留其当时的验证范围。
 
 - 复核日期：2026-09-28

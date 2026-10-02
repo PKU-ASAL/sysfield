@@ -13,6 +13,29 @@ security:
 servers:
 - url: http://127.0.0.1:39880
 paths:
+  /v1/observations/references:
+    post:
+      summary: Register a durable topology observation directory
+      description: Dedicated deployment observation-writer identity only. Browser admins, agents and sampler credentials are rejected. The server derives assignment ownership and the relative external reference.
+      security:
+      - ApiToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topology]
+              additionalProperties: false
+              properties:
+                topology: {type: string, maxLength: 200}
+      responses:
+        '204': {description: Reference registered or already present}
+        '400': {description: Invalid input}
+        '401': {description: Authentication required}
+        '403': {description: Dedicated observation writer required}
+        '404': {description: Unknown topology or future generation}
+        '503': {description: Writer unavailable}
   /ready:
     get:
       summary: Control-plane readiness (database reachable, optional dependencies excluded)

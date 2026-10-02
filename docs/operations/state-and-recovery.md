@@ -41,6 +41,8 @@
 
 包包含两个数据库的自定义格式 dump、Sysbox home tar、存在的 campaigns tar、服务身份、环境文件、实际容器配置及 SHA-256 清单。**其中包含密钥和凭据，必须作为秘密保管**：目录 0700、敏感文件 0600，生产转存受控独立介质。私有容器配置不打印到终端。
 
+服务身份包括 sampler 和已配置的 observation writer，分别保存于 service-tokens 与 observation-identity。旧部署未配置后者时，manifest 显式记录 observation_identity_present=false，仍可先备份再升级。
+
 这是停止写入期间的备份，不是自动热备。缓存、镜像、容器内存、Loki/Prometheus/Grafana 卷不在包内；遥测长期保存、Grafana 用户修改和唯一赛题制品要另行备份。失败备份不能作为恢复点。
 
 ## 恢复演练
@@ -50,8 +52,10 @@
 1. 执行 state verify；校验通过只说明已列文件未损坏，不代表恢复成功。
 2. 建立匹配版本的两个空 PostgreSQL，分别用 `pg_restore --exit-on-error` 导入 postgres.dump、sysbox-postgres.dump；连接目标必须是演练环境。
 3. 检查 tar 清单，将 home、campaigns 恢复到新目录并保留数字 UID/GID；不向现有未知实例解包。
-4. 将 service-tokens 恢复到专属卷；核对私有配置中的主密钥、WG 固定身份及环境参数，不直接启动旧配置的生产端点。
+4. 将 service-tokens 和已配置的 observation-identity 恢复到各自专属卷，保留控制面 UID/GID 与权限；核对备份私有配置中的主密钥、WG 固定身份及环境参数，不直接启动旧配置的生产端点。
 5. 先验证成绩、身份、记录与 workspace 关联，再验证专属 Sysbox 和接入；元数据恢复不等于容器内存恢复。
 6. 记录版本、命令、恢复时间、通过项、缺口和清理结果。
 
-本次提供复制/备份/校验工具和本 runbook，没有对用户现有数据执行迁移或恢复演练。
+如果目标 Loki 为空，在停止 obs 的情况下仅删除新恢复副本中的 `events*.jsonl.loki-offset`；保留原文及 `.loki-time`，让 worker 重建历史。继续使用原 Loki 时不要清除确认进度。数据库引用会周期性幂等重登记，无须手工写表。
+
+隔离实例的真实恢复演练见 [2026-10-02 验收](2026-10-02-replay-recovery-acceptance.md)；未对用户既有生产数据执行迁移。

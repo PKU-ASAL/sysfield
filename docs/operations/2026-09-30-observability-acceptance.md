@@ -1,5 +1,7 @@
 # Tetragon 观测 E2E：2026-09-30
 
+后续更新：2026-10-02 已实现持久补发和 observations 引用登记，并新增完整恢复演练，参见 [后续验收](2026-10-02-replay-recovery-acceptance.md)。以下是 9 月 30 日的原始验收边界。
+
 新增套件：`e2e-observability`。实机结果：**9 passed in 178.77s**，退出码 0，无跳过。代码基线为 94eb596 加本次观测测试与 exporter 恢复修复。
 
 ## 运行

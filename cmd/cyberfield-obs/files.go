@@ -43,7 +43,6 @@ func (r *router) append(topology, line string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	dir := filepath.Join(r.base, "observations", topology)
-	path := filepath.Join(dir, "events.jsonl")
 	if f := r.files[topology]; f != nil {
 		info, err := f.Stat()
 		if err != nil {
@@ -64,25 +63,17 @@ func (r *router) append(topology, line string) error {
 				break
 			}
 		}
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := durableDirectory(dir); err != nil {
 			return err
 		}
-		if info, err := os.Stat(path); err == nil && info.Size() > 0 && info.Size()+int64(len(line)+1) > r.maxBytes {
-			archived, err := os.CreateTemp(dir, "events-*.jsonl")
-			if err != nil {
-				return err
-			}
-			if err = archived.Close(); err != nil {
-				return err
-			}
-			if err = os.Rename(path, archived.Name()); err != nil {
-				return err
-			}
-		} else if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		// Stable immutable names keep replay checkpoints valid across rotations and
+		// process restarts. A segment is only appended, never renamed/reused.
+		f, err := os.CreateTemp(dir, "events-*.jsonl")
 		if err != nil {
+			return err
+		}
+		if err := syncDirectory(dir); err != nil {
+			f.Close()
 			return err
 		}
 		r.files[topology] = f
@@ -91,5 +82,40 @@ func (r *router) append(topology, line string) error {
 	if _, err := r.writers[topology].WriteString(line + "\n"); err != nil {
 		return err
 	}
-	return r.writers[topology].Flush()
+	if err := r.writers[topology].Flush(); err != nil {
+		return err
+	}
+	return r.files[topology].Sync()
+}
+
+// Publish every newly created directory entry before claiming durable capture.
+// This is independent of Loki, which may be disabled or unavailable indefinitely.
+func durableDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("archive path is not a directory")
+		}
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return err
+	}
+	parent := filepath.Dir(path)
+	if err := durableDirectory(parent); err != nil {
+		return err
+	}
+	if err := os.Mkdir(path, 0o700); err != nil && !os.IsExist(err) {
+		return err
+	}
+	return syncDirectory(parent)
+}
+
+func syncDirectory(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }

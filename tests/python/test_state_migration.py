@@ -154,3 +154,12 @@ def test_database_query_cannot_override_verified_host():
 def test_control_plane_only_database_backup_does_not_require_an_agent():
     rows=[c for c in database_fixture() if c['Config']['Labels']['com.docker.compose.service']!='sysbox-agent']
     state().validate_database_targets(rows)
+
+
+def test_legacy_controller_does_not_require_a_new_observation_identity():
+    s=state()
+    assert hasattr(s,'identity_paths')
+    old={'Config':{'Env':['CYBERFIELD_SERVICE_IDENTITY_PATH=/var/lib/cyberfield/service-tokens/sampler']}}
+    assert s.identity_paths(old)==[('service-tokens','sampler')]
+    old['Config']['Env'].append('CYBERFIELD_OBSERVATION_IDENTITY_PATH=/var/lib/cyberfield/observation-identity/token')
+    assert s.identity_paths(old)==[('service-tokens','sampler'),('observation-identity','token')]

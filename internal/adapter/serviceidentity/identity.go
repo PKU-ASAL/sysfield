@@ -1,4 +1,4 @@
-// Package serviceidentity manages deployment-owned, read-only service identities.
+// Package serviceidentity manages deployment-owned identities with explicit scopes.
 package serviceidentity
 
 import (
@@ -82,7 +82,11 @@ func (v Verifier) Authenticate(_ context.Context, raw string) (identity.Principa
 			return identity.Principal{}, errors.New("internal service identity unavailable")
 		}
 		if subtle.ConstantTimeCompare([]byte(token), []byte(raw)) == 1 {
-			return identity.Principal{Kind: identity.Service, SubjectID: subject, TokenID: "internal:" + subject, Scopes: []string{"scenario:read"}}, nil
+			scopes := []string{"scenario:read"}
+			if subject == "observations" {
+				scopes = []string{"observations:write"}
+			}
+			return identity.Principal{Kind: identity.Service, SubjectID: subject, TokenID: "internal:" + subject, Scopes: scopes}, nil
 		}
 	}
 	return identity.Principal{}, identity.ErrUnauthenticated

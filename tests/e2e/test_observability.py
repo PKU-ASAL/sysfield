@@ -201,6 +201,9 @@ def test_loki_outage_keeps_files_and_new_queries_recover(observed):
     try:
         marker,started=emit_probe(team.container)
         wait_until('file survives Loki outage',lambda:find_file_event(observed.files,team.topology,marker,'process_exec'))
+        outage_start=started
+        # Restart the producer while Loki is absent: recovery must use disk, not memory.
+        observed.stack._compose('restart','cyberfield-obs')
         with pytest.raises(APIError) as unavailable:gateway_events(team.client,team.assignment,started)
         assert unavailable.value.status==502
     finally:
@@ -209,4 +212,20 @@ def test_loki_outage_keeps_files_and_new_queries_recover(observed):
     fresh,started=emit_probe(team.container)
     assert_query(team,fresh,started)
     assert find_file_event(observed.files,team.topology,marker,'process_exec')
-    # Historical replay is not implemented; do not assert backfill or erase the file.
+    assert_query(team,marker,outage_start)
+    # Outage evidence must survive producer restart and appear with its original timestamp.
+
+
+def test_observation_references_are_persisted_and_team_scoped(observed):
+    own,other=observed.teams
+    marker,started=emit_probe(own.container)
+    wait_until('file before reference',lambda:find_file_event(observed.files,own.topology,marker,'process_exec'))
+    def references():
+        rows=own.client.get(f'/v1/assignments/{own.assignment}/observations')['observations']
+        return [row for row in rows if row['source']=='tetragon-jsonl' and row['external_ref']=='campaigns/observations/'+own.topology]
+    rows=wait_until('persistent observation reference',references)
+    assert len(rows)==1
+    assert rows[0]['metadata']['topology']==own.topology
+    with pytest.raises(APIError) as denied:
+        own.client.get(f'/v1/assignments/{other.assignment}/observations')
+    assert denied.value.status==403

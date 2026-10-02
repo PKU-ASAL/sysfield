@@ -194,6 +194,17 @@ def validate_database_targets(containers: list[dict]) -> None:
             raise ValueError('unsupported external or mismatched database for ' + client + '; no backup created')
 
 
+def identity_paths(controller):
+    env = dict(v.split('=', 1) for v in controller['Config'].get('Env', []) if '=' in v)
+    paths = [('service-tokens', 'sampler')]
+    configured = env.get('CYBERFIELD_OBSERVATION_IDENTITY_PATH')
+    if configured:
+        if configured != '/var/lib/cyberfield/observation-identity/token':
+            raise ValueError('unsupported custom observation identity path')
+        paths.append(('observation-identity', 'token'))
+    return paths
+
+
 def backup(instance, destination: Path) -> None:
     """Create an offline recovery bundle, not a live cross-database snapshot."""
     require_stopped(instance)
@@ -227,16 +238,18 @@ def backup(instance, destination: Path) -> None:
     shutil.copyfile(instance.env_file, destination / 'instance.env')
     os.chmod(destination / 'instance.env', 0o600)
     private_json(destination / 'containers.private.json', {'containers': containers})
-    target = destination / 'service-tokens'
-    subprocess.run(['docker', 'cp', controllers[0]['Id'] + ':/var/lib/cyberfield/service-tokens', str(target)], check=True)
-    if not (target / 'sampler').is_file():
-        raise ValueError('required service identity is missing from backup')
-    for path in [target, *entries(target)]:
-        if path.is_symlink():
-            raise ValueError('service identity backup contains a symlink')
-        os.chmod(path, 0o700 if path.is_dir() else 0o600)
+    for folder, required in identity_paths(controllers[0]):
+        target = destination / folder
+        subprocess.run(['docker', 'cp', controllers[0]['Id'] + ':/var/lib/cyberfield/' + folder, str(target)], check=True)
+        if not (target / required).is_file():
+            raise ValueError('required service identity is missing from backup')
+        for path in [target, *entries(target)]:
+            if path.is_symlink():
+                raise ValueError('service identity backup contains a symlink')
+            os.chmod(path, 0o700 if path.is_dir() else 0o600)
     require_stopped(instance)
     write_manifest(destination, {'project': instance.project, 'created_at': datetime.now(timezone.utc).isoformat(),
+                                'observation_identity_present': ('observation-identity', 'token') in identity_paths(controllers[0]),
                                 'scope': 'offline platform and Sysbox databases, state, observations, protected identities; excludes caches and live memory'})
     verify_manifest(destination)
 

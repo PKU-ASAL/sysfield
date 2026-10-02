@@ -48,6 +48,8 @@ RUN chmod +x /usr/local/bin/tetragon-stream.sh
 
 RUN mkdir -p /var/lib/cyberfield/service-tokens && chown app:app /var/lib/cyberfield/service-tokens && chmod 700 /var/lib/cyberfield/service-tokens
 
+RUN mkdir -p /var/lib/cyberfield/observation-identity && chown app:app /var/lib/cyberfield/observation-identity && chmod 700 /var/lib/cyberfield/observation-identity
+
 USER app
 # 默认跑控制面；cyberfield-wg 服务在 compose 里覆盖 entrypoint。
 ENTRYPOINT ["cyberfieldd"]

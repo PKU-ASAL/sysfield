@@ -55,4 +55,6 @@ harness 清除继承的生产参数，注入测试凭据/路径/端口，使用�
 
 运行观测专项使用 `make test SUITE=e2e-observability`，实机结果与覆盖边界见 [观测验收](../docs/operations/2026-09-30-observability-acceptance.md)。process-exporter 在输入流结束时退出，由容器监督器重新连接，避免健康端口仍响应但指标永久陈旧。
 
-容器日志每文件 10 MiB、保留 3 个；Prometheus 默认 15 天/5 GB，使用 `PROMETHEUS_RETENTION_TIME`、`PROMETHEUS_RETENTION_SIZE` 调整。obs 原始文件默认 64 MiB 分卷、最多 64 个打开文件；旧分卷保留，不自动删除证据。分卷不是总磁盘上限，运维须另定归档策略。Loki 推送失败仍产生查询缺口，原始文件是保留来源；本轮没有新增可靠重放或历史观测入库。
+容器日志每文件 10 MiB、保留 3 个；Prometheus 默认 15 天/5 GB，使用 `PROMETHEUS_RETENTION_TIME`、`PROMETHEUS_RETENTION_SIZE` 调整。obs 原始文件默认 64 MiB 分卷、最多 64 个打开文件；旧分卷保留，不自动删除证据。分卷不是总磁盘上限，运维须另定归档策略。
+
+观测现已从稳定命名的 JSONL 分段自动补发，收到 Loki 成功响应后原子保存字节检查点，collector 重启后继续。部署允许 Loki 接收旧样本，按 segment 分流避免新段阻断旧段回放。独立 writer 身份登记 observations 目录引用，权限与 sampler 身份隔离。升级需同步更新控制面、obs、Loki 配置及新增身份卷；旧原文仍会被扫描。详见 [持久投递设计](../docs/design/observation-delivery.md)。

@@ -1,0 +1,48 @@
+# 观测持久投递与引用登记
+
+日期：2026-10-02。基于现有 JSONL、Loki 和 PostgreSQL，不增加消息队列。
+
+## 文件是投递来源
+
+cyberfield-obs 将事件先追加到 `campaigns/observations/<topology>/events-*.jsonl`，Flush/Sync 后才允许投递任务读取。新分段使用不再更名的唯一文件名，达到大小上限、重启或重新打开时创建新段。旧 `events.jsonl` 和历史 `events-*.jsonl` 仍可读取和补发；升级时必须停止旧写入进程，不能让两版同时操作同一目录。
+
+分段文件旁维护：
+
+- `.loki-offset`：已获 Loki 成功响应的字节位置。
+- `.loki-time`：没有源时间戳的旧事件使用的固定补充时间。
+
+读取和内存批次有界；未完成的 JSONL 尾行不发送、不确认。源事件时间戳保留，不能用重试时间替代。网络请求不会持有文件写入锁，因此 Loki 不可用时仍能落盘。
+
+收到 2xx 后，进度通过临时文件 Sync、rename 和目录 Sync 原子替换。网络失败、非成功响应、进程重启时，从最后确认位置继续。损坏记录或检查点产生错误并保留原始文件，不通过跳过数据让队列“变绿”。
+
+交付语义是 **至少一次**：Loki 已接收但响应丢失、或响应成功后进程在保存进度前退出，会重发相同原文与时间戳；不宣称应用级恰好一次。
+
+Loki 流标签包含 topology、event_type 和 segment，避免旧段补发被新段的流时间窗口挤出。部署关闭 `reject_old_samples`，允许从保留的旧原文重建历史；服务端其他配额/非法数据限制仍生效，拒收会保留检查点并记录错误。分段标签会增加流数量，长期容量与保留策略仍需按比赛规模管理。
+
+采集器从 Tetragon 接收前已丢失的事件无法补发；本方案保证的是已经落到本地文件的事件。磁盘耗尽、原文手动删除或底层存储损坏也不由重试机制弥补。新采集文件、时间与检查点应作为一组备份，不得随意改写文件内容。
+
+## observations 引用写入
+
+独立于 Loki 的后台任务每轮扫描非空 topology 目录，通过 `POST /v1/observations/references` 登记。每个请求单独限时，一项失败不阻止后续目录；不使用反复从队首开始的共享超时轮次。已成功的引用仍定期幂等登记，因此数据库恢复到较早版本后也会自动补回，而不被本地完成标记永久屏蔽。
+
+写入凭据为独立 `observations` 服务身份，只有 `observations:write` scope。它保存在专用 `cyberfield-observation-identity` 卷，只有控制面与 obs 挂载；采样器的只读身份卷不能读到该写入凭据。浏览器管理员、普通 Agent、sampler 和任意其他 service token 均不能使用此端点。
+
+客户端只传完整 topology 名，不传 assignment ID、文件路径或原始事件。服务端在数据库内找候选后，根据真实 campaign/team/revision/generation 重新派生全名并严格比较。历史 generation 可登记，未来 generation、未知或歧义归属被拒绝。
+
+新增只追加迁移 `004_observation_references.sql`，对 collector 来源施加唯一约束：
+
+```text
+assignment_id + source=tetragon-jsonl + external_ref
+```
+
+external_ref 为相对于实例数据根的目录 `campaigns/observations/<topology>`；metadata 包含 topology、generation 和 jsonl-directory 格式，原始事件不会进入 PostgreSQL。occurred_at 表示首次登记时间，具体事件发生时间保留在 JSONL 中。目录引用在分段轮转后不失效，也不依赖宿主绝对路径。
+
+已有 `GET /v1/assignments/{id}/observations` 返回这些引用，保留当前资源鉴权。归档不删除历史引用；归档后失效的队伍 session 仍不可用，管理员可读取历史。
+
+## 备份与恢复语义
+
+备份同时包含两个数据库、campaigns 原文/进度、Sysbox home 和已配置的两个服务身份。旧部署未配置 observation identity 时，备份明确记录其不存在，不要求先升级才能备份。
+
+如果保留原 Loki 存储，继续使用其确认进度；如果恢复到空 Loki，必须在**新恢复副本**中清除 `.loki-offset` 并保留 `.loki-time` 与原文，以重建全部历史。正常 collector 重启不清除进度。不要在原实例上重置检查点来假装完成恢复演练。
+
+真实恢复套件使用新 project 和新数据根，先停止原栈并归档回收活跃资源，再还原数据。它不复制正在运行的容器内存或让旧活跃租约与生产数据面抢资源。

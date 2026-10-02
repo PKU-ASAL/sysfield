@@ -1,0 +1,123 @@
+package main
+
+import (
+	"encoding/json"
+	"github.com/stretchr/testify/require"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestReplaySurvivesFailureAndRestartWithoutAdvancingCheckpoint(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-own")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	file := filepath.Join(dir, "events-001.jsonl")
+	line := "{\"time\":\"2026-09-01T00:00:00Z\",\"process_exec\":{\"process\":{\"arguments\":\"marker\"}}}\n"
+	require.NoError(t, os.WriteFile(file, []byte(line), 0600))
+	fail := true
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if fail {
+			w.WriteHeader(503)
+			return
+		}
+		var p lokiPush
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&p))
+		require.Equal(t, "cf-own", p.Streams[0].Stream["topology"])
+		require.Equal(t, "1788220800000000000", p.Streams[0].Values[0][0])
+		w.WriteHeader(204)
+	}))
+	defer server.Close()
+	replay := newReplay(base, server.URL)
+	require.Error(t, replay.pass())
+	fail = false
+	replay = newReplay(base, server.URL)
+	require.NoError(t, replay.pass())
+	require.Equal(t, 2, calls)
+	replay = newReplay(base, server.URL)
+	require.NoError(t, replay.pass())
+	require.Equal(t, 2, calls)
+	require.NoError(t, os.WriteFile(file, []byte(line+line), 0600))
+	require.NoError(t, replay.pass())
+	require.Equal(t, 3, calls)
+}
+
+func TestReplayIgnoresPartialTailAndRejectsCorruptCheckpoint(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-test")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	file := filepath.Join(dir, "events-001.jsonl")
+	require.NoError(t, os.WriteFile(file, []byte("{\"partial\":"), 0600))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("partial line sent") }))
+	defer server.Close()
+	replay := newReplay(base, server.URL)
+	require.NoError(t, replay.pass())
+	require.NoError(t, os.WriteFile(file+".loki-offset", []byte("bad"), 0600))
+	require.Error(t, replay.pass())
+}
+
+func TestSegmentNamesNeverChangeAcrossRotation(t *testing.T) {
+	r := newRouter(t.TempDir())
+	defer r.closeFiles()
+	r.maxBytes = 8
+	require.NoError(t, r.append("cf-test", "first"))
+	before, _ := filepath.Glob(filepath.Join(r.base, "observations", "cf-test", "events*.jsonl"))
+	require.NoError(t, r.append("cf-test", "second"))
+	_, err := os.Stat(before[0])
+	require.NoError(t, err, "checkpoint identity must survive rotation")
+}
+
+func TestMissingTimestampRemainsStableWhenSegmentGrows(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-own")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	file := filepath.Join(dir, "events-001.jsonl")
+	line := "{\"process_exec\":{\"process\":{\"arguments\":\"marker\"}}}\n"
+	require.NoError(t, os.WriteFile(file, []byte(line), 0600))
+	var timestamps []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p lokiPush
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&p))
+		timestamps = append(timestamps, p.Streams[0].Values[0][0])
+		w.WriteHeader(503)
+	}))
+	defer server.Close()
+	require.Error(t, newReplay(base, server.URL).pass())
+	require.NoError(t, os.WriteFile(file, []byte(line+line), 0600))
+	require.Error(t, newReplay(base, server.URL).pass())
+	require.Equal(t, timestamps[0], timestamps[1])
+}
+
+func TestReplayReadsOnlyAfterArchiveDurabilityBarrier(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-own")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "events-1.jsonl"), []byte("{\"time\":\"2026-09-01T00:00:00Z\",\"process_exec\":{}}\n"), 0600))
+	called := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called <- struct{}{}; w.WriteHeader(204) }))
+	defer server.Close()
+	replay := newReplay(base, server.URL)
+	var lock sync.Mutex
+	replay.archiveLock = &lock
+	lock.Lock()
+	done := make(chan error, 1)
+	go func() { done <- replay.pass() }()
+	select {
+	case <-called:
+		t.Fatal("sent while writer still syncing")
+	case <-time.After(20 * time.Millisecond):
+	}
+	lock.Unlock()
+	require.NoError(t, <-done)
+	select {
+	case <-called:
+	default:
+		t.Fatal("never delivered")
+	}
+}

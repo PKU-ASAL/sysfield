@@ -77,6 +77,7 @@ class Stack:
     control_token: str
     owns_dsh_network: bool = False
     profiles: tuple[str, ...] = ("dataplane",)
+    private_key: str | None = None
 
     @classmethod
     def create(cls, artifact_dir: Path, *, profiles: tuple[str, ...] = ("dataplane",)) -> "Stack":
@@ -135,6 +136,8 @@ class Stack:
                 "OAUTH_SUPER_ADMIN_STUDENT_ID": "e2e-admin",
             }
         )
+        if self.private_key is not None:
+            env['CYBERFIELD_WG_PRIVATE_KEY'] = self.private_key
         if 'telemetry' in self.profiles or 'host-observer' in self.profiles:
             env.update({
                 'LOKI_HOST_PORT': str(self.ports['loki']),

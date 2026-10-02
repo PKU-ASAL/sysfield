@@ -8,6 +8,7 @@
 - [状态迁移与恢复](operations/state-and-recovery.md)：离线复制、备份清单、恢复演练及覆盖范围。
 - [完整流程实机验收](operations/2026-09-30-fullflow-acceptance.md)：共享部署重构后的 4 项 E2E 结果、回收核对与复跑步骤。
 - [Tetragon 观测实机验收](operations/2026-09-30-observability-acceptance.md)：9 项真实采集、查询隔离、指标与故障恢复测试，以及 exporter EOF 修复。
+- [观测补发与恢复](operations/2026-10-02-replay-recovery-acceptance.md)：持久补发、数据库引用、备份恢复和恢复后比赛的验收。
 - [比赛定义](campaign-definition.md)：Campaign YAML。
 - [API 安全](design/api-security.md)：session、opaque token、Agent 和服务身份。
 - [准入与资源生命周期](design/competition-access-lifecycle.md)：比赛码、加入 token、接入包和归档清理。
@@ -17,6 +18,8 @@
 `docs/archive/` 只保留历史记录，不描述当前接口。已删除的 headless dsh、旧 token、CTFd 同步和旧页面方案不再兼容。
 
 ## 部署图与演进方案
+
+- [观测持久投递与引用登记](design/observation-delivery.md)：文件检查点、独立写入身份、历史 generation 引用和 Loki 重建语义。
 
 - [部署与运行状态实施记录](design/2026-09-30-runtime-implementation.md)：已落地代码、自动化证据、清理语义变更和待实机验收边界。
 

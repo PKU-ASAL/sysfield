@@ -27,39 +27,40 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
-	readiness      func(context.Context) error
-	instanceID     string
-	runtimeID      string
-	budget         *requestBudget
-	authentication authentication.Authenticator
-	credentials    *credentials.Service
-	gate           sync.Locker
-	packages       *provision.Service
-	campaigns      CampaignReader
-	assignments    AssignmentReader
-	participants   ParticipantStore
-	codes          AccessCodeStore
-	observer       observer
-	scenarios      scenarioReader
-	publisher      publisher
-	builder        builder
-	archiver       archiver
-	opener         opener
-	resetter       resetter
-	access         accessUseCase
-	scoreboard     scoreboardSource
-	sla            slaSource
-	scoring        scoringService
-	announcements  announcementStore
-	admins         adminStore
-	enrollment     teamEnrollmentStore
-	readyTTL       time.Duration
-	oauth          *oauthRuntime
-	sessions       browserSessions
-	local          localCredentials
-	authMode       string
-	origin         string
-	secure         bool
+	observationWriter observationWriter
+	readiness         func(context.Context) error
+	instanceID        string
+	runtimeID         string
+	budget            *requestBudget
+	authentication    authentication.Authenticator
+	credentials       *credentials.Service
+	gate              sync.Locker
+	packages          *provision.Service
+	campaigns         CampaignReader
+	assignments       AssignmentReader
+	participants      ParticipantStore
+	codes             AccessCodeStore
+	observer          observer
+	scenarios         scenarioReader
+	publisher         publisher
+	builder           builder
+	archiver          archiver
+	opener            opener
+	resetter          resetter
+	access            accessUseCase
+	scoreboard        scoreboardSource
+	sla               slaSource
+	scoring           scoringService
+	announcements     announcementStore
+	admins            adminStore
+	enrollment        teamEnrollmentStore
+	readyTTL          time.Duration
+	oauth             *oauthRuntime
+	sessions          browserSessions
+	local             localCredentials
+	authMode          string
+	origin            string
+	secure            bool
 	// embedded into the submit-flag script (where the contestant reaches
 	masterKey []byte
 	mux       *http.ServeMux
@@ -70,36 +71,37 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
-	Readiness      func(context.Context) error
-	InstanceID     string
-	RuntimeID      string
-	InternalTokens authentication.Tokens
-	Sessions       authentication.Sessions
-	Credentials    *credentials.Service
-	Operations     sync.Locker
-	Packages       provision.Repository
-	Campaigns      CampaignReader
-	Assignments    AssignmentReader
-	Participants   ParticipantStore
-	Codes          AccessCodeStore
-	Observer       observer
-	Scenarios      scenarioReader
-	Publisher      publisher
-	Builder        builder
-	Archiver       archiver
-	Opener         opener
-	Resetter       resetter
-	Access         accessUseCase
-	Scoring        scoringService
-	Announcements  announcementStore
-	Admins         adminStore
-	Enrollment     teamEnrollmentStore
-	ReadyTTL       time.Duration
-	MasterKey      []byte
+	ObservationWriter observationWriter
+	Readiness         func(context.Context) error
+	InstanceID        string
+	RuntimeID         string
+	InternalTokens    authentication.Tokens
+	Sessions          authentication.Sessions
+	Credentials       *credentials.Service
+	Operations        sync.Locker
+	Packages          provision.Repository
+	Campaigns         CampaignReader
+	Assignments       AssignmentReader
+	Participants      ParticipantStore
+	Codes             AccessCodeStore
+	Observer          observer
+	Scenarios         scenarioReader
+	Publisher         publisher
+	Builder           builder
+	Archiver          archiver
+	Opener            opener
+	Resetter          resetter
+	Access            accessUseCase
+	Scoring           scoringService
+	Announcements     announcementStore
+	Admins            adminStore
+	Enrollment        teamEnrollmentStore
+	ReadyTTL          time.Duration
+	MasterKey         []byte
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, readyTTL: d.ReadyTTL, masterKey: d.MasterKey}
+	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, readyTTL: d.ReadyTTL, masterKey: d.MasterKey}
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
 	srv.budget = newRequestBudget()
@@ -136,6 +138,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/assignments", srv.requireAdmin(srv.handleListAssignmentsForTeam))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", srv.requireAdmin(srv.handleGetAssignmentByTriple))
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.requireAssignment(authorization.EnvironmentRead, srv.handleGetAssignment))
+	mux.HandleFunc("POST /v1/observations/references", srv.handleRegisterObservation)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.requireAssignment(authorization.EnvironmentRead, srv.handleListObservations))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/access", srv.requireAdmin(srv.handleGrantAccess))
 	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.requireAdmin(srv.handleRevokeAccess))

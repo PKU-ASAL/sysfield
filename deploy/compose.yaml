@@ -130,6 +130,7 @@ services:
       # cyberfieldd 经 host.docker.internal 触达它。
       CYBERFIELD_WG_URL: ${CYBERFIELD_WG_URL:-http://host.docker.internal:39881}
       CYBERFIELD_SERVICE_IDENTITY_PATH: /var/lib/cyberfield/service-tokens/sampler
+      CYBERFIELD_OBSERVATION_IDENTITY_PATH: /var/lib/cyberfield/observation-identity/token
       CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-cyberfield}
       CYBERFIELD_LISTEN_ADDR: 0.0.0.0:39880
@@ -165,6 +166,7 @@ services:
       OAUTH_ALLOW_INSECURE_HTTP: ${OAUTH_ALLOW_INSECURE_HTTP:-false}
     volumes:
       - cyberfield-service-tokens:/var/lib/cyberfield/service-tokens
+      - cyberfield-observation-identity:/var/lib/cyberfield/observation-identity
     ports:
       - "${CYBERFIELD_API_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
     extra_hosts:
@@ -221,12 +223,15 @@ services:
     # docker.sock 需 root；观测只写文件 + 读 docker，无特权需求。
     user: "0:0"
     volumes:
+      - cyberfield-observation-identity:/run/observation-identity:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}:/data
     environment:
       # tetragon-stream.sh 用它过滤出本项目的 tetragon 容器。
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-cyberfield}
       CYBERFIELD_OBS_DIR: /data/campaigns
+      CYBERFIELD_URL: http://cyberfieldd:39880
+      CYBERFIELD_OBSERVATION_TOKEN_FILE: /run/observation-identity/token
       # 推送到 Loki（蓝队查询入口）；为空则只写 events.jsonl。
       CYBERFIELD_LOKI_URL: http://loki:3100/loki/api/v1/push
     depends_on:
@@ -275,7 +280,7 @@ services:
     logging: *bounded-logs
     profiles: ["telemetry"]
     image: grafana/loki:3.3.2
-    command: -config.file=/etc/loki/local-config.yaml
+    command: -config.file=/etc/loki/local-config.yaml -validation.reject-old-samples=false
     volumes:
       - loki-data:/loki
     ports:
@@ -515,6 +520,7 @@ services:
       retries: 30
 
 volumes:
+  cyberfield-observation-identity:
   cyberfield-service-tokens:
   cyberfield-pg:
   loki-data:
