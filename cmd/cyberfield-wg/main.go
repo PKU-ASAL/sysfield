@@ -208,7 +208,7 @@ func installForwardRules(policy forwardPolicy) error {
 func inputIsolationRules() [][]string {
 	return [][]string{
 		{"-i", tunName, "-j", "DROP"},
-		{"-s", environmentCIDR, "-j", "DROP"},
+		{"-s", environmentCIDR, "-m", "conntrack", "!", "--ctstate", "ESTABLISHED,RELATED", "-j", "DROP"},
 		{"-i", tunName, "-s", overlayCIDR, "-d", managementCIDR, "-j", "DROP"},
 	}
 }
@@ -244,6 +244,8 @@ func dshForwardIsolationRules() [][]string {
 func legacyInputIsolationRules() [][]string {
 	return [][]string{
 		{"-i", tunName, "-s", overlayCIDR, "-d", environmentCIDR, "-j", "DROP"},
+		{"-s", environmentCIDR, "-j", "DROP"},
+		{"-s", environmentCIDR, "-m", "conntrack", "--ctstate", "NEW", "-j", "DROP"},
 	}
 }
 

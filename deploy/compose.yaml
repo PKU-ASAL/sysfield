@@ -170,7 +170,7 @@ services:
     ports:
       - "${CYBERFIELD_API_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
     restart: unless-stopped
 
   # agent 能力网关：agent 访问平台服务的统一受控入口（认证 + 授权 + 反代）。
@@ -268,7 +268,7 @@ services:
       CYBERFIELD_URL: http://cyberfieldd:39880
       CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
     ports:
       - "${PROCESS_EXPORTER_HOST_PORT:-39891}:39891"
     depends_on:
@@ -304,7 +304,7 @@ services:
       CYBERFIELD_URL: http://cyberfieldd:39880
       CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
     depends_on:
       - cyberfieldd
     restart: unless-stopped
@@ -331,7 +331,7 @@ services:
     ports:
       - "${PROMETHEUS_HOST_PORT:-39090}:9090"
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
     restart: unless-stopped
 
   # ══ 环境编排══════════
@@ -469,7 +469,7 @@ services:
     ports:
       - "${CYBERFIELD_WEB_PORT:-39888}:8080"
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${DOCKER_HOST_GATEWAY:-host-gateway}"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/ready"]
       interval: 1s
