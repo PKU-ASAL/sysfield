@@ -110,11 +110,11 @@ e2e-observability: ## 真实 Tetragon、文件、Loki、网关与进程指标 E2
 e2e-recovery: ## 隔离状态恢复与观测证据恢复 E2E
 	$(PYTHON) -m pytest tests/e2e/test_recovery.py -v
 
-e2e-live: ## 指定平台全流程 E2E（需 E2E_BASE_URL 和 E2E_TOKEN_FILE）
-	$(PYTHON) -m pytest tests/e2e/test_live.py -v
+e2e-live: ## 一键指定平台 E2E（自动签发/回收临时 token，或使用 E2E_TOKEN_FILE）
+	./scripts/test-e2e-live.sh $(if $(strip $(CONFIG)),--env-file "$(CONFIG)",)
 
-e2e-dsh: ## headless dsh 全流程 E2E（需 DEEPSEEK_API_KEY/LLM_API_KEY 模型网关）
-	$(PYTHON) -m pytest tests/e2e/test_dsh.py -v
+e2e-dsh: ## 一键 headless dsh E2E（自动构建镜像，需模型网关密钥）
+	./scripts/test-e2e-dsh.sh $(if $(strip $(CONFIG)),--env-file "$(CONFIG)",)
 
 e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标记的 Sysbox 残留
 	$(PYTHON) scripts/e2e_cleanup.py

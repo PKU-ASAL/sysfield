@@ -39,6 +39,10 @@ make test SUITE=e2e-recovery # 离线备份→新项目恢复→历史查询→�
 make test SUITE=e2e-live      # 指定平台全流程
 make test SUITE=e2e-dsh       # headless dsh 全流程，需模型密钥
 make e2e-clean        # 清理残留 E2E Compose 栈
+
+# 一键入口（dsh 自动构建；live 可用 cookie 临时签发 token）
+make e2e-dsh
+make e2e-live CONFIG=/run/secrets/cyberfield-live.env
 ```
 
 `make test SUITE=e2e-dsh` 只读取当前进程环境中的模型密钥；独立 dsh-web 使用的 `.env.dsh` 不会被自动加载。

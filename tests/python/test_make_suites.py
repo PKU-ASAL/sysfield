@@ -37,7 +37,7 @@ def test_allinone_suite_selects_renamed_e2e_module() -> None:
 def test_live_suite_selects_live_module() -> None:
     result = make_dry_run("SUITE=e2e-live")
     assert result.returncode == 0, result.stderr
-    assert "tests/e2e/test_live.py" in result.stdout
+    assert "scripts/test-e2e-live.sh" in result.stdout
 
 
 def test_unknown_suite_fails_with_legal_values() -> None:

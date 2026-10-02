@@ -9,6 +9,7 @@
 - [完整流程实机验收](operations/2026-09-30-fullflow-acceptance.md)：共享部署重构后的 4 项 E2E 结果、回收核对与复跑步骤。
 - [Tetragon 观测实机验收](operations/2026-09-30-observability-acceptance.md)：9 项真实采集、查询隔离、指标与故障恢复测试，以及 exporter EOF 修复。
 - [观测补发与恢复](operations/2026-10-02-replay-recovery-acceptance.md)：持久补发、数据库引用、备份恢复和恢复后比赛的验收。
+- [dsh 与 live E2E 一键验收](operations/2026-10-02-e2e-launchers.md)：模型网关、真实部署地址和受限 token 的配置及入口。
 - [比赛定义](campaign-definition.md)：Campaign YAML。
 - [API 安全](design/api-security.md)：session、opaque token、Agent 和服务身份。
 - [准入与资源生命周期](design/competition-access-lifecycle.md)：比赛码、加入 token、接入包和归档清理。
