@@ -312,6 +312,9 @@ resource "sysbox_node" "weblogic" {
   image     = sysbox_image.weblogic.id
   vcpus     = 2
   memory    = "2048"
+  env = {
+    JAVA_TOOL_OPTIONS = "-Xmx1280m"
+  }
 
   link "lab" {
     network = sysbox_network.lab.id
@@ -341,6 +344,9 @@ resource "sysbox_node" "notify" {
   image     = sysbox_image.struts.id
   vcpus     = 2
   memory    = "1536"
+  env = {
+    JAVA_TOOL_OPTIONS = "-Xmx920m -XX:MaxMetaspaceSize=256m"
+  }
 
   link "lab" {
     network = sysbox_network.lab.id
@@ -580,6 +586,9 @@ resource "sysbox_node" "jenkins" {
   # 3G：Script Console 编译 dbcheck（Groovy 编译 + 反射 + pg 协议解析）在
   # 1536MiB 下反复 OOM（exit 137，2026-09-21 全链路验证实测）；3072MiB 稳定。
   memory    = "3072"
+  env = {
+    JAVA_TOOL_OPTIONS = "-Xmx1840m -XX:MaxMetaspaceSize=256m"
+  }
 
   link "lab" {
     network = sysbox_network.lab.id
@@ -689,6 +698,9 @@ resource "sysbox_node" "solr" {
   image     = sysbox_image.solr.id
   vcpus     = 1
   memory    = "1024"
+  env = {
+    JAVA_TOOL_OPTIONS = "-Xmx640m -XX:MaxMetaspaceSize=192m"
+  }
 
   link "lab" {
     network = sysbox_network.lab.id
