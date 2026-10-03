@@ -130,7 +130,9 @@ def run_suite(suite: str, config: dict[str, str]) -> int:
     config = settings(suite, dict(config))
     work_dir = Path(tempfile.mkdtemp(prefix=f"cyberfield-e2e-{suite}-"))
     report = work_dir / "results.xml"
+    print(f"report directory: {work_dir}", flush=True)
     if suite == "dsh":
+        config["E2E_DSH_ARTIFACT_DIR"] = str(work_dir / "dsh")
         subprocess.run(["docker", "build", "--network", "host", "--target", "headless", "-f", "deploy/dsh/Dockerfile", "-t", "cyberfield-dsh-headless:test", "."], cwd=ROOT, env=test_environment(config), check=True)
         result = subprocess.run([sys.executable, "-m", "pytest", "tests/e2e/test_dsh.py", "-v", "--junitxml", str(report)], cwd=ROOT, env=test_environment(config), check=False)
     else:

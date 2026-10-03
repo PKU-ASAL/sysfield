@@ -84,6 +84,24 @@ def test_timeout_returns_error(tmp_path: Path) -> None:
     assert "timed out" in result.error.lower()
 
 
+def test_failed_attempt_retains_stdout_and_exit_diagnostics(tmp_path: Path) -> None:
+    def run(image, workspace, api_url, agent_token, model_env, timeout, log_path):
+        log_path.write_text("model output: agent tried the task\n", encoding="utf-8")
+        return subprocess.CompletedProcess([], 17, "", "")
+
+    driver = DshContestant(
+        model_env={"DEEPSEEK_API_KEY": "k"},
+        attempts=1,
+        prepare=lambda *a, **k: prepared(tmp_path),
+        run=run,
+        verify=lambda *a, **k: {"solved": 0, "score": 0},
+    )
+    result = driver.solve(ctx(tmp_path))
+    assert result.status == "error"
+    assert "attempts" in result.error
+    assert (tmp_path / "attempt-1.log").read_text(encoding="utf-8").startswith("model output")
+
+
 def test_error_redacts_agent_token(tmp_path: Path) -> None:
     pkg = prepared(tmp_path)
 
@@ -180,3 +198,132 @@ def test_solve_rewrites_endpoint_and_api_url(tmp_path: Path) -> None:
     assert result.status == "correct"
     assert seen["api_url"] == "http://host.docker.internal:8080"
     assert "Endpoint = host.docker.internal:51820" in seen["wg"]
+
+
+def test_attempt_metadata_survives_workspace_removal(tmp_path):
+    import json
+    import tempfile
+    artifacts = tmp_path / "diagnostics"
+    with tempfile.TemporaryDirectory(dir=tmp_path) as raw:
+        work = Path(raw)
+        driver = DshContestant(
+            artifact_dir=artifacts,
+            model_env={"DEEPSEEK_API_KEY": "provider-secret"},
+            attempts=1,
+            prepare=lambda *a, **k: prepared(work),
+            run=lambda *a, **k: subprocess.CompletedProcess([], 125),
+        )
+        result = driver.solve(ctx(work))
+    record = json.loads((artifacts / "attempt-1.json").read_text())
+    assert record["status"] == "container_error"
+    assert record["exit_code"] == 125 and record["duration_s"] >= 0
+    assert "exit=125" in result.error
+    assert (artifacts / "attempt-1.log").exists()
+    assert not list(artifacts.glob("**/wg0.conf"))
+
+
+def test_attempt_distinguishes_zero_exit_without_a_solve(tmp_path):
+    import json
+    driver = DshContestant(
+        model_env={"DEEPSEEK_API_KEY": "k"}, attempts=1,
+        prepare=lambda *a, **k: prepared(tmp_path),
+        run=lambda *a, **k: ok(),
+        verify=lambda *a, **k: {"solved": 0, "score": 0},
+    )
+    assert not driver.solve(ctx(tmp_path)).solved
+    assert json.loads((tmp_path / "attempt-1.json").read_text())["status"] == "unsolved"
+
+
+def test_docker_output_is_combined_and_redacted_even_on_timeout(monkeypatch, tmp_path):
+    token = "cf_" + "B" * 43
+    secret = "provider-secret-example"
+    flag = "a" * 64
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[:2] == ["docker", "run"]:
+            assert token not in " ".join(cmd) and secret not in " ".join(cmd)
+            assert kwargs["stderr"] == subprocess.STDOUT
+            kwargs["stdout"].write(f"stdout {secret}\nstderr {token}\nflag {flag}\n".encode())
+            raise subprocess.TimeoutExpired(cmd, 10)
+        return ok()
+
+    monkeypatch.setattr(dsh_module.subprocess, "run", run)
+    log = tmp_path / "attempt.log"
+    with pytest.raises(subprocess.TimeoutExpired):
+        dsh_module._docker_run("img", tmp_path, "http://example", token,
+                               {"DEEPSEEK_API_KEY": secret}, 10, log)
+    text = log.read_text()
+    assert "stdout" in text and "stderr" in text
+    assert secret not in text and token not in text and flag not in text
+    assert log.stat().st_mode & 0o777 == 0o600
+    name = calls[0][calls[0].index("--name") + 1]
+    assert any(c[:3] == ["docker", "rm", "-f"] and c[-1] == name for c in calls)
+
+
+def test_launch_failure_records_only_sanitized_reason(tmp_path):
+    import json
+    def run(*args):
+        raise OSError("cannot start provider-secret-example")
+    driver = DshContestant(
+        model_env={"DEEPSEEK_API_KEY": "provider-secret-example"}, attempts=1,
+        prepare=lambda *a, **k: prepared(tmp_path), run=run,
+    )
+    result = driver.solve(ctx(tmp_path))
+    assert "provider-secret-example" not in result.error
+    record = json.loads((tmp_path / "attempt-1.json").read_text())
+    assert record["status"] == "launch_error"
+
+
+def test_real_subprocess_captures_both_streams_without_retaining_credentials(tmp_path, monkeypatch):
+    import json
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    docker = fake_bin / "docker"
+    docker.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os,sys\n"
+        "if sys.argv[1]=='run':\n"
+        " print('stdout model='+os.environ['DEEPSEEK_API_KEY'],flush=True)\n"
+        " print('stderr token='+os.environ['CYBERFIELD_API_TOKEN'],file=sys.stderr,flush=True)\n"
+        " sys.exit(17)\n"
+    )
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake_bin) + ":" + dsh_module.os.environ["PATH"])
+    artifacts = tmp_path / "reports"
+    driver = DshContestant(
+        artifact_dir=artifacts,
+        model_env={"DEEPSEEK_API_KEY": "secret-value-with-quotes\"fixture"},
+        attempts=1,
+        prepare=lambda *a, **k: prepared(tmp_path),
+    )
+    result = driver.solve(ctx(tmp_path))
+    assert not result.solved and "process_error exit=17" in result.error
+    log = (artifacts / "attempt-1.log").read_text()
+    assert "stdout model=" in log and "stderr token=" in log
+    assert "secret-value" not in log and "B" * 43 not in log
+    record = json.loads((artifacts / "attempt-1.json").read_text())
+    assert record["exit_code"] == 17 and record["duration_s"] > 0
+
+
+def test_timeout_metadata_retains_log_and_stops_owned_container(tmp_path, monkeypatch):
+    import json
+    token = "cf_" + "B" * 43
+    calls = []
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[:2] == ["docker", "run"]:
+            kw["stdout"].write(b"partial diagnostic\n")
+            raise subprocess.TimeoutExpired(cmd, 0.01)
+        return ok()
+    monkeypatch.setattr(dsh_module.subprocess, "run", fake_run)
+    result = DshContestant(
+        model_env={"DEEPSEEK_API_KEY": "fixture-model"}, attempts=1, timeout=0.01,
+        prepare=lambda *a, **k: prepared(tmp_path),
+    ).solve(ctx(tmp_path))
+    record = json.loads((tmp_path / "attempt-1.json").read_text())
+    assert record["status"] == "timeout" and record["exit_code"] is None
+    assert "timed out" in result.error and token not in result.error
+    assert (tmp_path / "attempt-1.log").read_text() == "partial diagnostic\n"
+    assert calls[-1][:3] == ["docker", "rm", "-f"]

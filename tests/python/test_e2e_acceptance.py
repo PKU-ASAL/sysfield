@@ -118,3 +118,19 @@ def test_wrapper_preserves_arguments_from_another_directory(tmp_path):
                                 capture_output=True, text=True)
         assert result.returncode == 0
         assert result.stdout.splitlines() == [str(ROOT / "scripts/e2e_acceptance.py"), suite, "--env-file", "/tmp/config with spaces"]
+
+
+def test_dsh_reports_stay_beside_junit_on_test_failure(tmp_path, monkeypatch):
+    import subprocess
+    module = launcher()
+    monkeypatch.setattr(module.tempfile, "mkdtemp", lambda **kw: str(tmp_path))
+    calls = []
+    def run(cmd, **kw):
+        calls.append((cmd, kw))
+        if "pytest" in cmd:
+            assert kw["env"]["E2E_DSH_ARTIFACT_DIR"] == str(tmp_path / "dsh")
+            return subprocess.CompletedProcess(cmd, 1)
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(module.subprocess, "run", run)
+    assert module.run_suite("dsh", {"DEEPSEEK_API_KEY": "fixture-only"}) == 1
+    assert len(calls) == 2

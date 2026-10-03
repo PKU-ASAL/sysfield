@@ -8,6 +8,7 @@ reference solver. A model key must be supplied when this suite is selected.
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import tempfile
 
 import pytest
@@ -37,29 +38,40 @@ def platform(tmp_path_factory):
         endpoints = stack.start()
         yield stack, endpoints
     finally:
-        stack.capture_diagnostics()
-        stack.stop()
+        try:
+            stack.capture_diagnostics()
+        finally:
+            stack.stop()
 
 
-def test_headless_dsh_solves(platform) -> None:
+def test_headless_dsh_solves(platform, request) -> None:
     stack, endpoints = platform
     report = Report()
     admin = AdminSession().login(endpoints)
     flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
 
+    def cleanup_campaign():
+        flow.best_effort_cleanup()
+        if flow.campaign_id and os.environ.get("E2E_KEEP_STACK") != "1":
+            cleanup = CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
+            assert cleanup.clean, cleanup.residual()
+
+    # Function finalizer runs before the module's stack teardown, including when
+    # prepare, readiness or solve fails. Report cleanup failures, don't hide them.
+    request.addfinalizer(cleanup_campaign)
     prepared = flow.prepare()
     flow.open()
     flow.wait_ready()
 
+    diagnostics = Path(os.environ.get("E2E_DSH_ARTIFACT_DIR", str(stack.artifact_dir / "dsh")))
+    diagnostics.mkdir(parents=True, exist_ok=True, mode=0o700)
+    print(f"dsh diagnostics: {diagnostics}", flush=True)
     team_a = prepared.teams[0]
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-dsh-") as workspace:
-        result = DshContestant().solve(
+    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-dsh-work-") as workspace:
+        result = DshContestant(artifact_dir=diagnostics).solve(
             SolveContext(endpoints, team_a["team_token"], Path(workspace))
         )
     assert result.solved, result.error
 
     flow.archive()
     flow.wait_cleanup()
-
-    cleanup = CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
-    assert cleanup.clean, cleanup.residual()
