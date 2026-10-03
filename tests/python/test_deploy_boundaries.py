@@ -29,3 +29,10 @@ def test_socket_access_is_declared_as_host_capability():
 def test_web_healthchecks_control_plane_readiness():
     data=yaml.safe_load((ROOT/'deploy/compose.yaml').read_text())
     assert data['services']['web']['healthcheck']['test'][-1].endswith('/ready')
+
+
+def test_dsh_image_pins_a_coherent_release_and_checks_headless_plugin():
+    text=(ROOT/'deploy/dsh/Dockerfile').read_text()
+    assert '@deepseek-ai/dsh@0.1.5-rc.3' in text
+    assert 'dsh-sandbox-local' in text
+    assert 'requireFromDsh.resolve' in text

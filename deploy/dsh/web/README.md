@@ -2,6 +2,8 @@
 
 `dsh-web` 是交互式 DeepSeek Harness 测试容器。它由操作员单独启动，不属于 CyberField 控制面，也不管理比赛或队伍。
 
+镜像固定使用 dsh `0.1.5-rc.3`。不要改回 rc.1；rc.1 的依赖范围会解析出 rc.3 的 Cordis 插件，headless profile 会在 `dsh-sandbox-local` 阶段失败。
+
 ## 启动
 
 复制 `.env.dsh.example` 为 `.env.dsh`，填写模型网关密钥。该文件只供 dsh-web
