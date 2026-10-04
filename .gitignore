@@ -16,6 +16,7 @@ build/
 .env
 .env.dsh
 tests/e2e/env/.env.live
+tests/e2e/env/.env.live.token
 *.local.yaml
 
 # 参考文件（Shadcn Builder 的指南，仅作前端分层参考，非本项目代码）
