@@ -29,7 +29,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-allinone e2e-observability e2e-recovery e2e-live e2e-dsh e2e-clean
+	e2e-allinone e2e-observability e2e-recovery e2e-live-preflight e2e-live e2e-dsh e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -110,7 +110,12 @@ e2e-observability: ## 真实 Tetragon、文件、Loki、网关与进程指标 E2
 e2e-recovery: ## 隔离状态恢复与观测证据恢复 E2E
 	$(PYTHON) -m pytest tests/e2e/test_recovery.py -v
 
-e2e-live: ## 一键指定平台 E2E（自动签发/回收临时 token，或使用 E2E_TOKEN_FILE）
+e2e-live-preflight: ## 检查 live E2E 配置、token 文件和目标健康状态
+	@test -n "$(CONFIG)" || { echo 'CONFIG is required; copy tests/e2e/env/live.env.example to a protected location' >&2; exit 2; }
+	$(PYTHON) scripts/e2e_acceptance.py live-preflight --env-file "$(CONFIG)"
+
+e2e-live: e2e-live-preflight ## 一键指定平台 E2E（只使用预先创建的 E2E_TOKEN_FILE）
+	@test -n "$(CONFIG)" || { echo 'CONFIG is required; copy tests/e2e/env/live.env.example to a protected location' >&2; exit 2; }
 	./scripts/test-e2e-live.sh $(if $(strip $(CONFIG)),--env-file "$(CONFIG)",)
 
 e2e-dsh: ## 一键 headless dsh E2E（自动构建镜像，需模型网关密钥）

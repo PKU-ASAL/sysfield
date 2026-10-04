@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
-import time
+import urllib.error
+import urllib.request
 import xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
 
@@ -53,10 +53,11 @@ def settings(suite: str, values: dict[str, str]) -> dict[str, str]:
             raise ValueError("模型网关密钥未设置：DEEPSEEK_API_KEY or LLM_API_KEY")
         return values
     values["E2E_BASE_URL"] = validate_url(values.get("E2E_BASE_URL", ""))
-    if not (values.get("E2E_TOKEN_FILE") or values.get("CYBERFIELD_COOKIE_FILE")):
-        raise ValueError("token file or cookie file is required")
-    if values.get("E2E_TOKEN_FILE") and not Path(values["E2E_TOKEN_FILE"]).is_file():
-        raise ValueError("E2E_TOKEN_FILE does not exist")
+    if values.get("CYBERFIELD_COOKIE_FILE"):
+        raise ValueError("CYBERFIELD_COOKIE_FILE is not supported; use E2E_TOKEN_FILE")
+    token_file = values.get("E2E_TOKEN_FILE")
+    if not token_file:
+        raise ValueError("E2E_TOKEN_FILE is required")
     return values
 
 
@@ -92,42 +93,31 @@ def test_result(report: Path, exit_code: int) -> dict[str, object]:
     return {"status": "passed", "cases": len(cases)}
 
 
-@contextlib.contextmanager
-def live_token(config: dict[str, str], work_dir: Path, admin_factory=None):
-    existing = config.get("E2E_TOKEN_FILE")
-    if existing:
-        yield existing
-        return
-    os.environ["CYBERFIELD_COOKIE_FILE"] = config["CYBERFIELD_COOKIE_FILE"]
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import lib
-    admin = admin_factory(config) if admin_factory else None
-    body = {
-        "name": "temporary live E2E runner", "service": "e2e-runner",
-        "scopes": ["e2e:run", "scenario:publish"],
-        "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600)),
-    }
-    result = admin.post("/v1/credentials", body) if admin else lib.http_json(config["E2E_BASE_URL"] + "/v1/credentials", "POST", body, authenticated=True)
-    credential, raw = result.get("credential", {}), result.get("token")
-    if not credential.get("id") or not raw:
-        raise ValueError("live endpoint did not return a scoped E2E credential")
-    path = work_dir / "live-e2e.token"
-    path.write_text(raw + "\n", encoding="utf-8")
-    path.chmod(0o600)
+def preflight_live(config: dict[str, str]) -> dict[str, str]:
+    config = settings("live", dict(config))
+    token_path = Path(config["E2E_TOKEN_FILE"])
     try:
-        yield str(path)
-    finally:
-        try:
-            if admin:
-                admin.request("DELETE", "/v1/credentials/" + credential["id"])
-            else:
-                lib.http_json(config["E2E_BASE_URL"] + "/v1/credentials/" + credential["id"], "DELETE", authenticated=True)
-        finally:
-            path.unlink(missing_ok=True)
+        stat = token_path.stat()
+    except OSError as error:
+        raise ValueError(f"E2E_TOKEN_FILE cannot be read: {error}") from error
+    if not token_path.is_file():
+        raise ValueError("E2E_TOKEN_FILE must be a regular file")
+    if stat.st_mode & 0o077:
+        raise ValueError("E2E_TOKEN_FILE permissions must be 0600 or tighter")
+    if not token_path.read_text(encoding="utf-8").strip():
+        raise ValueError("E2E_TOKEN_FILE is empty")
+    request = urllib.request.Request(config["E2E_BASE_URL"] + "/health")
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            if response.status != 200:
+                raise ValueError(f"live endpoint health check returned HTTP {response.status}")
+    except (OSError, urllib.error.HTTPError) as error:
+        raise ValueError(f"live endpoint health check failed: {error}") from error
+    return config
 
 
 def run_suite(suite: str, config: dict[str, str]) -> int:
-    config = settings(suite, dict(config))
+    config = preflight_live(config) if suite == "live" else settings(suite, dict(config))
     work_dir = Path(tempfile.mkdtemp(prefix=f"cyberfield-e2e-{suite}-"))
     report = work_dir / "results.xml"
     print(f"report directory: {work_dir}", flush=True)
@@ -136,8 +126,7 @@ def run_suite(suite: str, config: dict[str, str]) -> int:
         subprocess.run(["docker", "build", "--network", "host", "--target", "headless", "-f", "deploy/dsh/Dockerfile", "-t", "cyberfield-dsh-headless:test", "."], cwd=ROOT, env=test_environment(config), check=True)
         result = subprocess.run([sys.executable, "-m", "pytest", "tests/e2e/test_dsh.py", "-v", "--junitxml", str(report)], cwd=ROOT, env=test_environment(config), check=False)
     else:
-        with live_token(config, work_dir) as token_file:
-            result = subprocess.run([sys.executable, "-m", "pytest", "tests/e2e/test_live.py", "-v", "--junitxml", str(report)], cwd=ROOT, env=test_environment(config, token_file), check=False)
+        result = subprocess.run([sys.executable, "-m", "pytest", "tests/e2e/test_live.py", "-v", "--junitxml", str(report)], cwd=ROOT, env=test_environment(config), check=False)
     outcome = test_result(report, result.returncode)
     print(f"{suite}: {outcome}\nreport directory: {work_dir}")
     return 0 if outcome["status"] == "passed" else 1
@@ -145,13 +134,17 @@ def run_suite(suite: str, config: dict[str, str]) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=("dsh", "live"))
+    parser.add_argument("suite", choices=("dsh", "live", "live-preflight"))
     parser.add_argument("--env-file", type=Path)
     args = parser.parse_args()
     values = dict(os.environ)
     try:
         if args.env_file:
             values.update(read_config(args.env_file))
+        if args.suite == "live-preflight":
+            preflight_live(values)
+            print("live E2E configuration and health check passed")
+            return 0
         return run_suite(args.suite, values)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(redact(str(error), list(values.values())), file=sys.stderr)

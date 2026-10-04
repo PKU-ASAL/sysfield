@@ -61,27 +61,19 @@ artifact 目录下的 `dsh/`。失败时先归档本次比赛并检查资源回�
 
 ## 真实部署 live
 
-预先准备受限 token：
+live 只接受预先创建的受限 token，不读取管理员 cookie，也不会自动签发凭据。模板在
+`tests/e2e/env/live.env.example`：
 
 ```sh
-export E2E_BASE_URL='https://cyberfield.example.edu'
-export E2E_TOKEN_FILE=/run/secrets/cyberfield-e2e.token
-chmod 600 "$E2E_TOKEN_FILE"
-make e2e-live
+cp tests/e2e/env/live.env.example /run/secrets/cyberfield-live.env
+# 编辑 E2E_BASE_URL 和 E2E_TOKEN_FILE；token scope 只有 e2e:run,scenario:publish
+chmod 600 /run/secrets/cyberfield-live.env /run/secrets/cyberfield-e2e.token
+make e2e-live-preflight CONFIG=/run/secrets/cyberfield-live.env
+make e2e-live CONFIG=/run/secrets/cyberfield-live.env
 ```
 
-token scope 只有 `e2e:run,scenario:publish`。也可以提供管理员 cookie，让脚本临时签发并在结束时撤销：
-
-```dotenv
-E2E_BASE_URL=https://cyberfield.example.edu
-CYBERFIELD_COOKIE_FILE=/run/secrets/cyberfield-admin.cookies
-```
-
-```sh
-./scripts/test-e2e-live.sh --env-file /run/secrets/cyberfield-live.env
-```
-
-cookie 只在可信测试机读取，不会传给 pytest 或目标容器。测试会先检查 `/health`，然后运行发布、建赛、接入、解题、计分、归档和清理。
+`e2e-live` 会自动先执行同样的 preflight：检查 URL、token 文件权限和非空内容，
+然后请求 `/health`，通过后才运行发布、建赛、接入、解题、计分、归档和清理。
 
 ## 运行前检查
 

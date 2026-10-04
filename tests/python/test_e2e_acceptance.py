@@ -29,10 +29,10 @@ def test_dsh_fails_for_missing_model_key_before_running_anything():
         launcher().settings("dsh", {})
 
 
-def test_live_requires_explicit_target_and_credentials():
+def test_live_requires_explicit_target_and_token_file():
     with pytest.raises(ValueError, match="E2E_BASE_URL"):
         launcher().settings("live", {})
-    with pytest.raises(ValueError, match="token|cookie"):
+    with pytest.raises(ValueError, match="E2E_TOKEN_FILE"):
         launcher().settings("live", {"E2E_BASE_URL": "https://platform.example"})
 
 
@@ -42,14 +42,12 @@ def test_target_url_cannot_embed_credentials(url):
         launcher().validate_url(url)
 
 
-def test_live_cookie_path_does_not_get_passed_to_pytest(tmp_path):
-    config = launcher().settings("live", {
-        "E2E_BASE_URL": "https://platform.example",
-        "CYBERFIELD_COOKIE_FILE": str(tmp_path / "admin.cookies"),
-    })
-    env = launcher().test_environment(config, "/tmp/issued-token")
-    assert env["E2E_TOKEN_FILE"] == "/tmp/issued-token"
-    assert "CYBERFIELD_COOKIE_FILE" not in env
+def test_live_rejects_cookie_authentication(tmp_path):
+    with pytest.raises(ValueError, match="CYBERFIELD_COOKIE_FILE"):
+        launcher().settings("live", {
+            "E2E_BASE_URL": "https://platform.example",
+            "CYBERFIELD_COOKIE_FILE": str(tmp_path / "admin.cookies"),
+        })
 
 
 def test_junit_skipped_is_not_a_pass(tmp_path):
@@ -67,36 +65,27 @@ def test_empty_junit_is_not_a_pass(tmp_path):
     assert launcher().test_result(report, 0)["status"] == "failed"
 
 
-def test_temporary_token_is_scoped_revoked_and_removed_on_failure(tmp_path):
-    calls = []
-    class Admin:
-        def post(self, path, body):
-            calls.append(("POST", path, body))
-            return {"credential": {"id": "owned-token"}, "token": "cf_" + "A" * 43}
-        def request(self, method, path):
-            calls.append((method, path))
-    config = launcher().settings("live", {
-        "E2E_BASE_URL": "https://platform.example", "CYBERFIELD_COOKIE_FILE": "/private/cookie",
-    })
-    with pytest.raises(RuntimeError, match="test failed"):
-        with launcher().live_token(config, tmp_path, lambda *_: Admin()) as token:
-            token_path = Path(token)
-            assert token_path.stat().st_mode & 0o777 == 0o600
-            assert calls[0][2]["service"] == "e2e-runner"
-            assert calls[0][2]["scopes"] == ["e2e:run", "scenario:publish"]
-            raise RuntimeError("test failed")
-    assert calls[-1] == ("DELETE", "/v1/credentials/owned-token")
-    assert not token_path.exists()
-
-
-def test_existing_token_is_not_deleted_or_revoked(tmp_path):
+def test_live_preflight_accepts_valid_token_and_health(tmp_path, monkeypatch):
     token = tmp_path / "existing.token"
     token.write_text("cf_" + "B" * 43)
     token.chmod(0o600)
-    config = launcher().settings("live", {"E2E_BASE_URL": "https://platform.example", "E2E_TOKEN_FILE": str(token)})
-    with launcher().live_token(config, tmp_path, lambda *_: pytest.fail("unexpected admin access")) as value:
-        assert Path(value) == token
-    assert token.exists()
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+    monkeypatch.setattr(launcher().urllib.request, "urlopen", lambda *args, **kwargs: Response())
+    config = launcher().preflight_live({"E2E_BASE_URL": "https://platform.example", "E2E_TOKEN_FILE": str(token)})
+    assert config["E2E_TOKEN_FILE"] == str(token)
+
+
+@pytest.mark.parametrize("mode", [None, 0o644])
+def test_live_preflight_rejects_missing_or_wide_token(tmp_path, mode):
+    token = tmp_path / "token"
+    if mode is not None:
+        token.write_text("token")
+        token.chmod(mode)
+    with pytest.raises(ValueError, match="E2E_TOKEN_FILE"):
+        launcher().preflight_live({"E2E_BASE_URL": "https://platform.example", "E2E_TOKEN_FILE": str(token)})
 
 
 def test_redaction_removes_literal_model_key_and_platform_credentials():

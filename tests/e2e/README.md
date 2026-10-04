@@ -25,7 +25,7 @@
 | 套件 | driver | 触发 | 依赖 |
 |------|--------|------|------|
 | `e2e-allinone` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | Docker + Sysbox + WireGuard，无模型密钥 |
-| `e2e-live` | `ReferenceContestant`（固定攻击步骤） | 指定平台 | `E2E_BASE_URL` + `E2E_TOKEN_FILE` |
+| `e2e-live` | `ReferenceContestant`（固定攻击步骤） | 指定平台 | `E2E_BASE_URL` + 预创建的 `E2E_TOKEN_FILE` |
 | `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | 显式选择 | 额外需要模型网关密钥 |
 | `e2e-observability` | 真实事件探针，无模型 | 隔离完整栈 + 观测层 | 额外需要内核 BTF/eBPF 与特权采集能力 |
 | `e2e-recovery` | 真实备份、双库恢复、确定性解题 | 顺序建立源/目标隔离栈 | 同观测层；需要恢复文件属主的 root 权限 |
@@ -40,8 +40,9 @@ make test SUITE=e2e-live      # 指定平台全流程
 make test SUITE=e2e-dsh       # headless dsh 全流程，需模型密钥
 make e2e-clean        # 清理残留 E2E Compose 栈
 
-# 一键入口（dsh 自动构建；live 可用 cookie 临时签发 token）
+# 一键入口（dsh 自动构建；live 只接受预创建 token 文件）
 make e2e-dsh
+make e2e-live-preflight CONFIG=/run/secrets/cyberfield-live.env
 make e2e-live CONFIG=/run/secrets/cyberfield-live.env
 ```
 
