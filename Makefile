@@ -8,6 +8,7 @@ TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
 # 分层：与 deploy/compose.yaml 的 x-cyberfield-tiers 必须一致
 # （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
 PROFILES ?= dataplane telemetry host-observer host-metrics
+LIVE_CONFIG ?= tests/e2e/env/.env.live
 # COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
 # (deploy/scripts/tetragon-stream.sh) 按 label 里的项目名过滤容器。
 # --profile 是全局 flag，必须位于子命令之前。
@@ -111,12 +112,10 @@ e2e-recovery: ## 隔离状态恢复与观测证据恢复 E2E
 	$(PYTHON) -m pytest tests/e2e/test_recovery.py -v
 
 e2e-live-preflight: ## 检查 live E2E 配置、token 文件和目标健康状态
-	@test -n "$(CONFIG)" || { echo 'CONFIG is required; copy tests/e2e/env/live.env.example to a protected location' >&2; exit 2; }
-	$(PYTHON) scripts/e2e_acceptance.py live-preflight --env-file "$(CONFIG)"
+	$(PYTHON) scripts/e2e_acceptance.py live-preflight --env-file "$(if $(strip $(CONFIG)),$(CONFIG),$(LIVE_CONFIG))"
 
 e2e-live: e2e-live-preflight ## 一键指定平台 E2E（只使用预先创建的 E2E_TOKEN_FILE）
-	@test -n "$(CONFIG)" || { echo 'CONFIG is required; copy tests/e2e/env/live.env.example to a protected location' >&2; exit 2; }
-	./scripts/test-e2e-live.sh $(if $(strip $(CONFIG)),--env-file "$(CONFIG)",)
+	./scripts/test-e2e-live.sh --env-file "$(if $(strip $(CONFIG)),$(CONFIG),$(LIVE_CONFIG))"
 
 e2e-dsh: ## 一键 headless dsh E2E（自动构建镜像，需模型网关密钥）
 	./scripts/test-e2e-dsh.sh $(if $(strip $(CONFIG)),--env-file "$(CONFIG)",)

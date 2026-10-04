@@ -42,8 +42,8 @@ make e2e-clean        # 清理残留 E2E Compose 栈
 
 # 一键入口（dsh 自动构建；live 只接受预创建 token 文件）
 make e2e-dsh
-make e2e-live-preflight CONFIG=/run/secrets/cyberfield-live.env
-make e2e-live CONFIG=/run/secrets/cyberfield-live.env
+make e2e-live-preflight
+make e2e-live
 ```
 
 `make test SUITE=e2e-dsh` 只读取当前进程环境中的模型密钥；独立 dsh-web 使用的 `.env.dsh` 不会被自动加载。
