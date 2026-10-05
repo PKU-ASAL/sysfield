@@ -86,7 +86,7 @@ func TestAppendIsKeyedByTopologyOnly(t *testing.T) {
 		require.NoError(t, r.append(topology, `{"a":1}`))
 		require.NoError(t, r.append(topology, `{"a":2}`))
 
-		got, err := os.ReadFile(filepath.Join(r.base, "observations", topology, "events.jsonl"))
+		got, err := readSegments(r.base, topology)
 		require.NoError(t, err, topology)
 		require.Equal(t, "{\"a\":1}\n{\"a\":2}\n", string(got))
 
@@ -118,13 +118,13 @@ func TestRunStreamsStdinToRoutedFiles(t *testing.T) {
 		"{\"process_exec\":{\"process\":{\"docker\":\"\"}}}\n" +
 			"{\"process_exec\":{\"process\":{\"docker\":\"0123456789abcdef\"}}}\n")
 
-	require.NoError(t, r.run(in, nil))
+	require.NoError(t, r.run(in))
 
 	// The empty-docker event (no topology) is dropped, not stored in unknown/.
 	_, err := os.Stat(filepath.Join(r.base, "observations", "unknown"))
 	require.True(t, os.IsNotExist(err))
 
-	got, err := os.ReadFile(filepath.Join(r.base, "observations", "cf-l1-team-a-g0", "events.jsonl"))
+	got, err := readSegments(r.base, "cf-l1-team-a-g0")
 	require.NoError(t, err)
 	require.Equal(t, "{\"process_exec\":{\"process\":{\"docker\":\"0123456789abcdef\"}}}\n", string(got))
 }
@@ -137,7 +137,7 @@ func TestRunDropsNonCfTopology(t *testing.T) {
 
 	in := strings.NewReader(`{"process_exec":{"process":{"docker":"0123456789abcdef"}}}` + "\n")
 
-	require.NoError(t, r.run(in, nil))
+	require.NoError(t, r.run(in))
 
 	_, err := os.Stat(filepath.Join(r.base, "observations", "sandbox-d517e2f98c1746c8"))
 	require.True(t, os.IsNotExist(err), "non-cf topology must be dropped, not stored")

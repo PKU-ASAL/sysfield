@@ -105,6 +105,13 @@ jobs:
       - name: E2E platform
         run: make test SUITE=e2e-allinone PYTHON=python3
 
+      # Same job: the host permits only one active data plane/sensor stack.
+      - name: E2E observability
+        run: make test SUITE=e2e-observability PYTHON=python3
+
+      - name: E2E recovery
+        run: make test SUITE=e2e-recovery PYTHON=python3
+
       - name: Cleanup on failure
         if: failure()
         run: make e2e-clean PYTHON=python3

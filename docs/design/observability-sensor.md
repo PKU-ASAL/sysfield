@@ -1,5 +1,7 @@
 # 观测侧设计：轻量过渡 + SysArmor 接入需求
 
+当前实现补充（2026-10-02）：原文采用稳定命名的 JSONL 分段并持久补发；observations 目录引用写入已接通。以 [观测持久投递](observation-delivery.md) 为准，下文的“无写入方”是历史状态。
+
 日期：2026-09-07
 状态：待评审
 前置：`docs/design/architecture-gaps-and-direction.md`（边界推演）、`docs/design/gaps-and-remediation.md`（缺口清单）
@@ -132,4 +134,3 @@ host 单 Tetragon（tetra getevents -o json）
 2. **汇聚按拓扑 label**：`cyberfield-obs` 按 `sysbox.topology` label 把事件落到 `campaigns/observations/<topology>/`，天然按拓扑隔离；无 label 的宿主机事件丢弃。目录不含 campaign 层（obs 竞赛盲，见 §3.2）。
 3. **CyberField 只存引用**：`observations` 表存 `external_ref`，原文永远在 `campaigns/observations/<topology>/events.jsonl`。
 4. **蓝队同构接入**：蓝队 dsh 走和红队一样的接入，读引用溯源，不特殊对待。
-

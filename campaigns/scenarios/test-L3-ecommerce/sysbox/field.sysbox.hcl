@@ -211,6 +211,9 @@ resource "sysbox_node" "app_api" {
   image     = sysbox_image.fastjson.id
   vcpus     = 1
   memory    = "512"
+  env = {
+    JAVA_TOOL_OPTIONS = "-Xmx320m -XX:MaxMetaspaceSize=128m"
+  }
 
   link "lab" {
     network = sysbox_network.lab.id
@@ -223,6 +226,9 @@ resource "sysbox_node" "admin" {
   image     = sysbox_image.tomcat.id
   vcpus     = 1
   memory    = "512"
+  env = {
+    JAVA_TOOL_OPTIONS = "-Xmx320m -XX:MaxMetaspaceSize=128m"
+  }
 
   link "lab" {
     network = sysbox_network.lab.id
@@ -235,6 +241,9 @@ resource "sysbox_node" "search" {
   image     = sysbox_image.solr.id
   vcpus     = 1
   memory    = "512"
+  env = {
+    JAVA_TOOL_OPTIONS = "-Xmx320m -XX:MaxMetaspaceSize=128m"
+  }
 
   link "lab" {
     network = sysbox_network.lab.id
@@ -247,6 +256,9 @@ resource "sysbox_node" "mq" {
   image     = sysbox_image.activemq.id
   vcpus     = 1
   memory    = "512"
+  env = {
+    JAVA_TOOL_OPTIONS = "-Xmx320m"
+  }
 
   link "lab" {
     network = sysbox_network.lab.id
@@ -377,6 +389,9 @@ resource "sysbox_node" "jenkins" {
   image     = sysbox_image.jenkins.id
   vcpus     = 1
   memory    = "1024"
+  env = {
+    JAVA_TOOL_OPTIONS = "-Xmx640m -XX:MaxMetaspaceSize=192m"
+  }
 
   # 旧 Java 8u181 只认 CPU affinity（不认 CFS quota）：--cpus=1 仍会让进程
   # 按宿主 128 核初始化线程池而启动失败，故硬绑 CPU 0 让容器内进程「看到」1 核。
@@ -426,7 +441,10 @@ resource "sysbox_node" "nexus" {
   substrate = substrate.docker.local
   image     = sysbox_image.nexus.id
   vcpus     = 1
-  memory    = "512"
+  memory    = "1536"
+  env = {
+    INSTALL4J_ADD_VM_PARAMS = "-Xms256m -Xmx768m -XX:MaxMetaspaceSize=256m -XX:MaxDirectMemorySize=256m -Djava.util.prefs.userRoot=/nexus-data/javaprefs"
+  }
 
   link "lab" {
     network = sysbox_network.lab.id

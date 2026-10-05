@@ -20,11 +20,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 COMPOSE = ROOT / "deploy" / "compose.yaml"
-E2E_ENV = ROOT / "deploy" / "env" / "e2e.env"
+E2E_ENV = ROOT / "tests" / "e2e" / "env" / "e2e.env"
 ENV_EXAMPLE = ROOT / ".env.example"
 MAKEFILE = ROOT / "Makefile"
 
-# 无 profile 的服务永远启动，所以这一组必须是一台无特权机器也能跑起来的控制面。
+# 无 profile 的服务永远启动，所以这一组必须是一台无显式 Linux capability 的机器（sysbox-api 仍需 Docker socket）也能跑起来的控制面。
 # 改动这个集合应当是有意的：新增项要么真的无特权，要么进某个 profile。
 UNPROFILED_SERVICES = {
     "postgres",
@@ -59,16 +59,16 @@ def test_every_profile_a_service_uses_is_declared() -> None:
             assert profile in tiers, f"{name} 用了未声明的 profile {profile}"
 
 
-def test_the_unprofiled_set_is_exactly_the_privilege_free_control_plane() -> None:
+def test_the_unprofiled_set_is_exactly_the_base_services() -> None:
     services = stack()["services"]
     unprofiled = {n for n, s in services.items() if not s.get("profiles")}
     assert unprofiled == UNPROFILED_SERVICES, (
-        "无 profile 的服务集合变了；它必须仍然是一台无特权机器能起的控制面"
+        "无 profile 的服务集合变了；它必须仍然是一台无显式 Linux capability 的机器（sysbox-api 仍需 Docker socket）能起的控制面"
     )
 
 
-def test_no_unprofiled_service_needs_host_privileges() -> None:
-    # 这条才是上一条的意义：无特权机器上，带这些键的服务根本起不来。
+def test_no_unprofiled_service_declares_linux_privileges() -> None:
+    # 这条才是上一条的意义：无显式 Linux capability 的机器（sysbox-api 仍需 Docker socket）上，带这些键的服务根本起不来。
     privileged = (
         "privileged",
         "cap_add",
@@ -91,15 +91,15 @@ def test_every_required_parameter_is_documented_for_production() -> None:
 def test_the_e2e_parameter_file_supplies_what_it_must() -> None:
     required = set(REQUIRED_VAR.findall(COMPOSE.read_text(encoding="utf-8")))
     # harness 每次运行生成这两个（随机凭据），所以它们必须不在参数文件里。
-    generated = {"CYBERFIELD_MASTER_KEY", "CYBERFIELD_WG_CONTROL_TOKEN"}
+    generated = {"CYBERFIELD_MASTER_KEY", "CYBERFIELD_WG_CONTROL_TOKEN", "CYBERFIELD_DATA_DIR"}
     supplied = env_keys(E2E_ENV)
     assert required - generated <= supplied, (
-        f"这些必填参数既不在 deploy/env/e2e.env 里，也不是 harness 生成的: "
+        f"这些必填参数既不在 tests/e2e/env/e2e.env 里，也不是 harness 生成的: "
         f"{sorted(required - generated - supplied)}"
     )
     assert not (supplied & generated), f"参数文件与 harness 生成的键集合重叠: {sorted(supplied & generated)}"
     assert not {k for k in supplied if k.startswith("E2E_")}, (
-        "deploy/env/e2e.env 只放常量；随机端口等生成值走进程环境（harness）"
+        "tests/e2e/env/e2e.env 只放常量；随机端口等生成值走进程环境（harness）"
     )
 
 

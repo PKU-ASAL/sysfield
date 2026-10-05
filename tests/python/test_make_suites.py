@@ -37,7 +37,7 @@ def test_allinone_suite_selects_renamed_e2e_module() -> None:
 def test_live_suite_selects_live_module() -> None:
     result = make_dry_run("SUITE=e2e-live")
     assert result.returncode == 0, result.stderr
-    assert "tests/e2e/test_live.py" in result.stdout
+    assert "scripts/test-e2e-live.sh" in result.stdout
 
 
 def test_unknown_suite_fails_with_legal_values() -> None:
@@ -62,3 +62,54 @@ def test_ci_e2e_entrypoint_is_a_valid_make_target() -> None:
     assert command[0] == "make"
     result = subprocess.run(["make", "--dry-run", *command[1:]], cwd=ROOT, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_database_compose_function_supplies_state_for_every_command():
+    text = (ROOT/'Makefile').read_text()
+    function = text.split('compose() {',1)[1].split('};',1)[0]
+    assert 'CYBERFIELD_DATA_DIR=' in function, 'port/down must resolve the same required variables as up'
+
+
+def test_observability_suite_has_an_explicit_entrypoint():
+    result=make_dry_run('SUITE=e2e-observability')
+    assert result.returncode==0,result.stderr
+    assert 'tests/e2e/test_observability.py' in result.stdout
+
+
+def test_observability_ci_runs_after_core_e2e_on_the_same_job():
+    config=yaml.safe_load((ROOT/'.gitea/workflows/test.yaml').read_text())
+    steps=config['jobs']['e2e-platform']['steps']
+    core=next(i for i,s in enumerate(steps) if s.get('name')=='E2E platform')
+    observer=next((i for i,s in enumerate(steps) if s.get('name')=='E2E observability'),None)
+    assert observer is not None, 'real observer coverage must be a CI entrypoint'
+    assert observer>core
+    assert 'SUITE=e2e-observability' in steps[observer]['run']
+
+
+def test_all_suite_serializes_host_mutating_tests_even_with_parallel_make(tmp_path):
+    probe=tmp_path/'probe.py'
+    lock=tmp_path/'host.lock'
+    probe.write_text('import pathlib,time\np=pathlib.Path('+repr(str(lock))+')\nwith p.open("x"):\n time.sleep(0.3)\np.unlink()\n')
+    substitutes=tmp_path/'substitutes.mk'
+    content=''
+    for target in ('test-unit','test-db','test-module','test-browser','e2e-allinone','e2e-observability','e2e-recovery'):
+        command='python3 '+shlex.quote(str(probe)) if target.startswith('e2e-') else 'true'
+        content+=f'{target}:\n\t@{command}\n'
+    substitutes.write_text(content)
+    result=subprocess.run(['make','--no-print-directory','-f',str(ROOT/'Makefile'),'-f',str(substitutes),'-j4','test','SUITE=all'],cwd=ROOT,capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
+
+def test_recovery_suite_has_explicit_entrypoint():
+    result=make_dry_run('SUITE=e2e-recovery')
+    assert result.returncode==0,result.stderr
+    assert 'tests/e2e/test_recovery.py' in result.stdout
+
+
+def test_recovery_ci_is_serial_after_observability():
+    config=yaml.safe_load((ROOT/'.gitea/workflows/test.yaml').read_text())
+    steps=config['jobs']['e2e-platform']['steps']
+    observer=next(i for i,s in enumerate(steps) if s.get('name')=='E2E observability')
+    recovery=next((i for i,s in enumerate(steps) if s.get('name')=='E2E recovery'),None)
+    assert recovery is not None
+    assert recovery>observer
+    assert 'SUITE=e2e-recovery' in steps[recovery]['run']

@@ -8,14 +8,15 @@ TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
 # 分层：与 deploy/compose.yaml 的 x-cyberfield-tiers 必须一致
 # （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
 PROFILES ?= dataplane telemetry host-observer host-metrics
+LIVE_CONFIG ?= tests/e2e/env/.env.live
 # COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
-# (deploy/cyberfield/tetragon-stream.sh) 按 label 里的项目名过滤容器。
+# (deploy/scripts/tetragon-stream.sh) 按 label 里的项目名过滤容器。
 # --profile 是全局 flag，必须位于子命令之前。
-COMPOSE = COMPOSE_PROJECT_NAME="$(PROJECT)" docker compose --project-name "$(PROJECT)" --env-file "$(ENV_FILE)" $(addprefix --profile ,$(PROFILES)) -f deploy/compose.yaml
+COMPOSE = python3 scripts/compose.py --project "$(PROJECT)" --env-file "$(ENV_FILE)" --profiles $(PROFILES) --
 TEST_DATABASE_PORT ?= 0
 TAIL ?= 100
 WEB_URL ?= http://127.0.0.1:39888
-BACKUP_DIR ?= .cyberfield/backups
+BACKUP_DIR ?= .cyberfield-backups/$(PROJECT)
 ACTION ?= up
 S ?= L1-struts2
 F ?= campaigns/campaign.example.yaml
@@ -29,7 +30,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-allinone e2e-live e2e-dsh e2e-clean
+	e2e-allinone e2e-observability e2e-recovery e2e-live-preflight e2e-live e2e-dsh e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -59,15 +60,22 @@ else ifeq ($(SUITE),browser)
 TEST_TARGETS := test-browser
 else ifeq ($(SUITE),e2e-allinone)
 TEST_TARGETS := e2e-allinone
+else ifeq ($(SUITE),e2e-observability)
+TEST_TARGETS := e2e-observability
+else ifeq ($(SUITE),e2e-recovery)
+TEST_TARGETS := e2e-recovery
 else ifeq ($(SUITE),e2e-live)
 TEST_TARGETS := e2e-live
 else ifeq ($(SUITE),e2e-dsh)
 TEST_TARGETS := e2e-dsh
 else ifeq ($(SUITE),all)
-TEST_TARGETS := test-unit test-db test-module test-browser e2e-allinone
+TEST_TARGETS := test-unit test-db test-module test-browser e2e-allinone e2e-observability e2e-recovery
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-allinone, e2e-live, e2e-dsh, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-allinone, e2e-observability, e2e-recovery, e2e-live, e2e-dsh, or all)
 endif
+
+# A host has only one WireGuard data plane; aggregate suites must be serial.
+.NOTPARALLEL: test
 
 test: $(TEST_TARGETS) ## 按 SUITE 选择测试；未指定时运行本地默认测试
 test-unit:
@@ -78,13 +86,13 @@ test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository �
 test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	@set -eu; \
 	test_project="$(PROJECT)-test-$$$$"; \
-	compose() { COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
-		--env-file deploy/env/e2e.env --profile test -f deploy/compose.yaml "$$@"; }; \
+	compose() { CYBERFIELD_DATA_DIR="/tmp/$$test_project-state" CYBERFIELD_MASTER_KEY="test-only-master-key-0123456789abcdef" CYBERFIELD_WG_CONTROL_TOKEN="test-only-control-token-0123456789" COMPOSE_PROFILES=test COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
+		--env-file tests/e2e/env/e2e.env --profile test -f deploy/compose.yaml "$$@"; }; \
 	cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || true; }; \
 	trap cleanup EXIT INT TERM; \
 	CYBERFIELD_MASTER_KEY=$${CYBERFIELD_MASTER_KEY:-test-only-master-key-0123456789abcdef} \
 	CYBERFIELD_WG_CONTROL_TOKEN=$${CYBERFIELD_WG_CONTROL_TOKEN:-test-only-control-token-0123456789} \
-	CYBERFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait postgres-test; \
+	CYBERFIELD_DATA_DIR="/tmp/$$test_project-state" CYBERFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait postgres-test; \
 	test_port=$$(compose port postgres-test 5432 | sed 's/.*://'); \
 	$(MAKE) test-integration CYBERFIELD_TEST_DATABASE_URL="postgres://cyberfield:cyberfield@127.0.0.1:$$test_port/cyberfield_test?sslmode=disable"
 test-module:
@@ -97,11 +105,20 @@ test-browser: ## 构建前端并运行浏览器测试
 e2e-allinone: ## 隔离完整栈全流程 E2E（需 Docker + Sysbox + WireGuard，无模型密钥）
 	$(PYTHON) -m pytest tests/e2e/test_allinone.py -v
 
-e2e-live: ## 指定平台全流程 E2E（需 E2E_BASE_URL 和 E2E_TOKEN_FILE）
-	$(PYTHON) -m pytest tests/e2e/test_live.py -v
+e2e-observability: ## 真实 Tetragon、文件、Loki、网关与进程指标 E2E
+	$(PYTHON) -m pytest tests/e2e/test_observability.py -v
 
-e2e-dsh: ## headless dsh 全流程 E2E（需 DEEPSEEK_API_KEY/LLM_API_KEY 模型网关）
-	$(PYTHON) -m pytest tests/e2e/test_dsh.py -v
+e2e-recovery: ## 隔离状态恢复与观测证据恢复 E2E
+	$(PYTHON) -m pytest tests/e2e/test_recovery.py -v
+
+e2e-live-preflight: ## 检查 live E2E 配置、token 文件和目标健康状态
+	$(PYTHON) scripts/e2e_acceptance.py live-preflight --env-file "$(if $(strip $(CONFIG)),$(CONFIG),$(LIVE_CONFIG))"
+
+e2e-live: e2e-live-preflight ## 一键指定平台 E2E（只使用预先创建的 E2E_TOKEN_FILE）
+	./scripts/test-e2e-live.sh --env-file "$(if $(strip $(CONFIG)),$(CONFIG),$(LIVE_CONFIG))"
+
+e2e-dsh: ## 一键 headless dsh E2E（自动构建镜像，需模型网关密钥）
+	./scripts/test-e2e-dsh.sh $(if $(strip $(CONFIG)),--env-file "$(CONFIG)",)
 
 e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标记的 Sysbox 残留
 	$(PYTHON) scripts/e2e_cleanup.py
@@ -136,6 +153,7 @@ restart: ## 重启应用进程，不构建；配置或代码更新请用 deploy
 health: ## 检查网页入口及其 OAuth 后端；自定义端口用 WEB_URL
 	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/health"
 	curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 "$(WEB_URL)/auth/session"
+	curl --fail --silent --show-error --max-time 5 "$(WEB_URL)/ready"
 
 backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环境资源）
 	@set -eu; umask 077; mkdir -p "$(BACKUP_DIR)"; \
@@ -151,12 +169,12 @@ scenario-import: ## 仅导入赛题：S=模板名 / DIR=文件夹 / ALL=1；DRY_
 	./cyberfield scenario import $(if $(strip $(DIR)),--dir "$(DIR)",$(if $(filter 1,$(ALL)),--all,--template "$(S)")) --api-url "$(API_URL)" $(if $(filter 1,$(DRY_RUN)),--dry-run)
 
 scenario: ## 赛题脚本：ACTION=up|down|status|clean S=目录名
-	./cyberfield scenario $(ACTION) -s "$(S)"
+	./cyberfield scenario $(ACTION) -s "$(S)" --project "$(PROJECT)" --env-file "$(ENV_FILE)"
 campaign: ## 比赛脚本：ACTION=up|down|status|clean F=配置路径
-	./cyberfield campaign $(ACTION) -f "$(F)"
+	./cyberfield campaign $(ACTION) -f "$(F)" --project "$(PROJECT)" --env-file "$(ENV_FILE)"
 
-reset: ## 危险：直接清空测试平台数据与环境（无确认）
-	./cyberfield reset
+reset: ## 归档本实例全部比赛并等待资源释放（保留成绩和记录）
+	./cyberfield reset --project "$(PROJECT)" --env-file "$(ENV_FILE)"
 
 # 旧 clean 会删除全部数据卷；不再提供这个易误用入口。
 clean:

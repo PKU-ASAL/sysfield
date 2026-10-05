@@ -142,36 +142,50 @@ func run() error {
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now)).CoordinateRecovery(operations)
 	loop.WithAccessReleaser(accessUseCase)
 	serviceTokenPath := os.Getenv("CYBERFIELD_SERVICE_IDENTITY_PATH")
+	observationTokenPath := os.Getenv("CYBERFIELD_OBSERVATION_IDENTITY_PATH")
+	if observationTokenPath != "" {
+		if err := serviceidentity.Ensure(observationTokenPath); err != nil {
+			return fmt.Errorf("observation identity: %w", err)
+		}
+	}
 
 	if serviceTokenPath != "" {
 		if err := serviceidentity.Ensure(serviceTokenPath); err != nil {
 			return fmt.Errorf("service identity: %w", err)
 		}
 	}
+	runtimeID, err := os.Hostname()
+	if err != nil {
+		return fmt.Errorf("runtime identity: %w", err)
+	}
 	api := httpapi.New(httpapi.Dependencies{
-		Sessions:       postgres.NewSecurityStore(pool).WithMode(cfg.authMode),
-		Credentials:    credentials.New(postgres.NewSecurityStore(pool)),
-		InternalTokens: serviceidentity.Verifier{Files: map[string]string{"samplers": serviceTokenPath}},
-		Operations:     operations,
-		Packages:       postgres.NewPackageStore(pool, cfg.masterKey),
-		Campaigns:      campaignStore,
-		Assignments:    store,
-		Participants:   identities,
-		Codes:          campaignStore,
-		Observer:       sysboxClient,
-		Scenarios:      scenarioStore,
-		Publisher:      publisher,
-		Builder:        builder,
-		Archiver:       lifecycleService,
-		Opener:         lifecycleService,
-		Resetter:       resetter,
-		Access:         accessUseCase,
-		Scoring:        scoringService,
-		Announcements:  postgres.NewAnnouncementStore(pool),
-		Admins:         postgres.NewAdminStore(pool, cfg.oauth.Issuer),
-		Enrollment:     postgres.NewTeamEnrollmentStore(pool),
-		ReadyTTL:       cfg.readyTTL,
-		MasterKey:      cfg.masterKey,
+		ObservationWriter: store,
+		RuntimeID:         runtimeID,
+		Readiness:         pool.Ping,
+		InstanceID:        os.Getenv("COMPOSE_PROJECT_NAME"),
+		Sessions:          postgres.NewSecurityStore(pool).WithMode(cfg.authMode),
+		Credentials:       credentials.New(postgres.NewSecurityStore(pool)),
+		InternalTokens:    serviceidentity.Verifier{Files: map[string]string{"samplers": serviceTokenPath, "observations": observationTokenPath}},
+		Operations:        operations,
+		Packages:          postgres.NewPackageStore(pool, cfg.masterKey),
+		Campaigns:         campaignStore,
+		Assignments:       store,
+		Participants:      identities,
+		Codes:             campaignStore,
+		Observer:          sysboxClient,
+		Scenarios:         scenarioStore,
+		Publisher:         publisher,
+		Builder:           builder,
+		Archiver:          lifecycleService,
+		Opener:            lifecycleService,
+		Resetter:          resetter,
+		Access:            accessUseCase,
+		Scoring:           scoringService,
+		Announcements:     postgres.NewAnnouncementStore(pool),
+		Admins:            postgres.NewAdminStore(pool, cfg.oauth.Issuer),
+		Enrollment:        postgres.NewTeamEnrollmentStore(pool),
+		ReadyTTL:          cfg.readyTTL,
+		MasterKey:         cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))
 	if cfg.authMode == "oidc" {

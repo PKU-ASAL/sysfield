@@ -1,0 +1,61 @@
+# 实例状态迁移与恢复
+
+适用于 Compose 单实例/专属 Sysbox 部署。工具不停止或启动服务，不删除源数据。复制和备份前，所有非数据库服务必须明确停止；running、restarting、paused 均不能视为离线。
+
+## 清点与预检
+
+保留原环境文件及实际挂载清单。准备另一份受保护的目标环境文件，保持 project、主密钥、WG 私钥、数据库身份和卷名，只显式设置新的绝对数据根。不要覆盖正在使用的旧配置。
+
+```sh
+./cyberfield state preflight --project cyberfield --env-file /etc/cyberfield/next.env --source /absolute/old/sysbox-home
+```
+
+报告只含路径、文件数和容量。旧相对 `../.cyberfield` 必须先按原 Compose 基准解释为绝对路径。目标必须不存在，不能覆盖或合并不明目录；外部/绝对链接、设备/socket 等特殊文件要单独处理。
+
+工具复制的是 **Sysbox home**。旧观测目录和 cache 分别清点；唯一制品副本必须保留。Docker 镜像、netns 和场景容器不是 home 的子文件，复制目录不等于迁移所有运行资源。
+
+## 维护窗口复制
+
+使用旧配置停止应用、Sysbox API/agent、观测等非数据库服务，并确认外部写入已停止。工具检查部署容器实际挂载，源必须对应所选实例 Sysbox home。
+
+```sh
+./cyberfield state copy --project cyberfield --env-file /etc/cyberfield/next.env --source /absolute/old/sysbox-home
+```
+
+复制到新 data_root/sysbox，保留权限、属主、内部相对链接并逐文件校验，成功后写权限 0600 的 migration.json。权限/容量不足会失败；源不变，失败暂存目录保留供检查。不得手工把标记改成 copied。
+
+另将原 campaigns/ 复制到新根同名路径并核对内容权限；cache 只有在证明可重建时才可省略。本轮不重排 observations 布局。用目标配置 config-check，核对 mount source、原卷名，再启动验证身份、记录、环境查询和接入恢复。新位置接受写入后不能直接回切旧副本。
+
+## 维护窗口备份
+
+`make backup-db` 仍只备份平台数据库。平台/Sysbox 恢复包使用：
+
+```sh
+./cyberfield state backup --project cyberfield --env-file /etc/cyberfield/current.env --destination /backup/cyberfield/run-20260930
+./cyberfield state verify --source /backup/cyberfield/run-20260930
+```
+
+目标必须是数据根以外的新目录。两个数据库运行，其余服务停止。缺少必要的 Sysbox home、控制面容器或服务身份时拒绝成功。
+
+工具同时核对实际容器中的数据库配置。外部或共享 Sysbox 数据库、与本项目 PostgreSQL 不匹配的账户/库/端口均拒绝自动备份和复制；必须使用该外部数据库的专门恢复流程，不能导出本地空库代替。
+
+包包含两个数据库的自定义格式 dump、Sysbox home tar、存在的 campaigns tar、服务身份、环境文件、实际容器配置及 SHA-256 清单。**其中包含密钥和凭据，必须作为秘密保管**：目录 0700、敏感文件 0600，生产转存受控独立介质。私有容器配置不打印到终端。
+
+服务身份包括 sampler 和已配置的 observation writer，分别保存于 service-tokens 与 observation-identity。旧部署未配置后者时，manifest 显式记录 observation_identity_present=false，仍可先备份再升级。
+
+这是停止写入期间的备份，不是自动热备。缓存、镜像、容器内存、Loki/Prometheus/Grafana 卷不在包内；遥测长期保存、Grafana 用户修改和唯一赛题制品要另行备份。失败备份不能作为恢复点。
+
+## 恢复演练
+
+恢复在独立受控宿主执行，不能让克隆租约连接生产数据面。
+
+1. 执行 state verify；校验通过只说明已列文件未损坏，不代表恢复成功。
+2. 建立匹配版本的两个空 PostgreSQL，分别用 `pg_restore --exit-on-error` 导入 postgres.dump、sysbox-postgres.dump；连接目标必须是演练环境。
+3. 检查 tar 清单，将 home、campaigns 恢复到新目录并保留数字 UID/GID；不向现有未知实例解包。
+4. 将 service-tokens 和已配置的 observation-identity 恢复到各自专属卷，保留控制面 UID/GID 与权限；核对备份私有配置中的主密钥、WG 固定身份及环境参数，不直接启动旧配置的生产端点。
+5. 先验证成绩、身份、记录与 workspace 关联，再验证专属 Sysbox 和接入；元数据恢复不等于容器内存恢复。
+6. 记录版本、命令、恢复时间、通过项、缺口和清理结果。
+
+如果目标 Loki 为空，在停止 obs 的情况下仅删除新恢复副本中的 `events*.jsonl.loki-offset`；保留原文及 `.loki-time`，让 worker 重建历史。继续使用原 Loki 时不要清除确认进度。数据库引用会周期性幂等重登记，无须手工写表。
+
+隔离实例的真实恢复演练见 [2026-10-02 验收](2026-10-02-replay-recovery-acceptance.md)；未对用户既有生产数据执行迁移。

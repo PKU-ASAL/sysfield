@@ -82,3 +82,21 @@ func TestRotationAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestObservationIdentityCannotReadScenarios(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "token")
+	if err := Ensure(path); err != nil {
+		t.Fatal(err)
+	}
+	token, _ := Read(path)
+	p, err := (Verifier{Files: map[string]string{"observations": path}}).Authenticate(context.Background(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Scopes) != 1 || p.Scopes[0] != "observations:write" {
+		t.Fatal(p.Scopes)
+	}
+	if authorization.Check(p, authorization.ScenarioRead, identity.Bounds{}) == nil {
+		t.Fatal("writer gained reader scope")
+	}
+}

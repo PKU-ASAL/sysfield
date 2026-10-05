@@ -1,0 +1,261 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type lokiPush struct {
+	Streams []lokiStream `json:"streams"`
+}
+type lokiStream struct {
+	Stream map[string]string `json:"stream"`
+	Values [][2]string       `json:"values"`
+}
+
+type replay struct {
+	archiveLock *sync.Mutex
+	base, url   string
+	client      *http.Client
+}
+
+func newReplay(base, url string) *replay {
+	return &replay{base: base, url: url, client: &http.Client{Timeout: 10 * time.Second}}
+}
+func (r *replay) run(ctx context.Context) {
+	delay := time.Second
+	for {
+		if err := r.passContext(ctx); err != nil {
+			log.Printf("observation replay: %v (retry in %s)", err, delay)
+			if delay < 30*time.Second {
+				delay *= 2
+			}
+		} else {
+			delay = time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+	}
+}
+func (r *replay) pass() error { return r.passContext(context.Background()) }
+func (r *replay) passContext(ctx context.Context) error {
+	dirs, err := os.ReadDir(filepath.Join(r.base, "observations"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, dir := range dirs {
+		if !dir.IsDir() || !strings.HasPrefix(dir.Name(), "cf-") {
+			continue
+		}
+		files, err := filepath.Glob(filepath.Join(r.base, "observations", dir.Name(), "events*.jsonl"))
+		if err != nil {
+			return err
+		}
+		for _, file := range files {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err = r.deliver(ctx, dir.Name(), file); err != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", filepath.Base(file), err))
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+func (r *replay) deliver(ctx context.Context, topology, file string) error {
+	locked := false
+	if r.archiveLock != nil {
+		r.archiveLock.Lock()
+		locked = true
+	}
+	defer func() {
+		if locked {
+			r.archiveLock.Unlock()
+		}
+	}()
+
+	info, err := os.Lstat(file)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("not a regular segment")
+	}
+	var offset int64
+	state, err := os.ReadFile(file + ".loki-offset")
+	if err == nil {
+		offset, err = strconv.ParseInt(strings.TrimSpace(string(state)), 10, 64)
+		if err != nil || offset < 0 || offset > info.Size() {
+			return fmt.Errorf("invalid checkpoint; refusing to skip data")
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if offset == info.Size() {
+		return nil
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err = f.Seek(offset, io.SeekStart); err != nil {
+		return err
+	}
+	fallback := info.ModTime()
+	stampPath := file + ".loki-time"
+	stamp, stampErr := os.ReadFile(stampPath)
+	if os.IsNotExist(stampErr) {
+		if err := atomicCheckpoint(stampPath, []byte(strconv.FormatInt(fallback.UnixNano(), 10))); err != nil {
+			return err
+		}
+	} else if stampErr != nil {
+		return stampErr
+	} else {
+		nanos, e := strconv.ParseInt(strings.TrimSpace(string(stamp)), 10, 64)
+		if e != nil {
+			return fmt.Errorf("invalid segment timestamp")
+		}
+		fallback = time.Unix(0, nanos)
+	}
+	reader := bufio.NewReaderSize(f, 64*1024)
+	streams := map[string]*lokiStream{}
+	next := offset
+	size := 0
+	// Per-segment budget lets other topologies make progress during a backlog.
+	for n := 0; n < 256 && size < 1<<20; n++ {
+		line, e := readArchiveLine(reader)
+		if e == io.EOF {
+			break
+		} // never checkpoint an incomplete append
+		if e != nil {
+			return e
+		}
+		if len(line) > 64<<20 {
+			return fmt.Errorf("event exceeds 64 MiB")
+		}
+		text := strings.TrimSuffix(line, "\n")
+		var raw map[string]json.RawMessage
+		if json.Unmarshal([]byte(text), &raw) != nil {
+			return fmt.Errorf("invalid archived JSON; retained for repair")
+		}
+		kind := eventType(text)
+		stream := streams[kind]
+		if stream == nil {
+			stream = &lokiStream{Stream: map[string]string{"topology": topology, "event_type": kind, "segment": filepath.Base(file)}}
+			streams[kind] = stream
+		}
+		// Old records without a timestamp get a deterministic fallback. Prefer source
+		// time; never restamp failed deliveries with retry time.
+		timestamp := eventTimestampOr(text, fallback)
+		stream.Values = append(stream.Values, [2]string{timestamp, text})
+		next += int64(len(line))
+		size += len(line)
+	}
+	if next == offset {
+		return nil
+	}
+	payload := lokiPush{}
+	for _, stream := range streams {
+		payload.Streams = append(payload.Streams, *stream)
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	// Never hold the writer barrier across network I/O. An unavailable Loki
+	// must not stop durable local capture.
+	if locked {
+		r.archiveLock.Unlock()
+		locked = false
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", r.url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := r.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("push unavailable")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("push status %d; checkpoint retained", resp.StatusCode)
+	}
+	// At-least-once: an ambiguous response/crash replays identical lines/timestamps.
+	return atomicCheckpoint(file+".loki-offset", []byte(strconv.FormatInt(next, 10)+"\n"))
+}
+func atomicCheckpoint(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".checkpoint-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+func eventTimestampOr(line string, fallback time.Time) string {
+	var doc struct {
+		Time string `json:"time"`
+	}
+	if json.Unmarshal([]byte(line), &doc) == nil {
+		if t, err := time.Parse(time.RFC3339Nano, doc.Time); err == nil {
+			return strconv.FormatInt(t.UnixNano(), 10)
+		}
+	}
+	return strconv.FormatInt(fallback.UnixNano(), 10)
+}
+
+// Bound a corrupt/unterminated line before allocating unbounded memory.
+func readArchiveLine(reader *bufio.Reader) (string, error) {
+	var line []byte
+	for {
+		part, err := reader.ReadSlice('\n')
+		if len(line)+len(part) > 64<<20 {
+			return "", fmt.Errorf("event exceeds 64 MiB")
+		}
+		line = append(line, part...)
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		return string(line), err
+	}
+}

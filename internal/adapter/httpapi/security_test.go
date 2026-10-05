@@ -58,7 +58,7 @@ func TestEveryRegisteredAPIRouteIsProtected(t *testing.T) {
 		})
 	}
 	public := regexp.MustCompile(`public.HandleFunc\("([^"]+)"`).FindAllStringSubmatch(string(source), -1)
-	allowed := map[string]bool{"GET /health": true, "GET /auth/oauth/login": true, "GET /auth/oauth/callback": true, "POST /auth/local/login": true, "POST /auth/local/password": true, "GET /auth/session": true, "POST /auth/select": true, "POST /auth/logout": true, "POST /auth/oauth/join": true, "POST /auth/team/join": true, "POST /auth/team/logout": true}
+	allowed := map[string]bool{"GET /health": true, "GET /ready": true, "GET /auth/oauth/login": true, "GET /auth/oauth/callback": true, "POST /auth/local/login": true, "POST /auth/local/password": true, "GET /auth/session": true, "POST /auth/select": true, "POST /auth/logout": true, "POST /auth/oauth/join": true, "POST /auth/team/join": true, "POST /auth/team/logout": true}
 	for _, route := range public {
 		if !allowed[route[1]] {
 			t.Fatalf("unreviewed public route %s", route[1])

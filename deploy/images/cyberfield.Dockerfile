@@ -11,7 +11,9 @@ ENV GOPROXY=https://goproxy.io,direct
 COPY go.mod go.sum ./
 RUN go mod download
 
-COPY . .
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+COPY migrations/ ./migrations/
 # 同一镜像同时承载控制面（cyberfieldd）、数据面（cyberfield-wg）、观测路由
 # （cyberfield-obs）、SLA 采集（sla-collector）、进程存活（process-exporter）与
 # agent 能力网关（cyberfield-gateway）六个二进制，由 compose 用 entrypoint 选择跑哪个。
@@ -41,10 +43,12 @@ COPY --from=builder /out/resource-exporter /usr/local/bin/resource-exporter
 
 # 观测链路取 tetragon 事件流的入口脚本：按 compose 标签解析 tetragon 容器，
 # 而不是假定容器名（同一份栈可在不同项目名下运行）。
-COPY deploy/cyberfield/tetragon-stream.sh /usr/local/bin/tetragon-stream.sh
+COPY deploy/scripts/tetragon-stream.sh /usr/local/bin/tetragon-stream.sh
 RUN chmod +x /usr/local/bin/tetragon-stream.sh
 
 RUN mkdir -p /var/lib/cyberfield/service-tokens && chown app:app /var/lib/cyberfield/service-tokens && chmod 700 /var/lib/cyberfield/service-tokens
+
+RUN mkdir -p /var/lib/cyberfield/observation-identity && chown app:app /var/lib/cyberfield/observation-identity && chmod 700 /var/lib/cyberfield/observation-identity
 
 USER app
 # 默认跑控制面；cyberfield-wg 服务在 compose 里覆盖 entrypoint。

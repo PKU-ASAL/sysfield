@@ -13,6 +13,55 @@ security:
 servers:
 - url: http://127.0.0.1:39880
 paths:
+  /v1/observations/references:
+    post:
+      summary: Register a durable topology observation directory
+      description: Dedicated deployment observation-writer identity only. Browser admins, agents and sampler credentials are rejected. The server derives assignment ownership and the relative external reference.
+      security:
+      - ApiToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topology]
+              additionalProperties: false
+              properties:
+                topology: {type: string, maxLength: 200}
+      responses:
+        '204': {description: Reference registered or already present}
+        '400': {description: Invalid input}
+        '401': {description: Authentication required}
+        '403': {description: Dedicated observation writer required}
+        '404': {description: Unknown topology or future generation}
+        '503': {description: Writer unavailable}
+  /ready:
+    get:
+      summary: Control-plane readiness (database reachable, optional dependencies excluded)
+      security: []
+      responses:
+        '200': {description: Ready}
+        '503': {description: Not ready; no connection details returned}
+  /v1/platform/instance:
+    get:
+      summary: Deployment identity for super-admin maintenance
+      security:
+      - OAuthSession: []
+      responses:
+        '200':
+          description: Configured deployment identity
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [instance_id, runtime_id]
+                properties:
+                  instance_id: {type: string}
+                  runtime_id: {type: string, description: Default Compose container hostname, checked against the selected container ID}
+        '401': {description: Authentication required}
+        '403': {description: Super-admin browser session required}
+        '503': {description: Instance identity unconfigured}
   /v1/contestant/assignments/{assignment_id}/progress:
     get:
       summary: Current team's per-flag solve progress

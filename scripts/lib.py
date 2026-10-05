@@ -40,6 +40,11 @@ SCENARIOS = {
     "L3-skylark": "test-L3-skylark",
 }
 
+SCENARIO_DELIVERY_NOTES = {
+    "L3-five-tier": "需外部镜像，交付未验收（F06b）",
+    "L3-tree-alpha": "需外部镜像，交付未验收（F06b）",
+}
+
 CYBERFIELD_API_URL = os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:39880")
 SYSBOX_URL = os.environ.get("SYSBOX_URL", "http://127.0.0.1:39876")
 

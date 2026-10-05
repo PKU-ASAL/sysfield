@@ -1,4 +1,4 @@
-# E2E 比赛定义：单题（test-L1-struts2-rce）× 2 队。
+# E2E 比赛定义：3 个 L1/L2 赛题 × 2 队。
 #
 # campaign_id 是运行基名，CompetitionFlow 会在其后追加唯一 hex 后缀，保证每次
 # 运行互不冲突。scenarios 直接写 campaigns/scenarios/ 下的目录名，不依赖

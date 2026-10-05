@@ -416,7 +416,13 @@ func main() {
 	live := newLiveness()
 	var slaCache sync.Map
 
-	go consume(os.Stdin, resolver, live, &slaCache, *cyberfieldURL)
+	go func() {
+		consume(os.Stdin, resolver, live, &slaCache, *cyberfieldURL)
+		// The stream is owned by the upstream tetra process. Keeping the HTTP
+		// server alive after EOF would permanently expose stale metrics. Let
+		// the existing container supervisor restart the whole pipeline.
+		log.Fatal("process-exporter: event stream ended; restarting for reconnection")
+	}()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/metrics", live.metrics)

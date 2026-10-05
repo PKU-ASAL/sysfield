@@ -1,5 +1,11 @@
 # E2E 测试
 
+新增 [观测补发与恢复](../../docs/operations/2026-10-02-replay-recovery-acceptance.md)：e2e-observability 增强为 10 项，另有完整 e2e-recovery。9 月 30 日的 [观测验收](../../docs/operations/2026-09-30-observability-acceptance.md) 保留当时范围。
+
+共享部署重构后的实机记录与复跑清单：[2026-09-30 完整流程验收](../../docs/operations/2026-09-30-fullflow-acceptance.md)，4 项通过；不包含模型驱动选手、观测专项和恢复演练。
+
+部署复用 deploy/compose.yaml，差异在 tests/e2e/compose.override.yaml，参数在 tests/e2e/env/e2e.env。需要支持 !override 的 Compose（本次配置验证使用 v5.0.1）。测试忽略继承的生产配置，DSH 网络须归属本次 project；专用 runner 上串行运行数据面。
+
 全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 发布赛题 → 建赛/组队 →
 开赛 → 选手接入 → 解题提交 → 计分/排行榜 → 归档 → 清理校验。
 
@@ -14,22 +20,30 @@
   必须全部 403，且不得给 B 计分；同一批调用打在 A 自己的 assignment 上必须不被 403，
   否则「全是 403」也能骗过断言。这条不需要环境，因此不激活任何 assignment。
 
-两条流程共享同一个 `CompetitionFlow`（admin 生命周期）与 `ContestantDriver`
-接口，只有选手侧 driver 不同：
+比赛套件共享 `CompetitionFlow`（admin 生命周期）与 `ContestantDriver` 接口；观测套件复用建赛/收敛流程，在赛题节点执行受控事件探针：
 
 | 套件 | driver | 触发 | 依赖 |
 |------|--------|------|------|
 | `e2e-allinone` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | Docker + Sysbox + WireGuard，无模型密钥 |
-| `e2e-live` | `ReferenceContestant`（固定攻击步骤） | 指定平台 | `E2E_BASE_URL` + `E2E_TOKEN_FILE` |
+| `e2e-live` | `ReferenceContestant`（固定攻击步骤） | 指定平台 | `E2E_BASE_URL` + 预创建的 `E2E_TOKEN_FILE` |
 | `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | 显式选择 | 额外需要模型网关密钥 |
+| `e2e-observability` | 真实事件探针，无模型 | 隔离完整栈 + 观测层 | 额外需要内核 BTF/eBPF 与特权采集能力 |
+| `e2e-recovery` | 真实备份、双库恢复、确定性解题 | 顺序建立源/目标隔离栈 | 同观测层；需要恢复文件属主的 root 权限 |
 
 ## 运行
 
 ```sh
 make test SUITE=e2e-allinone  # 隔离完整栈全流程
+make test SUITE=e2e-observability # Tetragon/文件/Loki/鉴权/进程指标与恢复
+make test SUITE=e2e-recovery # 离线备份→新项目恢复→历史查询→新比赛
 make test SUITE=e2e-live      # 指定平台全流程
 make test SUITE=e2e-dsh       # headless dsh 全流程，需模型密钥
 make e2e-clean        # 清理残留 E2E Compose 栈
+
+# 一键入口（dsh 自动构建；live 只接受预创建 token 文件）
+make e2e-dsh
+make e2e-live-preflight
+make e2e-live
 ```
 
 `make test SUITE=e2e-dsh` 只读取当前进程环境中的模型密钥；独立 dsh-web 使用的 `.env.dsh` 不会被自动加载。
@@ -58,7 +72,7 @@ uv run --with pytest --with pyyaml python -m pytest tests/e2e/unit -q
   原文不出现在日志或报告里）。
 - `e2e-dsh` 最多两次独立 Agent 尝试，每次新 workspace；不得回退到 reference
   solver。
-- 运行需要宿主存在可用的 WireGuard 数据面；已有 `cfwg0` 时 `Stack.start()` 会
+- 运行需要宿主具备 wg-quick、ip、/dev/net/tun、root 与网络管理能力；套件自行启动数据面。已有 `cfwg0` 时 `Stack.start()` 会
   拒绝启动，避免与开发平台冲突。
 - 调试数据面失败时可设置 `E2E_KEEP_STACK=1` 保留失败栈、比赛和 topology；默认测试结束自动归档并删除容器、网络和临时卷。调试完成后必须手动归档/销毁。
 - 若需要验证本地 Sysbox 修复，可先构建 `sysbox:cyberfield-current`，再通过 `SYSBOX_IMAGE=sysbox:cyberfield-current` 传给 E2E；不要把本地镜像名写入默认 Compose 配置。
@@ -73,7 +87,8 @@ e2e-clean 只删除严格匹配生成格式的 E2E Compose 项目标签资源，
 
 ```
 tests/e2e/
-  compose.yaml          隔离栈（mock-uaaa、postgres、sysbox、cyberfield、web）
+  compose.override.yaml 测试差异和 mock-uaaa（复用平台基础定义）
+  env/e2e.env           测试静态参数
   fixtures/campaign.yaml 比赛 fixture
   harness/              编排与断言（api/auth/campaign/package/cleanup/report/stack）
   harness/contestants/  ContestantDriver 实现（reference、dsh）
@@ -82,4 +97,6 @@ tests/e2e/
   test_allinone.py      e2e-allinone 全流程
   test_live.py          e2e-live 全流程
   test_dsh.py           e2e-dsh 全流程
+  test_observability.py Tetragon 观测专项（10 个用例，含持久补发与引用登记）
+  test_recovery.py      双库、原文、身份与恢复后业务操作验收
 ```

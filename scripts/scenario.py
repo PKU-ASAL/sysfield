@@ -4,7 +4,7 @@
   up <name>    发布 → 建赛（team-a × 该题）→ 开赛 → 等 ready（不跑 dsh）
   down <name>  归档：收敛器 destroy + 删 sysbox 元数据 + 落 destroyed（保留 DB 记录）
   status <name> 查询就绪状态（phase / outcome）
-  clean <name> 彻底删：归档 + 直接删 sysbox 元数据 + 删 DB 记录
+  clean <name> 彻底删：归档并等待资源释放（保留成绩和记录）
 
 <name> 是赛题短名（如 L1-struts2），对应 scripts/lib.py 的 SCENARIOS 映射。
 campaign_id 由短名确定性派生（sc-<小写>），up/down/status/clean 用同一名字定位。
@@ -56,30 +56,10 @@ def cmd_status(args: argparse.Namespace) -> None:
 
 
 def cmd_clean(args: argparse.Namespace) -> None:
-    api = args.api_url
+    from cleanup import archive_and_wait
     cid = lib.campaign_id_for(args.name)
-
-    # 归档触发收敛器 destroy，但不依赖其时序：这里直接删 sysbox 元数据（幂等）。
-    try:
-        lib.archive_campaign(api, cid)
-    except SystemExit:
-        pass  # 已归档/不存在也继续清理
-
-    prefix = f"cf-{cid}-"
-    topologies = lib.sysbox_list_topologies(prefix)
-    for topo in topologies:
-        try:
-            lib.sysbox_destroy(topo)
-        except SystemExit:
-            pass
-        try:
-            lib.sysbox_delete(topo)
-        except SystemExit:
-            pass
-        print(f"[clean] 删 topology {topo}", flush=True)
-
-    lib.db_delete_campaign(cid)
-    print(f"[clean] {args.name} (campaign={cid}) 已彻底删除", flush=True)
+    archive_and_wait(args.api_url, [cid])
+    print(f"[clean] {cid} resources released; scores and records retained", flush=True)
 
 
 def main() -> None:
@@ -99,7 +79,7 @@ def main() -> None:
     p_status.add_argument("name")
     p_status.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
 
-    p_clean = sub.add_parser("clean", help="归档+删 sysbox 元数据+删 DB")
+    p_clean = sub.add_parser("clean", help="归档并等待资源释放（保留成绩和记录）")
     p_clean.add_argument("name")
     p_clean.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
 

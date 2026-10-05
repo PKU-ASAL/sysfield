@@ -7,10 +7,10 @@
 建立两条共享同一比赛流程的端到端测试：
 
 - `e2e-allinone` 使用确定性的 reference contestant，运行隔离完整栈。
-- `e2e-live` 使用受限 Service Account 连接调用者指定的平台，运行同一流程。
+- `e2e-live` 使用调用者预先创建的受限 Service Account token 连接指定平台，运行同一流程；不接受管理员 cookie，也不自动签发凭据。
 - `e2e-dsh` 使用真实 `dsh --profile headless` 和模型网关，作为显式选择的额外 contestant 测试。
 
-两条流程都必须发布真实赛题、创建比赛和队伍、验证未开赛不分配资源、开赛并等待环境就绪、以队伍身份获取题目和接入包、经 WireGuard 访问题目、提交 flag、验证最终排名、归档比赛，并验证资源清理完成。`e2e-allinone` 使用 OAuth 管理员登录和隔离栈；`e2e-live` 使用 Service Account 和调用者指定的平台。
+两条流程都必须发布真实赛题、创建比赛和队伍、验证未开赛不分配资源、开赛并等待环境就绪、以队伍身份获取题目和接入包、经 WireGuard 访问题目、提交 flag、验证最终排名、归档比赛，并验证资源清理完成。`e2e-allinone` 使用 OAuth 管理员登录和隔离栈；`e2e-live` 使用调用者预先创建的 Service Account token 和指定平台。
 
 ## 目录边界
 
