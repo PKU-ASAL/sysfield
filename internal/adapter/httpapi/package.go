@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"net/http"
@@ -29,7 +30,7 @@ func (s *Server) handlePackage(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		status := http.StatusInternalServerError
-		if errors.Is(err, errPackageWindowClosed) || errors.Is(err, provision.ErrNotPrepared) {
+		if errors.Is(err, errPackageWindowClosed) || errors.Is(err, provision.ErrNotPrepared) || errors.Is(err, appaccess.ErrAddressExhausted) {
 			status = http.StatusConflict
 		}
 		writeError(w, status, err)
@@ -66,7 +67,7 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 	result, err := s.packageOperation(r, assignmentID)
 	if err != nil {
 		status := http.StatusInternalServerError
-		if errors.Is(err, errPackageWindowClosed) || errors.Is(err, provision.ErrNotPrepared) {
+		if errors.Is(err, errPackageWindowClosed) || errors.Is(err, provision.ErrNotPrepared) || errors.Is(err, appaccess.ErrAddressExhausted) {
 			status = http.StatusConflict
 		}
 		writeError(w, status, err)

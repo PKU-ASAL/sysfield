@@ -120,11 +120,32 @@ def _list_containers(campaign_id: str) -> list[str]:
     return residual
 
 
+def _postgres_container(project: str) -> str:
+    """Resolve the project's Postgres container by compose labels.
+
+    Not by name: the stack no longer pins container names, and this helper used to
+    guess "<project>-postgres-1". A wrong guess returned zero rows, which made the
+    cleanup assertions pass for the wrong reason.
+    """
+    proc = subprocess.run(
+        [
+            "docker", "ps", "-q",
+            "--filter", f"label=com.docker.compose.project={project}",
+            "--filter", "label=com.docker.compose.service=postgres",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    ids = proc.stdout.split()
+    if not ids:
+        raise RuntimeError(f"no postgres container in compose project {project}")
+    return ids[0]
+
+
 def _count_rows(project: str, kind: str, campaign_id: str) -> int:
     sql = _KIND_SQL[kind].format(cid=campaign_id)
     proc = subprocess.run(
         [
-            "docker", "exec", f"{project}-postgres-1",
+            "docker", "exec", _postgres_container(project),
             "psql", "-U", "cyberfield", "-d", "cyberfield", "-tAc", sql,
         ],
         capture_output=True,
@@ -132,5 +153,7 @@ def _count_rows(project: str, kind: str, campaign_id: str) -> int:
         check=False,
     )
     if proc.returncode != 0:
-        return 0
+        # Reporting zero here would let a cleanup assertion pass because the query
+        # never ran.
+        raise RuntimeError(f"psql count failed for {kind}: {proc.stderr.strip()}")
     return int(proc.stdout.strip() or 0)

@@ -53,56 +53,94 @@ func (s *AccessStore) GetCampaignState(ctx context.Context, id string) (campaign
 	return c, err
 }
 
-// SaveLease inserts one lease row. The peer_id is freshly generated on every
-// grant, so a new grant is a new row, never an UPDATE — revoking the previous
-// grant is RevokeLease's job, and a grant never silently overwrites a prior
-// one.
-func (s *AccessStore) SaveLease(ctx context.Context, lease coreaccess.AccessLease) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO access_leases (assignment_id, peer_id, granted_at, expires_at)
-		VALUES ($1, $2, $3, $4)
-	`, lease.AssignmentID, lease.PeerID, lease.GrantedAt, lease.ExpiresAt)
-	if err != nil {
-		return fmt.Errorf("postgres: save lease %s: %w", lease.AssignmentID, err)
+// ReserveLease atomically records a new peer and claims an unoccupied address.
+// Revocation alone does not release the slot: deregistration must be confirmed.
+func (s *AccessStore) ReserveLease(ctx context.Context, lease coreaccess.AccessLease) (coreaccess.AccessLease, error) {
+	if lease.AssignmentID == "" || lease.PeerID == "" || lease.Generation < 0 || len(lease.DestinationCIDRs) == 0 || !lease.ExpiresAt.After(lease.GrantedAt) {
+		return lease, fmt.Errorf("postgres: invalid access lease")
 	}
-	return nil
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return lease, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(2026092901)); err != nil {
+		return lease, err
+	}
+	var slot int
+	err = tx.QueryRow(ctx, `SELECT candidate FROM generate_series(2,254) candidate
+ WHERE NOT EXISTS(SELECT 1 FROM access_leases WHERE deregistered_at IS NULL AND tunnel_ip=inet '100.64.0.0'+candidate)
+ ORDER BY candidate LIMIT 1`).Scan(&slot)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return lease, appaccess.ErrAddressExhausted
+	}
+	if err != nil {
+		return lease, err
+	}
+	lease.TunnelIP = fmt.Sprintf("100.64.0.%d", slot)
+	_, err = tx.Exec(ctx, `INSERT INTO access_leases(assignment_id,peer_id,granted_at,expires_at,tunnel_ip,generation,destination_cidrs)
+ VALUES($1,$2,$3,$4,$5,$6,$7)`, lease.AssignmentID, lease.PeerID, lease.GrantedAt, lease.ExpiresAt, lease.TunnelIP, lease.Generation, lease.DestinationCIDRs)
+	if err != nil {
+		return lease, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return lease, err
+	}
+	return lease, nil
 }
 
-// RevokeLease marks the active lease revoked and returns the revoked peer's
-// public key, so the caller can deregister that peer from the data plane. It is
-// idempotent by design: the UPDATE matches only a lease whose revoked_at is
-// still NULL, so revoking an already-revoked or absent lease affects zero rows,
-// returns an empty peer id, and is not an error.
+func (s *AccessStore) RevokePeer(ctx context.Context, peerID string) error {
+	_, err := s.pool.Exec(ctx, "UPDATE access_leases SET revoked_at=COALESCE(revoked_at,now()) WHERE peer_id=$1 AND deregistered_at IS NULL", peerID)
+	return err
+}
+
+// RevokeLease atomically revokes leases and invalidates the cached package.
+// Repeated calls return unconfirmed peers until deletion has been acknowledged.
 func (s *AccessStore) RevokeLease(ctx context.Context, assignmentID string) ([]string, error) {
-	rows, err := s.pool.Query(ctx, `UPDATE access_leases SET revoked_at=COALESCE(revoked_at,now()) WHERE assignment_id=$1 AND revoked_at IS NULL RETURNING peer_id`, assignmentID)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("postgres: revoke lease %s: %w", assignmentID, err)
+		return nil, err
 	}
-	defer rows.Close()
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "UPDATE access_leases SET revoked_at=COALESCE(revoked_at,now()) WHERE assignment_id=$1 AND deregistered_at IS NULL", assignmentID); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, "SELECT peer_id FROM access_leases WHERE assignment_id=$1 AND deregistered_at IS NULL", assignmentID)
+	if err != nil {
+		return nil, err
+	}
 	peers := []string{}
 	for rows.Next() {
 		var peer string
-		if err := rows.Scan(&peer); err != nil {
+		if err = rows.Scan(&peer); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		peers = append(peers, peer)
 	}
-	if err := rows.Err(); err != nil {
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
 		return nil, err
 	}
-	_, err = s.pool.Exec(ctx, `DELETE FROM provisioned_packages WHERE assignment_id=$1`, assignmentID)
-	return peers, err
+	if _, err = tx.Exec(ctx, "DELETE FROM provisioned_packages WHERE assignment_id=$1", assignmentID); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return peers, nil
 }
 
 func (s *AccessStore) MarkDeregistered(ctx context.Context, peerIDs []string) error {
 	if len(peerIDs) == 0 {
 		return nil
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE access_leases SET deregistered_at=COALESCE(deregistered_at,now()) WHERE peer_id = ANY($1)`, peerIDs)
+	_, err := s.pool.Exec(ctx, `UPDATE access_leases SET deregistered_at=COALESCE(deregistered_at,now()) WHERE peer_id = ANY($1) AND revoked_at IS NOT NULL`, peerIDs)
 	return err
 }
 func (s *AccessStore) PendingDeregistration(ctx context.Context) ([]coreaccess.AccessLease, error) {
-	rows, err := s.pool.Query(ctx, `SELECT assignment_id,peer_id,granted_at,expires_at,revoked_at,deregistered_at FROM access_leases WHERE revoked_at IS NOT NULL AND deregistered_at IS NULL LIMIT 100`)
+	rows, err := s.pool.Query(ctx, `SELECT assignment_id,peer_id,granted_at,expires_at,revoked_at,deregistered_at FROM access_leases WHERE revoked_at IS NOT NULL AND deregistered_at IS NULL ORDER BY granted_at,peer_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -151,12 +189,12 @@ func (s *AccessStore) ReadLease(ctx context.Context, assignmentID string) (corea
 		revokedAt *time.Time
 	)
 	err := s.pool.QueryRow(ctx, `
-		SELECT assignment_id, peer_id, granted_at, revoked_at
+		SELECT assignment_id, peer_id, granted_at, revoked_at, host(tunnel_ip), generation, destination_cidrs, expires_at
 		FROM access_leases
 		WHERE assignment_id = $1 AND revoked_at IS NULL
 		ORDER BY granted_at DESC
 		LIMIT 1
-	`, assignmentID).Scan(&lease.AssignmentID, &lease.PeerID, &lease.GrantedAt, &revokedAt)
+	`, assignmentID).Scan(&lease.AssignmentID, &lease.PeerID, &lease.GrantedAt, &revokedAt, &lease.TunnelIP, &lease.Generation, &lease.DestinationCIDRs, &lease.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return coreaccess.AccessLease{}, ErrNotFound
 	}

@@ -1,16 +1,20 @@
 // Command cyberfield-obs routes a stream of Tetragon syscall events into
-// per-campaign observation files, keyed by the sysbox.topology Docker label. It
+// per-topology observation files, keyed by the sysbox.topology Docker label. It
 // is observation infrastructure: it knows only the sysbox.topology label and
 // never mentions assignment or scenario — the same competition-blind discipline
-// as cmd/cyberfield-wg. The campaign directory is a purely mechanical substring
-// of the topology name (cf-<campaign>-team-...), not a business concept it
-// understands.
+// as cmd/cyberfield-wg. The archive is keyed by that topology, the only identity
+// the stream carries; it deliberately does not derive a campaign from the name.
+// Topology names are cf-<campaign_id>-<team_id>-<revision-short>-g<N>, and the
+// boundary between campaign and team is not recoverable from the string alone
+// (both may contain hyphens), so any parse invents an attribution. Attribution
+// by campaign belongs to a competition-aware consumer, which can read it from
+// the platform's database.
 //
 // Events arrive on stdin as one JSON object per line (e.g.
 // `tetra getevents -o json` or a Tetragon file exporter). Each event's
 // container id is resolved through `docker inspect` back to its
 // sysbox.topology label, and the raw line is appended to
-// <base>/<campaign>/observations/<topology>/events.jsonl. Events with no
+// <base>/observations/<topology>/events.jsonl. Events with no
 // sysbox.topology label (host processes and non-sysbox containers) and those
 // whose topology lacks cyberfield's cf- prefix (sysbox's own sandbox examples)
 // are dropped, not stored.
@@ -28,6 +32,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -119,7 +124,6 @@ func (s *lokiSink) add(topology, line string) {
 	s.mu.Lock()
 	s.entries = append(s.entries, lokiEntry{
 		labels: map[string]string{
-			"campaign":   campaignDir(topology),
 			"topology":   topology,
 			"event_type": eventType(line),
 		},
@@ -188,24 +192,44 @@ func (s *lokiSink) flush() {
 }
 
 func labelKey(labels map[string]string) string {
-	// The three labels are low-cardinality and their order is fixed by
-	// construction, so joining them is a stable stream key.
-	return labels["campaign"] + "\x00" + labels["topology"] + "\x00" + labels["event_type"]
+	// Both labels are low-cardinality and their order is fixed by construction,
+	// so joining them is a stable stream key.
+	return labels["topology"] + "\x00" + labels["event_type"]
 }
+
+// eventEnvelopeFields are the top-level keys Tetragon wraps around every event:
+// metadata, not event types. An event's type is the single remaining key.
+//
+// A new envelope field must be added here. Without it an event would carry two
+// candidates and eventType answers "unknown" — which is the deliberate
+// trade: previously it returned whichever key a Go map iteration happened to
+// reach first, so the same event produced different event_type labels (and
+// different Loki stream keys) from one run to the next.
+var eventEnvelopeFields = []string{"time", "node_name", "cluster_name"}
 
 // eventType returns the event's top-level JSON key (process_exec, process_exit,
 // file_*, network_*, ...) — the "type" Loki indexes as a label.
 func eventType(line string) string {
-	var doc map[string]any
+	var doc map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(line), &doc); err != nil {
 		return "unknown"
 	}
+	found := ""
 	for k := range doc {
-		if k != "time" {
-			return k
+		if slices.Contains(eventEnvelopeFields, k) {
+			continue
 		}
+		if found != "" {
+			// Two non-envelope keys: one of them is an envelope field this build
+			// does not know, and picking either would mislabel the event.
+			return "unknown"
+		}
+		found = k
 	}
-	return "unknown"
+	if found == "" {
+		return "unknown"
+	}
+	return found
 }
 
 // eventTimestamp returns the event's time as a unix-nano string, falling back
@@ -225,19 +249,6 @@ func eventTimestamp(line string) string {
 
 func nowNano() string {
 	return strconv.FormatInt(time.Now().UnixNano(), 10)
-}
-
-// campaignDir derives the campaign directory name from a topology name. The
-// topology is cf-<campaign_id>-team-<suffix>-<short>-g<N>; the substring between
-// the "cf-" prefix and the first "-team-" separator is the campaign id. When no
-// "-team-" separator is present, fall back to the whole topology name so events
-// are never dropped — they just land under campaigns/<topology>/ instead.
-func campaignDir(topology string) string {
-	rest := strings.TrimPrefix(topology, "cf-")
-	if i := strings.Index(rest, "-team-"); i >= 0 {
-		return rest[:i]
-	}
-	return topology
 }
 
 // router holds the per-topology writers and the container-id → topology cache.
@@ -441,14 +452,14 @@ func (r *router) topologyForPID(line string) string {
 	return r.topologyFor(cid)
 }
 
-// append writes one raw event line to <base>/<campaign>/observations/<topology>/events.jsonl.
+// append writes one raw event line to <base>/observations/<topology>/events.jsonl.
 func (r *router) append(topology, line string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	w, ok := r.writers[topology]
 	if !ok {
-		dir := filepath.Join(r.base, campaignDir(topology), "observations", topology)
+		dir := filepath.Join(r.base, "observations", topology)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("mkdir %s: %w", dir, err)
 		}

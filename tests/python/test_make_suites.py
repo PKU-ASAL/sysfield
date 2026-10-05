@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import subprocess
+import shlex
 from pathlib import Path
+
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,3 +46,19 @@ def test_unknown_suite_fails_with_legal_values() -> None:
     output = result.stdout + result.stderr
     assert "e2e-allinone" in output
     assert "e2e-live" in output
+
+
+def test_module_suite_includes_e2e_harness_unit_tests() -> None:
+    result = make_dry_run("SUITE=module")
+    assert result.returncode == 0, result.stderr
+    assert "tests/e2e/unit" in result.stdout
+
+
+def test_ci_e2e_entrypoint_is_a_valid_make_target() -> None:
+    config = yaml.safe_load((ROOT / ".gitea/workflows/test.yaml").read_text())
+    job = config["jobs"]["e2e-platform"]
+    step = next(step for step in job["steps"] if step.get("name") == "E2E platform")
+    command = shlex.split(step["run"])
+    assert command[0] == "make"
+    result = subprocess.run(["make", "--dry-run", *command[1:]], cwd=ROOT, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

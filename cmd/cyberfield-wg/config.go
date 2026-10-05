@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 )
 
 // config is everything the process needs, read from the environment with
@@ -13,6 +14,7 @@ import (
 // 127.0.0.1:39820 (override CYBERFIELD_WG_ENDPOINT with the host-reachable
 // address when running inside Docker with host networking).
 type config struct {
+	controlToken  string
 	privateKeyHex string // 64 hex chars; empty means generate one at startup
 	listenAddr    string // HTTP control address cyberfieldd talks to
 	endpoint      string // advertised WireGuard endpoint for peers
@@ -46,7 +48,39 @@ func parseForwardPolicy(s string) (forwardPolicy, error) {
 	}
 }
 
+// allowEphemeralIdentityEnv opts a throwaway local run into generating a
+// data-plane identity at startup. Every peer config already handed out pins the
+// server public key, so a fresh identity invalidates all of them: the handshake
+// fails and replayed peers cannot bring anyone back. Opting in is therefore
+// explicit, never a silent default.
+const allowEphemeralIdentityEnv = "CYBERFIELD_WG_ALLOW_EPHEMERAL_IDENTITY"
+
+// parseAllowEphemeralIdentity accepts only an exact "true", so a typo cannot be
+// read as permission to run with a throwaway identity.
+func parseAllowEphemeralIdentity(value string) (bool, error) {
+	switch value {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	default:
+		return false, fmt.Errorf("%s: unknown value %q (want true)", allowEphemeralIdentityEnv, value)
+	}
+}
+
 func loadConfig() (config, error) {
+	token := os.Getenv("CYBERFIELD_WG_CONTROL_TOKEN")
+	if len(token) < 32 || strings.ContainsAny(token, " \t\r\n") {
+		return config{}, fmt.Errorf("CYBERFIELD_WG_CONTROL_TOKEN must contain at least 32 characters without whitespace")
+	}
+	privateKeyHex := os.Getenv("CYBERFIELD_WG_PRIVATE_KEY")
+	allowEphemeral, err := parseAllowEphemeralIdentity(os.Getenv(allowEphemeralIdentityEnv))
+	if err != nil {
+		return config{}, err
+	}
+	if privateKeyHex == "" && !allowEphemeral {
+		return config{}, fmt.Errorf("CYBERFIELD_WG_PRIVATE_KEY must be a fixed 64-hex-char identity (generate with `openssl rand -hex 32`); set %s=true only for a throwaway run, which invalidates every config already handed out", allowEphemeralIdentityEnv)
+	}
 	endpoint := getenv("CYBERFIELD_WG_ENDPOINT", "127.0.0.1:39820")
 	host, portStr, err := net.SplitHostPort(endpoint)
 	if err != nil {
@@ -66,7 +100,8 @@ func loadConfig() (config, error) {
 	}
 
 	return config{
-		privateKeyHex: os.Getenv("CYBERFIELD_WG_PRIVATE_KEY"),
+		controlToken:  token,
+		privateKeyHex: privateKeyHex,
 		listenAddr:    getenv("CYBERFIELD_WG_LISTEN_ADDR", ":39881"),
 		endpoint:      endpoint,
 		wgPort:        uint16(port),

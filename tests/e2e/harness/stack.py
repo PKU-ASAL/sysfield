@@ -5,6 +5,9 @@ import secrets
 import shutil
 import socket
 import subprocess
+import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,6 +67,7 @@ class Stack:
     project: str
     ports: dict[str, int]
     master_key: str
+    control_token: str
 
     @classmethod
     def create(cls, artifact_dir: Path) -> "Stack":
@@ -73,6 +77,7 @@ class Stack:
             project=f"cyberfield-e2e-{secrets.token_hex(5)}",
             ports=ports,
             master_key=secrets.token_hex(32),
+            control_token=secrets.token_hex(32),
         )
 
     def environment(self) -> dict[str, str]:
@@ -88,6 +93,7 @@ class Stack:
                 "E2E_WG_DATA_PORT": str(self.ports["wg_data"]),
                 "E2E_POSTGRES_PORT": str(self.ports["postgres"]),
                 "CYBERFIELD_MASTER_KEY": self.master_key,
+                "CYBERFIELD_WG_CONTROL_TOKEN": self.control_token,
                 "OAUTH_SUPER_ADMIN_STUDENT_ID": "e2e-admin",
             }
         )
@@ -140,6 +146,58 @@ class Stack:
         self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         result = self._compose("logs", "--no-color", check=False, capture_output=True)
         (self.artifact_dir / "compose.log").write_text(result.stdout + result.stderr, encoding="utf-8")
+
+    def service_ip(self, service: str) -> str:
+        """One compose service's address on the project network.
+
+        The isolation acceptance needs a real destination inside the management
+        range (172.16.0.0/12, where the platform's own containers live) rather
+        than a rule snapshot: the address only proves something if the service
+        actually answers there, which the caller checks separately.
+        """
+        container = self._compose("ps", "-q", service, capture_output=True).stdout.strip()
+        if not container:
+            raise RuntimeError(f"service {service} has no container in project {self.project}")
+        inspect = subprocess.run(
+            ["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}\n{{end}}", container],
+            check=True, capture_output=True, text=True,
+        )
+        addresses = [line.strip() for line in inspect.stdout.splitlines() if line.strip()]
+        if not addresses:
+            raise RuntimeError(f"service {service} has no network address")
+        return addresses[0]
+
+    def restart_data_plane(self) -> None:
+        """Restart only the WireGuard data plane, leaving the control plane running.
+
+        The data plane keeps its peers in memory, so the restart drops every
+        handed-out access while the control plane's leases survive: exactly the
+        state recovery has to repair. The E2E compose pins
+        CYBERFIELD_WG_PRIVATE_KEY, so the server identity — and therefore every
+        config already given to a team — stays valid across the restart.
+        """
+        self._compose("restart", "cyberfield-wg")
+        self._wait_for_data_plane()
+
+    def _wait_for_data_plane(self, *, timeout: float = 60.0) -> None:
+        """Block until the data plane answers its (public) health endpoint again.
+
+        ``compose restart`` returns as soon as the container is started, before
+        the TUN device and the control listener are back, so recovery must not be
+        measured from there.
+        """
+        health = f"http://127.0.0.1:{self.ports['wg_control']}/health"
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                with urllib.request.urlopen(health, timeout=2) as response:
+                    if response.status == 200:
+                        return
+            except (urllib.error.URLError, OSError):
+                pass
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"data plane did not answer {health} again within {timeout:g}s")
+            time.sleep(0.5)
 
     def stop(self) -> None:
         if os.environ.get("E2E_KEEP_STACK") == "1":

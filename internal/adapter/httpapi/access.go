@@ -30,6 +30,10 @@ type accessCredential struct {
 // sentinels to 409, everything else to 500; a success returns 201 with the
 // full credential.
 func (s *Server) handleGrantAccess(w http.ResponseWriter, r *http.Request) {
+	if s.gate != nil {
+		s.gate.Lock()
+		defer s.gate.Unlock()
+	}
 	assignmentID := r.PathValue("assignment_id")
 
 	grant, err := s.access.GrantAccess(r.Context(), authentication.Principal(r.Context()), assignmentID)
@@ -37,7 +41,7 @@ func (s *Server) handleGrantAccess(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, appaccess.ErrNotFound):
 			writeError(w, http.StatusNotFound, err)
-		case errors.Is(err, appaccess.ErrNotReady), errors.Is(err, appaccess.ErrWindowClosed):
+		case errors.Is(err, appaccess.ErrNotReady), errors.Is(err, appaccess.ErrWindowClosed), errors.Is(err, appaccess.ErrAddressExhausted):
 			writeError(w, http.StatusConflict, err)
 		default:
 			writeError(w, http.StatusInternalServerError, err)

@@ -1,18 +1,501 @@
-# 总入口：一键编排全部服务。
+# 唯一栈定义：一份服务清单，所有环境共用（生产、E2E、本地）。
 #
-#   sysbox（环境编排） + tetragon（观测采集） + cyberfield（比赛平台）
+# 用法：
+#   make config-check && make up
+#   docker compose --project-name cyberfield --env-file .env -f deploy/compose.yaml up -d --build
+#   单个服务：  … up -d cyberfieldd
 #
-# 用法（全套）：
-#   docker compose --env-file .env \
-#     -f deploy/compose.yaml up -d --build
+# 本文件由 6 个历史分片合并而成（deploy/cyberfield/docker-compose.yaml、
+# deploy/sysbox/compose.yml、deploy/sysbox/compose.agent.yml、
+# deploy/tetragon/docker-compose.yaml、web/docker-compose.yaml、
+# deploy/grafana/docker-compose.yaml）。合并是**零语义搬迁**：服务定义逐字保留，
+# 只有相对路径按新位置重写（Compose 以文件所在目录解析相对路径，原来是各文件
+# 相对各自目录解析）。各服务的配置文件（sysbox.yaml、tracingpolicy.yaml、
+# prometheus.yml、provisioning/）仍在原目录，未被搬动。
 #
-# 单个服务：
-#   docker compose --env-file .env \
-#     -f deploy/compose.yaml up -d <service>
-include:
-  - path: sysbox/compose.yml
-  - path: sysbox/compose.agent.yml
-  - path: tetragon/docker-compose.yaml
-  - path: cyberfield/docker-compose.yaml
-  - path: ../web/docker-compose.yaml
-  - path: grafana/docker-compose.yaml
+# 注意：`docker compose -f deploy/compose.yaml` **不会**加载仓库根的 .env，
+# 参数一律由 --env-file 或进程环境提供（E2E 用 deploy/env/e2e.env）。
+#
+# 分层：无 profile 的服务永远启动（postgres、cyberfieldd、cyberfield-gateway、
+# web、sysbox-postgres、sysbox-api）；其余按下面这组 profile 选择性启动。
+# 生产与 E2E 默认启用全部四层；一台拿不到 NET_ADMIN/tun 的机器可以只起控制面。
+# 两个消费者必须与本列表一致：Makefile 的 PROFILES、tests/python/test_stack_parity.py。
+x-cyberfield-tiers:
+  - dataplane
+  - telemetry
+  - host-observer
+  - host-metrics
+
+services:
+  # ══ 平台控制面与遥测（原 deploy/cyberfield/docker-compose.yaml）══════════
+  resource-exporter:
+    profiles: ["telemetry"]
+    build:
+      context: ..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint: ["resource-exporter"]
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
+      SYSBOX_URL: http://sysbox-api:9876
+    # 它直连控制面数据库读活跃 assignment；没有这条依赖，`up --wait` 会在库就绪前
+    # 判定它失败。
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  node-exporter:
+    profiles: ["host-metrics"]
+    image: prom/node-exporter:v1.8.2
+    command: ["--path.rootfs=/host"]
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cyberfield
+      POSTGRES_PASSWORD: cyberfield
+      POSTGRES_DB: cyberfield
+    volumes:
+      - cyberfield-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cyberfield -d cyberfield"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # 数据面：特权进程，贴宿主机网络访问 sysbox 建的环境网段。它不认识比赛，
+  # 只回答「我的公钥与地址」「注册 peer」「吊销 peer」。控制面经
+  # host.docker.internal 访问它的 HTTP 控制口（见下方 CYBERFIELD_WG_URL）。
+  cyberfield-wg:
+    profiles: ["dataplane"]
+    build:
+      context: ..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint: ["cyberfield-wg"]
+    # 数据面是特权进程：创建 TUN 需 CAP_NET_ADMIN，而 capability 在 setuid 到
+    # 非 root（Dockerfile 的 USER app）时会被清掉，导致 create TUN 报 EPERM。
+    # 故这里以 root 运行；控制面 cyberfieldd 保持非 root。
+    user: "0:0"
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - "/dev/net/tun"
+    network_mode: host
+    environment:
+      CYBERFIELD_WG_CONTROL_TOKEN: ${CYBERFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
+      # 数据面持久 X25519 身份，64 位十六进制。生成：openssl rand -hex 32
+      # 必须固定：每次启动生成新 key 会作废所有已签发的 peer config，数据面
+      # 重启后既有接入无法恢复。自测要临时身份时另设
+      # CYBERFIELD_WG_ALLOW_EPHEMERAL_IDENTITY=true，不要用它跑比赛。
+      CYBERFIELD_WG_PRIVATE_KEY: ${CYBERFIELD_WG_PRIVATE_KEY:?set a fixed 64-hex data-plane identity (openssl rand -hex 32)}
+      # 向参赛者广播的 WireGuard 端点。host 网络下须是宿主机可达地址
+      # （公网 IP 或内网 IP）；127.0.0.1 只在单机自测时成立。
+      CYBERFIELD_WG_ENDPOINT: ${CYBERFIELD_WG_ENDPOINT:-127.0.0.1:39820}
+      CYBERFIELD_WG_LISTEN_ADDR: ${CYBERFIELD_WG_LISTEN_ADDR:-:39881}
+      # FORWARD 放行策略：auto（默认，探测 DOCKER-USER 否则 FORWARD）|
+      # docker-user | forward | none（不碰防火墙，operator 自行配置规则）。
+      CYBERFIELD_WG_FORWARD_POLICY: ${CYBERFIELD_WG_FORWARD_POLICY:-auto}
+    restart: unless-stopped
+
+  cyberfieldd:
+    build:
+      context: ..
+      dockerfile: deploy/cyberfield/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CYBERFIELD_WG_CONTROL_TOKEN: ${CYBERFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
+      # 容器内 postgres 的 DNS 名就是服务名 "postgres"
+      CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
+      # sysbox 是宿主机服务（管 docker/firecracker/libvirt，需特权），本栈只编排它的
+      # 容器（见下方 sysbox-api/sysbox-agent）。sysbox-api 监听宿主 39876；
+      # host.docker.internal 由下方 host-gateway 提供，指向宿主机。
+      CYBERFIELD_SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:39876}
+      # cyberfield-wg 以 host 网络跑在宿主机，监听 :39881；bridge 里的
+      # cyberfieldd 经 host.docker.internal 触达它。
+      CYBERFIELD_WG_URL: ${CYBERFIELD_WG_URL:-http://host.docker.internal:39881}
+      CYBERFIELD_SERVICE_IDENTITY_PATH: /var/lib/cyberfield/service-tokens/sampler
+      CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
+      CYBERFIELD_LISTEN_ADDR: 0.0.0.0:39880
+      # 后台循环周期。生产用 Go 侧默认值（5s / 30s）；测试环境需要更短的 tick
+      # 才能在有限时长内观察到回收与恢复行为，因此在这里显式暴露。
+      CYBERFIELD_RECONCILE_INTERVAL: ${CYBERFIELD_RECONCILE_INTERVAL:-5s}
+      CYBERFIELD_ACCESS_RECOVERY_INTERVAL: ${CYBERFIELD_ACCESS_RECOVERY_INTERVAL:-30s}
+      # topology 收敛的 deadline。vulhub 等慢启动镜像（拉取 + 起服务）需分钟级，
+      # 默认 12s 会在节点起来前就判失败。deadline 分层：check < topology < assignment。
+      CYBERFIELD_APPLY_TTL: ${CYBERFIELD_APPLY_TTL:-5m}
+      # 开赛和环境 reset 后的就绪窗口；实际 deadline 不会晚于比赛结束。
+      CYBERFIELD_READY_TTL: ${CYBERFIELD_READY_TTL:-30m}
+      CYBERFIELD_PUBLIC_URL: ${CYBERFIELD_PUBLIC_URL:-http://host.docker.internal:39880}
+      # 管理控制台登录凭据。
+      CYBERFIELD_AUTH_MODE: ${CYBERFIELD_AUTH_MODE:-oidc}
+      CYBERFIELD_AUTH_ORIGIN: ${CYBERFIELD_AUTH_ORIGIN:-}
+      LOCAL_ADMIN_USERNAME: ${LOCAL_ADMIN_USERNAME:-}
+      LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:-}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
+      OAUTH_AUTHORIZE_URL: ${OAUTH_AUTHORIZE_URL:-}
+      OAUTH_TOKEN_URL: ${OAUTH_TOKEN_URL:-}
+      OAUTH_USERINFO_URL: ${OAUTH_USERINFO_URL:-}
+      OAUTH_ISSUER: ${OAUTH_ISSUER:-}
+      OAUTH_JWKS_URL: ${OAUTH_JWKS_URL:-}
+      OAUTH_REDIRECT_URL: ${OAUTH_REDIRECT_URL:-}
+      OAUTH_SCOPE: ${OAUTH_SCOPE:-}
+      OAUTH_STUDENT_ID_KEY: ${OAUTH_STUDENT_ID_KEY:-}
+      OAUTH_NAME_KEY: ${OAUTH_NAME_KEY:-}
+      OAUTH_EMAIL_KEY: ${OAUTH_EMAIL_KEY:-}
+      OAUTH_SUPER_ADMIN_STUDENT_ID: ${OAUTH_SUPER_ADMIN_STUDENT_ID:-}
+      # 本地/测试用 http 上的 OIDC 上游；生产必须保持 false。
+      OAUTH_ALLOW_INSECURE_HTTP: ${OAUTH_ALLOW_INSECURE_HTTP:-false}
+    volumes:
+      - cyberfield-service-tokens:/var/lib/cyberfield/service-tokens
+    ports:
+      - "${CYBERFIELD_API_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # agent 能力网关：agent 访问平台服务的统一受控入口（认证 + 授权 + 反代）。
+  # P0 只反代观测读取；接入/提交/LLM 出站是后续阶段（docs/design/agent-access-gateway.md）。
+  cyberfield-gateway:
+    build:
+      context: ..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint: ["cyberfield-gateway"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cyberfieldd:
+        condition: service_started
+      # loki 属 telemetry 层：未启用该层时它不存在，gateway 对它是软依赖
+      # （Go 侧 CYBERFIELD_GATEWAY_LOKI_URL 有默认值）。
+      loki:
+        condition: service_started
+        required: false
+    environment:
+      CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
+      CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
+      CYBERFIELD_AUTH_MODE: ${CYBERFIELD_AUTH_MODE:-oidc}
+      CYBERFIELD_GATEWAY_LISTEN_ADDR: 0.0.0.0:39882
+      # 反代目标：同 compose 网络里 cyberfieldd 的 DNS 名。
+      CYBERFIELD_GATEWAY_CYBERFIELD_URL: http://cyberfieldd:39880
+      # 实时遥测反代目标（LogQL query_range）。
+      CYBERFIELD_GATEWAY_LOKI_URL: http://loki:3100
+    ports:
+      - "${CYBERFIELD_GATEWAY_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_GATEWAY_HOST_PORT:-39882}:39882"
+    restart: unless-stopped
+
+  # 观测路由：消费 tetragon 事件流，按 sysbox.topology 路由到数据目录。
+  # tetragon 是宿主机 eBPF 采集器（独立容器），这里经 docker.sock 用
+  # tetragon-stream.sh 取 `tetra getevents` 流——该脚本按 compose 标签解析容器，
+  # 不假定它叫 tetragon，好让同一份栈在不同项目名下运行。
+  # 挂 docker.sock（inspect + exec）+ data 目录，restart 常驻。
+  cyberfield-obs:
+    profiles: ["host-observer"]
+    build:
+      context: ..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint:
+      - /bin/sh
+      - -c
+      - tetragon-stream.sh 2>/dev/null | cyberfield-obs
+    # docker.sock 需 root；观测只写文件 + 读 docker，无特权需求。
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${CYBERFIELD_DATA_DIR:-../.cyberfield}:/data
+    environment:
+      # tetragon-stream.sh 用它过滤出本项目的 tetragon 容器。
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-cyberfield}
+      CYBERFIELD_OBS_DIR: /data/campaigns
+      # 推送到 Loki（蓝队查询入口）；为空则只写 events.jsonl。
+      CYBERFIELD_LOKI_URL: http://loki:3100/loki/api/v1/push
+    depends_on:
+      cyberfieldd:
+        condition: service_started
+      # 与 gateway 同理：loki 属 telemetry 层，未启用时不应阻止 obs 启动
+      # （它只是少一个推送目标）。
+      loki:
+        condition: service_started
+        required: false
+    restart: unless-stopped
+
+  # 进程存活：消费 tetragon process_exec/exit 事件，按 topology 反查场景
+  # sla.yaml 的 internal 声明（binary+args），暴露 process_alive 指标给
+  # Prometheus。与 obs 并行走同一条事件流，但 obs 竞赛盲、它竞赛感知。
+  cyberfield-process-exporter:
+    profiles: ["host-observer"]
+    build:
+      context: ..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint:
+      - /bin/sh
+      - -c
+      - tetragon-stream.sh 2>/dev/null | process-exporter
+    # docker.sock 需 root（docker inspect 反查 label）；无其他特权需求。
+    user: "0:0"
+    volumes:
+      - cyberfield-service-tokens:/run/service-tokens:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      # tetragon-stream.sh 用它过滤出本项目的 tetragon 容器。
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-cyberfield}
+      CYBERFIELD_URL: http://cyberfieldd:39880
+      CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${PROCESS_EXPORTER_HOST_PORT:-39891}:39891"
+    depends_on:
+      - cyberfieldd
+    restart: unless-stopped
+
+  # 日志聚合（obs 事件的查询入口）：蓝队用 LogQL 检索 syscall 事件。单二进制。
+  loki:
+    profiles: ["telemetry"]
+    image: grafana/loki:3.3.2
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - loki-data:/loki
+    ports:
+      - "${LOKI_HOST_PORT:-3100}:3100"
+    restart: unless-stopped
+
+  # SLA：按 topology 反查其场景的 sla.yaml（经 cyberfield API）+ 查 sysbox
+  # 解析节点地址，暴露 http_sd 供 Prometheus 发现。sla.yaml 不再硬编码挂载，
+  # 而是随场景发布存进 cyberfield，由 GET /v1/scenarios?short= 反查。
+  sla-collector:
+    profiles: ["telemetry"]
+    build:
+      context: ..
+      dockerfile: deploy/cyberfield/Dockerfile
+    entrypoint: ["sla-collector"]
+    volumes:
+      - cyberfield-service-tokens:/run/service-tokens:ro
+    environment:
+      SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:39876}
+      CYBERFIELD_URL: http://cyberfieldd:39880
+      CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - cyberfieldd
+    restart: unless-stopped
+
+  # 黑盒探测器：Prometheus scrape 它时，它从外部 curl 服务，返回 probe_success。
+  # host 网络：环境网段（10.204.x.0/24）只对宿主机可达（bridge 里的容器进不去），
+  # Blackbox 得贴着宿主机网络才能以「参赛者视角」探测服务。
+  blackbox:
+    profiles: ["telemetry"]
+    image: prom/blackbox-exporter:v0.25.0
+    network_mode: host
+    restart: unless-stopped
+
+  # 时序库：scrape blackbox，存 probe_success 等服务可用性时间序列。
+  prometheus:
+    profiles: ["telemetry"]
+    image: prom/prometheus:v2.54.1
+    volumes:
+      - ./cyberfield/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${PROMETHEUS_HOST_PORT:-39090}:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # ══ 环境编排（原 deploy/sysbox/compose.yml + compose.agent.yml）══════════
+  sysbox-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SYSBOX_POSTGRES_DATABASE:-sysbox}
+      POSTGRES_USER: ${SYSBOX_POSTGRES_USERNAME:-sysbox}
+      POSTGRES_PASSWORD: ${SYSBOX_POSTGRES_PASSWORD:-change-me}
+    ports:
+      - "${SYSBOX_POSTGRES_HOST_ADDR:-127.0.0.1}:${SYSBOX_POSTGRES_HOST_PORT:-35432}:5432"
+    volumes:
+      - sysbox-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  sysbox-api:
+    image: ${SYSBOX_API_IMAGE:-${SYSBOX_IMAGE:-sysbox:latest}}
+    restart: unless-stopped
+    depends_on:
+      sysbox-postgres:
+        condition: service_healthy
+    ports:
+      - "${SYSBOX_API_HOST_ADDR:-0.0.0.0}:${SYSBOX_API_HOST_PORT:-39876}:9876"
+    volumes:
+      # API-owned workspaces and control-plane metadata.
+      - ${SYSBOX_HOST_HOME_DIR:-./sysbox/.sysbox/api}:/var/lib/sysbox
+      # Shared artifact cache metadata. Execution agents mount the same path.
+      - ${SYSBOX_HOST_CACHE_DIR:-~/.cache/sysbox}:/var/cache/sysbox
+      # 本地 agent 的资源健康检查通过 API 内置 Docker substrate 执行。
+      - ${SYSBOX_HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - ./sysbox/sysbox.yaml:/etc/sysbox/sysbox.yaml:ro
+    environment:
+      SYSBOX_CONFIG: ${SYSBOX_CONFIG:-/etc/sysbox/sysbox.yaml}
+      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
+      SYSBOX_STATE_BACKEND: ${SYSBOX_STATE_BACKEND:-postgres://${SYSBOX_POSTGRES_USERNAME:-sysbox}:${SYSBOX_POSTGRES_PASSWORD:-change-me}@sysbox-postgres:5432/${SYSBOX_POSTGRES_DATABASE:-sysbox}?sslmode=disable&topology={topology}}
+      PATH: /opt/sysbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+  sysbox-agent:
+    # 宿主级执行面：与 cyberfield-wg 同类——都要 privileged/宿主网络才能干活，
+    # 因此不进"永远启动"集合，否则一台拿不到特权的机器连控制面都起不来。
+    profiles: ["dataplane"]
+    image: ${SYSBOX_IMAGE:-sysbox:latest}
+    restart: unless-stopped
+    # 创建隔离 netns/桥接与跨 netns 路由需要宿主网络命名空间的完整管理能力；
+    # 只加 NET_ADMIN/SYS_ADMIN 在部分内核/容器配置下仍无法进入已创建 netns。
+    privileged: true
+    # netlink 创建的根桥和 veth 必须落在宿主网络命名空间，而不是 agent 自己的 none namespace。
+    network_mode: host
+    pid: host
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN
+      - SYS_PTRACE
+    depends_on:
+      sysbox-api:
+        condition: service_started
+    # 首次启动自动注册（identity.json 不存在时），之后重启直接 start。
+    # register 参数可用环境变量覆盖：SYSBOX_AGENT_ID / SYSBOX_AGENT_SUBSTRATES / SYSBOX_API_TOKEN。
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        if [ ! -f /var/lib/sysbox/agent/identity.json ]; then
+          sysbox agent register \
+            --api "$${SYSBOX_AGENT_API:-http://sysbox-api:9876}" \
+            --token "$${SYSBOX_API_TOKEN:-}" \
+            --id "$${SYSBOX_AGENT_ID:-local-docker}" \
+            --name "$${SYSBOX_AGENT_ID:-local-docker}" \
+            --substrates "$${SYSBOX_AGENT_SUBSTRATES:-}" \
+            --identity /var/lib/sysbox/agent/identity.json
+        fi
+        exec sysbox agent start --identity /var/lib/sysbox/agent/identity.json --config /etc/sysbox/sysbox.yaml
+    volumes:
+      - ${SYSBOX_HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - ${SYSBOX_HOST_HOME_DIR:-./sysbox/.sysbox/api}:/var/lib/sysbox
+      - ${SYSBOX_HOST_CACHE_DIR:-~/.cache/sysbox}:/var/cache/sysbox
+      # 隔离网络的命名空间必须跨 agent 重启保留，不能只存在容器的 mount namespace。
+      # netns.NewNamed 会在此目录下执行 bind mount；必须向宿主传播，agent 重启后
+      # 这些 namespace 才不会退化成宿主上的空占位文件。
+      - ${SYSBOX_HOST_NETNS_DIR:-/var/run/netns}:/var/run/netns:rshared
+      - ./sysbox/sysbox.yaml:/etc/sysbox/sysbox.yaml:ro
+    environment:
+      SYSBOX_AGENT_API: ${SYSBOX_AGENT_API:-http://127.0.0.1:39876}
+      SYSBOX_CONFIG: ${SYSBOX_CONFIG:-/etc/sysbox/sysbox.yaml}
+      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
+      # 传给容器内 shell 展开的注册参数；留空 = 自动探测（挂载了什么就声称什么）。
+      SYSBOX_AGENT_SUBSTRATES: ${SYSBOX_AGENT_SUBSTRATES:-}
+      # agent 使用宿主网络，必须通过 sysbox-postgres 发布到宿主的端口访问数据库；
+      # API 容器仍使用 compose 内部的 SYSBOX_STATE_BACKEND。
+      SYSBOX_STATE_BACKEND: ${SYSBOX_AGENT_STATE_BACKEND:-postgres://${SYSBOX_POSTGRES_USERNAME:-sysbox}:${SYSBOX_POSTGRES_PASSWORD:-change-me}@127.0.0.1:${SYSBOX_POSTGRES_HOST_PORT:-35432}/${SYSBOX_POSTGRES_DATABASE:-sysbox}?sslmode=disable&topology={topology}}
+      PATH: /opt/sysbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+  # ══ 宿主 eBPF 采集（原 deploy/tetragon/docker-compose.yaml）══════════════
+  # 宿主机 Tetragon（eBPF syscall 采集器）——cyberfield 观测链路的上游。
+  # cyberfield-obs 与 cyberfield-process-exporter 经 tetragon-stream.sh（按 compose
+  # 标签解析本项目的 tetragon 容器）消费
+  # 它的输出，按 sysbox.topology label 路由到 .cyberfield/campaigns/observations/<topology>/。
+  # obs 竞赛盲：只认 topology，不从名字推 campaign（边界在字符串上不可恢复）。
+  # 只覆盖 docker 节点（共享宿主机内核）；VM/firecracker 节点需 guest 内采集，
+  # 见 docs/design/observability-sensor.md §3.4。
+  tetragon:
+    profiles: ["host-observer"]
+    image: quay.io/cilium/tetragon:v1.0.0
+    privileged: true
+    pid: host
+    restart: unless-stopped
+    # kprobe-multi 的内核兼容性不稳（内核 6.8 上 bpf_multi_kprobe_v61.o 加载报
+    # invalid argument），禁用后回退到传统 per-kprobe 加载，TracingPolicy 才能用。
+    command: ["--disable-kprobe-multi"]
+    volumes:
+      - /sys/kernel/btf/vmlinux:/var/lib/tetragon/btf
+      - /var/run/cilium/tetragon:/var/run/cilium/tetragon
+      # 溯源图采集策略：目录是 Tetragon 的 tracing-policy-dir（tetragon.tp.d）
+      - ./tetragon/tracingpolicy.yaml:/etc/tetragon/tetragon.tp.d/cyberfield-provenance.yaml
+
+  # ══ 前端入口（原 web/docker-compose.yaml）════════════════════════════════
+  # 管理控制台前端：nginx 托管 React/Vite 构建产物，并把 /v1、/health 反代到
+  # cyberfieldd（同源无 CORS）。前端是独立静态资产，改代码只重建本服务。
+  web:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+    depends_on:
+      - cyberfieldd
+      - cyberfield-gateway
+    ports:
+      - "${CYBERFIELD_WEB_PORT:-39888}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    restart: unless-stopped
+
+  # ══ 看板（原 deploy/grafana/docker-compose.yaml）════════════════════════
+  grafana:
+    profiles: ["telemetry"]
+    image: grafana/grafana:11.2.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://agentfield.pku.edu.cn/grafana/}
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "${GRAFANA_HOST_PORT:-33000}:3000"
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  # ══ 测试用一次性库（make test-db --profile test）══════════════════════════
+  # 集成测试要一个空库：tmpfs 数据、只监听回环、用完即删（make test-db 用
+  # trap 收尾）。它属于同一份栈，因此与其余服务共享参数与生命周期约定。
+  postgres-test:
+    profiles: ["test"]
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cyberfield
+      POSTGRES_PASSWORD: cyberfield
+      POSTGRES_DB: cyberfield_test
+    ports:
+      - "127.0.0.1:${CYBERFIELD_TEST_DATABASE_PORT:-0}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cyberfield -d cyberfield_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  cyberfield-service-tokens:
+  cyberfield-pg:
+  loki-data:
+  prometheus-data:
+  sysbox-postgres-data:
+  grafana-data:

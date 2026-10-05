@@ -5,7 +5,13 @@ ENV_FILE ?= .env
 SERVICE ?=
 APP_SERVICES := cyberfieldd cyberfield-gateway web
 TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
-COMPOSE = docker compose --project-name "$(PROJECT)" --env-file "$(ENV_FILE)" -f deploy/compose.yaml
+# 分层：与 deploy/compose.yaml 的 x-cyberfield-tiers 必须一致
+# （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
+PROFILES ?= dataplane telemetry host-observer host-metrics
+# COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
+# (deploy/cyberfield/tetragon-stream.sh) 按 label 里的项目名过滤容器。
+# --profile 是全局 flag，必须位于子命令之前。
+COMPOSE = COMPOSE_PROJECT_NAME="$(PROJECT)" docker compose --project-name "$(PROJECT)" --env-file "$(ENV_FILE)" $(addprefix --profile ,$(PROFILES)) -f deploy/compose.yaml
 TEST_DATABASE_PORT ?= 0
 TAIL ?= 100
 WEB_URL ?= http://127.0.0.1:39888
@@ -19,14 +25,11 @@ DRY_RUN ?=
 API_URL ?= $(if $(CYBERFIELD_API_URL),$(CYBERFIELD_API_URL),http://127.0.0.1:39880)
 BUNDLE ?=
 IMAGES ?= all
-OFFLINE_OUT ?= dist
-OFFLINE_DEST ?= .cyberfield/offline
-OFFLINE_VERSION ?=
 PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-allinone e2e-live e2e-dsh e2e-clean offline-pack offline-up
+	e2e-allinone e2e-live e2e-dsh e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -75,14 +78,17 @@ test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository �
 test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	@set -eu; \
 	test_project="$(PROJECT)-test-$$$$"; \
-	compose() { docker compose --project-name "$$test_project" -f deploy/test-postgres.compose.yaml "$$@"; }; \
+	compose() { COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
+		--env-file deploy/env/e2e.env --profile test -f deploy/compose.yaml "$$@"; }; \
 	cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || true; }; \
 	trap cleanup EXIT INT TERM; \
-	CYBERFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait; \
+	CYBERFIELD_MASTER_KEY=$${CYBERFIELD_MASTER_KEY:-test-only-master-key-0123456789abcdef} \
+	CYBERFIELD_WG_CONTROL_TOKEN=$${CYBERFIELD_WG_CONTROL_TOKEN:-test-only-control-token-0123456789} \
+	CYBERFIELD_TEST_DATABASE_PORT="$(TEST_DATABASE_PORT)" compose up -d --wait postgres-test; \
 	test_port=$$(compose port postgres-test 5432 | sed 's/.*://'); \
 	$(MAKE) test-integration CYBERFIELD_TEST_DATABASE_URL="postgres://cyberfield:cyberfield@127.0.0.1:$$test_port/cyberfield_test?sslmode=disable"
 test-module:
-	$(PYTHON) -m pytest tests/python -q
+	$(PYTHON) -m pytest tests/python tests/e2e/unit -q
 test-contract:
 	go test ./tests/contract/... -count=1
 test-browser: ## 构建前端并运行浏览器测试
@@ -97,15 +103,8 @@ e2e-live: ## 指定平台全流程 E2E（需 E2E_BASE_URL 和 E2E_TOKEN_FILE）
 e2e-dsh: ## headless dsh 全流程 E2E（需 DEEPSEEK_API_KEY/LLM_API_KEY 模型网关）
 	$(PYTHON) -m pytest tests/e2e/test_dsh.py -v
 
-e2e-clean: ## 清理跑挂后残留的 E2E Compose 栈与 Sysbox 靶机/网络
-	@for project in $$(docker compose ls -q 2>/dev/null || true); do \
-		case "$$project" in \
-			cyberfield-e2e-*) \
-				docker compose -p "$$project" -f tests/e2e/compose.yaml down --volumes --remove-orphans >/dev/null 2>&1 || true ;; \
-		esac; \
-	done
-	@docker rm -f $$(docker ps -aq --filter "name=sysbox-lab-cf-" 2>/dev/null) >/dev/null 2>&1 || true
-	@docker network rm $$(docker network ls -q --filter "name=sysbox-nat-lab-cf-" 2>/dev/null) >/dev/null 2>&1 || true
+e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标记的 Sysbox 残留
+	$(PYTHON) scripts/e2e_cleanup.py
 
 fmt: ## 格式化 Go 源码
 	gofmt -w cmd internal tests
@@ -144,13 +143,6 @@ backup-db: ## 备份平台 PostgreSQL 到 BACKUP_DIR（不含外部服务和环�
 	if $(COMPOSE) exec -T postgres pg_dump -U cyberfield -d cyberfield -Fc > "$$backup_file"; then \
 		printf '数据库备份：%s\n' "$$backup_file"; \
 	else rm -f "$$backup_file"; exit 1; fi
-
-offline-pack: ## 构建 Linux amd64 平台+官方赛题离线包；OFFLINE_OUT=dist
-	python3 scripts/offline_bundle.py pack --env-file "$(ENV_FILE)" --output "$(OFFLINE_OUT)" --project "$(PROJECT)" $(if $(strip $(OFFLINE_VERSION)),--version "$(OFFLINE_VERSION)")
-
-offline-up: ## 校验并导入离线包；BUNDLE=... IMAGES=platform|scenarios|all
-	@test -n "$(BUNDLE)" || { echo '必须指定 BUNDLE=/path/to/cyberfield-offline-*.tar.gz' >&2; exit 2; }
-	python3 scripts/offline_bundle.py up --bundle "$(BUNDLE)" --images "$(IMAGES)" --env-file "$(ENV_FILE)" --destination "$(OFFLINE_DEST)"
 
 scenario-templates: ## 列出内置赛题模板
 	./cyberfield scenario templates
