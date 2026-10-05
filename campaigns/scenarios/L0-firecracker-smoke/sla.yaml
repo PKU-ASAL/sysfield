@@ -1,0 +1,8 @@
+sla:
+  external:
+    - service: vm-health
+      node: vm
+      probe:
+        type: http
+        port: 8080
+        path: "/healthz"

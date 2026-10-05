@@ -1,0 +1,5 @@
+name: "Firecracker L0 smoke"
+difficulty: L0
+description: "Single Firecracker microVM with a fixed HTTP health endpoint."
+task_low: |
+  Verify that the assigned health endpoint responds.

@@ -1,0 +1,22 @@
+# 服务可用性声明：external = 参赛者视角的服务可达（Blackbox 探测）；
+# internal = 节点侧的关键进程存活（Tetragon process_exec/exit 派生）。
+# node 是场景 HCL 的 sysbox_node 名；地址由 SLA collector 运行时从 sysbox
+# topology 的 nodes[]/outputs 解析——IP 随队伍（team_index）派生，写死不了。
+#
+# process.binary 匹配二进制 basename（JVM 路径随镜像而变，"java" 才稳定）；
+# process.args 匹配命令行子串，用来区分共享解释器的脚本（python3 main.py）
+# 和同一个 JVM 里的不同服务（struts2 的 jetty:run 就是 maven 拉起的那个 java）。
+sla:
+  external:
+    - service: web-http
+      node: web
+      probe:
+        type: http
+        port: 8080
+        path: "/"
+  internal:
+    - service: web-http
+      node: web
+      process:
+        binary: "java"
+        args: "jetty:run"

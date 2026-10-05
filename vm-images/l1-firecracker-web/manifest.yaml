@@ -1,0 +1,37 @@
+name: l1-firecracker-web
+version: 1
+provider: firecracker
+source:
+  cyberfield_archive_sha256: 0efdfcc43eeeab11df1fa6afa35ab5abf0305618894b5415687865e23c6abb1e
+  sysbox_archive_sha256: 381a4ccebc0dd7f8915dfe99a4d401afca384c616d4cb1094d2bd074b8475e0b
+guest:
+  base_rootfs:
+    source: /var/lib/sysbox/vm-artifacts/ubuntu-24.04.ext4
+    sha256: 7d0454d95257010a3dab0fbfe49a63ab2278997295269c60e375bf5572912dde
+    immutable_template: true
+  l1_rootfs:
+    source: /var/lib/sysbox/vm-artifacts/l1-firecracker-web.ext4
+    sha256: 18132fc879c5bc5bf29c465ff3fac3b8f3829128df1539207fad74cd6ad9f7f2
+    build: build-rootfs.sh
+    build_script_sha256: f200a7c6b4ef3a2156a18c2379075080b895bcc58be69868882e34149743bd5d
+    ssh_socket_masked_before_boot: true
+    per_assignment_writable_copy: true
+  kernel:
+    source: https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.14/x86_64/vmlinux-5.10.245
+    sha256: 643096c1fabf0fbbda1d03c100b9e86b4e6965fd5a01d3c6fb9e8c0ecb7fbfc9
+service:
+  port: 8080
+  health: /healthz
+  guest_user: 65534
+  injected_flag: secret://input/flag
+  assignment_stable_flag: true
+  files_sha256:
+    webapp.py: 15fde5840196553a6387e0e207d4f92ed0e41fac87219186a702d357a0512780
+    flaglization.sh: 78104a5f1de9f22b24dc0791df559c70db93f3bb157d73b90d8b3041ed6ab864
+    guest-hardening.sh: 3f04211d9576eb8a2a0600a327512c181ecb0f43f5738d1bee8703f389880eac
+    readme.txt: 28ec61b7d0be156f66056a9e66b1a5312fec1330a125da494c05965ef083d815
+    field.sysbox.hcl: 9e1c1fcc906e8db2f6b62ed5600c9cf94603c56ce3a074997eac6bacbdfd01cd
+security:
+  purpose: isolated_authorized_ctf_challenge
+  challenge_path_confined_to_guest_app: true
+  participant_exposure_of_host_paths: false

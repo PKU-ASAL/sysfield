@@ -1,0 +1,45 @@
+# Explicit Firecracker configuration. It is mounted only by compose.vm.yml.
+version: 1
+api:
+  listen: ":9876"
+  console:
+    default_timeout: 1h
+    max_timeout: 24h
+    allowed_roles: []
+  rbac:
+    admin_roles: [admin]
+  audit:
+    enabled: true
+  headers:
+    user: X-Sysbox-User
+    roles: X-Sysbox-Roles
+paths:
+  home: /var/lib/sysbox
+  cache: /var/cache/sysbox
+  workspaces_dir: /var/lib/sysbox/workspaces
+  runs_dir: /var/lib/sysbox/runs
+supervisor:
+  policy: observe_only
+  interval: 30s
+  converge_timeout: 40m
+providers:
+  default_policy:
+    preflight: warn
+  docker:
+    enabled: true
+  network:
+    enabled: true
+  firecracker:
+    enabled: true
+    binary: /opt/sysbox/bin/firecracker
+    workdir: /var/lib/sysbox/firecracker
+  libvirt:
+    enabled: false
+artifacts:
+  roots:
+    - /var/cache/sysbox
+    - /var/lib/sysbox/vm-artifacts
+  policy:
+    cache_mode: on_demand
+    verify: warn
+  registries: []
