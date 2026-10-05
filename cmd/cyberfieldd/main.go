@@ -149,6 +149,9 @@ func run() error {
 		resetter = resetter.WithAccessRevocation(accessUseCase)
 	}
 	loop.WithAccessReleaser(accessUseCase)
+	if vmEnabled {
+		loop.WithVMStartupStateWait()
+	}
 	serviceTokenPath := os.Getenv("CYBERFIELD_SERVICE_IDENTITY_PATH")
 	observationTokenPath := os.Getenv("CYBERFIELD_OBSERVATION_IDENTITY_PATH")
 	if observationTokenPath != "" {

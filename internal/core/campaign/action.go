@@ -46,4 +46,8 @@ type DecisionInput struct {
 	Now             time.Time
 	CleanupComplete bool
 	CleanupTracked  bool
+	// WaitForStateDuringConverging is enabled by the Firecracker provider,
+	// where the provider may report a converging VM before its state file is
+	// visible. Docker keeps the historical artifact rebuild behavior.
+	WaitForStateDuringConverging bool
 }
