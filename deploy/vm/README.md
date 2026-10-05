@@ -1,8 +1,8 @@
 # Firecracker VM overlay (opt-in)
 
 This directory is the only supported way to enable Firecracker for the first L0
-milestone. `deploy/sysbox/compose.yml` and `deploy/sysbox/sysbox.yaml` remain
-Docker-only.
+milestone. The base `deploy/compose.yaml` remains Docker-only unless this
+overlay is explicitly selected.
 
 ## Prerequisites
 
@@ -26,12 +26,10 @@ Copy `env.vm.example` to a private operator file, verify all paths, then run:
 ```sh
 docker compose \
   --env-file deploy/vm/.env.vm \
-  -f deploy/sysbox/compose.yml -f deploy/sysbox/compose.agent.yml \
-  -f deploy/vm/compose.vm.yml config
+  -f deploy/compose.yaml -f deploy/vm/compose.vm.yml config
 docker compose \
   --env-file deploy/vm/.env.vm \
-  -f deploy/sysbox/compose.yml -f deploy/sysbox/compose.agent.yml \
-  -f deploy/vm/compose.vm.yml up -d
+  -f deploy/compose.yaml -f deploy/vm/compose.vm.yml up -d
 ```
 
 The first command is a non-mutating configuration review. The overlay grants

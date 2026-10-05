@@ -1,4 +1,4 @@
-# Optional overlay: keep deploy/sysbox/compose.yml Docker-only by default.
+# Optional overlay for the current deploy/compose.yaml stack.
 services:
   sysbox-api:
     # Agent registration needs a reachable API, not merely a started process.
@@ -14,14 +14,14 @@ services:
     devices:
       - ${SYSBOX_KVM_DEVICE:-/dev/kvm}:/dev/kvm
     volumes:
-      - ../vm/sysbox.vm.yaml:/etc/sysbox/sysbox.yaml:ro
+      - ./vm/sysbox.vm.yaml:/etc/sysbox/sysbox.yaml:ro
       - ${SYSBOX_FIRECRACKER_BINARY:?set SYSBOX_FIRECRACKER_BINARY}:/opt/sysbox/bin/firecracker:ro
       - ${SYSBOX_VM_ARTIFACT_DIR:?set SYSBOX_VM_ARTIFACT_DIR}:/var/lib/sysbox/vm-artifacts:ro
     environment:
       SYSBOX_CONFIG: /etc/sysbox/sysbox.yaml
 
-  # Include deploy/sysbox/compose.agent.yml before this overlay. The agent,
-  # not the API, executes apply/destroy and must see the same artifact paths.
+  # The base deploy/compose.yaml already defines the agent. This overlay only
+  # adds the Firecracker substrate mounts and capabilities.
   sysbox-agent:
     depends_on:
       sysbox-api:
@@ -29,7 +29,7 @@ services:
     devices:
       - ${SYSBOX_KVM_DEVICE:-/dev/kvm}:/dev/kvm
     volumes:
-      - ../vm/sysbox.vm.yaml:/etc/sysbox/sysbox.yaml:ro
+      - ./vm/sysbox.vm.yaml:/etc/sysbox/sysbox.yaml:ro
       - ${SYSBOX_FIRECRACKER_BINARY:?set SYSBOX_FIRECRACKER_BINARY}:/opt/sysbox/bin/firecracker:ro
       - ${SYSBOX_VM_ARTIFACT_DIR:?set SYSBOX_VM_ARTIFACT_DIR}:/var/lib/sysbox/vm-artifacts:ro
     environment:
