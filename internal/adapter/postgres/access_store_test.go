@@ -20,21 +20,28 @@ func TestAccessLeaseGrantRoundTrips(t *testing.T) {
 	store := postgres.NewAccessStore(pool)
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+	// A live lease holds its address until deregistration is confirmed, so this
+	// test hands it back rather than leaving the pool depleted for later tests.
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "UPDATE access_leases SET revoked_at=now(),deregistered_at=now() WHERE assignment_id=$1", f.AssignmentID)
+	})
 
 	grantedAt := time.Now().UTC().Truncate(time.Millisecond)
-	err := store.SaveLease(ctx, coreaccess.AccessLease{
-		AssignmentID: f.AssignmentID,
-		PeerID:       "peer-pub-key",
-		GrantedAt:    grantedAt,
-		ExpiresAt:    time.Now().Add(time.Hour),
-		State:        coreaccess.LeaseGranted,
+	allocated, err := store.ReserveLease(ctx, coreaccess.AccessLease{
+		AssignmentID:     f.AssignmentID,
+		PeerID:           "peer-" + f.AssignmentID,
+		GrantedAt:        grantedAt,
+		ExpiresAt:        time.Now().Add(time.Hour),
+		State:            coreaccess.LeaseGranted,
+		DestinationCIDRs: []string{"10.204.1.0/24"},
 	})
 	require.NoError(t, err)
 
+	require.NotEmpty(t, allocated.TunnelIP)
 	lease, err := store.ReadLease(ctx, f.AssignmentID)
 	require.NoError(t, err)
 	require.Equal(t, f.AssignmentID, lease.AssignmentID)
-	require.Equal(t, "peer-pub-key", lease.PeerID)
+	require.Equal(t, "peer-"+f.AssignmentID, lease.PeerID)
 	require.Equal(t, coreaccess.LeaseGranted, lease.State)
 	require.True(t, lease.RevokedAt.IsZero())
 	require.False(t, lease.Revoked())
@@ -52,22 +59,28 @@ func TestAccessLeaseRevokeIsIdempotent(t *testing.T) {
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
 
-	require.NoError(t, store.SaveLease(ctx, coreaccess.AccessLease{
-		AssignmentID: f.AssignmentID,
-		PeerID:       "peer-pub-key",
-		GrantedAt:    time.Now(),
-		ExpiresAt:    time.Now().Add(time.Hour),
-		State:        coreaccess.LeaseGranted,
-	}))
+	_, err := store.ReserveLease(ctx, coreaccess.AccessLease{
+		AssignmentID:     f.AssignmentID,
+		PeerID:           "peer-" + f.AssignmentID,
+		GrantedAt:        time.Now(),
+		ExpiresAt:        time.Now().Add(time.Hour),
+		State:            coreaccess.LeaseGranted,
+		DestinationCIDRs: []string{"10.204.1.0/24"},
+	})
+	require.NoError(t, err)
 
 	peerIDs, err := store.RevokeLease(ctx, f.AssignmentID)
 	require.NoError(t, err)
-	require.Equal(t, []string{"peer-pub-key"}, peerIDs)
+	require.Equal(t, []string{"peer-" + f.AssignmentID}, peerIDs)
 	_, err = store.ReadLease(ctx, f.AssignmentID)
 	require.ErrorIs(t, err, postgres.ErrNotFound, "a revoked lease must no longer read back as active")
 
-	// A second revoke of an already-revoked lease is not an error and returns
-	// no peer — there is no active lease to revoke.
+	// Until deletion is confirmed, a repeated revoke must return the pending peer.
+	again, err := store.RevokeLease(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	require.Equal(t, peerIDs, again)
+	// Confirmation makes subsequent revocation a no-op.
+	require.NoError(t, store.MarkDeregistered(ctx, peerIDs))
 	peerIDs, err = store.RevokeLease(ctx, f.AssignmentID)
 	require.NoError(t, err)
 	require.Empty(t, peerIDs)

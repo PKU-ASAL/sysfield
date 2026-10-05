@@ -154,11 +154,6 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 		}
 		return scoring.Result{Status: "incorrect"}, nil
 	}
-	var prior int
-	err = tx.QueryRow(ctx, `SELECT count(*) FROM score_awards WHERE campaign_id=$1 AND scoring_key=$2`, campaignID, assignmentID+":"+flag).Scan(&prior)
-	if err != nil {
-		return scoring.Result{}, err
-	}
 	// Current rule is fixed until a scenario declares a decay policy.
 	var eventID int64
 	keyName := assignmentID + ":" + flag

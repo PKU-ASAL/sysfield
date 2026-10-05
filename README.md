@@ -58,8 +58,6 @@ ready_deadline_offset: 30m       # 每个 assignment 的就绪截止
 
 生产更新前先执行 `make backup-db`，再执行 `make deploy`。
 
-需要部署到无外网的 Linux amd64 主机时，在联网构建机执行 `make offline-pack`。它生成一个自包含运行时发行包；解压后直接在包根执行 `make install ENV_FILE=/etc/cyberfield/platform.env`，无需源码仓库。归档不包含 `.env`、数据库、备份或运行数据，完整步骤见运行指南。
-
 权威文档：
 
 - [架构](docs/architecture.md)：模块边界、身份、生命周期和清理语义。

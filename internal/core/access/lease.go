@@ -24,14 +24,29 @@ const (
 // active; State mirrors that projection for callers that do not want to test
 // the timestamp.
 type AccessLease struct {
-	AssignmentID   string
-	PeerID         string
-	GrantedAt      time.Time
-	ExpiresAt      time.Time
-	RevokedAt      time.Time
-	DeregisteredAt time.Time
-	State          LeaseState
+	Generation       int
+	TunnelIP         string
+	DestinationCIDRs []string
+	AssignmentID     string
+	PeerID           string
+	GrantedAt        time.Time
+	ExpiresAt        time.Time
+	RevokedAt        time.Time
+	DeregisteredAt   time.Time
+	State            LeaseState
 }
 
 // Revoked reports whether the lease has been revoked.
 func (l AccessLease) Revoked() bool { return l.State == LeaseRevoked }
+
+// PeerAccess contains only data-plane identity, source address and authorization.
+type PeerAccess struct {
+	PublicKey        string
+	TunnelIP         string
+	DestinationCIDRs []string
+	ExpiresAt        time.Time
+}
+
+func (l AccessLease) PeerAccess() PeerAccess {
+	return PeerAccess{PublicKey: l.PeerID, TunnelIP: l.TunnelIP, DestinationCIDRs: append([]string(nil), l.DestinationCIDRs...), ExpiresAt: l.ExpiresAt}
+}

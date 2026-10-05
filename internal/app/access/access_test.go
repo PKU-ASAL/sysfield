@@ -68,6 +68,8 @@ func (f *fakeTopologies) Observe(context.Context, string) (*campaign.TopologySta
 
 // fakeLeases records SaveLease and RevokeLease calls.
 type fakeLeases struct {
+	marked       []string
+	peerRevoked  []string
 	saved        []coreaccess.AccessLease
 	revoked      []string
 	saveErr      error
@@ -75,9 +77,15 @@ type fakeLeases struct {
 	revokePeerID string
 }
 
-func (f *fakeLeases) SaveLease(_ context.Context, lease coreaccess.AccessLease) error {
+func (f *fakeLeases) ReserveLease(_ context.Context, lease coreaccess.AccessLease) (coreaccess.AccessLease, error) {
+	lease.TunnelIP = "100.64.0.2"
 	f.saved = append(f.saved, lease)
-	return f.saveErr
+	return lease, f.saveErr
+}
+
+func (f *fakeLeases) RevokePeer(_ context.Context, id string) error {
+	f.peerRevoked = append(f.peerRevoked, id)
+	return nil
 }
 
 func (f *fakeLeases) RevokeLease(_ context.Context, assignmentID string) ([]string, error) {
@@ -87,7 +95,10 @@ func (f *fakeLeases) RevokeLease(_ context.Context, assignmentID string) ([]stri
 	}
 	return []string{f.revokePeerID}, f.revokeErr
 }
-func (f *fakeLeases) MarkDeregistered(context.Context, []string) error { return nil }
+func (f *fakeLeases) MarkDeregistered(_ context.Context, ids []string) error {
+	f.marked = append(f.marked, ids...)
+	return nil
+}
 func (f *fakeLeases) PendingDeregistration(context.Context) ([]coreaccess.AccessLease, error) {
 	return nil, nil
 }
@@ -112,7 +123,9 @@ func (f *fakeDataplane) Info(context.Context) (string, string, error) {
 	return f.serverPublicKey, f.endpoint, f.infoErr
 }
 
-func (f *fakeDataplane) RegisterPeer(_ context.Context, peerPublicKey string, allowedIPs []string, _ string) error {
+func (f *fakeDataplane) RegisterPeer(_ context.Context, peer coreaccess.PeerAccess) error {
+	peerPublicKey := peer.PublicKey
+	allowedIPs := []string{peer.TunnelIP + "/32"}
 	f.registered = append(f.registered, peerPublicKey)
 	f.registeredAllowedIPs = append(f.registeredAllowedIPs, allowedIPs...)
 	return f.registerErr
@@ -127,6 +140,7 @@ func readyAssignment() campaign.Assignment {
 	outcome := campaign.OutcomeReady
 	return campaign.Assignment{
 		ID:                 "assign-1",
+		Active:             true,
 		CampaignID:         "camp1",
 		TeamID:             "team1",
 		ScenarioRevisionID: "rev1",
@@ -173,7 +187,7 @@ func TestGrantAccessReturnsGrantAndSavesLease(t *testing.T) {
 	require.NotEmpty(t, profile.PeerPublicKey)
 	require.NotEmpty(t, profile.PeerPrivateKey)
 	require.Equal(t, []string{"10.0.1.0/24"}, profile.AllowedIPs)
-	require.Equal(t, coreaccess.DeriveTunnelIP("assign-1"), profile.TunnelIP)
+	require.Equal(t, "100.64.0.2", profile.TunnelIP)
 
 	require.Equal(t, "server-pub", grant.ServerPublicKey)
 	require.Equal(t, "10.0.0.1:51820", grant.Endpoint)
@@ -235,7 +249,7 @@ func TestGrantAccessFallsBackToLegacyTask(t *testing.T) {
 	require.Equal(t, "legacy task", grant.Task, "missing task_high must fall back to legacy task")
 }
 
-func TestGrantAccessRegistersPeerBeforeSavingLease(t *testing.T) {
+func TestGrantAccessPersistsLeaseAndRegistersPeer(t *testing.T) {
 	leases := &fakeLeases{}
 	dataplane := readyDataplane()
 	u := newUseCase(
@@ -250,7 +264,7 @@ func TestGrantAccessRegistersPeerBeforeSavingLease(t *testing.T) {
 	grant, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.NoError(t, err)
 	require.NotEmpty(t, dataplane.registered)
-	require.NotEmpty(t, leases.saved, "the lease must be saved after the peer is registered")
+	require.NotEmpty(t, leases.saved, "the peer must have a persisted lease")
 	_ = grant
 }
 
@@ -395,10 +409,9 @@ func TestGrantAccessPropagatesStoreError(t *testing.T) {
 
 	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.Error(t, err)
-	// The peer was registered but the lease could not be saved, so the use
-	// case must deregister it rather than leave an orphan peer.
-	require.Len(t, dataplane.deregistered, 1)
-	require.Equal(t, dataplane.registered, dataplane.deregistered)
+	// Allocation failure must occur before any peer is registered.
+	require.Empty(t, dataplane.registered)
+	require.Empty(t, dataplane.deregistered)
 }
 
 func TestGrantAccessFailsWhenRegisterPeerFails(t *testing.T) {
@@ -416,7 +429,8 @@ func TestGrantAccessFailsWhenRegisterPeerFails(t *testing.T) {
 
 	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.Error(t, err)
-	require.Empty(t, leases.saved, "a failed registration must not save a lease")
+	require.Len(t, leases.saved, 1, "an ambiguous registration has a revocable reservation")
+	require.Len(t, dataplane.deregistered, 1)
 }
 
 func TestGrantAccessFailsWhenInfoFailsAndDeregisters(t *testing.T) {
@@ -435,7 +449,7 @@ func TestGrantAccessFailsWhenInfoFailsAndDeregisters(t *testing.T) {
 	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.Error(t, err)
 	require.Empty(t, leases.saved, "a failed info must not save a lease")
-	require.Len(t, dataplane.deregistered, 1, "a registered peer with no completed credential must be deregistered")
+	require.Empty(t, dataplane.deregistered, "info fails before creating a peer")
 	require.Equal(t, dataplane.registered, dataplane.deregistered)
 }
 
@@ -508,4 +522,75 @@ func TestRevokeAccessPropagatesDeregisterError(t *testing.T) {
 func TestGrantRejectsAnonymous(t *testing.T) {
 	_, err := (&UseCase{}).GrantAccess(t.Context(), identity.Principal{}, "assign-1")
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+}
+
+func TestAmbiguousRegistrationKeepsAddressWhenDeletionFails(t *testing.T) {
+	leases := &fakeLeases{}
+	data := readyDataplane()
+	data.registerErr = errors.New("response lost")
+	data.deregisterErr = errors.New("unreachable")
+	u := newUseCase(&fakeAssignments{assignment: readyAssignment()}, &fakeCampaigns{state: campaign.StateOpen}, &fakeTopologies{status: readyTopology()}, leases, data, ClockFunc(time.Now))
+	_, err := u.GrantAccess(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
+	require.Error(t, err)
+	require.Len(t, leases.saved, 1)
+	require.Len(t, leases.peerRevoked, 1)
+	require.Empty(t, leases.marked, "unconfirmed deletion must keep its address reserved")
+}
+
+type pendingLeaseFake struct{ fakeLeases }
+
+func (f *pendingLeaseFake) PendingDeregistration(context.Context) ([]coreaccess.AccessLease, error) {
+	return []coreaccess.AccessLease{{PeerID: "bad"}, {PeerID: "good"}}, nil
+}
+
+type selectivePlane struct{ fakeDataplane }
+
+func (d *selectivePlane) DeregisterPeer(_ context.Context, id string) error {
+	d.deregistered = append(d.deregistered, id)
+	if id == "bad" {
+		return errors.New("first peer failed")
+	}
+	return nil
+}
+func TestRevocationReconcileContinuesAfterFirstFailure(t *testing.T) {
+	leases := &pendingLeaseFake{}
+	data := &selectivePlane{}
+	u := newUseCase(nil, nil, nil, leases, data, ClockFunc(time.Now))
+	require.Error(t, u.ReconcileRevocations(t.Context()))
+	require.Equal(t, []string{"bad", "good"}, data.deregistered)
+	require.Equal(t, []string{"good"}, leases.marked)
+}
+
+// hangingPlane answers the first deregistration only when its own context is
+// done, standing in for a data plane that accepts the connection and never
+// replies.
+type hangingPlane struct{ fakeDataplane }
+
+func (d *hangingPlane) DeregisterPeer(ctx context.Context, id string) error {
+	d.deregistered = append(d.deregistered, id)
+	if id != "bad" {
+		return nil
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A data plane that stops answering must cost one item its slice, not the whole
+// round: otherwise the first pending peer is retried forever and every peer
+// behind it waits. This test deliberately spends one sweepItemTimeout.
+func TestRevocationSweepBoundsOneUnresponsivePeer(t *testing.T) {
+	leases := &pendingLeaseFake{}
+	data := &hangingPlane{}
+	u := newUseCase(nil, nil, nil, leases, data, ClockFunc(time.Now))
+	require.Error(t, u.ReconcileRevocations(t.Context()))
+	require.Equal(t, []string{"bad", "good"}, data.deregistered,
+		"the peer behind an unresponsive one must still be attempted")
+	require.Equal(t, []string{"good"}, leases.marked, "a timed-out peer is never marked deregistered")
+}
+
+func (f *fakeLeases) RecoveryCandidates(context.Context, time.Time) ([]string, error) {
+	return nil, nil
+}
+func (f *fakeLeases) RecoverableLease(context.Context, string, time.Time) (coreaccess.AccessLease, bool, error) {
+	return coreaccess.AccessLease{}, false, nil
 }

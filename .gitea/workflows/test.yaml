@@ -63,12 +63,12 @@ jobs:
           python-version: "3.12"
 
       - name: Install pytest
-        run: python3 -m pip install --quiet pytest
+        run: python3 -m pip install --quiet pytest pyyaml
 
       - name: Test scenario scripts
         # 赛题节点内的 HTTP 服务必须是多线程且检查带自限超时——单线程
         # HTTPServer 加一个半开连接曾让一次比赛卡死十小时。
-        run: python3 -m pytest tests/python -q
+        run: make test-module PYTHON=python3
 
   web:
     runs-on: ubuntu-latest
@@ -103,8 +103,8 @@ jobs:
         run: python3 -m pip install --quiet pytest pyyaml
 
       - name: E2E platform
-        run: make e2e-platform
+        run: make test SUITE=e2e-allinone PYTHON=python3
 
       - name: Cleanup on failure
         if: failure()
-        run: make e2e-clean
+        run: make e2e-clean PYTHON=python3

@@ -91,7 +91,8 @@ class APIClient:
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if self.bearer_token:
             headers["Authorization"] = f"Bearer {self.bearer_token}"
-        elif method == "POST":
+        elif method not in ("GET", "HEAD"):
+            # The server requires Origin and CSRF on every write, not only POST.
             headers["Origin"] = self.base_url
             if self.csrf_token:
                 headers["X-CSRF-Token"] = self.csrf_token

@@ -2,9 +2,9 @@
 // process that owns one TUN device and answers three data-plane questions over
 // HTTP for the unprivileged control plane (cyberfieldd):
 //
-//   - GET  /v1/info                 → its public key and advertised endpoint
-//   - POST /v1/peers                → register a peer (public key + allowed IPs)
-//   - DELETE /v1/peers/{public_key} → remove a peer
+//   - GET  /v2/info                 → its public key and advertised endpoint
+//   - POST /v2/peers                → register a peer (public key + allowed IPs)
+//   - DELETE /v2/peers/{public_key} → remove a peer
 //
 // It knows nothing about the control plane's competition domain — none of its
 // domain vocabulary appears anywhere in this package. The control plane owns
@@ -48,10 +48,11 @@ func run() error {
 		return err
 	}
 	if generated {
-		log.Printf("generated a new private key; set CYBERFIELD_WG_PRIVATE_KEY=%s to persist it across restarts (changing the key invalidates every already-issued peer config)", id.privateKeyHex)
+		log.Print("generated an ephemeral WireGuard identity; configure CYBERFIELD_WG_PRIVATE_KEY for a stable identity across restarts")
 	}
 
-	dev, err := newDevice()
+	store := newPeerStore()
+	dev, err := newDevice(store)
 	if err != nil {
 		return err
 	}
@@ -70,8 +71,7 @@ func run() error {
 	// restart (or a teardown) never leaves a stale accept behind on the host.
 	defer cleanupRouting(cfg.forwardPolicy, cfg.wgPort)
 
-	store := newPeerStore()
-	handler := newServer(id, cfg.endpoint, dev, store)
+	handler := newServer(id, cfg.endpoint, cfg.controlToken, dev, store)
 
 	httpServer := &http.Server{Addr: cfg.listenAddr, Handler: handler}
 
@@ -201,20 +201,14 @@ func installForwardRules(policy forwardPolicy) error {
 	return nil
 }
 
-// inputIsolationRules blocks unsolicited environment traffic to the host.
-// ESTABLISHED and RELATED traffic continues through the host's remaining INPUT
-// rules; it is not unconditionally accepted. This permits replies to host-initiated
-// connections without allowing environment nodes to initiate host connections.
-// Normal replies to SNAT'd overlay traffic use FORWARD after reverse NAT, not
-// INPUT. Overlay traffic to host addresses in the management range is blocked.
-//
-// The state match is deliberately "not ESTABLISHED,RELATED" rather than
-// "NEW". Matching NEW alone would let INVALID and UNTRACKED packets bypass
-// this drop and fall through to the chain's accept policy, which weakens the
-// isolation: "not a new connection" is not the same as "a legitimate reply".
+// inputIsolationRules drops traffic from the environment networks into the
+// host (INPUT) that is not part of a NAT'd reply: environment nodes must not
+// reach the host's own services, and the overlay must not reach the
+// environment or management ranges except through the forward path.
 func inputIsolationRules() [][]string {
 	return [][]string{
-		{"-s", environmentCIDR, "-m", "conntrack", "!", "--ctstate", "ESTABLISHED,RELATED", "-j", "DROP"},
+		{"-i", tunName, "-j", "DROP"},
+		{"-s", environmentCIDR, "-j", "DROP"},
 		{"-i", tunName, "-s", overlayCIDR, "-d", managementCIDR, "-j", "DROP"},
 	}
 }
@@ -244,15 +238,12 @@ func dshForwardIsolationRules() [][]string {
 	}
 }
 
-// legacyInputIsolationRules lists obsolete rules for removal only. Startup
-// removes every copy, including rules left behind after an unclean shutdown.
+// legacyInputIsolationRules are rules emitted by older releases that block
+// the data plane's intended overlay-to-environment path. They are never active
+// rules, but startup removes them so upgrading or restarting heals the host.
 func legacyInputIsolationRules() [][]string {
 	return [][]string{
 		{"-i", tunName, "-s", overlayCIDR, "-d", environmentCIDR, "-j", "DROP"},
-		// The unconditional drop also blocked replies to host-initiated traffic.
-		{"-s", environmentCIDR, "-j", "DROP"},
-		// Superseded by the stricter ! ESTABLISHED,RELATED state match.
-		{"-s", environmentCIDR, "-m", "conntrack", "--ctstate", "NEW", "-j", "DROP"},
 	}
 }
 

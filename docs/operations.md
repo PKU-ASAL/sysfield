@@ -16,6 +16,43 @@
 
 内置 SLA/process 采样器使用部署拥有的内部身份。API 首次启动在持久 volume 中生成凭据，采样器只读挂载，不需要用户创建 token 或填写环境变量。
 
+### WireGuard 控制口凭据与升级
+
+cyberfieldd 与 cyberfield-wg 必须配置相同的 CYBERFIELD_WG_CONTROL_TOKEN：至少 32 个字符且不含空白，建议用 openssl rand -hex 32 生成，保存在受保护的环境配置中。该凭据独立于主密钥、选手 token 和采样器身份，只授予控制面。不要把它写入接入包、公开日志或离线发行包。
+
+数据面的 info、注册和删除 peer 接口均要求此服务 Bearer；health 保持公开。缺失或格式不合法时进程拒绝启动，错误凭据返回 401。数据面拒绝经 cfwg0 到宿主机的 INPUT 流量，不影响经过 FORWARD 到靶场节点的流量；如需通过隧道访问宿主服务，应另外评估，不能直接放开控制口。宿主其他入口的控制口仍应通过监听地址或防火墙限制，不建议对公网开放。
+
+升级顺序：先备份并配置新凭据，在维护窗口同步重建部署 cyberfieldd 与 cyberfield-wg。默认 make deploy 不包含 WireGuard，需显式选择两个服务；不能只更新一端或保留匿名兼容。轮换凭据同样需要同步重建两个服务。
+
+控制面会周期重放有效租约，数据面重启后既有接入可自动恢复（见下文 R2）。该能力已在隔离栈上完成实机验收（2026-09-29），但升级/轮换仍按维护窗口执行：同步重建两端、不要在比赛中滚动重启；若数据面身份变化，先按现有管理接口撤销旧接入再重新 provision。跨队隔离与隧道到控制口的隔离也已实机验收；多队规模、生产默认恢复周期与真实比赛环境仍需自行确认。
+
+### 地址与目的网段策略升级（R1）
+
+控制面与 WireGuard 数据面现在使用内部 /v2/info 和 /v2/peers 协议，注册请求包含单个隧道源地址、授权目的网段和到期时间；旧协议不会回退接受。删除必须得到 204 确认，404 不代表成功。浏览器的 /v1 接口不变。
+
+地址池为 100.64.0.2–100.64.0.254，共 253 个同时未释放的 peer 槽位，由 PostgreSQL 事务及唯一索引分配。一个 assignment 可有多个 grant，各用不同源地址；正常重复 provision 仍复用缓存包。撤销尚未得到数据面确认时，地址不重新分配。满池返回明确冲突错误，不回退到哈希地址。
+
+升级必须在维护窗口进行：先用旧版控制面撤销旧接入，确认所有 access_leases 的 deregistered_at 均已填写，再停止旧版本、备份数据库并部署两端。003_access_addresses.sql 对未确认清理的旧租约会拒绝迁移，不能直接手改标记绕过；迁移清除派生接入包缓存，之后需重新 provision。比赛、成绩和历史租约保留。不要混用新旧控制协议或回退为全网段放行。
+
+目标限制在 WireGuard 解密后、进入宿主路由前，以及加密返程前双向执行，检查源/目标、目的 CIDR 和到期时间。数据面仅接受当前 10.204.0.0/14 环境范围内的 IPv4 授权；IPv6 和 IPv4 options 不在此版本支持范围内。原有宿主隔离规则保留。被删除的公钥在当前数据面进程中不能重新注册，新 grant 使用新密钥，防止迟到请求复活已撤销的 peer。
+
+本批没有加入有效 peer 的自动重启恢复（F04），该能力见下文 R2；固定服务器私钥本身不能保留内存 peer，两者都需要配置。双向隔离已在隔离栈上实机验收（2026-09-29）；投放多队前仍应在本单位的实际网络路径上自测一次。
+
+### 数据面重启恢复（R2）
+
+数据面重启后，内存中的 peer 全部丢失。控制面因此周期重放已持久化的有效租约：`CYBERFIELD_ACCESS_RECOVERY_INTERVAL`（默认 30s）到点后，逐条校验租约仍然有效（未撤销、未过期、assignment 仍 active 且 ready、generation 未变更、比赛仍 open 且在窗口内），再把同一公钥、隧道地址、授权网段和到期时间重新注册到数据面。恢复只重放已签发的记录：不生成新密钥、不分配新地址、不重建接入包，因此选手用手里的接入包直接重连，不需要重新 provision。
+
+需要同时满足两个前提，恢复才成立：
+
+- `CYBERFIELD_WG_PRIVATE_KEY` 必须固定。留空时数据面每次启动生成新身份，选手配置里的 server public key 随之失效，恢复无从谈起。因此留空现在是**启动错误**，compose 也会在 config 阶段拒绝空值：升级到本批之前既有部署必须先补一个 `openssl rand -hex 32` 生成的 64 位十六进制私钥。一次性自测确需临时身份时，显式设 `CYBERFIELD_WG_ALLOW_EPHEMERAL_IDENTITY=true`（该值只接受字面 `true`），不要用它跑比赛。
+- 控制面与数据面必须都在运行。控制面停机期间数据面重启，要等控制面恢复后的下一轮才补上。
+
+未变更的重放对数据面是空操作：重复投递同一份授权不会重复写设备，也不会在重放期间丢弃该 peer 的过滤规则。已撤销、已过期、已归档、旧 generation 和比赛窗口外的租约不会被恢复；恢复过程中租约失效会被检测到并回撤刚注册的 peer。撤销/过期清理逐项继续并汇总错误，首个失败不再终止整批；每项另有 2s 限时，两个清理循环各自使用独立的 10s 轮预算，因此数据面停止响应时后续项仍会被尝试，被截断的项由待注销扫描重试。
+
+`CYBERFIELD_ACCESS_RECOVERY_INTERVAL` 调小会让恢复更快跟上数据面重启，代价是每轮对每个有效 peer 发一次请求；在数百队规模下不建议低于默认值，配置层拒绝小于 1s 的值。某一轮超过自身周期时会被跳过，并在日志中记为 `access recovery: previous round has not finished`——持续出现说明有持锁操作长时间未返回，恢复本身也停了。
+
+「仅重启数据面、既有接入自动恢复」已在隔离栈上实机验收（2026-09-29，`make e2e-allinone` 4 个用例全绿）：同一份 wg0.conf 恢复、环境不重建、已撤销不复活。E2E 用的是 2s 恢复周期，生产默认 30s，且数据面慢于单项 2s 预算时的行为未测；数据面身份必须固定这一前提仍然成立。
+
 ### 离线部署的本地管理员
 
 设置 `CYBERFIELD_AUTH_MODE=local`，清空 `OAUTH_CLIENT_ID`。`CYBERFIELD_AUTH_ORIGIN` 必须与浏览器地址的 scheme、host 和端口完全一致，例如 `https://field.example.org`；明文 HTTP 只允许本机 `localhost`/`127.0.0.1`。首次启动需配置 `LOCAL_ADMIN_USERNAME`（小写字母开头，后续可用小写字母、数字、`_` 和 `-`）及 `LOCAL_ADMIN_PASSWORD`（16 至 1024 字节）。平台将 Argon2id 密码哈希写入 PostgreSQL；没有默认密码。团队仍使用队伍加入 token。
@@ -45,34 +82,6 @@ make deploy
 ```
 
 `make deploy` 默认更新 `cyberfieldd`、gateway 和 web；更新采样器时显式指定服务。部署保留数据库、WireGuard 和 Sysbox 数据卷。生产操作前先 `make backup-db`。
-
-### 离线打包与部署
-
-首版离线包只支持 Linux amd64。在能够访问镜像仓库的构建机上准备好用于解析 Compose 的平台 `.env`，然后执行：
-
-```sh
-make offline-pack ENV_FILE=.env OFFLINE_OUT=dist OFFLINE_VERSION=v1
-```
-
-命令先以 `linux/amd64` 构建当前源码的平台镜像，再解析 Compose 的最终镜像名，补拉 `campaigns/scenarios/test-*` 使用的官方赛题镜像并逐个核对架构。产物为 `dist/cyberfield-offline-v1-linux-amd64.tar.gz`，内部的 `images/platform.tar` 和 `images/scenarios.tar` 相互独立，并由 `manifest.json` 和 `checksums.sha256` 覆盖。构建机需为这些未压缩 Docker archive 和最终压缩包预留足够空间。
-
-离线目标机须预装 Docker Engine、Docker Compose plugin 和 Python 3.10+，并提供 `/dev/net/tun`、`net.ipv4.ip_forward=1` 与 `/sys/kernel/btf/vmlinux`。离线包解压后自身就是运行目录；根据包内 `.env.example` 在包外创建配置，不要从构建机复制生产 `.env`：
-
-```sh
-# 首次安装：校验、导入两组镜像、启动并发布官方赛题
-make install ENV_FILE=/etc/cyberfield/platform.env
-
-# 只导入平台镜像并启动
-make load-platform
-make up ENV_FILE=/etc/cyberfield/platform.env
-
-# 只导入官方赛题镜像，不启动平台
-make load-scenarios
-```
-
-包内 `verify.sh` 校验主机和全部文件，`load.sh` 执行 `docker load`。包根 `compose.yaml` 是不含 `build:` 的最终态配置，平台启动固定使用 `--no-build --pull never`。`make down` 保留卷，只有显式 `make purge` 才删除该 Compose 项目数据。
-
-归档只包含包根 Makefile、tools、最终 Compose、config、平台镜像、官方 `test-*` 赛题目录及其镜像；不包含 `.env`、`.env.dsh`、Docker volume、PostgreSQL 数据、`.cyberfield`、`.sysbox`、缓存、备份或模型密钥。`make install` 或 `make publish` 负责把官方赛题写入数据库；镜像导入本身不会修改平台数据库。
 
 ### 身份 v2 数据库断代
 

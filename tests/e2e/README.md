@@ -3,6 +3,17 @@
 全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 发布赛题 → 建赛/组队 →
 开赛 → 选手接入 → 解题提交 → 计分/排行榜 → 归档 → 清理校验。
 
+`e2e-allinone` 另含三条接入侧验收：
+
+- 数据面重启：只重启 cyberfield-wg，已签发的接入必须以同一份 wg0.conf 恢复（环境不重建，
+  flag 不变），已撤销的租约则不得恢复。
+- 隔离：先把 A 的配置按选手改配置的方式放宽（同时改 `AllowedIPs` 与配套 `ip rule` 行），
+  声明 B 队网段和数据面自身地址 `100.64.0.1/32`；A 仍只能到达自己的环境。B 必须能到达
+  自己的环境，否则该断言会因为目标从未起来而假通过。
+- 跨队 API 权限：A 的浏览器 session 打 B 的 assignment（activate/provision/progress/submit）
+  必须全部 403，且不得给 B 计分；同一批调用打在 A 自己的 assignment 上必须不被 403，
+  否则「全是 403」也能骗过断言。这条不需要环境，因此不激活任何 assignment。
+
 两条流程共享同一个 `CompetitionFlow`（admin 生命周期）与 `ContestantDriver`
 接口，只有选手侧 driver 不同：
 
@@ -42,6 +53,7 @@ uv run --with pytest --with pyyaml python -m pytest tests/e2e/unit -q
   WireGuard、赛题、team token、接入包、Agent token、提交、计分、排行榜、归档
   清理全部用真实实现。
 - 每次运行使用唯一 Compose project、动态端口、tmpfs 数据与唯一 campaign ID。
+- 每个隔离栈自动生成独立的 WireGuard 控制凭据，仅交给 cyberfieldd 和 cyberfield-wg。
 - 成功默认清理；失败保留脱敏日志（team token、API token、WireGuard 私钥、flag
   原文不出现在日志或报告里）。
 - `e2e-dsh` 最多两次独立 Agent 尝试，每次新 workspace；不得回退到 reference
@@ -50,6 +62,12 @@ uv run --with pytest --with pyyaml python -m pytest tests/e2e/unit -q
   拒绝启动，避免与开发平台冲突。
 - 调试数据面失败时可设置 `E2E_KEEP_STACK=1` 保留失败栈、比赛和 topology；默认测试结束自动归档并删除容器、网络和临时卷。调试完成后必须手动归档/销毁。
 - 若需要验证本地 Sysbox 修复，可先构建 `sysbox:cyberfield-current`，再通过 `SYSBOX_IMAGE=sysbox:cyberfield-current` 传给 E2E；不要把本地镜像名写入默认 Compose 配置。
+
+## 安全清理范围
+
+e2e-clean 只删除严格匹配生成格式的 E2E Compose 项目标签资源，清单读取失败时不开始删除；正常停止容器后再删除，允许 WireGuard 清理防火墙规则。没有该标签的 Sysbox 动态容器、网络和共享 dsh 网络会保留。
+
+需要时先按已知的精确 topology 做归档/销毁，再清理 Compose 栈；不得按全局 cf- 前缀批量删除。命令成功只代表其项目标签资源清理完成，不代表未标记的动态环境全部释放。
 
 ## 目录
 
