@@ -15,6 +15,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"github.com/pku-asal/cyberfield/internal/app/provision"
+	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
 	"net/http"
 	"sync"
 	"time"
@@ -41,6 +42,7 @@ type Server struct {
 	participants      ParticipantStore
 	codes             AccessCodeStore
 	observer          observer
+	inventory         resourceusage.Inventory
 	scenarios         scenarioReader
 	publisher         publisher
 	builder           builder
@@ -85,6 +87,7 @@ type Dependencies struct {
 	Participants      ParticipantStore
 	Codes             AccessCodeStore
 	Observer          observer
+	Inventory         resourceusage.Inventory
 	Scenarios         scenarioReader
 	Publisher         publisher
 	Builder           builder
@@ -102,6 +105,7 @@ type Dependencies struct {
 
 func New(d Dependencies) *Server {
 	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, readyTTL: d.ReadyTTL, masterKey: d.MasterKey}
+	srv.inventory = d.Inventory
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
 	srv.budget = newRequestBudget()
@@ -173,6 +177,9 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/platform/resource-history", srv.requireAdmin(srv.handleResourceHistory))
 	mux.HandleFunc("GET /v1/platform/resource-usage", srv.requireAdmin(srv.handleResourceUsage))
 	mux.HandleFunc("GET /v1/platform/resources", srv.requireAdmin(srv.handlePlatformResources))
+	if d.Inventory != nil {
+		mux.HandleFunc("GET /v1/assignments/{assignment_id}/resources", srv.requireAdmin(srv.handleAssignmentResources))
+	}
 	mux.HandleFunc("GET /v1/sla", srv.requireAdmin(srv.handleSla))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/provision", srv.requireAdmin(srv.handlePackage))
 

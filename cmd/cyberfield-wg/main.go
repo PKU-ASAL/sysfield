@@ -64,14 +64,25 @@ func run() error {
 	if err := dev.Up(); err != nil {
 		return fmt.Errorf("bring device up: %w", err)
 	}
-	if err := setupRouting(cfg.forwardPolicy, cfg.wgPort); err != nil {
+	scope, err := loadPeerScope()
+	if err != nil {
+		return err
+	}
+	if scope != nil {
+		if err := scope.start(); err != nil {
+			return err
+		}
+		defer scope.stop()
+	}
+	if err := setupRoutingForScope(cfg.forwardPolicy, cfg.wgPort, scope != nil); err != nil {
 		return err
 	}
 	// Best-effort: remove our FORWARD accept rules when the process exits, so a
 	// restart (or a teardown) never leaves a stale accept behind on the host.
-	defer cleanupRouting(cfg.forwardPolicy, cfg.wgPort)
+	defer cleanupRoutingForScope(cfg.forwardPolicy, cfg.wgPort, scope != nil)
 
 	handler := newServer(id, cfg.endpoint, cfg.controlToken, dev, store)
+	handler.scope = scope
 
 	httpServer := &http.Server{Addr: cfg.listenAddr, Handler: handler}
 

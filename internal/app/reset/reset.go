@@ -48,10 +48,22 @@ var ErrConflict = errors.New("reset: assignment changed concurrently")
 // UseCase is the reset orchestration. It holds no mutable state after
 // construction, so a single instance may be shared across goroutines.
 type UseCase struct {
-	reader       AssignmentReader
-	rebuilder    AssignmentRebuilder
-	clock        Clock
-	readyTimeout time.Duration
+	reader        AssignmentReader
+	rebuilder     AssignmentRebuilder
+	clock         Clock
+	readyTimeout  time.Duration
+	accessRevoker interface {
+		RevokeForReset(context.Context, string) error
+	}
+}
+
+// WithAccessRevocation enables the optional strict reset barrier used by
+// scoped VM deployments. The default Docker path keeps its existing behavior.
+func (u *UseCase) WithAccessRevocation(revoker interface {
+	RevokeForReset(context.Context, string) error
+}) *UseCase {
+	u.accessRevoker = revoker
+	return u
 }
 
 // New builds a UseCase over the given ports.
@@ -78,6 +90,11 @@ func (u *UseCase) Reset(ctx context.Context, p identity.Principal, assignmentID 
 		return 0, err
 	}
 	next := a.Generation + 1
+	if u.accessRevoker != nil {
+		if err := u.accessRevoker.RevokeForReset(ctx, assignmentID); err != nil {
+			return 0, err
+		}
+	}
 	// reset 是一次新的收敛尝试。沿用已经过期的绝对 deadline 会让下一轮
 	// Decide 立即写 timeout，因此至少给它一个新的 readyTimeout 窗口。
 	readyDeadlineAt := u.clock.Now().Add(u.readyTimeout)
