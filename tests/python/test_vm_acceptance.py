@@ -31,6 +31,13 @@ def test_vm_preflight_accepts_complete_opt_in_environment(tmp_path):
     assert MODULE.preflight(base_env(tmp_path)) == [str(MODULE.LIVE)]
 
 
+def test_vm_env_file_is_loaded_by_launcher(tmp_path):
+    env = base_env(tmp_path)
+    config = tmp_path / ".env.vm"
+    config.write_text("\n".join(f"{key}={value}" for key, value in env.items()))
+    assert MODULE.read_env_file(config)["CYBERFIELD_VM_ENABLED"] == "true"
+
+
 @pytest.mark.parametrize("key", ["CYBERFIELD_VM_ENABLED", "SYSBOX_FIRECRACKER_BINARY", "SYSBOX_VM_ARTIFACT_DIR"])
 def test_vm_preflight_fails_closed_when_required_setting_missing(tmp_path, key):
     env = base_env(tmp_path)

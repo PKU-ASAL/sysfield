@@ -21,7 +21,7 @@ overlay is explicitly selected.
 
 ## Start
 
-Copy `env.vm.example` to a private operator file, verify all paths, then run:
+Copy `env.vm.example` to `deploy/vm/.env.vm`, verify all paths, then run:
 
 ```sh
 docker compose \

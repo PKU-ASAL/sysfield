@@ -9,6 +9,7 @@ TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
 # （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
 PROFILES ?= dataplane telemetry host-observer host-metrics
 LIVE_CONFIG ?= tests/e2e/env/.env.live
+VM_CONFIG ?= deploy/vm/.env.vm
 # COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
 # (deploy/scripts/tetragon-stream.sh) 按 label 里的项目名过滤容器。
 # --profile 是全局 flag，必须位于子命令之前。
@@ -123,10 +124,10 @@ e2e-dsh: ## 一键 headless dsh E2E（自动构建镜像，需模型网关密钥
 	./scripts/test-e2e-dsh.sh $(if $(strip $(CONFIG)),--env-file "$(CONFIG)",)
 
 e2e-vm-preflight: ## 检查 Firecracker VM E2E 的显式运行前置条件
-	./scripts/test-e2e-vm.sh --preflight
+	./scripts/test-e2e-vm.sh --env-file "$(VM_CONFIG)" --preflight
 
 e2e-vm: e2e-vm-preflight ## 运行 Firecracker VM 专项 E2E（必须显式启用）
-	./scripts/test-e2e-vm.sh $(ARGS)
+	./scripts/test-e2e-vm.sh --env-file "$(VM_CONFIG)" $(ARGS)
 
 e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标记的 Sysbox 残留
 	$(PYTHON) scripts/e2e_cleanup.py

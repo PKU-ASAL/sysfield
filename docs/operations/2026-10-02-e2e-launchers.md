@@ -78,7 +78,7 @@ make e2e-live
 ## Firecracker VM E2E
 
 VM 验收是单独的 opt-in 流程，不会被普通 `e2e-allinone` 或 `e2e-live` 隐式启用。
-先加载 `deploy/vm/env.vm.example` 的受控副本，设置 `CYBERFIELD_VM_ENABLED=true`、
+先将 `deploy/vm/env.vm.example` 复制为 `deploy/vm/.env.vm`，设置 `CYBERFIELD_VM_ENABLED=true`、
 `SYSBOX_FIRECRACKER_BINARY`、`SYSBOX_VM_ARTIFACT_DIR` 和独立的
 `VM_VALIDATION_RUN_DIR`，再运行：
 

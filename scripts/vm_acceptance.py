@@ -13,6 +13,19 @@ ROOT = Path(__file__).resolve().parents[1]
 LIVE = ROOT / "vm-images/l1-firecracker-web/live_e2e.py"
 
 
+def read_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        if not sep or not key.replace("_", "").isalnum() or not key.isupper():
+            raise ValueError(f"invalid VM env line {number}")
+        values[key] = value.strip().strip("\"'")
+    return values
+
+
 def preflight(env: dict[str, str] | None = None) -> list[str]:
     env = os.environ if env is None else env
     if env.get("CYBERFIELD_VM_ENABLED") != "true":
@@ -37,14 +50,18 @@ def preflight(env: dict[str, str] | None = None) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--env-file", type=Path)
     parser.add_argument("args", nargs=argparse.REMAINDER)
     ns = parser.parse_args()
     try:
-        command = preflight()
+        env = dict(os.environ)
+        if ns.env_file:
+            env.update(read_env_file(ns.env_file))
+        command = preflight(env)
         if ns.preflight:
             print("VM E2E preflight passed")
             return 0
-        result = subprocess.run([sys.executable, *command, *ns.args], cwd=ROOT, env=os.environ.copy(), check=False)
+        result = subprocess.run([sys.executable, *command, *ns.args], cwd=ROOT, env=env, check=False)
         return result.returncode
     except (OSError, ValueError) as error:
         print(str(error), file=sys.stderr)
