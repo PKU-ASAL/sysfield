@@ -29,6 +29,7 @@
 | `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | 显式选择 | 额外需要模型网关密钥 |
 | `e2e-observability` | 真实事件探针，无模型 | 隔离完整栈 + 观测层 | 额外需要内核 BTF/eBPF 与特权采集能力 |
 | `e2e-recovery` | 真实备份、双库恢复、确定性解题 | 顺序建立源/目标隔离栈 | 同观测层；需要恢复文件属主的 root 权限 |
+| `e2e-vm` | Firecracker L1 专项验收 | 显式 VM overlay | `/dev/kvm`、审计过的 Firecracker、VM rootfs 和独立 Sysbox agent |
 
 ## 运行
 
@@ -44,6 +45,8 @@ make e2e-clean        # 清理残留 E2E Compose 栈
 make e2e-dsh
 make e2e-live-preflight
 make e2e-live
+make e2e-vm-preflight   # 仅检查显式 VM 环境；不会启动 Firecracker
+make e2e-vm ARGS="--attempt 1"
 ```
 
 `make test SUITE=e2e-dsh` 只读取当前进程环境中的模型密钥；独立 dsh-web 使用的 `.env.dsh` 不会被自动加载。
