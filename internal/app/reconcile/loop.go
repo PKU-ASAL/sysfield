@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -18,6 +19,7 @@ import (
 // 从状态重新推导、不从队列 — a Loop is deliberately cheap to discard and
 // rebuild, because it carries no state of its own beyond its ports.
 type Loop struct {
+	gate                         sync.Locker
 	store                        AssignmentStore
 	observer                     TopologyObserver
 	actuator                     TopologyActuator
@@ -44,6 +46,10 @@ func (l *Loop) WithAccessReleaser(releaser AccessReleaser) *Loop {
 	return l
 }
 
+// Coordinate serializes each round's snapshot and external effects with
+// activation, archive, reset and provisioning in the single-controller process.
+func (l *Loop) Coordinate(gate sync.Locker) *Loop { l.gate = gate; return l }
+
 // WithVMStartupStateWait enables the provider-specific startup grace period
 // without changing Docker's rebuild semantics.
 func (l *Loop) WithVMStartupStateWait() *Loop {
@@ -62,6 +68,10 @@ func (l *Loop) WithVMStartupStateWait() *Loop {
 // or another instance's round running concurrently, will simply try again
 // from the state actually committed so far.
 func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
+	if l.gate != nil {
+		l.gate.Lock()
+		defer l.gate.Unlock()
+	}
 	records, err := l.store.LoadActive(ctx)
 	if err != nil {
 		return RoundReport{}, fmt.Errorf("reconcile: load active assignments: %w", err)
@@ -109,6 +119,17 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	observed, err := l.observer.Observe(ctx, name)
 	if err != nil {
 		return name, fmt.Errorf("observe: %w", err)
+	}
+
+	// A reactivated assignment must finish its previous asynchronous teardown
+	// before observing ready or applying the same generation. This intent is
+	// persisted, so a cancelled round or restarted process cannot forget it.
+	if record.SuspendPending && record.CampaignState != campaign.StateArchived {
+		if observed == nil {
+			_, err := l.store.CompleteSuspend(ctx, record.Assignment.ID, record.Version)
+			return name, err
+		}
+		return name, exec.suspend(ctx, record)
 	}
 
 	action := campaign.Decide(campaign.DecisionInput{

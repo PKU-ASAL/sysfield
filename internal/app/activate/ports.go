@@ -1,0 +1,26 @@
+// Package activate coordinates a contestant's active environment switch.
+package activate
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+var ErrUnavailable = errors.New("activation requires an open campaign and a live assignment")
+
+type AssignmentReader interface {
+	GetAssignment(context.Context, string) (campaign.Assignment, error)
+}
+
+// Store atomically switches active assignments, persists teardown and lease
+// revocation intent, and invalidates the old assignments' packages. It checks
+// ownership and the campaign window under database locks before committing.
+type Store interface {
+	ActivateAssignmentWithDeadline(context.Context, string, string, string, time.Time) ([]string, error)
+}
+type AccessRevoker interface {
+	RevokeAccess(context.Context, string) error
+}

@@ -1,0 +1,123 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/pku-asal/cyberfield/internal/app/activate"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+// ActivateAssignment is retained for non-HTTP callers; all activation paths
+// receive the same bounded readiness window and transaction semantics.
+func (r *AssignmentRepository) ActivateAssignment(ctx context.Context, campaignID, teamID, id string) ([]string, error) {
+	return r.ActivateAssignmentWithDeadline(ctx, campaignID, teamID, id, time.Now().Add(30*time.Minute))
+}
+
+func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Context, campaignID, teamID, id string, deadline time.Time) ([]string, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	// Match lifecycle's campaign-before-assignment ordering. Team row locks
+	// serialize concurrent switches even when they select different targets.
+	var state string
+	var closes time.Time
+	err = tx.QueryRow(ctx, `SELECT state,window_close_at FROM campaigns WHERE id=$1 FOR SHARE`, campaignID).Scan(&state, &closes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, campaign.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if state != "open" || !closes.After(time.Now()) {
+		return nil, activate.ErrUnavailable
+	}
+	var lockedTeam string
+	err = tx.QueryRow(ctx, `SELECT team_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 FOR UPDATE`, campaignID, teamID).Scan(&lockedTeam)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, campaign.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT id,active,outcome FROM assignments WHERE campaign_id=$1 AND team_id=$2 ORDER BY id FOR UPDATE`, campaignID, teamID)
+	if err != nil {
+		return nil, err
+	}
+	var suspended []string
+	var found, alreadyActive bool
+	var targetOutcome *string
+	for rows.Next() {
+		var rowID string
+		var active bool
+		var outcome *string
+		if err := rows.Scan(&rowID, &active, &outcome); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if rowID == id {
+			found = true
+			alreadyActive = active
+			targetOutcome = outcome
+		} else if active {
+			suspended = append(suspended, rowID)
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, campaign.ErrNotFound
+	}
+	if targetOutcome != nil && *targetOutcome == "destroyed" {
+		return nil, activate.ErrUnavailable
+	}
+	if alreadyActive {
+		return nil, tx.Commit(ctx)
+	}
+	if deadline.IsZero() {
+		deadline = time.Now().Add(30 * time.Minute)
+	}
+	if deadline.After(closes) {
+		deadline = closes
+	}
+	// Failed assignments retain their failure and budget; only an explicit
+	// administrator reset can retry them. Ready belongs to the previous run.
+	_, err = tx.Exec(ctx, `UPDATE assignments SET active=true,ready_deadline_at=$2,
+ outcome=CASE WHEN outcome='ready' THEN NULL ELSE outcome END,
+ failure_class=CASE WHEN outcome='ready' THEN NULL ELSE failure_class END,
+ failure_message=CASE WHEN outcome='ready' THEN NULL ELSE failure_message END,
+ version=version+1 WHERE id=$1`, id, deadline)
+	if err != nil {
+		return nil, fmt.Errorf("activate assignment: %w", err)
+	}
+	if len(suspended) > 0 {
+		if _, err = tx.Exec(ctx, `UPDATE assignments SET active=false,suspend_pending=true,version=version+1 WHERE id=ANY($1)`, suspended); err != nil {
+			return nil, err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE access_leases SET revoked_at=COALESCE(revoked_at,now()) WHERE assignment_id=ANY($1) AND deregistered_at IS NULL`, suspended); err != nil {
+			return nil, err
+		}
+		if _, err = tx.Exec(ctx, `DELETE FROM provisioned_packages WHERE assignment_id=ANY($1)`, suspended); err != nil {
+			return nil, err
+		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return suspended, nil
+}
+
+// CompleteSuspend acknowledges only a fully finished external teardown. The
+// marker survives reactivation and controller restarts until this CAS succeeds.
+func (r *AssignmentRepository) CompleteSuspend(ctx context.Context, id string, version int64) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `UPDATE assignments SET suspend_pending=false,version=version+1 WHERE id=$1 AND version=$2 AND suspend_pending`, id, version)
+	return tag.RowsAffected() == 1, err
+}

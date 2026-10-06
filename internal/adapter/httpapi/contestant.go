@@ -1,15 +1,16 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/activate"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 // handleContestantMe returns the logged-in team's identity plus its assignments
@@ -112,56 +113,28 @@ func (s *Server) handleContestantScoreboardHistory(w http.ResponseWriter, r *htt
 	writeJSON(w, http.StatusOK, scoreboardHistory{Series: series})
 }
 
-// handleContestantActivate switches the team's active problem to the given
-// assignment: it marks the target active, suspends the team's other
-// assignments, and revokes their access so an old wg profile dies the moment
-// the team switches. Revocation is best-effort — a down data plane is already
-// not routing anyone, and reconcile's suspend-destroy releases the environment.
+// handleContestantActivate delegates the authenticated switch to its application use case.
 func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request) {
-	if s.gate != nil {
-		s.gate.Lock()
-		defer s.gate.Unlock()
+	if s.activator == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("activation unavailable"))
+		return
 	}
-	id := contestantFrom(r.Context())
 	assignmentID := r.PathValue("assignment_id")
-
-	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
-	if errors.Is(err, postgres.ErrNotFound) {
-		writeError(w, http.StatusNotFound, err)
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	if row.Assignment.TeamID != id.TeamID || row.Assignment.CampaignID != id.CampaignID {
-		writeError(w, http.StatusForbidden, errors.New("httpapi: assignment does not belong to this team"))
-		return
-	}
-
-	var suspended []string
-	if activator, ok := s.assignments.(interface {
-		ActivateAssignmentWithDeadline(context.Context, string, string, string, time.Time) ([]string, error)
-	}); ok {
-		deadline := time.Now().Add(s.readyTTL)
-		if s.readyTTL <= 0 {
-			deadline = time.Now().Add(30 * time.Minute)
+	if err := s.activator.Activate(r.Context(), authentication.Principal(r.Context()), assignmentID); err != nil {
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, campaign.ErrNotFound):
+			status = http.StatusNotFound
+		case errors.Is(err, identity.ErrUnauthenticated):
+			status = http.StatusUnauthorized
+		case errors.Is(err, identity.ErrForbidden):
+			status = http.StatusForbidden
+		case errors.Is(err, activate.ErrUnavailable):
+			status = http.StatusConflict
 		}
-		suspended, err = activator.ActivateAssignmentWithDeadline(r.Context(), id.CampaignID, id.TeamID, assignmentID, deadline)
-	} else {
-		suspended, err = s.assignments.ActivateAssignment(r.Context(), id.CampaignID, id.TeamID, assignmentID)
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		writeError(w, status, err)
 		return
 	}
-
-	if s.access != nil {
-		for _, oldID := range suspended {
-			_ = s.access.RevokeAccess(r.Context(), oldID) // best-effort; see doc comment
-		}
-	}
-
 	writeJSON(w, http.StatusOK, map[string]string{"activated": assignmentID})
 }
 

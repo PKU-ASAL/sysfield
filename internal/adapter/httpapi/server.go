@@ -18,7 +18,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
 	"net/http"
 	"sync"
-	"time"
 )
 
 // Middleware adds transport instrumentation around the registered route policies.
@@ -49,6 +48,7 @@ type Server struct {
 	archiver          archiver
 	opener            opener
 	resetter          resetter
+	activator         assignmentActivator
 	access            accessUseCase
 	scoreboard        scoreboardSource
 	sla               slaSource
@@ -56,7 +56,6 @@ type Server struct {
 	announcements     announcementStore
 	admins            adminStore
 	enrollment        teamEnrollmentStore
-	readyTTL          time.Duration
 	oauth             *oauthRuntime
 	sessions          browserSessions
 	local             localCredentials
@@ -94,17 +93,17 @@ type Dependencies struct {
 	Archiver          archiver
 	Opener            opener
 	Resetter          resetter
+	Activator         assignmentActivator
 	Access            accessUseCase
 	Scoring           scoringService
 	Announcements     announcementStore
 	Admins            adminStore
 	Enrollment        teamEnrollmentStore
-	ReadyTTL          time.Duration
 	MasterKey         []byte
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, readyTTL: d.ReadyTTL, masterKey: d.MasterKey}
+	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.inventory = d.Inventory
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
