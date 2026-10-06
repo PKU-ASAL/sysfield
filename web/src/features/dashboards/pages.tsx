@@ -14,13 +14,46 @@ export function DashboardEntry({
   const { id } = useParams();
   return kind === "scoreboard" ? (
     <Page
-      actions={id ? <LinkButton to={`/admin/campaigns/${encodeURIComponent(id)}/announcements`}>管理公告</LinkButton> : undefined}
+      actions={
+        id ? (
+          <LinkButton
+            to={`/admin/campaigns/${encodeURIComponent(id)}/announcements`}
+          >
+            管理公告
+          </LinkButton>
+        ) : undefined
+      }
       title={id ? "比赛概览" : "比赛榜单"}
       description={
         id ? "当前比赛的队伍成绩与得分趋势。" : "查看各场比赛的成绩与趋势。"
       }
     >
-      {id ? <Tabs.Root defaultValue="scores"><Tabs.List aria-label="比赛概览视图" className="flex gap-2"><Tabs.Tab value="scores" className="rounded-md px-3 py-2 data-active:bg-muted">成绩排名</Tabs.Tab><Tabs.Tab value="resources" className="rounded-md px-3 py-2 data-active:bg-muted">资源分析</Tabs.Tab></Tabs.List><Tabs.Panel value="scores" className="pt-4"><ScoreboardView campaignId={id}/></Tabs.Panel><Tabs.Panel value="resources" className="pt-4"><EnvironmentResources campaignId={id}/></Tabs.Panel></Tabs.Root> : <ScoreboardView />}
+      {id ? (
+        <Tabs.Root defaultValue="scores">
+          <Tabs.List aria-label="比赛概览视图" className="flex gap-2">
+            <Tabs.Tab
+              value="scores"
+              className="rounded-md px-3 py-2 data-active:bg-muted"
+            >
+              成绩排名
+            </Tabs.Tab>
+            <Tabs.Tab
+              value="resources"
+              className="rounded-md px-3 py-2 data-active:bg-muted"
+            >
+              资源分析
+            </Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="scores" className="pt-4">
+            <ScoreboardView campaignId={id} />
+          </Tabs.Panel>
+          <Tabs.Panel value="resources" className="pt-4">
+            <EnvironmentResources campaignId={id} />
+          </Tabs.Panel>
+        </Tabs.Root>
+      ) : (
+        <ScoreboardView />
+      )}
     </Page>
   ) : (
     <Page
@@ -45,12 +78,28 @@ export function AvailabilityPage() {
 export function LogsPage() {
   const { id } = useParams();
   const escapedID = id?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const query = id ? `{topology=~${JSON.stringify(`cf-${escapedID}-.+`)}}` : '{topology=~".+"}';
+  const query = id
+    ? `{topology=~${JSON.stringify(`cf-${escapedID}-.+`)}}`
+    : '{topology=~".+"}';
   const explore = `/grafana/explore?left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "cyberfield-loki" }, queries: [{ refId: "A", expr: query }], range: { from: "now-1h", to: "now" } }))}`;
-  return <Page title="日志分析" description="使用 Grafana Explore 查询 Loki 事件流，支持按比赛、队伍、环境和事件类型筛选。">
-    <div className="flex flex-col gap-4 rounded-xl border bg-card p-6">
-      <p className="text-sm text-muted-foreground">Grafana 提供 LogQL、时间范围、日志流和聚合分析。{id ? `当前比赛：${id}` : ""}</p>
-      <Button nativeButton={false} role="link" render={<a href={explore} target="_blank" rel="noreferrer" />}>打开 Grafana Explore</Button>
-    </div>
-  </Page>;
+  return (
+    <Page
+      title="日志分析"
+      description="使用 Grafana Explore 查询 Loki 事件流，支持按比赛、队伍、环境和事件类型筛选。"
+    >
+      <div className="flex flex-col gap-4 rounded-xl border bg-card p-6">
+        <p className="text-sm text-muted-foreground">
+          Grafana 提供 LogQL、时间范围、日志流和聚合分析。
+          {id ? `当前比赛：${id}` : ""}
+        </p>
+        <Button
+          nativeButton={false}
+          role="link"
+          render={<a href={explore} target="_blank" rel="noreferrer" />}
+        >
+          打开 Grafana Explore
+        </Button>
+      </div>
+    </Page>
+  );
 }

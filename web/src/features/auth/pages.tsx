@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  Link,
-  useNavigate,
-  useSearchParams,
-} from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { LoginShell } from "../../components/login-shell";
 import { Button } from "../../components/ui/button";
@@ -55,21 +51,24 @@ export function AuthContinue() {
   const isLocal = auth.mode === "local";
 
   const refreshSession = auth.refresh;
-  const select = useCallback(async (membership: Pick<Membership, "campaign_id" | "team_id">) => {
-    setPending(true);
-    setError(undefined);
-    try {
-      const result = await api.post<{ redirect: string }>("/auth/select", {
-        campaign_id: membership.campaign_id,
-        team_id: membership.team_id,
-      });
-      refreshSession();
-      window.location.assign(result.redirect);
-    } catch (e) {
-      setError(e instanceof Error ? e : new Error(String(e)));
-      setPending(false);
-    }
-  }, [refreshSession]);
+  const select = useCallback(
+    async (membership: Pick<Membership, "campaign_id" | "team_id">) => {
+      setPending(true);
+      setError(undefined);
+      try {
+        const result = await api.post<{ redirect: string }>("/auth/select", {
+          campaign_id: membership.campaign_id,
+          team_id: membership.team_id,
+        });
+        refreshSession();
+        window.location.assign(result.redirect);
+      } catch (e) {
+        setError(e instanceof Error ? e : new Error(String(e)));
+        setPending(false);
+      }
+    },
+    [refreshSession],
+  );
   const userID = auth.user?.id;
   const preferredCampaign = preferred?.campaign_id;
   const preferredTeam = preferred?.team_id;
@@ -111,7 +110,9 @@ export function AuthContinue() {
       description={
         auth.user
           ? "选择已加入的比赛，或输入管理员提供的比赛码。"
-          : isLocal ? "管理员登录" : "使用学校账号验证身份后继续。"
+          : isLocal
+            ? "管理员登录"
+            : "使用学校账号验证身份后继续。"
       }
     >
       <div className="flex flex-col gap-4">
@@ -125,44 +126,99 @@ export function AuthContinue() {
         {auth.error && <Failure error={auth.error} retry={auth.refresh} />}
         {!auth.user || callbackError ? (
           <>
-          {isLocal ? (
-            <form className="flex flex-col gap-3" onSubmit={async (event) => {
-              event.preventDefault(); setPending(true); setError(undefined);
-              try {
-                await api.post("/auth/local/login", { username, password });
-                setPassword("");
-                window.location.assign("/admin");
-              } catch (e) {
-                setError(e instanceof Error ? e : new Error(String(e)));
-                setPending(false);
-              }
-            }}>
-              {error && <Failure error={error} />}
-              <Field><FieldLabel htmlFor="local-username">管理员用户名</FieldLabel><Input id="local-username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required disabled={pending} /></Field>
-              <Field><FieldLabel htmlFor="local-password">管理员密码</FieldLabel><Input id="local-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required disabled={pending} /></Field>
-              <Button type="submit" disabled={pending}>登录</Button>
+            {isLocal ? (
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  setPending(true);
+                  setError(undefined);
+                  try {
+                    await api.post("/auth/local/login", { username, password });
+                    setPassword("");
+                    window.location.assign("/admin");
+                  } catch (e) {
+                    setError(e instanceof Error ? e : new Error(String(e)));
+                    setPending(false);
+                  }
+                }}
+              >
+                {error && <Failure error={error} />}
+                <Field>
+                  <FieldLabel htmlFor="local-username">管理员用户名</FieldLabel>
+                  <Input
+                    id="local-username"
+                    autoComplete="username"
+                    value={username}
+                    onChange={(event) => setUsername(event.target.value)}
+                    required
+                    disabled={pending}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="local-password">管理员密码</FieldLabel>
+                  <Input
+                    id="local-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                    disabled={pending}
+                  />
+                </Field>
+                <Button type="submit" disabled={pending}>
+                  登录
+                </Button>
+              </form>
+            ) : (
+              <Button
+                nativeButton={false}
+                role="link"
+                render={
+                  <a
+                    href={`/auth/oauth/login?return_to=${encodeURIComponent(returnTo)}`}
+                  />
+                }
+              >
+                重新统一认证登录
+              </Button>
+            )}
+            <form
+              className="flex flex-col gap-3 border-t pt-4"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                setPending(true);
+                setError(undefined);
+                try {
+                  const result = await api.post<{ campaign_id: string }>(
+                    "/auth/team/join",
+                    { token: code },
+                  );
+                  window.location.assign(
+                    `/campaigns/${encodeURIComponent(result.campaign_id)}/challenges`,
+                  );
+                } catch (e) {
+                  setError(e instanceof Error ? e : new Error(String(e)));
+                  setPending(false);
+                }
+              }}
+            >
+              <Field>
+                <FieldLabel htmlFor="team-token">队伍加入 token</FieldLabel>
+                <Input
+                  id="team-token"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="粘贴管理员提供的 token"
+                  required
+                  disabled={pending}
+                />
+              </Field>
+              <Button type="submit" disabled={pending}>
+                使用队伍 token 登录
+              </Button>
             </form>
-          ) : <Button
-            nativeButton={false}
-            role="link"
-            render={
-              <a
-                href={`/auth/oauth/login?return_to=${encodeURIComponent(returnTo)}`}
-              />
-            }
-          >
-            重新统一认证登录
-          </Button>}
-          <form className="flex flex-col gap-3 border-t pt-4" onSubmit={async (event) => {
-            event.preventDefault(); setPending(true); setError(undefined);
-            try {
-              const result = await api.post<{ campaign_id: string }>("/auth/team/join", { token: code });
-              window.location.assign(`/campaigns/${encodeURIComponent(result.campaign_id)}/challenges`);
-            } catch (e) { setError(e instanceof Error ? e : new Error(String(e))); setPending(false); }
-          }}>
-            <Field><FieldLabel htmlFor="team-token">队伍加入 token</FieldLabel><Input id="team-token" value={code} onChange={(e) => setCode(e.target.value)} placeholder="粘贴管理员提供的 token" required disabled={pending} /></Field>
-            <Button type="submit" disabled={pending}>使用队伍 token 登录</Button>
-          </form>
           </>
         ) : (
           <>
@@ -185,42 +241,44 @@ export function AuthContinue() {
                 你尚未加入链接中的比赛，请输入该比赛的准入码。
               </p>
             )}
-            {!isLocal && <form
-              className="flex flex-col gap-4"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                setPending(true);
-                setError(undefined);
-                try {
-                  const result = await api.post<{ redirect: string }>(
-                    "/auth/oauth/join",
-                    { access_code: code, campaign_id: targetID ?? "" },
-                  );
-                  auth.refresh();
-                  window.location.assign(result.redirect);
-                } catch (e) {
-                  setError(e instanceof Error ? e : new Error(String(e)));
-                  setPending(false);
-                }
-              }}
-            >
-              <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="access-code">比赛码</FieldLabel>
-                  <Input
-                    id="access-code"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    placeholder="输入管理员提供的比赛码"
-                    required
-                    disabled={pending}
-                  />
-                </Field>
-              </FieldGroup>
-              <Button type="submit" disabled={pending}>
-                加入比赛
-              </Button>
-            </form>}
+            {!isLocal && (
+              <form
+                className="flex flex-col gap-4"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  setPending(true);
+                  setError(undefined);
+                  try {
+                    const result = await api.post<{ redirect: string }>(
+                      "/auth/oauth/join",
+                      { access_code: code, campaign_id: targetID ?? "" },
+                    );
+                    auth.refresh();
+                    window.location.assign(result.redirect);
+                  } catch (e) {
+                    setError(e instanceof Error ? e : new Error(String(e)));
+                    setPending(false);
+                  }
+                }}
+              >
+                <FieldGroup>
+                  <Field>
+                    <FieldLabel htmlFor="access-code">比赛码</FieldLabel>
+                    <Input
+                      id="access-code"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      placeholder="输入管理员提供的比赛码"
+                      required
+                      disabled={pending}
+                    />
+                  </Field>
+                </FieldGroup>
+                <Button type="submit" disabled={pending}>
+                  加入比赛
+                </Button>
+              </form>
+            )}
             <Button
               variant="ghost"
               disabled={pending}

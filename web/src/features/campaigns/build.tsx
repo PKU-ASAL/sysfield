@@ -18,7 +18,12 @@ import {
   CardTitle,
 } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "../../components/ui/field";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "../../components/ui/field";
 import {
   Select,
   SelectContent,
@@ -151,7 +156,9 @@ export default function BuildView({
                 placeholder="如 L1 联测"
                 required
               />
-              <FieldDescription>资源标识由系统生成，名称仅用于展示。</FieldDescription>
+              <FieldDescription>
+                资源标识由系统生成，名称仅用于展示。
+              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="f-disclosure">披露档位</FieldLabel>

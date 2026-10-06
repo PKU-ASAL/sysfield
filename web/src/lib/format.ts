@@ -8,7 +8,10 @@ export function fmtTime(iso: string | null | undefined): string {
   return d.toLocaleString("zh-CN", { hour12: false });
 }
 
-export const CAMPAIGN_STATE: Record<CampaignState, { label: string; variant: BadgeVariant }> = {
+export const CAMPAIGN_STATE: Record<
+  CampaignState,
+  { label: string; variant: BadgeVariant }
+> = {
   draft: { label: "草稿", variant: "info" },
   committed: { label: "已提交", variant: "secondary" },
   open: { label: "进行中", variant: "ok" },

@@ -2,7 +2,14 @@ import { FlagSubmission } from "./flag-submission";
 import { AgentCredentials } from "./agent-credentials";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
-import { ArrowRight, Download, FileText, ShieldCheck, BookOpen, Archive } from "lucide-react";
+import {
+  ArrowRight,
+  Download,
+  FileText,
+  ShieldCheck,
+  BookOpen,
+  Archive,
+} from "lucide-react";
 import { api } from "../../lib/api";
 import type {
   AssignmentSummary,
@@ -55,7 +62,22 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
     ),
   );
   const active = me.assignments.find((a) => a.active);
-  const announcements = useResource(`contestant-announcements:${me.campaign_id}`, () => api.get<{announcements:{id:number;title:string;content:string;published_at:string;pinned:boolean}[]}>(`/v1/contestant/campaigns/${encodeURIComponent(me.campaign_id)}/announcements`), 30000);
+  const announcements = useResource(
+    `contestant-announcements:${me.campaign_id}`,
+    () =>
+      api.get<{
+        announcements: {
+          id: number;
+          title: string;
+          content: string;
+          published_at: string;
+          pinned: boolean;
+        }[];
+      }>(
+        `/v1/contestant/campaigns/${encodeURIComponent(me.campaign_id)}/announcements`,
+      ),
+    30000,
+  );
   const name = (assignment: AssignmentSummary) =>
     campaign.data?.scenarios.find(
       (s) => s.revision_id === assignment.scenario_revision_id,
@@ -67,9 +89,36 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
       actions={<PersonalScore />}
     >
       <ResourceState resource={announcements}>
-        <Card size="sm"><CardHeader><CardTitle>比赛公告</CardTitle><CardAction><LinkButton variant="ghost" to={`/campaigns/${encodeURIComponent(me.campaign_id)}/announcements`}>全部公告</LinkButton></CardAction></CardHeader><CardContent className="flex flex-col gap-3">
-        {(announcements.data?.announcements ?? []).length ? announcements.data!.announcements.slice(0,3).map(a=><div key={a.id}><p className="font-medium">{a.pinned && "置顶 · "}{a.title}</p><p className="line-clamp-2 whitespace-pre-wrap text-sm text-muted-foreground">{a.content}</p></div>) : <p className="text-sm text-muted-foreground">暂无公告</p>}
-        </CardContent></Card>
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>比赛公告</CardTitle>
+            <CardAction>
+              <LinkButton
+                variant="ghost"
+                to={`/campaigns/${encodeURIComponent(me.campaign_id)}/announcements`}
+              >
+                全部公告
+              </LinkButton>
+            </CardAction>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {(announcements.data?.announcements ?? []).length ? (
+              announcements.data!.announcements.slice(0, 3).map((a) => (
+                <div key={a.id}>
+                  <p className="font-medium">
+                    {a.pinned && "置顶 · "}
+                    {a.title}
+                  </p>
+                  <p className="line-clamp-2 whitespace-pre-wrap text-sm text-muted-foreground">
+                    {a.content}
+                  </p>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-muted-foreground">暂无公告</p>
+            )}
+          </CardContent>
+        </Card>
       </ResourceState>
       {active && (
         <Card>
@@ -190,7 +239,9 @@ function Task({
         : disclosure === "low"
           ? detail.data.task_low
           : undefined);
-  async function download(kind: "wg" | "agents" | "wireguard-skill" | "flag-skill" | "zip") {
+  async function download(
+    kind: "wg" | "agents" | "wireguard-skill" | "flag-skill" | "zip",
+  ) {
     setPending(true);
     setError(undefined);
     try {
@@ -252,53 +303,175 @@ function Task({
         <Card>
           <CardHeader>
             <CardTitle>赛题任务</CardTitle>
-            <CardDescription>阅读任务目标，在授权环境内完成探索与验证。</CardDescription>
-            <CardAction><Badge variant="outline">{disclosure === "high" ? "详细提示" : disclosure === "mid" ? "适量提示" : "基础提示"}</Badge></CardAction>
+            <CardDescription>
+              阅读任务目标，在授权环境内完成探索与验证。
+            </CardDescription>
+            <CardAction>
+              <Badge variant="outline">
+                {disclosure === "high"
+                  ? "详细提示"
+                  : disclosure === "mid"
+                    ? "适量提示"
+                    : "基础提示"}
+              </Badge>
+            </CardAction>
           </CardHeader>
           <CardContent>
-            <ResourceState resource={detail}><ResourceState resource={campaign}>
-              <div className="whitespace-pre-wrap break-words text-sm leading-7">{task || detail.data?.description || "该题暂无题面。"}</div>
-            </ResourceState></ResourceState>
+            <ResourceState resource={detail}>
+              <ResourceState resource={campaign}>
+                <div className="whitespace-pre-wrap break-words text-sm leading-7">
+                  {task || detail.data?.description || "该题暂无题面。"}
+                </div>
+              </ResourceState>
+            </ResourceState>
           </CardContent>
-          <CardFooter><p className="text-xs text-muted-foreground">需要交给 Agent 执行时，可下载 AGENTS.md 和技能文档。</p></CardFooter>
+          <CardFooter>
+            <p className="text-xs text-muted-foreground">
+              需要交给 Agent 执行时，可下载 AGENTS.md 和技能文档。
+            </p>
+          </CardFooter>
         </Card>
         <Card>
           <CardHeader>
             <CardTitle>环境与接入</CardTitle>
-            <CardDescription>通过 WireGuard 连接本队专属环境。导入 wg0.conf 后启用隧道，按题面访问目标；切题后请重新下载配置。</CardDescription>
-            <CardAction><PhaseBadge assignment={assignment} /></CardAction>
+            <CardDescription>
+              通过 WireGuard 连接本队专属环境。导入 wg0.conf
+              后启用隧道，按题面访问目标；切题后请重新下载配置。
+            </CardDescription>
+            <CardAction>
+              <PhaseBadge assignment={assignment} />
+            </CardAction>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <ul aria-label="接入文件清单" className="flex flex-col divide-y">
               {[
-                { name: "wg0.conf", description: "WireGuard 隧道配置，用于连接赛题网络", icon: ShieldCheck },
-                { name: "AGENTS.md", description: "当前赛题任务与 Agent 执行说明", icon: FileText },
-                { name: "WireGuard skill", description: "连接、检查和断开隧道的操作指引", icon: BookOpen },
-                { name: "提交 flag skill", description: "提交接口、身份验证与结果处理指引", icon: BookOpen },
-              ].map(file => <li key={file.name} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0"><file.icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><div className="min-w-0"><p className="text-sm font-medium">{file.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{file.description}</p></div></li>)}
+                {
+                  name: "wg0.conf",
+                  description: "WireGuard 隧道配置，用于连接赛题网络",
+                  icon: ShieldCheck,
+                },
+                {
+                  name: "AGENTS.md",
+                  description: "当前赛题任务与 Agent 执行说明",
+                  icon: FileText,
+                },
+                {
+                  name: "WireGuard skill",
+                  description: "连接、检查和断开隧道的操作指引",
+                  icon: BookOpen,
+                },
+                {
+                  name: "提交 flag skill",
+                  description: "提交接口、身份验证与结果处理指引",
+                  icon: BookOpen,
+                },
+              ].map((file) => (
+                <li
+                  key={file.name}
+                  className="flex items-start gap-3 py-3 first:pt-0 last:pb-0"
+                >
+                  <file.icon
+                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">{file.name}</p>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                      {file.description}
+                    </p>
+                  </div>
+                </li>
+              ))}
             </ul>
- <AgentCredentials key={assignment.assignment_id} assignmentId={assignment.assignment_id} disabled={!!accessUnavailable} />
-            {!assignment.active && <Confirm label="切换到此题" title="切换当前赛题？" description="原赛题的接入将停止，新环境准备完成后可下载配置。" action={async () => {
-              await api.post(`/v1/contestant/assignments/${encodeURIComponent(assignment.assignment_id)}/activate`);
-              notify("切换已受理，正在更新环境状态"); refresh();
-            }} />}
-            {accessUnavailable && <p className="text-sm text-muted-foreground">{accessUnavailable}</p>}
-            {assignment.active && assignment.phase !== "ready" && <p className="text-sm text-muted-foreground">环境尚未就绪，状态会自动更新。</p>}
+            <AgentCredentials
+              key={assignment.assignment_id}
+              assignmentId={assignment.assignment_id}
+              disabled={!!accessUnavailable}
+            />
+            {!assignment.active && (
+              <Confirm
+                label="切换到此题"
+                title="切换当前赛题？"
+                description="原赛题的接入将停止，新环境准备完成后可下载配置。"
+                action={async () => {
+                  await api.post(
+                    `/v1/contestant/assignments/${encodeURIComponent(assignment.assignment_id)}/activate`,
+                  );
+                  notify("切换已受理，正在更新环境状态");
+                  refresh();
+                }}
+              />
+            )}
+            {accessUnavailable && (
+              <p className="text-sm text-muted-foreground">
+                {accessUnavailable}
+              </p>
+            )}
+            {assignment.active && assignment.phase !== "ready" && (
+              <p className="text-sm text-muted-foreground">
+                环境尚未就绪，状态会自动更新。
+              </p>
+            )}
             {error && <Failure error={error} />}
           </CardContent>
           <CardFooter className="flex flex-col items-stretch gap-3">
-            <div role="group" aria-label="下载接入文件" className="flex flex-wrap gap-2">
-              {([
-                ["wg", "WireGuard 配置"], ["agents", "AGENTS.md"],
-                ["wireguard-skill", "WireGuard skill"], ["flag-skill", "提交 flag skill"],
-              ] as const).map(([kind, label]) => <Button key={kind} size="sm" variant="outline" disabled={pending || !assignment.active || assignment.phase !== "ready" || !!accessUnavailable} onClick={() => download(kind)} aria-label={`下载 ${label}`}><Download data-icon="inline-start" />{label}</Button>)}
-              <Button size="sm" disabled={pending || !assignment.active || assignment.phase !== "ready" || !!accessUnavailable} onClick={() => download("zip")}><Archive data-icon="inline-start" />全部打包 · ZIP</Button>
+            <div
+              role="group"
+              aria-label="下载接入文件"
+              className="flex flex-wrap gap-2"
+            >
+              {(
+                [
+                  ["wg", "WireGuard 配置"],
+                  ["agents", "AGENTS.md"],
+                  ["wireguard-skill", "WireGuard skill"],
+                  ["flag-skill", "提交 flag skill"],
+                ] as const
+              ).map(([kind, label]) => (
+                <Button
+                  key={kind}
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    pending ||
+                    !assignment.active ||
+                    assignment.phase !== "ready" ||
+                    !!accessUnavailable
+                  }
+                  onClick={() => download(kind)}
+                  aria-label={`下载 ${label}`}
+                >
+                  <Download data-icon="inline-start" />
+                  {label}
+                </Button>
+              ))}
+              <Button
+                size="sm"
+                disabled={
+                  pending ||
+                  !assignment.active ||
+                  assignment.phase !== "ready" ||
+                  !!accessUnavailable
+                }
+                onClick={() => download("zip")}
+              >
+                <Archive data-icon="inline-start" />
+                全部打包 · ZIP
+              </Button>
             </div>
-            <p className="text-xs text-muted-foreground" role="status">{pending ? "正在准备下载，请稍候…" : "首次使用建议下载 ZIP，包含全部配置与文档。请妥善保管接入凭证。"}</p>
+            <p className="text-xs text-muted-foreground" role="status">
+              {pending
+                ? "正在准备下载，请稍候…"
+                : "首次使用建议下载 ZIP，包含全部配置与文档。请妥善保管接入凭证。"}
+            </p>
           </CardFooter>
         </Card>
       </div>
- <FlagSubmission key={assignment.assignment_id} assignmentId={assignment.assignment_id} unavailable={accessUnavailable} />
+      <FlagSubmission
+        key={assignment.assignment_id}
+        assignmentId={assignment.assignment_id}
+        unavailable={accessUnavailable}
+      />
     </Page>
   );
 }

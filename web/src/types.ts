@@ -2,12 +2,7 @@
 // 前端用到的部分，多余字段由 JSON 解析自然忽略。
 
 export type CampaignState =
-  | "draft"
-  | "committed"
-  | "open"
-  | "closed"
-  | "archived"
-  | "discarded";
+  "draft" | "committed" | "open" | "closed" | "archived" | "discarded";
 
 export type Phase = "converging" | "ready" | "failed" | "gone";
 
@@ -66,12 +61,34 @@ export interface AssignmentList {
   assignments: AssignmentSummary[];
 }
 export interface AssignmentDetail {
-  topology?: { name: string; nodes: { name: string; address: string; state: string }[] } | null;
-  assignment_id: string; campaign_id: string; team_id: string; scenario_revision_id: string;
+  topology?: {
+    name: string;
+    nodes: { name: string; address: string; state: string }[];
+  } | null;
+  assignment_id: string;
+  campaign_id: string;
+  team_id: string;
+  scenario_revision_id: string;
   ready_deadline_at: string;
-  phase: Phase; outcome: string | null; failure_class: string | null; failure_message: string | null;
-  conditions: { type: string; status: string; reason: string; message: string; failed_checks: string[] }[];
-  events: { occurred_at: string; actor: string; from_phase: string; to_phase: string; reason: string; message: string }[];
+  phase: Phase;
+  outcome: string | null;
+  failure_class: string | null;
+  failure_message: string | null;
+  conditions: {
+    type: string;
+    status: string;
+    reason: string;
+    message: string;
+    failed_checks: string[];
+  }[];
+  events: {
+    occurred_at: string;
+    actor: string;
+    from_phase: string;
+    to_phase: string;
+    reason: string;
+    message: string;
+  }[];
 }
 
 export interface ScenarioSummary {

@@ -6,7 +6,10 @@ export default defineConfig({
   workers: 2,
   use: { baseURL: "http://127.0.0.1:39891", headless: true },
   webServer: {
-    command: "node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 39891 --strictPort",
-    url: "http://127.0.0.1:39891", reuseExistingServer: false, timeout: 30000,
+    command:
+      "node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 39891 --strictPort",
+    url: "http://127.0.0.1:39891",
+    reuseExistingServer: false,
+    timeout: 30000,
   },
 });

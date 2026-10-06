@@ -3,7 +3,14 @@ import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
 import { Skeleton } from "../components/ui/skeleton";
 
-import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
 import { BookOpen, Trophy, Activity, Bell } from "lucide-react";
 import { Brand } from "../components/brand";
 import { ThemeToggle } from "../components/theme-toggle";
@@ -12,7 +19,10 @@ import { ResourceState, Page, LinkButton, NotFound } from "../components/page";
 import { useResource } from "../hooks/use-resource";
 import { api } from "../lib/api";
 import type { ContestantMe } from "../types";
-import { ContestantChallenges, ContestantTask } from "../features/contestant/pages";
+import {
+  ContestantChallenges,
+  ContestantTask,
+} from "../features/contestant/pages";
 import { ScoreboardView, SlaView } from "../components/dashboard-views";
 
 export default function ContestantApp() {
@@ -137,7 +147,12 @@ function ContestantShell({ logout }: { logout: () => void }) {
               </Page>
             ) : (
               <Routes>
-                <Route path="campaigns/:id/announcements" element={<ContestantAnnouncements campaignId={me.campaign_id} />} />
+                <Route
+                  path="campaigns/:id/announcements"
+                  element={
+                    <ContestantAnnouncements campaignId={me.campaign_id} />
+                  }
+                />
                 <Route
                   path="/"
                   element={<Navigate replace to={`${base}/challenges`} />}

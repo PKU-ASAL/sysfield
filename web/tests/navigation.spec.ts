@@ -14,10 +14,7 @@ test("admin deep links survive reload and browser history", async ({
   await expect(
     page.getByRole("heading", { name: "队伍", exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("link", { name: "环境", exact: true })
-    .first()
-    .click();
+  await page.getByRole("link", { name: "环境", exact: true }).first().click();
   await expect(page).toHaveURL(/\/environments$/);
   await page.goBack();
   await expect(
