@@ -16,7 +16,11 @@ func TestScopedClientRequiresEnforcementCapability(t *testing.T) {
 		t.Run(map[bool]string{false: "legacy refused", true: "scoped granted"}[enabled], func(t *testing.T) {
 			registered := false
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/v1/info" {
+				if r.URL.Path == "/v2/info" {
+					if got := r.Header.Get("Authorization"); got != "Bearer "+strings.Repeat("x", 32) {
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
 					_ = json.NewEncoder(w).Encode(infoResponse{PeerScope: enabled})
 					return
 				}

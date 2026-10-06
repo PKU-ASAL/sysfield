@@ -17,11 +17,11 @@ func NewScoped(baseURL string, httpClient *http.Client, controlToken string) *Sc
 }
 
 func (c *ScopedClient) RegisterScopedPeer(ctx context.Context, peer coreaccess.PeerAccess) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/info", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v2/info", nil)
 	if err != nil {
 		return err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}

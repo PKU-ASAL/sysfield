@@ -125,11 +125,18 @@ func (s *server) handleRegisterPeer(w http.ResponseWriter, r *http.Request) {
 	environment := netip.MustParsePrefix(environmentCIDR)
 	for i, raw := range req.DestinationCIDRs {
 		prefix, e := netip.ParsePrefix(raw)
-		if e != nil || !prefix.Addr().Is4() || prefix.Bits() < environment.Bits() || !environment.Contains(prefix.Masked().Addr()) {
+		if e != nil || !prefix.Addr().Is4() || prefix.Bits() < environment.Bits() {
 			writeError(w, 400, errors.New("destination outside the environment range"))
 			return
 		}
-		req.DestinationCIDRs[i] = prefix.Masked().String()
+		masked := prefix.Masked()
+		// A VM destination lives in the dedicated pool the peer scope carves out,
+		// not in the shared Docker environment range.
+		if !environment.Contains(masked.Addr()) && (s.scope == nil || !s.scope.isVM(masked)) {
+			writeError(w, 400, errors.New("destination outside the environment range"))
+			return
+		}
+		req.DestinationCIDRs[i] = masked.String()
 	}
 	s.mutation.Lock()
 	defer s.mutation.Unlock()
