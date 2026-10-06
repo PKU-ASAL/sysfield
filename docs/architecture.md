@@ -14,7 +14,7 @@ CyberField 管理比赛、队伍、场景版本、环境收敛和接入。内部
 - `cmd`：配置、具名依赖装配、HTTP 服务与后台循环。不要新增与现有三层重叠的 platform/domain/infra 目录。
 - `web/src/features`：唯一业务页面目录；`app` 放路由/布局；`components/ui` 为 shadcn 原语。
 
-HTTP 构造使用 `httpapi.Dependencies`，存储按 CampaignReader、AssignmentReader、ParticipantStore、AccessCodeStore 拆分。新 handler 应依赖它所属 feature 的端口，不能恢复通用 store 参数。HTTP 消费应用层的查询与身份契约；PostgreSQL 实现这些端口并映射数据库错误，HTTP 生产代码不得导入 postgres。读端口只提供查询，切题等写入由具名应用用例承担。
+HTTP 构造使用 `httpapi.Dependencies`，存储端口按 campaignquery.Reader、assignmentquery.Reader、campaignquery.ParticipantReader、accesscode.Store 拆分。新 handler 应依赖它所属 feature 的端口，不能恢复通用 store 参数。HTTP 消费应用层的查询与身份契约；PostgreSQL 实现这些端口并映射数据库错误，HTTP 生产代码不得导入 postgres。读端口只提供查询，切题等写入由具名应用用例承担。
 
 ## 用户身份
 
