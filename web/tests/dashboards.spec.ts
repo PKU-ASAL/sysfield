@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { mock, campaign, assignments } from "./fixtures";
+import { mock } from "./fixtures";
 
 test("campaign entry resolves identity without requiring scoreboard", async ({
   page,

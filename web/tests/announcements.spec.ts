@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {mock} from './fixtures';
 test('admin can reach announcement form and publish',async({page})=>{
- await mock(page);const items:any[]=[];
+ await mock(page);const items:Record<string, unknown>[]=[];
  await page.route('**/v1/campaigns/l1/announcements',async r=>{
  if(r.request().method()==='POST'){items.push({id:1,...r.request().postDataJSON(),published_at:'2026-09-16T00:00:00Z',pinned:false});return r.fulfill({status:201,json:items[0]});}
  return r.fulfill({json:{announcements:items}});

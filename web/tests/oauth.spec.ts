@@ -1,6 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { mock } from "./fixtures";
-const user = { id: "user-1", student_id: "student-1", name: "测试同学", role: "contestant" };
+const user = {
+  id: "user-1",
+  student_id: "student-1",
+  name: "测试同学",
+  role: "contestant",
+};
 const membership = {
   campaign_id: "l1",
   campaign_name: "春季比赛",
@@ -14,11 +19,16 @@ test("local administrator signs in without an OIDC link", async ({ page }) => {
     route.fulfill({ json: { enabled: true, mode: "local", user: null } }),
   );
   await page.route("**/auth/local/login", async (route) => {
-    expect(route.request().postDataJSON()).toEqual({ username: "admin", password: "secret" });
+    expect(route.request().postDataJSON()).toEqual({
+      username: "admin",
+      password: "secret",
+    });
     await route.fulfill({ status: 401, json: { error: "用户名或密码无效" } });
   });
   await page.goto("/auth/continue");
-  await expect(page.getByRole("link", { name: "重新统一认证登录" })).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "重新统一认证登录" }),
+  ).toHaveCount(0);
   await page.getByLabel("管理员用户名").fill("admin");
   await page.getByLabel("管理员密码").fill("secret");
   await page.getByRole("button", { name: "登录", exact: true }).click();
@@ -29,7 +39,17 @@ test("local administrator login enters dashboard", async ({ page }) => {
   await mock(page);
   let signedIn = false;
   await page.route("**/auth/session", (route) =>
-    route.fulfill({ json: { enabled: true, mode: "local", user: signedIn ? { id: "local-user-id", name: "admin", role: "super_admin" } : null, csrf_token: "csrf-fixture", memberships: [] } }),
+    route.fulfill({
+      json: {
+        enabled: true,
+        mode: "local",
+        user: signedIn
+          ? { id: "local-user-id", name: "admin", role: "super_admin" }
+          : null,
+        csrf_token: "csrf-fixture",
+        memberships: [],
+      },
+    }),
   );
   await page.route("**/auth/local/login", async (route) => {
     signedIn = true;
@@ -40,18 +60,35 @@ test("local administrator login enters dashboard", async ({ page }) => {
   await page.getByLabel("管理员密码").fill("correct-password");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL("/admin");
-  await expect(page.getByRole("heading", { name: "平台概况", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "平台概况", exact: true }),
+  ).toBeVisible();
 });
 
-test("local administrator changes password and leaves the old session", async ({ page }) => {
+test("local administrator changes password and leaves the old session", async ({
+  page,
+}) => {
   await mock(page);
   let changed = false;
   await page.route("**/auth/session", (route) =>
-    route.fulfill({ json: { enabled: true, mode: "local", user: changed ? null : { id: "local-user-id", name: "admin", role: "super_admin" }, csrf_token: "csrf-fixture", memberships: [] } }),
+    route.fulfill({
+      json: {
+        enabled: true,
+        mode: "local",
+        user: changed
+          ? null
+          : { id: "local-user-id", name: "admin", role: "super_admin" },
+        csrf_token: "csrf-fixture",
+        memberships: [],
+      },
+    }),
   );
   await page.route("**/auth/local/password", async (route) => {
     expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
-    expect(route.request().postDataJSON()).toEqual({ current_password: "old-password", new_password: "replacement-password" });
+    expect(route.request().postDataJSON()).toEqual({
+      current_password: "old-password",
+      new_password: "replacement-password",
+    });
     changed = true;
     await route.fulfill({ status: 204 });
   });
@@ -232,4 +269,86 @@ test("existing OAuth session can follow another campaign invitation", async ({
     page.getByText("你尚未加入链接中的比赛，请输入该比赛的准入码。"),
   ).toBeVisible();
   await expect(page.getByLabel("比赛码")).toBeVisible();
+});
+
+test("automatic membership selection does not repeat on session refresh and remains manually retryable", async ({
+  page,
+}) => {
+  let sessionReads = 0;
+  let selections = 0;
+  await page.route("**/auth/session", (route) => {
+    sessionReads++;
+    return route.fulfill({
+      json: {
+        enabled: true,
+        user: { ...user, name: `测试同学 ${sessionReads}` },
+        memberships: [{ ...membership }],
+        csrf_token: "csrf-fixture",
+      },
+    });
+  });
+  await page.route("**/auth/select", (route) => {
+    selections++;
+    expect(route.request().postDataJSON()).toEqual({
+      campaign_id: "l1",
+      team_id: "t1",
+    });
+    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
+    return route.fulfill({ status: 403, json: { error: "选择失败，请重试" } });
+  });
+  await page.goto("/auth/continue");
+  await expect(
+    page.getByText("选择失败，请重试", { exact: true }),
+  ).toBeVisible();
+  expect(selections).toBe(1);
+
+  const refreshed = sessionReads + 1;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(
+    page.getByText(`你好，测试同学 ${refreshed}`, { exact: true }),
+  ).toBeVisible();
+  // A new session object and ordinary local state updates must not auto-select again.
+  await page.getByLabel("比赛码", { exact: true }).fill("example-code");
+  await expect(
+    page.getByText("选择失败，请重试", { exact: true }),
+  ).toBeVisible();
+  expect(selections).toBe(1);
+
+  await page
+    .getByRole("button", { name: "春季比赛 · 第一队", exact: true })
+    .click();
+  await expect.poll(() => selections).toBe(2);
+  await expect(
+    page.getByText("选择失败，请重试", { exact: true }),
+  ).toBeVisible();
+});
+
+test("explicit membership chooser suppresses automatic selection for a single membership", async ({
+  page,
+}) => {
+  let selections = 0;
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        user,
+        memberships: [membership],
+        csrf_token: "csrf-fixture",
+      },
+    }),
+  );
+  await page.route("**/auth/select", (route) => {
+    selections++;
+    return route.fulfill({ status: 403, json: { error: "手动选择已受理" } });
+  });
+  await page.goto("/auth/continue?choose=1");
+  const enter = page.getByRole("button", {
+    name: "春季比赛 · 第一队",
+    exact: true,
+  });
+  await expect(enter).toBeEnabled();
+  expect(selections).toBe(0);
+  await enter.click();
+  await expect(page.getByText("手动选择已受理", { exact: true })).toBeVisible();
+  expect(selections).toBe(1);
 });

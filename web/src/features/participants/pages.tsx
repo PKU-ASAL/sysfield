@@ -4,58 +4,17 @@ import { useEffect, useState } from "react";
 import { Copy, Eye, EyeOff, RotateCcw, LogOut } from "lucide-react";
 import { useCampaign, campaignUrl } from "../campaigns/context";
 import { adminApi } from "../../lib/api";
-import type {
-  AddTeamResult,
-  ImportTeamsResult,
-  AccessCodeResult,
-} from "../../types";
-import {
-  Page,
-  ResourceState,
-  Blank,
-  LinkButton,
-  CopyValue,
-  Failure,
-  Confirm,
-} from "../../components/page";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-  CardDescription,
-} from "../../components/ui/card";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from "../../components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "../../components/ui/dialog";
-import {
-  Field,
-  FieldGroup,
-  FieldLabel,
-  FieldDescription,
-} from "../../components/ui/field";
+import type { AddTeamResult, ImportTeamsResult, AccessCodeResult } from "../../types";
+import { Page, ResourceState, LinkButton, Failure } from "../../components/page";
+import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "../../components/ui/card";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "../../components/ui/table";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "../../components/ui/dialog";
+import { Field, FieldGroup, FieldLabel, FieldDescription } from "../../components/ui/field";
 import { Alert, AlertTitle, AlertDescription } from "../../components/ui/alert";
 import { Textarea } from "../../components/ui/textarea";
 import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "../../components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { CampaignTeam } from "../../types";

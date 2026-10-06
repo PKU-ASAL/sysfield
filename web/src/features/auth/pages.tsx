@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -54,7 +54,8 @@ export function AuthContinue() {
   const callbackError = params.get("error");
   const isLocal = auth.mode === "local";
 
-  async function select(membership: Membership) {
+  const refreshSession = auth.refresh;
+  const select = useCallback(async (membership: Pick<Membership, "campaign_id" | "team_id">) => {
     setPending(true);
     setError(undefined);
     try {
@@ -62,27 +63,35 @@ export function AuthContinue() {
         campaign_id: membership.campaign_id,
         team_id: membership.team_id,
       });
-      auth.refresh();
+      refreshSession();
       window.location.assign(result.redirect);
     } catch (e) {
       setError(e instanceof Error ? e : new Error(String(e)));
       setPending(false);
     }
-  }
+  }, [refreshSession]);
+  const userID = auth.user?.id;
+  const preferredCampaign = preferred?.campaign_id;
+  const preferredTeam = preferred?.team_id;
+  const choose = params.get("choose") === "1";
   useEffect(() => {
-    if (callbackError || auth.loading || !auth.user) return;
+    if (callbackError || auth.loading || !userID) return;
     if (isAdmin) {
       navigate("/admin", { replace: true });
       return;
     }
-    if (preferred && params.get("choose") !== "1") void select(preferred);
+    if (preferredCampaign && preferredTeam && !choose)
+      void select({ campaign_id: preferredCampaign, team_id: preferredTeam });
   }, [
     auth.loading,
-    auth.user?.id,
+    userID,
     isAdmin,
-    preferred?.campaign_id,
-    preferred?.team_id,
+    preferredCampaign,
+    preferredTeam,
     callbackError,
+    choose,
+    navigate,
+    select,
   ]);
 
   if (auth.loading)

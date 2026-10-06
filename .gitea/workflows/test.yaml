@@ -29,9 +29,9 @@ jobs:
           go-version: "1.26"
 
       - name: Format
-        # internal/core 与 tests 是重写后的全部 Go 代码；两者都必须格式化干净。
+        # 检查所有服务入口、实现及测试。
         run: |
-          unformatted="$(gofmt -l internal tests)"
+          unformatted="$(gofmt -l cmd internal tests)"
           if [ -n "$unformatted" ]; then
             echo "not gofmt-clean:" >&2
             echo "$unformatted" >&2
@@ -80,6 +80,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+        working-directory: web
+      - run: npm run lint && npm run format:check && npm run check
         working-directory: web
       - run: npx playwright install --with-deps chromium
         working-directory: web

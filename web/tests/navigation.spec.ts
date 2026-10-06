@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { mock, campaign, assignments } from "./fixtures";
+import { mock } from "./fixtures";
 
 test("admin deep links survive reload and browser history", async ({
   page,

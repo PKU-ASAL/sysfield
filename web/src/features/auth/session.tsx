@@ -52,15 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoggedOut(true);
     resource.refresh();
   }
+  const refreshSession = resource.refresh;
   useEffect(() => {
-    const refresh = () => resource.refresh();
+    const refresh = () => refreshSession();
     window.addEventListener("cyberfield:session-expired", refresh);
     window.addEventListener("focus", refresh);
     return () => {
       window.removeEventListener("cyberfield:session-expired", refresh);
       window.removeEventListener("focus", refresh);
     };
-  }, [resource.refresh]);
+  }, [refreshSession]);
   const data = resource.data ?? { enabled: false, user: null };
   return (
     <Context.Provider

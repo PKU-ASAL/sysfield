@@ -1,57 +1,22 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, ArrowRight, MoreHorizontal, Trophy } from "lucide-react";
+import { Plus, MoreHorizontal } from "lucide-react";
 import { adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
 import type { CampaignList, AssignmentList, ScenarioDetail, CampaignScenario } from "../../types";
 import { CAMPAIGN_STATE, fmtTime } from "../../lib/format";
-import {
-  Page,
-  LinkButton,
-  ResourceState,
-  Refresh,
-  Blank,
-  Choice,
-  Pagination,
-  useFilters,
-  Confirm,
-} from "../../components/page";
+import { Page, LinkButton, ResourceState, Refresh, Blank, Confirm } from "../../components/page";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DataTable } from "../../components/data-table";
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "../../components/ui/chart";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid } from "recharts";
+
+
 import type { ColumnDef } from "@tanstack/react-table";
-import { Input } from "../../components/ui/input";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from "../../components/ui/table";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-  CardDescription,
-} from "../../components/ui/card";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from "../../components/ui/sheet";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../../components/ui/dropdown-menu";
+
+
+
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "../../components/ui/sheet";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
 import { campaignUrl, useCampaign } from "./context";
 import { notify } from "../../lib/notify";
 
@@ -70,18 +35,6 @@ export function CampaignListPage() {
       notify(error instanceof Error ? error.message : String(error), "error");
     }
   }
-  const { params, set } = useFilters();
-  const q = params.get("q") ?? "";
-  const state = params.get("state") ?? "";
-  const filtered = (resource.data?.campaigns ?? []).filter(
-    (c) =>
-      (!state || c.state === state) &&
-      `${c.name} ${c.id}`.toLowerCase().includes(q.toLowerCase()),
-  );
-  const page = Math.min(
-    Math.max(1, Number(params.get("page")) || 1),
-    Math.max(1, Math.ceil(filtered.length / 15)),
-  );
   return (
     <Page
       title="比赛"

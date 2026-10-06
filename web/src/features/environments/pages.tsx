@@ -6,8 +6,8 @@ import { EnvironmentActions } from "./actions";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Skeleton } from "../../components/ui/skeleton";
 const EnvironmentTopology = lazy(() => import("./topology"));
-import { Link, useParams } from "react-router-dom";
-import { RotateCcw } from "lucide-react";
+import { useParams } from "react-router-dom";
+
 import { useCampaign } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";

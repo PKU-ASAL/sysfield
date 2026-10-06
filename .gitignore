@@ -20,9 +20,6 @@ tests/e2e/env/.env.live.token
 deploy/vm/.env.vm
 *.local.yaml
 
-# 参考文件（Shadcn Builder 的指南，仅作前端分层参考，非本项目代码）
-AGENTS.md
-
 # Editor and OS metadata
 .idea/
 .vscode/

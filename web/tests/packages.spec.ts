@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { mock, campaign, assignments } from "./fixtures";
+import { mock, campaign } from "./fixtures";
 
 test("ready environment cannot download until administrator opens campaign", async ({
   page,

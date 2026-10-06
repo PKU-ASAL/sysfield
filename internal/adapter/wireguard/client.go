@@ -57,7 +57,7 @@ var _ appaccess.Dataplane = (*Client)(nil)
 type infoResponse struct {
 	PublicKey string `json:"public_key"`
 	Endpoint  string `json:"endpoint"`
-	PeerScope bool `json:"peer_scope,omitempty"`
+	PeerScope bool   `json:"peer_scope,omitempty"`
 }
 
 // registerPeerRequest is the wire shape of POST /v2/peers.
