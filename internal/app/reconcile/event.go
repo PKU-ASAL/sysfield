@@ -134,9 +134,8 @@ func NewDiagnosticEvent(assignmentID string, occurredAt time.Time, phase, reason
 	return Event{AssignmentID: assignmentID, OccurredAt: occurredAt, Actor: ActorReconciler, FromPhase: phase, ToPhase: phase, Reason: reason, Message: message, Observed: observed, Conditions: conditions}
 }
 
-// NewRebuildEvent builds the event for a destroy-and-recreate cycle. Its
-// message names the new generation, since that number is the only trace of
-// how many times this assignment has been rebuilt.
+// NewRebuildEvent records the committed generation claim before any external
+// teardown or apply begins. It does not claim that runtime work has completed.
 func NewRebuildEvent(assignmentID string, occurredAt time.Time, nextGeneration int) Event {
 	return Event{
 		AssignmentID: assignmentID,
@@ -145,7 +144,7 @@ func NewRebuildEvent(assignmentID string, occurredAt time.Time, nextGeneration i
 		FromPhase:    "failed",
 		ToPhase:      "converging",
 		Reason:       "rebuild",
-		Message:      fmt.Sprintf("destroyed and rebuilding at generation %d", nextGeneration),
+		Message:      fmt.Sprintf("claimed generation %d for rebuild", nextGeneration),
 	}
 }
 

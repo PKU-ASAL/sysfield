@@ -80,7 +80,7 @@ func TestFailureEventsAlwaysCarryAConditionsSnapshot(t *testing.T) {
 			require.Equal(t, 1, report.Considered)
 
 			var failureEvent *reconcile.Event
-			for _, event := range events.all() {
+			for _, event := range append(store.allEvents(), events.all()...) {
 				event := event
 				if event.ToPhase == "failed" {
 					failureEvent = &event

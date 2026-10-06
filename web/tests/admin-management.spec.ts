@@ -1,0 +1,122 @@
+import { test, expect, type Page } from "@playwright/test";
+import { mock } from "./fixtures";
+
+async function mockSuperAdmin(page: Page, mode = "oidc") {
+  await mock(page);
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        mode,
+        user: {
+          id: "root",
+          student_id: "root",
+          name: "管理员",
+          role: "super_admin",
+        },
+        csrf_token: "csrf-fixture",
+        memberships: [],
+        selected: null,
+      },
+    }),
+  );
+}
+
+test("super administrator can invite and revoke an administrator", async ({
+  page,
+}) => {
+  await mockSuperAdmin(page);
+  let status: string | undefined;
+  await page.route("**/v1/platform/admins", (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({
+        student_id: "student-1",
+      });
+      status = "pending";
+      return route.fulfill({
+        status: 201,
+        json: { student_id: "student-1", status },
+      });
+    }
+    return route.fulfill({
+      json: {
+        admins: status
+          ? [
+              {
+                student_id: "student-1",
+                status,
+                created_at: "2026-01-01T00:00:00Z",
+              },
+            ]
+          : [],
+      },
+    });
+  });
+  await page.route("**/v1/platform/admins/student-1", (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    status = "revoked";
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/admin/users");
+  await expect(page.getByText("暂无管理员邀请", { exact: true })).toBeVisible();
+  await page
+    .locator("form")
+    .getByLabel("学号", { exact: true })
+    .fill("  student-1  ");
+  await page.getByRole("button", { name: "邀请", exact: true }).click();
+  await expect(
+    page.locator("form").getByLabel("学号", { exact: true }),
+  ).toHaveValue("");
+  const row = page.getByRole("row").filter({ hasText: "student-1" });
+  await expect(row.getByText("待接受", { exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(row.getByText("已撤销", { exact: true })).toBeVisible();
+  await expect(
+    row.getByRole("button", { name: "撤销", exact: true }),
+  ).toBeDisabled();
+});
+
+test("failed administrator invitation preserves input and allows retry", async ({
+  page,
+}) => {
+  await mockSuperAdmin(page);
+  await page.route("**/v1/platform/admins", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 500, json: { error: "邀请服务暂不可用" } })
+      : route.fulfill({ json: { admins: [] } }),
+  );
+  await page.goto("/admin/users");
+  await page
+    .locator("form")
+    .getByLabel("学号", { exact: true })
+    .fill("student-1");
+  await page.getByRole("button", { name: "邀请", exact: true }).click();
+  await expect(
+    page.getByText("邀请服务暂不可用", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.locator("form").getByLabel("学号", { exact: true }),
+  ).toHaveValue("student-1");
+  await expect(
+    page.getByRole("button", { name: "邀请", exact: true }),
+  ).toBeEnabled();
+});
+
+test("local administrator cannot open the invitation workflow", async ({
+  page,
+}) => {
+  await mockSuperAdmin(page, "local");
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/v1/platform/admins"))
+      requests.push(request.url());
+  });
+  await page.goto("/admin/users");
+  await expect(
+    page.getByText("本地模式只使用一个超级管理员账号。", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "邀请", exact: true }),
+  ).toHaveCount(0);
+  expect(requests).toEqual([]);
+});

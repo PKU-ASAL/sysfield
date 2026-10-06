@@ -1,0 +1,168 @@
+import { useState } from "react";
+import { useAuthSession } from "../auth/session";
+import { useResource } from "../../hooks/use-resource";
+import { adminApi } from "../../lib/api";
+import { Failure, Page, ResourceState } from "../../components/page";
+import { DataTable, sortableColumn } from "../../components/data-table";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+} from "../../components/ui/card";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+
+interface AdminRow {
+  student_id: string;
+  status: string;
+  created_at: string;
+}
+export function AdminManagementPage() {
+  const auth = useAuthSession();
+  if (auth.mode === "local")
+    return (
+      <Page title="用户管理">
+        <p className="text-sm text-muted-foreground">
+          本地模式只使用一个超级管理员账号。
+        </p>
+      </Page>
+    );
+  return auth.user?.role === "super_admin" ? (
+    <AdminManagementContent />
+  ) : (
+    <Page title="用户管理" description="管理员授权由超级管理员维护。">
+      <p className="text-sm text-muted-foreground">
+        当前账号可以管理比赛，不能邀请或撤销管理员。
+      </p>
+    </Page>
+  );
+}
+function AdminManagementContent() {
+  const admins = useResource("platform-admins", () =>
+    adminApi.get<{ admins: AdminRow[] }>("/v1/platform/admins"),
+  );
+  const [studentID, setStudentID] = useState("");
+  const [error, setError] = useState<Error>();
+  const [pending, setPending] = useState(false);
+  async function invite() {
+    setPending(true);
+    setError(undefined);
+    try {
+      await adminApi.post("/v1/platform/admins", {
+        student_id: studentID.trim(),
+      });
+      setStudentID("");
+      admins.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e : new Error(String(e)));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <Page
+      title="用户管理"
+      description="通过学号邀请管理员；对方使用学校统一认证登录。"
+    >
+      <Card>
+        <CardHeader>
+          <CardTitle>邀请管理员</CardTitle>
+          <CardDescription>
+            普通管理员可以管理比赛，不能授权其他管理员。
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form
+            className="flex max-w-lg items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void invite();
+            }}
+          >
+            <div className="flex flex-1 flex-col gap-2">
+              <label htmlFor="admin-student-id" className="text-sm font-medium">
+                学号
+              </label>
+              <Input
+                id="admin-student-id"
+                value={studentID}
+                onChange={(e) => setStudentID(e.target.value)}
+                required
+                disabled={pending}
+              />
+            </div>
+            <Button type="submit" disabled={pending || !studentID.trim()}>
+              {pending ? "邀请中…" : "邀请"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+      {error && <Failure error={error} />}
+      <ResourceState resource={admins}>
+        <DataTable<AdminRow, unknown>
+          data={admins.data?.admins ?? []}
+          filters={[
+            { id: "student_id", label: "学号", placeholder: "搜索学号" },
+          ]}
+          emptyTitle="暂无管理员邀请"
+          columns={[
+            {
+              accessorKey: "student_id",
+              header: sortableColumn<AdminRow>("学号"),
+              cell: ({ row }) => (
+                <span className="font-mono">{row.original.student_id}</span>
+              ),
+            },
+            {
+              accessorKey: "status",
+              header: "状态",
+              cell: ({ row }) => (
+                <Badge variant="secondary">
+                  {{ pending: "待接受", accepted: "已接受", revoked: "已撤销" }[
+                    row.original.status
+                  ] ?? row.original.status}
+                </Badge>
+              ),
+            },
+            {
+              accessorKey: "created_at",
+              header: "邀请时间",
+              cell: ({ row }) =>
+                new Date(row.original.created_at).toLocaleString("zh-CN"),
+            },
+            {
+              id: "actions",
+              header: "操作",
+              cell: ({ row }) => (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pending || row.original.status === "revoked"}
+                  onClick={async () => {
+                    setPending(true);
+                    setError(undefined);
+                    try {
+                      await adminApi.del(
+                        `/v1/platform/admins/${encodeURIComponent(row.original.student_id)}`,
+                      );
+                      admins.refresh();
+                    } catch (e) {
+                      setError(e instanceof Error ? e : new Error(String(e)));
+                    } finally {
+                      setPending(false);
+                    }
+                  }}
+                >
+                  撤销
+                </Button>
+              ),
+            },
+          ]}
+        />
+      </ResourceState>
+    </Page>
+  );
+}

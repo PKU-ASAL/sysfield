@@ -1,4 +1,5 @@
 import EnvironmentResources from "./resources";
+import EnvironmentInventory from "./inventory";
 import { EnvironmentSlaBar } from "./sla";
 import { SlaKumaDetail } from "../../components/sla-kuma-detail";
 import type { SlaResult, SlaEnvironment } from "../../types";
@@ -177,7 +178,7 @@ export function EnvironmentDetail() {
           <Card size="sm"><CardHeader><CardTitle>当前状态</CardTitle><CardDescription>{campaign.teams.find(t => t.id === detail.team_id)?.name || detail.team_id} · {detail.assignment_id}</CardDescription></CardHeader>
             <CardContent className="flex flex-wrap items-center gap-3">{awaitingOpen ? <><Badge variant="secondary">待开赛</Badge><span className="text-muted-foreground">开赛后将创建并收敛环境</span></> : <><Badge variant={PHASE[detail.phase]?.variant}>{PHASE[detail.phase]?.label ?? detail.phase}</Badge><span>Sysbox 实时阶段：{detail.phase}</span><span>CyberField 结果：{detail.outcome ?? "处理中"}</span><span className="text-muted-foreground">准备截止：{new Date(detail.ready_deadline_at).toLocaleString("zh-CN")}{!detail.outcome && ` · ${remainingLabel(detail.ready_deadline_at, now)}`}</span>{detail.failure_message && <span className="text-destructive">{detail.failure_class} · {detail.failure_message}</span>}{latestFailure && !detail.failure_message && <span className="text-destructive">最近失败：{latestFailure.reason} · {latestFailure.message}</span>}</>}</CardContent>
           </Card>
-          {awaitingOpen ? <Blank title="环境待开赛" description="比赛开赛后将开始部署，并展示 SLA、资源用量和拓扑状态。" /> : <><ResourceState resource={sla}>{sla.data && (sla.data.environments.find(e => e.topology === detail.topology?.name) ? <SlaKumaDetail environment={sla.data.environments.find(e => e.topology === detail.topology?.name)!} windowSeconds={86400} /> : <Blank title="当前环境暂无 SLA 采样" />)}</ResourceState><EnvironmentResources campaignId={campaign.id} assignmentId={assignmentId} /></>}
+          {awaitingOpen ? <Blank title="环境待开赛" description="比赛开赛后将开始部署，并展示 SLA、资源用量和拓扑状态。" /> : <><ResourceState resource={sla}>{sla.data && (sla.data.environments.find(e => e.topology === detail.topology?.name) ? <SlaKumaDetail environment={sla.data.environments.find(e => e.topology === detail.topology?.name)!} windowSeconds={86400} /> : <Blank title="当前环境暂无 SLA 采样" />)}</ResourceState><EnvironmentResources campaignId={campaign.id} assignmentId={assignmentId} /><EnvironmentInventory assignmentId={assignmentId} /></>}
           <Card><CardHeader><CardTitle>环境拓扑</CardTitle><CardDescription>Sysbox 当前节点和地址；暂无网络连线数据。可拖动画布、缩放查看节点。</CardDescription></CardHeader>
             <CardContent>{detail.topology?.nodes.length ? <Suspense fallback={<Skeleton className="h-80" />}><EnvironmentTopology topology={detail.topology} /></Suspense> : <Blank title="暂无拓扑节点" description="环境尚未创建或已回收时，不会显示节点。" />}</CardContent>
           </Card>
