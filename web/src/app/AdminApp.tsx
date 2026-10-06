@@ -307,12 +307,12 @@ function AdminShell({ logout }: { logout: () => void }) {
             <Route path="campaigns/:id" element={<CampaignBoundary />}>
               <Route index element={<ScoreboardPage />} />
               <Route path="overview" element={<Navigate replace to=".." />} />
-              <Route path="participants" element={<ParticipantsWorkspace />} />
+              <Route path="participants" element={<ParticipantsPage />} />
               <Route path="participants/import" element={<ImportPage />} />
               <Route path="access" element={<AccessPage />} />
               <Route path="challenges" element={<ChallengePage />} />
               <Route path="announcements" element={<AnnouncementsPage />} />
-              <Route path="environments" element={<EnvironmentWorkspace />} />
+              <Route path="environments" element={<EnvironmentPage />} />
               <Route
                 path="environments/:assignmentId"
                 element={<EnvironmentDetail />}
@@ -337,12 +337,6 @@ function BuildRoute() {
       onBack={() => navigate("/admin")}
     />
   );
-}
-function ParticipantsWorkspace() {
-  return <ParticipantsPage />;
-}
-function EnvironmentWorkspace() {
-  return <EnvironmentPage />;
 }
 function CampaignSwitcher({
   id,
