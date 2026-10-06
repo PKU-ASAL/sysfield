@@ -194,3 +194,12 @@ docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
 Grafana 通过 Loki 探索运行日志；Prometheus 保存 SLA、节点和 assignment 资源指标。CyberField 只保存事件账和外部观测引用，不把原始日志写入 PostgreSQL。
 
 平台资源接口和 Grafana 不对公网直接暴露。修改反向代理、端口或服务身份后，重新执行 `make config-check`、`make deploy` 和 `make health`。
+
+
+## 代码质量与回归门禁
+
+`make check` 包含 Go vet、前端 ESLint（含 Hooks 依赖）、Prettier 格式检查与 TypeScript 检查；`make fmt` 格式化 Go 与前端。Node 需满足 ESLint 10 的要求（Node 22.13+；CI 使用 Node 22）。新增 `/v1` 路由与 OpenAPI 必须同步，契约测试执行双向操作清单检查。
+
+升级包含迁移 005 时，数据库会为已有 inactive assignment 标记待完成暂停，同时持久化旧 lease 撤销并清除旧接入包。地址直到数据面确认删除才释放；准备/清理任务仍由单控制面串行协调。不要启动多个 API 副本来绕过慢销毁造成的等待。
+
+数据库测试会持久化部分身份 fixture；完整集成套件重复执行应使用新建的一次性测试数据库。未设置 CYBERFIELD_TEST_DATABASE_URL 而跳过的用例不能计入验证通过。真实 E2E 应在专用数据面空闲、cfwg0 不存在时串行运行，禁止影响已有实例。

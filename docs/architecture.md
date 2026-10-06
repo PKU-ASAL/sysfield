@@ -14,7 +14,7 @@ CyberField 管理比赛、队伍、场景版本、环境收敛和接入。内部
 - `cmd`：配置、具名依赖装配、HTTP 服务与后台循环。不要新增与现有三层重叠的 platform/domain/infra 目录。
 - `web/src/features`：唯一业务页面目录；`app` 放路由/布局；`components/ui` 为 shadcn 原语。
 
-HTTP 构造使用 `httpapi.Dependencies`，存储按 CampaignReader、AssignmentReader、ParticipantStore、AccessCodeStore 拆分。新 handler 应依赖它所属 feature 的端口，不能恢复通用 store 参数。数据投影类型目前由 postgres 定义；跨存储实现时可迁移到 app 端口，避免提前创建另一套相同 DTO。
+HTTP 构造使用 `httpapi.Dependencies`，存储按 CampaignReader、AssignmentReader、ParticipantStore、AccessCodeStore 拆分。新 handler 应依赖它所属 feature 的端口，不能恢复通用 store 参数。HTTP 消费应用层的查询与身份契约；PostgreSQL 实现这些端口并映射数据库错误，HTTP 生产代码不得导入 postgres。读端口只提供查询，切题等写入由具名应用用例承担。
 
 ## 用户身份
 
@@ -31,6 +31,12 @@ HTTP 构造使用 `httpapi.Dependencies`，存储按 CampaignReader、Assignment
 状态写入使用版本 CAS；冲突后重新读取状态，不能把输掉的竞争误报为成功。截止时间已过时拒绝开赛。独立 expiry worker 只查询候选 ID，再交给同一服务复核截止时间并归档；一个失败不阻塞其他候选。
 
 reconcile 从当前期望/观测状态推导动作。归档清理所有 generation；切题回收旧活跃环境。Destroy adapter 等待 sysbox run 完成后，executor 才能删元数据。
+
+`app/activate.Service` 负责选手切题的授权和编排。激活、旧环境停用、旧 lease 撤销标记及接入包失效在一次数据库事务内提交；数据面删除失败由已持久化的 revoked/deregistered 队列重试。切回 ready 环境会清除旧运行结果并刷新准备截止时间，保留 generation 与子网；重复激活不续期，failed 环境仍需显式 reset。
+
+`assignments.suspend_pending` 表示旧销毁尚未确认完成。它跨重新激活、请求取消与控制面重启保留，收敛器先完成旧拓扑释放与元数据删除，再 CAS 清标记，下一轮才能重新创建。运行一轮收敛与生命周期操作共享单实例操作锁，避免已读取的旧状态驱动迟到删除；慢销毁会延长写操作等待时间。
+
+ready、failed、abandoned、destroyed 和 rebuild generation claim 与对应事件同事务提交。CAS 冲突不插事件，事件插入失败会回滚状态及相关资源簿记。脱离请求的终态/诊断操作受 5 秒超时约束。外部 Apply 后的诊断事件不具备跨系统 exactly-once 保证。
 
 ## 接入包
 
