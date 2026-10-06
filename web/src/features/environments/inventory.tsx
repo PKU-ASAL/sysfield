@@ -14,7 +14,7 @@ export default function EnvironmentInventory({ assignmentId }: { assignmentId: s
   const resource = useResource(`inventory:${assignmentId}`, async () => {
     try {
       const inventory = await adminApi.get<Inventory>(`/v1/assignments/${encodeURIComponent(assignmentId)}/resources`);
-      if (!inventory || !Array.isArray(inventory.nodes)) throw new Error("invalid resource inventory");
+      if (!inventory || inventory.assignment_id !== assignmentId || !Array.isArray(inventory.nodes)) throw new Error("invalid resource inventory");
       return inventory;
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return null;
