@@ -13,6 +13,622 @@ security:
 servers:
 - url: http://127.0.0.1:39880
 paths:
+  /v1/platform/admins:
+    get:
+      summary: List administrator invitations
+      description: Super-administrator browser session only; API credentials cannot manage administrators.
+      security:
+      - OAuthSession: []
+      responses:
+        '200':
+          description: List administrator invitations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  admins:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminInvite'
+                required:
+                - admins
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '500':
+          description: Cannot read administrator invitations
+    post:
+      summary: Invite an OIDC administrator
+      description: Super-administrator browser session only. Requires same-origin Origin and X-CSRF-Token.
+        Invitations are unavailable in local authentication mode.
+      security:
+      - OAuthSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                student_id:
+                  type: string
+                  minLength: 1
+              required:
+              - student_id
+      responses:
+        '201':
+          description: Invite an OIDC administrator
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  student_id:
+                    type: string
+                  status:
+                    type: string
+                    enum:
+                    - pending
+                required:
+                - student_id
+                - status
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '400':
+          description: Missing student ID or malformed JSON
+        '409':
+          description: OIDC invitations unavailable in local mode
+        '500':
+          description: Cannot save invitation
+  /v1/platform/admins/{student_id}:
+    delete:
+      summary: Revoke administrator invitation
+      description: Super-administrator browser session only. Requires same-origin Origin and X-CSRF-Token.
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: student_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Revoke administrator invitation
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '500':
+          description: Cannot revoke invitation
+  /v1/campaigns/{campaign_id}/announcements:
+    get:
+      summary: List campaign announcements including archived
+      description: Administrator browser session required; writes require same-origin Origin and X-CSRF-Token.
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: List campaign announcements including archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementList'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '500':
+          description: Cannot read announcements
+    post:
+      summary: Publish campaign announcement
+      description: Administrator browser session, same-origin Origin and X-CSRF-Token required. JSON body
+        is limited to 22000 bytes. Title and content cannot be blank.
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                content:
+                  type: string
+                  minLength: 1
+                pinned:
+                  type: boolean
+                  default: false
+              required:
+              - title
+              - content
+      responses:
+        '201':
+          description: Publish campaign announcement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '400':
+          description: Malformed or oversized JSON, blank title or content
+        '500':
+          description: Cannot create announcement
+  /v1/contestant/campaigns/{campaign_id}/announcements:
+    get:
+      summary: Read current campaign announcements
+      description: Current team browser session required. Campaign must match the selected membership. Archived
+        announcements are excluded.
+      security:
+      - OAuthSession: []
+      - TeamSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Read current campaign announcements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementList'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '500':
+          description: Cannot read announcements
+  /v1/campaigns/{campaign_id}/access-code:
+    get:
+      summary: Read campaign access code
+      description: 'Administrator browser session required. Writes require Origin and X-CSRF-Token. Response
+        is Cache-Control: no-store. Generate reuses the existing code; only reset rotates it. needs_reset
+        indicates an older hash without decryptable display content.'
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Read campaign access code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessCodeStatus'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '404':
+          description: Campaign not found
+        '500':
+          description: Cannot read, decrypt or save access code
+    post:
+      summary: Generate or reuse campaign access code
+      description: 'Administrator browser session required. Writes require Origin and X-CSRF-Token. Response
+        is Cache-Control: no-store. Generate reuses the existing code; only reset rotates it. needs_reset
+        indicates an older hash without decryptable display content.'
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Generate or reuse campaign access code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessCodeStatus'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '404':
+          description: Campaign not found
+        '500':
+          description: Cannot read, decrypt or save access code
+  /v1/campaigns/{campaign_id}/access-code/reset:
+    post:
+      summary: Rotate campaign access code
+      description: 'Administrator browser session required. Writes require Origin and X-CSRF-Token. Response
+        is Cache-Control: no-store. Generate reuses the existing code; only reset rotates it. needs_reset
+        indicates an older hash without decryptable display content.'
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Rotate campaign access code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessCodeStatus'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '404':
+          description: Campaign not found
+        '500':
+          description: Cannot read, decrypt or save access code
+  /v1/campaigns/{campaign_id}/teams/import:
+    post:
+      summary: Import OIDC student roster
+      description: Administrator browser session, Origin and X-CSRF-Token required. Accepts CSV or tab-separated
+        student ID and optional name; a header is optional. Each row commits independently. HTTP 200 may
+        contain row failures and successful team tokens; HTTP 409 may follow partial progress when the team
+        limit is reached.
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                csv:
+                  type: string
+              required:
+              - csv
+      responses:
+        '200':
+          description: Import OIDC student roster
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportTeamsResult'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '400':
+          description: Malformed or empty roster
+        '409':
+          description: OIDC unavailable or team limit reached
+  /v1/assignments/{assignment_id}/resources:
+    get:
+      summary: Read provider-neutral assignment resource inventory
+      description: Administrator browser session required. Endpoint is registered only when resource inventory
+        is enabled. Includes resource identity and addresses, not raw provider observations or host paths.
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Read provider-neutral assignment resource inventory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentResources'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '404':
+          description: Inventory feature disabled or assignment missing
+        '502':
+          description: Topology or inventory unavailable/incomplete; this is not an empty inventory
+        '500':
+          description: Invalid assignment or storage failure
+  /v1/platform/resources:
+    get:
+      summary: Read measured platform utilization
+      description: Administrator browser session required; writes require same-origin Origin and X-CSRF-Token.
+      security:
+      - OAuthSession: []
+      responses:
+        '200':
+          description: Read measured platform utilization
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cpu_percent:
+                    type: number
+                    nullable: true
+                  memory_percent:
+                    type: number
+                    nullable: true
+                  sla_percent:
+                    type: number
+                    nullable: true
+                required:
+                - cpu_percent
+                - memory_percent
+                - sla_percent
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '502':
+          description: Cannot read platform metrics
+  /v1/platform/resource-usage:
+    get:
+      summary: Read sampled Docker node usage
+      description: Administrator browser session required; writes require same-origin Origin and X-CSRF-Token.
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Optional filter
+      responses:
+        '200':
+          description: Read sampled Docker node usage
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nodes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ResourceUsage'
+                required:
+                - nodes
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '502':
+          description: Cannot read resource samples
+  /v1/platform/resource-history:
+    get:
+      summary: Read resource history and peak contributors
+      description: Administrator browser session required. Range must have end after start, span at most
+        24 hours, and end no later than one minute in the future. Fixed 30-second resolution; unavailable
+        samples remain null.
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Optional filter
+      - name: team_id
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Optional filter
+      - name: assignment_id
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Optional filter
+      - name: start
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+        description: 'Default: one hour before current UTC time rounded down to 30 seconds'
+      - name: end
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+        description: 'Default: current UTC time rounded down to 30 seconds'
+      responses:
+        '200':
+          description: Read resource history and peak contributors
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageHistory'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '400':
+          description: Invalid timestamp or range
+        '502':
+          description: Cannot query resource history
+  /v1/contestant/assignments/{assignment_id}/activate:
+    post:
+      summary: Activate a team assignment
+      description: Current team browser session, Origin and X-CSRF-Token required. Selects this assignment
+        and suspends other assignments in the team; old access is revoked. Assignment must belong to the
+        selected campaign/team.
+      security:
+      - OAuthSession: []
+      - TeamSession: []
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Activate a team assignment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activated:
+                    type: string
+                required:
+                - activated
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '404':
+          description: Assignment not found
+        '409':
+          description: Competition window closed or assignment cannot be activated
+        '500':
+          description: Cannot commit activation
+  /v1/contestant/scoreboard:
+    get:
+      summary: Read current campaign scoreboard
+      description: Current team browser session required. Campaign is derived from the authenticated membership;
+        caller-supplied campaign filters do not select another campaign.
+      security:
+      - OAuthSession: []
+      - TeamSession: []
+      responses:
+        '200':
+          description: Read current campaign scoreboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreboardList'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '500':
+          description: Cannot read scoring data
+  /v1/contestant/scoreboard/history:
+    get:
+      summary: Read current campaign score history
+      description: Current team browser session required. Campaign is derived from the authenticated membership;
+        caller-supplied campaign filters do not select another campaign.
+      security:
+      - OAuthSession: []
+      - TeamSession: []
+      responses:
+        '200':
+          description: Read current campaign score history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreboardHistory'
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied or invalid Origin/CSRF token
+        '429':
+          description: Request budget exceeded
+        '503':
+          description: Required service unavailable
+        '500':
+          description: Cannot read scoring data
   /v1/observations/references:
     post:
       summary: Register a durable topology observation directory
@@ -996,6 +1612,260 @@ components:
         type: string
         pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
   schemas:
+    AdminInvite:
+      type: object
+      properties:
+        student_id:
+          type: string
+        invited_by_user_id:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - accepted
+          - revoked
+        created_at:
+          type: string
+          format: date-time
+        accepted_at:
+          type: string
+          format: date-time
+          nullable: true
+        revoked_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - student_id
+      - invited_by_user_id
+      - status
+      - created_at
+      - accepted_at
+      - revoked_at
+    Announcement:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        campaign_id:
+          type: string
+        title:
+          type: string
+        content:
+          type: string
+        author_user_id:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        pinned:
+          type: boolean
+        archived_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - campaign_id
+      - title
+      - content
+      - author_user_id
+      - published_at
+      - updated_at
+      - pinned
+      - archived_at
+    AnnouncementList:
+      type: object
+      properties:
+        announcements:
+          type: array
+          items:
+            $ref: '#/components/schemas/Announcement'
+      required:
+      - announcements
+    AccessCodeStatus:
+      type: object
+      properties:
+        access_code:
+          type: string
+        configured:
+          type: boolean
+        needs_reset:
+          type: boolean
+      required:
+      - access_code
+      - configured
+      - needs_reset
+    ImportTeamsResult:
+      type: object
+      properties:
+        campaign_id:
+          type: string
+        imported:
+          type: integer
+        total:
+          type: integer
+        failures:
+          type: array
+          items:
+            type: string
+        team_tokens:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+      - campaign_id
+      - imported
+      - total
+    AssignmentResource:
+      type: object
+      properties:
+        resource:
+          type: string
+        name:
+          type: string
+        provider:
+          type: string
+        external_id:
+          type: string
+        status:
+          type: string
+        health:
+          type: string
+        addresses:
+          type: array
+          items:
+            type: string
+      required:
+      - resource
+      - name
+      - provider
+      - external_id
+      - status
+      - health
+      - addresses
+    AssignmentResources:
+      type: object
+      properties:
+        assignment_id:
+          type: string
+        topology_name:
+          type: string
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssignmentResource'
+      required:
+      - assignment_id
+      - topology_name
+      - nodes
+    ResourceUsage:
+      type: object
+      properties:
+        host_id:
+          type: string
+        campaign_id:
+          type: string
+        team_id:
+          type: string
+        assignment_id:
+          type: string
+        generation:
+          type: string
+        node:
+          type: string
+        container_id:
+          type: string
+        cpu_cores:
+          type: number
+          nullable: true
+        memory_bytes:
+          type: number
+          nullable: true
+        memory_limit_bytes:
+          type: number
+          nullable: true
+        sample_success:
+          type: boolean
+      required:
+      - host_id
+      - campaign_id
+      - team_id
+      - assignment_id
+      - generation
+      - node
+      - container_id
+      - cpu_cores
+      - memory_bytes
+      - memory_limit_bytes
+      - sample_success
+    UsagePoint:
+      type: object
+      properties:
+        timestamp:
+          type: integer
+          format: int64
+        cpu:
+          type: number
+          nullable: true
+        memory:
+          type: number
+          nullable: true
+        nodes:
+          type: number
+          nullable: true
+        environments:
+          type: number
+          nullable: true
+        coverage:
+          type: number
+          nullable: true
+      required:
+      - timestamp
+      - cpu
+      - memory
+      - nodes
+      - environments
+      - coverage
+    UsageHistory:
+      type: object
+      properties:
+        step_seconds:
+          type: integer
+          enum:
+          - 30
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsagePoint'
+        contributors:
+          type: array
+          items:
+            type: object
+            properties:
+              team_id:
+                type: string
+              assignment_id:
+                type: string
+              node:
+                type: string
+              cpu:
+                type: number
+            required:
+            - team_id
+            - assignment_id
+            - node
+            - cpu
+          nullable: true
+      required:
+      - step_seconds
+      - points
+      - contributors
     PublishScenarioRequest:
       type: object
       required:
