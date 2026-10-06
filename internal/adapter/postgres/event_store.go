@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
@@ -13,12 +14,20 @@ import (
 // table, which is what makes the ledger append-only in practice, not just in
 // the schema's shape.
 func (s *AssignmentRepository) Append(ctx context.Context, event reconcile.Event) error {
+	return appendAssignmentEvent(ctx, s.pool, event)
+}
+
+type eventWriter interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+func appendAssignmentEvent(ctx context.Context, writer eventWriter, event reconcile.Event) error {
 	conditionsJSON, err := encodeConditions(event)
 	if err != nil {
 		return err
 	}
 
-	_, err = s.pool.Exec(ctx, `
+	_, err = writer.Exec(ctx, `
 		INSERT INTO assignment_events
 			(assignment_id, occurred_at, actor, from_phase, to_phase, reason, message, observed, conditions)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
@@ -51,4 +60,12 @@ func encodeConditions(event reconcile.Event) (*string, error) {
 	}
 	text := string(raw)
 	return &text, nil
+}
+
+// A lifecycle commit cannot persist an unrelated or empty ledger entry.
+func validateLifecycleEvent(id string, event reconcile.Event) error {
+	if event.AssignmentID != id || event.OccurredAt.IsZero() || event.Actor == "" || event.ToPhase == "" || event.Reason == "" {
+		return fmt.Errorf("postgres: lifecycle event is missing or does not match assignment %s", id)
+	}
+	return nil
 }

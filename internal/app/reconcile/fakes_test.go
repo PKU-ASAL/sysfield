@@ -44,6 +44,7 @@ type fakeAssignmentStore struct {
 	mu      sync.Mutex
 	records map[string]reconcile.AssignmentRecord
 	subnets map[subnetKey]int
+	events  []reconcile.Event
 }
 
 type subnetKey struct {
@@ -77,7 +78,7 @@ func (s *fakeAssignmentStore) LoadActive(context.Context) ([]reconcile.Assignmen
 	return out, nil
 }
 
-func (s *fakeAssignmentStore) commit(id string, expectedVersion int64, mutate func(*campaign.Assignment)) (bool, error) {
+func (s *fakeAssignmentStore) commit(id string, expectedVersion int64, event reconcile.Event, mutate func(*campaign.Assignment)) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -91,24 +92,25 @@ func (s *fakeAssignmentStore) commit(id string, expectedVersion int64, mutate fu
 	mutate(&record.Assignment)
 	record.Version++
 	s.records[id] = record
+	s.events = append(s.events, event)
 	return true, nil
 }
 
-func (s *fakeAssignmentStore) CommitReady(_ context.Context, id string, expectedVersion int64) (bool, error) {
+func (s *fakeAssignmentStore) CommitReady(_ context.Context, id string, expectedVersion int64, event reconcile.Event) (bool, error) {
 	ready := campaign.OutcomeReady
-	return s.commit(id, expectedVersion, func(a *campaign.Assignment) { a.Outcome = &ready })
+	return s.commit(id, expectedVersion, event, func(a *campaign.Assignment) { a.Outcome = &ready })
 }
 
-func (s *fakeAssignmentStore) CommitFailed(_ context.Context, id string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
+func (s *fakeAssignmentStore) CommitFailed(_ context.Context, id string, expectedVersion int64, class campaign.FailureClass, message string, event reconcile.Event) (bool, error) {
 	failed := campaign.OutcomeFailed
-	return s.commit(id, expectedVersion, func(a *campaign.Assignment) {
+	return s.commit(id, expectedVersion, event, func(a *campaign.Assignment) {
 		a.Outcome = &failed
 		a.FailureClass = class
 		a.FailureMessage = message
 	})
 }
 
-func (s *fakeAssignmentStore) CommitAbandoned(_ context.Context, id string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
+func (s *fakeAssignmentStore) CommitAbandoned(_ context.Context, id string, expectedVersion int64, class campaign.FailureClass, message string, event reconcile.Event) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -125,6 +127,7 @@ func (s *fakeAssignmentStore) CommitAbandoned(_ context.Context, id string, expe
 	record.Assignment.FailureMessage = message
 	record.Version++
 	s.records[id] = record
+	s.events = append(s.events, event)
 	for key := range s.subnets {
 		if key.assignmentID == id {
 			delete(s.subnets, key)
@@ -133,7 +136,7 @@ func (s *fakeAssignmentStore) CommitAbandoned(_ context.Context, id string, expe
 	return true, nil
 }
 
-func (s *fakeAssignmentStore) CommitRebuild(_ context.Context, id string, expectedVersion int64, nextGeneration int) (bool, error) {
+func (s *fakeAssignmentStore) CommitRebuild(_ context.Context, id string, expectedVersion int64, nextGeneration int, event reconcile.Event) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -153,12 +156,13 @@ func (s *fakeAssignmentStore) CommitRebuild(_ context.Context, id string, expect
 	record.Assignment.Generation = nextGeneration
 	record.Version++
 	s.records[id] = record
+	s.events = append(s.events, event)
 	return true, nil
 }
 
-func (s *fakeAssignmentStore) CommitDestroyed(_ context.Context, id string, expectedVersion int64) (bool, error) {
+func (s *fakeAssignmentStore) CommitDestroyed(_ context.Context, id string, expectedVersion int64, event reconcile.Event) (bool, error) {
 	destroyed := campaign.OutcomeDestroyed
-	ok, err := s.commit(id, expectedVersion, func(a *campaign.Assignment) { a.Outcome = &destroyed })
+	ok, err := s.commit(id, expectedVersion, event, func(a *campaign.Assignment) { a.Outcome = &destroyed })
 	if !ok || err != nil {
 		return ok, err
 	}
@@ -217,25 +221,25 @@ type cancelSensitiveStore struct {
 	*fakeAssignmentStore
 }
 
-func (s *cancelSensitiveStore) CommitReady(ctx context.Context, id string, expectedVersion int64) (bool, error) {
+func (s *cancelSensitiveStore) CommitReady(ctx context.Context, id string, expectedVersion int64, event reconcile.Event) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, fmt.Errorf("cancelSensitiveStore: commit ready called with a done context: %w", err)
 	}
-	return s.fakeAssignmentStore.CommitReady(ctx, id, expectedVersion)
+	return s.fakeAssignmentStore.CommitReady(ctx, id, expectedVersion, event)
 }
 
-func (s *cancelSensitiveStore) CommitFailed(ctx context.Context, id string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
+func (s *cancelSensitiveStore) CommitFailed(ctx context.Context, id string, expectedVersion int64, class campaign.FailureClass, message string, event reconcile.Event) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, fmt.Errorf("cancelSensitiveStore: commit failed called with a done context: %w", err)
 	}
-	return s.fakeAssignmentStore.CommitFailed(ctx, id, expectedVersion, class, message)
+	return s.fakeAssignmentStore.CommitFailed(ctx, id, expectedVersion, class, message, event)
 }
 
-func (s *cancelSensitiveStore) CommitDestroyed(ctx context.Context, id string, expectedVersion int64) (bool, error) {
+func (s *cancelSensitiveStore) CommitDestroyed(ctx context.Context, id string, expectedVersion int64, event reconcile.Event) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, fmt.Errorf("cancelSensitiveStore: commit destroyed called with a done context: %w", err)
 	}
-	return s.fakeAssignmentStore.CommitDestroyed(ctx, id, expectedVersion)
+	return s.fakeAssignmentStore.CommitDestroyed(ctx, id, expectedVersion, event)
 }
 
 // applyCall records one Apply invocation for assertions on what the executor
@@ -385,4 +389,10 @@ func (s *fakeAssignmentStore) CompleteSuspend(_ context.Context, id string, vers
 	r.Version++
 	s.records[id] = r
 	return true, nil
+}
+
+func (s *fakeAssignmentStore) allEvents() []reconcile.Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]reconcile.Event(nil), s.events...)
 }

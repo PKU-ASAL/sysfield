@@ -115,8 +115,16 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 // "outcome IS NULL" guard is a second line of defense alongside the version
 // CAS, so even a caller that (incorrectly) reused a stale version number
 // cannot flip an already-ready or already-failed assignment.
-func (s *AssignmentRepository) CommitReady(ctx context.Context, assignmentID string, expectedVersion int64) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `
+func (s *AssignmentRepository) CommitReady(ctx context.Context, assignmentID string, expectedVersion int64, event reconcile.Event) (bool, error) {
+	if err := validateLifecycleEvent(assignmentID, event); err != nil {
+		return false, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
 		UPDATE assignments
 		SET outcome = 'ready', version = version + 1
 		WHERE id = $1 AND version = $2 AND outcome IS NULL
@@ -124,14 +132,31 @@ func (s *AssignmentRepository) CommitReady(ctx context.Context, assignmentID str
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit ready: %w", err)
 	}
-	return tag.RowsAffected() == 1, nil
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	if err := appendAssignmentEvent(ctx, tx, event); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // CommitFailed writes the terminal failed outcome with its class and
 // message. See CommitReady's doc for why the update also guards on
 // outcome IS NULL.
-func (s *AssignmentRepository) CommitFailed(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `
+func (s *AssignmentRepository) CommitFailed(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string, event reconcile.Event) (bool, error) {
+	if err := validateLifecycleEvent(assignmentID, event); err != nil {
+		return false, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
 		UPDATE assignments
 		SET outcome = 'failed', failure_class = $3, failure_message = $4, version = version + 1
 		WHERE id = $1 AND version = $2 AND outcome IS NULL
@@ -139,13 +164,25 @@ func (s *AssignmentRepository) CommitFailed(ctx context.Context, assignmentID st
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit failed: %w", err)
 	}
-	return tag.RowsAffected() == 1, nil
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	if err := appendAssignmentEvent(ctx, tx, event); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // CommitAbandoned writes the archive-only failure and releases any allocation
 // left by a generation that never produced a topology. The state predicate
 // keeps this cleanup operation from being reused for an active assignment.
-func (s *AssignmentRepository) CommitAbandoned(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (bool, error) {
+func (s *AssignmentRepository) CommitAbandoned(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string, event reconcile.Event) (bool, error) {
+	if err := validateLifecycleEvent(assignmentID, event); err != nil {
+		return false, err
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("postgres: begin abandoned commit: %w", err)
@@ -183,6 +220,9 @@ func (s *AssignmentRepository) CommitAbandoned(ctx context.Context, assignmentID
 	`, assignmentID); err != nil {
 		return false, fmt.Errorf("postgres: mark abandoned cleanup: %w", err)
 	}
+	if err := appendAssignmentEvent(ctx, tx, event); err != nil {
+		return false, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("postgres: commit abandoned: %w", err)
 	}
@@ -193,7 +233,10 @@ func (s *AssignmentRepository) CommitAbandoned(ctx context.Context, assignmentID
 // subnet in the same transaction. Earlier generations deliberately retain
 // their allocations: a reset or a slow Docker teardown must never allow two
 // deterministic topology names to request the same CIDR.
-func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int) (bool, error) {
+func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int, event reconcile.Event) (bool, error) {
+	if err := validateLifecycleEvent(assignmentID, event); err != nil {
+		return false, err
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("postgres: begin rebuild: %w", err)
@@ -217,6 +260,9 @@ func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID s
 		return false, nil
 	}
 	if _, err := claimSubnet(ctx, tx, assignmentID, nextGeneration); err != nil {
+		return false, err
+	}
+	if err := appendAssignmentEvent(ctx, tx, event); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -272,7 +318,10 @@ func (s *AssignmentRepository) CommitReset(ctx context.Context, assignmentID str
 // CommitFailed it does NOT guard on outcome IS NULL — destroyed deliberately
 // overwrites an earlier terminal outcome (archiving outranks convergence) —
 // and relies on the version CAS alone for idempotence under concurrent loops.
-func (s *AssignmentRepository) CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64) (bool, error) {
+func (s *AssignmentRepository) CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64, event reconcile.Event) (bool, error) {
+	if err := validateLifecycleEvent(assignmentID, event); err != nil {
+		return false, err
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("postgres: begin destroy commit: %w", err)
@@ -306,6 +355,9 @@ func (s *AssignmentRepository) CommitDestroyed(ctx context.Context, assignmentID
 		ON CONFLICT (assignment_id) DO UPDATE SET state = 'complete', completed_at = now()
 	`, assignmentID); err != nil {
 		return false, fmt.Errorf("postgres: mark destroyed cleanup: %w", err)
+	}
+	if err := appendAssignmentEvent(ctx, tx, event); err != nil {
+		return false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("postgres: commit destroyed: %w", err)

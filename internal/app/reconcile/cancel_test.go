@@ -45,7 +45,7 @@ func TestTerminalReadyCommitSurvivesACancelledLoopContext(t *testing.T) {
 	require.Equal(t, campaign.OutcomeReady, *record.Assignment.Outcome)
 
 	found := false
-	for _, event := range events.all() {
+	for _, event := range append(store.allEvents(), events.all()...) {
 		if event.ToPhase == "ready" {
 			found = true
 		}
@@ -81,7 +81,7 @@ func TestTerminalFailedCommitSurvivesACancelledLoopContext(t *testing.T) {
 	require.Equal(t, campaign.FailureTimeout, record.Assignment.FailureClass)
 
 	var failureEvent *reconcile.Event
-	for _, event := range events.all() {
+	for _, event := range append(store.allEvents(), events.all()...) {
 		event := event
 		if event.ToPhase == "failed" {
 			failureEvent = &event

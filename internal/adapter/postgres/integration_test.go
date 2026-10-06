@@ -162,7 +162,7 @@ func TestLoadActiveIncludesTerminalAssignments(t *testing.T) {
 	deadline := time.Now().Add(30 * time.Minute)
 	f := seedFixture(t, ctx, pool, campaign.StateArchived, deadline)
 
-	ok, err := store.CommitReady(ctx, f.AssignmentID, 1)
+	ok, err := store.CommitReady(ctx, f.AssignmentID, 1, reconcile.NewReadyEvent(f.AssignmentID, time.Now(), "converging"))
 	require.NoError(t, err)
 	require.True(t, ok)
 
@@ -220,7 +220,7 @@ func TestCommitReadyLostCASReturnsOkFalse(t *testing.T) {
 
 	// A first writer commits successfully at the version the row was
 	// created with.
-	ok, err := store.CommitReady(ctx, f.AssignmentID, 1)
+	ok, err := store.CommitReady(ctx, f.AssignmentID, 1, reconcile.NewReadyEvent(f.AssignmentID, time.Now(), "converging"))
 	require.NoError(t, err)
 	require.True(t, ok)
 
@@ -228,7 +228,7 @@ func TestCommitReadyLostCASReturnsOkFalse(t *testing.T) {
 	// ok=false, no error, and the outcome it tried to write never lands
 	// (this call is CommitFailed, which would have overwritten a ready
 	// outcome with a failed one if the CAS did not hold).
-	ok, err = store.CommitFailed(ctx, f.AssignmentID, 1, campaign.FailureTimeout, "should never land")
+	ok, err = store.CommitFailed(ctx, f.AssignmentID, 1, campaign.FailureTimeout, "should never land", failureEvent(t, f.AssignmentID, campaign.FailureTimeout, "should never land"))
 	require.NoError(t, err)
 	require.False(t, ok)
 
@@ -250,11 +250,11 @@ func TestCommitRebuildLostCASReturnsOkFalse(t *testing.T) {
 	deadline := time.Now().Add(30 * time.Minute)
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, deadline)
 
-	ok, err := store.CommitRebuild(ctx, f.AssignmentID, 1, 1)
+	ok, err := store.CommitRebuild(ctx, f.AssignmentID, 1, 1, reconcile.NewRebuildEvent(f.AssignmentID, time.Now(), 1))
 	require.NoError(t, err)
 	require.True(t, ok)
 
-	ok, err = store.CommitRebuild(ctx, f.AssignmentID, 1, 2)
+	ok, err = store.CommitRebuild(ctx, f.AssignmentID, 1, 2, reconcile.NewRebuildEvent(f.AssignmentID, time.Now(), 2))
 	require.NoError(t, err)
 	require.False(t, ok)
 
@@ -283,7 +283,7 @@ func TestSubnetAllocationsStayUniqueAcrossGenerationsAndRecycleOnArchive(t *test
 	require.NoError(t, err)
 	require.NotEqual(t, firstG0, secondG0, "two live assignments must never share a Docker subnet")
 
-	ok, err := store.CommitRebuild(ctx, first.AssignmentID, 1, 1)
+	ok, err := store.CommitRebuild(ctx, first.AssignmentID, 1, 1, reconcile.NewRebuildEvent(first.AssignmentID, time.Now(), 1))
 	require.NoError(t, err)
 	require.True(t, ok)
 	firstG1, err := store.ReserveSubnet(ctx, first.AssignmentID, 1)
@@ -291,7 +291,7 @@ func TestSubnetAllocationsStayUniqueAcrossGenerationsAndRecycleOnArchive(t *test
 	require.NotEqual(t, firstG0, firstG1, "a retained generation needs a distinct subnet")
 	require.NotEqual(t, secondG0, firstG1)
 
-	ok, err = store.CommitDestroyed(ctx, first.AssignmentID, 2)
+	ok, err = store.CommitDestroyed(ctx, first.AssignmentID, 2, reconcile.NewDestroyedEvent(first.AssignmentID, time.Now(), "ready"))
 	require.NoError(t, err)
 	require.True(t, ok)
 
@@ -309,7 +309,7 @@ func TestCommitResetRearmsTerminalAssignmentWithFreshSubnet(t *testing.T) {
 
 	g0, err := store.ReserveSubnet(ctx, f.AssignmentID, 0)
 	require.NoError(t, err)
-	ok, err := store.CommitReady(ctx, f.AssignmentID, 1)
+	ok, err := store.CommitReady(ctx, f.AssignmentID, 1, reconcile.NewReadyEvent(f.AssignmentID, time.Now(), "converging"))
 	require.NoError(t, err)
 	require.True(t, ok)
 
