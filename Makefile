@@ -7,7 +7,7 @@ APP_SERVICES := cyberfieldd cyberfield-gateway web
 TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
 # 分层：与 deploy/compose.yaml 的 x-cyberfield-tiers 必须一致
 # （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
-PROFILES ?= dataplane telemetry host-observer host-metrics
+PROFILES ?= access observe
 LIVE_CONFIG ?= tests/e2e/env/.env.live
 VM_CONFIG ?= deploy/vm/.env.vm
 # COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本

@@ -76,13 +76,13 @@ class Stack:
     master_key: str
     control_token: str
     owns_dsh_network: bool = False
-    profiles: tuple[str, ...] = ("dataplane",)
+    profiles: tuple[str, ...] = ("access",)
     private_key: str | None = None
 
     @classmethod
-    def create(cls, artifact_dir: Path, *, profiles: tuple[str, ...] = ("dataplane",)) -> "Stack":
+    def create(cls, artifact_dir: Path, *, profiles: tuple[str, ...] = ("access",)) -> "Stack":
         ports = {name: _free_port() for name in ("web", "idp", "sysbox", "wg_control", "wg_data", "postgres", "sysbox_postgres", "api", "gateway")}
-        if "telemetry" in profiles or "host-observer" in profiles:
+        if "observe" in profiles:
             ports.update({name: _free_port() for name in ("loki", "prometheus", "grafana", "process_exporter")})
         return cls(
             profiles=profiles,
@@ -138,7 +138,7 @@ class Stack:
         )
         if self.private_key is not None:
             env['CYBERFIELD_WG_PRIVATE_KEY'] = self.private_key
-        if 'telemetry' in self.profiles or 'host-observer' in self.profiles:
+        if 'observe' in self.profiles:
             env.update({
                 'LOKI_HOST_PORT': str(self.ports['loki']),
                 'PROMETHEUS_HOST_PORT': str(self.ports['prometheus']),
@@ -202,7 +202,7 @@ class Stack:
 
     def start(self) -> Endpoints:
         check_wireguard_prerequisites()
-        if 'host-observer' in self.profiles and not Path('/sys/kernel/btf/vmlinux').is_file():
+        if 'observe' in self.profiles and not Path('/sys/kernel/btf/vmlinux').is_file():
             raise RuntimeError('e2e-observability requires host kernel BTF at /sys/kernel/btf/vmlinux')
         if subprocess.run(["ip", "link", "show", "cfwg0"], capture_output=True).returncode == 0:
             raise RuntimeError("cfwg0 已存在；E2E WireGuard 数据面不能与现有平台并行运行")

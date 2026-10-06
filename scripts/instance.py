@@ -8,7 +8,7 @@ import re
 import shlex
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_PROFILES = ('dataplane', 'telemetry', 'host-observer', 'host-metrics')
+DEFAULT_PROFILES = ('access', 'observe')
 PROJECT_PATTERN = re.compile(r'[a-z0-9][a-z0-9_-]*\Z')
 SELECTORS = {
     'PROJECT', 'COMPOSE_PROJECT_NAME', 'CYBERFIELD_COMPOSE_PROJECT',

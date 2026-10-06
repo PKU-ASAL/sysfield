@@ -11,9 +11,9 @@
 make test SUITE=e2e-observability PYTHON=python3
 ```
 
-需要 Docker、WireGuard 工具、ip、/dev/net/tun、内核 BTF（/sys/kernel/btf/vmlinux）以及运行 privileged Tetragon 的能力。套件使用 dataplane、telemetry、host-observer 三层；同一宿主上的数据面和采集测试应独占运行。
+需要 Docker、WireGuard 工具、ip、/dev/net/tun、内核 BTF（/sys/kernel/btf/vmlinux）以及运行 privileged Tetragon 的能力。套件使用 access、observe 两层；同一宿主上的数据面和采集测试应独占运行。
 
-共用 deploy/compose.yaml 与测试 overlay，不复制生产服务实现。Tetragon 的运行目录放在测试自己的 state/tetragon-run；Loki、Prometheus、Grafana、process-exporter 的发布端口使用随机回环端口。标准 allinone 默认仍只启用 dataplane。
+共用 deploy/compose.yaml 与测试 overlay，不复制生产服务实现。Tetragon 的运行目录放在测试自己的 state/tetragon-run；Loki、Prometheus、Grafana、process-exporter 的发布端口使用随机回环端口。标准 allinone 默认仍只启用 access。
 
 CI 在同一自托管 job 中先运行 allinone，再运行 observability。SUITE=all 包含两套，Make 的 test 聚合目标禁止并行执行其依赖，即使传入 -j 也不会并发启动两套数据面。
 

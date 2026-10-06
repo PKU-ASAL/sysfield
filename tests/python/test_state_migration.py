@@ -67,7 +67,7 @@ def test_manifest_verification_detects_modified_backup(tmp_path):
     with pytest.raises(ValueError,match='checksum'):s.verify_manifest(root)
 
 
-def test_migration_checks_do_not_depend_on_dataplane_profile(tmp_path,monkeypatch):
+def test_migration_checks_do_not_depend_on_access_profile(tmp_path,monkeypatch):
     import compose
     import instance
     root=tmp_path/'repo';source=root/'deploy/sysbox/.sysbox/api';source.mkdir(parents=True)

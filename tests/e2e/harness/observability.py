@@ -1,4 +1,4 @@
-"""Real telemetry probes; observations must match a fresh marker and topology."""
+"""Real observation probes; observations must match a fresh marker and topology."""
 from __future__ import annotations
 import json
 from pathlib import Path
@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 from .api import APIError
 
-OBSERVABILITY_PROFILES = ('dataplane', 'telemetry', 'host-observer')
+OBSERVABILITY_PROFILES = ('access', 'observe')
 
 
 def wait_until(description, predicate, *, timeout=90.0, interval=0.5):

@@ -27,19 +27,19 @@ def test_harness_uses_shared_base_and_override(tmp_path, monkeypatch):
     assert str(ROOT/'deploy/compose.yaml') in argv
     assert str(ROOT/'tests/e2e/compose.override.yaml') in argv
     assert '--env-file' in argv
-    assert kw['env']['COMPOSE_PROFILES']=='dataplane'
+    assert kw['env']['COMPOSE_PROFILES']=='access'
 
 
 def test_e2e_does_not_inherit_production_selectors(tmp_path, monkeypatch):
     monkeypatch.setenv('CYBERFIELD_DATA_DIR', '/production')
     monkeypatch.setenv('SYSBOX_HOST_HOME_DIR', '/production/sysbox')
     monkeypatch.setenv('OAUTH_CLIENT_SECRET', 'production-secret')
-    monkeypatch.setenv('COMPOSE_PROFILES', 'host-observer')
+    monkeypatch.setenv('COMPOSE_PROFILES', 'observe')
     env=stack(tmp_path).environment()
     assert env.get('CYBERFIELD_DATA_DIR')==str(tmp_path/'state')
     assert env.get('SYSBOX_HOST_HOME_DIR') is None
     assert env.get('OAUTH_CLIENT_SECRET') != 'production-secret'
-    assert env.get('COMPOSE_PROFILES') == 'dataplane'
+    assert env.get('COMPOSE_PROFILES') == 'access'
 
 
 def test_resolved_e2e_mounts_and_ports_are_test_owned(tmp_path):
@@ -66,7 +66,7 @@ def test_resolved_e2e_mounts_and_ports_are_test_owned(tmp_path):
 
 def test_observability_stack_enables_real_consumers_and_private_runtime(tmp_path):
     s=stack(tmp_path)
-    s.profiles=('dataplane','telemetry','host-observer')
+    s.profiles=('access','observe')
     s.ports.update(loki=42109,prometheus=42110,grafana=42111,process_exporter=42112)
     config=json.loads(s._compose('config','--format','json',capture_output=True).stdout)
     services=config['services']
@@ -80,7 +80,7 @@ def test_observability_stack_enables_real_consumers_and_private_runtime(tmp_path
 
 
 def test_observation_writer_identity_is_not_mounted_by_samplers(tmp_path):
-    s=stack(tmp_path);s.profiles=('dataplane','telemetry','host-observer')
+    s=stack(tmp_path);s.profiles=('access','observe')
     s.ports.update(loki=42109,prometheus=42110,grafana=42111,process_exporter=42112)
     services=json.loads(s._compose('config','--format','json',capture_output=True).stdout)['services']
     def mounts(name):return {m.get('source') for m in services[name].get('volumes',[]) if m['type']=='volume'}

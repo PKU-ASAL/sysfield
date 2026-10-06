@@ -13,7 +13,7 @@ cp .env.example .env
 
 CLI 的服务命令使用 Make，Make 使用 `scripts/compose.py`，共同由 `scripts/instance.py` 解析实例。直接执行 Compose 时必须显式提供环境文件和绝对 `CYBERFIELD_DATA_DIR`。不要把运行值复制进版本控制。
 
-默认启用 dataplane、telemetry、host-observer、host-metrics。只启动基础服务使用 `./cyberfield up --profiles` 或 `make up PROFILES=`。基础服务没有显式 Linux capabilities/host namespaces，但 **sysbox-api 仍挂载 Docker socket**；能力清单见 `x-cyberfield-host-access`。完全不访问本机 Docker 的部署需要外部 Sysbox，并单独验收。
+默认启用 access、observe。只启动基础服务使用 `./cyberfield up --profiles` 或 `make up PROFILES=`。基础服务没有显式 Linux capabilities/host namespaces，但 **sysbox-api、resource-exporter 仍挂载 Docker socket**；能力清单见 `x-cyberfield-host-access`。完全不访问本机 Docker 的部署需要外部 Sysbox，并单独验收。
 
 第一阶段每台宿主仅运行一个数据面；项目名、随机端口和独立数据库不足以隔离固定 cfwg0、overlay 和防火墙规则。E2E 使用专用 runner。端口/网段修改必须配套验证防火墙，尤其 dsh 管理端口拒绝规则仍有固定约定。
 

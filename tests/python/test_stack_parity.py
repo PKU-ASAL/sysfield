@@ -24,7 +24,7 @@ E2E_ENV = ROOT / "tests" / "e2e" / "env" / "e2e.env"
 ENV_EXAMPLE = ROOT / ".env.example"
 MAKEFILE = ROOT / "Makefile"
 
-# 无 profile 的服务永远启动，所以这一组必须是一台无显式 Linux capability 的机器（sysbox-api 仍需 Docker socket）也能跑起来的控制面。
+# 无 profile 的服务永远启动，所以这一组必须是一台无显式 Linux capability 的机器（sysbox-api、resource-exporter 仍需 Docker socket）也能跑起来的控制面。
 # 改动这个集合应当是有意的：新增项要么真的无特权，要么进某个 profile。
 UNPROFILED_SERVICES = {
     "postgres",
@@ -33,6 +33,11 @@ UNPROFILED_SERVICES = {
     "web",
     "sysbox-postgres",
     "sysbox-api",
+    "resource-exporter",
+    "sla-collector",
+    "loki",
+    "prometheus",
+    "grafana",
 }
 
 REQUIRED_VAR = re.compile(r"\$\{([A-Z_][A-Z0-9_]*):\?")

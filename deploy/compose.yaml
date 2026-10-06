@@ -13,10 +13,8 @@
 # 生产与 E2E 默认启用全部四层；可只起无显式 Linux 特权的控制面；sysbox-api 仍需要 Docker socket。
 # 两个消费者必须与本列表一致：Makefile 的 PROFILES、tests/python/test_stack_parity.py。
 x-cyberfield-tiers:
-  - dataplane
-  - telemetry
-  - host-observer
-  - host-metrics
+  - access
+  - observe
 
 x-logging: &bounded-logs
   driver: json-file
@@ -31,7 +29,6 @@ services:
   # ══ 平台控制面与遥测══════════
   resource-exporter:
     logging: *bounded-logs
-    profiles: ["telemetry"]
     build:
       context: ..
       dockerfile: deploy/images/cyberfield.Dockerfile
@@ -51,7 +48,7 @@ services:
 
   node-exporter:
     logging: *bounded-logs
-    profiles: ["host-metrics"]
+    profiles: ["observe"]
     image: prom/node-exporter:v1.8.2
     command: ["--path.rootfs=/host"]
     pid: host
@@ -80,7 +77,7 @@ services:
   # host.docker.internal 访问它的 HTTP 控制口（见下方 CYBERFIELD_WG_URL）。
   cyberfield-wg:
     logging: *bounded-logs
-    profiles: ["dataplane"]
+    profiles: ["access"]
     build:
       context: ..
       dockerfile: deploy/images/cyberfield.Dockerfile
@@ -186,7 +183,7 @@ services:
         condition: service_healthy
       cyberfieldd:
         condition: service_started
-      # loki 属 telemetry 层：未启用该层时它不存在，gateway 对它是软依赖
+      # loki 常驻；gateway 对它是软依赖（防御性保留）
       # （Go 侧 CYBERFIELD_GATEWAY_LOKI_URL 有默认值）。
       loki:
         condition: service_started
@@ -212,7 +209,7 @@ services:
   # 挂 docker.sock（inspect + exec）+ data 目录，restart 常驻。
   cyberfield-obs:
     logging: *bounded-logs
-    profiles: ["host-observer"]
+    profiles: ["observe"]
     build:
       context: ..
       dockerfile: deploy/images/cyberfield.Dockerfile
@@ -237,7 +234,7 @@ services:
     depends_on:
       cyberfieldd:
         condition: service_started
-      # 与 gateway 同理：loki 属 telemetry 层，未启用时不应阻止 obs 启动
+      # 与 gateway 同理：loki 常驻，obs 对它是软依赖
       # （它只是少一个推送目标）。
       loki:
         condition: service_started
@@ -249,7 +246,7 @@ services:
   # Prometheus。与 obs 并行走同一条事件流，但 obs 竞赛盲、它竞赛感知。
   cyberfield-process-exporter:
     logging: *bounded-logs
-    profiles: ["host-observer"]
+    profiles: ["observe"]
     build:
       context: ..
       dockerfile: deploy/images/cyberfield.Dockerfile
@@ -278,7 +275,6 @@ services:
   # 日志聚合（obs 事件的查询入口）：蓝队用 LogQL 检索 syscall 事件。单二进制。
   loki:
     logging: *bounded-logs
-    profiles: ["telemetry"]
     image: grafana/loki:3.3.2
     command: -config.file=/etc/loki/local-config.yaml -validation.reject-old-samples=false
     volumes:
@@ -292,7 +288,6 @@ services:
   # 而是随场景发布存进 cyberfield，由 GET /v1/scenarios?short= 反查。
   sla-collector:
     logging: *bounded-logs
-    profiles: ["telemetry"]
     build:
       context: ..
       dockerfile: deploy/images/cyberfield.Dockerfile
@@ -314,7 +309,7 @@ services:
   # Blackbox 得贴着宿主机网络才能以「参赛者视角」探测服务。
   blackbox:
     logging: *bounded-logs
-    profiles: ["telemetry"]
+    profiles: ["observe"]
     image: prom/blackbox-exporter:v0.25.0
     network_mode: host
     restart: unless-stopped
@@ -322,7 +317,6 @@ services:
   # 时序库：scrape blackbox，存 probe_success 等服务可用性时间序列。
   prometheus:
     logging: *bounded-logs
-    profiles: ["telemetry"]
     image: prom/prometheus:v2.54.1
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-15d}", "--storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-5GB}"]
     volumes:
@@ -379,7 +373,7 @@ services:
   sysbox-agent:
     # 宿主级执行面：与 cyberfield-wg 同类——都要 privileged/宿主网络才能干活，
     # 因此不进"永远启动"集合，否则一台拿不到特权的机器连控制面都起不来。
-    profiles: ["dataplane"]
+    profiles: ["access"]
     image: ${SYSBOX_IMAGE:-sysbox:latest}
     restart: unless-stopped
     # 创建隔离 netns/桥接与跨 netns 路由需要宿主网络命名空间的完整管理能力；
@@ -441,7 +435,7 @@ services:
   # 见 docs/design/observability-sensor.md §3.4。
   tetragon:
     logging: *bounded-logs
-    profiles: ["host-observer"]
+    profiles: ["observe"]
     image: quay.io/cilium/tetragon:v1.0.0
     privileged: true
     pid: host
@@ -480,7 +474,6 @@ services:
   # ══ 看板════════════════════════
   grafana:
     logging: *bounded-logs
-    profiles: ["telemetry"]
     image: grafana/grafana:11.2.0
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}

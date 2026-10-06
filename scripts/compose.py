@@ -40,7 +40,7 @@ def preflight(instance: InstanceContext, *, services: tuple[str, ...] = ()) -> N
             record = {}
         if not target.is_dir() or record.get('source') != str(legacy.resolve()) or record.get('destination') != str(target.resolve()) or record.get('status') != 'copied':
             raise ValueError('legacy Sysbox state needs a verified migration; run state preflight')
-    if 'dataplane' not in instance.profiles and 'cyberfield-wg' not in services and 'sysbox-agent' not in services:
+    if 'access' not in instance.profiles and 'cyberfield-wg' not in services and 'sysbox-agent' not in services:
         return
     if Path('/sys/class/net/cfwg0').exists():
         result = run(instance, 'ps', '--status', 'running', '-q', 'cyberfield-wg', capture_output=True)
