@@ -1,0 +1,8 @@
+sla:
+  external:
+    - service: web-http
+      node: web
+      probe:
+        type: http
+        port: 8080
+        path: "/healthz"

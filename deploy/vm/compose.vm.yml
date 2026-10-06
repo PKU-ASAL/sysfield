@@ -1,0 +1,38 @@
+# Optional overlay for the current deploy/compose.yaml stack.
+services:
+  sysbox-api:
+    # Agent registration needs a reachable API, not merely a started process.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9876/v1/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    # Firecracker needs KVM, TAP/network administration, mounts and loop devices.
+    # This is intentionally confined to the explicit VM overlay.
+    privileged: true
+    pid: host
+    devices:
+      - ${SYSBOX_KVM_DEVICE:-/dev/kvm}:/dev/kvm
+    volumes:
+      - ./vm/sysbox.vm.yaml:/etc/sysbox/sysbox.yaml:ro
+      - ${SYSBOX_FIRECRACKER_BINARY:?set SYSBOX_FIRECRACKER_BINARY}:/opt/sysbox/bin/firecracker:ro
+      - ${SYSBOX_VM_ARTIFACT_DIR:?set SYSBOX_VM_ARTIFACT_DIR}:/var/lib/sysbox/vm-artifacts:ro
+    environment:
+      SYSBOX_CONFIG: /etc/sysbox/sysbox.yaml
+
+  # The base deploy/compose.yaml already defines the agent. This overlay only
+  # adds the Firecracker substrate mounts and capabilities.
+  sysbox-agent:
+    depends_on:
+      sysbox-api:
+        condition: service_healthy
+    devices:
+      - ${SYSBOX_KVM_DEVICE:-/dev/kvm}:/dev/kvm
+    volumes:
+      - ./vm/sysbox.vm.yaml:/etc/sysbox/sysbox.yaml:ro
+      - ${SYSBOX_FIRECRACKER_BINARY:?set SYSBOX_FIRECRACKER_BINARY}:/opt/sysbox/bin/firecracker:ro
+      - ${SYSBOX_VM_ARTIFACT_DIR:?set SYSBOX_VM_ARTIFACT_DIR}:/var/lib/sysbox/vm-artifacts:ro
+    environment:
+      SYSBOX_CONFIG: /etc/sysbox/sysbox.yaml
+      SYSBOX_AGENT_ID: ${SYSBOX_VM_AGENT_ID:-local-firecracker}
+      SYSBOX_AGENT_SUBSTRATES: docker,firecracker

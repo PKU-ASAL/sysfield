@@ -8,9 +8,9 @@ import (
 	"golang.zx2c4.com/wireguard/tun"
 )
 
+var tunName = "cfwg0"
+
 const (
-	// tunName is the WireGuard interface the data plane creates.
-	tunName = "cfwg0"
 	// tunMTU leaves headroom for the outer UDP/IP encapsulation so the inner
 	// tunnel does not fragment at the host's default 1500-byte MTU.
 	tunMTU = 1420

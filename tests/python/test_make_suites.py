@@ -27,11 +27,16 @@ def test_unit_suite_selects_only_unit_command() -> None:
     assert "pytest tests/e2e" not in result.stdout
 
 
-def test_allinone_suite_selects_renamed_e2e_module() -> None:
-    result = make_dry_run("SUITE=e2e-allinone")
+def test_flow_suite_selects_flow_module() -> None:
+    result = make_dry_run("SUITE=e2e-flow")
     assert result.returncode == 0, result.stderr
-    assert "tests/e2e/test_allinone.py" in result.stdout
-    assert "test_platform.py" not in result.stdout
+    assert "tests/e2e/test_flow.py" in result.stdout
+
+
+def test_access_suite_selects_access_module() -> None:
+    result = make_dry_run("SUITE=e2e-access")
+    assert result.returncode == 0, result.stderr
+    assert "tests/e2e/test_access.py" in result.stdout
 
 
 def test_live_suite_selects_live_module() -> None:
@@ -44,7 +49,7 @@ def test_unknown_suite_fails_with_legal_values() -> None:
     result = make_dry_run("SUITE=not-a-suite")
     assert result.returncode != 0
     output = result.stdout + result.stderr
-    assert "e2e-allinone" in output
+    assert "e2e-flow" in output
     assert "e2e-live" in output
 
 
@@ -57,7 +62,7 @@ def test_module_suite_includes_e2e_harness_unit_tests() -> None:
 def test_ci_e2e_entrypoint_is_a_valid_make_target() -> None:
     config = yaml.safe_load((ROOT / ".gitea/workflows/test.yaml").read_text())
     job = config["jobs"]["e2e-platform"]
-    step = next(step for step in job["steps"] if step.get("name") == "E2E platform")
+    step = next(step for step in job["steps"] if step.get("name") == "E2E flow")
     command = shlex.split(step["run"])
     assert command[0] == "make"
     result = subprocess.run(["make", "--dry-run", *command[1:]], cwd=ROOT, capture_output=True, text=True)
@@ -79,7 +84,7 @@ def test_observability_suite_has_an_explicit_entrypoint():
 def test_observability_ci_runs_after_core_e2e_on_the_same_job():
     config=yaml.safe_load((ROOT/'.gitea/workflows/test.yaml').read_text())
     steps=config['jobs']['e2e-platform']['steps']
-    core=next(i for i,s in enumerate(steps) if s.get('name')=='E2E platform')
+    core=next(i for i,s in enumerate(steps) if s.get('name')=='E2E flow')
     observer=next((i for i,s in enumerate(steps) if s.get('name')=='E2E observability'),None)
     assert observer is not None, 'real observer coverage must be a CI entrypoint'
     assert observer>core
@@ -92,7 +97,7 @@ def test_all_suite_serializes_host_mutating_tests_even_with_parallel_make(tmp_pa
     probe.write_text('import pathlib,time\np=pathlib.Path('+repr(str(lock))+')\nwith p.open("x"):\n time.sleep(0.3)\np.unlink()\n')
     substitutes=tmp_path/'substitutes.mk'
     content=''
-    for target in ('test-unit','test-db','test-module','test-browser','e2e-allinone','e2e-observability','e2e-recovery'):
+    for target in ('test-unit','test-db','test-module','test-browser','e2e-flow','e2e-access','e2e-observability','e2e-recovery'):
         command='python3 '+shlex.quote(str(probe)) if target.startswith('e2e-') else 'true'
         content+=f'{target}:\n\t@{command}\n'
     substitutes.write_text(content)

@@ -127,7 +127,7 @@ Content-Type: application/json
 docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
 
 # 全流程 E2E（见 tests/e2e/README.md）
-make test SUITE=e2e-allinone  # 隔离完整栈 reference 选手
+make test SUITE=e2e-flow  # 隔离完整栈 reference 选手
 make test SUITE=e2e-live      # 指定平台，需 E2E_BASE_URL/E2E_TOKEN_FILE
 make test SUITE=e2e-dsh       # headless dsh，需模型网关密钥
 ```

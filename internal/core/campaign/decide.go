@@ -41,6 +41,13 @@ func Decide(in DecisionInput) Action {
 		}
 	}
 
+	if in.WaitForStateDuringConverging && in.Observed != nil && in.Observed.Phase == PhaseConverging && !in.Observed.HasState {
+		if in.Now.Before(in.Assignment.ReadyDeadlineAt) {
+			return Action{Kind: ActionWait}
+		}
+		return Action{Kind: ActionCommitFailed, FailureClass: FailureTimeout, FailureMessage: "assignment did not reach ready before its deadline"}
+	}
+
 	// A persisted workspace without its HCL or state is corrupt, not a healthy
 	// converging topology. Rebuild it while the assignment still has budget.
 	if in.Observed != nil && in.Observed.ArtifactKnown && (!in.Observed.HasHCL || !in.Observed.HasState) {

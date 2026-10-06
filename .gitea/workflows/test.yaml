@@ -102,8 +102,11 @@ jobs:
       - name: Install test dependencies
         run: python3 -m pip install --quiet pytest pyyaml
 
-      - name: E2E platform
-        run: make test SUITE=e2e-allinone PYTHON=python3
+      - name: E2E flow
+        run: make test SUITE=e2e-flow PYTHON=python3
+
+      - name: E2E access
+        run: make test SUITE=e2e-access PYTHON=python3
 
       # Same job: the host permits only one active data plane/sensor stack.
       - name: E2E observability

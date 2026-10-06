@@ -1,0 +1,26 @@
+# 服务可用性声明。external = 参赛者视角的服务可达（Blackbox 探测），是 SLA
+# 的核心，一般必需；internal = 节点侧关键进程存活（Tetragon process_exec/exit
+# 派生），细粒度的可选补充，一般也有。node 是场景 HCL 的 sysbox_node 名，地址
+# 由 SLA collector 运行时从 sysbox topology 解析（IP 随 team_index 派生）。
+#
+# 参赛者视角只有 web 直连可达；records 被 firewall 隔离（须从 web 横向），故
+# external 只声明 web，internal 覆盖 web + records 两个节点。
+sla:
+  external:
+    - service: web-http
+      node: web
+      probe:
+        type: http
+        port: 8080
+        path: "/"
+  internal:
+    - service: web-http
+      node: web
+      process:
+        binary: "java"
+        args: "jetty:run"
+    - service: records-http
+      node: records
+      process:
+        binary: "python3"
+        args: "http.server"

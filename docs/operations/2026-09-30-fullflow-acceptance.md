@@ -61,6 +61,6 @@ make test SUITE=e2e-allinone PYTHON=python3
 | 确定性完整比赛流程 | 本轮 4 项实机通过；make test SUITE=e2e-allinone |
 | 指定部署环境 | make test SUITE=e2e-live，需显式 E2E_BASE_URL 与受限 E2E_TOKEN_FILE；不自动复用生产凭据 |
 | 实际模型驱动选手 | make test SUITE=e2e-dsh，需明确配置模型网关密钥；本轮未运行，不将 reference solver 算成模型验收 |
-| Tetragon → Loki → gateway 观测 | 本轮比赛套件只启用 dataplane，未验收观测层；需要另设真实采集/读取/越权/故障恢复专项 |
+| Tetragon → Loki → gateway 观测 | 本轮比赛套件只启用 access，未验收观测层；需要另设真实采集/读取/越权/故障恢复专项 |
 | 迁移与灾难恢复 | 本轮未迁移历史数据，未进行真实恢复演练；按 state-and-recovery.md 单独验证 |
 | L3-five-tier / tree-alpha | 外部镜像供给仍未验收，不能由本轮 L1/L2 通过推断 L3 可交付 |

@@ -1,0 +1,31 @@
+sla:
+  external:
+    - service: tomcat
+      node: target1
+      probe:
+        type: http
+        port: 8080
+        path: "/"
+  internal:
+    - service: tomcat
+      node: target1
+      process:
+        binary: "java"
+        args: "catalina"
+    - service: jboss
+      node: target2
+      process:
+        binary: "java"
+        args: "org.jboss.Main"
+    - service: libssh
+      node: target3
+      process:
+        binary: "ssh_server_fork"
+    - service: apache
+      node: target4
+      process:
+        binary: "apache2"
+    - service: redis
+      node: target5
+      process:
+        binary: "redis-server"

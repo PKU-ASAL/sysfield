@@ -7,8 +7,9 @@ APP_SERVICES := cyberfieldd cyberfield-gateway web
 TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
 # 分层：与 deploy/compose.yaml 的 x-cyberfield-tiers 必须一致
 # （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
-PROFILES ?= dataplane telemetry host-observer host-metrics
+PROFILES ?= access observe
 LIVE_CONFIG ?= tests/e2e/env/.env.live
+VM_CONFIG ?= deploy/vm/.env.vm
 # COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
 # (deploy/scripts/tetragon-stream.sh) 按 label 里的项目名过滤容器。
 # --profile 是全局 flag，必须位于子命令之前。
@@ -30,7 +31,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-allinone e2e-observability e2e-recovery e2e-live-preflight e2e-live e2e-dsh e2e-clean
+	e2e-flow e2e-access e2e-observability e2e-recovery e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -58,8 +59,10 @@ else ifeq ($(SUITE),contract)
 TEST_TARGETS := test-contract
 else ifeq ($(SUITE),browser)
 TEST_TARGETS := test-browser
-else ifeq ($(SUITE),e2e-allinone)
-TEST_TARGETS := e2e-allinone
+else ifeq ($(SUITE),e2e-flow)
+TEST_TARGETS := e2e-flow
+else ifeq ($(SUITE),e2e-access)
+TEST_TARGETS := e2e-access
 else ifeq ($(SUITE),e2e-observability)
 TEST_TARGETS := e2e-observability
 else ifeq ($(SUITE),e2e-recovery)
@@ -68,10 +71,12 @@ else ifeq ($(SUITE),e2e-live)
 TEST_TARGETS := e2e-live
 else ifeq ($(SUITE),e2e-dsh)
 TEST_TARGETS := e2e-dsh
+else ifeq ($(SUITE),e2e-vm)
+TEST_TARGETS := e2e-vm
 else ifeq ($(SUITE),all)
-TEST_TARGETS := test-unit test-db test-module test-browser e2e-allinone e2e-observability e2e-recovery
+TEST_TARGETS := test-unit test-db test-module test-browser e2e-flow e2e-access e2e-observability e2e-recovery
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-allinone, e2e-observability, e2e-recovery, e2e-live, e2e-dsh, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-access, e2e-observability, e2e-recovery, e2e-live, e2e-dsh, e2e-vm, or all)
 endif
 
 # A host has only one WireGuard data plane; aggregate suites must be serial.
@@ -102,8 +107,11 @@ test-contract:
 test-browser: ## 构建前端并运行浏览器测试
 	npm --prefix web run test:browser
 
-e2e-allinone: ## 隔离完整栈全流程 E2E（需 Docker + Sysbox + WireGuard，无模型密钥）
-	$(PYTHON) -m pytest tests/e2e/test_allinone.py -v
+e2e-flow: ## 核心主链路 E2E：管理员建赛→选手接入解题→计分→归档（需 Docker + Sysbox + WireGuard）
+	$(PYTHON) -m pytest tests/e2e/test_flow.py -v
+
+e2e-access: ## 接入隔离与恢复 E2E：数据面重启恢复、跨队隔离、放宽配置仍隔离
+	$(PYTHON) -m pytest tests/e2e/test_access.py -v
 
 e2e-observability: ## 真实 Tetragon、文件、Loki、网关与进程指标 E2E
 	$(PYTHON) -m pytest tests/e2e/test_observability.py -v
@@ -119,6 +127,12 @@ e2e-live: e2e-live-preflight ## 一键指定平台 E2E（只使用预先创建�
 
 e2e-dsh: ## 一键 headless dsh E2E（自动构建镜像，需模型网关密钥）
 	./scripts/test-e2e-dsh.sh $(if $(strip $(CONFIG)),--env-file "$(CONFIG)",)
+
+e2e-vm-preflight: ## 检查 Firecracker VM E2E 的显式运行前置条件
+	./scripts/test-e2e-vm.sh --env-file "$(VM_CONFIG)" --preflight
+
+e2e-vm: e2e-vm-preflight ## 运行 Firecracker VM 专项 E2E（必须显式启用）
+	./scripts/test-e2e-vm.sh --env-file "$(VM_CONFIG)" $(ARGS)
 
 e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标记的 Sysbox 残留
 	$(PYTHON) scripts/e2e_cleanup.py

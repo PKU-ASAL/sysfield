@@ -18,13 +18,14 @@ import (
 // 从状态重新推导、不从队列 — a Loop is deliberately cheap to discard and
 // rebuild, because it carries no state of its own beyond its ports.
 type Loop struct {
-	store          AssignmentStore
-	observer       TopologyObserver
-	actuator       TopologyActuator
-	events         EventAppender
-	clock          Clock
-	masterKey      []byte
-	accessReleaser AccessReleaser
+	store                        AssignmentStore
+	observer                     TopologyObserver
+	actuator                     TopologyActuator
+	events                       EventAppender
+	clock                        Clock
+	masterKey                    []byte
+	accessReleaser               AccessReleaser
+	waitForStateDuringConverging bool
 }
 
 // NewLoop builds a Loop over the given ports. Every dependency is a port
@@ -40,6 +41,13 @@ func NewLoop(store AssignmentStore, observer TopologyObserver, actuator Topology
 
 func (l *Loop) WithAccessReleaser(releaser AccessReleaser) *Loop {
 	l.accessReleaser = releaser
+	return l
+}
+
+// WithVMStartupStateWait enables the provider-specific startup grace period
+// without changing Docker's rebuild semantics.
+func (l *Loop) WithVMStartupStateWait() *Loop {
+	l.waitForStateDuringConverging = true
 	return l
 }
 
@@ -104,13 +112,14 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	}
 
 	action := campaign.Decide(campaign.DecisionInput{
-		Assignment:      record.Assignment,
-		Observed:        observed,
-		CampaignState:   record.CampaignState,
-		RebuildBudget:   record.RebuildBudget,
-		Now:             l.clock.Now(),
-		CleanupComplete: record.CleanupComplete,
-		CleanupTracked:  record.CleanupTracked,
+		Assignment:                   record.Assignment,
+		Observed:                     observed,
+		CampaignState:                record.CampaignState,
+		RebuildBudget:                record.RebuildBudget,
+		Now:                          l.clock.Now(),
+		CleanupComplete:              record.CleanupComplete,
+		CleanupTracked:               record.CleanupTracked,
+		WaitForStateDuringConverging: l.waitForStateDuringConverging,
 	})
 
 	advancedName, err := exec.run(ctx, record, action, name, observed)

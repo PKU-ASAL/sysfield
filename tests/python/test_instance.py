@@ -61,12 +61,12 @@ def test_context_does_not_create_directories(tmp_path):
 
 
 def test_compose_argv_pins_project_env_files_and_profiles(tmp_path):
-    ctx = resolve(tmp_path, profiles=('dataplane',))
+    ctx = resolve(tmp_path, profiles=('access',))
     assert (ROOT / 'scripts/compose.py').exists()
     compose = importlib.import_module('compose')
     files = (ROOT / 'deploy/compose.yaml', ROOT / 'tests/e2e/compose.override.yaml')
     argv = compose.compose_argv(ctx, compose_files=files, args=('config', '--quiet'))
-    assert argv == ['docker', 'compose', '--project-name', 'review', '--env-file', str(ctx.env_file), '--profile', 'dataplane', '-f', str(files[0]), '-f', str(files[1]), 'config', '--quiet']
+    assert argv == ['docker', 'compose', '--project-name', 'review', '--env-file', str(ctx.env_file), '--profile', 'access', '-f', str(files[0]), '-f', str(files[1]), 'config', '--quiet']
 
 
 def test_paths_cannot_overlap_backups(tmp_path):
@@ -76,12 +76,12 @@ def test_paths_cannot_overlap_backups(tmp_path):
 
 def test_ambient_compose_profiles_cannot_enable_an_unselected_layer(tmp_path):
     ctx = resolve(tmp_path, profiles=())
-    assert ctx.environment({'COMPOSE_PROFILES': 'dataplane'})['COMPOSE_PROFILES'] == ''
+    assert ctx.environment({'COMPOSE_PROFILES': 'access'})['COMPOSE_PROFILES'] == ''
 
 
 def test_config_environment_profiles_match_context(tmp_path):
-    ctx = resolve(tmp_path, profiles=('telemetry',))
-    assert ctx.environment({})['COMPOSE_PROFILES'] == 'telemetry'
+    ctx = resolve(tmp_path, profiles=('observe',))
+    assert ctx.environment({})['COMPOSE_PROFILES'] == 'observe'
 
 
 def test_unquoted_hash_is_not_a_comment(tmp_path):

@@ -159,7 +159,11 @@ func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignm
 		return Grant{}, fmt.Errorf("access: reserve lease: %w", err)
 	}
 	profile.TunnelIP = lease.TunnelIP
-	if err = u.dataplane.RegisterPeer(ctx, lease.PeerAccess()); err != nil {
+	register := func() error { return u.dataplane.RegisterPeer(ctx, lease.PeerAccess()) }
+	if scoped, ok := u.dataplane.(ScopedDataplane); ok {
+		register = func() error { return scoped.RegisterScopedPeer(ctx, lease.PeerAccess()) }
+	}
+	if err = register(); err != nil {
 		// A timeout can mean registration succeeded. Do not release its address until deletion is confirmed.
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()

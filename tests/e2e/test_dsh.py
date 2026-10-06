@@ -1,7 +1,7 @@
 """Headless dsh against the isolated stack — the ``e2e-dsh`` suite.
 
 Runs the real ``dsh --profile headless`` image with a configured model gateway
-through the full competition flow. Unlike ``e2e-allinone`` it never uses the
+through the full competition flow. Unlike ``e2e-flow`` it never uses the
 reference solver. A model key must be supplied when this suite is selected.
 """
 

@@ -1,0 +1,7 @@
+# 单 flag（L1 单节点）：name 是 HCL provisioner 引用的 secret 变量名（secret://input/flag），
+# node 是藏 flag 的节点，value 是动态分值初始值。
+canary:
+  flags:
+    - name: flag
+      node: web
+      value: 100

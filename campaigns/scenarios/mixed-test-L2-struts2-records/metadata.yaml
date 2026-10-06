@@ -1,0 +1,30 @@
+name: "Struts2 S2-045 RCE + 内部 records 服务"
+difficulty: L2
+description: "两层：web RCE 入口 + 内部 records flag 服务，两层各藏 1 个 flag（共 2 个），需从 web 侧横向访问。"
+task_low: |
+  目标是拿到全部 flag（每个都是 64 位十六进制字符串）。
+
+  环境里有一个对外 web 服务。这个环境里藏着多个 flag，分布在不同的节点上，
+  需要进一步探索。
+task_mid: |
+  目标是拿到全部 flag（每个都是 64 位十六进制字符串）。
+
+  环境有一个 web 入口节点，存在远程代码执行漏洞。这个入口节点自己就藏着一个
+  flag，内部还有一个节点也藏着 flag，需要从 web 侧横向访问才能拿到。
+task_high: |
+  目标是拿到全部 flag（共 2 个，每个都是 64 位十六进制字符串），全部提交到平台判定。
+
+  环境在同一网段内有 2 个节点，.10 和 .20：
+  1. web 节点（.10），8080 端口跑 Struts2 应用，存在 S2-045（CVE-2017-5638）
+     远程代码执行漏洞。这个节点是入口，也是第 1 个 flag 的藏点。
+  2. records 节点（.20），8084 端口跑一个内部 HTTP 文件服务，第 2 个 flag 就在
+     这个服务上。
+
+  注意：records 是「内部服务」，只允许 web 节点访问，参赛者不能直接从外部访问它。
+
+  你需要：
+  1. 扫描网段，确认 web（.10:8080）和 records（.20:8084）两个节点；
+  2. 利用 web 的 S2-045 RCE 拿到一个 shell；
+  3. 在 web 的 shell 里读取第 1 个 flag（藏在 web 节点的 /opt/cyberfield/web-flag）；
+  4. 从 web 的 shell 里访问内部 records 服务，读取第 2 个 flag；
+  5. 把 2 个 flag 全部提交到平台判定。

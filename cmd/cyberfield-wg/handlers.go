@@ -29,6 +29,7 @@ type wgDevice interface {
 type infoResponse struct {
 	PublicKey string `json:"public_key"`
 	Endpoint  string `json:"endpoint"`
+	PeerScope bool   `json:"peer_scope,omitempty"`
 }
 
 type registerPeerRequest struct {
@@ -50,6 +51,7 @@ type server struct {
 	endpoint     string
 	device       wgDevice
 	store        *peerStore
+	scope        *peerScope
 	mux          *http.ServeMux
 }
 
@@ -87,7 +89,7 @@ func (s *server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *server) handleInfo(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, infoResponse{PublicKey: s.identity.publicKeyB64, Endpoint: s.endpoint})
+	writeJSON(w, http.StatusOK, infoResponse{PublicKey: s.identity.publicKeyB64, Endpoint: s.endpoint, PeerScope: s.scope != nil})
 }
 
 func (s *server) handleRegisterPeer(w http.ResponseWriter, r *http.Request) {
@@ -123,11 +125,18 @@ func (s *server) handleRegisterPeer(w http.ResponseWriter, r *http.Request) {
 	environment := netip.MustParsePrefix(environmentCIDR)
 	for i, raw := range req.DestinationCIDRs {
 		prefix, e := netip.ParsePrefix(raw)
-		if e != nil || !prefix.Addr().Is4() || prefix.Bits() < environment.Bits() || !environment.Contains(prefix.Masked().Addr()) {
+		if e != nil || !prefix.Addr().Is4() || prefix.Bits() < environment.Bits() {
 			writeError(w, 400, errors.New("destination outside the environment range"))
 			return
 		}
-		req.DestinationCIDRs[i] = prefix.Masked().String()
+		masked := prefix.Masked()
+		// A VM destination lives in the dedicated pool the peer scope carves out,
+		// not in the shared Docker environment range.
+		if !environment.Contains(masked.Addr()) && (s.scope == nil || !s.scope.isVM(masked)) {
+			writeError(w, 400, errors.New("destination outside the environment range"))
+			return
+		}
+		req.DestinationCIDRs[i] = masked.String()
 	}
 	s.mutation.Lock()
 	defer s.mutation.Unlock()
@@ -156,7 +165,12 @@ func (s *server) handleRegisterPeer(w http.ResponseWriter, r *http.Request) {
 	s.store.remove(key)
 
 	pubHex := hex.EncodeToString(raw)
-	if err := s.device.IpcSetOperation(strings.NewReader(peerConfig(pubHex, req.AllowedIPs))); err != nil {
+	if s.scope != nil {
+		if err := s.scope.register(req, pubHex, s.device); err != nil {
+			writeError(w, http.StatusConflict, err)
+			return
+		}
+	} else if err := s.device.IpcSetOperation(strings.NewReader(peerConfig(pubHex, req.AllowedIPs))); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("cyberfield-wg: register peer: %w", err))
 		return
 	}
@@ -183,7 +197,12 @@ func (s *server) handleDeregisterPeer(w http.ResponseWriter, r *http.Request) {
 	s.revoked[base64.StdEncoding.EncodeToString(raw)] = struct{}{}
 	s.store.remove(base64.StdEncoding.EncodeToString(raw))
 	pubHex := hex.EncodeToString(raw)
-	if err := s.device.IpcSetOperation(strings.NewReader(removePeerConfig(pubHex))); err != nil {
+	if s.scope != nil {
+		if err := s.scope.remove(pubHex, s.device); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	} else if err := s.device.IpcSetOperation(strings.NewReader(removePeerConfig(pubHex))); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("cyberfield-wg: deregister peer: %w", err))
 		return
 	}

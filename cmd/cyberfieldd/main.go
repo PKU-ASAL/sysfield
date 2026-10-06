@@ -36,6 +36,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/app/reset"
+	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
 	appscoring "github.com/pku-asal/cyberfield/internal/app/scoring"
 )
 
@@ -137,10 +138,20 @@ func run() error {
 	operations := &sync.Mutex{}
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL).Coordinate(operations)
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL)
-	dataplane := wireguard.New(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
+	vmEnabled := os.Getenv("CYBERFIELD_VM_ENABLED") == "true"
+	var dataplane access.Dataplane = wireguard.New(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
+	if vmEnabled {
+		dataplane = wireguard.NewScoped(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
+	}
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now)).CoordinateRecovery(operations)
+	if vmEnabled {
+		resetter = resetter.WithAccessRevocation(accessUseCase)
+	}
 	loop.WithAccessReleaser(accessUseCase)
+	if vmEnabled {
+		loop.WithVMStartupStateWait()
+	}
 	serviceTokenPath := os.Getenv("CYBERFIELD_SERVICE_IDENTITY_PATH")
 	observationTokenPath := os.Getenv("CYBERFIELD_OBSERVATION_IDENTITY_PATH")
 	if observationTokenPath != "" {
@@ -173,19 +184,25 @@ func run() error {
 		Participants:      identities,
 		Codes:             campaignStore,
 		Observer:          sysboxClient,
-		Scenarios:         scenarioStore,
-		Publisher:         publisher,
-		Builder:           builder,
-		Archiver:          lifecycleService,
-		Opener:            lifecycleService,
-		Resetter:          resetter,
-		Access:            accessUseCase,
-		Scoring:           scoringService,
-		Announcements:     postgres.NewAnnouncementStore(pool),
-		Admins:            postgres.NewAdminStore(pool, cfg.oauth.Issuer),
-		Enrollment:        postgres.NewTeamEnrollmentStore(pool),
-		ReadyTTL:          cfg.readyTTL,
-		MasterKey:         cfg.masterKey,
+		Inventory: func() resourceusage.Inventory {
+			if vmEnabled {
+				return sysboxClient
+			}
+			return nil
+		}(),
+		Scenarios:     scenarioStore,
+		Publisher:     publisher,
+		Builder:       builder,
+		Archiver:      lifecycleService,
+		Opener:        lifecycleService,
+		Resetter:      resetter,
+		Access:        accessUseCase,
+		Scoring:       scoringService,
+		Announcements: postgres.NewAnnouncementStore(pool),
+		Admins:        postgres.NewAdminStore(pool, cfg.oauth.Issuer),
+		Enrollment:    postgres.NewTeamEnrollmentStore(pool),
+		ReadyTTL:      cfg.readyTTL,
+		MasterKey:     cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))
 	if cfg.authMode == "oidc" {

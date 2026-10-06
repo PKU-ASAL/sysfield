@@ -6,7 +6,7 @@ real WireGuard tunnel inside a dedicated network namespace, exploits
 CVE-2017-5638 (S2-045) to read the scenario's first flag, and submits through
 the real submit endpoint. Solving one assignment then activating the next is
 what exercises the platform's scenario switch and environment recycling. It is
-the deterministic stand-in for ``e2e-allinone``; ``e2e-dsh`` never falls back
+the deterministic stand-in for ``e2e-flow``; ``e2e-dsh`` never falls back
 to it.
 """
 

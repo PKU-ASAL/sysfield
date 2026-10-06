@@ -75,6 +75,23 @@ make e2e-live
 `e2e-live` 会自动先执行同样的 preflight：检查 URL、token 文件权限和非空内容，
 然后请求 `/health`，通过后才运行发布、建赛、接入、解题、计分、归档和清理。
 
+## Firecracker VM E2E
+
+VM 验收是单独的 opt-in 流程，不会被普通 `e2e-flow` 或 `e2e-live` 隐式启用。
+先将 `deploy/vm/env.vm.example` 复制为 `deploy/vm/.env.vm`，设置 `CYBERFIELD_VM_ENABLED=true`、
+`SYSBOX_FIRECRACKER_BINARY`、`SYSBOX_VM_ARTIFACT_DIR` 和独立的
+`VM_VALIDATION_RUN_DIR`，再运行：
+
+```sh
+make e2e-vm-preflight
+make e2e-vm ARGS="--attempt 1"
+```
+
+preflight 会检查可执行 Firecracker、L1 rootfs 和专用运行目录。live 脚本会记录
+VM ready、WireGuard 访问、重启恢复和 reset 清理证据；缺少外部运行时 `vm-e2e.py`
+（`--restart-control` 还依赖 `vm-services.py`）或任何宿主能力时会 fail closed，
+不会启动比赛。
+
 ## 运行前检查
 
 两类测试都需要专用 E2E 宿主：
