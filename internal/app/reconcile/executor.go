@@ -301,37 +301,45 @@ func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord,
 	return nil
 }
 
-// suspend releases a suspended assignment's topology and deletes its metadata,
-// without writing a terminal outcome or releasing its subnet slot. It is the
-// reversible half of destroyArchived: reactivation re-applies the same
-// generation and reclaims the same subnet. Access revocation is not done here —
-// the switch-active use case revokes the old peer synchronously, so the data
-// plane closes the door the moment a team switches, not on the next reconcile.
+// suspend releases resources and metadata while retaining generation/subnet.
+// The switch transaction already persisted access revocations. Unfinished
+// teardown remains durable even if the contestant has reactivated meanwhile.
 func (e *executor) suspend(ctx context.Context, record AssignmentRecord) error {
-	name, err := campaign.DeriveTopologyName(
-		record.Assignment.CampaignID, record.Assignment.TeamID, record.Assignment.ScenarioRevisionID, record.Assignment.Generation)
+	name, err := campaign.DeriveTopologyName(record.Assignment.CampaignID, record.Assignment.TeamID, record.Assignment.ScenarioRevisionID, record.Assignment.Generation)
 	if err != nil {
-		return fmt.Errorf("derive suspended topology name: %w", err)
+		return err
 	}
-	if err := e.actuator.Destroy(ctx, name); err != nil {
-		return fmt.Errorf("destroy suspended topology: %w", err)
-	}
-	if syncDestroyer, ok := e.actuator.(interface{ DestroySynchronous() bool }); ok && syncDestroyer.DestroySynchronous() {
+	if releaser, ok := e.actuator.(ArchiveReleaser); ok {
+		// Production Sysbox Release waits for its accepted destroy run, handles
+		// missing workspaces, and deletes metadata only after completed teardown.
+		if err := releaser.Release(ctx, name); err != nil {
+			return fmt.Errorf("release suspended topology: %w", err)
+		}
+	} else {
+		if err := e.actuator.Destroy(ctx, name); err != nil {
+			return fmt.Errorf("destroy suspended topology: %w", err)
+		}
+		synchronous := false
+		if syncDestroyer, ok := e.actuator.(interface{ DestroySynchronous() bool }); ok {
+			synchronous = syncDestroyer.DestroySynchronous()
+		}
+		if !synchronous {
+			status, err := e.observer.Observe(ctx, name)
+			if err != nil {
+				return fmt.Errorf("observe suspended teardown: %w", err)
+			}
+			if status != nil && status.Phase != campaign.PhaseGone {
+				return nil
+			}
+		}
 		if err := e.actuator.Delete(ctx, name); err != nil {
 			return fmt.Errorf("delete suspended topology metadata: %w", err)
 		}
-		return nil
 	}
-	status, err := e.observer.Observe(ctx, name)
-	if err != nil {
-		return fmt.Errorf("observe suspended teardown: %w", err)
-	}
-	if status != nil && status.Phase != campaign.PhaseGone {
-		// sysbox accepted the destroy but has not finished releasing; retry next round.
-		return nil
-	}
-	if err := e.actuator.Delete(ctx, name); err != nil {
-		return fmt.Errorf("delete suspended topology metadata: %w", err)
+	if record.SuspendPending {
+		if _, err := e.store.CompleteSuspend(ctx, record.Assignment.ID, record.Version); err != nil {
+			return fmt.Errorf("complete suspended teardown: %w", err)
+		}
 	}
 	return nil
 }

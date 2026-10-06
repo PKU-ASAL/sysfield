@@ -33,7 +33,6 @@ type AssignmentReader interface {
 	ListEvents(context.Context, string) ([]postgres.EventRow, error)
 	ListObservations(context.Context, string) ([]postgres.ObservationRow, error)
 	ListCanaryCandidates(context.Context) ([]canary.Candidate, error)
-	ActivateAssignment(context.Context, string, string, string) ([]string, error)
 }
 type ParticipantStore interface {
 	TeamName(context.Context, string, string) (string, error)
@@ -104,4 +103,9 @@ type adminStore interface {
 	List(context.Context) ([]postgres.AdminInvite, error)
 	Invite(context.Context, string, string) error
 	Revoke(context.Context, string) error
+}
+
+// assignmentActivator owns switching, authorization and reliable revocation.
+type assignmentActivator interface {
+	Activate(context.Context, identity.Principal, string) error
 }

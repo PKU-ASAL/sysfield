@@ -115,3 +115,75 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
 
     cleanup = CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
     assert cleanup.clean, cleanup.residual()
+
+
+def test_ready_assignment_restores_after_full_and_rapid_switches(platform, request, tmp_path) -> None:
+    """Regression for ready A→B→A, including a quick return during teardown.
+
+    Uses real Sysbox and WireGuard in the isolated stack. Fixed blocking/run
+    interleavings are covered by Go tests; this checks the complete adapter path.
+    """
+    from dataclasses import replace
+    import time
+
+    from tests.e2e.harness.auth import team_session
+    from tests.e2e.harness.contestants.reference import ConnectedAccess, derive_target
+    from tests.e2e.harness.package import list_assignments
+
+    stack, endpoints = platform
+    admin = AdminSession().login(endpoints)
+    fixture = load_fixture(FIXTURE_PATH)
+    fixture = replace(fixture, teams=fixture.teams[:1], scenarios=fixture.scenarios[:2])
+    flow = CompetitionFlow(admin, Report(), fixture, scenario_root=SCENARIO_ROOT)
+    request.addfinalizer(flow.best_effort_cleanup)
+    prepared = flow.prepare()
+    flow.open()
+    flow.wait_ready()
+    team = prepared.teams[0]
+    client = team_session(endpoints, team["team_token"])
+    assignments = list_assignments(endpoints, team["team_token"], client=client)
+    first, second = assignments
+    first_id, second_id = first["assignment_id"], second["assignment_id"]
+    contestant = ReferenceContestant()
+    original = prepare_package(
+        endpoints, team["team_token"], tmp_path / "original", assignment_id=first_id, client=client,
+    )
+    original_access = ConnectedAccess(first_id, first["display_name"], original.wg_conf)
+    original_flag = contestant.read_flag(original_access)
+    original_target = derive_target(original.wg_conf.read_text())
+    original_detail = admin.get(f"/v1/assignments/{first_id}")
+
+    client.post(f"/v1/contestant/assignments/{second_id}/activate")
+    contestant._wait_ready(client, second_id)
+    deadline = time.monotonic() + 600
+    while True:
+        rows = client.get("/v1/contestant/me")["assignments"]
+        old = next(row for row in rows if row["assignment_id"] == first_id)
+        if old.get("phase") == "gone":
+            break
+        assert time.monotonic() < deadline, "suspended ready environment never released"
+        time.sleep(1)
+
+    # Full release must recover in the same topology generation/address space.
+    client.post(f"/v1/contestant/assignments/{first_id}/activate")
+    contestant._wait_ready(client, first_id)
+    restored_detail = admin.get(f"/v1/assignments/{first_id}")
+    assert restored_detail["topology"]["name"] == original_detail["topology"]["name"]
+
+    # Immediately return again: the accepted teardown must finish before apply.
+    client.post(f"/v1/contestant/assignments/{second_id}/activate")
+    client.post(f"/v1/contestant/assignments/{first_id}/activate")
+    contestant._wait_ready(client, first_id)
+    restored = prepare_package(
+        endpoints, team["team_token"], tmp_path / "restored", assignment_id=first_id, client=client,
+    )
+    assert derive_target(restored.wg_conf.read_text()) == original_target
+    restored_access = ConnectedAccess(first_id, first["display_name"], restored.wg_conf)
+    assert contestant.read_flag(restored_access) == original_flag
+    assert contestant.reachability(original_access, [original_target]) == [False]
+    rows = client.get("/v1/contestant/me")["assignments"]
+    assert [row["assignment_id"] for row in rows if row.get("active")] == [first_id]
+    flow.archive()
+    flow.wait_cleanup()
+    cleanup = CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
+    assert cleanup.clean, cleanup.residual()

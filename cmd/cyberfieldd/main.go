@@ -31,6 +31,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
 	"github.com/pku-asal/cyberfield/internal/adapter/wireguard"
 	"github.com/pku-asal/cyberfield/internal/app/access"
+	"github.com/pku-asal/cyberfield/internal/app/activate"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
@@ -136,6 +137,7 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	operations := &sync.Mutex{}
+	loop.Coordinate(operations)
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL).Coordinate(operations)
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL)
 	vmEnabled := os.Getenv("CYBERFIELD_VM_ENABLED") == "true"
@@ -149,6 +151,7 @@ func run() error {
 		resetter = resetter.WithAccessRevocation(accessUseCase)
 	}
 	loop.WithAccessReleaser(accessUseCase)
+	activator := activate.New(accessStore, store, accessUseCase, time.Now, cfg.readyTTL).Coordinate(operations)
 	if vmEnabled {
 		loop.WithVMStartupStateWait()
 	}
@@ -196,12 +199,12 @@ func run() error {
 		Archiver:      lifecycleService,
 		Opener:        lifecycleService,
 		Resetter:      resetter,
+		Activator:     activator,
 		Access:        accessUseCase,
 		Scoring:       scoringService,
 		Announcements: postgres.NewAnnouncementStore(pool),
 		Admins:        postgres.NewAdminStore(pool, cfg.oauth.Issuer),
 		Enrollment:    postgres.NewTeamEnrollmentStore(pool),
-		ReadyTTL:      cfg.readyTTL,
 		MasterKey:     cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))
