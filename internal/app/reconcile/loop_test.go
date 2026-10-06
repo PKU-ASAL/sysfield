@@ -46,7 +46,7 @@ type lostRebuildStore struct {
 	*fakeAssignmentStore
 }
 
-func (s *lostRebuildStore) CommitRebuild(context.Context, string, int64, int) (bool, error) {
+func (s *lostRebuildStore) CommitRebuild(context.Context, string, int64, int, reconcile.Event) (bool, error) {
 	return false, nil
 }
 
@@ -62,7 +62,7 @@ type exhaustedRebuildStore struct {
 	*fakeAssignmentStore
 }
 
-func (s *exhaustedRebuildStore) CommitRebuild(context.Context, string, int64, int) (bool, error) {
+func (s *exhaustedRebuildStore) CommitRebuild(context.Context, string, int64, int, reconcile.Event) (bool, error) {
 	return false, reconcile.ErrSubnetExhausted
 }
 
@@ -136,7 +136,7 @@ func TestConcurrentRoundsDoNotDoubleCommitReady(t *testing.T) {
 	require.Equal(t, int64(1), record.Version, "exactly one of the two racing commits must have landed")
 
 	readyEvents := 0
-	for _, event := range events.all() {
+	for _, event := range append(store.allEvents(), events.all()...) {
 		if event.ToPhase == "ready" {
 			readyEvents++
 		}
@@ -176,7 +176,7 @@ func TestRebuildLostCASIsNotAnError(t *testing.T) {
 	require.Equal(t, int64(1), record.Version)
 
 	rebuildEvents := 0
-	for _, event := range events.all() {
+	for _, event := range append(store.allEvents(), events.all()...) {
 		if event.Reason == "rebuild" {
 			rebuildEvents++
 		}

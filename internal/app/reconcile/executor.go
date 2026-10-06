@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
@@ -84,7 +85,7 @@ func (e *executor) create(ctx context.Context, record AssignmentRecord, name str
 	}
 	if err := e.actuator.Apply(ctx, name, record.Assignment.SysboxRevision, e.applyInputs(record, subnetIndex)); err != nil {
 		saw, conditions := conditionsSnapshot(observed)
-		_ = e.events.Append(context.WithoutCancel(ctx), NewDiagnosticEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed), "apply_failed", err.Error(), saw, conditions))
+		_ = e.appendDiagnostic(ctx, NewDiagnosticEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed), "apply_failed", err.Error(), saw, conditions))
 		return fmt.Errorf("apply: %w", err)
 	}
 	if err := e.events.Append(ctx, NewCreatedEvent(record.Assignment.ID, e.clock.Now())); err != nil {
@@ -116,7 +117,7 @@ func (e *executor) applyInputs(record AssignmentRecord, subnetIndex int) map[str
 // rebuild first claims the next generation and its subnet, then tears down the
 // old topology. This makes a lost CAS harmless and keeps reset forensics intact.
 func (e *executor) rebuild(ctx context.Context, record AssignmentRecord, action campaign.Action, currentName string, observed *campaign.TopologyStatus) (string, error) {
-	ok, err := e.store.CommitRebuild(ctx, record.Assignment.ID, record.Version, action.NextGeneration)
+	ok, err := e.store.CommitRebuild(ctx, record.Assignment.ID, record.Version, action.NextGeneration, NewRebuildEvent(record.Assignment.ID, e.clock.Now(), action.NextGeneration))
 	if err != nil {
 		if errors.Is(err, ErrSubnetExhausted) {
 			return "", e.commitFailed(ctx, record, campaign.Action{
@@ -147,11 +148,8 @@ func (e *executor) rebuild(ctx context.Context, record AssignmentRecord, action 
 	}
 	if err := e.actuator.Apply(ctx, nextName, record.Assignment.SysboxRevision, e.applyInputs(record, subnetIndex)); err != nil {
 		saw, conditions := conditionsSnapshot(observed)
-		_ = e.events.Append(context.WithoutCancel(ctx), NewDiagnosticEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed), "rebuild_apply_failed", err.Error(), saw, conditions))
+		_ = e.appendDiagnostic(ctx, NewDiagnosticEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed), "rebuild_apply_failed", err.Error(), saw, conditions))
 		return nextName, fmt.Errorf("apply next generation: %w", err)
-	}
-	if err := e.events.Append(ctx, NewRebuildEvent(record.Assignment.ID, e.clock.Now(), action.NextGeneration)); err != nil {
-		return nextName, fmt.Errorf("append rebuild event: %w", err)
 	}
 	return nextName, nil
 }
@@ -161,56 +159,54 @@ func (e *executor) rebuild(ctx context.Context, record AssignmentRecord, action 
 // caller that cancelled ctx (process shutdown, a request timing out) must
 // not prevent an already-decided terminal outcome from landing.
 func (e *executor) commitReady(ctx context.Context, record AssignmentRecord, observed *campaign.TopologyStatus) error {
-	detached := context.WithoutCancel(ctx)
-
-	ok, err := e.store.CommitReady(detached, record.Assignment.ID, record.Version)
+	detached, cancel := terminalContext(ctx)
+	defer cancel()
+	_, err := e.store.CommitReady(detached, record.Assignment.ID, record.Version, NewReadyEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed)))
 	if err != nil {
 		return fmt.Errorf("commit ready: %w", err)
-	}
-	if !ok {
-		// Another writer already committed this assignment's outcome.
-		return nil
-	}
-
-	event := NewReadyEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed))
-	if err := e.events.Append(detached, event); err != nil {
-		return fmt.Errorf("append ready event: %w", err)
 	}
 	return nil
 }
 
-// commitFailed writes the terminal failed outcome, same detachment rationale
-// as commitReady. The event it builds always says something about what was
-// observed — either sysbox's own conditions, or an explicit record that there
-// was nothing to observe — which is what keeps NewFailureEvent's
-// ErrMissingObservation guard from ever firing here.
-func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, action campaign.Action, observed *campaign.TopologyStatus) error {
-	detached := context.WithoutCancel(ctx)
+func (e *executor) appendDiagnostic(ctx context.Context, event Event) error {
+	detached, cancel := terminalContext(ctx)
+	defer cancel()
+	return e.events.Append(detached, event)
+}
 
+func terminalContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+}
+
+func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, action campaign.Action, observed *campaign.TopologyStatus) error {
+	saw, conditions := conditionsSnapshot(observed)
+	event, err := NewFailureEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed), action.FailureClass, action.FailureMessage, saw, conditions)
+	if err != nil {
+		return fmt.Errorf("build failure event: %w", err)
+	}
+	detached, cancel := terminalContext(ctx)
+	defer cancel()
 	commit := e.store.CommitFailed
 	if record.CampaignState == campaign.StateArchived && action.FailureClass == campaign.FailureAbandoned {
 		commit = e.store.CommitAbandoned
 	}
-	ok, err := commit(detached, record.Assignment.ID, record.Version, action.FailureClass, action.FailureMessage)
+	_, err = commit(detached, record.Assignment.ID, record.Version, action.FailureClass, action.FailureMessage, event)
 	if err != nil {
 		return fmt.Errorf("commit failed: %w", err)
 	}
-	if !ok {
-		return nil
-	}
+	return nil
+}
 
-	sawTopology, conditions := conditionsSnapshot(observed)
-	event, err := NewFailureEvent(
-		record.Assignment.ID, e.clock.Now(), phaseOf(observed),
-		action.FailureClass, action.FailureMessage, sawTopology, conditions)
-	if err != nil {
-		// conditionsSnapshot returns exactly one of the two accepted forms, so
-		// ErrMissingObservation cannot actually fire here; this branch only
-		// guards against that invariant ever silently breaking.
-		return fmt.Errorf("build failure event: %w", err)
+func (e *executor) commitDestroyed(ctx context.Context, record AssignmentRecord) error {
+	detached, cancel := terminalContext(ctx)
+	defer cancel()
+	from := ""
+	if record.Assignment.Outcome != nil {
+		from = string(*record.Assignment.Outcome)
 	}
-	if err := e.events.Append(detached, event); err != nil {
-		return fmt.Errorf("append failure event: %w", err)
+	_, err := e.store.CommitDestroyed(detached, record.Assignment.ID, record.Version, NewDestroyedEvent(record.Assignment.ID, e.clock.Now(), from))
+	if err != nil {
+		return fmt.Errorf("commit destroyed: %w", err)
 	}
 	return nil
 }
@@ -221,7 +217,10 @@ func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, ac
 // before its address-space slots can be released.
 func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord, observed *campaign.TopologyStatus) error {
 	if e.accessReleaser != nil {
-		if err := e.accessReleaser.RevokeAccess(context.WithoutCancel(ctx), record.Assignment.ID); err != nil {
+		detached, cancel := terminalContext(ctx)
+		err := e.accessReleaser.RevokeAccess(detached, record.Assignment.ID)
+		cancel()
+		if err != nil {
 			return fmt.Errorf("revoke archived assignment access: %w", err)
 		}
 	}
@@ -235,14 +234,7 @@ func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord,
 				return fmt.Errorf("release archived topology: %w", err)
 			}
 		}
-		ok, err := e.store.CommitDestroyed(context.WithoutCancel(ctx), record.Assignment.ID, record.Version)
-		if err != nil {
-			return fmt.Errorf("commit destroyed: %w", err)
-		}
-		if !ok {
-			return nil
-		}
-		return e.events.Append(context.WithoutCancel(ctx), NewDestroyedEvent(record.Assignment.ID, e.clock.Now(), phaseOf(observed)))
+		return e.commitDestroyed(ctx, record)
 	}
 	for generation := 0; generation <= record.Assignment.Generation; generation++ {
 		name, err := campaign.DeriveTopologyName(
@@ -280,25 +272,7 @@ func (e *executor) destroyArchived(ctx context.Context, record AssignmentRecord,
 		}
 	}
 
-	detached := context.WithoutCancel(ctx)
-
-	ok, err := e.store.CommitDestroyed(detached, record.Assignment.ID, record.Version)
-	if err != nil {
-		return fmt.Errorf("commit destroyed: %w", err)
-	}
-	if !ok {
-		// Another loop already destroyed this assignment; do nothing further.
-		return nil
-	}
-
-	fromPhase := ""
-	if record.Assignment.Outcome != nil {
-		fromPhase = string(*record.Assignment.Outcome)
-	}
-	if err := e.events.Append(detached, NewDestroyedEvent(record.Assignment.ID, e.clock.Now(), fromPhase)); err != nil {
-		return fmt.Errorf("append destroyed event: %w", err)
-	}
-	return nil
+	return e.commitDestroyed(ctx, record)
 }
 
 // suspend releases a suspended assignment's topology and deletes its metadata,

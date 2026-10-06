@@ -61,7 +61,9 @@ type AssignmentRecord struct {
 // back the version its record was loaded with, and ok is false when another
 // writer already committed first. That is decision idempotence in practice —
 // two reconciler instances racing on the same assignment is not an error,
-// the loser just does nothing further.
+// the loser just does nothing further. Each successful commit must persist its
+// supplied lifecycle event in the same transaction, including subnet and
+// cleanup changes. An event failure rolls everything back; CAS losers emit none.
 type AssignmentStore interface {
 	LoadActive(ctx context.Context) ([]AssignmentRecord, error)
 
@@ -71,20 +73,20 @@ type AssignmentStore interface {
 	ReserveSubnet(ctx context.Context, assignmentID string, generation int) (int, error)
 
 	// CommitReady writes the terminal ready outcome.
-	CommitReady(ctx context.Context, assignmentID string, expectedVersion int64) (ok bool, err error)
+	CommitReady(ctx context.Context, assignmentID string, expectedVersion int64, event Event) (ok bool, err error)
 
 	// CommitFailed writes the terminal failed outcome with its class and
 	// message.
-	CommitFailed(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (ok bool, err error)
+	CommitFailed(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string, event Event) (ok bool, err error)
 
 	// CommitAbandoned writes the archived campaign's abandonment failure and
 	// releases allocations for an assignment with no topology to clean up.
-	CommitAbandoned(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string) (ok bool, err error)
+	CommitAbandoned(ctx context.Context, assignmentID string, expectedVersion int64, class campaign.FailureClass, message string, event Event) (ok bool, err error)
 
 	// CommitRebuild advances the assignment to nextGeneration and reserves that
 	// generation's subnet atomically. Previous generations keep their slots for
 	// forensics until archive removes every generation.
-	CommitRebuild(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int) (ok bool, err error)
+	CommitRebuild(ctx context.Context, assignmentID string, expectedVersion int64, nextGeneration int, event Event) (ok bool, err error)
 
 	// CommitDestroyed writes the terminal destroyed outcome over ready/failed
 	// once an archived campaign's topology has been released. It is the one
@@ -92,7 +94,7 @@ type AssignmentStore interface {
 	// outranks convergence — so it guards only on the version CAS, not on
 	// outcome IS NULL. A successful commit also releases every subnet allocation
 	// after the caller has destroyed and deleted all generations.
-	CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64) (ok bool, err error)
+	CommitDestroyed(ctx context.Context, assignmentID string, expectedVersion int64, event Event) (ok bool, err error)
 }
 
 // TopologyObserver reads the observed half of Decide's input. It corresponds
