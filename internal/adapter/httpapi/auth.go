@@ -3,14 +3,15 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/app/authorization"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 type contestantIdentity struct{ CampaignID, TeamID string }
@@ -152,11 +153,11 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 
 type assignmentRowKey struct{}
 
-func (s *Server) authorizedAssignment(r *http.Request) (postgres.AssignmentRow, error) {
-	if row, ok := r.Context().Value(assignmentRowKey{}).(postgres.AssignmentRow); ok {
+func (s *Server) authorizedAssignment(r *http.Request) (assignmentquery.Assignment, error) {
+	if row, ok := r.Context().Value(assignmentRowKey{}).(assignmentquery.Assignment); ok {
 		return row, nil
 	}
-	return postgres.AssignmentRow{}, identity.ErrForbidden
+	return assignmentquery.Assignment{}, identity.ErrForbidden
 }
 
 // Browser campaign/scenario reads use the selected, freshly validated membership.

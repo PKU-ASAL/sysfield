@@ -4,10 +4,12 @@ import (
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"mime"
 	"net/http"
 	"time"
+
+	"github.com/pku-asal/cyberfield/internal/app/enrollment"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
 const teamSessionCookie = "cyberfield_team_session"
@@ -42,11 +44,11 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 	// The token is already a high-entropy opaque secret; only its hash crosses the storage boundary.
 	hash := opaqueHash(req.Token)
 	session := randomOpaque()
-	enrollment, err := s.enrollment.RedeemTeamToken(r.Context(), hash, opaqueHash(session))
+	joined, err := s.enrollment.RedeemTeamToken(r.Context(), hash, opaqueHash(session))
 	if err != nil {
-		if errors.Is(err, postgres.ErrCampaignNotOpen) {
+		if errors.Is(err, enrollment.ErrCampaignNotOpen) {
 			writeError(w, 409, errors.New("比赛尚未开赛，请等待管理员开赛"))
-		} else if errors.Is(err, postgres.ErrNotFound) {
+		} else if errors.Is(err, query.ErrNotFound) {
 			writeError(w, 401, errors.New("token 无效、已使用或已过期"))
 		} else {
 			writeError(w, 503, errors.New("队伍登录暂不可用"))
@@ -55,8 +57,8 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode})
 
-	http.SetCookie(w, &http.Cookie{Name: teamSessionCookie, Value: session, Path: "/", HttpOnly: true, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode, MaxAge: max(0, int(time.Until(enrollment.ExpiresAt).Seconds()))})
-	writeJSON(w, 200, map[string]string{"campaign_id": enrollment.CampaignID, "team_id": enrollment.TeamID})
+	http.SetCookie(w, &http.Cookie{Name: teamSessionCookie, Value: session, Path: "/", HttpOnly: true, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode, MaxAge: max(0, int(time.Until(joined.ExpiresAt).Seconds()))})
+	writeJSON(w, 200, map[string]string{"campaign_id": joined.CampaignID, "team_id": joined.TeamID})
 }
 func (s *Server) handleTeamLogout(w http.ResponseWriter, r *http.Request) {
 	if s.enrollment != nil {

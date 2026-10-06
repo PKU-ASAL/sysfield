@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
@@ -84,17 +86,17 @@ func TestOAuthFlowSessionAndMembershipPersistence(t *testing.T) {
 	hash := randomID(t, "session")
 	user, err := store.LoginUser(ctx, "https://issuer.example", student, student, "Test", "", json.RawMessage(`{}`), "")
 	require.NoError(t, err)
-	flow := postgres.AuthFlow{StateHash: randomID(t, "state"), BrowserHash: "browser", Nonce: "nonce", Verifier: "verifier", ReturnTo: "/admin", ExpiresAt: time.Now().Add(time.Minute)}
+	flow := browserauth.Flow{StateHash: randomID(t, "state"), BrowserHash: "browser", Nonce: "nonce", Verifier: "verifier", ReturnTo: "/admin", ExpiresAt: time.Now().Add(time.Minute)}
 	require.NoError(t, store.SaveFlow(ctx, flow))
 	_, err = store.ConsumeFlow(ctx, flow.StateHash, "wrong")
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 	consumed, err := store.ConsumeFlow(ctx, flow.StateHash, "browser")
 	require.NoError(t, err)
 	require.Equal(t, "verifier", consumed.Verifier)
 	_, err = store.ConsumeFlow(ctx, flow.StateHash, "browser")
-	require.ErrorIs(t, err, postgres.ErrNotFound)
-	require.NoError(t, store.SaveSession(ctx, postgres.AuthSession{TokenHash: hash, User: user, ExpiresAt: time.Now().Add(time.Hour)}))
-	require.ErrorIs(t, store.SelectMembership(ctx, hash, "foreign", "team"), postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
+	require.NoError(t, store.SaveSession(ctx, browserauth.Session{TokenHash: hash, User: user, ExpiresAt: time.Now().Add(time.Hour)}))
+	require.ErrorIs(t, store.SelectMembership(ctx, hash, "foreign", "team"), query.ErrNotFound)
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
 	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$1 WHERE campaign_id=$2 AND team_id=$3`, user.ID, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
@@ -122,6 +124,6 @@ func TestOAuthFlowSessionAndMembershipPersistence(t *testing.T) {
 	_, err = pool.Exec(ctx, `UPDATE browser_sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1`, hash)
 	require.NoError(t, err)
 	_, err = store.Session(ctx, hash)
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 	require.NoError(t, store.DeleteSession(ctx, hash))
 }

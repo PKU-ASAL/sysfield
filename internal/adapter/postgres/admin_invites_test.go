@@ -3,10 +3,13 @@ package postgres_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"github.com/pku-asal/cyberfield/internal/app/query"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAdminInviteLoginRevoke(t *testing.T) {
@@ -28,10 +31,10 @@ func TestAdminInviteLoginRevoke(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "admin", user.Role)
 	hash := randomID(t, "session")
-	require.NoError(t, identities.SaveSession(ctx, postgres.AuthSession{TokenHash: hash, User: user, ExpiresAt: time.Now().Add(time.Hour)}))
+	require.NoError(t, identities.SaveSession(ctx, browserauth.Session{TokenHash: hash, User: user, ExpiresAt: time.Now().Add(time.Hour)}))
 	require.NoError(t, store.Revoke(ctx, student))
 	_, err = identities.Session(ctx, hash)
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 	user, err = identities.LoginUser(ctx, issuer, "invited-subject", student, "Test", "", json.RawMessage(`{}`), "")
 	require.NoError(t, err)
 	require.Equal(t, "contestant", user.Role)

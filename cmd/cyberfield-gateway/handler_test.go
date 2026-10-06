@@ -2,30 +2,31 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
 )
 
 var testKey = []byte("0123456789abcdef0123456789abcdef") // 32 bytes
 
 type fakeReader struct {
-	assignment postgres.AssignmentRow
+	assignment assignmentquery.Assignment
 	err        error
 }
 
-func (f fakeReader) GetAssignment(context.Context, string) (postgres.AssignmentRow, error) {
+func (f fakeReader) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
 	return f.assignment, f.err
 }
 
@@ -54,7 +55,7 @@ func TestObservationsAuthorizedProxies(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	reader := fakeReader{assignment: postgres.AssignmentRow{
+	reader := fakeReader{assignment: assignmentquery.Assignment{
 		Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a"},
 	}}
 	h := newTestHandler(t, reader, upstream.URL, "")
@@ -83,7 +84,7 @@ func TestObservationsRejectsOtherTeam(t *testing.T) {
 	defer upstream.Close()
 
 	// The assignment belongs to team-a; the token is team-b's.
-	reader := fakeReader{assignment: postgres.AssignmentRow{
+	reader := fakeReader{assignment: assignmentquery.Assignment{
 		Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a"},
 	}}
 	h := newTestHandler(t, reader, upstream.URL, "")
@@ -121,7 +122,7 @@ func TestObservationsStreamInjectsTopology(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	reader := fakeReader{assignment: postgres.AssignmentRow{
+	reader := fakeReader{assignment: assignmentquery.Assignment{
 		Assignment: campaign.Assignment{
 			CampaignID: "campaign-1", TeamID: "team-a",
 			ScenarioRevisionID: "rev-9", Generation: 0,
@@ -143,21 +144,21 @@ func TestObservationsStreamInjectsTopology(t *testing.T) {
 
 type fakeSessions struct{}
 
-func (fakeSessions) Session(_ context.Context, hash string) (postgres.AuthSession, error) {
+func (fakeSessions) Session(_ context.Context, hash string) (browserauth.Session, error) {
 	for _, team := range []string{"team-a", "team-b"} {
 		sum := sha256.Sum256([]byte("campaign-1/" + team))
 		if hex.EncodeToString(sum[:]) == hash {
-			return postgres.AuthSession{User: postgres.AuthUser{ID: "user-" + team}, CampaignID: "campaign-1", TeamID: team}, nil
+			return browserauth.Session{User: browserauth.User{ID: "user-" + team}, CampaignID: "campaign-1", TeamID: team}, nil
 		}
 	}
-	return postgres.AuthSession{}, errors.New("expired")
+	return browserauth.Session{}, errors.New("expired")
 }
-func (fakeSessions) Memberships(_ context.Context, userID string) ([]postgres.AuthMembership, error) {
-	return []postgres.AuthMembership{{CampaignID: "campaign-1", TeamID: strings.TrimPrefix(userID, "user-")}}, nil
+func (fakeSessions) Memberships(_ context.Context, userID string) ([]browserauth.Membership, error) {
+	return []browserauth.Membership{{CampaignID: "campaign-1", TeamID: strings.TrimPrefix(userID, "user-")}}, nil
 }
 
 func TestObservationsStreamRejectsLogQLInjection(t *testing.T) {
-	h := newTestHandler(t, fakeReader{assignment: postgres.AssignmentRow{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://upstream.invalid", "http://loki.invalid")
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://upstream.invalid", "http://loki.invalid")
 	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream?event_type=x%22%7D%20or%20%7Btopology%3D%22other", "campaign-1/team-a")
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }

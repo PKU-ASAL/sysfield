@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -59,7 +59,7 @@ func resourceView(resources []resourceusage.Resource, status *campaign.TopologyS
 
 func (s *Server) handleAssignmentResources(w http.ResponseWriter, r *http.Request) {
 	row, err := s.assignments.GetAssignment(r.Context(), r.PathValue("assignment_id"))
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, errors.New("assignment not found"))
 		return
 	}

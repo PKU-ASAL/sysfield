@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -369,7 +370,7 @@ func (s *AssignmentRepository) CommitDestroyed(ctx context.Context, assignmentID
 // reset use case. It returns campaign.ErrNotFound when no such row exists.
 func (s *AssignmentRepository) AssignmentForReset(ctx context.Context, id string) (campaign.Assignment, int64, error) {
 	row, err := s.GetAssignment(ctx, id)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		return campaign.Assignment{}, 0, campaign.ErrNotFound
 	}
 	return row.Assignment, row.Version, err

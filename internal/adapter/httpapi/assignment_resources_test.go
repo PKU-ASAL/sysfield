@@ -9,7 +9,8 @@ import (
 	"testing"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
@@ -23,15 +24,15 @@ func (s inventorySession) AuthenticateSession(context.Context, string, string) (
 }
 
 type inventoryAssignments struct {
-	AssignmentReader
+	assignmentquery.Reader
 	outcome *campaign.Outcome
 }
 
-func (a inventoryAssignments) GetAssignment(_ context.Context, id string) (postgres.AssignmentRow, error) {
+func (a inventoryAssignments) GetAssignment(_ context.Context, id string) (assignmentquery.Assignment, error) {
 	if id == "missing" {
-		return postgres.AssignmentRow{}, postgres.ErrNotFound
+		return assignmentquery.Assignment{}, query.ErrNotFound
 	}
-	return postgres.AssignmentRow{Assignment: campaign.Assignment{ID: id, CampaignID: "vm-campaign", TeamID: "team-1", ScenarioRevisionID: "sha256:abc123", Generation: 3, Outcome: a.outcome}}, nil
+	return assignmentquery.Assignment{Assignment: campaign.Assignment{ID: id, CampaignID: "vm-campaign", TeamID: "team-1", ScenarioRevisionID: "sha256:abc123", Generation: 3, Outcome: a.outcome}}, nil
 }
 
 func TestMissingReadyTopologyIsNotSuccessfulCleanup(t *testing.T) {

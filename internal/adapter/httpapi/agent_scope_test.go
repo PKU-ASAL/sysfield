@@ -6,36 +6,35 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"github.com/stretchr/testify/require"
 )
 
-// assignmentStub answers the one AssignmentReader method the guard uses. The
+// assignmentStub answers the one assignmentquery.Reader method the guard uses. The
 // rest exist to satisfy the port.
-type assignmentStub struct{ row postgres.AssignmentRow }
+type assignmentStub struct{ row assignmentquery.Assignment }
 
-func (s assignmentStub) GetAssignment(context.Context, string) (postgres.AssignmentRow, error) {
+func (s assignmentStub) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
 	return s.row, nil
 }
-func (assignmentStub) ListAssignments(context.Context, string) ([]postgres.AssignmentRow, error) {
+func (assignmentStub) ListAssignments(context.Context, string) ([]assignmentquery.Assignment, error) {
 	return nil, nil
 }
-func (assignmentStub) ListAssignmentsForTeam(context.Context, string, string) ([]postgres.AssignmentRow, error) {
+func (assignmentStub) ListAssignmentsForTeam(context.Context, string, string) ([]assignmentquery.Assignment, error) {
 	return nil, nil
 }
-func (assignmentStub) GetAssignmentByTriple(context.Context, string, string, string) (postgres.AssignmentRow, error) {
-	return postgres.AssignmentRow{}, nil
+func (assignmentStub) GetAssignmentByTriple(context.Context, string, string, string) (assignmentquery.Assignment, error) {
+	return assignmentquery.Assignment{}, nil
 }
-func (assignmentStub) ListEvents(context.Context, string) ([]postgres.EventRow, error) {
+func (assignmentStub) ListEvents(context.Context, string) ([]assignmentquery.Event, error) {
 	return nil, nil
 }
-func (assignmentStub) ListObservations(context.Context, string) ([]postgres.ObservationRow, error) {
+func (assignmentStub) ListObservations(context.Context, string) ([]assignmentquery.Observation, error) {
 	return nil, nil
 }
 func (assignmentStub) ListCanaryCandidates(context.Context) ([]canary.Candidate, error) {
@@ -63,8 +62,8 @@ func TestAgentCredentialIsBoundedToItsOwnAssignment(t *testing.T) {
 		return p
 	}
 
-	assignment := func(id, campaignID, teamID string, generation int) postgres.AssignmentRow {
-		return postgres.AssignmentRow{Assignment: campaign.Assignment{
+	assignment := func(id, campaignID, teamID string, generation int) assignmentquery.Assignment {
+		return assignmentquery.Assignment{Assignment: campaign.Assignment{
 			ID: id, CampaignID: campaignID, TeamID: teamID, Generation: generation,
 		}}
 	}
@@ -72,7 +71,7 @@ func TestAgentCredentialIsBoundedToItsOwnAssignment(t *testing.T) {
 	cases := []struct {
 		name   string
 		mutate func(*identity.Principal)
-		row    postgres.AssignmentRow
+		row    assignmentquery.Assignment
 		want   int
 	}{
 		{

@@ -3,20 +3,24 @@ package postgres_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
-	"github.com/pku-asal/cyberfield/internal/app/authorization"
-	"github.com/pku-asal/cyberfield/internal/app/credentials"
-	"github.com/pku-asal/cyberfield/internal/app/scoring"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
-	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"github.com/pku-asal/cyberfield/internal/app/credentials"
+	"github.com/pku-asal/cyberfield/internal/app/enrollment"
+	"github.com/pku-asal/cyberfield/internal/app/query"
+	"github.com/pku-asal/cyberfield/internal/app/scoring"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPICredentialLifecycle(t *testing.T) {
@@ -67,7 +71,7 @@ func TestTeamTokenRedeemIsReusableAndRotatesAtomically(t *testing.T) {
 	_, err = s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, "token-b-"+f.AssignmentID, time.Now().Add(time.Minute))
 	require.NoError(t, err)
 	_, err = s.RedeemTeamToken(ctx, "token-a-"+f.AssignmentID, "session-c-"+f.AssignmentID)
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 	_, err = s.RedeemTeamToken(ctx, "token-b-"+f.AssignmentID, "session-d-"+f.AssignmentID)
 	require.NoError(t, err)
 }
@@ -81,7 +85,7 @@ func TestTeamTokenRedeemReportsCommittedCampaign(t *testing.T) {
 	_, err := s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, token, time.Now().Add(time.Minute))
 	require.NoError(t, err)
 	_, err = s.RedeemTeamToken(ctx, token, "session-"+f.AssignmentID)
-	require.ErrorIs(t, err, postgres.ErrCampaignNotOpen)
+	require.ErrorIs(t, err, enrollment.ErrCampaignNotOpen)
 }
 
 func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
@@ -131,9 +135,9 @@ func TestTeamTokenRevocationDoesNotRevokeSessions(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.RevokeTeamSessions(ctx, f.CampaignID, f.TeamID))
 	_, err = s.Session(ctx, "session-"+f.AssignmentID)
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 	_, err = s.RedeemTeamToken(ctx, "token-"+f.AssignmentID, "session-new-"+f.AssignmentID)
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 }
 
 func TestBearerSubmissionHTTPAndRevocation(t *testing.T) {
@@ -173,7 +177,7 @@ func TestBrowserCSRFAndServiceCredential(t *testing.T) {
 	require.NoError(t, err)
 	sessions := postgres.NewIdentityRepository(pool)
 	rawSession := "session-" + userID
-	require.NoError(t, sessions.SaveSession(ctx, postgres.AuthSession{TokenHash: credentials.Hash(rawSession), User: postgres.AuthUser{ID: userID}, ExpiresAt: time.Now().Add(time.Hour)}))
+	require.NoError(t, sessions.SaveSession(ctx, browserauth.Session{TokenHash: credentials.Hash(rawSession), User: browserauth.User{ID: userID}, ExpiresAt: time.Now().Add(time.Hour)}))
 	store := postgres.NewSecurityStore(pool)
 	key := []byte("01234567890123456789012345678901")
 	api := httpapi.New(httpapi.Dependencies{Sessions: store, Credentials: credentials.New(store), Scenarios: postgres.NewScenarioStore(pool), MasterKey: key})
@@ -226,7 +230,7 @@ func TestTeamTokenRotationRevokesPriorToken(t *testing.T) {
 	_, err = s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, second, time.Now().Add(time.Minute))
 	require.NoError(t, err)
 	_, err = s.RedeemTeamToken(ctx, first, "old-session-"+f.AssignmentID)
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 	_, err = s.RedeemTeamToken(ctx, second, "session-"+f.AssignmentID)
 	require.NoError(t, err)
 	_, err = s.IssueTeamToken(ctx, f.CampaignID, f.TeamID, "third-"+f.AssignmentID, time.Now().Add(time.Minute))

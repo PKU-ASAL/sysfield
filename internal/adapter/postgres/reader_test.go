@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
@@ -44,7 +46,7 @@ func TestReaderGetAssignmentNotFound(t *testing.T) {
 	reader := newReadFixture(pool)
 
 	_, err := reader.GetAssignment(t.Context(), randomID(t, "asg"))
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 }
 
 // TestReaderListEventsAscendingAndNullConditions pins the timeline's two
@@ -115,7 +117,7 @@ func TestReaderListCampaigns(t *testing.T) {
 	rows, err := reader.ListCampaigns(ctx)
 	require.NoError(t, err)
 
-	byID := make(map[string]postgres.CampaignRow, len(rows))
+	byID := make(map[string]campaignquery.Summary, len(rows))
 	for _, row := range rows {
 		byID[row.ID] = row
 	}
