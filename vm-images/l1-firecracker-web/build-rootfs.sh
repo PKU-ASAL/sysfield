@@ -6,7 +6,7 @@ umask 077
 
 base=${1:?pass the pinned Ubuntu ext4 template}
 outdir=${2:?pass the isolated VM artifact directory}
-expected=7d0454d95257010a3dab0fbfe49a63ab2278997295269c60e375bf5572912dde
+expected=805817d12bb6b341bec3fd38a9223dcacd71f5a4785a58e951d78ebe655c897f
 output="$outdir/l1-firecracker-web.ext4"
 
 [ -f "$base" ] || { echo 'base rootfs missing' >&2; exit 1; }

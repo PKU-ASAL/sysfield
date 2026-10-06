@@ -19,7 +19,7 @@ resource "sysbox_image" "rootfs" {
   substrate    = substrate.firecracker.fc
   kind         = "rootfs"
   source       = "/var/lib/sysbox/vm-artifacts/ubuntu-24.04.ext4"
-  sha256       = "7d0454d95257010a3dab0fbfe49a63ab2278997295269c60e375bf5572912dde"
+  sha256       = "805817d12bb6b341bec3fd38a9223dcacd71f5a4785a58e951d78ebe655c897f"
   architecture = "amd64"
   guest_family = "linux"
 }

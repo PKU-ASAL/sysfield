@@ -7,13 +7,13 @@ source:
 guest:
   base_rootfs:
     source: /var/lib/sysbox/vm-artifacts/ubuntu-24.04.ext4
-    sha256: 7d0454d95257010a3dab0fbfe49a63ab2278997295269c60e375bf5572912dde
+    sha256: 805817d12bb6b341bec3fd38a9223dcacd71f5a4785a58e951d78ebe655c897f
     immutable_template: true
   l1_rootfs:
     source: /var/lib/sysbox/vm-artifacts/l1-firecracker-web.ext4
-    sha256: 18132fc879c5bc5bf29c465ff3fac3b8f3829128df1539207fad74cd6ad9f7f2
+    sha256: 46b40466f4fe227a30f6869f99dffe0f4952d3fc4505bdb0a0e3ed7471b2c6f9
     build: build-rootfs.sh
-    build_script_sha256: f200a7c6b4ef3a2156a18c2379075080b895bcc58be69868882e34149743bd5d
+    build_script_sha256: e10c2c01cabcc2aa62d50edd6231b63defcd6fc43babbbfe29ed2ea96f6ca31a
     ssh_socket_masked_before_boot: true
     per_assignment_writable_copy: true
   kernel:
@@ -30,7 +30,7 @@ service:
     flaglization.sh: 78104a5f1de9f22b24dc0791df559c70db93f3bb157d73b90d8b3041ed6ab864
     guest-hardening.sh: 3f04211d9576eb8a2a0600a327512c181ecb0f43f5738d1bee8703f389880eac
     readme.txt: 28ec61b7d0be156f66056a9e66b1a5312fec1330a125da494c05965ef083d815
-    field.sysbox.hcl: 9e1c1fcc906e8db2f6b62ed5600c9cf94603c56ce3a074997eac6bacbdfd01cd
+    field.sysbox.hcl: 46543bdd60143299fbcd9df382d8440ceec756faa3562bac4df7812892e6e800
 security:
   purpose: isolated_authorized_ctf_challenge
   challenge_path_confined_to_guest_app: true
