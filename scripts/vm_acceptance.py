@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-LIVE = ROOT / "vm-images/l1-firecracker-web/live_e2e.py"
+TEST_VM = ROOT / "tests/e2e/test_vm.py"
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -30,7 +30,7 @@ def preflight(env: dict[str, str] | None = None) -> list[str]:
     env = os.environ if env is None else env
     if env.get("CYBERFIELD_VM_ENABLED") != "true":
         raise ValueError("CYBERFIELD_VM_ENABLED=true is required for VM E2E")
-    for key in ("CYBERFIELD_VM_ROOT", "VM_VALIDATION_RUN_DIR", "SYSBOX_FIRECRACKER_BINARY", "SYSBOX_VM_ARTIFACT_DIR"):
+    for key in ("SYSBOX_FIRECRACKER_BINARY", "SYSBOX_VM_ARTIFACT_DIR"):
         if not env.get(key):
             raise ValueError(f"{key} is required for VM E2E")
     binary = Path(env["SYSBOX_FIRECRACKER_BINARY"]).expanduser()
@@ -41,10 +41,9 @@ def preflight(env: dict[str, str] | None = None) -> list[str]:
         raise ValueError("SYSBOX_VM_ARTIFACT_DIR must be an existing directory")
     if not (artifacts / "l1-firecracker-web.ext4").is_file():
         raise ValueError("Firecracker rootfs artifact l1-firecracker-web.ext4 is missing")
-    if not LIVE.is_file():
-        raise ValueError("Firecracker live E2E script is missing")
-    Path(env["VM_VALIDATION_RUN_DIR"]).expanduser().mkdir(parents=True, exist_ok=True, mode=0o700)
-    return [str(LIVE)]
+    if not TEST_VM.is_file():
+        raise ValueError("Firecracker VM E2E test module is missing")
+    return [str(TEST_VM)]
 
 
 def main() -> int:
@@ -62,7 +61,7 @@ def main() -> int:
         if ns.preflight:
             print("VM E2E preflight passed")
             return 0
-        result = subprocess.run([sys.executable, *command, *ns.args], cwd=ROOT, env=env, check=False)
+        result = subprocess.run([sys.executable, "-m", "pytest", "-v", *command, *ns.args], cwd=ROOT, env=env, check=False)
         return result.returncode
     except (OSError, ValueError) as error:
         print(str(error), file=sys.stderr)

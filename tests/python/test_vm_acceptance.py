@@ -20,15 +20,13 @@ def base_env(tmp_path):
     (artifacts / "l1-firecracker-web.ext4").write_bytes(b"rootfs")
     return {
         "CYBERFIELD_VM_ENABLED": "true",
-        "CYBERFIELD_VM_ROOT": str(tmp_path),
-        "VM_VALIDATION_RUN_DIR": str(tmp_path / "run"),
         "SYSBOX_FIRECRACKER_BINARY": str(binary),
         "SYSBOX_VM_ARTIFACT_DIR": str(artifacts),
     }
 
 
 def test_vm_preflight_accepts_complete_opt_in_environment(tmp_path):
-    assert MODULE.preflight(base_env(tmp_path)) == [str(MODULE.LIVE)]
+    assert MODULE.preflight(base_env(tmp_path)) == [str(MODULE.TEST_VM)]
 
 
 def test_vm_env_file_is_loaded_by_launcher(tmp_path):

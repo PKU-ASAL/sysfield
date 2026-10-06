@@ -20,6 +20,10 @@ from instance import resolve_instance
 from compose import compose_argv
 COMPOSE_FILE = ROOT / "deploy" / "compose.yaml"
 COMPOSE_FILES = (COMPOSE_FILE, ROOT / 'tests/e2e/compose.override.yaml')
+VM_COMPOSE_FILES = (
+    ROOT / 'deploy/vm/compose.vm.yml',
+    ROOT / 'deploy/vm/compose.cyberfield.vm.yml',
+)
 E2E_ENV = ROOT / 'tests/e2e/env/e2e.env'
 _CLAIMED_PORTS: set[int] = set()
 
@@ -78,9 +82,11 @@ class Stack:
     owns_dsh_network: bool = False
     profiles: tuple[str, ...] = ("access",)
     private_key: str | None = None
+    vm: bool = False
+    compose_files: tuple[Path, ...] = COMPOSE_FILES
 
     @classmethod
-    def create(cls, artifact_dir: Path, *, profiles: tuple[str, ...] = ("access",)) -> "Stack":
+    def create(cls, artifact_dir: Path, *, profiles: tuple[str, ...] = ("access",), vm: bool = False) -> "Stack":
         ports = {name: _free_port() for name in ("web", "idp", "sysbox", "wg_control", "wg_data", "postgres", "sysbox_postgres", "api", "gateway")}
         if "observe" in profiles:
             ports.update({name: _free_port() for name in ("loki", "prometheus", "grafana", "process_exporter")})
@@ -91,6 +97,8 @@ class Stack:
             ports=ports,
             master_key=secrets.token_hex(32),
             control_token=secrets.token_hex(32),
+            vm=vm,
+            compose_files=COMPOSE_FILES + VM_COMPOSE_FILES if vm else COMPOSE_FILES,
         )
 
     def environment(self) -> dict[str, str]:
@@ -146,6 +154,13 @@ class Stack:
                 'PROCESS_EXPORTER_HOST_PORT': str(self.ports['process_exporter']),
                 'CYBERFIELD_TETRAGON_RUN_DIR': str(self.artifact_dir / 'state/tetragon-run'),
             })
+        if self.vm:
+            env['CYBERFIELD_VM_ENABLED'] = 'true'
+            # The Firecracker overlay mounts these host paths; pass through only
+            # operator-provided values (never inherited production paths).
+            for key in ('SYSBOX_FIRECRACKER_BINARY', 'SYSBOX_VM_ARTIFACT_DIR', 'SYSBOX_KVM_DEVICE', 'SYSBOX_VM_AGENT_ID'):
+                if os.environ.get(key):
+                    env[key] = os.environ[key]
         return env
 
     def endpoints(self) -> Endpoints:
@@ -160,7 +175,7 @@ class Stack:
         instance = resolve_instance(project=self.project, env_file=E2E_ENV, caller_cwd=ROOT,
                                     environ=environment, profiles=self.profiles)
         return subprocess.run(
-            compose_argv(instance, compose_files=COMPOSE_FILES, args=args),
+            compose_argv(instance, compose_files=self.compose_files, args=args),
             cwd=ROOT,
             env=instance.environment(environment),
             text=True,
@@ -266,6 +281,45 @@ class Stack:
                 pass
             if time.monotonic() >= deadline:
                 raise RuntimeError(f"data plane did not answer {health} again within {timeout:g}s")
+            time.sleep(0.5)
+
+    def restart_sysbox_api(self) -> None:
+        """Restart the Sysbox API container; wait until its health endpoint recovers."""
+        self._compose("restart", "sysbox-api")
+        self._wait_for_sysbox_api()
+
+    def restart_sysbox_agent(self) -> None:
+        """Restart the Sysbox agent container; wait until an agent reports online."""
+        self._compose("restart", "sysbox-agent")
+        self._wait_for_sysbox_agent()
+
+    def _wait_for_sysbox_api(self, *, timeout: float = 90.0) -> None:
+        health = f"http://127.0.0.1:{self.ports['sysbox']}/v1/health"
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                with urllib.request.urlopen(health, timeout=2) as response:
+                    if response.status == 200:
+                        return
+            except (urllib.error.URLError, OSError):
+                pass
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"sysbox-api did not answer {health} again within {timeout:g}s")
+            time.sleep(0.5)
+
+    def _wait_for_sysbox_agent(self, *, timeout: float = 90.0) -> None:
+        url = f"http://127.0.0.1:{self.ports['sysbox']}/v1/agents"
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                with urllib.request.urlopen(url, timeout=2) as response:
+                    agents = json.load(response).get('agents', [])
+                if any(a.get('status') == 'online' for a in agents):
+                    return
+            except (urllib.error.URLError, OSError, ValueError):
+                pass
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"sysbox-agent did not return online within {timeout:g}s")
             time.sleep(0.5)
 
     def stop(self) -> None:

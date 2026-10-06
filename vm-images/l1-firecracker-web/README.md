@@ -16,7 +16,7 @@ The builder verifies the base checksum, refuses to overwrite an existing output,
 
 ## Live acceptance
 
-Run `live_e2e.py --attempt N` only in an authorized isolated Linux test environment with the VM-only CyberField, Sysbox, and WireGuard stack. The harness requires root for disposable contestant network namespaces and archives its test campaigns. `--teams 3` or `--teams 4` exercises concurrent assignments. `--disk-marker` requires a temporary isolated agent policy that permits guest execution; keep the normal default-deny policy for routine runs.
+Run `make test SUITE=e2e-vm` only in an authorized isolated Linux test environment with the VM-only CyberField, Sysbox, and WireGuard stack. The suite requires root for disposable contestant network namespaces and archives its test campaigns. It drives the admin lifecycle, reaches the Firecracker guest through the real WireGuard tunnel, asserts guest SSH closure and cross-team denial, and checks that a reset creates a fresh VM generation with the same assignment-stable flag.
 
 ## Security boundary
 
