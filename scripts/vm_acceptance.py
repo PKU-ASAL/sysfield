@@ -55,6 +55,7 @@ def main() -> int:
     ns = parser.parse_args()
     try:
         env = dict(os.environ)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
         if ns.env_file:
             env.update(read_env_file(ns.env_file))
         command = preflight(env)

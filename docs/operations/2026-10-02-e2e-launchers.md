@@ -88,8 +88,9 @@ make e2e-vm ARGS="--attempt 1"
 ```
 
 preflight 会检查可执行 Firecracker、L1 rootfs 和专用运行目录。live 脚本会记录
-VM ready、WireGuard 访问、重启恢复和 reset 清理证据；缺少 `vm-e2e.py` 外部
-运行时或任何宿主能力时会 fail closed，不会启动比赛。
+VM ready、WireGuard 访问、重启恢复和 reset 清理证据；缺少外部运行时 `vm-e2e.py`
+（`--restart-control` 还依赖 `vm-services.py`）或任何宿主能力时会 fail closed，
+不会启动比赛。
 
 ## 运行前检查
 
