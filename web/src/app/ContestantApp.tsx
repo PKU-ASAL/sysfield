@@ -2,7 +2,7 @@ import { ContestantAnnouncements } from "../features/contestant/announcements";
 import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
 import { Skeleton } from "../components/ui/skeleton";
-import { useEffect } from "react";
+
 import {
   Link,
   Navigate,
@@ -15,13 +15,7 @@ import { BookOpen, Trophy, Activity, Bell } from "lucide-react";
 import { Brand } from "../components/brand";
 import { ThemeToggle } from "../components/theme-toggle";
 import { Button } from "../components/ui/button";
-import {
-  Failure,
-  ResourceState,
-  Page,
-  LinkButton,
-  NotFound,
-} from "../components/page";
+import { ResourceState, Page, LinkButton, NotFound } from "../components/page";
 import { useResource } from "../hooks/use-resource";
 import { api } from "../lib/api";
 import type { ContestantMe } from "../types";
@@ -153,7 +147,12 @@ function ContestantShell({ logout }: { logout: () => void }) {
               </Page>
             ) : (
               <Routes>
-                <Route path="campaigns/:id/announcements" element={<ContestantAnnouncements campaignId={me.campaign_id} />} />
+                <Route
+                  path="campaigns/:id/announcements"
+                  element={
+                    <ContestantAnnouncements campaignId={me.campaign_id} />
+                  }
+                />
                 <Route
                   path="/"
                   element={<Navigate replace to={`${base}/challenges`} />}

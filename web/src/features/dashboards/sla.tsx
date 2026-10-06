@@ -95,7 +95,8 @@ function GlobalAvailability() {
       onChange={(v) =>
         setParams((p) => {
           const n = new URLSearchParams(p);
-          v ? n.set("campaign", v) : n.delete("campaign");
+          if (v) n.set("campaign", v);
+          else n.delete("campaign");
           return n;
         })
       }

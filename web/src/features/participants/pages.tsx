@@ -12,11 +12,8 @@ import type {
 import {
   Page,
   ResourceState,
-  Blank,
   LinkButton,
-  CopyValue,
   Failure,
-  Confirm,
 } from "../../components/page";
 import {
   Card,
@@ -66,8 +63,12 @@ export function ParticipantsPage() {
   const [name, setName] = useState("");
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<Error>();
-  const [joinTokens, setJoinTokens] = useState<Record<string, { token: string; expires_at: string }>>({});
-  const [visibleTokens, setVisibleTokens] = useState<Record<string, boolean>>({});
+  const [joinTokens, setJoinTokens] = useState<
+    Record<string, { token: string; expires_at: string }>
+  >({});
+  const [visibleTokens, setVisibleTokens] = useState<Record<string, boolean>>(
+    {},
+  );
   const [now, setNow] = useState(() => Date.now());
 
   const teams = campaign.teams;
@@ -139,9 +140,116 @@ export function ParticipantsPage() {
                 const team = row.original;
                 const token = joinTokens[team.id];
                 return token ? (
-                  <div className="flex items-center gap-1"><span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">{visibleTokens[team.id] ? token.token : "••••••••••••"}</span><Button size="icon" variant="ghost" aria-label="复制队伍 token" title="复制队伍 token" onClick={async () => { try { await navigator.clipboard.writeText(token.token); notify("队伍 token 已复制"); } catch { notify("复制失败，请手动复制", "error"); } }}><Copy /></Button><Button size="icon" variant="ghost" aria-label={visibleTokens[team.id] ? "隐藏队伍 token" : "显示队伍 token"} title={visibleTokens[team.id] ? "隐藏队伍 token" : "显示队伍 token"} onClick={() => setVisibleTokens((current) => ({ ...current, [team.id]: !current[team.id] }))}>{visibleTokens[team.id] ? <EyeOff /> : <Eye />}</Button><Tooltip><TooltipTrigger render={<span className="inline-flex" />}><Button size="icon" variant="ghost" disabled={tokenUnavailable} aria-label="重新生成队伍 token" title={tokenUnavailable ? "比赛已结束，无法重新生成 token" : "重新生成队伍 token"} onClick={() => issueToken(team.id)}><RotateCcw /></Button></TooltipTrigger><TooltipContent>{tokenUnavailable ? "比赛已结束，无法重新生成 token" : "重新生成队伍 token"}</TooltipContent></Tooltip><Button size="icon" variant="ghost" aria-label="撤销队伍登录 session" title="撤销队伍登录 session" onClick={async () => { try { await adminApi.post(`/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/sessions/revoke`); notify("队伍登录 session 已撤销"); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }}><LogOut /></Button></div>
+                  <div className="flex items-center gap-1">
+                    <span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">
+                      {visibleTokens[team.id] ? token.token : "••••••••••••"}
+                    </span>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label="复制队伍 token"
+                      title="复制队伍 token"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(token.token);
+                          notify("队伍 token 已复制");
+                        } catch {
+                          notify("复制失败，请手动复制", "error");
+                        }
+                      }}
+                    >
+                      <Copy />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={
+                        visibleTokens[team.id]
+                          ? "隐藏队伍 token"
+                          : "显示队伍 token"
+                      }
+                      title={
+                        visibleTokens[team.id]
+                          ? "隐藏队伍 token"
+                          : "显示队伍 token"
+                      }
+                      onClick={() =>
+                        setVisibleTokens((current) => ({
+                          ...current,
+                          [team.id]: !current[team.id],
+                        }))
+                      }
+                    >
+                      {visibleTokens[team.id] ? <EyeOff /> : <Eye />}
+                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger render={<span className="inline-flex" />}>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          disabled={tokenUnavailable}
+                          aria-label="重新生成队伍 token"
+                          title={
+                            tokenUnavailable
+                              ? "比赛已结束，无法重新生成 token"
+                              : "重新生成队伍 token"
+                          }
+                          onClick={() => issueToken(team.id)}
+                        >
+                          <RotateCcw />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {tokenUnavailable
+                          ? "比赛已结束，无法重新生成 token"
+                          : "重新生成队伍 token"}
+                      </TooltipContent>
+                    </Tooltip>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label="撤销队伍登录 session"
+                      title="撤销队伍登录 session"
+                      onClick={async () => {
+                        try {
+                          await adminApi.post(
+                            `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/sessions/revoke`,
+                          );
+                          notify("队伍登录 session 已撤销");
+                        } catch (e) {
+                          notify(
+                            e instanceof Error ? e.message : String(e),
+                            "error",
+                          );
+                        }
+                      }}
+                    >
+                      <LogOut />
+                    </Button>
+                  </div>
                 ) : (
-                  <Tooltip><TooltipTrigger render={<span className="inline-flex" />}><Button size="sm" variant="outline" disabled={tokenUnavailable} title={tokenUnavailable ? "比赛已结束，无法生成 token" : "生成队伍 token"} onClick={() => issueToken(team.id)}>生成 token</Button></TooltipTrigger><TooltipContent>{tokenUnavailable ? "比赛已结束，无法生成 token" : "生成队伍 token"}</TooltipContent></Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger render={<span className="inline-flex" />}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={tokenUnavailable}
+                        title={
+                          tokenUnavailable
+                            ? "比赛已结束，无法生成 token"
+                            : "生成队伍 token"
+                        }
+                        onClick={() => issueToken(team.id)}
+                      >
+                        生成 token
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {tokenUnavailable
+                        ? "比赛已结束，无法生成 token"
+                        : "生成队伍 token"}
+                    </TooltipContent>
+                  </Tooltip>
                 );
               },
             },
@@ -180,7 +288,10 @@ export function ParticipantsPage() {
                     ...current,
                     [r.team_id]: { token: teamToken, expires_at: expiresAt },
                   }));
-                  setVisibleTokens((current) => ({ ...current, [r.team_id]: true }));
+                  setVisibleTokens((current) => ({
+                    ...current,
+                    [r.team_id]: true,
+                  }));
                 }
                 setCreating(false);
                 setName("");
@@ -410,18 +521,41 @@ export function ImportPage() {
                     {failure}
                   </p>
                 ))}
-                {result.team_tokens && Object.keys(result.team_tokens).length > 0 && (
-                  <div className="flex flex-col gap-2 rounded-md border p-3">
-                    <p className="text-sm font-medium">新生成的队伍登录 token</p>
-                    {Object.entries(result.team_tokens).map(([teamId, token]) => (
-                      <div key={teamId} className="flex items-center gap-2 text-sm">
-                        <span className="w-28 shrink-0 font-mono text-xs">{teamId}</span>
-                        <Input readOnly value={token} aria-label={`${teamId} 的队伍 token`} />
-                        <Button size="icon-sm" variant="ghost" aria-label={`复制 ${teamId} 的队伍 token`} onClick={() => navigator.clipboard.writeText(token)}><Copy /></Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                {result.team_tokens &&
+                  Object.keys(result.team_tokens).length > 0 && (
+                    <div className="flex flex-col gap-2 rounded-md border p-3">
+                      <p className="text-sm font-medium">
+                        新生成的队伍登录 token
+                      </p>
+                      {Object.entries(result.team_tokens).map(
+                        ([teamId, token]) => (
+                          <div
+                            key={teamId}
+                            className="flex items-center gap-2 text-sm"
+                          >
+                            <span className="w-28 shrink-0 font-mono text-xs">
+                              {teamId}
+                            </span>
+                            <Input
+                              readOnly
+                              value={token}
+                              aria-label={`${teamId} 的队伍 token`}
+                            />
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              aria-label={`复制 ${teamId} 的队伍 token`}
+                              onClick={() =>
+                                navigator.clipboard.writeText(token)
+                              }
+                            >
+                              <Copy />
+                            </Button>
+                          </div>
+                        ),
+                      )}
+                    </div>
+                  )}
                 <div className="flex flex-wrap gap-3">
                   <Button variant="outline" onClick={() => setStep("input")}>
                     返回修改
@@ -450,39 +584,122 @@ export function AccessPage() {
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   async function copy(value: string) {
-    try { await navigator.clipboard.writeText(value); notify("已复制"); }
-    catch { notify("复制失败，请手动选择内容复制", "error"); }
+    try {
+      await navigator.clipboard.writeText(value);
+      notify("已复制");
+    } catch {
+      notify("复制失败，请手动选择内容复制", "error");
+    }
   }
   async function saveCode() {
     setSaving(true);
     try {
-      await adminApi.post(`/v1/campaigns/${encodeURIComponent(campaign.id)}/access-code${codeResource.data?.configured ? "/reset" : ""}`);
-      codeResource.refresh(); setConfirming(false); notify(codeResource.data?.configured ? "比赛码已重置" : "比赛码已生成");
-    } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
-    finally { setSaving(false); }
+      await adminApi.post(
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/access-code${codeResource.data?.configured ? "/reset" : ""}`,
+      );
+      codeResource.refresh();
+      setConfirming(false);
+      notify(codeResource.data?.configured ? "比赛码已重置" : "比赛码已生成");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setSaving(false);
+    }
   }
   return (
     <Card>
-      <CardHeader><CardTitle>准入信息</CardTitle><CardDescription>分享参赛链接与比赛码；队伍专属 token 在下方管理。</CardDescription></CardHeader>
+      <CardHeader>
+        <CardTitle>准入信息</CardTitle>
+        <CardDescription>
+          分享参赛链接与比赛码；队伍专属 token 在下方管理。
+        </CardDescription>
+      </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          <FieldLabel htmlFor="campaign-entry-url" className="w-16 shrink-0">参赛链接</FieldLabel>
-          <Input id="campaign-entry-url" readOnly value={url} className="min-w-0 flex-1 font-mono" />
-          <Button size="icon" variant="ghost" aria-label="复制参赛链接" title="复制参赛链接" onClick={() => copy(url)}><Copy /></Button>
+          <FieldLabel htmlFor="campaign-entry-url" className="w-16 shrink-0">
+            参赛链接
+          </FieldLabel>
+          <Input
+            id="campaign-entry-url"
+            readOnly
+            value={url}
+            className="min-w-0 flex-1 font-mono"
+          />
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="复制参赛链接"
+            title="复制参赛链接"
+            onClick={() => copy(url)}
+          >
+            <Copy />
+          </Button>
           <span className="size-8 shrink-0" aria-hidden="true" />
         </div>
         <ResourceState resource={codeResource}>
           <div className="flex min-w-0 items-center gap-2">
-            <FieldLabel htmlFor="campaign-entry-code" className="w-16 shrink-0">比赛码</FieldLabel>
-            <Input id="campaign-entry-code" readOnly value={code ?? ""} placeholder="尚未生成比赛码" className="min-w-0 flex-1 font-mono" />
-            <Button size="icon" variant="ghost" disabled={!code} aria-label="复制比赛码" title="复制比赛码" onClick={() => code && copy(code)}><Copy /></Button>
-            <Button size="icon" variant="ghost" disabled={saving} aria-label={codeResource.data?.configured ? "重置比赛码" : "生成比赛码"} title={codeResource.data?.configured ? "重置比赛码" : "生成比赛码"} onClick={() => setConfirming(true)}><RotateCcw /></Button>
+            <FieldLabel htmlFor="campaign-entry-code" className="w-16 shrink-0">
+              比赛码
+            </FieldLabel>
+            <Input
+              id="campaign-entry-code"
+              readOnly
+              value={code ?? ""}
+              placeholder="尚未生成比赛码"
+              className="min-w-0 flex-1 font-mono"
+            />
+            <Button
+              size="icon"
+              variant="ghost"
+              disabled={!code}
+              aria-label="复制比赛码"
+              title="复制比赛码"
+              onClick={() => code && copy(code)}
+            >
+              <Copy />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              disabled={saving}
+              aria-label={
+                codeResource.data?.configured ? "重置比赛码" : "生成比赛码"
+              }
+              title={
+                codeResource.data?.configured ? "重置比赛码" : "生成比赛码"
+              }
+              onClick={() => setConfirming(true)}
+            >
+              <RotateCcw />
+            </Button>
           </div>
         </ResourceState>
       </CardContent>
-      <Dialog open={confirming} onOpenChange={(open) => !saving && setConfirming(open)}>
-        <DialogContent><DialogHeader><DialogTitle>{codeResource.data?.configured ? "重置比赛码？" : "生成比赛码？"}</DialogTitle><DialogDescription>新比赛码将持续显示。重置后旧码失效，已加入的队伍不受影响。</DialogDescription></DialogHeader>
-          <DialogFooter><Button variant="outline" disabled={saving} onClick={() => setConfirming(false)}>取消</Button><Button disabled={saving} onClick={saveCode}>{saving ? "保存中…" : "确认"}</Button></DialogFooter>
+      <Dialog
+        open={confirming}
+        onOpenChange={(open) => !saving && setConfirming(open)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {codeResource.data?.configured ? "重置比赛码？" : "生成比赛码？"}
+            </DialogTitle>
+            <DialogDescription>
+              新比赛码将持续显示。重置后旧码失效，已加入的队伍不受影响。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={saving}
+              onClick={() => setConfirming(false)}
+            >
+              取消
+            </Button>
+            <Button disabled={saving} onClick={saveCode}>
+              {saving ? "保存中…" : "确认"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </Card>

@@ -355,7 +355,8 @@ export function useFilters() {
       setParams(
         (p) => {
           const n = new URLSearchParams(p);
-          value ? n.set(name, value) : n.delete(name);
+          if (value) n.set(name, value);
+          else n.delete(name);
           if (name !== "page") n.delete("page");
           return n;
         },

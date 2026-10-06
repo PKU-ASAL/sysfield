@@ -42,8 +42,10 @@ build-api:
 build-web:
 	npm --prefix web run build
 
-check: ## Go 静态检查和前端类型检查
+check: ## Go 静态检查和前端 lint、格式、类型检查
 	go vet ./...
+	npm --prefix web run lint
+	npm --prefix web run format:check
 	npm --prefix web run check
 
 SUITE ?=
@@ -137,8 +139,9 @@ e2e-vm: e2e-vm-preflight ## 运行 Firecracker VM 专项 E2E（必须显式启�
 e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标记的 Sysbox 残留
 	$(PYTHON) scripts/e2e_cleanup.py
 
-fmt: ## 格式化 Go 源码
+fmt: ## 格式化 Go 和前端源码
 	gofmt -w cmd internal tests
+	npm --prefix web run format
 
 config-check: ## 校验 Compose 配置，不输出密钥
 	$(COMPOSE) config --quiet

@@ -119,19 +119,57 @@ export function DataTable<TData, TValue>({
         </div>
       )}
       <div className="overflow-x-auto rounded-md border">
-        <Table style={resizable ? {tableLayout: "fixed", width: table.getTotalSize(), minWidth: "100%"} : undefined}>
+        <Table
+          style={
+            resizable
+              ? {
+                  tableLayout: "fixed",
+                  width: table.getTotalSize(),
+                  minWidth: "100%",
+                }
+              : undefined
+          }
+        >
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id} >
+              <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id} className="group/header relative whitespace-nowrap" style={resizable ? {width: header.getSize()} : undefined}>
+                  <TableHead
+                    key={header.id}
+                    className="group/header relative whitespace-nowrap"
+                    style={resizable ? { width: header.getSize() } : undefined}
+                  >
                     {header.isPlaceholder
                       ? null
                       : flexRender(
                           header.column.columnDef.header,
                           header.getContext(),
                         )}
-                    {resizable && header.column.getCanResize() && <div role="separator" aria-label={`调整 ${header.column.id} 列宽`} aria-orientation="vertical" tabIndex={0} onMouseDown={header.getResizeHandler()} onTouchStart={header.getResizeHandler()} onDoubleClick={() => header.column.resetSize()} onKeyDown={e => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); table.setColumnSizing(s => ({...s, [header.column.id]: Math.max(60, header.getSize() + (e.key === "ArrowRight" ? 20 : -20))})); } }} className="absolute inset-y-0 right-0 w-2 cursor-col-resize touch-none bg-transparent after:absolute after:inset-y-2 after:right-0 after:w-px after:bg-transparent hover:after:bg-primary focus-visible:after:bg-primary group-hover/header:after:bg-border" />}
+                    {resizable && header.column.getCanResize() && (
+                      <div
+                        role="separator"
+                        aria-label={`调整 ${header.column.id} 列宽`}
+                        aria-orientation="vertical"
+                        tabIndex={0}
+                        onMouseDown={header.getResizeHandler()}
+                        onTouchStart={header.getResizeHandler()}
+                        onDoubleClick={() => header.column.resetSize()}
+                        onKeyDown={(e) => {
+                          if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                            e.preventDefault();
+                            table.setColumnSizing((s) => ({
+                              ...s,
+                              [header.column.id]: Math.max(
+                                60,
+                                header.getSize() +
+                                  (e.key === "ArrowRight" ? 20 : -20),
+                              ),
+                            }));
+                          }
+                        }}
+                        className="absolute inset-y-0 right-0 w-2 cursor-col-resize touch-none bg-transparent after:absolute after:inset-y-2 after:right-0 after:w-px after:bg-transparent hover:after:bg-primary focus-visible:after:bg-primary group-hover/header:after:bg-border"
+                      />
+                    )}
                   </TableHead>
                 ))}
               </TableRow>
@@ -146,12 +184,14 @@ export function DataTable<TData, TValue>({
                   data-state={row.getIsSelected() && "selected"}
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className="overflow-hidden"><div className="min-w-0 overflow-hidden">
-                      {flexRender(
-                        cell.column.columnDef.cell,
-                        cell.getContext(),
-                      )}
-                    </div></TableCell>
+                    <TableCell key={cell.id} className="overflow-hidden">
+                      <div className="min-w-0 overflow-hidden">
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext(),
+                        )}
+                      </div>
+                    </TableCell>
                   ))}
                 </TableRow>
               ))
