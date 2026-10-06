@@ -9,7 +9,7 @@
 全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 发布赛题 → 建赛/组队 →
 开赛 → 选手接入 → 解题提交 → 计分/排行榜 → 归档 → 清理校验。
 
-`e2e-allinone` 另含三条接入侧验收：
+`e2e-flow` 是核心主链路；`e2e-access` 另含三条接入侧验收：
 
 - 数据面重启：只重启 cyberfield-wg，已签发的接入必须以同一份 wg0.conf 恢复（环境不重建，
   flag 不变），已撤销的租约则不得恢复。
@@ -24,7 +24,8 @@
 
 | 套件 | driver | 触发 | 依赖 |
 |------|--------|------|------|
-| `e2e-allinone` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | Docker + Sysbox + WireGuard，无模型密钥 |
+| `e2e-flow` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | Docker + Sysbox + WireGuard，无模型密钥 |
+| `e2e-access` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | 同上；重启数据面、跨队隔离、放宽配置 |
 | `e2e-live` | `ReferenceContestant`（固定攻击步骤） | 指定平台 | `E2E_BASE_URL` + 预创建的 `E2E_TOKEN_FILE` |
 | `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | 显式选择 | 额外需要模型网关密钥 |
 | `e2e-observability` | 真实事件探针，无模型 | 隔离完整栈 + 观测层 | 额外需要内核 BTF/eBPF 与特权采集能力 |
@@ -34,7 +35,8 @@
 ## 运行
 
 ```sh
-make test SUITE=e2e-allinone  # 隔离完整栈全流程
+make test SUITE=e2e-flow    # 核心主链路全流程
+make test SUITE=e2e-access  # 接入隔离与恢复
 make test SUITE=e2e-observability # Tetragon/文件/Loki/鉴权/进程指标与恢复
 make test SUITE=e2e-recovery # 离线备份→新项目恢复→历史查询→新比赛
 make test SUITE=e2e-live      # 指定平台全流程
@@ -54,7 +56,8 @@ make e2e-vm ARGS="--attempt 1"
 或直接：
 
 ```sh
-uv run --with pytest --with pyyaml python -m pytest tests/e2e/test_allinone.py -v
+uv run --with pytest --with pyyaml python -m pytest tests/e2e/test_flow.py -v
+uv run --with pytest --with pyyaml python -m pytest tests/e2e/test_access.py -v
 uv run --with pytest --with pyyaml python -m pytest tests/e2e/test_dsh.py -v
 ```
 
@@ -97,7 +100,8 @@ tests/e2e/
   harness/contestants/  ContestantDriver 实现（reference、dsh）
   services/mock-uaaa/   Mock UAAA（authorize/token/userinfo/jwks）
   unit/                 纯逻辑单测（fake transport，无需容器）
-  test_allinone.py      e2e-allinone 全流程
+  test_flow.py          e2e-flow 核心主链路
+  test_access.py        e2e-access 接入隔离与恢复
   test_live.py          e2e-live 全流程
   test_dsh.py           e2e-dsh 全流程
   test_observability.py Tetragon 观测专项（10 个用例，含持久补发与引用登记）

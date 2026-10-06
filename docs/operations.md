@@ -53,7 +53,7 @@ cyberfieldd 与 cyberfield-wg 必须配置相同的 CYBERFIELD_WG_CONTROL_TOKEN�
 
 `CYBERFIELD_ACCESS_RECOVERY_INTERVAL` 调小会让恢复更快跟上数据面重启，代价是每轮对每个有效 peer 发一次请求；在数百队规模下不建议低于默认值，配置层拒绝小于 1s 的值。某一轮超过自身周期时会被跳过，并在日志中记为 `access recovery: previous round has not finished`——持续出现说明有持锁操作长时间未返回，恢复本身也停了。
 
-「仅重启数据面、既有接入自动恢复」已在隔离栈上实机验收（2026-09-29，`make e2e-allinone` 4 个用例全绿）：同一份 wg0.conf 恢复、环境不重建、已撤销不复活。E2E 用的是 2s 恢复周期，生产默认 30s，且数据面慢于单项 2s 预算时的行为未测；数据面身份必须固定这一前提仍然成立。
+「仅重启数据面、既有接入自动恢复」已在隔离栈上实机验收（2026-09-29，`make e2e-flow` + `make e2e-access` 共 4 个用例全绿）：同一份 wg0.conf 恢复、环境不重建、已撤销不复活。E2E 用的是 2s 恢复周期，生产默认 30s，且数据面慢于单项 2s 预算时的行为未测；数据面身份必须固定这一前提仍然成立。
 
 ### 离线部署的本地管理员
 
@@ -187,7 +187,7 @@ docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
 
 `.env.dsh` 从 `.env.dsh.example` 创建，只给独立的 dsh-web 使用；平台 `.env` 不包含模型密钥。`make test SUITE=e2e-dsh` 不自动读取 `.env.dsh`，需由当前 shell 显式提供 `DEEPSEEK_API_KEY` / `LLM_API_KEY`。
 
-选手下载当前 assignment 的 `AGENTS.md`、`wg0.conf` 和 Agent token，在 dsh 工作区中使用。headless 入口由 `tests/e2e/harness/contestants/dsh.py` 驱动；确定性全流程使用 `e2e-allinone` 的 reference 选手。通过 `make test SUITE=e2e-allinone` 或 `make test SUITE=e2e-dsh` 运行，详见 `tests/e2e/README.md`。
+选手下载当前 assignment 的 `AGENTS.md`、`wg0.conf` 和 Agent token，在 dsh 工作区中使用。headless 入口由 `tests/e2e/harness/contestants/dsh.py` 驱动；确定性全流程使用 `e2e-flow` 的 reference 选手。通过 `make test SUITE=e2e-flow`（接入隔离用 `SUITE=e2e-access`）或 `make test SUITE=e2e-dsh` 运行，详见 `tests/e2e/README.md`。
 
 ## 观测与指标
 
