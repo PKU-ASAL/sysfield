@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
 	"slices"
+
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/app/query"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 type observationWriter interface {
@@ -35,7 +36,7 @@ func (s *Server) handleRegisterObservation(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	err := s.observationWriter.RegisterObservation(r.Context(), input.Topology)
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, 404, errors.New("unknown topology"))
 		return
 	}

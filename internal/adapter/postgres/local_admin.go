@@ -11,16 +11,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	"golang.org/x/crypto/argon2"
 )
 
 const localHashMemory = 32 * 1024
 
-var ErrInvalidLocalPassword = errors.New("local admin password must be 16-1024 bytes")
-
 func HashLocalPassword(password string) (string, error) {
 	if len(password) < 16 || len(password) > 1024 {
-		return "", ErrInvalidLocalPassword
+		return "", browserauth.ErrInvalidLocalPassword
 	}
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
@@ -101,15 +101,15 @@ func (s *LocalAdminStore) Bootstrap(ctx context.Context, username, password stri
 	return tx.Commit(ctx)
 }
 
-func (s *LocalAdminStore) Login(ctx context.Context, username, password string) (AuthUser, error) {
-	var user AuthUser
+func (s *LocalAdminStore) Login(ctx context.Context, username, password string) (browserauth.User, error) {
+	var user browserauth.User
 	var hash string
 	err := s.pool.QueryRow(ctx, `SELECT u.id,COALESCE(u.name,''),COALESCE(u.email,''),u.role,c.password_hash FROM local_admin_credentials c JOIN users u ON u.id=c.user_id WHERE c.username=$1`, username).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &hash)
 	if err != nil {
-		return AuthUser{}, authErr(err)
+		return browserauth.User{}, authErr(err)
 	}
 	if !VerifyLocalPassword(hash, password) || user.Role != "super_admin" {
-		return AuthUser{}, ErrNotFound
+		return browserauth.User{}, query.ErrNotFound
 	}
 	return user, nil
 }
@@ -130,7 +130,7 @@ func (s *LocalAdminStore) ChangePassword(ctx context.Context, username, oldPassw
 		return authErr(err)
 	}
 	if !VerifyLocalPassword(stored, oldPassword) {
-		return ErrNotFound
+		return query.ErrNotFound
 	}
 	if _, err = tx.Exec(ctx, `UPDATE local_admin_credentials SET password_hash=$2 WHERE user_id=$1`, id, hash); err != nil {
 		return err

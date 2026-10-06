@@ -7,14 +7,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
-	"github.com/pku-asal/cyberfield/internal/app/provision"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"net/http"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
+	"github.com/pku-asal/cyberfield/internal/app/provision"
+	"github.com/pku-asal/cyberfield/internal/app/query"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 var errPackageWindowClosed = errors.New("比赛尚未开放接入，请先开赛并在比赛时间内下载")
@@ -24,7 +24,7 @@ var errPackageWindowClosed = errors.New("比赛尚未开放接入，请先开赛
 // auth — used by the management console.
 func (s *Server) handlePackage(w http.ResponseWriter, r *http.Request) {
 	result, err := s.packageOperation(r, r.PathValue("assignment_id"))
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
@@ -47,7 +47,7 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 	assignmentID := r.PathValue("assignment_id")
 
 	row, err := s.assignments.GetAssignment(r.Context(), assignmentID)
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}

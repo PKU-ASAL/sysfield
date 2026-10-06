@@ -3,18 +3,11 @@ package postgres
 import (
 	"context"
 	"fmt"
+
 	"github.com/jackc/pgx/v5/pgxpool"
-	"time"
+	"github.com/pku-asal/cyberfield/internal/app/admins"
 )
 
-type AdminInvite struct {
-	StudentID  string     `json:"student_id"`
-	InvitedBy  string     `json:"invited_by_user_id"`
-	Status     string     `json:"status"`
-	CreatedAt  time.Time  `json:"created_at"`
-	AcceptedAt *time.Time `json:"accepted_at"`
-	RevokedAt  *time.Time `json:"revoked_at"`
-}
 type AdminStore struct {
 	pool   *pgxpool.Pool
 	issuer string
@@ -23,15 +16,15 @@ type AdminStore struct {
 func NewAdminStore(p *pgxpool.Pool, issuer string) *AdminStore {
 	return &AdminStore{pool: p, issuer: issuer}
 }
-func (s *AdminStore) List(ctx context.Context) ([]AdminInvite, error) {
+func (s *AdminStore) List(ctx context.Context) ([]admins.Invitation, error) {
 	rows, e := s.pool.Query(ctx, `SELECT student_id,invited_by_user_id,status,created_at,accepted_at,revoked_at FROM admin_invites WHERE issuer=$1 ORDER BY created_at DESC`, s.issuer)
 	if e != nil {
 		return nil, e
 	}
 	defer rows.Close()
-	out := []AdminInvite{}
+	out := []admins.Invitation{}
 	for rows.Next() {
-		var x AdminInvite
+		var x admins.Invitation
 		if e := rows.Scan(&x.StudentID, &x.InvitedBy, &x.Status, &x.CreatedAt, &x.AcceptedAt, &x.RevokedAt); e != nil {
 			return nil, e
 		}

@@ -378,6 +378,19 @@ func (a *cancelSensitiveEvents) Append(ctx context.Context, event reconcile.Even
 	return a.fakeEventAppender.Append(ctx, event)
 }
 
+func (s *fakeAssignmentStore) CompleteSuspend(_ context.Context, id string, version int64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.records[id]
+	if !ok || r.Version != version || !r.SuspendPending {
+		return false, nil
+	}
+	r.SuspendPending = false
+	r.Version++
+	s.records[id] = r
+	return true, nil
+}
+
 func (s *fakeAssignmentStore) allEvents() []reconcile.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()

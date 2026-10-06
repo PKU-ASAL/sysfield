@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
@@ -73,7 +74,7 @@ func TestAccessLeaseRevokeIsIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"peer-" + f.AssignmentID}, peerIDs)
 	_, err = store.ReadLease(ctx, f.AssignmentID)
-	require.ErrorIs(t, err, postgres.ErrNotFound, "a revoked lease must no longer read back as active")
+	require.ErrorIs(t, err, query.ErrNotFound, "a revoked lease must no longer read back as active")
 
 	// Until deletion is confirmed, a repeated revoke must return the pending peer.
 	again, err := store.RevokeLease(ctx, f.AssignmentID)

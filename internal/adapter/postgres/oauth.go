@@ -4,37 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
-type AuthUser struct {
-	ID        string `json:"id"`
-	StudentID string `json:"student_id,omitempty"`
-	Name      string `json:"name"`
-	Email     string `json:"email"`
-	Role      string `json:"role"`
-}
-type AuthMembership struct {
-	CampaignID   string `json:"campaign_id"`
-	CampaignName string `json:"campaign_name"`
-	TeamID       string `json:"team_id"`
-	TeamName     string `json:"team_name"`
-	State        string `json:"state"`
-}
-type AuthFlow struct {
-	StateHash, BrowserHash, Verifier, Nonce, ReturnTo string
-	ExpiresAt                                         time.Time
-}
-type AuthSession struct {
-	TokenHash          string
-	User               AuthUser
-	CampaignID, TeamID string
-	Mode               string
-	ExpiresAt          time.Time
-}
 type IdentityRepository struct{ pool *pgxpool.Pool }
 
 func NewIdentityRepository(pool *pgxpool.Pool) *IdentityRepository {
@@ -42,11 +18,11 @@ func NewIdentityRepository(pool *pgxpool.Pool) *IdentityRepository {
 }
 func authErr(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
+		return query.ErrNotFound
 	}
 	return err
 }
-func (s *IdentityRepository) SaveFlow(ctx context.Context, f AuthFlow) error {
+func (s *IdentityRepository) SaveFlow(ctx context.Context, f browserauth.Flow) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM oauth_login_flows WHERE expires_at < now()`)
 	if err != nil {
 		return err
@@ -54,18 +30,18 @@ func (s *IdentityRepository) SaveFlow(ctx context.Context, f AuthFlow) error {
 	_, err = s.pool.Exec(ctx, `INSERT INTO oauth_login_flows(state_hash,browser_hash,verifier,nonce,return_to,expires_at) VALUES($1,$2,$3,$4,$5,$6)`, f.StateHash, f.BrowserHash, f.Verifier, f.Nonce, f.ReturnTo, f.ExpiresAt)
 	return err
 }
-func (s *IdentityRepository) ConsumeFlow(ctx context.Context, state, browser string) (AuthFlow, error) {
-	var f AuthFlow
+func (s *IdentityRepository) ConsumeFlow(ctx context.Context, state, browser string) (browserauth.Flow, error) {
+	var f browserauth.Flow
 	err := s.pool.QueryRow(ctx, `DELETE FROM oauth_login_flows WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>now() RETURNING verifier,nonce,return_to,expires_at`, state, browser).Scan(&f.Verifier, &f.Nonce, &f.ReturnTo, &f.ExpiresAt)
 	return f, authErr(err)
 }
-func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, studentID, name, email string, profile json.RawMessage, bootstrap string) (AuthUser, error) {
+func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, studentID, name, email string, profile json.RawMessage, bootstrap string) (browserauth.User, error) {
 	if issuer == "" || subject == "" || studentID == "" {
-		return AuthUser{}, errors.New("OIDC identity requires issuer, subject and verified student ID")
+		return browserauth.User{}, errors.New("OIDC identity requires issuer, subject and verified student ID")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return AuthUser{}, err
+		return browserauth.User{}, err
 	}
 	defer tx.Rollback(ctx)
 	var userID, boundStudent string
@@ -73,7 +49,7 @@ func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, stu
 	switch {
 	case err == nil:
 		if boundStudent != studentID {
-			return AuthUser{}, errors.New("OIDC subject's verified student ID changed; manual identity recovery required")
+			return browserauth.User{}, errors.New("OIDC subject's verified student ID changed; manual identity recovery required")
 		}
 		_, err = tx.Exec(ctx, `UPDATE users SET name=COALESCE(NULLIF($2,''),name),email=$3,last_login_at=now() WHERE id=$1`, userID, name, email)
 		if err == nil {
@@ -89,32 +65,32 @@ func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, stu
 			_, err = tx.Exec(ctx, `INSERT INTO oidc_identities(issuer,subject,user_id,student_id,profile) VALUES($1,$2,$3,$4,$5)`, issuer, subject, userID, studentID, profile)
 		}
 	default:
-		return AuthUser{}, err
+		return browserauth.User{}, err
 	}
 	if err != nil {
-		return AuthUser{}, err
+		return browserauth.User{}, err
 	}
 	// Pending external identifiers become user memberships only after OIDC verification.
 	tag, err := tx.Exec(ctx, `UPDATE admin_invites SET status='accepted',accepted_at=now(),accepted_by_user_id=$3 WHERE issuer=$1 AND student_id=$2 AND status='pending'`, issuer, studentID, userID)
 	if err != nil {
-		return AuthUser{}, err
+		return browserauth.User{}, err
 	}
 	if tag.RowsAffected() > 0 {
 		if _, err = tx.Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1 AND role='contestant'`, userID); err != nil {
-			return AuthUser{}, err
+			return browserauth.User{}, err
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$3 WHERE invited_issuer=$1 AND invited_student_id=$2 AND (member_user_id IS NULL OR member_user_id=$3)`, issuer, studentID, userID); err != nil {
-		return AuthUser{}, err
+		return browserauth.User{}, err
 	}
-	u := AuthUser{StudentID: studentID}
+	u := browserauth.User{StudentID: studentID}
 	err = tx.QueryRow(ctx, `SELECT id,COALESCE(name,''),COALESCE(email,''),role FROM users WHERE id=$1`, userID).Scan(&u.ID, &u.Name, &u.Email, &u.Role)
 	if err != nil {
-		return AuthUser{}, err
+		return browserauth.User{}, err
 	}
 	return u, tx.Commit(ctx)
 }
-func (s *IdentityRepository) SaveSession(ctx context.Context, a AuthSession) error {
+func (s *IdentityRepository) SaveSession(ctx context.Context, a browserauth.Session) error {
 	if a.Mode == "" {
 		a.Mode = "oidc"
 	}
@@ -125,8 +101,8 @@ func (s *IdentityRepository) SaveSession(ctx context.Context, a AuthSession) err
 	_, err = s.pool.Exec(ctx, `INSERT INTO browser_sessions(token_hash,user_id,expires_at,auth_mode) VALUES($1,$2,$3,$4)`, a.TokenHash, a.User.ID, a.ExpiresAt, a.Mode)
 	return err
 }
-func (s *IdentityRepository) Session(ctx context.Context, hash string) (AuthSession, error) {
-	var a AuthSession
+func (s *IdentityRepository) Session(ctx context.Context, hash string) (browserauth.Session, error) {
+	var a browserauth.Session
 	a.TokenHash = hash
 	err := s.pool.QueryRow(ctx, `SELECT u.id,COALESCE((SELECT i.student_id FROM oidc_identities i WHERE i.user_id=u.id ORDER BY i.issuer LIMIT 1),''),COALESCE(u.name,''),COALESCE(u.email,''),u.role,s.campaign_id,s.team_id,s.expires_at,s.auth_mode FROM browser_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, hash).Scan(&a.User.ID, &a.User.StudentID, &a.User.Name, &a.User.Email, &a.User.Role, &a.CampaignID, &a.TeamID, &a.ExpiresAt, &a.Mode)
 	return a, authErr(err)
@@ -135,15 +111,15 @@ func (s *IdentityRepository) DeleteSession(ctx context.Context, hash string) err
 	_, err := s.pool.Exec(ctx, `DELETE FROM browser_sessions WHERE token_hash=$1`, hash)
 	return err
 }
-func (s *IdentityRepository) Memberships(ctx context.Context, userID string) ([]AuthMembership, error) {
+func (s *IdentityRepository) Memberships(ctx context.Context, userID string) ([]browserauth.Membership, error) {
 	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,t.team_id,t.name,c.state FROM campaign_teams t JOIN campaigns c ON c.id=t.campaign_id WHERE t.member_user_id=$1 ORDER BY c.window_open_at DESC,c.id,t.team_id`, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []AuthMembership{}
+	out := []browserauth.Membership{}
 	for rows.Next() {
-		var m AuthMembership
+		var m browserauth.Membership
 		if err := rows.Scan(&m.CampaignID, &m.CampaignName, &m.TeamID, &m.TeamName, &m.State); err != nil {
 			return nil, err
 		}
@@ -157,7 +133,7 @@ func (s *IdentityRepository) SelectMembership(ctx context.Context, hash, campaig
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return query.ErrNotFound
 	}
 	return nil
 }

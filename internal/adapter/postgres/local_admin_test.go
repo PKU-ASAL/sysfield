@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,7 +29,7 @@ func TestLocalAdminBootstrapPersistsAndDoesNotReset(t *testing.T) {
 	require.NoError(t, store.Bootstrap(ctx, name, "different-startup-password"))
 	require.NoError(t, store.Bootstrap(ctx, name, ""))
 	_, err = store.Login(ctx, name, "different-startup-password")
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 	_, err = store.Login(ctx, name, first)
 	require.NoError(t, err)
 }
@@ -44,11 +46,11 @@ func TestLocalAdminPasswordChangeRevokesSessions(t *testing.T) {
 	user, err := store.Login(ctx, name, "initial-password-long-enough")
 	require.NoError(t, err)
 	sessions := postgres.NewIdentityRepository(pool)
-	require.NoError(t, sessions.SaveSession(ctx, postgres.AuthSession{TokenHash: randomID(t, "session"), User: user, Mode: "local", ExpiresAt: time.Now().Add(time.Hour)}))
-	require.ErrorIs(t, store.ChangePassword(ctx, name, "incorrect-password", "replacement-password-long-enough"), postgres.ErrNotFound)
+	require.NoError(t, sessions.SaveSession(ctx, browserauth.Session{TokenHash: randomID(t, "session"), User: user, Mode: "local", ExpiresAt: time.Now().Add(time.Hour)}))
+	require.ErrorIs(t, store.ChangePassword(ctx, name, "incorrect-password", "replacement-password-long-enough"), query.ErrNotFound)
 	require.NoError(t, store.ChangePassword(ctx, name, "initial-password-long-enough", "replacement-password-long-enough"))
 	_, err = store.Login(ctx, name, "initial-password-long-enough")
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 	_, err = store.Login(ctx, name, "replacement-password-long-enough")
 	require.NoError(t, err)
 	var count int
@@ -56,7 +58,7 @@ func TestLocalAdminPasswordChangeRevokesSessions(t *testing.T) {
 	require.Zero(t, count)
 	require.NoError(t, store.ResetPassword(ctx, name, "operator-reset-password-long-enough"))
 	_, err = store.Login(ctx, name, "replacement-password-long-enough")
-	require.ErrorIs(t, err, postgres.ErrNotFound)
+	require.ErrorIs(t, err, query.ErrNotFound)
 	_, err = store.Login(ctx, name, "operator-reset-password-long-enough")
 	require.NoError(t, err)
 }
@@ -73,7 +75,7 @@ func TestSessionModePersistsForAuthentication(t *testing.T) {
 	user, err := store.Login(ctx, name, "initial-password-long-enough")
 	require.NoError(t, err)
 	hash := randomID(t, "local-session")
-	require.NoError(t, postgres.NewIdentityRepository(pool).SaveSession(ctx, postgres.AuthSession{TokenHash: hash, User: user, Mode: "local", ExpiresAt: time.Now().Add(time.Hour)}))
+	require.NoError(t, postgres.NewIdentityRepository(pool).SaveSession(ctx, browserauth.Session{TokenHash: hash, User: user, Mode: "local", ExpiresAt: time.Now().Add(time.Hour)}))
 	_, err = postgres.NewSecurityStore(pool).AuthenticateSession(ctx, "user", hash)
 	require.Error(t, err)
 	principal, err := postgres.NewSecurityStore(pool).WithMode("local").AuthenticateSession(ctx, "user", hash)

@@ -12,7 +12,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/accesscode"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
 // accessCodeWords is the word list access codes draw from. Codes look like
@@ -73,7 +74,7 @@ func (s *Server) encryptCode(id, code string) (string, error) {
 	}
 	return base64.RawStdEncoding.EncodeToString(a.Seal(nonce, nonce, []byte(code), []byte(id))), nil
 }
-func (s *Server) writeAccessCode(w http.ResponseWriter, id string, c postgres.AccessCode) {
+func (s *Server) writeAccessCode(w http.ResponseWriter, id string, c accesscode.Code) {
 	w.Header().Set("Cache-Control", "no-store")
 	code := ""
 	if c.Encrypted != "" {
@@ -132,7 +133,7 @@ func (s *Server) saveAccessCode(w http.ResponseWriter, r *http.Request, reset bo
 }
 func accessCodeError(w http.ResponseWriter, err error) {
 	status := 500
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		status = 404
 	}
 	writeError(w, status, err)

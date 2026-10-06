@@ -14,16 +14,17 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 // assignmentReader is the minimal ownership lookup the gateway needs; the
-// concrete postgres.Reader satisfies it.
+// application read model keeps this independent of the storage implementation.
 type assignmentReader interface {
-	GetAssignment(ctx context.Context, assignmentID string) (postgres.AssignmentRow, error)
+	GetAssignment(ctx context.Context, assignmentID string) (assignmentquery.Assignment, error)
 }
 
 // handler authenticates the contestant token, authorizes the request against
@@ -63,7 +64,7 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 // the token's team, returning the assignment row on success. Callers needing
 // the row (to derive the topology name) use it; the plain reference handler
 // only needs the ok.
-func (h *handler) authorize(w http.ResponseWriter, r *http.Request) (postgres.AssignmentRow, bool) {
+func (h *handler) authorize(w http.ResponseWriter, r *http.Request) (assignmentquery.Assignment, bool) {
 	p, err := h.auth.Authenticate(r)
 	if err != nil {
 		status := 503
@@ -71,20 +72,20 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) (postgres.As
 			status = 401
 		}
 		writeError(w, status, errors.New("gateway: authentication failed"))
-		return postgres.AssignmentRow{}, false
+		return assignmentquery.Assignment{}, false
 	}
 	row, err := h.reader.GetAssignment(r.Context(), r.PathValue("assignment_id"))
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, errors.New("gateway: assignment not found"))
-		return postgres.AssignmentRow{}, false
+		return assignmentquery.Assignment{}, false
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
-		return postgres.AssignmentRow{}, false
+		return assignmentquery.Assignment{}, false
 	}
 	if authorization.Check(p, authorization.EnvironmentRead, identity.Bounds{CampaignID: row.Assignment.CampaignID, TeamID: row.Assignment.TeamID, AssignmentID: row.Assignment.ID, Generation: row.Assignment.Generation}) != nil {
 		writeError(w, http.StatusForbidden, errors.New("gateway: assignment does not belong to this team"))
-		return postgres.AssignmentRow{}, false
+		return assignmentquery.Assignment{}, false
 	}
 	return row, true
 }

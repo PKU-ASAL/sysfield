@@ -8,7 +8,8 @@ import (
 	"strings"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 )
@@ -111,7 +112,7 @@ func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Requ
 	revisionID := r.PathValue("revision_id")
 
 	row, err := s.assignments.GetAssignmentByTriple(r.Context(), campaignID, teamID, revisionID)
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
@@ -166,7 +167,7 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")
 
 	detail, err := s.campaigns.GetCampaignDetail(r.Context(), campaignID)
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
@@ -200,7 +201,7 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
 	row, err := s.authorizedAssignment(r)
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
@@ -260,7 +261,7 @@ func (s *Server) handleListObservations(w http.ResponseWriter, r *http.Request) 
 	assignmentID := r.PathValue("assignment_id")
 
 	if _, err := s.authorizedAssignment(r); err != nil {
-		if errors.Is(err, postgres.ErrNotFound) {
+		if errors.Is(err, query.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err)
 			return
 		}
@@ -405,7 +406,7 @@ func toConditions(status *campaign.TopologyStatus) []condition {
 // toEvents maps the ledger rows into the wire timeline, preserving ascending
 // order (the store already sorted them) and normalizing a nil condition slice
 // to an empty array.
-func toEvents(rows []postgres.EventRow) []event {
+func toEvents(rows []assignmentquery.Event) []event {
 	out := make([]event, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, event{
@@ -422,7 +423,7 @@ func toEvents(rows []postgres.EventRow) []event {
 	return out
 }
 
-func toObservations(rows []postgres.ObservationRow) []observation {
+func toObservations(rows []assignmentquery.Observation) []observation {
 	out := make([]observation, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, observation{

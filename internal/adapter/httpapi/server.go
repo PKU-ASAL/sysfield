@@ -1,8 +1,8 @@
 // Package httpapi serves the consumer contract declared in
 // api/cyberfield.v1.yaml: the readiness overview, the per-assignment detail
 // with its event timeline, and verify-flag. It is an adapter — it speaks HTTP
-// and JSON over the standard library, and depends inward on the postgres read
-// layer and the sysbox observer, never the other way around.
+// and JSON over the standard library, consuming application query contracts
+// and an observer port without depending on the persistence implementation.
 //
 // Readiness is projected, not read: no table stores a phase column
 // (enforced by tests/architecture/schema_test.go), so every phase in every
@@ -11,14 +11,21 @@ package httpapi
 
 import (
 	"context"
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/app/authorization"
-	"github.com/pku-asal/cyberfield/internal/app/credentials"
-	"github.com/pku-asal/cyberfield/internal/app/provision"
-	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
 	"net/http"
 	"sync"
-	"time"
+
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/app/accesscode"
+	"github.com/pku-asal/cyberfield/internal/app/admins"
+	"github.com/pku-asal/cyberfield/internal/app/announcements"
+	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
+	"github.com/pku-asal/cyberfield/internal/app/credentials"
+	"github.com/pku-asal/cyberfield/internal/app/enrollment"
+	"github.com/pku-asal/cyberfield/internal/app/provision"
+	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
 )
 
 // Middleware adds transport instrumentation around the registered route policies.
@@ -37,10 +44,10 @@ type Server struct {
 	credentials       *credentials.Service
 	gate              sync.Locker
 	packages          *provision.Service
-	campaigns         CampaignReader
-	assignments       AssignmentReader
-	participants      ParticipantStore
-	codes             AccessCodeStore
+	campaigns         campaignquery.Reader
+	assignments       assignmentquery.Reader
+	participants      campaignquery.ParticipantReader
+	codes             accesscode.Store
 	observer          observer
 	inventory         resourceusage.Inventory
 	scenarios         scenarioReader
@@ -49,17 +56,17 @@ type Server struct {
 	archiver          archiver
 	opener            opener
 	resetter          resetter
+	activator         assignmentActivator
 	access            accessUseCase
 	scoreboard        scoreboardSource
 	sla               slaSource
 	scoring           scoringService
-	announcements     announcementStore
-	admins            adminStore
-	enrollment        teamEnrollmentStore
-	readyTTL          time.Duration
+	announcements     announcements.Store
+	admins            admins.Store
+	enrollment        enrollment.Store
 	oauth             *oauthRuntime
-	sessions          browserSessions
-	local             localCredentials
+	sessions          browserauth.Sessions
+	local             browserauth.LocalCredentials
 	authMode          string
 	origin            string
 	secure            bool
@@ -82,10 +89,10 @@ type Dependencies struct {
 	Credentials       *credentials.Service
 	Operations        sync.Locker
 	Packages          provision.Repository
-	Campaigns         CampaignReader
-	Assignments       AssignmentReader
-	Participants      ParticipantStore
-	Codes             AccessCodeStore
+	Campaigns         campaignquery.Reader
+	Assignments       assignmentquery.Reader
+	Participants      campaignquery.ParticipantReader
+	Codes             accesscode.Store
 	Observer          observer
 	Inventory         resourceusage.Inventory
 	Scenarios         scenarioReader
@@ -94,17 +101,17 @@ type Dependencies struct {
 	Archiver          archiver
 	Opener            opener
 	Resetter          resetter
+	Activator         assignmentActivator
 	Access            accessUseCase
 	Scoring           scoringService
-	Announcements     announcementStore
-	Admins            adminStore
-	Enrollment        teamEnrollmentStore
-	ReadyTTL          time.Duration
+	Announcements     announcements.Store
+	Admins            admins.Store
+	Enrollment        enrollment.Store
 	MasterKey         []byte
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, readyTTL: d.ReadyTTL, masterKey: d.MasterKey}
+	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.inventory = d.Inventory
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}

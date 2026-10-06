@@ -1,0 +1,47 @@
+// Package campaignquery defines application contracts shared by protocol and persistence adapters.
+package campaignquery
+
+import (
+	"context"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+type Team struct {
+	ID   string
+	Name string
+}
+
+type Scenario struct {
+	RevisionID  string
+	DisplayName string
+	Ordinal     int
+}
+
+// Summary omits the rosters needed only by the detail view.
+type Summary struct {
+	ID            string
+	Name          string
+	State         campaign.State
+	Disclosure    string
+	WindowOpenAt  time.Time
+	WindowCloseAt time.Time
+	CleanupState  string
+}
+
+// Detail includes the committed team and scenario rosters.
+type Detail struct {
+	Campaign  campaign.Campaign
+	Teams     []Team
+	Scenarios []Scenario
+}
+
+type Reader interface {
+	GetCampaignDetail(context.Context, string) (Detail, error)
+	ListCampaigns(context.Context) ([]Summary, error)
+}
+
+type ParticipantReader interface {
+	TeamName(context.Context, string, string) (string, error)
+}

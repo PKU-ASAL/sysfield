@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -23,7 +24,7 @@ const loadActiveQuery = `
 	       a.canary_variable, a.topology_name, a.inputs_digest,
 	       a.ready_deadline_at, a.outcome, a.failure_class,
 	       a.failure_message, a.generation, a.version, a.active, c.state,
-	       COALESCE(ac.state = 'complete', FALSE), ac.assignment_id IS NOT NULL
+	       COALESCE(ac.state = 'complete', FALSE), ac.assignment_id IS NOT NULL, a.suspend_pending
 	FROM assignments a
 	JOIN campaigns c ON c.id = a.campaign_id
 	LEFT JOIN assignment_cleanup ac ON ac.assignment_id = a.id
@@ -77,12 +78,13 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 		canaryRaw             string
 		cleanupComplete       bool
 		cleanupTracked        bool
+		suspendPending        bool
 	)
 
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.SysboxRevision,
 		&canaryRaw, &a.TopologyName, &a.InputsDigest, &a.ReadyDeadlineAt,
-		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state, &cleanupComplete, &cleanupTracked,
+		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state, &cleanupComplete, &cleanupTracked, &suspendPending,
 	); err != nil {
 		return reconcile.AssignmentRecord{}, err
 	}
@@ -105,6 +107,7 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 		Version:         version,
 		CleanupComplete: cleanupComplete,
 		CleanupTracked:  cleanupTracked,
+		SuspendPending:  suspendPending,
 	}, nil
 }
 
@@ -367,7 +370,7 @@ func (s *AssignmentRepository) CommitDestroyed(ctx context.Context, assignmentID
 // reset use case. It returns campaign.ErrNotFound when no such row exists.
 func (s *AssignmentRepository) AssignmentForReset(ctx context.Context, id string) (campaign.Assignment, int64, error) {
 	row, err := s.GetAssignment(ctx, id)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		return campaign.Assignment{}, 0, campaign.ErrNotFound
 	}
 	return row.Assignment, row.Version, err

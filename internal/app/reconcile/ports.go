@@ -40,6 +40,7 @@ type AssignmentRecord struct {
 	Version         int64
 	CleanupComplete bool
 	CleanupTracked  bool
+	SuspendPending  bool
 }
 
 // AssignmentStore is the port for the assignment half of the loop's state.
@@ -66,6 +67,9 @@ type AssignmentRecord struct {
 // cleanup changes. An event failure rolls everything back; CAS losers emit none.
 type AssignmentStore interface {
 	LoadActive(ctx context.Context) ([]AssignmentRecord, error)
+
+	// CompleteSuspend clears durable teardown intent only after resource and metadata removal.
+	CompleteSuspend(ctx context.Context, assignmentID string, expectedVersion int64) (bool, error)
 
 	// ReserveSubnet returns the stable, globally exclusive address-space slot
 	// for one topology generation. Repeated calls for the same generation return

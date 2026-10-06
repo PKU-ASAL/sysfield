@@ -2,46 +2,17 @@ package httpapi
 
 import (
 	"context"
+	"time"
+
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
-	"time"
 )
 
-type announcementStore interface {
-	List(context.Context, string, bool) ([]postgres.Announcement, error)
-	Create(context.Context, string, string, string, string, bool) (postgres.Announcement, error)
-	Update(context.Context, int64, string, string, bool) (postgres.Announcement, error)
-	Archive(context.Context, int64) error
-}
-
-type CampaignReader interface {
-	GetCampaignDetail(context.Context, string) (postgres.CampaignDetailRow, error)
-	ListCampaigns(context.Context) ([]postgres.CampaignRow, error)
-}
-type AssignmentReader interface {
-	ListAssignments(context.Context, string) ([]postgres.AssignmentRow, error)
-	GetAssignment(context.Context, string) (postgres.AssignmentRow, error)
-	ListAssignmentsForTeam(context.Context, string, string) ([]postgres.AssignmentRow, error)
-	GetAssignmentByTriple(context.Context, string, string, string) (postgres.AssignmentRow, error)
-	ListEvents(context.Context, string) ([]postgres.EventRow, error)
-	ListObservations(context.Context, string) ([]postgres.ObservationRow, error)
-	ListCanaryCandidates(context.Context) ([]canary.Candidate, error)
-	ActivateAssignment(context.Context, string, string, string) ([]string, error)
-}
-type ParticipantStore interface {
-	TeamName(context.Context, string, string) (string, error)
-}
-type AccessCodeStore interface {
-	ReadAccessCode(context.Context, string) (postgres.AccessCode, error)
-	SaveAccessCode(context.Context, string, string, string, bool) (postgres.AccessCode, error)
-}
 type observer interface {
 	Observe(ctx context.Context, topologyName string) (*campaign.TopologyStatus, error)
 }
@@ -86,22 +57,12 @@ type slaSource interface {
 	ProbeSeries(ctx context.Context, campaignID string, start, end time.Time, step time.Duration) ([]dashboards.ProbeSeries, error)
 }
 
-type teamEnrollmentStore interface {
-	IssueTeamToken(context.Context, string, string, string, time.Time) (postgres.TeamEnrollment, error)
-	RevokeTeamToken(context.Context, string, string) error
-	RedeemTeamToken(context.Context, string, string) (postgres.TeamEnrollment, error)
-	Session(context.Context, string) (postgres.TeamSession, error)
-	RevokeSession(context.Context, string) error
-	RevokeTeamSessions(context.Context, string, string) error
-}
-
 type scoringService interface {
 	Progress(context.Context, identity.Principal, string) (scoring.Progress, error)
 	Submit(context.Context, identity.Principal, string, string) (scoring.Result, error)
 }
 
-type adminStore interface {
-	List(context.Context) ([]postgres.AdminInvite, error)
-	Invite(context.Context, string, string) error
-	Revoke(context.Context, string) error
+// assignmentActivator owns switching, authorization and reliable revocation.
+type assignmentActivator interface {
+	Activate(context.Context, identity.Principal, string) error
 }
