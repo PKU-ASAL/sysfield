@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
 // CampaignRepository is the write half of the build use case: it commits a whole
@@ -174,7 +175,7 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 }
 
 // TeamState returns the campaign's team cap, current team count, and window
-// close. A missing campaign surfaces as ErrNotFound.
+// close. A missing campaign surfaces as query.ErrNotFound.
 func (s *CampaignRepository) TeamState(ctx context.Context, campaignID string) (buildcampaign.TeamState, error) {
 	var state buildcampaign.TeamState
 	err := s.pool.QueryRow(ctx, `
@@ -184,7 +185,7 @@ func (s *CampaignRepository) TeamState(ctx context.Context, campaignID string) (
 		WHERE id = $1
 	`, campaignID).Scan(&state.MaxTeams, &state.MaxActivePerTeam, &state.WindowCloseAt, &state.TeamCount)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return buildcampaign.TeamState{}, ErrNotFound
+		return buildcampaign.TeamState{}, query.ErrNotFound
 	}
 	if err != nil {
 		return buildcampaign.TeamState{}, fmt.Errorf("postgres: team state %s: %w", campaignID, err)

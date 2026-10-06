@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"mime"
@@ -9,16 +8,12 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
-type localCredentials interface {
-	Login(context.Context, string, string) (postgres.AuthUser, error)
-	ChangePassword(context.Context, string, string, string) error
-}
-
 // WithLocal uses the same browser-session and CSRF machinery as OIDC.
-func (s *Server) WithLocal(origin string, sessions browserSessions, credentials localCredentials) {
+func (s *Server) WithLocal(origin string, sessions browserauth.Sessions, credentials browserauth.LocalCredentials) {
 	s.authMode = "local"
 	s.origin = origin
 	s.secure = len(origin) >= 8 && origin[:8] == "https://"
@@ -57,7 +52,7 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := s.local.Login(r.Context(), in.Username, in.Password)
 	if err != nil {
-		if errors.Is(err, postgres.ErrNotFound) {
+		if errors.Is(err, query.ErrNotFound) {
 			writeError(w, 401, errors.New("用户名或密码无效"))
 		} else {
 			writeError(w, 503, errors.New("登录暂不可用"))
@@ -65,7 +60,7 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw := randomOpaque()
-	session := postgres.AuthSession{TokenHash: opaqueHash(raw), User: user, Mode: "local", ExpiresAt: time.Now().Add(8 * time.Hour)}
+	session := browserauth.Session{TokenHash: opaqueHash(raw), User: user, Mode: "local", ExpiresAt: time.Now().Add(8 * time.Hour)}
 	if err := s.sessions.SaveSession(r.Context(), session); err != nil {
 		writeError(w, 503, errors.New("登录暂不可用"))
 		return
@@ -75,7 +70,7 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 	// login is rejected or the password change removes its session.
 	if _, err := s.local.Login(r.Context(), in.Username, in.Password); err != nil {
 		_ = s.sessions.DeleteSession(r.Context(), session.TokenHash)
-		if errors.Is(err, postgres.ErrNotFound) {
+		if errors.Is(err, query.ErrNotFound) {
 			writeError(w, 401, errors.New("用户名或密码无效"))
 		} else {
 			writeError(w, 503, errors.New("登录暂不可用"))
@@ -114,9 +109,9 @@ func (s *Server) handleLocalPasswordChange(w http.ResponseWriter, r *http.Reques
 	}
 	err := s.local.ChangePassword(r.Context(), session.User.Name, in.CurrentPassword, in.NewPassword)
 	if err != nil {
-		if errors.Is(err, postgres.ErrNotFound) {
+		if errors.Is(err, query.ErrNotFound) {
 			writeError(w, 401, errors.New("当前密码无效"))
-		} else if errors.Is(err, postgres.ErrInvalidLocalPassword) {
+		} else if errors.Is(err, browserauth.ErrInvalidLocalPassword) {
 			writeError(w, 400, errors.New("新密码长度须在 16 至 1024 字节之间"))
 		} else {
 			writeError(w, 503, errors.New("密码更新暂不可用"))

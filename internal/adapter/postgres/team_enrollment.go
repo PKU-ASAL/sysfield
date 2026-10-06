@@ -3,21 +3,13 @@ package postgres
 import (
 	"context"
 	"errors"
+	"time"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"time"
+	"github.com/pku-asal/cyberfield/internal/app/enrollment"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 )
-
-type TeamEnrollment struct {
-	CampaignID, TeamID, TokenHash string
-	IssuedAt, ExpiresAt           time.Time
-}
-type TeamSession struct {
-	CampaignID, TeamID string
-	ExpiresAt          time.Time
-}
-
-var ErrCampaignNotOpen = errors.New("postgres: campaign not open")
 
 type TeamEnrollmentStore struct{ pool *pgxpool.Pool }
 
@@ -25,11 +17,11 @@ func NewTeamEnrollmentStore(pool *pgxpool.Pool) *TeamEnrollmentStore {
 	return &TeamEnrollmentStore{pool: pool}
 }
 
-func (s *TeamEnrollmentStore) Session(ctx context.Context, hash string) (TeamSession, error) {
-	var x TeamSession
+func (s *TeamEnrollmentStore) Session(ctx context.Context, hash string) (enrollment.Session, error) {
+	var x enrollment.Session
 	err := s.pool.QueryRow(ctx, `SELECT s.campaign_id,s.team_id,s.expires_at FROM team_sessions s JOIN campaigns c ON c.id=s.campaign_id WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now() AND c.window_close_at>now() AND c.state='open'`, hash).Scan(&x.CampaignID, &x.TeamID, &x.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return TeamSession{}, ErrNotFound
+		return enrollment.Session{}, query.ErrNotFound
 	}
 	return x, err
 }
@@ -46,8 +38,8 @@ func (s *TeamEnrollmentStore) RevokeTeamSessions(ctx context.Context, campaign, 
 // IssueTeamToken creates a reusable team login credential and revokes prior
 // active credentials for the same campaign/team. Existing sessions remain
 // valid until their own expiry or explicit logout.
-func (s *TeamEnrollmentStore) IssueTeamToken(ctx context.Context, campaign, team, hash string, expires time.Time) (TeamEnrollment, error) {
-	x := TeamEnrollment{CampaignID: campaign, TeamID: team, TokenHash: hash, IssuedAt: time.Now().UTC(), ExpiresAt: expires}
+func (s *TeamEnrollmentStore) IssueTeamToken(ctx context.Context, campaign, team, hash string, expires time.Time) (enrollment.Enrollment, error) {
+	x := enrollment.Enrollment{CampaignID: campaign, TeamID: team, TokenHash: hash, IssuedAt: time.Now().UTC(), ExpiresAt: expires}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return x, err
@@ -61,7 +53,7 @@ func (s *TeamEnrollmentStore) IssueTeamToken(ctx context.Context, campaign, team
 		x.ExpiresAt = closeAt
 	}
 	if !x.ExpiresAt.After(x.IssuedAt) {
-		return x, ErrNotFound
+		return x, query.ErrNotFound
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_tokens SET revoked_at=now() WHERE campaign_id=$1 AND team_id=$2 AND revoked_at IS NULL`, campaign, team); err != nil {
 		return x, err
@@ -72,23 +64,23 @@ func (s *TeamEnrollmentStore) IssueTeamToken(ctx context.Context, campaign, team
 	return x, tx.Commit(ctx)
 }
 
-func (s *TeamEnrollmentStore) RedeemTeamToken(ctx context.Context, hash, sessionHash string) (TeamEnrollment, error) {
+func (s *TeamEnrollmentStore) RedeemTeamToken(ctx context.Context, hash, sessionHash string) (enrollment.Enrollment, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return TeamEnrollment{}, err
+		return enrollment.Enrollment{}, err
 	}
 	defer tx.Rollback(ctx)
-	var x TeamEnrollment
+	var x enrollment.Enrollment
 	var state string
 	err = tx.QueryRow(ctx, `SELECT t.campaign_id,t.team_id,t.token_hash,t.issued_at,LEAST(t.expires_at,c.window_close_at),c.state FROM team_tokens t JOIN campaigns c ON c.id=t.campaign_id WHERE t.token_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND c.window_close_at>now() AND c.state IN ('committed','open')`, hash).Scan(&x.CampaignID, &x.TeamID, &x.TokenHash, &x.IssuedAt, &x.ExpiresAt, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return x, ErrNotFound
+		return x, query.ErrNotFound
 	}
 	if err != nil {
 		return x, err
 	}
 	if state != "open" {
-		return x, ErrCampaignNotOpen
+		return x, enrollment.ErrCampaignNotOpen
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO team_sessions(token_hash,campaign_id,team_id,created_at,expires_at) VALUES($1,$2,$3,now(),$4)`, sessionHash, x.CampaignID, x.TeamID, x.ExpiresAt); err != nil {
 		return x, err

@@ -9,39 +9,40 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
 type localTestStore struct {
-	oauthStore
-	saved postgres.AuthSession
+	browserauth.OAuthStore
+	saved browserauth.Session
 }
 
-func (s *localTestStore) SaveSession(_ context.Context, a postgres.AuthSession) error {
+func (s *localTestStore) SaveSession(_ context.Context, a browserauth.Session) error {
 	s.saved = a
 	return nil
 }
-func (s *localTestStore) Session(_ context.Context, hash string) (postgres.AuthSession, error) {
+func (s *localTestStore) Session(_ context.Context, hash string) (browserauth.Session, error) {
 	if hash != s.saved.TokenHash {
-		return postgres.AuthSession{}, postgres.ErrNotFound
+		return browserauth.Session{}, query.ErrNotFound
 	}
 	return s.saved, nil
 }
-func (s *localTestStore) Memberships(context.Context, string) ([]postgres.AuthMembership, error) {
+func (s *localTestStore) Memberships(context.Context, string) ([]browserauth.Membership, error) {
 	return nil, nil
 }
 func (s *localTestStore) DeleteSession(context.Context, string) error {
-	s.saved = postgres.AuthSession{}
+	s.saved = browserauth.Session{}
 	return nil
 }
 
 type localTestCredentials struct{}
 
-func (localTestCredentials) Login(_ context.Context, username, password string) (postgres.AuthUser, error) {
+func (localTestCredentials) Login(_ context.Context, username, password string) (browserauth.User, error) {
 	if username != "admin" || password != "correct-password" {
-		return postgres.AuthUser{}, postgres.ErrNotFound
+		return browserauth.User{}, query.ErrNotFound
 	}
-	return postgres.AuthUser{ID: "local-user-id", Name: "admin", Role: "super_admin"}, nil
+	return browserauth.User{ID: "local-user-id", Name: "admin", Role: "super_admin"}, nil
 }
 func (localTestCredentials) ChangePassword(context.Context, string, string, string) error { return nil }
 
@@ -56,10 +57,10 @@ type localRotatingCredentials struct {
 	checks int
 }
 
-func (s *localRotatingCredentials) Login(ctx context.Context, username, password string) (postgres.AuthUser, error) {
+func (s *localRotatingCredentials) Login(ctx context.Context, username, password string) (browserauth.User, error) {
 	s.checks++
 	if s.checks > 1 {
-		return postgres.AuthUser{}, postgres.ErrNotFound
+		return browserauth.User{}, query.ErrNotFound
 	}
 	return s.localTestCredentials.Login(ctx, username, password)
 }
@@ -83,7 +84,7 @@ func TestLocalPasswordChangeReportsStorageFailureAsUnavailable(t *testing.T) {
 	sessions := &localTestStore{}
 	s := New(Dependencies{MasterKey: []byte(strings.Repeat("a", 32))})
 	s.WithLocal("https://example.test", sessions, localBrokenCredentials{})
-	sessions.saved = postgres.AuthSession{TokenHash: opaqueHash("raw-session"), User: postgres.AuthUser{ID: "local-user-id", Name: "admin", Role: "super_admin"}, Mode: "local"}
+	sessions.saved = browserauth.Session{TokenHash: opaqueHash("raw-session"), User: browserauth.User{ID: "local-user-id", Name: "admin", Role: "super_admin"}, Mode: "local"}
 	req := httptest.NewRequest("POST", "https://example.test/auth/local/password", strings.NewReader(`{"current_password":"old","new_password":"valid-new-password"}`))
 	req.Header.Set("Origin", "https://example.test")
 	req.Header.Set("X-CSRF-Token", s.csrfToken(opaqueHash("raw-session")))
@@ -108,7 +109,7 @@ func TestLocalPasswordChangeRequiresSessionOriginAndCSRF(t *testing.T) {
 		{"raw-session", "https://example.test", "wrong", 403},
 		{"raw-session", "https://example.test", s.csrfToken(opaqueHash("raw-session")), 204},
 	} {
-		sessions.saved = postgres.AuthSession{TokenHash: opaqueHash("raw-session"), User: postgres.AuthUser{ID: "local-user-id", Name: "admin", Role: "super_admin"}, Mode: "local"}
+		sessions.saved = browserauth.Session{TokenHash: opaqueHash("raw-session"), User: browserauth.User{ID: "local-user-id", Name: "admin", Role: "super_admin"}, Mode: "local"}
 		req := httptest.NewRequest("POST", "https://example.test/auth/local/password", strings.NewReader(`{"current_password":"old","new_password":"long-enough-password"}`))
 		req.Header.Set("Origin", tc.origin)
 		req.Header.Set("X-CSRF-Token", tc.csrf)
@@ -159,8 +160,8 @@ func TestLocalLoginUsesModeBoundBrowserSession(t *testing.T) {
 	sessionResponse := httptest.NewRecorder()
 	s.ServeHTTP(sessionResponse, sessionRequest)
 	var body struct {
-		Mode string             `json:"mode"`
-		User *postgres.AuthUser `json:"user"`
+		Mode string            `json:"mode"`
+		User *browserauth.User `json:"user"`
 	}
 	if err := json.Unmarshal(sessionResponse.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)

@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"strconv"
 	"strings"
+
+	"github.com/pku-asal/cyberfield/internal/app/query"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 func (s *AssignmentRepository) RegisterObservation(ctx context.Context, topology string) error {
@@ -42,7 +44,7 @@ func (s *AssignmentRepository) RegisterObservation(ctx context.Context, topology
 		return err
 	}
 	if len(matches) != 1 {
-		return ErrNotFound
+		return query.ErrNotFound
 	}
 	_, err = s.pool.Exec(ctx, `INSERT INTO observations(assignment_id,source,external_ref,occurred_at,metadata)
  VALUES($1,'tetragon-jsonl',$2,now(),jsonb_build_object('topology',$3::text,'generation',$4::int,'format','jsonl-directory'))

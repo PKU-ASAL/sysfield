@@ -9,15 +9,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
+	"github.com/pku-asal/cyberfield/internal/app/browserauth"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
 const sessionCookie = "cyberfield_session"
@@ -27,34 +28,16 @@ type oauthProvider interface {
 	AuthorizationURL(string, string, string) string
 	Exchange(context.Context, string, string, string) (uaaa.Profile, error)
 }
-type oauthStore interface {
-	SaveFlow(context.Context, postgres.AuthFlow) error
-	ConsumeFlow(context.Context, string, string) (postgres.AuthFlow, error)
-	LoginUser(context.Context, string, string, string, string, string, json.RawMessage, string) (postgres.AuthUser, error)
-	SaveSession(context.Context, postgres.AuthSession) error
-	Session(context.Context, string) (postgres.AuthSession, error)
-	DeleteSession(context.Context, string) error
-	Memberships(context.Context, string) ([]postgres.AuthMembership, error)
-	SelectMembership(context.Context, string, string, string) error
-	FindAccessCampaign(context.Context, string) (string, error)
-	AllowJoinAttempt(context.Context, string) (bool, error)
-}
-type browserSessions interface {
-	SaveSession(context.Context, postgres.AuthSession) error
-	Session(context.Context, string) (postgres.AuthSession, error)
-	DeleteSession(context.Context, string) error
-	Memberships(context.Context, string) ([]postgres.AuthMembership, error)
-	SelectMembership(context.Context, string, string, string) error
-}
+
 type oauthRuntime struct {
 	config   uaaa.Config
 	provider oauthProvider
-	store    oauthStore
+	store    browserauth.OAuthStore
 	origin   string
 	secure   bool
 }
 
-func (s *Server) WithOAuth(ctx context.Context, cfg uaaa.Config, store oauthStore) error {
+func (s *Server) WithOAuth(ctx context.Context, cfg uaaa.Config, store browserauth.OAuthStore) error {
 	if len(s.masterKey) < 32 {
 		return errors.New("OAuth requires CYBERFIELD_MASTER_KEY of at least 32 bytes")
 	}
@@ -82,7 +65,7 @@ func opaqueHash(v string) string { h := sha256.Sum256([]byte(v)); return hex.Enc
 func (s *Server) setAuthCookie(w http.ResponseWriter, name, value string, seconds int) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode, MaxAge: seconds})
 }
-func (s *Server) sessionStore() browserSessions {
+func (s *Server) sessionStore() browserauth.Sessions {
 	if s.sessions != nil {
 		return s.sessions
 	}
@@ -127,7 +110,7 @@ func (s *Server) handleOAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, browser, nonce, verifier := randomOpaque(), randomOpaque(), randomOpaque(), randomOpaque()
-	f := postgres.AuthFlow{StateHash: opaqueHash(state), BrowserHash: opaqueHash(browser), Nonce: nonce, Verifier: verifier, ReturnTo: safeReturnTo(r.URL.Query().Get("return_to")), ExpiresAt: time.Now().Add(10 * time.Minute)}
+	f := browserauth.Flow{StateHash: opaqueHash(state), BrowserHash: opaqueHash(browser), Nonce: nonce, Verifier: verifier, ReturnTo: safeReturnTo(r.URL.Query().Get("return_to")), ExpiresAt: time.Now().Add(10 * time.Minute)}
 	if err := s.oauth.store.SaveFlow(r.Context(), f); err != nil {
 		writeError(w, 500, errors.New("无法创建登录请求"))
 		return
@@ -174,7 +157,7 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := randomOpaque()
-	session := postgres.AuthSession{TokenHash: opaqueHash(token), User: user, ExpiresAt: time.Now().Add(8 * time.Hour)}
+	session := browserauth.Session{TokenHash: opaqueHash(token), User: user, ExpiresAt: time.Now().Add(8 * time.Hour)}
 	if err = s.oauth.store.SaveSession(r.Context(), session); err != nil {
 		fail("unavailable")
 		return
@@ -190,23 +173,23 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
-func (s *Server) browserSession(r *http.Request) (postgres.AuthSession, error) {
+func (s *Server) browserSession(r *http.Request) (browserauth.Session, error) {
 	store := s.sessionStore()
 	if store == nil {
-		return postgres.AuthSession{}, postgres.ErrNotFound
+		return browserauth.Session{}, query.ErrNotFound
 	}
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil || cookie.Value == "" {
-		return postgres.AuthSession{}, postgres.ErrNotFound
+		return browserauth.Session{}, query.ErrNotFound
 	}
 	a, err := store.Session(r.Context(), opaqueHash(cookie.Value))
 	if err == nil && a.Mode != s.sessionMode() {
-		return postgres.AuthSession{}, postgres.ErrNotFound
+		return browserauth.Session{}, query.ErrNotFound
 	}
 	return a, err
 }
 func (s *Server) csrfToken(hash string) string { return authentication.CSRF(s.masterKey, hash) }
-func (s *Server) validSessionWrite(r *http.Request, a postgres.AuthSession) bool {
+func (s *Server) validSessionWrite(r *http.Request, a browserauth.Session) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true
 	}
@@ -226,14 +209,14 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Cache-Control", "no-store")
 	a, err := s.browserSession(r)
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		if _, cookieErr := r.Cookie(sessionCookie); cookieErr == nil {
 			writeJSON(w, 200, map[string]any{"enabled": s.sessionMode() != "", "mode": s.sessionMode(), "user": nil})
 			return
 		}
 		if c, cookieErr := r.Cookie(teamSessionCookie); cookieErr == nil && s.enrollment != nil {
 			team, sessionErr := s.enrollment.Session(r.Context(), opaqueHash(c.Value))
-			if sessionErr != nil && !errors.Is(sessionErr, postgres.ErrNotFound) {
+			if sessionErr != nil && !errors.Is(sessionErr, query.ErrNotFound) {
 				writeError(w, 503, errors.New("无法读取登录状态"))
 				return
 			}
@@ -254,7 +237,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, errors.New("无法读取参赛信息"))
 		return
 	}
-	var selected *postgres.AuthMembership
+	var selected *browserauth.Membership
 	for _, m := range memberships {
 		if m.CampaignID == a.CampaignID && m.TeamID == a.TeamID {
 			copy := m
@@ -264,7 +247,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
 }
-func (s *Server) requireBrowserWrite(w http.ResponseWriter, r *http.Request) (postgres.AuthSession, bool) {
+func (s *Server) requireBrowserWrite(w http.ResponseWriter, r *http.Request) (browserauth.Session, bool) {
 	a, err := s.browserSession(r)
 	if err != nil {
 		writeError(w, 401, errors.New("请先登录"))
@@ -294,7 +277,7 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, errors.New("无法读取参赛信息"))
 		return
 	}
-	var member *postgres.AuthMembership
+	var member *browserauth.Membership
 	for _, m := range memberships {
 		if m.CampaignID == req.CampaignID && m.TeamID == req.TeamID {
 			copy := m

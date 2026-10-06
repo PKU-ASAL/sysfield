@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"net/http"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
 // addTeamReadyTTL is the grace period a newly added team gets to converge its
@@ -37,7 +37,7 @@ func (s *Server) handleAddTeam(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, err)
 		case errors.Is(err, buildcampaign.ErrInvalidCampaign):
 			writeError(w, http.StatusBadRequest, err)
-		case errors.Is(err, postgres.ErrNotFound):
+		case errors.Is(err, query.ErrNotFound):
 			writeError(w, http.StatusNotFound, err)
 		default:
 			writeError(w, http.StatusInternalServerError, err)
@@ -77,7 +77,7 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")
 
 	detail, err := s.campaigns.GetCampaignDetail(r.Context(), campaignID)
-	if errors.Is(err, postgres.ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}

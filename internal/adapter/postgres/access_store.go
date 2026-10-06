@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
+	"github.com/pku-asal/cyberfield/internal/app/query"
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -43,7 +44,7 @@ var (
 // recognise a missing assignment without importing this adapter.
 func (s *AccessStore) GetAssignment(ctx context.Context, id string) (campaign.Assignment, error) {
 	row, err := NewAssignmentRepository(s.pool).GetAssignment(ctx, id)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, query.ErrNotFound) {
 		return campaign.Assignment{}, campaign.ErrNotFound
 	}
 	return row.Assignment, err
@@ -180,7 +181,7 @@ func (s *AccessStore) ExpiredAssignments(ctx context.Context, now time.Time) ([]
 	return ids, rows.Err()
 }
 
-// ReadLease reads the active (non-revoked) lease back, or ErrNotFound when
+// ReadLease reads the active (non-revoked) lease back, or query.ErrNotFound when
 // none exists. It is used by tests to assert a grant round-trips; the access
 // use case itself only ever writes and never reads back.
 func (s *AccessStore) ReadLease(ctx context.Context, assignmentID string) (coreaccess.AccessLease, error) {
@@ -196,7 +197,7 @@ func (s *AccessStore) ReadLease(ctx context.Context, assignmentID string) (corea
 		LIMIT 1
 	`, assignmentID).Scan(&lease.AssignmentID, &lease.PeerID, &lease.GrantedAt, &revokedAt, &lease.TunnelIP, &lease.Generation, &lease.DestinationCIDRs, &lease.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return coreaccess.AccessLease{}, ErrNotFound
+		return coreaccess.AccessLease{}, query.ErrNotFound
 	}
 	if err != nil {
 		return coreaccess.AccessLease{}, fmt.Errorf("postgres: read lease %s: %w", assignmentID, err)
