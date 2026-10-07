@@ -101,12 +101,23 @@ def loki_sequences(stack,topology,marker,total,started,timeout=5):
     params=urllib.parse.urlencode({'query':query,'start':str(started),'end':str(time.time_ns()),'limit':'5000','direction':'forward'})
     with urllib.request.urlopen(f"http://127.0.0.1:{stack.ports['loki']}/loki/api/v1/query_range?"+params,timeout=timeout) as response:
         payload=json.load(response)
-    assert payload.get('status')=='success'
+    return parse_loki_sequences(payload,topology,marker,total)
+
+
+def parse_loki_sequences(payload,topology,marker,total):
+    if not isinstance(payload,dict) or payload.get('status')!='success':raise ValueError('invalid Loki response')
+    data=payload.get('data')
+    if not isinstance(data,dict) or data.get('resultType')!='streams' or not isinstance(data.get('result'),list):raise ValueError('invalid Loki stream response')
     found=set()
-    for stream in payload.get('data',{}).get('result',[]):
-        assert stream.get('stream',{}).get('topology')==topology
-        for _,line in stream.get('values',[]):
-            value=marker_sequence(json.loads(line),marker,total)
+    for stream in data['result']:
+        if not isinstance(stream,dict) or not isinstance(stream.get('stream'),dict) or not isinstance(stream.get('values'),list):raise ValueError('invalid Loki stream')
+        labels=stream['stream']
+        if labels.get('topology')!=topology or labels.get('event_type')!='process_exec' or any(not isinstance(k,str) or not isinstance(v,str) for k,v in labels.items()):raise ValueError('invalid Loki stream identity')
+        for pair in stream['values']:
+            if not isinstance(pair,list) or len(pair)!=2 or not all(isinstance(v,str) for v in pair) or not pair[0].isdigit():raise ValueError('invalid Loki record')
+            event=json.loads(pair[1])
+            if not isinstance(event,dict):raise ValueError('invalid Loki event')
+            value=marker_sequence(event,marker,total)
             if value is not None:found.add(value)
     return found
 
