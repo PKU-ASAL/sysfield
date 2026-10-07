@@ -86,9 +86,16 @@ resource restoration or replace the existing full isolated recovery E2E.
 ## Verified 2026-10-08 source release
 
 CyberField PRs #52 (pressure/replay) and #53 (source delivery) were merged, and
-reviewed main was mirrored to GitHub. The
-[source release](https://github.com/PKU-ASAL/cyberfield/releases/tag/source-delivery-2026.10.08)
-contains all four digest references and source/build hashes. Pulling the new
+implementation commit `33c8d2d` was mirrored to GitHub. All four image references
+are published to GHCR; the source/build hashes and deployment evidence are in
+[evidence/2026-10-08-ghcr-source-release.json](evidence/2026-10-08-ghcr-source-release.json).
+GitHub returned HTTP 500 on repeated attempts to create the new
+`source-delivery-2026.10.08` Release and to mirror the subsequent documentation
+commit. These publication records remain pending; the prior GitHub Release
+is still the latest. Retry the fast-forward mirror and upload the prepared
+manifest/checksums after GitHub writes recover. Production is already running
+the verified GHCR digests and does not depend on this release-page operation.
+Pulling the new
 backend and sensor by digest reproduced the exact isolated-acceptance image IDs.
 
 Before switching the identified production instance, all five campaigns were
