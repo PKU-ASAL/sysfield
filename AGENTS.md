@@ -52,10 +52,32 @@ losers must not append events, and failed event inserts must roll back state and
 resource bookkeeping. Diagnostic events around external I/O have different
 semantics; do not claim cross-system exactly-once delivery.
 
-The control plane remains a single instance. Shared operation locks coordinate
-lifecycle, provisioning and reconciliation; they do not provide multi-replica
-isolation. Follow the operations → access mutation lock order. Detached cleanup
-or terminal writes need bounded contexts.
+Migrations 006, 007 and 008 are append-only: business/suspension intent
+revisions, the destroy journal, then durable Apply admission. Never rewrite an
+older migration or its checksum when extending the operation protocol.
+Apply records revision, input digest and a fixed deadline before submission;
+plaintext inputs are re-derived from trusted assignment/master-key/subnet state.
+Unknown acceptance reuses the same operation key and payload. Verified failed
+Apply retains ownership until a newer business intent atomically hands it to
+cleanup. A transport error never authorizes a new generation or operation key.
+Only confirmed run completion and authoritative empty inventory authorize
+metadata cleanup. Never infer released resources from a standalone 404.
+
+Default execution is `CYBERFIELD_RESOURCE_EXECUTION=legacy` with one worker.
+Modern execution requires explicit `enabled`, 1–64 workers and a successful
+Sysbox capability preflight before database connection or migration. The
+handshake requires protocol `cyberfield-runtime-v1` and all four capability
+flags documented in `docs/operations/resource-execution-rollout.md`.
+Legacy startup refuses unfinished journal entries; drain them with a compatible
+modern controller before rollback. Do not delete journal rows to bypass this.
+
+Both CyberField and the Sysbox API remain single-instance services. In modern
+mode, campaign barriers and team channels coordinate lifecycle, provisioning,
+access, recovery and reconciliation. Use explicit inner ports inside an owned
+scope; coordination is non-reentrant. Legacy mode retains the operations →
+access mutation lock order. Detached cleanup or terminal writes need bounded
+contexts. Sysbox API restart uses same-key input rehydration; this requires one
+sticky API endpoint and does not establish agent claim exactly-once delivery.
 
 ## Frontend and contracts
 
@@ -91,6 +113,11 @@ DTOs between packages.
 - `make test SUITE=e2e-flow`, `e2e-access`, `e2e-observability`, `e2e-recovery`:
   real Docker/Sysbox/WireGuard paths. Serialize these on a host because the data
   plane and sensor stack cannot run concurrently. Use isolated labelled stacks.
+- `make test SUITE=e2e-resource-execution`: explicit modern-mode concurrency and
+  Sysbox API restart acceptance. Supply a verified `SYSBOX_IMAGE` and at least
+  2 workers through `E2E_RESOURCE_WORKERS` (default 4). The target explicitly sets
+  modern test mode and worker count; run serially on an idle isolated host. It
+  pauses only its own controller to observe rehydration.
 - VM validation is separately configured; browser mocks do not prove Firecracker
   runtime behavior.
 
