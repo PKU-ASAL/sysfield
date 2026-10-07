@@ -28,3 +28,11 @@ claiming terminal execution or retrying forever. Operator intervention is needed
 archive must not assume unknown external effects are absent. Suspension handoff
 uses the retained `suspend_revision` even after rapid reactivation has advanced
 the assignment's current business intent.
+
+Modern startup must call `CheckRuntimeCapabilities` before workers or database
+changes. It requires protocol `cyberfield-runtime-v1` and durable_apply,
+keyed_destroy, cleanup_inspection, single_api_execution capabilities. A legacy
+endpoint's 404, missing flags or unavailable response fails closed. Legacy mode
+does not probe. Pin `SYSBOX_IMAGE` to a tested supporting image before enabling
+modern mode; capability advertisement alone does not replace real deployment
+E2E validation.
