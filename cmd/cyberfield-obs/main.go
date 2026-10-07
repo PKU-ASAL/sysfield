@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"io"
 	"os"
 	"os/exec"
@@ -91,7 +92,7 @@ func defaultBase() string {
 // trade: previously it returned whichever key a Go map iteration happened to
 // reach first, so the same event produced different event_type labels (and
 // different Loki stream keys) from one run to the next.
-var eventEnvelopeFields = []string{"time", "node_name", "cluster_name"}
+var eventEnvelopeFields = []string{"time", "node_name", "cluster_name", "event_id"}
 
 // eventType returns the event's top-level JSON key (process_exec, process_exit,
 // file_*, network_*, ...) — the "type" Loki indexes as a label.
@@ -145,8 +146,7 @@ type router struct {
 
 	mu      sync.Mutex
 	cache   map[string]string
-	writers map[string]*bufio.Writer
-	files   map[string]*os.File
+	archive *observationarchive.Writer
 }
 
 func newRouter(base string) *router {
@@ -155,8 +155,6 @@ func newRouter(base string) *router {
 		maxBytes:     64 << 20,
 		maxOpenFiles: 64,
 		cache:        map[string]string{},
-		writers:      map[string]*bufio.Writer{},
-		files:        map[string]*os.File{},
 	}
 }
 
@@ -196,32 +194,29 @@ func (r *router) run(in io.Reader) error {
 // field name varies by version (process.docker on plain Docker, process.pod
 // on Kubernetes), so we search the event for the first string that looks like
 // a Docker container id (64 hex chars, or Tetragon's truncated form).
-func containerID(line string) string {
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(line), &doc); err != nil {
-		return ""
+func subject(line string) map[string]json.RawMessage {
+	var doc map[string]json.RawMessage
+	if json.Unmarshal([]byte(line), &doc) != nil {
+		return nil
 	}
-	return findContainerID(doc)
+	kind := eventType(line)
+	if !strings.HasPrefix(kind, "process_") {
+		return nil
+	}
+	var body struct {
+		Process map[string]json.RawMessage `json:"process"`
+	}
+	if json.Unmarshal(doc[kind], &body) != nil {
+		return nil
+	}
+	return body.Process
 }
-
-func findContainerID(v any) string {
-	switch val := v.(type) {
-	case map[string]any:
-		for _, key := range []string{"docker", "container_id", "cid"} {
-			if s, ok := val[key].(string); ok && len(s) >= 12 && isHex(s) {
-				return s
-			}
-		}
-		for _, child := range val {
-			if id := findContainerID(child); id != "" {
-				return id
-			}
-		}
-	case []any:
-		for _, child := range val {
-			if id := findContainerID(child); id != "" {
-				return id
-			}
+func containerID(line string) string {
+	p := subject(line)
+	for _, key := range []string{"docker", "container_id", "cid"} {
+		var id string
+		if json.Unmarshal(p[key], &id) == nil && len(id) >= 12 && len(id) <= 64 && isHex(id) {
+			return id
 		}
 	}
 	return ""
@@ -240,32 +235,11 @@ func isHex(s string) bool {
 // Tetragon runs with --pid=host). Used to reverse-look-up the container via
 // /proc/<pid>/cgroup when the docker field is unusable (sysbox containers).
 func processPID(line string) string {
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(line), &doc); err != nil {
+	var pid int64
+	if json.Unmarshal(subject(line)["pid"], &pid) != nil || pid <= 0 {
 		return ""
 	}
-	return findPID(doc)
-}
-
-func findPID(v any) string {
-	switch val := v.(type) {
-	case map[string]any:
-		if p, ok := val["pid"].(float64); ok && p > 0 {
-			return strconv.Itoa(int(p))
-		}
-		for _, child := range val {
-			if pid := findPID(child); pid != "" {
-				return pid
-			}
-		}
-	case []any:
-		for _, child := range val {
-			if pid := findPID(child); pid != "" {
-				return pid
-			}
-		}
-	}
-	return ""
+	return strconv.FormatInt(pid, 10)
 }
 
 // pidToContainerID reverse-looks-up a host pid's container id from its cgroup
@@ -274,7 +248,7 @@ func findPID(v any) string {
 // *inner* system container id rather than the outer Docker id that carries the
 // sysbox.topology label.
 func pidToContainerID(pid string) string {
-	data, err := os.ReadFile(filepath.Join("/proc", pid, "cgroup"))
+	data, err := os.ReadFile(filepath.Join(hostProc(), pid, "cgroup"))
 	if err != nil {
 		return ""
 	}
@@ -335,4 +309,11 @@ func (r *router) topologyForPID(line string) string {
 		return ""
 	}
 	return r.topologyFor(cid)
+}
+
+func hostProc() string {
+	if p := os.Getenv("CYBERFIELD_HOST_PROC"); p != "" {
+		return p
+	}
+	return "/proc"
 }

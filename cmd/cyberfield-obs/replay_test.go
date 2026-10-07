@@ -66,9 +66,9 @@ func TestSegmentNamesNeverChangeAcrossRotation(t *testing.T) {
 	r := newRouter(t.TempDir())
 	defer r.closeFiles()
 	r.maxBytes = 8
-	require.NoError(t, r.append("cf-test", "first"))
+	require.NoError(t, r.append("cf-test", `{"value":"first"}`))
 	before, _ := filepath.Glob(filepath.Join(r.base, "observations", "cf-test", "events*.jsonl"))
-	require.NoError(t, r.append("cf-test", "second"))
+	require.NoError(t, r.append("cf-test", `{"value":"second"}`))
 	_, err := os.Stat(before[0])
 	require.NoError(t, err, "checkpoint identity must survive rotation")
 }
@@ -120,4 +120,29 @@ func TestReplayReadsOnlyAfterArchiveDurabilityBarrier(t *testing.T) {
 	default:
 		t.Fatal("never delivered")
 	}
+}
+
+func TestLokiCannotReadUnpublishedTail(t *testing.T) {
+	r := newRouter(t.TempDir())
+	require.NoError(t, r.append("cf-own", `{"process_exec":{}}`))
+	r.closeFiles()
+	files, e := filepath.Glob(filepath.Join(r.base, "observations", "cf-own", "events*.jsonl"))
+	require.NoError(t, e)
+	f, e := os.OpenFile(files[0], os.O_APPEND|os.O_WRONLY, 0600)
+	require.NoError(t, e)
+	_, e = f.WriteString("{\"process_exit\":{}}\n")
+	require.NoError(t, e)
+	require.NoError(t, f.Close())
+	count := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p lokiPush
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&p))
+		for _, s := range p.Streams {
+			count += len(s.Values)
+		}
+		w.WriteHeader(204)
+	}))
+	defer server.Close()
+	require.NoError(t, newReplay(r.base, server.URL).pass())
+	require.Equal(t, 1, count)
 }

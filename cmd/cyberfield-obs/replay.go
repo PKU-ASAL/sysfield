@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"io"
 	"log"
 	"net/http"
@@ -101,17 +102,39 @@ func (r *replay) deliver(ctx context.Context, topology, file string) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("not a regular segment")
 	}
+	committed := info.Size()
+	m, manifestErr := observationarchive.Load(r.base, topology)
+	if manifestErr != nil {
+		return manifestErr
+	}
+	found := false
+	for _, segment := range m.Segments {
+		if segment.File == filepath.Base(file) {
+			committed = segment.Bytes
+			found = true
+			break
+		}
+	}
+	// Historical random segments retain their pre-manifest Loki replay. New
+	// numbered segments need explicit publication, including before first commit.
+	if !found && len(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), "events-"), ".jsonl")) == 20 {
+		return nil
+	}
+
+	if committed > info.Size() {
+		return fmt.Errorf("committed archive truncated")
+	}
 	var offset int64
 	state, err := os.ReadFile(file + ".loki-offset")
 	if err == nil {
 		offset, err = strconv.ParseInt(strings.TrimSpace(string(state)), 10, 64)
-		if err != nil || offset < 0 || offset > info.Size() {
+		if err != nil || offset < 0 || offset > committed {
 			return fmt.Errorf("invalid checkpoint; refusing to skip data")
 		}
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	if offset == info.Size() {
+	if offset == committed {
 		return nil
 	}
 	f, err := os.Open(file)
@@ -138,7 +161,7 @@ func (r *replay) deliver(ctx context.Context, topology, file string) error {
 		}
 		fallback = time.Unix(0, nanos)
 	}
-	reader := bufio.NewReaderSize(f, 64*1024)
+	reader := bufio.NewReaderSize(io.LimitReader(f, committed-offset), 64*1024)
 	streams := map[string]*lokiStream{}
 	next := offset
 	size := 0

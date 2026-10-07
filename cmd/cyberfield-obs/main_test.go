@@ -20,7 +20,7 @@ func TestContainerIDExtractsFromTetragonEvent(t *testing.T) {
 	}{
 		{"process.docker", `{"process_exec":{"process":{"docker":"abc123def4567890"}}}`, "abc123def4567890"},
 		{"process.container_id", `{"process_exec":{"process":{"container_id":"0123456789abcdef"}}}`, "0123456789abcdef"},
-		{"nested under arbitrary key", `{"foo":{"bar":{"docker":"cafebabecafebabe"}}}`, "cafebabecafebabe"},
+		{"nested under arbitrary key", `{"foo":{"bar":{"docker":"cafebabecafebabe"}}}`, ""},
 		{"non-hex value ignored", `{"process_exec":{"process":{"docker":"not-hex-value"}}}`, ""},
 		{"short id ignored", `{"process_exec":{"process":{"docker":"abcd"}}}`, ""},
 		{"no container", `{"process_exec":{"process":{}}}`, ""},
@@ -88,7 +88,9 @@ func TestAppendIsKeyedByTopologyOnly(t *testing.T) {
 
 		got, err := readSegments(r.base, topology)
 		require.NoError(t, err, topology)
-		require.Equal(t, "{\"a\":1}\n{\"a\":2}\n", string(got))
+		require.Contains(t, string(got), `"a":1`)
+		require.Contains(t, string(got), `"a":2`)
+		require.Contains(t, string(got), `"event_id":`)
 
 		// No campaign-level directory is invented from the name.
 		entries, err := os.ReadDir(r.base)
@@ -126,7 +128,8 @@ func TestRunStreamsStdinToRoutedFiles(t *testing.T) {
 
 	got, err := readSegments(r.base, "cf-l1-team-a-g0")
 	require.NoError(t, err)
-	require.Equal(t, "{\"process_exec\":{\"process\":{\"docker\":\"0123456789abcdef\"}}}\n", string(got))
+	require.Contains(t, string(got), `"docker":"0123456789abcdef"`)
+	require.Contains(t, string(got), `"event_id":`)
 }
 
 // TestRunDropsNonCfTopology pins the cf- prefix filter: a topology that resolves
@@ -141,4 +144,12 @@ func TestRunDropsNonCfTopology(t *testing.T) {
 
 	_, err := os.Stat(filepath.Join(r.base, "observations", "sandbox-d517e2f98c1746c8"))
 	require.True(t, os.IsNotExist(err), "non-cf topology must be dropped, not stored")
+}
+
+func TestSubjectIgnoresParentAndRandomContainerOrPID(t *testing.T) {
+	line := `{"process_exec":{"process":{"docker":"0123456789abcdef","pid":42},"parent":{"docker":"fedcba9876543210","pid":99}}}`
+	require.Equal(t, "0123456789abcdef", containerID(line))
+	require.Equal(t, "42", processPID(line))
+	require.Empty(t, containerID(`{"random":{"docker":"abcdefabcdefabcd"}}`))
+	require.Empty(t, processPID(`{"process_exec":{"parent":{"pid":99}}}`))
 }

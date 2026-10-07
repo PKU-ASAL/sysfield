@@ -23,7 +23,7 @@ x-logging: &bounded-logs
     max-file: "3"
 
 x-cyberfield-host-access:
-  docker-socket: [sysbox-api, sysbox-agent, resource-exporter, cyberfield-obs, cyberfield-process-exporter]
+  docker-socket: [sysbox-api, sysbox-agent, resource-exporter, cyberfield-obs]
 
 services:
   # ══ 平台控制面与遥测══════════
@@ -223,10 +223,12 @@ services:
     volumes:
       - cyberfield-observation-identity:/run/observation-identity:ro
       - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/host/proc:ro
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}:/data
     environment:
       # tetragon-stream.sh 用它过滤出本项目的 tetragon 容器。
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-cyberfield}
+      CYBERFIELD_HOST_PROC: /host/proc
       CYBERFIELD_OBS_DIR: /data/campaigns
       CYBERFIELD_URL: http://cyberfieldd:39880
       CYBERFIELD_OBSERVATION_TOKEN_FILE: /run/observation-identity/token
@@ -244,25 +246,22 @@ services:
 
   # 进程存活：消费 tetragon process_exec/exit 事件，按 topology 反查场景
   # sla.yaml 的 internal 声明（binary+args），暴露 process_alive 指标给
-  # Prometheus。与 obs 并行走同一条事件流，但 obs 竞赛盲、它竞赛感知。
+  # Prometheus。读取 obs 已提交归档；不再建立第二条实时事件流。
   cyberfield-process-exporter:
     logging: *bounded-logs
     profiles: ["observe"]
     build:
       context: ..
       dockerfile: deploy/images/cyberfield.Dockerfile
-    entrypoint:
-      - /bin/sh
-      - -c
-      - set -o pipefail; tetragon-stream.sh | process-exporter
-    # docker.sock 需 root（docker inspect 反查 label）；无其他特权需求。
+    entrypoint: ["process-exporter"]
     user: "0:0"
     volumes:
       - cyberfield-service-tokens:/run/service-tokens:ro
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}:/data:ro
+      - cyberfield-process-state:/var/lib/process-exporter
     environment:
-      # tetragon-stream.sh 用它过滤出本项目的 tetragon 容器。
-      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-cyberfield}
+      CYBERFIELD_OBS_DIR: /data/campaigns
+      CYBERFIELD_PROCESS_STATE: /var/lib/process-exporter/state.json
       CYBERFIELD_URL: http://cyberfieldd:39880
       CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
     extra_hosts:
@@ -429,7 +428,7 @@ services:
 
   # ══ 宿主 eBPF 采集══════════════
   # 宿主机 Tetragon（eBPF syscall 采集器）——cyberfield 观测链路的上游。
-  # cyberfield-obs 与 cyberfield-process-exporter 经 tetragon-stream.sh（按 compose
+  # cyberfield-obs 经 tetragon-stream.sh（按 compose
   # 标签解析本项目的 tetragon 容器）消费
   # 它的输出，按 sysbox.topology label 路由到 .cyberfield/campaigns/observations/<topology>/。
   # obs 竞赛盲：只认 topology，不从名字推 campaign（边界在字符串上不可恢复）。
@@ -518,6 +517,7 @@ services:
       retries: 30
 
 volumes:
+  cyberfield-process-state:
   cyberfield-observation-identity:
   cyberfield-service-tokens:
   cyberfield-pg:

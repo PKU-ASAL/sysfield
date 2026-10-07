@@ -53,7 +53,7 @@ harness 清除继承的生产参数，注入测试凭据/路径/端口，使用�
 - 比赛 smoke：独立验证 Sysbox、接入、flag、计分和回收。
 - 观测专项：独立验证 Tetragon→文件/Loki→gateway，普通比赛 E2E 不代表它通过。
 
-运行观测专项使用 `make test SUITE=e2e-observability`，实机结果与覆盖边界见 [观测验收](../docs/operations/2026-09-30-observability-acceptance.md)。process-exporter 在输入流结束时退出，由容器监督器重新连接，避免健康端口仍响应但指标永久陈旧。
+运行观测专项使用 `make test SUITE=e2e-observability`，实机结果与覆盖边界见 [观测验收](../docs/operations/2026-09-30-observability-acceptance.md)。process-exporter 读取 obs 已提交归档，并把消费位置与存活状态原子保存到专用卷；消费失败时 health/metrics 返回 503，恢复后补消费停机期间记录。
 
 容器日志每文件 10 MiB、保留 3 个；Prometheus 默认 15 天/5 GB，使用 `PROMETHEUS_RETENTION_TIME`、`PROMETHEUS_RETENTION_SIZE` 调整。obs 原始文件默认 64 MiB 分卷、最多 64 个打开文件；旧分卷保留，不自动删除证据。分卷不是总磁盘上限，运维须另定归档策略。
 

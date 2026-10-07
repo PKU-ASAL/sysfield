@@ -1,0 +1,106 @@
+package observationarchive
+
+import (
+	"encoding/json"
+	"github.com/stretchr/testify/require"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestManifestOrdersRotationAndRestartAndPublishesStableIDs(t *testing.T) {
+	base := t.TempDir()
+	w := NewWriter(base, 1, 2)
+	require.NoError(t, w.Append("cf-test", `{"process_exec":{}}`))
+	require.NoError(t, w.Close())
+	w = NewWriter(base, 1, 2)
+	require.NoError(t, w.Append("cf-test", `{"process_exit":{}}`))
+	require.NoError(t, w.Close())
+	m, err := Load(base, "cf-test")
+	require.NoError(t, err)
+	require.Len(t, m.Segments, 2)
+	require.Equal(t, uint64(1), m.Segments[0].Sequence)
+	require.Equal(t, uint64(2), m.Segments[1].Sequence)
+	var ids []string
+	for _, s := range m.Segments {
+		records, err := Read(base, "cf-test", s, 0, 256)
+		require.NoError(t, err)
+		require.Len(t, records, 1)
+		var doc map[string]any
+		require.NoError(t, json.Unmarshal([]byte(records[0].Line), &doc))
+		id := doc["event_id"].(string)
+		require.NotEmpty(t, id)
+		ids = append(ids, id)
+	}
+	require.NotEqual(t, ids[0], ids[1])
+}
+
+func TestReaderCannotSeeUncommittedCompleteOrPartialTail(t *testing.T) {
+	base := t.TempDir()
+	w := NewWriter(base, 1024, 1)
+	require.NoError(t, w.Append("cf-test", `{"process_exec":{}}`))
+	require.NoError(t, w.Close())
+	m, err := Load(base, "cf-test")
+	require.NoError(t, err)
+	s := m.Segments[0]
+	f, err := os.OpenFile(filepath.Join(base, "observations", "cf-test", s.File), os.O_APPEND|os.O_WRONLY, 0600)
+	require.NoError(t, err)
+	_, err = f.WriteString("{\"process_exit\":{}}\n{\"partial\":")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	records, err := Read(base, "cf-test", s, 0, 256)
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	s.Bytes++
+	_, err = Read(base, "cf-test", s, 0, 256)
+	require.Error(t, err, "a published partial record is corruption")
+}
+
+func TestManifestRejectsReorderedDuplicateAndEscapingSegments(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-test")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	for _, text := range []string{`{"version":1,"segments":[{"sequence":2,"file":"events-00000000000000000002.jsonl","bytes":1},{"sequence":1,"file":"events-00000000000000000001.jsonl","bytes":1}]}`, `{"version":1,"segments":[{"sequence":1,"file":"../outside","bytes":1}]}`} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(text), 0600))
+		_, err := Load(base, "cf-test")
+		require.Error(t, err)
+	}
+}
+
+func TestRestartDoesNotReuseUnpublishedSegmentName(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-test")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	orphan := filepath.Join(dir, "events-00000000000000000001.jsonl")
+	require.NoError(t, os.WriteFile(orphan, []byte("uncommitted"), 0600))
+	w := NewWriter(base, 1024, 1)
+	defer w.Close()
+	require.NoError(t, w.Append("cf-test", `{"process_exit":{}}`))
+	m, e := Load(base, "cf-test")
+	require.NoError(t, e)
+	require.Equal(t, uint64(2), m.Segments[0].Sequence)
+	b, e := os.ReadFile(orphan)
+	require.NoError(t, e)
+	require.Equal(t, "uncommitted", string(b))
+}
+func TestWriterBoundsOpenFilesAndRejectsSymlink(t *testing.T) {
+	base := t.TempDir()
+	w := NewWriter(base, 1024, 1)
+	defer w.Close()
+	require.NoError(t, w.Append("cf-a", `{}`))
+	require.NoError(t, w.Append("cf-b", `{}`))
+	require.Len(t, w.files, 1)
+	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(base, "observations", "cf-evil")))
+	require.Error(t, w.Append("cf-evil", `{}`))
+}
+
+func TestInvalidEventCannotPoisonNextAppend(t *testing.T) {
+	base := t.TempDir()
+	w := NewWriter(base, 1024, 1)
+	defer w.Close()
+	require.Error(t, w.Append("cf-test", "null"))
+	require.NoError(t, w.Append("cf-test", `{"process_exec":{}}`))
+	m, e := Load(base, "cf-test")
+	require.NoError(t, e)
+	require.Len(t, m.Segments, 1)
+}

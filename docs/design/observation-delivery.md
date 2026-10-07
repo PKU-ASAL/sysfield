@@ -46,3 +46,28 @@ external_ref 为相对于实例数据根的目录 `campaigns/observations/<topol
 如果保留原 Loki 存储，继续使用其确认进度；如果恢复到空 Loki，必须在**新恢复副本**中清除 `.loki-offset` 并保留 `.loki-time` 与原文，以重建全部历史。正常 collector 重启不清除进度。不要在原实例上重置检查点来假装完成恢复演练。
 
 真实恢复套件使用新 project 和新数据根，先停止原栈并归档回收活跃资源，再还原数据。它不复制正在运行的容器内存或让旧活跃租约与生产数据面抢资源。
+
+## 2026-10 持久消费者
+
+新归档使用递增序号分段，并以 `manifest.json` 原子公布每段已提交的字节水位。
+写入顺序为 JSONL Sync、manifest 临时文件 Sync、rename、目录 Sync；消费者不读取
+水位之后的完整行或半行。崩溃遗留的未公布文件保留，不复用其序号，不自动删除。
+每条新记录带稳定 `event_id`，由 topology、分段、字节位置和原始内容派生；它不作为
+Prometheus 标签。单 collector 写入是明确支持边界。
+
+process-exporter 不再订阅第二条 Tetragon 实时流，也不需要 Docker socket。
+它读取同一份已提交归档，按 topology 内的序号处理，并把存活进程集合、服务元数据
+和消费位置写入同一个 fsync/rename 快照。快照失败时不发布新的内存状态；重启从快照
+恢复后继续处理。相同来源记录由已提交位置去重；exec_id 的集合更新可重放。
+SLA 请求失败不会视作空配置，不前进游标；消费者出错时 metrics/health 返回 503，
+避免把停止消费后的旧存活值继续当成健康读数。
+
+历史随机命名的 JSONL 缺少可信顺序，不用它们重建进程存活。Loki 保留原有历史段
+补发能力；新 manifest 段只读取提交水位。升级应停止旧 collector，保存全部旧文件、
+Loki 进度和 process-exporter 状态卷，并在新采集已运行后重建赛题环境，使进程起始
+事件进入新归档。不要通过字典顺序推断历史 exec/exit 顺序。
+
+严格主体解析只使用事件对象的 `process`，不从 parent、任意嵌套字段中猜 Docker ID
+或 PID。collector 可只读挂载宿主 `/proc` 用于该主体 PID 的 cgroup 解析；exporter
+没有此权限。传感器接收前及首次文件提交前的事件仍可能丢失；本方案不承诺传感器
+端到端恰好一次，不解决磁盘丢失，也不自动清理证据来满足磁盘配额。
