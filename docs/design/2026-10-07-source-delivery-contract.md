@@ -1,7 +1,7 @@
 # Sensor-local durable observation delivery
 
-Status: audited proposal; no sensor or production change is implemented by this
-commit. Root review precedes implementation.
+Status: approved implementation, candidate validation in progress. Production
+switch requires a separately verified image and collector-stop test.
 
 ## Decision
 
@@ -121,23 +121,28 @@ The WAL may initially reuse the versioned archive format and stable-ID logic,
 but it must live under a distinct source-owned directory. Copying into a second
 archive must preserve IDs; it must not derive a fresh ID from the second file.
 
-## Consumer commit and deduplication
+## One canonical source archive
 
-CyberField reads only committed source offsets. For each bounded batch, it
-writes/flushes its destination archive and a source-position-to-destination
-receipt atomically (or uses a destination manifest containing the source cursor
-and records in the same commit). Only then advances its source cursor. If the
-consumer crashes after destination commit but before acknowledging, replay finds
-the durable receipt and does not append duplicate logical events.
+The approved implementation simplifies the original proposal: the sensor owns
+and writes the existing versioned `observations/<topology>/manifest.json` archive.
+CyberField has no second capture/archive copy and no new source-consumer cursor.
+Its observation service performs only Loki replay, reference projection and
+source-health forwarding; process-exporter remains another independent reader.
+Existing per-consumer durable cursors already reference canonical segment bytes
+and stable event IDs. Stopping or restarting any consumer cannot stop this writer.
 
-A plain `append destination; save separate cursor` pair is insufficient: a crash
-between them appends another copy on replay. Likewise saving a cursor before
-fsync loses evidence. The tests must establish both windows explicitly.
+There is exactly one writer, enforced by a nonblocking filesystem lock. The
+sensor commits through the canonical `observationarchive` Go package copied at
+build time from this repository, not a divergent provider fork. Reader-visible
+manifest durability still uses `Load`'s directory fsync. No source GC is added;
+quota exhaustion preserves prior evidence and terminates capture. Consumers
+cannot create fallback unfiltered live subscriptions.
 
-Initially retain all source segments within quota; introduce garbage collection
-only after consumer acknowledgements, directory durability and interrupted-GC
-recovery are independently verified. Do not silently equate native exporter
-`max-backups` retention with acknowledged deletion.
+Verified full Docker container identities are persisted separately in
+`source-ownership/` (container ID and topology only) for late exits after sensor
+restart. Unresolved lookups never store raw payloads and increment a bounded
+metric. The source's bounded internal listener still has upstream overflow
+counters; no claim of recovering never-accepted kernel events is made.
 
 ## Repository and build shape
 
@@ -145,7 +150,7 @@ Keep the provider integration in CyberField under a narrow directory such as
 `integrations/tetragon/`:
 
 - a pinned upstream commit and checksum;
-- a minimal patch to `startExporter` and a small in-process filtered WAL package;
+- a minimal startup hook immediately before external gRPC `Serve` and a small in-process filtered WAL package;
 - a reproducible sensor Dockerfile/build script producing an explicit image;
 - protocol tests and an upstream-patch applicability check.
 
@@ -166,8 +171,8 @@ read-only except for their separate cursor/destination directories.
 
 - Collector stopped for 30 seconds, sensor alive: marker events are filtered,
   committed source-side, then consumed after restart with unchanged IDs.
-- Kill collector after destination fsync and before source ack: no lost event
-  and no duplicate logical event after restart.
+- Kill consumer after Loki acceptance but before its cursor: stable event IDs
+  permit deduplication and no committed canonical event is lost.
 - Restart the sensor: epoch and sequence continuity survive; a partial tail is
   never published; sensor-down time is reported as unavailable.
 - Host marker and parent-only container marker: neither appears anywhere on

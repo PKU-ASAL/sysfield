@@ -2,23 +2,37 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
+	"time"
 )
 
-// Availability means the source reader is running, not that the sensor has
-// never lost an event. EOF, capture failure and process death invalidate it.
-func (r *router) metrics(w http.ResponseWriter, _ *http.Request) {
-	available := 0
-	if r.capturing.Load() {
-		available = 1
-	}
-	r.mu.Lock()
-	used, limit := int64(0), r.totalBytes
-	if r.archive != nil {
-		used, limit = r.archive.Usage()
-	}
-	r.mu.Unlock()
-	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-	fmt.Fprintf(w, "# TYPE cyberfield_observation_capture_available gauge\ncyberfield_observation_capture_available %d\n# TYPE cyberfield_observation_archive_bytes gauge\ncyberfield_observation_archive_bytes %d\n# TYPE cyberfield_observation_archive_quota_bytes gauge\ncyberfield_observation_archive_quota_bytes %d\n", available, used, limit)
-	fmt.Fprintf(w, "# TYPE cyberfield_observation_committed_events_total counter\ncyberfield_observation_committed_events_total %d\n# TYPE cyberfield_observation_last_commit_lag_seconds gauge\ncyberfield_observation_last_commit_lag_seconds %g\n", r.committed.Load(), float64(r.lagNanos.Load())/1e9)
+// Sensor health cannot be inferred from this consumer process being alive.
+func sourceMetrics(endpoint string) http.Handler {
+	client := &http.Client{Timeout: 2 * time.Second}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, strings.TrimRight(endpoint, "/")+"/metrics", nil)
+		if err != nil {
+			fmt.Fprintln(w, "cyberfield_observation_capture_available 0")
+			return
+		}
+		response, err := client.Do(req)
+		if err != nil {
+			fmt.Fprintln(w, "cyberfield_observation_capture_available 0")
+			return
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			fmt.Fprintln(w, "cyberfield_observation_capture_available 0")
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		if err != nil {
+			fmt.Fprintln(w, "cyberfield_observation_capture_available 0")
+			return
+		}
+		_, _ = w.Write(body)
+	})
 }

@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Prepare a pinned Tetragon tree using canonical CyberField adapters (no fork copies)."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import tarfile
+
+
+def prepare(archive: Path, target: Path, root: Path) -> None:
+    pin = json.loads((root / "integrations/tetragon/upstream.json").read_text())
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != pin["sha256"]:
+        raise ValueError("upstream source archive checksum mismatch")
+    if target.exists():
+        raise ValueError("target must not exist")
+    target.mkdir(parents=True)
+    with tarfile.open(archive) as source:
+        source.extractall(target, filter="data")
+    upstream = target / "tetragon-1.0.0"
+    for package in ("observationarchive", "observationsource"):
+        destination = upstream / "pkg/cyberfield" / package
+        destination.mkdir(parents=True)
+        for file in (root / "internal/adapter" / package).glob("*.go"):
+            if file.name.endswith("_test.go"):
+                continue
+            text = file.read_text().replace(
+                "github.com/pku-asal/cyberfield/internal/adapter/",
+                "github.com/cilium/tetragon/pkg/cyberfield/",
+            )
+            (destination / file.name).write_text(text)
+    shutil.copyfile(root / "integrations/tetragon/source.go.in", upstream / "cmd/tetragon/cyberfield_source.go")
+    shutil.copyfile(root / "integrations/tetragon/source_test.go.in", upstream / "cmd/tetragon/cyberfield_source_test.go")
+    main = upstream / "cmd/tetragon/main.go"
+    text = main.read_text()
+    anchor = "\tif err = Serve(ctx, option.Config.ServerAddress, pm.Server); err != nil {"
+    if text.count(anchor) != 1:
+        raise ValueError("pinned startup hook changed")
+    text = text.replace(anchor, "\tif option.Config.ExportFilename != \"\" { return fmt.Errorf(\"unfiltered native file export is disabled\") }\n\tif err = startCyberfieldSource(ctx, cancel2, pm.Server); err != nil { return err }\n" + anchor)
+    main.write_text(text)
+    print(upstream)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("target", type=Path)
+    args = parser.parse_args()
+    prepare(args.archive, args.target, Path(__file__).resolve().parents[2])
