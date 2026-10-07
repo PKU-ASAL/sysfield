@@ -30,19 +30,21 @@ HTTP 构造使用 `httpapi.Dependencies`，存储端口按 campaignquery.Reader�
 
 状态写入使用版本 CAS；冲突后重新读取状态，不能把输掉的竞争误报为成功。截止时间已过时拒绝开赛。独立 expiry worker 只查询候选 ID，再交给同一服务复核截止时间并归档；一个失败不阻塞其他候选。
 
-reconcile 从当前期望/观测状态推导动作。归档清理所有 generation；切题回收旧活跃环境。Destroy adapter 等待 sysbox run 完成后，executor 才能删元数据。
+reconcile 从当前期望/观测状态推导动作。归档清理所有 generation；切题回收旧活跃环境。legacy Destroy adapter 等待 Sysbox run 完成；现代路径把受理、观察、资源核验和元数据删除拆为持久步骤。两条路径都不能把受理等同于清理完成。
 
 `app/activate.Service` 负责选手切题的授权和编排。激活、旧环境停用、旧 lease 撤销标记及接入包失效在一次数据库事务内提交；数据面删除失败由已持久化的 revoked/deregistered 队列重试。切回 ready 环境会清除旧运行结果并刷新准备截止时间，保留 generation 与子网；重复激活不续期，failed 环境仍需显式 reset。
 
-`assignments.suspend_pending` 表示旧销毁尚未确认完成。它跨重新激活、请求取消与控制面重启保留，收敛器先完成旧拓扑释放与元数据删除，再 CAS 清标记，下一轮才能重新创建。运行一轮收敛与生命周期操作共享单实例操作锁，避免已读取的旧状态驱动迟到删除；慢销毁会延长写操作等待时间。
+`assignments.suspend_pending` 表示旧销毁尚未确认完成。它跨重新激活、请求取消与控制面重启保留，收敛器先完成旧拓扑释放与元数据删除，再 CAS 清标记，下一轮才能重新创建。legacy 模式的整轮收敛与生命周期操作共享单实例操作锁，慢销毁会延长写入等待；现代模式使用比赛屏障和队伍执行通道，候选进入通道后才单条重读，避免旧快照驱动迟到删除。
 
 ready、failed、abandoned、destroyed 和 rebuild generation claim 与对应事件同事务提交。CAS 冲突不插事件，事件插入失败会回滚状态及相关资源簿记。脱离请求的终态/诊断操作受 5 秒超时约束。外部 Apply 后的诊断事件不具备跨系统 exactly-once 保证。
 
 ## Sysbox 协议与执行基线
 
-当前 adapter 的 Apply 只确认 HTTP 受理，Destroy 收到 run_id 时轮询完成，再删除 metadata；旧版缺失/损坏回执兼容路径仍有风险。受理、运行完成和 metadata 清理不能互相替代。实际消费者契约见 `api/sysbox.v1.yaml`，协议探针和全局锁基线见 [R1 事实基线](operations/resource-execution-baseline.md)。
+legacy 端口保留既有行为；现代端口先持久化操作意图，再分别执行受理、运行状态观察和清理。Apply 的 revision、输入摘要与 deadline 固定在 journal，重试复用原 key；敏感输入由 assignment、主密钥和原 generation 的子网记录重派生，不以明文写入 journal。首次 Apply deadline 取配置 `CYBERFIELD_APPLY_TTL` 与 assignment deadline 的较早值，重启后不重新计时。
 
-R1 没有改变运行机制。扩大并发前必须先补跨表提交守卫、严格回执和外部未决操作恢复，不能把当前数据库 CAS 当作 Sysbox 副作用 fencing。Sysbox 仍负责拓扑资源编排，CyberField 负责比赛期望与接入策略。
+Sysbox PR #43 补充不可变 keyed Apply、权威清理检查及缺失拓扑的持久 no-op Destroy 回执。验证镜像为 `sysbox:durable-apply-75a66f4`，API 与 agent 使用同一镜像。现代启动在连接数据库前核验 `cyberfield-runtime-v1` 能力；旧服务的 404、缺失字段或不支持的能力会拒绝启动。协议见 `api/sysbox.v1.yaml`；[R1 事实基线](operations/resource-execution-baseline.md) 记录的是改造前行为。
+
+Sysbox 仍负责拓扑内部资源编排，CyberField 负责比赛期望、操作身份与接入策略。两者均限定单实例控制/API。Sysbox API 重启后通过 `inputs_required` 请求同 key 输入补供，不能扩展为多 API 随机路由。Agent 领取任务响应丢失是另一个既有交付限制，本次没有证明 agent 执行 exactly-once。
 
 ## 接入包
 
@@ -52,7 +54,7 @@ R1 没有改变运行机制。扩大并发前必须先补跨表提交守卫、�
 
 `app/provision.Service` 协调校验、生成和存储。结果加密保存到 provisioned_packages，并绑定 assignment version 和比赛截止时间。切题/reset 后版本变化，撤销租约时删缓存。重复 provision 复用有效包。
 
-当前单控制平面使用共享操作锁协调 provision、切题、reset 和归档，防止旧生成覆盖新状态；失败生成会补偿撤销接入。数据库仍做版本条件写入。部署多 API 副本前应把这一协调升级为分布式事务/租约，不应误认为进程内锁提供跨副本隔离。
+provision、切题、reset、归档和后台接入恢复使用所选模式的一套协调机制。生成器返回本次创建 peer 的补偿 receipt；后续校验或保存失败只撤销该 peer，不撤销整个 assignment 的其他租约。scope 内调用显式 inner grant/revoke 端口，避免重复获取同一通道。数据库继续做版本条件写入；进程内协调不提供多副本隔离。
 
 接入授权等原内部 HTTP 接口也纳入默认认证和权限检查。基础设施网络隔离是额外防线，不替代调用者认证。
 
@@ -65,6 +67,7 @@ R1 没有改变运行机制。扩大并发前必须先补跨表提交守卫、�
 - AccessStore：访问租约，复用比赛与环境查询。
 - SecurityStore：API 凭据、当前身份权限及凭据审计；TeamEnrollmentStore：可轮换的队伍登录 token 与队伍会话。
 - PackageStore：加密接入包缓存。
+- `assignment_runtime_operations`：固定操作身份、外部回执、重试时间和清理进度；006/007/008 逐步追加对应 schema。
 - `assignment_cleanup`：归档资源清理的持久完成标记；历史成绩和环境事件仍保留。
 
 不创建空壳通用 repository。事务跟随实际原子性边界；v2 基线发布后迁移只追加、校验和不修改。身份 v2 是明确断代：旧 schema 必须备份后清库重建，运行器只拒绝旧库，绝不自动 DROP。运行时不会修改历史场景版本。
@@ -75,18 +78,20 @@ R1 没有改变运行机制。扩大并发前必须先补跨表提交守卫、�
 
 ## API security boundary (2026-09-17)
 
-See [API security](design/api-security.md) for the current model and rollout checklist. All `/v1/` requests require authentication. Browser sessions and scoped opaque credentials converge on `core/identity.Principal`; API and gateway share `adapter/authentication`. Application services may share the pure `app/authorization` policy, but still cannot import adapters or database drivers. Assignment access grants, resets and submissions require explicit caller identity. Existing internal cleanup/reconciliation methods remain trusted orchestration, not HTTP entry points.
+See [API security](design/api-security.md) for the current model and rollout checklist. All `/v1/` requests require authentication. Browser sessions and scoped opaque credentials converge on `core/identity.Principal`; API and gateway share `adapter/authentication`. Application services may share the pure `app/authorization` policy and explicitly allowed `app/coordination` contracts, but still cannot import adapters or database drivers. Assignment access grants, resets and submissions require explicit caller identity. Existing internal cleanup/reconciliation methods remain trusted orchestration, not HTTP entry points.
 
 Agent submissions use API credentials rather than exported browser cookies. Team invitations are one-use login credentials, consumed atomically with session creation. API credential hashes and lifecycle records are separate from sessions and invitations. The contract and route-inventory tests cover the public boundary; no anonymous internal bypass is retained.
 
 ## 归档资源清理
 
-归档只改变比赛生命周期，不代表运行资源已经回收。收敛器继续从 assignment 状态重试每个 generation 的清理：先销毁运行资源，再删除 Sysbox workspace 元数据，最后撤销 WireGuard lease、删除接入包缓存并释放子网。`assignment_cleanup` 持久化每个 assignment 的 pending/complete 状态；比赛列表据此同时显示“已归档”和“资源已清理”。
+归档只改变比赛生命周期，不代表运行资源已经回收。收敛器先确认接入撤销，再逐代销毁运行资源并删除 Sysbox workspace 元数据；全部完成后提交清理状态并释放子网。`assignment_cleanup` 持久化每个 assignment 的 pending/complete 状态；比赛列表据此同时显示“已归档”和“资源已清理”。
 
-Sysbox workspace 缺少 `field.sysbox.hcl` 时，适配器先查询资源清单。只有资源清单明确为空或 workspace 已不存在，才执行 force metadata delete；仍有资源或状态无法确认时保留 pending 并重试，避免因缺文件误删仍在运行的资源。重新激活停用赛题时会设置新的就绪 deadline，并受比赛结束时间限制。
+legacy Release 保留缺失 HCL 的兼容处理：核验清单、必要时从持久 state 销毁资源，之后使用原有 force metadata delete。现代路径不使用 force；必须获得已完成的 keyed Destroy 回执和权威空资源检查，再执行普通 metadata delete。缺失 workspace 使用权威 no-op 回执，不能用单独的 404 跳过执行证据。重新激活设置的新就绪 deadline 仍受比赛结束时间限制。
 
 ## 资源级执行重构的交付边界
 
-R2–R5 提供数据库行锁守卫、intent/suspend revision、有界 Sysbox 端口、持久操作步骤及精确 peer 补偿。R6 的实验装配使用同一个 campaign/team coordinator，候选在作用域内单条重读，worker 按队伍公平轮转。单步执行有超时和诊断，旧未决操作先完成，新意图不能覆盖其外部副作用。
+R2–R5 提供数据库行锁守卫、intent/suspend revision、有界 Sysbox 端口、持久操作步骤及精确 peer 补偿。R6 统一比赛屏障与队伍执行通道；每队最多一个候选在途，队伍之间公平轮转，worker 数可配置为 1–64。作用域内单条重读及有界步骤防止候选快照过期和慢操作占满 worker。
 
-生产仍默认 legacy 单 worker，全局操作协调不变；配置 `CYBERFIELD_RESOURCE_EXECUTION=enabled` 会在连接数据库前被拒绝。当前 Apply 的受理未知恢复与缺失 topology 的权威清理衔接未解决，实验模式不是可上线的现代控制器。完成协议前置、持久 Apply 状态及现代真实 E2E 后才能评估切换。见 [启用与回退门槛](operations/resource-execution-rollout.md) 和 [验收记录](operations/resource-execution-acceptance.md)。
+现代收敛先恢复所有 generation 的未决操作。已确认失败的 Apply 按业务预算先提交新 generation/intent，再原子交接旧实例清理；未知受理不会换 key 或增加 generation。断言失败保持原来的失败语义，不消耗自动重建预算。现代 reset 在同一队伍通道内拒绝待完成暂停、未决操作和未清理失败资源。
+
+默认仍为 `legacy`、单 worker。显式 `CYBERFIELD_RESOURCE_EXECUTION=enabled` 后必须通过 Sysbox 能力握手，才连接数据库及启动 worker；legacy 启动拒绝绕过未排空的 journal。已完成 legacy 16 项和完整 modern 17 项真实验收（包含跨队并发与 API 重启恢复）。最终结果以[验收记录](operations/resource-execution-acceptance.md)为准，启用与回退步骤见[操作说明](operations/resource-execution-rollout.md)。

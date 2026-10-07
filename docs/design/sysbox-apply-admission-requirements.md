@@ -1,56 +1,58 @@
-# Sysbox Apply admission: prerequisite for resource execution rollout
+# Sysbox Apply admission and resource execution contract
 
-This is an acceptance requirement for the **public Sysbox protocol**, not a
-proposal to move topology execution into CyberField. R1 reproduced that current
-Apply may reuse a run ID after completion and start a new execution. Therefore
-an HTTP response lost around admission cannot be recovered as an immutable
-attempt merely by repeating the payload or looking up that ID.
+R1 demonstrated that the old Apply endpoint could reuse a completed run ID and
+start another execution. That baseline did not support safe recovery of a lost
+admission response. The prerequisite is now implemented in Sysbox PR #43 and
+consumed by CyberField's durable Apply journal. The verified image is
+`sysbox:durable-apply-75a66f4`, used for both API and agent.
 
-The CyberField R6 experimental scheduler rejects Apply/Create/Rebuild instead
-of guessing. Production startup rejects resource execution mode entirely, so
-this limitation cannot silently disable new assignments in an active contest.
-Default legacy execution is unchanged.
+CyberField continues to own competition intent, operation identity and access
+policy. Sysbox owns topology resource execution. The implementation does not move
+resource dependencies or provider drivers into CyberField.
 
-## Required observable properties
+## Admission and recovery
 
-1. Client-generated stable operation identity, persisted before submission;
-   scope includes topology and operation type, not only payload content.
-2. Replaying the same identity/payload after admission, completion or API restart
-   returns the original execution receipt and never starts another attempt.
-3. Reusing an identity with changed revision, input digest or execution options
-   returns an explicit conflict. Sensitive values are not logged or stored in
-   the receipt/operation journal in plaintext.
-4. Immutable attempt identity remains queryable after terminal completion; a
-   later intentional retry uses a new identity and cannot overwrite old results.
-5. Lookup/store failure is distinguishable from a confirmed unknown identity,
-   or replay reliably resolves ambiguity without starting a conflicting run.
-6. Retention and coordinated backup/restore semantics are explicit and cover
-   the period CyberField may retain unresolved operations.
-7. Conflicting topology operations are serialized or explicitly fenced. A
-   previously accepted Destroy cannot remove resources from a newer Apply.
+1. CyberField persists topology, operation key, business intent revision,
+   scenario revision, input digest and fixed deadline before submission.
+   Sensitive input values are re-derived, not persisted in plaintext.
+2. The same key and immutable payload return the original run after response
+   loss, terminal completion or API restart. Replays do not restart a terminal
+   run. Intentional retries require a new business intent and appropriate
+   ownership transfer.
+3. Changed revision, input digest or deadline under the same key is a conflict.
+   CyberField records unresolved conflicts as `blocked`; it does not silently
+   substitute a new key.
+4. A restarted API reports `inputs_required` for an admitted run needing its
+   in-memory inputs. CyberField supplies the same payload/key, retaining the
+   external reference. This contract requires one fixed Sysbox API endpoint.
+5. Failed/cancelled Apply is terminal only after provider confirmation. Its
+   journal row retains ownership until a newer lifecycle intent atomically
+   transfers that ownership to cleanup. Unknown transport outcomes do not
+   authorize another generation or destructive operation.
+6. Missing workspaces receive a durable keyed no-op Destroy receipt only after
+   authoritative absence checks. Cleanup inspection, confirmed completion and
+   metadata deletion remain distinct; HTTP 404 alone is not absence evidence.
 
-## Protocol acceptance scenarios
+Modern startup validates `GET /v1/capabilities` before database connection:
+`protocol=cyberfield-runtime-v1`, with `durable_apply`, `keyed_destroy`,
+`cleanup_inspection` and `single_api_execution` all true. Legacy remains the
+explicit default and cannot start over unfinished modern journal entries.
 
-- Drop the first successful HTTP receipt and retry the original identity.
-- Restart API between request admission and response persistence.
-- Replay after the first run becomes done/failed/cancelled.
-- Submit two conflicting payloads concurrently under the same identity.
-- Run two API processes over the supported durable backend.
-- Interrupt the backend during lookup and recover; do not convert uncertainty
-  into confirmed nonexistence.
-- Restore an API backup containing an unresolved operation, then replay it.
-- Deliver a late destroy completion while a newer desired intent is queued;
-  ensure no new resources are destroyed.
+## Evidence and limits
 
-Use a pinned build/version and the actual persistence backend. API ledger tests
-with a fake agent are necessary but cannot prove provider-side fencing; the last
-scenario requires an isolated real runtime experiment.
+Acceptance covers immutable replay, changed-payload conflicts, restart and
+same-key input resupply, strict operation identity, failed-Apply handoff and
+append-only 007→008 migration. Real modern core/access tests (five) and the
+cross-team concurrency/API-restart case (one) have passed with the new image.
+The full 17-case modern suite also passed; exact revisions and artifacts are in
+[the acceptance record](../operations/resource-execution-acceptance.md).
 
-## Scope of this repository batch
+Both CyberField and Sysbox API remain single-instance. Do not interpret a
+durable admission ledger as support for multiple active APIs or random routing
+of input resupply. Agent task-claim response loss is a separate existing
+limitation; API-level idempotency does not establish exactly-once agent delivery
+or provider execution. Backups must preserve compatible platform and Sysbox
+state, and runtime effects must be reconciled after restore.
 
-No Sysbox source or deployment is changed. These requirements must be resolved
-in its repository and published as a verified dependency before enabling R6.
-Then CyberField needs an Apply port, durable Apply admission/unknown state,
-verified absent-topology cleanup handoff,
-integration with the operation journal and R7 modern-mode E2E. Removing only the
-startup check is explicitly insufficient.
+See [rollout and rollback](../operations/resource-execution-rollout.md) for mode
+configuration, journal inspection and the guarded return to legacy execution.

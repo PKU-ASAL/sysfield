@@ -118,3 +118,14 @@ def test_recovery_ci_is_serial_after_observability():
     assert recovery is not None
     assert recovery>observer
     assert 'SUITE=e2e-recovery' in steps[recovery]['run']
+
+
+def test_resource_execution_suite_is_explicit_and_keeps_default_legacy():
+    selected = make_dry_run('SUITE=e2e-resource-execution', 'SYSBOX_IMAGE=sysbox:verified')
+    assert selected.returncode == 0, selected.stderr
+    assert 'E2E_RESOURCE_EXECUTION=enabled' in selected.stdout
+    assert 'test_resource_execution.py' in selected.stdout
+    # Recursive make recipes execute even under -n; exclude the Docker fixture.
+    default = make_dry_run('SUITE=all', '-o', 'test-db')
+    assert default.returncode == 0
+    assert 'E2E_RESOURCE_EXECUTION=enabled' not in default.stdout

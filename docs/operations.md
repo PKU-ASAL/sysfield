@@ -200,11 +200,26 @@ Grafana 通过 Loki 探索运行日志；Prometheus 保存 SLA、节点和 assig
 
 `make check` 包含 Go vet、前端 ESLint（含 Hooks 依赖）、Prettier 格式检查与 TypeScript 检查；`make fmt` 格式化 Go 与前端。Node 需满足 ESLint 10 的要求（Node 22.13+；CI 使用 Node 22）。新增 `/v1` 路由与 OpenAPI 必须同步，契约测试执行双向操作清单检查。
 
-升级包含迁移 005 时，数据库会为已有 inactive assignment 标记待完成暂停，同时持久化旧 lease 撤销并清除旧接入包。地址直到数据面确认删除才释放；准备/清理任务仍由单控制面串行协调。不要启动多个 API 副本来绕过慢销毁造成的等待。
+升级包含迁移 005 时，数据库会为已有 inactive assignment 标记待完成暂停，同时持久化旧 lease 撤销并清除旧接入包。地址直到数据面确认删除才释放；准备/清理任务仍由单控制面负责：legacy 串行，现代模式按队伍协调并发。不要启动多个控制面或 Sysbox API 副本来绕过慢销毁造成的等待。
 
 数据库测试会持久化部分身份 fixture；完整集成套件重复执行应使用新建的一次性测试数据库。未设置 CYBERFIELD_TEST_DATABASE_URL 而跳过的用例不能计入验证通过。真实 E2E 应在专用数据面空闲、cfwg0 不存在时串行运行，禁止影响已有实例。
 
 
 ## 资源执行模式与升级
 
-资源级重构使用追加迁移 006/007。默认 `CYBERFIELD_RESOURCE_EXECUTION=legacy`、`CYBERFIELD_RECONCILE_WORKERS=1`；当前 enabled 模式会明确拒绝启动，legacy 下 worker 也只能为 1。迁移升级及安全回退见 [操作说明](operations/resource-execution-rollout.md)。这批 PR 不包含生产部署授权执行，不应将实验调度器单元测试等同于现代模式上线验收。
+资源级重构使用追加迁移 `006_assignment_intent.sql`、`007_assignment_runtime_operations.sql` 和 `008_apply_runtime_operations.sql`，不改写历史校验和。默认 `CYBERFIELD_RESOURCE_EXECUTION=legacy`、`CYBERFIELD_RECONCILE_WORKERS=1`。
+
+现代模式需显式设置 `CYBERFIELD_RESOURCE_EXECUTION=enabled`，worker 为 1–64。启动时在连接数据库前请求 Sysbox `/v1/capabilities`，要求协议 `cyberfield-runtime-v1` 及 `durable_apply`、`keyed_destroy`、`cleanup_inspection`、`single_api_execution` 全部为 true。验证镜像是 Sysbox PR #43 的 `sysbox:durable-apply-75a66f4`，API 和 agent 必须一致；能力声明不能替代目标环境实测。
+
+仍只运行一个 CyberField 控制面和一个 Sysbox API。API 重启后的敏感输入补供复用原 key、run 和 deadline，需要单一固定 API 端点。Agent claim 响应丢失不属于本次已经解决的恢复保证。legacy 启动发现未完成 journal 会拒绝回退，不能通过删除记录或改迁移表绕过。
+
+已完成 legacy 全套 16 项及 modern 全套 17 项真实测试，包含跨队并发与 API 重启恢复。步骤、限制和最终证据分别见[启用与回退说明](operations/resource-execution-rollout.md)和[验收记录](operations/resource-execution-acceptance.md)。
+
+专用并发/恢复测试使用显式测试配置，不继承生产模式；需要空闲的隔离主机，并与其他真实 E2E 串行执行：
+
+```sh
+SYSBOX_IMAGE=sysbox:durable-apply-75a66f4 \
+make test SUITE=e2e-resource-execution E2E_RESOURCE_WORKERS=4
+```
+
+该测试仅暂停自己的控制面以固定观察 `inputs_required`，随后恢复同一操作，最后归档并检查所有 generation 的资源回收。它不会暂停生产实例或共享传感器。
