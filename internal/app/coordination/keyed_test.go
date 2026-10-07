@@ -109,3 +109,21 @@ func TestKeyedPreservesArrivalOrder(t *testing.T) {
 		t.Fatalf("order=%v", order)
 	}
 }
+
+func TestKeyedPanicReleasesScope(t *testing.T) {
+	c := NewKeyed()
+	func() {
+		defer func() { _ = recover() }()
+		_ = c.Run(context.Background(), "x", func(context.Context) error { panic("test") })
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := c.Run(ctx, "x", func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.scopes) != 0 {
+		t.Fatal("idle scopes retained")
+	}
+}

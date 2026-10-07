@@ -33,7 +33,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/activate"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
@@ -139,8 +138,7 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	operations := &sync.Mutex{}
-	coordinator := coordination.NewKeyed()
-	loop.CoordinateWith(coordinator).WithWorkers(cfg.reconcileWorkers).WithRuntimeOperations(store, sysboxClient, sysboxClient)
+	loop.Coordinate(operations)
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL).Coordinate(operations)
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL)
 	vmEnabled := os.Getenv("CYBERFIELD_VM_ENABLED") == "true"
@@ -149,7 +147,7 @@ func run() error {
 		dataplane = wireguard.NewScoped(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
 	}
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
-	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now)).CoordinateRecovery(operations).CoordinateRecoveryWith(coordinator).CoordinateWith(coordinator)
+	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now)).CoordinateRecovery(operations)
 	if vmEnabled {
 		resetter = resetter.WithAccessRevocation(accessUseCase)
 	}
@@ -176,7 +174,7 @@ func run() error {
 		return fmt.Errorf("runtime identity: %w", err)
 	}
 	api := httpapi.New(httpapi.Dependencies{
-		Coordinator:       coordinator,
+		PackageAccess:     accessUseCase,
 		ObservationWriter: store,
 		RuntimeID:         runtimeID,
 		Readiness:         pool.Ping,

@@ -38,18 +38,14 @@ func rotate(keys []string, cursor string) []string {
 // A revoked database row alone does not prove that traffic has stopped.
 func (u *UseCase) RevokeAccess(ctx context.Context, assignmentID string) error {
 	if u.coordinator != nil {
-		return u.coordinator.Run(ctx, assignmentID, func(runCtx context.Context) error { return u.revokeAccess(runCtx, assignmentID) })
+		return u.coordinator.Run(ctx, assignmentID, func(runCtx context.Context) error {
+			u.mutation.Lock()
+			defer u.mutation.Unlock()
+			return u.revokeAccess(runCtx, assignmentID)
+		})
 	}
 	u.mutation.Lock()
 	defer u.mutation.Unlock()
-	return u.revokeAccess(ctx, assignmentID)
-}
-
-// RevokeAccessWithinScope performs the revoke body for a caller that already
-// owns the assignment coordination scope (for example provisioning
-// compensation). It deliberately does not reacquire the coordinator, which
-// is non-reentrant by design.
-func (u *UseCase) RevokeAccessWithinScope(ctx context.Context, assignmentID string) error {
 	return u.revokeAccess(ctx, assignmentID)
 }
 
@@ -153,4 +149,19 @@ func (u *UseCase) ReconcileExpired(ctx context.Context, now time.Time) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// RevokePeerWithinScope compensates only the receipt's peer. It must never
+// invalidate a later package or revoke other peers for the same assignment.
+// Reservation is retained until the data plane confirms deletion.
+func (u *UseCase) RevokePeerWithinScope(ctx context.Context, peerID string) error {
+	u.mutation.Lock()
+	defer u.mutation.Unlock()
+	if err := u.leases.RevokePeer(ctx, peerID); err != nil {
+		return err
+	}
+	if err := u.dataplane.DeregisterPeer(ctx, peerID); err != nil {
+		return err
+	}
+	return u.leases.MarkDeregistered(ctx, []string{peerID})
 }
