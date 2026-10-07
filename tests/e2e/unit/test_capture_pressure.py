@@ -83,3 +83,10 @@ def test_malformed_loki_success_is_not_authoritative_empty():
     for payload in [{'status':'success'},{'status':'success','data':{'resultType':'matrix','result':[]}}, {'status':'success','data':{'resultType':'streams','result':[{'stream':{},'values':[]}]}}]:
         with pytest.raises(ValueError):parse_loki_sequences(payload,'cf-owned','cfpressure-abc',5)
     assert parse_loki_sequences({'status':'success','data':{'resultType':'streams','result':[]}},'cf-owned','cfpressure-abc',5)==set()
+
+
+def test_complete_timely_counts_without_drain_proof_are_not_overload():
+    from tests.e2e.test_capture_pressure import stage_outcome
+    stage={'verified':False,'expected':100,'archived':100,'loki_delivered':100,'loki_read_within_deadline':True,'sensor_loss_delta':{'lost':0}}
+    assert stage_outcome(stage)=='inconclusive'
+    assert stage_outcome({**stage,'loki_delivered':99})=='confirmed_overload'
