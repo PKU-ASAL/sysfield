@@ -201,6 +201,10 @@ def test_fixture_requires_verified_image_before_any_host_mutation(tmp_path, monk
     stack = Stack.create(tmp_path)
     calls = []
     monkeypatch.setattr(stack_module, 'check_wireguard_prerequisites', lambda: calls.append('host'))
+    def unexpected_mutation(*args, **kwargs):
+        raise AssertionError('unit test must never mutate a real stack')
+    monkeypatch.setattr(stack, '_compose', unexpected_mutation)
+    monkeypatch.setattr(stack, '_ensure_dsh_network', unexpected_mutation)
     with pytest.raises(ValueError, match='SYSBOX_IMAGE'):
         stack.start()
     assert calls == []
