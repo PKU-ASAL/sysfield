@@ -126,9 +126,11 @@ func (s *AssignmentRepository) CommitReady(ctx context.Context, assignmentID str
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `
-		UPDATE assignments
-		SET outcome = 'ready', version = version + 1
-		WHERE id = $1 AND version = $2 AND outcome IS NULL
+		UPDATE assignments AS a
+		SET outcome = 'ready', version = a.version + 1
+		FROM campaigns AS c
+		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
+		  AND c.id = a.campaign_id AND c.state = 'open'
 	`, assignmentID, expectedVersion)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit ready: %w", err)
@@ -158,9 +160,11 @@ func (s *AssignmentRepository) CommitFailed(ctx context.Context, assignmentID st
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `
-		UPDATE assignments
-		SET outcome = 'failed', failure_class = $3, failure_message = $4, version = version + 1
-		WHERE id = $1 AND version = $2 AND outcome IS NULL
+		UPDATE assignments AS a
+		SET outcome = 'failed', failure_class = $3, failure_message = $4, version = a.version + 1
+		FROM campaigns AS c
+		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
+		  AND c.id = a.campaign_id AND c.state = 'open'
 	`, assignmentID, expectedVersion, string(class), message)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit failed: %w", err)
@@ -251,8 +255,8 @@ func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID s
 		UPDATE assignments AS a
 		SET generation = $3, version = a.version + 1
 		FROM campaigns AS c
-		WHERE a.id = $1 AND a.version = $2 AND c.id = a.campaign_id
-		  AND c.state NOT IN ('archived', 'discarded')
+		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
+		  AND c.id = a.campaign_id AND c.state = 'open'
 	`, assignmentID, expectedVersion, nextGeneration)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit rebuild: %w", err)

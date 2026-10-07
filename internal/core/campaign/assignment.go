@@ -110,6 +110,20 @@ type Assignment struct {
 
 func (a Assignment) IsTerminal() bool { return a.Outcome != nil }
 
+// ReadyForAccess reports whether the assignment projection permits issuing a
+// credential. It is deliberately pure; the application layer still checks the
+// campaign window and observes the runtime topology before granting access.
+func (a Assignment) ReadyForAccess() bool {
+	return a.Active && a.Outcome != nil && *a.Outcome == OutcomeReady
+}
+
+// CanExecuteGeneration reports whether an external apply or subnet claim may
+// target generation. Database adapters repeat this invariant in their SQL so
+// a stale caller cannot bypass it between a read and a write.
+func (a Assignment) CanExecuteGeneration(generation int) bool {
+	return a.Active && !a.IsTerminal() && generation == a.Generation
+}
+
 // DeriveAssignmentID builds a deterministic assignment id from the triple that
 // uniquely identifies one (campaign, team, scenario revision). Building the
 // same campaign twice yields the same ids, which is what makes commit

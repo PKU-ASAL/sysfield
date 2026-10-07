@@ -49,6 +49,27 @@ func TestAccessLeaseGrantRoundTrips(t *testing.T) {
 	require.WithinDuration(t, grantedAt, lease.GrantedAt, time.Second)
 }
 
+func TestReserveLeaseRejectsArchivedAssignment(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+	_, err := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='archived' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+
+	_, err = postgres.NewAccessStore(pool).ReserveLease(ctx, coreaccess.AccessLease{
+		AssignmentID:     f.AssignmentID,
+		PeerID:           "peer-archived-" + f.AssignmentID,
+		GrantedAt:        time.Now(),
+		ExpiresAt:        time.Now().Add(time.Hour),
+		State:            coreaccess.LeaseGranted,
+		Generation:       0,
+		DestinationCIDRs: []string{"10.204.1.0/24"},
+	})
+	require.Error(t, err, "archive after readiness observation must block lease persistence")
+}
+
 // TestAccessLeaseRevokeIsIdempotent pins the port contract that RevokeLease
 // documents: revoking once removes the active lease and returns its peer id,
 // and revoking the same assignment again is a no-op (empty peer id), not an

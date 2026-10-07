@@ -93,7 +93,7 @@ func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignm
 	if err := authorization.Check(p, authorization.AccessDownload, identity.Bounds{CampaignID: assignment.CampaignID, TeamID: assignment.TeamID, AssignmentID: assignment.ID, Generation: assignment.Generation}); err != nil {
 		return Grant{}, err
 	}
-	if !assignment.Active || assignment.Outcome == nil || *assignment.Outcome != campaign.OutcomeReady {
+	if !assignment.ReadyForAccess() {
 		return Grant{}, fmt.Errorf("%w: %s", ErrNotReady, assignmentID)
 	}
 

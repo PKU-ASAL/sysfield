@@ -108,3 +108,15 @@ func TestAssignmentIsTerminalOnlyWithAnOutcome(t *testing.T) {
 	settled := campaign.Assignment{Outcome: &ready}
 	require.True(t, settled.IsTerminal())
 }
+
+func TestAssignmentRuntimeGuards(t *testing.T) {
+	ready := campaign.OutcomeReady
+	a := campaign.Assignment{Active: true, Generation: 2}
+	require.True(t, a.CanExecuteGeneration(2))
+	require.False(t, a.CanExecuteGeneration(1))
+	a.Outcome = &ready
+	require.False(t, a.CanExecuteGeneration(2), "terminal assignments cannot start another runtime generation")
+	require.True(t, a.ReadyForAccess())
+	a.Active = false
+	require.False(t, a.ReadyForAccess())
+}
