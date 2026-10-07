@@ -37,8 +37,23 @@ func rotate(keys []string, cursor string) []string {
 // RevokeAccess invalidates the package and retries every unconfirmed peer.
 // A revoked database row alone does not prove that traffic has stopped.
 func (u *UseCase) RevokeAccess(ctx context.Context, assignmentID string) error {
+	if u.coordinator != nil {
+		return u.coordinator.Run(ctx, assignmentID, func(runCtx context.Context) error { return u.revokeAccess(runCtx, assignmentID) })
+	}
 	u.mutation.Lock()
 	defer u.mutation.Unlock()
+	return u.revokeAccess(ctx, assignmentID)
+}
+
+// RevokeAccessWithinScope performs the revoke body for a caller that already
+// owns the assignment coordination scope (for example provisioning
+// compensation). It deliberately does not reacquire the coordinator, which
+// is non-reentrant by design.
+func (u *UseCase) RevokeAccessWithinScope(ctx context.Context, assignmentID string) error {
+	return u.revokeAccess(ctx, assignmentID)
+}
+
+func (u *UseCase) revokeAccess(ctx context.Context, assignmentID string) error {
 	peerIDs, err := u.leases.RevokeLease(ctx, assignmentID)
 	if err != nil {
 		return fmt.Errorf("access: revoke lease %s: %w", assignmentID, err)
