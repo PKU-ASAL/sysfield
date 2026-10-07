@@ -1,0 +1,151 @@
+"""Explicit private-daemon capture pressure; independent of business soak."""
+from __future__ import annotations
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import time
+import urllib.parse
+import pytest
+from tests.e2e.test_observability import observed  # shared real owned-node fixture
+from tests.e2e.test_soak import verify_proof
+from tests.e2e.harness.observability import docker, service_id, get_text
+
+pytestmark=pytest.mark.skipif(os.environ.get('E2E_SOAK')!='1',reason='private capture pressure only')
+
+
+@pytest.fixture(scope='module',autouse=True)
+def private_capture_daemon():
+    proof=json.loads(Path(os.environ['E2E_SOAK_PROOF']).read_text())
+    daemon=docker('info','--format','{{.ID}}').stdout.strip()
+    verify_proof(proof,daemon,os.readlink('/proc/self/ns/net'))
+
+
+def marker_sequence(event,marker,total):
+    process=event.get('process_exec',{}).get('process',{})
+    if process.get('binary')!='/bin/true':return None
+    match=re.fullmatch(re.escape(marker)+r'-(\d+)',process.get('arguments','').strip())
+    if not match:return None
+    sequence=int(match[1])
+    return sequence if 1<=sequence<=total else None
+
+
+def committed_sequences(folder,marker,total):
+    path=folder/'manifest.json'
+    if not path.exists():return set()
+    manifest=json.loads(path.read_text());found=set()
+    directory=os.open(folder,os.O_RDONLY|os.O_DIRECTORY)
+    try:os.fsync(directory)
+    finally:os.close(directory)
+    assert manifest.get('version')==1
+    for segment in manifest['segments']:
+        name=segment['file'];assert re.fullmatch(r'events-\d{20}\.jsonl',name)
+        remaining=segment['bytes'];assert isinstance(remaining,int) and remaining>=0
+        with (folder/name).open('rb') as source:
+            while remaining:
+                line=source.readline(min(remaining,64*1024*1024)+1)
+                assert line and line.endswith(b'\n') and len(line)<=remaining,'invalid committed record'
+                remaining-=len(line)
+                if marker.encode() not in line:continue
+                value=marker_sequence(json.loads(line),marker,total)
+                if value is not None:found.add(value)
+    return found
+
+
+def classify_stage(expected,found,loss_delta,drained):
+    return expected==found and loss_delta==0 and drained
+
+
+def workload_script(marker,total,rate):
+    if not re.fullmatch(r'cfpressure-[a-f0-9]+',marker):raise ValueError('invalid marker')
+    if not 1<=total<=5000 or rate not in (0,10,50,100):raise ValueError('outside pressure budget')
+    pacing=f'if [ $((i % {rate//10})) -eq 0 ]; then sleep 0.1; fi;' if rate else ''
+    return f'i=1; while [ "$i" -le {total} ]; do /bin/true "{marker}-$i" || exit 1; {pacing} i=$((i+1)); done; printf "%s\\n" "$((i-1))"'
+
+
+def capture_metrics(stack):
+    container=service_id(stack,'cyberfield-obs')
+    text=docker('exec',container,'wget','-qO-','http://127.0.0.1:39893/metrics').stdout
+    names={'cyberfield_observation_capture_available','cyberfield_observation_committed_events_total','cyberfield_observation_last_commit_lag_seconds','cyberfield_observation_archive_bytes'}
+    values={}
+    for line in text.splitlines():
+        parts=line.split()
+        if len(parts)==2 and parts[0] in names:values[parts[0]]=float(parts[1])
+    assert names<=values.keys(),'capture diagnostics unavailable'
+    assert values['cyberfield_observation_capture_available']==1
+    return values
+
+
+def loss_counters(stack):
+    # Query the source directly to avoid waiting for Prometheus scrape cadence.
+    container=service_id(stack,'cyberfield-obs')
+    text=docker('exec',container,'wget','-qO-','http://tetragon:2112/metrics').stdout
+    names=('tetragon_notify_overflowed_events_total','tetragon_ringbuf_perf_event_lost_total','tetragon_ringbuf_queue_lost_total')
+    values={name:0.0 for name in names};seen=set()
+    for line in text.splitlines():
+        if line.startswith('#'):continue
+        fields=line.split()
+        if len(fields)<2:continue
+        name=fields[0].split('{',1)[0]
+        if name in values:values[name]+=float(fields[1]);seen.add(name)
+    assert set(names)<=seen,'sensor loss diagnostics incomplete'
+    return values
+
+
+def loki_sequences(stack,topology,marker,total,started):
+    query='{topology='+json.dumps(topology)+',event_type="process_exec"} |= '+json.dumps(marker)
+    params=urllib.parse.urlencode({'query':query,'start':str(started),'end':str(time.time_ns()),'limit':'5000','direction':'forward'})
+    payload=json.loads(get_text(f"http://127.0.0.1:{stack.ports['loki']}/loki/api/v1/query_range?"+params))
+    assert payload.get('status')=='success'
+    found=set()
+    for stream in payload.get('data',{}).get('result',[]):
+        assert stream.get('stream',{}).get('topology')==topology
+        for _,line in stream.get('values',[]):
+            value=marker_sequence(json.loads(line),marker,total)
+            if value is not None:found.add(value)
+    return found
+
+
+def test_capture_pressure_staircase_and_burst(observed):
+    team=observed.teams[0];stack=observed.stack
+    output=stack.artifact_dir/'capture-pressure.json'
+    report={'stages':[],'scope':'test marker execs in a private daemon; no production capacity SLO','complete':False}
+    try:
+        for rate,total in [(10,300),(50,1500),(100,3000),(0,500)]:
+            marker='cfpressure-'+secrets.token_hex(8)
+            before=loss_counters(stack);initial=capture_metrics(stack);started=time.time_ns();clock=time.monotonic()
+            process=subprocess.Popen(['docker','exec',team.container,'timeout','80','sh','-c',workload_script(marker,total,rate)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            samples=[];stage={'requested_execs_per_second':rate,'expected':total,'marker':marker,'samples':samples}
+            report['stages'].append(stage)
+            try:
+                while process.poll() is None:
+                    assert time.monotonic()-clock<90,'generator exceeded bounded execution window'
+                    samples.append({'elapsed':time.monotonic()-clock,**capture_metrics(stack)})
+                    time.sleep(2)
+                stdout,_=process.communicate(timeout=5)
+                assert process.returncode==0 and stdout.strip()==str(total),'generator did not confirm all executions'
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:process.kill();process.wait(timeout=5)
+            emitted=time.monotonic();stage['emission_seconds']=emitted-clock;stage['actual_execs_per_second']=total/(emitted-clock)
+            archived=set();delivered=set();deadline=emitted+120
+            while time.monotonic()<deadline:
+                archived=committed_sequences(observed.files/team.topology,marker,total)
+                delivered=loki_sequences(stack,team.topology,marker,total,started)
+                samples.append({'elapsed':time.monotonic()-clock,**capture_metrics(stack)})
+                if len(archived)==total and len(delivered)==total:break
+                time.sleep(2)
+            after=loss_counters(stack);deltas={key:after[key]-before[key] for key in before}
+            stage.update(archived=len(archived),loki_delivered=len(delivered),drain_seconds=time.monotonic()-emitted,sensor_loss_delta=deltas,committed_delta=capture_metrics(stack)['cyberfield_observation_committed_events_total']-initial['cyberfield_observation_committed_events_total'])
+            stage['verified']=classify_stage(total,len(archived),sum(deltas.values()),len(delivered)==total) and all(v>=0 for v in deltas.values())
+            report['highest_verified_actual_execs_per_second']=max((s['actual_execs_per_second'] for s in report['stages'] if s.get('verified') and s['requested_execs_per_second']>0),default=None)
+            output.write_text(json.dumps(report,indent=2))
+            assert stage['verified'],'pressure stage incomplete; see bounded aggregate report'
+        report['complete']=True
+        report['highest_verified_actual_execs_per_second']=max(s['actual_execs_per_second'] for s in report['stages'] if s['requested_execs_per_second']>0 and s['verified'])
+    finally:
+        output.write_text(json.dumps(report,indent=2))

@@ -52,7 +52,7 @@ def main():
     parser.add_argument('--duration',type=int,default=1800)
     parser.add_argument('--teams',type=int,default=10)
     parser.add_argument('--workers',type=int,default=4)
-    parser.add_argument('--suite',choices=['soak','observability','resource-execution','agent-crash'],default='soak')
+    parser.add_argument('--suite',choices=['soak','observability','resource-execution','agent-crash','capture-pressure'],default='soak')
     args=parser.parse_args()
     if not 60<=args.duration<=3600 or not 2<=args.teams<=20 or not 1<=args.workers<=4:parser.error('outside validated resource budget')
     images=list(dict.fromkeys([args.sysbox_image,args.platform_image,args.web_image,args.mock_image,*args.load_image]))
@@ -90,7 +90,7 @@ def main():
         env=['-e',f'SYSBOX_IMAGE={args.sysbox_image}','-e','E2E_SOAK=1','-e',f'E2E_SOAK_PLATFORM_IMAGE={args.platform_image}','-e',f'E2E_SOAK_WEB_IMAGE={args.web_image}','-e',f'E2E_SOAK_MOCK_IMAGE={args.mock_image}','-e',f'E2E_SOAK_SECONDS={args.duration}',
              '-e',f'E2E_SOAK_TEAMS={args.teams}','-e',f'E2E_RECONCILE_WORKERS={args.workers}',
              '-e',f'E2E_SOAK_DAEMON={inner_id}','-e',f'E2E_SOAK_PROOF={artifacts}/runner.json']
-        module={'soak':'test_soak.py','observability':'test_observability.py','resource-execution':'test_resource_execution.py','agent-crash':'test_agent_crash.py'}[args.suite]
+        module={'soak':'test_soak.py','observability':'test_observability.py','resource-execution':'test_resource_execution.py','agent-crash':'test_agent_crash.py','capture-pressure':'test_capture_pressure.py'}[args.suite]
         if args.suite!='soak':
             env+=['-e',f'PYTHONPATH={source}/scripts/soak']
         plugins=[] if args.suite=='soak' else ['-p','prebuilt_plugin']
