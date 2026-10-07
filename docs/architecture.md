@@ -30,21 +30,21 @@ HTTP 构造使用 `httpapi.Dependencies`，存储端口按 campaignquery.Reader�
 
 状态写入使用版本 CAS；冲突后重新读取状态，不能把输掉的竞争误报为成功。截止时间已过时拒绝开赛。独立 expiry worker 只查询候选 ID，再交给同一服务复核截止时间并归档；一个失败不阻塞其他候选。
 
-reconcile 从当前期望/观测状态推导动作。归档清理所有 generation；切题回收旧活跃环境。legacy Destroy adapter 等待 Sysbox run 完成；现代路径把受理、观察、资源核验和元数据删除拆为持久步骤。两条路径都不能把受理等同于清理完成。
+reconcile 从当前期望/观测状态推导动作。归档清理所有 generation；切题回收旧活跃环境。执行器把受理、观察、资源核验和元数据删除拆为持久步骤，不能把受理等同于清理完成。
 
 `app/activate.Service` 负责选手切题的授权和编排。激活、旧环境停用、旧 lease 撤销标记及接入包失效在一次数据库事务内提交；数据面删除失败由已持久化的 revoked/deregistered 队列重试。切回 ready 环境会清除旧运行结果并刷新准备截止时间，保留 generation 与子网；重复激活不续期，failed 环境仍需显式 reset。
 
-`assignments.suspend_pending` 表示旧销毁尚未确认完成。它跨重新激活、请求取消与控制面重启保留，收敛器先完成旧拓扑释放与元数据删除，再 CAS 清标记，下一轮才能重新创建。legacy 模式的整轮收敛与生命周期操作共享单实例操作锁，慢销毁会延长写入等待；现代模式使用比赛屏障和队伍执行通道，候选进入通道后才单条重读，避免旧快照驱动迟到删除。
+`assignments.suspend_pending` 表示旧销毁尚未确认完成。它跨重新激活、请求取消与控制面重启保留，收敛器先完成旧拓扑释放与元数据删除，再 CAS 清标记，下一轮才能重新创建。所有资源操作使用比赛屏障和队伍执行通道，候选进入通道后才单条重读，避免旧快照驱动迟到删除。
 
 ready、failed、abandoned、destroyed 和 rebuild generation claim 与对应事件同事务提交。CAS 冲突不插事件，事件插入失败会回滚状态及相关资源簿记。脱离请求的终态/诊断操作受 5 秒超时约束。外部 Apply 后的诊断事件不具备跨系统 exactly-once 保证。
 
 ## Sysbox 协议与执行基线
 
-legacy 端口保留既有行为；现代端口先持久化操作意图，再分别执行受理、运行状态观察和清理。Apply 的 revision、输入摘要与 deadline 固定在 journal，重试复用原 key；敏感输入由 assignment、主密钥和原 generation 的子网记录重派生，不以明文写入 journal。首次 Apply deadline 取配置 `CYBERFIELD_APPLY_TTL` 与 assignment deadline 的较早值，重启后不重新计时。
+所有运行端口先持久化操作意图，再分别执行受理、运行状态观察和清理。Apply 的 revision、输入摘要与 deadline 固定在 journal，重试复用原 key；敏感输入由 assignment、主密钥和原 generation 的子网记录重派生，不以明文写入 journal。首次 Apply deadline 取配置 `CYBERFIELD_APPLY_TTL` 与 assignment deadline 的较早值，重启后不重新计时。
 
-Sysbox PR #43 补充不可变 keyed Apply、权威清理检查及缺失拓扑的持久 no-op Destroy 回执。验证镜像为 `sysbox:durable-apply-75a66f4`，API 与 agent 使用同一镜像。现代启动在连接数据库前核验 `cyberfield-runtime-v1` 能力；旧服务的 404、缺失字段或不支持的能力会拒绝启动。协议见 `api/sysbox.v1.yaml`；[R1 事实基线](operations/resource-execution-baseline.md) 记录的是改造前行为。
+Sysbox 提供不可变 keyed Apply、权威清理检查及缺失拓扑的持久 no-op Destroy 回执。API 与 agent 使用同一份经过验收的镜像。启动在连接数据库前核验 `cyberfield-runtime-v1` 及 `claim_replay` 等必需能力；旧服务的 404、缺失字段或不支持的能力会拒绝启动。协议见 `api/sysbox.v1.yaml`；[R1 事实基线](operations/resource-execution-baseline.md) 记录的是改造前行为。
 
-Sysbox 仍负责拓扑内部资源编排，CyberField 负责比赛期望、操作身份与接入策略。两者均限定单实例控制/API。Sysbox API 重启后通过 `inputs_required` 请求同 key 输入补供，不能扩展为多 API 随机路由。Agent 领取任务响应丢失是另一个既有交付限制，本次没有证明 agent 执行 exactly-once。
+Sysbox 仍负责拓扑内部资源编排，CyberField 负责比赛期望、操作身份与接入策略。两者均限定单实例控制/API。Sysbox API 重启后通过 `inputs_required` 请求同 key 输入补供，不能扩展为多 API 随机路由。Agent 领取任务使用固定 claim ID；回执丢失后只向同 agent/claim 重放原有效租约，不延长过期时间或增加 attempt。不同 claim、过期和终态仍受 fencing 约束，不宣称所有 provider 副作用 exactly-once。
 
 ## 接入包
 
@@ -86,7 +86,7 @@ Agent submissions use API credentials rather than exported browser cookies. Team
 
 归档只改变比赛生命周期，不代表运行资源已经回收。收敛器先确认接入撤销，再逐代销毁运行资源并删除 Sysbox workspace 元数据；全部完成后提交清理状态并释放子网。`assignment_cleanup` 持久化每个 assignment 的 pending/complete 状态；比赛列表据此同时显示“已归档”和“资源已清理”。
 
-legacy Release 保留缺失 HCL 的兼容处理：核验清单、必要时从持久 state 销毁资源，之后使用原有 force metadata delete。现代路径不使用 force；必须获得已完成的 keyed Destroy 回执和权威空资源检查，再执行普通 metadata delete。缺失 workspace 使用权威 no-op 回执，不能用单独的 404 跳过执行证据。重新激活设置的新就绪 deadline 仍受比赛结束时间限制。
+资源清理不使用 force；必须获得已完成的 keyed Destroy 回执和权威空资源检查，再执行普通 metadata delete。缺失 workspace 使用权威 no-op 回执，不能用单独的 404 跳过执行证据。重新激活设置的新就绪 deadline 仍受比赛结束时间限制。
 
 ## 资源级执行重构的交付边界
 
@@ -94,4 +94,6 @@ R2–R5 提供数据库行锁守卫、intent/suspend revision、有界 Sysbox �
 
 现代收敛先恢复所有 generation 的未决操作。已确认失败的 Apply 按业务预算先提交新 generation/intent，再原子交接旧实例清理；未知受理不会换 key 或增加 generation。断言失败保持原来的失败语义，不消耗自动重建预算。现代 reset 在同一队伍通道内拒绝待完成暂停、未决操作和未清理失败资源。
 
-默认仍为 `legacy`、单 worker。显式 `CYBERFIELD_RESOURCE_EXECUTION=enabled` 后必须通过 Sysbox 能力握手，才连接数据库及启动 worker；legacy 启动拒绝绕过未排空的 journal。已完成 legacy 16 项和完整 modern 17 项真实验收（包含跨队并发与 API 重启恢复）。最终结果以[验收记录](operations/resource-execution-acceptance.md)为准，启用与回退步骤见[操作说明](operations/resource-execution-rollout.md)。
+所有 worker 数量使用同一个持久执行器；默认单 worker，支持 1–64。已移除执行模式开关和旧阻塞执行路径，不提供自动兼容回退。故障时使用同版本降并发、保留 journal 恢复。历史 R2–R7 验收保留当时版本边界，最新发布结果见[单路径验收](operations/runtime-consolidation-acceptance.md)，运维步骤见[操作说明](operations/resource-execution-rollout.md)。
+
+resource-exporter 的独立 `/runtime-metrics` 以有界查询输出 journal 积压、最老年龄、诊断及退避数量。标签只包含固定 intent/status，不包含用户、队伍、assignment、输入或错误文本。数据库不可用返回 503；Prometheus 为不可用、失败/阻塞和长时间未决配置告警。见[运行指标](operations/runtime-metrics.md)。

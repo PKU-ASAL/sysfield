@@ -118,7 +118,7 @@ def test_platform_stops_even_when_diagnostics_fail(monkeypatch, tmp_path):
     calls = []
     def diagnostics():
         raise RuntimeError('diagnostics unavailable')
-    stack = SimpleNamespace(resource_execution='enabled', reconcile_workers=4,
+    stack = SimpleNamespace(reconcile_workers=4,
                             start=lambda: 'endpoints', capture_diagnostics=diagnostics,
                             stop=lambda: calls.append('stop'))
     monkeypatch.setattr(resource.Stack, 'create', lambda _: stack)

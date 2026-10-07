@@ -1,5 +1,10 @@
 # 资源级生命周期执行实施计划
 
+> Historical implementation plan. R1–R7 were delivered and merged in CyberField
+> #39–#45 with Sysbox #43. Original checkboxes are planning history, not the
+> current backlog. See resource-execution-acceptance.md and the runtime
+> consolidation plan for verified outcomes and subsequent scope.
+
 > 执行方式：按 PR 逐项使用 TDD、独立 review 和集成验证；并行任务使用独立 worktree。每个任务先证明旧行为/门禁失败，再实现并验证。遵循现有 AGENTS.md，不在同一宿主并行运行真实数据面 E2E。
 
 **Goal:** 让不同队伍独立推进生命周期操作，在取消、重启和外部响应不确定时保持恢复与资源安全。

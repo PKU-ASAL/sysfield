@@ -1,6 +1,6 @@
 """Real resource isolation and same-receipt API restart recovery.
 
-Opt-in only: E2E_RESOURCE_EXECUTION=enabled, E2E_RECONCILE_WORKERS>=2 and an
+Requires E2E_RECONCILE_WORKERS>=2 and an
 explicit verified SYSBOX_IMAGE. Every mutation targets this test's isolated
 stack or the uniquely identified node of its temporary scenario bundle.
 """
@@ -30,8 +30,8 @@ STARTED = '/tmp/cyberfield-resource-test-started'
 RELEASE = '/tmp/cyberfield-resource-test-release'
 IDENTITY = ('id', 'operation_key', 'external_ref', 'topology', 'generation',
             'intent_revision', 'input_digest', 'apply_deadline')
-pytestmark = pytest.mark.skipif(os.environ.get('E2E_RESOURCE_EXECUTION') != 'enabled',
-                                reason='requires explicit modern isolated E2E mode')
+pytestmark = pytest.mark.skipif(int(os.environ.get('E2E_RECONCILE_WORKERS', '1')) < 2,
+                                reason='requires at least two E2E workers')
 
 
 def make_bundles(source: Path, target: Path) -> None:
@@ -177,8 +177,8 @@ def ready_assignment(admin, assignment_id):
 def platform(tmp_path_factory):
     artifact = tmp_path_factory.mktemp('e2e-resource-execution')
     stack = Stack.create(artifact)
-    assert stack.resource_execution == 'enabled' and stack.reconcile_workers >= 2, \
-        'resource execution E2E requires explicit modern mode with at least two workers'
+    assert stack.reconcile_workers >= 2, \
+        'resource execution E2E requires at least two workers'
     try:
         yield stack, stack.start()
     finally:

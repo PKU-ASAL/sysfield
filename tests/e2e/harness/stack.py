@@ -84,23 +84,18 @@ class Stack:
     private_key: str | None = None
     vm: bool = False
     compose_files: tuple[Path, ...] = COMPOSE_FILES
-    resource_execution: str = "legacy"
     reconcile_workers: int = 1
 
     @classmethod
     def create(cls, artifact_dir: Path, *, profiles: tuple[str, ...] = ("access",), vm: bool = False) -> "Stack":
-        execution = os.environ.get('E2E_RESOURCE_EXECUTION', 'legacy')
         workers = int(os.environ.get('E2E_RECONCILE_WORKERS', '1'))
-        if execution not in {'legacy', 'enabled'} or not 1 <= workers <= 64 or (execution == 'legacy' and workers != 1):
-            raise ValueError('invalid explicit E2E resource execution settings')
-        if execution == 'enabled' and not os.environ.get('SYSBOX_IMAGE'):
-            raise ValueError('modern E2E requires explicit verified SYSBOX_IMAGE for API and agent')
+        if not 1 <= workers <= 64:
+            raise ValueError('E2E_RECONCILE_WORKERS must be between 1 and 64')
         ports = {name: _free_port() for name in ("web", "idp", "sysbox", "wg_control", "wg_data", "postgres", "sysbox_postgres", "api", "gateway")}
         if "observe" in profiles:
             ports.update({name: _free_port() for name in ("loki", "prometheus", "grafana", "process_exporter")})
         return cls(
             profiles=profiles,
-            resource_execution=execution,
             reconcile_workers=workers,
             artifact_dir=artifact_dir.resolve(),
             project=f"cyberfield-e2e-{secrets.token_hex(5)}",
@@ -120,7 +115,6 @@ class Stack:
         env.update(
             {
                 "COMPOSE_PROJECT_NAME": self.project,
-                "CYBERFIELD_RESOURCE_EXECUTION": self.resource_execution,
                 "CYBERFIELD_RECONCILE_WORKERS": str(self.reconcile_workers),
                 "COMPOSE_PROFILES": ",".join(self.profiles),
                 "CYBERFIELD_DATA_DIR": str(self.artifact_dir / 'state'),
@@ -228,6 +222,8 @@ class Stack:
         self.owns_dsh_network = False
 
     def start(self) -> Endpoints:
+        if not os.environ.get("SYSBOX_IMAGE"):
+            raise ValueError("E2E requires an explicit verified SYSBOX_IMAGE for API and agent")
         check_wireguard_prerequisites()
         if 'observe' in self.profiles and not Path('/sys/kernel/btf/vmlinux').is_file():
             raise RuntimeError('e2e-observability requires host kernel BTF at /sys/kernel/btf/vmlinux')

@@ -133,7 +133,6 @@ services:
       CYBERFIELD_LISTEN_ADDR: 0.0.0.0:39880
       # 后台循环周期。生产用 Go 侧默认值（5s / 30s）；测试环境需要更短的 tick
       # 才能在有限时长内观察到回收与恢复行为，因此在这里显式暴露。
-      CYBERFIELD_RESOURCE_EXECUTION: ${CYBERFIELD_RESOURCE_EXECUTION:-legacy}
       CYBERFIELD_RECONCILE_WORKERS: ${CYBERFIELD_RECONCILE_WORKERS:-1}
       CYBERFIELD_RECONCILE_INTERVAL: ${CYBERFIELD_RECONCILE_INTERVAL:-5s}
       CYBERFIELD_ACCESS_RECOVERY_INTERVAL: ${CYBERFIELD_ACCESS_RECOVERY_INTERVAL:-30s}
@@ -323,6 +322,7 @@ services:
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-15d}", "--storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-5GB}"]
     volumes:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/prometheus/runtime-alerts.yml:/etc/prometheus/runtime-alerts.yml:ro
       - prometheus-data:/prometheus
     ports:
       - "${PROMETHEUS_HOST_PORT:-39090}:9090"
