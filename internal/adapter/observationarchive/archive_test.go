@@ -104,3 +104,18 @@ func TestInvalidEventCannotPoisonNextAppend(t *testing.T) {
 	require.NoError(t, e)
 	require.Len(t, m.Segments, 1)
 }
+
+func TestReaderRejectsSymlinkAndMalformedWatermarks(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-test")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	outside := filepath.Join(t.TempDir(), "events")
+	require.NoError(t, os.WriteFile(outside, []byte("{}\n"), 0600))
+	name := "events-00000000000000000001.jsonl"
+	require.NoError(t, os.Symlink(outside, filepath.Join(dir, name)))
+	_, e := Read(base, "cf-test", Segment{Sequence: 1, File: name, Bytes: 3}, 0, 1024)
+	require.Error(t, e)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"version":1,"segments":[{"sequence":1,"file":"events-1.jsonl","bytes":0}]}`), 0600))
+	_, e = Load(base, "cf-test")
+	require.Error(t, e)
+}

@@ -163,3 +163,16 @@ def test_legacy_controller_does_not_require_a_new_observation_identity():
     assert s.identity_paths(old)==[('service-tokens','sampler')]
     old['Config']['Env'].append('CYBERFIELD_OBSERVATION_IDENTITY_PATH=/var/lib/cyberfield/observation-identity/token')
     assert s.identity_paths(old)==[('service-tokens','sampler'),('observation-identity','token')]
+
+
+def test_exporter_snapshot_backup_is_optional_for_old_release():
+    assert state().process_state_source([]) is None
+    old={'Id':'exporter','Config':{'Labels':{'com.docker.compose.service':'cyberfield-process-exporter'},'Env':[]}}
+    assert state().process_state_source([old]) is None
+
+
+def test_exporter_snapshot_uses_verified_container_volume():
+    row={'Id':'exporter','Config':{'Labels':{'com.docker.compose.service':'cyberfield-process-exporter'},'Env':['CYBERFIELD_PROCESS_STATE=/var/lib/process-exporter/state.json']},'Mounts':[{'Type':'volume','Destination':'/var/lib/process-exporter','Name':'fixture-state'}]}
+    assert state().process_state_source([row])==('exporter','/var/lib/process-exporter')
+    row['Mounts']=[]
+    with pytest.raises(ValueError,match='state volume'):state().process_state_source([row])

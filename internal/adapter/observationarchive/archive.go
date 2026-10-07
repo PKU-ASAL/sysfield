@@ -141,7 +141,7 @@ func Load(base, topology string) (Manifest, error) {
 	if !validTopology(topology) {
 		return Manifest{}, fmt.Errorf("invalid topology")
 	}
-	b, e := os.ReadFile(filepath.Join(base, "observations", topology, "manifest.json"))
+	b, e := readMetadata(filepath.Join(base, "observations", topology, "manifest.json"))
 	if os.IsNotExist(e) {
 		return Manifest{Version: 1}, nil
 	}
@@ -156,7 +156,7 @@ func Load(base, topology string) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("unsupported manifest version")
 	}
 	for i, s := range m.Segments {
-		if s.Sequence == 0 || s.Bytes < 0 || s.File != filepath.Base(s.File) || !strings.HasPrefix(s.File, "events-") || !strings.HasSuffix(s.File, ".jsonl") {
+		if s.Sequence == 0 || s.Bytes < 0 || s.File != fmt.Sprintf("events-%020d.jsonl", s.Sequence) {
 			return Manifest{}, fmt.Errorf("invalid segment")
 		}
 		if i > 0 && m.Segments[i-1].Sequence >= s.Sequence {
@@ -170,6 +170,13 @@ func Read(base, topology string, s Segment, offset, max int64) ([]Record, error)
 		return nil, fmt.Errorf("invalid offset")
 	}
 	p := filepath.Join(base, "observations", topology, s.File)
+	st, e := os.Lstat(p)
+	if e != nil {
+		return nil, e
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("segment is not a regular file")
+	}
 	f, e := os.Open(p)
 	if e != nil {
 		return nil, e
@@ -287,4 +294,22 @@ func readLine(r *bufio.Reader) (string, error) {
 		}
 		return string(line), e
 	}
+}
+
+// Bound a corrupt manifest before allocation. Exceeding the metadata budget
+// stops consumption; evidence is retained and rotation is an operator concern.
+func readMetadata(path string) ([]byte, error) {
+	f, e := os.Open(path)
+	if e != nil {
+		return nil, e
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, 16<<20+1))
+	if e != nil {
+		return nil, e
+	}
+	if len(b) > 16<<20 {
+		return nil, fmt.Errorf("archive manifest exceeds 16 MiB")
+	}
+	return b, nil
 }

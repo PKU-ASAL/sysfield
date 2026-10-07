@@ -205,6 +205,25 @@ def identity_paths(controller):
     return paths
 
 
+def process_state_source(containers):
+    rows = [c for c in containers if c['Config']['Labels'].get('com.docker.compose.service') == 'cyberfield-process-exporter']
+    if not rows:
+        return None
+    if len(rows) != 1:
+        raise ValueError('ambiguous process-exporter state container')
+    row = rows[0]
+    env = dict(v.split('=', 1) for v in row['Config'].get('Env', []) if '=' in v)
+    configured = env.get('CYBERFIELD_PROCESS_STATE')
+    if not configured:
+        return None  # Older release used no persistent consumer state.
+    if configured != '/var/lib/process-exporter/state.json':
+        raise ValueError('unsupported process-exporter state path')
+    mounts = [m for m in row.get('Mounts', []) if m.get('Destination') == '/var/lib/process-exporter']
+    if len(mounts) != 1 or mounts[0].get('Type') != 'volume' or not mounts[0].get('Name'):
+        raise ValueError('process-exporter state volume is missing')
+    return row['Id'], '/var/lib/process-exporter'
+
+
 def backup(instance, destination: Path) -> None:
     """Create an offline recovery bundle, not a live cross-database snapshot."""
     require_stopped(instance)
@@ -214,6 +233,7 @@ def backup(instance, destination: Path) -> None:
     controllers = [c for c in containers if c['Config']['Labels'].get('com.docker.compose.service') == 'cyberfieldd']
     if len(controllers) != 1:
         raise ValueError('required control-plane container/identity is missing')
+    exporter_state = process_state_source(containers)
     destination = destination.resolve()
     if destination.exists() or destination.is_relative_to(instance.data_root):
         raise ValueError('backup destination must be new and outside the instance data root')
@@ -247,8 +267,17 @@ def backup(instance, destination: Path) -> None:
             if path.is_symlink():
                 raise ValueError('service identity backup contains a symlink')
             os.chmod(path, 0o700 if path.is_dir() else 0o600)
+    if exporter_state:
+        target = destination / 'process-exporter-state'
+        container_id, source = exporter_state
+        subprocess.run(['docker', 'cp', container_id + ':' + source, str(target)], check=True)
+        for path in [target, *entries(target)]:
+            if path.is_symlink():
+                raise ValueError('process-exporter state backup contains a symlink')
+            os.chmod(path, 0o700 if path.is_dir() else 0o600)
     require_stopped(instance)
     write_manifest(destination, {'project': instance.project, 'created_at': datetime.now(timezone.utc).isoformat(),
+                                'process_exporter_state_present': exporter_state is not None,
                                 'observation_identity_present': ('observation-identity', 'token') in identity_paths(controllers[0]),
                                 'scope': 'offline platform and Sysbox databases, state, observations, protected identities; excludes caches and live memory'})
     verify_manifest(destination)

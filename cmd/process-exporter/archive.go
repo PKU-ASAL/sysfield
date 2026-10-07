@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,7 +30,7 @@ type archiveConsumer struct {
 
 func newArchiveConsumer(base, path string, live *liveness, config func(string) (slaConfig, error)) (*archiveConsumer, error) {
 	c := &archiveConsumer{base: base, path: path, live: live, config: config, state: processSnapshot{Version: 1, Offsets: map[string]int64{}}}
-	b, e := os.ReadFile(path)
+	b, e := readSnapshot(path)
 	if e != nil && !os.IsNotExist(e) {
 		return nil, e
 	}
@@ -171,4 +172,20 @@ func saveSnapshot(path string, s processSnapshot) error {
 		d.Close()
 	}
 	return e
+}
+
+func readSnapshot(path string) ([]byte, error) {
+	f, e := os.Open(path)
+	if e != nil {
+		return nil, e
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, (64<<20)+1))
+	if e != nil {
+		return nil, e
+	}
+	if len(b) > 64<<20 {
+		return nil, fmt.Errorf("process snapshot exceeds 64 MiB")
+	}
+	return b, nil
 }

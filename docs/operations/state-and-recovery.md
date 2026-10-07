@@ -59,3 +59,17 @@
 如果目标 Loki 为空，在停止 obs 的情况下仅删除新恢复副本中的 `events*.jsonl.loki-offset`；保留原文及 `.loki-time`，让 worker 重建历史。继续使用原 Loki 时不要清除确认进度。数据库引用会周期性幂等重登记，无须手工写表。
 
 隔离实例的真实恢复演练见 [2026-10-02 验收](2026-10-02-replay-recovery-acceptance.md)；未对用户既有生产数据执行迁移。
+
+### 持久进程观测状态
+
+启用持久消费者的部署还将 `cyberfield-process-state` 卷备份到
+`process-exporter-state/`。备份根据已部署 exporter 的配置与卷挂载识别它；旧版本
+没有配置该状态时不要求出现新卷，manifest 记录 `process_exporter_state_present=false`。
+配置存在但卷缺失会拒绝备份，避免生成看似完整的恢复包。
+
+恢复必须在新实例保持 collector/exporter 停止时完成：先恢复 campaigns 归档（包括
+manifest、JSONL、Loki 进度），再将 `process-exporter-state/` 的全部内容复制到新实例
+`cyberfield-process-state` 卷的 `/var/lib/process-exporter/`，保留权限。状态快照和归档
+必须来自同一次离线备份；不得单独恢复较新的游标或丢弃快照中的存活集合。旧备份
+没有快照时，新 exporter 从已提交的有序归档重新构建；随机命名历史段无法用于
+可靠的存活重建，需重新创建赛题环境采集起始事件。
