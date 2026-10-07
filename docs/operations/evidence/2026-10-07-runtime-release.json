@@ -40,7 +40,7 @@
     "007",
     "008"
   ],
-  "status": "accepted-awaiting-production-switch",
+  "status": "deployed-and-smoke-verified",
   "configuration_revision": "4332357",
   "validation": {
     "provider_initial": "16 passed, 1 observation failure; preserved in acceptance record",
@@ -49,5 +49,23 @@
     "python": "283 passed, 3 skipped",
     "go": "full fresh PostgreSQL pass; affected race pass",
     "quality": "make check and promtool rule tests pass"
+  },
+  "cyberfield_merge": "76f9c69a22bf7494fa1342feb7d6ce04751bd0a2",
+  "sysbox_merge": "a512246cf7a72c7999359c34b00de4afbae193cf",
+  "production_smoke": {
+    "campaign_id": "release-smoke-731e0387",
+    "ready": true,
+    "provisioned": true,
+    "archived": true,
+    "cleanup_verified": true
+  },
+  "production_checks": {
+    "unfinished_operations": 0,
+    "underegistered_leases": 0,
+    "completed_assignment_cleanup": 19,
+    "runtime_scrape": "up",
+    "sensor_scrape": "up",
+    "loaded_alert_rules": 6,
+    "public_ready": true
   }
 }
