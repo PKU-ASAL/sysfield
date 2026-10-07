@@ -422,8 +422,7 @@ services:
 
   # ══ 宿主 eBPF 采集══════════════
   # 宿主机 Tetragon（eBPF syscall 采集器）——cyberfield 观测链路的上游。
-  # cyberfield-obs 经 tetragon-stream.sh（按 compose
-  # 标签只用于测试定位；内置 exporter 先验证 sysbox.topology，再持久写入
+  # 内置 exporter 先验证 sysbox.topology，再持久写入
   # campaigns/observations/<topology>/，下游消费者不持有实时订阅。
   # obs 竞赛盲：只认 topology，不从名字推 campaign（边界在字符串上不可恢复）。
   # 只覆盖 docker 节点（共享宿主机内核）；VM/firecracker 节点需 guest 内采集，

@@ -28,7 +28,8 @@ Runtime configuration:
 - Docker socket: read-only mount; ownership lookup uses HTTP GET only with a
   five-second timeout. No docker CLI or event payload logging is used.
 - Port 2113 serves `/ready`, `/metrics`, `/capabilities`. Source readiness
-  requires the internal subscription and capture loop. Failure closes the
+  requires the internal subscription, capture loop and the upstream perf-reader
+  readiness callback. Default gRPC health is not used as startup proof. Failure closes the
   source and cancels the sensor, letting its service supervisor restart it.
 
 The consumer requires `CYBERFIELD_OBSERVATION_SOURCE_URL=http://tetragon:2113`

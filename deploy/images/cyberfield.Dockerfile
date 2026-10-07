@@ -41,11 +41,6 @@ COPY --from=builder /out/cyberfield-gateway /usr/local/bin/cyberfield-gateway
 
 COPY --from=builder /out/resource-exporter /usr/local/bin/resource-exporter
 
-# 观测链路取 tetragon 事件流的入口脚本：按 compose 标签解析 tetragon 容器，
-# 而不是假定容器名（同一份栈可在不同项目名下运行）。
-COPY deploy/scripts/tetragon-stream.sh /usr/local/bin/tetragon-stream.sh
-RUN chmod +x /usr/local/bin/tetragon-stream.sh
-
 RUN mkdir -p /var/lib/cyberfield/service-tokens && chown app:app /var/lib/cyberfield/service-tokens && chmod 700 /var/lib/cyberfield/service-tokens
 
 RUN mkdir -p /var/lib/cyberfield/observation-identity && chown app:app /var/lib/cyberfield/observation-identity && chmod 700 /var/lib/cyberfield/observation-identity
