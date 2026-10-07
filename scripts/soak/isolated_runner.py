@@ -97,8 +97,9 @@ def main():
         cmd=['docker','exec',*env,'-w',str(source),name,'python3','-m','pytest',*plugins,'tests/e2e/'+module,'-vv','--tb=short',
              '-p','no:cacheprovider','--basetemp',str(artifacts/'data'),'--junitxml',str(artifacts/'results.xml')]
         with (artifacts/'run.log').open('w') as stream:result=subprocess.run(cmd,stdout=stream,stderr=subprocess.STDOUT)
-        reports=list((artifacts/'data').rglob('soak-result.json'))
-        clean=result.returncode==0 and ((len(reports)==1 and may_remove(json.loads(reports[0].read_text()))) if args.suite=='soak' else not output(['docker','exec',name,'docker','ps','-aq']))
+        report_code='import pathlib,json,sys; print(json.dumps([json.loads(p.read_text()) for p in pathlib.Path(sys.argv[1]).rglob("soak-result.json")]))'
+        reports=json.loads(output(['docker','exec',name,'python3','-c',report_code,str(artifacts/'data')]))
+        clean=result.returncode==0 and ((len(reports)==1 and may_remove(reports[0])) if args.suite=='soak' else not output(['docker','exec',name,'docker','ps','-aq']))
         if not clean:raise RuntimeError('acceptance incomplete; runner retained with journal')
         subprocess.run(['docker','rm','-f','-v',name],check=True,stdout=subprocess.DEVNULL)
         print('passed; removed isolated runner',name)
