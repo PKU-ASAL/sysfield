@@ -34,14 +34,18 @@ func TestResourceExecutionUpgradeFrom005PreservesPendingIntent(t *testing.T) {
 	database := strings.ReplaceAll(randomID(t, "resource_upgrade"), "-", "_")
 	_, err = admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{database}.Sanitize())
 	require.NoError(t, err)
-	cfg.ConnConfig.Database = database
-	fixtureDB, err := pgxpool.NewWithConfig(ctx, cfg)
-	require.NoError(t, err)
+	var fixtureDB *pgxpool.Pool
 	defer func() {
-		fixtureDB.Close()
+		if fixtureDB != nil {
+			fixtureDB.Close()
+		}
 		_, err := admin.Exec(context.Background(), "DROP DATABASE "+pgx.Identifier{database}.Sanitize()+" WITH (FORCE)")
 		require.NoError(t, err)
 	}()
+	fixtureCfg := cfg.Copy()
+	fixtureCfg.ConnConfig.Database = database
+	fixtureDB, err = pgxpool.NewWithConfig(ctx, fixtureCfg)
+	require.NoError(t, err)
 	_, err = fixtureDB.Exec(ctx, `CREATE TABLE public.schema_migrations(name text primary key,checksum text not null,applied_at timestamptz not null default now())`)
 	require.NoError(t, err)
 	entries, err := migrations.FS.ReadDir(".")
