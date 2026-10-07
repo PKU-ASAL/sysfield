@@ -54,7 +54,9 @@ def main():
     parser.add_argument('--teams',type=int,default=10)
     parser.add_argument('--workers',type=int,default=4)
     parser.add_argument('--suite',choices=['soak','observability','resource-execution','agent-crash','capture-pressure'],default='soak')
+    parser.add_argument('--capture-discovery',action='store_true',help='measure overloaded capture stages; initial and recovery controls still required')
     args=parser.parse_args()
+    if args.capture_discovery and args.suite!='capture-pressure':parser.error('capture-discovery requires capture-pressure suite')
     if not 60<=args.duration<=3600 or not 2<=args.teams<=20 or not 1<=args.workers<=4:parser.error('outside validated resource budget')
     if args.suite in ('observability','capture-pressure') and not args.sensor_image:parser.error('observability requires --sensor-image')
     images=list(dict.fromkeys([args.sysbox_image,args.platform_image,args.web_image,args.mock_image,*([args.sensor_image] if args.sensor_image else []),*args.load_image]))
@@ -93,6 +95,7 @@ def main():
              '-e',f'E2E_SOAK_TEAMS={args.teams}','-e',f'E2E_RECONCILE_WORKERS={args.workers}',
              '-e',f'E2E_SOAK_DAEMON={inner_id}','-e',f'E2E_SOAK_PROOF={artifacts}/runner.json']
         if args.sensor_image:env+=['-e','E2E_OBSERVATION_SOURCE_IMAGE='+args.sensor_image]
+        if args.capture_discovery:env+=['-e','E2E_CAPTURE_DISCOVERY=1']
         module={'soak':'test_soak.py','observability':'test_observability.py','resource-execution':'test_resource_execution.py','agent-crash':'test_agent_crash.py','capture-pressure':'test_capture_pressure.py'}[args.suite]
         if args.suite!='soak':
             env+=['-e',f'PYTHONPATH={source}/scripts/soak']
