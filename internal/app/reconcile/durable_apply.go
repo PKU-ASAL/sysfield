@@ -141,7 +141,11 @@ func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r Ass
 			}
 			intent := RuntimeIntentRebuild
 			revision := r.Assignment.IntentRevision
-			if r.SuspendPending {
+			// A retained generation belongs to rebuild cleanup even if the
+			// replacement was subsequently suspended. Its topology cannot use
+			// the current generation's suspension identity. Archive is handled
+			// before this recovery path by processRecord.
+			if generation == r.Assignment.Generation && r.SuspendPending {
 				intent = RuntimeIntentSuspend
 				revision = r.Assignment.SuspendRevision
 			}

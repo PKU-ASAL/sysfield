@@ -274,3 +274,54 @@ func TestVerifiedApplyAssertionFailureDoesNotConsumeRebuildBudget(t *testing.T) 
 		t.Fatalf("assertion failure was rebuilt: %+v", current)
 	}
 }
+
+func TestFailedApplyCleanupChoosesGenerationBeforeSuspension(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		generation int
+		archived   bool
+		intent     reconcile.RuntimeOperationIntent
+	}{
+		{"reset then suspend", 1, false, reconcile.RuntimeIntentRebuild},
+		{"current generation suspend", 0, false, reconcile.RuntimeIntentSuspend},
+		{"archive outranks old generation and suspension", 1, true, reconcile.RuntimeIntentArchive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, journal, runtime, loop, a := newDurableFlow(t)
+			name := topologyNameFor(t, a)
+			old, err := journal.EnsureApply(context.Background(), a.ID, 0, name, 1, a.SysboxRevision, reconcile.ApplyInputDigest(nil), a.ReadyDeadlineAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old.Status = reconcile.RuntimeStatusApplyFailed
+			old.ExternalRef = "failed-run"
+			journal.ops[old.ID] = old
+			store.mu.Lock()
+			record := store.records[a.ID]
+			record.Assignment.Generation = tc.generation
+			record.Assignment.IntentRevision = 4
+			record.Assignment.SuspendRevision = 3
+			record.Assignment.Active = false
+			record.SuspendPending = true
+			if tc.archived {
+				record.CampaignState = campaign.StateArchived
+			}
+			store.records[a.ID] = record
+			store.mu.Unlock()
+			if _, err = loop.RunRound(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			expectedRevision := int64(4)
+			if tc.intent == reconcile.RuntimeIntentSuspend {
+				expectedRevision = 3
+			}
+			expectedKey := reconcile.RuntimeOperationKey(a.ID, 0, tc.intent, expectedRevision)
+			if len(runtime.destroyKeys) != 1 || runtime.destroyKeys[0] != expectedKey {
+				t.Fatalf("cleanup key=%v, want %s", runtime.destroyKeys, expectedKey)
+			}
+			if len(runtime.applyCallsBounded) != 0 {
+				t.Fatal("applied before old cleanup")
+			}
+		})
+	}
+}
