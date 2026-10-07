@@ -15,38 +15,47 @@ var dockerHTTP = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transpo
 	return (&net.Dialer{}).DialContext(ctx, "unix", "/var/run/docker.sock")
 }}}
 
+type inspectedContainer struct {
+	ID     string `json:"Id"`
+	Config struct {
+		Labels map[string]string `json:"Labels"`
+	} `json:"Config"`
+	State struct {
+		PID int `json:"Pid"`
+	} `json:"State"`
+}
+
 func inspectContainer(ctx context.Context, client *http.Client, base, id string) (string, string, error) {
+	value, err := inspectContainerDetails(ctx, client, base, id)
+	return value.ID, value.Config.Labels["sysbox.topology"], err
+}
+func inspectContainerDetails(ctx context.Context, client *http.Client, base, id string) (inspectedContainer, error) {
 	if len(id) < 12 || len(id) > 64 || !isHex(id) {
-		return "", "", fmt.Errorf("invalid Docker identity")
+		return inspectedContainer{}, fmt.Errorf("invalid Docker identity")
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(base, "/")+"/containers/"+id+"/json", nil)
 	if err != nil {
-		return "", "", err
+		return inspectedContainer{}, err
 	}
 	response, err := client.Do(req)
 	if err != nil {
-		return "", "", fmt.Errorf("Docker ownership lookup unavailable")
+		return inspectedContainer{}, fmt.Errorf("Docker ownership lookup unavailable")
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusNotFound {
-		return "", "", nil
+		return inspectedContainer{}, nil
 	}
 	if response.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("Docker ownership lookup status %d", response.StatusCode)
+		return inspectedContainer{}, fmt.Errorf("Docker ownership lookup status %d", response.StatusCode)
 	}
-	var container struct {
-		ID     string `json:"Id"`
-		Config struct {
-			Labels map[string]string `json:"Labels"`
-		} `json:"Config"`
-	}
+	var container inspectedContainer
 	if err = json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&container); err != nil {
-		return "", "", fmt.Errorf("invalid Docker ownership response")
+		return inspectedContainer{}, fmt.Errorf("invalid Docker ownership response")
 	}
 	if len(container.ID) != 64 || !isHex(container.ID) || !strings.HasPrefix(container.ID, id) {
-		return "", "", fmt.Errorf("Docker identity mismatch")
+		return inspectedContainer{}, fmt.Errorf("Docker identity mismatch")
 	}
-	return container.ID, container.Config.Labels["sysbox.topology"], nil
+	return container, nil
 }
 func dockerTopology(id string) (string, error) {
 	_, topology, err := inspectContainer(context.Background(), dockerHTTP, "http://docker", id)

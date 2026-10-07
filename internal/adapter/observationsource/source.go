@@ -79,6 +79,7 @@ type router struct {
 
 	mu           sync.Mutex
 	cache        map[string]string
+	aliases      map[aliasKey]aliasEntry
 	archive      *observationarchive.Writer
 	capturing    atomic.Bool
 	committed    atomic.Uint64
@@ -164,7 +165,7 @@ func (r *router) run(in io.Reader) error {
 			if process == nil {
 				continue
 			}
-			topology := r.topologyFor(process.container())
+			topology := r.topologyForSubject(process)
 			if topology == "" {
 				topology = r.topologyForProcessPID(process)
 			}
@@ -199,7 +200,7 @@ type eventProcess struct {
 		PID struct {
 			Inum uint64 `json:"inum"`
 		} `json:"pid"`
-	} `json:"namespaces"`
+	} `json:"ns"`
 }
 
 func parseSubject(line string) *eventProcess {

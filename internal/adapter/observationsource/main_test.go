@@ -117,11 +117,11 @@ func names(entries []os.DirEntry) []string {
 func TestRunStreamsStdinToRoutedFiles(t *testing.T) {
 	r := newRouter(t.TempDir())
 	// Pre-seed the cache so a known id routes on the docker-inspect-free path.
-	r.cache["0123456789abcdef"] = "cf-l1-team-a-g0"
+	r.cache["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"] = "cf-l1-team-a-g0"
 
 	in := strings.NewReader(
 		"{\"process_exec\":{\"process\":{\"docker\":\"\"}}}\n" +
-			"{\"process_exec\":{\"process\":{\"docker\":\"0123456789abcdef\"}}}\n")
+			"{\"process_exec\":{\"process\":{\"docker\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}}}\n")
 
 	require.NoError(t, r.run(in))
 
@@ -131,7 +131,7 @@ func TestRunStreamsStdinToRoutedFiles(t *testing.T) {
 
 	got, err := readSegments(r.base, "cf-l1-team-a-g0")
 	require.NoError(t, err)
-	require.Contains(t, string(got), `"docker":"0123456789abcdef"`)
+	require.Contains(t, string(got), `"docker":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"`)
 	require.Contains(t, string(got), `"event_id":`)
 }
 
@@ -139,9 +139,9 @@ func TestRunStreamsStdinToRoutedFiles(t *testing.T) {
 // but lacks the cf- prefix (sysbox's own sandbox examples) is dropped, not stored.
 func TestRunDropsNonCfTopology(t *testing.T) {
 	r := newRouter(t.TempDir())
-	r.cache["0123456789abcdef"] = "sandbox-d517e2f98c1746c8"
+	r.cache["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"] = "sandbox-d517e2f98c1746c8"
 
-	in := strings.NewReader(`{"process_exec":{"process":{"docker":"0123456789abcdef"}}}` + "\n")
+	in := strings.NewReader(`{"process_exec":{"process":{"docker":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}}` + "\n")
 
 	require.NoError(t, r.run(in))
 
@@ -166,20 +166,20 @@ func TestPIDFallbackRequiresSubjectNamespaceIdentity(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(proc, "42", "cgroup"), []byte("0::/system.slice/docker-"+id+".scope\n"), 0600))
 	r := newRouter(t.TempDir())
 	r.cache[id] = "cf-owned"
-	require.Empty(t, r.topologyForPID(`{"process_exec":{"process":{"pid":42,"namespaces":{"pid":{"inum":12345}}}}}`), "same numeric PID from another namespace must not match")
+	require.Empty(t, r.topologyForPID(`{"process_exec":{"process":{"pid":42,"ns":{"pid":{"inum":12345}}}}}`), "same numeric PID from another namespace must not match")
 	require.Empty(t, r.topologyForPID(`{"process_exec":{"process":{"pid":42}}}`), "missing namespace is not authority")
-	require.Equal(t, "cf-owned", r.topologyForPID(`{"process_exec":{"process":{"pid":42,"namespaces":{"pid":{"inum":98765}}}}}`))
+	require.Equal(t, "cf-owned", r.topologyForPID(`{"process_exec":{"process":{"pid":42,"ns":{"pid":{"inum":98765}}}}}`))
 	require.NoError(t, os.Remove(filepath.Join(proc, "42", "ns", "pid")))
-	require.Empty(t, r.topologyForPID(`{"process_exit":{"process":{"pid":42,"namespaces":{"pid":{"inum":98765}}}}}`), "dead PID cannot be guessed")
+	require.Empty(t, r.topologyForPID(`{"process_exit":{"process":{"pid":42,"ns":{"pid":{"inum":98765}}}}}`), "dead PID cannot be guessed")
 }
 
 func TestRouterFlushesContinuousStreamBeforeEOF(t *testing.T) {
 	r := newRouter(t.TempDir())
-	r.cache["0123456789abcdef"] = "cf-test"
+	r.cache["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"] = "cf-test"
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() { done <- r.run(pr) }()
-	line := `{"process_exec":{"process":{"docker":"0123456789abcdef"}}}` + "\n"
+	line := `{"process_exec":{"process":{"docker":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}}` + "\n"
 	_, e := pw.Write([]byte(line))
 	require.NoError(t, e)
 	require.Eventually(t, func() bool {
@@ -204,14 +204,14 @@ func TestAuthoritativeUnlabelledLookupIsCachedButErrorRetries(t *testing.T) {
 }
 
 func TestParsedSubjectKeepsAttributionAndRejectsAmbiguity(t *testing.T) {
-	p := parseSubject(`{"time":"t","process_kprobe":{"process":{"pid":42,"docker":"0123456789abcdef","namespaces":{"pid":{"inum":98765}}},"parent":{"docker":"abcdefabcdefabcd"}}}`)
+	p := parseSubject(`{"time":"t","process_kprobe":{"process":{"pid":42,"docker":"0123456789abcdef","ns":{"pid":{"inum":98765}}},"parent":{"docker":"abcdefabcdefabcd"}}}`)
 	require.Equal(t, "0123456789abcdef", p.container())
 	require.Equal(t, int64(42), p.PID)
 	require.Equal(t, uint64(98765), p.Namespaces.PID.Inum)
 	require.Nil(t, parseSubject(`{"process_exec":{},"unknown":{}}`))
 }
 func BenchmarkSubjectHostNoise(b *testing.B) {
-	line := `{"time":"2026-10-07T12:00:00Z","node_name":"host","process_kprobe":{"process":{"exec_id":"host:123:456","pid":42,"binary":"/usr/bin/dockerd","arguments":"--host=unix:///var/run/docker.sock","namespaces":{"pid":{"inum":4026531836}}},"function_name":"security_file_open","args":[{"file_arg":{"path":"/var/lib/docker/overlay2/example/merged/etc/hosts"}}]}}`
+	line := `{"time":"2026-10-07T12:00:00Z","node_name":"host","process_kprobe":{"process":{"exec_id":"host:123:456","pid":42,"binary":"/usr/bin/dockerd","arguments":"--host=unix:///var/run/docker.sock","ns":{"pid":{"inum":4026531836}}},"function_name":"security_file_open","args":[{"file_arg":{"path":"/var/lib/docker/overlay2/example/merged/etc/hosts"}}]}}`
 	b.ReportAllocs()
 	for b.Loop() {
 		_ = parseSubject(line)
