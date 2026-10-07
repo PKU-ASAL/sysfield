@@ -1,0 +1,24 @@
+# Immutable Apply recovery
+
+Modern Apply uses a dedicated executor alongside the destroy executor. Each
+step submits or observes at most one bounded request. The journal stores immutable
+revision, absolute UTC deadline (microsecond canonical precision), input digest,
+intent revision and provider receipt, never sensitive input plaintext. The trusted
+input provider derives inputs from retained assignment generation/subnet and the
+master key; a digest mismatch prevents submission. Unknown outcomes replay the
+same key and exact payload. A terminal operation is never reissued.
+
+Sysbox restart may lose sensitive in-memory inputs. `inputs_required` moves an
+active operation to durable `resupply`; the next step replays original payload
+and must receive the original receipt. This supports one Sysbox API endpoint;
+multi-API routing without guaranteed hydration of the executing API is unsupported.
+
+Verified failed/cancelled Apply retains topology ownership. A newer business
+intent can atomically mark it handed_off and create cleanup. Rebuild additionally
+requires an advanced generation. Network errors cannot hand off ownership. The
+historical failure and its external reference remain in the journal.
+
+Cleanup uses the authoritative cleanup-inspection endpoint. Complete array and
+existence fields are required; active operations, backend errors or cached 404s
+cannot establish absence. Legacy apply/destroy methods remain available and are
+not silently used when modern protocol validation fails.

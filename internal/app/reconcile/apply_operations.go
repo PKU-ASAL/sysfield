@@ -1,0 +1,123 @@
+package reconcile
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+type ApplyOperationStore interface {
+	RuntimeOperationStore
+	FindByOperationKey(context.Context, string) (*RuntimeOperation, error)
+	HandoffFailedApply(context.Context, RuntimeOperation, RuntimeOperationIntent, int64) (RuntimeOperation, error)
+	EnsureApply(context.Context, string, int, string, int64, string, string, time.Time) (RuntimeOperation, error)
+}
+type ApplyInputsProvider func(context.Context, RuntimeOperation) (map[string]string, error)
+
+// ApplyInputDigest is deterministic across map iteration order and contains no
+// plaintext. Generated flag inputs must have high entropy; this is not a KDF.
+func ApplyInputDigest(inputs map[string]string) string {
+	if inputs == nil {
+		inputs = map[string]string{}
+	}
+	raw, _ := json.Marshal(inputs)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+type ApplyOperationExecutor struct {
+	store   ApplyOperationStore
+	runtime ApplyRuntime
+	inputs  ApplyInputsProvider
+}
+
+func NewApplyOperationExecutor(s ApplyOperationStore, r ApplyRuntime, p ApplyInputsProvider) *ApplyOperationExecutor {
+	return &ApplyOperationExecutor{s, r, p}
+}
+
+// Step issues at most one request. Unknown outcomes never authorize a new key.
+// Resupply rehydrates a restarted single Sysbox API using that same receipt.
+func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr error) {
+	op, err := e.store.Load(ctx, id)
+	if err != nil {
+		return err
+	}
+	if op.Intent != RuntimeIntentApply {
+		return errors.New("not an apply operation")
+	}
+	if op.Status == RuntimeStatusSucceeded || op.Status == RuntimeStatusApplyFailed || op.Status == RuntimeStatusHandedOff {
+		return nil
+	}
+	if op.NextAttemptAt.After(time.Now()) {
+		return nil
+	}
+	defer func() {
+		if stepErr != nil {
+			bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if retryErr := e.store.RecordRetry(bounded, op, "request_interrupted"); retryErr != nil && !errors.Is(retryErr, ErrRuntimeOperationConflict) {
+				stepErr = errors.Join(stepErr, retryErr)
+			}
+		}
+	}()
+	if e.runtime == nil || e.inputs == nil {
+		return errors.New("apply runtime and input provider required")
+	}
+	switch op.Status {
+	case RuntimeStatusPending, RuntimeStatusResupply:
+		inputs, err := e.inputs(ctx, op)
+		if err != nil {
+			return err
+		}
+		if ApplyInputDigest(inputs) != op.InputDigest {
+			return errors.New("apply input identity mismatch")
+		}
+		receipt, err := e.runtime.SubmitApply(ctx, ApplyRequest{Topology: op.Topology, OperationKey: op.OperationKey, Revision: op.Revision, Deadline: op.Deadline, Inputs: inputs})
+		if err != nil {
+			return err
+		}
+		if receipt.ExternalRef == "" || (op.ExternalRef != "" && receipt.ExternalRef != op.ExternalRef) {
+			return errors.New("apply receipt identity mismatch")
+		}
+		return e.store.Transition(ctx, op, RuntimeStatusSubmitted, receipt.ExternalRef, "")
+	case RuntimeStatusSubmitted, RuntimeStatusRunning:
+		observed, err := e.runtime.ObserveApply(ctx, op.ExternalRef, op.Topology, op.OperationKey)
+		if err != nil {
+			return err
+		}
+		if observed.ExternalRef != op.ExternalRef || observed.Topology != op.Topology || observed.OperationKey != op.OperationKey {
+			return errors.New("apply observation identity mismatch")
+		}
+		switch observed.State {
+		case OperationStateSucceeded:
+			return e.store.Transition(ctx, op, RuntimeStatusSucceeded, op.ExternalRef, "")
+		case OperationStateFailed, OperationStateCancelled:
+			return e.store.Transition(ctx, op, RuntimeStatusApplyFailed, op.ExternalRef, "provider operation failed")
+		case OperationStateSubmitted, OperationStateRunning:
+			if observed.InputsRequired {
+				return e.store.Transition(ctx, op, RuntimeStatusResupply, op.ExternalRef, "")
+			}
+			if observed.State == OperationStateSubmitted {
+				return e.store.RecordRetry(ctx, op, "provider_pending")
+			}
+			return e.store.Transition(ctx, op, RuntimeStatusRunning, op.ExternalRef, "")
+		default:
+			return errors.New("unknown apply observation")
+		}
+	default:
+		return errors.New("invalid apply operation phase")
+	}
+}
+
+func ValidApplyTransition(from, to RuntimeOperationStatus) bool {
+	switch from {
+	case RuntimeStatusPending, RuntimeStatusResupply:
+		return to == RuntimeStatusSubmitted
+	case RuntimeStatusSubmitted, RuntimeStatusRunning:
+		return to == RuntimeStatusRunning || to == RuntimeStatusResupply || to == RuntimeStatusSucceeded || to == RuntimeStatusApplyFailed
+	}
+	return false
+}
