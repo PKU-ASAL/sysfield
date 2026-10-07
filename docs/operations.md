@@ -203,3 +203,8 @@ Grafana 通过 Loki 探索运行日志；Prometheus 保存 SLA、节点和 assig
 升级包含迁移 005 时，数据库会为已有 inactive assignment 标记待完成暂停，同时持久化旧 lease 撤销并清除旧接入包。地址直到数据面确认删除才释放；准备/清理任务仍由单控制面串行协调。不要启动多个 API 副本来绕过慢销毁造成的等待。
 
 数据库测试会持久化部分身份 fixture；完整集成套件重复执行应使用新建的一次性测试数据库。未设置 CYBERFIELD_TEST_DATABASE_URL 而跳过的用例不能计入验证通过。真实 E2E 应在专用数据面空闲、cfwg0 不存在时串行运行，禁止影响已有实例。
+
+
+## 资源执行模式与升级
+
+资源级重构使用追加迁移 006/007。默认 `CYBERFIELD_RESOURCE_EXECUTION=legacy`、`CYBERFIELD_RECONCILE_WORKERS=1`；当前 enabled 模式会明确拒绝启动，legacy 下 worker 也只能为 1。迁移升级及安全回退见 [操作说明](operations/resource-execution-rollout.md)。这批 PR 不包含生产部署授权执行，不应将实验调度器单元测试等同于现代模式上线验收。

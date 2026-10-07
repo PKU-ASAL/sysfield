@@ -133,6 +133,8 @@ services:
       CYBERFIELD_LISTEN_ADDR: 0.0.0.0:39880
       # 后台循环周期。生产用 Go 侧默认值（5s / 30s）；测试环境需要更短的 tick
       # 才能在有限时长内观察到回收与恢复行为，因此在这里显式暴露。
+      CYBERFIELD_RESOURCE_EXECUTION: ${CYBERFIELD_RESOURCE_EXECUTION:-legacy}
+      CYBERFIELD_RECONCILE_WORKERS: ${CYBERFIELD_RECONCILE_WORKERS:-1}
       CYBERFIELD_RECONCILE_INTERVAL: ${CYBERFIELD_RECONCILE_INTERVAL:-5s}
       CYBERFIELD_ACCESS_RECOVERY_INTERVAL: ${CYBERFIELD_ACCESS_RECOVERY_INTERVAL:-30s}
       # topology 收敛的 deadline。vulhub 等慢启动镜像（拉取 + 起服务）需分钟级，

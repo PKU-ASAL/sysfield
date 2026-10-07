@@ -52,6 +52,18 @@ losers must not append events, and failed event inserts must roll back state and
 resource bookkeeping. Diagnostic events around external I/O have different
 semantics; do not claim cross-system exactly-once delivery.
 
+Migrations 006/007 add intent revisions and a durable runtime-operation journal.
+Modern operation identity includes the suspension intent, so repeating a
+suspend/resume cycle cannot reuse a previously completed destructive request.
+Only confirmed run completion and empty inventory authorize metadata cleanup;
+the modern metadata endpoint does not use force deletion.
+
+Resource-scoped execution is experimental and production startup explicitly
+rejects `CYBERFIELD_RESOURCE_EXECUTION=enabled`. Unknown Apply admission and
+absent-topology cleanup handoff are unresolved release gates. Do not remove
+that check merely because unit tests pass. See
+`docs/operations/resource-execution-rollout.md` before changing this boundary.
+
 The control plane remains a single instance. Shared operation locks coordinate
 lifecycle, provisioning and reconciliation; they do not provide multi-replica
 isolation. Follow the operations → access mutation lock order. Detached cleanup

@@ -1,6 +1,6 @@
 # CyberField 当前架构
 
-状态：当前实现。更新：2026-09-18。历史材料见 `docs/archive/`，不属于当前契约。
+状态：当前实现。更新：2026-10-07。历史材料见 `docs/archive/`，不属于当前契约。
 
 CyberField 管理比赛、队伍、场景版本、环境收敛和接入。内部 scoring 模块负责计分，sysbox 负责环境资源，WireGuard 数据面负责接入。Vite/React Web 是管理员与选手共同的 OAuth 门户。
 
@@ -84,3 +84,9 @@ Agent submissions use API credentials rather than exported browser cookies. Team
 归档只改变比赛生命周期，不代表运行资源已经回收。收敛器继续从 assignment 状态重试每个 generation 的清理：先销毁运行资源，再删除 Sysbox workspace 元数据，最后撤销 WireGuard lease、删除接入包缓存并释放子网。`assignment_cleanup` 持久化每个 assignment 的 pending/complete 状态；比赛列表据此同时显示“已归档”和“资源已清理”。
 
 Sysbox workspace 缺少 `field.sysbox.hcl` 时，适配器先查询资源清单。只有资源清单明确为空或 workspace 已不存在，才执行 force metadata delete；仍有资源或状态无法确认时保留 pending 并重试，避免因缺文件误删仍在运行的资源。重新激活停用赛题时会设置新的就绪 deadline，并受比赛结束时间限制。
+
+## 资源级执行重构的交付边界
+
+R2–R5 提供数据库行锁守卫、intent/suspend revision、有界 Sysbox 端口、持久操作步骤及精确 peer 补偿。R6 的实验装配使用同一个 campaign/team coordinator，候选在作用域内单条重读，worker 按队伍公平轮转。单步执行有超时和诊断，旧未决操作先完成，新意图不能覆盖其外部副作用。
+
+生产仍默认 legacy 单 worker，全局操作协调不变；配置 `CYBERFIELD_RESOURCE_EXECUTION=enabled` 会在连接数据库前被拒绝。当前 Apply 的受理未知恢复与缺失 topology 的权威清理衔接未解决，实验模式不是可上线的现代控制器。完成协议前置、持久 Apply 状态及现代真实 E2E 后才能评估切换。见 [启用与回退门槛](operations/resource-execution-rollout.md) 和 [验收记录](operations/resource-execution-acceptance.md)。

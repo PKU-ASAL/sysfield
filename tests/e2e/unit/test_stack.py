@@ -185,3 +185,35 @@ def test_failed_preflight_does_not_remove_a_shared_network(monkeypatch,tmp_path)
     monkeypatch.setattr(stack_module.subprocess,'run',lambda cmd,**kw:calls.append(cmd) or subprocess.CompletedProcess(cmd,0,'',''))
     Stack(tmp_path/'run', 'cyberfield-e2e-0123456789', {}, 'key', 'token')._remove_dsh_network()
     assert calls==[]
+
+
+def test_resource_mode_is_explicit_and_does_not_inherit_production(tmp_path, monkeypatch):
+    monkeypatch.setenv('CYBERFIELD_RESOURCE_EXECUTION', 'enabled')
+    monkeypatch.setenv('CYBERFIELD_RECONCILE_WORKERS', '64')
+    monkeypatch.delenv('E2E_RESOURCE_EXECUTION', raising=False)
+    monkeypatch.delenv('E2E_RECONCILE_WORKERS', raising=False)
+    env = Stack.create(tmp_path).environment()
+    assert env['CYBERFIELD_RESOURCE_EXECUTION'] == 'legacy'
+    assert env['CYBERFIELD_RECONCILE_WORKERS'] == '1'
+
+
+def test_modern_fixture_requires_pinned_runtime_and_explicit_workers(tmp_path, monkeypatch):
+    monkeypatch.setenv('E2E_RESOURCE_EXECUTION', 'enabled')
+    monkeypatch.setenv('E2E_RECONCILE_WORKERS', '4')
+    monkeypatch.delenv('SYSBOX_IMAGE', raising=False)
+    with pytest.raises(ValueError, match='SYSBOX_IMAGE'):
+        Stack.create(tmp_path)
+    monkeypatch.setenv('SYSBOX_IMAGE', 'sysbox:verified-fixture')
+    env = Stack.create(tmp_path).environment()
+    assert env['CYBERFIELD_RESOURCE_EXECUTION'] == 'enabled'
+    assert env['CYBERFIELD_RECONCILE_WORKERS'] == '4'
+    assert env['SYSBOX_IMAGE'] == 'sysbox:verified-fixture'
+
+
+@pytest.mark.parametrize('mode,workers', [('invalid', '1'), ('legacy', '2'), ('enabled', '0'), ('enabled', '65')])
+def test_resource_fixture_rejects_invalid_execution_settings(tmp_path, monkeypatch, mode, workers):
+    monkeypatch.setenv('E2E_RESOURCE_EXECUTION', mode)
+    monkeypatch.setenv('E2E_RECONCILE_WORKERS', workers)
+    monkeypatch.setenv('SYSBOX_IMAGE', 'sysbox:verified-fixture')
+    with pytest.raises(ValueError):
+        Stack.create(tmp_path)
