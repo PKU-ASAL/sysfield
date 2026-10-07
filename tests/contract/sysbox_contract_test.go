@@ -1,27 +1,28 @@
-// This file checks that api/sysbox.v1.yaml — the TARGET contract CyberField
-// requires from sysbox — declares everything the design depends on. It does not
-// exercise any client.
+// This file checks the documented Sysbox wire surface consumed by CyberField.
+// Protocol declarations are not proof of behavior in a deployed Sysbox image.
 package contract_test
 
 import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
-// requiredOperations mirrors docs/architecture.md section 7. Removing a row here
-// without removing the corresponding consumer is how a contract silently shrinks.
+// requiredOperations mirrors the current sysbox adapter HTTP surface.
 var requiredOperations = []struct{ path, method string }{
 	{"/v1/revisions", "post"},
 	{"/v1/topologies", "get"},
 	{"/v1/topologies/{topology}", "get"},
 	{"/v1/topologies/{topology}/apply", "post"},
 	{"/v1/topologies/{topology}/destroy", "post"},
-	{"/v1/topologies/{topology}/reset", "post"},
+	{"/v1/topologies/{topology}", "delete"},
+	{"/v1/topologies/{topology}/resources", "get"},
+	{"/v1/runs/{run_id}", "get"},
 }
 
 func TestSysboxContractDeclaresEveryConsumedOperation(t *testing.T) {
@@ -39,7 +40,7 @@ func TestSysboxContractDeclaresEveryConsumedOperation(t *testing.T) {
 
 // TestSysboxContractPublishesADirectoryTreeRevision pins the revision shape
 // that replaces the old multi-step publish path: a revision is an entire
-// project directory tree (path → base64 content), not a single HCL blob. A
+// project directory tree (path → UTF-8 text), not a single HCL blob. A
 // contract that dropped the files map would silently make modules/ and files/
 // unaddressable.
 func TestSysboxContractPublishesADirectoryTreeRevision(t *testing.T) {
@@ -167,4 +168,58 @@ func loadContract(t *testing.T) map[string]any {
 	document := map[string]any{}
 	require.NoError(t, yaml.Unmarshal(raw, &document))
 	return document
+}
+
+func TestSysboxContractDocumentsReceiptsAndActualReadModels(t *testing.T) {
+	document := loadContract(t)
+	for name, fields := range map[string][]string{
+		"ApplyReceipt":      {"name", "status", "run_id", "agent_id"},
+		"DestroyReceipt":    {"run_id", "agent_id"},
+		"Run":               {"id", "topology", "op", "status", "error", "operation_key"},
+		"Topology":          {"name", "has_hcl", "has_state", "status"},
+		"ResourceInventory": {"resources"},
+		"Resource":          {"resource", "name", "type", "provider", "status", "observation"},
+	} {
+		properties := contractSchema(t, document, name)["properties"].(map[string]any)
+		for _, field := range fields {
+			require.Contains(t, properties, field, name)
+		}
+	}
+	paths := document["paths"].(map[string]any)
+	list := paths["/v1/topologies"].(map[string]any)["get"].(map[string]any)
+	response := list["responses"].(map[string]any)["200"].(map[string]any)
+	schema := response["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	items := schema["properties"].(map[string]any)["topologies"].(map[string]any)["items"].(map[string]any)
+	require.Equal(t, "#/components/schemas/TopologySummary", items["$ref"], "the server returns objects, not names")
+	require.NotContains(t, paths, "/v1/topologies/{topology}/reset", "not consumed by this adapter")
+	destroy := paths["/v1/topologies/{topology}/destroy"].(map[string]any)["post"].(map[string]any)
+	require.Contains(t, destroy, "x-cyberfield-compatibility")
+	require.Contains(t, document["info"].(map[string]any), "x-source-baseline")
+}
+
+func TestSysboxContractReferencesResolve(t *testing.T) {
+	document := loadContract(t)
+	var visit func(any)
+	visit = func(value any) {
+		switch node := value.(type) {
+		case map[string]any:
+			if reference, ok := node["$ref"].(string); ok && strings.HasPrefix(reference, "#/") {
+				var target any = document
+				for _, part := range strings.Split(strings.TrimPrefix(reference, "#/"), "/") {
+					object, valid := target.(map[string]any)
+					require.True(t, valid, reference)
+					target, valid = object[part]
+					require.True(t, valid, reference)
+				}
+			}
+			for _, child := range node {
+				visit(child)
+			}
+		case []any:
+			for _, child := range node {
+				visit(child)
+			}
+		}
+	}
+	visit(document)
 }

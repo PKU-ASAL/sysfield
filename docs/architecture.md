@@ -38,6 +38,12 @@ reconcile 从当前期望/观测状态推导动作。归档清理所有 generati
 
 ready、failed、abandoned、destroyed 和 rebuild generation claim 与对应事件同事务提交。CAS 冲突不插事件，事件插入失败会回滚状态及相关资源簿记。脱离请求的终态/诊断操作受 5 秒超时约束。外部 Apply 后的诊断事件不具备跨系统 exactly-once 保证。
 
+## Sysbox 协议与执行基线
+
+当前 adapter 的 Apply 只确认 HTTP 受理，Destroy 收到 run_id 时轮询完成，再删除 metadata；旧版缺失/损坏回执兼容路径仍有风险。受理、运行完成和 metadata 清理不能互相替代。实际消费者契约见 `api/sysbox.v1.yaml`，协议探针和全局锁基线见 [R1 事实基线](operations/resource-execution-baseline.md)。
+
+R1 没有改变运行机制。扩大并发前必须先补跨表提交守卫、严格回执和外部未决操作恢复，不能把当前数据库 CAS 当作 Sysbox 副作用 fencing。Sysbox 仍负责拓扑资源编排，CyberField 负责比赛期望与接入策略。
+
 ## 接入包
 
 - `POST /v1/contestant/assignments/{id}/provision`：显式准备接入；管理员路径去掉 contestant。
