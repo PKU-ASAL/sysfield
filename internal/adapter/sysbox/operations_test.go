@@ -47,7 +47,7 @@ func TestObserveOperationMapsKnownAndUnknownStates(t *testing.T) {
 		t.Run(tc.status, func(t *testing.T) {
 			client := protocolClient(t, func(r *http.Request) (*http.Response, error) {
 				require.Equal(t, "/v1/runs/run-1", r.URL.Path)
-				return protocolResponse(http.StatusOK, `{"id":"run-1","topology":"cf-a","operation_key":"k","status":"`+tc.status+`","error":"boom"}`), nil
+				return protocolResponse(http.StatusOK, `{"id":"run-1","topology":"cf-a","operation_key":"k","op":"destroy","status":"`+tc.status+`","error":"boom"}`), nil
 			})
 			got, err := client.ObserveOperation(context.Background(), "run-1", "cf-a", "k")
 			require.NoError(t, err)
@@ -99,4 +99,29 @@ func TestCleanupRuntimeSeparatesInspectionAndMetadataDeletion(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, resources)
 	require.NoError(t, client.DeleteMetadata(context.Background(), "cf-a"))
+}
+
+func TestModernDestroyRejectsInvalidIdentifiersBeforeIO(t *testing.T) {
+	client := protocolClient(t, func(*http.Request) (*http.Response, error) {
+		t.Fatal("invalid identity reached network")
+		return nil, nil
+	})
+	for _, r := range []reconcile.DestroyRequest{{Topology: "../other", OperationKey: "k"}, {Topology: "cf-a", OperationKey: "bad/key"}} {
+		_, err := client.SubmitDestroy(t.Context(), r)
+		require.Error(t, err)
+	}
+}
+func TestModernObservationRejectsAnotherOperationKind(t *testing.T) {
+	client := protocolClient(t, func(*http.Request) (*http.Response, error) {
+		return protocolResponse(200, `{"id":"run-1","topology":"cf-a","operation_key":"k","op":"apply","status":"done"}`), nil
+	})
+	_, err := client.ObserveOperation(t.Context(), "run-1", "cf-a", "k")
+	require.Error(t, err)
+}
+func TestModernReceiptRejectsTrailingGarbage(t *testing.T) {
+	client := protocolClient(t, func(*http.Request) (*http.Response, error) {
+		return protocolResponse(202, `{"run_id":"run-1"}garbage`), nil
+	})
+	_, err := client.SubmitDestroy(t.Context(), reconcile.DestroyRequest{Topology: "cf-a", OperationKey: "k"})
+	require.Error(t, err)
 }
