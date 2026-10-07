@@ -61,7 +61,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer pool.Close()
-	inventory, err := sysbox.NewClient(env("SYSBOX_URL", "http://sysbox-api:9876"), time.Minute)
+	inventory, err := sysbox.NewClient(env("SYSBOX_URL", "http://sysbox-api:9876"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -75,6 +75,7 @@ func main() {
 	}
 	store := postgres.NewAssignmentRepository(pool)
 	mux := http.NewServeMux()
+	mux.Handle("GET /runtime-metrics", runtimeMetrics(store))
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()

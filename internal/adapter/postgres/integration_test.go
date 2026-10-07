@@ -312,6 +312,18 @@ func TestCommitRebuildLostCASReturnsOkFalse(t *testing.T) {
 	record := findRecord(t, records, f.AssignmentID)
 	require.Equal(t, 1, record.Assignment.Generation)
 	require.Equal(t, int64(2), record.Version)
+	name, err := campaign.DeriveTopologyName(record.Assignment.CampaignID, record.Assignment.TeamID, record.Assignment.ScenarioRevisionID, 0)
+	require.NoError(t, err)
+	op, err := store.FindUnfinished(ctx, name)
+	require.NoError(t, err)
+	require.NotNil(t, op, "committed rebuild must leave recoverable old-generation cleanup")
+	require.Equal(t, reconcile.RuntimeIntentRebuild, op.Intent)
+	require.Equal(t, reconcile.RuntimeStatusPending, op.Status)
+	require.Equal(t, record.Assignment.IntentRevision, op.IntentRevision)
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM assignment_runtime_operations WHERE assignment_id=$1`, f.AssignmentID).Scan(&count))
+	require.Equal(t, 1, count, "CAS loser cannot append another cleanup operation")
+
 }
 
 func TestSubnetAllocationsStayUniqueAcrossGenerationsAndRecycleOnArchive(t *testing.T) {

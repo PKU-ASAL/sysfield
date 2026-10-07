@@ -6,17 +6,24 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"sync"
 	"testing"
 	"time"
 )
 
 type flowJournal struct {
+	mu       sync.Mutex
 	ops      map[string]reconcile.RuntimeOperation
 	handoffs int
 }
 
 func newFlowJournal() *flowJournal { return &flowJournal{ops: map[string]reconcile.RuntimeOperation{}} }
-func (j *flowJournal) Ensure(_ context.Context, a string, g int, intent reconcile.RuntimeOperationIntent, name string, rev int64) (reconcile.RuntimeOperation, error) {
+func (j *flowJournal) Ensure(ctx context.Context, a string, g int, intent reconcile.RuntimeOperationIntent, name string, rev int64) (reconcile.RuntimeOperation, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.ensure(ctx, a, g, intent, name, rev)
+}
+func (j *flowJournal) ensure(_ context.Context, a string, g int, intent reconcile.RuntimeOperationIntent, name string, rev int64) (reconcile.RuntimeOperation, error) {
 	key := reconcile.RuntimeOperationKey(a, g, intent, rev)
 	if op, ok := j.ops[key]; ok {
 		return op, nil
@@ -26,11 +33,13 @@ func (j *flowJournal) Ensure(_ context.Context, a string, g int, intent reconcil
 	return op, nil
 }
 func (j *flowJournal) EnsureApply(ctx context.Context, a string, g int, name string, rev int64, revision, digest string, deadline time.Time) (reconcile.RuntimeOperation, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	key := reconcile.RuntimeOperationKey(a, g, reconcile.RuntimeIntentApply, rev)
 	if op, ok := j.ops[key]; ok {
 		return op, nil
 	}
-	op, err := j.Ensure(ctx, a, g, reconcile.RuntimeIntentApply, name, rev)
+	op, err := j.ensure(ctx, a, g, reconcile.RuntimeIntentApply, name, rev)
 	op.Revision = revision
 	op.InputDigest = digest
 	op.Deadline = deadline
@@ -38,6 +47,8 @@ func (j *flowJournal) EnsureApply(ctx context.Context, a string, g int, name str
 	return op, err
 }
 func (j *flowJournal) Load(_ context.Context, id string) (reconcile.RuntimeOperation, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	op, ok := j.ops[id]
 	if !ok {
 		return op, errors.New("missing operation")
@@ -45,12 +56,16 @@ func (j *flowJournal) Load(_ context.Context, id string) (reconcile.RuntimeOpera
 	return op, nil
 }
 func (j *flowJournal) FindByOperationKey(_ context.Context, key string) (*reconcile.RuntimeOperation, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	if op, ok := j.ops[key]; ok {
 		return &op, nil
 	}
 	return nil, nil
 }
 func (j *flowJournal) FindUnfinished(_ context.Context, name string) (*reconcile.RuntimeOperation, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	for _, op := range j.ops {
 		if op.Topology == name && op.Status != reconcile.RuntimeStatusSucceeded && op.Status != reconcile.RuntimeStatusHandedOff {
 			return &op, nil
@@ -62,6 +77,8 @@ func (j *flowJournal) RecordRetry(context.Context, reconcile.RuntimeOperation, s
 	return nil
 }
 func (j *flowJournal) Transition(_ context.Context, op reconcile.RuntimeOperation, status reconcile.RuntimeOperationStatus, ref, msg string) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	op.Status = status
 	op.ExternalRef = ref
 	op.Version++
@@ -69,13 +86,15 @@ func (j *flowJournal) Transition(_ context.Context, op reconcile.RuntimeOperatio
 	return nil
 }
 func (j *flowJournal) HandoffFailedApply(ctx context.Context, op reconcile.RuntimeOperation, intent reconcile.RuntimeOperationIntent, rev int64) (reconcile.RuntimeOperation, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	if op.Status != reconcile.RuntimeStatusApplyFailed {
 		return op, errors.New("unconfirmed handoff")
 	}
 	j.handoffs++
 	op.Status = reconcile.RuntimeStatusHandedOff
 	j.ops[op.ID] = op
-	return j.Ensure(ctx, op.AssignmentID, op.Generation, intent, op.Topology, rev)
+	return j.ensure(ctx, op.AssignmentID, op.Generation, intent, op.Topology, rev)
 }
 
 type flowRuntime struct {
@@ -122,8 +141,9 @@ func newDurableFlow(t *testing.T) (*fakeAssignmentStore, *flowJournal, *flowRunt
 	a.IntentRevision = 1
 	store := newFakeAssignmentStore(reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 1})
 	journal := newFlowJournal()
+	store.setRuntimeJournal(journal)
 	runtime := &flowRuntime{fakeSysbox: newFakeSysbox()}
-	loop := reconcile.NewLoop(store, runtime, runtime, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithRuntimeOperations(journal, runtime, runtime).WithApplyOperations(journal, runtime)
+	loop := reconcile.NewLoop(store, runtime, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithRuntimeOperations(journal, runtime, runtime).WithApplyOperations(journal, runtime)
 	return store, journal, runtime, loop, a
 }
 func TestDurableApplyLostResponseReusesImmutableIntent(t *testing.T) {
@@ -166,7 +186,7 @@ func TestFailedApplyAdvancesGenerationBeforeHandoffAndResumesAfterRestart(t *tes
 	if old == nil || old.Status != reconcile.RuntimeStatusApplyFailed {
 		t.Fatal("old verified failure lost ownership in crash window")
 	}
-	restarted := reconcile.NewLoop(store, runtime, runtime, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithRuntimeOperations(journal, runtime, runtime).WithApplyOperations(journal, runtime)
+	restarted := reconcile.NewLoop(store, runtime, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithRuntimeOperations(journal, runtime, runtime).WithApplyOperations(journal, runtime)
 	if _, err := restarted.RunRound(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +228,7 @@ func TestArchiveAfterCompletedSuspendUsesAuthoritativeNoOpReceipt(t *testing.T) 
 	}
 }
 
-func TestCompletedRebuildMarkerAdvancesBeforeObservingDeletedOldTopology(t *testing.T) {
+func TestRebuildCommitsIntentBeforeTeardownAndRestartsBeforeNewApply(t *testing.T) {
 	store, journal, runtime, loop, a := newDurableFlow(t)
 	oldName := topologyNameFor(t, a)
 	runtime.setStatus(oldName, campaign.TopologyStatus{Name: oldName, Phase: campaign.PhaseFailed})
@@ -217,13 +237,13 @@ func TestCompletedRebuildMarkerAdvancesBeforeObservingDeletedOldTopology(t *test
 			t.Fatal(err)
 		}
 	}
-	if store.get(a.ID).Assignment.Generation != 0 {
-		t.Fatal("generation advanced before cleanup completed")
+	if store.get(a.ID).Assignment.Generation != 1 {
+		t.Fatal("cleanup started before generation intent committed")
 	}
 	if len(runtime.applyCallsBounded) != 0 {
 		t.Fatal("old instance recreated during teardown")
 	}
-	restarted := reconcile.NewLoop(store, runtime, runtime, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithRuntimeOperations(journal, runtime, runtime).WithApplyOperations(journal, runtime)
+	restarted := reconcile.NewLoop(store, runtime, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithRuntimeOperations(journal, runtime, runtime).WithApplyOperations(journal, runtime)
 	if _, err := restarted.RunRound(context.Background()); err != nil {
 		t.Fatal(err)
 	}

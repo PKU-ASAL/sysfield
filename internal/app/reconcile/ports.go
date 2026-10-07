@@ -118,40 +118,6 @@ type TopologyObserver interface {
 	ListManaged(ctx context.Context, prefix string) ([]string, error)
 }
 
-// TopologyActuator performs the two side effects Decide can request.
-//
-// Apply is an upsert, matching sysbox's POST /v1/topologies/{name}/apply
-// semantics: it creates the topology on the first call for a generation and
-// converges it on every later call, so the caller never branches on whether
-// it already exists. That, plus the deterministic name from
-// campaign.DeriveTopologyName, is what makes create idempotent without any
-// "does it exist yet" check.
-//
-// inputs carries sensitive values (canary digests and the like) destined for
-// sysbox's sensitive input channel. Producing real values is not this task's
-// concern — a canary port belongs to a later task — so the executor in this
-// package passes an empty map. The parameter stays part of the signature so
-// a real sysbox client can satisfy this interface without translation
-// gymnastics once that wiring exists.
-type TopologyActuator interface {
-	Apply(ctx context.Context, topologyName string, revision string, inputs map[string]string) error
-	Destroy(ctx context.Context, topologyName string) error
-	// Delete removes a topology's metadata/workspace after its resources have
-	// been released by Destroy. It is used only on the archive path: destroy
-	// alone leaves sysbox's workspace records behind (has_hcl/has_state stay
-	// true), so a fully-archived assignment must delete them too. Rebuild and
-	// reset deliberately do not delete their superseded generation's metadata
-	// — those are kept for forensics.
-	Delete(ctx context.Context, topologyName string) error
-}
-
-// ArchiveReleaser may provide an idempotent cleanup operation for runtimes
-// whose workspace metadata is already incomplete. Older test and adapter
-// implementations fall back to Destroy followed by Delete.
-type ArchiveReleaser interface {
-	Release(ctx context.Context, topologyName string) error
-}
-
 // AccessReleaser revokes the assignment's platform access and deletes its
 // generated package. It is optional so the reconcile package remains usable
 // with lightweight test stores.

@@ -1,6 +1,9 @@
 # R2–R7 resource execution acceptance
 
-Date: 2026-10-07. Status: **review branches, not merged or deployed**.
+Date: 2026-10-07. **Historical R2–R7 acceptance snapshot.** CyberField PRs
+#39–#45 and Sysbox #43 subsequently merged into main. The mode/default and
+claim-loss limitations below describe that tested revision; current operation
+follows [the single-path release guide](resource-execution-rollout.md).
 
 ## Delivery map
 

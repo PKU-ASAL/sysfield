@@ -50,7 +50,7 @@ func TestResetAdvancesAndRearmsAssignment(t *testing.T) {
 		allow:   true,
 	}
 
-	next, err := reset.New(store, store, reset.ClockFunc(func() time.Time { return now }), 30*time.Minute).Reset(context.Background(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
+	next, err := reset.New(store, store, reset.ClockFunc(func() time.Time { return now }), 30*time.Minute).CoordinateWith(coordination.NewKeyed(), reset.PendingWorkFunc(func(context.Context, string) (bool, error) { return false, nil })).Reset(context.Background(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.NoError(t, err)
 	require.Equal(t, 3, next)
 	require.Equal(t, 3, store.assignment.Generation)
@@ -62,7 +62,7 @@ func TestResetAdvancesAndRearmsAssignment(t *testing.T) {
 
 func TestResetReportsLostCAS(t *testing.T) {
 	store := &fakeStore{assignment: campaign.Assignment{ID: "assign-1"}}
-	_, err := reset.New(store, store, reset.ClockFunc(time.Now), 30*time.Minute).Reset(context.Background(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
+	_, err := reset.New(store, store, reset.ClockFunc(time.Now), 30*time.Minute).CoordinateWith(coordination.NewKeyed(), reset.PendingWorkFunc(func(context.Context, string) (bool, error) { return false, nil })).Reset(context.Background(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "assign-1")
 	require.ErrorIs(t, err, reset.ErrConflict)
 }
 
@@ -91,7 +91,7 @@ func TestResetReadsInsideTeamScope(t *testing.T) {
 	require.Equal(t, 1, generation)
 }
 
-func TestModernResetRejectsPendingWorkAndMissingGuard(t *testing.T) {
+func TestResetRejectsPendingWorkAndMissingGuard(t *testing.T) {
 	for _, guard := range []reset.PendingWork{nil, reset.PendingWorkFunc(func(context.Context, string) (bool, error) { return true, nil })} {
 		store := &fakeStore{assignment: campaign.Assignment{ID: "a", Generation: 3}, allow: true}
 		c := coordination.Func(func(ctx context.Context, _ string, fn func(context.Context) error) error { return fn(ctx) })
@@ -100,4 +100,11 @@ func TestModernResetRejectsPendingWorkAndMissingGuard(t *testing.T) {
 		require.ErrorIs(t, err, reset.ErrConflict)
 		require.Equal(t, 3, store.assignment.Generation)
 	}
+}
+
+func TestUnconfiguredResetCannotBypassJournal(t *testing.T) {
+	store := &fakeStore{assignment: campaign.Assignment{ID: "a", Generation: 3}, allow: true}
+	_, err := reset.New(store, store, reset.ClockFunc(time.Now), time.Minute).Reset(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}, "a")
+	require.ErrorIs(t, err, reset.ErrConflict)
+	require.Equal(t, 3, store.assignment.Generation)
 }

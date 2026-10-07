@@ -104,8 +104,8 @@ def topology_container(topology):
     return ids[0]
 
 
-def emit_probe(container):
-    marker='cfobs-'+secrets.token_hex(8)
+def emit_probe(container, marker=None):
+    marker=marker or 'cfobs-'+secrets.token_hex(8)
     started=time.time_ns()
     # Controlled marker only, no flag access. curl's arguments carry the marker
     # into the tcp_connect event; cat's file argument identifies the file hook.

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/stretchr/testify/require"
-	"sync"
 	"testing"
 	"time"
 )
@@ -30,9 +29,12 @@ func TestReadIsPureAndProvisionReusesResult(t *testing.T) {
 	m := &memory{}
 	version := int64(1)
 	builds := 0
-	s := New(m, func(context.Context, string) (int64, time.Time, error) {
+	s := NewWithReceipt(m, func(context.Context, string) (int64, time.Time, error) {
 		return version, time.Now().Add(time.Hour), nil
-	}, func(context.Context, string) (Package, error) { builds++; return Package{WireGuardConfig: "key"}, nil })
+	}, func(context.Context, string) (Package, Receipt, error) {
+		builds++
+		return Package{WireGuardConfig: "key"}, Receipt{}, nil
+	})
 	_, err := s.Read(t.Context(), "a")
 	require.ErrorIs(t, err, ErrNotPrepared)
 	require.Zero(t, builds)
@@ -55,12 +57,12 @@ func TestProvisionCleansGrantWhenVersionChanges(t *testing.T) {
 	m := &memory{}
 	version := int64(1)
 	cleaned := false
-	s := New(m, func(context.Context, string) (int64, time.Time, error) {
+	s := NewWithReceipt(m, func(context.Context, string) (int64, time.Time, error) {
 		return version, time.Now().Add(time.Hour), nil
-	}, func(context.Context, string) (Package, error) {
+	}, func(context.Context, string) (Package, Receipt, error) {
 		version++
-		return Package{WireGuardConfig: "stale"}, nil
-	}).Coordinate(&sync.Mutex{}, func(context.Context, string) error { cleaned = true; return nil })
+		return Package{WireGuardConfig: "stale"}, Receipt{Compensate: func(context.Context) error { cleaned = true; return nil }}, nil
+	})
 	_, err := s.Ensure(t.Context(), "a")
 	require.ErrorIs(t, err, ErrNotPrepared)
 	require.True(t, cleaned)

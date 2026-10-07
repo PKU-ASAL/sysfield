@@ -16,8 +16,8 @@ type scope struct {
 }
 
 // Keyed is a fair FIFO coordinator. Each scope has one active mutation; scope
-// keys are independent. This is deliberately single-process and is the R5
-// compatibility implementation until R6 adds durable worker ownership.
+// keys are independent. Assignment scopes combine these single-process
+// channels with campaign barriers.
 type Keyed struct {
 	mu     sync.Mutex
 	scopes map[string]*scope

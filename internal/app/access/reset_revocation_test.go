@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"testing"
 
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
@@ -41,7 +42,7 @@ func TestResetRevocationRetriesAlreadyRevokedPeers(t *testing.T) {
 	s := &resetLeaseStore{fakeLeases: &fakeLeases{}, pending: []coreaccess.AccessLease{{AssignmentID: "a", PeerID: "old-peer"}}}
 	d := readyDataplane()
 	d.deregisterErr = errors.New("data plane timeout")
-	u := &UseCase{leases: s, dataplane: d}
+	u := &UseCase{coordinator: coordination.NewKeyed(), leases: s, dataplane: d}
 	if err := u.RevokeForReset(t.Context(), "a"); err == nil || len(s.pending) != 1 {
 		t.Fatal("unconfirmed deletion accepted")
 	}
@@ -58,7 +59,7 @@ func TestResetRevocationRetriesAlreadyRevokedPeers(t *testing.T) {
 }
 
 func TestResetRevocationFailsClosedOnMissingInventoryOrConfirmation(t *testing.T) {
-	u := &UseCase{leases: &fakeLeases{}, dataplane: readyDataplane()}
+	u := &UseCase{coordinator: coordination.NewKeyed(), leases: &fakeLeases{}, dataplane: readyDataplane()}
 	if err := u.RevokeForReset(t.Context(), "a"); err == nil {
 		t.Fatal("missing scoped query accepted")
 	}

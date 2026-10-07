@@ -30,11 +30,11 @@ func TestTerminalReadyCommitSurvivesACancelledLoopContext(t *testing.T) {
 		Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}},
 	})
 	events := &cancelSensitiveEvents{fakeEventAppender: &fakeEventAppender{}}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	require.Error(t, ctx.Err())
+	defer cancel()
+	sysbox.onObserve = cancel
 
 	report, err := loop.RunRound(ctx)
 	require.NoError(t, err, "a cancelled request context must not stop the terminal commit from landing")
@@ -66,10 +66,11 @@ func TestTerminalFailedCommitSurvivesACancelledLoopContext(t *testing.T) {
 	name := topologyNameFor(t, assignment)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging})
 	events := &cancelSensitiveEvents{fakeEventAppender: &fakeEventAppender{}}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	defer cancel()
+	sysbox.onObserve = cancel
 
 	report, err := loop.RunRound(ctx)
 	require.NoError(t, err)

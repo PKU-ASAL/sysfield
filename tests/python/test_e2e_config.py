@@ -67,7 +67,7 @@ def test_resolved_e2e_mounts_and_ports_are_test_owned(tmp_path):
 def test_observability_stack_enables_real_consumers_and_private_runtime(tmp_path):
     s=stack(tmp_path)
     s.profiles=('access','observe')
-    s.ports.update(loki=42109,prometheus=42110,grafana=42111,process_exporter=42112)
+    s.ports.update(loki=42109,prometheus=42110,grafana=42111,process_exporter=42112,blackbox=42113)
     config=json.loads(s._compose('config','--format','json',capture_output=True).stdout)
     services=config['services']
     assert {'tetragon','cyberfield-obs','cyberfield-process-exporter','loki','prometheus'}<=set(services)
@@ -81,7 +81,7 @@ def test_observability_stack_enables_real_consumers_and_private_runtime(tmp_path
 
 def test_observation_writer_identity_is_not_mounted_by_samplers(tmp_path):
     s=stack(tmp_path);s.profiles=('access','observe')
-    s.ports.update(loki=42109,prometheus=42110,grafana=42111,process_exporter=42112)
+    s.ports.update(loki=42109,prometheus=42110,grafana=42111,process_exporter=42112,blackbox=42113)
     services=json.loads(s._compose('config','--format','json',capture_output=True).stdout)['services']
     def mounts(name):return {m.get('source') for m in services[name].get('volumes',[]) if m['type']=='volume'}
     writer=next(m['source'] for m in services['cyberfield-obs']['volumes'] if m['target']=='/run/observation-identity')

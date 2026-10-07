@@ -17,7 +17,7 @@ func TestMainStartsTheAccessRecoveryWorker(t *testing.T) {
 	source, err := os.ReadFile("main.go")
 	require.NoError(t, err)
 
-	require.True(t, strings.Contains(string(source), "CoordinateRecovery("),
+	require.True(t, strings.Contains(string(source), "wireResourceExecution("),
 		"the access use case must share the gate every grant and revoke takes")
 	require.True(t, strings.Contains(string(source), "go runAccessRecovery("),
 		"run() must start the recovery worker")

@@ -133,7 +133,6 @@ services:
       CYBERFIELD_LISTEN_ADDR: 0.0.0.0:39880
       # 后台循环周期。生产用 Go 侧默认值（5s / 30s）；测试环境需要更短的 tick
       # 才能在有限时长内观察到回收与恢复行为，因此在这里显式暴露。
-      CYBERFIELD_RESOURCE_EXECUTION: ${CYBERFIELD_RESOURCE_EXECUTION:-legacy}
       CYBERFIELD_RECONCILE_WORKERS: ${CYBERFIELD_RECONCILE_WORKERS:-1}
       CYBERFIELD_RECONCILE_INTERVAL: ${CYBERFIELD_RECONCILE_INTERVAL:-5s}
       CYBERFIELD_ACCESS_RECOVERY_INTERVAL: ${CYBERFIELD_ACCESS_RECOVERY_INTERVAL:-30s}
@@ -323,6 +322,7 @@ services:
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-15d}", "--storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-5GB}"]
     volumes:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/prometheus/runtime-alerts.yml:/etc/prometheus/runtime-alerts.yml:ro
       - prometheus-data:/prometheus
     ports:
       - "${PROMETHEUS_HOST_PORT:-39090}:9090"
@@ -351,7 +351,7 @@ services:
 
   sysbox-api:
     logging: *bounded-logs
-    image: ${SYSBOX_API_IMAGE:-${SYSBOX_IMAGE:-sysbox:latest}}
+    image: ${SYSBOX_IMAGE:-sysbox:runtime-release}
     restart: unless-stopped
     depends_on:
       sysbox-postgres:
@@ -376,7 +376,7 @@ services:
     # 宿主级执行面：与 cyberfield-wg 同类——都要 privileged/宿主网络才能干活，
     # 因此不进"永远启动"集合，否则一台拿不到特权的机器连控制面都起不来。
     profiles: ["access"]
-    image: ${SYSBOX_IMAGE:-sysbox:latest}
+    image: ${SYSBOX_IMAGE:-sysbox:runtime-release}
     restart: unless-stopped
     # 创建隔离 netns/桥接与跨 netns 路由需要宿主网络命名空间的完整管理能力；
     # 只加 NET_ADMIN/SYS_ADMIN 在部分内核/容器配置下仍无法进入已创建 netns。
@@ -444,7 +444,10 @@ services:
     restart: unless-stopped
     # kprobe-multi 的内核兼容性不稳（内核 6.8 上 bpf_multi_kprobe_v61.o 加载报
     # invalid argument），禁用后回退到传统 per-kprobe 加载，TracingPolicy 才能用。
-    command: ["--disable-kprobe-multi"]
+    # 1 MiB per CPU bounds burst buffering; the upstream ~65 KiB default
+    # overflowed during real scenario startup. A bounded subscriber queue
+    # absorbs startup bursts; internal metrics reveal losses at either boundary.
+    command: ["--disable-kprobe-multi", "--rb-size=1048576", "--metrics-server=:2112", "--event-queue-size=65536"]
     volumes:
       - /sys/kernel/btf/vmlinux:/var/lib/tetragon/btf
       - ${CYBERFIELD_TETRAGON_RUN_DIR:-/var/run/cilium/tetragon}:/var/run/cilium/tetragon

@@ -26,9 +26,8 @@ func decodeOperation(body io.Reader, out any) error {
 	return json.Unmarshal(raw, out)
 }
 
-// SubmitDestroy performs exactly one modern destroy request. Unlike the
-// legacy Destroy method it never waits for the run and never accepts a missing
-// receipt as success.
+// SubmitDestroy performs one bounded, keyed request. It never waits for the
+// run and never accepts a missing receipt as success.
 func (c *Client) SubmitDestroy(ctx context.Context, request reconcile.DestroyRequest) (reconcile.OperationReceipt, error) {
 	if !resourceTopologyName.MatchString(request.Topology) || !operationKeyPattern.MatchString(request.OperationKey) {
 		return reconcile.OperationReceipt{}, fmt.Errorf("sysbox: destroy topology and operation key are required")

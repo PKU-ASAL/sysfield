@@ -32,7 +32,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-flow e2e-access e2e-observability e2e-recovery e2e-resource-execution e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean
+	e2e-flow e2e-access e2e-observability e2e-recovery e2e-resource-execution e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -74,6 +74,8 @@ else ifeq ($(SUITE),e2e-live)
 TEST_TARGETS := e2e-live
 else ifeq ($(SUITE),e2e-dsh)
 TEST_TARGETS := e2e-dsh
+else ifeq ($(SUITE),e2e-capacity)
+TEST_TARGETS := e2e-capacity
 else ifeq ($(SUITE),e2e-resource-execution)
 TEST_TARGETS := e2e-resource-execution
 else ifeq ($(SUITE),e2e-vm)
@@ -81,7 +83,7 @@ TEST_TARGETS := e2e-vm
 else ifeq ($(SUITE),all)
 TEST_TARGETS := test-unit test-db test-module test-browser e2e-flow e2e-access e2e-observability e2e-recovery
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-access, e2e-observability, e2e-recovery, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-access, e2e-observability, e2e-recovery, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, e2e-capacity, or all)
 endif
 
 # A host has only one WireGuard data plane; aggregate suites must be serial.
@@ -204,4 +206,8 @@ clean:
 .PHONY: e2e-resource-execution
 e2e-resource-execution: ## 现代资源执行隔离与 API 重启验收，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
-	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RESOURCE_EXECUTION=enabled E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_resource_execution.py -v
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_resource_execution.py -v
+
+e2e-capacity: ## 同一真实队伍负载的 1/2/4 worker 采样，须显式 SYSBOX_IMAGE
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to the verified runtime image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_CAPACITY=1 $(PYTHON) -m pytest tests/e2e/test_capacity.py -v

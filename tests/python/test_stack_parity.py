@@ -113,3 +113,22 @@ def test_the_topology_is_self_contained() -> None:
     # 自己的真相（新增组件只加一边）。拓扑现在必须自包含。
     text = COMPOSE.read_text(encoding="utf-8")
     assert not re.search(r"(?m)^include:", text), "拓扑必须自包含，不再 include 其它文件"
+
+
+def test_sysbox_api_and_agent_use_one_image_selector():
+    config = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())
+    services = config['services']
+    assert services['sysbox-api']['image'] == services['sysbox-agent']['image']
+
+
+def test_tetragon_ring_buffer_has_an_explicit_bounded_capacity():
+    config = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())
+    assert '--rb-size=1048576' in config['services']['tetragon']['command']
+
+
+def test_tetragon_subscriber_queue_and_internal_loss_metrics_are_bounded():
+    config = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())
+    sensor = config['services']['tetragon']
+    assert '--event-queue-size=65536' in sensor['command']
+    assert '--metrics-server=:2112' in sensor['command']
+    assert 'ports' not in sensor

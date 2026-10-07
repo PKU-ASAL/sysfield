@@ -45,3 +45,12 @@ def test_cleanup_result_is_a_dataclass_with_expected_fields() -> None:
     result = CleanupResult("e2e", [], [], 0, 0, 0)
     assert result.campaign_id == "e2e"
     assert result.clean
+
+
+def test_failed_container_inventory_never_means_clean(monkeypatch):
+    import subprocess
+    import pytest
+    from tests.e2e.harness import cleanup
+    monkeypatch.setattr(cleanup.subprocess, 'run', lambda *args, **kwargs: subprocess.CompletedProcess(args, 1, '', 'daemon unavailable'))
+    with pytest.raises(RuntimeError, match='container inventory'):
+        cleanup._list_containers('test-campaign')

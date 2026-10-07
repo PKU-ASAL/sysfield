@@ -38,7 +38,11 @@ services:
   loki:
     ports: !override
       - "127.0.0.1:${LOKI_HOST_PORT:-0}:3100"
+  blackbox:
+    command: ["--config.file=/etc/blackbox_exporter/config.yml", "--web.listen-address=:${E2E_BLACKBOX_PORT:-0}"]
   prometheus:
+    volumes:
+      - ${E2E_PROMETHEUS_CONFIG:-./config/prometheus/prometheus.yml}:/etc/prometheus/prometheus.yml:ro
     ports: !override
       - "127.0.0.1:${PROMETHEUS_HOST_PORT:-0}:9090"
   grafana:

@@ -68,7 +68,7 @@ func BenchmarkResourceTeamProgress(b *testing.B) {
 						box.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseReady})
 						records[i] = reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen}
 					}
-					loop := reconcile.NewLoop(newFakeAssignmentStore(records...), box, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithWorkers(workers)
+					loop := newTestLoop(newFakeAssignmentStore(records...), box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithWorkers(workers)
 					box.started = time.Now()
 					b.StartTimer()
 					if _, err := loop.RunRound(b.Context()); err != nil {

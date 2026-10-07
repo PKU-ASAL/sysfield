@@ -4,6 +4,9 @@ global:
   scrape_interval: 30s
   evaluation_interval: 30s
 
+rule_files:
+  - /etc/prometheus/runtime-alerts.yml
+
 scrape_configs:
   - job_name: "blackbox"
     metrics_path: /probe
@@ -34,6 +37,26 @@ scrape_configs:
     scrape_timeout: 14s
     static_configs:
       - targets: ["resource-exporter:39892"]
+  # Journal diagnostics do not wait on Docker or Sysbox inventory.
+  - job_name: "runtime-operations"
+    metrics_path: /runtime-metrics
+    scrape_interval: 15s
+    scrape_timeout: 6s
+    static_configs:
+      - targets: ["resource-exporter:39892"]
+
   - job_name: "node-exporter"
     static_configs:
       - targets: ["node-exporter:9100"]
+
+  # Optional observe-profile sensor: its internal port is never published.
+  # Keep only the fixed loss counters, not per-process/host-workload metrics.
+  - job_name: "tetragon"
+    scrape_interval: 15s
+    scrape_timeout: 5s
+    static_configs:
+      - targets: ["tetragon:2112"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: 'tetragon_(notify_overflowed_events_total|ringbuf_perf_event_lost_total|ringbuf_queue_lost_total)'

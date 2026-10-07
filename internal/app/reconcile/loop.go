@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"sync"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
@@ -21,16 +20,12 @@ import (
 // 从状态重新推导、不从队列 — a Loop is deliberately cheap to discard and
 // rebuild, because it carries no state of its own beyond its ports.
 type Loop struct {
-	gate                         sync.Locker
 	store                        AssignmentStore
 	observer                     TopologyObserver
-	actuator                     TopologyActuator
-	events                       EventAppender
 	clock                        Clock
 	masterKey                    []byte
 	accessReleaser               AccessReleaser
 	waitForStateDuringConverging bool
-	coordinator                  coordination.Coordinator
 	resources                    coordination.ResourceCoordinator
 	stepTimeout                  time.Duration
 	workers                      int
@@ -48,8 +43,8 @@ type Loop struct {
 // plaintext at apply time; the plaintext is never stored, so the loop must
 // reproduce it from (masterKey, assignmentID) before it can fill sysbox's
 // sensitive inputs.
-func NewLoop(store AssignmentStore, observer TopologyObserver, actuator TopologyActuator, events EventAppender, clock Clock, masterKey []byte) *Loop {
-	return &Loop{store: store, observer: observer, actuator: actuator, events: events, clock: clock, masterKey: masterKey}
+func NewLoop(store AssignmentStore, observer TopologyObserver, clock Clock, masterKey []byte) *Loop {
+	return &Loop{store: store, observer: observer, clock: clock, masterKey: masterKey}
 }
 
 func (l *Loop) WithAccessReleaser(releaser AccessReleaser) *Loop {
@@ -57,20 +52,8 @@ func (l *Loop) WithAccessReleaser(releaser AccessReleaser) *Loop {
 	return l
 }
 
-// Coordinate serializes each round's snapshot and external effects with
-// activation, archive, reset and provisioning in the single-controller process.
-func (l *Loop) Coordinate(gate sync.Locker) *Loop { l.gate = gate; return l }
-
-// CoordinateWith schedules assignments by team. The coordinator is keyed by
-// team ID, so unrelated teams never wait behind a slow provider operation.
-func (l *Loop) CoordinateWith(c coordination.Coordinator) *Loop { l.coordinator = c; return l }
-
-// WithWorkers bounds the number of assignments processed in one round. The
-// default remains one until deployments explicitly opt into concurrency.
 func (l *Loop) CoordinateResources(c coordination.ResourceCoordinator) *Loop {
 	l.resources = c
-	l.coordinator = nil
-	l.gate = nil
 	return l
 }
 func (l *Loop) WithStepTimeout(d time.Duration) *Loop {
@@ -112,16 +95,15 @@ func (l *Loop) WithVMStartupStateWait() *Loop {
 // from the state actually committed so far.
 func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 	started := time.Now()
-	if l.gate != nil && l.coordinator == nil && l.resources == nil {
-		l.gate.Lock()
-		defer l.gate.Unlock()
+	if l.resources == nil || l.runtimeExecutor == nil || l.runtimeStore == nil || l.applyStore == nil || l.applyExecutor == nil {
+		return RoundReport{}, errors.New("reconcile: resource coordination and durable operation ports are required")
 	}
 	records, err := l.store.LoadActive(ctx)
 	if err != nil {
 		return RoundReport{}, fmt.Errorf("reconcile: load active assignments: %w", err)
 	}
 
-	exec := &executor{store: l.store, observer: l.observer, actuator: l.actuator, events: l.events, clock: l.clock, masterKey: l.masterKey, accessReleaser: l.accessReleaser}
+	exec := &executor{store: l.store, clock: l.clock, masterKey: l.masterKey}
 
 	var errs []error
 	claimed := make([]campaign.Assignment, len(records))
@@ -187,50 +169,33 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	if err != nil {
 		return "", fmt.Errorf("derive topology name: %w", err)
 	}
-	if l.runtimeExecutor != nil && l.runtimeStore != nil {
-		if record.CampaignState == campaign.StateArchived {
-			return name, l.archiveDurable(ctx, exec, record)
-		}
-		if handled, claimed, err := l.recoverPriorOperations(ctx, exec, record); handled {
-			if claimed != "" {
-				name = claimed
-			}
-			return name, err
-		}
-		if l.applyStore != nil {
-			key := RuntimeOperationKey(record.Assignment.ID, record.Assignment.Generation, RuntimeIntentRebuild, record.Assignment.IntentRevision)
-			completed, err := l.applyStore.FindByOperationKey(ctx, key)
-			if err != nil {
-				return name, err
-			}
-			if completed != nil && completed.Status == RuntimeStatusSucceeded && record.Assignment.Active && !record.SuspendPending {
-				advanced, err := l.advanceRebuild(ctx, exec, record)
-				if advanced != "" {
-					name = advanced
-				}
-				return name, err
-			}
-		}
-
+	if record.CampaignState == campaign.StateArchived {
+		return name, l.archiveDurable(ctx, exec, record)
 	}
-	if record.SuspendPending && l.runtimeExecutor != nil && l.runtimeStore != nil {
+	if handled, claimed, err := l.recoverPriorOperations(ctx, exec, record); handled {
+		if claimed != "" {
+			name = claimed
+		}
+		return name, err
+	}
+	key := RuntimeOperationKey(record.Assignment.ID, record.Assignment.Generation, RuntimeIntentRebuild, record.Assignment.IntentRevision)
+	completed, err := l.applyStore.FindByOperationKey(ctx, key)
+	if err != nil {
+		return name, err
+	}
+	if completed != nil && completed.Status == RuntimeStatusSucceeded && record.Assignment.Active && !record.SuspendPending {
+		advanced, err := l.advanceRebuild(ctx, exec, record)
+		if advanced != "" {
+			name = advanced
+		}
+		return name, err
+	}
+	if record.SuspendPending {
 		return name, l.suspendDurable(ctx, record, name)
 	}
 	observed, err := l.observer.Observe(ctx, name)
 	if err != nil {
 		return name, fmt.Errorf("observe: %w", err)
-	}
-
-	// A reactivated assignment must finish its previous asynchronous teardown
-	// before observing ready or applying the same generation. This intent is
-	// persisted, so a cancelled round or restarted process cannot forget it.
-	if record.SuspendPending && record.CampaignState != campaign.StateArchived {
-
-		if observed == nil {
-			_, err := l.store.CompleteSuspend(ctx, record.Assignment.ID, record.Version)
-			return name, err
-		}
-		return name, exec.suspend(ctx, record)
 	}
 
 	action := campaign.Decide(campaign.DecisionInput{
@@ -244,26 +209,24 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 		WaitForStateDuringConverging: l.waitForStateDuringConverging,
 	})
 
-	if l.resources != nil {
-		switch action.Kind {
-		case campaign.ActionSuspend:
-			return name, l.suspendDurable(ctx, record, name)
-		case campaign.ActionCreate:
-			return name, l.createDurable(ctx, exec, record, name)
-		case campaign.ActionRebuild:
-			if l.runtimeStore == nil || l.applyStore == nil {
-				return name, ErrApplyAdmissionUnconfirmed
-			}
-			advanced, err := l.rebuildDurable(ctx, exec, record, name)
-			if advanced != "" {
-				name = advanced
-			}
-			return name, err
+	switch action.Kind {
+	case campaign.ActionWait:
+		return name, nil
+	case campaign.ActionSuspend:
+		return name, l.suspendDurable(ctx, record, name)
+	case campaign.ActionCreate:
+		return name, l.createDurable(ctx, exec, record, name)
+	case campaign.ActionRebuild:
+		advanced, err := l.rebuildDurable(ctx, exec, record, name)
+		if advanced != "" {
+			name = advanced
 		}
+		return name, err
+	case campaign.ActionCommitReady:
+		return name, exec.commitReady(ctx, record, observed)
+	case campaign.ActionCommitFailed:
+		return name, exec.commitFailed(ctx, record, action, observed)
+	default:
+		return name, fmt.Errorf("reconcile: unknown action kind %q", action.Kind)
 	}
-	advancedName, err := exec.run(ctx, record, action, name, observed)
-	if advancedName != "" {
-		name = advancedName
-	}
-	return name, err
 }

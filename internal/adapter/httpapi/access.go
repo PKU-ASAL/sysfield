@@ -30,10 +30,6 @@ type accessCredential struct {
 // sentinels to 409, everything else to 500; a success returns 201 with the
 // full credential.
 func (s *Server) handleGrantAccess(w http.ResponseWriter, r *http.Request) {
-	if s.gate != nil {
-		s.gate.Lock()
-		defer s.gate.Unlock()
-	}
 	assignmentID := r.PathValue("assignment_id")
 
 	grant, err := s.access.GrantAccess(r.Context(), authentication.Principal(r.Context()), assignmentID)
@@ -67,10 +63,6 @@ func (s *Server) handleGrantAccess(w http.ResponseWriter, r *http.Request) {
 // not an error — so the only failure path is a real store or data-plane error,
 // which is a 500. Success is 204.
 func (s *Server) handleRevokeAccess(w http.ResponseWriter, r *http.Request) {
-	if s.gate != nil {
-		s.gate.Lock()
-		defer s.gate.Unlock()
-	}
 	assignmentID := r.PathValue("assignment_id")
 
 	if err := s.access.RevokeAccess(r.Context(), assignmentID); err != nil {

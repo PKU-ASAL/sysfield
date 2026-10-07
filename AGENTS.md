@@ -63,21 +63,22 @@ cleanup. A transport error never authorizes a new generation or operation key.
 Only confirmed run completion and authoritative empty inventory authorize
 metadata cleanup. Never infer released resources from a standalone 404.
 
-Default execution is `CYBERFIELD_RESOURCE_EXECUTION=legacy` with one worker.
-Modern execution requires explicit `enabled`, 1–64 workers and a successful
-Sysbox capability preflight before database connection or migration. The
-handshake requires protocol `cyberfield-runtime-v1` and all four capability
-flags documented in `docs/operations/resource-execution-rollout.md`.
-Legacy startup refuses unfinished journal entries; drain them with a compatible
-modern controller before rollback. Do not delete journal rows to bypass this.
+Resource execution always uses the durable journal and shared campaign/team
+coordination. Worker count 1–64 changes only parallelism. There is no execution
+mode selector, synchronous compatibility executor or fallback protocol.
+Startup checks Sysbox capabilities before database connection, including durable
+Apply and claim replay. API and agent must use the same verified image.
 
-Both CyberField and the Sysbox API remain single-instance services. In modern
-mode, campaign barriers and team channels coordinate lifecycle, provisioning,
-access, recovery and reconciliation. Use explicit inner ports inside an owned
-scope; coordination is non-reentrant. Legacy mode retains the operations →
-access mutation lock order. Detached cleanup or terminal writes need bounded
-contexts. Sysbox API restart uses same-key input rehydration; this requires one
-sticky API endpoint and does not establish agent claim exactly-once delivery.
+Both CyberField and Sysbox API remain single-instance services. Use explicit
+inner ports inside an owned scope; coordination is non-reentrant. Detached
+cleanup or terminal writes need bounded contexts. Claim replay returns the
+original live lease to the same agent/claim without extending it. Sensitive
+input recovery uses one fixed agent-connected API endpoint.
+
+Operational recovery uses the same compatible release with fewer workers and
+intact journal ownership. Never delete journal or migration rows to enable an
+older binary. Runtime metrics have bounded intent/status labels; IDs, inputs
+and error strings must not become metric labels.
 
 ## Frontend and contracts
 
@@ -113,10 +114,10 @@ DTOs between packages.
 - `make test SUITE=e2e-flow`, `e2e-access`, `e2e-observability`, `e2e-recovery`:
   real Docker/Sysbox/WireGuard paths. Serialize these on a host because the data
   plane and sensor stack cannot run concurrently. Use isolated labelled stacks.
-- `make test SUITE=e2e-resource-execution`: explicit modern-mode concurrency and
+- `make test SUITE=e2e-resource-execution`: concurrency and
   Sysbox API restart acceptance. Supply a verified `SYSBOX_IMAGE` and at least
   2 workers through `E2E_RESOURCE_WORKERS` (default 4). The target explicitly sets
-  modern test mode and worker count; run serially on an idle isolated host. It
+  worker count; run serially on an idle isolated host. It
   pauses only its own controller to observe rehydration.
 - VM validation is separately configured; browser mocks do not prove Firecracker
   runtime behavior.

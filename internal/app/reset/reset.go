@@ -69,8 +69,8 @@ type UseCase struct {
 	}
 }
 
-// WithAccessRevocation enables the optional strict reset barrier used by
-// scoped VM deployments. The default Docker path keeps its existing behavior.
+// WithAccessRevocation installs the inner peer-revocation barrier. Assembly
+// shares the same team scope with access and runtime operations.
 func (u *UseCase) WithAccessRevocation(revoker interface {
 	RevokeForReset(context.Context, string) error
 }) *UseCase {
@@ -80,7 +80,7 @@ func (u *UseCase) WithAccessRevocation(revoker interface {
 
 // New builds a UseCase over the given ports.
 func New(reader AssignmentReader, rebuilder AssignmentRebuilder, clock Clock, readyTimeout time.Duration) *UseCase {
-	return &UseCase{reader: reader, rebuilder: rebuilder, clock: clock, readyTimeout: readyTimeout}
+	return &UseCase{coordinator: coordination.NewKeyed(), reader: reader, rebuilder: rebuilder, clock: clock, readyTimeout: readyTimeout}
 }
 
 // Reset advances the assignment to the next generation, returning that
@@ -92,16 +92,13 @@ func (u *UseCase) CoordinateWith(c coordination.Coordinator, pending PendingWork
 	return u
 }
 func (u *UseCase) Reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error) {
-	if u.coordinator != nil {
-		var result int
-		err := u.coordinator.Run(ctx, assignmentID, func(inner context.Context) error {
-			var err error
-			result, err = u.reset(inner, p, assignmentID)
-			return err
-		})
-		return result, err
-	}
-	return u.reset(ctx, p, assignmentID)
+	var result int
+	err := u.coordinator.Run(ctx, assignmentID, func(inner context.Context) error {
+		var err error
+		result, err = u.reset(inner, p, assignmentID)
+		return err
+	})
+	return result, err
 }
 func (u *UseCase) reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error) {
 	if p.SubjectID == "" {
@@ -118,17 +115,15 @@ func (u *UseCase) reset(ctx context.Context, p identity.Principal, assignmentID 
 	if err := authorization.Check(p, authorization.EnvironmentReset, identity.Bounds{CampaignID: a.CampaignID, TeamID: a.TeamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
 		return 0, err
 	}
-	if u.coordinator != nil {
-		if u.pending == nil {
-			return 0, ErrConflict
-		}
-		pending, err := u.pending.HasPendingRuntime(ctx, assignmentID)
-		if err != nil {
-			return 0, err
-		}
-		if pending {
-			return 0, ErrConflict
-		}
+	if u.pending == nil {
+		return 0, ErrConflict
+	}
+	pending, err := u.pending.HasPendingRuntime(ctx, assignmentID)
+	if err != nil {
+		return 0, err
+	}
+	if pending {
+		return 0, ErrConflict
 	}
 	next := a.Generation + 1
 	if u.accessRevoker != nil {

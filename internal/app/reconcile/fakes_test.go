@@ -6,8 +6,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
@@ -41,10 +43,11 @@ func (c *fakeClock) Advance(d time.Duration) {
 // assignment) can be exercised for real with go test -race, not just argued
 // about in a comment.
 type fakeAssignmentStore struct {
-	mu      sync.Mutex
-	records map[string]reconcile.AssignmentRecord
-	subnets map[subnetKey]int
-	events  []reconcile.Event
+	runtimeJournal *flowJournal
+	mu             sync.Mutex
+	records        map[string]reconcile.AssignmentRecord
+	subnets        map[subnetKey]int
+	events         []reconcile.Event
 }
 
 type subnetKey struct {
@@ -125,6 +128,8 @@ func (s *fakeAssignmentStore) CommitAbandoned(_ context.Context, id string, expe
 	record.Assignment.Outcome = &failed
 	record.Assignment.FailureClass = class
 	record.Assignment.FailureMessage = message
+	record.CleanupComplete = true
+	record.CleanupTracked = true
 	record.Version++
 	s.records[id] = record
 	s.events = append(s.events, event)
@@ -136,7 +141,7 @@ func (s *fakeAssignmentStore) CommitAbandoned(_ context.Context, id string, expe
 	return true, nil
 }
 
-func (s *fakeAssignmentStore) CommitRebuild(_ context.Context, id string, expectedVersion int64, nextGeneration int, event reconcile.Event) (bool, error) {
+func (s *fakeAssignmentStore) CommitRebuild(ctx context.Context, id string, expectedVersion int64, nextGeneration int, event reconcile.Event) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -152,6 +157,21 @@ func (s *fakeAssignmentStore) CommitRebuild(_ context.Context, id string, expect
 	}
 	if _, err := s.reserveSubnetLocked(id, nextGeneration); err != nil {
 		return false, err
+	}
+	if s.runtimeJournal != nil {
+		name, err := campaign.DeriveTopologyName(record.Assignment.CampaignID, record.Assignment.TeamID, record.Assignment.ScenarioRevisionID, record.Assignment.Generation)
+		if err != nil {
+			return false, err
+		}
+		pending, err := s.runtimeJournal.FindUnfinished(ctx, name)
+		if err != nil {
+			return false, err
+		}
+		if pending == nil {
+			if _, err := s.runtimeJournal.Ensure(ctx, id, record.Assignment.Generation, reconcile.RuntimeIntentRebuild, name, record.Assignment.IntentRevision+1); err != nil {
+				return false, err
+			}
+		}
 	}
 	record.Assignment.Generation = nextGeneration
 	record.Assignment.IntentRevision++
@@ -258,7 +278,9 @@ type applyCall struct {
 // fakeSysbox implements both TopologyObserver and TopologyActuator over an
 // in-memory map, standing in for sysbox's topology API.
 type fakeSysbox struct {
+	onObserve    func()
 	mu           sync.Mutex
+	journal      *flowJournal
 	topologies   map[string]campaign.TopologyStatus
 	applyCalls   []applyCall
 	destroyCalls []string
@@ -268,7 +290,7 @@ type fakeSysbox struct {
 }
 
 func newFakeSysbox() *fakeSysbox {
-	return &fakeSysbox{topologies: map[string]campaign.TopologyStatus{}}
+	return &fakeSysbox{journal: newFlowJournal(), topologies: map[string]campaign.TopologyStatus{}}
 }
 
 func (s *fakeSysbox) Observe(_ context.Context, name string) (*campaign.TopologyStatus, error) {
@@ -278,6 +300,9 @@ func (s *fakeSysbox) Observe(_ context.Context, name string) (*campaign.Topology
 	status, found := s.topologies[name]
 	if !found {
 		return nil, nil
+	}
+	if s.onObserve != nil {
+		s.onObserve()
 	}
 	copied := status
 	copied.Conditions = append([]campaign.Condition(nil), status.Conditions...)
@@ -424,3 +449,67 @@ func (s *fakeAssignmentStore) ReadSubnet(_ context.Context, id string, generatio
 	}
 	return index, nil
 }
+
+// Fixtures share a durable journal across loop instances, just as a controller restart reuses PostgreSQL.
+func (s *fakeSysbox) testJournal() *flowJournal { return s.journal }
+func (s *fakeSysbox) SubmitApply(ctx context.Context, r reconcile.ApplyRequest) (reconcile.OperationReceipt, error) {
+	err := s.Apply(ctx, r.Topology, r.Revision, r.Inputs)
+	return reconcile.OperationReceipt{ExternalRef: r.OperationKey}, err
+}
+func (s *fakeSysbox) ObserveApply(ctx context.Context, ref, name, key string) (reconcile.OperationObservation, error) {
+	status, err := s.Observe(ctx, name)
+	state := reconcile.OperationStateRunning
+	if status != nil && status.Phase == campaign.PhaseReady {
+		state = reconcile.OperationStateSucceeded
+	}
+	if status != nil && status.Phase == campaign.PhaseFailed {
+		state = reconcile.OperationStateFailed
+	}
+	return reconcile.OperationObservation{ExternalRef: ref, Topology: name, OperationKey: key, State: state}, err
+}
+func (s *fakeSysbox) SubmitDestroy(ctx context.Context, r reconcile.DestroyRequest) (reconcile.OperationReceipt, error) {
+	err := s.Destroy(ctx, r.Topology)
+	return reconcile.OperationReceipt{ExternalRef: r.OperationKey}, err
+}
+func (s *fakeSysbox) ObserveOperation(ctx context.Context, ref, name, key string) (reconcile.OperationObservation, error) {
+	s.mu.Lock()
+	pending := s.destroyPhase != "" && s.destroyPhase != campaign.PhaseGone
+	s.mu.Unlock()
+	state := reconcile.OperationStateSucceeded
+	if pending {
+		state = reconcile.OperationStateRunning
+	}
+	return reconcile.OperationObservation{ExternalRef: ref, Topology: name, OperationKey: key, State: state}, nil
+}
+func (s *fakeSysbox) InspectResources(context.Context, string) ([]reconcile.RuntimeResource, error) {
+	return nil, nil
+}
+func (s *fakeSysbox) DeleteMetadata(ctx context.Context, name string) error {
+	return s.Delete(ctx, name)
+}
+
+type testRuntime interface {
+	reconcile.TopologyObserver
+	reconcile.ApplyRuntime
+	reconcile.DestroyRuntime
+	reconcile.CleanupRuntime
+	testJournal() *flowJournal
+}
+
+func newTestLoop(store reconcile.AssignmentStore, box testRuntime, events reconcile.EventAppender, clock reconcile.Clock, key []byte) *reconcile.Loop {
+	journal := box.testJournal()
+	if s, ok := store.(interface{ setRuntimeJournal(*flowJournal) }); ok {
+		s.setRuntimeJournal(journal)
+	}
+	return reconcile.NewLoop(store, box, clock, key).CoordinateResources(coordination.NewResources()).WithRuntimeOperations(journal, box, box).WithApplyOperations(journal, box)
+}
+func runRounds(t testing.TB, loop *reconcile.Loop, n int) {
+	t.Helper()
+	for range n {
+		if _, err := loop.RunRound(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (s *fakeAssignmentStore) setRuntimeJournal(j *flowJournal) { s.runtimeJournal = j }

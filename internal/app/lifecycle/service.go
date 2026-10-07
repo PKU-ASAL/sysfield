@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"sync"
 	"time"
 )
 
@@ -21,7 +20,6 @@ type Repository interface {
 	FindExpiredCampaigns(context.Context, time.Time) ([]string, error)
 }
 type Service struct {
-	gate      sync.Locker
 	resources coordination.ResourceCoordinator
 	repo      Repository
 	now       func() time.Time
@@ -29,7 +27,7 @@ type Service struct {
 }
 
 func New(repo Repository, now func() time.Time, readyTTL time.Duration) *Service {
-	return &Service{repo: repo, now: now, readyTTL: readyTTL}
+	return &Service{resources: coordination.NewResources(), repo: repo, now: now, readyTTL: readyTTL}
 }
 func (s *Service) Open(ctx context.Context, id string) (campaign.State, error) {
 	return s.transition(ctx, id, false, false)
@@ -55,20 +53,13 @@ func (s *Service) Expire(ctx context.Context) ([]string, error) {
 	return done, errors.Join(errs...)
 }
 func (s *Service) transition(ctx context.Context, id string, archive, expiredOnly bool) (campaign.State, error) {
-	if s.resources != nil {
-		var result campaign.State
-		err := s.resources.RunCampaign(ctx, id, func(inner context.Context) error {
-			var err error
-			result, err = s.transitionWithinScope(inner, id, archive, expiredOnly)
-			return err
-		})
-		return result, err
-	}
-	if s.gate != nil {
-		s.gate.Lock()
-		defer s.gate.Unlock()
-	}
-	return s.transitionWithinScope(ctx, id, archive, expiredOnly)
+	var result campaign.State
+	err := s.resources.RunCampaign(ctx, id, func(inner context.Context) error {
+		var err error
+		result, err = s.transitionWithinScope(inner, id, archive, expiredOnly)
+		return err
+	})
+	return result, err
 }
 func (s *Service) transitionWithinScope(ctx context.Context, id string, archive, expiredOnly bool) (campaign.State, error) {
 	for attempt := 0; attempt < 3; attempt++ {
@@ -117,10 +108,7 @@ func (s *Service) transitionWithinScope(ctx context.Context, id string, archive,
 	return "", ErrConflict
 }
 
-func (s *Service) Coordinate(gate sync.Locker) *Service { s.gate = gate; return s }
-
 func (s *Service) CoordinateResources(c coordination.ResourceCoordinator) *Service {
 	s.resources = c
-	s.gate = nil
 	return s
 }

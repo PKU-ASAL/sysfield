@@ -283,7 +283,7 @@ func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID s
 		UPDATE assignments AS a
 		SET generation = $3, intent_revision = a.intent_revision + 1, version = a.version + 1
 		FROM campaigns AS c
-		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
+		WHERE a.id = $1 AND a.version = $2 AND a.generation=$3-1 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
 		  AND c.id = a.campaign_id AND c.state = 'open'
 	`, assignmentID, expectedVersion, nextGeneration)
 	if err != nil {
@@ -293,6 +293,26 @@ func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID s
 		return false, nil
 	}
 	if _, err := claimSubnet(ctx, tx, assignmentID, nextGeneration); err != nil {
+		return false, err
+	}
+	// The cleanup intent and generation transition commit together. A crash after
+	// this commit cannot strand a superseded topology outside the recovery scan.
+	var campaignID, teamID, revisionID string
+	var intentRevision int64
+	if err := tx.QueryRow(ctx, `SELECT campaign_id,team_id,revision_id,intent_revision FROM assignments WHERE id=$1`, assignmentID).Scan(&campaignID, &teamID, &revisionID, &intentRevision); err != nil {
+		return false, err
+	}
+	topology, err := campaign.DeriveTopologyName(campaignID, teamID, revisionID, nextGeneration-1)
+	if err != nil {
+		return false, err
+	}
+	key := reconcile.RuntimeOperationKey(assignmentID, nextGeneration-1, reconcile.RuntimeIntentRebuild, intentRevision)
+	// A verified failed Apply already owns the topology; recovery hands that
+	// operation to cleanup after observing this newer business intent.
+	if _, err := tx.Exec(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent,topology,operation_key,intent_revision)
+      SELECT $1,$2,'rebuild',$3,$4,$5 WHERE NOT EXISTS (
+       SELECT 1 FROM assignment_runtime_operations WHERE topology=$3 AND status NOT IN ('succeeded','handed_off'))`,
+		assignmentID, nextGeneration-1, topology, key, intentRevision); err != nil {
 		return false, err
 	}
 	if err := appendAssignmentEvent(ctx, tx, event); err != nil {

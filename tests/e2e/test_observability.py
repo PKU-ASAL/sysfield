@@ -97,7 +97,7 @@ def test_real_exec_exit_file_and_tcp_events_reach_files_and_gateway(observed):
     team=observed.teams[0]
     marker,started=emit_probe(team.container)
     for kind,function in [('process_exec',None),('process_exit',None),('process_kprobe','security_file_open'),('process_kprobe','tcp_connect')]:
-        event=wait_until(f'{kind}/{function} in topology file',lambda:find_file_event(observed.files,team.topology,marker,kind,function))
+        event=wait_until(f'{kind}/{function} for {marker} in topology file',lambda:find_file_event(observed.files,team.topology,marker,kind,function))
         if function=='tcp_connect':
             assert any(arg.get('sock_arg',{}).get('dport')==8080 for arg in event[kind].get('args',[])), 'expected the real local web connection'
         assert_query(team,marker,started,kind,function)

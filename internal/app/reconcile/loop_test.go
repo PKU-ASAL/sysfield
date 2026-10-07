@@ -79,7 +79,7 @@ func TestRunRoundIsIdempotentAcrossSequentialRounds(t *testing.T) {
 	name := topologyNameFor(t, assignment)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging})
 	events := &fakeEventAppender{}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
 
 	first, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
@@ -116,8 +116,8 @@ func TestConcurrentRoundsDoNotDoubleCommitReady(t *testing.T) {
 	})
 	events := &fakeEventAppender{}
 
-	loopA := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
-	loopB := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loopA := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
+	loopB := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
 
 	var wg sync.WaitGroup
 	reports := make([]reconcile.RoundReport, 2)
@@ -161,8 +161,8 @@ func TestRebuildLostCASIsNotAnError(t *testing.T) {
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseFailed})
 	events := &fakeEventAppender{}
 
-	loopA := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
-	loopB := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loopA := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
+	loopB := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
 
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
@@ -197,7 +197,7 @@ func TestRebuildLostCASDoesNotDestroyCurrentTopology(t *testing.T) {
 	name := topologyNameFor(t, assignment)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseFailed})
 
-	_, err := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil).RunRound(context.Background())
+	_, err := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil).RunRound(context.Background())
 	require.NoError(t, err)
 	require.Empty(t, sysbox.destroyCalls)
 	require.Empty(t, sysbox.applyCalls)
@@ -213,7 +213,7 @@ func TestSubnetExhaustionDuringCreateBecomesTerminalFailure(t *testing.T) {
 	})
 	store := &exhaustedReserveStore{fakeAssignmentStore: inner}
 	sysbox := newFakeSysbox()
-	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
 
 	_, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
@@ -237,7 +237,7 @@ func TestSubnetExhaustionDuringRebuildBecomesTerminalFailure(t *testing.T) {
 	name := topologyNameFor(t, assignment)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseFailed})
 
-	_, err := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil).RunRound(context.Background())
+	_, err := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil).RunRound(context.Background())
 	require.NoError(t, err)
 	require.Empty(t, sysbox.destroyCalls)
 	record := inner.get(assignment.ID)
@@ -255,7 +255,7 @@ func TestActionCreateUsesTheDeterministicTopologyName(t *testing.T) {
 	})
 	sysbox := newFakeSysbox()
 	events := &fakeEventAppender{}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
 
 	report, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
@@ -283,7 +283,7 @@ func TestActionCreateInjectsTheDerivedCanary(t *testing.T) {
 	})
 	sysbox := newFakeSysbox()
 	events := &fakeEventAppender{}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), masterKey)
+	loop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), masterKey)
 
 	report, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
@@ -308,7 +308,7 @@ func TestActionCreateAlwaysInjectsTheSubnetIndex(t *testing.T) {
 	})
 	sysbox := newFakeSysbox()
 	events := &fakeEventAppender{}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), []byte("unused-key"))
+	loop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), []byte("unused-key"))
 
 	report, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
@@ -327,7 +327,7 @@ func TestActionCreateAllocatesDistinctSubnetIndexes(t *testing.T) {
 		reconcile.AssignmentRecord{Assignment: second, CampaignState: campaign.StateOpen, RebuildBudget: 2},
 	)
 	sysbox := newFakeSysbox()
-	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
 
 	_, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
@@ -349,7 +349,7 @@ func TestFreshLoopContinuesFromStoreAloneNotFromTheDiscardedLoop(t *testing.T) {
 	name := topologyNameFor(t, assignment)
 
 	func() {
-		loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+		loop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
 		report, err := loop.RunRound(context.Background())
 		require.NoError(t, err)
 		require.Equal(t, 1, report.Considered)
@@ -363,7 +363,8 @@ func TestFreshLoopContinuesFromStoreAloneNotFromTheDiscardedLoop(t *testing.T) {
 		Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}},
 	})
 
-	freshLoop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	freshLoop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
+	runRounds(t, freshLoop, 1)
 	report, err := freshLoop.RunRound(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, 1, report.Considered)
@@ -395,7 +396,7 @@ func TestOrphanTopologiesAreReportedButNeverDestroyed(t *testing.T) {
 	sysbox.setStatus("someone-elses-topology", campaign.TopologyStatus{Name: "someone-elses-topology", Phase: campaign.PhaseReady})
 
 	events := &fakeEventAppender{}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
 
 	report, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
@@ -423,9 +424,10 @@ func TestArchivedCampaignDestroysThenStops(t *testing.T) {
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseConverging})
 
 	events := &fakeEventAppender{}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
 
 	// Round 1: destroy + delete the topology, then mark the assignment destroyed.
+	runRounds(t, loop, 8)
 	_, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, []string{name}, sysbox.destroyCalls)
@@ -460,7 +462,7 @@ func TestArchivedCleanupWaitsForDestroyCompletion(t *testing.T) {
 	name := topologyNameFor(t, assignment)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseReady})
 	sysbox.destroyPhase = campaign.PhaseDestroying
-	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
 
 	_, err = loop.RunRound(context.Background())
 	require.NoError(t, err)
@@ -470,9 +472,10 @@ func TestArchivedCleanupWaitsForDestroyCompletion(t *testing.T) {
 	require.True(t, store.hasSubnet(assignment.ID, assignment.Generation))
 
 	sysbox.destroyPhase = campaign.PhaseGone
+	runRounds(t, loop, 4)
 	_, err = loop.RunRound(context.Background())
 	require.NoError(t, err)
-	require.Len(t, sysbox.destroyCalls, 2)
+	require.Len(t, sysbox.destroyCalls, 1)
 	require.Equal(t, []string{name}, sysbox.deleteCalls)
 	require.Equal(t, campaign.OutcomeDestroyed, *store.get(assignment.ID).Assignment.Outcome)
 	require.False(t, store.hasSubnet(assignment.ID, assignment.Generation))
@@ -487,14 +490,15 @@ func TestArchivedGenerationZeroAbandonmentReleasesSubnet(t *testing.T) {
 	require.NoError(t, err)
 
 	sysbox := newFakeSysbox()
-	_, err = reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil).RunRound(context.Background())
+	loop := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	runRounds(t, loop, 5)
 	require.NoError(t, err)
 
 	record := store.get(assignment.ID)
 	require.Equal(t, campaign.OutcomeFailed, *record.Assignment.Outcome)
 	require.Equal(t, campaign.FailureAbandoned, record.Assignment.FailureClass)
 	require.False(t, store.hasSubnet(assignment.ID, assignment.Generation))
-	require.Empty(t, sysbox.destroyCalls)
+	require.Len(t, sysbox.destroyCalls, 1, "release requires provider evidence even for absent topology")
 }
 
 func TestArchivedCampaignDestroysRetainedResetGenerations(t *testing.T) {
@@ -513,7 +517,8 @@ func TestArchivedCampaignDestroysRetainedResetGenerations(t *testing.T) {
 	sysbox.setStatus(previousName, campaign.TopologyStatus{Name: previousName, Phase: campaign.PhaseReady})
 	sysbox.setStatus(currentName, campaign.TopologyStatus{Name: currentName, Phase: campaign.PhaseReady})
 
-	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	runRounds(t, loop, 8)
 	_, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, []string{previousName, currentName}, sysbox.destroyCalls)
@@ -539,10 +544,11 @@ func TestArchivedDeleteFailureDefersDestroyed(t *testing.T) {
 	sysbox.deleteErr = fmt.Errorf("delete failed")
 
 	events := &fakeEventAppender{}
-	loop := reconcile.NewLoop(store, sysbox, sysbox, events, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, events, newFakeClock(loopNow), nil)
 
 	// Round 1: destroy succeeds, delete fails — the round reports the error and
 	// the assignment is not committed destroyed.
+	runRounds(t, loop, 3)
 	_, err := loop.RunRound(context.Background())
 	require.Error(t, err)
 	require.Equal(t, []string{name}, sysbox.destroyCalls)
@@ -554,9 +560,10 @@ func TestArchivedDeleteFailureDefersDestroyed(t *testing.T) {
 
 	// Round 2: delete recovers — the assignment is now destroyed.
 	sysbox.deleteErr = nil
+	runRounds(t, loop, 1)
 	_, err = loop.RunRound(context.Background())
 	require.NoError(t, err)
-	require.Len(t, sysbox.destroyCalls, 2, "retry must destroy again")
+	require.Len(t, sysbox.destroyCalls, 1, "verified destroy must not be resubmitted")
 	require.Len(t, sysbox.deleteCalls, 2, "retry must delete again")
 	require.Equal(t, campaign.OutcomeDestroyed, *store.get(assignment.ID).Assignment.Outcome)
 }

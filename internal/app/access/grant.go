@@ -37,17 +37,14 @@ type Grant struct {
 // UseCase serializes grant/revoke mutations within the single control plane.
 // Lease ownership and allocation remain persistent database state.
 type UseCase struct {
-	recovery            sync.Mutex
-	recoveryGate        sync.Locker
-	recoveryCoordinator coordination.Coordinator
-	recoveryCursor      string
+	recovery       sync.Mutex
+	recoveryCursor string
 	// sweepMu plus the two cursors keep a bounded background sweep making
 	// progress: a round that runs out of budget on its first items resumes past
 	// them instead of spending every round on the same head.
 	sweepMu      sync.Mutex
 	revokeCursor string
 	expiryCursor string
-	mutation     sync.Mutex
 	coordinator  coordination.Coordinator
 	assignments  AssignmentReader
 	campaigns    CampaignStateReader
@@ -60,7 +57,7 @@ type UseCase struct {
 
 // New builds a UseCase over the given ports.
 func New(assignments AssignmentReader, campaigns CampaignStateReader, scenarios ScenarioReader, topologies TopologyObserver, leases AccessLeaseStore, dataplane Dataplane, clock Clock) *UseCase {
-	return &UseCase{
+	return &UseCase{coordinator: coordination.NewKeyed(),
 		assignments: assignments,
 		campaigns:   campaigns,
 		scenarios:   scenarios,
@@ -80,18 +77,16 @@ func New(assignments AssignmentReader, campaigns CampaignStateReader, scenarios 
 // identity fetched, and the lease saved; the returned Grant carries the full
 // WireGuard config to hand the team.
 func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
-	if u.coordinator != nil {
-		var out Grant
-		err := u.coordinator.Run(ctx, assignmentID, func(runCtx context.Context) error {
-			var err error
-			out, err = u.GrantAccessWithinScope(runCtx, p, assignmentID)
-			return err
-		})
-		return out, err
+	if p.SubjectID == "" {
+		return Grant{}, identity.ErrUnauthenticated
 	}
-	unlock := u.lockMutation()
-	defer unlock()
-	return u.grantAccess(ctx, p, assignmentID)
+	var out Grant
+	err := u.coordinator.Run(ctx, assignmentID, func(runCtx context.Context) error {
+		var err error
+		out, err = u.GrantAccessWithinScope(runCtx, p, assignmentID)
+		return err
+	})
+	return out, err
 }
 
 func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
@@ -204,9 +199,7 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 	}, nil
 }
 
-// CoordinateWith scopes access mutations by assignment. It is intentionally
-// additive: callers that still use the single-controller mutation mutex remain
-// supported while R5 wiring adopts cancellation-aware coordination.
+// CoordinateWith installs shared assignment ownership for every access mutation.
 func (u *UseCase) CoordinateWith(c coordination.Coordinator) *UseCase {
 	u.coordinator = c
 	return u
@@ -226,7 +219,5 @@ func nodeAddresses(status *campaign.TopologyStatus) []string {
 // GrantAccessWithinScope is the explicit inner operation for provisioning.
 // The caller owns lifecycle coordination; this method never reacquires it.
 func (u *UseCase) GrantAccessWithinScope(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
-	unlock := u.lockMutation()
-	defer unlock()
 	return u.grantAccess(ctx, p, assignmentID)
 }

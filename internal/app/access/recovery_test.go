@@ -161,11 +161,9 @@ func TestRecoveryAndRevocationCannotLeavePeerRecreated(t *testing.T) {
 	restored := make(chan error, 1)
 	go func() { restored <- runner.ReconcileActive(t.Context()) }()
 	<-entered
-	held := !u.mutation.TryLock()
-	if !held {
-		u.mutation.Unlock()
-	}
-	require.True(t, held, "state validation and register must share the revoke lock")
+	blocked, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, u.coordinator.Run(blocked, "a", func(context.Context) error { t.Error("same assignment ownership interleaved"); return nil }), context.DeadlineExceeded)
 	revoked := make(chan error, 1)
 	go func() { revoked <- u.RevokeAccess(t.Context(), "a") }()
 	close(release)
