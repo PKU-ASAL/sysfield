@@ -1,4 +1,4 @@
-package main
+package observationsource
 
 import (
 	"github.com/stretchr/testify/require"

@@ -1,0 +1,13 @@
+package main
+import(
+ "context"
+ "io"
+ "testing"
+ "github.com/cilium/tetragon/api/v1/tetragon"
+)
+func TestDurableSourcePropagatesCaptureFailure(t *testing.T){
+ reader,writer:=io.Pipe()
+ _=reader.CloseWithError(io.ErrClosedPipe)
+ sink:=&archiveStream{ctx:context.Background(),writer:writer}
+ if err:=sink.Send(&tetragon.GetEventsResponse{});err==nil{t.Fatal("source failure silently accepted event")}
+}

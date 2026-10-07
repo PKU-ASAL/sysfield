@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -185,4 +187,43 @@ func TestReplayErrorBackoffNeverSpinsOrExceedsCap(t *testing.T) {
 	}
 	r.run(context.Background())
 	require.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second, 30 * time.Second}, delays)
+}
+
+func TestReplayStoresProgressOutsideReadOnlySource(t *testing.T) {
+	base, state := t.TempDir(), t.TempDir()
+	writer := observationarchive.NewWriter(base, 1<<20, 1)
+	defer writer.Close()
+	require.NoError(t, writer.Append("cf-own", `{"time":"2026-10-07T00:00:00Z","process_exec":{}}`))
+	manifest, err := observationarchive.Load(base, "cf-own")
+	require.NoError(t, err)
+	source := filepath.Join(base, "observations", "cf-own", manifest.Segments[0].File)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	defer server.Close()
+	replay := newReplay(base, server.URL)
+	replay.stateDir = state
+	require.NoError(t, replay.pass())
+	require.NoFileExists(t, source+".loki-offset")
+	require.FileExists(t, filepath.Join(state, "cf-own", manifest.Segments[0].File+".loki-offset"))
+}
+
+func TestReplayImportsHistoricalAcknowledgementWithoutWritingSource(t *testing.T) {
+	base, state := t.TempDir(), t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-own")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	source := filepath.Join(dir, "events-old.jsonl")
+	line := "{\"process_exec\":{}}\n"
+	require.NoError(t, os.WriteFile(source, []byte(line), 0600))
+	require.NoError(t, os.WriteFile(source+".loki-time", []byte("123\n"), 0600))
+	require.NoError(t, os.WriteFile(source+".loki-offset", []byte(strconv.Itoa(len(line))+"\n"), 0600))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("acknowledged source must not replay") }))
+	defer server.Close()
+	replay := newReplay(base, server.URL)
+	replay.stateDir = state
+	require.NoError(t, replay.pass())
+	offset, err := os.ReadFile(filepath.Join(state, "cf-own", "events-old.jsonl.loki-offset"))
+	require.NoError(t, err)
+	require.Equal(t, strings.TrimSpace(strconv.Itoa(len(line))), strings.TrimSpace(string(offset)))
+	timestamp, err := os.ReadFile(filepath.Join(state, "cf-own", "events-old.jsonl.loki-time"))
+	require.NoError(t, err)
+	require.Equal(t, "123", strings.TrimSpace(string(timestamp)))
 }

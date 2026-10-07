@@ -43,6 +43,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source',type=Path,required=True)
     parser.add_argument('--artifacts',type=Path,required=True)
+    parser.add_argument('--sensor-image', help='Verified in-process observation source image')
     parser.add_argument('--runner-image',default='cyberfield-soak-runner:local')
     parser.add_argument('--sysbox-image',required=True)
     parser.add_argument('--platform-image',required=True)
@@ -57,7 +58,8 @@ def main():
     args=parser.parse_args()
     if args.capture_discovery and args.suite!='capture-pressure':parser.error('capture-discovery requires capture-pressure suite')
     if not 60<=args.duration<=3600 or not 2<=args.teams<=20 or not 1<=args.workers<=4:parser.error('outside validated resource budget')
-    images=list(dict.fromkeys([args.sysbox_image,args.platform_image,args.web_image,args.mock_image,*args.load_image]))
+    if args.suite in ('observability','capture-pressure') and not args.sensor_image:parser.error('observability requires --sensor-image')
+    images=list(dict.fromkeys([args.sysbox_image,args.platform_image,args.web_image,args.mock_image,*([args.sensor_image] if args.sensor_image else []),*args.load_image]))
     image_ids={image:output(['docker','image','inspect',image,'--format','{{.Id}}']) for image in images}
     source=args.source.resolve();artifacts=args.artifacts.resolve()
     if artifacts.is_relative_to('/tmp'):parser.error('DinD mounts a private /tmp; choose an artifact path outside /tmp')
@@ -92,6 +94,7 @@ def main():
         env=['-e',f'SYSBOX_IMAGE={args.sysbox_image}','-e','E2E_SOAK=1','-e',f'E2E_SOAK_PLATFORM_IMAGE={args.platform_image}','-e',f'E2E_SOAK_WEB_IMAGE={args.web_image}','-e',f'E2E_SOAK_MOCK_IMAGE={args.mock_image}','-e',f'E2E_SOAK_SECONDS={args.duration}',
              '-e',f'E2E_SOAK_TEAMS={args.teams}','-e',f'E2E_RECONCILE_WORKERS={args.workers}',
              '-e',f'E2E_SOAK_DAEMON={inner_id}','-e',f'E2E_SOAK_PROOF={artifacts}/runner.json']
+        if args.sensor_image:env+=['-e','E2E_OBSERVATION_SOURCE_IMAGE='+args.sensor_image]
         if args.capture_discovery:env+=['-e','E2E_CAPTURE_DISCOVERY=1']
         module={'soak':'test_soak.py','observability':'test_observability.py','resource-execution':'test_resource_execution.py','agent-crash':'test_agent_crash.py','capture-pressure':'test_capture_pressure.py'}[args.suite]
         if args.suite!='soak':

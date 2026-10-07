@@ -30,6 +30,7 @@ type lokiStream struct {
 type replay struct {
 	archiveLock *sync.Mutex
 	base, url   string
+	stateDir    string
 	client      *http.Client
 	wait        func(context.Context, time.Duration) bool
 }
@@ -153,8 +154,12 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 	if committed > info.Size() {
 		return false, fmt.Errorf("committed archive truncated")
 	}
+	progressFile, err := r.progressFile(topology, file)
+	if err != nil {
+		return false, err
+	}
 	var offset int64
-	state, err := os.ReadFile(file + ".loki-offset")
+	state, err := os.ReadFile(progressFile + ".loki-offset")
 	if err == nil {
 		offset, err = strconv.ParseInt(strings.TrimSpace(string(state)), 10, 64)
 		if err != nil || offset < 0 || offset > committed {
@@ -175,7 +180,7 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 		return false, err
 	}
 	fallback := info.ModTime()
-	stampPath := file + ".loki-time"
+	stampPath := progressFile + ".loki-time"
 	stamp, stampErr := os.ReadFile(stampPath)
 	if os.IsNotExist(stampErr) {
 		if err := atomicCheckpoint(stampPath, []byte(strconv.FormatInt(fallback.UnixNano(), 10))); err != nil {
@@ -255,7 +260,7 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 		return false, fmt.Errorf("push status %d; checkpoint retained", resp.StatusCode)
 	}
 	// At-least-once: an ambiguous response/crash replays identical lines/timestamps.
-	if err := atomicCheckpoint(file+".loki-offset", []byte(strconv.FormatInt(next, 10)+"\n")); err != nil {
+	if err := atomicCheckpoint(progressFile+".loki-offset", []byte(strconv.FormatInt(next, 10)+"\n")); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -313,4 +318,54 @@ func readArchiveLine(reader *bufio.Reader) (string, error) {
 		}
 		return string(line), err
 	}
+}
+
+// Cursor data is consumer-owned. Historical acknowledgements are imported once
+// without mutating sensor-owned source segments or changing their timestamps.
+func (r *replay) progressFile(topology, source string) (string, error) {
+	if r.stateDir == "" {
+		return source, nil
+	} // in-process tests with private fixtures
+	if topology != filepath.Base(topology) || !strings.HasPrefix(topology, "cf-") {
+		return "", fmt.Errorf("invalid cursor topology")
+	}
+	dir := filepath.Join(r.stateDir, topology)
+	if err := durableDirectory(dir); err != nil {
+		return "", err
+	}
+	target := filepath.Join(dir, filepath.Base(source))
+	// Timestamp before offset: an interrupted migration cannot acknowledge data
+	// under a newly invented fallback timestamp on the next pass.
+	for _, suffix := range []string{".loki-time", ".loki-offset"} {
+		if info, err := os.Lstat(target + suffix); err == nil {
+			if !info.Mode().IsRegular() {
+				return "", fmt.Errorf("invalid cursor file")
+			}
+			continue
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
+		info, err := os.Lstat(source + suffix)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.Mode().IsRegular() || info.Size() > 128 {
+			return "", fmt.Errorf("invalid historical cursor")
+		}
+		value, err := os.ReadFile(source + suffix)
+		if err != nil {
+			return "", err
+		}
+		number, err := strconv.ParseInt(strings.TrimSpace(string(value)), 10, 64)
+		if err != nil || number < 0 {
+			return "", fmt.Errorf("invalid historical cursor")
+		}
+		if err = atomicCheckpoint(target+suffix, value); err != nil {
+			return "", err
+		}
+	}
+	return target, nil
 }

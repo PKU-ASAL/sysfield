@@ -80,6 +80,34 @@ intact journal ownership. Never delete journal or migration rows to enable an
 older binary. Runtime metrics have bounded intent/status labels; IDs, inputs
 and error strings must not become metric labels.
 
+## Observation source and consumers
+
+The pinned Tetragon integration is the sole writer of the canonical
+`campaigns/observations` archive. Filter trustworthy subject ownership before
+storage; never persist unclassified host payloads. Use the real protobuf field
+`process.ns.pid.inum`. A short Docker ID is not independent ownership proof:
+positive aliases require verified full ID and matching Docker init namespace,
+with bounded lifetime and count. Transient lookup failures are not absence.
+
+Build the sensor from `integrations/tetragon` using the pinned upstream source
+checksum and runtime digest. It embeds the canonical observationarchive and
+observationsource packages; do not introduce a divergent WAL or second capture
+implementation. Capture health requires actual perf-reader readiness in addition
+to internal subscription and writer availability.
+
+`cyberfield-obs` and process-exporter read committed manifests from read-only
+mounts. Loki cursors live under `observation-consumers/loki`; exporter process
+state and its cursor share one durable snapshot in its state volume. Historical
+sidecar progress may be imported read-only; no legacy live capture path ships.
+Consumers must complete manifest directory sync before using a visible watermark.
+
+Backups include campaigns/archive/ownership metadata, observation-consumers,
+exporter state, databases, Sysbox home and configured service identities. Never
+reset production cursors for a recovery test. Delivery starts at source archive
+commit: sensor downtime, kernel/listener overflow and precommit failures can lose
+events. Pressure evidence must preserve failed stages and actual loss counters;
+collector-stop recovery is not proof of arbitrary-load zero loss.
+
 ## Frontend and contracts
 
 Use the existing cookie/CSRF API client and `useResource` identity boundaries.

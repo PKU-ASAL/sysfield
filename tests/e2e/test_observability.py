@@ -12,6 +12,7 @@ import secrets
 import shutil
 import time
 import urllib.parse
+import urllib.request
 import yaml
 import pytest
 
@@ -297,3 +298,72 @@ def test_durable_exporter_recovers_same_exec_and_offline_exit(observed):
         if pid.isdigit():
             docker('exec', team.container, 'kill', '-TERM', pid, check=False)
         docker('exec', team.container, 'rm', '-f', pidfile, check=False)
+
+
+def test_sensor_archive_survives_loki_consumer_stopped_30_seconds(observed):
+    """Source capture and process metrics continue while the Loki consumer is offline."""
+    team=observed.teams[0];stack=observed.stack
+    marker='cfobs-source-'+secrets.token_hex(8)
+    pidfile='/tmp/'+marker+'.pid'
+    consumers=['cyberfield-obs']
+    pid=None;stopped=False;started=time.time_ns()
+
+    def source_ready():
+        address=stack.service_ip('tetragon')
+        with urllib.request.urlopen(f'http://{address}:2113/ready',timeout=5) as response:
+            return response.status==200
+
+    def committed(kind,exec_id=None):
+        folder=observed.files/team.topology
+        manifest=json.loads((folder/'manifest.json').read_text())
+        # Same read-only publication barrier as the production consumers.
+        import os
+        fd=os.open(folder,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+        for segment in manifest['segments']:
+            assert Path(segment['file']).name==segment['file']
+            remaining=segment['bytes']
+            with (folder/segment['file']).open('rb') as stream:
+                while remaining:
+                    line=stream.readline(min(remaining,64<<20)+1)
+                    assert line.endswith(b'\n') and len(line)<=remaining
+                    remaining-=len(line)
+                    if marker.encode() not in line and exec_id is None:continue
+                    event=json.loads(line);process=event.get(kind,{}).get('process',{})
+                    if process.get('binary','').endswith('/sleep') and (process.get('exec_id')==exec_id if exec_id else marker in process.get('binary','')):
+                        return event
+        return None
+
+    def loki_has(event,kind):
+        response=gateway_events(team.client,team.assignment,started,kind)
+        return any(json.loads(line).get('event_id')==event['event_id'] for stream in response.get('data',{}).get('result',[]) for _,line in stream.get('values',[]))
+
+    try:
+        wait_until('sensor-owned source ready',source_ready)
+        stack._compose('stop',*consumers);stopped=True;stop_time=time.monotonic()
+        # A private copy retains binary basename sleep and args731 for the SLA,
+        # with marker identity in its executable path (not uncertain argv0).
+        docker('exec',team.container,'sh','-c',f'mkdir /tmp/{marker}; cp /bin/sleep /tmp/{marker}/sleep')
+        docker('exec','-d',team.container,'sh','-c',f'echo $$ > {pidfile}; exec /tmp/{marker}/sleep 731')
+        event=wait_until('source commits exec while consumers stopped',lambda:committed('process_exec'))
+        exec_id=event['process_exec']['process']['exec_id'];assert event.get('event_id')
+        wait_until('process exporter remains live during Loki consumer outage',lambda:process_metric(get_text(f"http://127.0.0.1:{stack.ports['process_exporter']}/metrics"),team.topology)==1)
+        pid=docker('exec',team.container,'cat',pidfile).stdout.strip();assert pid.isdigit()
+        docker('exec',team.container,'kill','-TERM',pid)
+        exited=wait_until('source commits exit while consumers stopped',lambda:committed('process_exit',exec_id))
+        assert exited.get('event_id') and exited['event_id']!=event['event_id']
+        while time.monotonic()-stop_time<30:
+            assert source_ready(),'source became unavailable during downstream outage'
+            time.sleep(max(0,min(2,30-(time.monotonic()-stop_time))))
+        stack._compose('start',*consumers);stopped=False
+        wait_until('same archived exec reaches Loki without re-emission',lambda:loki_has(event,'process_exec'))
+        wait_until('same archived exit reaches Loki without re-emission',lambda:loki_has(exited,'process_exit'))
+        wait_until('exporter replays offline exec and exit',lambda:process_metric(get_text(f"http://127.0.0.1:{stack.ports['process_exporter']}/metrics"),team.topology)==0)
+        (stack.artifact_dir/'source-consumer-outage-proof.json').write_text(json.dumps({'exec_id':exec_id,'exec_event_id':event['event_id'],'exit_event_id':exited['event_id'],'consumer_outage_seconds':30,'source_capture_continued':True,'loki_same_ids':True,'exporter_exit_replayed':True},indent=2))
+    finally:
+        if stopped:stack._compose('start',*consumers)
+        if pid is None:pid=docker('exec',team.container,'cat',pidfile,check=False).stdout.strip()
+        if pid.isdigit():docker('exec',team.container,'kill','-TERM',pid,check=False)
+        docker('exec',team.container,'rm','-f',pidfile,check=False)
+        docker('exec',team.container,'rm','-rf','/tmp/'+marker,check=False)

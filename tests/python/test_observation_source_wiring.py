@@ -1,0 +1,23 @@
+from pathlib import Path
+import yaml
+ROOT=Path(__file__).resolve().parents[2]
+
+
+def test_sensor_is_only_capture_writer_and_consumer_has_separate_state():
+    services=yaml.safe_load((ROOT/'deploy/compose.yaml').read_text())['services']
+    consumer=services['cyberfield-obs'];sensor=services['tetragon']
+    assert consumer['entrypoint']==['cyberfield-obs']
+    assert consumer['environment']['CYBERFIELD_OBSERVATION_SOURCE_URL']=='http://tetragon:2113'
+    assert any(v.endswith(':/data/campaigns:ro') for v in consumer['volumes'])
+    assert any(v.endswith(':/data/observation-consumers') for v in consumer['volumes'])
+    assert not any('docker.sock' in v or '/host/proc' in v for v in consumer['volumes'])
+    assert sensor['image']=='${CYBERFIELD_TETRAGON_IMAGE:-cyberfield-tetragon-source:local}'
+    assert sensor['environment']['CYBERFIELD_OBS_DIR']=='/data/campaigns'
+    assert any(v.endswith(':/data/campaigns') for v in sensor['volumes'])
+    assert 'ports' not in sensor
+
+
+def test_capture_monitor_scrapes_source_independently_of_consumer():
+    config=yaml.safe_load((ROOT/'deploy/config/prometheus/prometheus.yml').read_text())
+    job=next(j for j in config['scrape_configs'] if j['job_name']=='observation-capture')
+    assert job['static_configs']==[{'targets':['tetragon:2113']}]

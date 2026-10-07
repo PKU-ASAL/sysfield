@@ -1,0 +1,64 @@
+// This file is copied into pinned upstream cmd/tetragon by prepare.py.
+package main
+
+import (
+ "context"
+ "fmt"
+ "io"
+ "net"
+ "net/http"
+ "os"
+ "strconv"
+ "sync"
+ "time"
+
+ "github.com/cilium/tetragon/api/v1/tetragon"
+ "github.com/cilium/tetragon/pkg/cyberfield/observationsource"
+ "github.com/cilium/tetragon/pkg/server"
+ "github.com/cilium/tetragon/pkg/observer"
+ "google.golang.org/grpc"
+ "google.golang.org/protobuf/encoding/protojson"
+)
+
+type archiveStream struct{grpc.ServerStream;ctx context.Context;writer *io.PipeWriter}
+func(s *archiveStream) Context()context.Context{return s.ctx}
+func(s *archiveStream) Send(event *tetragon.GetEventsResponse)error{
+ raw,err:=(protojson.MarshalOptions{UseProtoNames:true}).Marshal(event)
+ if err!=nil{return fmt.Errorf("source event encoding failed")}
+ _,err=s.writer.Write(append(raw,'\n'))
+ return err
+}
+
+func startCyberfieldSource(ctx context.Context,cancel context.CancelFunc,srv *server.Server)error{
+ base:=os.Getenv("CYBERFIELD_OBS_DIR")
+ if base=="" {return fmt.Errorf("CYBERFIELD_OBS_DIR required: this sensor only supports filtered durable export")}
+ limit:=int64(8<<30)
+ if value:=os.Getenv("CYBERFIELD_OBS_MAX_BYTES");value!="" {var err error;limit,err=strconv.ParseInt(value,10,64);if err!=nil || limit<=0{return fmt.Errorf("invalid source quota")}}
+ source,err:=observationsource.New(observationsource.Config{Base:base,SegmentBytes:64<<20,TotalBytes:limit,MaxOpen:64,ObserverReady:observer.CyberfieldEventsReady})
+ if err!=nil{return err}
+ listener,err:=net.Listen("tcp",":2113");if err!=nil{return err}
+ mux:=http.NewServeMux()
+ mux.HandleFunc("/metrics",source.Metrics)
+ mux.HandleFunc("/capabilities",func(w http.ResponseWriter,r *http.Request){w.Header().Set("Content-Type","application/json");_,_=io.WriteString(w,`{"protocol":"cyberfield-observation-source-v1","canonical_archive":true,"filtered_before_storage":true}`)})
+ mux.HandleFunc("/ready",func(w http.ResponseWriter,r *http.Request){if source.Ready(r.Context())!=nil {http.Error(w,"source unavailable",503);return};w.WriteHeader(200)})
+ health:=&http.Server{Handler:mux,ReadHeaderTimeout:5*time.Second}
+ reader,writer:=io.Pipe()
+ failures:=make(chan error,2)
+ go func(){err:=source.Run(reader);source.SetSubscribed(false);_ = reader.CloseWithError(err);failures<-err}()
+ go func(){if err:=health.Serve(listener);err!=nil && err!=http.ErrServerClosed {failures<-fmt.Errorf("source diagnostics failed")}}()
+ var ready sync.WaitGroup;ready.Add(1)
+ go func(){err:=srv.GetEventsWG(&tetragon.GetEventsRequest{},&archiveStream{ctx:ctx,writer:writer},writer,&ready);_ = writer.CloseWithError(err);failures<-err}()
+ subscribed:=make(chan struct{})
+ go func(){ready.Wait();close(subscribed)}()
+ select {
+ case <-subscribed:source.SetSubscribed(true)
+ case <-ctx.Done():_ = listener.Close();return ctx.Err()
+ case <-failures:_ = listener.Close();cancel();return fmt.Errorf("sensor source failed before subscription readiness")
+ }
+ go func(){
+  select{case <-ctx.Done():case <-failures:fmt.Fprintln(os.Stderr,"sensor durable source unavailable; stopping capture");cancel()}
+  source.SetSubscribed(false)
+  _ = writer.Close();_ = reader.Close();_ = health.Close()
+ }()
+ return nil
+}
