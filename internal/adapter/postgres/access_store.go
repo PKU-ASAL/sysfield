@@ -77,7 +77,7 @@ func (s *AccessStore) ReserveLease(ctx context.Context, lease coreaccess.AccessL
 			SELECT 1
 			FROM assignments AS a
 			JOIN campaigns AS c ON c.id = a.campaign_id
-			WHERE a.id=$1 AND a.generation=$2 AND a.active AND a.outcome='ready' AND NOT a.suspend_pending AND c.state='open' AND c.window_close_at>now()
+			WHERE a.id=$1 AND a.generation=$2 AND a.active AND a.outcome='ready' AND NOT a.suspend_pending AND c.state='open' AND c.window_close_at>clock_timestamp()
 		)
 	`, lease.AssignmentID, lease.Generation).Scan(&allowed); err != nil {
 		return lease, err
