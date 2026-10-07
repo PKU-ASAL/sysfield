@@ -3,97 +3,59 @@ package postgres
 import (
 	"context"
 	"fmt"
-
-	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
 
-func (r *AssignmentRepository) EnsureRuntimeOperation(ctx context.Context, assignmentID string, generation int, intent reconcile.RuntimeOperationIntent, topology string) (reconcile.RuntimeOperation, error) {
-	key := reconcile.RuntimeOperationKey(assignmentID, generation, intent)
+const runtimeOperationColumns = `id,assignment_id,generation,intent,topology,operation_key,COALESCE(external_ref,''),status,COALESCE(last_error,''),intent_revision,version`
+
+func scanRuntimeOperation(row rowScanner) (reconcile.RuntimeOperation, error) {
 	var op reconcile.RuntimeOperation
-	err := r.pool.QueryRow(ctx, `
-		INSERT INTO assignment_runtime_operations (assignment_id,generation,intent,topology,operation_key)
-		VALUES ($1,$2,$3,$4,$5)
-		ON CONFLICT (assignment_id,generation,intent) DO UPDATE SET topology=EXCLUDED.topology, updated_at=now()
-		RETURNING id,assignment_id,generation,intent,topology,operation_key,COALESCE(external_ref,''),status,COALESCE(last_error,'')`, assignmentID, generation, string(intent), topology, key).Scan(
-		&op.ID, &op.AssignmentID, &op.Generation, &op.Intent, &op.Topology, &op.OperationKey, &op.ExternalRef, &op.Status, &op.LastError)
+	err := row.Scan(&op.ID, &op.AssignmentID, &op.Generation, &op.Intent, &op.Topology, &op.OperationKey, &op.ExternalRef, &op.Status, &op.LastError, &op.IntentRevision, &op.Version)
+	return op, err
+}
+
+// Ensure never modifies an existing intent's immutable topology or identity.
+func (r *AssignmentRepository) Ensure(ctx context.Context, assignment string, generation int, intent reconcile.RuntimeOperationIntent, topology string, revision int64) (reconcile.RuntimeOperation, error) {
+	if topology == "" || revision < 1 {
+		return reconcile.RuntimeOperation{}, fmt.Errorf("invalid runtime intent")
+	}
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return reconcile.RuntimeOperation{}, fmt.Errorf("postgres: ensure runtime operation: %w", err)
+		return reconcile.RuntimeOperation{}, err
 	}
-	return op, nil
-}
-
-func (r *AssignmentRepository) LoadRuntimeOperation(ctx context.Context, id string) (reconcile.RuntimeOperation, error) {
-	return r.loadRuntimeOperation(ctx, `WHERE id=$1`, id)
-}
-
-func (r *AssignmentRepository) loadRuntimeOperation(ctx context.Context, clause string, args ...any) (reconcile.RuntimeOperation, error) {
-	var op reconcile.RuntimeOperation
-	err := r.pool.QueryRow(ctx, `SELECT id,assignment_id,generation,intent,topology,operation_key,COALESCE(external_ref,''),status,COALESCE(last_error,'') FROM assignment_runtime_operations `+clause, args...).Scan(
-		&op.ID, &op.AssignmentID, &op.Generation, &op.Intent, &op.Topology, &op.OperationKey, &op.ExternalRef, &op.Status, &op.LastError)
+	defer tx.Rollback(ctx)
+	key := reconcile.RuntimeOperationKey(assignment, generation, intent, revision)
+	_, err = tx.Exec(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent,topology,operation_key,intent_revision) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (assignment_id,generation,intent,intent_revision) DO NOTHING`, assignment, generation, intent, topology, key, revision)
 	if err != nil {
-		return reconcile.RuntimeOperation{}, fmt.Errorf("postgres: load runtime operation: %w", err)
+		return reconcile.RuntimeOperation{}, err
 	}
-	return op, nil
-}
-
-func (r *AssignmentRepository) MarkRuntimeOperationSubmitted(ctx context.Context, id, externalRef string) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET external_ref=$2,status='submitted',attempts=attempts+1,last_error=NULL,updated_at=now() WHERE id=$1`, id, externalRef)
+	op, err := scanRuntimeOperation(tx.QueryRow(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations WHERE operation_key=$1`, key))
 	if err != nil {
-		return fmt.Errorf("postgres: mark runtime operation submitted: %w", err)
+		return op, err
 	}
-	if tag.RowsAffected() == 0 {
-		return pgx.ErrNoRows
+	if op.Topology != topology {
+		return op, reconcile.ErrRuntimeOperationConflict
 	}
-	return nil
-}
-
-func (r *AssignmentRepository) MarkRuntimeOperationObserved(ctx context.Context, id string, status reconcile.RuntimeOperationStatus, message string) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status=$2,last_error=NULLIF($3,''),updated_at=now() WHERE id=$1`, id, string(status), message)
-	if err != nil {
-		return fmt.Errorf("postgres: mark runtime operation observed: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return pgx.ErrNoRows
-	}
-	return nil
-}
-
-func (r *AssignmentRepository) RetryRuntimeOperation(ctx context.Context, id, message string) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status='pending',attempts=attempts+1,last_error=$2,next_attempt_at=now(),updated_at=now() WHERE id=$1`, id, message)
-	if err != nil {
-		return fmt.Errorf("postgres: retry runtime operation: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return pgx.ErrNoRows
-	}
-	return nil
-}
-
-var _ interface {
-	EnsureRuntimeOperation(context.Context, string, int, reconcile.RuntimeOperationIntent, string) (reconcile.RuntimeOperation, error)
-	LoadRuntimeOperation(context.Context, string) (reconcile.RuntimeOperation, error)
-	MarkRuntimeOperationSubmitted(context.Context, string, string) error
-	MarkRuntimeOperationObserved(context.Context, string, reconcile.RuntimeOperationStatus, string) error
-	RetryRuntimeOperation(context.Context, string, string) error
-} = (*AssignmentRepository)(nil)
-
-// RuntimeOperationStore adapters keep the application port independent from
-// PostgreSQL naming while the repository continues to host assignment data.
-func (r *AssignmentRepository) Ensure(ctx context.Context, a string, g int, i reconcile.RuntimeOperationIntent, t string) (reconcile.RuntimeOperation, error) {
-	return r.EnsureRuntimeOperation(ctx, a, g, i, t)
+	return op, tx.Commit(ctx)
 }
 func (r *AssignmentRepository) Load(ctx context.Context, id string) (reconcile.RuntimeOperation, error) {
-	return r.LoadRuntimeOperation(ctx, id)
+	return scanRuntimeOperation(r.pool.QueryRow(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations WHERE id=$1`, id))
 }
-func (r *AssignmentRepository) Submitted(ctx context.Context, id, ref string) error {
-	return r.MarkRuntimeOperationSubmitted(ctx, id, ref)
-}
-func (r *AssignmentRepository) Observed(ctx context.Context, id string, status reconcile.RuntimeOperationStatus, message string) error {
-	return r.MarkRuntimeOperationObserved(ctx, id, status, message)
-}
-func (r *AssignmentRepository) Retry(ctx context.Context, id, message string) error {
-	return r.RetryRuntimeOperation(ctx, id, message)
+func (r *AssignmentRepository) Transition(ctx context.Context, expected reconcile.RuntimeOperation, status reconcile.RuntimeOperationStatus, ref, message string) error {
+	if !reconcile.ValidRuntimeTransition(expected.Status, status) {
+		return fmt.Errorf("invalid runtime operation transition %s to %s", expected.Status, status)
+	}
+	if ref == "" || (expected.ExternalRef != "" && ref != expected.ExternalRef) {
+		return reconcile.ErrRuntimeOperationConflict
+	}
+	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status=$4,external_ref=$5,last_error=NULLIF($6,''),version=version+1,attempts=attempts+1,updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND operation_key=$7 AND topology=$8 AND COALESCE(external_ref,'')=$9`, expected.ID, expected.Version, expected.Status, status, ref, message, expected.OperationKey, expected.Topology, expected.ExternalRef)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return reconcile.ErrRuntimeOperationConflict
+	}
+	return nil
 }
 
 var _ reconcile.RuntimeOperationStore = (*AssignmentRepository)(nil)
