@@ -90,7 +90,11 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	var campaignID, teamID, state string
 	var generation int
 	var flags []byte
-	// Lock lifecycle before assignment: serialize with archive/reset and duplicate submissions.
+	// Follow lifecycle's campaign → team → assignment lock order. Reading
+	// membership only after assignment would deadlock with a team switch.
+	if err = lockAssignmentOwnership(ctx, tx, assignmentID); err != nil {
+		return scoring.Result{}, securityErr(err)
+	}
 	err = tx.QueryRow(ctx, `SELECT c.id,c.state,c.window_open_at,c.window_close_at FROM campaigns c JOIN assignments a ON a.campaign_id=c.id WHERE a.id=$1 FOR SHARE OF c`, assignmentID).Scan(&campaignID, &state, &openAt, &closeAt)
 	if err != nil {
 		return scoring.Result{}, securityErr(err)
