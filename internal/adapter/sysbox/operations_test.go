@@ -85,8 +85,8 @@ func TestObserveOperationRejectsUnverifiableIdentity(t *testing.T) {
 func TestCleanupRuntimeSeparatesInspectionAndMetadataDeletion(t *testing.T) {
 	client := protocolClient(t, func(r *http.Request) (*http.Response, error) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/topologies/cf-a/resources":
-			return protocolResponse(http.StatusOK, `{"resources":[]}`), nil
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/topologies/cf-a/cleanup-inspection":
+			return protocolResponse(http.StatusOK, `{"resources":[],"active_operations":[],"state_exists":true,"metadata_exists":true}`), nil
 		case r.Method == http.MethodDelete && r.URL.Path == "/v1/topologies/cf-a":
 			require.NotEqual(t, "true", r.URL.Query().Get("force"))
 			return protocolResponse(http.StatusOK, `{}`), nil

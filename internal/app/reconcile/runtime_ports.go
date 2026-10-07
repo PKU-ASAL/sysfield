@@ -1,6 +1,9 @@
 package reconcile
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // DestroyRequest is the complete identity of one destructive request. The
 // operation key is supplied by the caller and must remain stable when a
@@ -33,12 +36,13 @@ const (
 // receipt belonging to another operation. Unknown provider states remain
 // unknown and therefore cannot authorize cleanup.
 type OperationObservation struct {
-	ExternalRef  string
-	Topology     string
-	OperationKey string
-	State        OperationState
-	ErrorCode    string
-	Error        string
+	ExternalRef    string
+	Topology       string
+	OperationKey   string
+	State          OperationState
+	InputsRequired bool
+	ErrorCode      string
+	Error          string
 }
 
 // DestroyRuntime separates one request/one observation from a blocking wait
@@ -69,4 +73,16 @@ type RuntimeResource struct {
 	Provider   string
 	ExternalID string
 	Status     string
+}
+
+// ApplyRequest preserves the payload of one immutable provider run. Inputs are
+// re-derived in memory, never persisted in the operation journal.
+type ApplyRequest struct {
+	Topology, OperationKey, Revision string
+	Deadline                         time.Time
+	Inputs                           map[string]string
+}
+type ApplyRuntime interface {
+	SubmitApply(context.Context, ApplyRequest) (OperationReceipt, error)
+	ObserveApply(context.Context, string, string, string) (OperationObservation, error)
 }
