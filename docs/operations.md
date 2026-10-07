@@ -216,3 +216,10 @@ Grafana 通过 Loki 探索运行日志；Prometheus 保存 SLA、节点和 assig
 每个真实 E2E 调用必须显式指定已验证的 `SYSBOX_IMAGE`；独立栈串行运行，不占用现有实例的数据面。`make test SUITE=e2e-resource-execution E2E_RESOURCE_WORKERS=4` 验证跨队推进和重启恢复；`make test SUITE=e2e-capacity` 对同一真实负载采样 1/2/4 worker 的就绪与清理耗时。
 
 Tetragon 的 perf ring buffer 固定为每 CPU 1MiB（8 CPU 约 8MiB 加元数据），用于降低场景启动突发流量造成的丢事件；用户态订阅队列限制为 65536 条，另有 payload 内存开销。内部指标端口 2112 不发布到宿主机，Prometheus 监控内核及订阅队列丢失。该设置不能保证零丢失。验收记录应保留传感器 `lost` 统计和单次事件探针结果；不能用重复发送被测事件掩盖丢失。
+
+## 镜像发布与恢复诊断
+
+正式源码发布位置为私有 GitHub 仓库 `PKU-ASAL/cyberfield`，已发布后端、网页与
+Sysbox 配套镜像至 GHCR。部署用 `CYBERFIELD_IMAGE`、`CYBERFIELD_WEB_IMAGE` 和
+`SYSBOX_IMAGE` 的完整 registry digest 固定版本，API 与 agent 共用同一个
+Sysbox digest。操作步骤与备份保留/演练要求见[发布说明](operations/registry-release.md)。
