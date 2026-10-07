@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type Segment struct {
@@ -36,15 +37,34 @@ type Writer struct {
 	totalLimit int64
 	used       int64
 	measured   bool
+	syncFile   func(*os.File) error
+	usage      atomic.Int64
+	quota      atomic.Int64
 }
 
 func NewWriter(base string, maxBytes int64, maxOpen int) *Writer {
-	return &Writer{base: base, maxBytes: maxBytes, maxOpen: maxOpen, totalLimit: 8 << 30, files: map[string]*os.File{}}
+	w := &Writer{base: base, maxBytes: maxBytes, maxOpen: maxOpen, totalLimit: 8 << 30, files: map[string]*os.File{}, syncFile: (*os.File).Sync}
+	w.quota.Store(8 << 30)
+	return w
 }
-func (w *Writer) Append(topology, line string) (result error) {
-	var doc map[string]json.RawMessage
-	if json.Unmarshal([]byte(line), &doc) != nil || doc == nil {
-		return fmt.Errorf("invalid observation json")
+func (w *Writer) Append(topology, line string) error { return w.AppendBatch(topology, []string{line}) }
+func (w *Writer) AppendBatch(topology string, lines []string) (result error) {
+	if len(lines) == 0 {
+		return nil
+	}
+	if len(lines) > 256 {
+		return fmt.Errorf("batch exceeds 256 records")
+	}
+	docs := make([]map[string]json.RawMessage, len(lines))
+	size := 0
+	for i, line := range lines {
+		size += len(line) + 1
+		if len(line) > 64<<20 || json.Unmarshal([]byte(line), &docs[i]) != nil || docs[i] == nil {
+			return fmt.Errorf("invalid observation json")
+		}
+	}
+	if len(lines) > 1 && size > 1<<20 {
+		return fmt.Errorf("batch exceeds 1 MiB")
 	}
 	if !validTopology(topology) {
 		return fmt.Errorf("invalid topology")
@@ -73,7 +93,7 @@ func (w *Writer) Append(topology, line string) (result error) {
 		if e != nil {
 			return e
 		}
-		if st.Size()+int64(len(line)+1) > w.maxBytes {
+		if st.Size()+int64(size) > w.maxBytes {
 			if err := f.Close(); err != nil {
 				return err
 			}
@@ -112,15 +132,21 @@ func (w *Writer) Append(topology, line string) (result error) {
 		m.Segments = append(m.Segments, Segment{Sequence: seq, File: name})
 	}
 	seg := &m.Segments[len(m.Segments)-1]
+	var encoded strings.Builder
 	off := seg.Bytes
-	id := eventID(topology, seg.File, off, line)
-	b, _ := json.Marshal(id)
-	doc["event_id"] = b
-	encoded, err := json.Marshal(doc)
-	if err != nil {
-		return err
+	for i, line := range lines {
+		id := eventID(topology, seg.File, off, line)
+		idJSON, _ := json.Marshal(id)
+		docs[i]["event_id"] = idJSON
+		b, e := json.Marshal(docs[i])
+		if e != nil {
+			return e
+		}
+		encoded.Write(b)
+		encoded.WriteByte('\n')
+		off += int64(len(b) + 1)
 	}
-	line = string(encoded)
+	payload := encoded.String()
 	if !w.measured {
 		w.used, err = archiveBytes(filepath.Join(w.base, "observations"))
 		if err != nil {
@@ -128,18 +154,19 @@ func (w *Writer) Append(topology, line string) (result error) {
 		}
 		w.measured = true
 	}
-	if int64(len(line)+1) > w.totalLimit-w.used {
+	if int64(len(payload)) > w.totalLimit-w.used {
 		return fmt.Errorf("observation archive quota exceeded; evidence retained")
 	}
-	w.used += int64(len(line) + 1) // Reserve before write; failed writes may retain bytes.
-	if _, err = f.WriteString(line + "\n"); err != nil {
+	w.used += int64(len(payload)) // Reserve before write; failed writes may retain bytes.
+	if _, err = f.WriteString(payload); err != nil {
 		return err
 	}
-	if err = f.Sync(); err != nil {
+	w.usage.Store(w.used)
+	if err = w.syncFile(f); err != nil {
 		return err
 	}
-	seg.Bytes += int64(len(line) + 1)
-	return save(w.base, topology, m)
+	seg.Bytes = off
+	return save(w.base, topology, m, w.syncFile)
 }
 func (w *Writer) Close() error {
 	w.mu.Lock()
@@ -239,7 +266,7 @@ func eventID(topology, segment string, offset int64, line string) string {
 	fmt.Fprintf(h, "%s\x00%s\x00%d\x00%s", topology, segment, offset, line)
 	return hex.EncodeToString(h.Sum(nil))
 }
-func save(base, topology string, m Manifest) error {
+func save(base, topology string, m Manifest, syncFile func(*os.File) error) error {
 	dir := filepath.Join(base, "observations", topology)
 	b, _ := json.Marshal(m)
 	if len(b) > 16<<20 {
@@ -252,7 +279,7 @@ func save(base, topology string, m Manifest) error {
 	n := f.Name()
 	defer os.Remove(n)
 	if _, e = f.Write(append(b, '\n')); e == nil {
-		e = f.Sync()
+		e = syncFile(f)
 	}
 	if ce := f.Close(); e == nil {
 		e = ce
@@ -265,7 +292,7 @@ func save(base, topology string, m Manifest) error {
 	}
 	d, e := os.Open(dir)
 	if e == nil {
-		e = d.Sync()
+		e = syncFile(d)
 		d.Close()
 	}
 	return e
@@ -332,7 +359,12 @@ func readMetadata(path string) ([]byte, error) {
 }
 
 // Configure before capture begins. Only the collector owns JSONL mutations.
-func (w *Writer) SetTotalLimit(limit int64) { w.mu.Lock(); defer w.mu.Unlock(); w.totalLimit = limit }
+func (w *Writer) SetTotalLimit(limit int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.totalLimit = limit
+	w.quota.Store(limit)
+}
 func archiveBytes(root string) (int64, error) {
 	var total int64
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, e error) error {
@@ -361,8 +393,4 @@ func archiveBytes(root string) (int64, error) {
 	return total, err
 }
 
-func (w *Writer) Usage() (int64, int64) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.used, w.totalLimit
-}
+func (w *Writer) Usage() (int64, int64) { return w.usage.Load(), w.quota.Load() }

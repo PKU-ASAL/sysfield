@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 func (r *router) closeFiles() {
@@ -16,14 +18,31 @@ func (r *router) closeFiles() {
 		}
 	}
 }
-func (r *router) append(topology, line string) error {
+func (r *router) append(topology, line string) error { return r.appendBatch(topology, []string{line}) }
+func (r *router) appendBatch(topology string, lines []string) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.archive == nil {
 		r.archive = observationarchive.NewWriter(r.base, r.maxBytes, r.maxOpenFiles)
 		r.archive.SetTotalLimit(r.totalBytes)
 	}
-	return r.archive.Append(topology, line)
+	writer := r.archive
+	r.mu.Unlock()
+	if err := writer.AppendBatch(topology, lines); err != nil {
+		return err
+	}
+	r.committed.Add(uint64(len(lines)))
+	for i := len(lines) - 1; i >= 0; i-- {
+		var source struct {
+			Time string `json:"time"`
+		}
+		if json.Unmarshal([]byte(lines[i]), &source) == nil {
+			if stamp, e := time.Parse(time.RFC3339Nano, source.Time); e == nil {
+				r.lagNanos.Store(max(int64(0), time.Since(stamp).Nanoseconds()))
+				break
+			}
+		}
+	}
+	return nil
 }
 
 // Publish every newly created directory entry before claiming durable capture.

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -168,4 +171,21 @@ func TestPIDFallbackRequiresSubjectNamespaceIdentity(t *testing.T) {
 	require.Equal(t, "cf-owned", r.topologyForPID(`{"process_exec":{"process":{"pid":42,"namespaces":{"pid":{"inum":98765}}}}}`))
 	require.NoError(t, os.Remove(filepath.Join(proc, "42", "ns", "pid")))
 	require.Empty(t, r.topologyForPID(`{"process_exit":{"process":{"pid":42,"namespaces":{"pid":{"inum":98765}}}}}`), "dead PID cannot be guessed")
+}
+
+func TestRouterFlushesContinuousStreamBeforeEOF(t *testing.T) {
+	r := newRouter(t.TempDir())
+	r.cache["0123456789abcdef"] = "cf-test"
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- r.run(pr) }()
+	line := `{"process_exec":{"process":{"docker":"0123456789abcdef"}}}` + "\n"
+	_, e := pw.Write([]byte(line))
+	require.NoError(t, e)
+	require.Eventually(t, func() bool {
+		m, e := observationarchive.Load(r.base, "cf-test")
+		return e == nil && len(m.Segments) > 0 && m.Segments[0].Bytes > 0
+	}, time.Second, 10*time.Millisecond)
+	require.NoError(t, pw.Close())
+	require.NoError(t, <-done)
 }

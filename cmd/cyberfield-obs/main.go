@@ -161,6 +161,8 @@ type router struct {
 	cache     map[string]string
 	archive   *observationarchive.Writer
 	capturing atomic.Bool
+	committed atomic.Uint64
+	lagNanos  atomic.Int64
 }
 
 func newRouter(base string) *router {
@@ -177,34 +179,86 @@ func (r *router) run(in io.Reader) error {
 	r.capturing.Store(true)
 	defer r.capturing.Store(false)
 	defer r.closeFiles()
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimSpace(line) == "" {
-			continue
+	type scanned struct {
+		line string
+		err  error
+	}
+	input := make(chan scanned)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		scanner := bufio.NewScanner(in)
+		scanner.Buffer(make([]byte, 0, 1<<20), 64<<20)
+		for scanner.Scan() {
+			select {
+			case input <- scanned{line: scanner.Text()}:
+			case <-stop:
+				return
+			}
 		}
-		id := containerID(line)
-		topology := r.topologyFor(id)
-		if topology == "" {
-			// 无 docker 字段（或反查不到）→ 回退 pid → cgroup（sysbox 容器）。
-			topology = r.topologyForPID(line)
+		select {
+		case input <- scanned{err: scanner.Err()}:
+		case <-stop:
+			return
 		}
-		if topology == "" {
-			// 无 sysbox.topology label 的事件（宿主机进程等）直接丢弃：
-			// 观测只采集 sysbox 启动的赛题节点事件，不存宿主机噪声。
-			continue
+		close(input)
+	}()
+	batches := map[string][]string{}
+	count, size := 0, 0
+	flush := func() error {
+		for topology, lines := range batches {
+			if e := r.appendBatch(topology, lines); e != nil {
+				return e
+			}
 		}
-		if !strings.HasPrefix(topology, "cf-") {
-			// 非 cyberfield 管理的拓扑（sysbox 自己的 sandbox 示例等）丢弃：
-			// 观测只采集 cyberfield 的 cf- 前缀赛题节点，不收 sysbox 自身拓扑。
-			continue
-		}
-		if err := r.append(topology, line); err != nil {
-			return err
+		batches = map[string][]string{}
+		count, size = 0, 0
+		return nil
+	}
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if e := flush(); e != nil {
+				return e
+			}
+		case item, ok := <-input:
+			if !ok {
+				return flush()
+			}
+			if item.err != nil {
+				if e := flush(); e != nil {
+					return e
+				}
+				return item.err
+			}
+			line := item.line
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			topology := r.topologyFor(containerID(line))
+			if topology == "" {
+				topology = r.topologyForPID(line)
+			}
+			if !strings.HasPrefix(topology, "cf-") {
+				continue
+			}
+			if count > 0 && (count >= 256 || size+len(line)+1 > 1<<20) {
+				if e := flush(); e != nil {
+					return e
+				}
+			}
+			batches[topology] = append(batches[topology], line)
+			count++
+			size += len(line) + 1
+			if count >= 256 || size >= 1<<20 {
+				if e := flush(); e != nil {
+					return e
+				}
+			}
 		}
 	}
-	return scanner.Err()
 }
 
 // containerID extracts the container id from a Tetragon event. Tetragon's
@@ -304,7 +358,9 @@ func (r *router) topologyFor(id string) string {
 	t := dockerTopology(id)
 
 	r.mu.Lock()
-	r.cache[id] = t
+	if t != "" {
+		r.cache[id] = t
+	}
 	r.mu.Unlock()
 	return t
 }
@@ -312,7 +368,9 @@ func (r *router) topologyFor(id string) string {
 func dockerTopology(id string) string {
 	// 用 index 访问带点的 label key（sysbox.topology）：Go 模板里 {{.Config.Labels.sysbox.topology}}
 	// 会把 .sysbox.topology 解析成嵌套字段，返回 <no value>。
-	out, err := exec.Command("docker", "inspect", id, "-f", `{{index .Config.Labels "sysbox.topology"}}`).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "docker", "inspect", id, "-f", `{{index .Config.Labels "sysbox.topology"}}`).Output()
 	if err != nil {
 		return ""
 	}

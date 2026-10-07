@@ -137,3 +137,55 @@ func TestQuotaIncludesRetainedLegacyAndOrphanAndNeverDeletes(t *testing.T) {
 		require.Equal(t, "{}\n", string(b))
 	}
 }
+
+func TestBatchSyncGatePublishesOnlyWholeBatch(t *testing.T) {
+	base := t.TempDir()
+	w := NewWriter(base, 1<<20, 1)
+	defer w.Close()
+	require.NoError(t, w.Append("cf-test", `{}`))
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	count := 0
+	w.syncFile = func(f *os.File) error {
+		count++
+		if count == 1 {
+			close(entered)
+			<-release
+		}
+		return f.Sync()
+	}
+	done := make(chan error, 1)
+	go func() { done <- w.AppendBatch("cf-test", []string{`{"n":1}`, `{"n":2}`, `{"n":3}`}) }()
+	<-entered
+	m, e := Load(base, "cf-test")
+	require.NoError(t, e)
+	records, e := Read(base, "cf-test", m.Segments[0], 0, 1<<20)
+	require.NoError(t, e)
+	require.Len(t, records, 1)
+	close(release)
+	require.NoError(t, <-done)
+	require.Equal(t, 3, count, "one file, manifest and directory sync per batch")
+	m, e = Load(base, "cf-test")
+	require.NoError(t, e)
+	records, e = Read(base, "cf-test", m.Segments[0], 0, 1<<20)
+	require.NoError(t, e)
+	require.Len(t, records, 4)
+	require.NotEqual(t, records[1].ID, records[2].ID)
+}
+func TestBatchFailedSyncDoesNotPublishAndRetryUsesNewSegment(t *testing.T) {
+	base := t.TempDir()
+	w := NewWriter(base, 1<<20, 1)
+	defer w.Close()
+	require.NoError(t, w.Append("cf-test", `{}`))
+	w.syncFile = func(*os.File) error { return os.ErrPermission }
+	require.Error(t, w.AppendBatch("cf-test", []string{`{"n":1}`, `{"n":2}`}))
+	m, e := Load(base, "cf-test")
+	require.NoError(t, e)
+	old := m.Segments[0]
+	w.syncFile = (*os.File).Sync
+	require.NoError(t, w.Append("cf-test", `{"n":3}`))
+	m, e = Load(base, "cf-test")
+	require.NoError(t, e)
+	require.Len(t, m.Segments, 2)
+	require.Equal(t, old, m.Segments[0])
+}
