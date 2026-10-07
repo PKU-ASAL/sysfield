@@ -114,10 +114,10 @@ DTOs between packages.
 - `make test SUITE=e2e-flow`, `e2e-access`, `e2e-observability`, `e2e-recovery`:
   real Docker/Sysbox/WireGuard paths. Serialize these on a host because the data
   plane and sensor stack cannot run concurrently. Use isolated labelled stacks.
-- `make test SUITE=e2e-resource-execution`: explicit modern-mode concurrency and
+- `make test SUITE=e2e-resource-execution`: concurrency and
   Sysbox API restart acceptance. Supply a verified `SYSBOX_IMAGE` and at least
   2 workers through `E2E_RESOURCE_WORKERS` (default 4). The target explicitly sets
-  modern test mode and worker count; run serially on an idle isolated host. It
+  worker count; run serially on an idle isolated host. It
   pauses only its own controller to observe rehydration.
 - VM validation is separately configured; browser mocks do not prove Firecracker
   runtime behavior.

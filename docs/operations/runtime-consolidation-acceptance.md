@@ -16,17 +16,59 @@ host's `cyberfield` Compose project, as authorized by the user.
 
 ## Validation record
 
-Implementation and release validation are in progress. Final image identities,
-Go/PostgreSQL/race results, full real E2E and capacity samples will be recorded
-before switching the identified production instance. Earlier R2–R7 results remain
-in the historical resource-execution-acceptance.md and are not relabelled as this
-release's evidence.
+CyberField backend/image source `825da6d`, Sysbox `93d67ed`. Full Go on fresh
+PostgreSQL, affected race regressions and `make check` passed. Python passed 278
+with three explicit skips before the additional sensor configuration tests.
+Sysbox full Go/vet plus SQLite and real PostgreSQL API/agent/controlplane race
+suites passed, including loss of the successful claim HTTP response after commit.
 
-Python harness removal regressions first failed four cases and then passed 51
-focused tests. Initial full Python pass: 272 passed / 3 explicit skips before
-metrics integration. Journal exporter and repository tests passed with race and a
-real disposable PostgreSQL database. Prometheus 2.54.1 rule tests passed for healthy
-empty state, scrape failure/absence, blocked ownership and stalled operation.
+The first real 17-case run completed with **16 passed / 1 failed**, 1149.88s.
+Core flow, switching, access isolation, process metrics, component restarts,
+Loki outage, backup restore and same-operation API recovery passed. The first
+combined observation probe lacked its process_exec in the topology file.
+Tetragon reported 592 kernel ring losses; this does not uniquely explain that
+particular missing marker.
+
+With the kernel ring raised to a bounded 1MiB per CPU, a full observation rerun
+had **9 passed / 1 failed**, 444.68s. This time exec/exit/file passed but TCP was
+missing; kernel loss was zero. A diagnostic run retained only the exact harmless
+probe marker from an independent raw stream and sampled sensor counters. It
+passed **10/10**, 230.12s, and proved startup user-space subscriber overflow:
+`tetragon_notify_overflowed_events_total=32459`. That count did not increase during
+the probe. Raw and archived events both contained all required types. Because
+instrumentation changes timing, this diagnostic pass is not the final unmodified
+acceptance result. Subscriber buffering is now explicitly bounded to 65536 items,
+with internal loss metrics/alerts; the uninstrumented rerun passed **10/10 in 191.86 seconds**, using the
+original one-shot assertions without the diagnostic plugin. Logs:
+`/tmp/cyberfield-runtime-observation-isolated-e2e`. A preceding resumed run was
+blocked at startup by the shared host Blackbox port; E2E now allocates its own
+port and Prometheus configuration. Final Python: **283 passed / 3 skipped**.
+Prometheus production-version rule tests passed. No CI changes were made.
+
+Two earlier starts were refused by test resource-ownership guards before business
+execution. A configuration regression red test had unintentionally launched an
+empty test stack; its project labels and temporary test path were verified before
+removal. The unit test now explicitly forbids real Compose/network mutation.
+No production stack was stopped for these test retries.
+
+## Fixed-cohort provider samples
+
+All three samples passed, total 188.02 seconds. Same four-team Struts workload,
+single sample per worker setting; readiness is observed by polling, not precise
+provider timing. Every sample passed authoritative resource cleanup and journal
+metric scraping. Raw safe summaries are committed in
+`evidence/2026-10-07-runtime-capacity.json`.
+
+| Workers | Whole cohort ready | Cleanup |
+| --- | --- | --- |
+| 1 | 27.62s | 7.43s |
+| 2 | 29.93s | 7.69s |
+| 4 | 27.54s | 7.54s |
+
+This small workload does not show a throughput benefit from additional workers.
+Production starts at one worker using the same durable executor. Cross-team
+isolation under a deliberately slow operation is covered separately by the real
+recovery scenario. These measurements are not production capacity guarantees.
 
 ## Deployment inventory
 
@@ -40,3 +82,9 @@ Registry publication was not configured. This host can use verified local image
 IDs; a local ID is not an OCI registry manifest digest. External distribution
 requires an explicitly chosen registry. Multiple controllers/APIs remain outside
 supported deployment semantics.
+
+## Release status
+
+Provider acceptance is complete. Local release images are recorded in
+`evidence/2026-10-07-runtime-release.json`; production backup and switch results
+are recorded after executing the maintenance window.

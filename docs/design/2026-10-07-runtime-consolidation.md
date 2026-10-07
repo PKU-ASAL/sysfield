@@ -31,14 +31,14 @@ production SLOs. Final acceptance uses the final CyberField/Sysbox image pair.
 
 ## Implementation and validation
 
-- [ ] Remove legacy Go assembly/ports/execution branches; preserve lifecycle,
+- [x] Remove legacy Go assembly/ports/execution branches; preserve lifecycle,
   compensation, per-generation cleanup and deterministic race regressions.
-- [ ] Add durable same-claim replay and lost/truncated response tests in Sysbox;
+- [x] Add durable same-claim replay and lost/truncated response tests in Sysbox;
   verify SQLite and PostgreSQL atomicity, expiration and conflicting claims.
-- [ ] Remove mode selection in Compose, examples and E2E harness; all suites use
+- [x] Remove mode selection in Compose, examples and E2E harness; all suites use
   a verified runtime image and the sole execution path.
-- [ ] Add aggregated journal metrics, bounded scrape and actionable alerts.
-- [ ] Run focused red/green regressions, full Go/PG/race, Python and quality checks.
+- [x] Add aggregated journal metrics, bounded scrape and actionable alerts.
+- [x] Run focused red/green regressions, full Go/PG/race, Python and quality checks.
 - [ ] Build final images and run serial isolated full provider E2E plus capacity
   samples; keep artifacts scoped and clean up owned resources.
 - [ ] Rewrite current guidance/rollout instructions, mark historical plans and
