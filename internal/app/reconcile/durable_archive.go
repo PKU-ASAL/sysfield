@@ -6,8 +6,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
-// No automatic apply is allowed in the experimental resource path until its
-// admission ambiguity is durable and the runtime protocol can reconcile it.
+// ErrApplyAdmissionUnconfirmed refuses mutation without durable admission evidence.
 var ErrApplyAdmissionUnconfirmed = errors.New("apply admission safety is unconfirmed; operator/protocol recovery required")
 
 func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentRecord) error {
@@ -48,6 +47,9 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 		if op.Status != RuntimeStatusSucceeded {
 			return l.stepRuntime(ctx, op)
 		}
+	}
+	if r.Assignment.Outcome == nil {
+		return exec.commitFailed(ctx, r, campaign.Action{Kind: campaign.ActionCommitFailed, FailureClass: campaign.FailureAbandoned, FailureMessage: "campaign archived before assignment completed"}, nil)
 	}
 	return exec.commitDestroyed(ctx, r)
 }

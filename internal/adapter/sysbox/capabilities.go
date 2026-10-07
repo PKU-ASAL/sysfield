@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// CheckRuntimeCapabilities gates modern execution against the actual endpoint.
+// CheckRuntimeCapabilities checks runtime execution compatibility against the actual endpoint.
 // This is compatibility discovery, not evidence of successful deployment E2E.
 func (c *Client) CheckRuntimeCapabilities(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -26,16 +26,17 @@ func (c *Client) CheckRuntimeCapabilities(ctx context.Context) error {
 		return fmt.Errorf("runtime capabilities unavailable: HTTP %d", resp.StatusCode)
 	}
 	var caps struct {
-		Protocol  string `json:"protocol"`
-		Apply     bool   `json:"durable_apply"`
-		Destroy   bool   `json:"keyed_destroy"`
-		Cleanup   bool   `json:"cleanup_inspection"`
-		SingleAPI bool   `json:"single_api_execution"`
+		Protocol    string `json:"protocol"`
+		Apply       bool   `json:"durable_apply"`
+		Destroy     bool   `json:"keyed_destroy"`
+		Cleanup     bool   `json:"cleanup_inspection"`
+		ClaimReplay bool   `json:"claim_replay"`
+		SingleAPI   bool   `json:"single_api_execution"`
 	}
 	if err = decodeOperation(resp.Body, &caps); err != nil {
 		return fmt.Errorf("invalid runtime capability response")
 	}
-	if caps.Protocol != "cyberfield-runtime-v1" || !caps.Apply || !caps.Destroy || !caps.Cleanup || !caps.SingleAPI {
+	if caps.Protocol != "cyberfield-runtime-v1" || !caps.Apply || !caps.Destroy || !caps.Cleanup || !caps.SingleAPI || !caps.ClaimReplay {
 		return fmt.Errorf("sysbox does not support required cyberfield-runtime-v1 capabilities")
 	}
 	return nil

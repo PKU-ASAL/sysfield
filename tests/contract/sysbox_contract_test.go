@@ -193,7 +193,7 @@ func TestSysboxContractDocumentsReceiptsAndActualReadModels(t *testing.T) {
 	require.Equal(t, "#/components/schemas/TopologySummary", items["$ref"], "the server returns objects, not names")
 	require.NotContains(t, paths, "/v1/topologies/{topology}/reset", "not consumed by this adapter")
 	destroy := paths["/v1/topologies/{topology}/destroy"].(map[string]any)["post"].(map[string]any)
-	require.Contains(t, destroy, "x-cyberfield-compatibility")
+	require.NotContains(t, destroy, "x-cyberfield-compatibility", "untracked compatibility execution is removed")
 	require.Contains(t, document["info"].(map[string]any), "x-source-baseline")
 }
 
@@ -201,7 +201,17 @@ func TestSysboxContractDocumentsBoundedDestroySemantics(t *testing.T) {
 	document := loadContract(t)
 	paths := document["paths"].(map[string]any)
 	destroy := paths["/v1/topologies/{topology}/destroy"].(map[string]any)["post"].(map[string]any)
-	require.Contains(t, destroy, "x-cyberfield-modern-consumer")
+	foundKey := false
+	for _, p := range destroy["parameters"].([]any) {
+		parameter := p.(map[string]any)
+		if parameter["name"] == "Idempotency-Key" {
+			foundKey = true
+			require.Equal(t, true, parameter["required"])
+		}
+	}
+	require.True(t, foundKey, "durable destroy requires its persisted operation identity")
+	capabilities := paths["/v1/capabilities"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	require.Contains(t, capabilities["required"], "claim_replay")
 	receipt := contractSchema(t, document, "DestroyReceipt")
 	require.Contains(t, receipt["required"], "run_id")
 	run := contractSchema(t, document, "Run")

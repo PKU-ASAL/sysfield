@@ -3,10 +3,10 @@ package reconcile_test
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
@@ -21,7 +21,7 @@ func TestReactivatedAssignmentFinishesPendingTeardownBeforeApply(t *testing.T) {
 	name := topologyNameFor(t, a)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseReady, Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}}})
 	sysbox.destroyPhase = campaign.PhaseConverging
-	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
 	_, err := loop.RunRound(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, sysbox.applyCalls)
@@ -30,9 +30,10 @@ func TestReactivatedAssignmentFinishesPendingTeardownBeforeApply(t *testing.T) {
 	require.True(t, store.records[a.ID].SuspendPending)
 	// Simulate controller restart and completion of the external destroy.
 	sysbox.destroyPhase = ""
-	loop = reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	loop = newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
 	_, err = loop.RunRound(t.Context())
 	require.NoError(t, err)
+	runRounds(t, loop, 3)
 	require.False(t, store.records[a.ID].SuspendPending)
 	require.Equal(t, []string{name}, sysbox.deleteCalls)
 	_, err = loop.RunRound(t.Context())
@@ -40,8 +41,7 @@ func TestReactivatedAssignmentFinishesPendingTeardownBeforeApply(t *testing.T) {
 	require.Len(t, sysbox.applyCalls, 1)
 	require.Zero(t, store.records[a.ID].Assignment.Generation)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseReady, Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}}})
-	_, err = loop.RunRound(t.Context())
-	require.NoError(t, err)
+	runRounds(t, loop, 2)
 	require.Equal(t, campaign.OutcomeReady, *store.records[a.ID].Assignment.Outcome)
 	require.Len(t, sysbox.deleteCalls, 1, "no delayed deletion may follow recreation")
 
@@ -54,7 +54,8 @@ func TestPendingTeardownRetriedAfterDeleteFailure(t *testing.T) {
 	name := topologyNameFor(t, a)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseReady, Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}}})
 	sysbox.deleteErr = errors.New("delete failed")
-	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	loop := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	runRounds(t, loop, 3)
 	_, err := loop.RunRound(t.Context())
 	require.Error(t, err)
 	require.True(t, store.records[a.ID].SuspendPending)
@@ -62,6 +63,7 @@ func TestPendingTeardownRetriedAfterDeleteFailure(t *testing.T) {
 	sysbox.deleteErr = nil
 	_, err = loop.RunRound(t.Context())
 	require.NoError(t, err)
+	runRounds(t, loop, 1)
 	require.False(t, store.records[a.ID].SuspendPending)
 }
 
@@ -70,13 +72,13 @@ type blockingDestroy struct {
 	started, release chan struct{}
 }
 
-func (s *blockingDestroy) Destroy(ctx context.Context, name string) error {
+func (s *blockingDestroy) SubmitDestroy(ctx context.Context, req reconcile.DestroyRequest) (reconcile.OperationReceipt, error) {
 	close(s.started)
 	select {
 	case <-s.release:
-		return s.fakeSysbox.Destroy(ctx, name)
+		return s.fakeSysbox.SubmitDestroy(ctx, req)
 	case <-ctx.Done():
-		return ctx.Err()
+		return reconcile.OperationReceipt{}, ctx.Err()
 	}
 }
 func TestRoundCoordinatesSnapshotAndTeardownWithActivation(t *testing.T) {
@@ -85,16 +87,17 @@ func TestRoundCoordinatesSnapshotAndTeardownWithActivation(t *testing.T) {
 	store := newFakeAssignmentStore(reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen, SuspendPending: true})
 	box := &blockingDestroy{fakeSysbox: newFakeSysbox(), started: make(chan struct{}), release: make(chan struct{})}
 	box.setStatus(topologyNameFor(t, a), campaign.TopologyStatus{Phase: campaign.PhaseReady, Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}}})
-	gate := &sync.Mutex{}
-	loop := reconcile.NewLoop(store, box, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).Coordinate(gate)
+	resources := coordination.NewResources()
+	loop := newTestLoop(store, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(resources)
 	done := make(chan error, 1)
 	go func() { _, err := loop.RunRound(t.Context()); done <- err }()
 	<-box.started
-	require.False(t, gate.TryLock(), "activation must not interleave a loaded record and external teardown")
+	blocked, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, resources.RunTeam(blocked, coordination.TeamScope{CampaignID: a.CampaignID, TeamID: a.TeamID}, func(context.Context) error { t.Error("activation interleaved teardown"); return nil }), context.DeadlineExceeded)
 	close(box.release)
 	require.NoError(t, <-done)
-	require.True(t, gate.TryLock())
-	gate.Unlock()
+	require.NoError(t, resources.RunTeam(t.Context(), coordination.TeamScope{CampaignID: a.CampaignID, TeamID: a.TeamID}, func(context.Context) error { return nil }))
 }
 
 func TestNeverCreatedSuspendedAssignmentCompletesWithoutApplying(t *testing.T) {
@@ -102,12 +105,12 @@ func TestNeverCreatedSuspendedAssignmentCompletesWithoutApplying(t *testing.T) {
 	a.Active = false
 	store := newFakeAssignmentStore(reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen, SuspendPending: true})
 	sysbox := newFakeSysbox()
-	loop := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
-	for range 2 {
+	loop := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	for range 5 {
 		_, err := loop.RunRound(t.Context())
 		require.NoError(t, err)
 	}
 	require.False(t, store.records[a.ID].SuspendPending)
 	require.Empty(t, sysbox.applyCalls)
-	require.Empty(t, sysbox.destroyCalls)
+	require.Len(t, sysbox.destroyCalls, 1, "absent topology still needs durable provider receipt")
 }

@@ -13,7 +13,6 @@ import (
 	"context"
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"net/http"
-	"sync"
 
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/app/accesscode"
@@ -44,7 +43,6 @@ type Server struct {
 	budget            *requestBudget
 	authentication    authentication.Authenticator
 	credentials       *credentials.Service
-	gate              sync.Locker
 	packages          *provision.Service
 	campaigns         campaignquery.Reader
 	assignments       assignmentquery.Reader
@@ -90,7 +88,6 @@ type Dependencies struct {
 	InternalTokens        authentication.Tokens
 	Sessions              authentication.Sessions
 	Credentials           *credentials.Service
-	Operations            sync.Locker
 	AssignmentCoordinator coordination.Coordinator
 	Packages              provision.Repository
 	Campaigns             campaignquery.Reader
@@ -115,11 +112,8 @@ type Dependencies struct {
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
+	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.inventory = d.Inventory
-	if d.AssignmentCoordinator != nil {
-		srv.gate = nil
-	}
 	srv.packageAccess = d.PackageAccess
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
@@ -132,8 +126,6 @@ func New(d Dependencies) *Server {
 		srv.packages = provision.NewWithReceipt(d.Packages, srv.validatePackage, srv.assemblePackageReceipt)
 		if d.AssignmentCoordinator != nil {
 			srv.packages.CoordinateWith(d.AssignmentCoordinator)
-		} else if d.Operations != nil {
-			srv.packages.Coordinate(d.Operations, nil)
 		}
 	}
 	public := http.NewServeMux()

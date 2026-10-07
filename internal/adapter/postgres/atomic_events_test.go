@@ -80,6 +80,7 @@ func TestLifecycleCommitsAreAtomic(t *testing.T) {
        'assignment',(SELECT to_jsonb(a) FROM assignments a WHERE id=$1),
        'subnets',(SELECT jsonb_agg(to_jsonb(s) ORDER BY generation) FROM assignment_subnets s WHERE assignment_id=$1),
        'cleanup',(SELECT to_jsonb(c) FROM assignment_cleanup c WHERE assignment_id=$1),
+       'runtime',(SELECT jsonb_agg(to_jsonb(o) ORDER BY operation_key) FROM assignment_runtime_operations o WHERE assignment_id=$1),
        'events',(SELECT jsonb_agg(to_jsonb(e)) FROM assignment_events e WHERE assignment_id=$1))::text`, f.AssignmentID).Scan(&raw))
 					return raw
 				}

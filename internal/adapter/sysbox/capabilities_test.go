@@ -13,7 +13,8 @@ func TestRuntimeCapabilityProbeFailsClosed(t *testing.T) {
 		status     int
 		ok         bool
 	}{
-		{"supported", `{"protocol":"cyberfield-runtime-v1","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":true,"single_api_execution":true}`, 200, true},
+		{"supported", `{"protocol":"cyberfield-runtime-v1","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":true,"single_api_execution":true,"claim_replay":true}`, 200, true},
+		{"missing-claim-replay", `{"protocol":"cyberfield-runtime-v1","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":true,"single_api_execution":true}`, 200, false},
 		{"legacy", "{}", 404, false}, {"missing", "{}", 200, false},
 		{"partial", `{"protocol":"cyberfield-runtime-v1","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":false,"single_api_execution":true}`, 200, false},
 		{"wrong", `{"protocol":"future","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":true,"single_api_execution":true}`, 200, false},

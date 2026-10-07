@@ -14,20 +14,15 @@ type PendingResetRevocations interface {
 	PendingDeregistrationForAssignment(context.Context, string) ([]coreaccess.AccessLease, error)
 }
 
-// RevokeForReset is stronger than the legacy idempotent RevokeAccess: on retry
+// RevokeForReset is stronger than the idempotent RevokeAccess: on retry
 // it also confirms peers whose leases were marked revoked before a failed
 // data-plane deletion. A reset must not publish a new generation until this
-// barrier succeeds. Default Docker reset does not call this optional method.
+// barrier succeeds.
 func (u *UseCase) RevokeForReset(ctx context.Context, assignmentID string) error {
-	if u.coordinator != nil {
-		return u.coordinator.Run(ctx, assignmentID, func(inner context.Context) error { return u.WithinScope().RevokeForReset(inner, assignmentID) })
-	}
-	return u.WithinScope().RevokeForReset(ctx, assignmentID)
+	return u.coordinator.Run(ctx, assignmentID, func(inner context.Context) error { return u.WithinScope().RevokeForReset(inner, assignmentID) })
 }
 func (inner ScopedMutations) RevokeForReset(ctx context.Context, assignmentID string) error {
 	u := inner.u
-	unlock := u.lockMutation()
-	defer unlock()
 	reader, ok := u.leases.(PendingResetRevocations)
 	if !ok {
 		return fmt.Errorf("access: reset requires scoped pending-revocation support")

@@ -84,12 +84,8 @@ func (l *Loop) executeCandidate(ctx context.Context, exec *executor, key coordin
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	// Legacy mode keeps its existing external operation budget.
-	if l.resources != nil || l.coordinator != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	run := func(inner context.Context) error {
 		fresh, ok, err := l.reread(inner, candidate.Assignment.ID)
 		if err != nil {
@@ -105,13 +101,6 @@ func (l *Loop) executeCandidate(ctx context.Context, exec *executor, key coordin
 		result.name, err = l.processRecord(inner, exec, fresh)
 		return err
 	}
-	switch {
-	case l.resources != nil:
-		result.err = l.resources.RunTeam(ctx, key, run)
-	case l.coordinator != nil:
-		result.err = l.coordinator.Run(ctx, TeamScopeKey(key.CampaignID, key.TeamID), run)
-	default:
-		result.err = run(ctx)
-	}
+	result.err = l.resources.RunTeam(ctx, key, run)
 	return result
 }

@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -112,7 +111,7 @@ func TestProductionPackageWiringCompletesAndCompensates(t *testing.T) {
 			leases := &packageLeases{}
 			dp := &packageDataplane{}
 			usecase := access.New(packageAccessAssignments{a}, c, packageScenario{}, packageTopology{}, leases, dp, access.ClockFunc(time.Now))
-			srv := New(Dependencies{Assignments: packageAssignments{a: a}, Campaigns: c, Access: usecase, PackageAccess: usecase, Packages: &packageRepository{fail: fail}, Operations: &sync.Mutex{}})
+			srv := New(Dependencies{Assignments: packageAssignments{a: a}, Campaigns: c, Access: usecase, PackageAccess: usecase, Packages: &packageRepository{fail: fail}})
 			// Configure both outer services with the same non-reentrant scope.
 			// Package assembly must use the explicit inner access port.
 			scope := coordination.NewKeyed()

@@ -27,7 +27,7 @@ func TestResourceInventoryDoesNotHideMissingTopology(t *testing.T) {
 	require.Error(t, err)
 }
 func TestResourceInventoryRejectsPathInjection(t *testing.T) {
-	c, err := NewClient("http://unused.invalid", time.Minute)
+	c, err := NewClient("http://unused.invalid")
 	require.NoError(t, err)
 	for _, name := range []string{"", "../other", "a/b", "a?b", "a#b"} {
 		_, err = c.Resources(t.Context(), name)

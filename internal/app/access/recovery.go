@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"slices"
 	"sort"
-	"sync"
 	"time"
 
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
@@ -16,24 +14,6 @@ import (
 // recoveryAttemptTimeout bounds one peer's restoration: the registration plus
 // the re-read that decides whether it may stand.
 const recoveryAttemptTimeout = 2 * time.Second
-
-// CoordinateRecovery wires the same outer gate the HTTP and lifecycle writes
-// take, so a recovery round never interleaves with a grant or a revoke. Both
-// sides acquire that gate first and the mutation lock second, never the reverse.
-// It is one process's mutex, not a distributed lock: a second control plane
-// would need a database-level claim.
-func (u *UseCase) CoordinateRecovery(gate sync.Locker) *UseCase {
-	u.recoveryGate = gate
-	return u
-}
-
-// CoordinateRecoveryWith scopes each peer replay by assignment, allowing
-// unrelated teams to recover concurrently while preserving grant/revoke order.
-func (u *UseCase) CoordinateRecoveryWith(c coordination.Coordinator) *UseCase {
-	u.recoveryCoordinator = c
-	u.recoveryGate = nil
-	return u
-}
 
 // ReconcileActive restores the peers of every still-valid persisted lease, so a
 // WireGuard data plane that restarted comes back holding the access that was
@@ -86,26 +66,17 @@ func (u *UseCase) ReconcileActive(ctx context.Context) error {
 // healthy data plane: what makes it safe is that the lease is read, and read
 // again afterwards, while every grant and revoke path is held off.
 func (u *UseCase) restorePeer(ctx context.Context, peerID string) error {
-	if u.recoveryCoordinator != nil {
-		lease, valid, err := u.leases.RecoverableLease(ctx, peerID, u.clock.Now())
-		if err != nil {
-			return err
-		}
-		if !valid {
-			return nil
-		}
-		return u.recoveryCoordinator.Run(ctx, lease.AssignmentID, func(runCtx context.Context) error { return u.restorePeerWithinScope(runCtx, peerID) })
+	lease, valid, err := u.leases.RecoverableLease(ctx, peerID, u.clock.Now())
+	if err != nil {
+		return err
 	}
-	return u.restorePeerWithinScope(ctx, peerID)
+	if !valid {
+		return nil
+	}
+	return u.coordinator.Run(ctx, lease.AssignmentID, func(runCtx context.Context) error { return u.restorePeerWithinScope(runCtx, peerID) })
 }
 
 func (u *UseCase) restorePeerWithinScope(ctx context.Context, peerID string) error {
-	if u.recoveryCoordinator == nil && u.recoveryGate != nil {
-		u.recoveryGate.Lock()
-		defer u.recoveryGate.Unlock()
-	}
-	unlock := u.lockMutation()
-	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}

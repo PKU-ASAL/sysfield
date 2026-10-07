@@ -25,8 +25,8 @@ func TestRoundRunsIndependentTeamsConcurrently(t *testing.T) {
 	for _, x := range []struct{ a campaign.Assignment }{{a}, {b}} {
 		box.setStatus(topologyNameFor(t, x.a), campaign.TopologyStatus{Name: topologyNameFor(t, x.a), Phase: campaign.PhaseReady})
 	}
-	loop := reconcile.NewLoop(store, box, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).
-		CoordinateWith(coordination.NewKeyed()).WithWorkers(2)
+	loop := newTestLoop(store, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).
+		CoordinateResources(coordination.NewResources()).WithWorkers(2)
 	if _, err := loop.RunRound(context.Background()); err != nil {
 		t.Fatal(err)
 	}

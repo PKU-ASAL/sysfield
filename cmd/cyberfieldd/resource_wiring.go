@@ -11,16 +11,14 @@ import (
 	"time"
 )
 
-// wireResourceExecution is the complete experimental application assembly.
-// Startup admission remains closed in validateResourceExecution; tests invoke
-// this assembly directly. Never install it alongside the legacy HTTP gate.
+// wireResourceExecution shares one campaign/team ownership graph across all mutations.
 func wireResourceExecution(reader access.AssignmentReader, loop *reconcile.Loop, life *lifecycle.Service, resetter *reset.UseCase, activator *activate.Service, peers *access.UseCase, workers int, pending reset.PendingWork) coordination.Coordinator {
 	resources := coordination.NewResources()
 	assignments := coordination.AssignmentScopes(resources, func(ctx context.Context, id string) (coordination.TeamScope, error) {
 		a, err := reader.GetAssignment(ctx, id)
 		return coordination.TeamScope{CampaignID: a.CampaignID, TeamID: a.TeamID}, err
 	})
-	peers.CoordinateWith(assignments).CoordinateRecoveryWith(assignments)
+	peers.CoordinateWith(assignments)
 	inner := peers.WithinScope()
 	activator.CoordinateWith(assignments).WithAccessRevoker(inner)
 	resetter.CoordinateWith(assignments, pending).WithAccessRevocation(inner)

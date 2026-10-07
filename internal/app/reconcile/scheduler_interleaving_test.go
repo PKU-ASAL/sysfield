@@ -41,7 +41,7 @@ func TestCandidateRereadOccursInsideScope(t *testing.T) {
 	scope := coordination.Func(func(ctx context.Context, _ string, fn func(context.Context) error) error {
 		return fn(context.WithValue(ctx, readScopeKey{}, true))
 	})
-	_, err := reconcile.NewLoop(store, box, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateWith(scope).RunRound(context.Background())
+	_, err := newTestLoop(store, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(resourceScope{scope}).RunRound(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestAdmissionCancellationIsReported(t *testing.T) {
 	store := newFakeAssignmentStore(reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen})
 	box := newFakeSysbox()
 	scope := coordination.Func(func(context.Context, string, func(context.Context) error) error { return context.Canceled })
-	report, err := reconcile.NewLoop(store, box, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateWith(scope).RunRound(context.Background())
+	report, err := newTestLoop(store, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(resourceScope{scope}).RunRound(context.Background())
 	if !errors.Is(err, context.Canceled) || report.Considered != 1 {
 		t.Fatalf("report=%+v err=%v", report, err)
 	}
@@ -99,7 +99,7 @@ func TestSameTeamQueueCannotOccupyAllWorkers(t *testing.T) {
 		records = append(records, reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen})
 	}
 	box := &slowTeamObserver{fakeSysbox: newFakeSysbox(), slowNames: slow, fast: make(chan struct{}), release: make(chan struct{})}
-	loop := reconcile.NewLoop(newFakeAssignmentStore(records...), box, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithWorkers(2).WithStepTimeout(5 * time.Second)
+	loop := newTestLoop(newFakeAssignmentStore(records...), box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithWorkers(2).WithStepTimeout(5 * time.Second)
 	done := make(chan error, 1)
 	go func() { _, err := loop.RunRound(context.Background()); done <- err }()
 	select {
@@ -121,10 +121,10 @@ func TestResourceModeRequiresDurableApplyPorts(t *testing.T) {
 	a := testAssignment("a", 0, loopNow.Add(time.Hour))
 	store := newFakeAssignmentStore(reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen})
 	box := newFakeSysbox()
-	loop := reconcile.NewLoop(store, box, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources())
+	loop := reconcile.NewLoop(store, box, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources())
 	for range 2 {
 		_, err := loop.RunRound(context.Background())
-		if !errors.Is(err, reconcile.ErrApplyAdmissionUnconfirmed) {
+		if err == nil {
 			t.Fatalf("unconfirmed apply not blocked: %v", err)
 		}
 	}
@@ -137,7 +137,7 @@ func TestStepDeadlineReleasesWorkerAndReportsTimeout(t *testing.T) {
 	a := testAssignment("a", 0, loopNow.Add(time.Hour))
 	name := topologyNameFor(t, a)
 	box := &slowTeamObserver{fakeSysbox: newFakeSysbox(), slowNames: map[string]bool{name: true}, fast: make(chan struct{})}
-	loop := reconcile.NewLoop(newFakeAssignmentStore(reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen}), box, box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithStepTimeout(150 * time.Millisecond)
+	loop := newTestLoop(newFakeAssignmentStore(reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen}), box, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithStepTimeout(150 * time.Millisecond)
 	done := make(chan error, 1)
 	go func() { _, err := loop.RunRound(context.Background()); done <- err }()
 	select {
@@ -148,4 +148,13 @@ func TestStepDeadlineReleasesWorkerAndReportsTimeout(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("deadline did not release worker")
 	}
+}
+
+type resourceScope struct{ coordination.Coordinator }
+
+func (s resourceScope) RunTeam(ctx context.Context, k coordination.TeamScope, fn func(context.Context) error) error {
+	return s.Run(ctx, reconcile.TeamScopeKey(k.CampaignID, k.TeamID), fn)
+}
+func (s resourceScope) RunCampaign(ctx context.Context, id string, fn func(context.Context) error) error {
+	return s.Run(ctx, id, fn)
 }

@@ -2,6 +2,7 @@ package sysbox
 
 import (
 	"encoding/json"
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -18,7 +19,7 @@ func newTestClient(t *testing.T, handler http.Handler, applyTTL time.Duration) *
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	client, err := NewClient(srv.URL, applyTTL)
+	client, err := NewClient(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClient(%q): %v", srv.URL, err)
 	}
@@ -204,18 +205,18 @@ func TestApplySendsRequestFields(t *testing.T) {
 			t.Errorf("decode body: %v", err)
 		}
 		w.WriteHeader(http.StatusAccepted)
+		ioWrite(t, w, `{"run_id":"run-1"}`)
 	}), 10*time.Minute)
 
 	// Pin the clock so deadline_at is deterministic.
 	fixed := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
-	client.now = func() time.Time { return fixed }
 
-	err := client.Apply(t.Context(), "cf-x", "rev-abc", map[string]string{"canary": "secret"})
+	_, err := client.SubmitApply(t.Context(), reconcile.ApplyRequest{Topology: "cf-x", OperationKey: "apply-key", Revision: "sha256:rev-abc", Inputs: map[string]string{"canary": "secret"}, Deadline: fixed.Add(10 * time.Minute)})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
-	if got.Revision != "rev-abc" {
+	if got.Revision != "sha256:rev-abc" {
 		t.Errorf("revision = %q, want rev-abc", got.Revision)
 	}
 	if got.Inputs["canary"] != "secret" {
@@ -233,9 +234,10 @@ func TestApplyNilInputsStillSendsAnObject(t *testing.T) {
 			t.Errorf("decode body: %v", err)
 		}
 		w.WriteHeader(http.StatusAccepted)
+		ioWrite(t, w, `{"run_id":"run-1"}`)
 	}), time.Minute)
 
-	if err := client.Apply(t.Context(), "cf-x", "rev-abc", nil); err != nil {
+	if _, err := client.SubmitApply(t.Context(), reconcile.ApplyRequest{Topology: "cf-x", OperationKey: "apply-key", Revision: "sha256:rev-abc", Deadline: time.Now().Add(time.Minute)}); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 	inputs, ok := raw["inputs"].(map[string]any)
@@ -256,9 +258,10 @@ func TestDestroyIssuesDestroyPath(t *testing.T) {
 			t.Errorf("path = %s, want /v1/topologies/cf-x/destroy", r.URL.Path)
 		}
 		w.WriteHeader(http.StatusAccepted)
+		ioWrite(t, w, `{"run_id":"run-1"}`)
 	}), time.Minute)
 
-	if err := client.Destroy(t.Context(), "cf-x"); err != nil {
+	if _, err := client.SubmitDestroy(t.Context(), reconcile.DestroyRequest{Topology: "cf-x", OperationKey: "destroy-key"}); err != nil {
 		t.Fatalf("Destroy: %v", err)
 	}
 }
@@ -268,12 +271,12 @@ func TestDestroyServerErrorReturnsError(t *testing.T) {
 		http.Error(w, "gone", http.StatusInternalServerError)
 	}), time.Minute)
 
-	if err := client.Destroy(t.Context(), "cf-x"); err == nil {
+	if _, err := client.SubmitDestroy(t.Context(), reconcile.DestroyRequest{Topology: "cf-x", OperationKey: "destroy-key"}); err == nil {
 		t.Fatal("Destroy returned nil error for a 500")
 	}
 }
 
-func TestDeleteIssuesForceDeletePath(t *testing.T) {
+func TestDeleteNeverForcesMetadataRemoval(t *testing.T) {
 	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {
 			t.Errorf("method = %s, want DELETE", r.Method)
@@ -281,13 +284,13 @@ func TestDeleteIssuesForceDeletePath(t *testing.T) {
 		if r.URL.Path != "/v1/topologies/cf-x" {
 			t.Errorf("path = %s, want /v1/topologies/cf-x", r.URL.Path)
 		}
-		if r.URL.Query().Get("force") != "true" {
-			t.Errorf("force = %q, want true", r.URL.Query().Get("force"))
+		if r.URL.Query().Get("force") != "" {
+			t.Errorf("force = %q, want absent", r.URL.Query().Get("force"))
 		}
 		w.WriteHeader(http.StatusOK)
 	}), time.Minute)
 
-	if err := client.Delete(t.Context(), "cf-x"); err != nil {
+	if err := client.DeleteMetadata(t.Context(), "cf-x"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 }
@@ -297,7 +300,7 @@ func TestDeleteNotFoundIsIdempotentSuccess(t *testing.T) {
 		http.Error(w, "not found", http.StatusNotFound)
 	}), time.Minute)
 
-	if err := client.Delete(t.Context(), "cf-x"); err != nil {
+	if err := client.DeleteMetadata(t.Context(), "cf-x"); err != nil {
 		t.Fatalf("Delete should treat 404 as success: %v", err)
 	}
 }
@@ -307,19 +310,19 @@ func TestDeleteServerErrorReturnsError(t *testing.T) {
 		http.Error(w, "gone", http.StatusInternalServerError)
 	}), time.Minute)
 
-	if err := client.Delete(t.Context(), "cf-x"); err == nil {
+	if err := client.DeleteMetadata(t.Context(), "cf-x"); err == nil {
 		t.Fatal("Delete returned nil error for a 500")
 	}
 }
 
 func TestNewClientRejectsInvalidBaseURL(t *testing.T) {
-	if _, err := NewClient("://bad", time.Minute); err == nil {
+	if _, err := NewClient("://bad"); err == nil {
 		t.Error("NewClient accepted a malformed URL")
 	}
-	if _, err := NewClient("ftp://example.com", time.Minute); err == nil {
+	if _, err := NewClient("ftp://example.com"); err == nil {
 		t.Error("NewClient accepted a non-http scheme")
 	}
-	if _, err := NewClient("http://", time.Minute); err == nil {
+	if _, err := NewClient("http://"); err == nil {
 		t.Error("NewClient accepted a URL with no host")
 	}
 }
@@ -389,24 +392,18 @@ func ioWrite(t *testing.T, w http.ResponseWriter, body string) {
 	}
 }
 
-func TestDestroyWaitsForAcceptedRun(t *testing.T) {
-	polls := 0
+func TestSubmitDestroyDoesNotPollAcceptedRun(t *testing.T) {
+	calls := 0
 	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			ioWrite(t, w, `{"run_id":"run-destroy"}`)
-			return
+		calls++
+		if r.Method != http.MethodPost {
+			t.Errorf("unexpected blocking poll: %s", r.Method)
 		}
-		polls++
-		status := "running"
-		if polls >= 2 {
-			status = "done"
-		}
-		ioWrite(t, w, `{"id":"run-destroy","status":"`+status+`"}`)
+		w.WriteHeader(http.StatusAccepted)
+		ioWrite(t, w, `{"run_id":"run-destroy"}`)
 	}), time.Minute)
-	if err := client.Destroy(t.Context(), "cf-x"); err != nil {
-		t.Fatalf("Destroy: %v", err)
-	}
-	if polls < 2 {
-		t.Fatalf("Destroy returned before run completed, polls=%d", polls)
+	receipt, err := client.SubmitDestroy(t.Context(), reconcile.DestroyRequest{Topology: "cf-x", OperationKey: "destroy-key"})
+	if err != nil || receipt.ExternalRef != "run-destroy" || calls != 1 {
+		t.Fatalf("receipt=%+v calls=%d err=%v", receipt, calls, err)
 	}
 }

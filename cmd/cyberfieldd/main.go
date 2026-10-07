@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
-	"sync"
 	"syscall"
 	"time"
 
@@ -33,7 +32,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/activate"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
@@ -65,7 +63,6 @@ type config struct {
 	reconcileInterval      time.Duration
 	accessRecoveryInterval time.Duration
 	reconcileWorkers       int
-	resourceExecution      string
 }
 
 func main() {
@@ -101,12 +98,12 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
+	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL)
 	if err != nil {
 		return err
 	}
 
-	if err := verifyRuntimeAdmission(ctx, cfg.resourceExecution, sysboxClient); err != nil {
+	if err := verifyRuntimeAdmission(ctx, sysboxClient); err != nil {
 		return err
 	}
 
@@ -124,9 +121,7 @@ func run() error {
 	}
 
 	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget)
-	if err := validateLegacyRuntimeState(ctx, cfg.resourceExecution, store); err != nil {
-		return err
-	}
+
 	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
 	campaignStore := postgres.NewCampaignRepository(pool)
@@ -143,12 +138,10 @@ func run() error {
 	// scenario store and sysbox client together back the publish use case, the
 	// scenario store plus the campaign store back the build use case, and the
 	// access store plus the sysbox client back the access use case.
-	loop := reconcile.NewLoop(store, sysboxClient, sysboxClient, store, reconcile.ClockFunc(time.Now), cfg.masterKey)
+	loop := reconcile.NewLoop(store, sysboxClient, reconcile.ClockFunc(time.Now), cfg.masterKey)
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
-	operations := &sync.Mutex{}
-	loop.Coordinate(operations)
-	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL).Coordinate(operations)
+	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL)
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL)
 	vmEnabled := os.Getenv("CYBERFIELD_VM_ENABLED") == "true"
 	var dataplane access.Dataplane = wireguard.New(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
@@ -156,12 +149,9 @@ func run() error {
 		dataplane = wireguard.NewScoped(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
 	}
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
-	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now)).CoordinateRecovery(operations)
-	if vmEnabled {
-		resetter = resetter.WithAccessRevocation(accessUseCase)
-	}
+	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
 	loop.WithAccessReleaser(accessUseCase)
-	activator := activate.New(accessStore, store, accessUseCase, time.Now, cfg.readyTTL).Coordinate(operations)
+	activator := activate.New(accessStore, store, accessUseCase, time.Now, cfg.readyTTL)
 	if vmEnabled {
 		loop.WithVMStartupStateWait()
 	}
@@ -182,13 +172,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("runtime identity: %w", err)
 	}
-	var assignmentCoordinator coordination.Coordinator
-	var httpOperations sync.Locker = operations
-	if cfg.resourceExecution == "enabled" {
-		assignmentCoordinator = wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers, store)
-		loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient).WithApplyTTL(cfg.applyTTL)
-		httpOperations = nil
-	}
+	assignmentCoordinator := wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers, store)
+	loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient).WithApplyTTL(cfg.applyTTL)
+
 	api := httpapi.New(httpapi.Dependencies{
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,
@@ -199,7 +185,6 @@ func run() error {
 		Sessions:              postgres.NewSecurityStore(pool).WithMode(cfg.authMode),
 		Credentials:           credentials.New(postgres.NewSecurityStore(pool)),
 		InternalTokens:        serviceidentity.Verifier{Files: map[string]string{"samplers": serviceTokenPath, "observations": observationTokenPath}},
-		Operations:            httpOperations,
 		Packages:              postgres.NewPackageStore(pool, cfg.masterKey),
 		Campaigns:             campaignStore,
 		Assignments:           store,
@@ -327,6 +312,9 @@ func runAccessRecovery(ctx context.Context, accessService *access.UseCase, inter
 }
 
 func loadConfig() (config, error) {
+	if os.Getenv("CYBERFIELD_RESOURCE_EXECUTION") != "" {
+		return config{}, fmt.Errorf("remove CYBERFIELD_RESOURCE_EXECUTION: durable execution is the only supported runtime")
+	}
 	mode, err := parseAuthMode(os.Getenv("CYBERFIELD_AUTH_MODE"))
 	if err != nil {
 		return config{}, err
@@ -380,7 +368,7 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("CYBERFIELD_RECONCILE_WORKERS must be at least 1")
 	}
 
-	if err := validateResourceExecution(os.Getenv("CYBERFIELD_RESOURCE_EXECUTION"), reconcileWorkers); err != nil {
+	if err := validateReconcileWorkers(reconcileWorkers); err != nil {
 		return config{}, err
 	}
 
@@ -414,7 +402,6 @@ func loadConfig() (config, error) {
 		reconcileInterval:      reconcileInterval,
 		accessRecoveryInterval: accessRecoveryInterval,
 		reconcileWorkers:       reconcileWorkers,
-		resourceExecution:      getenv("CYBERFIELD_RESOURCE_EXECUTION", "legacy"),
 	}, nil
 }
 

@@ -37,16 +37,9 @@ func rotate(keys []string, cursor string) []string {
 // RevokeAccess invalidates the package and retries every unconfirmed peer.
 // A revoked database row alone does not prove that traffic has stopped.
 func (u *UseCase) RevokeAccess(ctx context.Context, assignmentID string) error {
-	if u.coordinator != nil {
-		return u.coordinator.Run(ctx, assignmentID, func(runCtx context.Context) error {
-			unlock := u.lockMutation()
-			defer unlock()
-			return u.revokeAccess(runCtx, assignmentID)
-		})
-	}
-	unlock := u.lockMutation()
-	defer unlock()
-	return u.revokeAccess(ctx, assignmentID)
+	return u.coordinator.Run(ctx, assignmentID, func(runCtx context.Context) error {
+		return u.revokeAccess(runCtx, assignmentID)
+	})
 }
 
 func (u *UseCase) revokeAccess(ctx context.Context, assignmentID string) error {
@@ -103,20 +96,13 @@ func (u *UseCase) ReconcileRevocations(ctx context.Context) error {
 		u.revokeCursor = peerID
 		item, cancel := context.WithTimeout(ctx, sweepItemTimeout)
 		work := func(runCtx context.Context) error {
-			unlock := u.lockMutation()
-			defer unlock()
 			err := u.dataplane.DeregisterPeer(runCtx, peerID)
 			if err == nil {
 				err = u.leases.MarkDeregistered(runCtx, []string{peerID})
 			}
 			return err
 		}
-		var err error
-		if u.coordinator != nil {
-			err = u.coordinator.Run(item, byPeer[peerID].AssignmentID, work)
-		} else {
-			err = work(item)
-		}
+		err := u.coordinator.Run(item, byPeer[peerID].AssignmentID, work)
 		cancel()
 		if err != nil {
 			errs = append(errs, err)
@@ -155,8 +141,6 @@ func (u *UseCase) ReconcileExpired(ctx context.Context, now time.Time) error {
 // invalidate a later package or revoke other peers for the same assignment.
 // Reservation is retained until the data plane confirms deletion.
 func (u *UseCase) RevokePeerWithinScope(ctx context.Context, peerID string) error {
-	unlock := u.lockMutation()
-	defer unlock()
 	if err := u.leases.RevokePeer(ctx, peerID); err != nil {
 		return err
 	}

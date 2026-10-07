@@ -61,7 +61,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer pool.Close()
-	inventory, err := sysbox.NewClient(env("SYSBOX_URL", "http://sysbox-api:9876"), time.Minute)
+	inventory, err := sysbox.NewClient(env("SYSBOX_URL", "http://sysbox-api:9876"))
 	if err != nil {
 		log.Fatal(err)
 	}

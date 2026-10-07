@@ -109,15 +109,11 @@ func (l *Loop) advanceRebuild(ctx context.Context, exec *executor, r AssignmentR
 	}
 	return campaign.DeriveTopologyName(r.Assignment.CampaignID, r.Assignment.TeamID, r.Assignment.ScenarioRevisionID, next)
 }
+
+// CommitRebuild atomically journals old-generation cleanup with the new business intent.
+// No external teardown is permitted before the generation CAS wins.
 func (l *Loop) rebuildDurable(ctx context.Context, exec *executor, r AssignmentRecord, name string) (string, error) {
-	op, err := l.runtimeStore.Ensure(ctx, r.Assignment.ID, r.Assignment.Generation, RuntimeIntentRebuild, name, r.Assignment.IntentRevision)
-	if err != nil {
-		return name, err
-	}
-	if op.Status == RuntimeStatusSucceeded {
-		return l.advanceRebuild(ctx, exec, r)
-	}
-	return name, l.stepRuntime(ctx, op)
+	return l.advanceRebuild(ctx, exec, r)
 }
 
 // recoverPriorOperations also scans retained generations. Reset and archive

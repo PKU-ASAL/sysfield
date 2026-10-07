@@ -61,7 +61,7 @@ func TestModernSlowPeerDoesNotBlockOtherTeam(t *testing.T) {
 	})
 	dp := &channelPlane{slow: make(chan struct{}), release: make(chan struct{}), fast: make(chan struct{})}
 	leases := &scopedLeases{}
-	u := New(nil, nil, nil, nil, leases, dp, ClockFunc(time.Now)).CoordinateWith(c).CoordinateRecoveryWith(c)
+	u := New(nil, nil, nil, nil, leases, dp, ClockFunc(time.Now)).CoordinateWith(c)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	done := make(chan error, 2)
@@ -92,7 +92,7 @@ func TestModernRecoveryAndRevocationShareTeamScope(t *testing.T) {
 	})
 	dp := &channelPlane{registered: make(chan struct{}), registerRelease: make(chan struct{}), deregistered: make(chan struct{})}
 	leases := &scopedLeases{}
-	u := New(nil, nil, nil, nil, leases, dp, ClockFunc(time.Now)).CoordinateWith(c).CoordinateRecoveryWith(c)
+	u := New(nil, nil, nil, nil, leases, dp, ClockFunc(time.Now)).CoordinateWith(c)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	done := make(chan error, 2)

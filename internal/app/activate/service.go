@@ -4,7 +4,6 @@ import (
 	"context"
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"log"
-	"sync"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/identity"
@@ -16,7 +15,6 @@ type Service struct {
 	access      AccessRevoker
 	now         func() time.Time
 	ttl         time.Duration
-	gate        sync.Locker
 	coordinator coordination.Coordinator
 }
 
@@ -24,14 +22,11 @@ func New(assignments AssignmentReader, store Store, access AccessRevoker, now fu
 	if ttl <= 0 {
 		ttl = 30 * time.Minute
 	}
-	return &Service{assignments: assignments, store: store, access: access, now: now, ttl: ttl}
+	return &Service{coordinator: coordination.NewKeyed(), assignments: assignments, store: store, access: access, now: now, ttl: ttl}
 }
 
-// Coordinate shares the single-controller gate with reconcile and provisioning.
-func (s *Service) Coordinate(gate sync.Locker) *Service { s.gate = gate; return s }
 func (s *Service) CoordinateWith(c coordination.Coordinator) *Service {
 	s.coordinator = c
-	s.gate = nil
 	return s
 }
 func (s *Service) Activate(ctx context.Context, p identity.Principal, id string) error {
@@ -41,14 +36,7 @@ func (s *Service) Activate(ctx context.Context, p identity.Principal, id string)
 	if (p.Kind != identity.User && p.Kind != identity.Team) || p.TokenID != "" || p.CampaignID == "" || p.TeamID == "" {
 		return identity.ErrForbidden
 	}
-	if s.coordinator != nil {
-		return s.coordinator.Run(ctx, id, func(inner context.Context) error { return s.activate(inner, p, id) })
-	}
-	if s.gate != nil {
-		s.gate.Lock()
-		defer s.gate.Unlock()
-	}
-	return s.activate(ctx, p, id)
+	return s.coordinator.Run(ctx, id, func(inner context.Context) error { return s.activate(inner, p, id) })
 }
 func (s *Service) activate(ctx context.Context, p identity.Principal, id string) error {
 	if err := ctx.Err(); err != nil {

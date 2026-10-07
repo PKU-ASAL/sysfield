@@ -3,7 +3,6 @@ package access
 import (
 	"crypto/ecdh"
 	"encoding/base64"
-	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -85,17 +84,4 @@ func TestDeriveAllowedIPsIgnoresNonIPv4(t *testing.T) {
 func TestDeriveAllowedIPsEmptyInput(t *testing.T) {
 	require.Equal(t, []string{}, DeriveAllowedIPs(nil))
 	require.Equal(t, []string{}, DeriveAllowedIPs([]string{"garbage"}))
-}
-
-func TestDeriveTunnelIPIsDeterministicAndInRange(t *testing.T) {
-	a := DeriveTunnelIP("assign-abc")
-	b := DeriveTunnelIP("assign-abc")
-	require.Equal(t, a, b)
-
-	addr, err := netip.ParseAddr(a)
-	require.NoError(t, err)
-	require.True(t, addr.Is4())
-	host := addr.As4()[3]
-	require.GreaterOrEqual(t, host, uint8(2), "host part must skip .1, the overlay gateway")
-	require.LessOrEqual(t, host, uint8(254), "host part must skip .255, the broadcast address")
 }

@@ -15,7 +15,7 @@ type DestroyRequest struct {
 }
 
 // OperationReceipt is the opaque reference returned after Sysbox accepts a
-// request. An empty reference is never a successful modern receipt.
+// request. An empty reference is never a successful receipt.
 type OperationReceipt struct {
 	ExternalRef string
 }

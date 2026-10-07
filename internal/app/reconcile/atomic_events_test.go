@@ -26,14 +26,14 @@ func TestTerminalCommitHasBoundedContext(t *testing.T) {
 	sysbox := newFakeSysbox()
 	name := topologyNameFor(t, a)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseReady, Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}}})
-	_, err := reconcile.NewLoop(store, sysbox, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil).RunRound(context.Background())
+	_, err := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil).RunRound(context.Background())
 	require.NoError(t, err)
 }
 
 type failingDestroy struct{ *fakeSysbox }
 
-func (s *failingDestroy) Destroy(context.Context, string) error {
-	return fmt.Errorf("runtime unavailable")
+func (s *failingDestroy) SubmitDestroy(context.Context, reconcile.DestroyRequest) (reconcile.OperationReceipt, error) {
+	return reconcile.OperationReceipt{}, fmt.Errorf("runtime unavailable")
 }
 
 func TestRebuildClaimEventSurvivesRuntimeFailure(t *testing.T) {
@@ -43,7 +43,9 @@ func TestRebuildClaimEventSurvivesRuntimeFailure(t *testing.T) {
 	name := topologyNameFor(t, a)
 	sysbox.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseFailed})
 	standalone := &fakeEventAppender{}
-	_, err := reconcile.NewLoop(store, sysbox, &failingDestroy{sysbox}, standalone, newFakeClock(loopNow), nil).RunRound(context.Background())
+	loop := newTestLoop(store, &failingDestroy{sysbox}, standalone, newFakeClock(loopNow), nil)
+	runRounds(t, loop, 1)
+	_, err := loop.RunRound(context.Background())
 	require.ErrorContains(t, err, "runtime unavailable")
 	require.Equal(t, 1, store.get(a.ID).Assignment.Generation)
 	events := store.allEvents()

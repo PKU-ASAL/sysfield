@@ -3,7 +3,6 @@ package access
 import (
 	"crypto/ecdh"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -72,21 +71,4 @@ func DeriveAllowedIPs(nodeAddrs []string) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// Deprecated: unsafe legacy hash mapping, retained only for historical tests.
-// New grants must use the persisted lease allocator.
-// DeriveTunnelIP derives a stable per-assignment tunnel address in the overlay
-// subnet 100.64.0.0/24 (the CGNAT range, conventionally used for WireGuard
-// overlays). It is deterministic — not random — so a team's tunnel address is
-// the same across repeated grants of one assignment and a revoked-then-
-// re-granted credential keeps its identity. The choice of overlay subnet is a
-// data-plane concern that will move to the wireguard adapter when it exists;
-// until then the address must be stable, and stability comes from derivation.
-func DeriveTunnelIP(assignmentID string) string {
-	sum := sha256.Sum256([]byte("tunnel:" + assignmentID))
-	// Host part in [2, 254], skipping .1 (the overlay gateway) and the network
-	// and broadcast addresses.
-	host := 2 + int(sum[0])%253
-	return fmt.Sprintf("100.64.0.%d", host)
 }
