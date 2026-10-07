@@ -147,7 +147,8 @@ def stage_outcome(stage):
     if any(v>0 for v in losses.values()):return 'confirmed_overload'
     if stage.get('archived') is not None and stage.get('expected') is not None and stage['archived']<stage['expected']:
         return 'confirmed_overload'
-    if stage.get('loki_read_within_deadline') and stage.get('loki_delivered') is not None:
+    if (stage.get('loki_read_within_deadline') and stage.get('loki_delivered') is not None
+            and stage.get('expected') is not None and stage['loki_delivered']<stage['expected']):
         return 'confirmed_overload'
     return 'inconclusive'
 
@@ -194,10 +195,10 @@ def test_capture_pressure_staircase_and_burst(observed):
                 if result['error']:query_errors[result['error']]=query_errors.get(result['error'],0)+1
                 if result['sequences'] is not None:delivered=result['sequences']
                 timely=result['timely']
-                samples.append({'elapsed':time.monotonic()-clock,**capture_metrics(stack)})
                 if len(archived)==total and delivered is not None and len(delivered)==total and timely and time.monotonic()<deadline:
                     drained=True
-                    break
+                samples.append({'elapsed':time.monotonic()-clock,**capture_metrics(stack)})
+                if drained:break
                 time.sleep(max(0,min(2,deadline-time.monotonic())))
             after=loss_counters(stack);deltas={key:after[key]-before[key] for key in before}
             assert all(v>=0 for v in deltas.values()),'sensor loss counters reset; evidence inconclusive'
