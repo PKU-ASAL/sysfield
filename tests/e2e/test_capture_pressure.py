@@ -161,7 +161,7 @@ def test_capture_pressure_staircase_and_burst(observed):
                     try:process.wait(timeout=5)
                     except subprocess.TimeoutExpired:process.kill();process.wait(timeout=5)
             emitted=time.monotonic();stage['emission_seconds']=emitted-clock;stage['actual_execs_per_second']=total/(emitted-clock)
-            archived=set();delivered=None;deadline=emitted+120;query_errors={};timely=False
+            archived=set();delivered=None;deadline=emitted+120;query_errors={};timely=False;drained=False
             while time.monotonic()<deadline:
                 archived=committed_sequences(observed.files/team.topology,marker,total)
                 result=query_loki_once(lambda timeout:loki_sequences(stack,team.topology,marker,total,started,timeout),deadline)
@@ -169,11 +169,13 @@ def test_capture_pressure_staircase_and_burst(observed):
                 if result['sequences'] is not None:delivered=result['sequences']
                 timely=result['timely']
                 samples.append({'elapsed':time.monotonic()-clock,**capture_metrics(stack)})
-                if len(archived)==total and delivered is not None and len(delivered)==total and timely and time.monotonic()<deadline:break
+                if len(archived)==total and delivered is not None and len(delivered)==total and timely and time.monotonic()<deadline:
+                    drained=True
+                    break
                 time.sleep(max(0,min(2,deadline-time.monotonic())))
             after=loss_counters(stack);deltas={key:after[key]-before[key] for key in before}
-            stage.update(archived=len(archived),loki_delivered=len(delivered) if delivered is not None else None,loki_query_errors=query_errors,loki_authoritative_read=delivered is not None,loki_read_within_deadline=timely and time.monotonic()<deadline,drain_seconds=time.monotonic()-emitted,sensor_loss_delta=deltas,committed_delta=capture_metrics(stack)['cyberfield_observation_committed_events_total']-initial['cyberfield_observation_committed_events_total'])
-            stage['verified']=classify_stage(total,len(archived),sum(deltas.values()),delivered is not None and len(delivered)==total and timely and time.monotonic()<deadline) and all(v>=0 for v in deltas.values())
+            stage.update(archived=len(archived),loki_delivered=len(delivered) if delivered is not None else None,loki_query_errors=query_errors,loki_authoritative_read=delivered is not None,loki_read_within_deadline=timely,drain_seconds=time.monotonic()-emitted,sensor_loss_delta=deltas,committed_delta=capture_metrics(stack)['cyberfield_observation_committed_events_total']-initial['cyberfield_observation_committed_events_total'])
+            stage['verified']=classify_stage(total,len(archived),sum(deltas.values()),drained) and all(v>=0 for v in deltas.values())
             report['highest_verified_actual_execs_per_second']=max((s['actual_execs_per_second'] for s in report['stages'] if s.get('verified') and s['requested_execs_per_second']>0 and not s.get('recovery',False)),default=None)
             output.write_text(json.dumps(report,indent=2))
             if stage_required(discovery,rate,recovery):
