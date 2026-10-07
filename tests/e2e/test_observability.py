@@ -297,3 +297,68 @@ def test_durable_exporter_recovers_same_exec_and_offline_exit(observed):
         if pid.isdigit():
             docker('exec', team.container, 'kill', '-TERM', pid, check=False)
         docker('exec', team.container, 'rm', '-f', pidfile, check=False)
+
+
+def test_sensor_archive_survives_both_consumers_stopped_30_seconds(observed):
+    """Source capture continues while both downstream consumers are offline."""
+    team=observed.teams[0];stack=observed.stack
+    marker='cfobs-source-'+secrets.token_hex(8)
+    pidfile='/tmp/'+marker+'.pid'
+    consumers=['cyberfield-obs','cyberfield-process-exporter']
+    pid=None;stopped=False;started=time.time_ns()
+
+    def source_ready():
+        source=service_id(stack,'tetragon')
+        result=docker('exec',source,'wget','-qO-','http://127.0.0.1:2113/ready',check=False)
+        return result.returncode==0
+
+    def committed(kind,exec_id=None):
+        folder=observed.files/team.topology
+        manifest=json.loads((folder/'manifest.json').read_text())
+        # Same read-only publication barrier as the production consumers.
+        import os
+        fd=os.open(folder,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+        for segment in manifest['segments']:
+            assert Path(segment['file']).name==segment['file']
+            remaining=segment['bytes']
+            with (folder/segment['file']).open('rb') as stream:
+                while remaining:
+                    line=stream.readline(min(remaining,64<<20)+1)
+                    assert line.endswith(b'\n') and len(line)<=remaining
+                    remaining-=len(line)
+                    if marker.encode() not in line and exec_id is None:continue
+                    event=json.loads(line);process=event.get(kind,{}).get('process',{})
+                    if process.get('binary','').endswith('/sleep') and (process.get('exec_id')==exec_id if exec_id else marker in process.get('arguments','')):
+                        return event
+        return None
+
+    def loki_has(event,kind):
+        response=gateway_events(team.client,team.assignment,started,kind)
+        return any(json.loads(line).get('event_id')==event['event_id'] for stream in response.get('data',{}).get('result',[]) for _,line in stream.get('values',[]))
+
+    try:
+        wait_until('sensor-owned source ready',source_ready)
+        stack._compose('stop',*consumers);stopped=True;stop_time=time.monotonic()
+        # argv[0] carries a harmless unique marker; executable remains sleep.
+        docker('exec','-d',team.container,'bash','-c',f'echo $$ > {pidfile}; exec -a {marker} sleep 731')
+        event=wait_until('source commits exec while consumers stopped',lambda:committed('process_exec'))
+        exec_id=event['process_exec']['process']['exec_id'];assert event.get('event_id')
+        pid=docker('exec',team.container,'cat',pidfile).stdout.strip();assert pid.isdigit()
+        docker('exec',team.container,'kill','-TERM',pid)
+        exited=wait_until('source commits exit while consumers stopped',lambda:committed('process_exit',exec_id))
+        assert exited.get('event_id') and exited['event_id']!=event['event_id']
+        while time.monotonic()-stop_time<30:
+            assert source_ready(),'source became unavailable during downstream outage'
+            time.sleep(min(2,30-(time.monotonic()-stop_time)))
+        stack._compose('start',*consumers);stopped=False
+        wait_until('same archived exec reaches Loki without re-emission',lambda:loki_has(event,'process_exec'))
+        wait_until('same archived exit reaches Loki without re-emission',lambda:loki_has(exited,'process_exit'))
+        wait_until('exporter replays offline exec and exit',lambda:process_metric(get_text(f"http://127.0.0.1:{stack.ports['process_exporter']}/metrics"),team.topology)==0)
+        (stack.artifact_dir/'source-consumer-outage-proof.json').write_text(json.dumps({'exec_id':exec_id,'exec_event_id':event['event_id'],'exit_event_id':exited['event_id'],'consumer_outage_seconds':30,'source_capture_continued':True,'loki_same_ids':True,'exporter_exit_replayed':True},indent=2))
+    finally:
+        if stopped:stack._compose('start',*consumers)
+        if pid is None:pid=docker('exec',team.container,'cat',pidfile,check=False).stdout.strip()
+        if pid.isdigit():docker('exec',team.container,'kill','-TERM',pid,check=False)
+        docker('exec',team.container,'rm','-f',pidfile,check=False)
