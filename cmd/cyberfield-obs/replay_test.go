@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -145,4 +147,42 @@ func TestLokiCannotReadUnpublishedTail(t *testing.T) {
 	defer server.Close()
 	require.NoError(t, newReplay(r.base, server.URL).pass())
 	require.Equal(t, 1, count)
+}
+
+func TestReplayDrainsBacklogBeforeIdleWait(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-test")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "events-old.jsonl"), []byte(strings.Repeat("{\"process_exec\":{}}\n", 600)), 0600))
+	delivered := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var p lokiPush
+		require.NoError(t, json.NewDecoder(req.Body).Decode(&p))
+		for _, s := range p.Streams {
+			delivered += len(s.Values)
+		}
+		w.WriteHeader(204)
+	}))
+	defer server.Close()
+	r := newReplay(base, server.URL)
+	waits := 0
+	r.wait = func(ctx context.Context, delay time.Duration) bool {
+		waits++
+		require.Equal(t, 600, delivered, "backlog must drain before idle sleep")
+		require.Equal(t, time.Second, delay)
+		return false
+	}
+	r.run(context.Background())
+	require.Equal(t, 1, waits)
+}
+func TestReplayErrorBackoffNeverSpinsOrExceedsCap(t *testing.T) {
+	r := newReplay(t.TempDir(), "http://unused")
+	require.NoError(t, os.WriteFile(filepath.Join(r.base, "observations"), []byte("not a directory"), 0600))
+	var delays []time.Duration
+	r.wait = func(ctx context.Context, delay time.Duration) bool {
+		delays = append(delays, delay)
+		return len(delays) < 8
+	}
+	r.run(context.Background())
+	require.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second, 30 * time.Second}, delays)
 }
