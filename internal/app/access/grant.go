@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"sync"
 	"time"
@@ -46,6 +47,7 @@ type UseCase struct {
 	revokeCursor string
 	expiryCursor string
 	mutation     sync.Mutex
+	coordinator  coordination.Coordinator
 	assignments  AssignmentReader
 	campaigns    CampaignStateReader
 	scenarios    ScenarioReader
@@ -77,8 +79,21 @@ func New(assignments AssignmentReader, campaigns CampaignStateReader, scenarios 
 // identity fetched, and the lease saved; the returned Grant carries the full
 // WireGuard config to hand the team.
 func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
+	if u.coordinator != nil {
+		var out Grant
+		err := u.coordinator.Run(ctx, assignmentID, func(runCtx context.Context) error {
+			var err error
+			out, err = u.grantAccess(runCtx, p, assignmentID)
+			return err
+		})
+		return out, err
+	}
 	u.mutation.Lock()
 	defer u.mutation.Unlock()
+	return u.grantAccess(ctx, p, assignmentID)
+}
+
+func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
 	if p.SubjectID == "" {
 		return Grant{}, identity.ErrUnauthenticated
 	}
@@ -186,6 +201,14 @@ func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignm
 		WireGuardConfig: wgConfig(profile.PeerPrivateKey, profile.TunnelIP, serverPublicKey, profile.AllowedIPs, endpoint),
 		Task:            task,
 	}, nil
+}
+
+// CoordinateWith scopes access mutations by assignment. It is intentionally
+// additive: callers that still use the single-controller mutation mutex remain
+// supported while R5 wiring adopts cancellation-aware coordination.
+func (u *UseCase) CoordinateWith(c coordination.Coordinator) *UseCase {
+	u.coordinator = c
+	return u
 }
 
 // nodeAddresses extracts the topology's node addresses for allowed-IP

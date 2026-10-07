@@ -22,6 +22,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/browserauth"
 	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"github.com/pku-asal/cyberfield/internal/app/enrollment"
 	"github.com/pku-asal/cyberfield/internal/app/provision"
@@ -88,6 +89,7 @@ type Dependencies struct {
 	Sessions          authentication.Sessions
 	Credentials       *credentials.Service
 	Operations        sync.Locker
+	Coordinator       coordination.Coordinator
 	Packages          provision.Repository
 	Campaigns         campaignquery.Reader
 	Assignments       assignmentquery.Reader
@@ -122,7 +124,17 @@ func New(d Dependencies) *Server {
 	}
 	if d.Packages != nil {
 		srv.packages = provision.New(d.Packages, srv.validatePackage, srv.assemblePackage)
-		if d.Operations != nil && d.Access != nil {
+		if d.Coordinator != nil {
+			if scoped, ok := d.Access.(interface {
+				RevokeAccessWithinScope(context.Context, string) error
+			}); ok {
+				srv.packages.CoordinateWith(d.Coordinator, scoped.RevokeAccessWithinScope)
+			} else if d.Access != nil {
+				srv.packages.CoordinateWith(d.Coordinator, d.Access.RevokeAccess)
+			} else {
+				srv.packages.CoordinateWith(d.Coordinator)
+			}
+		} else if d.Operations != nil && d.Access != nil {
 			srv.packages.Coordinate(d.Operations, d.Access.RevokeAccess)
 		}
 	}
