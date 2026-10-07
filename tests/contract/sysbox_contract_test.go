@@ -197,6 +197,21 @@ func TestSysboxContractDocumentsReceiptsAndActualReadModels(t *testing.T) {
 	require.Contains(t, document["info"].(map[string]any), "x-source-baseline")
 }
 
+func TestSysboxContractDocumentsBoundedDestroySemantics(t *testing.T) {
+	document := loadContract(t)
+	paths := document["paths"].(map[string]any)
+	destroy := paths["/v1/topologies/{topology}/destroy"].(map[string]any)["post"].(map[string]any)
+	require.Contains(t, destroy, "x-cyberfield-modern-consumer")
+	receipt := contractSchema(t, document, "DestroyReceipt")
+	require.Contains(t, receipt["required"], "run_id")
+	run := contractSchema(t, document, "Run")
+	require.Contains(t, run["required"], "id")
+	require.Contains(t, run["required"], "status")
+	for _, field := range []string{"topology", "operation_key"} {
+		require.Contains(t, run["properties"].(map[string]any), field)
+	}
+}
+
 func TestSysboxContractReferencesResolve(t *testing.T) {
 	document := loadContract(t)
 	var visit func(any)
