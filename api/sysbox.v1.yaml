@@ -11,6 +11,30 @@ info:
 servers:
 - url: http://127.0.0.1:8080
 paths:
+  /v1/capabilities:
+    get:
+      operationId: runtimeCapabilities
+      summary: Modern execution startup compatibility gate
+      responses:
+        '200':
+          description: All flags must be true and protocol must equal cyberfield-runtime-v1 before modern workers start.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [protocol, durable_apply, keyed_destroy, cleanup_inspection, single_api_execution]
+                properties:
+                  protocol:
+                    type: string
+                    enum: [cyberfield-runtime-v1]
+                  durable_apply:
+                    type: boolean
+                  keyed_destroy:
+                    type: boolean
+                  cleanup_inspection:
+                    type: boolean
+                  single_api_execution:
+                    type: boolean
   /v1/revisions:
     post:
       operationId: publishRevision
@@ -106,15 +130,51 @@ paths:
           description: 未强制删除且 state 中仍有资源
         '500':
           description: 存储或文件操作失败
+  /v1/topologies/{topology}/cleanup-inspection:
+    get:
+      operationId: inspectCleanup
+      summary: Authoritative persistent resource and active-operation inspection
+      parameters:
+      - $ref: '#/components/parameters/TopologyName'
+      responses:
+        '200':
+          description: Backend reads completed; missing metadata/state is represented explicitly, never by a cached 404.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [resources, active_operations, state_exists, metadata_exists]
+                properties:
+                  resources:
+                    type: array
+                    items:
+                      type: object
+                  active_operations:
+                    type: array
+                    items:
+                      type: object
+                  state_exists:
+                    type: boolean
+                  metadata_exists:
+                    type: boolean
+        '503':
+          description: Backend inspection unavailable; absence is unconfirmed.
   /v1/topologies/{topology}/apply:
     post:
       operationId: applyTopology
       summary: 以指定 revision 与 sensitive 输入收敛该 topology（upsert）
-      description: 内容寻址 revision 路径会 materialize workspace 并提交 apply。当前 adapter 发送 revision、inputs、deadline_at，接受任意
-        2xx 且不解析 receipt。源码中的相同 revision/inputs/unsafe 请求仅合并活动 run；终态后重放会覆盖同一 run ID 并重新执行。没有消费者提供的 apply
-        Idempotency-Key/fencing 保证，不能将 run ID 当作不可变尝试身份。deadline 不参与合并 key；adapter 每次重试重新计算 deadline。
+      description: Legacy Apply remains unkeyed. Modern SubmitApply requires immutable sha256 revision,
+        inputs and absolute deadline_at with a stable Idempotency-Key; only 202 with run_id is accepted.
+        Replays preserve the original run even after termination. A restarted single Sysbox API may
+        report inputs_required; replay the original key and payload to hydrate memory, never a new key.
       parameters:
       - $ref: '#/components/parameters/TopologyName'
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
+        description: Required by the modern consumer; same key with changed payload returns conflict.
       requestBody:
         required: true
         content:
@@ -453,7 +513,6 @@ components:
           type: string
       required:
       - run_id
-      - agent_id
     Run:
       type: object
       properties:
@@ -480,6 +539,9 @@ components:
           type: string
         operation_key:
           type: string
+        inputs_required:
+          type: boolean
+          description: Active keyed Apply requires sensitive input resupply to this API instance.
         request_fingerprint:
           type: string
         agent_id:

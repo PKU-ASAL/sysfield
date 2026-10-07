@@ -33,6 +33,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/activate"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
@@ -63,6 +64,8 @@ type config struct {
 	listenAddr             string
 	reconcileInterval      time.Duration
 	accessRecoveryInterval time.Duration
+	reconcileWorkers       int
+	resourceExecution      string
 }
 
 func main() {
@@ -98,6 +101,15 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
+	if err != nil {
+		return err
+	}
+
+	if err := verifyRuntimeAdmission(ctx, cfg.resourceExecution, sysboxClient); err != nil {
+		return err
+	}
+
 	pool, err := pgxpool.New(ctx, cfg.databaseURL)
 	if err != nil {
 		return fmt.Errorf("open postgres pool: %w", err)
@@ -112,6 +124,9 @@ func run() error {
 	}
 
 	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget)
+	if err := validateLegacyRuntimeState(ctx, cfg.resourceExecution, store); err != nil {
+		return err
+	}
 	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
 	campaignStore := postgres.NewCampaignRepository(pool)
@@ -121,11 +136,6 @@ func run() error {
 		if err := postgres.NewLocalAdminStore(pool).Bootstrap(ctx, cfg.localAdminUsername, cfg.localAdminPassword); err != nil {
 			return fmt.Errorf("initialize local administrator: %w", err)
 		}
-	}
-
-	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
-	if err != nil {
-		return err
 	}
 
 	// The sysbox client satisfies both the observer and actuator halves of the
@@ -172,22 +182,30 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("runtime identity: %w", err)
 	}
+	var assignmentCoordinator coordination.Coordinator
+	var httpOperations sync.Locker = operations
+	if cfg.resourceExecution == "enabled" {
+		assignmentCoordinator = wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers, store)
+		loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient).WithApplyTTL(cfg.applyTTL)
+		httpOperations = nil
+	}
 	api := httpapi.New(httpapi.Dependencies{
-		PackageAccess:     accessUseCase,
-		ObservationWriter: store,
-		RuntimeID:         runtimeID,
-		Readiness:         pool.Ping,
-		InstanceID:        os.Getenv("COMPOSE_PROJECT_NAME"),
-		Sessions:          postgres.NewSecurityStore(pool).WithMode(cfg.authMode),
-		Credentials:       credentials.New(postgres.NewSecurityStore(pool)),
-		InternalTokens:    serviceidentity.Verifier{Files: map[string]string{"samplers": serviceTokenPath, "observations": observationTokenPath}},
-		Operations:        operations,
-		Packages:          postgres.NewPackageStore(pool, cfg.masterKey),
-		Campaigns:         campaignStore,
-		Assignments:       store,
-		Participants:      identities,
-		Codes:             campaignStore,
-		Observer:          sysboxClient,
+		AssignmentCoordinator: assignmentCoordinator,
+		PackageAccess:         accessUseCase,
+		ObservationWriter:     store,
+		RuntimeID:             runtimeID,
+		Readiness:             pool.Ping,
+		InstanceID:            os.Getenv("COMPOSE_PROJECT_NAME"),
+		Sessions:              postgres.NewSecurityStore(pool).WithMode(cfg.authMode),
+		Credentials:           credentials.New(postgres.NewSecurityStore(pool)),
+		InternalTokens:        serviceidentity.Verifier{Files: map[string]string{"samplers": serviceTokenPath, "observations": observationTokenPath}},
+		Operations:            httpOperations,
+		Packages:              postgres.NewPackageStore(pool, cfg.masterKey),
+		Campaigns:             campaignStore,
+		Assignments:           store,
+		Participants:          identities,
+		Codes:                 campaignStore,
+		Observer:              sysboxClient,
 		Inventory: func() resourceusage.Inventory {
 			if vmEnabled {
 				return sysboxClient
@@ -255,8 +273,9 @@ func runReconciler(ctx context.Context, loop *reconcile.Loop, interval time.Dura
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if _, err := loop.RunRound(ctx); err != nil {
-				log.Printf("reconcile round: %v", err)
+			report, err := loop.RunRound(ctx)
+			if err != nil {
+				log.Printf("reconcile round considered=%d failed=%d timed_out=%d elapsed=%s error=%v", report.Considered, report.Failed, report.TimedOut, report.Elapsed, err)
 			}
 		}
 	}
@@ -356,6 +375,14 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("CYBERFIELD_REBUILD_BUDGET: %w", err)
 	}
+	reconcileWorkers, err := strconv.Atoi(getenv("CYBERFIELD_RECONCILE_WORKERS", "1"))
+	if err != nil || reconcileWorkers < 1 {
+		return config{}, fmt.Errorf("CYBERFIELD_RECONCILE_WORKERS must be at least 1")
+	}
+
+	if err := validateResourceExecution(os.Getenv("CYBERFIELD_RESOURCE_EXECUTION"), reconcileWorkers); err != nil {
+		return config{}, err
+	}
 
 	return config{
 		authMode:           mode,
@@ -386,6 +413,8 @@ func loadConfig() (config, error) {
 		listenAddr:             getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
 		reconcileInterval:      reconcileInterval,
 		accessRecoveryInterval: accessRecoveryInterval,
+		reconcileWorkers:       reconcileWorkers,
+		resourceExecution:      getenv("CYBERFIELD_RESOURCE_EXECUTION", "legacy"),
 	}, nil
 }
 

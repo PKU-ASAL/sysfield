@@ -154,6 +154,7 @@ func (s *fakeAssignmentStore) CommitRebuild(_ context.Context, id string, expect
 		return false, err
 	}
 	record.Assignment.Generation = nextGeneration
+	record.Assignment.IntentRevision++
 	record.Version++
 	s.records[id] = record
 	s.events = append(s.events, event)
@@ -168,6 +169,10 @@ func (s *fakeAssignmentStore) CommitDestroyed(_ context.Context, id string, expe
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	r := s.records[id]
+	r.CleanupComplete = true
+	r.CleanupTracked = true
+	s.records[id] = r
 	for key := range s.subnets {
 		if key.assignmentID == id {
 			delete(s.subnets, key)
@@ -395,4 +400,27 @@ func (s *fakeAssignmentStore) allEvents() []reconcile.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]reconcile.Event(nil), s.events...)
+}
+
+func (s *fakeAssignmentStore) LoadCandidate(ctx context.Context, id string) (reconcile.AssignmentRecord, bool, error) {
+	records, err := s.LoadActive(ctx)
+	if err != nil {
+		return reconcile.AssignmentRecord{}, false, err
+	}
+	for _, r := range records {
+		if r.Assignment.ID == id {
+			return r, true, nil
+		}
+	}
+	return reconcile.AssignmentRecord{}, false, nil
+}
+
+func (s *fakeAssignmentStore) ReadSubnet(_ context.Context, id string, generation int) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index, ok := s.subnets[subnetKey{id, generation}]
+	if !ok {
+		return 0, fmt.Errorf("subnet missing")
+	}
+	return index, nil
 }

@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"time"
 
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
@@ -28,6 +30,15 @@ type Loop struct {
 	masterKey                    []byte
 	accessReleaser               AccessReleaser
 	waitForStateDuringConverging bool
+	coordinator                  coordination.Coordinator
+	resources                    coordination.ResourceCoordinator
+	stepTimeout                  time.Duration
+	workers                      int
+	runtimeStore                 RuntimeOperationStore
+	runtimeExecutor              *RuntimeOperationExecutor
+	applyTTL                     time.Duration
+	applyStore                   ApplyOperationStore
+	applyExecutor                *ApplyOperationExecutor
 }
 
 // NewLoop builds a Loop over the given ports. Every dependency is a port
@@ -50,6 +61,38 @@ func (l *Loop) WithAccessReleaser(releaser AccessReleaser) *Loop {
 // activation, archive, reset and provisioning in the single-controller process.
 func (l *Loop) Coordinate(gate sync.Locker) *Loop { l.gate = gate; return l }
 
+// CoordinateWith schedules assignments by team. The coordinator is keyed by
+// team ID, so unrelated teams never wait behind a slow provider operation.
+func (l *Loop) CoordinateWith(c coordination.Coordinator) *Loop { l.coordinator = c; return l }
+
+// WithWorkers bounds the number of assignments processed in one round. The
+// default remains one until deployments explicitly opt into concurrency.
+func (l *Loop) CoordinateResources(c coordination.ResourceCoordinator) *Loop {
+	l.resources = c
+	l.coordinator = nil
+	l.gate = nil
+	return l
+}
+func (l *Loop) WithStepTimeout(d time.Duration) *Loop {
+	if d > 0 {
+		l.stepTimeout = d
+	}
+	return l
+}
+func (l *Loop) WithWorkers(n int) *Loop {
+	if n > 0 {
+		l.workers = n
+	}
+	return l
+}
+
+// WithRuntimeOperations enables durable destroy/suspend progress recovery.
+func (l *Loop) WithRuntimeOperations(store RuntimeOperationStore, runtime DestroyRuntime, cleanup CleanupRuntime) *Loop {
+	l.runtimeStore = store
+	l.runtimeExecutor = NewRuntimeOperationExecutor(store, runtime, cleanup)
+	return l
+}
+
 // WithVMStartupStateWait enables the provider-specific startup grace period
 // without changing Docker's rebuild semantics.
 func (l *Loop) WithVMStartupStateWait() *Loop {
@@ -68,7 +111,8 @@ func (l *Loop) WithVMStartupStateWait() *Loop {
 // or another instance's round running concurrently, will simply try again
 // from the state actually committed so far.
 func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
-	if l.gate != nil {
+	started := time.Now()
+	if l.gate != nil && l.coordinator == nil && l.resources == nil {
 		l.gate.Lock()
 		defer l.gate.Unlock()
 	}
@@ -80,19 +124,37 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 	exec := &executor{store: l.store, observer: l.observer, actuator: l.actuator, events: l.events, clock: l.clock, masterKey: l.masterKey, accessReleaser: l.accessReleaser}
 
 	var errs []error
-	claimed := make([]campaign.Assignment, 0, len(records))
-	for _, record := range records {
-		name, err := l.processRecord(ctx, exec, record)
-		if err != nil {
-			log.Printf("reconcile assignment=%s topology=%s error=%v", record.Assignment.ID, record.Assignment.TopologyName, err)
-			errs = append(errs, fmt.Errorf("assignment %s: %w", record.Assignment.ID, err))
+	claimed := make([]campaign.Assignment, len(records))
+	claimedN := 0
+	workers := l.workers
+	if workers <= 0 {
+		workers = 1
+	}
+	if workers > len(records) {
+		workers = len(records)
+	}
+	if workers == 0 {
+		workers = 1
+	}
+	results := l.schedule(ctx, exec, records, workers)
+	failed, timedOut := 0, 0
+	for _, r := range results {
+		if r.err != nil {
+			failed++
+			if errors.Is(r.err, context.DeadlineExceeded) {
+				timedOut++
+			}
+			log.Printf("reconcile assignment=%s error=%v", r.record.Assignment.ID, r.err)
+			errs = append(errs, fmt.Errorf("assignment %s: %w", r.record.Assignment.ID, r.err))
 		}
-		if name != "" {
-			claim := record.Assignment
-			claim.TopologyName = name
-			claimed = append(claimed, claim)
+		if r.name != "" {
+			claim := r.record.Assignment
+			claim.TopologyName = r.name
+			claimed[claimedN] = claim
+			claimedN++
 		}
 	}
+	claimed = claimed[:claimedN]
 
 	managed, err := l.observer.ListManaged(ctx, campaign.TopologyNamePrefix)
 	if err != nil {
@@ -101,9 +163,18 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 
 	report := RoundReport{
 		Considered: len(records),
-		Orphans:    campaign.OrphanTopologies(managed, claimed),
+		Failed:     failed, TimedOut: timedOut, Elapsed: time.Since(started),
+		Orphans: campaign.OrphanTopologies(managed, claimed),
 	}
 	return report, errors.Join(errs...)
+}
+
+func TeamScopeKey(campaignID, teamID string) string {
+	return fmt.Sprintf("%d:%s:%d:%s", len(campaignID), campaignID, len(teamID), teamID)
+}
+
+func (l *Loop) reread(ctx context.Context, id string) (AssignmentRecord, bool, error) {
+	return l.store.LoadCandidate(ctx, id)
 }
 
 // processRecord derives record's current-generation topology name, observes
@@ -116,6 +187,35 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	if err != nil {
 		return "", fmt.Errorf("derive topology name: %w", err)
 	}
+	if l.runtimeExecutor != nil && l.runtimeStore != nil {
+		if record.CampaignState == campaign.StateArchived {
+			return name, l.archiveDurable(ctx, exec, record)
+		}
+		if handled, claimed, err := l.recoverPriorOperations(ctx, exec, record); handled {
+			if claimed != "" {
+				name = claimed
+			}
+			return name, err
+		}
+		if l.applyStore != nil {
+			key := RuntimeOperationKey(record.Assignment.ID, record.Assignment.Generation, RuntimeIntentRebuild, record.Assignment.IntentRevision)
+			completed, err := l.applyStore.FindByOperationKey(ctx, key)
+			if err != nil {
+				return name, err
+			}
+			if completed != nil && completed.Status == RuntimeStatusSucceeded && record.Assignment.Active && !record.SuspendPending {
+				advanced, err := l.advanceRebuild(ctx, exec, record)
+				if advanced != "" {
+					name = advanced
+				}
+				return name, err
+			}
+		}
+
+	}
+	if record.SuspendPending && l.runtimeExecutor != nil && l.runtimeStore != nil {
+		return name, l.suspendDurable(ctx, record, name)
+	}
 	observed, err := l.observer.Observe(ctx, name)
 	if err != nil {
 		return name, fmt.Errorf("observe: %w", err)
@@ -125,6 +225,7 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	// before observing ready or applying the same generation. This intent is
 	// persisted, so a cancelled round or restarted process cannot forget it.
 	if record.SuspendPending && record.CampaignState != campaign.StateArchived {
+
 		if observed == nil {
 			_, err := l.store.CompleteSuspend(ctx, record.Assignment.ID, record.Version)
 			return name, err
@@ -143,6 +244,23 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 		WaitForStateDuringConverging: l.waitForStateDuringConverging,
 	})
 
+	if l.resources != nil {
+		switch action.Kind {
+		case campaign.ActionSuspend:
+			return name, l.suspendDurable(ctx, record, name)
+		case campaign.ActionCreate:
+			return name, l.createDurable(ctx, exec, record, name)
+		case campaign.ActionRebuild:
+			if l.runtimeStore == nil || l.applyStore == nil {
+				return name, ErrApplyAdmissionUnconfirmed
+			}
+			advanced, err := l.rebuildDurable(ctx, exec, record, name)
+			if advanced != "" {
+				name = advanced
+			}
+			return name, err
+		}
+	}
 	advancedName, err := exec.run(ctx, record, action, name, observed)
 	if advancedName != "" {
 		name = advancedName

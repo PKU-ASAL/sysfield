@@ -2,6 +2,7 @@ package sysbox
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -10,24 +11,44 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
 
-// InspectResources is the bounded cleanup read. It delegates to the existing
-// strict inventory decoder; missing inventories remain errors and are never
-// converted into an empty list.
+// InspectResources requires authoritative backend inspection. A cached 404,
+// missing fields or an active operation never establishes resource absence.
 func (c *Client) InspectResources(ctx context.Context, topology string) ([]reconcile.RuntimeResource, error) {
+	if !resourceTopologyName.MatchString(topology) {
+		return nil, fmt.Errorf("invalid cleanup topology")
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	resources, err := c.Resources(ctx, topology)
+	req, err := c.request(ctx, http.MethodGet, &url.URL{Path: "/v1/topologies/" + topology + "/cleanup-inspection"}, nil)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]reconcile.RuntimeResource, 0, len(resources))
-	for _, resource := range resources {
-		out = append(out, reconcile.RuntimeResource{
-			Resource: resource.Resource, Name: resource.Name, Type: resource.Type,
-			Provider: resource.Provider, ExternalID: resource.ExternalID, Status: resource.Status,
-		})
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, c.statusError(resp, "inspect cleanup resources")
+	}
+	var wire struct {
+		Resources []json.RawMessage `json:"resources"`
+		Active    []json.RawMessage `json:"active_operations"`
+		State     *bool             `json:"state_exists"`
+		Metadata  *bool             `json:"metadata_exists"`
+	}
+	if err = decodeOperation(resp.Body, &wire); err != nil {
+		return nil, err
+	}
+	if wire.Resources == nil || wire.Active == nil || wire.State == nil || wire.Metadata == nil {
+		return nil, fmt.Errorf("incomplete cleanup inspection")
+	}
+	if len(wire.Active) > 0 {
+		return nil, fmt.Errorf("cleanup has active operations")
+	}
+	// Cleanup needs only the number of retained resource records. Do not make
+	// inventory identity optionality an excuse to discard nonempty resources.
+	return make([]reconcile.RuntimeResource, len(wire.Resources)), nil
 }
 
 // DeleteMetadata only removes Sysbox workspace metadata. It does not submit a

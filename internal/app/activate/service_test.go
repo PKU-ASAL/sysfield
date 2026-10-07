@@ -3,6 +3,7 @@ package activate_test
 import (
 	"context"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"testing"
 	"time"
 
@@ -72,4 +73,28 @@ func TestServiceDoesNotRevokeOnTransactionFailure(t *testing.T) {
 	err := s.Activate(t.Context(), identity.Principal{SubjectID: "user", Kind: identity.User, CampaignID: "camp", TeamID: "team"}, "a")
 	require.ErrorIs(t, err, failure)
 	require.Zero(t, v.calls)
+}
+
+type scopeCheckedAssignment struct {
+	*repository
+	owned *bool
+	t     *testing.T
+}
+
+func (r scopeCheckedAssignment) GetAssignment(ctx context.Context, id string) (campaign.Assignment, error) {
+	require.True(r.t, *r.owned, "activation mutable read must happen inside team scope")
+	return r.repository.GetAssignment(ctx, id)
+}
+func TestActivationReadsAndWritesInsideTeamScope(t *testing.T) {
+	owned := false
+	r := &repository{assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t"}}
+	c := coordination.Func(func(ctx context.Context, id string, fn func(context.Context) error) error {
+		require.Equal(t, "a", id)
+		owned = true
+		defer func() { owned = false }()
+		return fn(ctx)
+	})
+	service := activate.New(scopeCheckedAssignment{r, &owned, t}, r, nil, time.Now, time.Minute).CoordinateWith(c)
+	require.NoError(t, service.Activate(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "u", CampaignID: "c", TeamID: "t"}, "a"))
+	require.Equal(t, 1, r.calls)
 }

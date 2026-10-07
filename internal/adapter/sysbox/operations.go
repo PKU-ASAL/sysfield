@@ -71,6 +71,12 @@ func (c *Client) SubmitDestroy(ctx context.Context, request reconcile.DestroyReq
 // this client is deliberately preserved as OperationStateUnknown; it is never
 // treated as completion.
 func (c *Client) ObserveOperation(ctx context.Context, externalRef, expectedTopology, expectedOperationKey string) (reconcile.OperationObservation, error) {
+	return c.observeOperation(ctx, externalRef, expectedTopology, expectedOperationKey, "destroy")
+}
+func (c *Client) ObserveApply(ctx context.Context, externalRef, topology, key string) (reconcile.OperationObservation, error) {
+	return c.observeOperation(ctx, externalRef, topology, key, "apply")
+}
+func (c *Client) observeOperation(ctx context.Context, externalRef, expectedTopology, expectedOperationKey, kind string) (reconcile.OperationObservation, error) {
 	if !resourceTopologyName.MatchString(externalRef) || !resourceTopologyName.MatchString(expectedTopology) || !operationKeyPattern.MatchString(expectedOperationKey) {
 		return reconcile.OperationObservation{}, fmt.Errorf("sysbox: operation reference is required")
 	}
@@ -89,13 +95,14 @@ func (c *Client) ObserveOperation(ctx context.Context, externalRef, expectedTopo
 		return reconcile.OperationObservation{}, c.statusError(resp, fmt.Sprintf("observe operation %s", externalRef))
 	}
 	var wire struct {
-		ID           string `json:"id"`
-		Op           string `json:"op"`
-		Operation    string `json:"operation"`
-		Topology     string `json:"topology"`
-		OperationKey string `json:"operation_key"`
-		Status       string `json:"status"`
-		Error        string `json:"error"`
+		ID             string `json:"id"`
+		InputsRequired bool   `json:"inputs_required"`
+		Op             string `json:"op"`
+		Operation      string `json:"operation"`
+		Topology       string `json:"topology"`
+		OperationKey   string `json:"operation_key"`
+		Status         string `json:"status"`
+		Error          string `json:"error"`
 	}
 	if err := decodeOperation(resp.Body, &wire); err != nil {
 		return reconcile.OperationObservation{}, fmt.Errorf("sysbox: observe operation %s: decode: %w", externalRef, err)
@@ -103,7 +110,7 @@ func (c *Client) ObserveOperation(ctx context.Context, externalRef, expectedTopo
 	if wire.ID == "" || wire.Topology == "" || wire.OperationKey == "" || wire.Status == "" {
 		return reconcile.OperationObservation{}, fmt.Errorf("sysbox: observe operation %s: incomplete observation", externalRef)
 	}
-	if wire.ID != externalRef || wire.Topology != expectedTopology || wire.OperationKey != expectedOperationKey || wire.Op != "destroy" || (wire.Operation != "" && wire.Operation != "destroy") {
+	if wire.ID != externalRef || wire.Topology != expectedTopology || wire.OperationKey != expectedOperationKey || wire.Op != kind || (wire.Operation != "" && wire.Operation != kind) {
 		return reconcile.OperationObservation{}, fmt.Errorf("sysbox: observe operation %s: identity mismatch", externalRef)
 	}
 	state := reconcile.OperationStateUnknown
@@ -119,7 +126,7 @@ func (c *Client) ObserveOperation(ctx context.Context, externalRef, expectedTopo
 	case "cancelled":
 		state = reconcile.OperationStateCancelled
 	}
-	return reconcile.OperationObservation{ExternalRef: wire.ID, Topology: wire.Topology, OperationKey: wire.OperationKey, State: state, Error: wire.Error, ErrorCode: wire.Status}, nil
+	return reconcile.OperationObservation{InputsRequired: wire.InputsRequired, ExternalRef: wire.ID, Topology: wire.Topology, OperationKey: wire.OperationKey, State: state, Error: wire.Error, ErrorCode: wire.Status}, nil
 }
 
 var _ reconcile.DestroyRuntime = (*Client)(nil)

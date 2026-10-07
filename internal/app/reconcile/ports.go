@@ -66,6 +66,7 @@ type AssignmentRecord struct {
 // supplied lifecycle event in the same transaction, including subnet and
 // cleanup changes. An event failure rolls everything back; CAS losers emit none.
 type AssignmentStore interface {
+	LoadCandidate(context.Context, string) (AssignmentRecord, bool, error)
 	LoadActive(ctx context.Context) ([]AssignmentRecord, error)
 
 	// CompleteSuspend clears durable teardown intent only after resource and metadata removal.
@@ -75,6 +76,7 @@ type AssignmentStore interface {
 	// for one topology generation. Repeated calls for the same generation return
 	// the original slot; a released generation must never be recreated.
 	ReserveSubnet(ctx context.Context, assignmentID string, generation int) (int, error)
+	ReadSubnet(ctx context.Context, assignmentID string, generation int) (int, error)
 
 	// CommitReady writes the terminal ready outcome.
 	CommitReady(ctx context.Context, assignmentID string, expectedVersion int64, event Event) (ok bool, err error)
@@ -170,5 +172,8 @@ type EventAppender interface {
 // superseded generation kept for forensics, or a human debugging by hand.
 type RoundReport struct {
 	Considered int
+	Failed     int
+	TimedOut   int
+	Elapsed    time.Duration
 	Orphans    []string
 }

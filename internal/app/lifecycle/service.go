@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"sync"
 	"time"
@@ -20,10 +21,11 @@ type Repository interface {
 	FindExpiredCampaigns(context.Context, time.Time) ([]string, error)
 }
 type Service struct {
-	gate     sync.Locker
-	repo     Repository
-	now      func() time.Time
-	readyTTL time.Duration
+	gate      sync.Locker
+	resources coordination.ResourceCoordinator
+	repo      Repository
+	now       func() time.Time
+	readyTTL  time.Duration
 }
 
 func New(repo Repository, now func() time.Time, readyTTL time.Duration) *Service {
@@ -53,10 +55,22 @@ func (s *Service) Expire(ctx context.Context) ([]string, error) {
 	return done, errors.Join(errs...)
 }
 func (s *Service) transition(ctx context.Context, id string, archive, expiredOnly bool) (campaign.State, error) {
+	if s.resources != nil {
+		var result campaign.State
+		err := s.resources.RunCampaign(ctx, id, func(inner context.Context) error {
+			var err error
+			result, err = s.transitionWithinScope(inner, id, archive, expiredOnly)
+			return err
+		})
+		return result, err
+	}
 	if s.gate != nil {
 		s.gate.Lock()
 		defer s.gate.Unlock()
 	}
+	return s.transitionWithinScope(ctx, id, archive, expiredOnly)
+}
+func (s *Service) transitionWithinScope(ctx context.Context, id string, archive, expiredOnly bool) (campaign.State, error) {
 	for attempt := 0; attempt < 3; attempt++ {
 		c, version, err := s.repo.GetCampaign(ctx, id)
 		if err != nil {
@@ -104,3 +118,9 @@ func (s *Service) transition(ctx context.Context, id string, archive, expiredOnl
 }
 
 func (s *Service) Coordinate(gate sync.Locker) *Service { s.gate = gate; return s }
+
+func (s *Service) CoordinateResources(c coordination.ResourceCoordinator) *Service {
+	s.resources = c
+	s.gate = nil
+	return s
+}
