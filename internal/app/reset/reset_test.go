@@ -85,8 +85,19 @@ func TestResetReadsInsideTeamScope(t *testing.T) {
 		defer func() { owned = false }()
 		return fn(ctx)
 	})
-	u := reset.New(scopeResetReader{store, &owned, t}, store, reset.ClockFunc(time.Now), time.Minute).CoordinateWith(c)
+	u := reset.New(scopeResetReader{store, &owned, t}, store, reset.ClockFunc(time.Now), time.Minute).CoordinateWith(c, reset.PendingWorkFunc(func(context.Context, string) (bool, error) { return false, nil }))
 	generation, err := u.Reset(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "u", Role: "admin"}, "a")
 	require.NoError(t, err)
 	require.Equal(t, 1, generation)
+}
+
+func TestModernResetRejectsPendingWorkAndMissingGuard(t *testing.T) {
+	for _, guard := range []reset.PendingWork{nil, reset.PendingWorkFunc(func(context.Context, string) (bool, error) { return true, nil })} {
+		store := &fakeStore{assignment: campaign.Assignment{ID: "a", Generation: 3}, allow: true}
+		c := coordination.Func(func(ctx context.Context, _ string, fn func(context.Context) error) error { return fn(ctx) })
+		u := reset.New(store, store, reset.ClockFunc(time.Now), time.Minute).CoordinateWith(c, guard)
+		_, err := u.Reset(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "u", Role: "admin"}, "a")
+		require.ErrorIs(t, err, reset.ErrConflict)
+		require.Equal(t, 3, store.assignment.Generation)
+	}
 }

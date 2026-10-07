@@ -117,3 +117,15 @@ func claimSubnet(ctx context.Context, tx pgx.Tx, assignmentID string, generation
 	}
 	return index, nil
 }
+
+// ReadSubnet reads an already-retained generation without reserving or changing
+// lifecycle state. Pending Apply replay may belong to a prior generation after
+// reset or to an archived assignment, and must use its original network.
+func (s *AssignmentRepository) ReadSubnet(ctx context.Context, assignmentID string, generation int) (int, error) {
+	var index int
+	err := s.pool.QueryRow(ctx, `SELECT subnet_index FROM assignment_subnets WHERE assignment_id=$1 AND generation=$2 AND released_at IS NULL`, assignmentID, generation).Scan(&index)
+	if err != nil {
+		return 0, fmt.Errorf("postgres: read retained subnet: %w", err)
+	}
+	return index, nil
+}

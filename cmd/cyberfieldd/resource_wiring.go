@@ -14,7 +14,7 @@ import (
 // wireResourceExecution is the complete experimental application assembly.
 // Startup admission remains closed in validateResourceExecution; tests invoke
 // this assembly directly. Never install it alongside the legacy HTTP gate.
-func wireResourceExecution(reader access.AssignmentReader, loop *reconcile.Loop, life *lifecycle.Service, resetter *reset.UseCase, activator *activate.Service, peers *access.UseCase, workers int) coordination.Coordinator {
+func wireResourceExecution(reader access.AssignmentReader, loop *reconcile.Loop, life *lifecycle.Service, resetter *reset.UseCase, activator *activate.Service, peers *access.UseCase, workers int, pending reset.PendingWork) coordination.Coordinator {
 	resources := coordination.NewResources()
 	assignments := coordination.AssignmentScopes(resources, func(ctx context.Context, id string) (coordination.TeamScope, error) {
 		a, err := reader.GetAssignment(ctx, id)
@@ -23,7 +23,7 @@ func wireResourceExecution(reader access.AssignmentReader, loop *reconcile.Loop,
 	peers.CoordinateWith(assignments).CoordinateRecoveryWith(assignments)
 	inner := peers.WithinScope()
 	activator.CoordinateWith(assignments).WithAccessRevoker(inner)
-	resetter.CoordinateWith(assignments).WithAccessRevocation(inner)
+	resetter.CoordinateWith(assignments, pending).WithAccessRevocation(inner)
 	life.CoordinateResources(resources)
 	loop.CoordinateResources(resources).WithWorkers(workers).WithStepTimeout(10 * time.Second).WithAccessReleaser(inner)
 	return assignments

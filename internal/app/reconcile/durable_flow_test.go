@@ -1,0 +1,238 @@
+package reconcile_test
+
+import (
+	"context"
+	"errors"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"testing"
+	"time"
+)
+
+type flowJournal struct {
+	ops      map[string]reconcile.RuntimeOperation
+	handoffs int
+}
+
+func newFlowJournal() *flowJournal { return &flowJournal{ops: map[string]reconcile.RuntimeOperation{}} }
+func (j *flowJournal) Ensure(_ context.Context, a string, g int, intent reconcile.RuntimeOperationIntent, name string, rev int64) (reconcile.RuntimeOperation, error) {
+	key := reconcile.RuntimeOperationKey(a, g, intent, rev)
+	if op, ok := j.ops[key]; ok {
+		return op, nil
+	}
+	op := reconcile.RuntimeOperation{ID: key, OperationKey: key, AssignmentID: a, Generation: g, Intent: intent, Topology: name, IntentRevision: rev, Version: 1, Status: reconcile.RuntimeStatusPending}
+	j.ops[key] = op
+	return op, nil
+}
+func (j *flowJournal) EnsureApply(ctx context.Context, a string, g int, name string, rev int64, revision, digest string, deadline time.Time) (reconcile.RuntimeOperation, error) {
+	key := reconcile.RuntimeOperationKey(a, g, reconcile.RuntimeIntentApply, rev)
+	if op, ok := j.ops[key]; ok {
+		return op, nil
+	}
+	op, err := j.Ensure(ctx, a, g, reconcile.RuntimeIntentApply, name, rev)
+	op.Revision = revision
+	op.InputDigest = digest
+	op.Deadline = deadline
+	j.ops[op.ID] = op
+	return op, err
+}
+func (j *flowJournal) Load(_ context.Context, id string) (reconcile.RuntimeOperation, error) {
+	op, ok := j.ops[id]
+	if !ok {
+		return op, errors.New("missing operation")
+	}
+	return op, nil
+}
+func (j *flowJournal) FindByOperationKey(_ context.Context, key string) (*reconcile.RuntimeOperation, error) {
+	if op, ok := j.ops[key]; ok {
+		return &op, nil
+	}
+	return nil, nil
+}
+func (j *flowJournal) FindUnfinished(_ context.Context, name string) (*reconcile.RuntimeOperation, error) {
+	for _, op := range j.ops {
+		if op.Topology == name && op.Status != reconcile.RuntimeStatusSucceeded && op.Status != reconcile.RuntimeStatusHandedOff {
+			return &op, nil
+		}
+	}
+	return nil, nil
+}
+func (j *flowJournal) RecordRetry(context.Context, reconcile.RuntimeOperation, string) error {
+	return nil
+}
+func (j *flowJournal) Transition(_ context.Context, op reconcile.RuntimeOperation, status reconcile.RuntimeOperationStatus, ref, msg string) error {
+	op.Status = status
+	op.ExternalRef = ref
+	op.Version++
+	j.ops[op.ID] = op
+	return nil
+}
+func (j *flowJournal) HandoffFailedApply(ctx context.Context, op reconcile.RuntimeOperation, intent reconcile.RuntimeOperationIntent, rev int64) (reconcile.RuntimeOperation, error) {
+	if op.Status != reconcile.RuntimeStatusApplyFailed {
+		return op, errors.New("unconfirmed handoff")
+	}
+	j.handoffs++
+	op.Status = reconcile.RuntimeStatusHandedOff
+	j.ops[op.ID] = op
+	return j.Ensure(ctx, op.AssignmentID, op.Generation, intent, op.Topology, rev)
+}
+
+type flowRuntime struct {
+	*fakeSysbox
+	applyCallsBounded []reconcile.ApplyRequest
+	destroyKeys       []string
+	failApply         bool
+	loseFirstApply    bool
+}
+
+func (r *flowRuntime) SubmitApply(_ context.Context, req reconcile.ApplyRequest) (reconcile.OperationReceipt, error) {
+	r.applyCallsBounded = append(r.applyCallsBounded, req)
+	if r.loseFirstApply {
+		r.loseFirstApply = false
+		return reconcile.OperationReceipt{}, errors.New("lost accepted response")
+	}
+	return reconcile.OperationReceipt{ExternalRef: req.OperationKey}, nil
+}
+func (r *flowRuntime) ObserveApply(_ context.Context, ref, name, key string) (reconcile.OperationObservation, error) {
+	state := reconcile.OperationStateSucceeded
+	if r.failApply {
+		state = reconcile.OperationStateFailed
+	} else {
+		r.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseReady})
+	}
+	return reconcile.OperationObservation{ExternalRef: ref, Topology: name, OperationKey: key, State: state}, nil
+}
+func (r *flowRuntime) SubmitDestroy(_ context.Context, req reconcile.DestroyRequest) (reconcile.OperationReceipt, error) {
+	r.destroyKeys = append(r.destroyKeys, req.OperationKey)
+	return reconcile.OperationReceipt{ExternalRef: req.OperationKey}, nil
+}
+func (r *flowRuntime) ObserveOperation(_ context.Context, ref, name, key string) (reconcile.OperationObservation, error) {
+	return reconcile.OperationObservation{ExternalRef: ref, Topology: name, OperationKey: key, State: reconcile.OperationStateSucceeded}, nil
+}
+func (r *flowRuntime) InspectResources(context.Context, string) ([]reconcile.RuntimeResource, error) {
+	return nil, nil
+}
+func (r *flowRuntime) DeleteMetadata(ctx context.Context, name string) error {
+	return r.fakeSysbox.Delete(ctx, name)
+}
+func newDurableFlow(t *testing.T) (*fakeAssignmentStore, *flowJournal, *flowRuntime, *reconcile.Loop, campaign.Assignment) {
+	t.Helper()
+	a := testAssignment("a", 0, loopNow.Add(time.Hour))
+	a.IntentRevision = 1
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen, RebuildBudget: 2, Version: 1})
+	journal := newFlowJournal()
+	runtime := &flowRuntime{fakeSysbox: newFakeSysbox()}
+	loop := reconcile.NewLoop(store, runtime, runtime, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithRuntimeOperations(journal, runtime, runtime).WithApplyOperations(journal, runtime)
+	return store, journal, runtime, loop, a
+}
+func TestDurableApplyLostResponseReusesImmutableIntent(t *testing.T) {
+	_, _, runtime, loop, _ := newDurableFlow(t)
+	runtime.loseFirstApply = true
+	if _, err := loop.RunRound(context.Background()); err == nil {
+		t.Fatal("missing response loss")
+	}
+	if _, err := loop.RunRound(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(runtime.applyCallsBounded) != 2 {
+		t.Fatalf("calls=%d", len(runtime.applyCallsBounded))
+	}
+	first, second := runtime.applyCallsBounded[0], runtime.applyCallsBounded[1]
+	if first.OperationKey != second.OperationKey || !first.Deadline.Equal(second.Deadline) || reconcile.ApplyInputDigest(first.Inputs) != reconcile.ApplyInputDigest(second.Inputs) {
+		t.Fatal("replay changed immutable request")
+	}
+}
+func TestFailedApplyAdvancesGenerationBeforeHandoffAndResumesAfterRestart(t *testing.T) {
+	store, journal, runtime, loop, a := newDurableFlow(t)
+	runtime.failApply = true
+	for range 3 {
+		if _, err := loop.RunRound(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := store.get(a.ID)
+	if current.Assignment.Generation != 1 {
+		t.Fatalf("generation=%d", current.Assignment.Generation)
+	}
+	if journal.handoffs != 0 {
+		t.Fatal("handoff happened before durable generation change")
+	}
+	old, _ := journal.FindUnfinished(context.Background(), topologyNameFor(t, a))
+	if old == nil || old.Status != reconcile.RuntimeStatusApplyFailed {
+		t.Fatal("old verified failure lost ownership in crash window")
+	}
+	restarted := reconcile.NewLoop(store, runtime, runtime, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithRuntimeOperations(journal, runtime, runtime).WithApplyOperations(journal, runtime)
+	if _, err := restarted.RunRound(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if journal.handoffs != 1 || len(runtime.destroyKeys) != 1 || len(runtime.applyCallsBounded) != 1 {
+		t.Fatal("new generation applied before old cleanup admission")
+	}
+}
+func TestArchiveAfterCompletedSuspendUsesAuthoritativeNoOpReceipt(t *testing.T) {
+	store, _, runtime, loop, a := newDurableFlow(t)
+	store.mu.Lock()
+	r := store.records[a.ID]
+	r.Assignment.Active = false
+	r.SuspendPending = true
+	r.Assignment.SuspendRevision = 2
+	r.Assignment.IntentRevision = 2
+	store.records[a.ID] = r
+	store.mu.Unlock()
+	for range 6 {
+		if _, err := loop.RunRound(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.mu.Lock()
+	r = store.records[a.ID]
+	r.CampaignState = campaign.StateArchived
+	r.Assignment.IntentRevision = 3
+	store.records[a.ID] = r
+	store.mu.Unlock()
+	for range 7 {
+		if _, err := loop.RunRound(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(runtime.destroyKeys) != 2 || runtime.destroyKeys[0] == runtime.destroyKeys[1] {
+		t.Fatalf("destroy receipts=%v", runtime.destroyKeys)
+	}
+	if !store.get(a.ID).CleanupComplete {
+		t.Fatal("archive never completed after no-op destroy receipt")
+	}
+}
+
+func TestCompletedRebuildMarkerAdvancesBeforeObservingDeletedOldTopology(t *testing.T) {
+	store, journal, runtime, loop, a := newDurableFlow(t)
+	oldName := topologyNameFor(t, a)
+	runtime.setStatus(oldName, campaign.TopologyStatus{Name: oldName, Phase: campaign.PhaseFailed})
+	for range 4 {
+		if _, err := loop.RunRound(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if store.get(a.ID).Assignment.Generation != 0 {
+		t.Fatal("generation advanced before cleanup completed")
+	}
+	if len(runtime.applyCallsBounded) != 0 {
+		t.Fatal("old instance recreated during teardown")
+	}
+	restarted := reconcile.NewLoop(store, runtime, runtime, &fakeEventAppender{}, newFakeClock(loopNow), nil).CoordinateResources(coordination.NewResources()).WithRuntimeOperations(journal, runtime, runtime).WithApplyOperations(journal, runtime)
+	if _, err := restarted.RunRound(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if store.get(a.ID).Assignment.Generation != 1 {
+		t.Fatal("completed rebuild marker was forgotten after metadata deletion")
+	}
+	if len(runtime.applyCallsBounded) != 0 {
+		t.Fatal("generation advance should not also submit apply")
+	}
+	if _, err := restarted.RunRound(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(runtime.applyCallsBounded) != 1 || runtime.applyCallsBounded[0].Topology == oldName {
+		t.Fatal("rebuild applied wrong generation")
+	}
+}

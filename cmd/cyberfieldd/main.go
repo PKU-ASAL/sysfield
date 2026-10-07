@@ -65,6 +65,7 @@ type config struct {
 	reconcileInterval      time.Duration
 	accessRecoveryInterval time.Duration
 	reconcileWorkers       int
+	resourceExecution      string
 }
 
 func main() {
@@ -100,6 +101,17 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
+	if err != nil {
+		return err
+	}
+
+	if cfg.resourceExecution == "enabled" {
+		if err := sysboxClient.CheckRuntimeCapabilities(ctx); err != nil {
+			return fmt.Errorf("modern runtime capability admission failed: %w", err)
+		}
+	}
+
 	pool, err := pgxpool.New(ctx, cfg.databaseURL)
 	if err != nil {
 		return fmt.Errorf("open postgres pool: %w", err)
@@ -114,6 +126,9 @@ func run() error {
 	}
 
 	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget)
+	if err := validateLegacyRuntimeState(ctx, cfg.resourceExecution, store); err != nil {
+		return err
+	}
 	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
 	campaignStore := postgres.NewCampaignRepository(pool)
@@ -123,11 +138,6 @@ func run() error {
 		if err := postgres.NewLocalAdminStore(pool).Bootstrap(ctx, cfg.localAdminUsername, cfg.localAdminPassword); err != nil {
 			return fmt.Errorf("initialize local administrator: %w", err)
 		}
-	}
-
-	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL, cfg.applyTTL)
-	if err != nil {
-		return err
 	}
 
 	// The sysbox client satisfies both the observer and actuator halves of the
@@ -176,9 +186,9 @@ func run() error {
 	}
 	var assignmentCoordinator coordination.Coordinator
 	var httpOperations sync.Locker = operations
-	if os.Getenv("CYBERFIELD_RESOURCE_EXECUTION") == "enabled" {
-		assignmentCoordinator = wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers)
-		loop.WithRuntimeOperations(store, sysboxClient, sysboxClient)
+	if cfg.resourceExecution == "enabled" {
+		assignmentCoordinator = wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers, store)
+		loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient)
 		httpOperations = nil
 	}
 	api := httpapi.New(httpapi.Dependencies{
@@ -406,6 +416,7 @@ func loadConfig() (config, error) {
 		reconcileInterval:      reconcileInterval,
 		accessRecoveryInterval: accessRecoveryInterval,
 		reconcileWorkers:       reconcileWorkers,
+		resourceExecution:      getenv("CYBERFIELD_RESOURCE_EXECUTION", "legacy"),
 	}, nil
 }
 

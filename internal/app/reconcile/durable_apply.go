@@ -1,0 +1,171 @@
+package reconcile
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+)
+
+// WithApplyOperations enables keyed Apply only with durable admission and an
+// input provider that derives secrets from trusted state on every submission.
+func (l *Loop) WithApplyOperations(store ApplyOperationStore, runtime ApplyRuntime) *Loop {
+	l.applyStore = store
+	l.applyExecutor = NewApplyOperationExecutor(store, runtime, l.reconstructApplyInputs)
+	return l
+}
+func (l *Loop) reconstructApplyInputs(ctx context.Context, op RuntimeOperation) (map[string]string, error) {
+	record, ok, err := l.store.LoadCandidate(ctx, op.AssignmentID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("apply assignment unavailable")
+	}
+	a := record.Assignment
+	name, err := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, op.Generation)
+	if err != nil {
+		return nil, err
+	}
+	if name != op.Topology || a.SysboxRevision != op.Revision {
+		return nil, errors.New("apply immutable identity mismatch")
+	}
+	index, err := l.store.ReadSubnet(ctx, a.ID, op.Generation)
+	if err != nil {
+		return nil, err
+	}
+	return (&executor{masterKey: l.masterKey}).applyInputs(record, index), nil
+}
+func (l *Loop) stepRuntime(ctx context.Context, op RuntimeOperation) error {
+	if op.Intent == RuntimeIntentApply {
+		if l.applyExecutor == nil {
+			return ErrApplyAdmissionUnconfirmed
+		}
+		return l.applyExecutor.Step(ctx, op.ID)
+	}
+	return l.runtimeExecutor.Step(ctx, op.ID)
+}
+func (l *Loop) createDurable(ctx context.Context, exec *executor, r AssignmentRecord, name string) error {
+	if l.applyStore == nil || l.applyExecutor == nil {
+		return ErrApplyAdmissionUnconfirmed
+	}
+	index, err := l.store.ReserveSubnet(ctx, r.Assignment.ID, r.Assignment.Generation)
+	if err != nil {
+		if errors.Is(err, ErrSubnetExhausted) {
+			return exec.commitFailed(ctx, r, campaign.Action{Kind: campaign.ActionCommitFailed, FailureClass: campaign.FailureSubnetExhausted, FailureMessage: "subnet allocation capacity exhausted"}, nil)
+		}
+		return err
+	}
+	inputs := exec.applyInputs(r, index)
+	op, err := l.applyStore.EnsureApply(ctx, r.Assignment.ID, r.Assignment.Generation, name, r.Assignment.IntentRevision, r.Assignment.SysboxRevision, ApplyInputDigest(inputs), r.Assignment.ReadyDeadlineAt)
+	if err != nil {
+		return err
+	}
+	if op.Status == RuntimeStatusSucceeded {
+		// A completed keyed apply cannot be replayed to recreate an absent topology.
+		// Wait for authoritative observation or explicit reset instead of inventing
+		// a new intent from a possibly transient missing-topology response.
+		return errors.New("completed apply topology is not observable; explicit recovery required")
+	}
+	return l.applyExecutor.Step(ctx, op.ID)
+}
+func (l *Loop) advanceRebuild(ctx context.Context, exec *executor, r AssignmentRecord) (string, error) {
+	next := r.Assignment.Generation + 1
+	ok, err := l.store.CommitRebuild(ctx, r.Assignment.ID, r.Version, next, NewRebuildEvent(r.Assignment.ID, l.clock.Now(), next))
+	if err != nil {
+		if errors.Is(err, ErrSubnetExhausted) {
+			return "", exec.commitFailed(ctx, r, campaign.Action{Kind: campaign.ActionCommitFailed, FailureClass: campaign.FailureSubnetExhausted, FailureMessage: "subnet allocation capacity exhausted"}, nil)
+		}
+		return "", err
+	}
+	if !ok {
+		return "", nil
+	}
+	return campaign.DeriveTopologyName(r.Assignment.CampaignID, r.Assignment.TeamID, r.Assignment.ScenarioRevisionID, next)
+}
+func (l *Loop) rebuildDurable(ctx context.Context, exec *executor, r AssignmentRecord, name string) (string, error) {
+	op, err := l.runtimeStore.Ensure(ctx, r.Assignment.ID, r.Assignment.Generation, RuntimeIntentRebuild, name, r.Assignment.IntentRevision)
+	if err != nil {
+		return name, err
+	}
+	if op.Status == RuntimeStatusSucceeded {
+		return l.advanceRebuild(ctx, exec, r)
+	}
+	return name, l.stepRuntime(ctx, op)
+}
+
+// recoverPriorOperations also scans retained generations. Reset and archive
+// cannot make an unknown external operation disappear by changing generation.
+func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r AssignmentRecord) (bool, string, error) {
+	for generation := 0; generation <= r.Assignment.Generation; generation++ {
+		name, err := campaign.DeriveTopologyName(r.Assignment.CampaignID, r.Assignment.TeamID, r.Assignment.ScenarioRevisionID, generation)
+		if err != nil {
+			return true, "", err
+		}
+		op, err := l.runtimeStore.FindUnfinished(ctx, name)
+		if err != nil {
+			return true, name, err
+		}
+		if op == nil {
+			continue
+		}
+		if op.Intent == RuntimeIntentApply && op.Status == RuntimeStatusApplyFailed {
+			if l.applyStore == nil {
+				return true, name, ErrApplyAdmissionUnconfirmed
+			}
+			intent := RuntimeIntentRebuild
+			revision := r.Assignment.IntentRevision
+			if r.SuspendPending {
+				intent = RuntimeIntentSuspend
+				revision = r.Assignment.SuspendRevision
+			}
+			if generation < r.Assignment.Generation || r.SuspendPending {
+				cleanup, err := l.applyStore.HandoffFailedApply(ctx, *op, intent, revision)
+				if err != nil {
+					return true, name, err
+				}
+				return true, name, l.stepRuntime(ctx, cleanup)
+			}
+			if r.Assignment.Outcome != nil {
+				return true, name, nil
+			}
+			action := campaign.Decide(campaign.DecisionInput{Assignment: r.Assignment, CampaignState: r.CampaignState, Observed: &campaign.TopologyStatus{Phase: campaign.PhaseFailed}, RebuildBudget: r.RebuildBudget, Now: l.clock.Now()})
+			if action.Kind == campaign.ActionRebuild {
+				next, err := l.advanceRebuild(ctx, exec, r)
+				return true, next, err
+			}
+			if action.Kind == campaign.ActionCommitFailed {
+				return true, name, exec.commitFailed(ctx, r, action, nil)
+			}
+			return true, name, fmt.Errorf("verified failed apply requires a new lifecycle intent")
+		}
+		return true, name, l.stepRuntime(ctx, *op)
+	}
+	return false, "", nil
+}
+
+func (l *Loop) suspendDurable(ctx context.Context, r AssignmentRecord, name string) error {
+	if l.runtimeStore == nil || l.runtimeExecutor == nil {
+		return errors.New("durable suspend not configured")
+	}
+	revision := r.Assignment.SuspendRevision
+	if revision < 1 {
+		revision = r.Assignment.IntentRevision
+	}
+	op, err := l.runtimeStore.Ensure(ctx, r.Assignment.ID, r.Assignment.Generation, RuntimeIntentSuspend, name, revision)
+	if err != nil {
+		return err
+	}
+	if err = l.stepRuntime(ctx, op); err != nil {
+		return err
+	}
+	latest, err := l.runtimeStore.Load(ctx, op.ID)
+	if err != nil {
+		return err
+	}
+	if latest.Status == RuntimeStatusSucceeded && r.SuspendPending {
+		_, err = l.store.CompleteSuspend(ctx, r.Assignment.ID, r.Version)
+	}
+	return err
+}
