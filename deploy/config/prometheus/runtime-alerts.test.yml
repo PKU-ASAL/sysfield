@@ -216,6 +216,7 @@ tests:
             exp_annotations:
               summary: Observation capture is unavailable while process metrics remain online
               description: Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit.
+              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
   - name: observation profile absent does not page capture
     interval: 1m
     input_series:

@@ -65,6 +65,7 @@ groups:
         annotations:
           summary: "Observation capture is unavailable while process metrics remain online"
           description: "Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
       - alert: CyberFieldObservationArchiveNearQuota
         expr: cyberfield_observation_archive_bytes / cyberfield_observation_archive_quota_bytes > 0.9
         for: 2m
@@ -73,3 +74,4 @@ groups:
         annotations:
           summary: "Observation JSONL archive is near its retention budget"
           description: "Expand storage or migrate evidence through the retention procedure. Capture will stop at the quota; no automatic evidence deletion occurs."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"

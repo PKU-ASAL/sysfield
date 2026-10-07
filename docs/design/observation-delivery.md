@@ -4,7 +4,7 @@
 
 ## 文件是投递来源
 
-cyberfield-obs 将事件先追加到 `campaigns/observations/<topology>/events-*.jsonl`，Flush/Sync 后才允许投递任务读取。新分段使用不再更名的唯一文件名，达到大小上限、重启或重新打开时创建新段。旧 `events.jsonl` 和历史 `events-*.jsonl` 仍可读取和补发；升级时必须停止旧写入进程，不能让两版同时操作同一目录。
+cyberfield-obs 将已核验归属的事件分批追加到 `campaigns/observations/<topology>/events-*.jsonl`。单批最多 256 条或 1 MiB 输入，100 ms 定时触发刷新，EOF 也刷新；磁盘和归属查询耗时不包含在这个缓冲间隔内。单个大事件仍受 64 MiB 上限约束。每批 Sync 数据并原子发布 manifest 水位后才允许消费，缓冲中的事件不在持久保证范围内。新分段使用递增序号，达到大小上限、重启或重新打开时创建新段。旧 `events.jsonl` 和历史 `events-*.jsonl` 仍可向 Loki 补发；升级时必须停止旧 writer，不能让两版同时操作同一目录。
 
 分段文件旁维护：
 
@@ -96,3 +96,21 @@ PID fallback 还要求传感器主体的 `process.namespaces.pid.inum` 与
 均拒绝 fallback，不通过相同 PID 数字猜测容器。Tetragon v1.0.0 启用
 `--enable-process-ns` 提供此字段；直接可验证的主体 Docker ID 仍优先。
 这防止跨容器 PID namespace 的数字碰撞；不承诺识别同 namespace 内外部手动迁移 cgroup。
+
+## 捕获延迟与发布确认
+
+批量提交避免每条事件重复进行三次磁盘同步。路由对每条输入共享同一个主体解析结果，
+Docker 查询最多 5 秒；明确不存在或无标签的结果缓存，暂时权限、daemon 或超时错误
+不缓存为“不属于比赛”。传感器自身仍可能丢事件，归档前积压与丢失不能混为一谈。
+
+`cyberfield_observation_committed_events_total` 是本次进程确认提交的事件数；
+`cyberfield_observation_last_commit_lag_seconds` 是最后一批可解析源时间到提交时刻的
+延迟，非端到端分位数，也不是空闲期间不断更新的积压年龄。两者不带事件或队伍标签。
+
+manifest rename 后、writer 最终目录 fsync 前存在可见窗口。每个消费者读取并验证
+manifest 后也必须完成目录 fsync，失败不返回可消费水位。数据文件和 manifest 临时
+文件在 rename 前已 Sync，因此消费者自己的同步确认其读到的版本或更新版本已持久。
+该协议依赖单 writer、manifest 只追加和水位不回退；只读 Linux bind mount 上的目录
+fsync 已实测支持。历史删除/GC 不属于此协议，不得在运行时回退 manifest。
+
+诊断证据与真实回归结果见 [捕获验收记录](../operations/observation-capture-acceptance.md)。

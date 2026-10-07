@@ -1,0 +1,34 @@
+{
+  "code_revision": "4229c05",
+  "image": "cyberfield:observation-4229c05",
+  "image_id": "sha256:f64515cc411697d124e09d53210b5709528c9c13bf063729674426b044a56874",
+  "runtime_image": "sysbox:crash-562dd97",
+  "original_latest_result": {
+    "passed": 10,
+    "failed": 1,
+    "seconds": 315.31,
+    "failure": "process_exec not found within90s; exact marker later present in archive"
+  },
+  "throughput_candidate": {
+    "revision": "7191a87",
+    "passed": 11,
+    "failed": 0,
+    "seconds": 165.0
+  },
+  "final_candidate": {
+    "passed": 11,
+    "failed": 0,
+    "seconds": 187.92
+  },
+  "python": {
+    "passed": 285,
+    "skipped": 3
+  },
+  "race_packages": [
+    "cmd/cyberfield-obs",
+    "cmd/process-exporter",
+    "internal/adapter/observationarchive"
+  ],
+  "validation": "full Go, affected vet, promtool passed",
+  "boundary": "captured committed observations; no guarantee before first durable commit; no production change"
+}
