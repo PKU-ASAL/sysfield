@@ -106,10 +106,8 @@ func run() error {
 		return err
 	}
 
-	if cfg.resourceExecution == "enabled" {
-		if err := sysboxClient.CheckRuntimeCapabilities(ctx); err != nil {
-			return fmt.Errorf("modern runtime capability admission failed: %w", err)
-		}
+	if err := verifyRuntimeAdmission(ctx, cfg.resourceExecution, sysboxClient); err != nil {
+		return err
 	}
 
 	pool, err := pgxpool.New(ctx, cfg.databaseURL)
@@ -188,7 +186,7 @@ func run() error {
 	var httpOperations sync.Locker = operations
 	if cfg.resourceExecution == "enabled" {
 		assignmentCoordinator = wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers, store)
-		loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient)
+		loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient).WithApplyTTL(cfg.applyTTL)
 		httpOperations = nil
 	}
 	api := httpapi.New(httpapi.Dependencies{

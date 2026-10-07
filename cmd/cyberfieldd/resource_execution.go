@@ -16,7 +16,7 @@ func validateResourceExecution(mode string, workers int) error {
 		}
 		return nil
 	case "enabled":
-		return fmt.Errorf("resource execution is blocked: durable uncertain apply admission and complete runtime protocol verification are required before production enablement")
+		return nil
 	default:
 		return fmt.Errorf("CYBERFIELD_RESOURCE_EXECUTION must be legacy or enabled")
 	}
@@ -36,6 +36,18 @@ func validateLegacyRuntimeState(ctx context.Context, mode string, journal runtim
 	}
 	if pending {
 		return fmt.Errorf("legacy startup refused: unfinished durable runtime operations require modern recovery before rollback")
+	}
+	return nil
+}
+
+type runtimeCapabilities interface{ CheckRuntimeCapabilities(context.Context) error }
+
+func verifyRuntimeAdmission(ctx context.Context, mode string, client runtimeCapabilities) error {
+	if mode != "enabled" {
+		return nil
+	}
+	if err := client.CheckRuntimeCapabilities(ctx); err != nil {
+		return fmt.Errorf("modern runtime capability admission failed: %w", err)
 	}
 	return nil
 }

@@ -99,7 +99,7 @@ func (r *flowRuntime) ObserveApply(_ context.Context, ref, name, key string) (re
 	if r.failApply {
 		state = reconcile.OperationStateFailed
 	} else {
-		r.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseReady})
+		r.setStatus(name, campaign.TopologyStatus{Name: name, Phase: campaign.PhaseReady, Conditions: []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}}})
 	}
 	return reconcile.OperationObservation{ExternalRef: ref, Topology: name, OperationKey: key, State: state}, nil
 }
@@ -129,6 +129,7 @@ func newDurableFlow(t *testing.T) (*fakeAssignmentStore, *flowJournal, *flowRunt
 func TestDurableApplyLostResponseReusesImmutableIntent(t *testing.T) {
 	_, _, runtime, loop, _ := newDurableFlow(t)
 	runtime.loseFirstApply = true
+	loop.WithApplyTTL(30 * time.Second)
 	if _, err := loop.RunRound(context.Background()); err == nil {
 		t.Fatal("missing response loss")
 	}
@@ -139,6 +140,9 @@ func TestDurableApplyLostResponseReusesImmutableIntent(t *testing.T) {
 		t.Fatalf("calls=%d", len(runtime.applyCallsBounded))
 	}
 	first, second := runtime.applyCallsBounded[0], runtime.applyCallsBounded[1]
+	if !first.Deadline.Equal(loopNow.Add(30 * time.Second)) {
+		t.Fatalf("apply TTL ignored: %s", first.Deadline)
+	}
 	if first.OperationKey != second.OperationKey || !first.Deadline.Equal(second.Deadline) || reconcile.ApplyInputDigest(first.Inputs) != reconcile.ApplyInputDigest(second.Inputs) {
 		t.Fatal("replay changed immutable request")
 	}
@@ -234,5 +238,21 @@ func TestCompletedRebuildMarkerAdvancesBeforeObservingDeletedOldTopology(t *test
 	}
 	if len(runtime.applyCallsBounded) != 1 || runtime.applyCallsBounded[0].Topology == oldName {
 		t.Fatal("rebuild applied wrong generation")
+	}
+}
+
+func TestDurableApplyCommitsReadyWithoutRepeatedSubmission(t *testing.T) {
+	store, _, runtime, loop, a := newDurableFlow(t)
+	for range 5 {
+		if _, err := loop.RunRound(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := store.get(a.ID).Assignment
+	if current.Outcome == nil || *current.Outcome != campaign.OutcomeReady {
+		t.Fatal("durable apply did not converge to ready")
+	}
+	if len(runtime.applyCallsBounded) != 1 {
+		t.Fatalf("completed apply resubmitted %d times", len(runtime.applyCallsBounded))
 	}
 }

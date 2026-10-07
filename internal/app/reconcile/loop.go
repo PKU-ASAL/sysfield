@@ -36,6 +36,7 @@ type Loop struct {
 	workers                      int
 	runtimeStore                 RuntimeOperationStore
 	runtimeExecutor              *RuntimeOperationExecutor
+	applyTTL                     time.Duration
 	applyStore                   ApplyOperationStore
 	applyExecutor                *ApplyOperationExecutor
 }

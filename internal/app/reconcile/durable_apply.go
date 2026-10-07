@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
-// WithApplyOperations enables keyed Apply only with durable admission and an
-// input provider that derives secrets from trusted state on every submission.
+// WithApplyTTL preserves the provider budget on first admission. Replays use
+// the deadline already stored in the immutable operation.
+func (l *Loop) WithApplyTTL(ttl time.Duration) *Loop { l.applyTTL = ttl; return l }
+
+// WithApplyOperations derives secret inputs from trusted state on submission.
 func (l *Loop) WithApplyOperations(store ApplyOperationStore, runtime ApplyRuntime) *Loop {
 	l.applyStore = store
 	l.applyExecutor = NewApplyOperationExecutor(store, runtime, l.reconstructApplyInputs)
@@ -50,6 +54,20 @@ func (l *Loop) createDurable(ctx context.Context, exec *executor, r AssignmentRe
 	if l.applyStore == nil || l.applyExecutor == nil {
 		return ErrApplyAdmissionUnconfirmed
 	}
+	key := RuntimeOperationKey(r.Assignment.ID, r.Assignment.Generation, RuntimeIntentApply, r.Assignment.IntentRevision)
+	existing, err := l.applyStore.FindByOperationKey(ctx, key)
+	if err != nil {
+		return err
+	}
+	if existing != nil {
+		if existing.Topology != name || existing.Revision != r.Assignment.SysboxRevision {
+			return ErrRuntimeOperationConflict
+		}
+		if existing.Status == RuntimeStatusSucceeded {
+			return errors.New("completed apply topology is not observable; explicit recovery required")
+		}
+		return l.applyExecutor.Step(ctx, existing.ID)
+	}
 	index, err := l.store.ReserveSubnet(ctx, r.Assignment.ID, r.Assignment.Generation)
 	if err != nil {
 		if errors.Is(err, ErrSubnetExhausted) {
@@ -58,7 +76,14 @@ func (l *Loop) createDurable(ctx context.Context, exec *executor, r AssignmentRe
 		return err
 	}
 	inputs := exec.applyInputs(r, index)
-	op, err := l.applyStore.EnsureApply(ctx, r.Assignment.ID, r.Assignment.Generation, name, r.Assignment.IntentRevision, r.Assignment.SysboxRevision, ApplyInputDigest(inputs), r.Assignment.ReadyDeadlineAt)
+	deadline := r.Assignment.ReadyDeadlineAt
+	if l.applyTTL > 0 {
+		providerDeadline := l.clock.Now().Add(l.applyTTL)
+		if providerDeadline.Before(deadline) {
+			deadline = providerDeadline
+		}
+	}
+	op, err := l.applyStore.EnsureApply(ctx, r.Assignment.ID, r.Assignment.Generation, name, r.Assignment.IntentRevision, r.Assignment.SysboxRevision, ApplyInputDigest(inputs), deadline)
 	if err != nil {
 		return err
 	}
