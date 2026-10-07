@@ -1,0 +1,17 @@
+{
+  "backup": "observation-reliability-20261007",
+  "manifest_sha256": "8414f56328b95db2cdc99a3245389496125e7d621945123fdab5c27ac674dce9",
+  "restore_scope": "both databases fully restored with no-owner/no-privileges into private no-network PostgreSQL; no live resource recreation",
+  "platform": {
+    "campaigns": 4,
+    "assignments": 19,
+    "migrations": 8,
+    "unresolved": 0,
+    "underegistered_leases": 0
+  },
+  "runtime": {
+    "runs": 48,
+    "active_runs": 0
+  },
+  "archive_checksums_verified": true
+}

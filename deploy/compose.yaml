@@ -28,6 +28,7 @@ x-cyberfield-host-access:
 services:
   # ══ 平台控制面与遥测══════════
   resource-exporter:
+    image: ${CYBERFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-resource-exporter}
     logging: *bounded-logs
     build:
       context: ..
@@ -76,6 +77,7 @@ services:
   # 只回答「我的公钥与地址」「注册 peer」「吊销 peer」。控制面经
   # host.docker.internal 访问它的 HTTP 控制口（见下方 CYBERFIELD_WG_URL）。
   cyberfield-wg:
+    image: ${CYBERFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-cyberfield-wg}
     logging: *bounded-logs
     profiles: ["access"]
     build:
@@ -108,6 +110,7 @@ services:
     restart: unless-stopped
 
   cyberfieldd:
+    image: ${CYBERFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-cyberfieldd}
     logging: *bounded-logs
     build:
       context: ..
@@ -174,6 +177,7 @@ services:
   # agent 能力网关：agent 访问平台服务的统一受控入口（认证 + 授权 + 反代）。
   # P0 只反代观测读取；接入/提交/LLM 出站是后续阶段（docs/design/agent-access-gateway.md）。
   cyberfield-gateway:
+    image: ${CYBERFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-cyberfield-gateway}
     logging: *bounded-logs
     build:
       context: ..
@@ -208,6 +212,7 @@ services:
   # Source capture runs inside the sensor; this service only projects committed
   # observations to Loki and reference metadata. It has no Docker socket.
   cyberfield-obs:
+    image: ${CYBERFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-cyberfield-obs}
     logging: *bounded-logs
     profiles: ["observe"]
     build:
@@ -242,6 +247,7 @@ services:
   # sla.yaml 的 internal 声明（binary+args），暴露 process_alive 指标给
   # Prometheus。读取 obs 已提交归档；不再建立第二条实时事件流。
   cyberfield-process-exporter:
+    image: ${CYBERFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-cyberfield-process-exporter}
     logging: *bounded-logs
     profiles: ["observe"]
     build:
@@ -281,6 +287,7 @@ services:
   # 解析节点地址，暴露 http_sd 供 Prometheus 发现。sla.yaml 不再硬编码挂载，
   # 而是随场景发布存进 cyberfield，由 GET /v1/scenarios?short= 反查。
   sla-collector:
+    image: ${CYBERFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-sla-collector}
     logging: *bounded-logs
     build:
       context: ..
@@ -457,6 +464,7 @@ services:
   # 管理控制台前端：nginx 托管 React/Vite 构建产物，并把 /v1、/health 反代到
   # cyberfieldd（同源无 CORS）。前端是独立静态资产，改代码只重建本服务。
   web:
+    image: ${CYBERFIELD_WEB_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-web}
     logging: *bounded-logs
     build:
       context: ..
