@@ -20,6 +20,7 @@ const (
 type RuntimeOperationStatus string
 
 const (
+	RuntimeStatusBlocked     RuntimeOperationStatus = "blocked"
 	RuntimeStatusHandedOff   RuntimeOperationStatus = "handed_off"
 	RuntimeStatusApplyFailed RuntimeOperationStatus = "apply_failed"
 	RuntimeStatusResupply    RuntimeOperationStatus = "resupply"

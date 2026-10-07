@@ -65,3 +65,38 @@ func TestFailedApplyHandoffRequiresNewIntent(t *testing.T) {
 	require.Equal(t, reconcile.RuntimeStatusHandedOff, old.Status)
 	require.Equal(t, "provider operation failed", old.LastError)
 }
+
+func TestFailedApplyHandoffUsesRetainedSuspensionRevision(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	r := newReadFixture(pool).AssignmentRepository
+	op, err := r.EnsureApply(ctx, f.AssignmentID, 0, "cf-"+f.AssignmentID, 1, "sha256:rev", reconcile.ApplyInputDigest(nil), time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusSubmitted, "run", ""))
+	op, err = r.Load(ctx, op.ID)
+	require.NoError(t, err)
+	require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusApplyFailed, "run", "provider operation failed"))
+	op, err = r.Load(ctx, op.ID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET intent_revision=3,suspend_revision=2,suspend_pending=true WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	cleanup, err := r.HandoffFailedApply(ctx, op, reconcile.RuntimeIntentSuspend, 2)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, cleanup.IntentRevision)
+}
+func TestApplyConflictJournalRetainsTopologyOwnership(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	r := newReadFixture(pool).AssignmentRepository
+	op, err := r.EnsureApply(ctx, f.AssignmentID, 0, "cf-"+f.AssignmentID, 1, "sha256:rev", reconcile.ApplyInputDigest(nil), time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.NoError(t, r.Transition(ctx, op, reconcile.RuntimeStatusBlocked, "", "apply_payload_conflict"))
+	loaded, err := r.FindUnfinished(ctx, op.Topology)
+	require.NoError(t, err)
+	require.Equal(t, reconcile.RuntimeStatusBlocked, loaded.Status)
+	require.Empty(t, loaded.ExternalRef)
+	_, err = r.Ensure(ctx, f.AssignmentID, 0, reconcile.RuntimeIntentArchive, op.Topology, 2)
+	require.ErrorIs(t, err, reconcile.ErrRuntimeOperationConflict)
+}

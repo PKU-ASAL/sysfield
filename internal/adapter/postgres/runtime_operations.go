@@ -61,10 +61,10 @@ func (r *AssignmentRepository) Transition(ctx context.Context, expected reconcil
 	if !valid {
 		return fmt.Errorf("invalid runtime operation transition %s to %s", expected.Status, status)
 	}
-	if ref == "" || (expected.ExternalRef != "" && ref != expected.ExternalRef) {
+	if (ref == "" && status != reconcile.RuntimeStatusBlocked) || (expected.ExternalRef != "" && ref != expected.ExternalRef) {
 		return reconcile.ErrRuntimeOperationConflict
 	}
-	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status=$4,external_ref=$5,last_error=NULLIF($6,''),version=version+1,attempts=attempts+1,next_attempt_at=now(),updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND operation_key=$7 AND topology=$8 AND COALESCE(external_ref,'')=$9 AND intent=$10`, expected.ID, expected.Version, expected.Status, status, ref, message, expected.OperationKey, expected.Topology, expected.ExternalRef, expected.Intent)
+	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status=$4,external_ref=NULLIF($5,''),last_error=NULLIF($6,''),version=version+1,attempts=attempts+1,next_attempt_at=now(),updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND operation_key=$7 AND topology=$8 AND COALESCE(external_ref,'')=$9 AND intent=$10`, expected.ID, expected.Version, expected.Status, status, ref, message, expected.OperationKey, expected.Topology, expected.ExternalRef, expected.Intent)
 	if err != nil {
 		return err
 	}
@@ -93,7 +93,7 @@ func (r *AssignmentRepository) RecordRetry(ctx context.Context, op reconcile.Run
 	default:
 		return fmt.Errorf("invalid retry code")
 	}
-	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET last_error=$4,version=version+1,attempts=attempts+1,next_attempt_at=now()+LEAST(60, power(2,LEAST(attempts,6))) * interval '1 second',updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND status NOT IN ('succeeded','failed','apply_failed','handed_off')`, op.ID, op.Version, op.Status, code)
+	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET last_error=$4,version=version+1,attempts=attempts+1,next_attempt_at=now()+LEAST(60, power(2,LEAST(attempts,6))) * interval '1 second',updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND status NOT IN ('succeeded','failed','apply_failed','handed_off','blocked')`, op.ID, op.Version, op.Status, code)
 	if err != nil {
 		return err
 	}

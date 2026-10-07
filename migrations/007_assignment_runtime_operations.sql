@@ -12,7 +12,7 @@ CREATE TABLE assignment_runtime_operations (
     input_digest text,
     apply_deadline timestamptz,
     CHECK (intent <> 'apply' OR (apply_revision IS NOT NULL AND input_digest IS NOT NULL AND apply_deadline IS NOT NULL)),
-    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','submitted','running','destroyed','deleting','succeeded','failed','apply_failed','resupply','handed_off')),
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','submitted','running','destroyed','deleting','succeeded','failed','apply_failed','resupply','handed_off','blocked')),
     attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     next_attempt_at timestamptz NOT NULL DEFAULT now(),
     last_error text,
