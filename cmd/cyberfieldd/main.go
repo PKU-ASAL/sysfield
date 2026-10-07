@@ -64,6 +64,7 @@ type config struct {
 	listenAddr             string
 	reconcileInterval      time.Duration
 	accessRecoveryInterval time.Duration
+	reconcileWorkers       int
 }
 
 func main() {
@@ -139,7 +140,7 @@ func run() error {
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	operations := &sync.Mutex{}
 	coordinator := coordination.NewKeyed()
-	loop.Coordinate(operations)
+	loop.CoordinateWith(coordinator).WithWorkers(cfg.reconcileWorkers).WithRuntimeOperations(store, sysboxClient, sysboxClient)
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL).Coordinate(operations)
 	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL)
 	vmEnabled := os.Getenv("CYBERFIELD_VM_ENABLED") == "true"
@@ -148,7 +149,7 @@ func run() error {
 		dataplane = wireguard.NewScoped(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
 	}
 	scoringService := appscoring.New(postgres.NewScoringStore(pool), cfg.masterKey)
-	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now)).CoordinateRecovery(operations).CoordinateWith(coordinator)
+	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now)).CoordinateRecovery(operations).CoordinateRecoveryWith(coordinator).CoordinateWith(coordinator)
 	if vmEnabled {
 		resetter = resetter.WithAccessRevocation(accessUseCase)
 	}
@@ -358,6 +359,10 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("CYBERFIELD_REBUILD_BUDGET: %w", err)
 	}
+	reconcileWorkers, err := strconv.Atoi(getenv("CYBERFIELD_RECONCILE_WORKERS", "1"))
+	if err != nil || reconcileWorkers < 1 {
+		return config{}, fmt.Errorf("CYBERFIELD_RECONCILE_WORKERS must be at least 1")
+	}
 
 	return config{
 		authMode:           mode,
@@ -388,6 +393,7 @@ func loadConfig() (config, error) {
 		listenAddr:             getenv("CYBERFIELD_LISTEN_ADDR", "127.0.0.1:39880"),
 		reconcileInterval:      reconcileInterval,
 		accessRecoveryInterval: accessRecoveryInterval,
+		reconcileWorkers:       reconcileWorkers,
 	}, nil
 }
 

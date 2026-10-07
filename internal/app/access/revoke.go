@@ -106,12 +106,21 @@ func (u *UseCase) ReconcileRevocations(ctx context.Context) error {
 		// resumes after this peer rather than retrying it forever.
 		u.revokeCursor = peerID
 		item, cancel := context.WithTimeout(ctx, sweepItemTimeout)
-		u.mutation.Lock()
-		err := u.dataplane.DeregisterPeer(item, peerID)
-		if err == nil {
-			err = u.leases.MarkDeregistered(item, []string{peerID})
+		work := func(runCtx context.Context) error {
+			u.mutation.Lock()
+			defer u.mutation.Unlock()
+			err := u.dataplane.DeregisterPeer(runCtx, peerID)
+			if err == nil {
+				err = u.leases.MarkDeregistered(runCtx, []string{peerID})
+			}
+			return err
 		}
-		u.mutation.Unlock()
+		var err error
+		if u.coordinator != nil {
+			err = u.coordinator.Run(item, byPeer[peerID].AssignmentID, work)
+		} else {
+			err = work(item)
+		}
 		cancel()
 		if err != nil {
 			errs = append(errs, err)

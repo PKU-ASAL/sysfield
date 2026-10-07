@@ -37,9 +37,10 @@ type Grant struct {
 // UseCase serializes grant/revoke mutations within the single control plane.
 // Lease ownership and allocation remain persistent database state.
 type UseCase struct {
-	recovery       sync.Mutex
-	recoveryGate   sync.Locker
-	recoveryCursor string
+	recovery            sync.Mutex
+	recoveryGate        sync.Locker
+	recoveryCoordinator coordination.Coordinator
+	recoveryCursor      string
 	// sweepMu plus the two cursors keep a bounded background sweep making
 	// progress: a round that runs out of budget on its first items resumes past
 	// them instead of spending every round on the same head.
