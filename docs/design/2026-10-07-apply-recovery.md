@@ -36,3 +36,7 @@ endpoint's 404, missing flags or unavailable response fails closed. Legacy mode
 does not probe. Pin `SYSBOX_IMAGE` to a tested supporting image before enabling
 modern mode; capability advertisement alone does not replace real deployment
 E2E validation.
+
+Apply schema changes ship in append-only migration 008. Migration 007 remains
+byte-identical to the independent destroy-journal PR. Upgrade validation includes
+a running pre-Apply destroy record and confirms its receipt/state survive.
