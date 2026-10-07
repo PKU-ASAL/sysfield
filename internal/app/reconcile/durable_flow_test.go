@@ -256,3 +256,21 @@ func TestDurableApplyCommitsReadyWithoutRepeatedSubmission(t *testing.T) {
 		t.Fatalf("completed apply resubmitted %d times", len(runtime.applyCallsBounded))
 	}
 }
+
+func TestVerifiedApplyAssertionFailureDoesNotConsumeRebuildBudget(t *testing.T) {
+	store, _, runtime, loop, a := newDurableFlow(t)
+	runtime.failApply = true
+	for range 2 {
+		if _, err := loop.RunRound(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime.setStatus(topologyNameFor(t, a), campaign.TopologyStatus{Phase: campaign.PhaseFailed, Conditions: []campaign.Condition{{Type: campaign.ConditionAsserted, Status: campaign.ConditionFalse, Message: "assertion failed"}}})
+	if _, err := loop.RunRound(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	current := store.get(a.ID).Assignment
+	if current.Generation != 0 || current.Outcome == nil || *current.Outcome != campaign.OutcomeFailed || current.FailureClass != campaign.FailureAssertionFailed {
+		t.Fatalf("assertion failure was rebuilt: %+v", current)
+	}
+}

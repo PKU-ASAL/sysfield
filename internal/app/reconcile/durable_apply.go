@@ -155,6 +155,14 @@ func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r Ass
 			if r.Assignment.Outcome != nil {
 				return true, name, nil
 			}
+			observed, err := l.observer.Observe(ctx, name)
+			if err != nil {
+				return true, name, err
+			}
+			if observed != nil && observed.AssertionFailed() {
+				action := campaign.Action{Kind: campaign.ActionCommitFailed, FailureClass: campaign.FailureAssertionFailed, FailureMessage: observed.AssertionMessage()}
+				return true, name, exec.commitFailed(ctx, r, action, observed)
+			}
 			action := campaign.Decide(campaign.DecisionInput{Assignment: r.Assignment, CampaignState: r.CampaignState, Observed: &campaign.TopologyStatus{Phase: campaign.PhaseFailed}, RebuildBudget: r.RebuildBudget, Now: l.clock.Now()})
 			if action.Kind == campaign.ActionRebuild {
 				next, err := l.advanceRebuild(ctx, exec, r)
