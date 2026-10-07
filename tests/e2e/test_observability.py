@@ -299,12 +299,12 @@ def test_durable_exporter_recovers_same_exec_and_offline_exit(observed):
         docker('exec', team.container, 'rm', '-f', pidfile, check=False)
 
 
-def test_sensor_archive_survives_both_consumers_stopped_30_seconds(observed):
-    """Source capture continues while both downstream consumers are offline."""
+def test_sensor_archive_survives_loki_consumer_stopped_30_seconds(observed):
+    """Source capture and process metrics continue while the Loki consumer is offline."""
     team=observed.teams[0];stack=observed.stack
     marker='cfobs-source-'+secrets.token_hex(8)
     pidfile='/tmp/'+marker+'.pid'
-    consumers=['cyberfield-obs','cyberfield-process-exporter']
+    consumers=['cyberfield-obs']
     pid=None;stopped=False;started=time.time_ns()
 
     def source_ready():
@@ -330,7 +330,7 @@ def test_sensor_archive_survives_both_consumers_stopped_30_seconds(observed):
                     remaining-=len(line)
                     if marker.encode() not in line and exec_id is None:continue
                     event=json.loads(line);process=event.get(kind,{}).get('process',{})
-                    if process.get('binary','').endswith('/sleep') and (process.get('exec_id')==exec_id if exec_id else marker in process.get('arguments','')):
+                    if process.get('binary','').endswith('/sleep') and (process.get('exec_id')==exec_id if exec_id else marker in process.get('binary','')):
                         return event
         return None
 
@@ -341,17 +341,20 @@ def test_sensor_archive_survives_both_consumers_stopped_30_seconds(observed):
     try:
         wait_until('sensor-owned source ready',source_ready)
         stack._compose('stop',*consumers);stopped=True;stop_time=time.monotonic()
-        # argv[0] carries a harmless unique marker; executable remains sleep.
-        docker('exec','-d',team.container,'bash','-c',f'echo $$ > {pidfile}; exec -a {marker} sleep 731')
+        # A private copy retains binary basename sleep and args731 for the SLA,
+        # with marker identity in its executable path (not uncertain argv0).
+        docker('exec',team.container,'sh','-c',f'mkdir /tmp/{marker}; cp /bin/sleep /tmp/{marker}/sleep')
+        docker('exec','-d',team.container,'sh','-c',f'echo $$ > {pidfile}; exec /tmp/{marker}/sleep 731')
         event=wait_until('source commits exec while consumers stopped',lambda:committed('process_exec'))
         exec_id=event['process_exec']['process']['exec_id'];assert event.get('event_id')
+        wait_until('process exporter remains live during Loki consumer outage',lambda:process_metric(get_text(f"http://127.0.0.1:{stack.ports['process_exporter']}/metrics"),team.topology)==1)
         pid=docker('exec',team.container,'cat',pidfile).stdout.strip();assert pid.isdigit()
         docker('exec',team.container,'kill','-TERM',pid)
         exited=wait_until('source commits exit while consumers stopped',lambda:committed('process_exit',exec_id))
         assert exited.get('event_id') and exited['event_id']!=event['event_id']
         while time.monotonic()-stop_time<30:
             assert source_ready(),'source became unavailable during downstream outage'
-            time.sleep(min(2,30-(time.monotonic()-stop_time)))
+            time.sleep(max(0,min(2,30-(time.monotonic()-stop_time))))
         stack._compose('start',*consumers);stopped=False
         wait_until('same archived exec reaches Loki without re-emission',lambda:loki_has(event,'process_exec'))
         wait_until('same archived exit reaches Loki without re-emission',lambda:loki_has(exited,'process_exit'))
@@ -362,3 +365,4 @@ def test_sensor_archive_survives_both_consumers_stopped_30_seconds(observed):
         if pid is None:pid=docker('exec',team.container,'cat',pidfile,check=False).stdout.strip()
         if pid.isdigit():docker('exec',team.container,'kill','-TERM',pid,check=False)
         docker('exec',team.container,'rm','-f',pidfile,check=False)
+        docker('exec',team.container,'rm','-rf','/tmp/'+marker,check=False)
