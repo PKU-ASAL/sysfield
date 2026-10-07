@@ -28,7 +28,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/cyberfieldd ./cmd/cyberfieldd \
 # ---- runtime stage ----
 FROM alpine:3.20
 
-# docker-cli 供 cyberfield-obs 用（docker inspect 反查 label + docker exec tetragon 取事件流）。
+# Shared runtime utilities; observation consumers do not use the Docker socket.
 RUN apk add --no-cache ca-certificates iptables iproute2 docker-cli \
     && adduser -D -H -u 10001 app
 

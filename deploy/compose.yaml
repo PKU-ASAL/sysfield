@@ -207,8 +207,6 @@ services:
       - "${CYBERFIELD_GATEWAY_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_GATEWAY_HOST_PORT:-39882}:39882"
     restart: unless-stopped
 
-  # 观测路由：消费 tetragon 事件流，按 sysbox.topology 路由到数据目录。
-  # tetragon 是宿主机 eBPF 采集器（独立容器），这里经 docker.sock 用
   # Source capture runs inside the sensor; this service only projects committed
   # observations to Loki and reference metadata. It has no Docker socket.
   cyberfield-obs:
