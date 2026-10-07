@@ -5,12 +5,13 @@ Gitea remains the development origin; mirror the reviewed `main` to the `github`
 remote. CI was not modified by this release work.
 
 The published immutable references and tested source identities are in
-[evidence/2026-10-07-ghcr-release.json](evidence/2026-10-07-ghcr-release.json).
-Use all three references from one accepted release:
+[evidence/2026-10-08-ghcr-source-release.json](evidence/2026-10-08-ghcr-source-release.json).
+Use all four references from one accepted release:
 
 - `CYBERFIELD_IMAGE`: shared backend binaries (controller, gateway and exporters).
 - `CYBERFIELD_WEB_IMAGE`: corresponding web assets.
 - `SYSBOX_IMAGE`: the same image for both Sysbox API and agent.
+- `CYBERFIELD_TETRAGON_IMAGE`: the verified sensor with embedded durable source.
 
 The backend/web image selectors are optional for development. When empty,
 Compose retains project-local build tags; when releasing, set full
@@ -81,3 +82,27 @@ resource-limited disposable PostgreSQL instance. It recovered four campaigns,
 Sysbox runs with no active run. Archive checksums were verified. This drill
 validates backup readability/schema/data; it does not claim live external
 resource restoration or replace the existing full isolated recovery E2E.
+
+## Verified 2026-10-08 source release
+
+CyberField PRs #52 (pressure/replay) and #53 (source delivery) were merged, and
+reviewed main was mirrored to GitHub. The
+[source release](https://github.com/PKU-ASAL/cyberfield/releases/tag/source-delivery-2026.10.08)
+contains all four digest references and source/build hashes. Pulling the new
+backend and sensor by digest reproduced the exact isolated-acceptance image IDs.
+
+Before switching the identified production instance, all five campaigns were
+archived and unresolved runtime operations were zero. A new offline backup,
+`source-delivery-20261008`, passed checksums and both database dump catalog
+checks. The old external consumer was stopped before the sensor became the
+archive writer. The source perf-reader readiness gate and public `/ready` passed.
+A dedicated smoke campaign then verified environment readiness, access-package
+provisioning, new source commits, archiving and authoritative cleanup. All six
+campaigns were archived afterward; unresolved operations remained zero.
+
+The 12-scenario real isolated observation suite passed. Pressure tests establish
+only the measured lower bound and short-burst recovery described in
+[source-delivery-acceptance.md](source-delivery-acceptance.md). High-rate Loki
+query timeouts remain inconclusive; do not label the entire staircase passed.
+Sensor downtime and precommit overflow remain outside durability guarantees.
+The labelled, empty private test runner was removed; evidence was preserved.
