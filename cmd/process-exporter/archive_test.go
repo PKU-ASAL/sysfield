@@ -1,0 +1,56 @@
+package main
+
+import (
+	"errors"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"github.com/stretchr/testify/require"
+	"path/filepath"
+	"testing"
+)
+
+func TestStoppedExporterReplaysExecExitAndRestoresLiveSnapshot(t *testing.T) {
+	base := t.TempDir()
+	w := observationarchive.NewWriter(base, 1, 1)
+	defer w.Close()
+	top := "cf-camp-team-abcdef12-g0"
+	require.NoError(t, w.Append(top, `{"process_exec":{"process":{"exec_id":"e1","binary":"/bin/java"}}}`))
+	c, e := newArchiveConsumer(base, filepath.Join(base, "state.json"), newLiveness(), testConfig)
+	require.NoError(t, e)
+	require.NoError(t, c.pass())
+	require.Len(t, c.live.alive, 1)
+	restarted, e := newArchiveConsumer(base, filepath.Join(base, "state.json"), newLiveness(), testConfig)
+	require.NoError(t, e)
+	require.Len(t, restarted.live.alive, 1)
+	require.NoError(t, w.Append(top, `{"process_exit":{"process":{"exec_id":"e1","binary":"/bin/java"}}}`))
+	require.NoError(t, restarted.pass())
+	require.Empty(t, restarted.live.alive)
+	require.NoError(t, restarted.pass())
+	require.Empty(t, restarted.live.alive)
+}
+func testConfig(string) (slaConfig, error) {
+	return slaConfig{Internal: []internalService{{Service: "java", Process: process{Binary: "java"}}}}, nil
+}
+func TestSLAUnavailableCannotAdvanceArchiveCursor(t *testing.T) {
+	base := t.TempDir()
+	w := observationarchive.NewWriter(base, 1024, 1)
+	defer w.Close()
+	require.NoError(t, w.Append("cf-c-t-abcdef12-g0", `{"process_exec":{"process":{"exec_id":"e1","binary":"java"}}}`))
+	c, e := newArchiveConsumer(base, filepath.Join(base, "state.json"), newLiveness(), func(string) (slaConfig, error) { return slaConfig{}, errors.New("unavailable") })
+	require.NoError(t, e)
+	require.Error(t, c.pass())
+	require.Empty(t, c.state.Offsets)
+	c.config = testConfig
+	require.NoError(t, c.pass())
+	require.Len(t, c.live.alive, 1)
+}
+func TestFailedCheckpointLeavesStateAndCursorTogether(t *testing.T) {
+	base := t.TempDir()
+	w := observationarchive.NewWriter(base, 1024, 1)
+	defer w.Close()
+	require.NoError(t, w.Append("cf-c-t-abcdef12-g0", `{"process_exec":{"process":{"exec_id":"e1","binary":"java"}}}`))
+	c, e := newArchiveConsumer(base, filepath.Join(base, "missing", "state.json"), newLiveness(), testConfig)
+	require.NoError(t, e)
+	require.Error(t, c.pass())
+	require.Empty(t, c.live.alive)
+	require.Empty(t, c.state.Offsets)
+}

@@ -198,3 +198,33 @@ tests:
     - eval_time: 10m
       alertname: CyberFieldSensorRingQueueEventsLost
       exp_alerts: []
+  - name: stopped capture cannot hide behind live exporter
+    interval: 1m
+    input_series:
+      - series: 'up{job="observation-capture",instance="cyberfield-obs:39893"}'
+        values: '0+0x5'
+      - series: 'up{job="process-exporter",instance="cyberfield-process-exporter:39891"}'
+        values: '1+0x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: CyberFieldObservationCaptureUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: observation-capture
+              instance: cyberfield-obs:39893
+              severity: warning
+            exp_annotations:
+              summary: Observation capture is unavailable while process metrics remain online
+              description: Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit.
+              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
+  - name: observation profile absent does not page capture
+    interval: 1m
+    input_series:
+      - series: 'up{job="observation-capture"}'
+        values: '0+0x5'
+      - series: 'up{job="process-exporter"}'
+        values: '0+0x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: CyberFieldObservationCaptureUnavailable
+        exp_alerts: []

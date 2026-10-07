@@ -5,10 +5,10 @@
 // observation — the internal, node-side complement to Blackbox reachability
 // (external, contestant-side), which the sla-collector serves.
 //
-// It consumes the same Tetragon event stream as cyberfield-obs
-// (`tetra getevents -o json`), but is competition-aware where obs is
-// competition-blind: it resolves a topology's short back to its scenario via
-// cyberfield's GET /v1/scenarios?short= and matches events against that
+// It consumes committed Tetragon JSONL segments written by cyberfield-obs,
+// resolving each archive topology's scenario through the control plane. It
+// persists liveness with the consumer cursor in one atomic snapshot. Matching
+// uses the
 // scenario's declared key processes. Matching is on binary (basename — a JVM
 // path is image-specific, but "java" is stable) plus an optional command-line
 // substring (the discriminator for script services and for the right java among
@@ -16,22 +16,19 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/serviceidentity"
-	"io"
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -86,156 +83,6 @@ type procInfo struct {
 }
 
 // ── container id → topology (same discipline as cyberfield-obs) ──────────────
-
-// resolver maps a Tetragon event line to its sysbox.topology label, caching the
-// docker-inspect result per container id. The pid → cgroup → outer docker id
-// path is the reliable one for sysbox containers, whose process.docker field is
-// the *inner* system container id rather than the outer id carrying the label.
-type resolver struct {
-	mu    sync.Mutex
-	cache map[string]string
-}
-
-func newResolver() *resolver {
-	return &resolver{cache: map[string]string{}}
-}
-
-// topologyForLine resolves an event line's topology: docker field first, then
-// the pid → cgroup fallback for sysbox containers.
-func (r *resolver) topologyForLine(line string) string {
-	if id := containerID(line); id != "" {
-		if t := r.topologyFor(id); t != "" {
-			return t
-		}
-	}
-	pid := processPID(line)
-	if pid == "" {
-		return ""
-	}
-	cid := pidToContainerID(pid)
-	if cid == "" {
-		return ""
-	}
-	return r.topologyFor(cid)
-}
-
-func (r *resolver) topologyFor(id string) string {
-	r.mu.Lock()
-	if t, ok := r.cache[id]; ok {
-		r.mu.Unlock()
-		return t
-	}
-	r.mu.Unlock()
-
-	t := dockerTopology(id)
-
-	r.mu.Lock()
-	r.cache[id] = t
-	r.mu.Unlock()
-	return t
-}
-
-func dockerTopology(id string) string {
-	// index access for a dotted label key (sysbox.topology): Go templates would
-	// parse .sysbox.topology as nested fields otherwise.
-	out, err := exec.Command("docker", "inspect", id, "-f", `{{index .Config.Labels "sysbox.topology"}}`).Output()
-	if err != nil {
-		return ""
-	}
-	t := strings.TrimSpace(string(out))
-	if t == "" || t == "<no value>" {
-		return ""
-	}
-	return t
-}
-
-// containerID extracts the container id from an event by searching for the
-// first string that looks like a docker id (12+ hex chars), whichever field
-// name the Tetragon version uses.
-func containerID(line string) string {
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(line), &doc); err != nil {
-		return ""
-	}
-	return findContainerID(doc)
-}
-
-func findContainerID(v any) string {
-	switch val := v.(type) {
-	case map[string]any:
-		for _, key := range []string{"docker", "container_id", "cid"} {
-			if s, ok := val[key].(string); ok && len(s) >= 12 && isHex(s) {
-				return s
-			}
-		}
-		for _, child := range val {
-			if id := findContainerID(child); id != "" {
-				return id
-			}
-		}
-	case []any:
-		for _, child := range val {
-			if id := findContainerID(child); id != "" {
-				return id
-			}
-		}
-	}
-	return ""
-}
-
-func isHex(s string) bool {
-	for _, c := range s {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
-			return false
-		}
-	}
-	return true
-}
-
-func processPID(line string) string {
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(line), &doc); err != nil {
-		return ""
-	}
-	return findPID(doc)
-}
-
-func findPID(v any) string {
-	switch val := v.(type) {
-	case map[string]any:
-		if p, ok := val["pid"].(float64); ok && p > 0 {
-			return strconv.Itoa(int(p))
-		}
-		for _, child := range val {
-			if pid := findPID(child); pid != "" {
-				return pid
-			}
-		}
-	case []any:
-		for _, child := range val {
-			if pid := findPID(child); pid != "" {
-				return pid
-			}
-		}
-	}
-	return ""
-}
-
-// pidToContainerID reverse-looks-up a host pid's outer docker id from its
-// cgroup path (/system.slice/docker-<id>.scope).
-func pidToContainerID(pid string) string {
-	data, err := os.ReadFile("/proc/" + pid + "/cgroup")
-	if err != nil {
-		return ""
-	}
-	m := cgroupRe.FindStringSubmatch(string(data))
-	if len(m) < 2 {
-		return ""
-	}
-	return m[1]
-}
-
-var cgroupRe = regexp.MustCompile(`docker-([0-9a-f]{12,64})\.scope`)
 
 // ── topology short → sla (same discipline as sla-collector) ──────────────────
 
@@ -327,14 +174,16 @@ type procKey struct {
 // "master + worker/backend" daemon from flapping dead when a worker exits while
 // the master lives (postgres's 900 backend exits must not outvote the one
 // postmaster that is still up).
+type processIdentity struct{ topology, execID string }
+
 type liveness struct {
 	mu    sync.Mutex
-	alive map[string]procKey // exec_id → procKey, currently-live matched processes
+	alive map[processIdentity]procKey // exec_id → procKey, currently-live matched processes
 	meta  map[procKey]internalService
 }
 
 func newLiveness() *liveness {
-	return &liveness{alive: map[string]procKey{}, meta: map[procKey]internalService{}}
+	return &liveness{alive: map[processIdentity]procKey{}, meta: map[procKey]internalService{}}
 }
 
 // observe records one event against a topology's internal declarations. isExec
@@ -349,9 +198,9 @@ func (l *liveness) observe(topology string, cfg slaConfig, isExec bool, info pro
 		l.mu.Lock()
 		l.meta[key] = svc
 		if isExec {
-			l.alive[info.ExecID] = key
+			l.alive[processIdentity{topology, info.ExecID}] = key
 		} else {
-			delete(l.alive, info.ExecID)
+			delete(l.alive, processIdentity{topology, info.ExecID})
 		}
 		l.mu.Unlock()
 	}
@@ -410,66 +259,56 @@ func (l *liveness) metrics(w http.ResponseWriter, _ *http.Request) {
 func main() {
 	cyberfieldURL := flag.String("cyberfield-url", envOr("CYBERFIELD_URL", "http://127.0.0.1:39880"), "cyberfield API base URL")
 	listen := flag.String("listen", ":39891", "metrics listen address")
+	archive := flag.String("observations-dir", envOr("CYBERFIELD_OBS_DIR", "/data/campaigns"), "committed observation archive root")
+	state := flag.String("state", envOr("CYBERFIELD_PROCESS_STATE", "/var/lib/process-exporter/state.json"), "atomic liveness and cursor snapshot")
 	flag.Parse()
-
-	resolver := newResolver()
 	live := newLiveness()
-	var slaCache sync.Map
-
+	var cache sync.Map
+	c, err := newArchiveConsumer(*archive, *state, live, func(topology string) (slaConfig, error) {
+		short := topologyShort(topology)
+		if short == "" {
+			return slaConfig{}, fmt.Errorf("invalid topology scenario identity")
+		}
+		if v, ok := cache.Load(short); ok {
+			return v.(slaConfig), nil
+		}
+		cfg, ok := fetchConfiguration(*cyberfieldURL, short)
+		if !ok {
+			return slaConfig{}, fmt.Errorf("scenario configuration unavailable")
+		}
+		cache.Store(short, cfg)
+		return cfg, nil
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	var healthy atomic.Bool
 	go func() {
-		consume(os.Stdin, resolver, live, &slaCache, *cyberfieldURL)
-		// The stream is owned by the upstream tetra process. Keeping the HTTP
-		// server alive after EOF would permanently expose stale metrics. Let
-		// the existing container supervisor restart the whole pipeline.
-		log.Fatal("process-exporter: event stream ended; restarting for reconnection")
+		for {
+			err := c.pass()
+			healthy.Store(err == nil)
+			if err != nil {
+				log.Printf("process-exporter archive unavailable: %v", err)
+			}
+			time.Sleep(time.Second)
+		}
 	}()
-
 	mux := http.NewServeMux()
-	mux.HandleFunc("/metrics", live.metrics)
-	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-
-	log.Printf("process-exporter: serving metrics on %s (cyberfield=%s)", *listen, *cyberfieldURL)
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+		if !healthy.Load() {
+			http.Error(w, "archive consumer unavailable", 503)
+			return
+		}
+		live.metrics(w, r)
+	})
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		if !healthy.Load() {
+			http.Error(w, "archive consumer unavailable", 503)
+			return
+		}
+		w.WriteHeader(200)
+	})
 	log.Fatal(http.ListenAndServe(*listen, mux))
-}
-
-func consume(in io.Reader, resolver *resolver, live *liveness, slaCache *sync.Map, cyberfieldURL string) {
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-
-		var e event
-		if err := json.Unmarshal([]byte(line), &e); err != nil {
-			continue
-		}
-		var info procInfo
-		var isExec bool
-		switch {
-		case e.ProcessExec != nil:
-			info, isExec = e.ProcessExec.Process, true
-		case e.ProcessExit != nil:
-			info, isExec = e.ProcessExit.Process, false
-		default:
-			continue
-		}
-		if info.Binary == "" {
-			continue
-		}
-
-		topology := resolver.topologyForLine(line)
-		if topology == "" || !strings.HasPrefix(topology, "cf-") {
-			continue
-		}
-
-		cfg := slaForTopology(cyberfieldURL, topology, slaCache)
-		live.observe(topology, cfg, isExec, info)
-	}
-	if err := scanner.Err(); err != nil {
-		log.Printf("process-exporter: read stdin: %v", err)
-	}
 }
 
 func envOr(key, def string) string {

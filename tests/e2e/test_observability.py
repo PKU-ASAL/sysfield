@@ -72,15 +72,24 @@ def observed(tmp_path_factory):
             teams.append(ObservedTeam(team_session(endpoints,team['team_token']),row['assignment_id'],topology,topology_container(topology)))
         yield ObservedPlatform(stack,flow,teams,artifacts/'state/campaigns/observations')
     finally:
+        clean = flow is None
         try:
             if flow:
                 flow.best_effort_cleanup()
                 if flow.campaign_id:
-                    cleanup=CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
-                    assert cleanup.clean,cleanup.residual()
+                    cleanup = CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
+                    clean = cleanup.clean
+                    assert clean, cleanup.residual()
+                else:
+                    clean = True
         finally:
-            try: stack.capture_diagnostics()
-            finally: stack.stop()
+            try:
+                stack.capture_diagnostics()
+            finally:
+                if clean:
+                    stack.stop()
+                else:
+                    pytest.exit(f'RETAINED {stack.project}: cleanup unconfirmed; journal preserved', returncode=1)
 
 
 def assert_query(team,marker,started,kind='process_exec',function=None):
@@ -229,3 +238,62 @@ def test_observation_references_are_persisted_and_team_scoped(observed):
     with pytest.raises(APIError) as denied:
         own.client.get(f'/v1/assignments/{other.assignment}/observations')
     assert denied.value.status==403
+
+
+def test_durable_exporter_recovers_same_exec_and_offline_exit(observed):
+    """Restart reads a snapshot; the later exit is consumed without a new exec."""
+    team = observed.teams[0]
+    pidfile = '/tmp/cfobs-durable-' + secrets.token_hex(8)
+    pid = None
+    stopped = False
+    exporter = 'cyberfield-process-exporter'
+
+    def metric():
+        return process_metric(get_text(f"http://127.0.0.1:{observed.stack.ports['process_exporter']}/metrics"), team.topology)
+
+    def snapshot():
+        container = service_id(observed.stack, exporter)
+        return json.loads(docker('exec', container, 'cat', '/var/lib/process-exporter/state.json').stdout)
+
+    def matching_exec(state):
+        return [p['ExecID'] for p in (state.get('alive') or []) if p['Topology'] == team.topology and p['Service'] == 'observability-probe']
+
+    def exit_archived(exec_id):
+        for segment in (observed.files / team.topology).glob('events-*.jsonl'):
+            with segment.open() as source:
+                for line in source:
+                    if not line.endswith('\n'):
+                        continue
+                    event = json.loads(line)
+                    if event.get('process_exit', {}).get('process', {}).get('exec_id') == exec_id:
+                        return event
+        return None
+
+    try:
+        docker('exec', '-d', team.container, 'sh', '-c', f'echo $$ > {pidfile}; exec sleep 731')
+        wait_until('durable live metric', lambda: metric() == 1)
+        exec_ids = wait_until('snapshot includes actual exec', lambda: matching_exec(snapshot()))
+        assert len(exec_ids) == 1
+        exec_id = exec_ids[0]
+        pid = docker('exec', team.container, 'cat', pidfile).stdout.strip()
+        assert pid.isdigit()
+        observed.stack._compose('restart', exporter)
+        wait_until('same live process restored without new exec', lambda: metric() == 1 and matching_exec(snapshot()) == [exec_id])
+        observed.stack._compose('stop', exporter)
+        stopped = True
+        docker('exec', team.container, 'kill', '-TERM', pid)
+        event = wait_until('exit committed while exporter stopped', lambda: exit_archived(exec_id))
+        assert event.get('event_id')
+        observed.stack._compose('start', exporter)
+        stopped = False
+        wait_until('offline exit replayed without emitting replacement exec', lambda: metric() == 0 and exec_id not in matching_exec(snapshot()))
+        proof = {'topology': team.topology, 'exec_id': exec_id, 'exit_event_id': event['event_id'], 'restored_live': True, 'offline_exit_replayed': True}
+        (observed.files.parent / 'durable-exporter-proof.json').write_text(json.dumps(proof, indent=2))
+    finally:
+        if stopped:
+            observed.stack._compose('start', exporter)
+        if pid is None:
+            pid = docker('exec', team.container, 'cat', pidfile, check=False).stdout.strip()
+        if pid.isdigit():
+            docker('exec', team.container, 'kill', '-TERM', pid, check=False)
+        docker('exec', team.container, 'rm', '-f', pidfile, check=False)

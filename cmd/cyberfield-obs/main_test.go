@@ -1,10 +1,13 @@
 package main
 
 import (
+	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -20,7 +23,7 @@ func TestContainerIDExtractsFromTetragonEvent(t *testing.T) {
 	}{
 		{"process.docker", `{"process_exec":{"process":{"docker":"abc123def4567890"}}}`, "abc123def4567890"},
 		{"process.container_id", `{"process_exec":{"process":{"container_id":"0123456789abcdef"}}}`, "0123456789abcdef"},
-		{"nested under arbitrary key", `{"foo":{"bar":{"docker":"cafebabecafebabe"}}}`, "cafebabecafebabe"},
+		{"nested under arbitrary key", `{"foo":{"bar":{"docker":"cafebabecafebabe"}}}`, ""},
 		{"non-hex value ignored", `{"process_exec":{"process":{"docker":"not-hex-value"}}}`, ""},
 		{"short id ignored", `{"process_exec":{"process":{"docker":"abcd"}}}`, ""},
 		{"no container", `{"process_exec":{"process":{}}}`, ""},
@@ -88,7 +91,9 @@ func TestAppendIsKeyedByTopologyOnly(t *testing.T) {
 
 		got, err := readSegments(r.base, topology)
 		require.NoError(t, err, topology)
-		require.Equal(t, "{\"a\":1}\n{\"a\":2}\n", string(got))
+		require.Contains(t, string(got), `"a":1`)
+		require.Contains(t, string(got), `"a":2`)
+		require.Contains(t, string(got), `"event_id":`)
 
 		// No campaign-level directory is invented from the name.
 		entries, err := os.ReadDir(r.base)
@@ -126,7 +131,8 @@ func TestRunStreamsStdinToRoutedFiles(t *testing.T) {
 
 	got, err := readSegments(r.base, "cf-l1-team-a-g0")
 	require.NoError(t, err)
-	require.Equal(t, "{\"process_exec\":{\"process\":{\"docker\":\"0123456789abcdef\"}}}\n", string(got))
+	require.Contains(t, string(got), `"docker":"0123456789abcdef"`)
+	require.Contains(t, string(got), `"event_id":`)
 }
 
 // TestRunDropsNonCfTopology pins the cf- prefix filter: a topology that resolves
@@ -141,4 +147,93 @@ func TestRunDropsNonCfTopology(t *testing.T) {
 
 	_, err := os.Stat(filepath.Join(r.base, "observations", "sandbox-d517e2f98c1746c8"))
 	require.True(t, os.IsNotExist(err), "non-cf topology must be dropped, not stored")
+}
+
+func TestSubjectIgnoresParentAndRandomContainerOrPID(t *testing.T) {
+	line := `{"process_exec":{"process":{"docker":"0123456789abcdef","pid":42},"parent":{"docker":"fedcba9876543210","pid":99}}}`
+	require.Equal(t, "0123456789abcdef", containerID(line))
+	require.Equal(t, "42", processPID(line))
+	require.Empty(t, containerID(`{"random":{"docker":"abcdefabcdefabcd"}}`))
+	require.Empty(t, processPID(`{"process_exec":{"parent":{"pid":99}}}`))
+}
+
+func TestPIDFallbackRequiresSubjectNamespaceIdentity(t *testing.T) {
+	proc := t.TempDir()
+	t.Setenv("CYBERFIELD_HOST_PROC", proc)
+	require.NoError(t, os.MkdirAll(filepath.Join(proc, "42", "ns"), 0700))
+	require.NoError(t, os.Symlink("pid:[98765]", filepath.Join(proc, "42", "ns", "pid")))
+	id := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	require.NoError(t, os.WriteFile(filepath.Join(proc, "42", "cgroup"), []byte("0::/system.slice/docker-"+id+".scope\n"), 0600))
+	r := newRouter(t.TempDir())
+	r.cache[id] = "cf-owned"
+	require.Empty(t, r.topologyForPID(`{"process_exec":{"process":{"pid":42,"namespaces":{"pid":{"inum":12345}}}}}`), "same numeric PID from another namespace must not match")
+	require.Empty(t, r.topologyForPID(`{"process_exec":{"process":{"pid":42}}}`), "missing namespace is not authority")
+	require.Equal(t, "cf-owned", r.topologyForPID(`{"process_exec":{"process":{"pid":42,"namespaces":{"pid":{"inum":98765}}}}}`))
+	require.NoError(t, os.Remove(filepath.Join(proc, "42", "ns", "pid")))
+	require.Empty(t, r.topologyForPID(`{"process_exit":{"process":{"pid":42,"namespaces":{"pid":{"inum":98765}}}}}`), "dead PID cannot be guessed")
+}
+
+func TestRouterFlushesContinuousStreamBeforeEOF(t *testing.T) {
+	r := newRouter(t.TempDir())
+	r.cache["0123456789abcdef"] = "cf-test"
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- r.run(pr) }()
+	line := `{"process_exec":{"process":{"docker":"0123456789abcdef"}}}` + "\n"
+	_, e := pw.Write([]byte(line))
+	require.NoError(t, e)
+	require.Eventually(t, func() bool {
+		m, e := observationarchive.Load(r.base, "cf-test")
+		return e == nil && len(m.Segments) > 0 && m.Segments[0].Bytes > 0
+	}, time.Second, 10*time.Millisecond)
+	require.NoError(t, pw.Close())
+	require.NoError(t, <-done)
+}
+
+func TestAuthoritativeUnlabelledLookupIsCachedButErrorRetries(t *testing.T) {
+	r := newRouter(t.TempDir())
+	calls := 0
+	r.lookup = func(string) (string, error) { calls++; return "", nil }
+	require.Empty(t, r.topologyFor("unlabelled"))
+	require.Empty(t, r.topologyFor("unlabelled"))
+	require.Equal(t, 1, calls)
+	r.lookup = func(string) (string, error) { calls++; return "", os.ErrPermission }
+	require.Empty(t, r.topologyFor("transient"))
+	require.Empty(t, r.topologyFor("transient"))
+	require.Equal(t, 3, calls)
+}
+
+func TestDockerMissingObjectIsAuthoritativeOnly(t *testing.T) {
+	require.True(t, missingDockerObject([]byte("Error: No such object: abc\n")))
+	for _, s := range []string{"permission denied", "Cannot connect to the Docker daemon", "context deadline exceeded", "Error response from daemon: network unavailable"} {
+		require.False(t, missingDockerObject([]byte(s)))
+	}
+}
+func TestParsedSubjectKeepsAttributionAndRejectsAmbiguity(t *testing.T) {
+	p := parseSubject(`{"time":"t","process_kprobe":{"process":{"pid":42,"docker":"0123456789abcdef","namespaces":{"pid":{"inum":98765}}},"parent":{"docker":"abcdefabcdefabcd"}}}`)
+	require.Equal(t, "0123456789abcdef", p.container())
+	require.Equal(t, int64(42), p.PID)
+	require.Equal(t, uint64(98765), p.Namespaces.PID.Inum)
+	require.Nil(t, parseSubject(`{"process_exec":{},"unknown":{}}`))
+}
+func BenchmarkSubjectHostNoise(b *testing.B) {
+	line := `{"time":"2026-10-07T12:00:00Z","node_name":"host","process_kprobe":{"process":{"exec_id":"host:123:456","pid":42,"binary":"/usr/bin/dockerd","arguments":"--host=unix:///var/run/docker.sock","namespaces":{"pid":{"inum":4026531836}}},"function_name":"security_file_open","args":[{"file_arg":{"path":"/var/lib/docker/overlay2/example/merged/etc/hosts"}}]}}`
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = parseSubject(line)
+	}
+}
+
+func TestAbsentDockerContainerInspectionRunsOnce(t *testing.T) {
+	bin := t.TempDir()
+	counter := filepath.Join(bin, "calls")
+	script := "#!/bin/sh\necho call >> '" + counter + "'\necho 'Error: No such container: missing' >&2\nexit 1\n"
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700))
+	t.Setenv("PATH", bin)
+	r := newRouter(t.TempDir())
+	require.Empty(t, r.topologyFor("0123456789abcdef"))
+	require.Empty(t, r.topologyFor("0123456789abcdef"))
+	data, e := os.ReadFile(counter)
+	require.NoError(t, e)
+	require.Equal(t, "call\n", string(data))
 }

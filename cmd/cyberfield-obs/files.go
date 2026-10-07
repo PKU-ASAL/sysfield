@@ -1,91 +1,48 @@
 package main
 
 import (
-	"bufio"
+	"encoding/json"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"os"
 	"path/filepath"
-	"strings"
+	"time"
 )
-
-func (r *router) closeFile(topology string) error {
-	if w := r.writers[topology]; w != nil {
-		if err := w.Flush(); err != nil {
-			return err
-		}
-	}
-	if f := r.files[topology]; f != nil {
-		if err := f.Close(); err != nil {
-			return err
-		}
-	}
-	delete(r.writers, topology)
-	delete(r.files, topology)
-	return nil
-}
 
 func (r *router) closeFiles() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for name := range r.files {
-		if err := r.closeFile(name); err != nil {
-			fmt.Fprintln(os.Stderr, "observation close:", err)
+	if r.archive != nil {
+		if e := r.archive.Close(); e != nil {
+			fmt.Fprintln(os.Stderr, "observation close:", e)
 		}
 	}
 }
-
-// append rotates without deleting evidence. Retention is an operator decision;
-// closed topology writers can always be reopened in append mode.
-func (r *router) append(topology, line string) error {
-	if topology == "" || topology == "." || topology == ".." || strings.ContainsAny(topology, "/\\") {
-		return fmt.Errorf("invalid topology path")
-	}
+func (r *router) append(topology, line string) error { return r.appendBatch(topology, []string{line}) }
+func (r *router) appendBatch(topology string, lines []string) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	dir := filepath.Join(r.base, "observations", topology)
-	if f := r.files[topology]; f != nil {
-		info, err := f.Stat()
-		if err != nil {
-			return err
-		}
-		if info.Size() > 0 && info.Size()+int64(len(line)+1) > r.maxBytes {
-			if err = r.closeFile(topology); err != nil {
-				return err
-			}
-		}
+	if r.archive == nil {
+		r.archive = observationarchive.NewWriter(r.base, r.maxBytes, r.maxOpenFiles)
+		r.archive.SetTotalLimit(r.totalBytes)
 	}
-	if r.files[topology] == nil {
-		if len(r.files) >= r.maxOpenFiles {
-			for name := range r.files {
-				if err := r.closeFile(name); err != nil {
-					return err
-				}
+	writer := r.archive
+	r.mu.Unlock()
+	if err := writer.AppendBatch(topology, lines); err != nil {
+		return err
+	}
+	r.committed.Add(uint64(len(lines)))
+	for i := len(lines) - 1; i >= 0; i-- {
+		var source struct {
+			Time string `json:"time"`
+		}
+		if json.Unmarshal([]byte(lines[i]), &source) == nil {
+			if stamp, e := time.Parse(time.RFC3339Nano, source.Time); e == nil {
+				r.lagNanos.Store(max(int64(0), time.Since(stamp).Nanoseconds()))
 				break
 			}
 		}
-		if err := durableDirectory(dir); err != nil {
-			return err
-		}
-		// Stable immutable names keep replay checkpoints valid across rotations and
-		// process restarts. A segment is only appended, never renamed/reused.
-		f, err := os.CreateTemp(dir, "events-*.jsonl")
-		if err != nil {
-			return err
-		}
-		if err := syncDirectory(dir); err != nil {
-			f.Close()
-			return err
-		}
-		r.files[topology] = f
-		r.writers[topology] = bufio.NewWriter(f)
 	}
-	if _, err := r.writers[topology].WriteString(line + "\n"); err != nil {
-		return err
-	}
-	if err := r.writers[topology].Flush(); err != nil {
-		return err
-	}
-	return r.files[topology].Sync()
+	return nil
 }
 
 // Publish every newly created directory entry before claiming durable capture.

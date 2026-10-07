@@ -24,9 +24,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,24 +38,35 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const topologyLabel = "sysbox.topology"
 
 func main() {
+	listen := flag.String("listen", ":39893", "internal capture diagnostics address")
 	base := flag.String("base", defaultBase(), "campaign event root directory")
 	lokiURL := flag.String("loki-url", os.Getenv("CYBERFIELD_LOKI_URL"), "Loki push URL (empty disables Loki)")
 	maxBytes := flag.Int64("max-file-bytes", 64<<20, "rotate event files at this size; archives are retained")
+	totalBytes := flag.Int64("max-archive-bytes", 8<<30, "maximum retained JSONL bytes; refuse new capture without deleting evidence")
 	maxOpen := flag.Int("max-open-files", 64, "maximum concurrently open topology files")
 	flag.Parse()
-	if *maxBytes <= 0 || *maxOpen <= 0 {
+	if *maxBytes <= 0 || *maxOpen <= 0 || *totalBytes <= 0 {
 		fmt.Fprintln(os.Stderr, "file limits must be positive")
 		os.Exit(2)
 	}
 
 	r := newRouter(*base)
 	r.maxBytes, r.maxOpenFiles = *maxBytes, *maxOpen
+	r.totalBytes = *totalBytes
+	mux := http.NewServeMux()
+	mux.HandleFunc("/metrics", r.metrics)
+	go func() {
+		if e := http.ListenAndServe(*listen, mux); e != nil {
+			fmt.Fprintln(os.Stderr, "capture diagnostics unavailable:", e)
+		}
+	}()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if url := os.Getenv("CYBERFIELD_URL"); url != "" {
@@ -91,7 +105,7 @@ func defaultBase() string {
 // trade: previously it returned whichever key a Go map iteration happened to
 // reach first, so the same event produced different event_type labels (and
 // different Loki stream keys) from one run to the next.
-var eventEnvelopeFields = []string{"time", "node_name", "cluster_name"}
+var eventEnvelopeFields = []string{"time", "node_name", "cluster_name", "event_id"}
 
 // eventType returns the event's top-level JSON key (process_exec, process_exit,
 // file_*, network_*, ...) — the "type" Loki indexes as a label.
@@ -142,11 +156,15 @@ type router struct {
 	base         string
 	maxBytes     int64
 	maxOpenFiles int
+	totalBytes   int64
 
-	mu      sync.Mutex
-	cache   map[string]string
-	writers map[string]*bufio.Writer
-	files   map[string]*os.File
+	mu        sync.Mutex
+	cache     map[string]string
+	archive   *observationarchive.Writer
+	capturing atomic.Bool
+	committed atomic.Uint64
+	lagNanos  atomic.Int64
+	lookup    func(string) (string, error)
 }
 
 func newRouter(base string) *router {
@@ -154,78 +172,153 @@ func newRouter(base string) *router {
 		base:         base,
 		maxBytes:     64 << 20,
 		maxOpenFiles: 64,
+		totalBytes:   8 << 30,
 		cache:        map[string]string{},
-		writers:      map[string]*bufio.Writer{},
-		files:        map[string]*os.File{},
 	}
 }
 
 func (r *router) run(in io.Reader) error {
+	r.capturing.Store(true)
+	defer r.capturing.Store(false)
 	defer r.closeFiles()
-	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimSpace(line) == "" {
-			continue
+	type scanned struct {
+		line string
+		err  error
+	}
+	input := make(chan scanned)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		scanner := bufio.NewScanner(in)
+		scanner.Buffer(make([]byte, 0, 1<<20), 64<<20)
+		for scanner.Scan() {
+			select {
+			case input <- scanned{line: scanner.Text()}:
+			case <-stop:
+				return
+			}
 		}
-		id := containerID(line)
-		topology := r.topologyFor(id)
-		if topology == "" {
-			// 无 docker 字段（或反查不到）→ 回退 pid → cgroup（sysbox 容器）。
-			topology = r.topologyForPID(line)
+		select {
+		case input <- scanned{err: scanner.Err()}:
+		case <-stop:
+			return
 		}
-		if topology == "" {
-			// 无 sysbox.topology label 的事件（宿主机进程等）直接丢弃：
-			// 观测只采集 sysbox 启动的赛题节点事件，不存宿主机噪声。
-			continue
+		close(input)
+	}()
+	batches := map[string][]string{}
+	count, size := 0, 0
+	flush := func() error {
+		for topology, lines := range batches {
+			if e := r.appendBatch(topology, lines); e != nil {
+				return e
+			}
 		}
-		if !strings.HasPrefix(topology, "cf-") {
-			// 非 cyberfield 管理的拓扑（sysbox 自己的 sandbox 示例等）丢弃：
-			// 观测只采集 cyberfield 的 cf- 前缀赛题节点，不收 sysbox 自身拓扑。
-			continue
-		}
-		if err := r.append(topology, line); err != nil {
-			return err
+		batches = map[string][]string{}
+		count, size = 0, 0
+		return nil
+	}
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if e := flush(); e != nil {
+				return e
+			}
+		case item, ok := <-input:
+			if !ok {
+				return flush()
+			}
+			if item.err != nil {
+				if e := flush(); e != nil {
+					return e
+				}
+				return item.err
+			}
+			line := item.line
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			process := parseSubject(line)
+			if process == nil {
+				continue
+			}
+			topology := r.topologyFor(process.container())
+			if topology == "" {
+				topology = r.topologyForProcessPID(process)
+			}
+			if !strings.HasPrefix(topology, "cf-") {
+				continue
+			}
+			if count > 0 && (count >= 256 || size+len(line)+1 > 1<<20) {
+				if e := flush(); e != nil {
+					return e
+				}
+			}
+			batches[topology] = append(batches[topology], line)
+			count++
+			size += len(line) + 1
+			if count >= 256 || size >= 1<<20 {
+				if e := flush(); e != nil {
+					return e
+				}
+			}
 		}
 	}
-	return scanner.Err()
 }
 
 // containerID extracts the container id from a Tetragon event. Tetragon's
-// field name varies by version (process.docker on plain Docker, process.pod
-// on Kubernetes), so we search the event for the first string that looks like
-// a Docker container id (64 hex chars, or Tetragon's truncated form).
-func containerID(line string) string {
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(line), &doc); err != nil {
-		return ""
-	}
-	return findContainerID(doc)
+// field name may vary, but only the event subject process may provide identity.
+type eventProcess struct {
+	Docker      string `json:"docker"`
+	ContainerID string `json:"container_id"`
+	CID         string `json:"cid"`
+	PID         int64  `json:"pid"`
+	Namespaces  struct {
+		PID struct {
+			Inum uint64 `json:"inum"`
+		} `json:"pid"`
+	} `json:"namespaces"`
 }
 
-func findContainerID(v any) string {
-	switch val := v.(type) {
-	case map[string]any:
-		for _, key := range []string{"docker", "container_id", "cid"} {
-			if s, ok := val[key].(string); ok && len(s) >= 12 && isHex(s) {
-				return s
-			}
+func parseSubject(line string) *eventProcess {
+	var doc map[string]json.RawMessage
+	if json.Unmarshal([]byte(line), &doc) != nil {
+		return nil
+	}
+	kind := ""
+	for key := range doc {
+		if slices.Contains(eventEnvelopeFields, key) {
+			continue
 		}
-		for _, child := range val {
-			if id := findContainerID(child); id != "" {
-				return id
-			}
+		if kind != "" {
+			return nil
 		}
-	case []any:
-		for _, child := range val {
-			if id := findContainerID(child); id != "" {
-				return id
-			}
+		kind = key
+	}
+	if !strings.HasPrefix(kind, "process_") {
+		return nil
+	}
+	var body struct {
+		Process *eventProcess `json:"process"`
+	}
+	if json.Unmarshal(doc[kind], &body) != nil {
+		return nil
+	}
+	return body.Process
+}
+func (p *eventProcess) container() string {
+	if p == nil {
+		return ""
+	}
+	for _, id := range []string{p.Docker, p.ContainerID, p.CID} {
+		if len(id) >= 12 && len(id) <= 64 && isHex(id) {
+			return id
 		}
 	}
 	return ""
 }
+func containerID(line string) string { return parseSubject(line).container() }
 
 func isHex(s string) bool {
 	for _, c := range s {
@@ -240,32 +333,11 @@ func isHex(s string) bool {
 // Tetragon runs with --pid=host). Used to reverse-look-up the container via
 // /proc/<pid>/cgroup when the docker field is unusable (sysbox containers).
 func processPID(line string) string {
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(line), &doc); err != nil {
+	p := parseSubject(line)
+	if p == nil || p.PID <= 0 {
 		return ""
 	}
-	return findPID(doc)
-}
-
-func findPID(v any) string {
-	switch val := v.(type) {
-	case map[string]any:
-		if p, ok := val["pid"].(float64); ok && p > 0 {
-			return strconv.Itoa(int(p))
-		}
-		for _, child := range val {
-			if pid := findPID(child); pid != "" {
-				return pid
-			}
-		}
-	case []any:
-		for _, child := range val {
-			if pid := findPID(child); pid != "" {
-				return pid
-			}
-		}
-	}
-	return ""
+	return strconv.FormatInt(p.PID, 10)
 }
 
 // pidToContainerID reverse-looks-up a host pid's container id from its cgroup
@@ -273,9 +345,21 @@ func findPID(v any) string {
 // the reliable path for sysbox containers, whose process.docker field is the
 // *inner* system container id rather than the outer Docker id that carries the
 // sysbox.topology label.
-func pidToContainerID(pid string) string {
-	data, err := os.ReadFile(filepath.Join("/proc", pid, "cgroup"))
+func pidToContainerID(pid, namespace string) string {
+	if namespace == "" {
+		return ""
+	}
+	nsPath := filepath.Join(hostProc(), pid, "ns", "pid")
+	actual, err := os.Readlink(nsPath)
+	if err != nil || actual != "pid:["+namespace+"]" {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(hostProc(), pid, "cgroup"))
 	if err != nil {
+		return ""
+	}
+	// Read identity again after cgroup to reject a process replacement racing us.
+	if again, e := os.Readlink(nsPath); e != nil || again != actual {
 		return ""
 	}
 	re := regexp.MustCompile(`docker-([0-9a-f]{12,64})\.scope`)
@@ -300,39 +384,64 @@ func (r *router) topologyFor(id string) string {
 	}
 	r.mu.Unlock()
 
-	t := dockerTopology(id)
+	lookup := r.lookup
+	if lookup == nil {
+		lookup = dockerTopology
+	}
+	t, err := lookup(id)
 
 	r.mu.Lock()
-	r.cache[id] = t
+	if err == nil {
+		r.cache[id] = t
+	}
 	r.mu.Unlock()
 	return t
 }
 
-func dockerTopology(id string) string {
+func dockerTopology(id string) (string, error) {
 	// 用 index 访问带点的 label key（sysbox.topology）：Go 模板里 {{.Config.Labels.sysbox.topology}}
 	// 会把 .sysbox.topology 解析成嵌套字段，返回 <no value>。
-	out, err := exec.Command("docker", "inspect", id, "-f", `{{index .Config.Labels "sysbox.topology"}}`).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "docker", "inspect", "--type", "container", id, "-f", `{{index .Config.Labels "sysbox.topology"}}`).Output()
 	if err != nil {
-		return ""
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && missingDockerObject(exit.Stderr) {
+			return "", nil
+		}
+		return "", err
 	}
 	t := strings.TrimSpace(string(out))
 	if t == "" || t == "<no value>" {
-		return ""
+		return "", nil
 	}
-	return t
+	return t, nil
 }
 
 // topologyForPID resolves an event's topology by pid → cgroup → outer docker
 // container id → docker inspect. It is the sysbox-compatible fallback used when
 // the docker-field reverse-look-up comes up empty.
 func (r *router) topologyForPID(line string) string {
-	pid := processPID(line)
-	if pid == "" {
+	return r.topologyForProcessPID(parseSubject(line))
+}
+func (r *router) topologyForProcessPID(p *eventProcess) string {
+	if p == nil || p.PID <= 0 || p.Namespaces.PID.Inum == 0 {
 		return ""
 	}
-	cid := pidToContainerID(pid)
+	cid := pidToContainerID(strconv.FormatInt(p.PID, 10), strconv.FormatUint(p.Namespaces.PID.Inum, 10))
 	if cid == "" {
 		return ""
 	}
 	return r.topologyFor(cid)
+}
+func missingDockerObject(stderr []byte) bool {
+	text := strings.TrimSpace(string(stderr))
+	return strings.HasPrefix(text, "Error: No such object: ") || strings.HasPrefix(text, "Error: No such container: ") || strings.HasPrefix(text, "Error response from daemon: No such container: ")
+}
+
+func hostProc() string {
+	if p := os.Getenv("CYBERFIELD_HOST_PROC"); p != "" {
+		return p
+	}
+	return "/proc"
 }
