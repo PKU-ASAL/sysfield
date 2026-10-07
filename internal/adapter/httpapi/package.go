@@ -77,20 +77,25 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, result)
 }
 
-// the package the agent needs (wg config + task + contestant token). The agent
-func (s *Server) assemblePackage(ctx context.Context, assignmentID string) (packageResult, error) {
-	if s.access == nil {
-		return packageResult{}, errors.New("httpapi: access service not configured")
+// assemblePackageReceipt retains the exact peer even when document assembly
+// fails. The provisioning service owns compensation through save completion.
+func (s *Server) assemblePackageReceipt(ctx context.Context, id string) (packageResult, provision.Receipt, error) {
+	if s.packageAccess == nil {
+		return packageResult{}, provision.Receipt{}, errors.New("httpapi: scoped package access not configured")
 	}
-	grant, err := s.access.GrantAccess(ctx, authentication.Principal(ctx), assignmentID)
+	grant, err := s.packageAccess.GrantAccessWithinScope(ctx, authentication.Principal(ctx), id)
 	if err != nil {
-		return packageResult{}, err
+		return packageResult{}, provision.Receipt{}, err
 	}
-	row, err := s.assignments.GetAssignment(ctx, assignmentID)
+	receipt := provision.Receipt{Compensate: func(cleanup context.Context) error {
+		return s.packageAccess.RevokePeerWithinScope(cleanup, grant.Profile.PeerPublicKey)
+	}}
+	row, err := s.assignments.GetAssignment(ctx, id)
 	if err != nil {
-		return packageResult{}, err
+		return packageResult{}, receipt, err
 	}
-	return refreshPackageDocuments(packageResult{AssignmentID: assignmentID, TeamID: grant.TeamID, ScenarioRevisionID: row.Assignment.ScenarioRevisionID, WireGuardConfig: grant.WireGuardConfig, Task: grant.Task}, row.Assignment.CampaignID)
+	p, err := refreshPackageDocuments(packageResult{AssignmentID: id, TeamID: grant.TeamID, ScenarioRevisionID: row.Assignment.ScenarioRevisionID, WireGuardConfig: grant.WireGuardConfig, Task: grant.Task}, row.Assignment.CampaignID)
+	return p, receipt, err
 }
 
 // Documents are rendered on read so valid cached network credentials do not

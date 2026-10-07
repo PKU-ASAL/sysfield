@@ -1,0 +1,146 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/app/access"
+	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
+	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
+	"github.com/pku-asal/cyberfield/internal/app/provision"
+	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"github.com/pku-asal/cyberfield/internal/core/scenario"
+)
+
+type packageAssignments struct {
+	assignmentquery.Reader
+	a campaign.Assignment
+}
+
+func (p packageAssignments) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
+	return assignmentquery.Assignment{Assignment: p.a, Version: 1}, nil
+}
+
+type packageAccessAssignments struct{ a campaign.Assignment }
+
+func (p packageAccessAssignments) GetAssignment(context.Context, string) (campaign.Assignment, error) {
+	return p.a, nil
+}
+
+type packageCampaign struct {
+	campaignquery.Reader
+	c campaign.Campaign
+}
+
+func (p packageCampaign) GetCampaignDetail(context.Context, string) (campaignquery.Detail, error) {
+	return campaignquery.Detail{Campaign: p.c}, nil
+}
+func (p packageCampaign) GetCampaignState(context.Context, string) (campaign.Campaign, error) {
+	return p.c, nil
+}
+
+type packageScenario struct{}
+
+func (packageScenario) GetScenario(context.Context, string) (scenario.Revision, []campaign.FlagSpec, error) {
+	return scenario.Revision{}, nil, nil
+}
+
+type packageTopology struct{}
+
+func (packageTopology) Observe(context.Context, string) (*campaign.TopologyStatus, error) {
+	return &campaign.TopologyStatus{Nodes: []campaign.Node{{Address: "10.42.0.2"}}}, nil
+}
+
+type packageLeases struct {
+	access.AccessLeaseStore
+	created, revoked, marked []string
+}
+
+func (p *packageLeases) ReserveLease(_ context.Context, l coreaccess.AccessLease) (coreaccess.AccessLease, error) {
+	p.created = append(p.created, l.PeerID)
+	l.TunnelIP = "100.64.0.2"
+	return l, nil
+}
+func (p *packageLeases) RevokePeer(_ context.Context, id string) error {
+	p.revoked = append(p.revoked, id)
+	return nil
+}
+func (p *packageLeases) MarkDeregistered(_ context.Context, ids []string) error {
+	p.marked = append(p.marked, ids...)
+	return nil
+}
+
+type packageDataplane struct{ removed []string }
+
+func (*packageDataplane) Info(context.Context) (string, string, error) {
+	return "serverkey", "127.0.0.1:51820", nil
+}
+func (*packageDataplane) RegisterPeer(context.Context, coreaccess.PeerAccess) error { return nil }
+func (p *packageDataplane) DeregisterPeer(_ context.Context, id string) error {
+	p.removed = append(p.removed, id)
+	return nil
+}
+
+type packageRepository struct{ fail bool }
+
+func (*packageRepository) ReadPackage(context.Context, string) (provision.Record, error) {
+	return provision.Record{}, provision.ErrNotPrepared
+}
+func (p *packageRepository) SavePackage(context.Context, string, provision.Record) error {
+	if p.fail {
+		return errors.New("save failure")
+	}
+	return nil
+}
+
+// Exercise real New→provision→assemble→access wiring. The inner access method
+// must not reacquire the outer scope, and failed saves revoke exactly the peer
+// created by that build, never an assignment-wide lease set.
+func TestProductionPackageWiringCompletesAndCompensates(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(map[bool]string{false: "success", true: "save failure"}[fail], func(t *testing.T) {
+			ready := campaign.OutcomeReady
+			a := campaign.Assignment{ID: "assignment", CampaignID: "campaign", TeamID: "team", ScenarioRevisionID: "revision", Active: true, Outcome: &ready}
+			c := packageCampaign{c: campaign.Campaign{State: campaign.StateOpen, WindowOpenAt: time.Now().Add(-time.Hour), WindowCloseAt: time.Now().Add(time.Hour)}}
+			leases := &packageLeases{}
+			dp := &packageDataplane{}
+			usecase := access.New(packageAccessAssignments{a}, c, packageScenario{}, packageTopology{}, leases, dp, access.ClockFunc(time.Now))
+			srv := New(Dependencies{Assignments: packageAssignments{a: a}, Campaigns: c, Access: usecase, PackageAccess: usecase, Packages: &packageRepository{fail: fail}, Operations: &sync.Mutex{}})
+			// Configure both outer services with the same non-reentrant scope.
+			// Package assembly must use the explicit inner access port.
+			scope := coordination.NewKeyed()
+			usecase.CoordinateWith(scope)
+			srv.packages.CoordinateWith(scope)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			ctx = authentication.WithPrincipal(ctx, identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"})
+			done := make(chan error, 1)
+			go func() { _, err := srv.packages.Ensure(ctx, a.ID); done <- err }()
+			select {
+			case err := <-done:
+				if (err != nil) != fail {
+					t.Fatalf("failure=%v err=%v", fail, err)
+				}
+			case <-ctx.Done():
+				t.Fatal("production package wiring deadlocked")
+			}
+			if len(leases.created) != 1 {
+				t.Fatalf("created=%v", leases.created)
+			}
+			if fail {
+				if len(dp.removed) != 1 || dp.removed[0] != leases.created[0] || len(leases.marked) != 1 {
+					t.Fatalf("compensation=%v marked=%v", dp.removed, leases.marked)
+				}
+			} else if len(dp.removed) != 0 {
+				t.Fatal("successful grant compensated")
+			}
+		})
+	}
+}

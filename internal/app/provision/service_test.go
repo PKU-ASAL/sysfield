@@ -2,6 +2,8 @@ package provision
 
 import (
 	"context"
+	"errors"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/stretchr/testify/require"
 	"sync"
 	"testing"
@@ -64,3 +66,30 @@ func TestProvisionCleansGrantWhenVersionChanges(t *testing.T) {
 	require.True(t, cleaned)
 	require.False(t, m.saved)
 }
+
+func TestReceiptCompensatesOnlyCreatedPeerInsideScope(t *testing.T) {
+	failure := errors.New("save failed")
+	repo := &failingRepository{err: failure}
+	var cleaned []string
+	service := NewWithReceipt(repo, func(context.Context, string) (int64, time.Time, error) { return 1, time.Now().Add(time.Hour), nil }, func(ctx context.Context, id string) (Package, Receipt, error) {
+		return Package{}, Receipt{Compensate: func(ctx context.Context) error {
+			require.NoError(t, ctx.Err())
+			_, ok := ctx.Deadline()
+			require.True(t, ok)
+			cleaned = append(cleaned, "peer-created")
+			return nil
+		}}, nil
+	}).CoordinateWith(coordination.NewKeyed())
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := service.Ensure(ctx, "assignment")
+	require.ErrorIs(t, err, failure)
+	require.Equal(t, []string{"peer-created"}, cleaned)
+}
+
+type failingRepository struct{ err error }
+
+func (r *failingRepository) ReadPackage(context.Context, string) (Record, error) {
+	return Record{}, ErrNotPrepared
+}
+func (r *failingRepository) SavePackage(context.Context, string, Record) error { return r.err }
