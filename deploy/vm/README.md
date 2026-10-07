@@ -12,7 +12,7 @@ overlay is explicitly selected.
   SHA-256 before use.
 - Sufficient disk space for one independent writable rootfs per assignment.
 - A Sysbox image built from the single audited source version. Explicitly set
-  `SYSBOX_IMAGE` (and `SYSBOX_API_IMAGE` if different); do not silently use an
+  `SYSBOX_IMAGE` shared by API and agent; do not silently use an
   unrelated `latest` image. Record its immutable image ID and executable hashes.
 - The Docker CLI inside both API and agent must be compatible with the host
   daemon. Verify `docker version` using the mounted socket. An old runtime CLI

@@ -351,7 +351,7 @@ services:
 
   sysbox-api:
     logging: *bounded-logs
-    image: ${SYSBOX_API_IMAGE:-${SYSBOX_IMAGE:-sysbox:latest}}
+    image: ${SYSBOX_IMAGE:-sysbox:runtime-release}
     restart: unless-stopped
     depends_on:
       sysbox-postgres:
@@ -376,7 +376,7 @@ services:
     # 宿主级执行面：与 cyberfield-wg 同类——都要 privileged/宿主网络才能干活，
     # 因此不进"永远启动"集合，否则一台拿不到特权的机器连控制面都起不来。
     profiles: ["access"]
-    image: ${SYSBOX_IMAGE:-sysbox:latest}
+    image: ${SYSBOX_IMAGE:-sysbox:runtime-release}
     restart: unless-stopped
     # 创建隔离 netns/桥接与跨 netns 路由需要宿主网络命名空间的完整管理能力；
     # 只加 NET_ADMIN/SYS_ADMIN 在部分内核/容器配置下仍无法进入已创建 netns。
