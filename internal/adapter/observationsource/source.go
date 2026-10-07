@@ -77,16 +77,17 @@ type router struct {
 	maxOpenFiles int
 	totalBytes   int64
 
-	mu           sync.Mutex
-	cache        map[string]string
-	aliases      map[aliasKey]aliasEntry
-	archive      *observationarchive.Writer
-	capturing    atomic.Bool
-	committed    atomic.Uint64
-	lagNanos     atomic.Int64
-	lookup       func(string) (string, error)
-	lookupFailed atomic.Bool
-	unresolved   atomic.Uint64
+	mu              sync.Mutex
+	cache           map[string]string
+	aliases         map[aliasKey]aliasEntry
+	negativeAliases map[string]time.Time
+	archive         *observationarchive.Writer
+	capturing       atomic.Bool
+	committed       atomic.Uint64
+	lagNanos        atomic.Int64
+	lookup          func(string) (string, error)
+	lookupFailed    atomic.Bool
+	unresolved      atomic.Uint64
 }
 
 func newRouter(base string) *router {
@@ -198,7 +199,8 @@ type eventProcess struct {
 	PID         int64  `json:"pid"`
 	Namespaces  struct {
 		PID struct {
-			Inum uint64 `json:"inum"`
+			Inum   uint64 `json:"inum"`
+			IsHost bool   `json:"is_host"`
 		} `json:"pid"`
 	} `json:"ns"`
 }

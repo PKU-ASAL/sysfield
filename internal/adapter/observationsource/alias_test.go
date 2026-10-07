@@ -30,11 +30,11 @@ func TestVerifiedAliasCachesOnlySameSubjectNamespace(t *testing.T) {
 	dockerHTTP = &http.Client{Transport: routeDockerToTest{server.Client().Transport, server.URL}}
 	defer func() { dockerHTTP = original }()
 	r := newRouter(t.TempDir())
-	subject := &eventProcess{Docker: id[:28], PID: 42}
+	subject := &eventProcess{Docker: id[:28], PID: 99999999}
 	subject.Namespaces.PID.Inum = 123
 	require.Equal(t, "cf-test", r.topologyForSubject(subject))
 	require.Equal(t, "cf-test", r.topologyForSubject(subject))
-	require.Equal(t, 1, calls)
+	require.Equal(t, 1, calls, "event PID need not be visible in daemon /proc; kernel namespace plus verified Docker init namespace establish identity")
 	subject.Namespaces.PID.Inum = 999
 	require.Equal(t, "cf-test", r.topologyForSubject(subject))
 	require.Equal(t, "cf-test", r.topologyForSubject(subject))
@@ -86,4 +86,38 @@ func TestTransientLookupNeverCachesAndAliasExpiryAndCapacityAreBounded(t *testin
 	require.Equal(t, "cf-test", r.topologyForSubject(subject))
 	require.Equal(t, 3, calls)
 	require.LessOrEqual(t, len(r.aliases), aliasLimit)
+}
+
+func TestOnlyAuthoritativeShortIdentityNegativesAreCached(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		wantCalls int
+	}{{"absent", 404, 1}, {"unlabelled", 200, 1}, {"transient", 503, 2}} {
+		t.Run(tc.name, func(t *testing.T) {
+			full := strings.Repeat("d", 64)
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				w.WriteHeader(tc.status)
+				fmt.Fprintf(w, `{"Id":%q,"Config":{"Labels":{}}}`, full)
+			}))
+			defer server.Close()
+			original := dockerHTTP
+			dockerHTTP = &http.Client{Transport: routeDockerToTest{server.Client().Transport, server.URL}}
+			defer func() { dockerHTTP = original }()
+			router := newRouter(t.TempDir())
+			subject := &eventProcess{Docker: full[:31]}
+			require.Empty(t, router.topologyForSubject(subject))
+			require.Empty(t, router.topologyForSubject(subject))
+			require.Equal(t, tc.wantCalls, calls)
+			if tc.status != 503 {
+				router.negativeAliases[full[:31]] = time.Now().Add(-time.Second)
+				require.Empty(t, router.topologyForSubject(subject))
+				require.Equal(t, tc.wantCalls+1, calls, "authoritative absence expires rather than hiding future container creation")
+			} else {
+				require.Empty(t, router.negativeAliases)
+			}
+		})
+	}
 }
