@@ -20,6 +20,8 @@ func TestAccessAddressesAreUniqueAndHeldUntilDeregistration(t *testing.T) {
 	ctx := t.Context()
 	store := postgres.NewAccessStore(pool)
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
+	_, readyErr := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, readyErr)
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), "UPDATE access_leases SET revoked_at=now(),deregistered_at=now() WHERE assignment_id=$1", f.AssignmentID)
 	})
@@ -76,6 +78,8 @@ func TestAccessAddressExhaustionIsExplicit(t *testing.T) {
 	ctx := t.Context()
 	store := postgres.NewAccessStore(pool)
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
+	_, readyErr := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, readyErr)
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), "UPDATE access_leases SET revoked_at=now(),deregistered_at=now() WHERE assignment_id=$1", f.AssignmentID)
 	})
