@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 type RuntimeOperationIntent string
@@ -31,6 +32,8 @@ var ErrRuntimeOperationConflict = errors.New("runtime operation version or ident
 type RuntimeOperation struct {
 	ID, AssignmentID, Topology, OperationKey, ExternalRef, LastError string
 	Generation                                                       int
+	Attempts                                                         int
+	NextAttemptAt                                                    time.Time
 	IntentRevision, Version                                          int64
 	Intent                                                           RuntimeOperationIntent
 	Status                                                           RuntimeOperationStatus
@@ -44,6 +47,8 @@ func RuntimeOperationKey(assignment string, generation int, intent RuntimeOperat
 type RuntimeOperationStore interface {
 	Ensure(context.Context, string, int, RuntimeOperationIntent, string, int64) (RuntimeOperation, error)
 	Load(context.Context, string) (RuntimeOperation, error)
+	FindUnfinished(context.Context, string) (*RuntimeOperation, error)
+	RecordRetry(context.Context, RuntimeOperation, string) error
 	Transition(context.Context, RuntimeOperation, RuntimeOperationStatus, string, string) error
 }
 type RuntimeOperationExecutor struct {
@@ -58,11 +63,28 @@ func NewRuntimeOperationExecutor(store RuntimeOperationStore, runtime DestroyRun
 
 // Step performs at most one external request. Callers must serialize execution
 // for a resource; CAS prevents stale commits but cannot fence external effects.
-func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) error {
+func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) (stepErr error) {
 	op, err := e.store.Load(ctx, id)
 	if err != nil {
 		return err
 	}
+	if op.NextAttemptAt.After(time.Now()) {
+		return nil
+	}
+	// Only local phase codes are persisted. Provider messages may contain secrets.
+	defer func() {
+		if stepErr != nil && op.Status != RuntimeStatusFailed {
+			detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			code := "step_" + string(op.Status) + "_unconfirmed"
+			if errors.Is(stepErr, context.Canceled) || errors.Is(stepErr, context.DeadlineExceeded) {
+				code = "request_interrupted"
+			}
+			if retryErr := e.store.RecordRetry(detached, op, code); retryErr != nil && !errors.Is(retryErr, ErrRuntimeOperationConflict) {
+				stepErr = errors.Join(stepErr, retryErr)
+			}
+		}
+	}()
 	if op.Status == RuntimeStatusSucceeded {
 		return nil
 	}
@@ -89,7 +111,7 @@ func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) error {
 		}
 		switch observed.State {
 		case OperationStateSubmitted:
-			return nil
+			return e.store.RecordRetry(ctx, op, "provider_pending")
 		case OperationStateRunning:
 			return e.store.Transition(ctx, op, RuntimeStatusRunning, op.ExternalRef, "")
 		case OperationStateSucceeded:

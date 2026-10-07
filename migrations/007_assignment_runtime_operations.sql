@@ -20,3 +20,6 @@ CREATE TABLE assignment_runtime_operations (
 CREATE INDEX assignment_runtime_operations_due_idx
     ON assignment_runtime_operations (next_attempt_at, updated_at)
     WHERE status IN ('pending','submitted','running','destroyed','deleting','failed');
+
+CREATE UNIQUE INDEX assignment_runtime_operations_unfinished_topology_idx
+ ON assignment_runtime_operations(topology) WHERE status <> 'succeeded';

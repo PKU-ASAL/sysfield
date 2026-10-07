@@ -2,15 +2,18 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
 
-const runtimeOperationColumns = `id,assignment_id,generation,intent,topology,operation_key,COALESCE(external_ref,''),status,COALESCE(last_error,''),intent_revision,version`
+const runtimeOperationColumns = `id,assignment_id,generation,intent,topology,operation_key,COALESCE(external_ref,''),status,COALESCE(last_error,''),intent_revision,version,attempts,next_attempt_at`
 
 func scanRuntimeOperation(row rowScanner) (reconcile.RuntimeOperation, error) {
 	var op reconcile.RuntimeOperation
-	err := row.Scan(&op.ID, &op.AssignmentID, &op.Generation, &op.Intent, &op.Topology, &op.OperationKey, &op.ExternalRef, &op.Status, &op.LastError, &op.IntentRevision, &op.Version)
+	err := row.Scan(&op.ID, &op.AssignmentID, &op.Generation, &op.Intent, &op.Topology, &op.OperationKey, &op.ExternalRef, &op.Status, &op.LastError, &op.IntentRevision, &op.Version, &op.Attempts, &op.NextAttemptAt)
 	return op, err
 }
 
@@ -27,6 +30,10 @@ func (r *AssignmentRepository) Ensure(ctx context.Context, assignment string, ge
 	key := reconcile.RuntimeOperationKey(assignment, generation, intent, revision)
 	_, err = tx.Exec(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent,topology,operation_key,intent_revision) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (assignment_id,generation,intent,intent_revision) DO NOTHING`, assignment, generation, intent, topology, key, revision)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return reconcile.RuntimeOperation{}, reconcile.ErrRuntimeOperationConflict
+		}
 		return reconcile.RuntimeOperation{}, err
 	}
 	op, err := scanRuntimeOperation(tx.QueryRow(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations WHERE operation_key=$1`, key))
@@ -48,7 +55,7 @@ func (r *AssignmentRepository) Transition(ctx context.Context, expected reconcil
 	if ref == "" || (expected.ExternalRef != "" && ref != expected.ExternalRef) {
 		return reconcile.ErrRuntimeOperationConflict
 	}
-	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status=$4,external_ref=$5,last_error=NULLIF($6,''),version=version+1,attempts=attempts+1,updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND operation_key=$7 AND topology=$8 AND COALESCE(external_ref,'')=$9`, expected.ID, expected.Version, expected.Status, status, ref, message, expected.OperationKey, expected.Topology, expected.ExternalRef)
+	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status=$4,external_ref=$5,last_error=NULLIF($6,''),version=version+1,attempts=attempts+1,next_attempt_at=now(),updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND operation_key=$7 AND topology=$8 AND COALESCE(external_ref,'')=$9`, expected.ID, expected.Version, expected.Status, status, ref, message, expected.OperationKey, expected.Topology, expected.ExternalRef)
 	if err != nil {
 		return err
 	}
@@ -59,3 +66,30 @@ func (r *AssignmentRepository) Transition(ctx context.Context, expected reconcil
 }
 
 var _ reconcile.RuntimeOperationStore = (*AssignmentRepository)(nil)
+
+// Failed operations still own their topology until explicitly recovered.
+func (r *AssignmentRepository) FindUnfinished(ctx context.Context, topology string) (*reconcile.RuntimeOperation, error) {
+	op, err := scanRuntimeOperation(r.pool.QueryRow(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations WHERE topology=$1 AND status<>'succeeded'`, topology))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &op, nil
+}
+func (r *AssignmentRepository) RecordRetry(ctx context.Context, op reconcile.RuntimeOperation, code string) error {
+	switch code {
+	case "provider_pending", "request_interrupted", "step_pending_unconfirmed", "step_submitted_unconfirmed", "step_running_unconfirmed", "step_destroyed_unconfirmed", "step_deleting_unconfirmed":
+	default:
+		return fmt.Errorf("invalid retry code")
+	}
+	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET last_error=$4,version=version+1,attempts=attempts+1,next_attempt_at=now()+LEAST(60, power(2,LEAST(attempts,6))) * interval '1 second',updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND status NOT IN ('succeeded','failed')`, op.ID, op.Version, op.Status, code)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return reconcile.ErrRuntimeOperationConflict
+	}
+	return nil
+}

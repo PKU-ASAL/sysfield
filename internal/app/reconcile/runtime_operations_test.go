@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type memoryRuntimeOperationStore struct {
@@ -168,5 +169,45 @@ func TestRuntimeOperationProviderCancellationRequiresExplicitRecovery(t *testing
 	}
 	if c.inspected != 0 || c.deleted != 0 {
 		t.Fatal(c)
+	}
+}
+
+func (s *memoryRuntimeOperationStore) FindUnfinished(context.Context, string) (*RuntimeOperation, error) {
+	return &s.op, nil
+}
+func (s *memoryRuntimeOperationStore) RecordRetry(ctx context.Context, op RuntimeOperation, code string) error {
+	return ctx.Err()
+}
+func TestRuntimeOperationBackoffSkipsProvider(t *testing.T) {
+	s := &memoryRuntimeOperationStore{op: RuntimeOperation{Status: RuntimeStatusPending, NextAttemptAt: time.Now().Add(time.Hour)}}
+	r := &runtimeProbeRecovery{}
+	if err := NewRuntimeOperationExecutor(s, r, &cleanupRecovery{}).Step(context.Background(), "id"); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.keys) != 0 {
+		t.Fatal("retry ran before due")
+	}
+}
+
+type retryCaptureStore struct {
+	memoryRuntimeOperationStore
+	code      string
+	cancelled bool
+	bounded   bool
+}
+
+func (s *retryCaptureStore) RecordRetry(ctx context.Context, op RuntimeOperation, code string) error {
+	s.code = code
+	s.cancelled = ctx.Err() != nil
+	_, s.bounded = ctx.Deadline()
+	return nil
+}
+func TestRuntimeOperationCancelledRetryUsesBoundedDetachedContext(t *testing.T) {
+	s := &retryCaptureStore{memoryRuntimeOperationStore: memoryRuntimeOperationStore{op: RuntimeOperation{Status: RuntimeStatusPending}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := NewRuntimeOperationExecutor(s, uncertainRuntime{err: context.Canceled}, &cleanupRecovery{}).Step(ctx, "id")
+	if !errors.Is(err, context.Canceled) || s.code != "request_interrupted" || s.cancelled || !s.bounded {
+		t.Fatal(err, s)
 	}
 }
