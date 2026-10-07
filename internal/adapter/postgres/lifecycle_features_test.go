@@ -70,7 +70,7 @@ func TestPackagePersistenceAndRevocation(t *testing.T) {
 	assignments := postgres.NewAssignmentRepository(pool)
 	row, err := assignments.GetAssignment(ctx, f.AssignmentID)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `UPDATE assignments SET active=true WHERE id=$1`, f.AssignmentID)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET active=true,outcome='ready' WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
 	packages := postgres.NewPackageStore(pool, []byte("test-encryption-key"))
 	record := provision.Record{Version: row.Version, ExpiresAt: time.Now().Add(time.Hour), Payload: provision.Package{WireGuardConfig: "private-wireguard-material"}}
@@ -84,5 +84,25 @@ func TestPackagePersistenceAndRevocation(t *testing.T) {
 	_, err = postgres.NewAccessStore(pool).RevokeLease(ctx, f.AssignmentID)
 	require.NoError(t, err)
 	_, err = packages.ReadPackage(ctx, f.AssignmentID)
+	require.ErrorIs(t, err, provision.ErrNotPrepared)
+}
+
+func TestSavePackageRejectsArchivedAssignment(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
+	assignments := postgres.NewAssignmentRepository(pool)
+	row, err := assignments.GetAssignment(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET active=true,outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='archived' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+
+	err = postgres.NewPackageStore(pool, []byte("test-encryption-key")).SavePackage(ctx, f.AssignmentID, provision.Record{
+		Version:   row.Version,
+		ExpiresAt: time.Now().Add(time.Hour),
+		Payload:   provision.Package{WireGuardConfig: "must-not-persist"},
+	})
 	require.ErrorIs(t, err, provision.ErrNotPrepared)
 }

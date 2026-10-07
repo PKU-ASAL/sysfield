@@ -162,9 +162,8 @@ func TestLoadActiveIncludesTerminalAssignments(t *testing.T) {
 	deadline := time.Now().Add(30 * time.Minute)
 	f := seedFixture(t, ctx, pool, campaign.StateArchived, deadline)
 
-	ok, err := store.CommitReady(ctx, f.AssignmentID, 1, reconcile.NewReadyEvent(f.AssignmentID, time.Now(), "converging"))
+	_, err := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
-	require.True(t, ok)
 
 	records, err := store.LoadActive(ctx)
 	require.NoError(t, err)
@@ -237,6 +236,56 @@ func TestCommitReadyLostCASReturnsOkFalse(t *testing.T) {
 	record := findRecord(t, records, f.AssignmentID)
 	require.Equal(t, campaign.OutcomeReady, *record.Assignment.Outcome)
 	require.Equal(t, int64(2), record.Version)
+}
+
+func TestCommitReadyRejectsArchivedCampaign(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET state='archived' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+
+	ok, err := postgres.NewAssignmentRepository(pool, 3).CommitReady(ctx, f.AssignmentID, 1, reconcile.NewReadyEvent(f.AssignmentID, time.Now(), "converging"))
+	require.NoError(t, err)
+	require.False(t, ok, "a stale ready observation must lose after the campaign is archived")
+	var outcome *string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT outcome FROM assignments WHERE id=$1`, f.AssignmentID).Scan(&outcome))
+	require.Nil(t, outcome)
+}
+
+func TestCommitReadyRejectsInactiveOrPendingAssignment(t *testing.T) {
+	for _, column := range []string{"active", "suspend_pending"} {
+		t.Run(column, func(t *testing.T) {
+			pool := testPool(t)
+			ctx := context.Background()
+			f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
+			value := "false"
+			if column == "suspend_pending" {
+				value = "true"
+			}
+			_, err := pool.Exec(ctx, fmt.Sprintf("UPDATE assignments SET %s=%s WHERE id=$1", column, value), f.AssignmentID)
+			require.NoError(t, err)
+			ok, err := postgres.NewAssignmentRepository(pool, 3).CommitReady(ctx, f.AssignmentID, 1, reconcile.NewReadyEvent(f.AssignmentID, time.Now(), "converging"))
+			require.NoError(t, err)
+			require.False(t, ok)
+		})
+	}
+}
+
+func TestReserveSubnetRejectsArchivedAndStaleGeneration(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
+	store := postgres.NewAssignmentRepository(pool, 3)
+
+	_, err := store.ReserveSubnet(ctx, f.AssignmentID, 1)
+	require.Error(t, err, "a caller cannot reserve a future generation")
+	_, err = store.ReserveSubnet(ctx, f.AssignmentID, 0)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='archived' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	_, err = store.ReserveSubnet(ctx, f.AssignmentID, 0)
+	require.Error(t, err, "archived assignments cannot reserve runtime subnets")
 }
 
 // TestCommitRebuildLostCASReturnsOkFalse is CommitRebuild's version of the
