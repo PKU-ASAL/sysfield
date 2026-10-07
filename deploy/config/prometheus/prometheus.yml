@@ -48,3 +48,15 @@ scrape_configs:
   - job_name: "node-exporter"
     static_configs:
       - targets: ["node-exporter:9100"]
+
+  # Optional observe-profile sensor: its internal port is never published.
+  # Keep only the fixed loss counters, not per-process/host-workload metrics.
+  - job_name: "tetragon"
+    scrape_interval: 15s
+    scrape_timeout: 5s
+    static_configs:
+      - targets: ["tetragon:2112"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: 'tetragon_(notify_overflowed_events_total|ringbuf_perf_event_lost_total|ringbuf_queue_lost_total)'

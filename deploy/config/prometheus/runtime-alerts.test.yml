@@ -84,3 +84,117 @@ tests:
               summary: "Runtime operation ownership has remained unresolved"
               description: "An operation is older than 15 minutes for 10 minutes. Check controller progress, provider connectivity and the operation deadline. Tune this threshold to the scenario readiness budget."
               runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md"
+
+  - name: new sensor loss tetragon_notify_overflowed_events_total
+    interval: 1m
+    input_series:
+    - series: tetragon_notify_overflowed_events_total{job="tetragon",instance="tetragon:2112"}
+      values: 0 1 1+0x8
+    alert_rule_test:
+    - eval_time: 2m
+      alertname: CyberFieldSensorSubscriberEventsLost
+      exp_alerts:
+      - exp_labels:
+          job: tetragon
+          instance: tetragon:2112
+          severity: warning
+        exp_annotations:
+          summary: Tetragon subscriber events were dropped
+          description: A listener queue overflowed in the last five minutes. Kernel lost=0 does not prove complete delivery. Check consumer backpressure and compare
+            a fresh controlled marker at the sensor and archive.
+          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md
+    - eval_time: 10m
+      alertname: CyberFieldSensorSubscriberEventsLost
+      exp_alerts: []
+  - name: new sensor loss tetragon_ringbuf_perf_event_lost_total
+    interval: 1m
+    input_series:
+    - series: tetragon_ringbuf_perf_event_lost_total{job="tetragon",instance="tetragon:2112"}
+      values: 0 1 1+0x8
+    alert_rule_test:
+    - eval_time: 2m
+      alertname: CyberFieldSensorKernelEventsLost
+      exp_alerts:
+      - exp_labels:
+          job: tetragon
+          instance: tetragon:2112
+          severity: warning
+        exp_annotations:
+          summary: Tetragon kernel perf events were dropped
+          description: The perf buffer reported new loss in the last five minutes. Check host event bursts and sensor consumption; archived observations may be incomplete.
+          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md
+    - eval_time: 10m
+      alertname: CyberFieldSensorKernelEventsLost
+      exp_alerts: []
+  - name: new sensor loss tetragon_ringbuf_queue_lost_total
+    interval: 1m
+    input_series:
+    - series: tetragon_ringbuf_queue_lost_total{job="tetragon",instance="tetragon:2112"}
+      values: 0 1 1+0x8
+    alert_rule_test:
+    - eval_time: 2m
+      alertname: CyberFieldSensorRingQueueEventsLost
+      exp_alerts:
+      - exp_labels:
+          job: tetragon
+          instance: tetragon:2112
+          severity: warning
+        exp_annotations:
+          summary: Tetragon ring reader queue events were dropped
+          description: The ring-reader-to-handler queue reported new loss in the last five minutes. Inspect sensor processing pressure separately from subscriber and
+            kernel loss.
+          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md
+    - eval_time: 10m
+      alertname: CyberFieldSensorRingQueueEventsLost
+      exp_alerts: []
+  - name: old loss is not new loss
+    interval: 1m
+    input_series:
+    - series: tetragon_notify_overflowed_events_total{job="tetragon",instance="tetragon:2112"}
+      values: 32459+0x10
+    - series: tetragon_ringbuf_perf_event_lost_total{job="tetragon",instance="tetragon:2112"}
+      values: 32459+0x10
+    - series: tetragon_ringbuf_queue_lost_total{job="tetragon",instance="tetragon:2112"}
+      values: 32459+0x10
+    alert_rule_test:
+    - eval_time: 4m
+      alertname: CyberFieldSensorSubscriberEventsLost
+      exp_alerts: []
+    - eval_time: 4m
+      alertname: CyberFieldSensorKernelEventsLost
+      exp_alerts: []
+    - eval_time: 4m
+      alertname: CyberFieldSensorRingQueueEventsLost
+      exp_alerts: []
+  - name: counter reset is not loss
+    interval: 1m
+    input_series:
+    - series: tetragon_notify_overflowed_events_total{job="tetragon",instance="tetragon:2112"}
+      values: 10 10 0 0 0
+    - series: tetragon_ringbuf_perf_event_lost_total{job="tetragon",instance="tetragon:2112"}
+      values: 10 10 0 0 0
+    - series: tetragon_ringbuf_queue_lost_total{job="tetragon",instance="tetragon:2112"}
+      values: 10 10 0 0 0
+    alert_rule_test:
+    - eval_time: 4m
+      alertname: CyberFieldSensorSubscriberEventsLost
+      exp_alerts: []
+    - eval_time: 4m
+      alertname: CyberFieldSensorKernelEventsLost
+      exp_alerts: []
+    - eval_time: 4m
+      alertname: CyberFieldSensorRingQueueEventsLost
+      exp_alerts: []
+  - name: observe profile disabled does not raise loss alerts
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+    - eval_time: 10m
+      alertname: CyberFieldSensorSubscriberEventsLost
+      exp_alerts: []
+    - eval_time: 10m
+      alertname: CyberFieldSensorKernelEventsLost
+      exp_alerts: []
+    - eval_time: 10m
+      alertname: CyberFieldSensorRingQueueEventsLost
+      exp_alerts: []

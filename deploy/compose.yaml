@@ -445,8 +445,9 @@ services:
     # kprobe-multi 的内核兼容性不稳（内核 6.8 上 bpf_multi_kprobe_v61.o 加载报
     # invalid argument），禁用后回退到传统 per-kprobe 加载，TracingPolicy 才能用。
     # 1 MiB per CPU bounds burst buffering; the upstream ~65 KiB default
-    # overflowed during real scenario startup. This does not guarantee no loss.
-    command: ["--disable-kprobe-multi", "--rb-size=1048576"]
+    # overflowed during real scenario startup. A bounded subscriber queue
+    # absorbs startup bursts; internal metrics reveal losses at either boundary.
+    command: ["--disable-kprobe-multi", "--rb-size=1048576", "--metrics-server=:2112", "--event-queue-size=65536"]
     volumes:
       - /sys/kernel/btf/vmlinux:/var/lib/tetragon/btf
       - ${CYBERFIELD_TETRAGON_RUN_DIR:-/var/run/cilium/tetragon}:/var/run/cilium/tetragon
