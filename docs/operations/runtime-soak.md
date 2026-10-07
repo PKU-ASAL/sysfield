@@ -68,3 +68,24 @@ for this workload, not production capacity, zero memory growth or a latency SLO.
 Retained history naturally grows; resource leak checks concern active ownership
 and actual external resources after archive. Compare steady-state samples before
 setting production concurrency or broader load targets.
+
+## Recorded first acceptance
+
+The first 10-team/1800-second workload passed in 1957.44 seconds including
+setup/cleanup, with 12 full switch/reset cycles and 218 samples (the final
+post-archive ownership sample is asserted separately from the JSONL stream).
+Nine teams became ready and provisioned while the slow team's gate remained held
+for 120.52 seconds. Observed lock waiters and blocked operations peaked at zero;
+all final ownership and resource cleanup assertions passed. Whole-cohort
+switch/provision median was 68.76 seconds; reset median was 22.27 seconds.
+The largest switch batch took 359.73 seconds, so this is not a low-tail-latency
+claim. Exact images and distributions are in
+`evidence/2026-10-07-ten-team-soak.json`.
+
+Initial probes found and corrected identical scenario-revision deduplication,
+API-order-dependent target choice, DinD's private /tmp mount and host-user access
+to root-owned report directories. The completed workload passed; its outer
+wrapper initially retained the empty runner because it could not traverse the
+private result directory. Reading proof through the runner fixes that false
+negative without weakening file permissions. The runner was removed only after
+its successful result and empty inner-container inventory were verified.

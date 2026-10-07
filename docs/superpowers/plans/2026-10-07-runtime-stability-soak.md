@@ -18,10 +18,10 @@
 
 ## Tasks
 
-- [ ] Add a preflight that proves Docker daemon identity, private netns, project ownership and resource limits.
-- [ ] Add a fixed 10-team fixture with activate/provision/switch/reset/archive cycles and one bounded slow-node gate.
-- [ ] Add aggregate samplers for journal counts/oldest age, PostgreSQL waits/locks, active leases/packages/subnets, container count, RSS/CPU/FD and disk usage.
-- [ ] Add controlled restart points for controller, Sysbox API and agent; record exact phase and operation identities.
-- [ ] Add fail-closed cleanup and evidence manifest; retain the runner state on any unresolved operation.
-- [ ] Add unit tests with failure-first cleanup and sampler fixtures.
-- [ ] Run focused tests, then the isolated 10-team 30-minute soak and publish redacted evidence.
+- [x] Add a preflight that proves Docker daemon identity, private netns, project ownership and resource limits.
+- [x] Add a fixed 10-team fixture with activate/provision/switch/reset/archive cycles and one bounded slow-node gate.
+- [x] Add aggregate samplers for journal counts/oldest age, PostgreSQL waits/locks, active leases/packages/subnets, container count, RSS/CPU/FD and disk usage.
+- [x] Add controlled restart points for controller, Sysbox API and agent; record exact phase and operation identities.
+- [x] Add fail-closed cleanup and evidence manifest; retain the runner state on any unresolved operation.
+- [x] Add unit tests with failure-first cleanup and sampler fixtures.
+- [x] Run focused tests, then the isolated 10-team 30-minute soak and publish redacted evidence.
