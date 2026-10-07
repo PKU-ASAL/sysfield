@@ -85,6 +85,8 @@ def main():
                 producer.stdout.close()
                 if producer.poll() is None:producer.wait(timeout=60)
             if producer.returncode!=0:raise RuntimeError('image export failed')
+            imported=output(['docker','exec',name,'docker','image','inspect',image,'--format','{{.Id}}'])
+            if imported!=image_ids[image]:raise RuntimeError('imported image identity changed')
         env=['-e',f'SYSBOX_IMAGE={args.sysbox_image}','-e','E2E_SOAK=1','-e',f'E2E_SOAK_PLATFORM_IMAGE={args.platform_image}','-e',f'E2E_SOAK_WEB_IMAGE={args.web_image}','-e',f'E2E_SOAK_MOCK_IMAGE={args.mock_image}','-e',f'E2E_SOAK_SECONDS={args.duration}',
              '-e',f'E2E_SOAK_TEAMS={args.teams}','-e',f'E2E_RECONCILE_WORKERS={args.workers}',
              '-e',f'E2E_SOAK_DAEMON={inner_id}','-e',f'E2E_SOAK_PROOF={artifacts}/runner.json']
