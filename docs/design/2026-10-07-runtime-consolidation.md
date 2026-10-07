@@ -39,9 +39,9 @@ production SLOs. Final acceptance uses the final CyberField/Sysbox image pair.
   a verified runtime image and the sole execution path.
 - [x] Add aggregated journal metrics, bounded scrape and actionable alerts.
 - [x] Run focused red/green regressions, full Go/PG/race, Python and quality checks.
-- [ ] Build final images and run serial isolated full provider E2E plus capacity
+- [x] Build final images and run serial isolated full provider E2E plus capacity
   samples; keep artifacts scoped and clean up owned resources.
-- [ ] Rewrite current guidance/rollout instructions, mark historical plans and
+- [x] Rewrite current guidance/rollout instructions, mark historical plans and
   acceptance snapshots, publish concrete release manifest and PR descriptions.
 
 CI configuration is unchanged. Multiple active controllers/APIs are unsupported;

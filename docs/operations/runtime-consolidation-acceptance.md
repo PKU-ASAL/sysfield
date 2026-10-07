@@ -83,8 +83,32 @@ IDs; a local ID is not an OCI registry manifest digest. External distribution
 requires an explicitly chosen registry. Multiple controllers/APIs remain outside
 supported deployment semantics.
 
-## Release status
+## Completed production release
 
-Provider acceptance is complete. Local release images are recorded in
-`evidence/2026-10-07-runtime-release.json`; production backup and switch results
-are recorded after executing the maintenance window.
+CyberField #46 and Sysbox #44 merged into main. Production project `cyberfield`
+was switched after stopping its identified non-database services and creating an
+offline checksummed backup of both databases, state, configuration and identities:
+`.cyberfield-backups/cyberfield/runtime-consolidation-20261007` (private, not Git).
+Both dump catalogs were validated. No migration checksum or historical competition
+was removed. Migrations 005–008 applied; the original three campaigns remain
+archived, with one additional archived release-smoke campaign.
+
+Actual running CyberField image matches the release manifest. Sysbox API and
+agent run the same recorded image. Worker count is 1 and no execution-mode
+selector exists in the controller environment. The public `/ready` endpoint is
+healthy. Production smoke `release-smoke-731e0387` reached ready, issued a usable
+package, archived, and passed authoritative cleanup. Final inspection: zero
+unfinished journal operations, zero underegistered access leases, 19 complete
+assignment cleanup records. Runtime and Tetragon Prometheus jobs are up and all
+six journal/sensor alert rules are loaded.
+
+The final uninterrupted observation rerun passed 10/10 in 191.86s. Final Python
+regression after test Blackbox isolation passed 283 tests with 3 explicit skips.
+Test Blackbox now uses a per-stack listener and scrape configuration rather than
+sharing production's host port 9115. The interrupted observation run is not
+counted as complete acceptance. CI remained outside this task.
+
+The release is installed on this host with local image IDs; no remote image
+registry was specified or claimed published. Single-controller/single-API remains
+the support boundary. Claims replay only while the original lease is live;
+process-crash recovery and arbitrary provider effects are not exactly-once promises.
