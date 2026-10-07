@@ -1,0 +1,83 @@
+# Pinned registry releases
+
+Source publishing repository: https://github.com/PKU-ASAL/cyberfield (private).
+Gitea remains the development origin; mirror the reviewed `main` to the `github`
+remote. CI was not modified by this release work.
+
+The published immutable references and tested source identities are in
+[evidence/2026-10-07-ghcr-release.json](evidence/2026-10-07-ghcr-release.json).
+Use all three references from one accepted release:
+
+- `CYBERFIELD_IMAGE`: shared backend binaries (controller, gateway and exporters).
+- `CYBERFIELD_WEB_IMAGE`: corresponding web assets.
+- `SYSBOX_IMAGE`: the same image for both Sysbox API and agent.
+
+The backend/web image selectors are optional for development. When empty,
+Compose retains project-local build tags; when releasing, set full
+`ghcr.io/...@sha256:...` references. Do not use `latest` or overwrite an accepted
+version tag to change its meaning. A local Docker image ID is distinct from the
+registry manifest digest. The release manifest records both.
+
+## Publish and verify
+
+Authenticate Docker to GHCR with an existing approved credential helper or
+password-stdin flow; never place a token in command arguments or commit it.
+Build before the maintenance window, run isolated acceptance, and publish the
+exact tested images. Read the digest returned by each successful push, then pull
+that digest and compare its local image ID to the tested image. Mirror the source
+commit and attach the manifest/checksums to a GitHub release. The repository and
+packages need suitable visibility/permissions for target deployment hosts.
+
+Before switching, confirm no unknown runtime ownership, make an offline backup
+using `scripts/state_migration.py`, verify checksums and both dump catalogs, and
+record current image IDs. Start the compatible Sysbox API and agent first,
+verify capabilities, then start CyberField using digest references. An old binary
+is not a safe rollback after incompatible schema or external effects; recover
+with the compatible durable executor and lower worker count if necessary.
+
+After switching, check the public readiness endpoint, original data preservation,
+capture/source metrics and process state, and a dedicated ready/provision/archive
+smoke campaign with authoritative cleanup. Record actual running image IDs and
+journal/lease residuals. The service must not be considered healthy solely because
+Compose launched its containers.
+
+## Backup retention and drills
+
+Backups contain private configuration and service identities: mode 0700 directory,
+0600 files, never Git or public release assets. Preserve at least the backup before
+each release until a subsequent release and recovery drill have passed. Keep seven
+recent daily backups and four weekly verified backups when scheduling regular
+maintenance snapshots; additionally retain every backup associated with an
+unresolved incident. This is a retention policy, not automatic deletion permission.
+
+The current backup tool intentionally requires a stopped, identified instance.
+Do not schedule a timer that silently stops live competitions. Arrange maintenance
+windows or introduce an independently reviewed coordinated online snapshot design.
+Regular checksum verification may run without stopping services. Restore drills
+must use a separate project/daemon and fresh data roots; do not restore over
+production or reintroduce its live access leases.
+
+A drill must validate schemas, representative row counts, preserved identities and
+runtime reconciliation semantics—not just `pg_restore --list`. Record the source
+backup checksum, test environment and results. Any automatic retention deletion
+must require a verified recovery copy and explicitly exclude incident holds; it
+is not implemented as part of the release selector.
+
+Alert rules are loaded in Prometheus. No external notification destination has
+been specified; adding a delivery receiver requires the actual approved channel
+and credentials, rather than inventing recipients.
+
+## Verified 2026-10-07 release
+
+Gitea PRs CyberField #48/#49 and Sysbox #45 merged before publishing. The current
+instance passed ready/provision/archive/cleanup smoke after the release; its
+capture, runtime and process-consumer endpoints responded successfully. The
+private GitHub repository was created and received `main`. All three GHCR image
+pushes returned manifest digests recorded in the release evidence.
+
+An actual recovery drill restored both pre-release databases into a no-network,
+resource-limited disposable PostgreSQL instance. It recovered four campaigns,
+19 assignments and eight migrations, zero unresolved operations/leases, and 48
+Sysbox runs with no active run. Archive checksums were verified. This drill
+validates backup readability/schema/data; it does not claim live external
+resource restoration or replace the existing full isolated recovery E2E.
