@@ -189,3 +189,16 @@ func TestRouterFlushesContinuousStreamBeforeEOF(t *testing.T) {
 	require.NoError(t, pw.Close())
 	require.NoError(t, <-done)
 }
+
+func TestAuthoritativeUnlabelledLookupIsCachedButErrorRetries(t *testing.T) {
+	r := newRouter(t.TempDir())
+	calls := 0
+	r.lookup = func(string) (string, error) { calls++; return "", nil }
+	require.Empty(t, r.topologyFor("unlabelled"))
+	require.Empty(t, r.topologyFor("unlabelled"))
+	require.Equal(t, 1, calls)
+	r.lookup = func(string) (string, error) { calls++; return "", os.ErrPermission }
+	require.Empty(t, r.topologyFor("transient"))
+	require.Empty(t, r.topologyFor("transient"))
+	require.Equal(t, 3, calls)
+}

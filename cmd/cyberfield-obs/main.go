@@ -163,6 +163,7 @@ type router struct {
 	capturing atomic.Bool
 	committed atomic.Uint64
 	lagNanos  atomic.Int64
+	lookup    func(string) (string, error)
 }
 
 func newRouter(base string) *router {
@@ -355,30 +356,34 @@ func (r *router) topologyFor(id string) string {
 	}
 	r.mu.Unlock()
 
-	t := dockerTopology(id)
+	lookup := r.lookup
+	if lookup == nil {
+		lookup = dockerTopology
+	}
+	t, err := lookup(id)
 
 	r.mu.Lock()
-	if t != "" {
+	if err == nil {
 		r.cache[id] = t
 	}
 	r.mu.Unlock()
 	return t
 }
 
-func dockerTopology(id string) string {
+func dockerTopology(id string) (string, error) {
 	// 用 index 访问带点的 label key（sysbox.topology）：Go 模板里 {{.Config.Labels.sysbox.topology}}
 	// 会把 .sysbox.topology 解析成嵌套字段，返回 <no value>。
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "docker", "inspect", id, "-f", `{{index .Config.Labels "sysbox.topology"}}`).Output()
 	if err != nil {
-		return ""
+		return "", err
 	}
 	t := strings.TrimSpace(string(out))
 	if t == "" || t == "<no value>" {
-		return ""
+		return "", nil
 	}
-	return t
+	return t, nil
 }
 
 // topologyForPID resolves an event's topology by pid → cgroup → outer docker
