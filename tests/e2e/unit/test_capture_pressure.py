@@ -39,3 +39,28 @@ def test_discovery_only_continues_known_high_rate_overload():
     assert report['complete'] and not report['all_stages_verified']
     assert report['capacity_boundary_found']
     assert report['highest_verified_actual_execs_per_second']==9.2
+
+
+def test_query_retry_retains_unknown_and_requires_timely_authoritative_count():
+    from tests.e2e.test_capture_pressure import query_loki_once
+    clock=[0.0];attempts=[0]
+    def fetch(timeout):
+        attempts[0]+=1
+        if attempts[0]==1:raise TimeoutError()
+        return {1,2}
+    result=query_loki_once(fetch,5,lambda:clock[0])
+    assert result['sequences'] is None and result['error']=='TimeoutError'
+    result=query_loki_once(fetch,5,lambda:clock[0])
+    assert result['sequences']=={1,2} and result['timely']
+    def late(timeout):clock[0]=6;return {1,2}
+    assert not query_loki_once(late,5,lambda:clock[0])['timely']
+
+
+def test_query_permanent_failure_is_not_capacity_evidence():
+    from tests.e2e.test_capture_pressure import query_loki_once
+    from urllib.error import HTTPError
+    def denied(timeout):raise HTTPError('http://fixture',403,'private',{},None)
+    with pytest.raises(HTTPError):query_loki_once(denied,5,lambda:0)
+    def limited(timeout):raise HTTPError('http://fixture',429,'private',{},None)
+    result=query_loki_once(limited,5,lambda:0)
+    assert result['sequences'] is None and result['error']=='HTTP429'

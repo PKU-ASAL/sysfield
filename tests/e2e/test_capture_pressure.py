@@ -8,6 +8,8 @@ import secrets
 import subprocess
 import time
 import urllib.parse
+import urllib.request
+import urllib.error
 import pytest
 from tests.e2e.test_observability import observed  # shared real owned-node fixture
 from tests.e2e.test_soak import verify_proof
@@ -94,10 +96,11 @@ def loss_counters(stack):
     return values
 
 
-def loki_sequences(stack,topology,marker,total,started):
+def loki_sequences(stack,topology,marker,total,started,timeout=5):
     query='{topology='+json.dumps(topology)+',event_type="process_exec"} |= '+json.dumps(marker)
     params=urllib.parse.urlencode({'query':query,'start':str(started),'end':str(time.time_ns()),'limit':'5000','direction':'forward'})
-    payload=json.loads(get_text(f"http://127.0.0.1:{stack.ports['loki']}/loki/api/v1/query_range?"+params))
+    with urllib.request.urlopen(f"http://127.0.0.1:{stack.ports['loki']}/loki/api/v1/query_range?"+params,timeout=timeout) as response:
+        payload=json.load(response)
     assert payload.get('status')=='success'
     found=set()
     for stream in payload.get('data',{}).get('result',[]):
@@ -106,6 +109,20 @@ def loki_sequences(stack,topology,marker,total,started):
             value=marker_sequence(json.loads(line),marker,total)
             if value is not None:found.add(value)
     return found
+
+
+def query_loki_once(fetch,deadline,clock=time.monotonic):
+    remaining=deadline-clock()
+    if remaining<=0:return {'sequences':None,'error':'DeadlineExceeded','timely':False}
+    try:
+        values=fetch(min(5,remaining))
+        return {'sequences':values,'error':None,'timely':clock()<deadline}
+    except urllib.error.HTTPError as error:
+        if error.code not in (429,502,503,504):raise
+        reason='HTTP'+str(error.code)
+    except (TimeoutError,urllib.error.URLError) as error:
+        reason=type(error).__name__
+    return {'sequences':None,'error':reason,'timely':False}
 
 
 def stage_required(discovery,rate,recovery):
@@ -144,16 +161,19 @@ def test_capture_pressure_staircase_and_burst(observed):
                     try:process.wait(timeout=5)
                     except subprocess.TimeoutExpired:process.kill();process.wait(timeout=5)
             emitted=time.monotonic();stage['emission_seconds']=emitted-clock;stage['actual_execs_per_second']=total/(emitted-clock)
-            archived=set();delivered=set();deadline=emitted+120
+            archived=set();delivered=None;deadline=emitted+120;query_errors={};timely=False
             while time.monotonic()<deadline:
                 archived=committed_sequences(observed.files/team.topology,marker,total)
-                delivered=loki_sequences(stack,team.topology,marker,total,started)
+                result=query_loki_once(lambda timeout:loki_sequences(stack,team.topology,marker,total,started,timeout),deadline)
+                if result['error']:query_errors[result['error']]=query_errors.get(result['error'],0)+1
+                if result['sequences'] is not None:delivered=result['sequences']
+                timely=result['timely']
                 samples.append({'elapsed':time.monotonic()-clock,**capture_metrics(stack)})
-                if len(archived)==total and len(delivered)==total:break
-                time.sleep(2)
+                if len(archived)==total and delivered is not None and len(delivered)==total and timely and time.monotonic()<deadline:break
+                time.sleep(max(0,min(2,deadline-time.monotonic())))
             after=loss_counters(stack);deltas={key:after[key]-before[key] for key in before}
-            stage.update(archived=len(archived),loki_delivered=len(delivered),drain_seconds=time.monotonic()-emitted,sensor_loss_delta=deltas,committed_delta=capture_metrics(stack)['cyberfield_observation_committed_events_total']-initial['cyberfield_observation_committed_events_total'])
-            stage['verified']=classify_stage(total,len(archived),sum(deltas.values()),len(delivered)==total) and all(v>=0 for v in deltas.values())
+            stage.update(archived=len(archived),loki_delivered=len(delivered) if delivered is not None else None,loki_query_errors=query_errors,loki_authoritative_read=delivered is not None,loki_read_within_deadline=timely and time.monotonic()<deadline,drain_seconds=time.monotonic()-emitted,sensor_loss_delta=deltas,committed_delta=capture_metrics(stack)['cyberfield_observation_committed_events_total']-initial['cyberfield_observation_committed_events_total'])
+            stage['verified']=classify_stage(total,len(archived),sum(deltas.values()),delivered is not None and len(delivered)==total and timely and time.monotonic()<deadline) and all(v>=0 for v in deltas.values())
             report['highest_verified_actual_execs_per_second']=max((s['actual_execs_per_second'] for s in report['stages'] if s.get('verified') and s['requested_execs_per_second']>0 and not s.get('recovery',False)),default=None)
             output.write_text(json.dumps(report,indent=2))
             if stage_required(discovery,rate,recovery):
