@@ -119,3 +119,54 @@ func TestRuntimeOperationEveryCrashBoundaryResumes(t *testing.T) {
 		t.Fatal(s.op, c)
 	}
 }
+
+// Unavailable/unknown observations and cancelled writes cannot manufacture
+// cleanup evidence, including after the provider has accepted a request.
+type uncertainRuntime struct {
+	state OperationState
+	err   error
+}
+
+func (r uncertainRuntime) SubmitDestroy(context.Context, DestroyRequest) (OperationReceipt, error) {
+	return OperationReceipt{}, r.err
+}
+func (r uncertainRuntime) ObserveOperation(_ context.Context, ref, topology, key string) (OperationObservation, error) {
+	return OperationObservation{ExternalRef: ref, Topology: topology, OperationKey: key, State: r.state}, r.err
+}
+func TestRuntimeOperationUnknownAndCancelledObservationDoNotCleanup(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		state OperationState
+		err   error
+	}{
+		{"unknown", OperationStateUnknown, nil}, {"missing run", OperationStateUnknown, errors.New("404")}, {"cancelled request", OperationStateUnknown, context.Canceled},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := &memoryRuntimeOperationStore{op: RuntimeOperation{Status: RuntimeStatusSubmitted, ExternalRef: "run", Topology: "cf", OperationKey: "key"}}
+			c := &cleanupRecovery{}
+			if err := NewRuntimeOperationExecutor(s, uncertainRuntime{test.state, test.err}, c).Step(context.Background(), "id"); err == nil {
+				t.Fatal("uncertain observation accepted")
+			}
+			if s.op.Status != RuntimeStatusSubmitted || c.inspected != 0 || c.deleted != 0 {
+				t.Fatal(s.op, c)
+			}
+		})
+	}
+}
+func TestRuntimeOperationProviderCancellationRequiresExplicitRecovery(t *testing.T) {
+	s := &memoryRuntimeOperationStore{op: RuntimeOperation{Status: RuntimeStatusSubmitted, ExternalRef: "run", Topology: "cf", OperationKey: "key"}}
+	c := &cleanupRecovery{}
+	e := NewRuntimeOperationExecutor(s, uncertainRuntime{state: OperationStateCancelled}, c)
+	if err := e.Step(context.Background(), "id"); err != nil {
+		t.Fatal(err)
+	}
+	if s.op.Status != RuntimeStatusFailed {
+		t.Fatal(s.op)
+	}
+	if err := e.Step(context.Background(), "id"); err == nil {
+		t.Fatal("failed run replayed automatically")
+	}
+	if c.inspected != 0 || c.deleted != 0 {
+		t.Fatal(c)
+	}
+}
