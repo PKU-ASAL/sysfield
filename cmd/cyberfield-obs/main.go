@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,12 +37,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const topologyLabel = "sysbox.topology"
 
 func main() {
+	listen := flag.String("listen", ":39893", "internal capture diagnostics address")
 	base := flag.String("base", defaultBase(), "campaign event root directory")
 	lokiURL := flag.String("loki-url", os.Getenv("CYBERFIELD_LOKI_URL"), "Loki push URL (empty disables Loki)")
 	maxBytes := flag.Int64("max-file-bytes", 64<<20, "rotate event files at this size; archives are retained")
@@ -56,6 +59,13 @@ func main() {
 	r := newRouter(*base)
 	r.maxBytes, r.maxOpenFiles = *maxBytes, *maxOpen
 	r.totalBytes = *totalBytes
+	mux := http.NewServeMux()
+	mux.HandleFunc("/metrics", r.metrics)
+	go func() {
+		if e := http.ListenAndServe(*listen, mux); e != nil {
+			fmt.Fprintln(os.Stderr, "capture diagnostics unavailable:", e)
+		}
+	}()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if url := os.Getenv("CYBERFIELD_URL"); url != "" {
@@ -147,9 +157,10 @@ type router struct {
 	maxOpenFiles int
 	totalBytes   int64
 
-	mu      sync.Mutex
-	cache   map[string]string
-	archive *observationarchive.Writer
+	mu        sync.Mutex
+	cache     map[string]string
+	archive   *observationarchive.Writer
+	capturing atomic.Bool
 }
 
 func newRouter(base string) *router {
@@ -163,6 +174,8 @@ func newRouter(base string) *router {
 }
 
 func (r *router) run(in io.Reader) error {
+	r.capturing.Store(true)
+	defer r.capturing.Store(false)
 	defer r.closeFiles()
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 0, 1024*1024), 64*1024*1024)

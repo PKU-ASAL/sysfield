@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,10 +23,11 @@ type processSnapshot struct {
 	Services []savedService   `json:"services"`
 }
 type archiveConsumer struct {
-	base, path string
-	live       *liveness
-	state      processSnapshot
-	config     func(string) (slaConfig, error)
+	base, path   string
+	live         *liveness
+	state        processSnapshot
+	config       func(string) (slaConfig, error)
+	legacyWarned bool
 }
 
 func newArchiveConsumer(base, path string, live *liveness, config func(string) (slaConfig, error)) (*archiveConsumer, error) {
@@ -73,6 +75,15 @@ func (c *archiveConsumer) pass() error {
 	for _, d := range dirs {
 		if !d.IsDir() || !strings.HasPrefix(d.Name(), "cf-") {
 			continue
+		}
+		if !c.legacyWarned {
+			if _, err := os.Stat(filepath.Join(c.base, "observations", d.Name(), "manifest.json")); os.IsNotExist(err) {
+				old, _ := filepath.Glob(filepath.Join(c.base, "observations", d.Name(), "events*.jsonl"))
+				if len(old) > 0 {
+					log.Print("process-exporter: historical unordered archives cannot reconstruct liveness; recreate environments after capture starts")
+					c.legacyWarned = true
+				}
+			}
 		}
 		m, e := observationarchive.Load(c.base, d.Name())
 		if e != nil {

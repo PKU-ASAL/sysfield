@@ -83,3 +83,10 @@ manifest 限 16 MiB，exporter 状态快照限 64 MiB，读取和保存均检查
 Compose 明确让 collector 和 exporter 均以 UID 0 运行；JSONL 维持 0600、目录 0700，
 exporter 只读挂载归档且没有 Docker socket，不以全局可读权限暴露观测内容。
 进程状态按 `(topology, exec_id)` 隔离，跨拓扑重复 exec_id 不会互相覆盖或移除。
+
+collector 在仅容器网络开放的 `:39893/metrics` 提供固定无 ID 标签的 capture_available、
+archive_bytes、archive_quota_bytes。读取源 EOF、写入失败或 collector 停止会使 availability
+为 0 或 scrape 的 up 为 0。独立告警在 process-exporter 仍在线而捕获中断超过两分钟时
+触发，因此 exporter 从空闲归档返回健康不再被误当成采集健康；archive 使用超过90%
+持续两分钟也会告警。未启用 observe 时 exporter 不在线，不触发该捕获告警。
+捕获和 exporter 同时停止仍应由服务可用性监控处理；该告警不代表首次提交前事件可恢复。

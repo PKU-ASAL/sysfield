@@ -360,3 +360,9 @@ func archiveBytes(root string) (int64, error) {
 	})
 	return total, err
 }
+
+func (w *Writer) Usage() (int64, int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.used, w.totalLimit
+}

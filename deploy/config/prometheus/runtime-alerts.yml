@@ -54,3 +54,22 @@ groups:
           summary: "Tetragon ring reader queue events were dropped"
           description: "The ring-reader-to-handler queue reported new loss in the last five minutes. Inspect sensor processing pressure separately from subscriber and kernel loss."
           runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md"
+
+  - name: cyberfield-observation-capture
+    rules:
+      - alert: CyberFieldObservationCaptureUnavailable
+        expr: (up{job="observation-capture"} == 0 or cyberfield_observation_capture_available == 0) and on() (up{job="process-exporter"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Observation capture is unavailable while process metrics remain online"
+          description: "Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit."
+      - alert: CyberFieldObservationArchiveNearQuota
+        expr: cyberfield_observation_archive_bytes / cyberfield_observation_archive_quota_bytes > 0.9
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Observation JSONL archive is near its retention budget"
+          description: "Expand storage or migrate evidence through the retention procedure. Capture will stop at the quota; no automatic evidence deletion occurs."

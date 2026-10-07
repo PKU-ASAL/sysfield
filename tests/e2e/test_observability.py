@@ -72,15 +72,24 @@ def observed(tmp_path_factory):
             teams.append(ObservedTeam(team_session(endpoints,team['team_token']),row['assignment_id'],topology,topology_container(topology)))
         yield ObservedPlatform(stack,flow,teams,artifacts/'state/campaigns/observations')
     finally:
+        clean = flow is None
         try:
             if flow:
                 flow.best_effort_cleanup()
                 if flow.campaign_id:
-                    cleanup=CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
-                    assert cleanup.clean,cleanup.residual()
+                    cleanup = CleanupAssertions.for_stack(stack).verify(flow.campaign_id)
+                    clean = cleanup.clean
+                    assert clean, cleanup.residual()
+                else:
+                    clean = True
         finally:
-            try: stack.capture_diagnostics()
-            finally: stack.stop()
+            try:
+                stack.capture_diagnostics()
+            finally:
+                if clean:
+                    stack.stop()
+                else:
+                    pytest.exit(f'RETAINED {stack.project}: cleanup unconfirmed; journal preserved', returncode=1)
 
 
 def assert_query(team,marker,started,kind='process_exec',function=None):
