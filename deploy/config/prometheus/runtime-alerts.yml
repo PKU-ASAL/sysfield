@@ -1,0 +1,30 @@
+groups:
+  - name: cyberfield-runtime
+    rules:
+      - alert: CyberFieldRuntimeDiagnosticsUnavailable
+        expr: up{job="runtime-operations"} == 0 or absent(up{job="runtime-operations"})
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Runtime operation diagnostics are unavailable"
+          description: "Cannot infer an empty journal. Check resource-exporter, PostgreSQL and schema readiness."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md"
+      - alert: CyberFieldRuntimeOperationBlocked
+        expr: cyberfield_runtime_operations{status=~"blocked|failed|apply_failed"} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Runtime operation retains ownership after failure"
+          description: "Inspect the durable journal and provider evidence before resetting or retrying. Never delete journal rows to clear this alert."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md"
+      - alert: CyberFieldRuntimeOperationStalled
+        expr: cyberfield_runtime_oldest_age_seconds > 900
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Runtime operation ownership has remained unresolved"
+          description: "An operation is older than 15 minutes for 10 minutes. Check controller progress, provider connectivity and the operation deadline. Tune this threshold to the scenario readiness budget."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md"
