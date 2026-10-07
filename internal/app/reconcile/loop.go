@@ -148,7 +148,7 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 					return err
 				}
 				if l.coordinator != nil {
-					_ = l.coordinator.Run(ctx, record.Assignment.TeamID, run)
+					_ = l.coordinator.Run(ctx, TeamScopeKey(record.Assignment.CampaignID, record.Assignment.TeamID), run)
 				} else {
 					_ = run(ctx)
 				}
@@ -185,6 +185,10 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 		Orphans:    campaign.OrphanTopologies(managed, claimed),
 	}
 	return report, errors.Join(errs...)
+}
+
+func TeamScopeKey(campaignID, teamID string) string {
+	return fmt.Sprintf("%d:%s:%d:%s", len(campaignID), campaignID, len(teamID), teamID)
 }
 
 func (l *Loop) reread(ctx context.Context, id string) (AssignmentRecord, bool, error) {

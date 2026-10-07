@@ -34,3 +34,11 @@ func TestRoundRunsIndependentTeamsConcurrently(t *testing.T) {
 		t.Fatalf("destroy calls = %d, want 2", len(box.destroyCalls))
 	}
 }
+
+func TestTeamScopeSeparatesCampaigns(t *testing.T) {
+	a := reconcile.TeamScopeKey("campaign-a", "team-1")
+	b := reconcile.TeamScopeKey("campaign-b", "team-1")
+	if a == b {
+		t.Fatalf("campaigns must not share scope: %q", a)
+	}
+}
