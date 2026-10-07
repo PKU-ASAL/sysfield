@@ -15,10 +15,12 @@ type Config struct {
 	Base                     string
 	SegmentBytes, TotalBytes int64
 	MaxOpen                  int
+	ObserverReady            func() bool
 }
 type Source struct {
-	router     *router
-	subscribed atomic.Bool
+	router        *router
+	subscribed    atomic.Bool
+	observerReady func() bool
 }
 
 func New(cfg Config) (*Source, error) {
@@ -29,7 +31,7 @@ func New(cfg Config) (*Source, error) {
 	r.maxBytes = cfg.SegmentBytes
 	r.totalBytes = cfg.TotalBytes
 	r.maxOpenFiles = cfg.MaxOpen
-	return &Source{router: r}, nil
+	return &Source{router: r, observerReady: cfg.ObserverReady}, nil
 }
 
 // Run reads only the in-process sensor export pipe. It is not an external
@@ -45,14 +47,16 @@ func (s *Source) Run(input io.Reader) error {
 func (s *Source) SetSubscribed(ready bool) { s.subscribed.Store(ready) }
 
 func (s *Source) Metrics(w http.ResponseWriter, r *http.Request) {
-	s.router.metricsReady(w, r, s.subscribed.Load())
+	s.router.metricsReady(w, r, s.subscribed.Load() && s.sensorReady())
 }
 func (s *Source) Ready(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !s.subscribed.Load() || !s.router.capturing.Load() || s.router.lookupFailed.Load() {
+	if !s.sensorReady() || !s.subscribed.Load() || !s.router.capturing.Load() || s.router.lookupFailed.Load() {
 		return fmt.Errorf("sensor archive capture unavailable")
 	}
 	return nil
 }
+
+func (s *Source) sensorReady() bool { return s.observerReady != nil && s.observerReady() }

@@ -15,6 +15,7 @@ import (
  "github.com/cilium/tetragon/api/v1/tetragon"
  "github.com/cilium/tetragon/pkg/cyberfield/observationsource"
  "github.com/cilium/tetragon/pkg/server"
+ "github.com/cilium/tetragon/pkg/observer"
  "google.golang.org/grpc"
  "google.golang.org/protobuf/encoding/protojson"
 )
@@ -33,7 +34,7 @@ func startCyberfieldSource(ctx context.Context,cancel context.CancelFunc,srv *se
  if base=="" {return fmt.Errorf("CYBERFIELD_OBS_DIR required: this sensor only supports filtered durable export")}
  limit:=int64(8<<30)
  if value:=os.Getenv("CYBERFIELD_OBS_MAX_BYTES");value!="" {var err error;limit,err=strconv.ParseInt(value,10,64);if err!=nil || limit<=0{return fmt.Errorf("invalid source quota")}}
- source,err:=observationsource.New(observationsource.Config{Base:base,SegmentBytes:64<<20,TotalBytes:limit,MaxOpen:64})
+ source,err:=observationsource.New(observationsource.Config{Base:base,SegmentBytes:64<<20,TotalBytes:limit,MaxOpen:64,ObserverReady:observer.CyberfieldEventsReady})
  if err!=nil{return err}
  listener,err:=net.Listen("tcp",":2113");if err!=nil{return err}
  mux:=http.NewServeMux()

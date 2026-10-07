@@ -12,7 +12,7 @@ import (
 
 func TestSourcePersistsWhileNoConsumerExistsAndReplayIDsRemainStable(t *testing.T) {
 	root := t.TempDir()
-	source, err := New(Config{Base: root, SegmentBytes: 1 << 20, TotalBytes: 1 << 20, MaxOpen: 4})
+	source, err := New(Config{Base: root, SegmentBytes: 1 << 20, TotalBytes: 1 << 20, MaxOpen: 4, ObserverReady: func() bool { return true }})
 	require.NoError(t, err)
 	source.router.cache[strings.Repeat("a", 64)] = "cf-test"
 	reader, writer := io.Pipe()
@@ -38,7 +38,7 @@ func TestSourcePersistsWhileNoConsumerExistsAndReplayIDsRemainStable(t *testing.
 	require.Len(t, after, 1)
 }
 func TestSourceDoesNotReportReadyBeforeInternalSubscription(t *testing.T) {
-	source, err := New(Config{Base: t.TempDir(), SegmentBytes: 1 << 20, TotalBytes: 1 << 20, MaxOpen: 4})
+	source, err := New(Config{Base: t.TempDir(), SegmentBytes: 1 << 20, TotalBytes: 1 << 20, MaxOpen: 4, ObserverReady: func() bool { return true }})
 	require.NoError(t, err)
 	source.router.capturing.Store(true)
 	response := httptest.NewRecorder()
@@ -47,4 +47,24 @@ func TestSourceDoesNotReportReadyBeforeInternalSubscription(t *testing.T) {
 	source.SetSubscribed(true)
 	require.NoError(t, source.Ready(t.Context()))
 	require.True(t, source.router.capturing.Load(), "diagnostic read never mutates capture state")
+}
+
+func TestSubscribedSourceStillRequiresActualSensorReadiness(t *testing.T) {
+	ready := false
+	source, err := New(Config{Base: t.TempDir(), SegmentBytes: 1 << 20, TotalBytes: 1 << 20, MaxOpen: 4, ObserverReady: func() bool { return ready }})
+	require.NoError(t, err)
+	source.router.capturing.Store(true)
+	source.SetSubscribed(true)
+	for _, sensorReady := range []bool{false, true, false} {
+		ready = sensorReady
+		response := httptest.NewRecorder()
+		source.Metrics(response, httptest.NewRequest("GET", "/metrics", nil))
+		if sensorReady {
+			require.NoError(t, source.Ready(t.Context()))
+			require.Contains(t, response.Body.String(), "capture_available 1")
+		} else {
+			require.Error(t, source.Ready(t.Context()))
+			require.Contains(t, response.Body.String(), "capture_available 0")
+		}
+	}
 }

@@ -38,6 +38,17 @@ def prepare(archive: Path, target: Path, root: Path) -> None:
         raise ValueError("pinned startup hook changed")
     text = text.replace(anchor, "\tif option.Config.ExportFilename != \"\" { return fmt.Errorf(\"unfiltered native file export is disabled\") }\n\tif err = startCyberfieldSource(ctx, cancel2, pm.Server); err != nil { return err }\n" + anchor)
     main.write_text(text)
+    observer = upstream / "pkg/observer/observer.go"
+    observer_text = observer.read_text()
+    function_anchor = "func (k *Observer) RunEvents(stopCtx context.Context, ready func()) error {"
+    ready_anchor = "\t// Inform caller that we're about to start processing events."
+    if observer_text.count(function_anchor) != 1 or observer_text.count(ready_anchor) != 1:
+        raise ValueError("pinned observer readiness boundary changed")
+    observer_text = observer_text.replace(function_anchor, function_anchor + "\n\tcyberfieldEventsReady.Store(false)\n\tdefer cyberfieldEventsReady.Store(false)")
+    observer_text = observer_text.replace(ready_anchor, "\tcyberfieldEventsReady.Store(true)\n" + ready_anchor)
+    observer.write_text(observer_text)
+    (upstream / "pkg/observer/cyberfield_readiness.go").write_text("package observer\nimport \"sync/atomic\"\nvar cyberfieldEventsReady atomic.Bool\nfunc CyberfieldEventsReady()bool{return cyberfieldEventsReady.Load()}\n")
+
     print(upstream)
 
 
