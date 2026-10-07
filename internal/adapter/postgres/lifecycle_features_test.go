@@ -70,7 +70,7 @@ func TestPackagePersistenceAndRevocation(t *testing.T) {
 	assignments := postgres.NewAssignmentRepository(pool)
 	row, err := assignments.GetAssignment(ctx, f.AssignmentID)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `UPDATE assignments SET active=true WHERE id=$1`, f.AssignmentID)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET active=true,outcome='ready' WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
 	packages := postgres.NewPackageStore(pool, []byte("test-encryption-key"))
 	record := provision.Record{Version: row.Version, ExpiresAt: time.Now().Add(time.Hour), Payload: provision.Package{WireGuardConfig: "private-wireguard-material"}}

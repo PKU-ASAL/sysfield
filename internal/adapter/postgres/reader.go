@@ -20,7 +20,7 @@ import (
 // the name the loop derives.
 const readAssignmentColumns = `
 		id, campaign_id, team_id, revision_id, canary_variable,
-		ready_deadline_at, outcome, failure_class, failure_message, generation, version, active
+		ready_deadline_at, outcome, failure_class, failure_message, generation, version, active, intent_revision, suspend_revision
 `
 
 // ListAssignments returns every assignment of one campaign, ordered by id.
@@ -79,7 +79,7 @@ func (r *AssignmentRepository) GetAssignment(ctx context.Context, assignmentID s
 func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campaignID, teamID string) ([]assignmentquery.Assignment, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.canary_variable,
-			a.ready_deadline_at, a.outcome, a.failure_class, a.failure_message, a.generation, a.version, a.active,
+			a.ready_deadline_at, a.outcome, a.failure_class, a.failure_message, a.generation, a.version, a.active, a.intent_revision, a.suspend_revision,
 			cs.display_name, cs.ordinal
 		FROM assignments a
 		JOIN campaign_scenarios cs ON cs.campaign_id = a.campaign_id AND cs.revision_id = a.revision_id
@@ -134,7 +134,7 @@ func scanAssignmentRow(row rowScanner) (assignmentquery.Assignment, error) {
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
-		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active,
+		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision,
 	); err != nil {
 		return assignmentquery.Assignment{}, err
 	}
@@ -156,7 +156,7 @@ func scanAssignmentRowWithScenario(row rowScanner) (assignmentquery.Assignment, 
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
-		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active,
+		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision,
 		&displayName, &ordinal,
 	); err != nil {
 		return assignmentquery.Assignment{}, err

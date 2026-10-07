@@ -68,19 +68,16 @@ func (s *AccessStore) ReserveLease(ctx context.Context, lease coreaccess.AccessL
 	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(2026092901)); err != nil {
 		return lease, err
 	}
-	// The application has already checked ready/topology state. The adapter
-	// repeats the durable lifecycle guards (open campaign, active assignment,
-	// current generation) so an archive or switch committed after that read
-	// cannot persist a lease. Readiness itself remains an application concern:
-	// recovery and integration callers may reserve before the terminal outcome
-	// is projected, while the grant use case never does so.
+	if err = lockAssignmentLifecycle(ctx, tx, lease.AssignmentID); err != nil {
+		return lease, err
+	}
 	var allowed bool
 	if err = tx.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1
 			FROM assignments AS a
 			JOIN campaigns AS c ON c.id = a.campaign_id
-			WHERE a.id=$1 AND a.generation=$2 AND a.active AND c.state='open'
+			WHERE a.id=$1 AND a.generation=$2 AND a.active AND a.outcome='ready' AND NOT a.suspend_pending AND c.state='open' AND c.window_close_at>now()
 		)
 	`, lease.AssignmentID, lease.Generation).Scan(&allowed); err != nil {
 		return lease, err

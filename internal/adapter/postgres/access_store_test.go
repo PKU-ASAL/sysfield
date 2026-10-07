@@ -21,6 +21,8 @@ func TestAccessLeaseGrantRoundTrips(t *testing.T) {
 	store := postgres.NewAccessStore(pool)
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+	_, readyErr := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, readyErr)
 	// A live lease holds its address until deregistration is confirmed, so this
 	// test hands it back rather than leaving the pool depleted for later tests.
 	t.Cleanup(func() {
@@ -53,6 +55,8 @@ func TestReserveLeaseRejectsArchivedAssignment(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+	_, readyErr := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, readyErr)
 	_, err := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='archived' WHERE id=$1`, f.CampaignID)
@@ -80,6 +84,8 @@ func TestAccessLeaseRevokeIsIdempotent(t *testing.T) {
 	store := postgres.NewAccessStore(pool)
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+	_, readyErr := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, readyErr)
 
 	_, err := store.ReserveLease(ctx, coreaccess.AccessLease{
 		AssignmentID:     f.AssignmentID,
@@ -118,6 +124,8 @@ func TestAccessStoreReadsAssignmentAndCampaignState(t *testing.T) {
 	store := postgres.NewAccessStore(pool)
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+	_, readyErr := pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, readyErr)
 
 	assignment, err := store.GetAssignment(ctx, f.AssignmentID)
 	require.NoError(t, err)
