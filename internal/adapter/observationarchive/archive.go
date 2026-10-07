@@ -178,7 +178,8 @@ func (w *Writer) Close() error {
 	w.files = map[string]*os.File{}
 	return errors.Join(failures...)
 }
-func Load(base, topology string) (Manifest, error) {
+func Load(base, topology string) (Manifest, error) { return load(base, topology, syncDirectory) }
+func load(base, topology string, syncDir func(string) error) (Manifest, error) {
 	if !validTopology(topology) {
 		return Manifest{}, fmt.Errorf("invalid topology")
 	}
@@ -203,6 +204,12 @@ func Load(base, topology string) (Manifest, error) {
 		if i > 0 && m.Segments[i-1].Sequence >= s.Sequence {
 			return Manifest{}, fmt.Errorf("segments out of order")
 		}
+	}
+	// A renamed manifest can be visible before its writer syncs the directory.
+	// Establish publication durability here as well, including from read-only
+	// mounts. Later manifests only extend this prefix; they never roll it back.
+	if e := syncDir(filepath.Join(base, "observations", topology)); e != nil {
+		return Manifest{}, fmt.Errorf("sync archive publication: %w", e)
 	}
 	return m, nil
 }
@@ -394,3 +401,12 @@ func archiveBytes(root string) (int64, error) {
 }
 
 func (w *Writer) Usage() (int64, int64) { return w.usage.Load(), w.quota.Load() }
+
+func syncDirectory(path string) error {
+	f, e := os.Open(path)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	return f.Sync()
+}

@@ -189,3 +189,55 @@ func TestBatchFailedSyncDoesNotPublishAndRetryUsesNewSegment(t *testing.T) {
 	require.Len(t, m.Segments, 2)
 	require.Equal(t, old, m.Segments[0])
 }
+
+func TestReaderCompletesVisibleManifestDirectoryDurability(t *testing.T) {
+	base := t.TempDir()
+	w := NewWriter(base, 1<<20, 1)
+	defer w.Close()
+	entered, release := make(chan struct{}), make(chan struct{})
+	w.syncFile = func(f *os.File) error {
+		st, e := f.Stat()
+		if e != nil {
+			return e
+		}
+		if st.IsDir() {
+			close(entered)
+			<-release
+		}
+		return f.Sync()
+	}
+	done := make(chan error, 1)
+	go func() { done <- w.Append("cf-test", `{"n":1}`) }()
+	<-entered
+	calls := 0
+	m, e := load(base, "cf-test", func(path string) error {
+		calls++
+		require.Equal(t, filepath.Join(base, "observations", "cf-test"), path)
+		return syncDirectory(path)
+	})
+	require.NoError(t, e)
+	require.Equal(t, 1, calls)
+	require.Len(t, m.Segments, 1)
+	_, e = load(base, "cf-test", func(string) error { return os.ErrPermission })
+	require.Error(t, e, "visible rename is not enough when reader cannot establish durability")
+	close(release)
+	require.NoError(t, <-done)
+}
+
+func TestReaderCanCommitOlderAppendOnlyManifestDuringNextPublication(t *testing.T) {
+	base := t.TempDir()
+	w := NewWriter(base, 1<<20, 1)
+	defer w.Close()
+	require.NoError(t, w.Append("cf-test", `{"n":1}`))
+	old, e := load(base, "cf-test", func(path string) error {
+		require.NoError(t, w.Append("cf-test", `{"n":2}`))
+		return syncDirectory(path)
+	})
+	require.NoError(t, e)
+	records, e := Read(base, "cf-test", old.Segments[0], 0, 1<<20)
+	require.NoError(t, e)
+	require.Len(t, records, 1)
+	next, e := Load(base, "cf-test")
+	require.NoError(t, e)
+	require.Greater(t, next.Segments[0].Bytes, old.Segments[0].Bytes)
+}
