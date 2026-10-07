@@ -89,8 +89,8 @@ func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignm
 		})
 		return out, err
 	}
-	u.mutation.Lock()
-	defer u.mutation.Unlock()
+	unlock := u.lockMutation()
+	defer unlock()
 	return u.grantAccess(ctx, p, assignmentID)
 }
 
@@ -226,7 +226,7 @@ func nodeAddresses(status *campaign.TopologyStatus) []string {
 // GrantAccessWithinScope is the explicit inner operation for provisioning.
 // The caller owns lifecycle coordination; this method never reacquires it.
 func (u *UseCase) GrantAccessWithinScope(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
-	u.mutation.Lock()
-	defer u.mutation.Unlock()
+	unlock := u.lockMutation()
+	defer unlock()
 	return u.grantAccess(ctx, p, assignmentID)
 }

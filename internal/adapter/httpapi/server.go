@@ -11,6 +11,7 @@ package httpapi
 
 import (
 	"context"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"net/http"
 	"sync"
 
@@ -81,40 +82,44 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
-	PackageAccess     PackageAccess
-	ObservationWriter observationWriter
-	Readiness         func(context.Context) error
-	InstanceID        string
-	RuntimeID         string
-	InternalTokens    authentication.Tokens
-	Sessions          authentication.Sessions
-	Credentials       *credentials.Service
-	Operations        sync.Locker
-	Packages          provision.Repository
-	Campaigns         campaignquery.Reader
-	Assignments       assignmentquery.Reader
-	Participants      campaignquery.ParticipantReader
-	Codes             accesscode.Store
-	Observer          observer
-	Inventory         resourceusage.Inventory
-	Scenarios         scenarioReader
-	Publisher         publisher
-	Builder           builder
-	Archiver          archiver
-	Opener            opener
-	Resetter          resetter
-	Activator         assignmentActivator
-	Access            accessUseCase
-	Scoring           scoringService
-	Announcements     announcements.Store
-	Admins            admins.Store
-	Enrollment        enrollment.Store
-	MasterKey         []byte
+	PackageAccess         PackageAccess
+	ObservationWriter     observationWriter
+	Readiness             func(context.Context) error
+	InstanceID            string
+	RuntimeID             string
+	InternalTokens        authentication.Tokens
+	Sessions              authentication.Sessions
+	Credentials           *credentials.Service
+	Operations            sync.Locker
+	AssignmentCoordinator coordination.Coordinator
+	Packages              provision.Repository
+	Campaigns             campaignquery.Reader
+	Assignments           assignmentquery.Reader
+	Participants          campaignquery.ParticipantReader
+	Codes                 accesscode.Store
+	Observer              observer
+	Inventory             resourceusage.Inventory
+	Scenarios             scenarioReader
+	Publisher             publisher
+	Builder               builder
+	Archiver              archiver
+	Opener                opener
+	Resetter              resetter
+	Activator             assignmentActivator
+	Access                accessUseCase
+	Scoring               scoringService
+	Announcements         announcements.Store
+	Admins                admins.Store
+	Enrollment            enrollment.Store
+	MasterKey             []byte
 }
 
 func New(d Dependencies) *Server {
 	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.inventory = d.Inventory
+	if d.AssignmentCoordinator != nil {
+		srv.gate = nil
+	}
 	srv.packageAccess = d.PackageAccess
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
@@ -125,7 +130,9 @@ func New(d Dependencies) *Server {
 	}
 	if d.Packages != nil {
 		srv.packages = provision.NewWithReceipt(d.Packages, srv.validatePackage, srv.assemblePackageReceipt)
-		if d.Operations != nil {
+		if d.AssignmentCoordinator != nil {
+			srv.packages.CoordinateWith(d.AssignmentCoordinator)
+		} else if d.Operations != nil {
 			srv.packages.Coordinate(d.Operations, nil)
 		}
 	}

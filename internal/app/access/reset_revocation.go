@@ -19,11 +19,20 @@ type PendingResetRevocations interface {
 // data-plane deletion. A reset must not publish a new generation until this
 // barrier succeeds. Default Docker reset does not call this optional method.
 func (u *UseCase) RevokeForReset(ctx context.Context, assignmentID string) error {
+	if u.coordinator != nil {
+		return u.coordinator.Run(ctx, assignmentID, func(inner context.Context) error { return u.WithinScope().RevokeForReset(inner, assignmentID) })
+	}
+	return u.WithinScope().RevokeForReset(ctx, assignmentID)
+}
+func (inner ScopedMutations) RevokeForReset(ctx context.Context, assignmentID string) error {
+	u := inner.u
+	unlock := u.lockMutation()
+	defer unlock()
 	reader, ok := u.leases.(PendingResetRevocations)
 	if !ok {
 		return fmt.Errorf("access: reset requires scoped pending-revocation support")
 	}
-	if err := u.RevokeAccess(ctx, assignmentID); err != nil {
+	if err := u.revokeAccess(ctx, assignmentID); err != nil {
 		return err
 	}
 	pending, err := reader.PendingDeregistrationForAssignment(ctx, assignmentID)

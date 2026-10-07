@@ -86,6 +86,9 @@ func TestRunRoundIsIdempotentAcrossSequentialRounds(t *testing.T) {
 	second, err := loop.RunRound(context.Background())
 	require.NoError(t, err)
 
+	require.Positive(t, first.Elapsed)
+	require.Positive(t, second.Elapsed)
+	first.Elapsed, second.Elapsed = 0, 0
 	require.Equal(t, first, second)
 	require.Equal(t, 1, first.Considered)
 	require.Empty(t, first.Orphans)

@@ -396,3 +396,16 @@ func (s *fakeAssignmentStore) allEvents() []reconcile.Event {
 	defer s.mu.Unlock()
 	return append([]reconcile.Event(nil), s.events...)
 }
+
+func (s *fakeAssignmentStore) LoadCandidate(ctx context.Context, id string) (reconcile.AssignmentRecord, bool, error) {
+	records, err := s.LoadActive(ctx)
+	if err != nil {
+		return reconcile.AssignmentRecord{}, false, err
+	}
+	for _, r := range records {
+		if r.Assignment.ID == id {
+			return r, true, nil
+		}
+	}
+	return reconcile.AssignmentRecord{}, false, nil
+}

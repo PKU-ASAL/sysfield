@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -30,6 +31,8 @@ type Loop struct {
 	accessReleaser               AccessReleaser
 	waitForStateDuringConverging bool
 	coordinator                  coordination.Coordinator
+	resources                    coordination.ResourceCoordinator
+	stepTimeout                  time.Duration
 	workers                      int
 	runtimeStore                 RuntimeOperationStore
 	runtimeExecutor              *RuntimeOperationExecutor
@@ -61,6 +64,18 @@ func (l *Loop) CoordinateWith(c coordination.Coordinator) *Loop { l.coordinator 
 
 // WithWorkers bounds the number of assignments processed in one round. The
 // default remains one until deployments explicitly opt into concurrency.
+func (l *Loop) CoordinateResources(c coordination.ResourceCoordinator) *Loop {
+	l.resources = c
+	l.coordinator = nil
+	l.gate = nil
+	return l
+}
+func (l *Loop) WithStepTimeout(d time.Duration) *Loop {
+	if d > 0 {
+		l.stepTimeout = d
+	}
+	return l
+}
 func (l *Loop) WithWorkers(n int) *Loop {
 	if n > 0 {
 		l.workers = n
@@ -93,7 +108,8 @@ func (l *Loop) WithVMStartupStateWait() *Loop {
 // or another instance's round running concurrently, will simply try again
 // from the state actually committed so far.
 func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
-	if l.gate != nil && l.coordinator == nil {
+	started := time.Now()
+	if l.gate != nil && l.coordinator == nil && l.resources == nil {
 		l.gate.Lock()
 		defer l.gate.Unlock()
 	}
@@ -117,53 +133,15 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 	if workers == 0 {
 		workers = 1
 	}
-	type result struct {
-		record AssignmentRecord
-		name   string
-		err    error
-	}
-	jobs := make(chan AssignmentRecord)
-	results := make(chan result, len(records))
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for record := range jobs {
-				// Re-read under the team scope so a snapshot from the round cannot
-				// drive an external operation after activation/reset committed.
-				fresh, ok, rereadErr := l.reread(ctx, record.Assignment.ID)
-				if rereadErr != nil {
-					results <- result{record: record, err: fmt.Errorf("reread assignment: %w", rereadErr)}
-					continue
-				}
-				if !ok {
-					results <- result{record: record, err: fmt.Errorf("assignment disappeared before execution")}
-					continue
-				}
-				record = fresh
-				run := func(runCtx context.Context) error {
-					name, err := l.processRecord(runCtx, exec, record)
-					results <- result{record, name, err}
-					return err
-				}
-				if l.coordinator != nil {
-					_ = l.coordinator.Run(ctx, TeamScopeKey(record.Assignment.CampaignID, record.Assignment.TeamID), run)
-				} else {
-					_ = run(ctx)
-				}
-			}
-		}()
-	}
-	for _, record := range records {
-		jobs <- record
-	}
-	close(jobs)
-	wg.Wait()
-	close(results)
-	for r := range results {
+	results := l.schedule(ctx, exec, records, workers)
+	failed, timedOut := 0, 0
+	for _, r := range results {
 		if r.err != nil {
-			log.Printf("reconcile assignment=%s topology=%s error=%v", r.record.Assignment.ID, r.record.Assignment.TopologyName, r.err)
+			failed++
+			if errors.Is(r.err, context.DeadlineExceeded) {
+				timedOut++
+			}
+			log.Printf("reconcile assignment=%s error=%v", r.record.Assignment.ID, r.err)
 			errs = append(errs, fmt.Errorf("assignment %s: %w", r.record.Assignment.ID, r.err))
 		}
 		if r.name != "" {
@@ -182,7 +160,8 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 
 	report := RoundReport{
 		Considered: len(records),
-		Orphans:    campaign.OrphanTopologies(managed, claimed),
+		Failed:     failed, TimedOut: timedOut, Elapsed: time.Since(started),
+		Orphans: campaign.OrphanTopologies(managed, claimed),
 	}
 	return report, errors.Join(errs...)
 }
@@ -192,16 +171,7 @@ func TeamScopeKey(campaignID, teamID string) string {
 }
 
 func (l *Loop) reread(ctx context.Context, id string) (AssignmentRecord, bool, error) {
-	records, err := l.store.LoadActive(ctx)
-	if err != nil {
-		return AssignmentRecord{}, false, err
-	}
-	for _, r := range records {
-		if r.Assignment.ID == id {
-			return r, true, nil
-		}
-	}
-	return AssignmentRecord{}, false, nil
+	return l.store.LoadCandidate(ctx, id)
 }
 
 // processRecord derives record's current-generation topology name, observes
@@ -214,6 +184,18 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	if err != nil {
 		return "", fmt.Errorf("derive topology name: %w", err)
 	}
+	if l.runtimeExecutor != nil && l.runtimeStore != nil {
+		if record.CampaignState == campaign.StateArchived {
+			return name, l.archiveDurable(ctx, exec, record)
+		}
+		unfinished, err := l.runtimeStore.FindUnfinished(ctx, name)
+		if err != nil {
+			return name, err
+		}
+		if unfinished != nil {
+			return name, l.runtimeExecutor.Step(ctx, unfinished.ID)
+		}
+	}
 	observed, err := l.observer.Observe(ctx, name)
 	if err != nil {
 		return name, fmt.Errorf("observe: %w", err)
@@ -224,7 +206,7 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	// persisted, so a cancelled round or restarted process cannot forget it.
 	if record.SuspendPending && record.CampaignState != campaign.StateArchived {
 		if l.runtimeExecutor != nil && l.runtimeStore != nil {
-			op, err := l.runtimeStore.Ensure(ctx, record.Assignment.ID, record.Assignment.Generation, RuntimeIntentSuspend, name)
+			op, err := l.runtimeStore.Ensure(ctx, record.Assignment.ID, record.Assignment.Generation, RuntimeIntentSuspend, name, record.Assignment.SuspendRevision)
 			if err != nil {
 				return name, err
 			}
@@ -259,6 +241,9 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 		WaitForStateDuringConverging: l.waitForStateDuringConverging,
 	})
 
+	if l.resources != nil && (action.Kind == campaign.ActionCreate || action.Kind == campaign.ActionRebuild) {
+		return name, ErrApplyAdmissionUnconfirmed
+	}
 	advancedName, err := exec.run(ctx, record, action, name, observed)
 	if advancedName != "" {
 		name = advancedName

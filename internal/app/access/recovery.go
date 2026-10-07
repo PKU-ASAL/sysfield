@@ -31,6 +31,7 @@ func (u *UseCase) CoordinateRecovery(gate sync.Locker) *UseCase {
 // unrelated teams to recover concurrently while preserving grant/revoke order.
 func (u *UseCase) CoordinateRecoveryWith(c coordination.Coordinator) *UseCase {
 	u.recoveryCoordinator = c
+	u.recoveryGate = nil
 	return u
 }
 
@@ -86,9 +87,12 @@ func (u *UseCase) ReconcileActive(ctx context.Context) error {
 // again afterwards, while every grant and revoke path is held off.
 func (u *UseCase) restorePeer(ctx context.Context, peerID string) error {
 	if u.recoveryCoordinator != nil {
-		lease, _, err := u.leases.RecoverableLease(ctx, peerID, u.clock.Now())
+		lease, valid, err := u.leases.RecoverableLease(ctx, peerID, u.clock.Now())
 		if err != nil {
 			return err
+		}
+		if !valid {
+			return nil
 		}
 		return u.recoveryCoordinator.Run(ctx, lease.AssignmentID, func(runCtx context.Context) error { return u.restorePeerWithinScope(runCtx, peerID) })
 	}
@@ -100,8 +104,8 @@ func (u *UseCase) restorePeerWithinScope(ctx context.Context, peerID string) err
 		u.recoveryGate.Lock()
 		defer u.recoveryGate.Unlock()
 	}
-	u.mutation.Lock()
-	defer u.mutation.Unlock()
+	unlock := u.lockMutation()
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 	"testing"
@@ -91,4 +92,39 @@ func TestOpenStartsReadyDeadlineAndCapsItAtCampaignClose(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, campaign.StateOpen, state)
 	require.Equal(t, now.Add(10*time.Minute), r.openDeadline)
+}
+
+type scopeLifecycle struct {
+	coordination.ResourceCoordinator
+	owned *bool
+	t     *testing.T
+}
+
+func (s scopeLifecycle) RunCampaign(ctx context.Context, id string, fn func(context.Context) error) error {
+	require.Equal(s.t, "c", id)
+	*s.owned = true
+	defer func() { *s.owned = false }()
+	return fn(ctx)
+}
+
+type scopeLifecycleRepo struct {
+	*repo
+	owned *bool
+	t     *testing.T
+}
+
+func (s scopeLifecycleRepo) GetCampaign(ctx context.Context, id string) (campaign.Campaign, int64, error) {
+	require.True(s.t, *s.owned, "lifecycle read must happen inside campaign barrier")
+	return s.repo.GetCampaign(ctx, id)
+}
+func TestOpenArchiveAndExpiryShareCampaignBarrier(t *testing.T) {
+	owned := false
+	r := &repo{c: campaign.Campaign{State: campaign.StateCommitted, WindowCloseAt: time.Now().Add(time.Hour)}}
+	s := New(scopeLifecycleRepo{r, &owned, t}, time.Now, time.Minute).CoordinateResources(scopeLifecycle{owned: &owned, t: t})
+	_, err := s.Open(t.Context(), "c")
+	require.NoError(t, err)
+	_, err = s.Archive(t.Context(), "c")
+	require.NoError(t, err)
+	_, err = s.Expire(t.Context())
+	require.NoError(t, err)
 }
