@@ -22,7 +22,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/browserauth"
 	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"github.com/pku-asal/cyberfield/internal/app/enrollment"
 	"github.com/pku-asal/cyberfield/internal/app/provision"
@@ -36,6 +35,7 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
+	packageAccess     PackageAccess
 	observationWriter observationWriter
 	readiness         func(context.Context) error
 	instanceID        string
@@ -81,6 +81,7 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
+	PackageAccess     PackageAccess
 	ObservationWriter observationWriter
 	Readiness         func(context.Context) error
 	InstanceID        string
@@ -89,7 +90,6 @@ type Dependencies struct {
 	Sessions          authentication.Sessions
 	Credentials       *credentials.Service
 	Operations        sync.Locker
-	Coordinator       coordination.Coordinator
 	Packages          provision.Repository
 	Campaigns         campaignquery.Reader
 	Assignments       assignmentquery.Reader
@@ -115,6 +115,7 @@ type Dependencies struct {
 func New(d Dependencies) *Server {
 	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, gate: d.Operations, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.inventory = d.Inventory
+	srv.packageAccess = d.PackageAccess
 
 	srv.authentication = authentication.Authenticator{Sessions: d.Sessions, Key: d.MasterKey, Internal: d.InternalTokens}
 	srv.budget = newRequestBudget()
@@ -123,19 +124,9 @@ func New(d Dependencies) *Server {
 		srv.authentication.Tokens = d.Credentials
 	}
 	if d.Packages != nil {
-		srv.packages = provision.New(d.Packages, srv.validatePackage, srv.assemblePackage)
-		if d.Coordinator != nil {
-			if scoped, ok := d.Access.(interface {
-				RevokeAccessWithinScope(context.Context, string) error
-			}); ok {
-				srv.packages.CoordinateWith(d.Coordinator, scoped.RevokeAccessWithinScope)
-			} else if d.Access != nil {
-				srv.packages.CoordinateWith(d.Coordinator, d.Access.RevokeAccess)
-			} else {
-				srv.packages.CoordinateWith(d.Coordinator)
-			}
-		} else if d.Operations != nil && d.Access != nil {
-			srv.packages.Coordinate(d.Operations, d.Access.RevokeAccess)
+		srv.packages = provision.NewWithReceipt(d.Packages, srv.validatePackage, srv.assemblePackageReceipt)
+		if d.Operations != nil {
+			srv.packages.Coordinate(d.Operations, nil)
 		}
 	}
 	public := http.NewServeMux()

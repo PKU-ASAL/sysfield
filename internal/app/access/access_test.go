@@ -594,3 +594,17 @@ func (f *fakeLeases) RecoveryCandidates(context.Context, time.Time) ([]string, e
 func (f *fakeLeases) RecoverableLease(context.Context, string, time.Time) (coreaccess.AccessLease, bool, error) {
 	return coreaccess.AccessLease{}, false, nil
 }
+
+func TestReceiptCleanupRetainsReservationUntilDeletionConfirmed(t *testing.T) {
+	leases := &fakeLeases{}
+	failure := errors.New("data plane unavailable")
+	dp := &fakeDataplane{deregisterErr: failure}
+	u := New(nil, nil, nil, nil, leases, dp, ClockFunc(time.Now))
+	require.ErrorIs(t, u.RevokePeerWithinScope(context.Background(), "created-peer"), failure)
+	require.Equal(t, []string{"created-peer"}, leases.peerRevoked)
+	require.Empty(t, leases.revoked, "must not revoke assignment-wide leases")
+	require.Empty(t, leases.marked, "unconfirmed peer address must remain reserved")
+	dp.deregisterErr = nil
+	require.NoError(t, u.RevokePeerWithinScope(context.Background(), "created-peer"))
+	require.Equal(t, []string{"created-peer"}, leases.marked)
+}

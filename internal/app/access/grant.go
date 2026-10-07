@@ -83,7 +83,7 @@ func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignm
 		var out Grant
 		err := u.coordinator.Run(ctx, assignmentID, func(runCtx context.Context) error {
 			var err error
-			out, err = u.grantAccess(runCtx, p, assignmentID)
+			out, err = u.GrantAccessWithinScope(runCtx, p, assignmentID)
 			return err
 		})
 		return out, err
@@ -220,4 +220,12 @@ func nodeAddresses(status *campaign.TopologyStatus) []string {
 		addresses = append(addresses, node.Address)
 	}
 	return addresses
+}
+
+// GrantAccessWithinScope is the explicit inner operation for provisioning.
+// The caller owns lifecycle coordination; this method never reacquires it.
+func (u *UseCase) GrantAccessWithinScope(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
+	u.mutation.Lock()
+	defer u.mutation.Unlock()
+	return u.grantAccess(ctx, p, assignmentID)
 }

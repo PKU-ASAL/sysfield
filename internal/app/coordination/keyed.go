@@ -45,9 +45,8 @@ func (c *Keyed) Run(ctx context.Context, key string, fn func(context.Context) er
 			c.release(key, w)
 			return err
 		}
-		err := fn(ctx)
-		c.release(key, w)
-		return err
+		defer c.release(key, w)
+		return fn(ctx)
 	case <-ctx.Done():
 		c.mu.Lock()
 		if s.owner == w {
@@ -57,6 +56,9 @@ func (c *Keyed) Run(ctx context.Context, key string, fn func(context.Context) er
 		} else {
 			w.cancelled = true
 			c.grantLocked(s)
+		}
+		if !s.running && len(s.queue) == 0 {
+			delete(c.scopes, key)
 		}
 		c.mu.Unlock()
 		return ctx.Err()
