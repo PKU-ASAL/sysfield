@@ -76,3 +76,10 @@ def test_unknown_loki_is_not_confirmed_capacity_boundary_or_success():
     assert report['inconclusive'] and not report['capacity_boundary_found']
     assert report['highest_verified_actual_execs_per_second']==9
     assert stage_outcome({**unknown,'sensor_loss_delta':{'lost':4}})=='confirmed_overload'
+
+
+def test_malformed_loki_success_is_not_authoritative_empty():
+    from tests.e2e.test_capture_pressure import parse_loki_sequences
+    for payload in [{'status':'success'},{'status':'success','data':{'resultType':'matrix','result':[]}}, {'status':'success','data':{'resultType':'streams','result':[{'stream':{},'values':[]}]}}]:
+        with pytest.raises(ValueError):parse_loki_sequences(payload,'cf-owned','cfpressure-abc',5)
+    assert parse_loki_sequences({'status':'success','data':{'resultType':'streams','result':[]}},'cf-owned','cfpressure-abc',5)==set()
