@@ -14,7 +14,7 @@
 - Require explicit isolated daemon and verified CyberField/Sysbox images.
 - Never delete a stack or database when authoritative cleanup is unconfirmed.
 - No per-team secrets or raw inputs in evidence.
-- Run 10 teams, 3 lifecycle cycles, 30 minutes, workers 1 and 4.
+- Run 10 teams, 3 lifecycle cycles, 30 minutes with 4 workers; existing 1/2/4 samples remain a separate baseline.
 
 ## Tasks
 
