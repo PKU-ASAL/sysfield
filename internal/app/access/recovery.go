@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"slices"
 	"sort"
 	"sync"
@@ -23,6 +24,14 @@ const recoveryAttemptTimeout = 2 * time.Second
 // would need a database-level claim.
 func (u *UseCase) CoordinateRecovery(gate sync.Locker) *UseCase {
 	u.recoveryGate = gate
+	return u
+}
+
+// CoordinateRecoveryWith scopes each peer replay by assignment, allowing
+// unrelated teams to recover concurrently while preserving grant/revoke order.
+func (u *UseCase) CoordinateRecoveryWith(c coordination.Coordinator) *UseCase {
+	u.recoveryCoordinator = c
+	u.recoveryGate = nil
 	return u
 }
 
@@ -77,12 +86,26 @@ func (u *UseCase) ReconcileActive(ctx context.Context) error {
 // healthy data plane: what makes it safe is that the lease is read, and read
 // again afterwards, while every grant and revoke path is held off.
 func (u *UseCase) restorePeer(ctx context.Context, peerID string) error {
-	if u.recoveryGate != nil {
+	if u.recoveryCoordinator != nil {
+		lease, valid, err := u.leases.RecoverableLease(ctx, peerID, u.clock.Now())
+		if err != nil {
+			return err
+		}
+		if !valid {
+			return nil
+		}
+		return u.recoveryCoordinator.Run(ctx, lease.AssignmentID, func(runCtx context.Context) error { return u.restorePeerWithinScope(runCtx, peerID) })
+	}
+	return u.restorePeerWithinScope(ctx, peerID)
+}
+
+func (u *UseCase) restorePeerWithinScope(ctx context.Context, peerID string) error {
+	if u.recoveryCoordinator == nil && u.recoveryGate != nil {
 		u.recoveryGate.Lock()
 		defer u.recoveryGate.Unlock()
 	}
-	u.mutation.Lock()
-	defer u.mutation.Unlock()
+	unlock := u.lockMutation()
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}

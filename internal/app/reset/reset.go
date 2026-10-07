@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"time"
 
@@ -48,6 +49,7 @@ var ErrConflict = errors.New("reset: assignment changed concurrently")
 // UseCase is the reset orchestration. It holds no mutable state after
 // construction, so a single instance may be shared across goroutines.
 type UseCase struct {
+	coordinator   coordination.Coordinator
 	reader        AssignmentReader
 	rebuilder     AssignmentRebuilder
 	clock         Clock
@@ -74,7 +76,20 @@ func New(reader AssignmentReader, rebuilder AssignmentRebuilder, clock Clock, re
 // Reset advances the assignment to the next generation, returning that
 // generation. The old topology is left in place for forensics; the reconciler
 // applies the new generation on its next round.
+func (u *UseCase) CoordinateWith(c coordination.Coordinator) *UseCase { u.coordinator = c; return u }
 func (u *UseCase) Reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error) {
+	if u.coordinator != nil {
+		var result int
+		err := u.coordinator.Run(ctx, assignmentID, func(inner context.Context) error {
+			var err error
+			result, err = u.reset(inner, p, assignmentID)
+			return err
+		})
+		return result, err
+	}
+	return u.reset(ctx, p, assignmentID)
+}
+func (u *UseCase) reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error) {
 	if p.SubjectID == "" {
 		return 0, identity.ErrUnauthenticated
 	}

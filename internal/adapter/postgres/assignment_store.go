@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
+	"strings"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/app/query"
@@ -52,6 +54,20 @@ func (s *AssignmentRepository) LoadActive(ctx context.Context) ([]reconcile.Assi
 		return nil, fmt.Errorf("postgres: iterate assignments: %w", err)
 	}
 	return records, nil
+}
+
+// LoadCandidate performs a single indexed read after resource-scope admission.
+func (s *AssignmentRepository) LoadCandidate(ctx context.Context, id string) (reconcile.AssignmentRecord, bool, error) {
+	query := strings.Replace(loadActiveQuery, "ORDER BY a.id", "AND a.id=$1", 1)
+	record, err := scanAssignmentRecord(s.pool.QueryRow(ctx, query, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return reconcile.AssignmentRecord{}, false, nil
+	}
+	if err != nil {
+		return reconcile.AssignmentRecord{}, false, err
+	}
+	record.RebuildBudget = s.rebuildBudget
+	return record, true, nil
 }
 
 // rowScanner is the subset of pgx.Rows this package needs to scan one
