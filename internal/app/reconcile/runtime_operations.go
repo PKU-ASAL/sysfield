@@ -2,7 +2,9 @@ package reconcile
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 )
 
 type RuntimeOperationIntent string
@@ -19,33 +21,36 @@ const (
 	RuntimeStatusPending   RuntimeOperationStatus = "pending"
 	RuntimeStatusSubmitted RuntimeOperationStatus = "submitted"
 	RuntimeStatusRunning   RuntimeOperationStatus = "running"
+	RuntimeStatusDestroyed RuntimeOperationStatus = "destroyed"
+	RuntimeStatusDeleting  RuntimeOperationStatus = "deleting"
 	RuntimeStatusSucceeded RuntimeOperationStatus = "succeeded"
 	RuntimeStatusFailed    RuntimeOperationStatus = "failed"
 )
 
+var ErrRuntimeOperationConflict = errors.New("runtime operation version or identity conflict")
+
 type RuntimeOperation struct {
 	ID, AssignmentID, Topology, OperationKey, ExternalRef, LastError string
 	Generation                                                       int
+	Attempts                                                         int
+	NextAttemptAt                                                    time.Time
+	IntentRevision, Version                                          int64
 	Intent                                                           RuntimeOperationIntent
 	Status                                                           RuntimeOperationStatus
 }
 
-// RuntimeOperationKey is deterministic and contains no sensitive runtime input.
-func RuntimeOperationKey(assignmentID string, generation int, intent RuntimeOperationIntent) string {
-	return fmt.Sprintf("%s:%s:%d", intent, assignmentID, generation)
+// Revision identifies a durable business intent, not a polling attempt.
+func RuntimeOperationKey(assignment string, generation int, intent RuntimeOperationIntent, revision int64) string {
+	return fmt.Sprintf("%s:%s:%d:%d", intent, assignment, generation, revision)
 }
 
 type RuntimeOperationStore interface {
-	Ensure(context.Context, string, int, RuntimeOperationIntent, string) (RuntimeOperation, error)
+	Ensure(context.Context, string, int, RuntimeOperationIntent, string, int64) (RuntimeOperation, error)
 	Load(context.Context, string) (RuntimeOperation, error)
-	Submitted(context.Context, string, string) error
-	Observed(context.Context, string, RuntimeOperationStatus, string) error
-	Retry(context.Context, string, string) error
+	FindUnfinished(context.Context, string) (*RuntimeOperation, error)
+	RecordRetry(context.Context, RuntimeOperation, string) error
+	Transition(context.Context, RuntimeOperation, RuntimeOperationStatus, string, string) error
 }
-
-// RuntimeOperationExecutor advances exactly one durable operation step. It is
-// deliberately independent of Loop scheduling; R6 can call Step after a
-// process restart and receive the same operation key and external reference.
 type RuntimeOperationExecutor struct {
 	store   RuntimeOperationStore
 	runtime DestroyRuntime
@@ -53,70 +58,105 @@ type RuntimeOperationExecutor struct {
 }
 
 func NewRuntimeOperationExecutor(store RuntimeOperationStore, runtime DestroyRuntime, cleanup CleanupRuntime) *RuntimeOperationExecutor {
-	return &RuntimeOperationExecutor{store: store, runtime: runtime, cleanup: cleanup}
+	return &RuntimeOperationExecutor{store, runtime, cleanup}
 }
 
-func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) error {
+// Step performs at most one external request. Callers must serialize execution
+// for a resource; CAS prevents stale commits but cannot fence external effects.
+func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) (stepErr error) {
 	op, err := e.store.Load(ctx, id)
 	if err != nil {
 		return err
 	}
+	if op.NextAttemptAt.After(time.Now()) {
+		return nil
+	}
+	// Only local phase codes are persisted. Provider messages may contain secrets.
+	defer func() {
+		if stepErr != nil && op.Status != RuntimeStatusFailed {
+			detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			code := "step_" + string(op.Status) + "_unconfirmed"
+			if errors.Is(stepErr, context.Canceled) || errors.Is(stepErr, context.DeadlineExceeded) {
+				code = "request_interrupted"
+			}
+			if retryErr := e.store.RecordRetry(detached, op, code); retryErr != nil && !errors.Is(retryErr, ErrRuntimeOperationConflict) {
+				stepErr = errors.Join(stepErr, retryErr)
+			}
+		}
+	}()
 	if op.Status == RuntimeStatusSucceeded {
 		return nil
 	}
-	if op.ExternalRef == "" {
-		receipt, submitErr := e.runtime.SubmitDestroy(ctx, DestroyRequest{Topology: op.Topology, OperationKey: op.OperationKey})
-		if submitErr != nil {
-			_ = e.store.Retry(ctx, id, submitErr.Error())
-			return fmt.Errorf("submit runtime operation: %w", submitErr)
-		}
-		if receipt.ExternalRef == "" {
-			return fmt.Errorf("submit runtime operation: empty external reference")
-		}
-		if err := e.store.Submitted(ctx, id, receipt.ExternalRef); err != nil {
+	if e.cleanup == nil || e.runtime == nil {
+		return errors.New("runtime operation requires destroy and cleanup ports")
+	}
+	switch op.Status {
+	case RuntimeStatusPending:
+		receipt, err := e.runtime.SubmitDestroy(ctx, DestroyRequest{Topology: op.Topology, OperationKey: op.OperationKey})
+		if err != nil {
 			return err
 		}
-		op.ExternalRef = receipt.ExternalRef
-	}
-	observation, err := e.runtime.ObserveOperation(ctx, op.ExternalRef, op.Topology, op.OperationKey)
-	if err != nil {
-		_ = e.store.Retry(ctx, id, err.Error())
-		return fmt.Errorf("observe runtime operation: %w", err)
-	}
-	switch observation.State {
-	case OperationStateSubmitted, OperationStateRunning:
-		status := RuntimeStatusSubmitted
-		if observation.State == OperationStateRunning {
-			status = RuntimeStatusRunning
+		if receipt.ExternalRef == "" {
+			return errors.New("empty destroy receipt")
 		}
-		return e.store.Observed(ctx, id, status, observation.Error)
-	case OperationStateFailed, OperationStateCancelled:
-		_ = e.store.Observed(ctx, id, RuntimeStatusFailed, observation.Error)
-		return fmt.Errorf("runtime operation failed: %s", observation.Error)
-	case OperationStateSucceeded:
-		if e.cleanup == nil {
-			return e.store.Observed(ctx, id, RuntimeStatusSucceeded, "")
+		return e.store.Transition(ctx, op, RuntimeStatusSubmitted, receipt.ExternalRef, "")
+	case RuntimeStatusSubmitted, RuntimeStatusRunning:
+		observed, err := e.runtime.ObserveOperation(ctx, op.ExternalRef, op.Topology, op.OperationKey)
+		if err != nil {
+			return err
 		}
+		if observed.ExternalRef != op.ExternalRef || observed.Topology != op.Topology || observed.OperationKey != op.OperationKey {
+			return errors.New("runtime observation identity mismatch")
+		}
+		switch observed.State {
+		case OperationStateSubmitted:
+			return e.store.RecordRetry(ctx, op, "provider_pending")
+		case OperationStateRunning:
+			return e.store.Transition(ctx, op, RuntimeStatusRunning, op.ExternalRef, "")
+		case OperationStateSucceeded:
+			return e.store.Transition(ctx, op, RuntimeStatusDestroyed, op.ExternalRef, "")
+		case OperationStateFailed, OperationStateCancelled:
+			return e.store.Transition(ctx, op, RuntimeStatusFailed, op.ExternalRef, "provider operation failed")
+		default:
+			return errors.New("unknown runtime observation")
+		}
+	case RuntimeStatusDestroyed:
 		resources, err := e.cleanup.InspectResources(ctx, op.Topology)
 		if err != nil {
-			_ = e.store.Retry(ctx, id, err.Error())
-			return fmt.Errorf("inspect runtime resources: %w", err)
+			return err
 		}
 		if len(resources) != 0 {
-			return fmt.Errorf("runtime operation succeeded but %d resources remain", len(resources))
+			return errors.New("runtime resources remain")
 		}
-		// Suspension releases runtime resources but preserves the workspace
-		// generation and subnet for reactivation. Archive/destroy cleanup may
-		// delete metadata only after the empty inventory check above.
-		if op.Intent == RuntimeIntentSuspend {
-			return e.store.Observed(ctx, id, RuntimeStatusSucceeded, "")
-		}
+		return e.store.Transition(ctx, op, RuntimeStatusDeleting, op.ExternalRef, "")
+	case RuntimeStatusDeleting:
+		// Durable deleting records verified completion and empty inventory. A lost
+		// delete response can therefore replay metadata deletion without treating a
+		// subsequent inventory 404 as proof of released resources.
 		if err := e.cleanup.DeleteMetadata(ctx, op.Topology); err != nil {
-			_ = e.store.Retry(ctx, id, err.Error())
-			return fmt.Errorf("delete runtime metadata: %w", err)
+			return err
 		}
-		return e.store.Observed(ctx, id, RuntimeStatusSucceeded, "")
+		return e.store.Transition(ctx, op, RuntimeStatusSucceeded, op.ExternalRef, "")
+	case RuntimeStatusFailed:
+		return errors.New("runtime operation requires operator recovery")
 	default:
-		return fmt.Errorf("runtime operation has unknown provider state %q", observation.State)
+		return errors.New("invalid runtime operation step")
 	}
+}
+
+// ValidRuntimeTransition is shared by stores so direct callers cannot bypass
+// execution phases. Failed runs require explicit operator recovery.
+func ValidRuntimeTransition(from, to RuntimeOperationStatus) bool {
+	switch from {
+	case RuntimeStatusPending:
+		return to == RuntimeStatusSubmitted
+	case RuntimeStatusSubmitted, RuntimeStatusRunning:
+		return to == RuntimeStatusRunning || to == RuntimeStatusDestroyed || to == RuntimeStatusFailed
+	case RuntimeStatusDestroyed:
+		return to == RuntimeStatusDeleting
+	case RuntimeStatusDeleting:
+		return to == RuntimeStatusSucceeded
+	}
+	return false
 }
