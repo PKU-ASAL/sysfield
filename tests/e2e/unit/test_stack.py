@@ -224,3 +224,13 @@ def test_resource_fixture_rejects_invalid_workers(tmp_path, monkeypatch, workers
     monkeypatch.setenv('E2E_RECONCILE_WORKERS', workers)
     with pytest.raises(ValueError):
         Stack.create(tmp_path)
+
+
+def test_observation_fixture_isolates_blackbox_from_production(tmp_path):
+    stack = Stack.create(tmp_path, profiles=('access', 'observe'))
+    env = stack.environment()
+    assert stack.ports['blackbox'] != 9115
+    assert env['E2E_BLACKBOX_PORT'] == str(stack.ports['blackbox'])
+    config = stack.prepare_prometheus_config()
+    assert f'host.docker.internal:{stack.ports["blackbox"]}' in config.read_text()
+    assert 'host.docker.internal:9115' not in config.read_text()

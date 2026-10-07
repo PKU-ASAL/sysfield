@@ -93,7 +93,7 @@ class Stack:
             raise ValueError('E2E_RECONCILE_WORKERS must be between 1 and 64')
         ports = {name: _free_port() for name in ("web", "idp", "sysbox", "wg_control", "wg_data", "postgres", "sysbox_postgres", "api", "gateway")}
         if "observe" in profiles:
-            ports.update({name: _free_port() for name in ("loki", "prometheus", "grafana", "process_exporter")})
+            ports.update({name: _free_port() for name in ("loki", "prometheus", "grafana", "process_exporter", "blackbox")})
         return cls(
             profiles=profiles,
             reconcile_workers=workers,
@@ -158,6 +158,8 @@ class Stack:
                 'PROMETHEUS_HOST_PORT': str(self.ports['prometheus']),
                 'GRAFANA_HOST_PORT': str(self.ports['grafana']),
                 'PROCESS_EXPORTER_HOST_PORT': str(self.ports['process_exporter']),
+                'E2E_BLACKBOX_PORT': str(self.ports['blackbox']),
+                'E2E_PROMETHEUS_CONFIG': str(self.artifact_dir / 'prometheus.yml'),
                 'CYBERFIELD_TETRAGON_RUN_DIR': str(self.artifact_dir / 'state/tetragon-run'),
             })
         if self.vm:
@@ -221,6 +223,14 @@ class Stack:
         subprocess.run(['docker', 'network', 'rm', DSH_NETWORK], check=True, capture_output=True, text=True)
         self.owns_dsh_network = False
 
+    def prepare_prometheus_config(self) -> Path:
+        self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        source = ROOT / 'deploy/config/prometheus/prometheus.yml'
+        target = self.artifact_dir / 'prometheus.yml'
+        target.write_text(source.read_text().replace('host.docker.internal:9115',
+                          f"host.docker.internal:{self.ports['blackbox']}"))
+        return target
+
     def start(self) -> Endpoints:
         if not os.environ.get("SYSBOX_IMAGE"):
             raise ValueError("E2E requires an explicit verified SYSBOX_IMAGE for API and agent")
@@ -231,6 +241,8 @@ class Stack:
             raise RuntimeError("cfwg0 已存在；E2E WireGuard 数据面不能与现有平台并行运行")
         self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._ensure_dsh_network()
+        if "observe" in self.profiles:
+            self.prepare_prometheus_config()
         self._compose("up", "-d", "--build", "--wait", "--wait-timeout", "180")
         return self.endpoints()
 
