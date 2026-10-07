@@ -222,3 +222,25 @@ def test_cli_error_does_not_expose_exception_payload(monkeypatch, capsys):
     monkeypatch.setattr(recovery, 'resolve_instance', fail)
     assert recovery.main(['--project', 'test', '--env-file', '/unread.env', '--sysbox-url', 'http://localhost']) == 2
     assert 'SECRET' not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('total,rows', [(1, []), (3, [operation()])])
+def test_incomplete_first_page_is_not_success(monkeypatch, tmp_path, total, rows):
+    import instance
+    env = tmp_path / '.env'
+    env.write_text('CYBERFIELD_DATA_DIR=' + str(tmp_path / 'state'))
+    context = instance.resolve_instance(project='diagnostic-test', env_file=env, caller_cwd=tmp_path, environ={})
+    monkeypatch.setattr(recovery, 'bounded_command', lambda *args, **kwargs: json.dumps({'total': total, 'operations': rows}))
+    with pytest.raises(recovery.Unknown):
+        recovery.read_journal(context, 10, '')
+
+
+def test_full_length_domain_topology_is_valid():
+    topology = 'cf-' + 'c' * 63 + '-' + 't' * 63 + '-abcdef12-g2147483647'
+    assert recovery.validate_operation(operation(topology=topology))['topology'] == topology
+
+
+@pytest.mark.parametrize('topology', ['cf-../outside', 'cf-a/b', 'cf-a\\b', 'cf-' + 'a' * 256])
+def test_topology_path_traversal_or_excess_length_is_refused(topology):
+    with pytest.raises(recovery.Unknown):
+        recovery.validate_operation(operation(topology=topology))

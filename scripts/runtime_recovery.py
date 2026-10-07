@@ -22,6 +22,7 @@ from instance import resolve_instance
 
 MAX_BYTES = 1 << 20
 IDENTIFIER = re.compile(r'[A-Za-z0-9:_-]{1,128}\Z')
+TOPOLOGY = re.compile(r'cf-[A-Za-z0-9_-]{1,253}\Z')
 STATUSES = {'pending', 'submitted', 'running', 'destroyed', 'deleting', 'succeeded',
             'failed', 'apply_failed', 'resupply', 'handed_off', 'blocked'}
 INTENTS = {'apply', 'destroy', 'suspend', 'archive', 'rebuild'}
@@ -79,11 +80,11 @@ def validate_operation(raw):
     if not isinstance(raw, dict) or any(key not in raw for key in FIELDS):
         raise Unknown('incomplete journal record')
     try:
-        for name in ('id', 'assignment_id', 'topology', 'operation_key'):
+        for name in ('id', 'assignment_id', 'operation_key'):
             identifier(raw[name])
         if raw['external_ref'] is not None:
             identifier(raw['external_ref'])
-        if not raw['topology'].startswith('cf-'):
+        if not isinstance(raw['topology'], str) or not TOPOLOGY.fullmatch(raw['topology']):
             raise ValueError()
         if raw['intent'] not in INTENTS or raw['status'] not in STATUSES:
             raise ValueError()
@@ -105,6 +106,8 @@ def read_journal(instance, limit, after):
         raw = json.loads(bounded_command(command, env=instance.environment()))
         if (not isinstance(raw, dict) or type(raw.get('total')) is not int or raw['total'] < 0
                 or not isinstance(raw.get('operations'), list) or len(raw['operations']) > limit + 1):
+            raise ValueError()
+        if not after and len(raw['operations']) != min(raw['total'], limit + 1):
             raise ValueError()
         rows = [validate_operation(row) for row in raw['operations']]
         ids = [row['id'] for row in rows]
