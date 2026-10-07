@@ -24,7 +24,7 @@ const loadActiveQuery = `
 	       a.canary_variable, a.topology_name, a.inputs_digest,
 	       a.ready_deadline_at, a.outcome, a.failure_class,
 	       a.failure_message, a.generation, a.version, a.active, c.state,
-	       COALESCE(ac.state = 'complete', FALSE), ac.assignment_id IS NOT NULL, a.suspend_pending
+	       COALESCE(ac.state = 'complete', FALSE), ac.assignment_id IS NOT NULL, a.suspend_pending, a.intent_revision, a.suspend_revision
 	FROM assignments a
 	JOIN campaigns c ON c.id = a.campaign_id
 	LEFT JOIN assignment_cleanup ac ON ac.assignment_id = a.id
@@ -84,7 +84,7 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.SysboxRevision,
 		&canaryRaw, &a.TopologyName, &a.InputsDigest, &a.ReadyDeadlineAt,
-		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state, &cleanupComplete, &cleanupTracked, &suspendPending,
+		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state, &cleanupComplete, &cleanupTracked, &suspendPending, &a.IntentRevision, &a.SuspendRevision,
 	); err != nil {
 		return reconcile.AssignmentRecord{}, err
 	}
@@ -125,10 +125,15 @@ func (s *AssignmentRepository) CommitReady(ctx context.Context, assignmentID str
 		return false, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockAssignmentLifecycle(ctx, tx, assignmentID); err != nil {
+		return false, err
+	}
 	tag, err := tx.Exec(ctx, `
-		UPDATE assignments
-		SET outcome = 'ready', version = version + 1
-		WHERE id = $1 AND version = $2 AND outcome IS NULL
+		UPDATE assignments AS a
+		SET outcome = 'ready', version = a.version + 1
+		FROM campaigns AS c
+		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
+		  AND c.id = a.campaign_id AND c.state = 'open'
 	`, assignmentID, expectedVersion)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit ready: %w", err)
@@ -157,10 +162,15 @@ func (s *AssignmentRepository) CommitFailed(ctx context.Context, assignmentID st
 		return false, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockAssignmentLifecycle(ctx, tx, assignmentID); err != nil {
+		return false, err
+	}
 	tag, err := tx.Exec(ctx, `
-		UPDATE assignments
-		SET outcome = 'failed', failure_class = $3, failure_message = $4, version = version + 1
-		WHERE id = $1 AND version = $2 AND outcome IS NULL
+		UPDATE assignments AS a
+		SET outcome = 'failed', failure_class = $3, failure_message = $4, version = a.version + 1
+		FROM campaigns AS c
+		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
+		  AND c.id = a.campaign_id AND c.state = 'open'
 	`, assignmentID, expectedVersion, string(class), message)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit failed: %w", err)
@@ -191,6 +201,9 @@ func (s *AssignmentRepository) CommitAbandoned(ctx context.Context, assignmentID
 	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a documented no-op
 
 	if err := lockSubnetAllocations(ctx, tx); err != nil {
+		return false, err
+	}
+	if err := lockAssignmentLifecycle(ctx, tx, assignmentID); err != nil {
 		return false, err
 	}
 	tag, err := tx.Exec(ctx, `
@@ -247,12 +260,15 @@ func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID s
 	if err := lockSubnetAllocations(ctx, tx); err != nil {
 		return false, err
 	}
+	if err := lockAssignmentLifecycle(ctx, tx, assignmentID); err != nil {
+		return false, err
+	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE assignments AS a
-		SET generation = $3, version = a.version + 1
+		SET generation = $3, intent_revision = a.intent_revision + 1, version = a.version + 1
 		FROM campaigns AS c
-		WHERE a.id = $1 AND a.version = $2 AND c.id = a.campaign_id
-		  AND c.state NOT IN ('archived', 'discarded')
+		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
+		  AND c.id = a.campaign_id AND c.state = 'open'
 	`, assignmentID, expectedVersion, nextGeneration)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit rebuild: %w", err)
@@ -288,9 +304,12 @@ func (s *AssignmentRepository) CommitReset(ctx context.Context, assignmentID str
 	if err := lockSubnetAllocations(ctx, tx); err != nil {
 		return false, err
 	}
+	if err := lockAssignmentLifecycle(ctx, tx, assignmentID); err != nil {
+		return false, err
+	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE assignments AS a
-		SET generation = $3, outcome = NULL, failure_class = NULL,
+		SET generation = $3, intent_revision = a.intent_revision + 1, outcome = NULL, failure_class = NULL,
 		    failure_message = NULL,
 		    ready_deadline_at = LEAST(c.window_close_at, GREATEST(a.ready_deadline_at, $4)),
 		    version = a.version + 1
@@ -330,6 +349,9 @@ func (s *AssignmentRepository) CommitDestroyed(ctx context.Context, assignmentID
 	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a documented no-op
 
 	if err := lockSubnetAllocations(ctx, tx); err != nil {
+		return false, err
+	}
+	if err := lockAssignmentLifecycle(ctx, tx, assignmentID); err != nil {
 		return false, err
 	}
 	tag, err := tx.Exec(ctx, `

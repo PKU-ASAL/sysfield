@@ -46,7 +46,12 @@ func (s *CampaignRepository) GetCampaign(ctx context.Context, campaignID string)
 // two concurrent archivists cannot both advance it. ok=false means another
 // writer changed the row first (not an error).
 func (s *CampaignRepository) UpdateCampaignState(ctx context.Context, campaignID string, to campaign.State, expectedVersion int64) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
 		UPDATE campaigns
 		SET state = $2, version = version + 1
 		WHERE id = $1 AND version = $3
@@ -54,7 +59,24 @@ func (s *CampaignRepository) UpdateCampaignState(ctx context.Context, campaignID
 	if err != nil {
 		return false, fmt.Errorf("postgres: update campaign %s state: %w", campaignID, err)
 	}
-	return tag.RowsAffected() == 1, nil
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	if to == campaign.StateArchived {
+		if _, err = tx.Exec(ctx, `UPDATE assignments SET intent_revision=intent_revision+1,version=version+1 WHERE campaign_id=$1`, campaignID); err != nil {
+			return false, err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE access_leases SET revoked_at=COALESCE(revoked_at,now()) WHERE assignment_id IN (SELECT id FROM assignments WHERE campaign_id=$1) AND deregistered_at IS NULL`, campaignID); err != nil {
+			return false, err
+		}
+		if _, err = tx.Exec(ctx, `DELETE FROM provisioned_packages WHERE assignment_id IN (SELECT id FROM assignments WHERE campaign_id=$1)`, campaignID); err != nil {
+			return false, err
+		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // OpenCampaign makes the lifecycle transition and starts readiness clocks in

@@ -68,6 +68,23 @@ func (s *AccessStore) ReserveLease(ctx context.Context, lease coreaccess.AccessL
 	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(2026092901)); err != nil {
 		return lease, err
 	}
+	if err = lockAssignmentLifecycle(ctx, tx, lease.AssignmentID); err != nil {
+		return lease, err
+	}
+	var allowed bool
+	if err = tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM assignments AS a
+			JOIN campaigns AS c ON c.id = a.campaign_id
+			WHERE a.id=$1 AND a.generation=$2 AND a.active AND a.outcome='ready' AND NOT a.suspend_pending AND c.state='open' AND c.window_close_at>clock_timestamp()
+		)
+	`, lease.AssignmentID, lease.Generation).Scan(&allowed); err != nil {
+		return lease, err
+	}
+	if !allowed {
+		return lease, appaccess.ErrNotReady
+	}
 	var slot int
 	err = tx.QueryRow(ctx, `SELECT candidate FROM generate_series(2,254) candidate
  WHERE NOT EXISTS(SELECT 1 FROM access_leases WHERE deregistered_at IS NULL AND tunnel_ip=inet '100.64.0.0'+candidate)
