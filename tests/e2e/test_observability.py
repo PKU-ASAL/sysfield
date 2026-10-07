@@ -256,7 +256,7 @@ def test_durable_exporter_recovers_same_exec_and_offline_exit(observed):
         return json.loads(docker('exec', container, 'cat', '/var/lib/process-exporter/state.json').stdout)
 
     def matching_exec(state):
-        return [p['ExecID'] for p in state.get('alive', []) if p['Topology'] == team.topology and p['Service'] == 'observability-probe']
+        return [p['ExecID'] for p in (state.get('alive') or []) if p['Topology'] == team.topology and p['Service'] == 'observability-probe']
 
     def exit_archived(exec_id):
         for segment in (observed.files / team.topology).glob('events-*.jsonl'):

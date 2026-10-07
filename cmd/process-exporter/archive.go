@@ -131,7 +131,7 @@ func (c *archiveConsumer) pass() error {
 				}
 				offset = r.Offset + int64(len(r.Line)+1)
 			}
-			snapshot := processSnapshot{Version: 1, Offsets: map[string]int64{}}
+			snapshot := processSnapshot{Version: 1, Offsets: map[string]int64{}, Alive: []savedProcess{}, Services: []savedService{}}
 			for k, v := range c.state.Offsets {
 				snapshot.Offsets[k] = v
 			}
