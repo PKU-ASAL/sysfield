@@ -26,3 +26,30 @@ def test_missing_or_extra_cohort_is_rejected():
     assert not collect_ready([], {}, 1, 2)
     with pytest.raises(AssertionError, match='cohort'):
         collect_ready([{'assignment_id': str(i), 'active': True, 'outcome': 'ready'} for i in range(3)], {}, 1, 2)
+
+
+def test_unconfirmed_cleanup_keeps_ledger_and_stops_sampling(monkeypatch):
+    from types import SimpleNamespace
+    from tests.e2e import test_capacity as capacity
+    calls = []
+    stack = SimpleNamespace(project='cyberfield-e2e-owned', capture_diagnostics=lambda: calls.append('diagnostics'),
+                            stop=lambda: calls.append('down'))
+    flow = SimpleNamespace(campaign_id='campaign', best_effort_cleanup=lambda: calls.append('cleanup'))
+    monkeypatch.setattr(capacity.CleanupAssertions, 'for_stack', lambda _: SimpleNamespace(verify=lambda _: SimpleNamespace(clean=False)))
+    with pytest.raises(pytest.exit.Exception, match='retained'):
+        capacity.finish_sample(stack, flow)
+    assert calls == ['cleanup', 'diagnostics']
+
+
+def test_clean_sample_stops_even_when_diagnostics_fail(monkeypatch):
+    from types import SimpleNamespace
+    from tests.e2e import test_capacity as capacity
+    calls = []
+    def diagnostics():
+        raise RuntimeError('diagnostics failed')
+    stack = SimpleNamespace(project='owned', capture_diagnostics=diagnostics, stop=lambda: calls.append('down'))
+    flow = SimpleNamespace(campaign_id='campaign', best_effort_cleanup=lambda: None)
+    monkeypatch.setattr(capacity.CleanupAssertions, 'for_stack', lambda _: SimpleNamespace(verify=lambda _: SimpleNamespace(clean=True)))
+    with pytest.raises(RuntimeError, match='diagnostics failed'):
+        capacity.finish_sample(stack, flow)
+    assert calls == ['down']

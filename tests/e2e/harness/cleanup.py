@@ -111,7 +111,7 @@ def _list_containers(campaign_id: str) -> list[str]:
         check=False,
     )
     if proc.returncode != 0:
-        return []
+        raise RuntimeError("container inventory failed; cleanup cannot be confirmed")
     residual: list[str] = []
     for line in proc.stdout.splitlines():
         name, _, topology = line.partition("\t")

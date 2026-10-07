@@ -46,6 +46,25 @@ def runtime_metrics(stack):
     return data
 
 
+def finish_sample(stack, flow):
+    # Do not discard the journal if host resources still need recovery. Stop the
+    # whole sample series rather than launching another stack on the same host.
+    clean = flow is None or flow.campaign_id is None
+    if not clean:
+        try:
+            flow.best_effort_cleanup()
+            clean = CleanupAssertions.for_stack(stack).verify(flow.campaign_id).clean
+        except Exception:
+            clean = False
+    try:
+        stack.capture_diagnostics()
+    finally:
+        if clean:
+            stack.stop()
+        else:
+            pytest.exit(f'unconfirmed resource cleanup: retained {stack.project} with its journal; recover before another E2E run', returncode=1)
+
+
 @pytest.mark.parametrize('workers', [1, 2, 4])
 def test_fixed_cohort_capacity(workers, tmp_path):
     teams = int(os.environ.get('E2E_CAPACITY_TEAMS', '4'))
@@ -73,7 +92,7 @@ def test_fixed_cohort_capacity(workers, tmp_path):
             assert elapsed < 600, 'capacity cohort did not become ready'
             # Bounded samples prove the real scrape is available under load.
             if len(snapshots) < 3:
-                snapshots.append(runtime_metrics(stack))
+                snapshots.append((time.monotonic() - start, runtime_metrics(stack)))
             time.sleep(0.5)
         flow.wait_ready()
         cleanup_start = time.monotonic()
@@ -84,15 +103,12 @@ def test_fixed_cohort_capacity(workers, tmp_path):
         summary = sample_summary(samples, teams=teams, workers=workers,
                                  cleanup_seconds=time.monotonic() - cleanup_start)
         summary['sysbox_image'] = os.environ['SYSBOX_IMAGE']
+        snapshots.append((time.monotonic() - start, runtime_metrics(stack)))
+        summary['metric_samples'] = []
+        for index, (elapsed, metrics) in enumerate(snapshots):
+            filename = f'runtime-metrics-{index}.prom'
+            (stack.artifact_dir / filename).write_text(metrics)
+            summary['metric_samples'].append(dict(elapsed_seconds=elapsed, file=filename))
         (stack.artifact_dir / 'capacity.json').write_text(json.dumps(summary, indent=2))
-        snapshots.append(runtime_metrics(stack))
-        (stack.artifact_dir / 'runtime-metrics.prom').write_text('\n'.join(snapshots))
     finally:
-        try:
-            if flow is not None:
-                flow.best_effort_cleanup()
-        finally:
-            try:
-                stack.capture_diagnostics()
-            finally:
-                stack.stop()
+        finish_sample(stack, flow)
