@@ -208,9 +208,7 @@ func (r *router) run(in io.Reader) error {
 }
 
 // containerID extracts the container id from a Tetragon event. Tetragon's
-// field name varies by version (process.docker on plain Docker, process.pod
-// on Kubernetes), so we search the event for the first string that looks like
-// a Docker container id (64 hex chars, or Tetragon's truncated form).
+// field name may vary, but only the event subject process may provide identity.
 func subject(line string) map[string]json.RawMessage {
 	var doc map[string]json.RawMessage
 	if json.Unmarshal([]byte(line), &doc) != nil {
@@ -264,9 +262,21 @@ func processPID(line string) string {
 // the reliable path for sysbox containers, whose process.docker field is the
 // *inner* system container id rather than the outer Docker id that carries the
 // sysbox.topology label.
-func pidToContainerID(pid string) string {
+func pidToContainerID(pid, namespace string) string {
+	if namespace == "" {
+		return ""
+	}
+	nsPath := filepath.Join(hostProc(), pid, "ns", "pid")
+	actual, err := os.Readlink(nsPath)
+	if err != nil || actual != "pid:["+namespace+"]" {
+		return ""
+	}
 	data, err := os.ReadFile(filepath.Join(hostProc(), pid, "cgroup"))
 	if err != nil {
+		return ""
+	}
+	// Read identity again after cgroup to reject a process replacement racing us.
+	if again, e := os.Readlink(nsPath); e != nil || again != actual {
 		return ""
 	}
 	re := regexp.MustCompile(`docker-([0-9a-f]{12,64})\.scope`)
@@ -321,7 +331,15 @@ func (r *router) topologyForPID(line string) string {
 	if pid == "" {
 		return ""
 	}
-	cid := pidToContainerID(pid)
+	var namespaces struct {
+		PID struct {
+			Inum uint64 `json:"inum"`
+		} `json:"pid"`
+	}
+	if json.Unmarshal(subject(line)["namespaces"], &namespaces) != nil || namespaces.PID.Inum == 0 {
+		return ""
+	}
+	cid := pidToContainerID(pid, strconv.FormatUint(namespaces.PID.Inum, 10))
 	if cid == "" {
 		return ""
 	}

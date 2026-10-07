@@ -153,3 +153,19 @@ func TestSubjectIgnoresParentAndRandomContainerOrPID(t *testing.T) {
 	require.Empty(t, containerID(`{"random":{"docker":"abcdefabcdefabcd"}}`))
 	require.Empty(t, processPID(`{"process_exec":{"parent":{"pid":99}}}`))
 }
+
+func TestPIDFallbackRequiresSubjectNamespaceIdentity(t *testing.T) {
+	proc := t.TempDir()
+	t.Setenv("CYBERFIELD_HOST_PROC", proc)
+	require.NoError(t, os.MkdirAll(filepath.Join(proc, "42", "ns"), 0700))
+	require.NoError(t, os.Symlink("pid:[98765]", filepath.Join(proc, "42", "ns", "pid")))
+	id := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	require.NoError(t, os.WriteFile(filepath.Join(proc, "42", "cgroup"), []byte("0::/system.slice/docker-"+id+".scope\n"), 0600))
+	r := newRouter(t.TempDir())
+	r.cache[id] = "cf-owned"
+	require.Empty(t, r.topologyForPID(`{"process_exec":{"process":{"pid":42,"namespaces":{"pid":{"inum":12345}}}}}`), "same numeric PID from another namespace must not match")
+	require.Empty(t, r.topologyForPID(`{"process_exec":{"process":{"pid":42}}}`), "missing namespace is not authority")
+	require.Equal(t, "cf-owned", r.topologyForPID(`{"process_exec":{"process":{"pid":42,"namespaces":{"pid":{"inum":98765}}}}}`))
+	require.NoError(t, os.Remove(filepath.Join(proc, "42", "ns", "pid")))
+	require.Empty(t, r.topologyForPID(`{"process_exit":{"process":{"pid":42,"namespaces":{"pid":{"inum":98765}}}}}`), "dead PID cannot be guessed")
+}

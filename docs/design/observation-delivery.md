@@ -90,3 +90,9 @@ archive_bytes、archive_quota_bytes。读取源 EOF、写入失败或 collector 
 触发，因此 exporter 从空闲归档返回健康不再被误当成采集健康；archive 使用超过90%
 持续两分钟也会告警。未启用 observe 时 exporter 不在线，不触发该捕获告警。
 捕获和 exporter 同时停止仍应由服务可用性监控处理；该告警不代表首次提交前事件可恢复。
+
+PID fallback 还要求传感器主体的 `process.namespaces.pid.inum` 与
+`/host/proc/<pid>/ns/pid` 一致，读取 cgroup 前后均复核该身份。不匹配、缺失或进程已退出
+均拒绝 fallback，不通过相同 PID 数字猜测容器。Tetragon v1.0.0 启用
+`--enable-process-ns` 提供此字段；直接可验证的主体 Docker ID 仍优先。
+这防止跨容器 PID namespace 的数字碰撞；不承诺识别同 namespace 内外部手动迁移 cgroup。

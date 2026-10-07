@@ -447,7 +447,7 @@ services:
     # 1 MiB per CPU bounds burst buffering; the upstream ~65 KiB default
     # overflowed during real scenario startup. A bounded subscriber queue
     # absorbs startup bursts; internal metrics reveal losses at either boundary.
-    command: ["--disable-kprobe-multi", "--rb-size=1048576", "--metrics-server=:2112", "--event-queue-size=65536"]
+    command: ["--disable-kprobe-multi", "--enable-process-ns", "--rb-size=1048576", "--metrics-server=:2112", "--event-queue-size=65536"]
     volumes:
       - /sys/kernel/btf/vmlinux:/var/lib/tetragon/btf
       - ${CYBERFIELD_TETRAGON_RUN_DIR:-/var/run/cilium/tetragon}:/var/run/cilium/tetragon
