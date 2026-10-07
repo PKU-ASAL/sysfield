@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"sync"
 	"time"
@@ -46,6 +47,7 @@ type UseCase struct {
 	revokeCursor string
 	expiryCursor string
 	mutation     sync.Mutex
+	coordinator  coordination.Coordinator
 	assignments  AssignmentReader
 	campaigns    CampaignStateReader
 	scenarios    ScenarioReader
@@ -77,8 +79,21 @@ func New(assignments AssignmentReader, campaigns CampaignStateReader, scenarios 
 // identity fetched, and the lease saved; the returned Grant carries the full
 // WireGuard config to hand the team.
 func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
+	if u.coordinator != nil {
+		var out Grant
+		err := u.coordinator.Run(ctx, assignmentID, func(runCtx context.Context) error {
+			var err error
+			out, err = u.GrantAccessWithinScope(runCtx, p, assignmentID)
+			return err
+		})
+		return out, err
+	}
 	u.mutation.Lock()
 	defer u.mutation.Unlock()
+	return u.grantAccess(ctx, p, assignmentID)
+}
+
+func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
 	if p.SubjectID == "" {
 		return Grant{}, identity.ErrUnauthenticated
 	}
@@ -188,6 +203,14 @@ func (u *UseCase) GrantAccess(ctx context.Context, p identity.Principal, assignm
 	}, nil
 }
 
+// CoordinateWith scopes access mutations by assignment. It is intentionally
+// additive: callers that still use the single-controller mutation mutex remain
+// supported while R5 wiring adopts cancellation-aware coordination.
+func (u *UseCase) CoordinateWith(c coordination.Coordinator) *UseCase {
+	u.coordinator = c
+	return u
+}
+
 // nodeAddresses extracts the topology's node addresses for allowed-IP
 // derivation. An empty slice is honest — DeriveAllowedIPs then returns no
 // allowed IPs rather than inventing a network.
@@ -197,4 +220,12 @@ func nodeAddresses(status *campaign.TopologyStatus) []string {
 		addresses = append(addresses, node.Address)
 	}
 	return addresses
+}
+
+// GrantAccessWithinScope is the explicit inner operation for provisioning.
+// The caller owns lifecycle coordination; this method never reacquires it.
+func (u *UseCase) GrantAccessWithinScope(ctx context.Context, p identity.Principal, assignmentID string) (Grant, error) {
+	u.mutation.Lock()
+	defer u.mutation.Unlock()
+	return u.grantAccess(ctx, p, assignmentID)
 }

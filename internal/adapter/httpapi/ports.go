@@ -66,3 +66,10 @@ type scoringService interface {
 type assignmentActivator interface {
 	Activate(context.Context, identity.Principal, string) error
 }
+
+// PackageAccess contains explicit inner operations; callers already own the
+// lifecycle scope. No optional runtime assertion can bypass this contract.
+type PackageAccess interface {
+	GrantAccessWithinScope(context.Context, identity.Principal, string) (appaccess.Grant, error)
+	RevokePeerWithinScope(context.Context, string) error
+}

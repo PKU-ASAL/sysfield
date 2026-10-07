@@ -173,6 +173,7 @@ func run() error {
 		return fmt.Errorf("runtime identity: %w", err)
 	}
 	api := httpapi.New(httpapi.Dependencies{
+		PackageAccess:     accessUseCase,
 		ObservationWriter: store,
 		RuntimeID:         runtimeID,
 		Readiness:         pool.Ping,
