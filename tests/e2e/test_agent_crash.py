@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -69,6 +70,8 @@ def test_agent_kill_fences_old_run_and_releases_resources(tmp_path):
         assert isinstance(before.get('attempt'),int) and before['attempt']>0
         assert before.get('lease_owner')
         agent=owned_agent(stack)
+        before_process=json.loads(docker('inspect',agent))[0]['State']
+        old_heartbeat=next(a['last_heartbeat'] for a in provider.get('/v1/agents')['agents'] if a['id']==before['agent_id'])
         with paused_control_plane(stack):
             docker('update','--restart=no',agent)
             docker('kill','--signal=KILL',agent)
@@ -79,7 +82,14 @@ def test_agent_kill_fences_old_run_and_releases_resources(tmp_path):
             failed=wait_for('authoritative expired run',expired,timeout=90)
             assert failed.get('recoverable') is True
             wait_for('acknowledged command terminal projection',lambda:command_status(stack,receipt['external_ref'])=='failed' or None,timeout=30)
-            docker('start',agent);stack._wait_for_sysbox_agent()
+            docker('start',agent)
+            def replacement_connected():
+                state=json.loads(docker('inspect',agent))[0]['State']
+                if not state['Running'] or state['StartedAt']==before_process['StartedAt']:return None
+                current=next(a for a in provider.get('/v1/agents')['agents'] if a['id']==before['agent_id'])
+                newer=datetime.fromisoformat(current['last_heartbeat'].replace('Z','+00:00'))>datetime.fromisoformat(old_heartbeat.replace('Z','+00:00'))
+                return current if newer and current['status']=='online' else None
+            wait_for('replacement process fresh heartbeat',replacement_connected,timeout=90)
             after=provider.get('/v1/runs/'+receipt['external_ref'])
             assert after['status']=='failed' and after.get('attempt')==before.get('attempt')
             nodes=docker('ps','-q','--filter','label=sysbox.topology='+receipt['topology']).split()
