@@ -1,188 +1,137 @@
-# Sensor-local durable observation delivery
+# Sensor-owned durable observation archive
 
-Status: approved implementation, candidate validation in progress. Production
-switch requires a separately verified image and collector-stop test.
+Status: implemented; release and pressure results belong in the acceptance
+records. This document defines behavior, not a claim that every offered load
+has passed. Updated 2026-10-08.
 
-## Decision
+## One source, one archive
 
-Use a small, pinned Tetragon v1.0.0 exporter patch running **inside the sensor
-process**, with a CyberField-specific source WAL adapter. Do not replace Sysbox,
-and do not add sensor responsibilities to its resource-execution protocol.
+The patched Tetragon process is the sole writer of
+`campaigns/observations/<topology>/events-*.jsonl` and its committed manifest.
+There is no separate source WAL copy, capture-consumer cursor or second archive.
+`cyberfield-obs` reads this canonical archive for Loki delivery and reference
+registration. `process-exporter` is another independent reader. Neither opens
+an external live Tetragon subscription or holds the Docker socket.
 
-The adapter must run before any raw file export. It resolves trustworthy subject
-container ownership, rejects host/unowned events, commits bounded batches to a
-local WAL and exposes only committed segments to CyberField. CyberField's
-collector becomes a resumable consumer of those segments rather than a live
-`tetra getevents` subscriber. The existing downstream archive/Loki/scoring
-consumer boundaries remain separate.
+Stopping the CyberField observation consumer does not stop sensor capture. The
+sensor and its persistent instance data volume must remain available. Stopping
+the sensor, overflowing its kernel/listener queues, or crashing before the first
+archive commit can lose events; no cursor can recover an event never committed.
+Source health and loss counters make these boundaries observable.
 
-This is the smallest route that covers a stopped CyberField collector while the
-sensor is still running. A second external Go subscriber would merely move the
-same disconnection gap to another process. Native unfiltered Tetragon file export
-would persist host events before ownership filtering and is not acceptable.
+Sysbox continues to own environment resources. It does not acquire sensor,
+archive or event-delivery responsibilities.
 
-The sensor process being stopped still means no user-space capture. This design
-must report that interval as unavailable and expose kernel/subscriber overflow;
-it cannot reconstruct events the sensor never accepted. Durable delivery starts
-at the successfully committed source WAL record, not at the kernel syscall.
+## Pinned provider integration
 
-## Verified source evidence
+`integrations/tetragon/upstream.json` fixes Tetragon v1.0.0 at commit
+`90c0769a694bea9ab495a4bb4384c6128b57a858` and verifies its source tarball hash.
+`prepare.py` copies the repository's canonical `observationarchive` and
+`observationsource` packages into that upstream tree, rewriting only the module
+import prefix. There is no separately maintained copy of their implementation.
+The integration hooks the in-process `Server.GetEventsWG` stream before external
+gRPC service startup; `Send` propagates pipe/write failure. Native unfiltered
+file export is refused. The build reuses matching BPF/runtime assets by digest
+and records source-tree and static-binary hashes in `source-build.json`.
 
-Pinned upstream Tetragon v1.0.0 sources were read directly, without running a
-container or modifying a live stack:
+Readiness requires all of: the internal subscription, the archive capture loop,
+no current ownership lookup failure, and actual observer readiness. The pinned
+observer hook sets readiness only after `perf.NewReader` succeeds, and clears
+it when `RunEvents` returns. A subscribed stream or Tetragon's default gRPC health
+alone is insufficient. Source `/ready`, `/metrics` and `/capabilities` are served
+on internal port 2113. Archive/source failure cancels the sensor process;
+`cyberfield-obs` forwards source metrics and reports unavailable when that request
+fails, rather than inferring capture health from its own process being alive.
 
-- [events.proto](https://github.com/cilium/tetragon/blob/v1.0.0/api/v1/tetragon/events.proto#L32):
-  `Filter` supports binary/namespace/PID/event/pod/arguments/pod-label fields.
-  It has **no Docker container-ID filter**. `labels` refers to Kubernetes pod
-  labels and never matches an event without a pod; it does not inspect Docker
-  `sysbox.topology` labels.
-- The same file's `GetEventsRequest` contains allow/deny/aggregation/field
-  filters only. There is no source cursor, acknowledgement or replay request.
-- [cmd/tetragon/main.go](https://github.com/cilium/tetragon/blob/v1.0.0/cmd/tetragon/main.go#L581):
-  `startExporter` constructs a rotating `lumberjack.Logger`, wraps it in
-  `NewProtojsonEncoder`, then starts an in-process exporter with a
-  `GetEventsRequest`. This is the concrete integration point. Native file
-  rotation is not a consumer-acknowledged WAL, and the shown wiring does not
-  establish fsync/commit publication.
-- [pkg/server/server.go](https://github.com/cilium/tetragon/blob/v1.0.0/pkg/server/server.go#L93):
-  the internal listener has a bounded memory channel; `Notify` drops on full and
-  increments `NotifyOverflowedEvents`. `GetEventsWG` calls `server.Send` for each
-  filtered event and returns on a Send error. Thus a custom in-process
-  `FineGuidanceSensors_GetEventsServer.Send` sink can propagate WAL failures;
-  its supervisor must terminate/report unhealthy if that listener stops.
-  The listener queue remains explicitly outside the WAL guarantee.
-- [pkg/filters/filters.go](https://github.com/cilium/tetragon/blob/v1.0.0/pkg/filters/filters.go):
-  static allow/deny filters are parsed at construction; PID-set support is
-  explicitly classified as test/development because PID reuse is unsafe.
-- The locally cached v1.7.0 API includes a `container_id` filter, but this is
-  **not** evidence that the deployed v1.0.0 binary supports it. Upgrading the
-  sensor solely to obtain a static allowlist would still leave dynamic
-  membership, Sysbox nesting and WAL commit semantics unresolved.
+## Attribution before storage
 
-Adjacent SysArmor repository `20503725` was inspected read-only:
+Only the event subject's `process` is used; parent or arbitrary nested fields
+cannot confer ownership. The pinned protobuf JSON namespace field is
+`process.ns.pid.inum`, not `process.namespaces`. Docker inspection uses bounded
+HTTP GET over the local Unix socket. A prefix must resolve to a full 64-character
+container ID with that prefix; its `sysbox.topology` label must satisfy the
+CyberField topology grammar before event payloads reach disk.
 
-- `apps/endpoint/internal/adapters/sensor/tetragon/grpc_events.go` calls
-  `GetEvents`, loops over `Recv`, applies scope filters and sends events to an
-  ordinary channel. No source acknowledgement or cursor is present.
-- `apps/endpoint/internal/adapters/telemetry/spool.go` wraps SQLite batch storage
-  and delivery checkpoints, downstream of that subscription.
-- `apps/endpoint/internal/bootstrap/runtime/telemetry_runtime.go` appends batches
-  to the spool. This can protect already received telemetry, but cannot replay
-  Tetragon events generated while the endpoint/subscriber is absent.
+Verified full-ID ownership is persisted separately under `campaigns/source-ownership/`
+as container ID and topology only. Repeated identical metadata is not rewritten;
+a conflicting attribution fails closed. This supports late exits after a
+previously resolved container disappears and across sensor restart. Unknown
+ownership is never guessed, and unclassified raw payloads are never spilled to
+disk. Lookup failures are counted; the implementation does not promise replay
+of events rejected before attribution.
 
-Therefore adopting SysArmor's telemetry sender is not a solution to this exact
-source-boundary problem. Its spool design is reference material, not a promised
-sensor capability.
+Short-ID positive aliases are process-local and keyed by `(prefix, event PID
+namespace)`. Before creating one, Docker's full ID is verified and its reported
+init PID namespace is read twice and must match the trusted event namespace.
+The event's numeric PID need not be visible in a private Docker daemon's `/proc`
+view. Missing/mismatching namespaces and `is_host=true` cannot create or use a
+positive alias; they retain authoritative inspection. Positive aliases expire
+after five minutes and have a 10,000-entry cap. Authoritative 404/unlabelled
+negative entries have a separate 10,000-entry cap and 30-second expiry. Transport,
+permission and daemon failures are never cached as absence.
 
-## Ownership filter before storage
+The nested Sysbox PID/cgroup fallback remains stricter: the subject PID must be
+visible and its namespace inode must match before and after reading its cgroup.
+A dead PID, namespace mismatch or missing identity rejects fallback. This is
+separate from alias verification and cannot be replaced with PID-number matching.
 
-The filter reads only the event's subject process, never parent ancestry as a
-substitute. For direct Docker identity, resolve a full immutable container ID
-through the local Docker API and require a `sysbox.topology` label with an
-accepted CyberField topology grammar. Cache successful ownership by the full ID;
-retain it for late exits after container removal. A short prefix must resolve to
-exactly one full container ID before entering that cache.
+## Commit, identity and capacity
 
-For nested Sysbox processes, reuse the existing subject PID plus PID-namespace
-inode check against the host `/proc`, then resolve cgroup identity to the outer
-container. Reject dead/reused PID ambiguity. Trusted ownership metadata may be
-persisted separately (full container ID, topology, namespace identity and
-capture epoch), but never the unclassified raw event. Refresh Docker metadata
-from its event stream plus a startup inventory; lookup failures are unknown,
-not an authoritative negative cache result.
+One sensor holds the archive writer flock. Normal batches contain at most 256
+records or 1 MiB of input; a single oversized record remains bounded to 64 MiB.
+A soft 100 ms timer triggers idle flush; attribution and filesystem latency are
+not included in that interval. The source syncs JSONL, syncs a temporary manifest,
+renames it and syncs directories. Consumers read only manifest byte watermarks
+and complete their own directory sync after validating the manifest. This closes
+the rename-visible-before-writer-sync window. Failure yields no consumable
+watermark. The protocol assumes one writer, append-only manifests and monotonic
+watermarks; deletion/GC is not part of it.
 
-Unresolved events may wait in a strictly bounded in-memory queue for short
-metadata delay. Exceeding its limit increments an explicit loss counter; it must
-not spill host/unclassified payloads to disk. This is an honest failure boundary,
-not permission to guess attribution. The source readiness endpoint reports
-Docker lookup unavailability or metadata subscription loss.
+Segments have monotonically increasing per-topology sequence numbers. Restart
+and reopen allocate a new segment and never reuse unpublished orphan filenames.
+Stable event IDs derive from topology, segment, byte offset and raw input, so
+re-reading a committed record preserves identity. No extra epoch UUID is required.
 
-## Source WAL contract
+The default retained JSONL quota is 8 GiB, including historical and unpublished
+JSONL. Quota or sync failure preserves evidence and stops capture. There is no
+automatic deletion of unconsumed records. Metadata has its own limits; IDs and
+raw error messages do not become metric labels.
 
-1. One writer owns a persisted source epoch UUID and monotonic segment sequence.
-2. Filter the subject before serializing payload to any disk writer or logger.
-3. Each record contains schema version, epoch, segment/offset or sequence,
-   verified topology, stable event ID and the original allowed event payload.
-4. Commit at most 256 events / 1 MiB per normal batch; document a separately
-   bounded oversized-record policy. A soft 100 ms timer bounds idle batching,
-   not Docker lookup or disk stalls.
-5. Sync the segment, sync the temporary manifest, rename, sync directory and
-   ancestors for first creation. Readers use the independently synced manifest
-   protocol already established in `observationarchive.Load`.
-6. Assign event IDs from persisted source coordinates, not consumer archive
-   offsets. Restarting or retrying the same source record preserves its ID.
-7. Read errors, partial lines, invalid checksums and cursor discontinuities fail
-   closed. Quota exhaustion preserves unconsumed evidence and marks capture
-   unavailable; never rotate away an unacknowledged segment.
-8. There is one durable capture-consumer cursor. Downstream Loki/scoring cursors
-   remain independent and do not acknowledge source data on their own.
+## Independent consumers and recovery
 
-The WAL may initially reuse the versioned archive format and stable-ID logic,
-but it must live under a distinct source-owned directory. Copying into a second
-archive must preserve IDs; it must not derive a fresh ID from the second file.
+`cyberfield-obs` mounts `campaigns` read-only. Its writable Loki state is under
+`observation-consumers/loki`, configured by `CYBERFIELD_OBS_REPLAY_STATE_DIR`.
+It imports existing sidecar offset/time files read-only when needed; every new
+checkpoint goes to the separate state directory. Historical evidence remains
+readable without retaining an old capture executor.
 
-## One canonical source archive
+Loki checkpoints advance after successful delivery and durable checkpoint save.
+A lost response or crash between acceptance and cursor commit can resend the
+same event ID, payload and timestamp: delivery is at least once. Backlog progress
+triggers another fair bounded pass immediately; idle and failure waits do not
+artificially rate-limit catch-up. Process-exporter commits its process set,
+service metadata and source positions in one snapshot in its own state volume.
 
-The approved implementation simplifies the original proposal: the sensor owns
-and writes the existing versioned `observations/<topology>/manifest.json` archive.
-CyberField has no second capture/archive copy and no new source-consumer cursor.
-Its observation service performs only Loki replay, reference projection and
-source-health forwarding; process-exporter remains another independent reader.
-Existing per-consumer durable cursors already reference canonical segment bytes
-and stable event IDs. Stopping or restarting any consumer cannot stop this writer.
+Backups include both databases, `campaigns` (archive and ownership metadata),
+`observation-consumers`, Sysbox home, configured service identities and the
+process-exporter state volume. A normal consumer restart does not reset cursors.
+Restoring an empty Loki requires resetting only the restored copy's Loki offsets
+while retaining timestamp mappings and original evidence.
 
-There is exactly one writer, enforced by a nonblocking filesystem lock. The
-sensor commits through the canonical `observationarchive` Go package copied at
-build time from this repository, not a divergent provider fork. Reader-visible
-manifest durability still uses `Load`'s directory fsync. No source GC is added;
-quota exhaustion preserves prior evidence and terminates capture. Consumers
-cannot create fallback unfiltered live subscriptions.
+## Evidence and acceptance boundary
 
-Verified full Docker container identities are persisted separately in
-`source-ownership/` (container ID and topology only) for late exits after sensor
-restart. Unresolved lookups never store raw payloads and increment a bounded
-metric. The source's bounded internal listener still has upstream overflow
-counters; no claim of recovering never-accepted kernel events is made.
+Upstream v1.0.0 `events.proto` has no Docker-ID filter or GetEvents cursor/ACK.
+Its label filter refers to Kubernetes pods. `server.go` drops a full listener
+queue and increments overflow metrics; the in-process sink does not eliminate
+that boundary. Adjacent SysArmor `20503725` uses GetEvents → channel → downstream
+SQLite telemetry spool, which cannot replay events emitted while its subscriber
+is absent. These verified constraints motivated the embedded source.
 
-## Repository and build shape
-
-Keep the provider integration in CyberField under a narrow directory such as
-`integrations/tetragon/`:
-
-- a pinned upstream commit and checksum;
-- a minimal startup hook immediately before external gRPC `Serve` and a small in-process filtered WAL package;
-- a reproducible sensor Dockerfile/build script producing an explicit image;
-- protocol tests and an upstream-patch applicability check.
-
-Do not vendor the whole SysArmor endpoint or change Sysbox runtime ownership.
-Use the verified `Server.GetEventsWG` in-process stream interface directly with
-a custom `Send` implementation; do not assume the stock JSON encoder propagates
-errors correctly. (Fetching `pkg/exporter/exporter.go` timed out during audit.)
-A WAL write failure must stop/mark unavailable the capture path, not only log an
-encoding error and continue silently. Disable aggregation/rate limiting on this
-WAL path because both can change event completeness before commit.
-
-CyberField changes belong in `cmd/cyberfield-obs`, a reusable archive adapter,
-Compose sensor mount/image wiring, readiness/metrics and contract/E2E tests.
-The source directory is writable only by the sensor; consumer mounts are
-read-only except for their separate cursor/destination directories.
-
-## Acceptance matrix
-
-- Collector stopped for 30 seconds, sensor alive: marker events are filtered,
-  committed source-side, then consumed after restart with unchanged IDs.
-- Kill consumer after Loki acceptance but before its cursor: stable event IDs
-  permit deduplication and no committed canonical event is lost.
-- Restart the sensor: epoch and sequence continuity survive; a partial tail is
-  never published; sensor-down time is reported as unavailable.
-- Host marker and parent-only container marker: neither appears anywhere on
-  disk, including source WAL and diagnostic logs.
-- Container removal followed by delayed exit: cached exact ownership is used;
-  PID reuse, missing namespace or multiple ID matches never cross topology.
-- Docker API unavailable, source fsync failure and quota full: explicit failure
-  status/counters, no silent skipped acceptance or unacknowledged deletion.
-- Slow downstream Loki has no effect on source commit or archive catch-up.
-
-A real test must stop the **CyberField collector process/container**, not merely
-pause Loki. A unit test moving records between two Go readers is not sufficient
-proof of the source boundary.
+Acceptance must stop the actual CyberField consumer for at least 30 seconds
+while the sensor continues, then verify marker retention and stable IDs after
+catch-up. Also test host/parent-only exclusion, namespace mismatch, source failure,
+quota exhaustion, restart and retained cursor recovery. Pressure results must
+record offered and actual rates, source commits, downstream deliveries and
+kernel/subscriber losses; do not infer capacity from a single successful marker
+or replace lost markers with retries. Final measured limits belong in the
+acceptance records, not invented guarantees in this design.

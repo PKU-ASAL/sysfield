@@ -193,6 +193,29 @@ docker compose --env-file .env.dsh -f deploy/dsh/web/compose.yaml up --build
 
 Grafana 通过 Loki 探索运行日志；Prometheus 保存 SLA、节点和 assignment 资源指标。CyberField 只保存事件账和外部观测引用，不把原始日志写入 PostgreSQL。
 
+启用观测需固定经过验收的 `CYBERFIELD_TETRAGON_IMAGE`。该镜像在 Tetragon 进程内
+过滤并写入唯一的 `campaigns/observations` 归档；不能换回原生未过滤文件导出或
+`tetra getevents | cyberfield-obs`。新构建的 source-tree hash、binary hash 和上游 pin
+保存在镜像 `/etc/cyberfield-source-build.json`，须与验收候选一致。
+
+sensor 独占 `campaigns` 写权限，挂载 Docker socket 与宿主 `/proc` 用于归属校验。
+`cyberfield-obs` 只读该目录，不持有 Docker socket；配置
+`CYBERFIELD_OBSERVATION_SOURCE_URL=http://tetragon:2113` 与独立可写的
+`CYBERFIELD_OBS_REPLAY_STATE_DIR=/data/observation-consumers/loki`。process-exporter
+同样只读归档，其状态保存在专用卷。升级先停止旧 writer，再启动新 sensor，禁止
+两个 writer 同时写一个归档。已有历史分段和 sidecar 保留，只读导入已有投递进度。
+
+检查 sensor 内部 `:2113/ready` 和源指标；真正可用要等 perf reader 成功启动。
+`:39893/metrics` 由消费者转发这些源诊断，请求失败报告不可用。消费者重启后会追赶
+积压；不要清游标使页面暂时看似正常。sensor 停机、首次提交前崩溃或队列溢出的
+事件不能靠重放补齐，验收必须记录内核与订阅丢失计数。
+
+备份必须一起保存两个数据库、`campaigns`（包含归档与 `source-ownership`）、
+`observation-consumers`、process-exporter 状态卷、Sysbox home 和服务身份。正常重启
+保留游标；恢复到空 Loki 时只在新恢复副本中清除 Loki offsets，保留固定时间映射
+和原文。JSONL 默认配额 8 GiB；耗尽停止新捕获并保留证据，不自动删历史。
+详见[观测交付与恢复](design/observation-delivery.md)。
+
 平台资源接口和 Grafana 不对公网直接暴露。修改反向代理、端口或服务身份后，重新执行 `make config-check`、`make deploy` 和 `make health`。
 
 

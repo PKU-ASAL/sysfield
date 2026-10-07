@@ -1,6 +1,6 @@
 # CyberField 当前架构
 
-状态：当前实现。更新：2026-10-07。历史材料见 `docs/archive/`，不属于当前契约。
+状态：当前实现。更新：2026-10-08。历史材料见 `docs/archive/`，不属于当前契约。
 
 CyberField 管理比赛、队伍、场景版本、环境收敛和接入。内部 scoring 模块负责计分，sysbox 负责环境资源，WireGuard 数据面负责接入。Vite/React Web 是管理员与选手共同的 OAuth 门户。
 
@@ -97,3 +97,22 @@ R2–R5 提供数据库行锁守卫、intent/suspend revision、有界 Sysbox �
 所有 worker 数量使用同一个持久执行器；默认单 worker，支持 1–64。已移除执行模式开关和旧阻塞执行路径，不提供自动兼容回退。故障时使用同版本降并发、保留 journal 恢复。历史 R2–R7 验收保留当时版本边界，最新发布结果见[单路径验收](operations/runtime-consolidation-acceptance.md)，运维步骤见[操作说明](operations/resource-execution-rollout.md)。
 
 resource-exporter 的独立 `/runtime-metrics` 以有界查询输出 journal 积压、最老年龄、诊断及退避数量。标签只包含固定 intent/status，不包含用户、队伍、assignment、输入或错误文本。数据库不可用返回 503；Prometheus 为不可用、失败/阻塞和长时间未决配置告警。见[运行指标](operations/runtime-metrics.md)。
+
+
+## 观测源与持久消费者
+
+固定版本的 Tetragon 进程内 exporter 是 `campaigns/observations` 的唯一 writer。
+`observationsource` 在落盘前核验事件主体的 Docker 完整 ID、`sysbox.topology` 与必要的
+namespace 身份；`observationarchive` 发布单调 manifest 水位及稳定 event ID。
+构建工具从本仓库复制这两个规范实现到固定上游树，不维护另一份存储实现，也不让
+Sysbox 承担传感器职责。没有第二套源 WAL、归档复制或旧实时捕获回退路径。
+
+`cyberfield-obs` 和 process-exporter 只读同一已提交归档。前者负责 Loki 投递和数据库
+引用，Loki 状态写入独立 `observation-consumers/loki`；后者在专用状态卷中原子保存
+进程集合与游标。消费端故障可以从各自游标恢复，不阻塞仍在运行的 sensor。
+历史 sidecar 的只读导入保留已有进度，不恢复历史 writer。
+
+源端可用必须包含真实 perf reader 已启动，不能仅依赖订阅建立或消费者存活。
+传感器停机、内核/订阅队列溢出以及归档首次提交前的丢失仍不受持久交付保证覆盖。
+当前目录、水位发布和归属缓存约束见[源端契约](design/2026-10-07-source-delivery-contract.md)，
+消费与备份语义见[观测交付](design/observation-delivery.md)。
