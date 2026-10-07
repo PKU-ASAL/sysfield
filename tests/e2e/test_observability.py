@@ -12,6 +12,7 @@ import secrets
 import shutil
 import time
 import urllib.parse
+import urllib.request
 import yaml
 import pytest
 
@@ -308,9 +309,9 @@ def test_sensor_archive_survives_loki_consumer_stopped_30_seconds(observed):
     pid=None;stopped=False;started=time.time_ns()
 
     def source_ready():
-        source=service_id(stack,'tetragon')
-        result=docker('exec',source,'wget','-qO-','http://127.0.0.1:2113/ready',check=False)
-        return result.returncode==0
+        address=stack.service_ip('tetragon')
+        with urllib.request.urlopen(f'http://{address}:2113/ready',timeout=5) as response:
+            return response.status==200
 
     def committed(kind,exec_id=None):
         folder=observed.files/team.topology
