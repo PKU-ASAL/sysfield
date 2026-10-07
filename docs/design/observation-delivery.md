@@ -45,7 +45,12 @@ external_ref 为相对于实例数据根的目录 `campaigns/observations/<topol
 
 备份同时包含两个数据库、`campaigns` 原文及 `source-ownership` 元数据、独立 `observation-consumers` 游标目录、process-exporter 状态卷、Sysbox home 和已配置的两个服务身份。旧部署未配置 observation identity 时，备份明确记录其不存在，不要求先升级才能备份。
 
-如果保留原 Loki 存储，继续使用其确认进度；如果恢复到空 Loki，必须在**新恢复副本**中清除 `.loki-offset` 并保留 `.loki-time` 与原文，以重建全部历史。正常 collector 重启不清除进度。不要在原实例上重置检查点来假装完成恢复演练。
+如果保留原 Loki 存储，继续使用其确认进度。恢复到空 Loki 时，先停止**新恢复副本**的 `cyberfield-obs`，然后同时清除该副本中两处 `.loki-offset`：
+
+- `observation-consumers/loki/<topology>/` 下的新游标。
+- `campaigns/observations/<topology>/` 中归档分段旁的历史 offset sidecar。
+
+两处 `.loki-time`、JSONL 和 manifest 都保留不动，再启动恢复副本的消费者。`progressFile` 在新 offset 缺失时会从归档旁导入历史 offset；只删除新目录中的 offset 会重新导入旧确认位置，无法向空 Loki 完整补发。这里只修改停止中的恢复副本，不能在运行中的只读归档挂载内执行。正常消费者重启不清除进度，也不能在原实例上重置检查点来假装完成恢复演练。
 
 真实恢复套件使用新 project 和新数据根，先停止原栈并归档回收活跃资源，再还原数据。它不复制正在运行的容器内存或让旧活跃租约与生产数据面抢资源。
 

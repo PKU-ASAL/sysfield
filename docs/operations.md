@@ -212,8 +212,10 @@ sensor 独占 `campaigns` 写权限，挂载 Docker socket 与宿主 `/proc` 用
 
 备份必须一起保存两个数据库、`campaigns`（包含归档与 `source-ownership`）、
 `observation-consumers`、process-exporter 状态卷、Sysbox home 和服务身份。正常重启
-保留游标；恢复到空 Loki 时只在新恢复副本中清除 Loki offsets，保留固定时间映射
-和原文。JSONL 默认配额 8 GiB；耗尽停止新捕获并保留证据，不自动删历史。
+保留游标。恢复到空 Loki 时，先停止新恢复副本的消费者，同时清除该副本
+`observation-consumers/loki` 内与 `campaigns/observations` 归档旁的历史 `.loki-offset`，
+保留两处 `.loki-time`、JSONL 和 manifest，再启动消费者。只清新目录会自动重新导入
+归档旁旧 offset，导致历史未向空 Loki 补发。不能对原实例执行此重置。JSONL 默认配额 8 GiB；耗尽停止新捕获并保留证据，不自动删历史。
 详见[观测交付与恢复](design/observation-delivery.md)。
 
 平台资源接口和 Grafana 不对公网直接暴露。修改反向代理、端口或服务身份后，重新执行 `make config-check`、`make deploy` 和 `make health`。

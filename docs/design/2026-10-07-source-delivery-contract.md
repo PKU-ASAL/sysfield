@@ -115,8 +115,12 @@ service metadata and source positions in one snapshot in its own state volume.
 Backups include both databases, `campaigns` (archive and ownership metadata),
 `observation-consumers`, Sysbox home, configured service identities and the
 process-exporter state volume. A normal consumer restart does not reset cursors.
-Restoring an empty Loki requires resetting only the restored copy's Loki offsets
-while retaining timestamp mappings and original evidence.
+To restore into an empty Loki, stop the restored copy's consumer and remove
+`.loki-offset` files from both `observation-consumers/loki` and the historical
+sidecars beside `campaigns/observations` segments. Preserve `.loki-time` in both
+locations, JSONL and manifests, then restart that consumer. Removing only the
+new cursor imports the historical offset again and skips the backlog. Perform
+this reset only on the stopped restoration copy, never the original instance.
 
 ## Evidence and acceptance boundary
 
