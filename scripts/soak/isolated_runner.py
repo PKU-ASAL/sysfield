@@ -54,14 +54,17 @@ def main():
     parser.add_argument('--workers',type=int,default=4)
     args=parser.parse_args()
     if not 60<=args.duration<=3600 or not 2<=args.teams<=20 or not 1<=args.workers<=4:parser.error('outside validated resource budget')
+    images=list(dict.fromkeys([args.sysbox_image,args.platform_image,args.web_image,args.mock_image,*args.load_image]))
+    image_ids={image:output(['docker','image','inspect',image,'--format','{{.Id}}']) for image in images}
     source=args.source.resolve();artifacts=args.artifacts.resolve()
+    if artifacts.is_relative_to('/tmp'):parser.error('DinD mounts a private /tmp; choose an artifact path outside /tmp')
     if artifacts.exists():parser.error('artifact directory must be new')
     artifacts.mkdir(parents=True,mode=0o700)
     name='cf-soak-'+secrets.token_hex(5)
     outer_id=output(['docker','info','--format','{{.ID}}'])
     outer_net=os.readlink('/proc/self/ns/net')
     subprocess.run(runner_args(name,source,artifacts,args.runner_image),check=True,stdout=subprocess.DEVNULL)
-    proof={'runner':name,'outer_daemon':outer_id,'outer_netns':outer_net,'limits':{'cpus':4,'memory_gib':12,'pids':16384}}
+    proof={'runner':name,'outer_daemon':outer_id,'outer_netns':outer_net,'images':image_ids,'limits':{'cpus':4,'memory_gib':12,'pids':16384}}
     (artifacts/'runner.json').write_text(json.dumps(proof,indent=2))
     try:
         for _ in range(60):
@@ -73,12 +76,14 @@ def main():
         validate_isolation(outer_id,inner_id,outer_net,inner_net)
         proof.update(inner_daemon=inner_id,inner_netns=inner_net)
         (artifacts/'runner.json').write_text(json.dumps(proof,indent=2))
-        for image in dict.fromkeys([args.sysbox_image,args.platform_image,args.web_image,args.mock_image,*args.load_image]):
+        for image in images:
             producer=subprocess.Popen(['docker','save',image],stdout=subprocess.PIPE)
             try:
                 subprocess.run(['docker','exec','-i',name,'docker','load'],stdin=producer.stdout,check=True,stdout=subprocess.DEVNULL)
-            finally:producer.stdout.close()
-            if producer.wait()!=0:raise RuntimeError('image export failed')
+            finally:
+                producer.stdout.close()
+                if producer.poll() is None:producer.wait(timeout=60)
+            if producer.returncode!=0:raise RuntimeError('image export failed')
         env=['-e',f'SYSBOX_IMAGE={args.sysbox_image}','-e','E2E_SOAK=1','-e',f'E2E_SOAK_PLATFORM_IMAGE={args.platform_image}','-e',f'E2E_SOAK_WEB_IMAGE={args.web_image}','-e',f'E2E_SOAK_MOCK_IMAGE={args.mock_image}','-e',f'E2E_SOAK_SECONDS={args.duration}',
              '-e',f'E2E_SOAK_TEAMS={args.teams}','-e',f'E2E_RECONCILE_WORKERS={args.workers}',
              '-e',f'E2E_SOAK_DAEMON={inner_id}','-e',f'E2E_SOAK_PROOF={artifacts}/runner.json']

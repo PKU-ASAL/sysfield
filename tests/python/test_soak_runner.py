@@ -12,8 +12,10 @@ def test_runner_never_mounts_host_execution_resources(tmp_path):
     args=runner.runner_args('cf-soak-0123456789', ROOT, tmp_path, 'soak:test')
     assert '--privileged' in args
     assert '--network=host' not in args and '--pid=host' not in args
-    assert '/var/run/docker.sock' not in ' '.join(args)
-    assert '/run/netns' not in ' '.join(args)
+    mounts = [args[i+1] for i,value in enumerate(args) if value=='--mount']
+    assert all('/var/run/docker.sock' not in mount and '/run/netns' not in mount for mount in mounts)
+    assert '--host=unix:///var/run/docker.sock' in args
+    assert not any('tcp://' in arg for arg in args)
     assert '--cpus=4' in args and '--memory=12g' in args and '--memory-swap=12g' in args
 
 
