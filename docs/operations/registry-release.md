@@ -66,3 +66,18 @@ is not implemented as part of the release selector.
 Alert rules are loaded in Prometheus. No external notification destination has
 been specified; adding a delivery receiver requires the actual approved channel
 and credentials, rather than inventing recipients.
+
+## Verified 2026-10-07 release
+
+Gitea PRs CyberField #48/#49 and Sysbox #45 merged before publishing. The current
+instance passed ready/provision/archive/cleanup smoke after the release; its
+capture, runtime and process-consumer endpoints responded successfully. The
+private GitHub repository was created and received `main`. All three GHCR image
+pushes returned manifest digests recorded in the release evidence.
+
+An actual recovery drill restored both pre-release databases into a no-network,
+resource-limited disposable PostgreSQL instance. It recovered four campaigns,
+19 assignments and eight migrations, zero unresolved operations/leases, and 48
+Sysbox runs with no active run. Archive checksums were verified. This drill
+validates backup readability/schema/data; it does not claim live external
+resource restoration or replace the existing full isolated recovery E2E.
