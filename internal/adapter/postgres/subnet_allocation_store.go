@@ -29,6 +29,9 @@ func (s *AssignmentRepository) ReserveSubnet(ctx context.Context, assignmentID s
 	if err := lockSubnetAllocations(ctx, tx); err != nil {
 		return 0, err
 	}
+	if err := lockAssignmentLifecycle(ctx, tx, assignmentID); err != nil {
+		return 0, err
+	}
 	var allowed bool
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
@@ -36,7 +39,7 @@ func (s *AssignmentRepository) ReserveSubnet(ctx context.Context, assignmentID s
 			FROM assignments AS a
 			JOIN campaigns AS c ON c.id = a.campaign_id
 			WHERE a.id = $1 AND a.generation = $2 AND a.active
-			  AND a.outcome IS NULL AND c.state = 'open'
+			  AND a.outcome IS NULL AND NOT a.suspend_pending AND c.window_close_at > now() AND c.state = 'open'
 		)
 	`, assignmentID, generation).Scan(&allowed); err != nil {
 		return 0, fmt.Errorf("postgres: validate subnet lifecycle: %w", err)

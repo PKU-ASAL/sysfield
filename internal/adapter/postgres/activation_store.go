@@ -94,12 +94,12 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
  outcome=CASE WHEN outcome='ready' THEN NULL ELSE outcome END,
  failure_class=CASE WHEN outcome='ready' THEN NULL ELSE failure_class END,
  failure_message=CASE WHEN outcome='ready' THEN NULL ELSE failure_message END,
- version=version+1 WHERE id=$1`, id, deadline)
+ intent_revision=intent_revision+1,version=version+1 WHERE id=$1`, id, deadline)
 	if err != nil {
 		return nil, fmt.Errorf("activate assignment: %w", err)
 	}
 	if len(suspended) > 0 {
-		if _, err = tx.Exec(ctx, `UPDATE assignments SET active=false,suspend_pending=true,version=version+1 WHERE id=ANY($1)`, suspended); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE assignments SET active=false,suspend_pending=true,suspend_revision=intent_revision+1,intent_revision=intent_revision+1,version=version+1 WHERE id=ANY($1)`, suspended); err != nil {
 			return nil, err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE access_leases SET revoked_at=COALESCE(revoked_at,now()) WHERE assignment_id=ANY($1) AND deregistered_at IS NULL`, suspended); err != nil {
@@ -118,6 +118,20 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 // CompleteSuspend acknowledges only a fully finished external teardown. The
 // marker survives reactivation and controller restarts until this CAS succeeds.
 func (r *AssignmentRepository) CompleteSuspend(ctx context.Context, id string, version int64) (bool, error) {
-	tag, err := r.pool.Exec(ctx, `UPDATE assignments SET suspend_pending=false,version=version+1 WHERE id=$1 AND version=$2 AND suspend_pending`, id, version)
-	return tag.RowsAffected() == 1, err
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	if err = lockAssignmentLifecycle(ctx, tx, id); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE assignments SET suspend_pending=false,version=version+1 WHERE id=$1 AND version=$2 AND suspend_pending`, id, version)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	return true, tx.Commit(ctx)
 }
