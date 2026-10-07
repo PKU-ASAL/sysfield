@@ -68,6 +68,18 @@ func (r *router) saveOwnership(record ownershipRecord) error {
 	if len(record.ContainerID) != 64 || !isHex(record.ContainerID) || !topologyPattern.MatchString(record.Topology) {
 		return fmt.Errorf("invalid ownership identity")
 	}
+	// Docker resolves every short prefix to its canonical immutable ID. Once
+	// that ownership is durable, later events must not rewrite/fsync it.
+	existing, err := r.loadOwnership(record.ContainerID)
+	if err == nil {
+		if existing != record {
+			return fmt.Errorf("immutable container ownership conflict")
+		}
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return err
+	}
 	dir := filepath.Join(r.base, "source-ownership")
 	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
 		return fmt.Errorf("invalid ownership directory")
