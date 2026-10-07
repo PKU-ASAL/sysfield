@@ -88,7 +88,7 @@ func TestCleanupRuntimeSeparatesInspectionAndMetadataDeletion(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/topologies/cf-a/resources":
 			return protocolResponse(http.StatusOK, `{"resources":[]}`), nil
 		case r.Method == http.MethodDelete && r.URL.Path == "/v1/topologies/cf-a":
-			require.Equal(t, "true", r.URL.Query().Get("force"))
+			require.NotEqual(t, "true", r.URL.Query().Get("force"))
 			return protocolResponse(http.StatusOK, `{}`), nil
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL)
