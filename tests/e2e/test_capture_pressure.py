@@ -129,10 +129,25 @@ def stage_required(discovery,rate,recovery):
     return not discovery or rate==10 or recovery
 
 
+def stage_outcome(stage):
+    if stage['verified']:return 'verified'
+    losses=stage.get('sensor_loss_delta',{})
+    if any(v<0 for v in losses.values()):return 'inconclusive'
+    if any(v>0 for v in losses.values()):return 'confirmed_overload'
+    if stage.get('archived') is not None and stage.get('expected') is not None and stage['archived']<stage['expected']:
+        return 'confirmed_overload'
+    if stage.get('loki_read_within_deadline') and stage.get('loki_delivered') is not None:
+        return 'confirmed_overload'
+    return 'inconclusive'
+
+
 def finish_report(report):
-    report['complete']=True
+    report['measurements_complete']=True
+    for stage in report['stages']:stage['outcome']=stage_outcome(stage)
+    report['inconclusive']=any(s['outcome']=='inconclusive' for s in report['stages'])
+    report['complete']=not report['inconclusive']
     report['all_stages_verified']=all(s['verified'] for s in report['stages'])
-    report['capacity_boundary_found']=not report['all_stages_verified']
+    report['capacity_boundary_found']=any(s['outcome']=='confirmed_overload' for s in report['stages'])
     report['highest_verified_actual_execs_per_second']=max((s['actual_execs_per_second'] for s in report['stages'] if s['requested_execs_per_second']>0 and s['verified'] and not s.get('recovery',False)),default=None)
 
 
@@ -174,6 +189,7 @@ def test_capture_pressure_staircase_and_burst(observed):
                     break
                 time.sleep(max(0,min(2,deadline-time.monotonic())))
             after=loss_counters(stack);deltas={key:after[key]-before[key] for key in before}
+            assert all(v>=0 for v in deltas.values()),'sensor loss counters reset; evidence inconclusive'
             stage.update(archived=len(archived),loki_delivered=len(delivered) if delivered is not None else None,loki_query_errors=query_errors,loki_authoritative_read=delivered is not None,loki_read_within_deadline=timely,drain_seconds=time.monotonic()-emitted,sensor_loss_delta=deltas,committed_delta=capture_metrics(stack)['cyberfield_observation_committed_events_total']-initial['cyberfield_observation_committed_events_total'])
             stage['verified']=classify_stage(total,len(archived),sum(deltas.values()),drained) and all(v>=0 for v in deltas.values())
             report['highest_verified_actual_execs_per_second']=max((s['actual_execs_per_second'] for s in report['stages'] if s.get('verified') and s['requested_execs_per_second']>0 and not s.get('recovery',False)),default=None)
@@ -181,5 +197,6 @@ def test_capture_pressure_staircase_and_burst(observed):
             if stage_required(discovery,rate,recovery):
                 assert stage['verified'],'required pressure stage incomplete; see bounded aggregate report'
         finish_report(report)
+        assert not report['inconclusive'],'query evidence inconclusive; cannot qualify capacity discovery'
     finally:
         output.write_text(json.dumps(report,indent=2))

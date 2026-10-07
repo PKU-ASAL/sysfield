@@ -34,7 +34,7 @@ def test_discovery_only_continues_known_high_rate_overload():
     assert stage_required(True,10,False)
     assert stage_required(True,10,True)
     assert not stage_required(True,50,False)
-    report={'stages':[{'verified':True,'requested_execs_per_second':10,'actual_execs_per_second':9.2,'recovery':False},{'verified':False,'requested_execs_per_second':50,'actual_execs_per_second':40,'recovery':False},{'verified':True,'requested_execs_per_second':10,'actual_execs_per_second':9.8,'recovery':True}]}
+    report={'stages':[{'verified':True,'requested_execs_per_second':10,'actual_execs_per_second':9.2,'recovery':False},{'verified':False,'requested_execs_per_second':50,'actual_execs_per_second':40,'recovery':False,'sensor_loss_delta':{'lost':1}},{'verified':True,'requested_execs_per_second':10,'actual_execs_per_second':9.8,'recovery':True}]}
     finish_report(report)
     assert report['complete'] and not report['all_stages_verified']
     assert report['capacity_boundary_found']
@@ -64,3 +64,15 @@ def test_query_permanent_failure_is_not_capacity_evidence():
     def limited(timeout):raise HTTPError('http://fixture',429,'private',{},None)
     result=query_loki_once(limited,5,lambda:0)
     assert result['sequences'] is None and result['error']=='HTTP429'
+
+
+def test_unknown_loki_is_not_confirmed_capacity_boundary_or_success():
+    from tests.e2e.test_capture_pressure import finish_report, stage_outcome
+    unknown={'verified':False,'expected':100,'archived':100,'loki_delivered':None,'loki_read_within_deadline':False,'sensor_loss_delta':{'lost':0},'requested_execs_per_second':50,'actual_execs_per_second':45,'recovery':False}
+    assert stage_outcome(unknown)=='inconclusive'
+    report={'stages':[{'verified':True,'requested_execs_per_second':10,'actual_execs_per_second':9,'recovery':False},unknown]}
+    finish_report(report)
+    assert report['measurements_complete'] and not report['complete']
+    assert report['inconclusive'] and not report['capacity_boundary_found']
+    assert report['highest_verified_actual_execs_per_second']==9
+    assert stage_outcome({**unknown,'sensor_loss_delta':{'lost':4}})=='confirmed_overload'
