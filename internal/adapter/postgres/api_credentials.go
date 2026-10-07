@@ -83,6 +83,9 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 		var closeAt time.Time
 		var actual identity.Bounds
 		actual.AssignmentID = b.AssignmentID
+		if err = lockAssignmentOwnership(ctx, tx, b.AssignmentID); err != nil {
+			return securityErr(err)
+		}
 		err = tx.QueryRow(ctx, `SELECT a.campaign_id,a.team_id,a.generation,c.state,c.window_close_at FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1 FOR SHARE OF a,c`, b.AssignmentID).Scan(&actual.CampaignID, &actual.TeamID, &actual.Generation, &state, &closeAt)
 		if err != nil {
 			return securityErr(err)
