@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+var ErrApplyPayloadConflict = errors.New("immutable apply payload conflict")
+
 type ApplyOperationStore interface {
 	RuntimeOperationStore
 	FindByOperationKey(context.Context, string) (*RuntimeOperation, error)
@@ -48,7 +50,7 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 	if op.Intent != RuntimeIntentApply {
 		return errors.New("not an apply operation")
 	}
-	if op.Status == RuntimeStatusSucceeded || op.Status == RuntimeStatusApplyFailed || op.Status == RuntimeStatusHandedOff {
+	if op.Status == RuntimeStatusSucceeded || op.Status == RuntimeStatusApplyFailed || op.Status == RuntimeStatusHandedOff || op.Status == RuntimeStatusBlocked {
 		return nil
 	}
 	if op.NextAttemptAt.After(time.Now()) {
@@ -76,6 +78,9 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 			return errors.New("apply input identity mismatch")
 		}
 		receipt, err := e.runtime.SubmitApply(ctx, ApplyRequest{Topology: op.Topology, OperationKey: op.OperationKey, Revision: op.Revision, Deadline: op.Deadline, Inputs: inputs})
+		if errors.Is(err, ErrApplyPayloadConflict) {
+			return e.store.Transition(ctx, op, RuntimeStatusBlocked, op.ExternalRef, "apply_payload_conflict")
+		}
 		if err != nil {
 			return err
 		}
@@ -115,7 +120,7 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 func ValidApplyTransition(from, to RuntimeOperationStatus) bool {
 	switch from {
 	case RuntimeStatusPending, RuntimeStatusResupply:
-		return to == RuntimeStatusSubmitted
+		return to == RuntimeStatusSubmitted || to == RuntimeStatusBlocked
 	case RuntimeStatusSubmitted, RuntimeStatusRunning:
 		return to == RuntimeStatusRunning || to == RuntimeStatusResupply || to == RuntimeStatusSucceeded || to == RuntimeStatusApplyFailed
 	}

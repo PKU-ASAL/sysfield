@@ -109,3 +109,22 @@ func TestApplyRehydratesRestartWithoutNewReceipt(t *testing.T) {
 		t.Fatal(s.op, p.requests)
 	}
 }
+
+type conflictingApply struct{ applyProbe }
+
+func (p *conflictingApply) SubmitApply(context.Context, ApplyRequest) (OperationReceipt, error) {
+	return OperationReceipt{}, ErrApplyPayloadConflict
+}
+func TestApplyConflictBlocksWithoutInventingTerminalFailure(t *testing.T) {
+	s := &applyMemoryStore{memoryRuntimeOperationStore{op: RuntimeOperation{Intent: RuntimeIntentApply, Status: RuntimeStatusPending, InputDigest: ApplyInputDigest(nil)}}}
+	e := NewApplyOperationExecutor(s, &conflictingApply{}, func(context.Context, RuntimeOperation) (map[string]string, error) { return nil, nil })
+	if err := e.Step(context.Background(), "op"); err != nil {
+		t.Fatal(err)
+	}
+	if s.op.Status != RuntimeStatusBlocked || s.op.ExternalRef != "" {
+		t.Fatal(s.op)
+	}
+	if err := e.Step(context.Background(), "op"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -34,7 +34,7 @@ var migrationChecksums = map[string]string{
 	"003_access_addresses.sql":              "4942e1851f19cd4097898444e020c69e77184cdcd5d1a74238a45755a5877acf",
 	"004_observation_references.sql":        "9863f31100aa9124f316c509eb72232c0150965172b5ce0ec5a4a31334e3d210",
 	"005_assignment_suspend.sql":            "0e7c276ea70a2f2248be2139ffd828677da1ac79fcd8ad4772f7d2bb940b28b2",
-	"007_assignment_runtime_operations.sql": "ea1d74d512932d02d45900a0a9121a19b1704291d59f273dae83e8fa5f4c4b60",
+	"007_assignment_runtime_operations.sql": "22e4944347361a4dfaf538a0b264ba6bd2baf3c2f53ff77caaffc6c1160e44b5",
 	"001_init.sql":                          "6eb1244c57ec24e37d4a511c8e9fa3297edd5abb76ec8341cbd2df2ad909b187",
 	"002_resource_identifiers.sql":          "efd8ce8c42d4ee1b625ed1e138b39effdeccb7759a50cb82630c4a91fd95d884",
 	"006_assignment_intent.sql":             "dbe68f7d84d17ffe224e9651a018c2baf56aae7078ff81b8e47216fbf79caccb",

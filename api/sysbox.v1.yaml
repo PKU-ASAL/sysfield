@@ -489,7 +489,6 @@ components:
           type: string
       required:
       - run_id
-      - agent_id
     Run:
       type: object
       properties:

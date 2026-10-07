@@ -31,6 +31,9 @@ func (c *Client) SubmitApply(ctx context.Context, r reconcile.ApplyRequest) (rec
 		return reconcile.OperationReceipt{}, fmt.Errorf("submit apply: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict {
+		return reconcile.OperationReceipt{}, reconcile.ErrApplyPayloadConflict
+	}
 	if resp.StatusCode != http.StatusAccepted {
 		return reconcile.OperationReceipt{}, c.statusError(resp, "submit apply")
 	}

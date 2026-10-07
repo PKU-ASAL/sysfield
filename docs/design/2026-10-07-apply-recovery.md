@@ -22,3 +22,9 @@ Cleanup uses the authoritative cleanup-inspection endpoint. Complete array and
 existence fields are required; active operations, backend errors or cached 404s
 cannot establish absence. Legacy apply/destroy methods remain available and are
 not silently used when modern protocol validation fails.
+
+A keyed Apply conflict enters `blocked`, retaining topology ownership without
+claiming terminal execution or retrying forever. Operator intervention is needed;
+archive must not assume unknown external effects are absent. Suspension handoff
+uses the retained `suspend_revision` even after rapid reactivation has advanced
+the assignment's current business intent.

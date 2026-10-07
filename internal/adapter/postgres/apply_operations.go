@@ -71,10 +71,19 @@ func (r *AssignmentRepository) HandoffFailedApply(ctx context.Context, old recon
 	var current int64
 	var state string
 	var generation int
-	if err = tx.QueryRow(ctx, `SELECT a.intent_revision,c.state,a.generation FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1`, old.AssignmentID).Scan(&current, &state, &generation); err != nil {
+	var suspendRevision int64
+	var suspendPending bool
+	if err = tx.QueryRow(ctx, `SELECT a.intent_revision,c.state,a.generation,a.suspend_revision,a.suspend_pending FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1`, old.AssignmentID).Scan(&current, &state, &generation, &suspendRevision, &suspendPending); err != nil {
 		return reconcile.RuntimeOperation{}, err
 	}
-	if (intent == reconcile.RuntimeIntentRebuild && generation <= old.Generation) || revision != current || revision <= old.IntentRevision || (intent == reconcile.RuntimeIntentArchive && state != "archived") {
+	expectedRevision := current
+	if intent == reconcile.RuntimeIntentSuspend {
+		if !suspendPending || generation != old.Generation {
+			return reconcile.RuntimeOperation{}, reconcile.ErrRuntimeOperationConflict
+		}
+		expectedRevision = suspendRevision
+	}
+	if (intent == reconcile.RuntimeIntentRebuild && generation <= old.Generation) || revision != expectedRevision || revision <= old.IntentRevision || (intent == reconcile.RuntimeIntentArchive && state != "archived") {
 		return reconcile.RuntimeOperation{}, reconcile.ErrRuntimeOperationConflict
 	}
 	tag, err := tx.Exec(ctx, `UPDATE assignment_runtime_operations SET status='handed_off',version=version+1,updated_at=now() WHERE id=$1 AND version=$2 AND intent='apply' AND status='apply_failed' AND external_ref=$3 AND operation_key=$4 AND assignment_id=$5 AND topology=$6 AND generation=$7 AND intent_revision=$8`, old.ID, old.Version, old.ExternalRef, old.OperationKey, old.AssignmentID, old.Topology, old.Generation, old.IntentRevision)
