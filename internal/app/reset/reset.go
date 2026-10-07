@@ -48,7 +48,17 @@ var ErrConflict = errors.New("reset: assignment changed concurrently")
 
 // UseCase is the reset orchestration. It holds no mutable state after
 // construction, so a single instance may be shared across goroutines.
+type PendingWork interface {
+	HasPendingRuntime(context.Context, string) (bool, error)
+}
+type PendingWorkFunc func(context.Context, string) (bool, error)
+
+func (f PendingWorkFunc) HasPendingRuntime(ctx context.Context, id string) (bool, error) {
+	return f(ctx, id)
+}
+
 type UseCase struct {
+	pending       PendingWork
 	coordinator   coordination.Coordinator
 	reader        AssignmentReader
 	rebuilder     AssignmentRebuilder
@@ -76,7 +86,11 @@ func New(reader AssignmentReader, rebuilder AssignmentRebuilder, clock Clock, re
 // Reset advances the assignment to the next generation, returning that
 // generation. The old topology is left in place for forensics; the reconciler
 // applies the new generation on its next round.
-func (u *UseCase) CoordinateWith(c coordination.Coordinator) *UseCase { u.coordinator = c; return u }
+func (u *UseCase) CoordinateWith(c coordination.Coordinator, pending PendingWork) *UseCase {
+	u.coordinator = c
+	u.pending = pending
+	return u
+}
 func (u *UseCase) Reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error) {
 	if u.coordinator != nil {
 		var result int
@@ -103,6 +117,18 @@ func (u *UseCase) reset(ctx context.Context, p identity.Principal, assignmentID 
 
 	if err := authorization.Check(p, authorization.EnvironmentReset, identity.Bounds{CampaignID: a.CampaignID, TeamID: a.TeamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
 		return 0, err
+	}
+	if u.coordinator != nil {
+		if u.pending == nil {
+			return 0, ErrConflict
+		}
+		pending, err := u.pending.HasPendingRuntime(ctx, assignmentID)
+		if err != nil {
+			return 0, err
+		}
+		if pending {
+			return 0, ErrConflict
+		}
 	}
 	next := a.Generation + 1
 	if u.accessRevoker != nil {

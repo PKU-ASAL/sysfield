@@ -10,6 +10,8 @@ import (
 type RuntimeOperationIntent string
 
 const (
+	RuntimeIntentApply   RuntimeOperationIntent = "apply"
+	RuntimeIntentRebuild RuntimeOperationIntent = "rebuild"
 	RuntimeIntentDestroy RuntimeOperationIntent = "destroy"
 	RuntimeIntentSuspend RuntimeOperationIntent = "suspend"
 	RuntimeIntentArchive RuntimeOperationIntent = "archive"
@@ -18,19 +20,25 @@ const (
 type RuntimeOperationStatus string
 
 const (
-	RuntimeStatusPending   RuntimeOperationStatus = "pending"
-	RuntimeStatusSubmitted RuntimeOperationStatus = "submitted"
-	RuntimeStatusRunning   RuntimeOperationStatus = "running"
-	RuntimeStatusDestroyed RuntimeOperationStatus = "destroyed"
-	RuntimeStatusDeleting  RuntimeOperationStatus = "deleting"
-	RuntimeStatusSucceeded RuntimeOperationStatus = "succeeded"
-	RuntimeStatusFailed    RuntimeOperationStatus = "failed"
+	RuntimeStatusBlocked     RuntimeOperationStatus = "blocked"
+	RuntimeStatusHandedOff   RuntimeOperationStatus = "handed_off"
+	RuntimeStatusApplyFailed RuntimeOperationStatus = "apply_failed"
+	RuntimeStatusResupply    RuntimeOperationStatus = "resupply"
+	RuntimeStatusPending     RuntimeOperationStatus = "pending"
+	RuntimeStatusSubmitted   RuntimeOperationStatus = "submitted"
+	RuntimeStatusRunning     RuntimeOperationStatus = "running"
+	RuntimeStatusDestroyed   RuntimeOperationStatus = "destroyed"
+	RuntimeStatusDeleting    RuntimeOperationStatus = "deleting"
+	RuntimeStatusSucceeded   RuntimeOperationStatus = "succeeded"
+	RuntimeStatusFailed      RuntimeOperationStatus = "failed"
 )
 
 var ErrRuntimeOperationConflict = errors.New("runtime operation version or identity conflict")
 
 type RuntimeOperation struct {
 	ID, AssignmentID, Topology, OperationKey, ExternalRef, LastError string
+	Revision, InputDigest                                            string
+	Deadline                                                         time.Time
 	Generation                                                       int
 	Attempts                                                         int
 	NextAttemptAt                                                    time.Time

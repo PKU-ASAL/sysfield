@@ -7,19 +7,24 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"time"
 )
 
-const runtimeOperationColumns = `id,assignment_id,generation,intent,topology,operation_key,COALESCE(external_ref,''),status,COALESCE(last_error,''),intent_revision,version,attempts,next_attempt_at`
+const runtimeOperationColumns = `id,assignment_id,generation,intent,topology,operation_key,COALESCE(external_ref,''),status,COALESCE(last_error,''),intent_revision,version,attempts,next_attempt_at,COALESCE(apply_revision,''),COALESCE(input_digest,''),apply_deadline`
 
 func scanRuntimeOperation(row rowScanner) (reconcile.RuntimeOperation, error) {
 	var op reconcile.RuntimeOperation
-	err := row.Scan(&op.ID, &op.AssignmentID, &op.Generation, &op.Intent, &op.Topology, &op.OperationKey, &op.ExternalRef, &op.Status, &op.LastError, &op.IntentRevision, &op.Version, &op.Attempts, &op.NextAttemptAt)
+	var deadline *time.Time
+	err := row.Scan(&op.ID, &op.AssignmentID, &op.Generation, &op.Intent, &op.Topology, &op.OperationKey, &op.ExternalRef, &op.Status, &op.LastError, &op.IntentRevision, &op.Version, &op.Attempts, &op.NextAttemptAt, &op.Revision, &op.InputDigest, &deadline)
+	if deadline != nil {
+		op.Deadline = *deadline
+	}
 	return op, err
 }
 
 // Ensure never modifies an existing intent's immutable topology or identity.
 func (r *AssignmentRepository) Ensure(ctx context.Context, assignment string, generation int, intent reconcile.RuntimeOperationIntent, topology string, revision int64) (reconcile.RuntimeOperation, error) {
-	if topology == "" || revision < 1 {
+	if topology == "" || revision < 1 || intent == reconcile.RuntimeIntentApply {
 		return reconcile.RuntimeOperation{}, fmt.Errorf("invalid runtime intent")
 	}
 	tx, err := r.pool.Begin(ctx)
@@ -49,13 +54,17 @@ func (r *AssignmentRepository) Load(ctx context.Context, id string) (reconcile.R
 	return scanRuntimeOperation(r.pool.QueryRow(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations WHERE id=$1`, id))
 }
 func (r *AssignmentRepository) Transition(ctx context.Context, expected reconcile.RuntimeOperation, status reconcile.RuntimeOperationStatus, ref, message string) error {
-	if !reconcile.ValidRuntimeTransition(expected.Status, status) {
+	valid := reconcile.ValidRuntimeTransition(expected.Status, status)
+	if expected.Intent == reconcile.RuntimeIntentApply {
+		valid = reconcile.ValidApplyTransition(expected.Status, status)
+	}
+	if !valid {
 		return fmt.Errorf("invalid runtime operation transition %s to %s", expected.Status, status)
 	}
-	if ref == "" || (expected.ExternalRef != "" && ref != expected.ExternalRef) {
+	if (ref == "" && status != reconcile.RuntimeStatusBlocked) || (expected.ExternalRef != "" && ref != expected.ExternalRef) {
 		return reconcile.ErrRuntimeOperationConflict
 	}
-	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status=$4,external_ref=$5,last_error=NULLIF($6,''),version=version+1,attempts=attempts+1,next_attempt_at=now(),updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND operation_key=$7 AND topology=$8 AND COALESCE(external_ref,'')=$9`, expected.ID, expected.Version, expected.Status, status, ref, message, expected.OperationKey, expected.Topology, expected.ExternalRef)
+	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status=$4,external_ref=NULLIF($5,''),last_error=NULLIF($6,''),version=version+1,attempts=attempts+1,next_attempt_at=now(),updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND operation_key=$7 AND topology=$8 AND COALESCE(external_ref,'')=$9 AND intent=$10`, expected.ID, expected.Version, expected.Status, status, ref, message, expected.OperationKey, expected.Topology, expected.ExternalRef, expected.Intent)
 	if err != nil {
 		return err
 	}
@@ -69,7 +78,7 @@ var _ reconcile.RuntimeOperationStore = (*AssignmentRepository)(nil)
 
 // Failed operations still own their topology until explicitly recovered.
 func (r *AssignmentRepository) FindUnfinished(ctx context.Context, topology string) (*reconcile.RuntimeOperation, error) {
-	op, err := scanRuntimeOperation(r.pool.QueryRow(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations WHERE topology=$1 AND status<>'succeeded'`, topology))
+	op, err := scanRuntimeOperation(r.pool.QueryRow(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations WHERE topology=$1 AND status NOT IN ('succeeded','handed_off')`, topology))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -84,7 +93,7 @@ func (r *AssignmentRepository) RecordRetry(ctx context.Context, op reconcile.Run
 	default:
 		return fmt.Errorf("invalid retry code")
 	}
-	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET last_error=$4,version=version+1,attempts=attempts+1,next_attempt_at=now()+LEAST(60, power(2,LEAST(attempts,6))) * interval '1 second',updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND status NOT IN ('succeeded','failed')`, op.ID, op.Version, op.Status, code)
+	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET last_error=$4,version=version+1,attempts=attempts+1,next_attempt_at=now()+LEAST(60, power(2,LEAST(attempts,6))) * interval '1 second',updated_at=now() WHERE id=$1 AND version=$2 AND status=$3 AND status NOT IN ('succeeded','failed','apply_failed','handed_off','blocked')`, op.ID, op.Version, op.Status, code)
 	if err != nil {
 		return err
 	}

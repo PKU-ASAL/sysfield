@@ -117,7 +117,7 @@ func TestSameTeamQueueCannotOccupyAllWorkers(t *testing.T) {
 		t.Fatal("bounded steps did not release workers")
 	}
 }
-func TestExperimentalApplyNeverReplaysUnknownAdmission(t *testing.T) {
+func TestResourceModeRequiresDurableApplyPorts(t *testing.T) {
 	a := testAssignment("a", 0, loopNow.Add(time.Hour))
 	store := newFakeAssignmentStore(reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen})
 	box := newFakeSysbox()

@@ -36,6 +36,9 @@ type Loop struct {
 	workers                      int
 	runtimeStore                 RuntimeOperationStore
 	runtimeExecutor              *RuntimeOperationExecutor
+	applyTTL                     time.Duration
+	applyStore                   ApplyOperationStore
+	applyExecutor                *ApplyOperationExecutor
 }
 
 // NewLoop builds a Loop over the given ports. Every dependency is a port
@@ -188,13 +191,30 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 		if record.CampaignState == campaign.StateArchived {
 			return name, l.archiveDurable(ctx, exec, record)
 		}
-		unfinished, err := l.runtimeStore.FindUnfinished(ctx, name)
-		if err != nil {
+		if handled, claimed, err := l.recoverPriorOperations(ctx, exec, record); handled {
+			if claimed != "" {
+				name = claimed
+			}
 			return name, err
 		}
-		if unfinished != nil {
-			return name, l.runtimeExecutor.Step(ctx, unfinished.ID)
+		if l.applyStore != nil {
+			key := RuntimeOperationKey(record.Assignment.ID, record.Assignment.Generation, RuntimeIntentRebuild, record.Assignment.IntentRevision)
+			completed, err := l.applyStore.FindByOperationKey(ctx, key)
+			if err != nil {
+				return name, err
+			}
+			if completed != nil && completed.Status == RuntimeStatusSucceeded && record.Assignment.Active && !record.SuspendPending {
+				advanced, err := l.advanceRebuild(ctx, exec, record)
+				if advanced != "" {
+					name = advanced
+				}
+				return name, err
+			}
 		}
+
+	}
+	if record.SuspendPending && l.runtimeExecutor != nil && l.runtimeStore != nil {
+		return name, l.suspendDurable(ctx, record, name)
 	}
 	observed, err := l.observer.Observe(ctx, name)
 	if err != nil {
@@ -205,24 +225,7 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	// before observing ready or applying the same generation. This intent is
 	// persisted, so a cancelled round or restarted process cannot forget it.
 	if record.SuspendPending && record.CampaignState != campaign.StateArchived {
-		if l.runtimeExecutor != nil && l.runtimeStore != nil {
-			op, err := l.runtimeStore.Ensure(ctx, record.Assignment.ID, record.Assignment.Generation, RuntimeIntentSuspend, name, record.Assignment.SuspendRevision)
-			if err != nil {
-				return name, err
-			}
-			if err = l.runtimeExecutor.Step(ctx, op.ID); err != nil {
-				return name, err
-			}
-			latest, err := l.runtimeStore.Load(ctx, op.ID)
-			if err != nil {
-				return name, err
-			}
-			if latest.Status == RuntimeStatusSucceeded {
-				_, err = l.store.CompleteSuspend(ctx, record.Assignment.ID, record.Version)
-				return name, err
-			}
-			return name, nil
-		}
+
 		if observed == nil {
 			_, err := l.store.CompleteSuspend(ctx, record.Assignment.ID, record.Version)
 			return name, err
@@ -241,8 +244,22 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 		WaitForStateDuringConverging: l.waitForStateDuringConverging,
 	})
 
-	if l.resources != nil && (action.Kind == campaign.ActionCreate || action.Kind == campaign.ActionRebuild) {
-		return name, ErrApplyAdmissionUnconfirmed
+	if l.resources != nil {
+		switch action.Kind {
+		case campaign.ActionSuspend:
+			return name, l.suspendDurable(ctx, record, name)
+		case campaign.ActionCreate:
+			return name, l.createDurable(ctx, exec, record, name)
+		case campaign.ActionRebuild:
+			if l.runtimeStore == nil || l.applyStore == nil {
+				return name, ErrApplyAdmissionUnconfirmed
+			}
+			advanced, err := l.rebuildDurable(ctx, exec, record, name)
+			if advanced != "" {
+				name = advanced
+			}
+			return name, err
+		}
 	}
 	advancedName, err := exec.run(ctx, record, action, name, observed)
 	if advancedName != "" {

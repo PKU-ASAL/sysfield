@@ -1,0 +1,37 @@
+package sysbox
+
+import (
+	"context"
+	"github.com/stretchr/testify/require"
+	"net/http"
+	"testing"
+)
+
+func TestRuntimeCapabilityProbeFailsClosed(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		ok         bool
+	}{
+		{"supported", `{"protocol":"cyberfield-runtime-v1","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":true,"single_api_execution":true}`, 200, true},
+		{"legacy", "{}", 404, false}, {"missing", "{}", 200, false},
+		{"partial", `{"protocol":"cyberfield-runtime-v1","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":false,"single_api_execution":true}`, 200, false},
+		{"wrong", `{"protocol":"future","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":true,"single_api_execution":true}`, 200, false},
+		{"trailing", `{"protocol":"cyberfield-runtime-v1","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":true,"single_api_execution":true} {}`, 200, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := protocolClient(t, func(r *http.Request) (*http.Response, error) {
+				require.Equal(t, "/v1/capabilities", r.URL.Path)
+				_, bounded := r.Context().Deadline()
+				require.True(t, bounded)
+				return protocolResponse(tc.status, tc.body), nil
+			})
+			err := c.CheckRuntimeCapabilities(context.Background())
+			if tc.ok {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+}

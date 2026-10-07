@@ -29,14 +29,24 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 			return err
 		}
 		if old != nil {
-			return l.runtimeExecutor.Step(ctx, old.ID)
+			if old.Intent == RuntimeIntentApply && old.Status == RuntimeStatusApplyFailed {
+				if l.applyStore == nil {
+					return ErrApplyAdmissionUnconfirmed
+				}
+				cleanup, err := l.applyStore.HandoffFailedApply(ctx, *old, RuntimeIntentArchive, r.Assignment.IntentRevision)
+				if err != nil {
+					return err
+				}
+				return l.stepRuntime(ctx, cleanup)
+			}
+			return l.stepRuntime(ctx, *old)
 		}
 		op, err := l.runtimeStore.Ensure(ctx, r.Assignment.ID, generation, RuntimeIntentArchive, name, r.Assignment.IntentRevision)
 		if err != nil {
 			return err
 		}
 		if op.Status != RuntimeStatusSucceeded {
-			return l.runtimeExecutor.Step(ctx, op.ID)
+			return l.stepRuntime(ctx, op)
 		}
 	}
 	return exec.commitDestroyed(ctx, r)

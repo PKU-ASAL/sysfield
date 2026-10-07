@@ -76,6 +76,7 @@ type AssignmentStore interface {
 	// for one topology generation. Repeated calls for the same generation return
 	// the original slot; a released generation must never be recreated.
 	ReserveSubnet(ctx context.Context, assignmentID string, generation int) (int, error)
+	ReadSubnet(ctx context.Context, assignmentID string, generation int) (int, error)
 
 	// CommitReady writes the terminal ready outcome.
 	CommitReady(ctx context.Context, assignmentID string, expectedVersion int64, event Event) (ok bool, err error)

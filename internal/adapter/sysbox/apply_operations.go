@@ -1,0 +1,52 @@
+package sysbox
+
+import (
+	"context"
+	"fmt"
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// SubmitApply never synthesizes a deadline or falls back to unkeyed Apply.
+func (c *Client) SubmitApply(ctx context.Context, r reconcile.ApplyRequest) (reconcile.OperationReceipt, error) {
+	if !resourceTopologyName.MatchString(r.Topology) || !operationKeyPattern.MatchString(r.OperationKey) || !strings.HasPrefix(r.Revision, "sha256:") || r.Deadline.IsZero() {
+		return reconcile.OperationReceipt{}, fmt.Errorf("invalid immutable apply request")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	inputs := r.Inputs
+	if inputs == nil {
+		inputs = map[string]string{}
+	}
+	req, err := c.jsonRequest(ctx, http.MethodPost, &url.URL{Path: "/v1/topologies/" + r.Topology + "/apply"}, applyRequestWire{Revision: r.Revision, Inputs: inputs, DeadlineAt: r.Deadline.UTC().Format(time.RFC3339Nano)})
+	if err != nil {
+		return reconcile.OperationReceipt{}, err
+	}
+	req.Header.Set("Idempotency-Key", r.OperationKey)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return reconcile.OperationReceipt{}, fmt.Errorf("submit apply: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict {
+		return reconcile.OperationReceipt{}, reconcile.ErrApplyPayloadConflict
+	}
+	if resp.StatusCode != http.StatusAccepted {
+		return reconcile.OperationReceipt{}, c.statusError(resp, "submit apply")
+	}
+	var wire struct {
+		RunID string `json:"run_id"`
+	}
+	if err = decodeOperation(resp.Body, &wire); err != nil {
+		return reconcile.OperationReceipt{}, fmt.Errorf("decode apply receipt: %w", err)
+	}
+	if !resourceTopologyName.MatchString(wire.RunID) {
+		return reconcile.OperationReceipt{}, fmt.Errorf("invalid apply receipt")
+	}
+	return reconcile.OperationReceipt{ExternalRef: wire.RunID}, nil
+}
+
+var _ reconcile.ApplyRuntime = (*Client)(nil)
