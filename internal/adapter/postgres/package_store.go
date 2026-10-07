@@ -68,7 +68,7 @@ func (s *PackageStore) SavePackage(ctx context.Context, id string, r provision.R
 SELECT a.id,$2,$3,$4
 FROM assignments AS a
 JOIN campaigns AS c ON c.id = a.campaign_id
-WHERE a.id=$1 AND a.version=$2 AND a.active AND a.outcome='ready' AND NOT a.suspend_pending AND c.state='open' AND c.window_close_at>now()
+WHERE a.id=$1 AND a.version=$2 AND a.active AND a.outcome='ready' AND NOT a.suspend_pending AND c.state='open' AND c.window_close_at>clock_timestamp()
 ON CONFLICT(assignment_id) DO UPDATE SET assignment_version=EXCLUDED.assignment_version,expires_at=EXCLUDED.expires_at,encrypted_payload=EXCLUDED.encrypted_payload`, id, r.Version, r.ExpiresAt, encrypted)
 	if err == nil && tag.RowsAffected() == 0 {
 		return provision.ErrNotPrepared
