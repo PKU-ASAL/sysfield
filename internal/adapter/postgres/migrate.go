@@ -37,6 +37,7 @@ var migrationChecksums = map[string]string{
 	"007_assignment_runtime_operations.sql": "f439bc33c11d8b24a71a7c33e5c4fb0bdbd62765b9b63a86618100e6afed72fb",
 	"001_init.sql":                          "6eb1244c57ec24e37d4a511c8e9fa3297edd5abb76ec8341cbd2df2ad909b187",
 	"002_resource_identifiers.sql":          "efd8ce8c42d4ee1b625ed1e138b39effdeccb7759a50cb82630c4a91fd95d884",
+	"006_assignment_intent.sql":             "dbe68f7d84d17ffe224e9651a018c2baf56aae7078ff81b8e47216fbf79caccb",
 }
 
 // migration is one file from migrations/, verified against

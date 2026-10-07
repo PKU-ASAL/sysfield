@@ -97,10 +97,12 @@ type Assignment struct {
 	InputsDigest    string
 	ReadyDeadlineAt time.Time
 
-	Outcome        *Outcome
-	FailureClass   FailureClass
-	FailureMessage string
-	Generation     int
+	Outcome         *Outcome
+	FailureClass    FailureClass
+	FailureMessage  string
+	IntentRevision  int64
+	SuspendRevision int64
+	Generation      int
 
 	// Active marks this assignment as the team's currently-active problem. A
 	// suspended (inactive) assignment releases its topology and revokes access,
