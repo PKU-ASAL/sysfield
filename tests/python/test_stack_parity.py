@@ -119,3 +119,8 @@ def test_sysbox_api_and_agent_use_one_image_selector():
     config = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())
     services = config['services']
     assert services['sysbox-api']['image'] == services['sysbox-agent']['image']
+
+
+def test_tetragon_ring_buffer_has_an_explicit_bounded_capacity():
+    config = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())
+    assert '--rb-size=1048576' in config['services']['tetragon']['command']

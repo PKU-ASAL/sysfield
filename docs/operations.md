@@ -214,3 +214,5 @@ Grafana 通过 Loki 探索运行日志；Prometheus 保存 SLA、节点和 assig
 升级、备份、切换和故障恢复见[发布操作说明](operations/resource-execution-rollout.md)。运行积压及告警见[指标说明](operations/runtime-metrics.md)，最终版本与验收结果见[本轮验收](operations/runtime-consolidation-acceptance.md)。不要删除 journal、修改 operation key 或伪造迁移版本来使旧程序运行。
 
 每个真实 E2E 调用必须显式指定已验证的 `SYSBOX_IMAGE`；独立栈串行运行，不占用现有实例的数据面。`make test SUITE=e2e-resource-execution E2E_RESOURCE_WORKERS=4` 验证跨队推进和重启恢复；`make test SUITE=e2e-capacity` 对同一真实负载采样 1/2/4 worker 的就绪与清理耗时。
+
+Tetragon 的 perf ring buffer 固定为每 CPU 1MiB（8 CPU 约 8MiB 加元数据），用于降低场景启动突发流量造成的丢事件；队列上限保持上游默认值。该设置不能保证零丢失。验收记录应保留传感器 `lost` 统计和单次事件探针结果；不能用重复发送被测事件掩盖丢失。
