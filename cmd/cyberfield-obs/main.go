@@ -24,6 +24,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
@@ -238,9 +239,13 @@ func (r *router) run(in io.Reader) error {
 			if strings.TrimSpace(line) == "" {
 				continue
 			}
-			topology := r.topologyFor(containerID(line))
+			process := parseSubject(line)
+			if process == nil {
+				continue
+			}
+			topology := r.topologyFor(process.container())
 			if topology == "" {
-				topology = r.topologyForPID(line)
+				topology = r.topologyForProcessPID(process)
 			}
 			if !strings.HasPrefix(topology, "cf-") {
 				continue
@@ -264,33 +269,56 @@ func (r *router) run(in io.Reader) error {
 
 // containerID extracts the container id from a Tetragon event. Tetragon's
 // field name may vary, but only the event subject process may provide identity.
-func subject(line string) map[string]json.RawMessage {
+type eventProcess struct {
+	Docker      string `json:"docker"`
+	ContainerID string `json:"container_id"`
+	CID         string `json:"cid"`
+	PID         int64  `json:"pid"`
+	Namespaces  struct {
+		PID struct {
+			Inum uint64 `json:"inum"`
+		} `json:"pid"`
+	} `json:"namespaces"`
+}
+
+func parseSubject(line string) *eventProcess {
 	var doc map[string]json.RawMessage
 	if json.Unmarshal([]byte(line), &doc) != nil {
 		return nil
 	}
-	kind := eventType(line)
+	kind := ""
+	for key := range doc {
+		if slices.Contains(eventEnvelopeFields, key) {
+			continue
+		}
+		if kind != "" {
+			return nil
+		}
+		kind = key
+	}
 	if !strings.HasPrefix(kind, "process_") {
 		return nil
 	}
 	var body struct {
-		Process map[string]json.RawMessage `json:"process"`
+		Process *eventProcess `json:"process"`
 	}
 	if json.Unmarshal(doc[kind], &body) != nil {
 		return nil
 	}
 	return body.Process
 }
-func containerID(line string) string {
-	p := subject(line)
-	for _, key := range []string{"docker", "container_id", "cid"} {
-		var id string
-		if json.Unmarshal(p[key], &id) == nil && len(id) >= 12 && len(id) <= 64 && isHex(id) {
+func (p *eventProcess) container() string {
+	if p == nil {
+		return ""
+	}
+	for _, id := range []string{p.Docker, p.ContainerID, p.CID} {
+		if len(id) >= 12 && len(id) <= 64 && isHex(id) {
 			return id
 		}
 	}
 	return ""
 }
+func containerID(line string) string { return parseSubject(line).container() }
 
 func isHex(s string) bool {
 	for _, c := range s {
@@ -305,11 +333,11 @@ func isHex(s string) bool {
 // Tetragon runs with --pid=host). Used to reverse-look-up the container via
 // /proc/<pid>/cgroup when the docker field is unusable (sysbox containers).
 func processPID(line string) string {
-	var pid int64
-	if json.Unmarshal(subject(line)["pid"], &pid) != nil || pid <= 0 {
+	p := parseSubject(line)
+	if p == nil || p.PID <= 0 {
 		return ""
 	}
-	return strconv.FormatInt(pid, 10)
+	return strconv.FormatInt(p.PID, 10)
 }
 
 // pidToContainerID reverse-looks-up a host pid's container id from its cgroup
@@ -375,8 +403,12 @@ func dockerTopology(id string) (string, error) {
 	// 会把 .sysbox.topology 解析成嵌套字段，返回 <no value>。
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "docker", "inspect", id, "-f", `{{index .Config.Labels "sysbox.topology"}}`).Output()
+	out, err := exec.CommandContext(ctx, "docker", "inspect", "--type", "container", id, "-f", `{{index .Config.Labels "sysbox.topology"}}`).Output()
 	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && missingDockerObject(exit.Stderr) {
+			return "", nil
+		}
 		return "", err
 	}
 	t := strings.TrimSpace(string(out))
@@ -390,23 +422,21 @@ func dockerTopology(id string) (string, error) {
 // container id → docker inspect. It is the sysbox-compatible fallback used when
 // the docker-field reverse-look-up comes up empty.
 func (r *router) topologyForPID(line string) string {
-	pid := processPID(line)
-	if pid == "" {
+	return r.topologyForProcessPID(parseSubject(line))
+}
+func (r *router) topologyForProcessPID(p *eventProcess) string {
+	if p == nil || p.PID <= 0 || p.Namespaces.PID.Inum == 0 {
 		return ""
 	}
-	var namespaces struct {
-		PID struct {
-			Inum uint64 `json:"inum"`
-		} `json:"pid"`
-	}
-	if json.Unmarshal(subject(line)["namespaces"], &namespaces) != nil || namespaces.PID.Inum == 0 {
-		return ""
-	}
-	cid := pidToContainerID(pid, strconv.FormatUint(namespaces.PID.Inum, 10))
+	cid := pidToContainerID(strconv.FormatInt(p.PID, 10), strconv.FormatUint(p.Namespaces.PID.Inum, 10))
 	if cid == "" {
 		return ""
 	}
 	return r.topologyFor(cid)
+}
+func missingDockerObject(stderr []byte) bool {
+	text := strings.TrimSpace(string(stderr))
+	return strings.HasPrefix(text, "Error: No such object: ") || strings.HasPrefix(text, "Error: No such container: ") || strings.HasPrefix(text, "Error response from daemon: No such container: ")
 }
 
 func hostProc() string {

@@ -202,3 +202,38 @@ func TestAuthoritativeUnlabelledLookupIsCachedButErrorRetries(t *testing.T) {
 	require.Empty(t, r.topologyFor("transient"))
 	require.Equal(t, 3, calls)
 }
+
+func TestDockerMissingObjectIsAuthoritativeOnly(t *testing.T) {
+	require.True(t, missingDockerObject([]byte("Error: No such object: abc\n")))
+	for _, s := range []string{"permission denied", "Cannot connect to the Docker daemon", "context deadline exceeded", "Error response from daemon: network unavailable"} {
+		require.False(t, missingDockerObject([]byte(s)))
+	}
+}
+func TestParsedSubjectKeepsAttributionAndRejectsAmbiguity(t *testing.T) {
+	p := parseSubject(`{"time":"t","process_kprobe":{"process":{"pid":42,"docker":"0123456789abcdef","namespaces":{"pid":{"inum":98765}}},"parent":{"docker":"abcdefabcdefabcd"}}}`)
+	require.Equal(t, "0123456789abcdef", p.container())
+	require.Equal(t, int64(42), p.PID)
+	require.Equal(t, uint64(98765), p.Namespaces.PID.Inum)
+	require.Nil(t, parseSubject(`{"process_exec":{},"unknown":{}}`))
+}
+func BenchmarkSubjectHostNoise(b *testing.B) {
+	line := `{"time":"2026-10-07T12:00:00Z","node_name":"host","process_kprobe":{"process":{"exec_id":"host:123:456","pid":42,"binary":"/usr/bin/dockerd","arguments":"--host=unix:///var/run/docker.sock","namespaces":{"pid":{"inum":4026531836}}},"function_name":"security_file_open","args":[{"file_arg":{"path":"/var/lib/docker/overlay2/example/merged/etc/hosts"}}]}}`
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = parseSubject(line)
+	}
+}
+
+func TestAbsentDockerContainerInspectionRunsOnce(t *testing.T) {
+	bin := t.TempDir()
+	counter := filepath.Join(bin, "calls")
+	script := "#!/bin/sh\necho call >> '" + counter + "'\necho 'Error: No such container: missing' >&2\nexit 1\n"
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700))
+	t.Setenv("PATH", bin)
+	r := newRouter(t.TempDir())
+	require.Empty(t, r.topologyFor("0123456789abcdef"))
+	require.Empty(t, r.topologyFor("0123456789abcdef"))
+	data, e := os.ReadFile(counter)
+	require.NoError(t, e)
+	require.Equal(t, "call\n", string(data))
+}
