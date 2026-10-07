@@ -174,14 +174,16 @@ type procKey struct {
 // "master + worker/backend" daemon from flapping dead when a worker exits while
 // the master lives (postgres's 900 backend exits must not outvote the one
 // postmaster that is still up).
+type processIdentity struct{ topology, execID string }
+
 type liveness struct {
 	mu    sync.Mutex
-	alive map[string]procKey // exec_id → procKey, currently-live matched processes
+	alive map[processIdentity]procKey // exec_id → procKey, currently-live matched processes
 	meta  map[procKey]internalService
 }
 
 func newLiveness() *liveness {
-	return &liveness{alive: map[string]procKey{}, meta: map[procKey]internalService{}}
+	return &liveness{alive: map[processIdentity]procKey{}, meta: map[procKey]internalService{}}
 }
 
 // observe records one event against a topology's internal declarations. isExec
@@ -196,9 +198,9 @@ func (l *liveness) observe(topology string, cfg slaConfig, isExec bool, info pro
 		l.mu.Lock()
 		l.meta[key] = svc
 		if isExec {
-			l.alive[info.ExecID] = key
+			l.alive[processIdentity{topology, info.ExecID}] = key
 		} else {
-			delete(l.alive, info.ExecID)
+			delete(l.alive, processIdentity{topology, info.ExecID})
 		}
 		l.mu.Unlock()
 	}

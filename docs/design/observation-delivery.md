@@ -71,3 +71,15 @@ Loki 进度和 process-exporter 状态卷，并在新采集已运行后重建赛
 或 PID。collector 可只读挂载宿主 `/proc` 用于该主体 PID 的 cgroup 解析；exporter
 没有此权限。传感器接收前及首次文件提交前的事件仍可能丢失；本方案不承诺传感器
 端到端恰好一次，不解决磁盘丢失，也不自动清理证据来满足磁盘配额。
+
+归档 JSONL 总预算默认 8 GiB，可通过 Compose 的 `CYBERFIELD_OBS_MAX_BYTES` 或
+collector 的 `-max-archive-bytes` 配置。启动扫描累计所有保留 JSONL 的实际文件长度，
+包括旧随机分段与未公布孤儿段；单 writer 运行期间在每次写入前预留最终编码后的
+字节数。超过预算拒绝新捕获并明确报错，保留全部既有证据，不删除未确认记录。
+失败写入的预留量保守保留至重启重新盘点；运行时不支持外部直接新增或改写 JSONL。
+manifest 限 16 MiB，exporter 状态快照限 64 MiB，读取和保存均检查上限；这些元数据
+预算独立于 JSONL 总预算。耗尽时需要运维扩容或按证据保留流程迁出历史数据。
+
+Compose 明确让 collector 和 exporter 均以 UID 0 运行；JSONL 维持 0600、目录 0700，
+exporter 只读挂载归档且没有 Docker socket，不以全局可读权限暴露观测内容。
+进程状态按 `(topology, exec_id)` 隔离，跨拓扑重复 exec_id 不会互相覆盖或移除。

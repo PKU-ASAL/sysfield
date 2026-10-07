@@ -21,6 +21,7 @@ func (r *router) append(topology, line string) error {
 	defer r.mu.Unlock()
 	if r.archive == nil {
 		r.archive = observationarchive.NewWriter(r.base, r.maxBytes, r.maxOpenFiles)
+		r.archive.SetTotalLimit(r.totalBytes)
 	}
 	return r.archive.Append(topology, line)
 }

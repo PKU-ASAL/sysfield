@@ -119,3 +119,21 @@ func TestReaderRejectsSymlinkAndMalformedWatermarks(t *testing.T) {
 	_, e = Load(base, "cf-test")
 	require.Error(t, e)
 }
+
+func TestQuotaIncludesRetainedLegacyAndOrphanAndNeverDeletes(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-old")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	for _, name := range []string{"events.jsonl", "events-00000000000000000007.jsonl"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("{}\n"), 0600))
+	}
+	w := NewWriter(base, 1024, 1)
+	w.SetTotalLimit(6)
+	defer w.Close()
+	require.ErrorContains(t, w.Append("cf-new", `{}`), "quota")
+	for _, name := range []string{"events.jsonl", "events-00000000000000000007.jsonl"} {
+		b, e := os.ReadFile(filepath.Join(dir, name))
+		require.NoError(t, e)
+		require.Equal(t, "{}\n", string(b))
+	}
+}

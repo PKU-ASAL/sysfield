@@ -217,7 +217,7 @@ services:
     entrypoint:
       - /bin/sh
       - -c
-      - set -o pipefail; tetragon-stream.sh | cyberfield-obs
+      - set -o pipefail; tetragon-stream.sh | cyberfield-obs -max-archive-bytes "$${CYBERFIELD_OBS_MAX_BYTES}"
     # docker.sock 需 root；观测只写文件 + 读 docker，无特权需求。
     user: "0:0"
     volumes:
@@ -228,6 +228,7 @@ services:
     environment:
       # tetragon-stream.sh 用它过滤出本项目的 tetragon 容器。
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-cyberfield}
+      CYBERFIELD_OBS_MAX_BYTES: ${CYBERFIELD_OBS_MAX_BYTES:-8589934592}
       CYBERFIELD_HOST_PROC: /host/proc
       CYBERFIELD_OBS_DIR: /data/campaigns
       CYBERFIELD_URL: http://cyberfieldd:39880

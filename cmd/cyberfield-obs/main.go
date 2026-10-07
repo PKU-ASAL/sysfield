@@ -45,15 +45,17 @@ func main() {
 	base := flag.String("base", defaultBase(), "campaign event root directory")
 	lokiURL := flag.String("loki-url", os.Getenv("CYBERFIELD_LOKI_URL"), "Loki push URL (empty disables Loki)")
 	maxBytes := flag.Int64("max-file-bytes", 64<<20, "rotate event files at this size; archives are retained")
+	totalBytes := flag.Int64("max-archive-bytes", 8<<30, "maximum retained JSONL bytes; refuse new capture without deleting evidence")
 	maxOpen := flag.Int("max-open-files", 64, "maximum concurrently open topology files")
 	flag.Parse()
-	if *maxBytes <= 0 || *maxOpen <= 0 {
+	if *maxBytes <= 0 || *maxOpen <= 0 || *totalBytes <= 0 {
 		fmt.Fprintln(os.Stderr, "file limits must be positive")
 		os.Exit(2)
 	}
 
 	r := newRouter(*base)
 	r.maxBytes, r.maxOpenFiles = *maxBytes, *maxOpen
+	r.totalBytes = *totalBytes
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if url := os.Getenv("CYBERFIELD_URL"); url != "" {
@@ -143,6 +145,7 @@ type router struct {
 	base         string
 	maxBytes     int64
 	maxOpenFiles int
+	totalBytes   int64
 
 	mu      sync.Mutex
 	cache   map[string]string
@@ -154,6 +157,7 @@ func newRouter(base string) *router {
 		base:         base,
 		maxBytes:     64 << 20,
 		maxOpenFiles: 64,
+		totalBytes:   8 << 30,
 		cache:        map[string]string{},
 	}
 }

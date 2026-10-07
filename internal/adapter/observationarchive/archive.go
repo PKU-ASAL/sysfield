@@ -28,15 +28,18 @@ type Record struct {
 	Offset   int64
 }
 type Writer struct {
-	base     string
-	maxBytes int64
-	maxOpen  int
-	mu       sync.Mutex
-	files    map[string]*os.File
+	base       string
+	maxBytes   int64
+	maxOpen    int
+	mu         sync.Mutex
+	files      map[string]*os.File
+	totalLimit int64
+	used       int64
+	measured   bool
 }
 
 func NewWriter(base string, maxBytes int64, maxOpen int) *Writer {
-	return &Writer{base: base, maxBytes: maxBytes, maxOpen: maxOpen, files: map[string]*os.File{}}
+	return &Writer{base: base, maxBytes: maxBytes, maxOpen: maxOpen, totalLimit: 8 << 30, files: map[string]*os.File{}}
 }
 func (w *Writer) Append(topology, line string) (result error) {
 	var doc map[string]json.RawMessage
@@ -118,6 +121,17 @@ func (w *Writer) Append(topology, line string) (result error) {
 		return err
 	}
 	line = string(encoded)
+	if !w.measured {
+		w.used, err = archiveBytes(filepath.Join(w.base, "observations"))
+		if err != nil {
+			return err
+		}
+		w.measured = true
+	}
+	if int64(len(line)+1) > w.totalLimit-w.used {
+		return fmt.Errorf("observation archive quota exceeded; evidence retained")
+	}
+	w.used += int64(len(line) + 1) // Reserve before write; failed writes may retain bytes.
 	if _, err = f.WriteString(line + "\n"); err != nil {
 		return err
 	}
@@ -228,6 +242,9 @@ func eventID(topology, segment string, offset int64, line string) string {
 func save(base, topology string, m Manifest) error {
 	dir := filepath.Join(base, "observations", topology)
 	b, _ := json.Marshal(m)
+	if len(b) > 16<<20 {
+		return fmt.Errorf("archive manifest exceeds 16 MiB; evidence retained")
+	}
 	f, e := os.CreateTemp(dir, ".manifest-")
 	if e != nil {
 		return e
@@ -312,4 +329,34 @@ func readMetadata(path string) ([]byte, error) {
 		return nil, fmt.Errorf("archive manifest exceeds 16 MiB")
 	}
 	return b, nil
+}
+
+// Configure before capture begins. Only the collector owns JSONL mutations.
+func (w *Writer) SetTotalLimit(limit int64) { w.mu.Lock(); defer w.mu.Unlock(); w.totalLimit = limit }
+func archiveBytes(root string) (int64, error) {
+	var total int64
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, e error) error {
+		if os.IsNotExist(e) {
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("archive contains symlink")
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
+			return nil
+		}
+		info, e := d.Info()
+		if e != nil {
+			return e
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("archive contains non-regular JSONL")
+		}
+		total += info.Size()
+		return nil
+	})
+	return total, err
 }

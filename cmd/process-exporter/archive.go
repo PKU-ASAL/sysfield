@@ -53,10 +53,10 @@ func newArchiveConsumer(base, path string, live *liveness, config func(string) (
 func (c *archiveConsumer) restore() {
 	c.live.mu.Lock()
 	defer c.live.mu.Unlock()
-	c.live.alive = map[string]procKey{}
+	c.live.alive = map[processIdentity]procKey{}
 	c.live.meta = map[procKey]internalService{}
 	for _, p := range c.state.Alive {
-		c.live.alive[p.ExecID] = procKey{topology: p.Topology, service: p.Service}
+		c.live.alive[processIdentity{p.Topology, p.ExecID}] = procKey{topology: p.Topology, service: p.Service}
 	}
 	for _, s := range c.state.Services {
 		c.live.meta[procKey{topology: s.Topology, service: s.Service.Service}] = s.Service
@@ -90,7 +90,7 @@ func (c *archiveConsumer) pass() error {
 			}
 			next := newLiveness()
 			for _, p := range c.state.Alive {
-				next.alive[p.ExecID] = procKey{p.Topology, p.Service}
+				next.alive[processIdentity{p.Topology, p.ExecID}] = procKey{p.Topology, p.Service}
 			}
 			for _, v := range c.state.Services {
 				next.meta[procKey{v.Topology, v.Service.Service}] = v.Service
@@ -126,7 +126,7 @@ func (c *archiveConsumer) pass() error {
 			}
 			snapshot.Offsets[key] = offset
 			for id, k := range next.alive {
-				snapshot.Alive = append(snapshot.Alive, savedProcess{id, k.topology, k.service})
+				snapshot.Alive = append(snapshot.Alive, savedProcess{id.execID, k.topology, k.service})
 			}
 			for k, v := range next.meta {
 				snapshot.Services = append(snapshot.Services, savedService{k.topology, v})
@@ -145,6 +145,9 @@ func (c *archiveConsumer) pass() error {
 }
 func saveSnapshot(path string, s processSnapshot) error {
 	b, e := json.Marshal(s)
+	if len(b) > 64<<20 {
+		return fmt.Errorf("process snapshot exceeds 64 MiB")
+	}
 	if e != nil {
 		return e
 	}
