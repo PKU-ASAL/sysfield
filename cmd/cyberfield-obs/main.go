@@ -17,11 +17,12 @@ import (
 func main() {
 	listen := flag.String("listen", ":39893", "consumer diagnostics address")
 	base := flag.String("base", defaultBase(), "canonical sensor archive root")
+	state := flag.String("replay-state", os.Getenv("CYBERFIELD_OBS_REPLAY_STATE_DIR"), "consumer-owned replay checkpoint directory")
 	loki := flag.String("loki-url", os.Getenv("CYBERFIELD_LOKI_URL"), "Loki push URL")
 	sensor := flag.String("source-url", os.Getenv("CYBERFIELD_OBSERVATION_SOURCE_URL"), "sensor source diagnostics endpoint")
 	flag.Parse()
-	if *sensor == "" {
-		fmt.Fprintln(os.Stderr, "CYBERFIELD_OBSERVATION_SOURCE_URL is required")
+	if *sensor == "" || *state == "" {
+		fmt.Fprintln(os.Stderr, "CYBERFIELD_OBSERVATION_SOURCE_URL and CYBERFIELD_OBS_REPLAY_STATE_DIR are required")
 		os.Exit(2)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -39,7 +40,9 @@ func main() {
 		go referenceLoop(ctx, *base, url, os.Getenv("CYBERFIELD_OBSERVATION_TOKEN_FILE"))
 	}
 	if *loki != "" {
-		go newReplay(*base, *loki).run(ctx)
+		delivery := newReplay(*base, *loki)
+		delivery.stateDir = *state
+		go delivery.run(ctx)
 	}
 	<-ctx.Done()
 	shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)

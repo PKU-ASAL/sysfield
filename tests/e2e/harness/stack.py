@@ -110,6 +110,8 @@ class Stack:
         # Explicit deployment overrides must never inherit production secrets or paths.
         prefixes = ('CYBERFIELD_', 'SYSBOX_', 'OAUTH_', 'LOCAL_ADMIN_', 'COMPOSE_', 'E2E_', 'GRAFANA_', 'LOKI_', 'PROMETHEUS_', 'PROCESS_EXPORTER_')
         env = {k: v for k, v in os.environ.items() if not k.startswith(prefixes) and k not in {'PROJECT', 'PROFILES', 'BACKUP_DIR'}}
+        if os.environ.get('E2E_OBSERVATION_SOURCE_IMAGE'):
+            env['CYBERFIELD_TETRAGON_IMAGE'] = os.environ['E2E_OBSERVATION_SOURCE_IMAGE']
         if os.environ.get('SYSBOX_IMAGE'):
             env['SYSBOX_IMAGE'] = os.environ['SYSBOX_IMAGE']
         env.update(

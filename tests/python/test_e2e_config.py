@@ -76,7 +76,7 @@ def test_observability_stack_enables_real_consumers_and_private_runtime(tmp_path
     for name in ('loki','prometheus','grafana','cyberfield-process-exporter'):
         assert len(services[name]['ports'])==1
         assert services[name]['ports'][0]['host_ip']=='127.0.0.1'
-    assert services['tetragon']['image']=='quay.io/cilium/tetragon:v1.0.0'
+    assert services['tetragon']['image']=='cyberfield-tetragon-source:local'
 
 
 def test_observation_writer_identity_is_not_mounted_by_samplers(tmp_path):

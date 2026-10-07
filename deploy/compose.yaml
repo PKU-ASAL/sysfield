@@ -23,7 +23,7 @@ x-logging: &bounded-logs
     max-file: "3"
 
 x-cyberfield-host-access:
-  docker-socket: [sysbox-api, sysbox-agent, resource-exporter, cyberfield-obs]
+  docker-socket: [sysbox-api, sysbox-agent, resource-exporter, tetragon]
 
 services:
   # ══ 平台控制面与遥测══════════
@@ -205,31 +205,24 @@ services:
 
   # 观测路由：消费 tetragon 事件流，按 sysbox.topology 路由到数据目录。
   # tetragon 是宿主机 eBPF 采集器（独立容器），这里经 docker.sock 用
-  # tetragon-stream.sh 取 `tetra getevents` 流——该脚本按 compose 标签解析容器，
-  # 不假定它叫 tetragon，好让同一份栈在不同项目名下运行。
-  # 挂 docker.sock（inspect + exec）+ data 目录，restart 常驻。
+  # Source capture runs inside the sensor; this service only projects committed
+  # observations to Loki and reference metadata. It has no Docker socket.
   cyberfield-obs:
     logging: *bounded-logs
     profiles: ["observe"]
     build:
       context: ..
       dockerfile: deploy/images/cyberfield.Dockerfile
-    entrypoint:
-      - /bin/sh
-      - -c
-      - set -o pipefail; tetragon-stream.sh | cyberfield-obs -max-archive-bytes "$${CYBERFIELD_OBS_MAX_BYTES}"
-    # docker.sock 需 root；观测只写文件 + 读 docker，无特权需求。
+    entrypoint: ["cyberfield-obs"]
+    # Reads the source archive; checkpoints use a separate writable directory.
     user: "0:0"
     volumes:
       - cyberfield-observation-identity:/run/observation-identity:ro
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /proc:/host/proc:ro
-      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}:/data
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers:/data/observation-consumers
     environment:
-      # tetragon-stream.sh 用它过滤出本项目的 tetragon 容器。
-      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-cyberfield}
-      CYBERFIELD_OBS_MAX_BYTES: ${CYBERFIELD_OBS_MAX_BYTES:-8589934592}
-      CYBERFIELD_HOST_PROC: /host/proc
+      CYBERFIELD_OBSERVATION_SOURCE_URL: http://tetragon:2113
+      CYBERFIELD_OBS_REPLAY_STATE_DIR: /data/observation-consumers/loki
       CYBERFIELD_OBS_DIR: /data/campaigns
       CYBERFIELD_URL: http://cyberfieldd:39880
       CYBERFIELD_OBSERVATION_TOKEN_FILE: /run/observation-identity/token
@@ -430,15 +423,15 @@ services:
   # ══ 宿主 eBPF 采集══════════════
   # 宿主机 Tetragon（eBPF syscall 采集器）——cyberfield 观测链路的上游。
   # cyberfield-obs 经 tetragon-stream.sh（按 compose
-  # 标签解析本项目的 tetragon 容器）消费
-  # 它的输出，按 sysbox.topology label 路由到 .cyberfield/campaigns/observations/<topology>/。
+  # 标签只用于测试定位；内置 exporter 先验证 sysbox.topology，再持久写入
+  # campaigns/observations/<topology>/，下游消费者不持有实时订阅。
   # obs 竞赛盲：只认 topology，不从名字推 campaign（边界在字符串上不可恢复）。
   # 只覆盖 docker 节点（共享宿主机内核）；VM/firecracker 节点需 guest 内采集，
   # 见 docs/design/observability-sensor.md §3.4。
   tetragon:
     logging: *bounded-logs
     profiles: ["observe"]
-    image: quay.io/cilium/tetragon:v1.0.0
+    image: ${CYBERFIELD_TETRAGON_IMAGE:-cyberfield-tetragon-source:local}
     privileged: true
     pid: host
     restart: unless-stopped
@@ -448,7 +441,14 @@ services:
     # overflowed during real scenario startup. A bounded subscriber queue
     # absorbs startup bursts; internal metrics reveal losses at either boundary.
     command: ["--disable-kprobe-multi", "--enable-process-ns", "--rb-size=1048576", "--metrics-server=:2112", "--event-queue-size=65536"]
+    environment:
+      CYBERFIELD_OBS_DIR: /data/campaigns
+      CYBERFIELD_OBS_MAX_BYTES: ${CYBERFIELD_OBS_MAX_BYTES:-8589934592}
+      CYBERFIELD_HOST_PROC: /host/proc
     volumes:
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc:/host/proc:ro
       - /sys/kernel/btf/vmlinux:/var/lib/tetragon/btf
       - ${CYBERFIELD_TETRAGON_RUN_DIR:-/var/run/cilium/tetragon}:/var/run/cilium/tetragon
       # 溯源图采集策略：目录是 Tetragon 的 tracing-policy-dir（tetragon.tp.d）
