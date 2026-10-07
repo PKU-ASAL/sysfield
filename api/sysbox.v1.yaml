@@ -11,6 +11,30 @@ info:
 servers:
 - url: http://127.0.0.1:8080
 paths:
+  /v1/capabilities:
+    get:
+      operationId: runtimeCapabilities
+      summary: Modern execution startup compatibility gate
+      responses:
+        '200':
+          description: All flags must be true and protocol must equal cyberfield-runtime-v1 before modern workers start.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [protocol, durable_apply, keyed_destroy, cleanup_inspection, single_api_execution]
+                properties:
+                  protocol:
+                    type: string
+                    enum: [cyberfield-runtime-v1]
+                  durable_apply:
+                    type: boolean
+                  keyed_destroy:
+                    type: boolean
+                  cleanup_inspection:
+                    type: boolean
+                  single_api_execution:
+                    type: boolean
   /v1/revisions:
     post:
       operationId: publishRevision
