@@ -4,19 +4,37 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"time"
 
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
+
+var operationKeyPattern = regexp.MustCompile(`^[A-Za-z0-9:_-]{1,128}$`)
+
+func decodeOperation(body io.Reader, out any) error {
+	raw, err := io.ReadAll(io.LimitReader(body, (1<<20)+1))
+	if err != nil {
+		return err
+	}
+	if len(raw) > 1<<20 {
+		return fmt.Errorf("operation response too large")
+	}
+	return json.Unmarshal(raw, out)
+}
 
 // SubmitDestroy performs exactly one modern destroy request. Unlike the
 // legacy Destroy method it never waits for the run and never accepts a missing
 // receipt as success.
 func (c *Client) SubmitDestroy(ctx context.Context, request reconcile.DestroyRequest) (reconcile.OperationReceipt, error) {
-	if request.Topology == "" || request.OperationKey == "" {
+	if !resourceTopologyName.MatchString(request.Topology) || !operationKeyPattern.MatchString(request.OperationKey) {
 		return reconcile.OperationReceipt{}, fmt.Errorf("sysbox: destroy topology and operation key are required")
 	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	rel := &url.URL{Path: "/v1/topologies/" + request.Topology + "/destroy"}
 	if request.UnsafeState {
 		rel.RawQuery = url.Values{"allow_unsafe_state": []string{"true"}}.Encode()
@@ -40,7 +58,7 @@ func (c *Client) SubmitDestroy(ctx context.Context, request reconcile.DestroyReq
 	var wire struct {
 		RunID string `json:"run_id"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&wire); err != nil {
+	if err := decodeOperation(resp.Body, &wire); err != nil {
 		return reconcile.OperationReceipt{}, fmt.Errorf("sysbox: submit destroy %s: decode receipt: %w", request.Topology, err)
 	}
 	if wire.RunID == "" {
@@ -53,9 +71,11 @@ func (c *Client) SubmitDestroy(ctx context.Context, request reconcile.DestroyReq
 // this client is deliberately preserved as OperationStateUnknown; it is never
 // treated as completion.
 func (c *Client) ObserveOperation(ctx context.Context, externalRef, expectedTopology, expectedOperationKey string) (reconcile.OperationObservation, error) {
-	if externalRef == "" || expectedTopology == "" || expectedOperationKey == "" {
+	if !resourceTopologyName.MatchString(externalRef) || !resourceTopologyName.MatchString(expectedTopology) || !operationKeyPattern.MatchString(expectedOperationKey) {
 		return reconcile.OperationObservation{}, fmt.Errorf("sysbox: operation reference is required")
 	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	req, err := c.request(ctx, http.MethodGet, &url.URL{Path: "/v1/runs/" + externalRef}, nil)
 	if err != nil {
 		return reconcile.OperationObservation{}, err
@@ -70,18 +90,20 @@ func (c *Client) ObserveOperation(ctx context.Context, externalRef, expectedTopo
 	}
 	var wire struct {
 		ID           string `json:"id"`
+		Op           string `json:"op"`
+		Operation    string `json:"operation"`
 		Topology     string `json:"topology"`
 		OperationKey string `json:"operation_key"`
 		Status       string `json:"status"`
 		Error        string `json:"error"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&wire); err != nil {
+	if err := decodeOperation(resp.Body, &wire); err != nil {
 		return reconcile.OperationObservation{}, fmt.Errorf("sysbox: observe operation %s: decode: %w", externalRef, err)
 	}
 	if wire.ID == "" || wire.Topology == "" || wire.OperationKey == "" || wire.Status == "" {
 		return reconcile.OperationObservation{}, fmt.Errorf("sysbox: observe operation %s: incomplete observation", externalRef)
 	}
-	if wire.ID != externalRef || wire.Topology != expectedTopology || wire.OperationKey != expectedOperationKey {
+	if wire.ID != externalRef || wire.Topology != expectedTopology || wire.OperationKey != expectedOperationKey || wire.Op != "destroy" || (wire.Operation != "" && wire.Operation != "destroy") {
 		return reconcile.OperationObservation{}, fmt.Errorf("sysbox: observe operation %s: identity mismatch", externalRef)
 	}
 	state := reconcile.OperationStateUnknown
