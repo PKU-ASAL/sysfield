@@ -26,3 +26,16 @@ def test_incomplete_or_lossy_stage_is_not_capacity():
     assert not classify_stage(10,10,1,True)
     assert not classify_stage(10,10,0,False)
     with pytest.raises(ValueError):workload_script('bad;id',100,100)
+
+
+def test_discovery_only_continues_known_high_rate_overload():
+    from tests.e2e.test_capture_pressure import stage_required, finish_report
+    assert stage_required(False,50,False)
+    assert stage_required(True,10,False)
+    assert stage_required(True,10,True)
+    assert not stage_required(True,50,False)
+    report={'stages':[{'verified':True,'requested_execs_per_second':10,'actual_execs_per_second':9.2,'recovery':False},{'verified':False,'requested_execs_per_second':50,'actual_execs_per_second':40,'recovery':False},{'verified':True,'requested_execs_per_second':10,'actual_execs_per_second':9.8,'recovery':True}]}
+    finish_report(report)
+    assert report['complete'] and not report['all_stages_verified']
+    assert report['capacity_boundary_found']
+    assert report['highest_verified_actual_execs_per_second']==9.2

@@ -108,16 +108,28 @@ def loki_sequences(stack,topology,marker,total,started):
     return found
 
 
+def stage_required(discovery,rate,recovery):
+    return not discovery or rate==10 or recovery
+
+
+def finish_report(report):
+    report['complete']=True
+    report['all_stages_verified']=all(s['verified'] for s in report['stages'])
+    report['capacity_boundary_found']=not report['all_stages_verified']
+    report['highest_verified_actual_execs_per_second']=max((s['actual_execs_per_second'] for s in report['stages'] if s['requested_execs_per_second']>0 and s['verified'] and not s.get('recovery',False)),default=None)
+
+
 def test_capture_pressure_staircase_and_burst(observed):
     team=observed.teams[0];stack=observed.stack
     output=stack.artifact_dir/'capture-pressure.json'
-    report={'stages':[],'scope':'test marker execs in a private daemon; no production capacity SLO','complete':False}
+    discovery=os.environ.get('E2E_CAPTURE_DISCOVERY')=='1'
+    report={'discovery':discovery,'stages':[],'scope':'test marker execs in a private daemon; no production capacity SLO','complete':False}
     try:
-        for rate,total in [(10,300),(50,1500),(100,3000),(0,500)]:
+        for rate,total,recovery in [(10,300,False),(50,1500,False),(100,3000,False),(0,500,False),(10,100,True)]:
             marker='cfpressure-'+secrets.token_hex(8)
             before=loss_counters(stack);initial=capture_metrics(stack);started=time.time_ns();clock=time.monotonic()
             process=subprocess.Popen(['docker','exec',team.container,'timeout','80','sh','-c',workload_script(marker,total,rate)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-            samples=[];stage={'requested_execs_per_second':rate,'expected':total,'marker':marker,'samples':samples}
+            samples=[];stage={'recovery':recovery,'requested_execs_per_second':rate,'expected':total,'marker':marker,'samples':samples}
             report['stages'].append(stage)
             try:
                 while process.poll() is None:
@@ -142,10 +154,10 @@ def test_capture_pressure_staircase_and_burst(observed):
             after=loss_counters(stack);deltas={key:after[key]-before[key] for key in before}
             stage.update(archived=len(archived),loki_delivered=len(delivered),drain_seconds=time.monotonic()-emitted,sensor_loss_delta=deltas,committed_delta=capture_metrics(stack)['cyberfield_observation_committed_events_total']-initial['cyberfield_observation_committed_events_total'])
             stage['verified']=classify_stage(total,len(archived),sum(deltas.values()),len(delivered)==total) and all(v>=0 for v in deltas.values())
-            report['highest_verified_actual_execs_per_second']=max((s['actual_execs_per_second'] for s in report['stages'] if s.get('verified') and s['requested_execs_per_second']>0),default=None)
+            report['highest_verified_actual_execs_per_second']=max((s['actual_execs_per_second'] for s in report['stages'] if s.get('verified') and s['requested_execs_per_second']>0 and not s.get('recovery',False)),default=None)
             output.write_text(json.dumps(report,indent=2))
-            assert stage['verified'],'pressure stage incomplete; see bounded aggregate report'
-        report['complete']=True
-        report['highest_verified_actual_execs_per_second']=max(s['actual_execs_per_second'] for s in report['stages'] if s['requested_execs_per_second']>0 and s['verified'])
+            if stage_required(discovery,rate,recovery):
+                assert stage['verified'],'required pressure stage incomplete; see bounded aggregate report'
+        finish_report(report)
     finally:
         output.write_text(json.dumps(report,indent=2))
