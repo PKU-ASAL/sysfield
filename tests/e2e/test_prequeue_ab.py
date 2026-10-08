@@ -39,14 +39,20 @@ def sensor_stats(container):
         value=json.loads(data)
         cpu=value['cpu_stats']['cpu_usage']['total_usage'];memory=value['memory_stats']['usage']
         assert type(cpu) is int and cpu>=0 and type(memory) is int and memory>=0
-        return {'cpu':cpu,'memory':memory}
+        return {'cpu':cpu,'memory':memory,'monotonic':time.monotonic()}
     finally:connection.close()
 
 
 def stats_summary(samples,elapsed):
+    if len(samples)>=2 and all('monotonic' in s for s in samples):elapsed=samples[-1]['monotonic']-samples[0]['monotonic']
     if len(samples)<2 or elapsed<=0 or any(b['cpu']<a['cpu'] for a,b in zip(samples,samples[1:])):raise ValueError('sensor stats reset or missing')
     seconds=(samples[-1]['cpu']-samples[0]['cpu'])/1e9
-    return {'cpu_seconds':seconds,'average_cpu_cores':seconds/elapsed,'sampled_memory_peak_bytes':max(s['memory'] for s in samples),'samples':len(samples)}
+    return {'sensor_window_seconds':elapsed,'sensor_sample_start':samples[0].get('monotonic'),'sensor_sample_end':samples[-1].get('monotonic'),'cpu_seconds':seconds,'average_cpu_cores':seconds/elapsed,'sampled_memory_peak_bytes':max(s['memory'] for s in samples),'samples':len(samples)}
+
+
+def treatment_confirmed(variant,mode,samples,excluded_delta):
+    if variant=='before':return True
+    return bool(samples) and all(s.get('available')==1 for s in samples) and (mode!='noisy' or excluded_delta is not None and excluded_delta>0)
 
 
 def noise_script(marker):
@@ -76,7 +82,8 @@ def test_owned_integrity_under_unrelated_noise_ab(observed):
         for mode in ('quiet','noisy'):
             stage={'mode':mode,'owned_expected':300,'noise_expected':10000 if mode=='noisy' else 0,'errors':[]};report['stages'].append(stage)
             marker='cfpressure-'+secrets.token_hex(8);noise='cfnoise-'+secrets.token_hex(8)
-            jobs=[];samples=[];capture=[];started=time.time_ns();clock=time.monotonic();before_loss=loss_counters(stack);before_gate=gate_metrics(stack)
+            jobs=[];samples=[];capture=[];gate_samples=[];started=time.time_ns();clock=time.monotonic();before_loss=loss_counters(stack);before_gate=gate_metrics(stack)
+            gate_samples.append({'elapsed':time.monotonic()-clock,'available':before_gate.get('cyberfield_observation_prequeue_gate_available'),'excluded':before_gate.get(excluded)})
             try:
                 if variant=='after':assert before_gate.get('cyberfield_observation_prequeue_gate_available')==1
                 samples.append(sensor_stats(sensor))
@@ -86,6 +93,7 @@ def test_owned_integrity_under_unrelated_noise_ab(observed):
                 while any(job.poll() is None for job,_ in jobs):
                     assert time.monotonic()-clock<90,'workload runtime exceeded'
                     capture.append({'elapsed':time.monotonic()-clock,**capture_metrics(stack)})
+                    current_gate=gate_metrics(stack);gate_samples.append({'elapsed':time.monotonic()-clock,'available':current_gate.get('cyberfield_observation_prequeue_gate_available'),'excluded':current_gate.get(excluded)})
                     samples.append(sensor_stats(sensor));time.sleep(5)
                 for job,count in jobs:
                     stdout,_=job.communicate(timeout=5);assert job.returncode==0 and stdout.strip()==str(count),'workload count unconfirmed'
@@ -105,11 +113,16 @@ def test_owned_integrity_under_unrelated_noise_ab(observed):
                     time.sleep(max(0,min(2,deadline-time.monotonic())))
                 after_loss=loss_counters(stack);deltas={name:after_loss[name]-before_loss[name] for name in before_loss};assert all(v>=0 for v in deltas.values()),'loss counter reset'
                 after_gate=gate_metrics(stack)
+                gate_samples.append({'elapsed':time.monotonic()-clock,'available':after_gate.get('cyberfield_observation_prequeue_gate_available'),'excluded':after_gate.get(excluded)})
                 stage.update(archived=len(archived),loki=len(loki) if loki is not None else None,gateway=len(gateway) if gateway is not None else None,loss_delta=deltas,query_errors=query_errors,gate_excluded_delta=after_gate[excluded]-before_gate[excluded] if excluded in before_gate and excluded in after_gate else None,gate_available=after_gate.get('cyberfield_observation_prequeue_gate_available'),capture_samples=capture)
                 stage['verified']=len(archived)==300 and gateway==loki==archived and drained and not any(deltas.values()) and not query_errors
                 # Persist no unrelated event payloads; test only marker presence.
                 stage['unrelated_absent']=unrelated_absent(observed.files,noise)
-                stage['verified']=stage['verified'] and stage['unrelated_absent']
+                stage['treatment_confirmed']=treatment_confirmed(variant,mode,gate_samples,stage['gate_excluded_delta'])
+                stage['treatment_status']='confirmed' if stage['treatment_confirmed'] else 'treatment_unconfirmed'
+                stage['cpu_comparison_eligible']=stage['treatment_confirmed']
+                stage['gate_samples']=gate_samples
+                stage['verified']=stage['verified'] and stage['unrelated_absent'] and stage['treatment_confirmed']
             except Exception as error:
                 stage['errors'].append(reason(error));stage['verified']=False
             finally:

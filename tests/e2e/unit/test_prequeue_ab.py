@@ -26,3 +26,17 @@ def test_unrelated_scan_is_bounded_and_detects_chunk_boundary(tmp_path):
 def test_missing_samples_cannot_be_zero_cpu_success():
     with pytest.raises(ValueError):stats_summary([],30)
     with pytest.raises(ValueError):stats_summary([{'cpu':1,'memory':1}],30)
+
+
+def test_after_treatment_requires_fresh_gate_and_noisy_exclusions():
+    from tests.e2e.test_prequeue_ab import treatment_confirmed
+    assert treatment_confirmed('before','noisy',[],None)
+    assert not treatment_confirmed('after','noisy',[{'available':1}],0)
+    assert not treatment_confirmed('after','noisy',[{'available':1},{'available':0}],20)
+    assert treatment_confirmed('after','noisy',[{'available':1},{'available':1}],20)
+
+
+def test_cpu_denominator_uses_actual_sensor_sample_window():
+    out=stats_summary([{'cpu':0,'memory':1,'monotonic':10},{'cpu':4000000000,'memory':2,'monotonic':12}],99)
+    assert out['average_cpu_cores']==2
+    assert out['sensor_window_seconds']==2
