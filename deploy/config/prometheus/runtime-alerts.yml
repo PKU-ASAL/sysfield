@@ -102,6 +102,7 @@ groups:
         annotations:
           summary: "Observation expectation diagnostics are unavailable"
           description: "Cannot infer whether observation is intentionally disabled. Restore resource-exporter configuration diagnostics."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
       - alert: CyberFieldObservationReplayUnavailable
         expr: (up{job="observation-replay"} == 0 or absent(up{job="observation-replay"}) or cyberfield_observation_replay_diagnostics_available == 0) and on() (cyberfield_observation_expected == 1)
         for: 2m
@@ -110,3 +111,4 @@ groups:
         annotations:
           summary: "Expected observation replay diagnostics are unavailable"
           description: "Check consumer process, committed manifests and cursor storage; retained gauges are unknown, not an empty backlog."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
