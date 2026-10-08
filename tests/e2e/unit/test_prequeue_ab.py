@@ -31,9 +31,9 @@ def test_missing_samples_cannot_be_zero_cpu_success():
 def test_after_treatment_requires_fresh_gate_and_noisy_exclusions():
     from tests.e2e.test_prequeue_ab import treatment_confirmed
     assert treatment_confirmed('before','noisy',[],None)
-    assert not treatment_confirmed('after','noisy',[{'available':1}],0)
-    assert not treatment_confirmed('after','noisy',[{'available':1},{'available':0}],20)
-    assert treatment_confirmed('after','noisy',[{'available':1},{'available':1}],20)
+    assert not treatment_confirmed('after','noisy',[{'available':1,'excluded':1}],0)
+    assert not treatment_confirmed('after','noisy',[{'available':1,'excluded':1},{'available':0,'excluded':1}],20)
+    assert treatment_confirmed('after','noisy',[{'available':1,'excluded':1},{'available':1,'excluded':1}],20)
 
 
 def test_cpu_denominator_uses_actual_sensor_sample_window():

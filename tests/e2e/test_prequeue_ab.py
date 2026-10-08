@@ -52,7 +52,9 @@ def stats_summary(samples,elapsed):
 
 def treatment_confirmed(variant,mode,samples,excluded_delta):
     if variant=='before':return True
-    return bool(samples) and all(s.get('available')==1 for s in samples) and (mode!='noisy' or excluded_delta is not None and excluded_delta>0)
+    counts=[s.get('excluded') for s in samples]
+    counters_valid=all(value is not None for value in counts) and all(b>=a for a,b in zip(counts,counts[1:]))
+    return bool(samples) and all(s.get('available')==1 for s in samples) and counters_valid and (mode!='noisy' or excluded_delta is not None and excluded_delta>0)
 
 
 def noise_script(marker):
