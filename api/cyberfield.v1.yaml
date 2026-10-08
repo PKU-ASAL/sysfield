@@ -1280,6 +1280,27 @@ paths:
         '409': {description: Timestamp group changed during traversal; restart required}
         '422': {description: Timestamp group or individual record exceeds safety budget; no cursor advances}
         '502': {description: Upstream unavailable, malformed, or response outside its declared budget}
+  /v1/assignments/{assignment_id}/observations/export:
+    get:
+      operationId: exportAssignmentObservations
+      summary: Stream committed observations from the canonical archive
+      description: >-
+        Returns bounded NDJSON event envelopes followed by one complete checkpoint.
+        The opaque cursor resumes by segment and byte offset over a fixed committed
+        manifest prefix. It is authorized for the current assignment generation and
+        does not read Loki. A response without a complete checkpoint must be retried
+        with the prior cursor.
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
+      - {name: cursor, in: query, schema: {type: string, maxLength: 4096}}
+      responses:
+        '200': {description: NDJSON event envelopes and a final complete checkpoint}
+        '400': {description: Invalid or mismatched cursor}
+        '401': {description: Authentication required}
+        '403': {description: Assignment scope denied}
+        '404': {description: Canonical archive not captured}
+        '409': {description: Archive snapshot changed or unsupported historical format}
+        '503': {description: Archive unavailable}
   /v1/scoreboard:
     get:
       operationId: getScoreboard

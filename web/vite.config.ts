@@ -20,6 +20,8 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      "^/v1/assignments/[^/]+/observations/export(\\?|$)":
+        "http://localhost:39882",
       "^/v1/assignments/[^/]+/observations/stream(\\?|$)":
         "http://localhost:39882",
       "/v1": "http://localhost:39880",
