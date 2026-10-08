@@ -8,7 +8,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 	"io"
-	"net/http/httptest"
 	"testing"
 )
 
@@ -32,7 +31,7 @@ func (f *fakeExportStream) Next(context.Context) (observationexport.Record, erro
 }
 func TestExportEmitsCheckpointOnlyAfterEOF(t *testing.T) {
 	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", "")
-	h.(*handler).exportService = observationexport.New(fakeExportReader{})
+	h.exportService = observationexport.New(fakeExportReader{})
 	r := doRequest(h, "GET", "/v1/assignments/asg-1/observations/export", "campaign-1/team-a")
 	require.Equal(t, 200, r.Code)
 	require.Contains(t, r.Body.String(), `"complete":true`)
