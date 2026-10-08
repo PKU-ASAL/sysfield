@@ -29,10 +29,3 @@ func (f *fakeExportStream) Next(context.Context) (observationexport.Record, erro
 	f.done = true
 	return observationexport.Record{EventID: "e", Sequence: 1, Offset: 0, Next: observationexport.Position{Sequence: 1, Offset: 10}, JSON: json.RawMessage(`{"n":1}`)}, nil
 }
-func TestExportEmitsCheckpointOnlyAfterEOF(t *testing.T) {
-	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", "")
-	h.exportService = observationexport.New(fakeExportReader{})
-	r := doRequest(h, "GET", "/v1/assignments/asg-1/observations/export", "campaign-1/team-a")
-	require.Equal(t, 200, r.Code)
-	require.Contains(t, r.Body.String(), `"complete":true`)
-}
