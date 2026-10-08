@@ -1,0 +1,510 @@
+{
+  "method": "version A/B/B/A; identical benchmark logic; A1 preliminary excluded",
+  "trials": {
+    "A1": {
+      "variant": "before",
+      "stages": [
+        {
+          "mode": "quiet",
+          "owned_expected": 300,
+          "noise_expected": 0,
+          "errors": [],
+          "cpu_seconds": 21.56139,
+          "average_cpu_cores": 0.6660766167214661,
+          "sampled_memory_peak_bytes": 310632448,
+          "samples": 8,
+          "workload_seconds": 32.3707355260849,
+          "archived": 300,
+          "loki": 300,
+          "gateway": 300,
+          "loss_delta": {
+            "tetragon_notify_overflowed_events_total": 0.0,
+            "tetragon_ringbuf_perf_event_lost_total": 0.0,
+            "tetragon_ringbuf_queue_lost_total": 0.0
+          },
+          "query_errors": {},
+          "gate_excluded_delta": null,
+          "gate_available": null,
+          "verified": true,
+          "unrelated_absent": true,
+          "max_sampled_commit_lag_seconds": 0.115298333,
+          "gate_samples_count": 0,
+          "gate_sampled_availability": []
+        },
+        {
+          "mode": "noisy",
+          "owned_expected": 300,
+          "noise_expected": 10000,
+          "errors": [],
+          "cpu_seconds": 47.845223,
+          "average_cpu_cores": 0.9817227916152667,
+          "sampled_memory_peak_bytes": 416837632,
+          "samples": 11,
+          "workload_seconds": 48.73598067462444,
+          "archived": 300,
+          "loki": 300,
+          "gateway": 300,
+          "loss_delta": {
+            "tetragon_notify_overflowed_events_total": 0.0,
+            "tetragon_ringbuf_perf_event_lost_total": 0.0,
+            "tetragon_ringbuf_queue_lost_total": 0.0
+          },
+          "query_errors": {},
+          "gate_excluded_delta": null,
+          "gate_available": null,
+          "verified": true,
+          "unrelated_absent": true,
+          "max_sampled_commit_lag_seconds": 0.128707034,
+          "gate_samples_count": 0,
+          "gate_sampled_availability": []
+        }
+      ],
+      "complete": true,
+      "scope": "single private run; source CPU delta includes background, not a universal performance claim",
+      "all_verified": true
+    },
+    "A2": {
+      "variant": "before",
+      "stages": [
+        {
+          "mode": "quiet",
+          "owned_expected": 300,
+          "noise_expected": 0,
+          "errors": [],
+          "sensor_window_seconds": 32.83834688086063,
+          "sensor_sample_start": 4277231.353623295,
+          "sensor_sample_end": 4277264.191970176,
+          "cpu_seconds": 24.058741,
+          "average_cpu_cores": 0.7326416608998763,
+          "sampled_memory_peak_bytes": 317362176,
+          "samples": 8,
+          "workload_seconds": 33.19479827489704,
+          "archived": 300,
+          "loki": 300,
+          "gateway": 300,
+          "loss_delta": {
+            "tetragon_notify_overflowed_events_total": 0.0,
+            "tetragon_ringbuf_perf_event_lost_total": 0.0,
+            "tetragon_ringbuf_queue_lost_total": 0.0
+          },
+          "query_errors": {},
+          "gate_excluded_delta": null,
+          "gate_available": null,
+          "verified": true,
+          "unrelated_absent": true,
+          "treatment_confirmed": true,
+          "treatment_status": "confirmed",
+          "cpu_comparison_eligible": true,
+          "max_sampled_commit_lag_seconds": 0.997291895,
+          "gate_samples_count": 8,
+          "gate_sampled_availability": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "mode": "noisy",
+          "owned_expected": 300,
+          "noise_expected": 10000,
+          "errors": [],
+          "sensor_window_seconds": 49.45790205243975,
+          "sensor_sample_start": 4277265.716092686,
+          "sensor_sample_end": 4277315.173994739,
+          "cpu_seconds": 50.120808,
+          "average_cpu_cores": 1.013403438481021,
+          "sampled_memory_peak_bytes": 429113344,
+          "samples": 11,
+          "workload_seconds": 49.79841813258827,
+          "archived": 300,
+          "loki": 300,
+          "gateway": 300,
+          "loss_delta": {
+            "tetragon_notify_overflowed_events_total": 0.0,
+            "tetragon_ringbuf_perf_event_lost_total": 0.0,
+            "tetragon_ringbuf_queue_lost_total": 0.0
+          },
+          "query_errors": {},
+          "gate_excluded_delta": null,
+          "gate_available": null,
+          "verified": true,
+          "unrelated_absent": true,
+          "treatment_confirmed": true,
+          "treatment_status": "confirmed",
+          "cpu_comparison_eligible": true,
+          "max_sampled_commit_lag_seconds": 1.160152538,
+          "gate_samples_count": 11,
+          "gate_sampled_availability": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        }
+      ],
+      "complete": true,
+      "scope": "single private run; source CPU delta includes background, not a universal performance claim",
+      "all_verified": true
+    },
+    "B1": {
+      "variant": "after",
+      "stages": [
+        {
+          "mode": "quiet",
+          "owned_expected": 300,
+          "noise_expected": 0,
+          "errors": [],
+          "sensor_window_seconds": 32.83556674513966,
+          "sensor_sample_start": 4277382.363749437,
+          "sensor_sample_end": 4277415.199316182,
+          "cpu_seconds": 24.973574,
+          "average_cpu_cores": 0.7605647313426257,
+          "sampled_memory_peak_bytes": 318373888,
+          "samples": 8,
+          "workload_seconds": 33.24756437540054,
+          "archived": 300,
+          "loki": 300,
+          "gateway": 300,
+          "loss_delta": {
+            "tetragon_notify_overflowed_events_total": 0.0,
+            "tetragon_ringbuf_perf_event_lost_total": 0.0,
+            "tetragon_ringbuf_queue_lost_total": 0.0
+          },
+          "query_errors": {},
+          "gate_excluded_delta": 5682.0,
+          "gate_available": 1.0,
+          "verified": true,
+          "unrelated_absent": true,
+          "treatment_confirmed": true,
+          "treatment_status": "confirmed",
+          "cpu_comparison_eligible": true,
+          "max_sampled_commit_lag_seconds": 0.20122946,
+          "gate_samples_count": 8,
+          "gate_sampled_availability": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "mode": "noisy",
+          "owned_expected": 300,
+          "noise_expected": 10000,
+          "errors": [],
+          "sensor_window_seconds": 49.88098450843245,
+          "sensor_sample_start": 4277416.647776786,
+          "sensor_sample_end": 4277466.528761295,
+          "cpu_seconds": 38.32084,
+          "average_cpu_cores": 0.7682454622266288,
+          "sampled_memory_peak_bytes": 419287040,
+          "samples": 11,
+          "workload_seconds": 50.15965758636594,
+          "archived": 300,
+          "loki": 300,
+          "gateway": 300,
+          "loss_delta": {
+            "tetragon_notify_overflowed_events_total": 0.0,
+            "tetragon_ringbuf_perf_event_lost_total": 0.0,
+            "tetragon_ringbuf_queue_lost_total": 0.0
+          },
+          "query_errors": {},
+          "gate_excluded_delta": 69751.0,
+          "gate_available": 1.0,
+          "verified": true,
+          "unrelated_absent": true,
+          "treatment_confirmed": true,
+          "treatment_status": "confirmed",
+          "cpu_comparison_eligible": true,
+          "max_sampled_commit_lag_seconds": 1.871475545,
+          "gate_samples_count": 11,
+          "gate_sampled_availability": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "complete": true,
+      "scope": "single private run; source CPU delta includes background, not a universal performance claim",
+      "all_verified": true
+    },
+    "B2": {
+      "variant": "after",
+      "stages": [
+        {
+          "mode": "quiet",
+          "owned_expected": 300,
+          "noise_expected": 0,
+          "errors": [],
+          "sensor_window_seconds": 32.752722814679146,
+          "sensor_sample_start": 4277534.74451714,
+          "sensor_sample_end": 4277567.497239955,
+          "cpu_seconds": 21.91117,
+          "average_cpu_cores": 0.6689877395530557,
+          "sampled_memory_peak_bytes": 320933888,
+          "samples": 8,
+          "workload_seconds": 33.03056261409074,
+          "archived": 300,
+          "loki": 300,
+          "gateway": 300,
+          "loss_delta": {
+            "tetragon_notify_overflowed_events_total": 0.0,
+            "tetragon_ringbuf_perf_event_lost_total": 0.0,
+            "tetragon_ringbuf_queue_lost_total": 0.0
+          },
+          "query_errors": {},
+          "gate_excluded_delta": 5624.0,
+          "gate_available": 1.0,
+          "verified": true,
+          "unrelated_absent": true,
+          "treatment_confirmed": true,
+          "treatment_status": "confirmed",
+          "cpu_comparison_eligible": true,
+          "max_sampled_commit_lag_seconds": 0.124409794,
+          "gate_samples_count": 8,
+          "gate_sampled_availability": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "mode": "noisy",
+          "owned_expected": 300,
+          "noise_expected": 10000,
+          "errors": [],
+          "sensor_window_seconds": 49.6737047303468,
+          "sensor_sample_start": 4277568.900791234,
+          "sensor_sample_end": 4277618.574495965,
+          "cpu_seconds": 35.562175,
+          "average_cpu_cores": 0.7159154968015554,
+          "sampled_memory_peak_bytes": 425390080,
+          "samples": 11,
+          "workload_seconds": 49.960832700133324,
+          "archived": 300,
+          "loki": 300,
+          "gateway": 300,
+          "loss_delta": {
+            "tetragon_notify_overflowed_events_total": 0.0,
+            "tetragon_ringbuf_perf_event_lost_total": 0.0,
+            "tetragon_ringbuf_queue_lost_total": 0.0
+          },
+          "query_errors": {},
+          "gate_excluded_delta": 69820.0,
+          "gate_available": 1.0,
+          "verified": true,
+          "unrelated_absent": true,
+          "treatment_confirmed": true,
+          "treatment_status": "confirmed",
+          "cpu_comparison_eligible": true,
+          "max_sampled_commit_lag_seconds": 0.200227596,
+          "gate_samples_count": 11,
+          "gate_sampled_availability": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "complete": true,
+      "scope": "single private run; source CPU delta includes background, not a universal performance claim",
+      "all_verified": true
+    },
+    "A3": {
+      "variant": "before",
+      "stages": [
+        {
+          "mode": "quiet",
+          "owned_expected": 300,
+          "noise_expected": 0,
+          "errors": [],
+          "sensor_window_seconds": 33.21363670844585,
+          "sensor_sample_start": 4277687.544903733,
+          "sensor_sample_end": 4277720.758540441,
+          "cpu_seconds": 26.437293,
+          "average_cpu_cores": 0.7959770630380051,
+          "sampled_memory_peak_bytes": 325513216,
+          "samples": 8,
+          "workload_seconds": 33.519616425037384,
+          "archived": 300,
+          "loki": 300,
+          "gateway": 300,
+          "loss_delta": {
+            "tetragon_notify_overflowed_events_total": 0.0,
+            "tetragon_ringbuf_perf_event_lost_total": 0.0,
+            "tetragon_ringbuf_queue_lost_total": 0.0
+          },
+          "query_errors": {},
+          "gate_excluded_delta": null,
+          "gate_available": null,
+          "verified": true,
+          "unrelated_absent": true,
+          "treatment_confirmed": true,
+          "treatment_status": "confirmed",
+          "cpu_comparison_eligible": true,
+          "max_sampled_commit_lag_seconds": 0.184218958,
+          "gate_samples_count": 8,
+          "gate_sampled_availability": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        {
+          "mode": "noisy",
+          "owned_expected": 300,
+          "noise_expected": 10000,
+          "errors": [],
+          "sensor_window_seconds": 49.47587395552546,
+          "sensor_sample_start": 4277722.349211275,
+          "sensor_sample_end": 4277771.82508523,
+          "cpu_seconds": 47.716248,
+          "average_cpu_cores": 0.9644346665385394,
+          "sampled_memory_peak_bytes": 429572096,
+          "samples": 11,
+          "workload_seconds": 49.755356607958674,
+          "archived": 300,
+          "loki": 300,
+          "gateway": 300,
+          "loss_delta": {
+            "tetragon_notify_overflowed_events_total": 0.0,
+            "tetragon_ringbuf_perf_event_lost_total": 0.0,
+            "tetragon_ringbuf_queue_lost_total": 0.0
+          },
+          "query_errors": {},
+          "gate_excluded_delta": null,
+          "gate_available": null,
+          "verified": true,
+          "unrelated_absent": true,
+          "treatment_confirmed": true,
+          "treatment_status": "confirmed",
+          "cpu_comparison_eligible": true,
+          "max_sampled_commit_lag_seconds": 1.72304117,
+          "gate_samples_count": 11,
+          "gate_sampled_availability": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        }
+      ],
+      "complete": true,
+      "scope": "single private run; source CPU delta includes background, not a universal performance claim",
+      "all_verified": true
+    }
+  },
+  "scope": "private4CPU12GiB,sharedhostkernel,two samples per version; not a production capacity guarantee",
+  "summary": {
+    "quiet": {
+      "cpu_seconds": {
+        "before_mean": 25.248017,
+        "after_mean": 23.442372,
+        "reduction_percent": 7.151630957789682
+      },
+      "average_cpu_cores": {
+        "before_mean": 0.7643093619689407,
+        "after_mean": 0.7147762354478406,
+        "reduction_percent": 6.480769304394962
+      },
+      "sampled_memory_peak_bytes": {
+        "before_mean": 321437696,
+        "after_mean": 319653888,
+        "reduction_percent": 0.55494673530761
+      }
+    },
+    "noisy": {
+      "cpu_seconds": {
+        "before_mean": 48.918527999999995,
+        "after_mean": 36.9415075,
+        "reduction_percent": 24.483607724255307
+      },
+      "average_cpu_cores": {
+        "before_mean": 0.9889190525097802,
+        "after_mean": 0.7420804795140921,
+        "reduction_percent": 24.960442653949876
+      },
+      "sampled_memory_peak_bytes": {
+        "before_mean": 429342720,
+        "after_mean": 422338560,
+        "reduction_percent": 1.631368059530624
+      }
+    }
+  },
+  "faults": {
+    "prequeue-inventory-fault.json": {
+      "complete": true,
+      "scope": "only verified private dockerd paused; existing owned identity cached",
+      "seconds": 13.30487981531769,
+      "verified_pause_seconds": 12.054850581102073,
+      "gate_became_unknown": true,
+      "owned_command_executed_while_paused": true,
+      "owned_event_committed_while_paused": false,
+      "exact_exec_and_exit_committed_after_recovery": true,
+      "gate_recovered": true
+    },
+    "prequeue-churn.json": {
+      "complete": true,
+      "new_exec": true,
+      "new_exit": true,
+      "query_after_deletion": true,
+      "scope": "dedicated Docker capture fixture with authorized existing test topology; not a new Sysbox lifecycle acceptance"
+    }
+  },
+  "rejected_evidence": {
+    "faults": "generic shell argv marker matched before delayed execution; not accepted",
+    "faults2": "strict commitment while Docker paused failed; exact exec and exit found after recovery; retained realtime limitation",
+    "faults3": "recovery passed; superseded by stricter successful-executable and exact-gateway fault4"
+  },
+  "faults4_duration_seconds": 80.03
+}
