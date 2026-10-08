@@ -108,6 +108,16 @@ commit: sensor downtime, kernel/listener overflow and precommit failures can los
 events. Pressure evidence must preserve failed stages and actual loss counters;
 collector-stop recovery is not proof of arbitrary-load zero loss.
 
+Archive export uses application ports and the separate
+`observationexportarchive` reader; keep the sensor-embedded `observationarchive`
+package independent of application contracts. Authorize every export chunk
+against the current assignment generation. Bind signed continuations to the
+committed manifest prefix and segment/byte offset, never caller-supplied paths.
+Only a fully received checkpoint confirms a chunk; its `complete` flag describes
+the whole snapshot. Errors or disconnected streams must not emit successful
+completion. Freeze watermarks across continuations and reject missing, truncated
+or unsupported evidence rather than exporting a fabricated empty result.
+
 ## Frontend and contracts
 
 Use the existing cookie/CSRF API client and `useResource` identity boundaries.
