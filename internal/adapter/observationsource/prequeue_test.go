@@ -124,3 +124,36 @@ func TestInspectMissingOwnershipFieldsIsNotUnlabelled(t *testing.T) {
 		server.Close()
 	}
 }
+
+func TestGateNewDeletedAndRelabelledIdentitiesRemainConservative(t *testing.T) {
+	g := identityGate{}
+	id := strings.Repeat("a", 64)
+	newID := strings.Repeat("b", 64)
+	g.publish([]gateIdentity{{id, 99, false}}, time.Now().Add(time.Second))
+	require.True(t, g.allow(Subject{DockerID: newID, PIDNamespace: 100}), "new container absent from snapshot is unknown")
+	g.publish(nil, time.Now().Add(time.Second))
+	require.True(t, g.allow(Subject{DockerID: id, PIDNamespace: 99}), "deleted identity cannot authorize exclusion")
+	g.publish([]gateIdentity{{id, 99, true}}, time.Now().Add(time.Second))
+	require.True(t, g.allow(Subject{DockerID: id, PIDNamespace: 99}), "any observed ownership label removes negative evidence")
+}
+func TestPublishedGateDoesNotPerformLookupIO(t *testing.T) {
+	source := &Source{}
+	id := strings.Repeat("a", 64)
+	source.gate.publish([]gateIdentity{{id, 99, false}}, time.Now().Add(time.Minute))
+	original := dockerHTTP
+	dockerHTTP = &http.Client{Transport: gateNoIOTransport{t}}
+	defer func() { dockerHTTP = original }()
+	for i := 0; i < 1000; i++ {
+		require.False(t, source.AllowBeforeQueue(Subject{DockerID: id, PIDNamespace: 99}))
+		require.True(t, source.AllowBeforeQueue(Subject{}))
+	}
+	require.Equal(t, uint64(1000), source.gate.excluded.Load())
+	require.Equal(t, uint64(1000), source.gate.allowed.Load())
+}
+
+type gateNoIOTransport struct{ t *testing.T }
+
+func (g gateNoIOTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	g.t.Error("prequeue gate performed Docker IO")
+	return nil, errors.New("unexpected IO")
+}
