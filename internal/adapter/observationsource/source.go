@@ -3,6 +3,7 @@ package observationsource
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"io"
 	"os"
@@ -81,6 +82,7 @@ type router struct {
 	cache           map[string]string
 	aliases         map[aliasKey]aliasEntry
 	negativeAliases map[string]time.Time
+	pidFiles        map[pidFileKey]pidFileEntry
 	archive         *observationarchive.Writer
 	capturing       atomic.Bool
 	committed       atomic.Uint64
@@ -193,6 +195,7 @@ func (r *router) run(in io.Reader) error {
 // containerID extracts the container id from a Tetragon event. Tetragon's
 // field name may vary, but only the event subject process may provide identity.
 type eventProcess struct {
+	ExecID      string `json:"exec_id"`
 	Docker      string `json:"docker"`
 	ContainerID string `json:"container_id"`
 	CID         string `json:"cid"`
@@ -270,6 +273,9 @@ func processPID(line string) string {
 // *inner* system container id rather than the outer Docker id that carries the
 // sysbox.topology label.
 func pidToContainerID(pid, namespace string) string {
+	return resolvePIDContainer(pid, namespace, os.ReadFile)
+}
+func resolvePIDContainer(pid, namespace string, read func(string) ([]byte, error)) string {
 	if namespace == "" {
 		return ""
 	}
@@ -278,7 +284,7 @@ func pidToContainerID(pid, namespace string) string {
 	if err != nil || actual != "pid:["+namespace+"]" {
 		return ""
 	}
-	data, err := os.ReadFile(filepath.Join(hostProc(), pid, "cgroup"))
+	data, err := read(filepath.Join(hostProc(), pid, "cgroup"))
 	if err != nil {
 		return ""
 	}
@@ -336,7 +342,19 @@ func (r *router) topologyForProcessPID(p *eventProcess) string {
 	if p == nil || p.PID <= 0 || p.Namespaces.PID.Inum == 0 {
 		return ""
 	}
-	cid := pidToContainerID(strconv.FormatInt(p.PID, 10), strconv.FormatUint(p.Namespaces.PID.Inum, 10))
+	cid := resolvePIDContainer(strconv.FormatInt(p.PID, 10), strconv.FormatUint(p.Namespaces.PID.Inum, 10), func(path string) ([]byte, error) {
+		return r.readPIDCgroup(pidFileKey{p.ExecID, p.PID, p.Namespaces.PID.Inum}, path)
+	})
+	if actual, e := namespaceIdentity(p.PID); e != nil || actual != fmt.Sprintf("pid:[%d]", p.Namespaces.PID.Inum) {
+		r.mu.Lock()
+		key := pidFileKey{p.ExecID, p.PID, p.Namespaces.PID.Inum}
+		if entry, ok := r.pidFiles[key]; ok {
+			entry.file.Close()
+			delete(r.pidFiles, key)
+		}
+		r.mu.Unlock()
+		return ""
+	}
 	if cid == "" {
 		return ""
 	}
