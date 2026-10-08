@@ -44,12 +44,15 @@ def test_inventory_outage_keeps_owned_events(observed):
         os.kill(pids[0],signal.SIGSTOP);paused=True
         wait_until('gate becomes unknown with Docker unavailable',lambda:gate_value(url)==0,timeout=20,interval=.5)
         wait_until('owned marker still committed during Docker outage',lambda:find_file_event(observed.files,team.topology,marker,'process_exec'),timeout=12,interval=.5)
+        state=next(line for line in Path('/proc',str(pids[0]),'status').read_text().splitlines() if line.startswith('State:'))
+        assert state.split()[1]=='T' and time.monotonic()-began<29,'watchdog restored Docker before archive proof'
+        paused_seconds=time.monotonic()-began
     finally:
         if paused:os.kill(pids[0],signal.SIGCONT)
         watchdog.terminate();watchdog.wait(timeout=5)
     wait_until('gate recovers inventory',lambda:gate_value(url)==1,timeout=45)
     wait_until('outage marker queryable',lambda:has_loki_event(gateway_events(team.client,team.assignment,started),team.topology,marker),timeout=60)
-    (observed.stack.artifact_dir/'prequeue-inventory-fault.json').write_text(json.dumps({'complete':True,'scope':'only verified private dockerd paused; existing owned identity cached','seconds':time.monotonic()-began,'gate_became_unknown':True,'owned_event_committed_while_paused':True,'gate_recovered':True},indent=2))
+    (observed.stack.artifact_dir/'prequeue-inventory-fault.json').write_text(json.dumps({'complete':True,'scope':'only verified private dockerd paused; existing owned identity cached','seconds':time.monotonic()-began,'verified_pause_seconds':paused_seconds,'gate_became_unknown':True,'owned_event_committed_while_paused':True,'gate_recovered':True},indent=2))
 
 
 def test_new_and_deleted_container_events_remain_attributable(observed):
