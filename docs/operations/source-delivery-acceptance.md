@@ -42,3 +42,20 @@ Earlier external-consumer measurements are preserved in
 implementation. The final source showed zero observed precommit loss at every
 measured stage. Sensor downtime, kernel/perf overflow and internal subscription
 overflow before commit remain outside the durability guarantee.
+
+## Subsequent query diagnosis and repair
+
+The original high-stage outcome above remains inconclusive. Later analysis of
+both retained Loki logs found an explicit transport error: the querier completed
+in roughly 17–25 ms, but responses exceeding the default 4 MiB internal gRPC
+receive budget could not reach the frontend. HTTP clients consequently timed out.
+This is concrete evidence of a message-size failure, not a measured CPU or disk
+capacity ceiling. Ingestion 429 responses remain a separate write-side symptom.
+
+PR #60 sets finite 32 MiB send/receive budgets; PR #61 introduces authorized,
+bounded query pages. An isolated same-input comparison now returns 3,000 records
+and 6.2 MB in 0.156 seconds, and the real gateway reconstructs them across 20
+pages without skipping timestamp ties. See
+[query pagination acceptance](observation-query-pagination.md). These checks
+repair and verify query delivery, but do not retroactively change the original
+full capture staircase result or establish a new sustained capture SLO.

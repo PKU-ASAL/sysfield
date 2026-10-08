@@ -5,7 +5,7 @@ Gitea remains the development origin; mirror the reviewed `main` to the `github`
 remote. CI was not modified by this release work.
 
 The published immutable references and tested source identities are in
-[evidence/2026-10-08-ghcr-source-release.json](evidence/2026-10-08-ghcr-source-release.json).
+[evidence/2026-10-08-loki-query-release.json](evidence/2026-10-08-loki-query-release.json).
 Use all four references from one accepted release:
 
 - `CYBERFIELD_IMAGE`: shared backend binaries (controller, gateway and exporters).
@@ -111,3 +111,20 @@ only the measured lower bound and short-burst recovery described in
 query timeouts remain inconclusive; do not label the entire staircase passed.
 Sensor downtime and precommit overflow remain outside durability guarantees.
 The labelled, empty private test runner was removed; evidence was preserved.
+
+## Verified query delivery release
+
+PR #60 fixes Loki's internal 4 MiB message limit; PR #61 adds authorized bounded
+pagination. The deployed backend is pinned in
+[evidence/2026-10-08-loki-query-release.json](evidence/2026-10-08-loki-query-release.json),
+along with the actual Loki command and production smoke evidence. See
+[observation-query-pagination.md](observation-query-pagination.md) for client
+continuations, half-open time boundaries and explicit density errors.
+
+After backend container recreation, restart the existing web proxy to refresh
+Nginx's resolved upstream addresses. In this release, the initial login smoke
+hit a stale upstream IP and was correctly rejected as a failed acceptance;
+refreshing the proxy resolved it. The final real-login smoke read 11 new
+environment events, provisioned access, archived its campaign and confirmed
+resource cleanup. Zero unresolved runtime operations remained afterward.
+The source sensor was not restarted for these query fixes.
