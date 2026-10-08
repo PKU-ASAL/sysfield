@@ -90,7 +90,6 @@ func (r *replay) passProgress(ctx context.Context) (progressResult bool, passErr
 	defer func() {
 		if passErr != nil {
 			r.errors.Add(1)
-			r.scanAvailable.Store(false)
 		}
 	}()
 	dirs, err := os.ReadDir(filepath.Join(r.base, "observations"))
@@ -99,6 +98,7 @@ func (r *replay) passProgress(ctx context.Context) (progressResult bool, passErr
 		return false, nil
 	}
 	if err != nil {
+		r.scanAvailable.Store(false)
 		return false, err
 	}
 	var failures []error
@@ -109,10 +109,12 @@ func (r *replay) passProgress(ctx context.Context) (progressResult bool, passErr
 		}
 		files, err := filepath.Glob(filepath.Join(r.base, "observations", dir.Name(), "events*.jsonl"))
 		if err != nil {
+			r.scanAvailable.Store(false)
 			return false, err
 		}
 		for _, file := range files {
 			if ctx.Err() != nil {
+				r.scanAvailable.Store(false)
 				return false, ctx.Err()
 			}
 			advanced, err := r.deliverProgress(ctx, dir.Name(), file)
@@ -149,6 +151,19 @@ func (r *replay) refreshPending() (result error) {
 	for _, dir := range dirs {
 		if !dir.IsDir() || !strings.HasPrefix(dir.Name(), "cf-") {
 			continue
+		}
+		manifest, err := observationarchive.Load(r.base, dir.Name())
+		if err != nil {
+			return err
+		}
+		for _, segment := range manifest.Segments {
+			info, e := os.Lstat(filepath.Join(r.base, "observations", dir.Name(), segment.File))
+			if e != nil {
+				return e
+			}
+			if !info.Mode().IsRegular() || info.Size() < segment.Bytes {
+				return fmt.Errorf("committed segment missing, redirected or truncated")
+			}
 		}
 		paths, err := filepath.Glob(filepath.Join(r.base, "observations", dir.Name(), "events*.jsonl"))
 		if err != nil {

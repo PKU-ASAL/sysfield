@@ -91,3 +91,35 @@ func TestPartialSuccessfulPassDoesNotDeclareBacklogCleared(t *testing.T) {
 	require.NoError(t, r.pass())
 	require.Equal(t, last, r.lastSuccessUnix.Load())
 }
+
+func TestLokiFailureDoesNotInvalidateAuthoritativeBacklog(t *testing.T) {
+	base := t.TempDir()
+	writer := observationarchive.NewWriter(base, 1024, 1)
+	defer writer.Close()
+	require.NoError(t, writer.Append("cf-test", `{}`))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	defer server.Close()
+	r := newReplay(base, server.URL)
+	require.Error(t, r.pass())
+	require.Positive(t, r.pendingBytes.Load())
+	require.True(t, r.scanAvailable.Load())
+	require.Positive(t, r.errors.Load())
+}
+func TestManifestMissingSegmentCannotPublishEmptyBacklog(t *testing.T) {
+	base := t.TempDir()
+	writer := observationarchive.NewWriter(base, 1024, 1)
+	require.NoError(t, writer.Append("cf-test", `{}`))
+	require.NoError(t, writer.Close())
+	m, e := observationarchive.Load(base, "cf-test")
+	require.NoError(t, e)
+	r := newReplay(base, "unused")
+	require.NoError(t, r.refreshPending())
+	previous := r.pendingBytes.Load()
+	require.NoError(t, os.Remove(filepath.Join(base, "observations", "cf-test", m.Segments[0].File)))
+	require.Error(t, r.refreshPending())
+	require.False(t, r.scanAvailable.Load())
+	require.Equal(t, previous, r.pendingBytes.Load())
+	require.NoError(t, os.WriteFile(filepath.Join(base, "observations", "cf-test", "manifest.json"), []byte("bad"), 0600))
+	require.Error(t, r.refreshPending())
+	require.False(t, r.scanAvailable.Load())
+}
