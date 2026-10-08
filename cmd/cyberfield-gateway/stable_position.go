@@ -140,3 +140,41 @@ func (h *handler) serveTimestampGroup(ctx context.Context, w http.ResponseWriter
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(body)
 }
+
+// Loki's forward limit applies across streams. Keep only complete timestamp
+// groups preceding the first excluded occurrence; the boundary is retried.
+func completePrefix(page logPage, limit int) (logPage, int64, bool) {
+	times := []int64{}
+	for _, stream := range page.Data.Result {
+		for _, pair := range stream.Values {
+			n, e := strconv.ParseInt(pair[0], 10, 64)
+			if e != nil {
+				return logPage{}, 0, false
+			}
+			times = append(times, n)
+		}
+	}
+	if len(times) <= limit {
+		return logPage{}, 0, false
+	}
+	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
+	boundary := times[limit]
+	out := logPage{Status: "success"}
+	out.Data.ResultType = "streams"
+	out.Data.Result = []logStream{}
+	count := 0
+	for _, stream := range page.Data.Result {
+		values := [][]string{}
+		for _, pair := range stream.Values {
+			n, _ := strconv.ParseInt(pair[0], 10, 64)
+			if n < boundary {
+				values = append(values, pair)
+				count++
+			}
+		}
+		if len(values) > 0 {
+			out.Data.Result = append(out.Data.Result, logStream{Stream: stream.Stream, Values: values})
+		}
+	}
+	return out, boundary, count > 0
+}
