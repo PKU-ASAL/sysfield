@@ -18,8 +18,8 @@ Commit-lag values are snapshots of latest commit latency, not per-event percenti
 
 Every stage requires300/300markers in committed archive, Loki and authorized
 business pagination within120seconds, zero new loss counters and no unrelated
-marker stored. After trials additionally require gate availability throughout
-samples, valid monotonic decision counters and positive exclusion under noise.
+marker stored. After trials additionally require gate availability at all
+sampled points, valid monotonic decision counters and positive exclusion under noise.
 Unknown or inactive treatment cannot support a CPU benefit claim. Payloads,
 credentials and query cursors are excluded from published evidence.
 
@@ -35,3 +35,9 @@ and checks the daemon remains stopped when the exact delayed `/bin/true` event
 is committed. It exercises an already known owned identity, not unknown ownership
 while Docker is unavailable. The churn container is a capture fixture with an
 existing authorized topology, not a new Sysbox lifecycle acceptance.
+
+The first fault probe was rejected as evidence after review found its generic
+marker search could match the launching shell arguments before the delayed
+executable ran. The corrected probe requires the exact `/bin/true` subject and
+reads only synced manifest watermarks, then verifies dockerd is still stopped
+before the watchdog deadline. Its rerun is the only accepted outage evidence.
