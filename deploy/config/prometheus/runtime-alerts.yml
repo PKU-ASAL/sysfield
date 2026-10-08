@@ -58,12 +58,12 @@ groups:
   - name: cyberfield-observation-capture
     rules:
       - alert: CyberFieldObservationCaptureUnavailable
-        expr: (up{job="observation-capture"} == 0 or cyberfield_observation_capture_available == 0) and on() (up{job="process-exporter"} == 1)
+        expr: (up{job="observation-capture"} == 0 or absent(up{job="observation-capture"}) or cyberfield_observation_capture_available == 0) and on() (cyberfield_observation_expected == 1)
         for: 2m
         labels:
           severity: warning
         annotations:
-          summary: "Observation capture is unavailable while process metrics remain online"
+          summary: "Expected observation capture is unavailable"
           description: "Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit."
           runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
       - alert: CyberFieldObservationArchiveNearQuota
@@ -76,7 +76,7 @@ groups:
           description: "Expand storage or migrate evidence through the retention procedure. Capture will stop at the quota; no automatic evidence deletion occurs."
           runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
       - alert: CyberFieldObservationCommitLagHigh
-        expr: cyberfield_observation_last_commit_lag_seconds > 30
+        expr: cyberfield_observation_last_commit_lag_seconds > 30 and increase(cyberfield_observation_committed_events_total[2m]) > 0
         for: 2m
         labels:
           severity: warning
@@ -85,11 +85,30 @@ groups:
           description: "The sensor is still running but committed observations are more than 30 seconds behind their event timestamps. Check source pressure, disk latency and loss counters."
           runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
       - alert: CyberFieldObservationReplayBacklog
-        expr: cyberfield_observation_replay_pending_bytes > 0 and (time() - cyberfield_observation_replay_last_success_timestamp_seconds) > 300
+        expr: cyberfield_observation_replay_pending_bytes > 0 and (time() - cyberfield_observation_replay_pending_since_timestamp_seconds) > 300 and cyberfield_observation_replay_diagnostics_available == 1
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "Observation replay backlog is not draining"
-          description: "Committed observations remain pending for Loki for more than five minutes. Check Loki availability, rate limits and the consumer cursor volume; do not delete checkpoints."
+          summary: "Observation replay backlog persists"
+          description: "Committed observations remain continuously pending for Loki for more than five minutes; progress alone does not clear this alert. Check Loki availability, rate limits and the consumer cursor volume; do not delete checkpoints."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
+
+      - alert: CyberFieldObservationExpectationUnavailable
+        expr: up{job="observation-config"} == 0 or absent(up{job="observation-config"}) or absent(cyberfield_observation_expected)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Observation expectation diagnostics are unavailable"
+          description: "Cannot infer whether observation is intentionally disabled. Restore resource-exporter configuration diagnostics."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
+      - alert: CyberFieldObservationReplayUnavailable
+        expr: (up{job="observation-replay"} == 0 or absent(up{job="observation-replay"}) or cyberfield_observation_replay_diagnostics_available == 0) and on() (cyberfield_observation_expected == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Expected observation replay diagnostics are unavailable"
+          description: "Check consumer process, committed manifests and cursor storage; retained gauges are unknown, not an empty backlog."
           runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"

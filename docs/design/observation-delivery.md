@@ -119,3 +119,36 @@ fsync 已实测支持。历史删除/GC 不属于此协议，不得在运行时�
 诊断证据与真实回归结果见 [捕获验收记录](../operations/observation-capture-acceptance.md)。
 
 源端构建固定上游 commit、tarball 校验和、运行镜像 digest，并记录集成树与二进制 hash。详细边界见[源端交付契约](2026-10-07-source-delivery-contract.md)。压力验收需如实保留失败阶段和实际丢失，本文不宣称任意负载零丢失。
+
+## Observation alert evidence
+
+`resource-exporter` serves static `/observation-config` without database or Docker
+reads during the request. `cyberfield_observation_expected` is derived by the
+instance CLI from the selected `observe` profile, not from another observer's
+health. Direct Compose invocations must provide `CYBERFIELD_OBSERVATION_EXPECTED`
+explicitly (default false). Failure of this expectation endpoint has its own
+2-minute alert; it cannot silently disable monitoring when both consumers stop.
+
+Replay `/replay-metrics` separates committed pending bytes/files, continuous
+`pending_since_timestamp_seconds`, last successful durable cursor advancement
+(`last_success_timestamp_seconds`) and `last_scan_timestamp_seconds`. A healthy
+scan sets `diagnostics_available=1`; read errors, invalid offsets, corrupt
+manifests or truncated committed files set it to 0 while retaining prior gauges.
+Uncommitted tails and unpublished numbered segments do not count as pending.
+These in-memory diagnostics reset on consumer restart; journal and checkpoints
+remain authoritative. No progress timestamps imply a completed snapshot.
+
+`CyberFieldObservationCaptureUnavailable` and
+`CyberFieldObservationReplayUnavailable` fire after two minutes when observation
+is expected, independently of process-exporter availability.
+`CyberFieldObservationExpectationUnavailable` identifies a missing expectation
+scrape or metric. `CyberFieldObservationReplayBacklog` requires continuous backlog
+age greater than 300 seconds, then another five minutes of sustained condition
+(approximately ten minutes plus scrape/evaluation delay). Successful partial
+batches do not reset that age. Clearing the committed backlog resets it.
+
+Commit-lag alerts require recent committed events as well as high last-commit
+latency; a stale last sample during idle time is not new delay evidence. This
+condition does not prove the sensor can never stall with no new commits; source
+availability and loss alerts remain independent. Failure injection belongs only
+in labelled isolated test stacks, never the running competition instance.

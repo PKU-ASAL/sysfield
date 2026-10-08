@@ -74,7 +74,12 @@ func main() {
 		log.Fatalf("Docker host identity unavailable: %v", err)
 	}
 	store := postgres.NewAssignmentRepository(pool)
+	expectation, err := observationConfig(env("CYBERFIELD_OBSERVATION_EXPECTED", "false"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	mux := http.NewServeMux()
+	mux.Handle("GET /observation-config", expectation)
 	mux.Handle("GET /runtime-metrics", runtimeMetrics(store))
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
