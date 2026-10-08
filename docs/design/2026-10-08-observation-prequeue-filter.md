@@ -23,7 +23,7 @@ It reduces known irrelevant container traffic before JSON encoding/queue use;
 it does not promise that only competition records ever enter memory or that
 unidentified host events/precommit overflow disappear. Final ownership checks
 remain authoritative. Readiness/metrics distinguish archive capture from early
-filter availability; bounded counters report allowed/unknown/excluded decisions
+filter availability; bounded counters report allowed (including unknown) and excluded decisions
 without IDs or error strings as labels.
 
 Validation: red/green source registry tests for new and deleted containers,
