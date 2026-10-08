@@ -1,4 +1,4 @@
-package observationarchive
+package observationexportarchive
 
 import (
 	"bufio"
@@ -8,20 +8,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type ExportReader struct{ base string }
 
-func NewExportReader(base string) *ExportReader { return &ExportReader{base: base} }
+func NewReader(base string) *ExportReader { return &ExportReader{base: base} }
 
 type exportStream struct {
 	root     *os.Root
 	snapshot observationexport.Snapshot
-	segments []Segment
+	segments []observationarchive.Segment
 	index    int
 	offset   int64
 	file     *os.File
@@ -79,7 +81,7 @@ func (e *ExportReader) Open(ctx context.Context, topology string, snapshot *obse
 	if err != nil || len(raw) > 16<<20 {
 		return nil, observationexport.ErrChanged
 	}
-	var manifest Manifest
+	var manifest observationarchive.Manifest
 	if json.Unmarshal(raw, &manifest) != nil || manifest.Version != 1 || len(manifest.Segments) == 0 {
 		return nil, observationexport.ErrUnsupported
 	}
@@ -92,7 +94,7 @@ func (e *ExportReader) Open(ctx context.Context, topology string, snapshot *obse
 	if err != nil {
 		return nil, err
 	}
-	segments := []Segment{}
+	segments := []observationarchive.Segment{}
 	tailFound := snapshot == nil
 	var previous uint64
 	for _, s := range manifest.Segments {
@@ -190,7 +192,7 @@ func (s *exportStream) Next(ctx context.Context) (observationexport.Record, erro
 			}
 			s.reader = bufio.NewReader(io.NewSectionReader(s.file, s.offset, segment.Bytes-s.offset))
 		}
-		line, e := readLine(s.reader)
+		line, e := observationarchive.ReadLine(s.reader)
 		if e != nil || len(line) == 0 || line[len(line)-1] != '\n' || int64(len(line)) > segment.Bytes-s.offset {
 			return result, observationexport.ErrChanged
 		}
@@ -206,4 +208,8 @@ func (s *exportStream) Next(ctx context.Context) (observationexport.Record, erro
 		return result, nil
 	}
 	return result, io.EOF
+}
+
+func validTopology(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\")
 }

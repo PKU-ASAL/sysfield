@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationexportarchive"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 )
 
@@ -49,7 +49,7 @@ func run() error {
 		return fmt.Errorf("ping postgres: %w", err)
 	}
 
-	handler, err := newHandler(authentication.Authenticator{Sessions: postgres.NewSecurityStore(pool).WithMode(cfg.authMode), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, postgres.NewAssignmentRepository(pool), cfg.cyberfieldURL, cfg.lokiURL, observationarchive.NewExportReader(cfg.archiveRoot))
+	handler, err := newHandler(authentication.Authenticator{Sessions: postgres.NewSecurityStore(pool).WithMode(cfg.authMode), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, postgres.NewAssignmentRepository(pool), cfg.cyberfieldURL, cfg.lokiURL, observationexportarchive.NewReader(cfg.archiveRoot))
 	if err != nil {
 		return err
 	}

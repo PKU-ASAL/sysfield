@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationexportarchive"
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -103,7 +104,7 @@ func TestArchiveExportHTTPFixedPrefixAcrossLargeSameTimestampChunks(t *testing.T
 		}
 		require.NoError(t, writer.AppendBatch(topology, batch))
 	}
-	server, assignments, _ := exportHTTP(t, observationarchive.NewExportReader(base))
+	server, assignments, _ := exportHTTP(t, observationexportarchive.NewReader(base))
 	denied := exportRequest(t, server, "", "team-b")
 	require.Equal(t, 403, denied.StatusCode)
 	denied.Body.Close()
@@ -148,7 +149,7 @@ func TestArchiveExportHTTPSingleLargeRecordIsOwnChunk(t *testing.T) {
 	topology, _ := campaign.DeriveTopologyName("campaign-1", "team-a", "rev-9", 0)
 	require.NoError(t, writer.Append(topology, fmt.Sprintf(`{"n":1,"padding":%q}`, strings.Repeat("x", 9<<20))))
 	require.NoError(t, writer.Append(topology, `{"n":2}`))
-	server, _, _ := exportHTTP(t, observationarchive.NewExportReader(base))
+	server, _, _ := exportHTTP(t, observationexportarchive.NewReader(base))
 	ids, trailer := exportFrames(t, exportRequest(t, server, "", "team-a"))
 	require.Equal(t, []int{1}, ids)
 	require.False(t, trailer.Complete)
@@ -219,7 +220,7 @@ func TestArchiveExportOver64MiBRecordHasNoCheckpoint(t *testing.T) {
 	require.NoError(t, file.Close())
 	manifest := fmt.Sprintf(`{"version":1,"segments":[{"sequence":1,"file":%q,"bytes":%d}]}`, name, info.Size())
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0600))
-	server, _, _ := exportHTTP(t, observationarchive.NewExportReader(base))
+	server, _, _ := exportHTTP(t, observationexportarchive.NewReader(base))
 	response := exportRequest(t, server, "", "team-a")
 	body, e := io.ReadAll(response.Body)
 	response.Body.Close()

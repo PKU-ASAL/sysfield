@@ -410,3 +410,7 @@ func syncDirectory(path string) error {
 	defer f.Close()
 	return f.Sync()
 }
+
+// ReadLine reads one newline-terminated archive record with the canonical
+// 64 MiB bound. Incomplete records return io.EOF and must never be committed.
+func ReadLine(reader *bufio.Reader) (string, error) { return readLine(reader) }

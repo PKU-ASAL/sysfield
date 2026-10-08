@@ -1,6 +1,7 @@
-package observationarchive
+package observationexportarchive
 
 import (
+	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/stretchr/testify/require"
 	"io"
@@ -11,10 +12,10 @@ import (
 
 func TestExportSnapshotIgnoresLaterAppends(t *testing.T) {
 	base := t.TempDir()
-	w := NewWriter(base, 1024, 1)
+	w := observationarchive.NewWriter(base, 1024, 1)
 	defer w.Close()
 	require.NoError(t, w.Append("cf-a", `{"n":1}`))
-	reader := NewExportReader(base)
+	reader := NewReader(base)
 	stream, e := reader.Open(t.Context(), "cf-a", nil, observationexport.Position{})
 	require.NoError(t, e)
 	snapshot := stream.Snapshot()
@@ -34,7 +35,7 @@ func TestExportRefusesHistoricalAndSymlinkTopology(t *testing.T) {
 	dir := filepath.Join(base, "observations", "cf-old")
 	require.NoError(t, os.MkdirAll(dir, 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "events-old.jsonl"), []byte("{}\n"), 0600))
-	reader := NewExportReader(base)
+	reader := NewReader(base)
 	_, e := reader.Open(t.Context(), "cf-old", nil, observationexport.Position{})
 	require.ErrorIs(t, e, observationexport.ErrUnsupported)
 	require.NoError(t, os.Symlink(dir, filepath.Join(base, "observations", "cf-link")))
