@@ -56,7 +56,7 @@
 5. 先验证成绩、身份、记录与 workspace 关联，再验证专属 Sysbox 和接入；元数据恢复不等于容器内存恢复。
 6. 记录版本、命令、恢复时间、通过项、缺口和清理结果。
 
-如果目标 Loki 为空，在停止 obs 的情况下仅删除新恢复副本中的 `events*.jsonl.loki-offset`；保留原文及 `.loki-time`，让 worker 重建历史。继续使用原 Loki 时不要清除确认进度。数据库引用会周期性幂等重登记，无须手工写表。
+如果目标 Loki 为空，在停止恢复副本 obs 的情况下，同时删除恢复副本 `observation-consumers/loki` 和归档旁历史 `events*.jsonl.loki-offset`；保留 JSONL、manifest 以及两处 `.loki-time`，让 worker 从空游标重建历史。原生产实例不可直接执行此操作。继续使用原 Loki 时不要清除确认进度。数据库引用会周期性幂等重登记，无须手工写表。
 
 隔离实例的真实恢复演练见 [2026-10-02 验收](2026-10-02-replay-recovery-acceptance.md)；未对用户既有生产数据执行迁移。
 
