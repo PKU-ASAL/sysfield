@@ -5,7 +5,7 @@ Gitea remains the development origin; mirror the reviewed `main` to the `github`
 remote. CI was not modified by this release work.
 
 The published immutable references and tested source identities are in
-[evidence/2026-10-08-loki-query-release.json](evidence/2026-10-08-loki-query-release.json).
+[evidence/2026-10-08-stable-position-release.json](evidence/2026-10-08-stable-position-release.json).
 Use all four references from one accepted release:
 
 - `CYBERFIELD_IMAGE`: shared backend binaries (controller, gateway and exporters).
@@ -128,3 +128,25 @@ refreshing the proxy resolved it. The final real-login smoke read 11 new
 environment events, provisioned access, archived its campaign and confirmed
 resource cleanup. Zero unresolved runtime operations remained afterward.
 The source sensor was not restarted for these query fixes.
+
+## Stable positions within a timestamp
+
+PR #63 extends the query cursor with a signed group fingerprint and occurrence
+position. A timestamp containing more than one page can now be read across
+multiple pages. The group is ordered deterministically and revalidated before
+each continuation; changed content returns 409 instead of applying a stale
+position. Ordinary pages still return complete prefixes efficiently.
+
+Real isolated Loki acceptance recovered all 3,000 same-nanosecond records in
+16 pages and 3.156 seconds, and all 3,000 mixed-time records in 17 pages and
+3.037 seconds. The previous gateway returned 422 on the same input. See
+[the pagination runbook](observation-query-pagination.md) for the 4999-record /
+16-MiB group budget, single-page limits and live-read semantics.
+
+The stable-position image is recorded in
+[evidence/2026-10-08-stable-position-release.json](evidence/2026-10-08-stable-position-release.json).
+Production real-login smoke read 12 new environment events across 6 authorized
+pages with limit 2, then archived the campaign and confirmed cleanup. The final
+runtime diagnosis reported zero unresolved operations. Deployment refreshed
+Nginx's upstream resolution after backend recreation. No database schema or
+source sensor changes were required.
