@@ -20,6 +20,18 @@ def gate_value(url):
     return next(float(x.split()[1]) for x in body.splitlines() if x.startswith('cyberfield_observation_prequeue_gate_available '))
 
 
+def exact_probe_event(root,topology,marker,kind):
+    # Shell argv also contains the delayed marker. Only the actual /bin/true
+    # event proves execution after dockerd was stopped.
+    for file in (root/topology).glob('events*.jsonl'):
+        with file.open() as stream:
+            for line in stream:
+                if marker not in line:continue
+                event=json.loads(line);process=event.get(kind,{}).get('process',{})
+                if process.get('binary')=='/bin/true' and process.get('arguments','').strip()==marker:return event
+    return None
+
+
 def test_inventory_outage_keeps_owned_events(observed):
     # Private-daemon identity checks precede any signal. The test process and
     # dockerd live inside the labelled runner, never the host PID namespace.
@@ -43,7 +55,7 @@ def test_inventory_outage_keeps_owned_events(observed):
     try:
         os.kill(pids[0],signal.SIGSTOP);paused=True
         wait_until('gate becomes unknown with Docker unavailable',lambda:gate_value(url)==0,timeout=20,interval=.5)
-        wait_until('owned marker still committed during Docker outage',lambda:find_file_event(observed.files,team.topology,marker,'process_exec'),timeout=12,interval=.5)
+        wait_until('owned marker still committed during Docker outage',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exec'),timeout=12,interval=.5)
         state=next(line for line in Path('/proc',str(pids[0]),'status').read_text().splitlines() if line.startswith('State:'))
         assert state.split()[1]=='T' and time.monotonic()-began<29,'watchdog restored Docker before archive proof'
         paused_seconds=time.monotonic()-began
@@ -63,8 +75,8 @@ def test_new_and_deleted_container_events_remain_attributable(observed):
     cid=docker('create','--name',name,'--network','none','--label','cyberfield.prequeue.churn='+name,'--label','sysbox.topology='+team.topology,'--entrypoint','sh',image,'-c','/bin/true '+marker+'; sleep 3').stdout.strip()
     try:
         docker('start',cid)
-        wait_until('new container first exec committed',lambda:find_file_event(observed.files,team.topology,marker,'process_exec'),timeout=60)
-        wait_until('new container exit committed',lambda:find_file_event(observed.files,team.topology,marker,'process_exit'),timeout=60)
+        wait_until('new container first exec committed',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exec'),timeout=60)
+        wait_until('new container exit committed',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exit'),timeout=60)
         row=json.loads(docker('inspect',cid).stdout)[0];assert row['Config']['Labels']['cyberfield.prequeue.churn']==name
         docker('rm','-f',cid);cid=None
         wait_until('deleted container event remains queryable',lambda:has_loki_event(gateway_events(team.client,team.assignment,started),team.topology,marker),timeout=60)
