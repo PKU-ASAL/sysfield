@@ -1,0 +1,70 @@
+"""Only after variant: identity failure and fresh resource lifecycle controls."""
+import json,os,secrets,signal,subprocess,time,urllib.request
+from pathlib import Path
+import pytest
+from tests.e2e.test_observability import observed
+from tests.e2e.test_capture_pressure import private_capture_daemon
+from tests.e2e.harness.observability import docker,service_id,wait_until,find_file_event,gateway_events,has_loki_event
+pytestmark=pytest.mark.skipif(os.environ.get('E2E_PREQUEUE_VARIANT')!='after',reason='after-only gate fault acceptance')
+
+
+def source_url(stack):
+    cid=service_id(stack,'tetragon');r=json.loads(docker('inspect',cid).stdout)[0]
+    addresses=[x['IPAddress'] for x in r['NetworkSettings']['Networks'].values() if x['IPAddress']]
+    assert len(addresses)==1
+    return 'http://'+addresses[0]+':2113/metrics'
+
+
+def gate_value(url):
+    with urllib.request.urlopen(url,timeout=2) as response:body=response.read(1<<20).decode()
+    return next(float(x.split()[1]) for x in body.splitlines() if x.startswith('cyberfield_observation_prequeue_gate_available '))
+
+
+def test_inventory_outage_keeps_owned_events(observed):
+    # Private-daemon identity checks precede any signal. The test process and
+    # dockerd live inside the labelled runner, never the host PID namespace.
+    proof=json.loads(Path(os.environ['E2E_SOAK_PROOF']).read_text())
+    assert os.readlink('/proc/self/ns/net')==proof['inner_netns']!=proof['outer_netns']
+    assert docker('info','--format','{{.ID}}').stdout.strip()==proof['inner_daemon']!=proof['outer_daemon']
+    pids=[]
+    for item in Path('/proc').iterdir():
+        if not item.name.isdigit():continue
+        try:command=(item/'comm').read_text().strip()
+        except OSError:continue
+        if command=='dockerd':pids.append(int(item.name))
+    assert len(pids)==1 and pids[0]!=1
+    team=observed.teams[0];url=source_url(observed.stack)
+    wait_until('gate ready before inventory outage',lambda:gate_value(url)==1,timeout=60)
+    marker='cf-inventory-'+secrets.token_hex(8);started=time.time_ns()
+    docker('exec','-d',team.container,'sh','-c','sleep 12; /bin/true '+marker)
+    paused=False;began=time.monotonic()
+    # A separate watchdog restores this exact private process if pytest exits.
+    watchdog=subprocess.Popen(['sh','-c','sleep 30; kill -CONT '+str(pids[0])])
+    try:
+        os.kill(pids[0],signal.SIGSTOP);paused=True
+        wait_until('gate becomes unknown with Docker unavailable',lambda:gate_value(url)==0,timeout=20,interval=.5)
+        wait_until('owned marker still committed during Docker outage',lambda:find_file_event(observed.files,team.topology,marker,'process_exec'),timeout=12,interval=.5)
+    finally:
+        if paused:os.kill(pids[0],signal.SIGCONT)
+        watchdog.terminate();watchdog.wait(timeout=5)
+    wait_until('gate recovers inventory',lambda:gate_value(url)==1,timeout=45)
+    wait_until('outage marker queryable',lambda:has_loki_event(gateway_events(team.client,team.assignment,started),team.topology,marker),timeout=60)
+    (observed.stack.artifact_dir/'prequeue-inventory-fault.json').write_text(json.dumps({'complete':True,'scope':'only verified private dockerd paused; existing owned identity cached','seconds':time.monotonic()-began,'gate_became_unknown':True,'owned_event_committed_while_paused':True,'gate_recovered':True},indent=2))
+
+
+def test_new_and_deleted_container_events_remain_attributable(observed):
+    # Dedicated capture fixture, not a Sysbox-created business node. It uses an
+    # existing authorized test topology; no daemon/network outside this fixture.
+    team=observed.teams[0];name='cf-churn-'+secrets.token_hex(5);marker=name+'-event';started=time.time_ns()
+    image=docker('inspect',team.container,'--format','{{.Config.Image}}').stdout.strip()
+    cid=docker('create','--name',name,'--network','none','--label','cyberfield.prequeue.churn='+name,'--label','sysbox.topology='+team.topology,'--entrypoint','sh',image,'-c','/bin/true '+marker+'; sleep 3').stdout.strip()
+    try:
+        docker('start',cid)
+        wait_until('new container first exec committed',lambda:find_file_event(observed.files,team.topology,marker,'process_exec'),timeout=60)
+        wait_until('new container exit committed',lambda:find_file_event(observed.files,team.topology,marker,'process_exit'),timeout=60)
+        row=json.loads(docker('inspect',cid).stdout)[0];assert row['Config']['Labels']['cyberfield.prequeue.churn']==name
+        docker('rm','-f',cid);cid=None
+        wait_until('deleted container event remains queryable',lambda:has_loki_event(gateway_events(team.client,team.assignment,started),team.topology,marker),timeout=60)
+        (observed.stack.artifact_dir/'prequeue-churn.json').write_text(json.dumps({'complete':True,'new_exec':True,'new_exit':True,'query_after_deletion':True,'scope':'dedicated Docker capture fixture with authorized existing test topology; not a new Sysbox lifecycle acceptance'},indent=2))
+    finally:
+        if cid:docker('rm','-f',cid,check=False)
