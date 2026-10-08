@@ -1,0 +1,219 @@
+package main
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const pageBytes = 1 << 20
+
+var errPageBudget = errors.New("observation page budget exceeded")
+
+type pageCursor struct {
+	Assignment, Topology, EventType string
+	Next, End                       int64
+	Limit                           int
+}
+type logStream struct {
+	Stream map[string]string `json:"stream"`
+	Values [][]string        `json:"values"`
+}
+type logPage struct {
+	Status string `json:"status"`
+	Data   struct {
+		ResultType string      `json:"resultType"`
+		Result     []logStream `json:"result"`
+	} `json:"data"`
+	Pagination *pageInfo `json:"pagination,omitempty"`
+}
+type pageInfo struct {
+	NextCursor string `json:"next_cursor,omitempty"`
+	HasMore    bool   `json:"has_more"`
+	Start      string `json:"start"`
+	End        string `json:"end"`
+}
+
+func encodeCursor(key []byte, p pageCursor) string {
+	b, _ := json.Marshal(p)
+	mac := hmac.New(sha256.New, key)
+	mac.Write(b)
+	return base64.RawURLEncoding.EncodeToString(b) + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+func decodeCursor(key []byte, token string) (pageCursor, error) {
+	var p pageCursor
+	if len(token) > 2048 {
+		return p, errors.New("invalid cursor")
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 2 {
+		return p, errors.New("invalid cursor")
+	}
+	b, e := base64.RawURLEncoding.DecodeString(parts[0])
+	if e != nil {
+		return p, e
+	}
+	sig, e := base64.RawURLEncoding.DecodeString(parts[1])
+	if e != nil {
+		return p, e
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write(b)
+	if !hmac.Equal(sig, mac.Sum(nil)) {
+		return p, errors.New("invalid cursor")
+	}
+	if e = json.Unmarshal(b, &p); e != nil {
+		return p, e
+	}
+	if p.Next < 0 || p.End <= p.Next || p.End-p.Next > int64(24*time.Hour) || p.Limit < 1 || p.Limit > 200 {
+		return p, errors.New("invalid cursor")
+	}
+	return p, nil
+}
+func fetchObservationPage(ctx context.Context, client *http.Client, base, topology, event string, start, end int64, limit int) (logPage, int, error) {
+	var p logPage
+	labels := fmt.Sprintf(`topology=%q`, topology)
+	if event != "" {
+		labels += ", event_type=" + strconv.Quote(event)
+	}
+	q := url.Values{"query": {"{" + labels + "}"}, "start": {strconv.FormatInt(start, 10)}, "end": {strconv.FormatInt(end, 10)}, "direction": {"forward"}, "limit": {strconv.Itoa(limit + 1)}}
+	req, e := http.NewRequestWithContext(ctx, "GET", base+"/loki/api/v1/query_range?"+q.Encode(), nil)
+	if e != nil {
+		return p, 0, e
+	}
+	resp, e := client.Do(req)
+	if e != nil {
+		return p, 0, errors.New("observation upstream unavailable")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return p, 0, errors.New("observation upstream rejected query")
+	}
+	b, e := io.ReadAll(io.LimitReader(resp.Body, pageBytes+1))
+	if e != nil {
+		return p, 0, errors.New("observation upstream read failed")
+	}
+	if len(b) > pageBytes {
+		return p, 0, errPageBudget
+	}
+	if e = json.Unmarshal(b, &p); e != nil || p.Status != "success" || p.Data.ResultType != "streams" || p.Data.Result == nil {
+		return p, 0, errors.New("invalid observation upstream response")
+	}
+	n := 0
+	for _, stream := range p.Data.Result {
+		if stream.Stream["topology"] != topology || (event != "" && stream.Stream["event_type"] != event) || stream.Values == nil {
+			return p, 0, errors.New("observation upstream scope mismatch")
+		}
+		for _, pair := range stream.Values {
+			if len(pair) != 2 {
+				return p, 0, errors.New("invalid observation record")
+			}
+			stamp, e := strconv.ParseInt(pair[0], 10, 64)
+			if e != nil || stamp < start || stamp >= end {
+				return p, 0, errors.New("invalid observation timestamp")
+			}
+			n++
+		}
+	}
+	if n > limit {
+		return p, n, errPageBudget
+	}
+	return p, n, nil
+}
+func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, topology string) {
+	q := r.URL.Query()
+	event := q.Get("event_type")
+	if len(event) > 64 {
+		writeError(w, 400, errors.New("invalid event_type"))
+		return
+	}
+	for _, c := range event {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+			writeError(w, 400, errors.New("invalid event_type"))
+			return
+		}
+	}
+	now := time.Now().UnixNano()
+	p := pageCursor{Assignment: r.PathValue("assignment_id"), Topology: topology, EventType: event, Next: now - int64(5*time.Minute), End: now, Limit: 100}
+	if token := q.Get("cursor"); token != "" {
+		decoded, e := decodeCursor(h.cursorKey, token)
+		if e != nil || decoded.Assignment != p.Assignment || decoded.Topology != topology || decoded.EventType != event || q.Get("start") != "" || q.Get("end") != "" || q.Get("limit") != "" {
+			writeError(w, 400, errors.New("invalid or mismatched cursor"))
+			return
+		}
+		p = decoded
+	} else {
+		for _, field := range []string{"start", "end"} {
+			if v := q.Get(field); v != "" {
+				stamp, e := strconv.ParseInt(v, 10, 64)
+				if e != nil || stamp < 0 {
+					writeError(w, 400, errors.New("time must be nonnegative Unix nanoseconds"))
+					return
+				}
+				if field == "start" {
+					p.Next = stamp
+				} else {
+					p.End = stamp
+				}
+			}
+		}
+		if v := q.Get("limit"); v != "" {
+			n, e := strconv.Atoi(v)
+			if e != nil || n < 1 || n > 200 {
+				writeError(w, 400, errors.New("limit must be 1 through 200"))
+				return
+			}
+			p.Limit = n
+		}
+		if p.End <= p.Next || p.End-p.Next > int64(24*time.Hour) {
+			writeError(w, 400, errors.New("time range must be at most 24 hours"))
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	end := p.End
+	if end-p.Next > int64(time.Minute) {
+		end = p.Next + int64(time.Minute)
+	}
+	for attempt := 0; attempt < 8; attempt++ {
+		page, _, e := fetchObservationPage(ctx, h.client, h.lokiURL, topology, event, p.Next, end, p.Limit)
+		if errors.Is(e, errPageBudget) {
+			if end-p.Next <= 1 {
+				writeError(w, 422, errors.New("same-timestamp group exceeds page budget"))
+				return
+			}
+			end = p.Next + (end-p.Next)/2
+			continue
+		}
+		if e != nil {
+			writeError(w, 502, errors.New("observation upstream unavailable or malformed"))
+			return
+		}
+		info := &pageInfo{HasMore: end < p.End, Start: strconv.FormatInt(p.Next, 10), End: strconv.FormatInt(end, 10)}
+		if info.HasMore {
+			p.Next = end
+			info.NextCursor = encodeCursor(h.cursorKey, p)
+		}
+		page.Pagination = info
+		body, e := json.Marshal(page)
+		if e != nil || len(body) > pageBytes+4096 {
+			writeError(w, 502, errors.New("observation response budget exceeded"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(body)
+		return
+	}
+	writeError(w, 422, errors.New("page density exceeds bounded query budget; narrow time range"))
+}

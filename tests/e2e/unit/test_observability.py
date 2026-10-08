@@ -69,3 +69,15 @@ def test_tcp_probe_requires_the_expected_destination_port():
     assert not obs.event_matches(event,'marker','process_kprobe','tcp_connect')
     event['process_kprobe']['args'][0]['sock_arg']['dport']=8080
     assert obs.event_matches(event,'marker','process_kprobe','tcp_connect')
+
+
+def test_gateway_follows_cursor_without_reusing_time_range():
+    calls=[]
+    class Client:
+        def get(self,path):
+            calls.append(path)
+            return {'status':'success','data':{'resultType':'streams','result':[{'stream':{'topology':'cf-own'},'values':[['1',str(len(calls))]]}]},'pagination':{'has_more':len(calls)==1,'next_cursor':'signed'}}
+    payload=helper().gateway_events(Client(),'assignment',1)
+    assert len(payload['data']['result'])==2
+    assert 'limit=200' in calls[0]
+    assert 'cursor=signed' in calls[1] and 'start=' not in calls[1] and 'event_type=process_exec' in calls[1]

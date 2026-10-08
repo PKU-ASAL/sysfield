@@ -114,8 +114,18 @@ def emit_probe(container, marker=None):
 
 
 def gateway_events(client,assignment,started,kind='process_exec',**extra):
-    query={'start':str(started),'end':str(time.time_ns()),'limit':'1000','event_type':kind,**extra}
-    return client.get(f'/v1/assignments/{assignment}/observations/stream?'+urllib.parse.urlencode(query))
+    query={'start':str(started),'end':str(time.time_ns()),'limit':'200','event_type':kind,**extra}
+    merged={'status':'success','data':{'resultType':'streams','result':[]}}
+    for _ in range(512):
+        payload=client.get(f'/v1/assignments/{assignment}/observations/stream?'+urllib.parse.urlencode(query))
+        assert payload.get('status')=='success' and isinstance(payload.get('data',{}).get('result'),list)
+        merged['data']['result'].extend(payload['data']['result'])
+        page=payload.get('pagination')
+        assert isinstance(page,dict) and type(page.get('has_more')) is bool
+        if not page['has_more']:return merged
+        assert page.get('next_cursor')
+        query={'cursor':page['next_cursor'],'event_type':kind}
+    raise AssertionError('observation pagination exceeded harness page budget')
 
 
 def wait_sensor(stack):

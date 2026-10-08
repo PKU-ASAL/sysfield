@@ -2,6 +2,8 @@
 """Isolated Loki 3.3.2 message-size regression. Uses synthetic records only."""
 import argparse
 import json
+import hashlib
+import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -15,7 +17,8 @@ def docker(*args):
     return subprocess.check_output(['docker', *args], text=True, timeout=40).strip()
 
 
-def probe(image, fixed):
+def probe(image, fixed, gateway_source=None):
+    topology="cf-campaign-1-team-a-"+hashlib.sha256(b"rev-9").hexdigest()[:8]+"-g0"
     name='cf-loki-message-'+secrets.token_hex(5)
     flags=['-config.file=/etc/loki/local-config.yaml']
     if fixed:
@@ -36,12 +39,12 @@ def probe(image, fixed):
                 time.sleep(.5)
         start=time.time_ns()-1_000_000_000
         for batch in range(15):
-            values=[[str(start+i*1000),json.dumps({'sequence':i,'padding':'x'*2000})] for i in range(batch*200,(batch+1)*200)]
-            body=json.dumps({'streams':[{'stream':{'topology':'cf-message-probe','event_type':'process_exec'},'values':values}]}).encode()
+            values=[[str(start+(i//2)*1000),json.dumps({'sequence':i,'padding':'x'*2000})] for i in range(batch*200,(batch+1)*200)]
+            body=json.dumps({'streams':[{'stream':{'topology':topology,'event_type':'process_exec'},'values':values}]}).encode()
             req=urllib.request.Request(base+'/loki/api/v1/push',body,headers={'Content-Type':'application/json'})
             with urllib.request.urlopen(req,timeout=5) as r: assert r.status==204
             time.sleep(.15)
-        q=urllib.parse.urlencode({'query':'{topology="cf-message-probe",event_type="process_exec"}','start':start,'end':start+3_000_000,'limit':5000,'direction':'forward'})
+        q=urllib.parse.urlencode({'query':'{topology='+json.dumps(topology)+',event_type="process_exec"}','start':start,'end':start+3_000_000,'limit':5000,'direction':'forward'})
         begin=time.monotonic(); result={'fixed':fixed,'records_pushed':3000}
         try:
             with urllib.request.urlopen(base+'/loki/api/v1/query_range?'+q,timeout=5) as r:
@@ -59,6 +62,11 @@ def probe(image, fixed):
             assert result['outcome']=='complete' and result['response_bytes']>4*1024*1024 and not result['message_size_errors']
         else:
             assert result['outcome']=='timeout' and result['message_size_errors']>0
+        if fixed and gateway_source:
+            env=dict(os.environ, CF_TEST_LOKI_URL=base, CF_TEST_LOKI_START=str(start), CF_TEST_LOKI_END=str(start+1_500_000), GOMAXPROCS='2')
+            run=subprocess.run(['go','test','-p','2','./cmd/cyberfield-gateway','-run','^TestRealLokiGatewayPagination$','-count=1','-v'],cwd=gateway_source,env=env,capture_output=True,text=True,timeout=120)
+            result['gateway_test_output']=run.stdout+run.stderr
+            assert run.returncode==0, result['gateway_test_output']
         return result
     finally:
         found=docker('ps','-aq','--filter','name=^/'+name+'$')
@@ -70,9 +78,10 @@ def probe(image, fixed):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--image',default='grafana/loki:3.3.2');p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--gateway-source',type=Path)
     args=p.parse_args()
     with args.output.open('x') as out:
-        report={'image':args.image,'image_id':docker('image','inspect',args.image,'--format','{{.Id}}'),'baseline':probe(args.image,False),'fixed':probe(args.image,True)}
+        report={'image':args.image,'image_id':docker('image','inspect',args.image,'--format','{{.Id}}'),'baseline':probe(args.image,False),'fixed':probe(args.image,True,args.gateway_source)}
         json.dump(report,out,indent=2);out.write('\n')
     print(json.dumps({k:{f:v for f,v in report[k].items() if f!='query_stats'} for k in ('baseline','fixed')},indent=2))
 
