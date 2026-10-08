@@ -80,6 +80,7 @@
     "timestamp_group_records": 4999,
     "timestamp_group_bytes": 16777216,
     "changed_group_http_status": 409,
-    "cursor_key_restart_invalidates": true
+    "cursor_key_restart_invalidates": true,
+    "normal_page_metadata_allowance_bytes": 4096
   }
 }
