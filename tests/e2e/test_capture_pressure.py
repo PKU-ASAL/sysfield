@@ -70,14 +70,17 @@ def workload_script(marker,total,rate):
 
 def capture_metrics(stack):
     container=service_id(stack,'cyberfield-obs')
-    text=docker('exec',container,'wget','-qO-','http://127.0.0.1:39893/metrics').stdout
-    names={'cyberfield_observation_capture_available','cyberfield_observation_committed_events_total','cyberfield_observation_last_commit_lag_seconds','cyberfield_observation_archive_bytes'}
-    names.update({'cyberfield_observation_replay_pending_files','cyberfield_observation_replay_pending_bytes','cyberfield_observation_replay_last_success_timestamp_seconds','cyberfield_observation_replay_errors_total'})
+    source_names={'cyberfield_observation_capture_available','cyberfield_observation_committed_events_total','cyberfield_observation_last_commit_lag_seconds','cyberfield_observation_archive_bytes'}
+    replay_names={'cyberfield_observation_replay_pending_files','cyberfield_observation_replay_pending_bytes','cyberfield_observation_replay_last_success_timestamp_seconds','cyberfield_observation_replay_errors_total'}
     values={}
-    for line in text.splitlines():
-        parts=line.split()
-        if len(parts)==2 and parts[0] in names:values[parts[0]]=float(parts[1])
-    assert names<=values.keys(),'capture diagnostics unavailable'
+    for endpoint,names in [('metrics',source_names),('replay-metrics',replay_names)]:
+        text=docker('exec',container,'wget','-qO-',f'http://127.0.0.1:39893/{endpoint}').stdout
+        observed={}
+        for line in text.splitlines():
+            parts=line.split()
+            if len(parts)==2 and parts[0] in names:observed[parts[0]]=float(parts[1])
+        assert names<=observed.keys(),f'{endpoint} diagnostics unavailable'
+        values.update(observed)
     assert values['cyberfield_observation_capture_available']==1
     return values
 
