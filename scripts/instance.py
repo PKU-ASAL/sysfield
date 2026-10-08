@@ -61,6 +61,7 @@ class InstanceContext:
         env.update({
             'COMPOSE_PROJECT_NAME': self.project,
             'COMPOSE_PROFILES': ','.join(self.profiles),
+            'CYBERFIELD_OBSERVATION_EXPECTED': 'true' if 'observe' in self.profiles else 'false',
             'CYBERFIELD_COMPOSE_PROJECT': self.project,
             'CYBERFIELD_DATA_DIR': str(self.data_root),
             'BACKUP_DIR': str(self.backup_root),

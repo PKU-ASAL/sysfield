@@ -102,3 +102,11 @@ def test_default_path_symlink_cannot_point_inside_deploy(tmp_path,monkeypatch):
     monkeypatch.setattr(module(),'ROOT',root)
     with pytest.raises(ValueError,match='outside deploy'):
         resolve(tmp_path)
+
+
+def test_observation_expectation_comes_from_selected_profiles(tmp_path):
+    import instance
+    config=tmp_path/'instance.env';config.write_text('')
+    for profiles,value in [(('observe',),'true'),((),'false')]:
+        ctx=instance.resolve_instance(project='test',env_file=config,caller_cwd=tmp_path,environ={},profiles=profiles)
+        assert ctx.environment({'CYBERFIELD_OBSERVATION_EXPECTED':'wrong'})['CYBERFIELD_OBSERVATION_EXPECTED']==value

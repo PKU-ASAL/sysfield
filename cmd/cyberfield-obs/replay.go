@@ -29,15 +29,18 @@ type lokiStream struct {
 }
 
 type replay struct {
-	archiveLock     *sync.Mutex
-	base, url       string
-	stateDir        string
-	client          *http.Client
-	wait            func(context.Context, time.Duration) bool
-	pendingFiles    atomic.Int64
-	pendingBytes    atomic.Int64
-	lastSuccessUnix atomic.Int64
-	errors          atomic.Int64
+	archiveLock      *sync.Mutex
+	base, url        string
+	stateDir         string
+	client           *http.Client
+	wait             func(context.Context, time.Duration) bool
+	pendingFiles     atomic.Int64
+	pendingBytes     atomic.Int64
+	lastSuccessUnix  atomic.Int64
+	errors           atomic.Int64
+	pendingSinceUnix atomic.Int64
+	scanAvailable    atomic.Bool
+	lastScanUnix     atomic.Int64
 }
 
 func newReplay(base, url string) *replay {
@@ -83,11 +86,16 @@ func waitReplay(ctx context.Context, delay time.Duration) bool {
 }
 func (r *replay) pass() error                           { return r.passContext(context.Background()) }
 func (r *replay) passContext(ctx context.Context) error { _, err := r.passProgress(ctx); return err }
-func (r *replay) passProgress(ctx context.Context) (bool, error) {
+func (r *replay) passProgress(ctx context.Context) (progressResult bool, passErr error) {
+	defer func() {
+		if passErr != nil {
+			r.errors.Add(1)
+			r.scanAvailable.Store(false)
+		}
+	}()
 	dirs, err := os.ReadDir(filepath.Join(r.base, "observations"))
 	if os.IsNotExist(err) {
-		r.pendingFiles.Store(0)
-		r.pendingBytes.Store(0)
+		r.publishPending(0, 0)
 		return false, nil
 	}
 	if err != nil {
@@ -118,18 +126,20 @@ func (r *replay) passProgress(ctx context.Context) (bool, error) {
 		return progress, refreshErr
 	}
 	if len(failures) > 0 {
-		r.errors.Add(1)
 		return progress, errors.Join(failures...)
 	}
-	r.lastSuccessUnix.Store(time.Now().Unix())
 	return progress, nil
 }
 
-func (r *replay) refreshPending() error {
+func (r *replay) refreshPending() (result error) {
+	defer func() {
+		if result != nil {
+			r.scanAvailable.Store(false)
+		}
+	}()
 	dirs, err := os.ReadDir(filepath.Join(r.base, "observations"))
 	if os.IsNotExist(err) {
-		r.pendingFiles.Store(0)
-		r.pendingBytes.Store(0)
+		r.publishPending(0, 0)
 		return nil
 	}
 	if err != nil {
@@ -145,9 +155,19 @@ func (r *replay) refreshPending() error {
 			return err
 		}
 		for _, path := range paths {
-			info, err := os.Stat(path)
+			info, err := os.Lstat(path)
 			if err != nil {
 				return err
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("non-regular archive segment")
+			}
+			committed, found, err := committedSize(r.base, dir.Name(), path, info.Size())
+			if err != nil {
+				return err
+			}
+			if !found {
+				continue
 			}
 			progress, err := r.progressFile(dir.Name(), path)
 			if err != nil {
@@ -159,15 +179,19 @@ func (r *replay) refreshPending() error {
 				if err != nil {
 					return err
 				}
+			} else if !os.IsNotExist(readErr) {
+				return readErr
 			}
-			if offset < info.Size() {
+			if offset < 0 || offset > committed {
+				return fmt.Errorf("invalid checkpoint")
+			}
+			if offset < committed {
 				files++
-				bytes += info.Size() - offset
+				bytes += committed - offset
 			}
 		}
 	}
-	r.pendingFiles.Store(files)
-	r.pendingBytes.Store(bytes)
+	r.publishPending(files, bytes)
 	return nil
 }
 func (r *replay) deliver(ctx context.Context, topology, file string) error {
@@ -193,27 +217,12 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 	if !info.Mode().IsRegular() {
 		return false, fmt.Errorf("not a regular segment")
 	}
-	committed := info.Size()
-	m, manifestErr := observationarchive.Load(r.base, topology)
-	if manifestErr != nil {
-		return false, manifestErr
+	committed, found, err := committedSize(r.base, topology, file, info.Size())
+	if err != nil {
+		return false, err
 	}
-	found := false
-	for _, segment := range m.Segments {
-		if segment.File == filepath.Base(file) {
-			committed = segment.Bytes
-			found = true
-			break
-		}
-	}
-	// Historical random segments retain their pre-manifest Loki replay. New
-	// numbered segments need explicit publication, including before first commit.
-	if !found && len(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), "events-"), ".jsonl")) == 20 {
+	if !found {
 		return false, nil
-	}
-
-	if committed > info.Size() {
-		return false, fmt.Errorf("committed archive truncated")
 	}
 	progressFile, err := r.progressFile(topology, file)
 	if err != nil {
@@ -324,6 +333,7 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 	if err := atomicCheckpoint(progressFile+".loki-offset", []byte(strconv.FormatInt(next, 10)+"\n")); err != nil {
 		return false, err
 	}
+	r.lastSuccessUnix.Store(time.Now().Unix())
 	return true, nil
 }
 func atomicCheckpoint(path string, data []byte) error {
@@ -429,4 +439,35 @@ func (r *replay) progressFile(topology, source string) (string, error) {
 		}
 	}
 	return target, nil
+}
+
+func (r *replay) publishPending(files, bytes int64) {
+	now := time.Now().Unix()
+	if bytes > 0 {
+		r.pendingSinceUnix.CompareAndSwap(0, now)
+	} else {
+		r.pendingSinceUnix.Store(0)
+	}
+	r.pendingFiles.Store(files)
+	r.pendingBytes.Store(bytes)
+	r.lastScanUnix.Store(now)
+	r.scanAvailable.Store(true)
+}
+func committedSize(base, topology, file string, size int64) (int64, bool, error) {
+	m, e := observationarchive.Load(base, topology)
+	if e != nil {
+		return 0, false, e
+	}
+	for _, segment := range m.Segments {
+		if segment.File == filepath.Base(file) {
+			if segment.Bytes > size {
+				return 0, false, fmt.Errorf("committed archive truncated")
+			}
+			return segment.Bytes, true, nil
+		}
+	}
+	if len(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), "events-"), ".jsonl")) == 20 {
+		return 0, false, nil
+	}
+	return size, true, nil
 }
