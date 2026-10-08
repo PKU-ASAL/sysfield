@@ -113,7 +113,7 @@ func TestObservationsStreamInjectsTopology(t *testing.T) {
 		require.Equal(t, "/loki/api/v1/query_range", r.URL.Path)
 		gotQuery = r.URL.Query().Get("query")
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"success"}`))
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"streams","result":[]}}`))
 	}))
 	defer loki.Close()
 

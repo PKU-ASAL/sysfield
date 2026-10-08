@@ -118,6 +118,11 @@ func TestHTTPRouteContractParity(t *testing.T) {
 			registered[operation] = true
 		}
 	}
+	gateway, err := routeOperations(filepath.Join("..", "..", "cmd", "cyberfield-gateway", "handler.go"), nil)
+	require.NoError(t, err)
+	for operation := range gateway {
+		registered[operation] = true
+	}
 	require.NotEmpty(t, registered)
 	paths := loadCyberFieldContract(t)["paths"].(map[string]any)
 	declared := map[string]bool{}

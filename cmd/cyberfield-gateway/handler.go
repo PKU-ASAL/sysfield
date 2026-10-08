@@ -2,14 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -32,11 +30,12 @@ type assignmentReader interface {
 // metadata references to cyberfieldd, and the live telemetry to Loki. It holds
 // no business logic — the upstreams still own their contracts.
 type handler struct {
-	auth    authentication.Authenticator
-	reader  assignmentReader
-	proxy   *httputil.ReverseProxy
-	lokiURL string
-	client  *http.Client
+	auth      authentication.Authenticator
+	reader    assignmentReader
+	proxy     *httputil.ReverseProxy
+	lokiURL   string
+	client    *http.Client
+	cursorKey []byte
 }
 
 // newHandler builds the gateway's mux. The GET method in each pattern is the
@@ -51,9 +50,13 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 		reader:  reader,
 		proxy:   httputil.NewSingleHostReverseProxy(upstream),
 		lokiURL: strings.TrimRight(lokiURL, "/"),
-		client:  &http.Client{Timeout: 15 * time.Second},
+		client:  &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 
+	h.cursorKey = make([]byte, 32)
+	if _, err := rand.Read(h.cursorKey); err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", h.handleObservations)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/stream", h.handleObservationsStream)
@@ -118,42 +121,7 @@ func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	labels := fmt.Sprintf(`topology="%s"`, topology)
-	if et := r.URL.Query().Get("event_type"); et != "" {
-		for _, char := range et {
-			if !(char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || char == '_' || char == '-' || char == '.') {
-				writeError(w, 400, errors.New("gateway: invalid event_type"))
-				return
-			}
-		}
-		labels += `, event_type=` + strconv.Quote(et)
-	}
-
-	query := "{" + labels + "}"
-
-	lokiReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, h.lokiURL+"/loki/api/v1/query_range", nil)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	q := lokiReq.URL.Query()
-	q.Set("query", query)
-	for _, p := range []string{"start", "end", "limit"} {
-		if v := r.URL.Query().Get(p); v != "" {
-			q.Set(p, v)
-		}
-	}
-	lokiReq.URL.RawQuery = q.Encode()
-
-	resp, err := h.client.Do(lokiReq)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err)
-		return
-	}
-	defer resp.Body.Close()
-	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
-	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	h.serveObservationPage(w, r, topology)
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {

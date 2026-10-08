@@ -1218,6 +1218,63 @@ paths:
                 $ref: '#/components/schemas/ObservationList'
         '404':
           description: assignment 不存在
+  /v1/assignments/{assignment_id}/observations/stream:
+    get:
+      operationId: pageObservationStream
+      summary: Read an authorized bounded observation page through the gateway
+      description: >-
+        Forward inclusive timestamp windows, at most 60 seconds per page and 24 hours
+        per traversal. Follow pagination.next_cursor with the same event_type; omit
+        start/end/limit on continuation. Every page reauthorizes assignment ownership.
+        Cursors bind assignment, generation topology, event type and original end;
+        gateway restart invalidates them. Equal timestamps are never split. Dense
+        groups exceeding budgets return 422 without advancing; narrow the request.
+        Reads are live, not a Loki snapshot; late arrivals require a fresh traversal.
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
+      - {name: start, in: query, schema: {type: string, pattern: '^[0-9]+$'}, description: Inclusive Unix nanoseconds; default five minutes ago}
+      - {name: end, in: query, schema: {type: string, pattern: '^[0-9]+$'}, description: Inclusive Unix nanoseconds; default now}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
+      - {name: event_type, in: query, schema: {type: string, maxLength: 64, pattern: '^[A-Za-z0-9_.-]*$'}}
+      - {name: cursor, in: query, schema: {type: string, maxLength: 2048}}
+      responses:
+        '200':
+          description: Loki streams envelope plus explicit page continuation; upstream budget 1 MiB, response overhead at most 4 KiB
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, data, pagination]
+                properties:
+                  status: {type: string, enum: [success]}
+                  data:
+                    type: object
+                    required: [resultType, result]
+                    properties:
+                      resultType: {type: string, enum: [streams]}
+                      result:
+                        type: array
+                        items:
+                          type: object
+                          required: [stream, values]
+                          properties:
+                            stream: {type: object, additionalProperties: {type: string}}
+                            values:
+                              type: array
+                              items: {type: array, minItems: 2, maxItems: 2, items: {type: string}}
+                  pagination:
+                    type: object
+                    required: [has_more, start, end]
+                    properties:
+                      has_more: {type: boolean}
+                      next_cursor: {type: string}
+                      start: {type: string}
+                      end: {type: string}
+        '400': {description: Invalid range, limit or cursor}
+        '401': {description: Authentication required}
+        '403': {description: Assignment scope denied}
+        '422': {description: Timestamp density exceeds bounded query budget; no cursor advances}
+        '502': {description: Upstream unavailable, oversized after bounded retries, or malformed}
   /v1/scoreboard:
     get:
       operationId: getScoreboard
