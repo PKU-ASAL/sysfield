@@ -48,8 +48,26 @@ func inspectContainerDetails(ctx context.Context, client *http.Client, base, id 
 	if response.StatusCode != http.StatusOK {
 		return inspectedContainer{}, fmt.Errorf("Docker ownership lookup status %d", response.StatusCode)
 	}
+	raw, readErr := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
+	if readErr != nil || len(raw) > 1<<20 {
+		return inspectedContainer{}, fmt.Errorf("invalid Docker ownership response")
+	}
+	var envelope struct {
+		Config *json.RawMessage `json:"Config"`
+		State  *json.RawMessage `json:"State"`
+	}
+	if json.Unmarshal(raw, &envelope) != nil || envelope.Config == nil || envelope.State == nil {
+		return inspectedContainer{}, fmt.Errorf("missing Docker ownership fields")
+	}
+	var config map[string]json.RawMessage
+	if json.Unmarshal(*envelope.Config, &config) != nil {
+		return inspectedContainer{}, fmt.Errorf("invalid Docker ownership config")
+	}
+	if _, present := config["Labels"]; !present {
+		return inspectedContainer{}, fmt.Errorf("missing Docker ownership labels")
+	}
 	var container inspectedContainer
-	if err = json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&container); err != nil {
+	if err = json.Unmarshal(raw, &container); err != nil {
 		return inspectedContainer{}, fmt.Errorf("invalid Docker ownership response")
 	}
 	if len(container.ID) != 64 || !isHex(container.ID) || !strings.HasPrefix(container.ID, id) {

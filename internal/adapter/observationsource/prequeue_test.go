@@ -33,7 +33,7 @@ func TestPrequeueExpiryAndAmbiguityFailOpen(t *testing.T) {
 	other := id[:63] + "b"
 	g.publish([]gateIdentity{{id, 99, false}, {other, 99, true}}, time.Now().Add(time.Second))
 	require.True(t, g.allow(Subject{DockerID: id[:31], PIDNamespace: 99}))
-	require.False(t, g.allow(Subject{DockerID: id, PIDNamespace: 99}))
+	require.True(t, g.allow(Subject{DockerID: id, PIDNamespace: 99}))
 	require.True(t, g.allow(Subject{DockerID: other, PIDNamespace: 99}))
 }
 
@@ -94,4 +94,33 @@ func TestGateConcurrentSnapshotReplacement(t *testing.T) {
 		}
 	}()
 	group.Wait()
+}
+
+func TestSharedNamespaceCannotExcludeEitherContainer(t *testing.T) {
+	g := identityGate{}
+	unowned := strings.Repeat("a", 64)
+	owned := strings.Repeat("b", 64)
+	g.publish([]gateIdentity{{unowned, 99, false}, {owned, 99, true}}, time.Now().Add(time.Second))
+	require.True(t, g.allow(Subject{DockerID: unowned, PIDNamespace: 99}))
+	require.True(t, g.allow(Subject{DockerID: owned, PIDNamespace: 99}))
+}
+func TestInventoryRejectsTrailingAndOversizedInspect(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	valid := fmt.Sprintf(`{"Id":%q,"Config":{"Labels":null},"State":{"Pid":42}}`, id)
+	for _, body := range []string{valid + `{"ignored":true}`, valid + strings.Repeat(" ", 1<<20)} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+		_, e := inspectContainerDetails(t.Context(), server.Client(), server.URL, id)
+		require.Error(t, e)
+		server.Close()
+	}
+}
+
+func TestInspectMissingOwnershipFieldsIsNotUnlabelled(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	for _, body := range []string{fmt.Sprintf(`{"Id":%q,"State":{"Pid":42}}`, id), fmt.Sprintf(`{"Id":%q,"Config":{},"State":{"Pid":42}}`, id), fmt.Sprintf(`{"Id":%q,"Config":{"Labels":null}}`, id)} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+		_, e := inspectContainerDetails(t.Context(), server.Client(), server.URL, id)
+		require.Error(t, e)
+		server.Close()
+	}
 }

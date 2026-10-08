@@ -46,6 +46,10 @@ func (g *identityGate) publish(identities []gateIdentity, expires time.Time) {
 		g.invalidate()
 		return
 	}
+	namespaceCount := map[uint64]int{}
+	for _, identity := range identities {
+		namespaceCount[identity.namespace]++
+	}
 	unowned := map[Subject]bool{}
 	seen := map[Subject]bool{}
 	for _, identity := range identities {
@@ -58,7 +62,7 @@ func (g *identityGate) publish(identities []gateIdentity, expires time.Time) {
 			if seen[subject] {
 				unowned[subject] = false
 			} else {
-				unowned[subject] = !identity.owned
+				unowned[subject] = !identity.owned && namespaceCount[identity.namespace] == 1
 				seen[subject] = true
 			}
 		}
