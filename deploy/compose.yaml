@@ -38,6 +38,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
+      CYBERFIELD_OBSERVATION_EXPECTED: ${CYBERFIELD_OBSERVATION_EXPECTED:-false}
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
       SYSBOX_URL: http://sysbox-api:9876
     # 它直连控制面数据库读活跃 assignment；没有这条依赖，`up --wait` 会在库就绪前

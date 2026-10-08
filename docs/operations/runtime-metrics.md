@@ -45,8 +45,10 @@ Prometheus 的 `up{job="runtime-operations"}` 变为零。旧序列暂时消失�
 
 - `cyberfield_observation_last_commit_lag_seconds` 超过 30 秒持续 2 分钟：检查
   sensor 磁盘、归档写入和固定丢失计数器。
-- `cyberfield_observation_replay_pending_bytes` 非零且最近成功重放超过 5 分钟：
-  检查 Loki 限流/可用性和 `observation-consumers/loki` 游标；不要删除 checkpoint。
+- `cyberfield_observation_replay_pending_bytes` 持续非零，由 `pending_since_timestamp_seconds`
+  记录首次积压时刻；年龄超过 5 分钟后再持续 5 分钟才告警（约 10 分钟加采样延迟）。
+  部分重放成功不会重置积压年龄。检查 Loki 限流/可用性和
+  `observation-consumers/loki` 游标；不要删除 checkpoint。
 - `cyberfield_observation_archive_bytes / cyberfield_observation_archive_quota_bytes`
   超过 90% 持续 2 分钟：按保留流程扩容或迁移证据，归档不会自动删除。
 
@@ -88,3 +90,16 @@ Prometheus 在基础栈中也会启动，Tetragon 则是可选服务。因此这
 用于吸收已观察到的短时峰值。这些容量有界；队列还会持有事件对象，不能把
 指针数组大小当成全部内存成本，也不构成零丢失保证。出现持续 listener 溢出
 应检查消费者读流、路由和持久化吞吐（包括逐事件 fsync），不要持续盲增缓冲。
+
+## 观测期望与未知诊断
+
+是否启用 observe 来自实例 profile，由 resource-exporter 的独立
+`/observation-config` 暴露 `cyberfield_observation_expected`，不依赖观测消费者
+在线。采集器、replay 和 process-exporter 同时停止仍会产生 availability 告警；
+未启用 observe 的实例不会因此误报。配置诊断端点本身不可用也有独立告警。
+
+`cyberfield_observation_replay_diagnostics_available=0` 表示目录、manifest、
+文件或游标无法可信读取；保留的积压数值不是当前完整快照，不能当作零积压。
+单纯 Loki 投递失败不会抹掉有效的归档扫描结果。指标只含固定名称，不含队伍、
+事件 ID 或错误字符串标签。真实故障验收与模拟时间规则用例见
+[观测告警验收](observation-alert-acceptance.md)。

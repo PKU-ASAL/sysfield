@@ -8,6 +8,12 @@ rule_files:
   - /etc/prometheus/runtime-alerts.yml
 
 scrape_configs:
+  - job_name: "observation-config"
+    metrics_path: /observation-config
+    scrape_interval: 15s
+    scrape_timeout: 5s
+    static_configs:
+      - targets: ["resource-exporter:39892"]
   - job_name: "blackbox"
     metrics_path: /probe
     params:

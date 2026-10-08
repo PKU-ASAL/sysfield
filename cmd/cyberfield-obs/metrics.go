@@ -40,6 +40,11 @@ func sourceMetrics(endpoint string) http.Handler {
 func replayMetrics(r *replay) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		available := 0
+		if r.scanAvailable.Load() {
+			available = 1
+		}
+		fmt.Fprintf(w, "cyberfield_observation_replay_diagnostics_available %d\ncyberfield_observation_replay_pending_since_timestamp_seconds %d\ncyberfield_observation_replay_last_scan_timestamp_seconds %d\n", available, r.pendingSinceUnix.Load(), r.lastScanUnix.Load())
 		fmt.Fprintf(w, "# TYPE cyberfield_observation_replay_pending_files gauge\ncyberfield_observation_replay_pending_files %d\n", r.pendingFiles.Load())
 		fmt.Fprintf(w, "# TYPE cyberfield_observation_replay_pending_bytes gauge\ncyberfield_observation_replay_pending_bytes %d\n", r.pendingBytes.Load())
 		fmt.Fprintf(w, "# TYPE cyberfield_observation_replay_last_success_timestamp_seconds gauge\ncyberfield_observation_replay_last_success_timestamp_seconds %d\n", r.lastSuccessUnix.Load())
