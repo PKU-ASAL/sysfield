@@ -82,3 +82,13 @@ events. Therefore this release does not guarantee real-time durable delivery
 while Docker is inaccessible. A finite outage can recover; a prolonged outage
 may still overflow the precommit queue. The additional recovery test records
 this distinction explicitly rather than declaring the failed requirement passed.
+
+Final recovery/churn acceptance (`faults4`) passed2tests in80.03seconds. Docker
+was confirmed paused for12.05seconds while the delayed executable succeeded;
+the exact event had not committed at that instant. After restoration, both
+exact exec and exit records committed, the exact executable was queryable and
+the gate became available again. New-container exec/exit and query after deletion
+also passed. This validates recovery, while explicitly confirming the lack of
+real-time durable delivery during the simulated Docker outage. The test uses
+cached known ownership; it makes no guarantee for newly discovered identities
+while Docker is unavailable. Production was not changed during these tests.
