@@ -75,3 +75,21 @@ groups:
           summary: "Observation JSONL archive is near its retention budget"
           description: "Expand storage or migrate evidence through the retention procedure. Capture will stop at the quota; no automatic evidence deletion occurs."
           runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
+      - alert: CyberFieldObservationCommitLagHigh
+        expr: cyberfield_observation_last_commit_lag_seconds > 30
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Observation archive commit lag is high"
+          description: "The sensor is still running but committed observations are more than 30 seconds behind their event timestamps. Check source pressure, disk latency and loss counters."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
+      - alert: CyberFieldObservationReplayBacklog
+        expr: cyberfield_observation_replay_pending_bytes > 0 and (time() - cyberfield_observation_replay_last_success_timestamp_seconds) > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Observation replay backlog is not draining"
+          description: "Committed observations remain pending for Loki for more than five minutes. Check Loki availability, rate limits and the consumer cursor volume; do not delete checkpoints."
+          runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"

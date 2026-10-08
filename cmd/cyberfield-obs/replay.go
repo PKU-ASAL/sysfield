@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,11 +29,15 @@ type lokiStream struct {
 }
 
 type replay struct {
-	archiveLock *sync.Mutex
-	base, url   string
-	stateDir    string
-	client      *http.Client
-	wait        func(context.Context, time.Duration) bool
+	archiveLock     *sync.Mutex
+	base, url       string
+	stateDir        string
+	client          *http.Client
+	wait            func(context.Context, time.Duration) bool
+	pendingFiles    atomic.Int64
+	pendingBytes    atomic.Int64
+	lastSuccessUnix atomic.Int64
+	errors          atomic.Int64
 }
 
 func newReplay(base, url string) *replay {
@@ -81,6 +86,8 @@ func (r *replay) passContext(ctx context.Context) error { _, err := r.passProgre
 func (r *replay) passProgress(ctx context.Context) (bool, error) {
 	dirs, err := os.ReadDir(filepath.Join(r.base, "observations"))
 	if os.IsNotExist(err) {
+		r.pendingFiles.Store(0)
+		r.pendingBytes.Store(0)
 		return false, nil
 	}
 	if err != nil {
@@ -107,7 +114,61 @@ func (r *replay) passProgress(ctx context.Context) (bool, error) {
 			}
 		}
 	}
-	return progress, errors.Join(failures...)
+	if refreshErr := r.refreshPending(); refreshErr != nil {
+		return progress, refreshErr
+	}
+	if len(failures) > 0 {
+		r.errors.Add(1)
+		return progress, errors.Join(failures...)
+	}
+	r.lastSuccessUnix.Store(time.Now().Unix())
+	return progress, nil
+}
+
+func (r *replay) refreshPending() error {
+	dirs, err := os.ReadDir(filepath.Join(r.base, "observations"))
+	if os.IsNotExist(err) {
+		r.pendingFiles.Store(0)
+		r.pendingBytes.Store(0)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var files, bytes int64
+	for _, dir := range dirs {
+		if !dir.IsDir() || !strings.HasPrefix(dir.Name(), "cf-") {
+			continue
+		}
+		paths, err := filepath.Glob(filepath.Join(r.base, "observations", dir.Name(), "events*.jsonl"))
+		if err != nil {
+			return err
+		}
+		for _, path := range paths {
+			info, err := os.Stat(path)
+			if err != nil {
+				return err
+			}
+			progress, err := r.progressFile(dir.Name(), path)
+			if err != nil {
+				return err
+			}
+			offset := int64(0)
+			if raw, readErr := os.ReadFile(progress + ".loki-offset"); readErr == nil {
+				offset, err = strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+				if err != nil {
+					return err
+				}
+			}
+			if offset < info.Size() {
+				files++
+				bytes += info.Size() - offset
+			}
+		}
+	}
+	r.pendingFiles.Store(files)
+	r.pendingBytes.Store(bytes)
+	return nil
 }
 func (r *replay) deliver(ctx context.Context, topology, file string) error {
 	_, err := r.deliverProgress(ctx, topology, file)
