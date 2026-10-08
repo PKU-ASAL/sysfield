@@ -77,7 +77,7 @@ func TestPageBudgetsRejectOversizeAndForeignStreams(t *testing.T) {
 	_, e := decodeCursor([]byte("key"), strings.Repeat("A", 2049))
 	require.Error(t, e)
 }
-func TestSameTimestampOverflowFailsExplicitlyWithoutCursor(t *testing.T) {
+func TestSameTimestampOverflowReturnsStablePositionCursor(t *testing.T) {
 	topology, _ := campaign.DeriveTopologyName("campaign-1", "team-a", "rev-9", 0)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": []any{map[string]any{"stream": map[string]string{"topology": topology}, "values": [][]string{{"10", "a"}, {"10", "b"}}}}}})
@@ -85,8 +85,8 @@ func TestSameTimestampOverflowFailsExplicitlyWithoutCursor(t *testing.T) {
 	defer s.Close()
 	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", s.URL)
 	r := doRequest(h, "GET", "/v1/assignments/asg-1/observations/stream?start=10&end=11&limit=1", "campaign-1/team-a")
-	require.Equal(t, 422, r.Code)
-	require.NotContains(t, r.Body.String(), "next_cursor")
+	require.Equal(t, 200, r.Code)
+	require.Contains(t, r.Body.String(), "next_cursor")
 }
 
 func TestInvalidPageParametersNeverReachUpstream(t *testing.T) {

@@ -17,7 +17,7 @@ def docker(*args):
     return subprocess.check_output(['docker', *args], text=True, timeout=40).strip()
 
 
-def probe(image, fixed, gateway_source=None):
+def probe(image, fixed, gateway_source=None, same_timestamp=False, mixed_timestamps=False):
     topology="cf-campaign-1-team-a-"+hashlib.sha256(b"rev-9").hexdigest()[:8]+"-g0"
     name='cf-loki-message-'+secrets.token_hex(5)
     flags=['-config.file=/etc/loki/local-config.yaml']
@@ -38,14 +38,18 @@ def probe(image, fixed, gateway_source=None):
                 if time.monotonic()>deadline: raise
                 time.sleep(.5)
         start=time.time_ns()-1_000_000_000
+        def stamp(i):
+            if same_timestamp:return start
+            if mixed_timestamps:return start+(0 if i==0 else 2000 if i==2999 else 1000)
+            return start+(i//2)*1000
         for batch in range(15):
-            values=[[str(start+(i//2)*1000),json.dumps({'sequence':i,'padding':'x'*2000})] for i in range(batch*200,(batch+1)*200)]
+            values=[[str(stamp(i)),json.dumps({'sequence':i,'padding':'x'*2000})] for i in range(batch*200,(batch+1)*200)]
             body=json.dumps({'streams':[{'stream':{'topology':topology,'event_type':'process_exec'},'values':values}]}).encode()
             req=urllib.request.Request(base+'/loki/api/v1/push',body,headers={'Content-Type':'application/json'})
             with urllib.request.urlopen(req,timeout=5) as r: assert r.status==204
             time.sleep(.15)
         q=urllib.parse.urlencode({'query':'{topology='+json.dumps(topology)+',event_type="process_exec"}','start':start,'end':start+3_000_000,'limit':5000,'direction':'forward'})
-        begin=time.monotonic(); result={'fixed':fixed,'records_pushed':3000}
+        begin=time.monotonic(); result={'fixed':fixed,'records_pushed':3000,'same_timestamp':same_timestamp,'mixed_timestamps':mixed_timestamps}
         try:
             with urllib.request.urlopen(base+'/loki/api/v1/query_range?'+q,timeout=5) as r:
                 raw=r.read(); payload=json.loads(raw)
@@ -79,9 +83,12 @@ def probe(image, fixed, gateway_source=None):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--image',default='grafana/loki:3.3.2');p.add_argument('--output',type=Path,required=True)
     p.add_argument('--gateway-source',type=Path)
+    p.add_argument('--same-timestamp',action='store_true',help='seed all 3000 records at the identical nanosecond')
+    p.add_argument('--mixed-timestamps',action='store_true',help='one earlier record, 2998 equal timestamp records, one later record')
     args=p.parse_args()
+    if args.same_timestamp and args.mixed_timestamps:p.error('choose one timestamp layout')
     with args.output.open('x') as out:
-        report={'image':args.image,'image_id':docker('image','inspect',args.image,'--format','{{.Id}}'),'baseline':probe(args.image,False),'fixed':probe(args.image,True,args.gateway_source)}
+        report={'image':args.image,'image_id':docker('image','inspect',args.image,'--format','{{.Id}}'),'baseline':probe(args.image,False,same_timestamp=args.same_timestamp,mixed_timestamps=args.mixed_timestamps),'fixed':probe(args.image,True,args.gateway_source,args.same_timestamp,args.mixed_timestamps)}
         json.dump(report,out,indent=2);out.write('\n')
     print(json.dumps({k:{f:v for f,v in report[k].items() if f!='query_stats'} for k in ('baseline','fixed')},indent=2))
 
