@@ -169,7 +169,7 @@ def test_capture_pressure_staircase_and_burst(observed):
     team=observed.teams[0];stack=observed.stack
     output=stack.artifact_dir/'capture-pressure.json'
     discovery=os.environ.get('E2E_CAPTURE_DISCOVERY')=='1'
-    report={'discovery':discovery,'stages':[],'scope':'test marker execs in a private daemon; no production capacity SLO','complete':False}
+    report={'limits':{'readers_per_team':2,'reader_traversals':180,'reader_runtime_seconds':90,'traversal_pages':64,'traversal_seconds':30,'http_socket_timeout_seconds':5,'http_timeout_scope':'socket timeout, not a separate DNS/body total deadline; traversal checked after each page','quantiles':'per team and reader, successful pages only; team 0 receives generated writes, other teams are isolation controls'},'discovery':discovery,'stages':[],'scope':'test marker execs in a private daemon; no production capacity SLO','complete':False}
     try:
         for rate,total,recovery in [(10,300,False),(50,1500,False),(100,3000,False),(0,500,False),(10,100,True)]:
             marker='cfpressure-'+secrets.token_hex(8)
