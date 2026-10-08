@@ -1,0 +1,20 @@
+{
+  "revision": "76d7a76",
+  "build": {
+    "protocol": "cyberfield-observation-source-v1",
+    "upstream": {
+      "version": "v1.0.0",
+      "commit": "90c0769a694bea9ab495a4bb4384c6128b57a858",
+      "url": "https://codeload.github.com/cilium/tetragon/tar.gz/refs/tags/v1.0.0",
+      "sha256": "992d9570ee0136586b94cb0096353a1d9852931f3d441a1c52c5c8ac6c8c55ae"
+    },
+    "source_tree_sha256": "14b1da501141e54f6fd2900c06cfb6a6f057d4ce4ba6fcb189db1f4df04bbd82",
+    "binary_sha256": "36e7523804dd95db915770448c17ff54666401926f1fa72363f5fabb94c4b26a"
+  },
+  "real_observability": {
+    "passed": 12,
+    "seconds": 215.14
+  },
+  "proc_fd_migration_probe": "private cgroup namespace, same FD observed child migration and return; passed",
+  "capacity_retest": "running, not yet qualified"
+}
