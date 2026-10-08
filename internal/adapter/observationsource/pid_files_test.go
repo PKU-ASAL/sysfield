@@ -5,6 +5,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -69,4 +70,18 @@ func TestPIDDescriptorLimitAndErrorsCloseHandles(t *testing.T) {
 	require.Error(t, e)
 	_, ok := r.pidFiles[key]
 	require.False(t, ok)
+}
+
+func TestOversizedExecIdentityIsNeverCachedAndReadBudgetRemains(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cgroup")
+	require.NoError(t, os.WriteFile(file, []byte("ok"), 0600))
+	r := newRouter(t.TempDir())
+	defer r.closeFiles()
+	_, e := r.readPIDCgroup(pidFileKey{strings.Repeat("x", 513), 42, 99}, file)
+	require.NoError(t, e)
+	require.Empty(t, r.pidFiles)
+	require.NoError(t, os.WriteFile(file, make([]byte, 65537), 0600))
+	_, e = r.readPIDCgroup(pidFileKey{"exec", 42, 99}, file)
+	require.ErrorContains(t, e, "exceeds budget")
+	require.Empty(t, r.pidFiles)
 }

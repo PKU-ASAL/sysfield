@@ -53,21 +53,20 @@ func (r *router) readPIDCgroup(key pidFileKey, path string) ([]byte, error) {
 			return nil, e
 		}
 		entry = pidFileEntry{f, now.Add(pidFileTTL)}
-		if key.exec != "" {
+		if key.exec != "" && len(key.exec) <= 512 {
 			r.pidFiles[key] = entry
 		} else {
 			defer f.Close()
 		}
 	}
-	data := make([]byte, 65537)
-	n, e := entry.file.ReadAt(data, 0)
-	if e != nil && e != io.EOF || n > 65536 {
+	data, e := io.ReadAll(io.NewSectionReader(entry.file, 0, 65537))
+	if e != nil || len(data) > 65536 {
 		entry.file.Close()
 		delete(r.pidFiles, key)
-		if e != nil && e != io.EOF {
+		if e != nil {
 			return nil, e
 		}
 		return nil, fmt.Errorf("cgroup record exceeds budget")
 	}
-	return data[:n], nil
+	return data, nil
 }
