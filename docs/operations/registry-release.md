@@ -91,7 +91,7 @@ are published to GHCR; the source/build hashes and deployment evidence are in
 [evidence/2026-10-08-ghcr-source-release.json](evidence/2026-10-08-ghcr-source-release.json).
 The implementation commit and release documentation are mirrored to GitHub.
 The [source release](https://github.com/PKU-ASAL/cyberfield/releases/tag/source-delivery-2026.10.08)
-contains the prepared manifest and checksum assets. Production is running the
+contains the prepared manifest and checksum assets. The follow-up `cyberfield-alerts-manifest.json` asset records the digest-pinned backend with replay backlog and commit-lag metrics deployed after this release. Production is running the
 same verified GHCR digests; the release page is provenance and recovery material,
 not a deployment dependency. Pulling the new
 backend and sensor by digest reproduced the exact isolated-acceptance image IDs.
