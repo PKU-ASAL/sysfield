@@ -1,0 +1,98 @@
+{
+  "release": "observation-prequeue-2026.10.08",
+  "cyberfield_commit": "4600e0df4a20ab6a6de49f778ca00a1fedc3c5f9",
+  "images": {
+    "backend": {
+      "tag": "ghcr.io/pku-asal/cyberfield:20261008-archive-export-5100be6",
+      "digest": "ghcr.io/pku-asal/cyberfield@sha256:1d1cf3eaab47f87ab3b73168428013efbaa6ab1a716b19ed7237f09446e1a486",
+      "local_image_id": "sha256:dd7f53d60c153f9d5e35f62abbdae5301623aece0d3080657068eea172e13749",
+      "binary_source_revision": "5100be6"
+    },
+    "web": {
+      "tag": "ghcr.io/pku-asal/cyberfield-web:20261008-archive-export-5100be6",
+      "digest": "ghcr.io/pku-asal/cyberfield-web@sha256:5ba93e739c5a83bf0536cbfb05ff840b4069daa1ea5ea7a643d1c6ea6497fa94",
+      "local_image_id": "sha256:dcd4e7ab206ebdd76e9303a180d434de6391bf487271605f63d786b840b6352d",
+      "binary_source_revision": "5100be6"
+    },
+    "sysbox": {
+      "tag": "ghcr.io/pku-asal/cyberfield-sysbox:20261007-562dd97",
+      "digest": "ghcr.io/pku-asal/cyberfield-sysbox@sha256:0ce9ca0c651582ab2f2bbfc7ec5fbe5d6bdb77a191a81cdc8b1cff04020814cf",
+      "local_image_id": "sha256:189000daaa878190c9d82f4b8391a833e1f60481a3f480e2d247ee05542db51e",
+      "binary_source_revision": "562dd97"
+    },
+    "sensor": {
+      "tag": "ghcr.io/pku-asal/cyberfield-tetragon:20261008-prequeue-d72da5b",
+      "digest": "ghcr.io/pku-asal/cyberfield-tetragon@sha256:5fadffb3501dd7c903bce7f6785f1e27b973b5fccb99cc1d67ec7f24f9ac9153",
+      "local_image_id": "sha256:0e882a0f2d0c0d640fcedb335b12d6ffac9e878cede5bcf1965968f5f501a43d",
+      "build": {
+        "protocol": "cyberfield-observation-source-v1",
+        "upstream": {
+          "version": "v1.0.0",
+          "commit": "90c0769a694bea9ab495a4bb4384c6128b57a858",
+          "url": "https://codeload.github.com/cilium/tetragon/tar.gz/refs/tags/v1.0.0",
+          "sha256": "992d9570ee0136586b94cb0096353a1d9852931f3d441a1c52c5c8ac6c8c55ae"
+        },
+        "source_tree_sha256": "555c5f4cc7d583054a5096a7a85270cd020415a539a7e0abd6acb3f4b0d8941d",
+        "binary_sha256": "ace0730b3d1804e853b160041139fe546279e5d79a1902f039b2f649a77da6c0"
+      }
+    }
+  },
+  "production": {
+    "campaign_id": "release-smoke-d2222c86",
+    "ready": true,
+    "provisioned": true,
+    "archived": true,
+    "cleanup_verified": true,
+    "authorized_query_pages": 16,
+    "events_read": 32,
+    "archive_export_records": 3637,
+    "archive_export_chunks": 1,
+    "archive_export_checkpoint_complete": true
+  },
+  "recovery": {
+    "project": "cyberfield",
+    "total_unresolved": 0,
+    "has_more": false,
+    "next_after": null,
+    "operations": [],
+    "unknown": false,
+    "snapshot_consistent": true
+  },
+  "validation": {
+    "observability": "13passed258.20s;unrelated1000exec exclusioncounter6138 includesbackground;ownedmarkerretained",
+    "race": "source passed",
+    "python": "362passed3skipped",
+    "upstream": "actuallistenerqueuefilter tests passed;10000excluded consumed0slots",
+    "scope": "no new capacity SLO; unknown/expired/host/shared identities pass to final attribution"
+  },
+  "loki": {
+    "image": "grafana/loki:3.3.2",
+    "image_id": "sha256:178f1b0b99ebd6c8b8f22ad776ffa99510e24b638e09c372b6df5038c449ca41",
+    "command": [
+      "-config.file=/etc/loki/local-config.yaml",
+      "-validation.reject-old-samples=false",
+      "-server.grpc-max-recv-msg-size-bytes=33554432",
+      "-server.grpc-max-send-msg-size-bytes=33554432"
+    ]
+  },
+  "backup": ".cyberfield-backups/cyberfield/observation-complete-20261008",
+  "backup_verification": {
+    "checksums": true,
+    "database_dump_catalogs": true,
+    "observation_consumers_tar": true
+  },
+  "production_observation": {
+    "expected": 1,
+    "diagnostics_available": 1,
+    "pending_bytes": 0,
+    "errors": 0,
+    "loaded_alert_rules": 6,
+    "gateway_archive_read_only": true,
+    "gateway_capabilities_dropped": true
+  },
+  "production_prequeue": {
+    "capture_available": 1,
+    "gate_available": 1,
+    "excluded_counter_observed": 76221
+  }
+}
