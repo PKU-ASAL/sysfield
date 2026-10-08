@@ -1,0 +1,9 @@
+{
+  "complete": true,
+  "loki_stopped": true,
+  "chunks": 1,
+  "records": 3644,
+  "event_json_bytes": 7697290,
+  "marker_present": true,
+  "other_team_denied": true
+}

@@ -104,3 +104,12 @@ def test_both_configs_route_the_stream_through_the_same_kind_of_match() -> None:
     nginx_stream = next(p for p, _ in nginx_routes() if "observations/stream" in p)
     vite_stream = next(p for p, _ in vite_routes() if "observations/stream" in p)
     assert "[^/]+" in nginx_stream and "[^/]+" in vite_stream, (nginx_stream, vite_stream)
+
+def test_archive_export_routes_to_gateway_before_api_prefix():
+    for routes in (nginx_routes(), vite_routes()):
+        assert _route_for(routes, 'observations/export') == [GATEWAY_PORT]
+        exported=next(i for i,(pattern,_) in enumerate(routes) if 'observations/export' in pattern)
+        prefix=next(i for i,(pattern,port) in enumerate(routes) if port==CYBERFIELDD_PORT and pattern in ('/v1/', '/v1'))
+        assert exported<prefix
+    text=NGINX.read_text();block=next(m.group('body') for m in _NGINX_LOCATION.finditer(text) if 'observations/export' in m.group('pattern'))
+    assert 'proxy_buffering off;' in block
