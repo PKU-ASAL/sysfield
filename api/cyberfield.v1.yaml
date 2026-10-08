@@ -1285,16 +1285,30 @@ paths:
       operationId: exportAssignmentObservations
       summary: Stream committed observations from the canonical archive
       description: >-
-        Returns bounded NDJSON event envelopes followed by one complete checkpoint.
+        Returns bounded NDJSON event envelopes followed by exactly one checkpoint frame.
         The opaque cursor resumes by segment and byte offset over a fixed committed
         manifest prefix. It is authorized for the current assignment generation and
-        does not read Loki. A response without a complete checkpoint must be retried
-        with the prior cursor.
+        does not read Loki. A fully decoded checkpoint frame confirms this chunk only:
+        complete=true means the entire fixed snapshot is exhausted; complete=false
+        requires next_cursor. A missing or truncated checkpoint must be retried
+        with the prior cursor, deduplicating events by sequence/offset or event_id.
+        Each chunk targets 8 MiB raw JSON and at most 4096 records with a 30-second
+        write deadline. One first record may exceed 8 MiB up to the archive 64 MiB
+        record limit and occupies its own chunk; envelope bytes are additional.
+        Snapshot digest covers normalized manifest metadata, not a content hash.
+        Later appends are ignored; unsupported non-manifest archives fail explicitly.
       parameters:
       - $ref: '#/components/parameters/AssignmentID'
       - {name: cursor, in: query, schema: {type: string, maxLength: 4096}}
       responses:
-        '200': {description: NDJSON event envelopes and a final complete checkpoint}
+        '200':
+          description: One JSON object per line; event frames then one mandatory checkpoint frame
+          content:
+            application/x-ndjson:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/ArchiveExportEvent'
+                - $ref: '#/components/schemas/ArchiveExportCheckpoint'
         '400': {description: Invalid or mismatched cursor}
         '401': {description: Authentication required}
         '403': {description: Assignment scope denied}
@@ -1695,6 +1709,31 @@ components:
         type: string
         pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
   schemas:
+    ArchiveExportSnapshot:
+      type: object
+      required: [tail_sequence, tail_bytes, prefix_digest]
+      properties:
+        tail_sequence: {type: integer, format: int64, minimum: 1}
+        tail_bytes: {type: integer, format: int64, minimum: 0}
+        prefix_digest: {type: string, pattern: '^[a-f0-9]{64}$'}
+    ArchiveExportEvent:
+      type: object
+      required: [type, event_id, sequence, offset, event]
+      properties:
+        type: {type: string, enum: [event]}
+        event_id: {type: string}
+        sequence: {type: integer, format: int64, minimum: 1}
+        offset: {type: integer, format: int64, minimum: 0}
+        event: {type: object, additionalProperties: true}
+    ArchiveExportCheckpoint:
+      type: object
+      required: [type, complete, count, snapshot]
+      properties:
+        type: {type: string, enum: [checkpoint]}
+        complete: {type: boolean, description: True only when the fixed snapshot is exhausted}
+        next_cursor: {type: string, maxLength: 4096, description: Required when complete is false; absent when complete is true}
+        count: {type: integer, minimum: 0, maximum: 4096}
+        snapshot: {$ref: '#/components/schemas/ArchiveExportSnapshot'}
     AdminInvite:
       type: object
       properties:
