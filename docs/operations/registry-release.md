@@ -5,7 +5,7 @@ Gitea remains the development origin; mirror the reviewed `main` to the `github`
 remote. CI was not modified by this release work.
 
 The published immutable references and tested source identities are in
-[evidence/2026-10-08-observation-completion-release.json](evidence/2026-10-08-observation-completion-release.json).
+[evidence/2026-10-08-prequeue-release.json](evidence/2026-10-08-prequeue-release.json).
 Use all four references from one accepted release:
 
 - `CYBERFIELD_IMAGE`: shared backend binaries (controller, gateway and exporters).
@@ -181,3 +181,19 @@ See the [capacity](concurrent-observation-capacity.md),
 runbooks for evidence and precise limitations. External alert receivers remain
 unspecified; loading/firing rules does not imply notifications were sent. CI was
 not changed by this work.
+
+## Prequeue competition scope filtering
+
+PR #71 adds an archive-listener-only prequeue predicate using bounded asynchronous
+Docker identity snapshots. Confirmed unrelated IDs/namespaces are rejected before
+queue admission and JSON encoding; unknown, shared, host-PID or stale identities
+still receive final pre-storage attribution. This is not kernel-wide filtering or
+proof that all noncompetition events are excluded. VM telemetry is unchanged.
+
+The pinned sensor passed13real observation tests and its actual upstream queue
+regressions. Production capture and gate metrics report1; exclusion counters
+advance. Real-login smoke read32events across16pages and exported3637records,
+then archived and cleaned up; unresolved operations remained0. Only the sensor
+image was replaced after confirming no active campaigns, with the previous
+private environment saved. No storage format or database changes were required.
+This acceptance establishes correct filtering, not a new throughput guarantee.
