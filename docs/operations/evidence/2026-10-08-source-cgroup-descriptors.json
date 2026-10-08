@@ -16,5 +16,17 @@
     "seconds": 215.14
   },
   "proc_fd_migration_probe": "private cgroup namespace, same FD observed child migration and return; passed",
-  "capacity_retest": "running, not yet qualified"
+  "capacity_retest": "final complete staircase passed227.99s; prior strict high tier failed; see concurrent-capacity evidence",
+  "host_idle_after": {
+    "scope": "read-only fixed categories from production sensor metrics; isolated workload stopped",
+    "elapsed_seconds": 20.108548778109252,
+    "delta": {
+      "sensor_events": 731.0,
+      "other_events": 27686.0,
+      "subscriber_loss": 0.0,
+      "kernel_loss": 0.0,
+      "ring_queue_loss": 0.0
+    }
+  },
+  "deployed_sensor_digest": "ghcr.io/pku-asal/cyberfield-tetragon@sha256:56081138fc9e4b66a26ca54de6d48f9b1845a1abe4cae079b57ff7905680462b"
 }
