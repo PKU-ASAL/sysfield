@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Isolated Loki 3.3.2 message-size regression. Uses synthetic records only."""
+import argparse
+import json
+from pathlib import Path
+import secrets
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+
+def docker(*args):
+    return subprocess.check_output(['docker', *args], text=True, timeout=40).strip()
+
+
+def probe(image, fixed):
+    name='cf-loki-message-'+secrets.token_hex(5)
+    flags=['-config.file=/etc/loki/local-config.yaml']
+    if fixed:
+        flags += ['-server.grpc-max-recv-msg-size-bytes=33554432', '-server.grpc-max-send-msg-size-bytes=33554432']
+    try:
+        docker('run','-d','--name',name,'--label','cyberfield.loki-message-probe='+name,
+               '--cpus=2','--memory=1g','--pids-limit=512','--log-opt','max-size=2m','--log-opt','max-file=1',
+               '--publish','127.0.0.1::3100',image,*flags)
+        port=json.loads(docker('inspect',name))[0]['NetworkSettings']['Ports']['3100/tcp'][0]['HostPort']
+        base='http://127.0.0.1:'+port
+        deadline=time.monotonic()+60
+        while True:
+            try:
+                with urllib.request.urlopen(base+'/ready',timeout=2) as r: assert r.status==200
+                break
+            except (urllib.error.URLError,OSError):
+                if time.monotonic()>deadline: raise
+                time.sleep(.5)
+        start=time.time_ns()-1_000_000_000
+        for batch in range(15):
+            values=[[str(start+i*1000),json.dumps({'sequence':i,'padding':'x'*2000})] for i in range(batch*200,(batch+1)*200)]
+            body=json.dumps({'streams':[{'stream':{'topology':'cf-message-probe','event_type':'process_exec'},'values':values}]}).encode()
+            req=urllib.request.Request(base+'/loki/api/v1/push',body,headers={'Content-Type':'application/json'})
+            with urllib.request.urlopen(req,timeout=5) as r: assert r.status==204
+            time.sleep(.15)
+        q=urllib.parse.urlencode({'query':'{topology="cf-message-probe",event_type="process_exec"}','start':start,'end':start+3_000_000,'limit':5000,'direction':'forward'})
+        begin=time.monotonic(); result={'fixed':fixed,'records_pushed':3000}
+        try:
+            with urllib.request.urlopen(base+'/loki/api/v1/query_range?'+q,timeout=5) as r:
+                raw=r.read(); payload=json.loads(raw)
+            values=[pair for stream in payload['data']['result'] for pair in stream['values']]
+            assert {json.loads(v[1])['sequence'] for v in values}==set(range(3000))
+            result.update(outcome='complete',records_returned=len(values),response_bytes=len(raw),query_stats=payload['data'].get('stats',{}))
+        except TimeoutError:
+            result['outcome']='timeout'
+        result['elapsed_seconds']=time.monotonic()-begin
+        logs=subprocess.run(['docker','logs','--tail','500',name],capture_output=True,text=True,check=True,timeout=10).stderr
+        result['message_size_errors']=logs.count('received message larger than max')
+        result['oom_killed']=json.loads(docker('inspect',name))[0]['State']['OOMKilled']
+        if fixed:
+            assert result['outcome']=='complete' and result['response_bytes']>4*1024*1024 and not result['message_size_errors']
+        else:
+            assert result['outcome']=='timeout' and result['message_size_errors']>0
+        return result
+    finally:
+        found=docker('ps','-aq','--filter','name=^/'+name+'$')
+        if found:
+            row=json.loads(docker('inspect',name))[0]
+            assert row['Config']['Labels'].get('cyberfield.loki-message-probe')==name
+            docker('rm','-f','-v',name)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--image',default='grafana/loki:3.3.2');p.add_argument('--output',type=Path,required=True)
+    args=p.parse_args()
+    with args.output.open('x') as out:
+        report={'image':args.image,'image_id':docker('image','inspect',args.image,'--format','{{.Id}}'),'baseline':probe(args.image,False),'fixed':probe(args.image,True)}
+        json.dump(report,out,indent=2);out.write('\n')
+    print(json.dumps({k:{f:v for f,v in report[k].items() if f!='query_stats'} for k in ('baseline','fixed')},indent=2))
+
+if __name__=='__main__':main()
