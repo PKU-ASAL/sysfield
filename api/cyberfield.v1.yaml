@@ -1223,7 +1223,7 @@ paths:
       operationId: pageObservationStream
       summary: Read an authorized bounded observation page through the gateway
       description: >-
-        Forward inclusive timestamp windows, at most 60 seconds per page and 24 hours
+        Forward half-open [start, end) timestamp windows, at most 60 seconds per page and 24 hours
         per traversal. Follow pagination.next_cursor with the same event_type; omit
         start/end/limit on continuation. Every page reauthorizes assignment ownership.
         Cursors bind assignment, generation topology, event type and original end;
@@ -1233,7 +1233,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/AssignmentID'
       - {name: start, in: query, schema: {type: string, pattern: '^[0-9]+$'}, description: Inclusive Unix nanoseconds; default five minutes ago}
-      - {name: end, in: query, schema: {type: string, pattern: '^[0-9]+$'}, description: Inclusive Unix nanoseconds; default now}
+      - {name: end, in: query, schema: {type: string, pattern: '^[0-9]+$'}, description: Exclusive Unix nanoseconds; default now}
       - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
       - {name: event_type, in: query, schema: {type: string, maxLength: 64, pattern: '^[A-Za-z0-9_.-]*$'}}
       - {name: cursor, in: query, schema: {type: string, maxLength: 2048}}

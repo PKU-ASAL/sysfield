@@ -75,7 +75,7 @@ func decodeCursor(key []byte, token string) (pageCursor, error) {
 	if e = json.Unmarshal(b, &p); e != nil {
 		return p, e
 	}
-	if p.Next < 0 || p.End < p.Next || p.End-p.Next > int64(24*time.Hour) || p.Limit < 1 || p.Limit > 200 {
+	if p.Next < 0 || p.End <= p.Next || p.End-p.Next > int64(24*time.Hour) || p.Limit < 1 || p.Limit > 200 {
 		return p, errors.New("invalid cursor")
 	}
 	return p, nil
@@ -119,7 +119,7 @@ func fetchObservationPage(ctx context.Context, client *http.Client, base, topolo
 				return p, 0, errors.New("invalid observation record")
 			}
 			stamp, e := strconv.ParseInt(pair[0], 10, 64)
-			if e != nil || stamp < start || stamp > end {
+			if e != nil || stamp < start || stamp >= end {
 				return p, 0, errors.New("invalid observation timestamp")
 			}
 			n++
@@ -175,7 +175,7 @@ func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, t
 			}
 			p.Limit = n
 		}
-		if p.End < p.Next || p.End-p.Next > int64(24*time.Hour) {
+		if p.End <= p.Next || p.End-p.Next > int64(24*time.Hour) {
 			writeError(w, 400, errors.New("time range must be at most 24 hours"))
 			return
 		}
@@ -189,7 +189,7 @@ func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, t
 	for attempt := 0; attempt < 8; attempt++ {
 		page, _, e := fetchObservationPage(ctx, h.client, h.lokiURL, topology, event, p.Next, end, p.Limit)
 		if errors.Is(e, errPageBudget) {
-			if end == p.Next {
+			if end-p.Next <= 1 {
 				writeError(w, 422, errors.New("same-timestamp group exceeds page budget"))
 				return
 			}
@@ -202,7 +202,7 @@ func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, t
 		}
 		info := &pageInfo{HasMore: end < p.End, Start: strconv.FormatInt(p.Next, 10), End: strconv.FormatInt(end, 10)}
 		if info.HasMore {
-			p.Next = end + 1
+			p.Next = end
 			info.NextCursor = encodeCursor(h.cursorKey, p)
 		}
 		page.Pagination = info

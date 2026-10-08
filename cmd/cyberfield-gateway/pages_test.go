@@ -27,8 +27,7 @@ func TestCursorBindsAuthorizationScope(t *testing.T) {
 	require.Equal(t, p, got)
 	_, e = decodeCursor([]byte("different"), token)
 	require.Error(t, e)
-	var v map[string]any
-	require.NoError(t, json.Unmarshal([]byte(`{}`), &v))
+
 }
 
 func TestWindowPagesNeverSplitEqualTimestampGroup(t *testing.T) {
@@ -42,7 +41,7 @@ func TestWindowPagesNeverSplitEqualTimestampGroup(t *testing.T) {
 		values := [][]string{}
 		for _, v := range [][]string{{"10", "a"}, {"10", "b"}, {"11", "c"}} {
 			n, _ := strconv.ParseInt(v[0], 10, 64)
-			if n >= start && n <= end && len(values) < limit {
+			if n >= start && n < end && len(values) < limit {
 				values = append(values, v)
 			}
 		}
@@ -50,7 +49,7 @@ func TestWindowPagesNeverSplitEqualTimestampGroup(t *testing.T) {
 	}))
 	defer loki.Close()
 	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", loki.URL)
-	path := "/v1/assignments/asg-1/observations/stream?start=10&end=11&limit=2"
+	path := "/v1/assignments/asg-1/observations/stream?start=10&end=12&limit=2"
 	r := doRequest(h, "GET", path, "campaign-1/team-a")
 	require.Equal(t, 200, r.Code)
 	var p logPage
@@ -85,7 +84,35 @@ func TestSameTimestampOverflowFailsExplicitlyWithoutCursor(t *testing.T) {
 	}))
 	defer s.Close()
 	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", s.URL)
-	r := doRequest(h, "GET", "/v1/assignments/asg-1/observations/stream?start=10&end=10&limit=1", "campaign-1/team-a")
+	r := doRequest(h, "GET", "/v1/assignments/asg-1/observations/stream?start=10&end=11&limit=1", "campaign-1/team-a")
 	require.Equal(t, 422, r.Code)
 	require.NotContains(t, r.Body.String(), "next_cursor")
+}
+
+func TestInvalidPageParametersNeverReachUpstream(t *testing.T) {
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; t.Error("invalid parameters reached Loki") }))
+	defer s.Close()
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", s.URL)
+	for _, query := range []string{"start=10&end=10", "start=11&end=10", "start=bad&end=12", "start=-1&end=12", "start=0&end=86400000000001", "limit=201", "limit=0", "cursor=tampered", "start=9223372036854775808"} {
+		r := doRequest(h, "GET", "/v1/assignments/asg-1/observations/stream?"+query, "campaign-1/team-a")
+		require.Equal(t, 400, r.Code, query)
+	}
+	require.Zero(t, calls)
+}
+func TestCursorScopeChangeRejectedBeforeLoki(t *testing.T) {
+	h := &handler{cursorKey: []byte("test key")}
+	token := encodeCursor(h.cursorKey, pageCursor{Assignment: "a", Topology: "cf-own", EventType: "process_exec", Next: 1, End: 3, Limit: 10})
+	for _, query := range []string{"cursor=" + token + "&event_type=process_exit", "cursor=" + token + "&event_type=process_exec&start=1"} {
+		request := httptest.NewRequest("GET", "/v1/assignments/a/observations/stream?"+query, nil)
+		request.SetPathValue("assignment_id", "a")
+		w := httptest.NewRecorder()
+		h.serveObservationPage(w, request, "cf-own")
+		require.Equal(t, 400, w.Code)
+	}
+	request := httptest.NewRequest("GET", "/?cursor="+token+"&event_type=process_exec", nil)
+	request.SetPathValue("assignment_id", "other")
+	w := httptest.NewRecorder()
+	h.serveObservationPage(w, request, "cf-own")
+	require.Equal(t, 400, w.Code)
 }
