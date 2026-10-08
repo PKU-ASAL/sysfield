@@ -100,7 +100,7 @@ func TestOnlyAuthoritativeShortIdentityNegativesAreCached(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				w.WriteHeader(tc.status)
-				fmt.Fprintf(w, `{"Id":%q,"Config":{"Labels":{}}}`, full)
+				fmt.Fprintf(w, `{"Id":%q,"Config":{"Labels":{}},"State":{"Pid":42}}`, full)
 			}))
 			defer server.Close()
 			original := dockerHTTP

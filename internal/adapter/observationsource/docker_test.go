@@ -19,8 +19,8 @@ func TestDockerResolutionRequiresExactCanonicalIdentity(t *testing.T) {
 		status int
 		ok     bool
 	}{
-		{`{"Id":"` + id + `","Config":{"Labels":{"sysbox.topology":"cf-test"}}}`, 200, true},
-		{`{"Id":"` + strings.Repeat("b", 64) + `","Config":{"Labels":{"sysbox.topology":"cf-test"}}}`, 200, false},
+		{`{"Id":"` + id + `","Config":{"Labels":{"sysbox.topology":"cf-test"}},"State":{"Pid":42}}`, 200, true},
+		{`{"Id":"` + strings.Repeat("b", 64) + `","Config":{"Labels":{"sysbox.topology":"cf-test"}},"State":{"Pid":42}}`, 200, false},
 		{`{}`, 503, false}, {`{}`, 404, true},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +60,7 @@ func TestRepeatedShortIdentityDoesNotRepublishImmutableOwnership(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		_, _ = w.Write([]byte(`{"Id":"` + full + `","Config":{"Labels":{"sysbox.topology":"cf-test"}}}`))
+		_, _ = w.Write([]byte(`{"Id":"` + full + `","Config":{"Labels":{"sysbox.topology":"cf-test"}},"State":{"Pid":42}}`))
 	}))
 	defer server.Close()
 	original := dockerHTTP

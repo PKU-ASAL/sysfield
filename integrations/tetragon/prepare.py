@@ -31,6 +31,19 @@ def prepare(archive: Path, target: Path, root: Path) -> None:
             (destination / file.name).write_text(text)
     shutil.copyfile(root / "integrations/tetragon/source.go.in", upstream / "cmd/tetragon/cyberfield_source.go")
     shutil.copyfile(root / "integrations/tetragon/source_test.go.in", upstream / "cmd/tetragon/cyberfield_source_test.go")
+    server = upstream / "pkg/server/server.go"
+    server_text = server.read_text()
+    patches = [
+        ("type getEventsListener struct {\n", "type getEventsListener struct {\n\tcyberfieldFilter func(*tetragon.GetEventsResponse) bool\n"),
+        ("func (l *getEventsListener) Notify(res *tetragon.GetEventsResponse) {\n", "func (l *getEventsListener) Notify(res *tetragon.GetEventsResponse) {\n\tif l.cyberfieldFilter != nil && !l.cyberfieldFilter(res) { return }\n"),
+        ("\tl := newListener()\n\ts.notifier.AddListener(l)", "\tl := newListener()\n\tif filter, ok := server.(interface { AllowBeforeQueue(*tetragon.GetEventsResponse) bool }); ok { l.cyberfieldFilter = filter.AllowBeforeQueue }\n\ts.notifier.AddListener(l)"),
+    ]
+    for old, new in patches:
+        if server_text.count(old) != 1:
+            raise ValueError("pinned subscription queue hook changed")
+        server_text = server_text.replace(old, new)
+    server.write_text(server_text)
+    shutil.copyfile(root / "integrations/tetragon/queue_test.go.in", upstream / "pkg/server/cyberfield_queue_test.go")
     main = upstream / "cmd/tetragon/main.go"
     text = main.read_text()
     anchor = "\tif err = Serve(ctx, option.Config.ServerAddress, pm.Server); err != nil {"

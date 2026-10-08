@@ -28,7 +28,7 @@ for file in inputs:
 tree = hash_inputs.hexdigest()
 env = dict(os.environ, GOMAXPROCS="2", CGO_ENABLED="0")
 subprocess.run(["go", "build", "-p", "2", "-buildvcs=false", "-trimpath", "-mod=vendor", "-ldflags", "-s -w -X github.com/cilium/tetragon/pkg/version.Version=v1.0.0-cyberfield-source-" + tree[:12], "-o", str((args.output / "tetragon-source").resolve()), "./cmd/tetragon"], cwd=source, env=env, check=True)
-subprocess.run(["go", "test", "-p", "2", "-buildvcs=false", "-mod=vendor", "./cmd/tetragon", "-run", "TestDurableSourcePropagatesCaptureFailure", "-count=1"], cwd=source, env=env, check=True)
+subprocess.run(["go", "test", "-p", "2", "-buildvcs=false", "-mod=vendor", "./cmd/tetragon", "./pkg/server", "-run", "TestDurableSource|TestCyberfield", "-count=1"], cwd=source, env=env, check=True)
 pin = json.loads((root / "integrations/tetragon/upstream.json").read_text())
 manifest = {"protocol": "cyberfield-observation-source-v1", "upstream": pin, "source_tree_sha256": tree, "binary_sha256": hashlib.sha256((args.output / "tetragon-source").read_bytes()).hexdigest()}
 (args.output / "source-build.json").write_text(json.dumps(manifest, indent=2) + "\n")

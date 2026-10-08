@@ -83,8 +83,10 @@ and error strings must not become metric labels.
 ## Observation source and consumers
 
 The pinned Tetragon integration is the sole writer of the canonical
-`campaigns/observations` archive. Filter trustworthy subject ownership before
-storage; never persist unclassified host payloads. Use the real protobuf field
+`campaigns/observations` archive. The archive listener filters confirmed unrelated identities before its queue
+using a bounded immutable asynchronous Docker snapshot. Unknown, expired, shared
+namespace and host-PID identities retain final attribution; no queue-path I/O.
+Filter trustworthy subject ownership before storage; never persist unclassified host payloads. Use the real protobuf field
 `process.ns.pid.inum`. A short Docker ID is not independent ownership proof:
 positive aliases require verified full ID and matching Docker init namespace,
 with bounded lifetime and count. Transient lookup failures are not absence.
