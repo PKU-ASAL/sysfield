@@ -24,6 +24,8 @@ type pageCursor struct {
 	Assignment, Topology, EventType string
 	Next, End                       int64
 	Limit                           int
+	GroupHash                       string `json:",omitempty"`
+	Offset                          int    `json:",omitempty"`
 }
 type logStream struct {
 	Stream map[string]string `json:"stream"`
@@ -78,9 +80,15 @@ func decodeCursor(key []byte, token string) (pageCursor, error) {
 	if p.Next < 0 || p.End <= p.Next || p.End-p.Next > int64(24*time.Hour) || p.Limit < 1 || p.Limit > 200 {
 		return p, errors.New("invalid cursor")
 	}
+	if (p.GroupHash == "" && p.Offset != 0) || (p.GroupHash != "" && (len(p.GroupHash) != 64 || p.Offset <= 0 || p.Offset >= 5000)) {
+		return p, errors.New("invalid group position")
+	}
 	return p, nil
 }
 func fetchObservationPage(ctx context.Context, client *http.Client, base, topology, event string, start, end int64, limit int) (logPage, int, error) {
+	return fetchObservationBounded(ctx, client, base, topology, event, start, end, limit, pageBytes)
+}
+func fetchObservationBounded(ctx context.Context, client *http.Client, base, topology, event string, start, end int64, limit, byteLimit int) (logPage, int, error) {
 	var p logPage
 	labels := fmt.Sprintf(`topology=%q`, topology)
 	if event != "" {
@@ -99,11 +107,12 @@ func fetchObservationPage(ctx context.Context, client *http.Client, base, topolo
 	if resp.StatusCode != 200 {
 		return p, 0, errors.New("observation upstream rejected query")
 	}
-	b, e := io.ReadAll(io.LimitReader(resp.Body, pageBytes+1))
+	b, e := io.ReadAll(io.LimitReader(resp.Body, int64(byteLimit+1)))
 	if e != nil {
 		return p, 0, errors.New("observation upstream read failed")
 	}
-	if len(b) > pageBytes {
+	if len(b) > byteLimit {
+		p = logPage{}
 		return p, 0, errPageBudget
 	}
 	if e = json.Unmarshal(b, &p); e != nil || p.Status != "success" || p.Data.ResultType != "streams" || p.Data.Result == nil {
@@ -182,6 +191,10 @@ func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, t
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	if p.GroupHash != "" {
+		h.serveTimestampGroup(ctx, w, p, p.Next)
+		return
+	}
 	end := p.End
 	if end-p.Next > int64(time.Minute) {
 		end = p.Next + int64(time.Minute)
@@ -189,12 +202,21 @@ func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, t
 	for attempt := 0; attempt < 8; attempt++ {
 		page, _, e := fetchObservationPage(ctx, h.client, h.lokiURL, topology, event, p.Next, end, p.Limit)
 		if errors.Is(e, errPageBudget) {
-			if end-p.Next <= 1 {
-				writeError(w, 422, errors.New("same-timestamp group exceeds page budget"))
+			stamp, ok := earliestStamp(page)
+			if !ok {
+				probe, _, probeErr := fetchObservationBounded(ctx, h.client, h.lokiURL, topology, event, p.Next, end, 1, 16<<20)
+				if probeErr != nil && !errors.Is(probeErr, errPageBudget) {
+					writeError(w, 502, errors.New("observation upstream unavailable"))
+					return
+				}
+				stamp, ok = earliestStamp(probe)
+			}
+			if ok {
+				h.serveTimestampGroup(ctx, w, p, stamp)
 				return
 			}
-			end = p.Next + (end-p.Next)/2
-			continue
+			writeError(w, 422, errors.New("record exceeds bounded group budget"))
+			return
 		}
 		if e != nil {
 			writeError(w, 502, errors.New("observation upstream unavailable or malformed"))

@@ -1227,8 +1227,12 @@ paths:
         per traversal. Follow pagination.next_cursor with the same event_type; omit
         start/end/limit on continuation. Every page reauthorizes assignment ownership.
         Cursors bind assignment, generation topology, event type and original end;
-        gateway restart invalidates them. Equal timestamps are never split. Dense
-        groups exceeding budgets return 422 without advancing; narrow the request.
+        gateway restart invalidates them. Equal-timestamp groups use canonical stream-label/line ordering with duplicate
+        occurrence positions. Signed cursors bind the full group digest and offset;
+        a changed group returns 409 and requires a fresh traversal. Exact groups
+        are capped at 4999 entries and 16 MiB; an oversized group or individual
+        record returns 422 without advancing. Normal pages retain 200-entry and
+        1 MiB budgets. Groups are refetched for each continuation.
         Reads are live, not a Loki snapshot; late arrivals require a fresh traversal.
       parameters:
       - $ref: '#/components/parameters/AssignmentID'
@@ -1273,7 +1277,8 @@ paths:
         '400': {description: Invalid range, limit or cursor}
         '401': {description: Authentication required}
         '403': {description: Assignment scope denied}
-        '422': {description: Timestamp density exceeds bounded query budget; no cursor advances}
+        '409': {description: Timestamp group changed during traversal; restart required}
+        '422': {description: Timestamp group or individual record exceeds safety budget; no cursor advances}
         '502': {description: Upstream unavailable, oversized after bounded retries, or malformed}
   /v1/scoreboard:
     get:
