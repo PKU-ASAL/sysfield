@@ -1,0 +1,11 @@
+{
+  "scope": "read-only fixed categories from production sensor metrics; isolated workload stopped",
+  "elapsed_seconds": 20.164270063862205,
+  "delta": {
+    "sensor_events": 163070.0,
+    "other_events": 21693.0,
+    "subscriber_loss": 19996.0,
+    "kernel_loss": 0.0,
+    "ring_queue_loss": 0.0
+  }
+}

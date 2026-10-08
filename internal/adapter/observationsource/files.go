@@ -11,6 +11,10 @@ import (
 func (r *router) closeFiles() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for key, entry := range r.pidFiles {
+		entry.file.Close()
+		delete(r.pidFiles, key)
+	}
 	if r.archive != nil {
 		if e := r.archive.Close(); e != nil {
 			fmt.Fprintln(os.Stderr, "observation close:", e)
