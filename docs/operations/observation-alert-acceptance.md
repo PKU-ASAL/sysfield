@@ -37,3 +37,26 @@ Then it stops its own sensor, replay and process-exporter together, waits for
 capture and replay availability alarms, and restores them to verify resolution.
 Production services are never fault fixtures. All stopped services are restarted
 in test cleanup, then campaign archive verifies authoritative resource removal.
+
+## Actual acceptance
+
+The real fault test passed in887.27seconds. Backlog fired at an actual age of
+615.34seconds. After Loki restarted, the archived marker was queryable in20.49s,
+and backlog/alert clearing followed in5.01s. With all three observation processes
+stopped, capture and replay unavailable alarms fired after the normal holds
+(capture observed at150.08s including sampling). Restarting them cleared both
+alarms with valid capture/replay diagnostics in30.13s. Campaign/resource cleanup
+passed and no internal test containers remained.
+
+Two defects were caught before this successful run: delivery failures incorrectly
+invalidated a trustworthy scan, suppressing backlog alerts; a manifest containing
+missing segment references could be mistaken for empty inventory. Both have
+red/green regressions. The initial live candidate was interrupted and cleaned up;
+it is not counted as a passing run. The successful run used unmodified production
+expressions/hold times, not shortened test thresholds.
+
+Evidence: `evidence/2026-10-08-observation-alert-faults.json`. Full Go tests and
+focused race/vet passed; combined affected Python suite354passed/3skipped.
+Promtool rule fixtures additionally verify active/idle lag, quota firing/recovery,
+sensor new loss/reset handling, disabled profiles and expectation service loss.
+Those fixture cases use simulated time and are not described as real outages.
