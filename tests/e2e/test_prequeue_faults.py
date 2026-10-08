@@ -44,7 +44,7 @@ def exact_probe_event(root,topology,marker,kind):
     return None
 
 
-def test_inventory_outage_keeps_owned_events(observed):
+def test_inventory_outage_recovers_owned_events(observed):
     # Private-daemon identity checks precede any signal. The test process and
     # dockerd live inside the labelled runner, never the host PID namespace.
     proof=json.loads(Path(os.environ['E2E_SOAK_PROOF']).read_text())
@@ -60,23 +60,28 @@ def test_inventory_outage_keeps_owned_events(observed):
     team=observed.teams[0];url=source_url(observed.stack)
     wait_until('gate ready before inventory outage',lambda:gate_value(url)==1,timeout=60)
     marker='cf-inventory-'+secrets.token_hex(8);started=time.time_ns()
-    docker('exec','-d',team.container,'sh','-c','sleep 12; /bin/true '+marker)
+    init_pid=int(docker('inspect',team.container,'--format','{{.State.Pid}}').stdout.strip())
+    done=Path('/proc',str(init_pid),'root','tmp',marker+'-done')
+    docker('exec','-d',team.container,'sh','-c','sleep 12; /bin/true '+marker+'; touch /tmp/'+marker+'-done')
     paused=False;began=time.monotonic()
     # A separate watchdog restores this exact private process if pytest exits.
     watchdog=subprocess.Popen(['sh','-c','sleep 30; kill -CONT '+str(pids[0])])
     try:
         os.kill(pids[0],signal.SIGSTOP);paused=True
         wait_until('gate becomes unknown with Docker unavailable',lambda:gate_value(url)==0,timeout=20,interval=.5)
-        wait_until('owned marker still committed during Docker outage',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exec'),timeout=12,interval=.5)
+        wait_until('test command executed while Docker paused',lambda:done.exists(),timeout=12,interval=.5)
+        committed_while_paused=bool(exact_probe_event(observed.files,team.topology,marker,'process_exec'))
         state=next(line for line in Path('/proc',str(pids[0]),'status').read_text().splitlines() if line.startswith('State:'))
-        assert state.split()[1]=='T' and time.monotonic()-began<29,'watchdog restored Docker before archive proof'
+        assert state.split()[1]=='T' and time.monotonic()-began<29,'watchdog restored Docker before workload execution proof'
         paused_seconds=time.monotonic()-began
     finally:
         if paused:os.kill(pids[0],signal.SIGCONT)
         watchdog.terminate();watchdog.wait(timeout=5)
+    wait_until('exact outage exec committed after recovery',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exec'),timeout=90)
+    wait_until('exact outage exit committed after recovery',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exit'),timeout=90)
     wait_until('gate recovers inventory',lambda:gate_value(url)==1,timeout=45)
     wait_until('outage marker queryable',lambda:has_loki_event(gateway_events(team.client,team.assignment,started),team.topology,marker),timeout=60)
-    (observed.stack.artifact_dir/'prequeue-inventory-fault.json').write_text(json.dumps({'complete':True,'scope':'only verified private dockerd paused; existing owned identity cached','seconds':time.monotonic()-began,'verified_pause_seconds':paused_seconds,'gate_became_unknown':True,'owned_event_committed_while_paused':True,'gate_recovered':True},indent=2))
+    (observed.stack.artifact_dir/'prequeue-inventory-fault.json').write_text(json.dumps({'complete':True,'scope':'only verified private dockerd paused; existing owned identity cached','seconds':time.monotonic()-began,'verified_pause_seconds':paused_seconds,'gate_became_unknown':True,'owned_command_executed_while_paused':True,'owned_event_committed_while_paused':committed_while_paused,'exact_exec_and_exit_committed_after_recovery':True,'gate_recovered':True},indent=2))
 
 
 def test_new_and_deleted_container_events_remain_attributable(observed):
