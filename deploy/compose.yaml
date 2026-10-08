@@ -274,7 +274,14 @@ services:
   loki:
     logging: *bounded-logs
     image: grafana/loki:3.3.2
-    command: -config.file=/etc/loki/local-config.yaml -validation.reject-old-samples=false
+    # Querier results use internal gRPC even in this single-process deployment.
+    # The default 4 MiB rejects ordinary multi-thousand-event responses; retain
+    # a finite transport budget alongside the gateway's smaller page budget.
+    command:
+      - -config.file=/etc/loki/local-config.yaml
+      - -validation.reject-old-samples=false
+      - -server.grpc-max-recv-msg-size-bytes=33554432
+      - -server.grpc-max-send-msg-size-bytes=33554432
     volumes:
       - loki-data:/loki
     ports:
