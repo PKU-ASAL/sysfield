@@ -56,3 +56,21 @@ Each chunk file includes its checkpoint envelope, rather than silently stripping
 the integrity boundary. Consumers should select `type=event` records when reading
 events and retain the checkpoint for resumability. Interrupted streams and count
 mismatches are covered by a real HTTP client recovery test.
+
+## Acceptance
+
+Real private-daemon acceptance passed in63.48seconds: Loki was stopped, a new
+controlled marker reached the canonical archive, and the actual authenticated
+gateway exported 3644 records across 1 chunks with stable snapshot and positions.
+The marker was present and another team's credentials received403. Loki was
+restored before campaign archival and authoritative cleanup. Evidence is in
+`evidence/2026-10-08-archive-export.json`.
+
+Separate real HTTP/filesystem regressions use the canonical writer to export
+6,000 equal-timestamp records totaling over16MiB, confirm complete reconstruction
+across chunks, exclude later appends, and verify9MiB single-record handling,
+64MiB safety rejection, cursor scope/generation changes and interrupted writes
+without checkpoints. These large fixtures replace authentication, unlike the
+real isolated stack acceptance above. Full Go/race/vet and Python362passed/3skipped
+completed for the final candidate. No claim of unlimited per-record size or
+legacy random-file snapshot support is made.
