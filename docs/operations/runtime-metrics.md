@@ -31,7 +31,8 @@ Prometheus 的 `up{job="runtime-operations"}` 变为零。旧序列暂时消失�
 
 ## 告警处理
 
-`deploy/config/prometheus/runtime-alerts.yml` 已配置三类 warning：
+`deploy/config/prometheus/runtime-alerts.yml` 已配置三类 runtime warning，以及采集
+提交延迟、Loki 重放积压和配额告警：
 
 - 诊断不可用持续 2 分钟：检查 exporter 日志、数据库连接和 schema。先恢复可信
   观测，再判断资源是否为空。
@@ -41,6 +42,13 @@ Prometheus 的 `up{job="runtime-operations"}` 变为零。旧序列暂时消失�
 - 操作年龄超过 15 分钟并持续 10 分钟：核对固定 Apply deadline、场景允许的
   readiness 时间、provider 连通性、controller 是否推进及 backoff 行数。
   此阈值是初始运维值，应按真实场景预算调整，不是生产容量承诺。
+
+- `cyberfield_observation_last_commit_lag_seconds` 超过 30 秒持续 2 分钟：检查
+  sensor 磁盘、归档写入和固定丢失计数器。
+- `cyberfield_observation_replay_pending_bytes` 非零且最近成功重放超过 5 分钟：
+  检查 Loki 限流/可用性和 `observation-consumers/loki` 游标；不要删除 checkpoint。
+- `cyberfield_observation_archive_bytes / cyberfield_observation_archive_quota_bytes`
+  超过 90% 持续 2 分钟：按保留流程扩容或迁移证据，归档不会自动删除。
 
 规则会在 Prometheus 的 Alerts 页面显示；本仓库未凭空添加外部通知接收人。
 如果需要通知，使用部署现有的 Alertmanager 接入流程。单控制器、单 Sysbox API

@@ -27,8 +27,16 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
+	var delivery *replay
+	if *loki != "" {
+		delivery = newReplay(*base, *loki)
+		delivery.stateDir = *state
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", sourceMetrics(*sensor))
+	if delivery != nil {
+		mux.Handle("GET /replay-metrics", replayMetrics(delivery))
+	}
 	server := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -39,9 +47,7 @@ func main() {
 	if url := os.Getenv("CYBERFIELD_URL"); url != "" {
 		go referenceLoop(ctx, *base, url, os.Getenv("CYBERFIELD_OBSERVATION_TOKEN_FILE"))
 	}
-	if *loki != "" {
-		delivery := newReplay(*base, *loki)
-		delivery.stateDir = *state
+	if delivery != nil {
 		go delivery.run(ctx)
 	}
 	<-ctx.Done()
