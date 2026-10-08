@@ -3,6 +3,7 @@ package observationsource
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"io"
 	"os"
