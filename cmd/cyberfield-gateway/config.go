@@ -12,6 +12,7 @@ type config struct {
 	databaseURL   string // PostgreSQL pool URL (assignment ownership)
 	cyberfieldURL string // upstream for observations reads
 	lokiURL       string // upstream for live telemetry reads (LogQL query_range)
+	archiveRoot   string // read-only canonical archive root for NDJSON export
 	authMode      string // browser user sessions must match the control plane mode
 }
 
@@ -25,6 +26,7 @@ func loadConfig() (config, error) {
 		databaseURL:   getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
 		cyberfieldURL: getenv("CYBERFIELD_GATEWAY_CYBERFIELD_URL", "http://cyberfieldd:39880"),
 		lokiURL:       getenv("CYBERFIELD_GATEWAY_LOKI_URL", "http://loki:3100"),
+		archiveRoot:   getenv("CYBERFIELD_GATEWAY_ARCHIVE_ROOT", "/var/lib/cyberfield/campaigns"),
 		authMode:      authMode,
 	}
 	return cfg, nil
