@@ -46,7 +46,7 @@ The token file must contain a credential authorized to read that assignment.
 The CLI never prints it or accepts redirects. It writes private numbered NDJSON
 chunks, fsyncs each completed chunk and atomically publishes it only after checking
 the final checkpoint, record count, snapshot identity and monotonic positions.
-Run the same command to resume: completed chunks are verified locally, then the
+The output parent directory must already exist. Its new child directory and metadata are synced before requests begin. Run the same command to resume: completed chunks are verified locally, then the
 last cursor is reused. A failed partial chunk is removed; completed chunks remain.
 A stale partial from an unclean process kill causes a safe refusal: inspect and
 remove only that incomplete `.partial` file before resuming. Gateway restart

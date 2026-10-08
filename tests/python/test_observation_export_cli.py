@@ -54,3 +54,7 @@ def test_cli_retains_only_completed_chunks_and_resumes(tmp_path):
         assert result=={'complete':True,'chunks':2,'records':2}
         assert requests==['','next','next']
     finally:server.shutdown();thread.join();server.server_close()
+
+
+def test_empty_incomplete_checkpoint_is_not_progress():
+    with pytest.raises(ValueError,match='progress'):copy_chunk(encode(dict(CHECK,count=0)),io.BytesIO())

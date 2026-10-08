@@ -38,6 +38,7 @@ def copy_chunk(source,target,expected_snapshot=None,previous_position=None):
             if expected_snapshot is not None and snap!=expected_snapshot:raise ValueError('snapshot changed')
             cursor=frame.get('next_cursor','')
             if not isinstance(cursor,str) or len(cursor)>4096 or (not frame['complete'] and not cursor) or (frame['complete'] and cursor):raise ValueError('invalid checkpoint continuation')
+            if not frame['complete'] and count==0:raise ValueError('checkpoint made no progress')
             checkpoint=frame
         else:raise ValueError('unknown export envelope')
         target.write(line)
@@ -56,10 +57,18 @@ def download(base,assignment,token_file,output):
     if not re.fullmatch('[A-Za-z0-9_-]+',assignment):raise ValueError('invalid assignment')
     origin=base.rstrip('/');output=Path(output)
     config={'origin':origin,'assignment':assignment,'format':'cyberfield-archive-chunks-v1'}
+    if output.is_symlink():raise ValueError('export directory must not be a symlink')
     if not output.exists():
-        output.mkdir(parents=True,mode=0o700)
+        if not output.parent.is_dir():raise ValueError('export parent must already exist')
+        output.mkdir(mode=0o700)
         with (output/'export.json').open('x') as f:os.chmod(f.name,0o600);json.dump(config,f);f.flush();os.fsync(f.fileno())
-    if output.is_symlink() or json.loads((output/'export.json').read_text())!=config:raise ValueError('export directory belongs to a different request')
+    if not output.is_dir() or (output/'export.json').is_symlink():raise ValueError('invalid export metadata path')
+    if json.loads((output/'export.json').read_text())!=config:raise ValueError('export directory belongs to a different request')
+    output.chmod(0o700)
+    for directory in (output,output.parent):
+        fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
     chunks=sorted(output.glob('chunk-*.ndjson'));cursor='';snapshot=None;position=None;count=0
     for index,p in enumerate(chunks):
         if p.name!=f'chunk-{index:08d}.ndjson' or p.is_symlink():raise ValueError('invalid chunk inventory')
