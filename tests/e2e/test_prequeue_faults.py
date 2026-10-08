@@ -44,6 +44,16 @@ def exact_probe_event(root,topology,marker,kind):
     return None
 
 
+def exact_gateway_event(client,assignment,topology,started,marker):
+    data=gateway_events(client,assignment,started)
+    for stream in data['data']['result']:
+        if stream['stream'].get('topology')!=topology:continue
+        for _,line in stream['values']:
+            process=json.loads(line).get('process_exec',{}).get('process',{})
+            if process.get('binary')=='/bin/true' and process.get('arguments','').strip()==marker:return True
+    return False
+
+
 def test_inventory_outage_recovers_owned_events(observed):
     # Private-daemon identity checks precede any signal. The test process and
     # dockerd live inside the labelled runner, never the host PID namespace.
@@ -62,7 +72,7 @@ def test_inventory_outage_recovers_owned_events(observed):
     marker='cf-inventory-'+secrets.token_hex(8);started=time.time_ns()
     init_pid=int(docker('inspect',team.container,'--format','{{.State.Pid}}').stdout.strip())
     done=Path('/proc',str(init_pid),'root','tmp',marker+'-done')
-    docker('exec','-d',team.container,'sh','-c','sleep 12; /bin/true '+marker+'; touch /tmp/'+marker+'-done')
+    docker('exec','-d',team.container,'sh','-c','sleep 12; /bin/true '+marker+' && touch /tmp/'+marker+'-done')
     paused=False;began=time.monotonic()
     # A separate watchdog restores this exact private process if pytest exits.
     watchdog=subprocess.Popen(['sh','-c','sleep 30; kill -CONT '+str(pids[0])])
@@ -80,7 +90,7 @@ def test_inventory_outage_recovers_owned_events(observed):
     wait_until('exact outage exec committed after recovery',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exec'),timeout=90)
     wait_until('exact outage exit committed after recovery',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exit'),timeout=90)
     wait_until('gate recovers inventory',lambda:gate_value(url)==1,timeout=45)
-    wait_until('outage marker queryable',lambda:has_loki_event(gateway_events(team.client,team.assignment,started),team.topology,marker),timeout=60)
+    wait_until('outage marker queryable',lambda:exact_gateway_event(team.client,team.assignment,team.topology,started,marker),timeout=60)
     (observed.stack.artifact_dir/'prequeue-inventory-fault.json').write_text(json.dumps({'complete':True,'scope':'only verified private dockerd paused; existing owned identity cached','seconds':time.monotonic()-began,'verified_pause_seconds':paused_seconds,'gate_became_unknown':True,'owned_command_executed_while_paused':True,'owned_event_committed_while_paused':committed_while_paused,'exact_exec_and_exit_committed_after_recovery':True,'gate_recovered':True},indent=2))
 
 
@@ -96,7 +106,7 @@ def test_new_and_deleted_container_events_remain_attributable(observed):
         wait_until('new container exit committed',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exit'),timeout=60)
         row=json.loads(docker('inspect',cid).stdout)[0];assert row['Config']['Labels']['cyberfield.prequeue.churn']==name
         docker('rm','-f',cid);cid=None
-        wait_until('deleted container event remains queryable',lambda:has_loki_event(gateway_events(team.client,team.assignment,started),team.topology,marker),timeout=60)
+        wait_until('deleted container event remains queryable',lambda:exact_gateway_event(team.client,team.assignment,team.topology,started,marker),timeout=60)
         (observed.stack.artifact_dir/'prequeue-churn.json').write_text(json.dumps({'complete':True,'new_exec':True,'new_exit':True,'query_after_deletion':True,'scope':'dedicated Docker capture fixture with authorized existing test topology; not a new Sysbox lifecycle acceptance'},indent=2))
     finally:
         if cid:docker('rm','-f',cid,check=False)
