@@ -18,6 +18,7 @@ type Config struct {
 	ObserverReady            func() bool
 }
 type Source struct {
+	gate          identityGate
 	router        *router
 	subscribed    atomic.Bool
 	observerReady func() bool
@@ -48,6 +49,7 @@ func (s *Source) SetSubscribed(ready bool) { s.subscribed.Store(ready) }
 
 func (s *Source) Metrics(w http.ResponseWriter, r *http.Request) {
 	s.router.metricsReady(w, r, s.subscribed.Load() && s.sensorReady())
+	s.gate.metrics(w)
 }
 func (s *Source) Ready(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
