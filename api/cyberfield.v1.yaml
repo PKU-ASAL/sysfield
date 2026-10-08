@@ -1243,7 +1243,7 @@ paths:
       - {name: cursor, in: query, schema: {type: string, maxLength: 2048}}
       responses:
         '200':
-          description: Loki streams envelope plus explicit page continuation; upstream budget 1 MiB, response overhead at most 4 KiB
+          description: Loki streams envelope plus explicit page continuation; normal upstream budget 1 MiB, exact timestamp group budget 16 MiB, response overhead at most 4 KiB
           content:
             application/json:
               schema:
@@ -1279,7 +1279,7 @@ paths:
         '403': {description: Assignment scope denied}
         '409': {description: Timestamp group changed during traversal; restart required}
         '422': {description: Timestamp group or individual record exceeds safety budget; no cursor advances}
-        '502': {description: Upstream unavailable, oversized after bounded retries, or malformed}
+        '502': {description: Upstream unavailable, malformed, or response outside its declared budget}
   /v1/scoreboard:
     get:
       operationId: getScoreboard
