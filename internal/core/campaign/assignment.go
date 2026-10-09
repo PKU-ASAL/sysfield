@@ -85,6 +85,7 @@ type Assignment struct {
 	TeamID     string
 	// ParticipantTeams is read from finalized Match seats, never inferred from topology naming.
 	ParticipantTeams   [2]string
+	RedTeamID          string
 	ScenarioRevisionID string
 	// SysboxRevision is the sysbox-side revision digest that apply must target
 	// (the sysbox/ subtree's content address, returned by POST /v1/revisions).

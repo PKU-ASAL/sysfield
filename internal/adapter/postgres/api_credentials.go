@@ -86,7 +86,7 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 		if err = lockAssignmentOwnership(ctx, tx, b.AssignmentID); err != nil {
 			return securityErr(err)
 		}
-		err = tx.QueryRow(ctx, `SELECT a.campaign_id,a.team_id,a.generation,c.state,c.window_close_at FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1 FOR SHARE OF a,c`, b.AssignmentID).Scan(&actual.CampaignID, &actual.TeamID, &actual.Generation, &state, &closeAt)
+		err = tx.QueryRow(ctx, `SELECT a.campaign_id,red.team_id,a.generation,c.state,c.window_close_at FROM assignments a JOIN campaigns c ON c.id=a.campaign_id JOIN matches m ON m.assignment_id=a.id AND m.finalized JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE a.id=$1 FOR SHARE OF a,c`, b.AssignmentID).Scan(&actual.CampaignID, &actual.TeamID, &actual.Generation, &state, &closeAt)
 		if err != nil {
 			return securityErr(err)
 		}
@@ -138,7 +138,7 @@ func (s *SecurityStore) Authenticate(ctx context.Context, hash string) (identity
 	}
 	var member bool
 	userID, _ := principalColumns(p)
-	err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignments a JOIN campaigns c ON c.id=a.campaign_id JOIN campaign_teams t ON t.campaign_id=a.campaign_id AND t.team_id=a.team_id WHERE a.id=$1 AND a.campaign_id=$2 AND a.team_id=$3 AND a.generation=$4 AND c.window_close_at>now() AND c.state='open' AND ($5='team' OR t.member_user_id=$6))`, p.Bounds.AssignmentID, p.CampaignID, p.TeamID, p.Bounds.Generation, p.Kind, userID).Scan(&member)
+	err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignments a JOIN campaigns c ON c.id=a.campaign_id JOIN matches m ON m.assignment_id=a.id AND m.finalized JOIN match_seats red ON red.match_id=m.id AND red.role='red' JOIN campaign_teams t ON t.campaign_id=a.campaign_id AND t.team_id=red.team_id WHERE a.id=$1 AND a.campaign_id=$2 AND red.team_id=$3 AND a.generation=$4 AND c.window_close_at>now() AND c.state='open' AND ($5='team' OR t.member_user_id=$6))`, p.Bounds.AssignmentID, p.CampaignID, p.TeamID, p.Bounds.Generation, p.Kind, userID).Scan(&member)
 	if err != nil {
 		return identity.Principal{}, err
 	}

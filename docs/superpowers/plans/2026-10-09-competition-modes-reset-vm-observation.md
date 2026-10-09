@@ -166,7 +166,7 @@ it is not a playable adversarial release or completion of the full P3/P4 work.
 ### Task 4: Move scoring ownership to the red seat
 
 **Files:**
-- Create: append-only `migrations/010_match_scoring_awards.sql`
+- Create: `migrations/011_red_seat_awards.sql`
 - Modify: `internal/core/scoring`, `internal/app/scoring`, `internal/adapter/postgres/scoring_store.go`
 - Modify: API schemas and contestant clients
 - Test: DB integration and race tests
@@ -179,10 +179,23 @@ it is not a playable adversarial release or completion of the full P3/P4 work.
 - [ ] Return `score_delta=0` for duplicate awards while exposing prior awarded score separately.
 - [ ] Test red-vs-blue submission, wrong target, two red teams, duplicate concurrent submit, reset/submit interleavings and campaign close.
 
+### Task 4 red-seat scoring checkpoint
+
+Submit, solve progress, agent credential creation/authentication and administrative
+verify-flag ownership now use the finalized red seat rather than assignment.team_id.
+Migration 011 binds every award to its Match and red seat, including campaign/target/payee
+foreign keys. The existing assignment/objective unique key remains generation-independent.
+The unused arbitrary-payee Award method and its DTOs are removed. A real cross-team fixture
+proves the red seat can score while the environment naming team (blue) cannot.
+
+This does not yet separate blue observation credentials or attack/defense packages, nor
+expose shared match creation. Those remain Task 3 and the remaining Task 2/2A work. No
+claim of playable shared-mode completion is made by this checkpoint.
+
 ### Task 5: Durable reset request and policy
 
 **Files:**
-- Create: append-only `migrations/011_reset_requests.sql`
+- Create: append-only reset-request migration numbered after the current published head
 - Modify: `internal/app/reset`, coordination and runtime journal ports
 - Modify: `internal/adapter/postgres/assignment_store.go`, reset HTTP API and UI
 - Test: DB concurrency and interruption/recovery tests

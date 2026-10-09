@@ -64,7 +64,7 @@ func TestAgentCredentialIsBoundedToItsOwnAssignment(t *testing.T) {
 
 	assignment := func(id, campaignID, teamID string, generation int) assignmentquery.Assignment {
 		return assignmentquery.Assignment{Assignment: campaign.Assignment{
-			ID: id, CampaignID: campaignID, TeamID: teamID, Generation: generation,
+			ID: id, CampaignID: campaignID, TeamID: teamID, RedTeamID: teamID, Generation: generation,
 		}}
 	}
 
@@ -168,4 +168,17 @@ func TestAgentCredentialIsBoundedToItsOwnAssignment(t *testing.T) {
 			require.Equal(t, c.want == http.StatusNoContent, served)
 		})
 	}
+}
+
+func TestFlagAgentUsesRedSeatNotRuntimeNamingTeam(t *testing.T) {
+	p := identity.Principal{Kind: identity.Team, SubjectID: "red", TeamID: "red", CampaignID: "c", TokenID: "agent", Scopes: []string{authorization.FlagSubmit}, Bounds: identity.Bounds{CampaignID: "c", TeamID: "red", AssignmentID: "a", Generation: 1}}
+	s := New(Dependencies{Assignments: assignmentStub{row: assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "blue", RedTeamID: "red", Generation: 1}}}})
+	request := httptest.NewRequest("POST", "/v1/contestant/assignments/a/submit", nil)
+	request.SetPathValue("assignment_id", "a")
+	request = request.WithContext(authentication.WithPrincipal(request.Context(), p))
+	called := false
+	response := httptest.NewRecorder()
+	s.requireContestantOrAgent(authorization.FlagSubmit, func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(204) })(response, request)
+	require.True(t, called)
+	require.Equal(t, 204, response.Code)
 }

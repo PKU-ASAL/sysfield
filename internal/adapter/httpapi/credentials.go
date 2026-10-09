@@ -42,7 +42,11 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		a := row.Assignment
-		target.Bounds = identity.Bounds{CampaignID: a.CampaignID, TeamID: a.TeamID, AssignmentID: a.ID, Generation: a.Generation}
+		if a.RedTeamID == "" {
+			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
+		target.Bounds = identity.Bounds{CampaignID: a.CampaignID, TeamID: a.RedTeamID, AssignmentID: a.ID, Generation: a.Generation}
 		if err = authorization.Check(p, authorization.CredentialsManage, target.Bounds); err != nil {
 			writeSecurityError(w, err)
 			return

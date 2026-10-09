@@ -327,7 +327,10 @@ func (s *Server) identifyValue(ctx context.Context, value string) (verifyFlagRes
 		return verifyFlagResult{}, false, err
 	}
 
-	teamID := row.Assignment.TeamID
+	teamID := row.Assignment.RedTeamID
+	if teamID == "" {
+		return verifyFlagResult{}, false, errors.New("flag target has no finalized red seat")
+	}
 	revisionID := row.Assignment.ScenarioRevisionID
 	flagValue := 0
 	for _, f := range row.Assignment.CanaryFlags {

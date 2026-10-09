@@ -680,11 +680,12 @@ paths:
         '503': {description: Instance identity unconfigured}
   /v1/contestant/assignments/{assignment_id}/progress:
     get:
-      summary: Current team's per-flag solve progress
-      description: Browser session required. Returns ordinal checkpoints, solved status, awarded scores and timestamps; never flag values, digests or internal names.
+      summary: Finalized red seat's per-flag solve progress
+      description: Browser session or scoped red-seat agent credential required. Returns ordinal checkpoints, solved status, awarded scores and timestamps; never flag values, digests or internal names.
       security:
       - OAuthSession: []
       - TeamSession: []
+      - ApiToken: []
       parameters:
       - name: assignment_id
         in: path
@@ -773,7 +774,7 @@ paths:
                 flag: {type: string}
       responses:
         '200':
-          description: Only the current generation flag is accepted. Old flags return incorrect; valid duplicates never award twice.
+          description: Only the finalized red seat may submit; awards belong to that seat's team. Only the current generation flag is accepted. Old flags return incorrect; valid duplicates never award twice.
           content:
             application/json:
               schema:
