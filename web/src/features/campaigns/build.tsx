@@ -62,6 +62,7 @@ export default function BuildView({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [name, setName] = useState("");
   const [disclosure, setDisclosure] = useState("low");
+  const [mode, setMode] = useState<"offensive" | "adversarial">("offensive");
   const [maxTeams, setMaxTeams] = useState(10);
   const [windowOpen, setWindowOpen] = useState(() =>
     toLocalInputValue(new Date(Date.now() + 5 * 60 * 1000)),
@@ -180,6 +181,7 @@ export default function BuildView({
     const body: BuildCampaignRequest = {
       name: name.trim(),
       disclosure,
+      mode,
       max_teams: maxTeams,
       scenarios: chosen,
       window_open_at: toISO(windowOpen),
@@ -231,6 +233,30 @@ export default function BuildView({
               />
               <FieldDescription>
                 资源标识由系统生成，名称仅用于展示。
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="f-mode">比赛模式</FieldLabel>
+              <Select
+                value={mode}
+                onValueChange={(v) => setMode(v as "offensive" | "adversarial")}
+              >
+                <SelectTrigger id="f-mode" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="offensive">
+                      offensive — 红队攻击，蓝队可只读观测
+                    </SelectItem>
+                    <SelectItem value="adversarial">
+                      adversarial — 一红一蓝共享环境
+                    </SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <FieldDescription>
+                模式在提交后冻结；adversarial 对局需由管理员配对红蓝队伍。
               </FieldDescription>
             </Field>
             <Field>
