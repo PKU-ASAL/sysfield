@@ -89,7 +89,7 @@ func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campa
 COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized AND s.role='blue'),'')
 		FROM assignments a
 		JOIN campaign_scenarios cs ON cs.campaign_id = a.campaign_id AND cs.revision_id = a.revision_id
-		WHERE a.campaign_id = $1 AND a.team_id = $2
+		WHERE a.campaign_id = $1 AND EXISTS (SELECT 1 FROM matches m JOIN match_seats ms ON ms.match_id=m.id AND ms.team_id=$2 WHERE m.assignment_id=a.id AND m.finalized)
 		ORDER BY cs.ordinal
 	`, campaignID, teamID)
 	if err != nil {

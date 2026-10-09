@@ -55,7 +55,7 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	if row.Assignment.TeamID != id.TeamID || row.Assignment.CampaignID != id.CampaignID {
+	if row.Assignment.RedTeamID != id.TeamID || row.Assignment.CampaignID != id.CampaignID {
 		writeError(w, http.StatusForbidden, errors.New("httpapi: assignment does not belong to this team"))
 		return
 	}

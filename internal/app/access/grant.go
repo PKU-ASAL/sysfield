@@ -101,7 +101,7 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 		return Grant{}, fmt.Errorf("access: get assignment %s: %w", assignmentID, err)
 	}
 
-	if err := authorization.Check(p, authorization.AccessDownload, identity.Bounds{CampaignID: assignment.CampaignID, TeamID: assignment.TeamID, AssignmentID: assignment.ID, Generation: assignment.Generation}); err != nil {
+	if err := authorization.Check(p, authorization.AccessDownload, identity.Bounds{CampaignID: assignment.CampaignID, TeamID: assignment.RedTeamID, AssignmentID: assignment.ID, Generation: assignment.Generation}); err != nil {
 		return Grant{}, err
 	}
 	if !assignment.ReadyForAccess() {
