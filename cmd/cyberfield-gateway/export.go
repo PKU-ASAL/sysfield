@@ -20,6 +20,7 @@ type exportCursor struct {
 	Kind       string                     `json:"kind"`
 	Assignment string                     `json:"assignment"`
 	Topology   string                     `json:"topology"`
+	Generation int                        `json:"generation"`
 	Snapshot   observationexport.Snapshot `json:"snapshot"`
 	Position   observationexport.Position `json:"position"`
 }
@@ -62,16 +63,21 @@ func (h *handler) handleObservationExport(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	topology, e := campaign.DeriveTopologyName(row.Assignment.CampaignID, row.Assignment.TeamID, row.Assignment.ScenarioRevisionID, row.Assignment.Generation)
+	generation, e := h.selectedGeneration(r.Context(), r.PathValue("assignment_id"), row.Assignment.Generation, r.URL.Query().Get("generation"))
+	if e != nil {
+		writeError(w, 400, e)
+		return
+	}
+	topology, e := campaign.DeriveTopologyName(row.Assignment.CampaignID, row.Assignment.TeamID, row.Assignment.ScenarioRevisionID, generation)
 	if e != nil {
 		writeError(w, 500, errors.New("invalid assignment topology"))
 		return
 	}
-	cursor := exportCursor{Kind: "archive-export-v1", Assignment: r.PathValue("assignment_id"), Topology: topology}
+	cursor := exportCursor{Kind: "archive-export-v1", Assignment: r.PathValue("assignment_id"), Topology: topology, Generation: generation}
 	var snapshot *observationexport.Snapshot
 	if token := r.URL.Query().Get("cursor"); token != "" {
 		cursor, e = h.parseExport(token)
-		if e != nil || cursor.Assignment != r.PathValue("assignment_id") || cursor.Topology != topology {
+		if e != nil || cursor.Assignment != r.PathValue("assignment_id") || cursor.Topology != topology || cursor.Generation != generation {
 			writeError(w, 400, errors.New("invalid or mismatched export cursor"))
 			return
 		}

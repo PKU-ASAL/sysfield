@@ -14,16 +14,22 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/generationquery"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"strconv"
 )
 
 // assignmentReader is the minimal ownership lookup the gateway needs; the
 // application read model keeps this independent of the storage implementation.
 type assignmentReader interface {
 	GetAssignment(ctx context.Context, assignmentID string) (assignmentquery.Assignment, error)
+}
+
+type generationReader interface {
+	List(context.Context, string) ([]generationquery.Generation, error)
 }
 
 // handler authenticates the contestant token, authorizes the request against
@@ -33,6 +39,7 @@ type assignmentReader interface {
 type handler struct {
 	auth          authentication.Authenticator
 	reader        assignmentReader
+	generations   generationReader
 	proxy         *httputil.ReverseProxy
 	lokiURL       string
 	client        *http.Client
@@ -48,6 +55,12 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 		return nil, err
 	}
 	h := &handler{
+		generations: func() generationReader {
+			if g, ok := reader.(generationReader); ok {
+				return g
+			}
+			return nil
+		}(),
 		auth:    auth,
 		reader:  reader,
 		proxy:   httputil.NewSingleHostReverseProxy(upstream),
@@ -118,15 +131,43 @@ func (h *handler) handleObservations(w http.ResponseWriter, r *http.Request) {
 // query_range endpoint. The topology label is derived server-side and injected
 // into the LogQL query — the caller cannot query another team's topology, only
 // narrow by time range, limit, and event type.
+func (h *handler) selectedGeneration(ctx context.Context, assignment string, current int, requested string) (int, error) {
+	if requested == "" {
+		return current, nil
+	}
+	g, err := strconv.Atoi(requested)
+	if err != nil || g < 0 {
+		return 0, errors.New("invalid generation")
+	}
+	if h.generations == nil {
+		return 0, errors.New("generation directory unavailable")
+	}
+	rows, err := h.generations.List(ctx, assignment)
+	if err != nil {
+		return 0, err
+	}
+	for _, row := range rows {
+		if row.Generation == g {
+			return g, nil
+		}
+	}
+	return 0, errors.New("unknown generation")
+}
+
 func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Request) {
 	row, ok := h.authorizeAction(w, r, authorization.ObservationsRead)
 	if !ok {
 		return
 	}
 
+	generation, err := h.selectedGeneration(r.Context(), r.PathValue("assignment_id"), row.Assignment.Generation, r.URL.Query().Get("generation"))
+	if err != nil {
+		writeError(w, 400, err)
+		return
+	}
 	topology, err := campaign.DeriveTopologyName(
 		row.Assignment.CampaignID, row.Assignment.TeamID,
-		row.Assignment.ScenarioRevisionID, row.Assignment.Generation,
+		row.Assignment.ScenarioRevisionID, generation,
 	)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
