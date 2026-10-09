@@ -1,0 +1,13 @@
+campaign_id: e2e-adversarial
+name: adversarial shared E2E
+mode: adversarial
+teams:
+  - id: team-red
+    name: Red Team
+  - id: team-blue
+    name: Blue Team
+scenarios:
+  - test-L1-struts2-rce
+disclosure: high
+window_open_offset: -1m
+window_close_offset: 2h

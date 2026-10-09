@@ -100,6 +100,7 @@ type CampaignCommit struct {
 // TeamState supplies creation inputs; capacity is enforced inside AddTeam's transaction.
 type TeamState struct {
 	MaxActivePerTeam int
+	Mode             campaign.Mode
 	WindowCloseAt    time.Time
 }
 
@@ -245,6 +246,13 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	}
 	if err := campaign.ValidateIdentifier(teamID); err != nil {
 		return AddTeamResult{}, fmt.Errorf("%w: team id must use lowercase letters, digits, and hyphens", ErrInvalidCampaign)
+	}
+	if state.Mode == campaign.ModeAdversarial {
+		team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer}
+		if err := u.store.AddTeam(ctx, input.CampaignID, team, nil); err != nil {
+			return AddTeamResult{}, fmt.Errorf("buildcampaign: add adversarial team %s: %w", teamID, err)
+		}
+		return AddTeamResult{TeamID: teamID, AssignmentCount: 0}, nil
 	}
 
 	snapshots, err := u.store.ScenarioSnapshots(ctx, input.CampaignID)
