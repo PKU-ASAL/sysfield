@@ -109,14 +109,16 @@ type TeamState struct {
 // use case hands out ("low"|"mid"|"high"). MaxTeams caps the team count (0 =
 // unlimited).
 type Input struct {
-	CampaignID    string
-	Name          string
-	Disclosure    string
-	MaxTeams      int
-	Mode          campaign.Mode
-	Scenarios     []ScenarioInput
-	WindowOpenAt  time.Time
-	WindowCloseAt time.Time
+	CampaignID           string
+	Name                 string
+	Disclosure           string
+	MaxTeams             int
+	ResetMax             int
+	ResetCooldownSeconds int
+	Mode                 campaign.Mode
+	Scenarios            []ScenarioInput
+	WindowOpenAt         time.Time
+	WindowCloseAt        time.Time
 }
 
 // ScenarioInput is one scenario in the roster. RevisionID is the published
@@ -199,7 +201,8 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 			WindowOpenAt:  input.WindowOpenAt,
 			WindowCloseAt: input.WindowCloseAt,
 			MaxTeams:      input.MaxTeams,
-			Version:       1,
+			ResetMax:      input.ResetMax, ResetCooldownSeconds: input.ResetCooldownSeconds,
+			Version: 1,
 		},
 		Scenarios: scenarios,
 	}

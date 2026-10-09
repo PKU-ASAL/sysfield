@@ -27,11 +27,12 @@ func (s *Server) handleBuildCampaign(w http.ResponseWriter, r *http.Request) {
 	}
 
 	input := buildcampaign.Input{
-		CampaignID:    req.CampaignID,
-		Name:          req.Name,
-		Disclosure:    req.Disclosure,
-		Mode:          campaign.Mode(req.Mode),
-		MaxTeams:      req.MaxTeams,
+		CampaignID: req.CampaignID,
+		Name:       req.Name,
+		Disclosure: req.Disclosure,
+		Mode:       campaign.Mode(req.Mode),
+		MaxTeams:   req.MaxTeams,
+		ResetMax:   req.ResetMax, ResetCooldownSeconds: req.ResetCooldownSeconds,
 		WindowOpenAt:  req.WindowOpenAt,
 		WindowCloseAt: req.WindowCloseAt,
 	}
