@@ -73,7 +73,7 @@ func randomID(t *testing.T, prefix string) string {
 // seedFixture inserts one campaign in campaignState with one committed team
 // and scenario, then one assignment referencing them, and returns the IDs a
 // test needs to exercise Store against it.
-func seedFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool, campaignState campaign.State, deadline time.Time) fixture {
+func seedFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool, campaignState campaign.State, deadline time.Time, withoutMatch ...bool) fixture {
 	t.Helper()
 
 	f := fixture{
@@ -107,7 +107,26 @@ func seedFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool, campaign
 	`, f.AssignmentID, f.CampaignID, f.TeamID, f.RevisionID, topologyName, deadline)
 	require.NoError(t, err)
 
+	var hasMatches bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('matches') IS NOT NULL`).Scan(&hasMatches))
+	if hasMatches && len(withoutMatch) == 0 {
+		seedMatch(t, ctx, pool, f.AssignmentID, f.CampaignID, f.TeamID)
+	}
 	return f
+}
+
+func seedMatch(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id, cid, team string) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3)`, "match-"+id, cid, id)
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,'red')`, "seat-"+id, "match-"+id, cid, team)
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, "match-"+id)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
 }
 
 // findRecord returns the AssignmentRecord in records whose ID matches id, or

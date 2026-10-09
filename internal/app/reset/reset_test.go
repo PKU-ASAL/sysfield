@@ -76,7 +76,7 @@ func (s scopeResetReader) AssignmentForReset(ctx context.Context, id string) (ca
 	require.True(s.t, *s.owned, "reset mutable read must happen inside team scope")
 	return s.fakeStore.AssignmentForReset(ctx, id)
 }
-func TestResetReadsInsideTeamScope(t *testing.T) {
+func TestResetReadsInsideParticipantScope(t *testing.T) {
 	owned := false
 	store := &fakeStore{assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t"}, allow: true}
 	c := coordination.Func(func(ctx context.Context, id string, fn func(context.Context) error) error {

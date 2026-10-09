@@ -62,6 +62,7 @@ func TestIntentRevisionsSurviveRapidReactivation(t *testing.T) {
 	second := randomID(t, "asg")
 	_, err := pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,'digest',now(),false)`, second, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
 	require.NoError(t, err)
+	seedMatch(t, ctx, pool, second, f.CampaignID, f.TeamID)
 	_, err = store.ActivateAssignment(ctx, f.CampaignID, f.TeamID, second)
 	require.NoError(t, err)
 	suspended, err := store.GetAssignment(ctx, f.AssignmentID)

@@ -25,16 +25,16 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	defer tx.Rollback(ctx)
 	// Match lifecycle's campaign-before-assignment ordering. Team row locks
 	// serialize concurrent switches even when they select different targets.
-	var state string
+	var state, mode string
 	var closes time.Time
-	err = tx.QueryRow(ctx, `SELECT state,window_close_at FROM campaigns WHERE id=$1 FOR SHARE`, campaignID).Scan(&state, &closes)
+	err = tx.QueryRow(ctx, `SELECT state,window_close_at,mode FROM campaigns WHERE id=$1 FOR NO KEY UPDATE`, campaignID).Scan(&state, &closes, &mode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, campaign.ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if state != "open" || !closes.After(time.Now()) {
+	if mode != "offensive" || state != "open" || !closes.After(time.Now()) {
 		return nil, activate.ErrUnavailable
 	}
 	var lockedTeam string
@@ -45,7 +45,10 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT id,active,outcome FROM assignments WHERE campaign_id=$1 AND team_id=$2 ORDER BY id FOR UPDATE`, campaignID, teamID)
+	rows, err := tx.Query(ctx, `SELECT a.id,a.active,a.outcome FROM assignments a
+ JOIN matches m ON m.assignment_id=a.id AND m.finalized
+ JOIN match_seats red ON red.match_id=m.id AND red.role='red'
+ WHERE a.campaign_id=$1 AND red.team_id=$2 ORDER BY a.id FOR UPDATE OF a`, campaignID, teamID)
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +80,21 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 		return nil, campaign.ErrNotFound
 	}
 	if targetOutcome != nil && *targetOutcome == "destroyed" {
+		return nil, activate.ErrUnavailable
+	}
+	// An offensive red switch must not evict another red's match merely because
+	// they share an observing blue. Reject the target until that slot is free.
+	var partnerBusy bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(
+ SELECT 1 FROM matches target JOIN match_seats participant ON participant.match_id=target.id
+ JOIN match_seats other ON other.campaign_id=participant.campaign_id AND other.team_id=participant.team_id
+ JOIN matches om ON om.id=other.match_id JOIN assignments oa ON oa.id=om.assignment_id
+ JOIN match_seats red ON red.match_id=om.id AND red.role='red'
+ WHERE target.assignment_id=$1 AND oa.active AND oa.id<>$1 AND red.team_id<>$2)`, id, teamID).Scan(&partnerBusy)
+	if err != nil {
+		return nil, err
+	}
+	if partnerBusy {
 		return nil, activate.ErrUnavailable
 	}
 	if alreadyActive {

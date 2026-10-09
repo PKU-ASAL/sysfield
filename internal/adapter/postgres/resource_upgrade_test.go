@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/migrations"
 	"github.com/stretchr/testify/require"
@@ -67,24 +66,26 @@ func TestResourceExecutionUpgradeFrom005PreservesPendingIntent(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorContains(t, postgres.Migrate(ctx, fixtureDB), "match model requires clean test state")
 	require.ErrorContains(t, postgres.Migrate(ctx, fixtureDB), "match model requires clean test state", "restart must preserve refusal without mutating prior journal")
-	repo := postgres.NewAssignmentRepository(fixtureDB)
-	row, err := repo.GetAssignment(ctx, f.AssignmentID)
+	// New readers deliberately require the new schema. Verify the refusal keeps
+	// the old state readable by its own schema instead of running a mixed version.
+	var generation int
+	require.NoError(t, fixtureDB.QueryRow(ctx, `SELECT generation FROM assignments WHERE id=$1`, f.AssignmentID).Scan(&generation))
+	require.Equal(t, 0, generation)
+	var pending bool
+	var intent, suspend int64
+	require.NoError(t, fixtureDB.QueryRow(ctx, `SELECT suspend_pending,intent_revision,suspend_revision FROM assignments WHERE id=$1`, f.AssignmentID).Scan(&pending, &intent, &suspend))
+	require.True(t, pending)
+	require.EqualValues(t, 1, intent)
+	require.EqualValues(t, 1, suspend)
+	_, err = fixtureDB.Exec(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent_revision,intent,topology,operation_key,status,external_ref) VALUES($1,0,1,'suspend','old-suspend-topology','old-suspend-key','submitted','old-suspend-run')`, f.AssignmentID)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, row.Assignment.IntentRevision)
-	require.EqualValues(t, 1, row.Assignment.SuspendRevision)
-	require.Equal(t, campaign.OutcomeReady, *row.Assignment.Outcome)
-	records, err := repo.LoadActive(ctx)
-	require.NoError(t, err)
-	require.True(t, findRecord(t, records, f.AssignmentID).SuspendPending)
-	op, err := repo.Ensure(ctx, f.AssignmentID, 0, reconcile.RuntimeIntentSuspend, "cf-fixture", 1)
-	require.NoError(t, err)
-	require.NoError(t, repo.Transition(ctx, op, reconcile.RuntimeStatusSubmitted, "run-original", ""))
-	restarted := postgres.NewAssignmentRepository(fixtureDB)
-	recovered, err := restarted.FindUnfinished(ctx, "cf-fixture")
-	require.NoError(t, err)
-	require.Equal(t, op.OperationKey, recovered.OperationKey)
-	require.Equal(t, "run-original", recovered.ExternalRef)
-	var unresolved int
-	require.NoError(t, fixtureDB.QueryRow(ctx, `SELECT count(*) FROM assignment_runtime_operations WHERE status<>'succeeded'`).Scan(&unresolved))
-	require.Equal(t, 1, unresolved, "downgrade preflight must refuse to discard this operation")
+	require.ErrorContains(t, postgres.Migrate(ctx, fixtureDB), "match model requires clean test state")
+	var key, ref, status string
+	require.NoError(t, fixtureDB.QueryRow(ctx, `SELECT operation_key,external_ref,status FROM assignment_runtime_operations WHERE assignment_id=$1`, f.AssignmentID).Scan(&key, &ref, &status))
+	require.Equal(t, "old-suspend-key", key)
+	require.Equal(t, "old-suspend-run", ref)
+	require.Equal(t, "submitted", status)
+	var hasMatch bool
+	require.NoError(t, fixtureDB.QueryRow(ctx, `SELECT to_regclass('matches') IS NOT NULL`).Scan(&hasMatch))
+	require.False(t, hasMatch)
 }

@@ -134,6 +134,21 @@ PR #75 separately changes access placement and assembly; reconcile its contracts
 - [ ] Test two matches sharing a participant, concurrent red/blue requests, campaign archive versus activation, reset versus access issuance, and interrupted suspension before reactivation.
 - [ ] Prove new-model historical archive references resolve to unchanged topology identity and that new seat changes cannot redirect journal execution. Do not enable cross-team access until Task 3/4 are both complete.
 
+### Task 2A coordination checkpoint
+
+Runtime coordination now reads finalized Match seats into immutable participant sets;
+`RunTeam`/`TeamScope` are replaced by `RunParticipants`/`ParticipantScope`. The dispatcher
+keeps overlapping sets waiting outside worker slots, and the DB lifecycle/ownership locks
+cover every participant in stable order. Missing Match scope rejects work instead of using
+team-owned fallback. Switching owns campaign scope once (inner revocation only), and SQL
+uses NO KEY UPDATE to preserve token FK lock compatibility. Offensive switches follow red
+seats and reject occupied slots for either role; adversarial self-switch is not permitted.
+
+Still pending before shared-mode enablement: new Match creation with optional blue,
+seat authorization, red-seat award ownership, separate access/package identity and stable
+runtime naming independent of assignments.team_id. This checkpoint is infrastructure;
+it is not a playable adversarial release or completion of the full P3/P4 work.
+
 ### Task 3: Introduce cross-team attack authorization
 
 **Files:**

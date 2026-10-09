@@ -19,17 +19,17 @@ type scheduledResult struct {
 // returns the team's next candidate to the dispatcher tail; queued work for one
 // team can never consume all workers by waiting on the same team lock.
 func (l *Loop) schedule(ctx context.Context, exec *executor, records []AssignmentRecord, workers int) []scheduledResult {
-	groups := map[coordination.TeamScope][]AssignmentRecord{}
-	order := []coordination.TeamScope{}
+	groups := map[coordination.ParticipantScope][]AssignmentRecord{}
+	order := []coordination.ParticipantScope{}
 	for _, r := range records {
-		k := coordination.TeamScope{CampaignID: r.Assignment.CampaignID, TeamID: r.Assignment.TeamID}
+		k := (coordination.ParticipantScope{CampaignID: r.Assignment.CampaignID, TeamIDs: r.Assignment.ParticipantTeams}).Normalized()
 		if _, ok := groups[k]; !ok {
 			order = append(order, k)
 		}
 		groups[k] = append(groups[k], r)
 	}
 	type job struct {
-		k coordination.TeamScope
+		k coordination.ParticipantScope
 		r AssignmentRecord
 	}
 	type completed struct {
@@ -50,21 +50,26 @@ func (l *Loop) schedule(ctx context.Context, exec *executor, records []Assignmen
 	}
 	out := make([]scheduledResult, 0, len(records))
 	active := 0
+	activeScopes := map[coordination.ParticipantScope]bool{}
 	for len(order) > 0 || active > 0 {
 		var send chan job
 		var next job
-		if len(order) > 0 {
-			key := order[0]
+		selected := nextScopeIndex(order, activeScopes)
+		if selected >= 0 {
+			key := order[selected]
 			send = jobs
 			next = job{key, groups[key][0]}
 		}
+
 		select {
 		case send <- next:
-			order = order[1:]
+			order = append(order[:selected], order[selected+1:]...)
+			activeScopes[next.k] = true
 			groups[next.k] = groups[next.k][1:]
 			active++
 		case result := <-done:
 			active--
+			delete(activeScopes, result.job.k)
 			out = append(out, result.result)
 			if len(groups[result.job.k]) > 0 {
 				order = append(order, result.job.k)
@@ -77,7 +82,7 @@ func (l *Loop) schedule(ctx context.Context, exec *executor, records []Assignmen
 	wg.Wait()
 	return out
 }
-func (l *Loop) executeCandidate(ctx context.Context, exec *executor, key coordination.TeamScope, candidate AssignmentRecord) scheduledResult {
+func (l *Loop) executeCandidate(ctx context.Context, exec *executor, key coordination.ParticipantScope, candidate AssignmentRecord) scheduledResult {
 	result := scheduledResult{record: candidate}
 	result.name, _ = campaign.DeriveTopologyName(candidate.Assignment.CampaignID, candidate.Assignment.TeamID, candidate.Assignment.ScenarioRevisionID, candidate.Assignment.Generation)
 	timeout := l.stepTimeout
@@ -94,13 +99,39 @@ func (l *Loop) executeCandidate(ctx context.Context, exec *executor, key coordin
 		if !ok {
 			return fmt.Errorf("assignment disappeared before execution")
 		}
-		if fresh.Assignment.CampaignID != key.CampaignID || fresh.Assignment.TeamID != key.TeamID {
+		if fresh.Assignment.CampaignID != key.CampaignID || (coordination.ParticipantScope{CampaignID: fresh.Assignment.CampaignID, TeamIDs: fresh.Assignment.ParticipantTeams}).Normalized() != key.Normalized() {
 			return fmt.Errorf("assignment scope changed")
 		}
 		result.record = fresh
 		result.name, err = l.processRecord(inner, exec, fresh)
 		return err
 	}
-	result.err = l.resources.RunTeam(ctx, key, run)
+	result.err = l.resources.RunParticipants(ctx, key, run)
 	return result
+}
+
+// Queue conflicts stay in the dispatcher rather than occupying a worker while
+// waiting on a participant already running. Earlier conflicting waiters win.
+func nextScopeIndex(order []coordination.ParticipantScope, active map[coordination.ParticipantScope]bool) int {
+	for i, key := range order {
+		blocked := false
+		for running := range active {
+			if key.Conflicts(running) {
+				blocked = true
+				break
+			}
+		}
+		if !blocked {
+			for _, earlier := range order[:i] {
+				if key.Conflicts(earlier) {
+					blocked = true
+					break
+				}
+			}
+		}
+		if !blocked {
+			return i
+		}
+	}
+	return -1
 }

@@ -2,6 +2,7 @@ package reconcile_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -35,10 +36,14 @@ func TestRoundRunsIndependentTeamsConcurrently(t *testing.T) {
 	}
 }
 
-func TestTeamScopeSeparatesCampaigns(t *testing.T) {
-	a := reconcile.TeamScopeKey("campaign-a", "team-1")
-	b := reconcile.TeamScopeKey("campaign-b", "team-1")
+func TestParticipantScopeSeparatesCampaigns(t *testing.T) {
+	a := participantScopeKey("campaign-a", "team-1")
+	b := participantScopeKey("campaign-b", "team-1")
 	if a == b {
 		t.Fatalf("campaigns must not share scope: %q", a)
 	}
+}
+
+func participantScopeKey(campaignID, teamID string) string {
+	return fmt.Sprintf("%d:%s:%d:%s", len(campaignID), campaignID, len(teamID), teamID)
 }

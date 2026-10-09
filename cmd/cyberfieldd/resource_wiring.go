@@ -14,13 +14,22 @@ import (
 // wireResourceExecution shares one campaign/team ownership graph across all mutations.
 func wireResourceExecution(reader access.AssignmentReader, loop *reconcile.Loop, life *lifecycle.Service, resetter *reset.UseCase, activator *activate.Service, peers *access.UseCase, workers int, pending reset.PendingWork) coordination.Coordinator {
 	resources := coordination.NewResources()
-	assignments := coordination.AssignmentScopes(resources, func(ctx context.Context, id string) (coordination.TeamScope, error) {
+	assignments := coordination.AssignmentScopes(resources, func(ctx context.Context, id string) (coordination.ParticipantScope, error) {
 		a, err := reader.GetAssignment(ctx, id)
-		return coordination.TeamScope{CampaignID: a.CampaignID, TeamID: a.TeamID}, err
+		return coordination.ParticipantScope{CampaignID: a.CampaignID, TeamIDs: a.ParticipantTeams}, err
 	})
 	peers.CoordinateWith(assignments)
 	inner := peers.WithinScope()
-	activator.CoordinateWith(assignments).WithAccessRevoker(inner)
+	// Switching can suspend other matches with a different partner. Own the
+	// campaign exclusively instead of recursively acquiring target/old scopes.
+	switches := coordination.Func(func(ctx context.Context, id string, fn func(context.Context) error) error {
+		a, err := reader.GetAssignment(ctx, id)
+		if err != nil {
+			return err
+		}
+		return resources.RunCampaign(ctx, a.CampaignID, fn)
+	})
+	activator.CoordinateWith(switches).WithAccessRevoker(inner)
 	resetter.CoordinateWith(assignments, pending).WithAccessRevocation(inner)
 	life.CoordinateResources(resources)
 	loop.CoordinateResources(resources).WithWorkers(workers).WithStepTimeout(10 * time.Second).WithAccessReleaser(inner)

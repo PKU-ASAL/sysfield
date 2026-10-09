@@ -31,6 +31,7 @@ func TestFixedScoringConcurrentAndImmutable(t *testing.T) {
 		require.NoError(t, err)
 		_, err = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,canary_variable) VALUES($1,$2,$3,$4,$1,'test',now()+interval '1 hour','[{"name":"flag","value":100}]')`, aid, cid, team, rev)
 		require.NoError(t, err)
+		seedMatch(t, ctx, pool, aid, cid, team)
 		_, err = pool.Exec(ctx, `INSERT INTO flag_instances(assignment_id,generation,objective_key,derivation_version,digest) VALUES($1,0,'flag','generation-v1',$2)`, aid, string(canary.ComputeDigest(key, canary.Value(aid))))
 		require.NoError(t, err)
 	}

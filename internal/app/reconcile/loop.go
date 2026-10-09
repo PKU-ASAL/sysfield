@@ -151,10 +151,6 @@ func (l *Loop) RunRound(ctx context.Context) (RoundReport, error) {
 	return report, errors.Join(errs...)
 }
 
-func TeamScopeKey(campaignID, teamID string) string {
-	return fmt.Sprintf("%d:%s:%d:%s", len(campaignID), campaignID, len(teamID), teamID)
-}
-
 func (l *Loop) reread(ctx context.Context, id string) (AssignmentRecord, bool, error) {
 	return l.store.LoadCandidate(ctx, id)
 }
