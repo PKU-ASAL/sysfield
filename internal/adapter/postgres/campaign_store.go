@@ -231,10 +231,10 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 func (s *CampaignRepository) TeamState(ctx context.Context, campaignID string) (buildcampaign.TeamState, error) {
 	var state buildcampaign.TeamState
 	err := s.pool.QueryRow(ctx, `
-		SELECT max_active_per_team, window_close_at
+		SELECT max_active_per_team, mode, window_close_at
 		FROM campaigns
 		WHERE id = $1
-	`, campaignID).Scan(&state.MaxActivePerTeam, &state.WindowCloseAt)
+	`, campaignID).Scan(&state.MaxActivePerTeam, &state.Mode, &state.WindowCloseAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return buildcampaign.TeamState{}, query.ErrNotFound
 	}
