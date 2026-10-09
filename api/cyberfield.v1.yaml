@@ -1299,6 +1299,14 @@ paths:
           description: assignment 已变化
         '507':
           description: Docker 地址槽位已耗尽，无法分配新的 generation
+  /v1/assignments/{assignment_id}/observations/generations:
+    get:
+      operationId: listObservationGenerations
+      summary: List trusted assignment observation generations
+      responses:
+        '200': {description: Generation directory bound to the assignment and blue-seat authorization}
+        '403': {description: Blue observation access required}
+        '503': {description: Generation directory unavailable}
   /v1/assignments/{assignment_id}/observations:
     get:
       operationId: listObservations

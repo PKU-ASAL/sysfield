@@ -24,6 +24,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
 	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"github.com/pku-asal/cyberfield/internal/app/enrollment"
+	"github.com/pku-asal/cyberfield/internal/app/generationquery"
 	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
@@ -36,6 +37,7 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
+	generations       generationquery.Reader
 	matches           matches.Reader
 	packageAccess     PackageAccess
 	observationWriter observationWriter
@@ -82,6 +84,7 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
+	Generations           generationquery.Reader
 	Matches               matches.Reader
 	PackageAccess         PackageAccess
 	ObservationWriter     observationWriter
@@ -117,6 +120,7 @@ type Dependencies struct {
 func New(d Dependencies) *Server {
 	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.matches = d.Matches
+	srv.generations = d.Generations
 	srv.inventory = d.Inventory
 	srv.packageAccess = d.PackageAccess
 
@@ -157,6 +161,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", srv.requireAdmin(srv.handleGetAssignmentByTriple))
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.requireAssignment(authorization.EnvironmentRead, srv.handleGetAssignment))
 	mux.HandleFunc("POST /v1/observations/references", srv.handleRegisterObservation)
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/generations", srv.requireAssignment(authorization.ObservationsRead, srv.handleListGenerations))
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.requireAssignment(authorization.ObservationsRead, srv.handleListObservations))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/access", srv.requireAdmin(srv.handleGrantAccess))
 	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.requireAdmin(srv.handleRevokeAccess))
