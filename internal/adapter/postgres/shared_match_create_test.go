@@ -1,0 +1,72 @@
+package postgres_test
+
+import (
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/stretchr/testify/require"
+	"testing"
+	"time"
+)
+
+func TestCreateMatchAdversarialPersistsBothSeatsAndIsRetrySafe(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour), true)
+	red, blue := randomID(t, "red"), randomID(t, "blue")
+	for _, team := range []string{red, blue} {
+		_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, team)
+		require.NoError(t, err)
+	}
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	rev := f.RevisionID
+	aid := randomID(t, "shared")
+	assignment := campaign.Assignment{ID: aid, CampaignID: f.CampaignID, TeamID: red, ScenarioRevisionID: rev, SysboxRevision: "bundle", TopologyName: "cf-shared", InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{red, blue}, RedTeamID: red, BlueTeamID: blue}
+	result, err := postgres.NewCampaignRepository(pool).CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: rev, RedTeamID: red, BlueTeamID: blue, ReadyDeadlineAt: time.Now().Add(time.Hour)}, buildcampaign.AssignmentCommit{Assignment: assignment})
+	require.NoError(t, err)
+	require.Equal(t, "match-"+aid, result.MatchID)
+	again, err := postgres.NewCampaignRepository(pool).CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: rev, RedTeamID: red, BlueTeamID: blue}, buildcampaign.AssignmentCommit{Assignment: assignment})
+	require.NoError(t, err)
+	require.Equal(t, result, again)
+	var seats int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM match_seats WHERE match_id=$1`, result.MatchID).Scan(&seats))
+	require.Equal(t, 2, seats)
+}
+
+func TestCreateMatchRejectsWrongModeSeatsAndClosedCampaign(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, blue, state string
+		want                    string
+	}{
+		{"offensive no blue", "offensive", "", "committed", ""},
+		{"offensive blue", "offensive", "blue", "committed", ""},
+		{"adversarial missing blue", "adversarial", "", "committed", "match requires"},
+		{"closed", "offensive", "", "closed", "not accepting"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := testPool(t)
+			ctx := t.Context()
+			f := seedFixture(t, ctx, pool, campaign.State(tc.state), time.Now().Add(time.Hour), true)
+			red := randomID(t, "red")
+			_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, red)
+			require.NoError(t, err)
+			var blue string
+			if tc.blue != "" {
+				blue = randomID(t, "blue")
+				_, err = pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, blue)
+				require.NoError(t, err)
+			}
+			_, err = pool.Exec(ctx, `UPDATE campaigns SET mode=$2 WHERE id=$1`, f.CampaignID, tc.mode)
+			require.NoError(t, err)
+			aid := randomID(t, "shared")
+			a := campaign.Assignment{ID: aid, CampaignID: f.CampaignID, TeamID: red, ScenarioRevisionID: f.RevisionID, SysboxRevision: "bundle", TopologyName: "cf-shared", InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{red, blue}, RedTeamID: red, BlueTeamID: blue}
+			_, err = postgres.NewCampaignRepository(pool).CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: f.RevisionID, RedTeamID: red, BlueTeamID: blue}, buildcampaign.AssignmentCommit{Assignment: a})
+			if tc.want == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.want)
+			}
+		})
+	}
+}
