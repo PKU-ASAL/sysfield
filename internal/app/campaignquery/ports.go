@@ -24,6 +24,7 @@ type Summary struct {
 	ID            string
 	Name          string
 	State         campaign.State
+	Mode          campaign.Mode
 	Disclosure    string
 	WindowOpenAt  time.Time
 	WindowCloseAt time.Time
