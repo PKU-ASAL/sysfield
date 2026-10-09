@@ -206,3 +206,57 @@ test("removal conflict preserves the checked scenarios", async ({ page }) => {
   await expect(page.getByRole("checkbox")).toBeChecked();
   await expect(page.getByText("边界门户", { exact: true })).toHaveCount(1);
 });
+
+test("late initial list cannot overwrite a newly imported revision", async ({page}, testInfo) => {
+  await mock(page);
+  let releaseInitial!: () => void;
+  const initialGate = new Promise<void>((resolve) => { releaseInitial = resolve; });
+  let requestedInitial!: () => void;
+  const initialRequested = new Promise<void>((resolve) => { requestedInitial = resolve; });
+  let first = true;
+  await page.route("**/v1/scenarios", async (route) => {
+    if (route.request().method() === "POST") return route.fulfill({status:201,json:{revision_id:"rev-new",digest:"rev-new"}});
+    if (first) {
+      first = false; requestedInitial(); await initialGate;
+      return route.fulfill({json:{scenarios:[{revision_id:"rev-old",name:"过期列表",difficulty:"L1"}]}});
+    }
+    return route.fulfill({json:{scenarios:[{revision_id:"rev-new",name:"新发布题目",difficulty:"L1"}]}});
+  });
+  await page.goto("/admin/campaigns/new");
+  await initialRequested;
+  await page.getByRole("button",{name:"导入赛题"}).click();
+  await chooseBundle(page,await makeBundle(testInfo));
+  await page.getByRole("button",{name:"确认导入"}).click();
+  await expect(page.getByText("赛题导入成功",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"完成"}).click();
+  await expect(page.getByText("新发布题目",{exact:true})).toBeVisible();
+  const response = page.waitForResponse(r=>r.url().endsWith("/v1/scenarios") && r.request().method()==="GET");
+  releaseInitial(); await response;
+  // Wait for browser fetch callbacks and React's render after the stale response.
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await expect(page.getByText("新发布题目",{exact:true})).toBeVisible();
+  await expect(page.getByText("过期列表",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toBeChecked();
+});
+
+test("refresh failure retries the list without republishing", async ({page},testInfo)=>{
+  await mock(page);
+  let published=0, reads=0;
+  await page.route("**/v1/scenarios",async route=>{
+    if(route.request().method()==="POST") {published++;return route.fulfill({status:201,json:{revision_id:"rev-new",digest:"rev-new"}});}
+    reads++;
+    if(reads===2)return route.fulfill({status:503,json:{error:"catalog unavailable"}});
+    return route.fulfill({json:{scenarios:published?[{revision_id:"rev-new",name:"新发布题目",difficulty:"L1"}]:[]}});
+  });
+  await page.goto("/admin/campaigns/new");
+  await expect(page.getByText("暂无已发布赛题。")).toBeVisible();
+  await page.getByRole("button",{name:"导入赛题"}).click();
+  await chooseBundle(page,await makeBundle(testInfo));
+  await page.getByRole("button",{name:"确认导入"}).click();
+  await expect(page.getByRole("button",{name:"重试刷新"})).toBeVisible();
+  await expect(page.getByText("已发布，赛题列表已刷新。",{exact:false})).toHaveCount(0);
+  await page.getByRole("button",{name:"重试刷新"}).click();
+  await page.getByRole("button",{name:"完成"}).click();
+  await expect(page.getByText("新发布题目",{exact:true})).toBeVisible();
+  expect(published).toBe(1);
+});

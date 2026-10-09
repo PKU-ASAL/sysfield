@@ -1,5 +1,7 @@
 import {
+  useCallback,
   useEffect,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -73,17 +75,34 @@ export default function BuildView({
   );
   const [submitting, setSubmitting] = useState(false);
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
+  const [loadingScenarios, setLoadingScenarios] = useState(true);
+  const [scenarioError, setScenarioError] = useState<Error>();
+  const listRequest = useRef({ version: 0 });
   const [importOpen, setImportOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
 
-  async function loadScenarios(selectRevision?: string) {
-    const data = await api.get<ScenarioList>("/v1/scenarios");
-    const next = data.scenarios || [];
-    setScenarios(next);
-    if (selectRevision && next.some((s) => s.revision_id === selectRevision)) {
-      setSelected((current) => new Set(current).add(selectRevision));
+  const loadScenarios = useCallback(async (selectRevision?: string) => {
+    const requests = listRequest.current;
+    const request = ++requests.version;
+    setLoadingScenarios(true);
+    setScenarioError(undefined);
+    try {
+      const data = await api.get<ScenarioList>("/v1/scenarios");
+      if (request !== requests.version) return;
+      const next = data.scenarios || [];
+      setScenarios(next);
+      if (selectRevision && next.some((s) => s.revision_id === selectRevision)) {
+        setSelected((current) => new Set(current).add(selectRevision));
+      }
+    } catch (e) {
+      if (request !== requests.version) return;
+      const error = e instanceof Error ? e : new Error(String(e));
+      setScenarioError(error);
+      throw error;
+    } finally {
+      if (request === requests.version) setLoadingScenarios(false);
     }
-  }
+  }, []);
 
   async function viewDetail(revisionId: string) {
     try {
@@ -101,20 +120,13 @@ export default function BuildView({
   }
 
   useEffect(() => {
-    void loadScenarios().catch((e) =>
-      notify(e instanceof Error ? e.message : String(e), "error"),
-    );
-  }, []);
+    void loadScenarios().catch(() => {});
+    const requests = listRequest.current;
+    return () => { requests.version++; };
+  }, [loadScenarios]);
 
   async function scenarioPublished(revisionId: string) {
-    try {
-      await loadScenarios(revisionId);
-    } catch (e) {
-      notify(
-        `赛题已导入，但列表刷新失败: ${e instanceof Error ? e.message : String(e)}`,
-        "error",
-      );
-    }
+    await loadScenarios(revisionId);
   }
 
   async function removeScenarios(revisionIds: string[]) {
@@ -343,7 +355,16 @@ export default function BuildView({
                   </button>
                 </label>
               ))}
-              {scenarios.length === 0 && (
+              {loadingScenarios && <p role="status">正在加载赛题…</p>}
+              {scenarioError && (
+                <Alert variant="destructive">
+                  <AlertTitle>赛题列表加载失败</AlertTitle>
+                  <AlertDescription>{scenarioError.message}</AlertDescription>
+                  <Button type="button" variant="outline" disabled={loadingScenarios}
+                    onClick={() => { void loadScenarios().catch(() => {}); }}>重试加载</Button>
+                </Alert>
+              )}
+              {!loadingScenarios && !scenarioError && scenarios.length === 0 && (
                 <p className="text-sm text-muted-foreground sm:col-span-2">
                   暂无已发布赛题。
                 </p>
@@ -583,11 +604,13 @@ function ScenarioImportDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
   const [result, setResult] = useState<PublishScenarioResult>();
+  const [refreshed, setRefreshed] = useState(false);
 
   function reset() {
     setBundle(undefined);
     setError(undefined);
     setResult(undefined);
+    setRefreshed(false);
   }
 
   function changeOpen(next: boolean) {
@@ -599,6 +622,7 @@ function ScenarioImportDialog({
   function chooseBundle(event: ChangeEvent<HTMLInputElement>) {
     setError(undefined);
     setResult(undefined);
+    setRefreshed(false);
     try {
       setBundle(readBundle(event.target.files));
     } catch (e) {
@@ -623,6 +647,21 @@ function ScenarioImportDialog({
       });
       setResult(published);
       await onPublished(published.revision_id);
+      setRefreshed(true);
+    } catch (e) {
+      setError(e instanceof Error ? e : new Error(String(e)));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function retryRefresh() {
+    if (!result) return;
+    setPending(true);
+    setError(undefined);
+    try {
+      await onPublished(result.revision_id);
+      setRefreshed(true);
     } catch (e) {
       setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
@@ -647,7 +686,7 @@ function ScenarioImportDialog({
             <AlertDescription>
               版本{" "}
               <span className="font-mono">{shortRev(result.revision_id)}</span>{" "}
-              已发布，赛题列表已刷新。
+              {refreshed ? "已发布，赛题列表已刷新。" : "已发布，等待刷新赛题列表。"}
             </AlertDescription>
           </Alert>
         ) : (
@@ -708,7 +747,7 @@ function ScenarioImportDialog({
 
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>导入失败</AlertTitle>
+            <AlertTitle>{result ? "赛题已发布，列表刷新失败" : "导入失败"}</AlertTitle>
             <AlertDescription className="break-words">
               {error.message}
             </AlertDescription>
@@ -717,7 +756,10 @@ function ScenarioImportDialog({
 
         <DialogFooter>
           {result ? (
-            <Button onClick={() => changeOpen(false)}>完成</Button>
+            <>
+              {!refreshed && <Button disabled={pending} onClick={retryRefresh}>{pending ? "刷新中…" : "重试刷新"}</Button>}
+              <Button disabled={pending} onClick={() => changeOpen(false)}>完成</Button>
+            </>
           ) : (
             <>
               <Button
