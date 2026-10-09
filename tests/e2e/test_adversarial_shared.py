@@ -13,7 +13,7 @@ FIXTURE=Path(__file__).resolve().parent/"fixtures"/"campaign-adversarial.yaml"
 pytestmark=pytest.mark.skipif(not os.environ.get("SYSBOX_IMAGE"),reason="requires explicit verified SYSBOX_IMAGE")
 
 def test_real_adversarial_red_blue_shared_environment(tmp_path):
- stack=Stack.create(tmp_path/"stack",profiles="access observe")
+ stack=Stack.create(tmp_path/"stack",profiles=("access", "observe"))
  endpoints=stack.start();report=Report();admin=AdminSession().login(endpoints)
  flow=CompetitionFlow(admin,report,load_fixture(FIXTURE),scenario_root=ROOT/"campaigns/scenarios",ready_timeout=900)
  try:
