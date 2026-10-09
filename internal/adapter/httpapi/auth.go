@@ -119,6 +119,18 @@ func (s *Server) requireContestantOrAgent(action string, next http.HandlerFunc) 
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := authentication.Principal(r.Context())
 		if p.TokenID == "" {
+			row, err := s.assignments.GetAssignment(r.Context(), r.PathValue("assignment_id"))
+			if err != nil {
+				writeError(w, http.StatusNotFound, errors.New("assignment unavailable"))
+				return
+			}
+			a := row.Assignment
+			if action == authorization.FlagSubmit || action == authorization.AccessDownload {
+				if a.RedTeamID == "" || p.TeamID != a.RedTeamID {
+					writeSecurityError(w, identity.ErrForbidden)
+					return
+				}
+			}
 			s.requireContestant(next)(w, r)
 			return
 		}

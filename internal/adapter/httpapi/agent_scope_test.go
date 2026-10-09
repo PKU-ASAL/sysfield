@@ -182,3 +182,16 @@ func TestFlagAgentUsesRedSeatNotRuntimeNamingTeam(t *testing.T) {
 	require.True(t, called)
 	require.Equal(t, 204, response.Code)
 }
+
+func TestBlueBrowserCannotReachRedMutationRoutes(t *testing.T) {
+	row := assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "blue", RedTeamID: "red", BlueTeamID: "blue", Generation: 1}}
+	s := New(Dependencies{Assignments: assignmentStub{row: row}})
+	for _, action := range []string{authorization.FlagSubmit, authorization.AccessDownload} {
+		req := httptest.NewRequest("POST", "/v1/assignments/a", nil)
+		req.SetPathValue("assignment_id", "a")
+		req = req.WithContext(authentication.WithPrincipal(req.Context(), identity.Principal{Kind: identity.User, SubjectID: "blue-user", CampaignID: "c", TeamID: "blue"}))
+		w := httptest.NewRecorder()
+		s.requireContestantOrAgent(action, func(http.ResponseWriter, *http.Request) { t.Fatal("blue browser reached red mutation") })(w, req)
+		require.Equal(t, 403, w.Code)
+	}
+}
