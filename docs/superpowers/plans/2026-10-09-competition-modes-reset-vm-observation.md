@@ -94,7 +94,7 @@ admitted payloads. Match persistence and seat-based authorization remain separat
 ### Task 2: Add Match and seat persistence
 
 **Files:**
-- Create: append-only match/seat migration after `009_generation_flag_instances.sql`
+- Create: `migrations/010_matches_and_seats.sql`
 - Modify: `internal/core/campaign/` models and invariants
 - Modify: `internal/app/buildcampaign/` ports and assembly
 - Modify: `internal/adapter/postgres/` repositories and integration fixtures
@@ -105,6 +105,21 @@ admitted payloads. Match persistence and seat-based authorization remain separat
 - [ ] Add FlagInstance identity `(assignment_id, generation, objective_key)`, digest and derivation version in an append-only migration. All newly created generations use the new derivation. Do not implement the old derivation or a legacy execution selector.
 - [ ] Build fresh offensive/adversarial fixtures through the new creation use cases. Remove obsolete team-owned relations and canary schema once their callers move; no production-data backfill is required.
 - [ ] Preserve the existing subnet-allocation and lifecycle lock order; extend all participating writes together. Pairing locks campaign then participant rows sorted by team ID, then match/assignment rows in stable order. Operations that need the subnet lock acquire it before lifecycle row locks, as current resource transactions do. Add deadlock, concurrent pairing and frozen-mode tests.
+
+### Task 2 first persistence slice
+
+Implemented: migration 010, `internal/app/matches/ports.go`, PostgreSQL Match/Seat storage,
+and administrator `GET /v1/campaigns/{campaign_id}/matches`. Existing Build/AddTeam transactions
+now create one finalized red-only offensive Match per new Assignment. Enrollment capacity
+is checked under the campaign row lock; the obsolete application-side count snapshot is removed.
+Seat role/team uniqueness, same-campaign foreign keys, required seats, finalization and immutability
+are enforced in PostgreSQL. Migration rejects nonempty assignment state rather than backfilling.
+
+This is not completion of Task 2: blue/adversarial enrollment and the mode selection API are not
+exposed yet. Existing `assignments.team_id` still serves the current runtime; Task 2A/3/4 must
+replace that projection across coordination, access and scoring before shared matches are enabled.
+No alternative executor, legacy mode switch or dual-write authorization path was introduced.
+PR #75 separately changes access placement and assembly; reconcile its contracts in Task 2A/3.
 
 ### Task 2A: Shared runtime identity and coordination
 

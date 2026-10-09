@@ -90,11 +90,9 @@ type CampaignCommit struct {
 	Assignments []AssignmentCommit
 }
 
-// TeamState is the campaign state AddTeam needs for its limit check.
+// TeamState supplies creation inputs; capacity is enforced inside AddTeam's transaction.
 type TeamState struct {
-	MaxTeams         int
 	MaxActivePerTeam int
-	TeamCount        int
 	WindowCloseAt    time.Time
 }
 
@@ -210,9 +208,6 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	state, err := u.store.TeamState(ctx, input.CampaignID)
 	if err != nil {
 		return AddTeamResult{}, fmt.Errorf("buildcampaign: team state %s: %w", input.CampaignID, err)
-	}
-	if state.MaxTeams > 0 && state.TeamCount >= state.MaxTeams {
-		return AddTeamResult{}, fmt.Errorf("%w: %s (%d/%d)", ErrTeamLimit, input.CampaignID, state.TeamCount, state.MaxTeams)
 	}
 
 	teamID := input.TeamID
