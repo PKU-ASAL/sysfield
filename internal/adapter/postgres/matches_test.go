@@ -187,14 +187,3 @@ func TestConcurrentSeatCannotJoinInvisibleFinalizingMatch(t *testing.T) {
 	require.ErrorContains(t, err, "cannot gain seats", "must reject invisible parent instead of waiting for FK then attaching")
 	require.NoError(t, tx.Commit(ctx))
 }
-
-func TestCreateSharedMatchRetryIsIdempotent(t *testing.T) {
-	pool := testPool(t)
-	ctx := t.Context()
-	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour), true)
-	// The repository path is exercised through the persisted fixtures: a second
-	// request must observe the finalized match before seat triggers run.
-	var count int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM matches WHERE assignment_id=$1`, f.AssignmentID).Scan(&count))
-	require.Equal(t, 1, count)
-}

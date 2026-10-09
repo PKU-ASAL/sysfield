@@ -2,17 +2,98 @@ package reset
 
 import (
 	"context"
+	"errors"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"time"
 )
 
+var ErrInvalidRequest = errors.New("reset: key and bounded reason required")
+var ErrPolicy = errors.New("reset: policy does not permit request")
+var ErrNotFound = errors.New("reset: request not found")
+
 type Request struct {
-	ID, AssignmentID, IdempotencyKey, Status string
-	OldGeneration, NewGeneration             *int
-	Failure                                  string
-	CreatedAt, UpdatedAt                     time.Time
+	ID             string    `json:"id"`
+	AssignmentID   string    `json:"assignment_id"`
+	IdempotencyKey string    `json:"idempotency_key"`
+	Status         string    `json:"status"`
+	Reason         string    `json:"reason"`
+	RequesterSeat  string    `json:"requester_seat,omitempty"`
+	ApprovedBy     string    `json:"approved_by,omitempty"`
+	OldGeneration  int       `json:"old_generation"`
+	NewGeneration  *int      `json:"new_generation,omitempty"`
+	Failure        string    `json:"failure,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
+
+// Admission/decision and generation execution are transactional store operations.
+// Advance only changes business state; Sysbox I/O remains in the existing journal.
 type RequestStore interface {
-	Begin(context.Context, string, string, identity.Principal, int) (Request, bool, error)
-	Complete(context.Context, string, int, error) error
+	Admit(context.Context, string, string, string, identity.Principal) (Request, error)
+	Decision(context.Context, string, identity.Principal, bool) (Request, error)
+	Request(context.Context, string, identity.Principal) (Request, error)
+	ListRequests(context.Context, string, identity.Principal) ([]Request, error)
+	DueRequests(context.Context) ([]Request, error)
+	AttemptRequest(context.Context, string) error
+	AdvanceRequest(context.Context, string, time.Time) error
+}
+
+func (u *UseCase) Submit(ctx context.Context, p identity.Principal, id, key, reason string) (Request, error) {
+	if u.requestStore == nil {
+		return Request{}, ErrConflict
+	}
+	return u.requestStore.Admit(ctx, id, key, reason, p)
+}
+func (u *UseCase) DecideRequest(ctx context.Context, p identity.Principal, id string, approve bool) (Request, error) {
+	if u.requestStore == nil {
+		return Request{}, ErrConflict
+	}
+	return u.requestStore.Decision(ctx, id, p, approve)
+}
+func (u *UseCase) GetRequest(ctx context.Context, p identity.Principal, id string) (Request, error) {
+	if u.requestStore == nil {
+		return Request{}, ErrConflict
+	}
+	return u.requestStore.Request(ctx, id, p)
+}
+func (u *UseCase) RecoverRequests(ctx context.Context) error {
+	if u.requestStore == nil || u.coordinator == nil {
+		return ErrConflict
+	}
+	requests, err := u.requestStore.DueRequests(ctx)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, request := range requests {
+		if ctx.Err() != nil {
+			return errors.Join(append(failures, ctx.Err())...)
+		}
+		// Persist rotation before any external I/O, including failed revocation.
+		if err := u.requestStore.AttemptRequest(ctx, request.ID); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		step, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err = u.coordinator.Run(step, request.AssignmentID, func(inner context.Context) error {
+			if request.Status == "running" {
+				if u.accessRevoker == nil {
+					return ErrConflict
+				}
+				if err := u.accessRevoker.RevokeForReset(inner, request.AssignmentID); err != nil {
+					return err
+				}
+			}
+			return u.requestStore.AdvanceRequest(inner, request.ID, u.clock.Now().Add(u.readyTimeout))
+		})
+		cancel()
+		if err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (u *UseCase) ListRequests(ctx context.Context, p identity.Principal, aid string) ([]Request, error) {
+	return u.requestStore.ListRequests(ctx, aid, p)
 }

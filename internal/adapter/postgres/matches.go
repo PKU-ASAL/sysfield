@@ -109,6 +109,13 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return buildcampaign.MatchResult{}, err
 	}
+	var occupied bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM matches m JOIN match_seats seat ON seat.match_id=m.id JOIN assignments a ON a.id=m.assignment_id WHERE m.campaign_id=$1 AND seat.team_id=ANY($2) AND (a.active OR EXISTS(SELECT 1 FROM reset_requests rr WHERE rr.assignment_id=a.id AND rr.status IN ('pending','running','rebuilding'))))`, in.CampaignID, []string{in.RedTeamID, in.BlueTeamID}).Scan(&occupied); err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	if occupied {
+		return buildcampaign.MatchResult{}, fmt.Errorf("participant already has an active or resetting match")
+	}
 	a := ac.Assignment
 	a.ReadyDeadlineAt = in.ReadyDeadlineAt
 	flagsJSON, err := marshalFlags(a.CanaryFlags)
@@ -136,6 +143,9 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, m.ID); err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	if err := recordResetGeneration(ctx, tx, a.ID, a.Generation, ""); err != nil {
 		return buildcampaign.MatchResult{}, err
 	}
 	for _, f := range ac.FlagInstances {

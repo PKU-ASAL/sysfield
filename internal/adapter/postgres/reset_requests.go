@@ -2,49 +2,249 @@ package postgres
 
 import (
 	"context"
-	"fmt"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/app/reset"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"strings"
 	"time"
 )
 
-func (s *AssignmentRepository) Begin(ctx context.Context, assignment, key string, p identity.Principal, old int) (reset.Request, bool, error) {
-	id := "reset-" + assignment + "-" + key
+const resetColumns = `id,assignment_id,idempotency_key,status,reason,COALESCE(requester_seat,''),COALESCE(approved_by,''),old_generation,new_generation,COALESCE(failure,''),created_at,updated_at`
+
+func scanReset(row rowScanner) (reset.Request, error) {
 	var r reset.Request
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return r, false, err
-	}
-	defer tx.Rollback(ctx)
-	var max, cool int
-	var last *time.Time
-	var count int
-	if err = tx.QueryRow(ctx, `SELECT c.mode,c.reset_max,c.reset_cooldown_seconds,(SELECT count(*) FROM reset_requests rr WHERE rr.assignment_id=a.id AND rr.status='succeeded'),(SELECT max(created_at) FROM reset_requests rr WHERE rr.assignment_id=a.id AND rr.status='succeeded') FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1 FOR UPDATE OF a,c`, assignment).Scan(&max, &cool, &count, &last); err != nil {
-		return r, false, err
-	}
-	if max > 0 && count >= max {
-		return r, false, fmt.Errorf("reset limit reached")
-	}
-	if last != nil && cool > 0 && time.Since(*last) < time.Duration(cool)*time.Second {
-		return r, false, fmt.Errorf("reset cooldown active")
-	}
-	err = tx.QueryRow(ctx, `INSERT INTO reset_requests(id,assignment_id,idempotency_key,requester_kind,requester_subject,status,old_generation) VALUES($1,$2,$3,$4,$5,'pending',$6) ON CONFLICT(assignment_id,idempotency_key) DO UPDATE SET updated_at=reset_requests.updated_at RETURNING id,assignment_id,idempotency_key,status,old_generation,new_generation,COALESCE(failure,''),created_at,updated_at`, id, assignment, key, string(p.Kind), p.SubjectID, old).Scan(&r.ID, &r.AssignmentID, &r.IdempotencyKey, &r.Status, &r.OldGeneration, &r.NewGeneration, &r.Failure, &r.CreatedAt, &r.UpdatedAt)
-	if err != nil {
-		return r, false, fmt.Errorf("begin reset request: %w", err)
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return r, false, err
-	}
-	return r, r.ID != id, nil
+	err := row.Scan(&r.ID, &r.AssignmentID, &r.IdempotencyKey, &r.Status, &r.Reason, &r.RequesterSeat, &r.ApprovedBy, &r.OldGeneration, &r.NewGeneration, &r.Failure, &r.CreatedAt, &r.UpdatedAt)
+	return r, err
 }
 
-func (s *AssignmentRepository) Complete(ctx context.Context, id string, generation int, runErr error) error {
-	status := "succeeded"
-	if runErr != nil {
-		status = "failed"
+// Caller attributes do not establish membership: recheck stored admin role,
+// finalized seat and OAuth membership inside the transaction.
+func resetActor(ctx context.Context, tx pgx.Tx, id string, p identity.Principal) (admin bool, seat, role string, err error) {
+	if p.SubjectID == "" {
+		return false, "", "", identity.ErrUnauthenticated
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE reset_requests SET status=$2,new_generation=CASE WHEN $2='succeeded' THEN $3 ELSE new_generation END,failure=CASE WHEN $2='failed' THEN $4 ELSE failure END,updated_at=now() WHERE id=$1`, id, status, generation, fmt.Sprint(runErr))
-	return err
+	if p.TokenID != "" || (p.Kind != identity.User && p.Kind != identity.Team) {
+		return false, "", "", identity.ErrForbidden
+	}
+	if p.Kind == identity.User {
+		var stored string
+		if err = tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 FOR SHARE`, p.SubjectID).Scan(&stored); err != nil {
+			return false, "", "", identity.ErrForbidden
+		}
+		if stored == "admin" || stored == "super_admin" {
+			return true, "", "", nil
+		}
+	}
+	err = tx.QueryRow(ctx, `SELECT s.id,s.role FROM matches m JOIN match_seats s ON s.match_id=m.id JOIN campaign_teams t ON t.campaign_id=s.campaign_id AND t.team_id=s.team_id
+ WHERE m.assignment_id=$1 AND m.finalized AND s.campaign_id=$2 AND s.team_id=$3 AND ($4='team' OR t.member_user_id::text=$5)`, id, p.CampaignID, p.TeamID, string(p.Kind), p.SubjectID).Scan(&seat, &role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = identity.ErrForbidden
+	}
+	return
+}
+func resetWindow(ctx context.Context, tx pgx.Tx, id string) (mode string, max, cool int, err error) {
+	var state string
+	var open, close, timeNow time.Time
+	err = tx.QueryRow(ctx, `SELECT c.mode,c.state,c.reset_max,c.reset_cooldown_seconds,c.window_open_at,c.window_close_at,clock_timestamp() FROM campaigns c JOIN assignments a ON a.campaign_id=c.id WHERE a.id=$1`, id).Scan(&mode, &state, &max, &cool, &open, &close, &timeNow)
+	if err == nil && (state != "open" || timeNow.Before(open) || !timeNow.Before(close)) {
+		err = reset.ErrPolicy
+	}
+	return
+}
+func resetQuota(ctx context.Context, tx pgx.Tx, id string, max, cool int) error {
+	var used int
+	var cooling bool
+	err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(max(started_at)+make_interval(secs=>$2)>clock_timestamp(),false) FROM reset_requests WHERE assignment_id=$1 AND started_at IS NOT NULL`, id, cool).Scan(&used, &cooling)
+	if err != nil {
+		return err
+	}
+	if max <= 0 || used >= max || cooling {
+		return reset.ErrPolicy
+	}
+	return nil
+}
+func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string, p identity.Principal) (reset.Request, error) {
+	if len(key) < 1 || len(key) > 128 || len(reason) > 2000 || strings.TrimSpace(reason) == "" {
+		return reset.Request{}, reset.ErrInvalidRequest
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return reset.Request{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err = lockAssignmentLifecycle(ctx, tx, id); err != nil {
+		return reset.Request{}, err
+	}
+	admin, seat, role, err := resetActor(ctx, tx, id, p)
+	if err != nil {
+		return reset.Request{}, err
+	}
+	previous, err := scanReset(tx.QueryRow(ctx, `SELECT `+resetColumns+` FROM reset_requests WHERE assignment_id=$1 AND idempotency_key=$2`, id, key))
+	if err == nil {
+		var owner, kind string
+		err = tx.QueryRow(ctx, `SELECT requester_subject,requester_kind FROM reset_requests WHERE id=$1`, previous.ID).Scan(&owner, &kind)
+		if err != nil {
+			return previous, err
+		}
+		if owner != p.SubjectID || kind != string(p.Kind) || previous.Reason != reason {
+			return previous, reset.ErrConflict
+		}
+		return previous, tx.Commit(ctx)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return previous, err
+	}
+	var active bool
+	if err = tx.QueryRow(ctx, `SELECT active FROM assignments WHERE id=$1`, id).Scan(&active); err != nil {
+		return reset.Request{}, err
+	}
+	if !active {
+		return reset.Request{}, reset.ErrPolicy
+	}
+	mode, max, cool, err := resetWindow(ctx, tx, id)
+	if err != nil {
+		return reset.Request{}, err
+	}
+	if !admin && mode == "offensive" && role != "red" {
+		return reset.Request{}, identity.ErrForbidden
+	}
+	if !admin {
+		if err = resetQuota(ctx, tx, id, max, cool); err != nil {
+			return reset.Request{}, err
+		}
+	}
+	var busy bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests WHERE assignment_id=$1 AND status IN ('awaiting_approval','pending','running','rebuilding'))`, id).Scan(&busy)
+	if err != nil {
+		return reset.Request{}, err
+	}
+	if busy {
+		return reset.Request{}, reset.ErrConflict
+	}
+	status := "pending"
+	if !admin && mode == "adversarial" {
+		status = "awaiting_approval"
+	}
+	var bytes [16]byte
+	if _, err = rand.Read(bytes[:]); err != nil {
+		return reset.Request{}, err
+	}
+	requestID := "reset-" + hex.EncodeToString(bytes[:])
+	r, err := scanReset(tx.QueryRow(ctx, `INSERT INTO reset_requests(id,assignment_id,idempotency_key,requester_kind,requester_subject,requester_seat,reason,status,old_generation,approved_by,approved_at)
+ SELECT $1,a.id,$3,$4,$5,NULLIF($6,''),$7,$8,a.generation,CASE WHEN $9 THEN $5 ELSE NULL END,CASE WHEN $9 THEN now() ELSE NULL END FROM assignments a WHERE a.id=$2 RETURNING `+resetColumns, requestID, id, key, string(p.Kind), p.SubjectID, seat, reason, status, admin))
+	if err != nil {
+		return r, err
+	}
+	if err = resetEvent(ctx, tx, id, "reset_requested", requestID); err != nil {
+		return r, err
+	}
+	return r, tx.Commit(ctx)
+}
+func (s *AssignmentRepository) Request(ctx context.Context, id string, p identity.Principal) (reset.Request, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return reset.Request{}, err
+	}
+	defer tx.Rollback(ctx)
+	r, err := scanReset(tx.QueryRow(ctx, `SELECT `+resetColumns+` FROM reset_requests WHERE id=$1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, reset.ErrNotFound
+	}
+	if err != nil {
+		return r, err
+	}
+	_, _, _, err = resetActor(ctx, tx, r.AssignmentID, p)
+	if err != nil {
+		return r, err
+	}
+	return r, tx.Commit(ctx)
+}
+func (s *AssignmentRepository) Decision(ctx context.Context, id string, p identity.Principal, approve bool) (reset.Request, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return reset.Request{}, err
+	}
+	defer tx.Rollback(ctx)
+	var aid string
+	if err = tx.QueryRow(ctx, `SELECT assignment_id FROM reset_requests WHERE id=$1`, id).Scan(&aid); errors.Is(err, pgx.ErrNoRows) {
+		return reset.Request{}, reset.ErrNotFound
+	} else if err != nil {
+		return reset.Request{}, err
+	}
+	if err = lockAssignmentLifecycle(ctx, tx, aid); err != nil {
+		return reset.Request{}, err
+	}
+	admin, _, _, err := resetActor(ctx, tx, aid, p)
+	if err != nil {
+		return reset.Request{}, err
+	}
+	if !admin {
+		return reset.Request{}, identity.ErrForbidden
+	}
+	r, err := scanReset(tx.QueryRow(ctx, `SELECT `+resetColumns+` FROM reset_requests WHERE id=$1 FOR UPDATE`, id))
+	if err != nil {
+		return r, err
+	}
+	target := "rejected"
+	if approve {
+		target = "pending"
+	}
+	if r.Status == target || (approve && r.ApprovedBy != "" && r.Status != "rejected") {
+		return r, tx.Commit(ctx)
+	}
+	if r.Status != "awaiting_approval" {
+		return r, reset.ErrConflict
+	}
+	if approve {
+		_, max, cool, e := resetWindow(ctx, tx, aid)
+		if e != nil {
+			return r, e
+		}
+		if e = resetQuota(ctx, tx, aid, max, cool); e != nil {
+			return r, e
+		}
+	}
+	r, err = scanReset(tx.QueryRow(ctx, `UPDATE reset_requests SET status=$2,approved_by=$3,approved_at=now(),updated_at=now() WHERE id=$1 RETURNING `+resetColumns, id, target, p.SubjectID))
+	if err != nil {
+		return r, err
+	}
+	if err = resetEvent(ctx, tx, aid, "reset_"+target, id); err != nil {
+		return r, err
+	}
+	return r, tx.Commit(ctx)
 }
 
 var _ reset.RequestStore = (*AssignmentRepository)(nil)
+
+func (s *AssignmentRepository) ListRequests(ctx context.Context, aid string, p identity.Principal) ([]reset.Request, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if _, _, _, err = resetActor(ctx, tx, aid, p); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT `+resetColumns+` FROM reset_requests WHERE assignment_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`, aid)
+	if err != nil {
+		return nil, err
+	}
+	out := []reset.Request{}
+	for rows.Next() {
+		r, e := scanReset(rows)
+		if e != nil {
+			rows.Close()
+			return nil, e
+		}
+		out = append(out, r)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	return out, tx.Commit(ctx)
+}

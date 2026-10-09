@@ -194,7 +194,7 @@ def test_firecracker_l1_full_flow(vm_platform, request) -> None:
 
     # Reset team-a: a fresh VM generation, clean disk and rotated flag.
     a_entry = by_team[team_a["team_id"]]
-    admin.post(f"/v1/assignments/{a_entry['assignment_id']}/reset")
+    admin.reset_environment(a_entry["assignment_id"])
     deadline = time.monotonic() + 300
     new_entry = None
     while time.monotonic() < deadline:

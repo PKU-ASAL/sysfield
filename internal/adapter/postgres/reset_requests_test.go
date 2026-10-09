@@ -1,28 +1,214 @@
 package postgres_test
 
 import (
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/app/reset"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
 )
 
-func TestResetRequestIsIdempotentAndCompletes(t *testing.T) {
+func resetFixture(t *testing.T, mode string, max, cool int) (*pgxpool.Pool, fixture, identity.Principal, identity.Principal, identity.Principal) {
+	t.Helper()
 	pool := testPool(t)
 	ctx := t.Context()
-	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour), true)
-	store := postgres.NewAssignmentRepository(pool)
-	p := identity.Principal{Kind: identity.User, SubjectID: "admin"}
-	r, existing, err := store.Begin(ctx, f.AssignmentID, "same-key", p, 0)
+	f := seedFixture(t, ctx, pool, "draft", time.Now().Add(time.Hour), true)
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET mode=$2,reset_max=$3,reset_cooldown_seconds=$4 WHERE id=$1`, f.CampaignID, mode, max, cool)
 	require.NoError(t, err)
-	require.False(t, existing)
-	r2, existing, err := store.Begin(ctx, f.AssignmentID, "same-key", p, 0)
+	blue := randomID(t, "blue")
+	_, err = pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,'blue')`, f.CampaignID, blue)
 	require.NoError(t, err)
-	require.True(t, existing)
-	require.Equal(t, r.ID, r2.ID)
-	require.NoError(t, store.Complete(ctx, r.ID, 1, nil))
-	var status string
-	require.NoError(t, pool.QueryRow(ctx, `SELECT status FROM reset_requests WHERE id=$1`, r.ID).Scan(&status))
-	require.Equal(t, "succeeded", status)
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer tx.Rollback(ctx)
+	mid := "m-" + f.AssignmentID
+	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3)`, mid, f.CampaignID, f.AssignmentID)
+	require.NoError(t, err)
+	for _, s := range []struct{ team, role string }{{f.TeamID, "red"}, {blue, "blue"}} {
+		_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5)`, mid+s.role, mid, f.CampaignID, s.team, s.role)
+		require.NoError(t, err)
+	}
+	_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, mid)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='open',window_open_at=now()-interval '1 minute' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	var admin string
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,role) VALUES('reset admin','admin') RETURNING id`).Scan(&admin))
+	return pool, f, identity.Principal{Kind: identity.User, SubjectID: admin, Role: "admin"}, identity.Principal{Kind: identity.Team, SubjectID: f.TeamID, CampaignID: f.CampaignID, TeamID: f.TeamID}, identity.Principal{Kind: identity.Team, SubjectID: blue, CampaignID: f.CampaignID, TeamID: blue}
+}
+func TestResetApprovalIdempotencyAndAuthorization(t *testing.T) {
+	pool, f, admin, red, blue := resetFixture(t, "adversarial", 2, 60)
+	s := postgres.NewAssignmentRepository(pool)
+	ctx := t.Context()
+	r, err := s.Admit(ctx, f.AssignmentID, "key", "broken service", blue)
+	require.NoError(t, err)
+	require.Equal(t, "awaiting_approval", r.Status)
+	again, err := s.Admit(ctx, f.AssignmentID, "key", "broken service", blue)
+	require.NoError(t, err)
+	require.Equal(t, r.ID, again.ID)
+	_, err = s.Admit(ctx, f.AssignmentID, "key", "changed body", blue)
+	require.ErrorIs(t, err, reset.ErrConflict)
+	_, err = s.Admit(ctx, f.AssignmentID, "another", "also broken", red)
+	require.ErrorIs(t, err, reset.ErrConflict)
+	_, err = s.Decision(ctx, r.ID, red, true)
+	require.ErrorIs(t, err, identity.ErrForbidden)
+	approved, err := s.Decision(ctx, r.ID, admin, true)
+	require.NoError(t, err)
+	require.Equal(t, "pending", approved.Status)
+	_, err = s.Decision(ctx, r.ID, admin, true)
+	require.NoError(t, err)
+	foreign := red
+	foreign.TeamID = "other"
+	_, err = s.Request(ctx, r.ID, foreign)
+	require.ErrorIs(t, err, identity.ErrForbidden)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET reset_max=3 WHERE id=$1`, f.CampaignID)
+	require.Error(t, err)
+}
+func TestResetRejectDoesNotChangeEnvironment(t *testing.T) {
+	pool, f, admin, red, _ := resetFixture(t, "adversarial", 2, 0)
+	s := postgres.NewAssignmentRepository(pool)
+	r, err := s.Admit(t.Context(), f.AssignmentID, "request", "reason", red)
+	require.NoError(t, err)
+	r, err = s.Decision(t.Context(), r.ID, admin, false)
+	require.NoError(t, err)
+	require.Equal(t, "rejected", r.Status)
+	a, err := s.GetAssignment(t.Context(), f.AssignmentID)
+	require.NoError(t, err)
+	require.Zero(t, a.Assignment.Generation)
+	require.True(t, a.Assignment.Active)
+	_, err = s.Decision(t.Context(), r.ID, admin, true)
+	require.ErrorIs(t, err, reset.ErrConflict)
+}
+func TestResetResumesCleanupCutoverAndReadyWithoutDoubleGeneration(t *testing.T) {
+	pool, f, admin, red, _ := resetFixture(t, "offensive", 1, 60)
+	ctx := t.Context()
+	s := postgres.NewAssignmentRepository(pool)
+	r, err := s.Admit(ctx, f.AssignmentID, "key", "reason", red)
+	require.NoError(t, err)
+	require.NoError(t, s.AdvanceRequest(ctx, r.ID, time.Now().Add(time.Minute)))
+	a, err := s.GetAssignment(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	require.False(t, a.Assignment.Active)
+	require.Zero(t, a.Assignment.Generation)
+	// Re-create repository as after a process restart. Unconfirmed cleanup cannot cut over.
+	s = postgres.NewAssignmentRepository(pool)
+	require.NoError(t, s.AdvanceRequest(ctx, r.ID, time.Now().Add(time.Minute)))
+	a, err = s.GetAssignment(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	require.Zero(t, a.Assignment.Generation)
+	// Disposable fixture simulates the existing journal's authoritative completion.
+	_, err = pool.Exec(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent_revision,intent,topology,operation_key,status) SELECT id,generation,suspend_revision,'suspend',topology_name,'cleanup-'||id,'succeeded' FROM assignments WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET suspend_pending=false WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	require.NoError(t, s.AdvanceRequest(ctx, r.ID, time.Now().Add(time.Minute)))
+	r, err = s.Request(ctx, r.ID, red)
+	require.NoError(t, err)
+	require.Equal(t, "rebuilding", r.Status)
+	require.Equal(t, 1, *r.NewGeneration)
+	s = postgres.NewAssignmentRepository(pool)
+	require.NoError(t, s.AdvanceRequest(ctx, r.ID, time.Now().Add(time.Minute)))
+	a, err = s.GetAssignment(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	require.Equal(t, 1, a.Assignment.Generation)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET outcome='ready' WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	require.NoError(t, s.AdvanceRequest(ctx, r.ID, time.Now().Add(time.Minute)))
+	r, err = s.Request(ctx, r.ID, admin)
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", r.Status)
+	// Exact retry still returns original result even though quota/cooldown is now exhausted.
+	again, err := s.Admit(ctx, f.AssignmentID, "key", "reason", red)
+	require.NoError(t, err)
+	require.Equal(t, r.ID, again.ID)
+	_, err = s.Admit(ctx, f.AssignmentID, "new", "reason", red)
+	require.ErrorIs(t, err, reset.ErrPolicy)
+	generations, err := s.List(ctx, f.AssignmentID)
+	require.NoError(t, err)
+	require.NotEmpty(t, generations)
+}
+func TestOffensiveResetDisabledByDefaultAndBlueCannotMutate(t *testing.T) {
+	pool, f, _, red, blue := resetFixture(t, "offensive", 0, 0)
+	s := postgres.NewAssignmentRepository(pool)
+	_, err := s.Admit(t.Context(), f.AssignmentID, "red", "reason", red)
+	require.ErrorIs(t, err, reset.ErrPolicy)
+	_, err = s.Admit(t.Context(), f.AssignmentID, "blue", "reason", blue)
+	require.ErrorIs(t, err, identity.ErrForbidden)
+}
+
+func TestResetConcurrentRequestDeduplicationAndCooling(t *testing.T) {
+	pool, f, _, red, _ := resetFixture(t, "offensive", 5, 3600)
+	ctx := t.Context()
+	s := postgres.NewAssignmentRepository(pool)
+	type result struct {
+		r reset.Request
+		e error
+	}
+	results := make(chan result, 8)
+	for range 8 {
+		go func() { r, e := s.Admit(ctx, f.AssignmentID, "same", "reason", red); results <- result{r, e} }()
+	}
+	id := ""
+	for range 8 {
+		got := <-results
+		require.NoError(t, got.e)
+		if id == "" {
+			id = got.r.ID
+		}
+		require.Equal(t, id, got.r.ID)
+	}
+	require.NoError(t, s.AdvanceRequest(ctx, id, time.Now().Add(time.Minute)))
+	// Simulated terminal failure keeps its started attempt in policy accounting.
+	_, e := pool.Exec(ctx, `UPDATE reset_requests SET status='failed' WHERE id=$1`, id)
+	require.NoError(t, e)
+	_, e = pool.Exec(ctx, `UPDATE assignments SET active=true WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, e)
+	_, e = s.Admit(ctx, f.AssignmentID, "next", "reason", red)
+	require.ErrorIs(t, e, reset.ErrPolicy, "cooldown independent of remaining quota")
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM reset_requests WHERE assignment_id=$1`, f.AssignmentID).Scan(&count))
+	require.Equal(t, 1, count)
+}
+
+func TestFailedResetAttemptMovesBehindUnattemptedRequest(t *testing.T) {
+	pool, f, _, red, _ := resetFixture(t, "offensive", 5, 0)
+	s := postgres.NewAssignmentRepository(pool)
+	ctx := t.Context()
+	first, e := s.Admit(ctx, f.AssignmentID, "first", "reason", red)
+	require.NoError(t, e)
+	// A second assignment in the same fixture has its own request history.
+	secondID := randomID(t, "fairness")
+	_, e = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at) SELECT $2,campaign_id,team_id,revision_id,$2,'',ready_deadline_at FROM assignments WHERE id=$1`, f.AssignmentID, secondID)
+	require.NoError(t, e)
+	seedMatch(t, ctx, pool, secondID, f.CampaignID, f.TeamID)
+	second, e := s.Admit(ctx, secondID, "second", "reason", red)
+	require.NoError(t, e)
+	require.NoError(t, s.AttemptRequest(ctx, first.ID))
+	due, e := s.DueRequests(ctx)
+	require.NoError(t, e)
+	positions := map[string]int{}
+	for i, r := range due {
+		positions[r.ID] = i
+	}
+	require.Less(t, positions[second.ID], positions[first.ID])
+}
+
+func TestAwaitingResetExpiresWhenCampaignCloses(t *testing.T) {
+	pool, f, _, red, _ := resetFixture(t, "adversarial", 2, 0)
+	s := postgres.NewAssignmentRepository(pool)
+	ctx := t.Context()
+	r, e := s.Admit(ctx, f.AssignmentID, "expire", "reason", red)
+	require.NoError(t, e)
+	_, e = pool.Exec(ctx, `UPDATE campaigns SET state='closed' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, e)
+	require.NoError(t, s.AdvanceRequest(ctx, r.ID, time.Now().Add(time.Minute)))
+	r, e = s.Request(ctx, r.ID, red)
+	require.NoError(t, e)
+	require.Equal(t, "failed", r.Status)
+	a, e := s.GetAssignment(ctx, f.AssignmentID)
+	require.NoError(t, e)
+	require.Zero(t, a.Assignment.Generation)
 }

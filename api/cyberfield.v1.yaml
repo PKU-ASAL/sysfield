@@ -1279,26 +1279,124 @@ paths:
       responses:
         '204':
           description: 已受理吊销
-  /v1/assignments/{assignment_id}/reset:
-    post:
-      operationId: resetAssignment
-      summary: 重置环境到不可变基线（generation+1）
-      description: 不复用 topology 名，因此上一代实例（可能留有对手攻击痕迹） 在取证前不被覆盖。新 generation 获得新的就绪窗口，但不会晚于比赛结束。
+  /v1/assignments/{assignment_id}/reset-requests:
+    get:
+      operationId: listResetRequests
+      summary: Latest 100 reset requests, newest first; current match participants and administrators only
       parameters:
       - $ref: '#/components/parameters/AssignmentID'
       responses:
-        '202':
-          description: 已受理重置
+        '200':
+          description: Bounded request history
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ResetAssignmentResult'
-        '404':
-          description: assignment 不存在
-        '409':
-          description: assignment 已变化
-        '507':
-          description: Docker 地址槽位已耗尽，无法分配新的 generation
+                type: object
+                required: [requests]
+                properties:
+                  requests:
+                    type: array
+                    items: {$ref: '#/components/schemas/ResetRequest'}
+        '403': {description: Permission denied}
+  /v1/reset-requests/{request_id}:
+    get:
+      operationId: getResetRequest
+      summary: Read reset progress as a current match participant or administrator
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Persisted reset request
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetRequest'}
+        '401': {description: Authentication required}
+        '403': {description: Permission denied}
+        '404': {description: Request not found}
+        '409': {description: Lifecycle, quota or request state conflict}
+        '503': {description: Storage unavailable}
+  /v1/reset-requests/{request_id}/approve:
+    post:
+      operationId: approveResetRequest
+      summary: Administrator approves a reset for background execution
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Persisted reset request
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetRequest'}
+        '401': {description: Authentication required}
+        '403': {description: Permission denied}
+        '404': {description: Request not found}
+        '409': {description: Lifecycle, quota or request state conflict}
+        '503': {description: Storage unavailable}
+  /v1/reset-requests/{request_id}/reject:
+    post:
+      operationId: rejectResetRequest
+      summary: Administrator rejects a request without changing the environment
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Persisted reset request
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetRequest'}
+        '401': {description: Authentication required}
+        '403': {description: Permission denied}
+        '404': {description: Request not found}
+        '409': {description: Lifecycle, quota or request state conflict}
+        '503': {description: Storage unavailable}
+  /v1/assignments/{assignment_id}/reset:
+    post:
+      operationId: resetAssignment
+      summary: Admit a durable reset request
+      description: >-
+        Browser session required. Offensive red may self-reset if reset_max is positive.
+        Adversarial red or blue requires administrator approval. Administrator requests
+        bypass player quota but follow the same lifecycle and cleanup barriers.
+        The same key and reason return the original request; different payloads conflict.
+        Quota counts started attempts per assignment, including failed replacement; cooldown
+        starts at execution admission. Rejection consumes no quota. Generation and flag
+        cutover occurs only after peer deregistration and journal-confirmed cleanup.
+        A 202 response is not a ready environment; poll the request until terminal.
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 2000}
+      responses:
+        '202':
+          description: Persisted request, possibly awaiting approval
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetRequest'}
+        '400': {description: Invalid key or reason}
+        '401': {description: Authentication required}
+        '403': {description: Wrong seat or API credential used instead of browser session}
+        '409': {description: Active request, closed window, disabled policy, quota or cooldown}
+        '503': {description: Storage unavailable}
   /v1/assignments/{assignment_id}/observations/generations:
     get:
       operationId: listObservationGenerations
@@ -2329,6 +2427,9 @@ components:
       - window_open_at
       - window_close_at
       properties:
+        reset_max: {type: integer, minimum: 0, maximum: 10000, default: 0, description: Started player resets per assignment; zero disables requests; frozen at commit}
+        reset_cooldown_seconds: {type: integer, minimum: 0, maximum: 31536000, default: 0, description: Minimum seconds between started attempts; frozen at commit}
+
         campaign_id:
           type: string
           pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
@@ -2656,17 +2757,23 @@ components:
               metadata:
                 type: object
                 additionalProperties: true
-    ResetAssignmentResult:
+    ResetRequest:
       type: object
-      required:
-      - assignment_id
-      - generation
+      required: [id, assignment_id, idempotency_key, status, reason, old_generation, created_at, updated_at]
       properties:
-        assignment_id:
-          type: string
-        generation:
-          type: integer
-          description: 重置后 assignment 推进到的新 generation
+        id: {type: string}
+        assignment_id: {type: string}
+        idempotency_key: {type: string}
+        status: {type: string, enum: [awaiting_approval, pending, running, rebuilding, succeeded, failed, rejected]}
+        reason: {type: string}
+        requester_seat: {type: string}
+        approved_by: {type: string}
+        old_generation: {type: integer, minimum: 0}
+        new_generation: {type: integer, minimum: 0}
+        failure: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
     ScoreboardList:
       type: object
       required:

@@ -12,7 +12,7 @@ import (
 )
 
 // wireResourceExecution shares one campaign/team ownership graph across all mutations.
-func wireResourceExecution(reader access.AssignmentReader, loop *reconcile.Loop, life *lifecycle.Service, resetter *reset.UseCase, activator *activate.Service, peers *access.UseCase, workers int, pending reset.PendingWork) coordination.Coordinator {
+func wireResourceExecution(reader access.AssignmentReader, loop *reconcile.Loop, life *lifecycle.Service, resetter *reset.UseCase, activator *activate.Service, peers *access.UseCase, workers int) coordination.Coordinator {
 	resources := coordination.NewResources()
 	assignments := coordination.AssignmentScopes(resources, func(ctx context.Context, id string) (coordination.ParticipantScope, error) {
 		a, err := reader.GetAssignment(ctx, id)
@@ -30,7 +30,7 @@ func wireResourceExecution(reader access.AssignmentReader, loop *reconcile.Loop,
 		return resources.RunCampaign(ctx, a.CampaignID, fn)
 	})
 	activator.CoordinateWith(switches).WithAccessRevoker(inner)
-	resetter.CoordinateWith(assignments, pending).WithAccessRevocation(inner)
+	resetter.CoordinateWith(assignments).WithAccessRevocation(inner)
 	life.CoordinateResources(resources)
 	loop.CoordinateResources(resources).WithWorkers(workers).WithStepTimeout(10 * time.Second).WithAccessReleaser(inner)
 	return assignments

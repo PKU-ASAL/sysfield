@@ -183,8 +183,9 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 		Disclosure:    detail.Campaign.Disclosure,
 		WindowOpenAt:  detail.Campaign.WindowOpenAt,
 		WindowCloseAt: detail.Campaign.WindowCloseAt,
-		Teams:         make([]campaignTeam, 0, len(detail.Teams)),
-		Scenarios:     make([]campaignScenario, 0, len(detail.Scenarios)),
+		ResetMax:      detail.Campaign.ResetMax, ResetCooldownSeconds: detail.Campaign.ResetCooldownSeconds,
+		Teams:     make([]campaignTeam, 0, len(detail.Teams)),
+		Scenarios: make([]campaignScenario, 0, len(detail.Scenarios)),
 	}
 	for _, t := range detail.Teams {
 		out.Teams = append(out.Teams, campaignTeam{ID: t.ID, Name: t.Name})

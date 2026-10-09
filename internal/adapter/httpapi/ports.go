@@ -7,6 +7,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	appreset "github.com/pku-asal/cyberfield/internal/app/reset"
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
@@ -47,8 +48,10 @@ type accessUseCase interface {
 }
 
 type resetter interface {
-	Reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error)
-	ResetWithKey(context.Context, identity.Principal, string, string, string) (int, error)
+	ListRequests(context.Context, identity.Principal, string) ([]appreset.Request, error)
+	Submit(context.Context, identity.Principal, string, string, string) (appreset.Request, error)
+	GetRequest(context.Context, identity.Principal, string) (appreset.Request, error)
+	DecideRequest(context.Context, identity.Principal, string, bool) (appreset.Request, error)
 }
 
 type scoreboardSource interface {

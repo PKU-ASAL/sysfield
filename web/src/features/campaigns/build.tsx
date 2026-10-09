@@ -63,6 +63,8 @@ export default function BuildView({
   const [name, setName] = useState("");
   const [disclosure, setDisclosure] = useState("low");
   const [mode, setMode] = useState<"offensive" | "adversarial">("offensive");
+  const [resetMax, setResetMax] = useState(0);
+  const [resetCooldown, setResetCooldown] = useState(0);
   const [maxTeams, setMaxTeams] = useState(10);
   const [windowOpen, setWindowOpen] = useState(() =>
     toLocalInputValue(new Date(Date.now() + 5 * 60 * 1000)),
@@ -183,6 +185,8 @@ export default function BuildView({
       disclosure,
       mode,
       max_teams: maxTeams,
+      reset_max: resetMax,
+      reset_cooldown_seconds: resetCooldown,
       scenarios: chosen,
       window_open_at: toISO(windowOpen),
       window_close_at: toISO(windowClose),
@@ -296,6 +300,39 @@ export default function BuildView({
                 onChange={(e) => setWindowClose(e.target.value)}
                 required
               />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="reset-max">
+                每个环境的选手重置次数
+              </FieldLabel>
+              <Input
+                id="reset-max"
+                type="number"
+                min={0}
+                max={10000}
+                value={resetMax}
+                onChange={(e) => setResetMax(Number(e.target.value))}
+              />
+              <FieldDescription>
+                0
+                表示禁用选手申请；对抗模式需管理员审批。开始执行后计一次，失败也计入。
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="reset-cooldown">
+                重置冷却时间（秒）
+              </FieldLabel>
+              <Input
+                id="reset-cooldown"
+                type="number"
+                min={0}
+                max={31536000}
+                value={resetCooldown}
+                onChange={(e) => setResetCooldown(Number(e.target.value))}
+              />
+              <FieldDescription>
+                从上次开始执行计算，提交比赛后冻结。
+              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="f-max-teams">队伍上限</FieldLabel>

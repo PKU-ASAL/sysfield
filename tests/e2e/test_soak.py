@@ -170,7 +170,7 @@ def test_runtime_stability(tmp_path):
             switch_seconds=time.monotonic()-cycle_started
             reset_started=time.monotonic()
             reset_id=reset_target(targets,slow_assignment,cycles)
-            admin.post('/v1/assignments/'+reset_id+'/reset')
+            admin.reset_environment(reset_id)
             deadline=time.monotonic()+600
             while admin.get('/v1/assignments/'+reset_id).get('outcome')!='ready':
                 assert time.monotonic()<deadline,'reset readiness timeout'

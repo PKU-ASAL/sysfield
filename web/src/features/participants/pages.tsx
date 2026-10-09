@@ -1,3 +1,10 @@
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "../../components/ui/select";
 import { notify } from "../../lib/notify";
 import { useResource } from "../../hooks/use-resource";
 import { useEffect, useState } from "react";
@@ -9,6 +16,8 @@ import type {
   ImportTeamsResult,
   AccessCodeResult,
   CampaignMatchList,
+  CampaignDetail,
+  CampaignMatch,
 } from "../../types";
 import {
   Page,
@@ -787,7 +796,7 @@ function MatchPanel({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <Select value={revision} onValueChange={onRevision}>
+          <Select value={revision} onValueChange={(v) => onRevision(v ?? "")}>
             <SelectTrigger>
               <SelectValue placeholder="选择赛题" />
             </SelectTrigger>
@@ -799,7 +808,7 @@ function MatchPanel({
               ))}
             </SelectContent>
           </Select>
-          <Select value={redTeam} onValueChange={onRed}>
+          <Select value={redTeam} onValueChange={(v) => onRed(v ?? "")}>
             <SelectTrigger>
               <SelectValue placeholder="选择红队" />
             </SelectTrigger>
@@ -811,7 +820,7 @@ function MatchPanel({
               ))}
             </SelectContent>
           </Select>
-          <Select value={blueTeam} onValueChange={onBlue}>
+          <Select value={blueTeam} onValueChange={(v) => onBlue(v ?? "")}>
             <SelectTrigger>
               <SelectValue
                 placeholder={

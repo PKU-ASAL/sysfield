@@ -1,0 +1,59 @@
+{
+  "date": "2026-10-10",
+  "base": "f24f846",
+  "scope": "durable reset admission, approval and recovery",
+  "implemented": [
+    "required bounded idempotency key/reason; DB role/seat/membership recheck",
+    "offensive self-reset with configured quota/cooldown; adversarial approval",
+    "admin approve/reject plus bounded discovery and status APIs",
+    "persisted suspension/revocation fence reserving participant slots",
+    "existing journal cleanup barrier before atomic generation/flag/history/request checkpoint",
+    "ready-required success; restart replay and fair attempt rotation",
+    "request/policy/approval UI; E2E harness polls request protocol",
+    "old runtime Reset/ResetWithKey bypass removed; low-level former CAS only in test fixture"
+  ],
+  "validation": {
+    "database": "complete disposable PostgreSQL suite with GOFLAGS=-race; exit 0, 16.631s",
+    "recovery": "actual application reconciler+journal with real PostgreSQL and simulated provider; recreated each step, lost Apply receipt, peer failure, event insertion rollback",
+    "go": "full go test ./... -count=1 and affected race suites exit 0",
+    "quality": "make check and make build exit 0",
+    "browser": "91 passed",
+    "python": "369 passed, 3 skipped",
+    "independent_review": "final review no blockers"
+  },
+  "limits": [
+    "real Docker/Sysbox/WireGuard interruption E2E not executed; host still runs other owned stacks",
+    "no VM E2E or deployment",
+    "014 rejects existing incomplete-protocol reset_requests instead of guessing recovery"
+  ],
+  "logs": {
+    "cf-reset-release-db.log": {
+      "sha256": "bfcb19714c04e15600e1dc7c0a0f782701c062b39a0e4bb1725794303a741aa6",
+      "path": "/tmp/cf-reset-release-db.log"
+    },
+    "cf-reset-release-go.log": {
+      "sha256": "f5f400b998c68bb34dabe8f6940460b9bf4e35e7b9ae552d5918ad196058b186",
+      "path": "/tmp/cf-reset-release-go.log"
+    },
+    "cf-reset-release-race.log": {
+      "sha256": "323194abd0cd28a49b68405ac143f23a8c39a2c045c6368ba45d0c533a324e17",
+      "path": "/tmp/cf-reset-release-race.log"
+    },
+    "cf-reset-release-check.log": {
+      "sha256": "f36797996c77fe30b71de4a9f27edee36900b8cff01746fd99b4c8bb5e5d9823",
+      "path": "/tmp/cf-reset-release-check.log"
+    },
+    "cf-reset-release-build.log": {
+      "sha256": "0754e28b235d130b2d6f11dc3705c437b186283be3503cd56f03621c29ef0db8",
+      "path": "/tmp/cf-reset-release-build.log"
+    },
+    "cf-reset-browser-full.log": {
+      "sha256": "d5ed24e9861efad26d00c39bf87c736e01d9405be694654033013b3ff0321c5f",
+      "path": "/tmp/cf-reset-browser-full.log"
+    },
+    "cf-reset-python-final.log": {
+      "sha256": "f21a394b1254f92df10834258174d5d0229f6ca40725e2d4cc0ba07faef5cf81",
+      "path": "/tmp/cf-reset-python-final.log"
+    }
+  }
+}

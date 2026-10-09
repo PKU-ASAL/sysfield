@@ -227,3 +227,14 @@ submit current-generation flags and use attack-scoped credentials, but cannot re
 observations. Blue credentials are read/export-only and cannot submit flags, mutate
 resources or obtain management packages. Resolve seat identity from Match/MatchSeat;
 do not grant capabilities from assignment.team_id or generic EnvironmentRead.
+
+Reset uses only durable request admission/approval/recovery, never synchronous
+ResetWithKey fallback. Require an idempotency key and reason; recheck stored seat,
+membership and administrator role. Policy freezes at commit; zero quota disables
+player requests. The running request persists an inactive suspension/revocation
+fence and reserves participant slots until cutover/rebuilding completes. Advance
+only after exact journal-confirmed suspension and all peers deregistered. Persist
+generation, flags, history and request checkpoint in the same transaction. Mark
+success only on ready. Persist attempt rotation before external I/O so failed
+requests cannot starve healthy work. Keep admission/approval separate from actual
+Sysbox execution; only the existing journal performs resource operations.

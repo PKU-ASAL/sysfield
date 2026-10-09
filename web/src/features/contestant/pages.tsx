@@ -1,3 +1,4 @@
+import { ResetRequests } from "../environments/reset-requests";
 import { FlagSubmission } from "./flag-submission";
 import { AgentCredentials } from "./agent-credentials";
 import { useState } from "react";
@@ -467,6 +468,11 @@ function Task({
           </CardFooter>
         </Card>
       </div>
+      <ResetRequests
+        key={`reset:${assignment.assignment_id}`}
+        assignmentId={assignment.assignment_id}
+        canApprove={false}
+      />
       <FlagSubmission
         key={assignment.assignment_id}
         assignmentId={assignment.assignment_id}

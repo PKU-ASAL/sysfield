@@ -12,17 +12,17 @@ import (
 func TestCreateMatchAdversarialPersistsBothSeatsAndIsRetrySafe(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
-	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour), true)
+	f := seedFixture(t, ctx, pool, "draft", time.Now().Add(time.Hour), true)
 	red, blue := randomID(t, "red"), randomID(t, "blue")
 	for _, team := range []string{red, blue} {
 		_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, team)
 		require.NoError(t, err)
 	}
-	_, err := pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial' WHERE id=$1`, f.CampaignID)
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial',state='committed' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
 	rev := f.RevisionID
 	aid := randomID(t, "shared")
-	assignment := campaign.Assignment{ID: aid, CampaignID: f.CampaignID, TeamID: red, ScenarioRevisionID: rev, SysboxRevision: "bundle", TopologyName: "cf-shared", InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{red, blue}, RedTeamID: red, BlueTeamID: blue}
+	assignment := campaign.Assignment{ID: aid, CampaignID: f.CampaignID, TeamID: red, ScenarioRevisionID: rev, SysboxRevision: "bundle", TopologyName: "cf-" + aid, InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{red, blue}, RedTeamID: red, BlueTeamID: blue}
 	result, err := postgres.NewCampaignRepository(pool).CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: rev, RedTeamID: red, BlueTeamID: blue, ReadyDeadlineAt: time.Now().Add(time.Hour)}, buildcampaign.AssignmentCommit{Assignment: assignment})
 	require.NoError(t, err)
 	require.Equal(t, "match-"+aid, result.MatchID)
@@ -41,13 +41,13 @@ func TestCreateMatchRejectsWrongModeSeatsAndClosedCampaign(t *testing.T) {
 	}{
 		{"offensive no blue", "offensive", "", "committed", ""},
 		{"offensive blue", "offensive", "blue", "committed", ""},
-		{"adversarial missing blue", "adversarial", "", "committed", "match requires"},
+		{"adversarial missing blue", "adversarial", "", "committed", "required seat missing"},
 		{"closed", "offensive", "", "closed", "not accepting"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pool := testPool(t)
 			ctx := t.Context()
-			f := seedFixture(t, ctx, pool, campaign.State(tc.state), time.Now().Add(time.Hour), true)
+			f := seedFixture(t, ctx, pool, campaign.StateDraft, time.Now().Add(time.Hour), true)
 			red := randomID(t, "red")
 			_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, red)
 			require.NoError(t, err)
@@ -57,10 +57,10 @@ func TestCreateMatchRejectsWrongModeSeatsAndClosedCampaign(t *testing.T) {
 				_, err = pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, blue)
 				require.NoError(t, err)
 			}
-			_, err = pool.Exec(ctx, `UPDATE campaigns SET mode=$2 WHERE id=$1`, f.CampaignID, tc.mode)
+			_, err = pool.Exec(ctx, `UPDATE campaigns SET mode=$2,state=$3 WHERE id=$1`, f.CampaignID, tc.mode, tc.state)
 			require.NoError(t, err)
 			aid := randomID(t, "shared")
-			a := campaign.Assignment{ID: aid, CampaignID: f.CampaignID, TeamID: red, ScenarioRevisionID: f.RevisionID, SysboxRevision: "bundle", TopologyName: "cf-shared", InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{red, blue}, RedTeamID: red, BlueTeamID: blue}
+			a := campaign.Assignment{ID: aid, CampaignID: f.CampaignID, TeamID: red, ScenarioRevisionID: f.RevisionID, SysboxRevision: "bundle", TopologyName: "cf-" + aid, InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{red, blue}, RedTeamID: red, BlueTeamID: blue}
 			_, err = postgres.NewCampaignRepository(pool).CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: f.RevisionID, RedTeamID: red, BlueTeamID: blue}, buildcampaign.AssignmentCommit{Assignment: a})
 			if tc.want == "" {
 				require.NoError(t, err)

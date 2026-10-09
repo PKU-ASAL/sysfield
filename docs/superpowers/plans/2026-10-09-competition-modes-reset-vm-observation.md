@@ -236,6 +236,19 @@ credentials, and run a full shared red/blue integration test.
 - [ ] Test flag changes across generations, repeat Apply stability, old flag rejection, new flag duplicate score_delta=0, both submit/reset lock orders, rollback before cutover and recovery of previously admitted Apply inputs under the new protocol.
 - [ ] Test duplicate requests, concurrent red/blue requests, failure after revocation, restart at every step, old token/package rejection, no cross-match impact and no score changes.
 
+### Task 5 durable request checkpoint (2026-10-10)
+
+Reset admission, quota/cooldown, administrator decisions, request listing/polling and
+bounded restart recovery now use the single ResetRequest protocol. Running requests
+persist inactive/suspension/revocation intent; existing journal machinery performs cleanup.
+Generation/flags/history/request checkpoints commit atomically; ready projection determines
+success. The runtime synchronous Reset/ResetWithKey bypass is removed. See
+`docs/operations/reset-requests.md` for exact semantics and validation limits.
+
+Actual PostgreSQL and actual application journal recovery (with provider fault simulation)
+are verified separately from real Docker/Sysbox/VM E2E. The latter is still pending an idle
+isolated environment; no existing host service was stopped for this change.
+
 ### Task 6A / 6B: Historical generation directory and blue writeup (separate PRs)
 
 **Files:**

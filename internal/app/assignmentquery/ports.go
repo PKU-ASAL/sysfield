@@ -54,12 +54,3 @@ type Reader interface {
 	ListObservations(context.Context, string) ([]Observation, error)
 	ListCanaryCandidates(context.Context) ([]canary.Candidate, error)
 }
-
-type Generation struct {
- AssignmentID string
- Generation int
- StartedAt time.Time
- EndedAt *time.Time
- Topology string
- Released bool
-}

@@ -120,7 +120,12 @@ test("environment more menu navigates and resets only after confirmation", async
   let calls = 0;
   await page.route("**/v1/assignments/a1/reset", (route) => {
     calls++;
-    return route.fulfill({ status: 202, json: { generation: 1 } });
+    expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+    expect(route.request().postDataJSON().reason).toBeTruthy();
+    return route.fulfill({
+      status: 202,
+      json: { id: "reset-1", status: "pending", old_generation: 0 },
+    });
   });
   await page.goto("/admin/campaigns/l1/environments");
   const trigger = page.getByRole("button", {

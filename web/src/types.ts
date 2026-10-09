@@ -135,6 +135,8 @@ export interface BuildScenario {
 }
 
 export interface BuildCampaignRequest {
+  reset_max?: number;
+  reset_cooldown_seconds?: number;
   campaign_id?: string;
   name: string;
   disclosure: string;

@@ -1,0 +1,215 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"github.com/jackc/pgx/v5"
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"github.com/pku-asal/cyberfield/internal/app/reset"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"time"
+)
+
+func resetEvent(ctx context.Context, tx pgx.Tx, id, reason, request string) error {
+	event := reconcile.NewRebuildEvent(id, time.Now(), 0)
+	event.Reason = reason
+	event.Message = request
+	return appendAssignmentEvent(ctx, tx, event)
+}
+func (s *AssignmentRepository) DueRequests(ctx context.Context) ([]reset.Request, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+resetColumns+` FROM reset_requests WHERE status IN ('awaiting_approval','pending','running','rebuilding') ORDER BY last_attempt_at NULLS FIRST,created_at,id LIMIT 64`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []reset.Request
+	for rows.Next() {
+		r, err := scanReset(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// AdvanceRequest never calls Sysbox. Suspension/journal convergence establishes
+// the cleanup barrier. Generation, new flags and request checkpoint commit once.
+func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, deadline time.Time) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var aid string
+	if err = tx.QueryRow(ctx, `SELECT assignment_id FROM reset_requests WHERE id=$1`, id).Scan(&aid); err != nil {
+		return err
+	}
+	if err = lockSubnetAllocations(ctx, tx); err != nil {
+		return err
+	}
+	if err = lockAssignmentLifecycle(ctx, tx, aid); err != nil {
+		return err
+	}
+	r, err := scanReset(tx.QueryRow(ctx, `SELECT `+resetColumns+` FROM reset_requests WHERE id=$1 FOR UPDATE`, id))
+	if err != nil {
+		return err
+	}
+	var generation int
+	var active, suspend bool
+	var outcome *string
+	var revision int64
+	if err = tx.QueryRow(ctx, `SELECT generation,active,suspend_pending,outcome,intent_revision FROM assignments WHERE id=$1`, aid).Scan(&generation, &active, &suspend, &outcome, &revision); err != nil {
+		return err
+	}
+	finish := func(status, failure string) error {
+		if _, e := tx.Exec(ctx, `UPDATE reset_requests SET status=$2,failure=NULLIF($3,''),updated_at=clock_timestamp() WHERE id=$1`, id, status, failure); e != nil {
+			return e
+		}
+		if e := resetEvent(ctx, tx, aid, "reset_"+status, id); e != nil {
+			return e
+		}
+		return tx.Commit(ctx)
+	}
+	if r.Status != "awaiting_approval" && r.Status != "pending" && r.Status != "running" && r.Status != "rebuilding" {
+		return nil
+	}
+	_, max, cool, windowErr := resetWindow(ctx, tx, aid)
+	if windowErr != nil {
+		if errors.Is(windowErr, reset.ErrPolicy) {
+			return finish("failed", "campaign window closed; cleanup ownership retained")
+		}
+		return windowErr
+	}
+	if r.Status == "awaiting_approval" {
+		return nil
+	}
+	if r.Status == "pending" {
+		var actor identity.Principal
+		if err = tx.QueryRow(ctx, `SELECT requester_kind,requester_subject FROM reset_requests WHERE id=$1`, id).Scan(&actor.Kind, &actor.SubjectID); err != nil {
+			return err
+		}
+		if r.RequesterSeat != "" {
+			if err = tx.QueryRow(ctx, `SELECT campaign_id,team_id FROM match_seats WHERE id=$1`, r.RequesterSeat).Scan(&actor.CampaignID, &actor.TeamID); err != nil {
+				return err
+			}
+		}
+		if _, _, _, err = resetActor(ctx, tx, aid, actor); err != nil {
+			if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrUnauthenticated) {
+				return finish("rejected", "requester no longer authorized")
+			}
+			return err
+		}
+
+		if !active {
+			return finish("rejected", "assignment suspended before reset began")
+		}
+		if generation != r.OldGeneration {
+			return finish("failed", "generation changed before reset began")
+		}
+		if r.RequesterSeat != "" {
+			if err = resetQuota(ctx, tx, aid, max, cool); err != nil {
+				if errors.Is(err, reset.ErrPolicy) {
+					return finish("rejected", "reset quota or cooldown no longer permits execution")
+				}
+				return err
+			}
+		}
+		if err = recordResetGeneration(ctx, tx, aid, generation, ""); err != nil {
+			return err
+		}
+		// Retain generation and subnet while teardown proceeds; inactive is the
+		// durable admission fence for Apply, grants and package reads.
+		_, err = tx.Exec(ctx, `UPDATE assignments SET active=false,suspend_pending=true,suspend_revision=intent_revision+1,intent_revision=intent_revision+1,version=version+1 WHERE id=$1`, aid)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE access_leases SET revoked_at=COALESCE(revoked_at,now()) WHERE assignment_id=$1 AND deregistered_at IS NULL`, aid); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `DELETE FROM provisioned_packages WHERE assignment_id=$1`, aid); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE reset_requests SET status='running',started_at=clock_timestamp(),was_active=$2,updated_at=clock_timestamp() WHERE id=$1`, id, active); err != nil {
+			return err
+		}
+		if err = resetEvent(ctx, tx, aid, "reset_cleanup_started", id); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	if r.Status == "rebuilding" {
+		if r.NewGeneration == nil || generation < *r.NewGeneration {
+			return finish("failed", "reset generation checkpoint mismatch")
+		}
+		if outcome != nil {
+			if *outcome == "ready" {
+				return finish("succeeded", "")
+			}
+			return finish("failed", "replacement failed; generation and journal retained")
+		}
+		_, err = tx.Exec(ctx, `UPDATE reset_requests SET updated_at=clock_timestamp() WHERE id=$1`, id)
+		if err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	if generation != r.OldGeneration {
+		return finish("failed", "reset generation changed during cleanup")
+	}
+	var unfinished, peers, cleaned bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignment_runtime_operations WHERE assignment_id=$1 AND status NOT IN ('succeeded','handed_off')),EXISTS(SELECT 1 FROM access_leases WHERE assignment_id=$1 AND deregistered_at IS NULL),EXISTS(SELECT 1 FROM assignment_runtime_operations WHERE assignment_id=$1 AND generation=$2 AND intent='suspend' AND intent_revision=$3 AND status='succeeded')`, aid, generation, revision).Scan(&unfinished, &peers, &cleaned); err != nil {
+		return err
+	}
+	if suspend || unfinished || peers || !cleaned {
+		_, err = tx.Exec(ctx, `UPDATE reset_requests SET updated_at=clock_timestamp() WHERE id=$1`, id)
+		if err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	next := generation + 1
+	if _, err = tx.Exec(ctx, `UPDATE assignments a SET generation=$2,active=true,intent_revision=a.intent_revision+1,version=a.version+1,outcome=NULL,failure_class=NULL,failure_message=NULL,ready_deadline_at=LEAST(c.window_close_at,$3) FROM campaigns c WHERE a.id=$1 AND c.id=a.campaign_id`, aid, next, deadline); err != nil {
+		return err
+	}
+	if err = s.rotateFlagInstances(ctx, tx, aid, next); err != nil {
+		return err
+	}
+	if _, err = claimSubnet(ctx, tx, aid, next); err != nil {
+		return err
+	}
+	if err = recordResetGeneration(ctx, tx, aid, next, id); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE reset_requests SET status='rebuilding',new_generation=$2,updated_at=clock_timestamp() WHERE id=$1`, id, next); err != nil {
+		return err
+	}
+	event := reconcile.NewRebuildEvent(aid, time.Now(), next)
+	event.Reason = "reset_generation_committed"
+	event.Message = id
+	if err = appendAssignmentEvent(ctx, tx, event); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+func recordResetGeneration(ctx context.Context, tx pgx.Tx, aid string, g int, request string) error {
+	var c, t, r string
+	if err := tx.QueryRow(ctx, `SELECT campaign_id,team_id,revision_id FROM assignments WHERE id=$1`, aid).Scan(&c, &t, &r); err != nil {
+		return err
+	}
+	top, err := campaign.DeriveTopologyName(c, t, r, g)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE assignment_generations SET ended_at=COALESCE(ended_at,now()) WHERE assignment_id=$1 AND generation<$2`, aid, g); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO assignment_generations(assignment_id,generation,topology,reset_request_id) VALUES($1,$2,$3,NULLIF($4,'')) ON CONFLICT DO NOTHING`, aid, g, top, request)
+	return err
+}
+
+func (s *AssignmentRepository) AttemptRequest(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE reset_requests SET last_attempt_at=clock_timestamp() WHERE id=$1 AND status IN ('awaiting_approval','pending','running','rebuilding')`, id)
+	return err
+}

@@ -142,7 +142,7 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL)
-	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL).WithRequestStore(store)
+	resetter := reset.New(store, reset.ClockFunc(time.Now), cfg.readyTTL)
 	vmEnabled := os.Getenv("CYBERFIELD_VM_ENABLED") == "true"
 	var dataplane access.Dataplane = wireguard.New(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
 	if vmEnabled {
@@ -172,10 +172,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("runtime identity: %w", err)
 	}
-	assignmentCoordinator := wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers, store)
+	assignmentCoordinator := wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers)
 	loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient).WithApplyTTL(cfg.applyTTL)
 
 	api := httpapi.New(httpapi.Dependencies{
+		Generations:           store,
 		Matches:               campaignStore,
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,
@@ -225,6 +226,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go runReconciler(ctx, loop, cfg.reconcileInterval)
+	go runResetRecovery(ctx, resetter, cfg.reconcileInterval)
 	go runCampaignExpiry(ctx, lifecycleService, cfg.reconcileInterval)
 	go runAccessExpiry(ctx, accessUseCase, cfg.reconcileInterval)
 	go runAccessRecovery(ctx, accessUseCase, cfg.accessRecoveryInterval)

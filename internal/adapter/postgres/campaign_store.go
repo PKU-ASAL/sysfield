@@ -116,6 +116,9 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 		if err := persistOffensiveMatch(ctx, tx, a); err != nil {
 			return err
 		}
+		if err := recordResetGeneration(ctx, tx, a.ID, a.Generation, ""); err != nil {
+			return err
+		}
 		for _, cc := range ac.FlagInstances {
 			if !cc.IsCurrent(a.ID, a.Generation, cc.ObjectiveKey) {
 				return fmt.Errorf("invalid assignment flag instance")
@@ -198,6 +201,9 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 		}
 
 		if err := persistOffensiveMatch(ctx, tx, a); err != nil {
+			return err
+		}
+		if err := recordResetGeneration(ctx, tx, a.ID, a.Generation, ""); err != nil {
 			return err
 		}
 		for _, cc := range ac.FlagInstances {

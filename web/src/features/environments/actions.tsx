@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Link } from "react-router-dom";
 import { MoreHorizontal, RotateCcw, Eye } from "lucide-react";
 import { adminApi } from "../../lib/api";
@@ -32,6 +32,7 @@ export function EnvironmentActions({
   onReset: () => void;
   canReset?: boolean;
 }) {
+  const resetKey = useRef<string>();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
@@ -53,6 +54,7 @@ export function EnvironmentActions({
             <DropdownMenuItem
               disabled={!canReset}
               onClick={() => {
+                resetKey.current = crypto.randomUUID();
                 setError(undefined);
                 setOpen(true);
               }}
@@ -90,6 +92,11 @@ export function EnvironmentActions({
                 try {
                   await adminApi.post(
                     `/v1/assignments/${encodeURIComponent(id)}/reset`,
+                    { reason: "管理员重置环境" },
+                    {
+                      "Idempotency-Key": (resetKey.current ??=
+                        crypto.randomUUID()),
+                    },
                   );
                   setOpen(false);
                   onReset();
