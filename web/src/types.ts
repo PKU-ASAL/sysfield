@@ -11,6 +11,7 @@ export interface CampaignSummary {
   name: string;
   state: CampaignState;
   disclosure: string;
+  mode: "offensive" | "adversarial";
   window_open_at: string;
   window_close_at: string;
   cleanup_state?: "not_applicable" | "pending" | "complete";
@@ -35,6 +36,7 @@ export interface CampaignDetail {
   name: string;
   state: CampaignState;
   disclosure: string;
+  mode: "offensive" | "adversarial";
   window_open_at: string;
   window_close_at: string;
   teams: CampaignTeam[];
@@ -136,6 +138,7 @@ export interface BuildCampaignRequest {
   campaign_id?: string;
   name: string;
   disclosure: string;
+  mode: "offensive" | "adversarial";
   max_teams: number;
   scenarios: BuildScenario[];
   window_open_at: string;
