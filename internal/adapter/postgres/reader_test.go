@@ -152,6 +152,7 @@ func TestActivateAssignmentWithDeadline(t *testing.T) {
 		VALUES ($1, $2, $3, $4, $5, 'inputs-digest', now(), FALSE)
 	`, second, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
 	require.NoError(t, err)
+	seedMatch(t, ctx, pool, second, f.CampaignID, f.TeamID)
 
 	deadline := time.Now().Add(45 * time.Minute)
 	suspended, err := store.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, second, deadline)

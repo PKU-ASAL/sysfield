@@ -58,6 +58,9 @@ type subnetKey struct {
 func newFakeAssignmentStore(records ...reconcile.AssignmentRecord) *fakeAssignmentStore {
 	m := make(map[string]reconcile.AssignmentRecord, len(records))
 	for _, record := range records {
+		if record.Assignment.ParticipantTeams[0] == "" {
+			record.Assignment.ParticipantTeams = [2]string{record.Assignment.TeamID}
+		}
 		m[record.Assignment.ID] = record
 	}
 	return &fakeAssignmentStore{records: m, subnets: map[subnetKey]int{}}

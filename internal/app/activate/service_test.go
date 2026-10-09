@@ -85,7 +85,7 @@ func (r scopeCheckedAssignment) GetAssignment(ctx context.Context, id string) (c
 	require.True(r.t, *r.owned, "activation mutable read must happen inside team scope")
 	return r.repository.GetAssignment(ctx, id)
 }
-func TestActivationReadsAndWritesInsideTeamScope(t *testing.T) {
+func TestActivationReadsAndWritesInsideParticipantScope(t *testing.T) {
 	owned := false
 	r := &repository{assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t"}}
 	c := coordination.Func(func(ctx context.Context, id string, fn func(context.Context) error) error {

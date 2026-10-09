@@ -26,7 +26,8 @@ const loadActiveQuery = `
 	       a.canary_variable, a.topology_name, a.inputs_digest,
 	       a.ready_deadline_at, a.outcome, a.failure_class,
 	       a.failure_message, a.generation, a.version, a.active, c.state,
-	       COALESCE(ac.state = 'complete', FALSE), ac.assignment_id IS NOT NULL, a.suspend_pending, a.intent_revision, a.suspend_revision
+	       COALESCE(ac.state = 'complete', FALSE), ac.assignment_id IS NOT NULL, a.suspend_pending, a.intent_revision, a.suspend_revision,
+ ARRAY(SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized ORDER BY s.team_id)
 	FROM assignments a
 	JOIN campaigns c ON c.id = a.campaign_id
 	LEFT JOIN assignment_cleanup ac ON ac.assignment_id = a.id
@@ -95,15 +96,17 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 		cleanupComplete       bool
 		cleanupTracked        bool
 		suspendPending        bool
+		participants          []string
 	)
 
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.SysboxRevision,
 		&canaryRaw, &a.TopologyName, &a.InputsDigest, &a.ReadyDeadlineAt,
-		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state, &cleanupComplete, &cleanupTracked, &suspendPending, &a.IntentRevision, &a.SuspendRevision,
+		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state, &cleanupComplete, &cleanupTracked, &suspendPending, &a.IntentRevision, &a.SuspendRevision, &participants,
 	); err != nil {
 		return reconcile.AssignmentRecord{}, err
 	}
+	copy(a.ParticipantTeams[:], participants)
 	a.CanaryFlags = decodeFlags(canaryRaw)
 
 	if outcome != nil {

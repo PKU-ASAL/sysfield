@@ -152,8 +152,8 @@ func TestStepDeadlineReleasesWorkerAndReportsTimeout(t *testing.T) {
 
 type resourceScope struct{ coordination.Coordinator }
 
-func (s resourceScope) RunTeam(ctx context.Context, k coordination.TeamScope, fn func(context.Context) error) error {
-	return s.Run(ctx, reconcile.TeamScopeKey(k.CampaignID, k.TeamID), fn)
+func (s resourceScope) RunParticipants(ctx context.Context, k coordination.ParticipantScope, fn func(context.Context) error) error {
+	return s.Run(ctx, participantScopeKey(k.CampaignID, k.TeamIDs[0]), fn)
 }
 func (s resourceScope) RunCampaign(ctx context.Context, id string, fn func(context.Context) error) error {
 	return s.Run(ctx, id, fn)

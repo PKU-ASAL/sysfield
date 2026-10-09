@@ -14,7 +14,7 @@ import (
 func TestAddTeamPersistsMatchAndRedSeatAtomically(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
-	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour))
+	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour), true)
 	repo := postgres.NewCampaignRepository(pool)
 	id := randomID(t, "assign")
 	team := randomID(t, "team")
@@ -58,7 +58,7 @@ func TestMatchSeatConstraintsAreDeferredAndAtomic(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			pool := testPool(t)
 			ctx := t.Context()
-			f := seedFixture(t, ctx, pool, "draft", time.Now().Add(time.Hour))
+			f := seedFixture(t, ctx, pool, "draft", time.Now().Add(time.Hour), true)
 			_, err := pool.Exec(ctx, `UPDATE campaigns SET mode=$2 WHERE id=$1`, f.CampaignID, test.mode)
 			require.NoError(t, err)
 			tx, err := pool.Begin(ctx)
@@ -108,7 +108,7 @@ func TestMatchSeatConstraintsAreDeferredAndAtomic(t *testing.T) {
 func TestConcurrentEnrollmentCannotExceedTeamLimit(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
-	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour))
+	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour), true)
 	_, err := pool.Exec(ctx, `UPDATE campaigns SET max_teams=2 WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
 	repo := postgres.NewCampaignRepository(pool)
@@ -133,7 +133,7 @@ func TestConcurrentEnrollmentCannotExceedTeamLimit(t *testing.T) {
 func TestEnrollmentFailureLeavesNoPartialPairing(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
-	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour))
+	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour), true)
 	team := randomID(t, "team")
 	id := randomID(t, "assign")
 	repo := postgres.NewCampaignRepository(pool)
@@ -152,7 +152,7 @@ func TestEnrollmentFailureLeavesNoPartialPairing(t *testing.T) {
 func TestFinalizedPairingCannotGainBlueSeat(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
-	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour))
+	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour), true)
 	repo := postgres.NewCampaignRepository(pool)
 	id := randomID(t, "assign")
 	ac := buildcampaign.AssignmentCommit{Assignment: campaign.Assignment{ID: id, CampaignID: f.CampaignID, TeamID: f.TeamID, ScenarioRevisionID: f.RevisionID, TopologyName: id, ReadyDeadlineAt: time.Now().Add(time.Hour)}}
@@ -167,7 +167,7 @@ func TestFinalizedPairingCannotGainBlueSeat(t *testing.T) {
 func TestConcurrentSeatCannotJoinInvisibleFinalizingMatch(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
-	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour))
+	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour), true)
 	blue := randomID(t, "blue")
 	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,'blue')`, f.CampaignID, blue)
 	require.NoError(t, err)

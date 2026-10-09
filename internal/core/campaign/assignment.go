@@ -80,9 +80,11 @@ type FlagSpec struct {
 // once by the reconciler. It deliberately has no intermediate state field: the
 // current phase is projected from the topology's conditions on every read.
 type Assignment struct {
-	ID                 string
-	CampaignID         string
-	TeamID             string
+	ID         string
+	CampaignID string
+	TeamID     string
+	// ParticipantTeams is read from finalized Match seats, never inferred from topology naming.
+	ParticipantTeams   [2]string
 	ScenarioRevisionID string
 	// SysboxRevision is the sysbox-side revision digest that apply must target
 	// (the sysbox/ subtree's content address, returned by POST /v1/revisions).

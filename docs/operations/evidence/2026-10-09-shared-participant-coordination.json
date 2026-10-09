@@ -1,0 +1,27 @@
+{
+  "date": "2026-10-09",
+  "base": "aec14ec",
+  "scope": "shared participant coordination prerequisite",
+  "changes": [
+    "atomically acquire all finalized match participants",
+    "replace RunTeam/TeamScope, no missing-match fallback",
+    "dispatcher waits overlapping groups outside worker slots",
+    "SQL lifecycle/ownership locks all teams in deterministic order",
+    "campaign-exclusive switching with NO KEY UPDATE compatible with token FK locks",
+    "red-seat offensive switching protects all participant slots including cross-role participation"
+  ],
+  "validation": {
+    "go": "complete go test ./... passed",
+    "race": "coordination/reconcile/access/activate/daemon passed",
+    "database": "make test-db PROJECT=cf-shared-token-lock GOFLAGS=-race passed; includes blue-held lock vs reset, missing match fail closed, shared and cross-role slot protection, token FK compatibility",
+    "quality": "make check/build passed",
+    "data_plane": "not run; no deployment"
+  },
+  "remaining": [
+    "shared match create/mode API",
+    "seat-based authorization and separate packages",
+    "red-seat award ownership",
+    "replace team_id runtime naming/ownership",
+    "full playable adversarial E2E"
+  ]
+}

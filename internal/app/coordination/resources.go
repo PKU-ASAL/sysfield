@@ -6,19 +6,43 @@ import (
 	"sync"
 )
 
-// TeamScope avoids ambiguous concatenated keys and serializes all assignments
-// of one team, including switching from one assignment to another.
-type TeamScope struct{ CampaignID, TeamID string }
+// ParticipantScope atomically owns all teams sharing a match; either seat
+// conflicts with other work involving that participant.
+type ParticipantScope struct {
+	CampaignID string
+	TeamIDs    [2]string
+}
+
+// Normalized makes the immutable participant set independent of seat order.
+func (s ParticipantScope) Normalized() ParticipantScope {
+	if s.TeamIDs[0] == "" || (s.TeamIDs[1] != "" && s.TeamIDs[1] < s.TeamIDs[0]) {
+		s.TeamIDs[0], s.TeamIDs[1] = s.TeamIDs[1], s.TeamIDs[0]
+	}
+	return s
+}
+func (s ParticipantScope) Conflicts(other ParticipantScope) bool {
+	if s.CampaignID != other.CampaignID {
+		return false
+	}
+	for _, a := range s.TeamIDs {
+		for _, b := range other.TeamIDs {
+			if a != "" && a == b {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // ResourceCoordinator coordinates campaign-wide transitions against team work.
 // It is non-reentrant: callbacks must call explicit inner application methods.
 type ResourceCoordinator interface {
-	RunTeam(context.Context, TeamScope, func(context.Context) error) error
+	RunParticipants(context.Context, ParticipantScope, func(context.Context) error) error
 	RunCampaign(context.Context, string, func(context.Context) error) error
 }
 
 type request struct {
-	scope     TeamScope
+	scope     ParticipantScope
 	exclusive bool
 	ready     chan struct{}
 }
@@ -33,9 +57,13 @@ type Resources struct {
 }
 
 func NewResources() *Resources { return &Resources{} }
-func (c *Resources) RunTeam(ctx context.Context, s TeamScope, fn func(context.Context) error) error {
-	if s.CampaignID == "" || s.TeamID == "" {
+func (c *Resources) RunParticipants(ctx context.Context, s ParticipantScope, fn func(context.Context) error) error {
+	s = s.Normalized()
+	if s.CampaignID == "" || s.TeamIDs[0] == "" {
 		return errors.New("coordination: campaign and team required")
+	}
+	if s.TeamIDs[0] == s.TeamIDs[1] {
+		return errors.New("coordination: duplicate participant")
 	}
 	return c.run(ctx, &request{scope: s, ready: make(chan struct{})}, fn)
 }
@@ -43,10 +71,10 @@ func (c *Resources) RunCampaign(ctx context.Context, id string, fn func(context.
 	if id == "" {
 		return errors.New("coordination: campaign required")
 	}
-	return c.run(ctx, &request{scope: TeamScope{CampaignID: id}, exclusive: true, ready: make(chan struct{})}, fn)
+	return c.run(ctx, &request{scope: ParticipantScope{CampaignID: id}, exclusive: true, ready: make(chan struct{})}, fn)
 }
 func conflict(a, b *request) bool {
-	return a.scope.CampaignID == b.scope.CampaignID && (a.exclusive || b.exclusive || a.scope.TeamID == b.scope.TeamID)
+	return a.scope.CampaignID == b.scope.CampaignID && (a.exclusive || b.exclusive || a.scope.Conflicts(b.scope))
 }
 func (c *Resources) run(ctx context.Context, r *request, fn func(context.Context) error) error {
 	if err := ctx.Err(); err != nil {

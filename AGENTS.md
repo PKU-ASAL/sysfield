@@ -207,3 +207,11 @@ flag instances in one transaction. Match/Seat updates and late seat insertion ar
 forbidden after finalization. Enrollment capacity is checked under the campaign
 row lock, not from an application count snapshot. Migration 010 requires empty
 assignment state; shared-mode runtime authorization is not enabled by this schema.
+
+Resource coordination uses finalized Match participant sets (one red and optional
+blue), acquired atomically. Do not infer participants from assignments.team_id or
+topology names. Missing finalized scope fails closed. Runtime scheduling leaves
+overlapping participant sets queued without occupying workers. Assignment switches
+own the campaign scope exclusively and use explicit inner revocation ports; the
+SQL campaign lock is NO KEY UPDATE to avoid FK KEY SHARE deadlocks with token
+issuance. Switches protect all participant active slots regardless of seat role.

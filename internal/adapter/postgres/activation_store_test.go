@@ -24,6 +24,7 @@ func TestActivationRearmsReadyInSameGeneration(t *testing.T) {
 	second := randomID(t, "asg")
 	_, err = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,'digest',now(),false)`, second, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
 	require.NoError(t, err)
+	seedMatch(t, ctx, pool, second, f.CampaignID, f.TeamID)
 	_, err = store.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, second, time.Now().Add(time.Minute))
 	require.NoError(t, err)
 	deadline := time.Now().Add(20 * time.Minute)
@@ -58,6 +59,7 @@ func TestActivationPersistsRevocationAndInvalidatesPackage(t *testing.T) {
 	second := randomID(t, "asg")
 	_, err := pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,'digest',now(),false)`, second, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
 	require.NoError(t, err)
+	seedMatch(t, ctx, pool, second, f.CampaignID, f.TeamID)
 	_, err = pool.Exec(ctx, `INSERT INTO access_leases(assignment_id,peer_id,granted_at,expires_at,tunnel_ip,generation,destination_cidrs) VALUES($1,$2,now(),now()+interval '1 hour','100.64.0.254',0,ARRAY['10.204.1.0/24'])`, f.AssignmentID, randomID(t, "peer"))
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -120,6 +122,7 @@ func TestConcurrentActivationLeavesExactlyOneActive(t *testing.T) {
 	second := randomID(t, "asg")
 	_, err := pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,'digest',now(),false)`, second, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
 	require.NoError(t, err)
+	seedMatch(t, ctx, pool, second, f.CampaignID, f.TeamID)
 	start := make(chan struct{})
 	result := make(chan error, 2)
 	for _, id := range []string{f.AssignmentID, second} {
@@ -163,6 +166,7 @@ func TestActivationRollsBackSwitchWhenPackageInvalidationFails(t *testing.T) {
 	second := randomID(t, "asg")
 	_, err := pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,'digest',now(),false)`, second, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
 	require.NoError(t, err)
+	seedMatch(t, ctx, pool, second, f.CampaignID, f.TeamID)
 	_, err = pool.Exec(ctx, `INSERT INTO provisioned_packages(assignment_id,assignment_version,encrypted_payload,expires_at) VALUES($1,0,'ciphertext',now()+interval '1 hour')`, f.AssignmentID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `INSERT INTO access_leases(assignment_id,peer_id,granted_at,expires_at,tunnel_ip,generation,destination_cidrs) VALUES($1,$2,now(),now()+interval '1 hour','100.64.0.254',0,ARRAY['10.204.1.0/24'])`, f.AssignmentID, randomID(t, "peer"))

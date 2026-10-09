@@ -56,8 +56,8 @@ func (p *channelPlane) RegisterPeer(ctx context.Context, _ coreaccess.PeerAccess
 	}
 }
 func TestModernSlowPeerDoesNotBlockOtherTeam(t *testing.T) {
-	c := coordination.AssignmentScopes(coordination.NewResources(), func(_ context.Context, id string) (coordination.TeamScope, error) {
-		return coordination.TeamScope{CampaignID: "campaign", TeamID: id}, nil
+	c := coordination.AssignmentScopes(coordination.NewResources(), func(_ context.Context, id string) (coordination.ParticipantScope, error) {
+		return coordination.ParticipantScope{CampaignID: "campaign", TeamIDs: [2]string{id}}, nil
 	})
 	dp := &channelPlane{slow: make(chan struct{}), release: make(chan struct{}), fast: make(chan struct{})}
 	leases := &scopedLeases{}
@@ -80,7 +80,7 @@ func TestModernSlowPeerDoesNotBlockOtherTeam(t *testing.T) {
 		}
 	}
 }
-func TestModernRecoveryAndRevocationShareTeamScope(t *testing.T) {
+func TestModernRecoveryAndRevocationShareParticipantScope(t *testing.T) {
 	resources := coordination.NewResources()
 	calls := atomic.Int32{}
 	requested := make(chan struct{})
@@ -88,7 +88,7 @@ func TestModernRecoveryAndRevocationShareTeamScope(t *testing.T) {
 		if calls.Add(1) == 2 {
 			close(requested)
 		}
-		return resources.RunTeam(ctx, coordination.TeamScope{CampaignID: "c", TeamID: "t"}, fn)
+		return resources.RunParticipants(ctx, coordination.ParticipantScope{CampaignID: "c", TeamIDs: [2]string{"t"}}, fn)
 	})
 	dp := &channelPlane{registered: make(chan struct{}), registerRelease: make(chan struct{}), deregistered: make(chan struct{})}
 	leases := &scopedLeases{}

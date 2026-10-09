@@ -94,10 +94,10 @@ func TestRoundCoordinatesSnapshotAndTeardownWithActivation(t *testing.T) {
 	<-box.started
 	blocked, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	require.ErrorIs(t, resources.RunTeam(blocked, coordination.TeamScope{CampaignID: a.CampaignID, TeamID: a.TeamID}, func(context.Context) error { t.Error("activation interleaved teardown"); return nil }), context.DeadlineExceeded)
+	require.ErrorIs(t, resources.RunParticipants(blocked, coordination.ParticipantScope{CampaignID: a.CampaignID, TeamIDs: [2]string{a.TeamID}}, func(context.Context) error { t.Error("activation interleaved teardown"); return nil }), context.DeadlineExceeded)
 	close(box.release)
 	require.NoError(t, <-done)
-	require.NoError(t, resources.RunTeam(t.Context(), coordination.TeamScope{CampaignID: a.CampaignID, TeamID: a.TeamID}, func(context.Context) error { return nil }))
+	require.NoError(t, resources.RunParticipants(t.Context(), coordination.ParticipantScope{CampaignID: a.CampaignID, TeamIDs: [2]string{a.TeamID}}, func(context.Context) error { return nil }))
 }
 
 func TestNeverCreatedSuspendedAssignmentCompletesWithoutApplying(t *testing.T) {
