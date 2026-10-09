@@ -142,7 +142,7 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	var flag string
 	var points int
 	for _, f := range specs {
-		digest, err := lookupDigest(ctx, tx, assignmentID, f.Name)
+		digest, err := lookupDigest(ctx, tx, assignmentID, generation, f.Name)
 		if err != nil {
 			return scoring.Result{}, err
 		}
@@ -161,7 +161,7 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	// Current rule is fixed until a scenario declares a decay policy.
 	var eventID int64
 	keyName := assignmentID + ":" + flag
-	err = tx.QueryRow(ctx, `INSERT INTO scoring_events(campaign_id,assignment_id,scoring_key,kind,base_score,occurred_at) VALUES($1,$2,$3,'flag',$4,now()) RETURNING id`, campaignID, assignmentID, keyName, points).Scan(&eventID)
+	err = tx.QueryRow(ctx, `INSERT INTO scoring_events(campaign_id,assignment_id,scoring_key,kind,base_score,occurred_at,metadata) VALUES($1,$2,$3,'flag',$4,now(),jsonb_build_object('generation',$5::int)) RETURNING id`, campaignID, assignmentID, keyName, points, generation).Scan(&eventID)
 	if err != nil {
 		return scoring.Result{}, err
 	}
@@ -175,11 +175,11 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	if tag.RowsAffected() == 0 {
 		return scoring.Result{Status: "already_solved", AwardedScore: points}, nil
 	}
-	return scoring.Result{Status: "correct", AwardedScore: points}, nil
+	return scoring.Result{Status: "correct", ScoreDelta: points, AwardedScore: points}, nil
 }
-func lookupDigest(ctx context.Context, tx pgx.Tx, assignment, key string) (string, error) {
+func lookupDigest(ctx context.Context, tx pgx.Tx, assignment string, generation int, key string) (string, error) {
 	var d string
-	err := tx.QueryRow(ctx, `SELECT digest FROM canaries WHERE assignment_id=$1 AND key=$2`, assignment, key).Scan(&d)
+	err := tx.QueryRow(ctx, `SELECT digest FROM flag_instances WHERE assignment_id=$1 AND generation=$2 AND objective_key=$3`, assignment, generation, key).Scan(&d)
 	return d, err
 }
 

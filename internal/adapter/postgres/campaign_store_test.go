@@ -37,7 +37,7 @@ func TestCampaignStoreRoundTrip(t *testing.T) {
 
 	seedScenario(t, ctx, pool, revisionID)
 
-	canaryValue := canary.DeriveValue(masterKey, assignmentID, "flag")
+	canaryValue := canary.DeriveValue(masterKey, assignmentID, 0, "flag")
 	digest := canary.ComputeDigest(masterKey, canaryValue)
 
 	commit := buildcampaign.CampaignCommit{
@@ -63,7 +63,7 @@ func TestCampaignStoreRoundTrip(t *testing.T) {
 				ReadyDeadlineAt:    time.Now().Add(30 * time.Minute).UTC().Truncate(time.Millisecond),
 				Generation:         0,
 			},
-			Canaries: []buildcampaign.CanaryCommit{{Key: "flag", Digest: digest}},
+			FlagInstances: []canary.Instance{{AssignmentID: assignmentID, Generation: 0, ObjectiveKey: "flag", DerivationVersion: canary.GenerationV1, Digest: digest}},
 		}},
 	}
 
@@ -99,7 +99,7 @@ func TestCampaignStoreRoundTrip(t *testing.T) {
 
 	// Canary.
 	var gotKey, gotDigest string
-	require.NoError(t, pool.QueryRow(ctx, `SELECT key, digest FROM canaries WHERE assignment_id = $1`, assignmentID).Scan(&gotKey, &gotDigest))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT objective_key, digest FROM flag_instances WHERE assignment_id = $1`, assignmentID).Scan(&gotKey, &gotDigest))
 	require.Equal(t, "flag", gotKey)
 	require.Equal(t, string(digest), gotDigest)
 }
@@ -129,7 +129,7 @@ func TestCampaignStoreRecommitIsIdempotent(t *testing.T) {
 				CanaryFlags: []campaign.FlagSpec{{Name: "flag"}}, TopologyName: randomID(t, "cf"),
 				InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Minute),
 			},
-			Canaries: []buildcampaign.CanaryCommit{{Key: "flag", Digest: canary.Digest("digest")}},
+			FlagInstances: []canary.Instance{{AssignmentID: assignmentID, Generation: 0, ObjectiveKey: "flag", DerivationVersion: canary.GenerationV1, Digest: canary.ComputeDigest([]byte("fixture-key"), canary.Value("fixture"))}},
 		}},
 	}
 
@@ -146,7 +146,7 @@ func TestCampaignStoreRecommitIsIdempotent(t *testing.T) {
 	require.Equal(t, 1, teamCount)
 
 	var canaryCount int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM canaries WHERE assignment_id = $1`, assignmentID).Scan(&canaryCount))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM flag_instances WHERE assignment_id = $1`, assignmentID).Scan(&canaryCount))
 	require.Equal(t, 1, canaryCount)
 }
 
@@ -182,6 +182,6 @@ func TestCampaignStoreSkipsCanaryRowWhenNoVariable(t *testing.T) {
 	require.NoError(t, store.CommitCampaign(ctx, commit))
 
 	var canaryCount int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM canaries WHERE assignment_id = $1`, assignmentID).Scan(&canaryCount))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM flag_instances WHERE assignment_id = $1`, assignmentID).Scan(&canaryCount))
 	require.Zero(t, canaryCount, "an assignment with no canary variable must not write a canary row")
 }

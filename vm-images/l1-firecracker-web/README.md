@@ -16,8 +16,8 @@ The builder verifies the base checksum, refuses to overwrite an existing output,
 
 ## Live acceptance
 
-Run `make test SUITE=e2e-vm` only in an authorized isolated Linux test environment with the VM-only CyberField, Sysbox, and WireGuard stack. The suite requires root for disposable contestant network namespaces and archives its test campaigns. It drives the admin lifecycle, reaches the Firecracker guest through the real WireGuard tunnel, asserts guest SSH closure and cross-team denial, and checks that a reset creates a fresh VM generation with the same assignment-stable flag.
+Run `make test SUITE=e2e-vm` only in an authorized isolated Linux test environment with the VM-only CyberField, Sysbox, and WireGuard stack. The suite requires root for disposable contestant network namespaces and archives its test campaigns. It drives the admin lifecycle, reaches the Firecracker guest through the real WireGuard tunnel, asserts guest SSH closure and cross-team denial, and checks that a reset creates a fresh VM generation with a new generation-bound flag; old values are rejected and previously awarded objectives are not awarded twice.
 
 ## Security boundary
 
-The challenge is confined to the guest application under `/opt/cyberfield`; flags are injected per assignment and are not stored in this repository. The derived rootfs disables guest SSH access. The Firecracker provider's direct mode is suitable only for trusted isolated validation and is not a multi-tenant security boundary. Enable VM deployment only through the explicit overlays in `deploy/vm`; the default Docker deployment remains unchanged.
+The challenge is confined to the guest application under `/opt/cyberfield`; flags are injected per assignment and generation and are not stored in this repository. The derived rootfs disables guest SSH access. The Firecracker provider's direct mode is suitable only for trusted isolated validation and is not a multi-tenant security boundary. Enable VM deployment only through the explicit overlays in `deploy/vm`; the default Docker deployment remains unchanged.

@@ -193,3 +193,11 @@ cleanup, preserve scenario bundles and Sysbox contracts, and remove superseded
 fields, routes and derivation paths. Within the new model, admitted operation
 keys and payloads remain immutable across recovery. Enable shared matches only after authorization, scoring,
 access and coordination agree on the same trusted seat and target identity.
+
+Generation flags use the sole generation-v1 derivation: assignment, generation and
+objective key, with unambiguous HMAC encoding. Initial creation, reset and rebuild
+persist digest-only flag_instances. A generation transition and its instances/event
+commit together. Submission and administrative flag lookup accept only the current
+generation; award uniqueness never includes generation. Apply recovery uses the
+journal generation, not the latest assignment generation. Migration 009 requires
+clean test state; never bypass it by deleting old journal/flag rows in a live instance.

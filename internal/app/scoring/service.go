@@ -12,6 +12,7 @@ var ErrClosed = errors.New("scoring: campaign is closed")
 
 type Result struct {
 	Status       string
+	ScoreDelta   int
 	AwardedScore int
 }
 type Store interface {

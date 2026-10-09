@@ -772,7 +772,17 @@ paths:
               properties:
                 flag: {type: string}
       responses:
-        '200': {description: correct, incorrect, or already_solved; duplicates never award twice}
+        '200':
+          description: Only the current generation flag is accepted. Old flags return incorrect; valid duplicates never award twice.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, score_delta]
+                properties:
+                  status: {type: string, enum: [correct, incorrect, already_solved]}
+                  score_delta: {type: integer, minimum: 0, description: Points newly awarded by this request; zero for incorrect or already_solved}
+                  awarded_score: {type: integer, minimum: 0, description: Award associated with the solved objective, distinct from this request's delta}
         '401': {description: Invalid or revoked credential}
         '403': {description: Scope, ownership or generation mismatch}
         '409': {description: Competition is not open for submissions}

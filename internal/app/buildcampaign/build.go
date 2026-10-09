@@ -9,11 +9,9 @@ package buildcampaign
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -73,19 +71,13 @@ type ScenarioSnapshot struct {
 	DisplayName string
 }
 
-// CanaryCommit pairs one flag's name with its stored digest.
-type CanaryCommit struct {
-	Key    string
-	Digest canary.Digest
-}
-
 // AssignmentCommit pairs one assignment's expected state with its flag
 // digests. The plaintexts are deliberately absent: only the digests are
 // carried, and the reconciler re-derives each plaintext from
-// (masterKey, assignmentID, flagName) when it applies.
+// (masterKey, assignmentID, generation, flagName) when it applies.
 type AssignmentCommit struct {
-	Assignment campaign.Assignment
-	Canaries   []CanaryCommit
+	Assignment    campaign.Assignment
+	FlagInstances []canary.Instance
 }
 
 // CampaignCommit aggregates everything the store writes when a campaign is
@@ -321,7 +313,14 @@ func deriveTeamAssignments(masterKey []byte, campaignID, teamID string, readyDea
 			return nil, fmt.Errorf("buildcampaign: derive topology name: %w", err)
 		}
 
-		canaryCommits, inputsDigest := deriveCanaries(masterKey, assignmentID, sc.flags)
+		names := make([]string, 0, len(sc.flags))
+		for _, f := range sc.flags {
+			names = append(names, f.Name)
+		}
+		instances, inputsDigest, err := canary.DeriveInstances(masterKey, assignmentID, 0, names)
+		if err != nil {
+			return nil, err
+		}
 
 		assignments = append(assignments, AssignmentCommit{
 			Assignment: campaign.Assignment{
@@ -338,35 +337,10 @@ func deriveTeamAssignments(masterKey []byte, campaignID, teamID string, readyDea
 				// 初始只活跃前 max_active_per_team 道题，其余休眠（环境不启动）。
 				Active: i < maxActivePerTeam,
 			},
-			Canaries: canaryCommits,
+			FlagInstances: instances,
 		})
 	}
 	return assignments, nil
-}
-
-// deriveCanaries derives each flag's plaintext and digest for one assignment,
-// and returns the canary commits plus the inputs fingerprint. Flags are sorted
-// by name so the fingerprint is independent of declaration order. A scenario
-// with no flags yields no commits and an empty fingerprint.
-func deriveCanaries(masterKey []byte, assignmentID string, flags []campaign.FlagSpec) ([]CanaryCommit, string) {
-	if len(flags) == 0 {
-		return nil, ""
-	}
-	sorted := make([]campaign.FlagSpec, len(flags))
-	copy(sorted, flags)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
-
-	commits := make([]CanaryCommit, 0, len(sorted))
-	h := sha256.New()
-	for _, f := range sorted {
-		value := canary.DeriveValue(masterKey, assignmentID, f.Name)
-		commits = append(commits, CanaryCommit{Key: f.Name, Digest: canary.ComputeDigest(masterKey, value)})
-		h.Write([]byte(f.Name))
-		h.Write([]byte{0})
-		h.Write([]byte(value))
-		h.Write([]byte{0})
-	}
-	return commits, hex.EncodeToString(h.Sum(nil))
 }
 
 // randomTeamID generates a short random team id.

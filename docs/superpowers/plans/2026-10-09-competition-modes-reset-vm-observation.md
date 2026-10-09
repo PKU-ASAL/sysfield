@@ -84,16 +84,17 @@ mode vocabulary, finalized pairing validation, same-campaign distinct seats, and
 FlagInstance identity with current-generation selection. Pure tests cover illegal combinations,
 immutable finalized pairings, mode freeze and rejection of old/future/foreign instances.
 
-This is a domain foundation, not enabled runtime behavior. The old `DeriveValue` and current
-canaries storage still serve the existing runtime until Task 2/4 replaces derivation, persistence,
-Apply input recovery and submission together. Do not add an optional compatibility selector.
-The replacement PR must delete the old derivation signature and old canaries read/write paths.
-Offensive blue read-only permissions and transaction enforcement remain Task 3/4 work.
+The first PR delivered only domain rules. The subsequent generation-flag PR replaces
+`DeriveValue` with its generation-aware signature, removes `CanaryCommit` and the `canaries`
+table, persists `flag_instances`, rotates on reset/rebuild, and restricts submission/admin
+lookup to the current generation. Apply recovery derives inputs from its journal generation.
+The cutover migration refuses old flag/Apply state instead of backfilling or silently changing
+admitted payloads. Match persistence and seat-based authorization remain separate pending work.
 
 ### Task 2: Add Match and seat persistence
 
 **Files:**
-- Create: append-only `migrations/009_matches_seats.sql`
+- Create: append-only match/seat migration after `009_generation_flag_instances.sql`
 - Modify: `internal/core/campaign/` models and invariants
 - Modify: `internal/app/buildcampaign/` ports and assembly
 - Modify: `internal/adapter/postgres/` repositories and integration fixtures

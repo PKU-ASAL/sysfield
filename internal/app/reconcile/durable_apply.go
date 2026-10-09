@@ -39,6 +39,7 @@ func (l *Loop) reconstructApplyInputs(ctx context.Context, op RuntimeOperation) 
 	if err != nil {
 		return nil, err
 	}
+	record.Assignment.Generation = op.Generation
 	return (&executor{masterKey: l.masterKey}).applyInputs(record, index), nil
 }
 func (l *Loop) stepRuntime(ctx context.Context, op RuntimeOperation) error {

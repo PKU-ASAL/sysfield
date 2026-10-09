@@ -277,16 +277,16 @@ func (r *AssignmentRepository) ListObservations(ctx context.Context, assignmentI
 }
 
 // ListCanaryCandidates returns every (assignment_id, key, digest) triple in
-// the canaries table, across all assignments. verify-flag must search the
+// current-generation flag instances across all assignments. verify-flag searches the
 // whole table rather than filter by assignment because a scoring platform
 // submits a value without naming an assignment — answering which assignment
 // and flag owns it is exactly the point. The order is deterministic so
 // canary.Identify's first-match behavior is stable.
 func (r *AssignmentRepository) ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT assignment_id, key, digest
-		FROM canaries
-		ORDER BY assignment_id, key
+		SELECT f.assignment_id, f.objective_key, f.digest
+ FROM flag_instances f JOIN assignments a ON a.id=f.assignment_id AND a.generation=f.generation
+ ORDER BY f.assignment_id, f.objective_key
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: list canary candidates: %w", err)

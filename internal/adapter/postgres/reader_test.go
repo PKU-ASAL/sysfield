@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,7 +88,7 @@ func TestReaderListCanaryCandidates(t *testing.T) {
 	reader := newReadFixture(pool)
 
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
-	_, err := pool.Exec(ctx, `INSERT INTO canaries (assignment_id, key, digest) VALUES ($1, 'flag', 'digest-a'), ($1, 'secondary', 'digest-b')`, f.AssignmentID)
+	_, err := pool.Exec(ctx, `INSERT INTO flag_instances (assignment_id, generation, objective_key, derivation_version, digest) VALUES ($1, 0, 'flag', 'generation-v1', repeat('a',64)), ($1, 0, 'secondary', 'generation-v1', repeat('b',64))`, f.AssignmentID)
 	require.NoError(t, err)
 
 	candidates, err := reader.ListCanaryCandidates(ctx)
@@ -99,7 +100,7 @@ func TestReaderListCanaryCandidates(t *testing.T) {
 			digests = append(digests, string(candidate.Digest))
 		}
 	}
-	require.ElementsMatch(t, []string{"digest-a", "digest-b"}, digests)
+	require.ElementsMatch(t, []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}, digests)
 }
 
 // TestReaderListCampaigns pins the management console's overview query: every
