@@ -31,7 +31,7 @@ type exportMutableAssignment struct {
 func (r *exportMutableAssignment) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9", Generation: r.generation}}, nil
+	return assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9", Generation: r.generation}}, nil
 }
 func exportHTTP(t *testing.T, reader observationexport.Reader) (*httptest.Server, *exportMutableAssignment, http.Handler) {
 	t.Helper()

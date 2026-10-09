@@ -75,6 +75,20 @@ func TestScoringUsesRedSeatInsteadOfEnvironmentTeam(t *testing.T) {
 	blueSubject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: f.TeamID, AssignmentID: f.AssignmentID}
 	_, _, err = credentialService.Issue(ctx, blueIssuer, credentials.Token{Name: "blue-forged-red", Principal: blueSubject, ExpiresAt: time.Now().Add(time.Minute)})
 	require.Error(t, err)
+	blueSubject.Scopes = []string{authorization.ObservationsRead, authorization.ObservationsExport}
+	_, blueRaw, err := credentialService.Issue(ctx, blueIssuer, credentials.Token{Name: "blue-observer", Principal: blueSubject, ExpiresAt: time.Now().Add(time.Minute)})
+	require.NoError(t, err)
+	blueAgent, err := credentialService.Authenticate(ctx, blueRaw)
+	require.NoError(t, err)
+	require.Equal(t, f.TeamID, blueAgent.TeamID)
+	_, err = svc.Submit(ctx, blueAgent, f.AssignmentID, string(value))
+	require.ErrorIs(t, err, identity.ErrForbidden)
+	subject.Scopes = []string{authorization.ObservationsRead}
+	_, _, err = credentialService.Issue(ctx, p, credentials.Token{Name: "red-observer", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)})
+	require.ErrorIs(t, err, identity.ErrForbidden)
+	subject.Scopes = []string{authorization.EnvironmentRead}
+	_, _, err = credentialService.Issue(ctx, p, credentials.Token{Name: "red-old-scope", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)})
+	require.ErrorIs(t, err, identity.ErrForbidden)
 	p.SubjectID = f.TeamID
 	p.TeamID = f.TeamID
 	_, err = svc.Submit(ctx, p, f.AssignmentID, string(value))

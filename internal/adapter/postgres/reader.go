@@ -22,7 +22,8 @@ const readAssignmentColumns = `
 		id, campaign_id, team_id, revision_id, canary_variable,
 		ready_deadline_at, outcome, failure_class, failure_message, generation, version, active, intent_revision, suspend_revision,
  ARRAY(SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND m.finalized ORDER BY s.team_id),
- COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND m.finalized AND s.role='red'),'')
+ COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND m.finalized AND s.role='red'),''),
+COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND m.finalized AND s.role='blue'),'')
 `
 
 // ListAssignments returns every assignment of one campaign, ordered by id.
@@ -84,7 +85,8 @@ func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campa
 			a.ready_deadline_at, a.outcome, a.failure_class, a.failure_message, a.generation, a.version, a.active, a.intent_revision, a.suspend_revision,
 			cs.display_name, cs.ordinal,
  ARRAY(SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized ORDER BY s.team_id),
- COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized AND s.role='red'),'')
+ COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized AND s.role='red'),''),
+COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized AND s.role='blue'),'')
 		FROM assignments a
 		JOIN campaign_scenarios cs ON cs.campaign_id = a.campaign_id AND cs.revision_id = a.revision_id
 		WHERE a.campaign_id = $1 AND a.team_id = $2
@@ -139,7 +141,7 @@ func scanAssignmentRow(row rowScanner) (assignmentquery.Assignment, error) {
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
-		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision, &participants, &a.RedTeamID,
+		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision, &participants, &a.RedTeamID, &a.BlueTeamID,
 	); err != nil {
 		return assignmentquery.Assignment{}, err
 	}
@@ -164,7 +166,7 @@ func scanAssignmentRowWithScenario(row rowScanner) (assignmentquery.Assignment, 
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
 		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision,
-		&displayName, &ordinal, &participants, &a.RedTeamID,
+		&displayName, &ordinal, &participants, &a.RedTeamID, &a.BlueTeamID,
 	); err != nil {
 		return assignmentquery.Assignment{}, err
 	}

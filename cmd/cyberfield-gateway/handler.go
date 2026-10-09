@@ -73,7 +73,7 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 // the token's team, returning the assignment row on success. Callers needing
 // the row (to derive the topology name) use it; the plain reference handler
 // only needs the ok.
-func (h *handler) authorize(w http.ResponseWriter, r *http.Request) (assignmentquery.Assignment, bool) {
+func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action string) (assignmentquery.Assignment, bool) {
 	p, err := h.auth.Authenticate(r)
 	if err != nil {
 		status := 503
@@ -92,7 +92,13 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) (assignmentq
 		writeError(w, http.StatusInternalServerError, err)
 		return assignmentquery.Assignment{}, false
 	}
-	if authorization.Check(p, authorization.EnvironmentRead, identity.Bounds{CampaignID: row.Assignment.CampaignID, TeamID: row.Assignment.TeamID, AssignmentID: row.Assignment.ID, Generation: row.Assignment.Generation}) != nil {
+	resourceTeam := row.Assignment.BlueTeamID
+	if resourceTeam == "" && !p.IsAdmin() {
+		writeError(w, http.StatusForbidden, errors.New("gateway: no blue seat authorized"))
+		return assignmentquery.Assignment{}, false
+	}
+
+	if authorization.Check(p, action, identity.Bounds{CampaignID: row.Assignment.CampaignID, TeamID: resourceTeam, AssignmentID: row.Assignment.ID, Generation: row.Assignment.Generation}) != nil {
 		writeError(w, http.StatusForbidden, errors.New("gateway: assignment does not belong to this team"))
 		return assignmentquery.Assignment{}, false
 	}
@@ -102,7 +108,7 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) (assignmentq
 // handleObservations proxies the metadata reference read to cyberfieldd, which
 // owns the observations contract.
 func (h *handler) handleObservations(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorize(w, r); !ok {
+	if _, ok := h.authorizeAction(w, r, authorization.ObservationsRead); !ok {
 		return
 	}
 	h.proxy.ServeHTTP(w, r)
@@ -113,7 +119,7 @@ func (h *handler) handleObservations(w http.ResponseWriter, r *http.Request) {
 // into the LogQL query — the caller cannot query another team's topology, only
 // narrow by time range, limit, and event type.
 func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Request) {
-	row, ok := h.authorize(w, r)
+	row, ok := h.authorizeAction(w, r, authorization.ObservationsRead)
 	if !ok {
 		return
 	}

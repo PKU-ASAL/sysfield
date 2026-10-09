@@ -48,7 +48,7 @@ func TestWindowPagesNeverSplitEqualTimestampGroup(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": []any{map[string]any{"stream": map[string]string{"topology": topology}, "values": values}}}})
 	}))
 	defer loki.Close()
-	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", loki.URL)
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9"}}}, "http://unused", loki.URL)
 	path := "/v1/assignments/asg-1/observations/stream?start=10&end=12&limit=2"
 	r := doRequest(h, "GET", path, "campaign-1/team-a")
 	require.Equal(t, 200, r.Code)
@@ -83,7 +83,7 @@ func TestSameTimestampOverflowReturnsStablePositionCursor(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": []any{map[string]any{"stream": map[string]string{"topology": topology}, "values": [][]string{{"10", "a"}, {"10", "b"}}}}}})
 	}))
 	defer s.Close()
-	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", s.URL)
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9"}}}, "http://unused", s.URL)
 	r := doRequest(h, "GET", "/v1/assignments/asg-1/observations/stream?start=10&end=11&limit=1", "campaign-1/team-a")
 	require.Equal(t, 200, r.Code)
 	require.Contains(t, r.Body.String(), "next_cursor")
@@ -93,7 +93,7 @@ func TestInvalidPageParametersNeverReachUpstream(t *testing.T) {
 	calls := 0
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; t.Error("invalid parameters reached Loki") }))
 	defer s.Close()
-	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", s.URL)
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9"}}}, "http://unused", s.URL)
 	for _, query := range []string{"start=10&end=10", "start=11&end=10", "start=bad&end=12", "start=-1&end=12", "start=0&end=86400000000001", "limit=201", "limit=0", "cursor=tampered", "start=9223372036854775808"} {
 		r := doRequest(h, "GET", "/v1/assignments/asg-1/observations/stream?"+query, "campaign-1/team-a")
 		require.Equal(t, 400, r.Code, query)

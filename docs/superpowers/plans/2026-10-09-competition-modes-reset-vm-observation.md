@@ -192,6 +192,21 @@ This does not yet separate blue observation credentials or attack/defense packag
 expose shared match creation. Those remain Task 3 and the remaining Task 2/2A work. No
 claim of playable shared-mode completion is made by this checkpoint.
 
+### Task 3/4 blue observation and seat authorization checkpoint
+
+Observation references, gateway stream/export and scoped credentials now distinguish the
+finalized blue seat from the red seat. Red contestants can attack/submit through red-scoped
+paths but receive forbidden for observation reads; blue credentials allow only observations
+read/export and are rejected by flag submit. Red-seat scoring remains bound by migration 011.
+Progress and verify-flag report the finalized red recipient. This is the authorization
+foundation, not a defense-command channel: no blue environment mutation or management token
+is issued.
+
+Shared Match creation, explicit mode API, separate attack/defense package contracts and
+historical-generation permissions still remain. Runtime team_id projections used by resource
+naming/access are being removed only as those contracts are replaced; no broad EnvironmentRead
+fallback is retained.
+
 ### Task 5: Durable reset request and policy
 
 **Files:**

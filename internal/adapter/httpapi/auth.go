@@ -119,6 +119,18 @@ func (s *Server) requireContestantOrAgent(action string, next http.HandlerFunc) 
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := authentication.Principal(r.Context())
 		if p.TokenID == "" {
+			row, err := s.assignments.GetAssignment(r.Context(), r.PathValue("assignment_id"))
+			if err != nil {
+				writeError(w, http.StatusNotFound, errors.New("assignment unavailable"))
+				return
+			}
+			a := row.Assignment
+			if action == authorization.FlagSubmit || action == authorization.AccessDownload {
+				if a.RedTeamID == "" || p.TeamID != a.RedTeamID {
+					writeSecurityError(w, identity.ErrForbidden)
+					return
+				}
+			}
 			s.requireContestant(next)(w, r)
 			return
 		}
@@ -151,7 +163,15 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 			return
 		}
 		a := row.Assignment
-		if err = authorization.Check(authentication.Principal(r.Context()), action, authorization.Resource{CampaignID: a.CampaignID, TeamID: a.TeamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
+		teamID := a.TeamID
+		if action == authorization.ObservationsRead || action == authorization.ObservationsExport {
+			teamID = a.BlueTeamID
+			if teamID == "" && !authentication.Principal(r.Context()).IsAdmin() {
+				writeSecurityError(w, identity.ErrForbidden)
+				return
+			}
+		}
+		if err = authorization.Check(authentication.Principal(r.Context()), action, authorization.Resource{CampaignID: a.CampaignID, TeamID: teamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
 			writeSecurityError(w, err)
 			return
 		}

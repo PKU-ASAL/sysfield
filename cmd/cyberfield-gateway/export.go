@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"io"
@@ -57,7 +58,7 @@ func (h *handler) parseExport(token string) (exportCursor, error) {
 	return c, nil
 }
 func (h *handler) handleObservationExport(w http.ResponseWriter, r *http.Request) {
-	row, ok := h.authorize(w, r)
+	row, ok := h.authorizeAction(w, r, authorization.ObservationsExport)
 	if !ok {
 		return
 	}
