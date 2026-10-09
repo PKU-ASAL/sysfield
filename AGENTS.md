@@ -221,3 +221,9 @@ finalized red seat independently of the environment naming team. Awards bind
 Match, Assignment, Campaign, red seat and payee team with foreign keys. There is
 no alternate Award entry accepting a caller-selected payee. Migration 011 rejects
 existing unbound awards; do not fabricate historical seat ownership.
+
+Observation read/export actions are blue-seat capabilities. A finalized red seat can
+submit current-generation flags and use attack-scoped credentials, but cannot read
+observations. Blue credentials are read/export-only and cannot submit flags, mutate
+resources or obtain management packages. Resolve seat identity from Match/MatchSeat;
+do not grant capabilities from assignment.team_id or generic EnvironmentRead.

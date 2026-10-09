@@ -9,15 +9,17 @@ import (
 )
 
 const (
-	FlagSubmit        = "flag:submit"
-	EnvironmentRead   = "environment:read"
-	AccessDownload    = "access:download"
-	EnvironmentReset  = "environment:reset"
-	ScenarioRead      = "scenario:read"
-	ScenarioPublish   = "scenario:publish"
-	E2ERun            = "e2e:run"
-	PlatformManage    = "platform:manage"
-	CredentialsManage = "credentials:manage"
+	FlagSubmit         = "flag:submit"
+	EnvironmentRead    = "environment:read"
+	ObservationsRead   = "observations:read"
+	ObservationsExport = "observations:export"
+	AccessDownload     = "access:download"
+	EnvironmentReset   = "environment:reset"
+	ScenarioRead       = "scenario:read"
+	ScenarioPublish    = "scenario:publish"
+	E2ERun             = "e2e:run"
+	PlatformManage     = "platform:manage"
+	CredentialsManage  = "credentials:manage"
 )
 
 type Resource = identity.Bounds
@@ -51,7 +53,7 @@ func Check(p identity.Principal, action string, r Resource) error {
 	if p.IsAdmin() {
 		return nil
 	}
-	if action != FlagSubmit && action != EnvironmentRead && action != AccessDownload && action != CredentialsManage {
+	if action != FlagSubmit && action != EnvironmentRead && action != ObservationsRead && action != ObservationsExport && action != AccessDownload && action != CredentialsManage {
 		return identity.ErrForbidden
 	}
 	if p.CampaignID == "" || p.TeamID == "" || p.CampaignID != r.CampaignID || p.TeamID != r.TeamID {

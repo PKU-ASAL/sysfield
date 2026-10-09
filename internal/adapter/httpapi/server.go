@@ -157,7 +157,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", srv.requireAdmin(srv.handleGetAssignmentByTriple))
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.requireAssignment(authorization.EnvironmentRead, srv.handleGetAssignment))
 	mux.HandleFunc("POST /v1/observations/references", srv.handleRegisterObservation)
-	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.requireAssignment(authorization.EnvironmentRead, srv.handleListObservations))
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", srv.requireAssignment(authorization.ObservationsRead, srv.handleListObservations))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/access", srv.requireAdmin(srv.handleGrantAccess))
 	mux.HandleFunc("DELETE /v1/assignments/{assignment_id}/access", srv.requireAdmin(srv.handleRevokeAccess))
 

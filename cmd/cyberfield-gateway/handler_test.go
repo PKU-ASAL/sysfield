@@ -56,7 +56,7 @@ func TestObservationsAuthorizedProxies(t *testing.T) {
 	defer upstream.Close()
 
 	reader := fakeReader{assignment: assignmentquery.Assignment{
-		Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a"},
+		Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team"},
 	}}
 	h := newTestHandler(t, reader, upstream.URL, "")
 	token := "campaign-1/team-a"
@@ -85,7 +85,7 @@ func TestObservationsRejectsOtherTeam(t *testing.T) {
 
 	// The assignment belongs to team-a; the token is team-b's.
 	reader := fakeReader{assignment: assignmentquery.Assignment{
-		Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a"},
+		Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team"},
 	}}
 	h := newTestHandler(t, reader, upstream.URL, "")
 	token := "campaign-1/team-b"
@@ -124,7 +124,7 @@ func TestObservationsStreamInjectsTopology(t *testing.T) {
 
 	reader := fakeReader{assignment: assignmentquery.Assignment{
 		Assignment: campaign.Assignment{
-			CampaignID: "campaign-1", TeamID: "team-a",
+			CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team",
 			ScenarioRevisionID: "rev-9", Generation: 0,
 		},
 	}}
@@ -158,7 +158,7 @@ func (fakeSessions) Memberships(_ context.Context, userID string) ([]browserauth
 }
 
 func TestObservationsStreamRejectsLogQLInjection(t *testing.T) {
-	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://upstream.invalid", "http://loki.invalid")
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9"}}}, "http://upstream.invalid", "http://loki.invalid")
 	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream?event_type=x%22%7D%20or%20%7Btopology%3D%22other", "campaign-1/team-a")
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
@@ -169,4 +169,14 @@ func (f fakeSessions) AuthenticateSession(ctx context.Context, kind, hash string
 		return identity.Principal{}, identity.ErrUnauthenticated
 	}
 	return identity.Principal{Kind: identity.User, SubjectID: a.User.ID, CampaignID: a.CampaignID, TeamID: a.TeamID}, nil
+}
+
+func TestRedTeamCannotReadTargetTelemetry(t *testing.T) {
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", RedTeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://upstream.invalid", "http://loki.invalid")
+	for _, suffix := range []string{"", "/stream", "/export"} {
+		w := doRequest(h, http.MethodGet, "/v1/assignments/a/observations"+suffix, "campaign-1/team-a")
+		if w.Code != 403 {
+			t.Fatalf("%s returned %d instead of denying red telemetry", suffix, w.Code)
+		}
+	}
 }

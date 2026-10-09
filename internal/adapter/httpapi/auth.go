@@ -151,7 +151,15 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 			return
 		}
 		a := row.Assignment
-		if err = authorization.Check(authentication.Principal(r.Context()), action, authorization.Resource{CampaignID: a.CampaignID, TeamID: a.TeamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
+		teamID := a.TeamID
+		if action == authorization.ObservationsRead || action == authorization.ObservationsExport {
+			teamID = a.BlueTeamID
+			if teamID == "" && !authentication.Principal(r.Context()).IsAdmin() {
+				writeSecurityError(w, identity.ErrForbidden)
+				return
+			}
+		}
+		if err = authorization.Check(authentication.Principal(r.Context()), action, authorization.Resource{CampaignID: a.CampaignID, TeamID: teamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
 			writeSecurityError(w, err)
 			return
 		}

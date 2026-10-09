@@ -43,7 +43,7 @@ func TestStablePositionChangedGroupReturnsConflict(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": []any{map[string]any{"stream": map[string]string{"topology": topology}, "values": v}}}})
 	}))
 	defer server.Close()
-	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", server.URL)
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9"}}}, "http://unused", server.URL)
 	request := func(path string) *httptest.ResponseRecorder {
 		return doRequest(h, "GET", "/v1/assignments/asg-1/observations/stream?"+path, "campaign-1/team-a")
 	}
@@ -71,7 +71,7 @@ func TestThreeThousandSameTimestampRecordsPageWithoutLoss(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": []any{map[string]any{"stream": map[string]string{"topology": topology, "segment": "s"}, "values": values[:n]}}}})
 	}))
 	defer server.Close()
-	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", server.URL)
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9"}}}, "http://unused", server.URL)
 	query := "start=10&end=11&limit=200"
 	seen := map[int]bool{}
 	pages := 0
@@ -140,7 +140,7 @@ func TestDistinctAndMixedTimestampPagesRemainEfficient(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": []any{map[string]any{"stream": map[string]string{"topology": topology}, "values": filtered}}}})
 			}))
 			defer server.Close()
-			h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", server.URL)
+			h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9"}}}, "http://unused", server.URL)
 			query := "start=10&end=3010&limit=200"
 			seen := map[string]bool{}
 			pages := 0

@@ -27,7 +27,7 @@ func TestRealLokiGatewayPagination(t *testing.T) {
 		_, err := strconv.ParseInt(value, 10, 64)
 		require.NoError(t, err, "explicit half-open range required")
 	}
-	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", ScenarioRevisionID: "rev-9"}}}, "http://unused", endpoint)
+	h := newTestHandler(t, fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9"}}}, "http://unused", endpoint)
 	query := url.Values{"start": {start}, "end": {end}, "limit": {"200"}, "event_type": {"process_exec"}}
 	seen := map[int]bool{}
 	pages := 0

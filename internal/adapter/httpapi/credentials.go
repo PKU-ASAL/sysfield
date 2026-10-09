@@ -42,11 +42,15 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		a := row.Assignment
-		if a.RedTeamID == "" {
+		teamID := p.TeamID
+		if teamID != "" && teamID == a.BlueTeamID {
+			target.Scopes = []string{authorization.ObservationsRead, authorization.ObservationsExport}
+		} else if teamID == "" || teamID != a.RedTeamID {
 			writeSecurityError(w, identity.ErrForbidden)
 			return
 		}
-		target.Bounds = identity.Bounds{CampaignID: a.CampaignID, TeamID: a.RedTeamID, AssignmentID: a.ID, Generation: a.Generation}
+		target.Bounds = identity.Bounds{CampaignID: a.CampaignID, TeamID: teamID, AssignmentID: a.ID, Generation: a.Generation}
+
 		if err = authorization.Check(p, authorization.CredentialsManage, target.Bounds); err != nil {
 			writeSecurityError(w, err)
 			return
