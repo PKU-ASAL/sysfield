@@ -48,6 +48,7 @@ type accessUseCase interface {
 
 type resetter interface {
 	Reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error)
+	ResetWithKey(context.Context, identity.Principal, string, string, string) (int, error)
 }
 
 type scoreboardSource interface {

@@ -142,7 +142,7 @@ func run() error {
 	publisher := publish.New(scenarioStore, sysboxClient, publish.ClockFunc(time.Now))
 	builder := buildcampaign.New(scenarioStore, campaignStore)
 	lifecycleService := lifecycle.New(campaignStateStore, time.Now, cfg.readyTTL)
-	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL)
+	resetter := reset.New(store, store, reset.ClockFunc(time.Now), cfg.readyTTL).WithRequestStore(store)
 	vmEnabled := os.Getenv("CYBERFIELD_VM_ENABLED") == "true"
 	var dataplane access.Dataplane = wireguard.New(cfg.wireguardURL, &http.Client{Timeout: 10 * time.Second}, cfg.wireguardControlToken)
 	if vmEnabled {

@@ -58,6 +58,7 @@ func (f PendingWorkFunc) HasPendingRuntime(ctx context.Context, id string) (bool
 }
 
 type UseCase struct {
+	requestStore  RequestStore
 	pending       PendingWork
 	coordinator   coordination.Coordinator
 	reader        AssignmentReader
@@ -68,6 +69,8 @@ type UseCase struct {
 		RevokeForReset(context.Context, string) error
 	}
 }
+
+func (u *UseCase) WithRequestStore(s RequestStore) *UseCase { u.requestStore = s; return u }
 
 // WithAccessRevocation installs the inner peer-revocation barrier. Assembly
 // shares the same team scope with access and runtime operations.
@@ -91,6 +94,29 @@ func (u *UseCase) CoordinateWith(c coordination.Coordinator, pending PendingWork
 	u.pending = pending
 	return u
 }
+func (u *UseCase) ResetWithKey(ctx context.Context, p identity.Principal, assignmentID, key string, reason string) (int, error) {
+	if u.requestStore == nil || key == "" {
+		return u.Reset(ctx, p, assignmentID)
+	}
+	a, _, err := u.reader.AssignmentForReset(ctx, assignmentID)
+	if err != nil {
+		return 0, err
+	}
+	req, existing, err := u.requestStore.Begin(ctx, assignmentID, key, p, a.Generation)
+	if err != nil {
+		return 0, err
+	}
+	if existing {
+		if req.Status == "succeeded" && req.NewGeneration != nil {
+			return *req.NewGeneration, nil
+		}
+		return 0, ErrConflict
+	}
+	next, err := u.Reset(ctx, p, assignmentID)
+	_ = u.requestStore.Complete(ctx, req.ID, next, err)
+	return next, err
+}
+
 func (u *UseCase) Reset(ctx context.Context, p identity.Principal, assignmentID string) (int, error) {
 	var result int
 	err := u.coordinator.Run(ctx, assignmentID, func(inner context.Context) error {
