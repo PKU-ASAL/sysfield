@@ -187,6 +187,9 @@ Planned competition-model evolution (not current runtime behavior):
 `docs/design/2026-10-09-competition-implementation-review.md`, and
 `docs/superpowers/plans/2026-10-09-competition-modes-reset-vm-observation.md`.
 Follow the revised dependency order in the plan. Match/seat ownership changes
-must preserve existing assignment IDs, canaries, topology names and durable
-operation payloads. Enable shared matches only after authorization, scoring,
+use clean test state; there are no production competitions requiring old-model
+backfill or dual runtime compatibility. Retire old instances through confirmed
+cleanup, preserve scenario bundles and Sysbox contracts, and remove superseded
+fields, routes and derivation paths. Within the new model, admitted operation
+keys and payloads remain immutable across recovery. Enable shared matches only after authorization, scoring,
 access and coordination agree on the same trusted seat and target identity.
