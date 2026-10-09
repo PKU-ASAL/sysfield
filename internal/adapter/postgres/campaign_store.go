@@ -113,6 +113,9 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 		// A scenario that declared no flags has no canary rows: there is no
 		// variable to inject and no value to verify, so an empty-key row would
 		// be a lie the verify-flag search would have to ignore.
+		if err := persistOffensiveMatch(ctx, tx, a); err != nil {
+			return err
+		}
 		for _, cc := range ac.FlagInstances {
 			if !cc.IsCurrent(a.ID, a.Generation, cc.ObjectiveKey) {
 				return fmt.Errorf("invalid assignment flag instance")
@@ -134,14 +137,37 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 }
 
 // AddTeam inserts one team and its assignments + flag instances in one transaction,
-// all idempotent (ON CONFLICT DO NOTHING). It does not touch the campaign row —
-// the campaign frame is committed by CommitCampaign.
+// idempotently, under the campaign capacity/lifecycle lock.
 func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("postgres: begin add team: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+
+	// Campaign lock precedes team/assignment locks and serializes capacity with
+	// concurrent enrollment and campaign closure. Retry of the same team is free.
+	var state string
+	var maxTeams int
+	if err := tx.QueryRow(ctx, `SELECT state,max_teams FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &maxTeams); err != nil {
+		return err
+	}
+	if state != "committed" && state != "open" {
+		return fmt.Errorf("%w: campaign does not accept enrollment", buildcampaign.ErrInvalidCampaign)
+	}
+	var exists bool
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2), (SELECT count(*) FROM campaign_teams WHERE campaign_id=$1)`, campaignID, team.ID).Scan(&exists, &count); err != nil {
+		return err
+	}
+	if !exists && maxTeams > 0 && count >= maxTeams {
+		return buildcampaign.ErrTeamLimit
+	}
+	for _, ac := range assignments {
+		if ac.Assignment.CampaignID != campaignID || ac.Assignment.TeamID != team.ID {
+			return fmt.Errorf("%w: enrollment assignment ownership mismatch", buildcampaign.ErrInvalidCampaign)
+		}
+	}
 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO campaign_teams (campaign_id, team_id, name, invited_student_id, invited_issuer, member_user_id)
@@ -171,6 +197,9 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 			return fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)
 		}
 
+		if err := persistOffensiveMatch(ctx, tx, a); err != nil {
+			return err
+		}
 		for _, cc := range ac.FlagInstances {
 			if !cc.IsCurrent(a.ID, a.Generation, cc.ObjectiveKey) {
 				return fmt.Errorf("invalid assignment flag instance")
@@ -196,11 +225,10 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 func (s *CampaignRepository) TeamState(ctx context.Context, campaignID string) (buildcampaign.TeamState, error) {
 	var state buildcampaign.TeamState
 	err := s.pool.QueryRow(ctx, `
-		SELECT max_teams, max_active_per_team, window_close_at,
-		       (SELECT count(*) FROM campaign_teams WHERE campaign_id = $1)
+		SELECT max_active_per_team, window_close_at
 		FROM campaigns
 		WHERE id = $1
-	`, campaignID).Scan(&state.MaxTeams, &state.MaxActivePerTeam, &state.WindowCloseAt, &state.TeamCount)
+	`, campaignID).Scan(&state.MaxActivePerTeam, &state.WindowCloseAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return buildcampaign.TeamState{}, query.ErrNotFound
 	}

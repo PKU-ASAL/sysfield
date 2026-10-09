@@ -1014,6 +1014,46 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/AssignmentSummary'
+  /v1/campaigns/{campaign_id}/matches:
+    get:
+      operationId: listCampaignMatches
+      summary: List finalized match pairings (administrator only)
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Finalized matches; this read does not activate resources or grant seat access
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [matches]
+                properties:
+                  matches:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, campaign_id, assignment_id, finalized, seats]
+                      properties:
+                        id: {type: string}
+                        campaign_id: {type: string}
+                        assignment_id: {type: string}
+                        finalized: {type: boolean}
+                        seats:
+                          type: array
+                          items:
+                            type: object
+                            required: [id, team_id, role]
+                            properties:
+                              id: {type: string}
+                              team_id: {type: string}
+                              role: {type: string, enum: [red, blue]}
+        '401': {description: Authentication required}
+        '403': {description: Administrator permission required}
+        '503': {description: Match inventory unavailable}
   /v1/campaigns/{campaign_id}/teams/{team_id}/assignments:
     get:
       operationId: listAssignmentsForTeam

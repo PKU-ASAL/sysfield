@@ -1,0 +1,25 @@
+{
+  "date": "2026-10-09",
+  "base": "ea9a8e3",
+  "stage": "P2 first persistence slice",
+  "implemented": [
+    "atomic Assignment/Match/red-seat/flag-instance creation through CommitCampaign and AddTeam",
+    "same-campaign FK, seat uniqueness, deferred completeness and finalization guards",
+    "admin-only match listing through app Reader",
+    "transactional enrollment capacity, no stale application count check",
+    "clean-state guard with no old assignment backfill"
+  ],
+  "validation": {
+    "database": "make test-db PROJECT=cf-match-reviewed GOFLAGS=-race passed; includes pairing rollback, required red/blue, immutable update/delete, parent cleanup and concurrent late-seat rejection",
+    "red_green": "concurrent enrollment limit failed with two accepted entrants before transaction guard; passed after",
+    "go": "final full Go tests, architecture, contract and affected app/HTTP race passed",
+    "quality": "make check and make build passed",
+    "runtime": "no Docker/VM E2E or deployment performed"
+  },
+  "remaining": [
+    "mode selection and shared pairing creation",
+    "seat runtime authorization and shared coordination",
+    "remove assignments.team_id runtime ownership with unified replacement",
+    "PR75 multi-node access contract integration"
+  ]
+}

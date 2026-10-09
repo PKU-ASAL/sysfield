@@ -36,6 +36,7 @@ type fakeStore struct {
 	teamState        buildcampaign.TeamState
 	snapshots        []buildcampaign.ScenarioSnapshot
 	err              error
+	addErr           error
 }
 
 func (s *fakeStore) CommitCampaign(_ context.Context, commit buildcampaign.CampaignCommit) error {
@@ -46,7 +47,7 @@ func (s *fakeStore) CommitCampaign(_ context.Context, commit buildcampaign.Campa
 func (s *fakeStore) AddTeam(_ context.Context, _ string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
 	s.addedTeam = team
 	s.addedAssignments = assignments
-	return s.err
+	return s.addErr
 }
 
 func (s *fakeStore) TeamState(_ context.Context, _ string) (buildcampaign.TeamState, error) {
@@ -101,8 +102,6 @@ func TestBuildCommitsCampaignFrame(t *testing.T) {
 func TestAddTeamDerivesAssignmentsAndCanaries(t *testing.T) {
 	store := &fakeStore{
 		teamState: buildcampaign.TeamState{
-			MaxTeams:      10,
-			TeamCount:     0,
 			WindowCloseAt: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC),
 		},
 		snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1", DisplayName: "RCE 单节点"}},
@@ -135,7 +134,7 @@ func TestAddTeamDerivesAssignmentsAndCanaries(t *testing.T) {
 
 func TestAddTeamSkipsCanaryWhenScenarioDeclaresNone(t *testing.T) {
 	store := &fakeStore{
-		teamState: buildcampaign.TeamState{MaxTeams: 10, WindowCloseAt: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)},
+		teamState: buildcampaign.TeamState{WindowCloseAt: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)},
 		snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1"}},
 	}
 	u := buildcampaign.New(catalogWith(nil), store)
@@ -146,8 +145,8 @@ func TestAddTeamSkipsCanaryWhenScenarioDeclaresNone(t *testing.T) {
 	require.Empty(t, store.addedAssignments[0].FlagInstances, "no canary row for a scenario without flags")
 }
 
-func TestAddTeamEnforcesMaxTeams(t *testing.T) {
-	store := &fakeStore{teamState: buildcampaign.TeamState{MaxTeams: 1, TeamCount: 1}}
+func TestAddTeamPropagatesTransactionalCapacityError(t *testing.T) {
+	store := &fakeStore{addErr: buildcampaign.ErrTeamLimit, snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1"}}}
 	u := buildcampaign.New(catalogWith(nil), store)
 
 	_, err := u.AddTeam(t.Context(), testMasterKey, buildcampaign.AddTeamInput{CampaignID: "spring25"})
@@ -157,7 +156,7 @@ func TestAddTeamEnforcesMaxTeams(t *testing.T) {
 func TestAddTeamCapsReadyDeadlineAtWindowClose(t *testing.T) {
 	close := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
 	store := &fakeStore{
-		teamState: buildcampaign.TeamState{MaxTeams: 10, WindowCloseAt: close},
+		teamState: buildcampaign.TeamState{WindowCloseAt: close},
 		snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1"}},
 	}
 	u := buildcampaign.New(catalogWith(nil), store)

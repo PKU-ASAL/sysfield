@@ -176,6 +176,7 @@ func run() error {
 	loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient).WithApplyTTL(cfg.applyTTL)
 
 	api := httpapi.New(httpapi.Dependencies{
+		Matches:               campaignStore,
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,
 		ObservationWriter:     store,

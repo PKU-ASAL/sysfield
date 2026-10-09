@@ -201,3 +201,9 @@ commit together. Submission and administrative flag lookup accept only the curre
 generation; award uniqueness never includes generation. Apply recovery uses the
 journal generation, not the latest assignment generation. Migration 009 requires
 clean test state; never bypass it by deleting old journal/flag rows in a live instance.
+
+New offensive enrollment persists each Assignment, finalized Match, red seat and
+flag instances in one transaction. Match/Seat updates and late seat insertion are
+forbidden after finalization. Enrollment capacity is checked under the campaign
+row lock, not from an application count snapshot. Migration 010 requires empty
+assignment state; shared-mode runtime authorization is not enabled by this schema.
