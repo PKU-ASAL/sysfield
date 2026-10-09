@@ -32,3 +32,29 @@ func TestFlagInstanceOnlyMatchesCurrentTargetGeneration(t *testing.T) {
 		})
 	}
 }
+
+func TestDeriveInstancesPreservesOrderIndependentFingerprint(t *testing.T) {
+	key := []byte("instance-key")
+	first, digest, err := canary.DeriveInstances(key, "a", 0, []string{"b", "a"})
+	require.NoError(t, err)
+	again, same, err := canary.DeriveInstances(key, "a", 0, []string{"a", "b"})
+	require.NoError(t, err)
+	require.Equal(t, first, again)
+	require.Equal(t, digest, same)
+	next, changed, err := canary.DeriveInstances(key, "a", 1, []string{"a", "b"})
+	require.NoError(t, err)
+	require.NotEqual(t, digest, changed)
+	require.NotEqual(t, first[0].Digest, next[0].Digest)
+	for _, names := range [][]string{{"a", "a"}, {""}} {
+		_, _, err := canary.DeriveInstances(key, "a", 0, names)
+		require.Error(t, err)
+	}
+	_, _, err = canary.DeriveInstances(nil, "a", 0, []string{"a"})
+	require.Error(t, err)
+	_, _, err = canary.DeriveInstances(key, "a", -1, []string{"a"})
+	require.Error(t, err)
+	empty, fp, err := canary.DeriveInstances(nil, "a", 0, nil)
+	require.NoError(t, err)
+	require.Empty(t, empty)
+	require.Empty(t, fp)
+}

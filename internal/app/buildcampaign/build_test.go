@@ -124,9 +124,9 @@ func TestAddTeamDerivesAssignmentsAndCanaries(t *testing.T) {
 	require.Equal(t, []campaign.FlagSpec{{Name: "flag"}}, a.CanaryFlags)
 	require.Equal(t, 0, a.Generation)
 
-	require.Len(t, store.addedAssignments[0].Canaries, 1)
-	wantValue := canary.DeriveValue(testMasterKey, a.ID, "flag")
-	require.Equal(t, canary.ComputeDigest(testMasterKey, wantValue), store.addedAssignments[0].Canaries[0].Digest)
+	require.Len(t, store.addedAssignments[0].FlagInstances, 1)
+	wantValue := canary.DeriveValue(testMasterKey, a.ID, a.Generation, "flag")
+	require.Equal(t, canary.ComputeDigest(testMasterKey, wantValue), store.addedAssignments[0].FlagInstances[0].Digest)
 
 	wantName, err := campaign.DeriveTopologyName("spring25", result.TeamID, "sha256:rev1", 0)
 	require.NoError(t, err)
@@ -143,7 +143,7 @@ func TestAddTeamSkipsCanaryWhenScenarioDeclaresNone(t *testing.T) {
 	_, err := u.AddTeam(t.Context(), testMasterKey, buildcampaign.AddTeamInput{CampaignID: "spring25"})
 	require.NoError(t, err)
 	require.Len(t, store.addedAssignments, 1)
-	require.Empty(t, store.addedAssignments[0].Canaries, "no canary row for a scenario without flags")
+	require.Empty(t, store.addedAssignments[0].FlagInstances, "no canary row for a scenario without flags")
 }
 
 func TestAddTeamEnforcesMaxTeams(t *testing.T) {

@@ -1,0 +1,33 @@
+{
+  "date": "2026-10-09",
+  "base": "22ed149",
+  "scope": "generation flag runtime and persistence cutover",
+  "completed": [
+    "generation-v1 HMAC includes unambiguously encoded assignment, generation, objective",
+    "initial creation and reset/rebuild share digest-only instance derivation",
+    "flag_instances replaces canaries with no legacy derivation path",
+    "current generation submission and administrative candidate lookup",
+    "old journal recovery uses operation generation",
+    "score_delta explicitly zero on incorrect and duplicate",
+    "generation, flag instances and reset/rebuild event transactionally committed",
+    "clean-state migration rejects old flags or Apply records without deleting them"
+  ],
+  "verification": {
+    "go": "go test ./... -count=1 passed; unconfigured DB tests skip in this command",
+    "race": "core/canary, app/buildcampaign, app/reconcile, adapter/httpapi passed",
+    "database": "make test-db PROJECT=cf-generation-final GOFLAGS=-race passed in disposable PostgreSQL; includes forced submit/reset lock orders and migration refusal rollback",
+    "quality": "make check and make build passed",
+    "python": "369 passed, 3 skipped",
+    "recovery_red_green": "journal-generation regression fails without restored operation generation and passes with it",
+    "vm": "E2E assertions updated; real VM E2E not run",
+    "docker_sysbox_e2e": "not run; final isolated cutover acceptance pending"
+  },
+  "remaining": [
+    "Match/Seat persistence and creation",
+    "shared runtime coordination and seat authorization",
+    "durable ResetRequest",
+    "history query and writeup",
+    "real Docker/VM acceptance and clean instance cutover"
+  ],
+  "deployment": "not performed; existing instances and databases untouched"
+}

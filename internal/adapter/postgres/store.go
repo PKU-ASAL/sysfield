@@ -19,6 +19,7 @@ type AssignmentRepository struct {
 	// operational configuration, not campaign data — so it is supplied once
 	// here rather than invented as a table nothing else asks for.
 	rebuildBudget int
+	flagKey       []byte
 }
 
 // NewAssignmentRepository builds an assignment repository over an already-connected pool. rebuildBudget is
@@ -40,3 +41,10 @@ var (
 	_ reconcile.AssignmentStore = (*AssignmentRepository)(nil)
 	_ reconcile.EventAppender   = (*AssignmentRepository)(nil)
 )
+
+// WithFlagKey supplies the same deployment key used by Apply and submission.
+// Configure before serving requests; repositories without it fail closed on rotation.
+func (s *AssignmentRepository) WithFlagKey(key []byte) *AssignmentRepository {
+	s.flagKey = append([]byte(nil), key...)
+	return s
+}

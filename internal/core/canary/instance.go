@@ -1,8 +1,10 @@
 package canary
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 )
 
 // GenerationV1 is the new model's sole derivation protocol. This type does not
@@ -38,4 +40,31 @@ const sha256HexLength = 64
 // time or the submitted value. Those checks remain required before awarding.
 func (i Instance) IsCurrent(assignmentID string, generation int, objectiveKey string) bool {
 	return i.Validate() == nil && i.AssignmentID == assignmentID && i.Generation == generation && i.ObjectiveKey == objectiveKey
+}
+
+// DeriveInstances is shared by initial creation and every generation transition.
+// It validates objective uniqueness and fingerprints exactly the derived flags.
+func DeriveInstances(key []byte, assignmentID string, generation int, objectives []string) ([]Instance, string, error) {
+	if assignmentID == "" || generation < 0 || (len(objectives) > 0 && len(key) == 0) {
+		return nil, "", ErrInvalidInstance
+	}
+	if len(objectives) == 0 {
+		return nil, "", nil
+	}
+	names := append([]string(nil), objectives...)
+	slices.Sort(names)
+	instances := make([]Instance, 0, len(names))
+	fingerprint := sha256.New()
+	for index, name := range names {
+		if name == "" || (index > 0 && names[index-1] == name) {
+			return nil, "", ErrInvalidInstance
+		}
+		value := DeriveValue(key, assignmentID, generation, name)
+		instances = append(instances, Instance{AssignmentID: assignmentID, Generation: generation, ObjectiveKey: name, DerivationVersion: GenerationV1, Digest: ComputeDigest(key, value)})
+		fingerprint.Write([]byte(name))
+		fingerprint.Write([]byte{0})
+		fingerprint.Write([]byte(value))
+		fingerprint.Write([]byte{0})
+	}
+	return instances, hex.EncodeToString(fingerprint.Sum(nil)), nil
 }

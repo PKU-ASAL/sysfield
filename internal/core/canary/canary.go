@@ -13,6 +13,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -38,7 +39,7 @@ var ErrRandomSourceFailed = errors.New("canary: crypto/rand failed")
 
 // GenerateValue returns a fresh, unguessable value suitable for one
 // (team, scenario) pair. Which pair it belongs to is the caller's bookkeeping
-// (the canaries table keys on assignment_id); this function only has to make
+// (flag instances key on assignment and generation); this function only has to make
 // the value itself impossible to predict.
 func GenerateValue() (Value, error) {
 	buf := make([]byte, valueByteLength)
@@ -48,22 +49,21 @@ func GenerateValue() (Value, error) {
 	return Value(hex.EncodeToString(buf)), nil
 }
 
-// DeriveValue deterministically derives one flag's canary value for one
-// assignment from the master key, the assignment id, and the flag name. It is
-// the generation strategy for the campaign path, and the reason is a lifecycle
-// one: the reconciler needs the plaintext again at apply time to fill sysbox's
-// sensitive inputs, but the plaintext must never be stored. A random value
-// (GenerateValue) cannot be reproduced, so it would have to be persisted; a
-// derived value is reproduced from (masterKey, assignmentID, flagName) and
-// therefore never needs to be stored. The flag name keeps each flag of a
-// multi-flag scenario a distinct value.
-//
-// Unpredictability still rests on the master key's secrecy: without it, an
-// HMAC output is indistinguishable from random, so a derived canary is exactly
-// as unguessable as a random one to anyone who does not hold the key.
-func DeriveValue(masterKey []byte, assignmentID, flagName string) Value {
+// DeriveValue uses the sole generation-v1 protocol. The length-prefixed fields
+// prevent concatenation collisions. Replays use the operation's generation,
+// never the latest assignment generation. Callers must reject negative generations.
+func DeriveValue(masterKey []byte, assignmentID string, generation int, flagName string) Value {
 	mac := hmac.New(sha256.New, masterKey)
-	mac.Write([]byte("canary:" + assignmentID + ":" + flagName))
+	mac.Write([]byte("cyberfield:flag:generation-v1\x00"))
+	for _, field := range []string{assignmentID, flagName} {
+		var length [8]byte
+		binary.BigEndian.PutUint64(length[:], uint64(len(field)))
+		mac.Write(length[:])
+		mac.Write([]byte(field))
+	}
+	var encoded [8]byte
+	binary.BigEndian.PutUint64(encoded[:], uint64(generation))
+	mac.Write(encoded[:])
 	return Value(hex.EncodeToString(mac.Sum(nil)))
 }
 
@@ -87,7 +87,7 @@ func Verify(masterKey []byte, submitted Value, digest Digest) bool {
 
 // Candidate pairs an assignment's one stored flag with its digest, for a
 // caller that must determine which assignment (if any) a submitted value
-// belongs to. FlagName is the canaries-table key the value was derived under,
+// belongs to. FlagName is the objective key the value was derived under,
 // so a multi-flag scenario's flags stay distinguishable.
 type Candidate struct {
 	AssignmentID string

@@ -120,7 +120,7 @@ func run() error {
 		return err
 	}
 
-	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget)
+	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey)
 
 	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)

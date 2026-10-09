@@ -12,7 +12,7 @@ import (
 )
 
 // CampaignRepository is the write half of the build use case: it commits a whole
-// campaign — campaign, team and scenario snapshots, assignments, and canaries —
+// campaign — campaign, team and scenario snapshots, assignments, and flag instances —
 // in one transaction. It is deliberately separate from Store (the reconcile
 // assignment store) and Reader (the HTTP read path), the same way ScenarioStore
 // is: committing a campaign is a different concern from converging assignments
@@ -113,12 +113,15 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 		// A scenario that declared no flags has no canary rows: there is no
 		// variable to inject and no value to verify, so an empty-key row would
 		// be a lie the verify-flag search would have to ignore.
-		for _, cc := range ac.Canaries {
+		for _, cc := range ac.FlagInstances {
+			if !cc.IsCurrent(a.ID, a.Generation, cc.ObjectiveKey) {
+				return fmt.Errorf("invalid assignment flag instance")
+			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO canaries (assignment_id, key, digest)
-				VALUES ($1, $2, $3)
-				ON CONFLICT (assignment_id, key) DO NOTHING
-			`, a.ID, cc.Key, string(cc.Digest)); err != nil {
+				INSERT INTO flag_instances (assignment_id, generation, objective_key, derivation_version, digest)
+				VALUES ($1, $4, $2, 'generation-v1', $3)
+				ON CONFLICT (assignment_id, generation, objective_key) DO NOTHING
+			`, a.ID, cc.ObjectiveKey, string(cc.Digest), a.Generation); err != nil {
 				return fmt.Errorf("postgres: insert canary for assignment %s: %w", a.ID, err)
 			}
 		}
@@ -130,7 +133,7 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 	return nil
 }
 
-// AddTeam inserts one team and its assignments + canaries in one transaction,
+// AddTeam inserts one team and its assignments + flag instances in one transaction,
 // all idempotent (ON CONFLICT DO NOTHING). It does not touch the campaign row —
 // the campaign frame is committed by CommitCampaign.
 func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
@@ -168,12 +171,15 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 			return fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)
 		}
 
-		for _, cc := range ac.Canaries {
+		for _, cc := range ac.FlagInstances {
+			if !cc.IsCurrent(a.ID, a.Generation, cc.ObjectiveKey) {
+				return fmt.Errorf("invalid assignment flag instance")
+			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO canaries (assignment_id, key, digest)
-				VALUES ($1, $2, $3)
-				ON CONFLICT (assignment_id, key) DO NOTHING
-			`, a.ID, cc.Key, string(cc.Digest)); err != nil {
+				INSERT INTO flag_instances (assignment_id, generation, objective_key, derivation_version, digest)
+				VALUES ($1, $4, $2, 'generation-v1', $3)
+				ON CONFLICT (assignment_id, generation, objective_key) DO NOTHING
+			`, a.ID, cc.ObjectiveKey, string(cc.Digest), a.Generation); err != nil {
 				return fmt.Errorf("postgres: insert canary for assignment %s: %w", a.ID, err)
 			}
 		}

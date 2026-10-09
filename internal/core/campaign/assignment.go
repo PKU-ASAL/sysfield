@@ -63,7 +63,7 @@ const (
 )
 
 // FlagSpec declares one canary flag a scenario asks to be placed: its variable
-// name (the key of apply's sensitive inputs and of the canaries table), the
+// name (the key of apply's sensitive inputs and of the flag instance), the
 // node the scenario's flaglization places it on, and its scoring weight (the
 // dynamic-scoring seed consumed by the scoring platform). It is deliberately
 // neutral — "where is the flag, how much is it worth" — so the flag mechanism

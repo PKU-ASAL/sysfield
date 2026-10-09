@@ -20,7 +20,7 @@ type executor struct {
 
 // applyInputs builds the sensitive inputs map for one assignment's apply. Each
 // flag's plaintext is never stored, so it is re-derived here from
-// (masterKey, assignmentID, flagName) via canary.DeriveValue — the
+// (masterKey, assignmentID, generation, flagName) via canary.DeriveValue — the
 // deterministic strategy whose whole point is that the reconciler can reproduce
 // the value at apply time without anyone persisting it. An assignment whose
 // scenario declared no flags gets only team_index, which is a legitimate apply.
@@ -33,7 +33,7 @@ func (e *executor) applyInputs(record AssignmentRecord, subnetIndex int) map[str
 		"team_index": strconv.Itoa(subnetIndex),
 	}
 	for _, flag := range record.Assignment.CanaryFlags {
-		inputs[flag.Name] = string(canary.DeriveValue(e.masterKey, record.Assignment.ID, flag.Name))
+		inputs[flag.Name] = string(canary.DeriveValue(e.masterKey, record.Assignment.ID, record.Assignment.Generation, flag.Name))
 	}
 	return inputs
 }

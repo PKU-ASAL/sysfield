@@ -21,19 +21,19 @@ func TestGenerateValueIsUnguessableAndUnique(t *testing.T) {
 
 func TestDeriveValueIsDeterministicAndDistinct(t *testing.T) {
 	key := []byte("master-key")
-	first := canary.DeriveValue(key, "assign-1", "flag")
-	second := canary.DeriveValue(key, "assign-1", "flag")
+	first := canary.DeriveValue(key, "assign-1", 0, "flag")
+	second := canary.DeriveValue(key, "assign-1", 0, "flag")
 	require.Equal(t, first, second, "same (key, id) must yield the same value")
 
-	require.NotEqual(t, first, canary.DeriveValue(key, "assign-2", "flag"),
+	require.NotEqual(t, first, canary.DeriveValue(key, "assign-2", 0, "flag"),
 		"different assignment must yield a different value")
-	require.NotEqual(t, first, canary.DeriveValue([]byte("other-key"), "assign-1", "flag"),
+	require.NotEqual(t, first, canary.DeriveValue([]byte("other-key"), "assign-1", 0, "flag"),
 		"different master key must yield a different value")
 }
 
 func TestDeriveValueIsVerifiableAgainstItsDigest(t *testing.T) {
 	key := []byte("master-key")
-	value := canary.DeriveValue(key, "assign-1", "flag")
+	value := canary.DeriveValue(key, "assign-1", 0, "flag")
 	digest := canary.ComputeDigest(key, value)
 	require.True(t, canary.Verify(key, value, digest))
 }
@@ -131,4 +131,14 @@ func TestIdentifyDetectsCrossTeamSubmission(t *testing.T) {
 	assignmentID, _, ok := canary.Identify(key, teamBValue, candidates)
 	require.True(t, ok)
 	require.Equal(t, "assignment-b", assignmentID, "the submitted value must resolve to its true owner, not the submitter")
+}
+
+func TestGenerationDerivationIsStableAndUnambiguous(t *testing.T) {
+	key := []byte("generation-test-key")
+	first := canary.DeriveValue(key, "assignment", 0, "flag")
+	require.Equal(t, first, canary.DeriveValue(key, "assignment", 0, "flag"))
+	require.NotEqual(t, first, canary.DeriveValue(key, "assignment", 1, "flag"))
+	require.NotEqual(t, first, canary.DeriveValue(key, "other", 0, "flag"))
+	require.NotEqual(t, first, canary.DeriveValue(key, "assignment", 0, "other"))
+	require.NotEqual(t, canary.DeriveValue(key, "a:b", 1, "c"), canary.DeriveValue(key, "a", 1, "b:c"))
 }

@@ -31,9 +31,8 @@ from tests.e2e.harness.wgconf import rewrite_endpoint, widen_allowed_ips
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIO_ROOT = ROOT / "campaigns" / "scenarios"
 
-# One scenario, two teams by default. The canary is a per-assignment 64-hex
-# value that the platform re-injects into each fresh generation, so a reset
-# must keep the same flag on a brand-new disk.
+# One scenario, two teams. Each generation injects a new deterministic flag;
+# resetting never reopens an already-awarded objective.
 VM_FIXTURE = CampaignFixture(
     campaign_id="vm-l1",
     name="L1 Firecracker verification",
@@ -101,6 +100,8 @@ def _submit(client: APIClient, assignment_id: str, agent_token: str, flag: str) 
     result = client.post_bearer(
         f"/v1/contestant/assignments/{assignment_id}/submit", {"flag": flag}, agent_token
     )
+    if result.get("status") in ("incorrect", "already_solved"):
+        assert result["score_delta"] == 0, result
     return result.get("status", "unknown")
 
 
@@ -191,8 +192,7 @@ def test_firecracker_l1_full_flow(vm_platform, request) -> None:
         rows = [r for r in standings if r.get("campaign_id") == flow.campaign_id and r.get("name", "").endswith(team["team_id"])]
         assert rows and rows[0]["score"] == 100, standings
 
-    # Reset team-a: a fresh VM generation with a clean disk, and the same
-    # assignment-stable canary re-injected.
+    # Reset team-a: a fresh VM generation, clean disk and rotated flag.
     a_entry = by_team[team_a["team_id"]]
     admin.post(f"/v1/assignments/{a_entry['assignment_id']}/reset")
     deadline = time.monotonic() + 300
@@ -219,7 +219,11 @@ def test_firecracker_l1_full_flow(vm_platform, request) -> None:
             assignment_id=a_entry["assignment_id"], client=clients[team_a["team_id"]],
         )
         flag_again = _tunnel_flag(re_prepared.wg_conf, new_entry["address"])
-    assert flag_again == flags[team_a["team_id"]], "assignment-stable canary changed on reset"
+    assert flag_again != flags[team_a["team_id"]], "reset did not rotate flag"
+    assert _submit(submit, re_prepared.assignment_id, re_prepared.agent_token,
+                   flags[team_a["team_id"]]) == "incorrect"
+    assert _submit(submit, re_prepared.assignment_id, re_prepared.agent_token,
+                   flag_again) == "already_solved"
 
     flow.archive()
     flow.wait_cleanup()

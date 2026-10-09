@@ -292,6 +292,9 @@ func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID s
 	if tag.RowsAffected() == 0 {
 		return false, nil
 	}
+	if err := s.rotateFlagInstances(ctx, tx, assignmentID, nextGeneration); err != nil {
+		return false, err
+	}
 	if _, err := claimSubnet(ctx, tx, assignmentID, nextGeneration); err != nil {
 		return false, err
 	}
@@ -350,7 +353,7 @@ func (s *AssignmentRepository) CommitReset(ctx context.Context, assignmentID str
 		    ready_deadline_at = LEAST(c.window_close_at, GREATEST(a.ready_deadline_at, $4)),
 		    version = a.version + 1
 		FROM campaigns AS c
-		WHERE a.id = $1 AND a.version = $2 AND c.id = a.campaign_id
+		WHERE a.id = $1 AND a.version = $2 AND a.generation=$3-1 AND c.id = a.campaign_id
 		  AND c.state NOT IN ('archived', 'discarded')
 		  AND a.outcome IS DISTINCT FROM 'destroyed'
 	`, assignmentID, expectedVersion, nextGeneration, readyDeadlineAt)
@@ -360,7 +363,15 @@ func (s *AssignmentRepository) CommitReset(ctx context.Context, assignmentID str
 	if tag.RowsAffected() == 0 {
 		return false, nil
 	}
+	if err := s.rotateFlagInstances(ctx, tx, assignmentID, nextGeneration); err != nil {
+		return false, err
+	}
 	if _, err := claimSubnet(ctx, tx, assignmentID, nextGeneration); err != nil {
+		return false, err
+	}
+	event := reconcile.NewRebuildEvent(assignmentID, time.Now(), nextGeneration)
+	event.Reason = "manual_reset"
+	if err := appendAssignmentEvent(ctx, tx, event); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(ctx); err != nil {

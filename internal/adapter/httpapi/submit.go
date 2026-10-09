@@ -15,6 +15,7 @@ type submitRequest struct {
 type submitResult struct {
 	Status       string `json:"status"`
 	AwardedScore int    `json:"awarded_score,omitempty"`
+	ScoreDelta   int    `json:"score_delta"`
 }
 
 func (s *Server) handleContestantSubmit(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +40,7 @@ func (s *Server) handleContestantSubmit(w http.ResponseWriter, r *http.Request) 
 		}
 		return
 	}
-	writeJSON(w, 200, submitResult{Status: result.Status, AwardedScore: result.AwardedScore})
+	writeJSON(w, 200, submitResult{Status: result.Status, AwardedScore: result.AwardedScore, ScoreDelta: result.ScoreDelta})
 }
 
 func (s *Server) handleFlagProgress(w http.ResponseWriter, r *http.Request) {

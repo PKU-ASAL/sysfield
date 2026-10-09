@@ -20,7 +20,7 @@ func TestMultipleFlagsProgressAndDuplicate(t *testing.T) {
 	_, err := pool.Exec(ctx, `UPDATE assignments SET canary_variable='[{"name":"first","value":100},{"name":"second","value":100}]' WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
 	for _, name := range []string{"first", "second"} {
-		_, err = pool.Exec(ctx, `INSERT INTO canaries(assignment_id,key,digest) VALUES($1,$2,$3)`, f.AssignmentID, name, string(canary.ComputeDigest(key, canary.Value(name))))
+		_, err = pool.Exec(ctx, `INSERT INTO flag_instances(assignment_id,generation,objective_key,derivation_version,digest) VALUES($1,0,$2,'generation-v1',$3)`, f.AssignmentID, name, string(canary.ComputeDigest(key, canary.Value(name))))
 		require.NoError(t, err)
 	}
 	s := scoring.New(postgres.NewScoringStore(pool), key)

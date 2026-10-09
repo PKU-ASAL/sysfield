@@ -294,7 +294,7 @@ func TestActionCreateInjectsTheDerivedCanary(t *testing.T) {
 	require.Equal(t, assignment.SysboxRevision, apply.Revision,
 		"apply must target the sysbox revision, not the whole-bundle revision id")
 	require.Equal(t, map[string]string{
-		"flag":       string(canary.DeriveValue(masterKey, assignment.ID, "flag")),
+		"flag":       string(canary.DeriveValue(masterKey, assignment.ID, assignment.Generation, "flag")),
 		"team_index": "0",
 	}, apply.Inputs)
 }
