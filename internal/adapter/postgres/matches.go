@@ -100,8 +100,17 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 		return buildcampaign.MatchResult{}, err
 	}
 	for _, seat := range seats {
-		if _, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5)`, seat.ID, m.ID, m.CampaignID, seat.TeamID, string(seat.Role)); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING`, seat.ID, m.ID, m.CampaignID, seat.TeamID, string(seat.Role)); err != nil {
 			return buildcampaign.MatchResult{}, err
+		}
+	}
+	for _, seat := range seats {
+		var gotMatch, gotCampaign, gotTeam, gotRole string
+		if err = tx.QueryRow(ctx, `SELECT match_id,campaign_id,team_id,role FROM match_seats WHERE id=$1`, seat.ID).Scan(&gotMatch, &gotCampaign, &gotTeam, &gotRole); err != nil {
+			return buildcampaign.MatchResult{}, err
+		}
+		if gotMatch != m.ID || gotCampaign != m.CampaignID || gotTeam != seat.TeamID || gotRole != string(seat.Role) {
+			return buildcampaign.MatchResult{}, fmt.Errorf("match seat retry conflicts with existing ownership")
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, m.ID); err != nil {
