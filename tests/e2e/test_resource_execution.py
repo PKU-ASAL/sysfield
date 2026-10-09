@@ -214,7 +214,12 @@ def test_other_team_progress_and_same_receipt_after_api_restart(platform, reques
     try:
         # Progress evidence is readiness plus a usable generated access package,
         # not a elapsed-time comparison or an accepted reset response alone.
-        reset = admin.reset_environment(b_fast)
+        reset_request = admin.submit_reset(b_fast, "interruptible reset acceptance")
+        assert reset_request['status'] in {'pending','running'}
+        # Restart the controller after durable admission. The recovery loop must
+        # resume this exact request and commit generation only once.
+        stack._compose('restart', 'cyberfieldd')
+        reset = admin.wait_reset(reset_request, timeout=300)
         assert reset['new_generation'] > 0
         wait_for('other team reset readiness', lambda: ready_assignment(admin, b_fast))
         package = b_client.post(f'/v1/contestant/assignments/{b_fast}/provision')

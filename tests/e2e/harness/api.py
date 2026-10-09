@@ -104,22 +104,24 @@ class APIClient:
             raise APIError(resp.status, resp.body.decode(errors="replace"))
         return resp.json()
 
-    def reset_environment(self, assignment_id: str, *, timeout: float = 300) -> Any:
-        import time
+    def submit_reset(self, assignment_id: str, reason: str = "isolated acceptance reset") -> dict:
         import uuid
         from urllib.parse import quote
-        result = self.request("POST", f"/v1/assignments/{quote(assignment_id, safe='')}/reset",
-                              {"reason": "isolated acceptance reset"},
-                              extra_headers={"Idempotency-Key": str(uuid.uuid4())})
-        deadline = time.monotonic() + timeout
-        while result["status"] not in ("succeeded", "failed", "rejected"):
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"reset request {result['id']} did not complete")
-            time.sleep(0.5)
-            result = self.get(f"/v1/reset-requests/{quote(result['id'], safe='')}")
-        if result["status"] != "succeeded":
-            raise RuntimeError(f"reset request failed: {result}")
+        return self.request("POST", f"/v1/assignments/{quote(assignment_id, safe='')}/reset", {"reason": reason}, extra_headers={"Idempotency-Key": str(uuid.uuid4())})
+
+    def wait_reset(self, request: dict, timeout: float = 300) -> dict:
+        import time
+        from urllib.parse import quote
+        deadline=time.monotonic()+timeout
+        result=request
+        while result["status"] not in ("succeeded","failed","rejected"):
+            if time.monotonic()>=deadline: raise TimeoutError(f"reset request {result['id']} did not complete")
+            time.sleep(.5);result=self.get(f"/v1/reset-requests/{quote(result['id'],safe='')}")
+        if result["status"]!="succeeded": raise RuntimeError(f"reset request failed: {result}")
         return result
+
+    def reset_environment(self, assignment_id: str, *, timeout: float = 300) -> dict:
+        return self.wait_reset(self.submit_reset(assignment_id),timeout)
 
     def post_bearer(self, path: str, payload: dict, token: str) -> Any:
         """POST authenticated by a bearer credential (no session cookie or CSRF)."""
