@@ -32,6 +32,7 @@
 ### 每个 PR 的交付规则
 
 - 独立分支；同一迁移序号、OpenAPI、授权合同和协调器各有单一修改负责人。
+- 后文 009/010/011 是规划时的示意序号；新 migration 按实际合并顺序分配，历史代次先于 reset，不能插入或重排已发布 migration。
 - 依赖 PR 先合并，再更新消费者；可并行准备独立工作，不并行运行宿主数据面 E2E。
 - 标明 schema 合并、代码可用和生产启用三种状态，不能把空表/未接线 helper 当作功能交付。
 - 先失败用例，再实现；涉及锁与资源状态运行 race 和真实 PostgreSQL 交错测试。
@@ -106,7 +107,7 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - [ ] Add explicit `attack:access`, `observations:read`, `observations:history:read`, `observations:export`, `environment:defend`, `environment:reset:request` policies.
 - [ ] Issue attack credentials bound to red seat + target match/assignment/generation; never give red `EnvironmentRead`.
 - [ ] Issue blue read credentials bound to blue seat + match and authorized generations; keep management credentials separate.
-- [ ] Reject cross-match, wrong-seat, old-generation and revoked-grant access at every page/chunk/lease continuation.
+- [ ] Reject cross-match, wrong-seat and revoked-grant access at every page/chunk/lease continuation. Reject old-generation runtime credentials; explicitly authorized historical reads continue against their pinned generation.
 
 ### Task 4: Move scoring ownership to the red seat
 
