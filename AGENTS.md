@@ -181,3 +181,12 @@ that runtime resources were released.
 
 Authoritative background: `docs/architecture.md`, `docs/operations.md`,
 `docs/design/api-security.md`, and `docs/operations/state-and-recovery.md`.
+
+Planned competition-model evolution (not current runtime behavior):
+`docs/design/2026-10-09-competition-modes-and-observation.md`,
+`docs/design/2026-10-09-competition-implementation-review.md`, and
+`docs/superpowers/plans/2026-10-09-competition-modes-reset-vm-observation.md`.
+Follow the revised dependency order in the plan. Match/seat ownership changes
+must preserve existing assignment IDs, canaries, topology names and durable
+operation payloads. Enable shared matches only after authorization, scoring,
+access and coordination agree on the same trusted seat and target identity.

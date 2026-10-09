@@ -8,6 +8,36 @@
 
 **Tech Stack:** Go modular monolith, PostgreSQL append-only migrations, existing authorization and coordination ports, gateway/OpenAPI, React/Vite, Sysbox/Firecracker, SysArmor DataBatch/DataAck.
 
+## 阶段状态与执行顺序（2026-10-09 审查修订）
+
+本计划为阶段实施基线，不代表功能已实现。已完成现状审查和定向测试，详见
+[实施前架构审查](../../design/2026-10-09-competition-implementation-review.md)。
+用户已授权按已讨论原则推进；首版沿用 assignment-stable 动态 flag，不因 reset 重新发分。
+下面的顺序优先于后文原始 Task 编号；编号保留以便追踪。
+
+| 顺序 / PR 边界 | 对应任务与交付 | 依赖、完成门槛 |
+| --- | --- | --- |
+| P0 设计与审查 | 本文、模型文档、代码风险清单 | 已完成源码核验与定向测试；业务功能尚未修改 |
+| P1 领域与兼容映射 | Task 1；Mode/Match/Seat 纯规则、旧 Assignment 映射 | 保留 ID、flag 与命名；非法席位组合拒绝；不开放新模式 |
+| P2 持久关系与配置 | Task 2；追加迁移、回填、报名/配对定稿 | 一 Assignment 一 Match，复用 campaign_teams；空库和旧库真实迁移验证 |
+| P3 共享运行身份与协调 | 新增 Task 2A；活动槽、共享激活、稳定 topology、撤销 | 两参与队伍不能抢占同一活动槽；archive/reset/activate 无死锁和旧代复活 |
+| P4 席位权限、评分与接入 | Task 3、4，拆权限/评分/凭据 PR | 依赖 P2/P3；所有授权入口一致、一次发分、红蓝 package 隔离后才启用新模式 |
+| P5 历史代次观测 | Task 6A；可信目录、蓝队查询导出、前端 | 依赖 P4；reset 后旧游标仍绑定旧代，逐块鉴权；缺失历史不伪造 |
+| P6 持久 reset | Task 5；申请审批、幂等、fence、清理和恢复 | 依赖 P3/P4/P5；故障点逐一恢复验证；分数/历史证据不变 |
+| P7 最小 writeup | Task 6B；私有、有界、版本化交付 | 依赖 P4，可与 P5/P6 分开推进；不引入蓝队自动判分 |
+| V0/V1 VM 核实 | Task 7；只读制品审计、隔离 VM 本地采集 | 可独立于 P1–P7；真实制品和 SysArmor 证据齐全才进入 receiver 实现 |
+| V2 VM 交付 | Task 8；来源身份、持久 ACK、唯一 writer | 依赖 V1/P3/P5；同包复用不等于单 writer，先审核实际写入进程边界 |
+| P8 联合切换 | Task 9；真实 DB/浏览器/Docker/VM/恢复演练 | 每条启用功能均有证据；删除迁移期旧授权分支、无旧执行器 fallback |
+
+### 每个 PR 的交付规则
+
+- 独立分支；同一迁移序号、OpenAPI、授权合同和协调器各有单一修改负责人。
+- 依赖 PR 先合并，再更新消费者；可并行准备独立工作，不并行运行宿主数据面 E2E。
+- 标明 schema 合并、代码可用和生产启用三种状态，不能把空表/未接线 helper 当作功能交付。
+- 先失败用例，再实现；涉及锁与资源状态运行 race 和真实 PostgreSQL 交错测试。
+- 每个阶段更新架构、API、运维及适用的 AGENTS.md 条款；修改已发布 SQL/checksum 禁止。
+- 回退采用兼容 schema 的版本与保留 journal；破坏性还原只在隔离环境演练。
+
 ## Global Constraints
 
 - Keep `internal/core` pure and `internal/app` adapter-free.
@@ -32,9 +62,9 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - Create: `docs/operations/evidence/2026-10-09-model-baseline.json`
 - Test: `internal/core/campaign/*_test.go`
 
-- [ ] Record `offensive`, `adversarial`, `match`, `match_seat`, `assignment`, `generation`, `objective`, `flag_instance`, `reset_request`, `writeup` definitions.
-- [ ] Map every existing campaign/team/assignment to an offensive Match with one red seat; do not alter IDs or awards.
-- [ ] Add pure validation tests: adversarial requires exactly one red and one blue seat; offensive permits zero or one blue read-only seat; seat teams differ; committed mode/seat changes are rejected.
+- [x] Record `offensive`, `adversarial`, `match`, `match_seat`, `assignment`, `generation`, `objective`, `flag_instance`, `reset_request`, `writeup` definitions.
+- [ ] Implement a pure mapping from each existing assignment to one offensive Match and red seat; preserve assignment IDs and awards. Persist/backfill only in Task 2. Record the source-code baseline separately from a production data inventory.
+- [ ] Add pure validation tests: adversarial requires exactly one red and one blue seat; offensive permits zero or one blue read-only seat; seat teams differ; committed campaign mode changes and mutation of finalized pairings are rejected. New enrollment creates a new validated pairing without editing an existing one.
 - [ ] Commit only documentation and pure core compatibility helpers.
 
 ### Task 2: Add Match and seat persistence
@@ -46,10 +76,23 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - Modify: `internal/adapter/postgres/` repositories and integration fixtures
 - Test: disposable PostgreSQL migration, uniqueness and concurrent seat assignment tests
 
-- [ ] Add match mode, campaign/match relation, one assignment per match, red/blue seat role, seat status and immutable committed fields.
-- [ ] Add foreign keys to campaign participation/team membership and unique constraints for one role per match and one seat per team per match.
+- [ ] Add campaign mode, campaign/match relation, one assignment per match, red/blue seat role, seat status and immutable committed fields.
+- [ ] Reuse campaign_teams as participation; add foreign keys to campaign participation/team membership and unique constraints for one role per match and one seat per team per match.
 - [ ] Backfill existing assignments/memberships as offensive matches with red seats inside a migration transaction; preserve assignment IDs, generations, canaries and scores.
-- [ ] Lock campaign→match→seat→assignment in writes; add CAS tests for concurrent pairing and committed mode changes.
+- [ ] Preserve the existing subnet-allocation and lifecycle lock order; extend all participating writes together. Pairing locks campaign then participant rows sorted by team ID, then match/assignment rows in stable order. Operations that need the subnet lock acquire it before lifecycle row locks, as current resource transactions do. Add deadlock, concurrent pairing and frozen-mode tests.
+
+### Task 2A: Shared runtime identity and coordination
+
+**Files:**
+- Modify: `internal/core/campaign/assignment.go`, `internal/app/coordination/resources.go`, `internal/app/coordination/assignments.go`
+- Modify: `internal/app/activate/service.go`, `internal/adapter/postgres/activation_store.go`, `internal/adapter/postgres/lifecycle_locks.go`
+- Modify: `internal/adapter/postgres/observations.go`, assignment/runtime readers and their focused tests
+
+- [ ] Preserve historical topology names, assignment IDs, canary inputs and durable operation keys/digests during backfill; persist an immutable runtime naming identity distinct from seat ownership.
+- [ ] Extend the existing coordinator to admit a sorted set of participant scopes atomically, preserving campaign exclusivity, fairness, cancellation cleanup and non-reentrancy. Do not acquire one participant lock inside another.
+- [ ] Protect both participants' active slots transactionally. Offensive red may switch the shared target subject to policy; the read-only blue view selection cannot activate/suspend resources. Adversarial shared transitions are administrator-controlled initially.
+- [ ] Test two matches sharing a participant, concurrent red/blue requests, campaign archive versus activation, reset versus access issuance, and interrupted suspension before reactivation.
+- [ ] Prove old archive references resolve to unchanged topology identity and that new seat changes cannot redirect journal execution. Do not enable cross-team access until Task 3/4 are both complete.
 
 ### Task 3: Introduce cross-team attack authorization
 
@@ -73,9 +116,10 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - Modify: API schemas and contestant clients
 - Test: DB integration and race tests
 
-- [ ] Add stable objective/flag-instance references and award recipient red seat/team.
+- [ ] Use the immutable revision flag key as the stable objective; record award recipient red seat/team. Do not add a FlagInstance table until rotation has an approved use case.
 - [ ] Preserve current dynamic flag behavior: derive from assignment and flag key, inject at Apply; generation does not open a new score opportunity.
 - [ ] Enforce unique `(campaign, match, red_seat, target_assignment, objective)` (or equivalent immutable objective key), not generation.
+- [ ] Review Submit, Award, Progress, verify-flag, standings and history together; no alternate award entry may accept an unverified recipient.
 - [ ] Return `score_delta=0` for duplicate awards while exposing prior awarded score separately.
 - [ ] Test red-vs-blue submission, wrong target, two red teams, duplicate concurrent submit, reset/submit interleavings and campaign close.
 
@@ -93,7 +137,7 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - [ ] Revoke red and blue old-generation access where applicable, preserve awards/evidence/SLA timestamps, complete durable cleanup, create new generation/source identities and reissue only allowed credentials.
 - [ ] Test duplicate requests, concurrent red/blue requests, failure after revocation, restart at every step, old token/package rejection, no cross-match impact and no score changes.
 
-### Task 6: Historical generation directory and blue read/writeup
+### Task 6A / 6B: Historical generation directory and blue writeup (separate PRs)
 
 **Files:**
 - Create: append-only generation history/reference projection and writeup metadata migration
@@ -104,7 +148,7 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - [ ] Add trusted generation listing with start/end/reset reason/source coverage/gaps.
 - [ ] Pin generation in stream/export cursors; support blue history permissions and reject red/unknown/future generations.
 - [ ] Store blue writeups by match/blue seat with bounded size, private access, version and timestamp; do not parse or score content in this phase.
-- [ ] Test G0/G1 separation, late G0 events, reset cursor rejection, writeup persistence and cross-match denial.
+- [ ] Test G0/G1 separation and late G0 events. An authorized history cursor continues G0 after reset; reject wrong-generation, revoked and cross-match cursors. Test writeup persistence separately.
 
 ### Task 7: Verify one VM SysArmor source
 
@@ -145,6 +189,6 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 
 ## Review and completion gates
 
-No implementation task begins until Task 1 vocabulary and the three product choices are approved: offensive blue optional/read-only, adversarial one red plus one blue/shared match, and dynamic flag policy (assignment-stable current behavior versus explicit generation rotation).
+The working baseline is offensive with optional read-only blue, adversarial with one red and one blue sharing a Match, and assignment-stable dynamic flags. Implementation proceeds in the revised P0–P8 order above. A broader flag-rotation policy is outside this phase. Before each behavior PR, refine its exact interfaces and tests against the preceding merged implementation; do not invent or enable incomplete contracts.
 
 Every migration task has a reversible isolated restore drill. Every HTTP change updates OpenAPI and bidirectional route tests. Every concurrency change runs focused tests then `go test -race`; every source/VM change uses private labeled stacks. CI remains outside this plan unless explicitly added later.
