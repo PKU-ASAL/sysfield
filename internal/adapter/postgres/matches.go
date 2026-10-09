@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
@@ -85,6 +86,27 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 	}
 	m := campaign.Match{ID: "match-" + ac.Assignment.ID, CampaignID: in.CampaignID, AssignmentID: ac.Assignment.ID, Finalized: true, Seats: seats}
 	if err := m.Validate(campaign.Mode(mode)); err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	var existingAssignment string
+	var existingFinalized bool
+	err = tx.QueryRow(ctx, `SELECT assignment_id,finalized FROM matches WHERE id=$1`, m.ID).Scan(&existingAssignment, &existingFinalized)
+	if err == nil {
+		if existingAssignment != m.AssignmentID || !existingFinalized {
+			return buildcampaign.MatchResult{}, fmt.Errorf("match retry conflicts with existing assignment")
+		}
+		for _, seat := range seats {
+			var gotTeam, gotRole string
+			if err = tx.QueryRow(ctx, `SELECT team_id,role FROM match_seats WHERE id=$1`, seat.ID).Scan(&gotTeam, &gotRole); err != nil {
+				return buildcampaign.MatchResult{}, err
+			}
+			if gotTeam != seat.TeamID || gotRole != string(seat.Role) {
+				return buildcampaign.MatchResult{}, fmt.Errorf("match seat retry conflicts with existing ownership")
+			}
+		}
+		return buildcampaign.MatchResult{MatchID: m.ID, AssignmentID: m.AssignmentID}, tx.Commit(ctx)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
 		return buildcampaign.MatchResult{}, err
 	}
 	a := ac.Assignment
