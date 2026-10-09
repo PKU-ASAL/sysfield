@@ -17,7 +17,11 @@ import (
 func (s *Server) handleResetAssignment(w http.ResponseWriter, r *http.Request) {
 	assignmentID := r.PathValue("assignment_id")
 
-	next, err := s.resetter.Reset(r.Context(), authentication.Principal(r.Context()), assignmentID)
+	key := r.Header.Get("Idempotency-Key")
+	if key == "" {
+		key = r.URL.Query().Get("idempotency_key")
+	}
+	next, err := s.resetter.ResetWithKey(r.Context(), authentication.Principal(r.Context()), assignmentID, key, r.Header.Get("X-Reset-Reason"))
 	if err != nil {
 		if errors.Is(err, campaign.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err)
