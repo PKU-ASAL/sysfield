@@ -6,6 +6,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"time"
 )
 
 // persistOffensiveMatch is the sole pairing creation path used by enrollment.
@@ -67,9 +68,16 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 		return buildcampaign.MatchResult{}, err
 	}
 	defer tx.Rollback(ctx)
-	var mode string
-	if err := tx.QueryRow(ctx, `SELECT mode,state,window_close_at FROM campaigns WHERE id=$1 FOR UPDATE`, in.CampaignID).Scan(&mode); err != nil {
+	var mode, state string
+	var closeAt time.Time
+	if err := tx.QueryRow(ctx, `SELECT mode,state,window_close_at FROM campaigns WHERE id=$1 FOR UPDATE`, in.CampaignID).Scan(&mode, &state, &closeAt); err != nil {
 		return buildcampaign.MatchResult{}, err
+	}
+	if state != "committed" && state != "open" {
+		return buildcampaign.MatchResult{}, fmt.Errorf("campaign is not accepting matches")
+	}
+	if in.ReadyDeadlineAt.IsZero() || in.ReadyDeadlineAt.After(closeAt) {
+		in.ReadyDeadlineAt = closeAt
 	}
 	seats := []campaign.MatchSeat{{ID: "seat-" + ac.Assignment.ID + "-red", CampaignID: in.CampaignID, TeamID: in.RedTeamID, Role: campaign.SeatRed}}
 	if in.BlueTeamID != "" {
@@ -88,7 +96,7 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 	if _, err = tx.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,sysbox_revision,canary_variable,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,$6,$7,$8,LEAST((SELECT window_close_at FROM campaigns WHERE id=$2),$9),true) ON CONFLICT (id) DO NOTHING`, a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision, flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt); err != nil {
 		return buildcampaign.MatchResult{}, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3)`, m.ID, m.CampaignID, m.AssignmentID); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3) ON CONFLICT (id) DO NOTHING`, m.ID, m.CampaignID, m.AssignmentID); err != nil {
 		return buildcampaign.MatchResult{}, err
 	}
 	for _, seat := range seats {
