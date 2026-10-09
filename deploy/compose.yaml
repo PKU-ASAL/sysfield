@@ -184,6 +184,11 @@ services:
       context: ..
       dockerfile: deploy/images/cyberfield.Dockerfile
     entrypoint: ["cyberfield-gateway"]
+    user: "0:0"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -204,6 +209,7 @@ services:
       CYBERFIELD_GATEWAY_CYBERFIELD_URL: http://cyberfieldd:39880
       # 实时遥测反代目标（LogQL query_range）。
       CYBERFIELD_GATEWAY_LOKI_URL: http://loki:3100
+      CYBERFIELD_GATEWAY_ARCHIVE_ROOT: /data/campaigns
     ports:
       - "${CYBERFIELD_GATEWAY_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_GATEWAY_HOST_PORT:-39882}:39882"
     restart: unless-stopped

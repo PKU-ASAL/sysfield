@@ -1,0 +1,29 @@
+package server
+
+import (
+ "testing"
+ "github.com/cilium/tetragon/pkg/metrics/eventmetrics"
+ dto "github.com/prometheus/client_model/go"
+ "github.com/cilium/tetragon/api/v1/tetragon"
+)
+
+func TestCyberfieldFilterRejectsBeforeQueue(t *testing.T) {
+ l:=&getEventsListener{events:make(chan *tetragon.GetEventsResponse,1)}
+ accepted:=&tetragon.GetEventsResponse{}
+ rejected:=&tetragon.GetEventsResponse{}
+ l.cyberfieldFilter=func(e *tetragon.GetEventsResponse)bool{return e==accepted}
+ before:=&dto.Metric{}; if err:=eventmetrics.NotifyOverflowedEvents.Write(before);err!=nil{t.Fatal(err)}
+ for i:=0;i<10000;i++ { l.Notify(rejected) }
+ after:=&dto.Metric{};if err:=eventmetrics.NotifyOverflowedEvents.Write(after);err!=nil{t.Fatal(err)}
+ if before.GetCounter().GetValue()!=after.GetCounter().GetValue(){t.Fatal("excluded traffic increased queue overflow counter")}
+ if len(l.events)!=0 {t.Fatal("excluded events occupied subscription queue")}
+ l.Notify(accepted)
+ if len(l.events)!=1 {t.Fatal("owned event could not enter queue after unrelated flood")}
+ if <-l.events!=accepted {t.Fatal("unexpected event")}
+}
+func TestCyberfieldFilterIsListenerLocal(t *testing.T) {
+ l:=&getEventsListener{events:make(chan *tetragon.GetEventsResponse,1)}
+ e:=&tetragon.GetEventsResponse{}
+ l.Notify(e)
+ if len(l.events)!=1 || <-l.events!=e {t.Fatal("ordinary subscriber behavior changed")}
+}

@@ -290,3 +290,15 @@ func repositoryRoot(t *testing.T) string {
 	require.True(t, ok)
 	return filepath.Clean(filepath.Join(filepath.Dir(current), "..", ".."))
 }
+
+// prepare.py copies these packages into the pinned Tetragon module. Business
+// application dependencies cannot be rewritten into that standalone build.
+func TestSensorSourcePackagesDoNotImportApplication(t *testing.T) {
+	for _, directory := range []string{"observationarchive", "observationsource"} {
+		for path, imports := range packageImports(t, filepath.Join("internal", "adapter", directory)) {
+			for _, imported := range imports {
+				require.Falsef(t, strings.Contains(imported, "/internal/app/"), "sensor package %s imports application package %s", path, imported)
+			}
+		}
+	}
+}

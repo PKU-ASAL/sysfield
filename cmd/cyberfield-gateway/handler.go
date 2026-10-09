@@ -14,6 +14,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
+	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
@@ -30,17 +31,18 @@ type assignmentReader interface {
 // metadata references to cyberfieldd, and the live telemetry to Loki. It holds
 // no business logic — the upstreams still own their contracts.
 type handler struct {
-	auth      authentication.Authenticator
-	reader    assignmentReader
-	proxy     *httputil.ReverseProxy
-	lokiURL   string
-	client    *http.Client
-	cursorKey []byte
+	auth          authentication.Authenticator
+	reader        assignmentReader
+	proxy         *httputil.ReverseProxy
+	lokiURL       string
+	client        *http.Client
+	cursorKey     []byte
+	exportService *observationexport.Service
 }
 
 // newHandler builds the gateway's mux. The GET method in each pattern is the
 // read-only fence (non-GET requests answer 405 before any auth runs).
-func newHandler(auth authentication.Authenticator, reader assignmentReader, cyberfieldURL, lokiURL string) (http.Handler, error) {
+func newHandler(auth authentication.Authenticator, reader assignmentReader, cyberfieldURL, lokiURL string, exports ...observationexport.Reader) (http.Handler, error) {
 	upstream, err := url.Parse(cyberfieldURL)
 	if err != nil {
 		return nil, err
@@ -53,6 +55,9 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 		client:  &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 
+	if len(exports) > 0 {
+		h.exportService = observationexport.New(exports[0])
+	}
 	h.cursorKey = make([]byte, 32)
 	if _, err := rand.Read(h.cursorKey); err != nil {
 		return nil, err
@@ -60,6 +65,7 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", h.handleObservations)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/stream", h.handleObservationsStream)
+	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/export", h.handleObservationExport)
 	return mux, nil
 }
 

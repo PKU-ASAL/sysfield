@@ -20,6 +20,8 @@
 
 ## 部署图与演进方案
 
+- [比赛模式、对局、重置与统一观测设计](design/2026-10-09-competition-modes-and-observation.md)：后续实施基线；Offensive 可选只读蓝队、Adversarial 防守蓝队，统一席位、计分、重置和 Docker/VM 观测；蓝队首版只交 writeup，尚未实施。
+
 - [观测持久投递与引用登记](design/observation-delivery.md)：文件检查点、独立写入身份、历史 generation 引用和 Loki 重建语义。
 
 - [部署与运行状态实施记录](design/2026-09-30-runtime-implementation.md)：已落地代码、自动化证据、清理语义变更和待实机验收边界。

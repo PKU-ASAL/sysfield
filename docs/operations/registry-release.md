@@ -5,7 +5,7 @@ Gitea remains the development origin; mirror the reviewed `main` to the `github`
 remote. CI was not modified by this release work.
 
 The published immutable references and tested source identities are in
-[evidence/2026-10-08-stable-position-release.json](evidence/2026-10-08-stable-position-release.json).
+[evidence/2026-10-08-prequeue-release.json](evidence/2026-10-08-prequeue-release.json).
 Use all four references from one accepted release:
 
 - `CYBERFIELD_IMAGE`: shared backend binaries (controller, gateway and exporters).
@@ -150,3 +150,50 @@ pages with limit 2, then archived the campaign and confirmed cleanup. The final
 runtime diagnosis reported zero unresolved operations. Deployment refreshed
 Nginx's upstream resolution after backend recreation. No database schema or
 source sensor changes were required.
+
+## Capacity, alarm and archive-export follow-through
+
+PR #65 repairs ownership-lookup proc-open feedback without caching cgroup text.
+PR #66 records concurrent read/write capacity including the failed high tiers.
+PR #67 repairs diagnostic/expectation semantics and verifies real alarm firing
+and resolution with unchanged production hold durations. PR #69 provides
+checkpoint-verified archive export independent of Loki and timestamp-group limits.
+
+The final complete staircase passed, including81.69actualexec/s, burst and recovery;
+an earlier78.10exec/s run lost source events, so no stable82exec/s SLO is claimed.
+The repeated medium tier around43exec/s is the conservative measured reference.
+Actual wall-clock alarm faults took887.27seconds; large-export HTTP fixtures
+cover6000equal-timestamp records over16MiB, and real isolated export worked with
+Loki stopped and other-team requests rejected.
+
+Before production rollout, all8campaigns were archived and unresolved operations
+were0. The new consistent offline backup `observation-complete-20261008` includes
+both databases, canonical archive/ownership, consumer cursors, process state and
+identities; checksums and both dump catalogs passed. Digest pulls matched the
+actual acceptance images. The final real-login smoke read32events across16query
+pages and exported3637canonical records with a final complete checkpoint, then
+archived and cleaned its dedicated campaign. Six observation alerts are loaded,
+expected/diagnostics are1 and pending bytes/errors/unresolved operations are0.
+The labelled empty private runner was removed after evidence preservation.
+
+See the [capacity](concurrent-observation-capacity.md),
+[alarm](observation-alert-acceptance.md) and [export](observation-archive-export.md)
+runbooks for evidence and precise limitations. External alert receivers remain
+unspecified; loading/firing rules does not imply notifications were sent. CI was
+not changed by this work.
+
+## Prequeue competition scope filtering
+
+PR #71 adds an archive-listener-only prequeue predicate using bounded asynchronous
+Docker identity snapshots. Confirmed unrelated IDs/namespaces are rejected before
+queue admission and JSON encoding; unknown, shared, host-PID or stale identities
+still receive final pre-storage attribution. This is not kernel-wide filtering or
+proof that all noncompetition events are excluded. VM telemetry is unchanged.
+
+The pinned sensor passed13real observation tests and its actual upstream queue
+regressions. Production capture and gate metrics report1; exclusion counters
+advance. Real-login smoke read32events across16pages and exported3637records,
+then archived and cleaned up; unresolved operations remained0. Only the sensor
+image was replaced after confirming no active campaigns, with the previous
+private environment saved. No storage format or database changes were required.
+This acceptance establishes correct filtering, not a new throughput guarantee.

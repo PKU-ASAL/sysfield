@@ -11,3 +11,10 @@ func TestDurableSourcePropagatesCaptureFailure(t *testing.T){
  sink:=&archiveStream{ctx:context.Background(),writer:writer}
  if err:=sink.Send(&tetragon.GetEventsResponse{});err==nil{t.Fatal("source failure silently accepted event")}
 }
+func TestCyberfieldSubjectUsesEventProcessNotParent(t *testing.T){
+ subject:=&tetragon.Process{Docker:"subject"}
+ parent:=&tetragon.Process{Docker:"parent"}
+ e:=&tetragon.GetEventsResponse{Event:&tetragon.GetEventsResponse_ProcessExec{ProcessExec:&tetragon.ProcessExec{Process:subject,Parent:parent}}}
+ if eventSubject(e)!=subject{t.Fatal("event subject replaced by parent ownership")}
+ if eventSubject(nil)!=nil{t.Fatal("nil event has identity")}
+}

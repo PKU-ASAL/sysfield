@@ -83,8 +83,10 @@ and error strings must not become metric labels.
 ## Observation source and consumers
 
 The pinned Tetragon integration is the sole writer of the canonical
-`campaigns/observations` archive. Filter trustworthy subject ownership before
-storage; never persist unclassified host payloads. Use the real protobuf field
+`campaigns/observations` archive. The archive listener filters confirmed unrelated identities before its queue
+using a bounded immutable asynchronous Docker snapshot. Unknown, expired, shared
+namespace and host-PID identities retain final attribution; no queue-path I/O.
+Filter trustworthy subject ownership before storage; never persist unclassified host payloads. Use the real protobuf field
 `process.ns.pid.inum`. A short Docker ID is not independent ownership proof:
 positive aliases require verified full ID and matching Docker init namespace,
 with bounded lifetime and count. Transient lookup failures are not absence.
@@ -107,6 +109,16 @@ reset production cursors for a recovery test. Delivery starts at source archive
 commit: sensor downtime, kernel/listener overflow and precommit failures can lose
 events. Pressure evidence must preserve failed stages and actual loss counters;
 collector-stop recovery is not proof of arbitrary-load zero loss.
+
+Archive export uses application ports and the separate
+`observationexportarchive` reader; keep the sensor-embedded `observationarchive`
+package independent of application contracts. Authorize every export chunk
+against the current assignment generation. Bind signed continuations to the
+committed manifest prefix and segment/byte offset, never caller-supplied paths.
+Only a fully received checkpoint confirms a chunk; its `complete` flag describes
+the whole snapshot. Errors or disconnected streams must not emit successful
+completion. Freeze watermarks across continuations and reject missing, truncated
+or unsupported evidence rather than exporting a fabricated empty result.
 
 ## Frontend and contracts
 
@@ -169,3 +181,12 @@ that runtime resources were released.
 
 Authoritative background: `docs/architecture.md`, `docs/operations.md`,
 `docs/design/api-security.md`, and `docs/operations/state-and-recovery.md`.
+
+Planned competition-model evolution (not current runtime behavior):
+`docs/design/2026-10-09-competition-modes-and-observation.md`,
+`docs/design/2026-10-09-competition-implementation-review.md`, and
+`docs/superpowers/plans/2026-10-09-competition-modes-reset-vm-observation.md`.
+Follow the revised dependency order in the plan. Match/seat ownership changes
+must preserve existing assignment IDs, canaries, topology names and durable
+operation payloads. Enable shared matches only after authorization, scoring,
+access and coordination agree on the same trusted seat and target identity.
