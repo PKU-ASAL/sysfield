@@ -37,6 +37,13 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	if mode != "offensive" || state != "open" || !closes.After(time.Now()) {
 		return nil, activate.ErrUnavailable
 	}
+	var resetting bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests rr JOIN matches m ON m.assignment_id=rr.assignment_id JOIN match_seats ms ON ms.match_id=m.id WHERE ms.campaign_id=$1 AND (ms.team_id=$2 OR ms.team_id IN (SELECT ts.team_id FROM matches tm JOIN match_seats ts ON ts.match_id=tm.id WHERE tm.assignment_id=$3)) AND rr.status IN ('pending','running','rebuilding'))`, campaignID, teamID, id).Scan(&resetting); err != nil {
+		return nil, err
+	}
+	if resetting {
+		return nil, activate.ErrUnavailable
+	}
 	var lockedTeam string
 	err = tx.QueryRow(ctx, `SELECT team_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 FOR UPDATE`, campaignID, teamID).Scan(&lockedTeam)
 	if errors.Is(err, pgx.ErrNoRows) {

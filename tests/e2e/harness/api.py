@@ -86,7 +86,7 @@ class APIClient:
     def post(self, path: str, payload: dict | None = None) -> Any:
         return self.request("POST", path, payload)
 
-    def request(self, method: str, path: str, payload: dict | None = None) -> Any:
+    def request(self, method: str, path: str, payload: dict | None = None, *, extra_headers: dict[str,str] | None = None) -> Any:
         url = self.base_url + path
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if self.bearer_token:
@@ -96,11 +96,30 @@ class APIClient:
             headers["Origin"] = self.base_url
             if self.csrf_token:
                 headers["X-CSRF-Token"] = self.csrf_token
+        if extra_headers:
+            headers.update(extra_headers)
         body = json.dumps(payload).encode() if payload is not None else None
         resp = self.transport.request(method, url, headers, body)
         if resp.status >= 400:
             raise APIError(resp.status, resp.body.decode(errors="replace"))
         return resp.json()
+
+    def reset_environment(self, assignment_id: str, *, timeout: float = 300) -> Any:
+        import time
+        import uuid
+        from urllib.parse import quote
+        result = self.request("POST", f"/v1/assignments/{quote(assignment_id, safe='')}/reset",
+                              {"reason": "isolated acceptance reset"},
+                              extra_headers={"Idempotency-Key": str(uuid.uuid4())})
+        deadline = time.monotonic() + timeout
+        while result["status"] not in ("succeeded", "failed", "rejected"):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"reset request {result['id']} did not complete")
+            time.sleep(0.5)
+            result = self.get(f"/v1/reset-requests/{quote(result['id'], safe='')}")
+        if result["status"] != "succeeded":
+            raise RuntimeError(f"reset request failed: {result}")
+        return result
 
     def post_bearer(self, path: str, payload: dict, token: str) -> Any:
         """POST authenticated by a bearer credential (no session cookie or CSRF)."""

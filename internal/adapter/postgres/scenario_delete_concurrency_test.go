@@ -31,7 +31,7 @@ func TestCampaignScenarioLocksFollowDeletionOrder(t *testing.T) {
 	_, err = blocker.Exec(ctx, "SELECT revision_id FROM scenarios WHERE revision_id=$1 FOR UPDATE", ids[0])
 	require.NoError(t, err)
 	commit := buildcampaign.CampaignCommit{
-		Campaign:  campaign.Campaign{ID: randomID(t, "lock-order"), Name: "lock order", State: campaign.StateCommitted, WindowOpenAt: time.Now(), WindowCloseAt: time.Now().Add(time.Hour)},
+		Campaign:  campaign.Campaign{Mode: campaign.ModeOffensive, ID: randomID(t, "lock-order"), Name: "lock order", State: campaign.StateCommitted, WindowOpenAt: time.Now(), WindowCloseAt: time.Now().Add(time.Hour)},
 		Scenarios: []buildcampaign.ScenarioSnapshot{{RevisionID: ids[1], DisplayName: "B"}, {RevisionID: ids[0], DisplayName: "A"}},
 	}
 	done := make(chan error, 1)

@@ -394,6 +394,9 @@ func randomTeamID() (string, error) {
 }
 
 func validate(input Input) error {
+	if input.ResetMax < 0 || input.ResetMax > 10000 || input.ResetCooldownSeconds < 0 || input.ResetCooldownSeconds > 31536000 {
+		return fmt.Errorf("%w: invalid reset policy", ErrInvalidCampaign)
+	}
 	if !input.Mode.Valid() {
 		return fmt.Errorf("%w: invalid campaign mode", ErrInvalidCampaign)
 	}

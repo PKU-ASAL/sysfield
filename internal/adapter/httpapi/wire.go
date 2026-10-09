@@ -208,14 +208,16 @@ type campaignScenario struct {
 // campaignDetail is the body of GET /v1/campaigns/{id}: the campaign row plus
 // its frozen team and scenario rosters.
 type campaignDetail struct {
-	ID            string             `json:"id"`
-	Name          string             `json:"name"`
-	State         string             `json:"state"`
-	Disclosure    string             `json:"disclosure"`
-	WindowOpenAt  time.Time          `json:"window_open_at"`
-	WindowCloseAt time.Time          `json:"window_close_at"`
-	Teams         []campaignTeam     `json:"teams"`
-	Scenarios     []campaignScenario `json:"scenarios"`
+	ResetMax             int                `json:"reset_max"`
+	ResetCooldownSeconds int                `json:"reset_cooldown_seconds"`
+	ID                   string             `json:"id"`
+	Name                 string             `json:"name"`
+	State                string             `json:"state"`
+	Disclosure           string             `json:"disclosure"`
+	WindowOpenAt         time.Time          `json:"window_open_at"`
+	WindowCloseAt        time.Time          `json:"window_close_at"`
+	Teams                []campaignTeam     `json:"teams"`
+	Scenarios            []campaignScenario `json:"scenarios"`
 }
 
 // verifyFlagResult is components/schemas/VerifyFlagResult. The three owner

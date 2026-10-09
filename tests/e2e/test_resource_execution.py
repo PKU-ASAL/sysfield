@@ -214,8 +214,8 @@ def test_other_team_progress_and_same_receipt_after_api_restart(platform, reques
     try:
         # Progress evidence is readiness plus a usable generated access package,
         # not a elapsed-time comparison or an accepted reset response alone.
-        reset = admin.post(f'/v1/assignments/{b_fast}/reset')
-        assert reset['generation'] > 0
+        reset = admin.reset_environment(b_fast)
+        assert reset['new_generation'] > 0
         wait_for('other team reset readiness', lambda: ready_assignment(admin, b_fast))
         package = b_client.post(f'/v1/contestant/assignments/{b_fast}/provision')
         assert package.get('bundle_zip_base64') and package.get('wireguard_config')
@@ -244,7 +244,7 @@ def test_other_team_progress_and_same_receipt_after_api_restart(platform, reques
         assert final['status'] == 'succeeded'
         # Persist only identifiers and boolean evidence, never package/private inputs.
         proof = dict(receipt={key: original[key] for key in IDENTITY},
-                     b_generation=reset['generation'], inputs_required_after_restart=missing['inputs_required'],
+                     b_generation=reset['new_generation'], inputs_required_after_restart=missing['inputs_required'],
                      inputs_required_after_replay=restored['inputs_required'], final_status=final['status'])
         (stack.artifact_dir / 'resource-execution-proof.json').write_text(json.dumps(proof, indent=2))
     finally:

@@ -41,7 +41,7 @@ func TestCampaignStoreRoundTrip(t *testing.T) {
 	digest := canary.ComputeDigest(masterKey, canaryValue)
 
 	commit := buildcampaign.CampaignCommit{
-		Campaign: campaign.Campaign{
+		Campaign: campaign.Campaign{Mode: campaign.ModeOffensive,
 			ID:            campaignID,
 			Name:          "Test Campaign",
 			State:         campaign.StateCommitted,
@@ -116,7 +116,7 @@ func TestCampaignStoreRecommitIsIdempotent(t *testing.T) {
 	seedScenario(t, ctx, pool, revisionID)
 
 	commit := buildcampaign.CampaignCommit{
-		Campaign: campaign.Campaign{
+		Campaign: campaign.Campaign{Mode: campaign.ModeOffensive,
 			ID: campaignID, Name: "Idempotent", State: campaign.StateCommitted,
 			WindowOpenAt: time.Now(), WindowCloseAt: time.Now().Add(time.Hour),
 		},
@@ -162,7 +162,7 @@ func TestCampaignStoreSkipsCanaryRowWhenNoVariable(t *testing.T) {
 	seedScenario(t, ctx, pool, revisionID)
 
 	commit := buildcampaign.CampaignCommit{
-		Campaign: campaign.Campaign{
+		Campaign: campaign.Campaign{Mode: campaign.ModeOffensive,
 			ID: campaignID, Name: "No Canary", State: campaign.StateCommitted,
 			WindowOpenAt: time.Now(), WindowCloseAt: time.Now().Add(time.Hour),
 		},

@@ -1,10 +1,11 @@
+import { ResetRequests } from "./reset-requests";
 import EnvironmentResources from "./resources";
 import EnvironmentInventory from "./inventory";
 import { EnvironmentSlaBar } from "./sla";
 import { SlaKumaDetail } from "../../components/sla-kuma-detail";
 import type { SlaResult, SlaEnvironment } from "../../types";
 import { EnvironmentActions } from "./actions";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, useRef } from "react";
 import { Skeleton } from "../../components/ui/skeleton";
 const EnvironmentTopology = lazy(() => import("./topology"));
 import { useParams } from "react-router-dom";
@@ -307,10 +308,14 @@ export function EnvironmentDetail() {
   const scenario = campaign.scenarios.find(
     (s) => s.revision_id === detail?.scenario_revision_id,
   );
+  const resetKey = useRef<string>();
   const reset = async () => {
     await adminApi.post(
       `/v1/assignments/${encodeURIComponent(assignmentId)}/reset`,
+      { reason: "管理员重置环境" },
+      { "Idempotency-Key": (resetKey.current ??= crypto.randomUUID()) },
     );
+    resetKey.current = undefined;
     resource.refresh();
   };
   return (
@@ -332,6 +337,7 @@ export function EnvironmentDetail() {
         </>
       }
     >
+      <ResetRequests key={assignmentId} assignmentId={assignmentId} />
       <ResourceState resource={resource}>
         {detail &&
           (detail.campaign_id !== campaign.id ? (
