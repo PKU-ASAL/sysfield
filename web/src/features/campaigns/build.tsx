@@ -49,11 +49,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "../../components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 
 export default function BuildView({
   onDone,
@@ -91,7 +87,10 @@ export default function BuildView({
       if (request !== requests.version) return;
       const next = data.scenarios || [];
       setScenarios(next);
-      if (selectRevision && next.some((s) => s.revision_id === selectRevision)) {
+      if (
+        selectRevision &&
+        next.some((s) => s.revision_id === selectRevision)
+      ) {
         setSelected((current) => new Set(current).add(selectRevision));
       }
     } catch (e) {
@@ -122,7 +121,9 @@ export default function BuildView({
   useEffect(() => {
     void loadScenarios().catch(() => {});
     const requests = listRequest.current;
-    return () => { requests.version++; };
+    return () => {
+      requests.version++;
+    };
   }, [loadScenarios]);
 
   async function scenarioPublished(revisionId: string) {
@@ -360,15 +361,25 @@ export default function BuildView({
                 <Alert variant="destructive">
                   <AlertTitle>赛题列表加载失败</AlertTitle>
                   <AlertDescription>{scenarioError.message}</AlertDescription>
-                  <Button type="button" variant="outline" disabled={loadingScenarios}
-                    onClick={() => { void loadScenarios().catch(() => {}); }}>重试加载</Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={loadingScenarios}
+                    onClick={() => {
+                      void loadScenarios().catch(() => {});
+                    }}
+                  >
+                    重试加载
+                  </Button>
                 </Alert>
               )}
-              {!loadingScenarios && !scenarioError && scenarios.length === 0 && (
-                <p className="text-sm text-muted-foreground sm:col-span-2">
-                  暂无已发布赛题。
-                </p>
-              )}
+              {!loadingScenarios &&
+                !scenarioError &&
+                scenarios.length === 0 && (
+                  <p className="text-sm text-muted-foreground sm:col-span-2">
+                    暂无已发布赛题。
+                  </p>
+                )}
             </div>
           </Field>
 
@@ -535,13 +546,12 @@ function readBundle(files: FileList | null): BundleSelection {
       parts.length < 2 ||
       parts.some((part) => !part || part === "." || part === "..")
     ) {
-      throw new Error(
-        "无法读取所选文件夹的相对路径，请重新选择 bundle 文件夹",
-      );
+      throw new Error("无法读取所选文件夹的相对路径，请重新选择 bundle 文件夹");
     }
     roots.add(parts[0]);
     const relativeParts = parts.slice(1);
-    if (relativeParts.some((part) => ignoredBundleDirectories.has(part))) continue;
+    if (relativeParts.some((part) => ignoredBundleDirectories.has(part)))
+      continue;
 
     const path = relativeParts.join("/");
     if (paths.has(path)) throw new Error(`bundle 中存在重复路径：${path}`);
@@ -552,9 +562,7 @@ function readBundle(files: FileList | null): BundleSelection {
   if (roots.size !== 1) throw new Error("请选择一个完整的赛题 bundle 文件夹");
   if (entries.length === 0) throw new Error("赛题 bundle 中没有可导入的文件");
   if (
-    !entries.some(
-      ({ path }) => path.startsWith("sysbox/") && path.length > 7,
-    )
+    !entries.some(({ path }) => path.startsWith("sysbox/") && path.length > 7)
   ) {
     throw new Error("赛题 bundle 必须包含非空的 sysbox/ 子目录");
   }
@@ -638,8 +646,7 @@ function ScenarioImportDialog({
     try {
       const encoded = await Promise.all(
         bundle.entries.map(
-          async ({ path, file }) =>
-            [path, await fileAsBase64(file)] as const,
+          async ({ path, file }) => [path, await fileAsBase64(file)] as const,
         ),
       );
       const published = await api.post<PublishScenarioResult>("/v1/scenarios", {
@@ -686,17 +693,19 @@ function ScenarioImportDialog({
             <AlertDescription>
               版本{" "}
               <span className="font-mono">{shortRev(result.revision_id)}</span>{" "}
-              {refreshed ? "已发布，赛题列表已刷新。" : "已发布，等待刷新赛题列表。"}
+              {refreshed
+                ? "已发布，赛题列表已刷新。"
+                : "已发布，等待刷新赛题列表。"}
             </AlertDescription>
           </Alert>
         ) : (
           <div className="flex flex-col gap-4">
             <Field>
-              <FieldLabel htmlFor="scenario-bundle">赛题 bundle 文件夹</FieldLabel>
+              <FieldLabel htmlFor="scenario-bundle">
+                赛题 bundle 文件夹
+              </FieldLabel>
               <div className="flex min-w-0 items-center gap-3">
-                <div
-                  className="relative rounded-lg focus-within:ring-3 focus-within:ring-ring/50"
-                >
+                <div className="relative rounded-lg focus-within:ring-3 focus-within:ring-ring/50">
                   <div
                     aria-hidden="true"
                     className={cn(
@@ -729,12 +738,16 @@ function ScenarioImportDialog({
                 <div className="flex flex-wrap justify-between gap-2 text-sm">
                   <span className="font-medium">{bundle.name}</span>
                   <span className="text-muted-foreground">
-                    {bundle.entries.length} 个文件 · {formatBytes(bundle.totalSize)}
+                    {bundle.entries.length} 个文件 ·{" "}
+                    {formatBytes(bundle.totalSize)}
                   </span>
                 </div>
                 <ul className="max-h-52 overflow-y-auto rounded-md bg-muted p-2 font-mono text-xs text-muted-foreground">
                   {bundle.entries.map(({ path, file }) => (
-                    <li key={path} className="flex justify-between gap-4 py-0.5">
+                    <li
+                      key={path}
+                      className="flex justify-between gap-4 py-0.5"
+                    >
                       <span className="min-w-0 break-all">{path}</span>
                       <span className="shrink-0">{formatBytes(file.size)}</span>
                     </li>
@@ -747,7 +760,9 @@ function ScenarioImportDialog({
 
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>{result ? "赛题已发布，列表刷新失败" : "导入失败"}</AlertTitle>
+            <AlertTitle>
+              {result ? "赛题已发布，列表刷新失败" : "导入失败"}
+            </AlertTitle>
             <AlertDescription className="break-words">
               {error.message}
             </AlertDescription>
@@ -757,8 +772,14 @@ function ScenarioImportDialog({
         <DialogFooter>
           {result ? (
             <>
-              {!refreshed && <Button disabled={pending} onClick={retryRefresh}>{pending ? "刷新中…" : "重试刷新"}</Button>}
-              <Button disabled={pending} onClick={() => changeOpen(false)}>完成</Button>
+              {!refreshed && (
+                <Button disabled={pending} onClick={retryRefresh}>
+                  {pending ? "刷新中…" : "重试刷新"}
+                </Button>
+              )}
+              <Button disabled={pending} onClick={() => changeOpen(false)}>
+                完成
+              </Button>
             </>
           ) : (
             <>
