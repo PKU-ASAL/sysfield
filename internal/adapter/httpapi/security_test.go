@@ -9,6 +9,8 @@ import (
 	"os"
 	"regexp"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestAllAPIRoutesRejectAnonymous(t *testing.T) {
@@ -79,6 +81,31 @@ func TestServiceScenarioReadPolicy(t *testing.T) {
 	if !called || w.Code != 204 {
 		t.Fatalf("service scenario read rejected: %d", w.Code)
 	}
+}
+
+func TestScenarioRemovalRequiresAdministrator(t *testing.T) {
+	s := New(Dependencies{})
+	called := false
+	handler := s.requireAdmin(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	service := identity.Principal{Kind: identity.Service, SubjectID: "publisher", TokenID: "t", Scopes: []string{authorization.ScenarioPublish}}
+	r := httptest.NewRequest(http.MethodDelete, "/v1/scenarios", nil)
+	r = r.WithContext(authentication.WithPrincipal(r.Context(), service))
+	w := httptest.NewRecorder()
+	handler(w, r)
+	require.Equal(t, http.StatusForbidden, w.Code)
+	require.False(t, called)
+
+	admin := identity.Principal{Kind: identity.User, SubjectID: "admin-id", Role: "admin"}
+	r = httptest.NewRequest(http.MethodDelete, "/v1/scenarios", nil)
+	r = r.WithContext(authentication.WithPrincipal(r.Context(), admin))
+	w = httptest.NewRecorder()
+	handler(w, r)
+	require.Equal(t, http.StatusNoContent, w.Code)
+	require.True(t, called)
 }
 
 func TestE2ERunnerMayOperateOnlyE2ECampaignPaths(t *testing.T) {

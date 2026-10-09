@@ -41,6 +41,11 @@ var ErrIncompleteBundle = errors.New("incomplete scenario bundle")
 // "no such row" onto this.
 var ErrNotFound = errors.New("scenario revision not found")
 
+// ErrInUse reports that a scenario revision cannot be removed because a
+// campaign already references it. Campaign history owns that reference, so
+// removal must never cascade through it.
+var ErrInUse = errors.New("scenario revision is used by a campaign")
+
 // ShapeError reports which required paths a bundle is missing. It carries the
 // missing paths as data rather than only prose, so a caller such as the
 // publish use case can report exactly what to fix.

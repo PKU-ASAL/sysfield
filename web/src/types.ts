@@ -101,6 +101,15 @@ export interface ScenarioList {
   scenarios: ScenarioSummary[];
 }
 
+export interface PublishScenarioResult {
+  revision_id: string;
+  digest: string;
+}
+
+export interface RemoveScenariosResult {
+  removed: string[];
+}
+
 export interface ScenarioFlag {
   name: string;
   node: string;

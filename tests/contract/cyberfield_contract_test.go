@@ -21,6 +21,7 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/ready", "get"},
 	{"/v1/platform/instance", "get"},
 	{"/v1/scenarios", "post"},
+	{"/v1/scenarios", "delete"},
 	{"/v1/scenarios", "get"},
 	{"/v1/scenarios/{revision_id}", "get"},
 	{"/v1/campaigns", "post"},

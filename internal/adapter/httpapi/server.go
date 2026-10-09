@@ -145,6 +145,7 @@ func New(d Dependencies) *Server {
 
 	mux.HandleFunc("POST /v1/verify-flag", srv.requireAdmin(srv.handleVerifyFlag))
 	mux.HandleFunc("POST /v1/scenarios", srv.requirePermission(authorization.ScenarioPublish, srv.handlePublishScenario))
+	mux.HandleFunc("DELETE /v1/scenarios", srv.requireAdmin(srv.handleRemoveScenarios))
 	mux.HandleFunc("GET /v1/scenarios", srv.requirePermission(authorization.ScenarioRead, srv.handleGetScenarioByShort))
 	mux.HandleFunc("GET /v1/scenarios/{revision_id}", srv.requireScenario(srv.handleGetScenario))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}", srv.requireCampaign(srv.handleGetCampaign))

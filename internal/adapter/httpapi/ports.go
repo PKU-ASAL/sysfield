@@ -20,6 +20,7 @@ type observer interface {
 type scenarioReader interface {
 	ListScenarios(ctx context.Context) ([]scenario.Revision, error)
 	GetScenario(ctx context.Context, revisionID string) (scenario.Revision, []campaign.FlagSpec, error)
+	DeleteScenarios(ctx context.Context, revisionIDs []string) error
 }
 
 type publisher interface {

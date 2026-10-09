@@ -70,6 +70,17 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 		}
 	}
 
+	// Deletion locks revisions in ID order. Acquire the same order before
+	// inserts take FK locks, while keeping the caller's display order below.
+	revisionIDs := make([]string, 0, len(commit.Scenarios))
+	for _, sc := range commit.Scenarios {
+		revisionIDs = append(revisionIDs, sc.RevisionID)
+	}
+	if _, err := queryRevisionIDs(ctx, tx, `SELECT revision_id FROM scenarios
+		WHERE revision_id = ANY($1) ORDER BY revision_id FOR KEY SHARE`, revisionIDs); err != nil {
+		return fmt.Errorf("postgres: lock campaign scenarios: %w", err)
+	}
+
 	for ordinal, sc := range commit.Scenarios {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO campaign_scenarios (campaign_id, revision_id, display_name, ordinal)
