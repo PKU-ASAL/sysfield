@@ -497,3 +497,16 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 func writeError(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
+
+func (s *Server) handleListGenerations(w http.ResponseWriter, r *http.Request) {
+	if s.generations == nil {
+		writeError(w, 503, errors.New("generation directory unavailable"))
+		return
+	}
+	rows, err := s.generations.List(r.Context(), r.PathValue("assignment_id"))
+	if err != nil {
+		writeError(w, 503, errors.New("generation directory unavailable"))
+		return
+	}
+	writeJSON(w, 200, map[string]any{"generations": rows})
+}
