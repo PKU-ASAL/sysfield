@@ -8,6 +8,7 @@ import type {
   AddTeamResult,
   ImportTeamsResult,
   AccessCodeResult,
+  CampaignMatchList,
 } from "../../types";
 import {
   Page,
@@ -70,6 +71,18 @@ export function ParticipantsPage() {
     {},
   );
   const [now, setNow] = useState(() => Date.now());
+  const matches = useResource(
+    `matches:${campaign.id}`,
+    () =>
+      adminApi.get<CampaignMatchList>(
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/matches`,
+      ),
+    15000,
+  );
+  const [redTeam, setRedTeam] = useState("");
+  const [blueTeam, setBlueTeam] = useState("");
+  const [revision, setRevision] = useState("");
+  const [creatingMatch, setCreatingMatch] = useState(false);
 
   const teams = campaign.teams;
   const tokenUnavailable =
@@ -111,6 +124,39 @@ export function ParticipantsPage() {
       }
     >
       <AccessPage />
+      <MatchPanel
+        campaign={campaign}
+        matches={matches.data?.matches ?? []}
+        redTeam={redTeam}
+        blueTeam={blueTeam}
+        revision={revision}
+        onRed={setRedTeam}
+        onBlue={setBlueTeam}
+        onRevision={setRevision}
+        pending={creatingMatch}
+        onCreate={async () => {
+          setCreatingMatch(true);
+          try {
+            await adminApi.post(
+              `/v1/campaigns/${encodeURIComponent(campaign.id)}/matches`,
+              {
+                revision_id: revision,
+                red_team_id: redTeam,
+                blue_team_id: blueTeam || undefined,
+              },
+            );
+            notify("对局已创建");
+            matches.refresh();
+            setRedTeam("");
+            setBlueTeam("");
+            setRevision("");
+          } catch (e) {
+            notify(e instanceof Error ? e.message : String(e), "error");
+          } finally {
+            setCreatingMatch(false);
+          }
+        }}
+      />
       <DataTable<CampaignTeam, unknown>
         data={teams}
         columns={
@@ -702,6 +748,120 @@ export function AccessPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </Card>
+  );
+}
+
+function MatchPanel({
+  campaign,
+  matches,
+  redTeam,
+  blueTeam,
+  revision,
+  onRed,
+  onBlue,
+  onRevision,
+  pending,
+  onCreate,
+}: {
+  campaign: CampaignDetail;
+  matches: CampaignMatch[];
+  redTeam: string;
+  blueTeam: string;
+  revision: string;
+  onRed: (v: string) => void;
+  onBlue: (v: string) => void;
+  onRevision: (v: string) => void;
+  pending: boolean;
+  onCreate: () => Promise<void>;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>红蓝对局</CardTitle>
+        <CardDescription>
+          {campaign.mode === "adversarial"
+            ? "adversarial：必须配对一支红队和一支蓝队，共享一个题目环境。"
+            : "offensive：可选蓝队，只读观测。"}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <Select value={revision} onValueChange={onRevision}>
+            <SelectTrigger>
+              <SelectValue placeholder="选择赛题" />
+            </SelectTrigger>
+            <SelectContent>
+              {campaign.scenarios.map((s) => (
+                <SelectItem key={s.revision_id} value={s.revision_id}>
+                  {s.display_name || s.revision_id}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={redTeam} onValueChange={onRed}>
+            <SelectTrigger>
+              <SelectValue placeholder="选择红队" />
+            </SelectTrigger>
+            <SelectContent>
+              {campaign.teams.map((t) => (
+                <SelectItem key={t.id} value={t.id}>
+                  {t.name || t.id}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={blueTeam} onValueChange={onBlue}>
+            <SelectTrigger>
+              <SelectValue
+                placeholder={
+                  campaign.mode === "adversarial"
+                    ? "选择蓝队（必选）"
+                    : "选择蓝队（可选）"
+                }
+              />
+            </SelectTrigger>
+            <SelectContent>
+              {campaign.teams
+                .filter((t) => t.id !== redTeam)
+                .map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    {t.name || t.id}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <Button
+          disabled={
+            pending ||
+            !revision ||
+            !redTeam ||
+            (campaign.mode === "adversarial" && !blueTeam)
+          }
+          onClick={onCreate}
+        >
+          {pending ? "创建中…" : "创建对局"}
+        </Button>
+        {matches.length > 0 && (
+          <div className="grid gap-2">
+            {matches.map((m) => (
+              <div key={m.id} className="rounded-md border p-3 text-sm">
+                <div className="font-mono text-xs">{m.id}</div>
+                <div>
+                  红队：{m.seats.find((s) => s.role === "red")?.team_id ?? "-"}{" "}
+                  · 蓝队：
+                  {m.seats.find((s) => s.role === "blue")?.team_id ??
+                    "只读蓝队未配置"}
+                </div>
+                <div className="text-muted-foreground">
+                  Assignment：{m.assignment_id}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
     </Card>
   );
 }

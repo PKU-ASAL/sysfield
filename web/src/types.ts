@@ -274,3 +274,19 @@ export interface AccessCodeResult {
   needs_reset?: boolean;
   access_code: string;
 }
+
+export interface CampaignMatchSeat {
+  id: string;
+  team_id: string;
+  role: "red" | "blue";
+}
+export interface CampaignMatch {
+  id: string;
+  campaign_id: string;
+  assignment_id: string;
+  finalized: boolean;
+  seats: CampaignMatchSeat[];
+}
+export interface CampaignMatchList {
+  matches: CampaignMatch[];
+}
