@@ -235,14 +235,16 @@ type verifyFlagResult struct {
 // commit. campaign_id is optional for browser clients; the use case generates
 // it when omitted. Teams are added afterwards via POST /v1/campaigns/{id}/teams.
 type buildCampaignRequest struct {
-	CampaignID    string                  `json:"campaign_id"`
-	Name          string                  `json:"name"`
-	Disclosure    string                  `json:"disclosure"`
-	Mode          string                  `json:"mode"`
-	MaxTeams      int                     `json:"max_teams"`
-	Scenarios     []buildCampaignScenario `json:"scenarios"`
-	WindowOpenAt  time.Time               `json:"window_open_at"`
-	WindowCloseAt time.Time               `json:"window_close_at"`
+	CampaignID           string                  `json:"campaign_id"`
+	Name                 string                  `json:"name"`
+	Disclosure           string                  `json:"disclosure"`
+	Mode                 string                  `json:"mode"`
+	MaxTeams             int                     `json:"max_teams"`
+	ResetMax             int                     `json:"reset_max"`
+	ResetCooldownSeconds int                     `json:"reset_cooldown_seconds"`
+	Scenarios            []buildCampaignScenario `json:"scenarios"`
+	WindowOpenAt         time.Time               `json:"window_open_at"`
+	WindowCloseAt        time.Time               `json:"window_close_at"`
 }
 
 // buildCampaignScenario is one scenario in the roster.

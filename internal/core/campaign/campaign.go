@@ -64,8 +64,10 @@ type Campaign struct {
 	MaxTeams int
 	// MaxActivePerTeam caps how many assignments a team keeps active at once;
 	// the rest are suspended. Default 1.
-	MaxActivePerTeam int
-	Version          int64
+	MaxActivePerTeam     int
+	ResetMax             int
+	ResetCooldownSeconds int
+	Version              int64
 }
 
 func (c *Campaign) TransitionTo(next State) error {

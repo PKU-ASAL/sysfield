@@ -53,10 +53,10 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 		disclosure = "low"
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO campaigns (id, name, state, mode, disclosure, window_open_at, window_close_at, max_teams)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO campaigns (id, name, state, mode, disclosure, window_open_at, window_close_at, max_teams, reset_max, reset_cooldown_seconds)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (id) DO NOTHING
-	`, c.ID, c.Name, string(c.State), string(c.Mode), disclosure, c.WindowOpenAt, c.WindowCloseAt, c.MaxTeams); err != nil {
+	`, c.ID, c.Name, string(c.State), string(c.Mode), disclosure, c.WindowOpenAt, c.WindowCloseAt, c.MaxTeams, c.ResetMax, c.ResetCooldownSeconds); err != nil {
 		return fmt.Errorf("postgres: insert campaign %s: %w", c.ID, err)
 	}
 

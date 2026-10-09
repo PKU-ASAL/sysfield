@@ -26,10 +26,10 @@ func (s *CampaignRepository) GetCampaign(ctx context.Context, campaignID string)
 		state, mode string
 	)
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, state, mode, disclosure, window_open_at, window_close_at, max_teams, version
+		SELECT id, name, state, mode, disclosure, window_open_at, window_close_at, max_teams, reset_max, reset_cooldown_seconds, version
 		FROM campaigns
 		WHERE id = $1
-	`, campaignID).Scan(&c.ID, &c.Name, &state, &mode, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &c.MaxTeams, &version)
+	`, campaignID).Scan(&c.ID, &c.Name, &state, &mode, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &c.MaxTeams, &c.ResetMax, &c.ResetCooldownSeconds, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return campaign.Campaign{}, 0, campaign.ErrNotFound
 	}
