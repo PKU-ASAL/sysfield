@@ -229,3 +229,13 @@ func TestBuildDefaultsAndValidatesMode(t *testing.T) {
 	_, err = u.Build(t.Context(), testMasterKey, in)
 	require.ErrorIs(t, err, buildcampaign.ErrInvalidCampaign)
 }
+
+func TestAdversarialEnrollmentOnlyRegistersTeam(t *testing.T) {
+	store := &fakeStore{teamState: buildcampaign.TeamState{Mode: campaign.ModeAdversarial, WindowCloseAt: time.Now().Add(time.Hour)}}
+	u := buildcampaign.New(catalogWith(nil), store)
+	result, err := u.AddTeam(t.Context(), testMasterKey, buildcampaign.AddTeamInput{CampaignID: "c", TeamID: "red"})
+	require.NoError(t, err)
+	require.Equal(t, "red", result.TeamID)
+	require.Zero(t, result.AssignmentCount)
+	require.Empty(t, store.addedAssignments)
+}
