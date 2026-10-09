@@ -128,7 +128,15 @@ func (s *Server) requireContestantOrAgent(action string, next http.HandlerFunc) 
 			return
 		}
 		a := row.Assignment
-		if err := authorization.Check(p, action, authorization.Resource{CampaignID: a.CampaignID, TeamID: a.TeamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
+		teamID := a.TeamID
+		if action == authorization.FlagSubmit {
+			teamID = a.RedTeamID
+			if teamID == "" {
+				writeSecurityError(w, identity.ErrForbidden)
+				return
+			}
+		}
+		if err := authorization.Check(p, action, authorization.Resource{CampaignID: a.CampaignID, TeamID: teamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
 			writeSecurityError(w, err)
 			return
 		}

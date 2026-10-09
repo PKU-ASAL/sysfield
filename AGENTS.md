@@ -215,3 +215,9 @@ overlapping participant sets queued without occupying workers. Assignment switch
 own the campaign scope exclusively and use explicit inner revocation ports; the
 SQL campaign lock is NO KEY UPDATE to avoid FK KEY SHARE deadlocks with token
 issuance. Switches protect all participant active slots regardless of seat role.
+
+Flag submission, solve progress and contestant agent credentials resolve the
+finalized red seat independently of the environment naming team. Awards bind
+Match, Assignment, Campaign, red seat and payee team with foreign keys. There is
+no alternate Award entry accepting a caller-selected payee. Migration 011 rejects
+existing unbound awards; do not fabricate historical seat ownership.

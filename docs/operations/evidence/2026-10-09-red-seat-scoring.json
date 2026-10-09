@@ -1,0 +1,27 @@
+{
+  "date": "2026-10-09",
+  "base": "f282e4f",
+  "scope": "red-seat scoring and agent identity",
+  "changes": [
+    "Submit/Progress resolve finalized red seat",
+    "agent creation/auth and HTTP flag guard use trusted RedTeamID",
+    "admin verify-flag reports red recipient",
+    "award FK binds campaign/match/assignment/red seat/team",
+    "unused arbitrary-payee Award and DTOs removed",
+    "migration 011 refuses prior unbound scores without modification"
+  ],
+  "validation": {
+    "red_green": "cross-team fixture rejected valid red before implementation, succeeds afterwards; blue rejected",
+    "go": "full Go tests and HTTP/auth/credential race passed",
+    "quality": "make check/build passed",
+    "database": "disposable PostgreSQL race: generation reset, concurrent scoring, correct red recipient, blue/foreign recipient rejection, agent auth, old-score migration refusal",
+    "data_plane": "not run; no deployment"
+  },
+  "remaining": [
+    "blue telemetry authorization",
+    "separate attack/defense access and package identity",
+    "shared creation/mode API",
+    "runtime naming independence",
+    "joint Docker/VM E2E"
+  ]
+}

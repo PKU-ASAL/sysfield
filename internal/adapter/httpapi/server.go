@@ -204,7 +204,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/contestant/me", srv.requireContestant(srv.handleContestantMe))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/provision", srv.requireContestantOrAgent(authorization.AccessDownload, srv.handleContestantPackage))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.requireContestantOrAgent(authorization.FlagSubmit, srv.handleContestantSubmit))
-	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/progress", srv.requireContestantOrAgent(authorization.EnvironmentRead, srv.handleFlagProgress))
+	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/progress", srv.requireContestantOrAgent(authorization.FlagSubmit, srv.handleFlagProgress))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/activate", srv.requireContestant(srv.handleContestantActivate))
 	mux.HandleFunc("GET /v1/contestant/scores", srv.requireContestant(srv.handleContestantScores))
 	mux.HandleFunc("GET /v1/contestant/scoreboard", srv.requireContestant(srv.handleContestantScoreboard))
