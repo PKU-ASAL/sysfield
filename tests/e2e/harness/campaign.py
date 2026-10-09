@@ -48,6 +48,7 @@ class CampaignFixture:
     teams: list[Team]
     scenarios: list[str]
     disclosure: str = "high"
+    mode: str = "offensive"
     window_open_offset_s: int = -60
     window_close_offset_s: int = 6 * 3600
 
@@ -70,6 +71,7 @@ def load_fixture(path: Path) -> CampaignFixture:
         teams=teams,
         scenarios=list(data["scenarios"]),
         disclosure=data.get("disclosure", "high"),
+        mode=data.get("mode", "offensive"),
         window_open_offset_s=parse_offset(data.get("window_open_offset", "-1m")),
         window_close_offset_s=parse_offset(data.get("window_close_offset", "6h")),
     )
@@ -132,6 +134,11 @@ class CompetitionFlow:
                 revision_ids[scenario] = result["revision_id"]
             self._build(revision_ids)
             teams = [self._add_team(t) for t in self.fixture.teams]
+            if self.fixture.mode == "adversarial":
+                if len(teams) != 2:
+                    raise RuntimeError("adversarial fixture requires exactly two teams")
+                for revision_id in revision_ids.values():
+                    self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_id": revision_id, "red_team_id": teams[0]["team_id"], "blue_team_id": teams[1]["team_id"]})
             self._assert_no_topology()
         self._phase = "prepared"
         return PreparedCampaign(self.campaign_id, revision_ids, teams)
@@ -193,6 +200,7 @@ class CompetitionFlow:
             "campaign_id": self.campaign_id,
             "name": self.fixture.name,
             "disclosure": self.fixture.disclosure,
+            "mode": self.fixture.mode,
             "scenarios": [
                 {"revision_id": revision_ids[s], "display_name": s} for s in self.fixture.scenarios
             ],

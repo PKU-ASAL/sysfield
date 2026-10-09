@@ -24,7 +24,8 @@
   "limits": [
     "real Docker/Sysbox/WireGuard interruption E2E not executed; host still runs other owned stacks",
     "no VM E2E or deployment",
-    "014 rejects existing incomplete-protocol reset_requests instead of guessing recovery"
+    "014 rejects existing incomplete-protocol reset_requests instead of guessing recovery",
+    "e2e-adversarial requires explicit verified SYSBOX_IMAGE and idle WireGuard host; current host preflight is intentionally blocked until those are supplied"
   ],
   "logs": {
     "cf-reset-release-db.log": {

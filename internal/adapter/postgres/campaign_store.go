@@ -150,9 +150,9 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 
 	// Campaign lock precedes team/assignment locks and serializes capacity with
 	// concurrent enrollment and campaign closure. Retry of the same team is free.
-	var state string
+	var state, mode string
 	var maxTeams int
-	if err := tx.QueryRow(ctx, `SELECT state,max_teams FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &maxTeams); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT state,max_teams,mode FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &maxTeams, &mode); err != nil {
 		return err
 	}
 	if state != "committed" && state != "open" {
