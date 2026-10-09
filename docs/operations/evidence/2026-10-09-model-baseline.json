@@ -1,0 +1,30 @@
+{
+  "date": "2026-10-09",
+  "source_base": "ea363d45e676bf72ccdff87bfc27dae21936eb84",
+  "stage": "P1-domain-foundation",
+  "enabled_in_runtime": false,
+  "implemented": [
+    "campaign mode vocabulary and freeze validation",
+    "one shared assignment per match domain shape",
+    "red/blue distinct same-campaign seats and finalized pairing validation",
+    "digest-only FlagInstance with current-generation identity validation"
+  ],
+  "pending": [
+    "new-model persistence and creation use cases",
+    "generation-bound HMAC derivation replacing DeriveValue",
+    "current-generation transactional submission and reset",
+    "seat authorization and shared coordination"
+  ],
+  "validation": {
+    "red": "new domain tests failed to compile before implementation because the required types did not exist",
+    "green": [
+      "go test ./... -count=1",
+      "go test -race ./internal/core/campaign ./internal/core/canary -count=1",
+      "go vet ./internal/core/...",
+      "git diff --check"
+    ],
+    "database_integration": "not run for pure domain change; unconfigured repository tests skip",
+    "runtime_e2e": "not run; no runtime change"
+  },
+  "compatibility": "clean test-state cutover; no old-model backfill or runtime selector"
+}

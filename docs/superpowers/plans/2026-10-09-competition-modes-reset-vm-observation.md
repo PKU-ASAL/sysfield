@@ -77,6 +77,19 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - [ ] Add pure validation tests: adversarial requires exactly one red and one blue seat; offensive permits zero or one blue read-only seat; seat teams differ; committed campaign mode changes and mutation of finalized pairings are rejected. New enrollment creates a new validated pairing without editing an existing one.
 - [ ] Commit documentation and pure core domain rules only.
 
+### Task 1 implementation checkpoint
+
+Implemented in `internal/core/campaign/match.go` and `internal/core/canary/instance.go`:
+mode vocabulary, finalized pairing validation, same-campaign distinct seats, and digest-only
+FlagInstance identity with current-generation selection. Pure tests cover illegal combinations,
+immutable finalized pairings, mode freeze and rejection of old/future/foreign instances.
+
+This is a domain foundation, not enabled runtime behavior. The old `DeriveValue` and current
+canaries storage still serve the existing runtime until Task 2/4 replaces derivation, persistence,
+Apply input recovery and submission together. Do not add an optional compatibility selector.
+The replacement PR must delete the old derivation signature and old canaries read/write paths.
+Offensive blue read-only permissions and transaction enforcement remain Task 3/4 work.
+
 ### Task 2: Add Match and seat persistence
 
 **Files:**
