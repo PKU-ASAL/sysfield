@@ -12,14 +12,14 @@
 
 本计划为阶段实施基线，不代表功能已实现。已完成现状审查和定向测试，详见
 [实施前架构审查](../../design/2026-10-09-competition-implementation-review.md)。
-用户已授权按已讨论原则推进；首版沿用 assignment-stable 动态 flag，不因 reset 重新发分。
+用户已授权按已讨论原则推进；首版逐 generation 轮换 flag，仅接受当前代；reset 不重新发分。
 下面的顺序优先于后文原始 Task 编号；编号保留以便追踪。
 
 | 顺序 / PR 边界 | 对应任务与交付 | 依赖、完成门槛 |
 | --- | --- | --- |
 | P0 设计与审查 | 本文、模型文档、代码风险清单 | 已完成源码核验与定向测试；业务功能尚未修改 |
-| P1 领域与兼容映射 | Task 1；Mode/Match/Seat 纯规则、旧 Assignment 映射 | 保留 ID、flag 与命名；非法席位组合拒绝；不开放新模式 |
-| P2 持久关系与配置 | Task 2；追加迁移、回填、报名/配对定稿 | 一 Assignment 一 Match，复用 campaign_teams；空库和旧库真实迁移验证 |
+| P1 统一领域模型 | Task 1；Mode/Match/Seat/FlagInstance 纯规则 | 同代身份稳定、逐代 flag 轮换；非法席位组合拒绝；不开放新模式 |
+| P2 持久关系与配置 | Task 2；追加迁移、新模型初始化、报名/配对定稿 | 一 Assignment 一 Match，复用 campaign_teams；空库初始化及废弃结构退出验证 |
 | P3 共享运行身份与协调 | 新增 Task 2A；活动槽、共享激活、稳定 topology、撤销 | 两参与队伍不能抢占同一活动槽；archive/reset/activate 无死锁和旧代复活 |
 | P4 席位权限、评分与接入 | Task 3、4，拆权限/评分/凭据 PR | 依赖 P2/P3；所有授权入口一致、一次发分、红蓝 package 隔离后才启用新模式 |
 | P5 历史代次观测 | Task 6A；可信目录、蓝队查询导出、前端 | 依赖 P4；reset 后旧游标仍绑定旧代，逐块鉴权；缺失历史不伪造 |
@@ -34,10 +34,19 @@
 - 独立分支；同一迁移序号、OpenAPI、授权合同和协调器各有单一修改负责人。
 - 后文 009/010/011 是规划时的示意序号；新 migration 按实际合并顺序分配，历史代次先于 reset，不能插入或重排已发布 migration。
 - 依赖 PR 先合并，再更新消费者；可并行准备独立工作，不并行运行宿主数据面 E2E。
-- 标明 schema 合并、代码可用和生产启用三种状态，不能把空表/未接线 helper 当作功能交付。
+- 标明 schema 合并、代码可用和测试栈切换三种状态，不能把空表/未接线 helper 当作功能交付。
 - 先失败用例，再实现；涉及锁与资源状态运行 race 和真实 PostgreSQL 交错测试。
 - 每个阶段更新架构、API、运维及适用的 AGENTS.md 条款；修改已发布 SQL/checksum 禁止。
-- 回退采用兼容 schema 的版本与保留 journal；破坏性还原只在隔离环境演练。
+- 回退使用对应版本的完整隔离快照或重建测试栈，不引入旧二进制读取新 schema 的兼容层。
+
+## 清洁重构约束（优先于早期迁移假设）
+
+当前没有生产比赛。不建设旧比赛回填、旧 flag 派生兼容、双写、旧授权 fallback 或旧 API 别名。
+默认使用新数据库和独立测试栈；赛题 bundle / Sysbox revision 合同保留。旧运行实例用原版
+完成资源清理后退出，不迁移未完成 journal。未识别或仍使用的实例不属于自动清理范围。
+已发布 migration/checksum 保持不变，追加 migration 删除不再使用的结构。
+每个行为 PR 列出替代并删除的旧字段/方法/路由/配置/测试；最终没有旧业务执行入口。
+新协议内前代资源恢复、历史日志和 award 保留属于必要业务能力，不属于旧实现兼容。
 
 ## Global Constraints
 
@@ -56,7 +65,7 @@ The current code derives assignments from `(campaign, team, scenario revision)` 
 
 The migration risk is high in authorization and scoring: relaxing same-team checks without moving award ownership permits wrong-team awards and leaked telemetry. Resource reset and observation retention must be coordinated by stable Match/Assignment identity plus generation selection. Any VM implementation that trusts guest topology labels or opens a second archive writer violates current boundaries.
 
-### Task 1: Freeze domain vocabulary and compatibility mapping
+### Task 1: Freeze the unified domain and generation-bound flag rules
 
 **Files:**
 - Create: `docs/design/2026-10-09-competition-modes-and-observation.md` (already drafted; update only through review)
@@ -64,9 +73,22 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - Test: `internal/core/campaign/*_test.go`
 
 - [x] Record `offensive`, `adversarial`, `match`, `match_seat`, `assignment`, `generation`, `objective`, `flag_instance`, `reset_request`, `writeup` definitions.
-- [ ] Implement a pure mapping from each existing assignment to one offensive Match and red seat; preserve assignment IDs and awards. Persist/backfill only in Task 2. Record the source-code baseline separately from a production data inventory.
+- [ ] Define new Match/Seat/Assignment creation and generation-bound FlagInstance rules directly. Use fresh fixtures; do not implement old assignment backfill helpers.
 - [ ] Add pure validation tests: adversarial requires exactly one red and one blue seat; offensive permits zero or one blue read-only seat; seat teams differ; committed campaign mode changes and mutation of finalized pairings are rejected. New enrollment creates a new validated pairing without editing an existing one.
-- [ ] Commit only documentation and pure core compatibility helpers.
+- [ ] Commit documentation and pure core domain rules only.
+
+### Task 1 implementation checkpoint
+
+Implemented in `internal/core/campaign/match.go` and `internal/core/canary/instance.go`:
+mode vocabulary, finalized pairing validation, same-campaign distinct seats, and digest-only
+FlagInstance identity with current-generation selection. Pure tests cover illegal combinations,
+immutable finalized pairings, mode freeze and rejection of old/future/foreign instances.
+
+This is a domain foundation, not enabled runtime behavior. The old `DeriveValue` and current
+canaries storage still serve the existing runtime until Task 2/4 replaces derivation, persistence,
+Apply input recovery and submission together. Do not add an optional compatibility selector.
+The replacement PR must delete the old derivation signature and old canaries read/write paths.
+Offensive blue read-only permissions and transaction enforcement remain Task 3/4 work.
 
 ### Task 2: Add Match and seat persistence
 
@@ -79,7 +101,8 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 
 - [ ] Add campaign mode, campaign/match relation, one assignment per match, red/blue seat role, seat status and immutable committed fields.
 - [ ] Reuse campaign_teams as participation; add foreign keys to campaign participation/team membership and unique constraints for one role per match and one seat per team per match.
-- [ ] Backfill existing assignments/memberships as offensive matches with red seats inside a migration transaction; preserve assignment IDs, generations, canaries and scores.
+- [ ] Add FlagInstance identity `(assignment_id, generation, objective_key)`, digest and derivation version in an append-only migration. All newly created generations use the new derivation. Do not implement the old derivation or a legacy execution selector.
+- [ ] Build fresh offensive/adversarial fixtures through the new creation use cases. Remove obsolete team-owned relations and canary schema once their callers move; no production-data backfill is required.
 - [ ] Preserve the existing subnet-allocation and lifecycle lock order; extend all participating writes together. Pairing locks campaign then participant rows sorted by team ID, then match/assignment rows in stable order. Operations that need the subnet lock acquire it before lifecycle row locks, as current resource transactions do. Add deadlock, concurrent pairing and frozen-mode tests.
 
 ### Task 2A: Shared runtime identity and coordination
@@ -89,11 +112,11 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - Modify: `internal/app/activate/service.go`, `internal/adapter/postgres/activation_store.go`, `internal/adapter/postgres/lifecycle_locks.go`
 - Modify: `internal/adapter/postgres/observations.go`, assignment/runtime readers and their focused tests
 
-- [ ] Preserve historical topology names, assignment IDs, canary inputs and durable operation keys/digests during backfill; persist an immutable runtime naming identity distinct from seat ownership.
+- [ ] Define one immutable runtime naming identity distinct from seat ownership for new assignments. Under the new model, repeat/recovered operations must preserve their original keys and payloads; do not carry active old-model operations across the cutover.
 - [ ] Extend the existing coordinator to admit a sorted set of participant scopes atomically, preserving campaign exclusivity, fairness, cancellation cleanup and non-reentrancy. Do not acquire one participant lock inside another.
 - [ ] Protect both participants' active slots transactionally. Offensive red may switch the shared target subject to policy; the read-only blue view selection cannot activate/suspend resources. Adversarial shared transitions are administrator-controlled initially.
 - [ ] Test two matches sharing a participant, concurrent red/blue requests, campaign archive versus activation, reset versus access issuance, and interrupted suspension before reactivation.
-- [ ] Prove old archive references resolve to unchanged topology identity and that new seat changes cannot redirect journal execution. Do not enable cross-team access until Task 3/4 are both complete.
+- [ ] Prove new-model historical archive references resolve to unchanged topology identity and that new seat changes cannot redirect journal execution. Do not enable cross-team access until Task 3/4 are both complete.
 
 ### Task 3: Introduce cross-team attack authorization
 
@@ -117,9 +140,10 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - Modify: API schemas and contestant clients
 - Test: DB integration and race tests
 
-- [ ] Use the immutable revision flag key as the stable objective; record award recipient red seat/team. Do not add a FlagInstance table until rotation has an approved use case.
-- [ ] Preserve current dynamic flag behavior: derive from assignment and flag key, inject at Apply; generation does not open a new score opportunity.
+- [ ] Use the immutable revision flag key as the stable objective; record award recipient red seat/team. Add generation-bound FlagInstance records with derivation version and digest; never store plaintext.
+- [ ] Use a versioned, domain-separated and unambiguous HMAC encoding of assignment, generation and flag key. Repeated Apply within the same generation reproduces the same value. Generation does not open a new score opportunity.
 - [ ] Enforce unique `(campaign, match, red_seat, target_assignment, objective)` (or equivalent immutable objective key), not generation.
+- [ ] Validate only the current generation instance inside the same transaction/lock order used by generation switching. Old values return incorrect even if an award exists. Record accepted instance identity in the scoring audit.
 - [ ] Review Submit, Award, Progress, verify-flag, standings and history together; no alternate award entry may accept an unverified recipient.
 - [ ] Return `score_delta=0` for duplicate awards while exposing prior awarded score separately.
 - [ ] Test red-vs-blue submission, wrong target, two red teams, duplicate concurrent submit, reset/submit interleavings and campaign close.
@@ -135,7 +159,9 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - [ ] Persist request ID, idempotency key, match/assignment, requester seat, reason, approval, state, old/new generation and failure.
 - [ ] Add offensive self-reset policy (configured cooldown/limit) and adversarial request+approval policy; no silent default unlimited reset.
 - [ ] Persist pending fence before revocation/cleanup so reconciliation cannot recreate the old desired generation.
+- [ ] Commit generation advance, new FlagInstance and audit atomically. That commit invalidates the old flag; request admission/approval/fence alone does not. Failed provisioning never re-enables the previous generation.
 - [ ] Revoke red and blue old-generation access where applicable, preserve awards/evidence/SLA timestamps, complete durable cleanup, create new generation/source identities and reissue only allowed credentials.
+- [ ] Test flag changes across generations, repeat Apply stability, old flag rejection, new flag duplicate score_delta=0, both submit/reset lock orders, rollback before cutover and recovery of previously admitted Apply inputs under the new protocol.
 - [ ] Test duplicate requests, concurrent red/blue requests, failure after revocation, restart at every step, old token/package rejection, no cross-match impact and no score changes.
 
 ### Task 6A / 6B: Historical generation directory and blue writeup (separate PRs)
@@ -183,13 +209,13 @@ The migration risk is high in authorization and scoring: relaxing same-team chec
 - Modify: deployment/compose only after Tasks 1–8 pass
 - Test: one VM then multi-node L3 isolated E2E, reset/history/blue permissions
 
-- [ ] Migrate old offensive records and score totals; verify counts and foreign keys in disposable PostgreSQL.
+- [ ] Initialize clean state, create offensive/adversarial matches, verify foreign keys and score totals through new-model reset/restart drills in disposable PostgreSQL.
 - [ ] Build/publish exact backend/web/sensor/VM artifacts by digest; backup before switch.
 - [ ] Run red/blue match matrix, reset interruptions, G0/G1 history, writeup, VM reconnect and archive cleanup.
 - [ ] Publish limits: guest compromise truth boundary, precommit loss, source outage gaps, retention and capacity.
 
 ## Review and completion gates
 
-The working baseline is offensive with optional read-only blue, adversarial with one red and one blue sharing a Match, and assignment-stable dynamic flags. Implementation proceeds in the revised P0–P8 order above. A broader flag-rotation policy is outside this phase. Before each behavior PR, refine its exact interfaces and tests against the preceding merged implementation; do not invent or enable incomplete contracts.
+The working baseline is offensive with optional read-only blue, adversarial with one red and one blue sharing a Match, and generation-bound dynamic flags accepted only for the current generation. Implementation proceeds in the revised P0–P8 order above. Flag rotation is in scope; recurring score epochs remain outside this phase. Before each behavior PR, refine its exact interfaces and tests against the preceding merged implementation; do not invent or enable incomplete contracts.
 
-Every migration task has a reversible isolated restore drill. Every HTTP change updates OpenAPI and bidirectional route tests. Every concurrency change runs focused tests then `go test -race`; every source/VM change uses private labeled stacks. CI remains outside this plan unless explicitly added later.
+Schema changes are validated on fresh disposable databases. Final cutover verifies old-instance cleanup and new-model backup/restore without a cross-version runtime compatibility layer. Every HTTP change updates OpenAPI and bidirectional route tests. Every concurrency change runs focused tests then `go test -race`; every source/VM change uses private labeled stacks. CI remains outside this plan unless explicitly added later.
