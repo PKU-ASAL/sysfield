@@ -21,15 +21,15 @@ import (
 // importing this adapter.
 func (s *CampaignRepository) GetCampaign(ctx context.Context, campaignID string) (campaign.Campaign, int64, error) {
 	var (
-		c       campaign.Campaign
-		version int64
-		state   string
+		c           campaign.Campaign
+		version     int64
+		state, mode string
 	)
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, state, disclosure, window_open_at, window_close_at, max_teams, version
+		SELECT id, name, state, mode, disclosure, window_open_at, window_close_at, max_teams, version
 		FROM campaigns
 		WHERE id = $1
-	`, campaignID).Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &c.MaxTeams, &version)
+	`, campaignID).Scan(&c.ID, &c.Name, &state, &mode, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &c.MaxTeams, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return campaign.Campaign{}, 0, campaign.ErrNotFound
 	}
@@ -37,6 +37,7 @@ func (s *CampaignRepository) GetCampaign(ctx context.Context, campaignID string)
 		return campaign.Campaign{}, 0, fmt.Errorf("postgres: get campaign %s: %w", campaignID, err)
 	}
 	c.State = campaign.State(state)
+	c.Mode = campaign.Mode(mode)
 	c.Version = version
 	return c, version, nil
 }

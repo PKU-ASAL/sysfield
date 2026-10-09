@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"net/http"
 	"strings"
@@ -29,6 +30,7 @@ func (s *Server) handleBuildCampaign(w http.ResponseWriter, r *http.Request) {
 		CampaignID:    req.CampaignID,
 		Name:          req.Name,
 		Disclosure:    req.Disclosure,
+		Mode:          campaign.Mode(req.Mode),
 		MaxTeams:      req.MaxTeams,
 		WindowOpenAt:  req.WindowOpenAt,
 		WindowCloseAt: req.WindowCloseAt,

@@ -207,6 +207,19 @@ historical-generation permissions still remain. Runtime team_id projections used
 naming/access are being removed only as those contracts are replaced; no broad EnvironmentRead
 fallback is retained.
 
+### Shared Match creation checkpoint
+
+Campaign Build now persists `mode` (offensive default; adversarial explicit), and an admin-only
+Match creation route atomically creates an Assignment, finalized red seat, optional blue seat,
+and generation-0 flag instances. Adversarial creation requires blue; offensive accepts either.
+Creation rejects non-committed/open campaigns, caps readiness at campaign close, validates all
+input identity fields, and is retry-safe for deterministic IDs. Existing ordinary AddTeam remains
+red-only offensive enrollment; shared Match creation is the only path for adversarial pairings.
+
+This checkpoint still does not grant seat management to contestants or defense commands. The
+next work must make the creation API authorize campaign policy, issue seat-bound attack/observe
+credentials, and run a full shared red/blue integration test.
+
 ### Task 5: Durable reset request and policy
 
 **Files:**

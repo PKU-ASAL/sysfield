@@ -54,6 +54,7 @@ func (s State) CanTransitionTo(next State) bool {
 
 type Campaign struct {
 	ID            string
+	Mode          Mode
 	Name          string
 	State         State
 	Disclosure    string

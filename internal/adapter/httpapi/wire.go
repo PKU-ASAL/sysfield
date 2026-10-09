@@ -238,6 +238,7 @@ type buildCampaignRequest struct {
 	CampaignID    string                  `json:"campaign_id"`
 	Name          string                  `json:"name"`
 	Disclosure    string                  `json:"disclosure"`
+	Mode          string                  `json:"mode"`
 	MaxTeams      int                     `json:"max_teams"`
 	Scenarios     []buildCampaignScenario `json:"scenarios"`
 	WindowOpenAt  time.Time               `json:"window_open_at"`

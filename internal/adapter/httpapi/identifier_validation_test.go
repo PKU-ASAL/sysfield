@@ -59,3 +59,7 @@ func TestAddTeamHandlerReturnsBadRequestForInvalidTeamID(t *testing.T) {
 
 	require.Equal(t, http.StatusBadRequest, response.Code)
 }
+
+func (b *identifierTestBuilder) CreateMatch(context.Context, []byte, buildcampaign.MatchInput) (buildcampaign.MatchResult, error) {
+	return buildcampaign.MatchResult{}, nil
+}

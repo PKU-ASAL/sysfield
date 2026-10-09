@@ -1,0 +1,26 @@
+{
+  "date": "2026-10-09",
+  "base": "494bda5",
+  "scope": "shared Match creation and mode persistence",
+  "completed": [
+    "campaign mode persisted from Build input with offensive default",
+    "admin-only POST /v1/campaigns/{id}/matches",
+    "atomic assignment/match/seat/flag-instance creation",
+    "offensive optional blue and adversarial required blue validation",
+    "lifecycle state and deadline checks",
+    "input ownership consistency and marshal error handling",
+    "idempotent assignment/match insertion on retry"
+  ],
+  "validation": {
+    "go": "targeted app/http/postgres/contract/architecture tests passed",
+    "quality": "full go/check/build prior to final docs and create wiring",
+    "database": "one-shot PostgreSQL run initiated; full final database E2E still pending after review fixes",
+    "data_plane": "not run; no deployment"
+  },
+  "remaining": [
+    "mode-aware team enrollment restrictions",
+    "blue defense/observation runtime E2E",
+    "historical generation directory",
+    "shared Match seat authorization for creation beyond admin"
+  ]
+}

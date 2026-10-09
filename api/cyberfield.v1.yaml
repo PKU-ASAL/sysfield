@@ -1016,6 +1016,32 @@ paths:
                     items:
                       $ref: '#/components/schemas/AssignmentSummary'
   /v1/campaigns/{campaign_id}/matches:
+    post:
+      operationId: createCampaignMatch
+      summary: Create and finalize one shared match
+      description: Administrator only. Creates the assignment and red seat atomically; adversarial mode requires blue_team_id, offensive mode permits it.
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id, red_team_id]
+              properties:
+                revision_id: {type: string}
+                red_team_id: {type: string}
+                blue_team_id: {type: string}
+                ready_deadline_at: {type: string, format: date-time}
+      responses:
+        '201': {description: Finalized Match and Assignment created}
+        '400': {description: Invalid pairing or request}
+        '403': {description: Administrator permission required}
+        '409': {description: Mode, seat, capacity or revision conflict}
     get:
       operationId: listCampaignMatches
       summary: List finalized match pairings (administrator only)

@@ -30,6 +30,7 @@ type publisher interface {
 type builder interface {
 	Build(ctx context.Context, masterKey []byte, input buildcampaign.Input) (buildcampaign.Result, error)
 	AddTeam(ctx context.Context, masterKey []byte, input buildcampaign.AddTeamInput) (buildcampaign.AddTeamResult, error)
+	CreateMatch(context.Context, []byte, buildcampaign.MatchInput) (buildcampaign.MatchResult, error)
 }
 
 type archiver interface {

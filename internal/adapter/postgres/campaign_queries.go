@@ -12,7 +12,7 @@ import (
 
 func (r *CampaignRepository) ListCampaigns(ctx context.Context) ([]campaignquery.Summary, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT c.id, c.name, c.state, c.disclosure, c.window_open_at, c.window_close_at,
+		SELECT c.id, c.name, c.state, c.mode, c.disclosure, c.window_open_at, c.window_close_at,
 		       CASE WHEN c.state <> 'archived' THEN 'not_applicable'
 		            WHEN NOT EXISTS (SELECT 1 FROM assignments a
 		                             LEFT JOIN assignment_cleanup ac ON ac.assignment_id = a.id
@@ -32,7 +32,7 @@ func (r *CampaignRepository) ListCampaigns(ctx context.Context) ([]campaignquery
 			c     campaignquery.Summary
 			state string
 		)
-		if err := rows.Scan(&c.ID, &c.Name, &state, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &c.CleanupState); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &state, &c.Mode, &c.Disclosure, &c.WindowOpenAt, &c.WindowCloseAt, &c.CleanupState); err != nil {
 			return nil, fmt.Errorf("postgres: scan campaign: %w", err)
 		}
 		c.State = campaign.State(state)

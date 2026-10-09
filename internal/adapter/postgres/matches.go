@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"github.com/jackc/pgx/v5"
+	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"time"
 )
 
 // persistOffensiveMatch is the sole pairing creation path used by enrollment.
@@ -18,7 +20,6 @@ func persistOffensiveMatch(ctx context.Context, tx pgx.Tx, a campaign.Assignment
 	if mode != string(campaign.ModeOffensive) {
 		return fmt.Errorf("shared pairing creation requires seat-aware enrollment")
 	}
-	// Assignment IDs are unique and immutable; prefixed identities are stable on retry.
 	id := "match-" + a.ID
 	m := campaign.Match{ID: id, CampaignID: a.CampaignID, AssignmentID: a.ID, Finalized: true, Seats: []campaign.MatchSeat{{ID: id + "-red", CampaignID: a.CampaignID, TeamID: a.TeamID, Role: campaign.SeatRed}}}
 	if err := m.Validate(campaign.ModeOffensive); err != nil {
@@ -29,19 +30,11 @@ func persistOffensiveMatch(ctx context.Context, tx pgx.Tx, a campaign.Assignment
 		return err
 	}
 	if tag.RowsAffected() == 1 {
-		if _, err := tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,'red')`, m.Seats[0].ID, id, a.CampaignID, a.TeamID); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,'red')`, m.Seats[0].ID, id, a.CampaignID, a.TeamID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, id); err != nil {
-			return err
-		}
-	}
-	var consistent bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM matches m JOIN match_seats s ON s.match_id=m.id JOIN assignments a ON a.id=m.assignment_id WHERE m.id=$1 AND m.campaign_id=$2 AND m.assignment_id=$3 AND s.id=$4 AND s.team_id=$5 AND s.role='red' AND a.team_id=$5)`, id, a.CampaignID, a.ID, m.Seats[0].ID, a.TeamID).Scan(&consistent); err != nil {
+		_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, id)
 		return err
-	}
-	if !consistent {
-		return fmt.Errorf("pairing retry conflicts with existing ownership")
 	}
 	return nil
 }
@@ -67,4 +60,69 @@ func (s *CampaignRepository) ListMatches(ctx context.Context, campaignID string)
 		out[len(out)-1].Seats = append(out[len(out)-1].Seats, seat)
 	}
 	return out, rows.Err()
+}
+
+func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.MatchInput, ac buildcampaign.AssignmentCommit) (buildcampaign.MatchResult, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	defer tx.Rollback(ctx)
+	var mode, state string
+	var closeAt time.Time
+	if err := tx.QueryRow(ctx, `SELECT mode,state,window_close_at FROM campaigns WHERE id=$1 FOR UPDATE`, in.CampaignID).Scan(&mode, &state, &closeAt); err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	if state != "committed" && state != "open" {
+		return buildcampaign.MatchResult{}, fmt.Errorf("campaign is not accepting matches")
+	}
+	if in.ReadyDeadlineAt.IsZero() || in.ReadyDeadlineAt.After(closeAt) {
+		in.ReadyDeadlineAt = closeAt
+	}
+	seats := []campaign.MatchSeat{{ID: "seat-" + ac.Assignment.ID + "-red", CampaignID: in.CampaignID, TeamID: in.RedTeamID, Role: campaign.SeatRed}}
+	if in.BlueTeamID != "" {
+		seats = append(seats, campaign.MatchSeat{ID: "seat-" + ac.Assignment.ID + "-blue", CampaignID: in.CampaignID, TeamID: in.BlueTeamID, Role: campaign.SeatBlue})
+	}
+	m := campaign.Match{ID: "match-" + ac.Assignment.ID, CampaignID: in.CampaignID, AssignmentID: ac.Assignment.ID, Finalized: true, Seats: seats}
+	if err := m.Validate(campaign.Mode(mode)); err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	a := ac.Assignment
+	a.ReadyDeadlineAt = in.ReadyDeadlineAt
+	flagsJSON, err := marshalFlags(a.CanaryFlags)
+	if err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,sysbox_revision,canary_variable,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,$6,$7,$8,LEAST((SELECT window_close_at FROM campaigns WHERE id=$2),$9),true) ON CONFLICT (id) DO NOTHING`, a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision, flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt); err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3) ON CONFLICT (id) DO NOTHING`, m.ID, m.CampaignID, m.AssignmentID); err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	for _, seat := range seats {
+		if _, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING`, seat.ID, m.ID, m.CampaignID, seat.TeamID, string(seat.Role)); err != nil {
+			return buildcampaign.MatchResult{}, err
+		}
+	}
+	for _, seat := range seats {
+		var gotMatch, gotCampaign, gotTeam, gotRole string
+		if err = tx.QueryRow(ctx, `SELECT match_id,campaign_id,team_id,role FROM match_seats WHERE id=$1`, seat.ID).Scan(&gotMatch, &gotCampaign, &gotTeam, &gotRole); err != nil {
+			return buildcampaign.MatchResult{}, err
+		}
+		if gotMatch != m.ID || gotCampaign != m.CampaignID || gotTeam != seat.TeamID || gotRole != string(seat.Role) {
+			return buildcampaign.MatchResult{}, fmt.Errorf("match seat retry conflicts with existing ownership")
+		}
+	}
+	if _, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, m.ID); err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	for _, f := range ac.FlagInstances {
+		if _, err = tx.Exec(ctx, `INSERT INTO flag_instances(assignment_id,generation,objective_key,derivation_version,digest) VALUES($1,$2,$3,$4,$5)`, a.ID, f.Generation, f.ObjectiveKey, f.DerivationVersion, f.Digest); err != nil {
+			return buildcampaign.MatchResult{}, err
+		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	return buildcampaign.MatchResult{MatchID: m.ID, AssignmentID: a.ID}, nil
 }

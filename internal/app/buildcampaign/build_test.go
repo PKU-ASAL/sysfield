@@ -44,6 +44,10 @@ func (s *fakeStore) CommitCampaign(_ context.Context, commit buildcampaign.Campa
 	return s.err
 }
 
+func (s *fakeStore) CreateMatch(_ context.Context, _ buildcampaign.MatchInput, _ buildcampaign.AssignmentCommit) (buildcampaign.MatchResult, error) {
+	return buildcampaign.MatchResult{}, s.err
+}
+
 func (s *fakeStore) AddTeam(_ context.Context, _ string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
 	s.addedTeam = team
 	s.addedAssignments = assignments
@@ -210,4 +214,18 @@ func TestBuildGeneratesCampaignIDWhenOmitted(t *testing.T) {
 	require.NoError(t, err)
 	require.Regexp(t, regexp.MustCompile(`^cf-[a-f0-9]{16}$`), result.CampaignID)
 	require.Equal(t, "low", store.commit.Campaign.Disclosure)
+}
+
+func TestBuildDefaultsAndValidatesMode(t *testing.T) {
+	store := &fakeStore{snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1"}}}
+	u := buildcampaign.New(catalogWith(nil), store)
+	in := validInput()
+	in.Mode = ""
+	_, err := u.Build(t.Context(), testMasterKey, in)
+	require.NoError(t, err)
+	require.Equal(t, campaign.ModeOffensive, store.commit.Campaign.Mode)
+	in = validInput()
+	in.Mode = "invalid"
+	_, err = u.Build(t.Context(), testMasterKey, in)
+	require.ErrorIs(t, err, buildcampaign.ErrInvalidCampaign)
 }

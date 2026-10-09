@@ -41,9 +41,16 @@ type ScenarioCatalog interface {
 
 // CampaignStore commits a whole campaign frame and, separately, one team at a
 // time. Every write is idempotent — re-committing the same ids is a no-op.
+type MatchInput struct {
+	CampaignID, RevisionID, RedTeamID, BlueTeamID, Name string
+	ReadyDeadlineAt                                     time.Time
+}
+type MatchResult struct{ MatchID, AssignmentID string }
+
 type CampaignStore interface {
 	CommitCampaign(ctx context.Context, commit CampaignCommit) error
 	AddTeam(ctx context.Context, campaignID string, team TeamSnapshot, assignments []AssignmentCommit) error
+	CreateMatch(context.Context, MatchInput, AssignmentCommit) (MatchResult, error)
 	TeamState(ctx context.Context, campaignID string) (TeamState, error)
 	ScenarioSnapshots(ctx context.Context, campaignID string) ([]ScenarioSnapshot, error)
 }
@@ -106,6 +113,7 @@ type Input struct {
 	Name          string
 	Disclosure    string
 	MaxTeams      int
+	Mode          campaign.Mode
 	Scenarios     []ScenarioInput
 	WindowOpenAt  time.Time
 	WindowCloseAt time.Time
@@ -169,6 +177,9 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 	if strings.TrimSpace(input.Disclosure) == "" {
 		input.Disclosure = "low"
 	}
+	if input.Mode == "" {
+		input.Mode = campaign.ModeOffensive
+	}
 	if err := validate(input); err != nil {
 		return Result{}, err
 	}
@@ -183,6 +194,7 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 			ID:            input.CampaignID,
 			Name:          input.Name,
 			State:         campaign.StateCommitted,
+			Mode:          input.Mode,
 			Disclosure:    input.Disclosure,
 			WindowOpenAt:  input.WindowOpenAt,
 			WindowCloseAt: input.WindowCloseAt,
@@ -269,6 +281,37 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	return AddTeamResult{TeamID: teamID, AssignmentCount: len(assignments)}, nil
 }
 
+// CreateMatch atomically creates a shared assignment and finalized seats. The
+// red team owns the stable runtime identity; blue is an optional observer in
+// offensive and required in adversarial.
+func (u *UseCase) CreateMatch(ctx context.Context, masterKey []byte, in MatchInput) (MatchResult, error) {
+	if in.RedTeamID == "" || in.RevisionID == "" {
+		return MatchResult{}, ErrInvalidCampaign
+	}
+	rev, flags, err := u.scenarios.GetScenario(ctx, in.RevisionID)
+	if err != nil {
+		return MatchResult{}, err
+	}
+	assignmentID := campaign.DeriveAssignmentID(in.CampaignID, in.RedTeamID, in.RevisionID)
+	top, err := campaign.DeriveTopologyName(in.CampaignID, in.RedTeamID, in.RevisionID, 0)
+	if err != nil {
+		return MatchResult{}, err
+	}
+	names := make([]string, 0, len(flags))
+	for _, f := range flags {
+		names = append(names, f.Name)
+	}
+	instances, digest, err := canary.DeriveInstances(masterKey, assignmentID, 0, names)
+	if err != nil {
+		return MatchResult{}, err
+	}
+	a := campaign.Assignment{ID: assignmentID, CampaignID: in.CampaignID, TeamID: in.RedTeamID, ScenarioRevisionID: in.RevisionID, SysboxRevision: rev.BundleRef, CanaryFlags: flags, TopologyName: top, InputsDigest: digest, ReadyDeadlineAt: in.ReadyDeadlineAt, Active: true, ParticipantTeams: [2]string{in.RedTeamID, in.BlueTeamID}, RedTeamID: in.RedTeamID, BlueTeamID: in.BlueTeamID}
+	if a.CampaignID != in.CampaignID || a.TeamID != in.RedTeamID || a.ScenarioRevisionID != in.RevisionID || a.ParticipantTeams[1] != in.BlueTeamID {
+		return MatchResult{}, ErrInvalidCampaign
+	}
+	return u.store.CreateMatch(ctx, in, AssignmentCommit{Assignment: a, FlagInstances: instances})
+}
+
 // resolvedScenario pairs a snapshot with its resolved revision + flags.
 type resolvedScenario struct {
 	snapshot ScenarioSnapshot
@@ -348,6 +391,9 @@ func randomTeamID() (string, error) {
 }
 
 func validate(input Input) error {
+	if !input.Mode.Valid() {
+		return fmt.Errorf("%w: invalid campaign mode", ErrInvalidCampaign)
+	}
 	if err := campaign.ValidateIdentifier(input.CampaignID); err != nil {
 		return fmt.Errorf("%w: campaign id must use lowercase letters, digits, and hyphens", ErrInvalidCampaign)
 	}

@@ -169,6 +169,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/platform/instance", srv.requireSuperAdmin(srv.handleInstance))
 	mux.HandleFunc("DELETE /v1/platform/admins/{student_id}", srv.requireSuperAdmin(srv.handleRevokeAdmin))
 	mux.HandleFunc("GET /v1/campaigns", srv.requireOperator(srv.handleListCampaigns))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/matches", srv.requireAdmin(srv.handleCreateMatch))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/matches", srv.requireAdmin(srv.handleListMatches))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.requireOperator(srv.handleListAssignments))
 	mux.HandleFunc("POST /v1/campaigns", srv.requireOperator(srv.handleBuildCampaign))
