@@ -168,7 +168,7 @@ def test_prepare_publishes_builds_adds_teams_and_asserts_no_topology(tmp_path: P
     prepared = flow.prepare()
 
     methods = [r[0] for r in transport.requests]
-    assert methods == ["POST", "POST", "POST", "POST", "POST", "GET"]
+    assert methods == ["POST", "POST", "POST", "POST", "POST", "POST", "GET"]
     assert prepared.revision_ids == {"test-L1-struts2-rce": "rev-1"}
     assert [t["team_id"] for t in prepared.teams] == ["team-a", "team-b"]
     assert prepared.campaign_id.startswith("e2e-")

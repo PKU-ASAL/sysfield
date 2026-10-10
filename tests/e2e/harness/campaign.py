@@ -49,6 +49,7 @@ class CampaignFixture:
     scenarios: list[str]
     disclosure: str = "high"
     mode: str = "offensive"
+    shared_match: bool = False
     reset_max: int = 0
     reset_cooldown_seconds: int = 0
     window_open_offset_s: int = -60
@@ -74,6 +75,7 @@ def load_fixture(path: Path) -> CampaignFixture:
         scenarios=list(data["scenarios"]),
         disclosure=data.get("disclosure", "high"),
         mode=data.get("mode", "offensive"),
+        shared_match=bool(data.get("shared_match", False)),
         reset_max=int(data.get("reset_max", 0)),
         reset_cooldown_seconds=int(data.get("reset_cooldown_seconds", 0)),
         window_open_offset_s=parse_offset(data.get("window_open_offset", "-1m")),
@@ -138,11 +140,15 @@ class CompetitionFlow:
                 revision_ids[scenario] = result["revision_id"]
             self._build(revision_ids)
             teams = [self._add_team(t) for t in self.fixture.teams]
-            if self.fixture.mode in {"adversarial", "offensive"}:
+            if self.fixture.mode == "adversarial" or self.fixture.shared_match:
                 if len(teams) != 2:
                     raise RuntimeError("shared fixture requires exactly two teams")
                 for revision_id in revision_ids.values():
                     self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_id": revision_id, "red_team_id": teams[0]["team_id"], "blue_team_id": teams[1]["team_id"]})
+            elif self.fixture.mode == "offensive":
+                for team in teams:
+                    for revision_id in revision_ids.values():
+                        self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_id": revision_id, "red_team_id": team["team_id"]})
             self._assert_no_topology()
         self._phase = "prepared"
         return PreparedCampaign(self.campaign_id, revision_ids, teams)

@@ -1,6 +1,7 @@
 campaign_id: e2e-offensive
 name: offensive shared simulation E2E
 mode: offensive
+shared_match: true
 reset_max: 1
 reset_cooldown_seconds: 0
 teams:
