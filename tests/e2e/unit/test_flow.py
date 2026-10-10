@@ -180,6 +180,24 @@ def test_prepare_publishes_builds_adds_teams_and_asserts_no_topology(tmp_path: P
     assert flow.campaign_id == prepared.campaign_id
 
 
+def test_prepare_creates_two_disjoint_observer_pairings(tmp_path: Path) -> None:
+    make_scenario(tmp_path)
+    chosen = CampaignFixture(
+        campaign_id="observed",
+        name="observed",
+        teams=[Team("red-a", "Red A"), Team("blue-a", "Blue A"), Team("red-b", "Red B"), Team("blue-b", "Blue B")],
+        scenarios=["test-L1-struts2-rce"],
+        pairings=(("red-a", "blue-a"), ("red-b", "blue-b")),
+    )
+    transport = FakeTransport()
+    transport.handler = lifecycle_handler()
+    CompetitionFlow(APIClient("http://e2e", transport), Report(), chosen, scenario_root=tmp_path).prepare()
+    matches = [json.loads(body) for method, url, _, body in transport.requests if method == "POST" and url.endswith("/matches")]
+    assert [(match["red_team_id"], match["blue_team_id"]) for match in matches] == [
+        ("red-a", "blue-a"), ("red-b", "blue-b")
+    ]
+
+
 # ── timeouts ───────────────────────────────────────────────────────────────
 
 

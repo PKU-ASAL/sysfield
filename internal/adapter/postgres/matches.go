@@ -118,15 +118,14 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 	// but only one may be active at a time. Queue later matches as inactive;
 	// activation will acquire the participant scope before making them active.
 	if occupied {
-		ac.Assignment.Active = false
+		a.Active = false
 	}
-	a = ac.Assignment
 	a.ReadyDeadlineAt = in.ReadyDeadlineAt
 	flagsJSON, err := marshalFlags(a.CanaryFlags)
 	if err != nil {
 		return buildcampaign.MatchResult{}, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,sysbox_revision,canary_variable,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,$6,$7,$8,LEAST((SELECT window_close_at FROM campaigns WHERE id=$2),$9),true) ON CONFLICT (id) DO NOTHING`, a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision, flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,sysbox_revision,canary_variable,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,$6,$7,$8,LEAST((SELECT window_close_at FROM campaigns WHERE id=$2),$9),$10) ON CONFLICT (id) DO NOTHING`, a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision, flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active); err != nil {
 		return buildcampaign.MatchResult{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3) ON CONFLICT (id) DO NOTHING`, m.ID, m.CampaignID, m.AssignmentID); err != nil {

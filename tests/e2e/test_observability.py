@@ -18,7 +18,7 @@ import pytest
 
 from tests.e2e.harness.api import APIClient, APIError, HTTPTransport, cookie_opener
 from tests.e2e.harness.auth import AdminSession, team_session
-from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
+from tests.e2e.harness.campaign import CompetitionFlow, Team, load_fixture
 from tests.e2e.harness.cleanup import CleanupAssertions
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.stack import Stack
@@ -62,15 +62,18 @@ def observed(tmp_path_factory):
         sla=yaml.safe_load((scenario/'sla.yaml').read_text())
         sla['sla']['internal'].append({'service':'observability-probe','node':'web','process':{'binary':'sleep','args':'731'}})
         (scenario/'sla.yaml').write_text(yaml.safe_dump(sla))
-        fixture=replace(load_fixture(ROOT/'tests/e2e/fixtures/campaign.yaml'),campaign_id='e2e-obs',scenarios=['observability'])
+        fixture=replace(load_fixture(ROOT/'tests/e2e/fixtures/campaign.yaml'),campaign_id='e2e-obs',scenarios=['observability'],
+                        teams=[Team('red-a','Red A'),Team('blue-a','Blue A'),Team('red-b','Red B'),Team('blue-b','Blue B')],
+                        pairings=(('red-a','blue-a'),('red-b','blue-b')))
         admin=AdminSession().login(endpoints)
         flow=CompetitionFlow(admin,Report(),fixture,scenario_root=scenarios)
         prepared=flow.prepare();flow.open();rows=flow.wait_ready()
         teams=[]
-        for team in prepared.teams:
-            row=next(r for r in rows if r['team_id']==team['team_id'] and r['active'])
+        tokens={team['team_id']:team['team_token'] for team in prepared.teams}
+        for red_team_id,blue_team_id in fixture.pairings:
+            row=next(r for r in rows if r['team_id']==red_team_id and r['active'])
             topology=row['topology_name']
-            teams.append(ObservedTeam(team_session(endpoints,team['team_token']),row['assignment_id'],topology,topology_container(topology)))
+            teams.append(ObservedTeam(team_session(endpoints,tokens[blue_team_id]),row['assignment_id'],topology,topology_container(topology)))
         yield ObservedPlatform(stack,flow,teams,artifacts/'state/campaigns/observations')
     finally:
         clean = flow is None
