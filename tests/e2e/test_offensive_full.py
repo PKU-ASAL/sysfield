@@ -21,10 +21,15 @@ FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "campaign-offensiv
 pytestmark = pytest.mark.skipif(not os.environ.get("SYSBOX_IMAGE"), reason="requires explicit verified SYSBOX_IMAGE")
 
 
-def _export_chunk(client: APIClient, assignment: str, cursor: str = ""):
+def _export_chunk(client: APIClient, assignment: str, cursor: str = "", generation: int | None = None):
     path = f"/v1/assignments/{urllib.parse.quote(assignment, safe='')}/observations/export"
+    query = {}
     if cursor:
-        path += "?" + urllib.parse.urlencode({"cursor": cursor})
+        query["cursor"] = cursor
+    if generation is not None:
+        query["generation"] = str(generation)
+    if query:
+        path += "?" + urllib.parse.urlencode(query)
     events, checkpoint = [], None
     with client.transport._opener.open(client.base_url + path, timeout=35) as response:
         assert response.headers.get_content_type() == "application/x-ndjson"
@@ -88,15 +93,29 @@ def test_real_offensive_simulation_full_lifecycle(tmp_path):
             )
 
         assert wait_until("blue telemetry marker", telemetry_seen, timeout=90)
-        archived, checkpoint = _export_chunk(blue, assignment)
-        assert checkpoint["complete"] and any(marker in json.dumps(frame) for frame in archived)
-
         reset = red.reset_environment(assignment, timeout=900)
         assert reset["status"] == "succeeded"
+        generations = blue.get(f"/v1/assignments/{assignment}/observations/generations")["generations"]
+        assert {entry["generation"] for entry in generations} >= {0, 1}
+
+        archived, checkpoint = _export_chunk(blue, assignment, generation=0)
+        assert checkpoint["complete"] and any(marker in json.dumps(frame) for frame in archived)
+
         new_access = contestant.connect(SolveContext(endpoints, prepared.teams[0]["team_token"], tmp_path / "red-after-reset"))
         assert new_access.assignment_id == assignment
         new_flag = contestant.read_flag(new_access)
         assert new_flag != old_flag
+        current = red.get("/v1/contestant/me")["assignments"]
+        current_topology = next(row["topology_name"] for row in current if row["assignment_id"] == assignment)
+        marker_g1, started_g1 = emit_probe(topology_container(current_topology))
+        stream_g1 = blue.get(f"/v1/assignments/{assignment}/observations/stream?generation=1&start={started_g1}&end={started_g1 + 120_000_000_000}&limit=200")
+        assert stream_g1["status"] == "success"
+
+        def export_g1_contains_marker():
+            events_g1, checkpoint_g1 = _export_chunk(blue, assignment, generation=1)
+            return checkpoint_g1["complete"] and any(marker_g1 in json.dumps(frame) for frame in events_g1)
+
+        assert wait_until("G1 archive export marker", export_g1_contains_marker, timeout=90)
         stale = submit.post_bearer(f"/v1/contestant/assignments/{assignment}/submit", {"flag": old_flag}, new_access.agent_token)
         assert stale["status"] != "correct" and stale["score_delta"] == 0
         second = submit.post_bearer(f"/v1/contestant/assignments/{assignment}/submit", {"flag": new_flag}, new_access.agent_token)

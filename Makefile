@@ -216,6 +216,10 @@ e2e-offensive-full: ## 仿真 offensive 比赛全流程：攻击、记分、自�
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_offensive_full.py -v
 
+release-rehearsal: ## 使用显式旧/新镜像和隔离命令执行发布、备份、升级、回退演练
+	@test -n "$(RELEASE_OLD_IMAGE)" -a -n "$(RELEASE_NEW_IMAGE)" -a -n "$(RELEASE_PROJECT)" -a -n "$(RELEASE_ENV_FILE)" -a -n "$(RELEASE_BACKUP)" || { echo 'Set RELEASE_OLD_IMAGE, RELEASE_NEW_IMAGE, RELEASE_PROJECT, RELEASE_ENV_FILE and RELEASE_BACKUP' >&2; exit 2; }
+	$(PYTHON) scripts/release_rehearsal.py --old-image "$(RELEASE_OLD_IMAGE)" --new-image "$(RELEASE_NEW_IMAGE)" --project "$(RELEASE_PROJECT)" --env-file "$(RELEASE_ENV_FILE)" --backup "$(RELEASE_BACKUP)" --old-command "$(RELEASE_OLD_COMMAND)" --new-command "$(RELEASE_NEW_COMMAND)" --rollback-command "$(RELEASE_ROLLBACK_COMMAND)"
+
 e2e-resource-execution: ## 现代资源执行隔离与 API 重启验收，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_resource_execution.py -v
