@@ -1,8 +1,8 @@
 # E2E 测试
 
-当前 `e2e-observability` 覆盖 12 项真实观测与恢复；`e2e-recovery` 验证离线双库恢复。历史验收记录见 [2026-10-02 观测补发与恢复](../../docs/operations/2026-10-02-replay-recovery-acceptance.md)。
+当前 `e2e-observability` 覆盖 12 项真实观测与恢复；`e2e-recovery` 验证离线双库恢复。历史验收记录见 [2026-10-02 观测补发与恢复](../../docs/archive/acceptance/2026-10-02-replay-recovery-acceptance.md)。
 
-共享部署重构后的实机记录与复跑清单：[2026-09-30 完整流程验收](../../docs/operations/2026-09-30-fullflow-acceptance.md)，4 项通过；不包含模型驱动选手、观测专项和恢复演练。
+共享部署重构后的实机记录与复跑清单：[2026-09-30 完整流程验收](../../docs/archive/acceptance/2026-09-30-fullflow-acceptance.md)，4 项通过；不包含模型驱动选手、观测专项和恢复演练。
 
 部署复用 deploy/compose.yaml，差异在 tests/e2e/compose.override.yaml，参数在 tests/e2e/env/e2e.env。需要支持 !override 的 Compose（本次配置验证使用 v5.0.1）。测试忽略继承的生产配置，DSH 网络须归属本次 project；专用 runner 上串行运行数据面。
 

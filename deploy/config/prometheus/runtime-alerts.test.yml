@@ -37,7 +37,7 @@ tests:
             exp_annotations:
               summary: "Runtime operation diagnostics are unavailable"
               description: "Cannot infer an empty journal. Check resource-exporter, PostgreSQL and schema readiness."
-              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md"
   - name: missing scrape job
     interval: 1m
     input_series: []
@@ -51,7 +51,7 @@ tests:
             exp_annotations:
               summary: "Runtime operation diagnostics are unavailable"
               description: "Cannot infer an empty journal. Check resource-exporter, PostgreSQL and schema readiness."
-              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md"
   - name: retained blocked ownership and long running operation
     interval: 1m
     input_series:
@@ -72,7 +72,7 @@ tests:
             exp_annotations:
               summary: "Runtime operation retains ownership after failure"
               description: "Inspect the durable journal and provider evidence before resetting or retrying. Never delete journal rows to clear this alert."
-              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md"
       - eval_time: 10m
         alertname: CyberFieldRuntimeOperationStalled
         exp_alerts:
@@ -83,7 +83,7 @@ tests:
             exp_annotations:
               summary: "Runtime operation ownership has remained unresolved"
               description: "An operation is older than 15 minutes for 10 minutes. Check controller progress, provider connectivity and the operation deadline. Tune this threshold to the scenario readiness budget."
-              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md"
 
   - name: new sensor loss tetragon_notify_overflowed_events_total
     interval: 1m
@@ -102,7 +102,7 @@ tests:
           summary: Tetragon subscriber events were dropped
           description: A listener queue overflowed in the last five minutes. Kernel lost=0 does not prove complete delivery. Check consumer backpressure and compare
             a fresh controlled marker at the sensor and archive.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md
+          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
     - eval_time: 10m
       alertname: CyberFieldSensorSubscriberEventsLost
       exp_alerts: []
@@ -122,7 +122,7 @@ tests:
         exp_annotations:
           summary: Tetragon kernel perf events were dropped
           description: The perf buffer reported new loss in the last five minutes. Check host event bursts and sensor consumption; archived observations may be incomplete.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md
+          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
     - eval_time: 10m
       alertname: CyberFieldSensorKernelEventsLost
       exp_alerts: []
@@ -143,7 +143,7 @@ tests:
           summary: Tetragon ring reader queue events were dropped
           description: The ring-reader-to-handler queue reported new loss in the last five minutes. Inspect sensor processing pressure separately from subscriber and
             kernel loss.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations/runtime-metrics.md
+          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
     - eval_time: 10m
       alertname: CyberFieldSensorRingQueueEventsLost
       exp_alerts: []
@@ -218,7 +218,7 @@ tests:
             exp_annotations:
               summary: Expected observation capture is unavailable
               description: Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit.
-              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md"
   - name: observation profile absent does not page capture
     interval: 1m
     input_series:
@@ -249,7 +249,7 @@ tests:
             exp_annotations:
               summary: Expected observation capture is unavailable
               description: Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit.
-              runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md
+              runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
       - eval_time: 3m
         alertname: CyberFieldObservationReplayUnavailable
         exp_alerts:
@@ -257,7 +257,7 @@ tests:
             exp_annotations:
               summary: Expected observation replay diagnostics are unavailable
               description: Check consumer process, committed manifests and cursor storage; retained gauges are unknown, not an empty backlog.
-              runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md
+              runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
   - name: advancing replay does not erase continuous backlog age
     interval: 1m
     input_series:
@@ -277,7 +277,7 @@ tests:
             exp_annotations:
               summary: Observation replay backlog persists
               description: Committed observations remain continuously pending for Loki for more than five minutes; progress alone does not clear this alert. Check Loki availability, rate limits and the consumer cursor volume; do not delete checkpoints.
-              runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md
+              runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
   - name: idle previous commit delay is not current lag
     interval: 1m
     input_series:
@@ -307,7 +307,7 @@ tests:
           summary: Observation JSONL archive is near its retention budget
           description: Expand storage or migrate evidence through the retention procedure.
             Capture will stop at the quota; no automatic evidence deletion occurs.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md
+          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
     - eval_time: 6m
       alertname: CyberFieldObservationArchiveNearQuota
       exp_alerts: []
@@ -330,7 +330,7 @@ tests:
           description: The sensor is still running but committed observations are more
             than 30 seconds behind their event timestamps. Check source pressure, disk
             latency and loss counters.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md
+          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
     - eval_time: 8m
       alertname: CyberFieldObservationCommitLagHigh
       exp_alerts: []
@@ -356,7 +356,7 @@ tests:
             more than five minutes; progress alone does not clear this alert. Check
             Loki availability, rate limits and the consumer cursor volume; do not delete
             checkpoints.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md
+          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
     - eval_time: 16m
       alertname: CyberFieldObservationReplayBacklog
       exp_alerts: []
@@ -378,7 +378,7 @@ tests:
           summary: Observation expectation diagnostics are unavailable
           description: Cannot infer whether observation is intentionally disabled. Restore
             resource-exporter configuration diagnostics.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/design/observation-delivery.md
+          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
     - eval_time: 6m
       alertname: CyberFieldObservationExpectationUnavailable
       exp_alerts: []

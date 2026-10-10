@@ -1,6 +1,5 @@
 # Local brainstorming companion state
 .superpowers/
-docs/superpowers/
 
 # Build and test output
 /bin/

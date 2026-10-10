@@ -43,11 +43,12 @@ build-api:
 build-web:
 	npm --prefix web run build
 
-check: ## Go 静态检查和前端 lint、格式、类型检查
+check: ## Go、前端与文档链接检查
 	go vet ./...
 	npm --prefix web run lint
 	npm --prefix web run format:check
 	npm --prefix web run check
+	node scripts/check_docs_links.mjs
 
 SUITE ?=
 ifeq ($(SUITE),)
