@@ -215,6 +215,7 @@ type campaignDetail struct {
 	ID                   string             `json:"id"`
 	Name                 string             `json:"name"`
 	State                string             `json:"state"`
+	Mode                 string             `json:"mode"`
 	Disclosure           string             `json:"disclosure"`
 	WindowOpenAt         time.Time          `json:"window_open_at"`
 	WindowCloseAt        time.Time          `json:"window_close_at"`

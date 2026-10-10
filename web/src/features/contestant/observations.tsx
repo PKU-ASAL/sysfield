@@ -20,6 +20,8 @@ import {
 } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
 import type { AssignmentSummary, ContestantMe } from "../../types";
+import type { CampaignDetail } from "../../types";
+import { ResetRequests } from "../environments/reset-requests";
 
 type Generation = {
   generation: number;
@@ -176,6 +178,9 @@ function BlueObservationPage({
   );
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<Error>();
+  const campaign = useResource(`contestant-campaign:${campaignId}`, () =>
+    api.get<CampaignDetail>(`/v1/campaigns/${encodeURIComponent(campaignId)}`),
+  );
   const directory = useResource(
     `generations:${assignment.assignment_id}`,
     () =>
@@ -263,6 +268,18 @@ function BlueObservationPage({
           </CardContent>
         </Card>
       )}
+      {campaign.error && (
+        <Failure error={campaign.error} retry={campaign.refresh} />
+      )}
+      {campaign.data?.mode === "adversarial" &&
+        campaign.data.reset_max > 0 &&
+        assignment.active && (
+          <ResetRequests
+            key={`reset:${assignment.assignment_id}`}
+            assignmentId={assignment.assignment_id}
+            canApprove={false}
+          />
+        )}
     </Page>
   );
 }

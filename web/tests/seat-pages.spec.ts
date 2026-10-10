@@ -1,12 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { mock, assignments } from "./fixtures";
+import { mock, campaign, assignments } from "./fixtures";
 
 test("blue seat has an observation page without red actions", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 900 });
   await mock(page, "contestant");
+  await page.route("**/v1/campaigns/l1", (route) =>
+    route.fulfill({ json: { ...campaign, mode: "offensive", reset_max: 1 } }),
+  );
   await page.route("**/v1/contestant/me", (route) =>
     route.fulfill({
       json: {
@@ -83,6 +86,49 @@ test("red seat cannot open blue observation page", async ({ page }) => {
     0,
   );
   await expect(page).toHaveURL(/\/challenges\/a1$/);
+});
+
+test("adversarial blue seat can request an approved reset without approval controls", async ({
+  page,
+}) => {
+  await mock(page, "contestant");
+  await page.route("**/v1/campaigns/l1", (route) =>
+    route.fulfill({ json: { ...campaign, mode: "adversarial", reset_max: 1 } }),
+  );
+  await page.route("**/v1/contestant/me", (route) =>
+    route.fulfill({
+      json: {
+        campaign_id: "l1",
+        team_id: "team-a",
+        name: "第一队",
+        assignments: [{ ...assignments[0], seat_role: "blue", generation: 1 }],
+      },
+    }),
+  );
+  await page.route("**/v1/assignments/a1/observations/generations", (route) =>
+    route.fulfill({ json: { generations: [] } }),
+  );
+  const requests: Array<Record<string, unknown>> = [];
+  await page.route("**/v1/assignments/a1/reset", (route) => {
+    expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+    requests.push({
+      id: "reset-blue",
+      status: "awaiting_approval",
+      reason: route.request().postDataJSON().reason,
+      old_generation: 1,
+    });
+    return route.fulfill({ status: 202, json: requests[0] });
+  });
+  await page.route("**/v1/assignments/a1/reset-requests", (route) =>
+    route.fulfill({ json: { requests } }),
+  );
+  await page.goto("/campaigns/l1/observations/a1");
+  await expect(page.getByRole("heading", { name: "观测工作区" })).toBeVisible();
+  await page.getByLabel("重置原因").fill("服务状态异常");
+  await page.getByRole("button", { name: "提交重置申请" }).click();
+  await expect(page.getByText("待审批", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "批准重置" })).toHaveCount(0);
+  await expect(page.getByText("提交 Flag")).toHaveCount(0);
 });
 
 test("blue seat selects G0 and downloads a complete checkpointed export", async ({

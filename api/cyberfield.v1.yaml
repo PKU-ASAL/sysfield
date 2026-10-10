@@ -2365,6 +2365,9 @@ components:
       - id
       - name
       - state
+      - mode
+      - reset_max
+      - reset_cooldown_seconds
       - teams
       - scenarios
       properties:
@@ -2381,6 +2384,17 @@ components:
           - closed
           - archived
           - discarded
+        mode:
+          type: string
+          enum: [offensive, adversarial]
+        reset_max:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        reset_cooldown_seconds:
+          type: integer
+          minimum: 0
+          maximum: 31536000
         disclosure:
           type: string
           enum:

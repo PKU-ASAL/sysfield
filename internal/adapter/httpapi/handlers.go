@@ -180,6 +180,7 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 		ID:            detail.Campaign.ID,
 		Name:          detail.Campaign.Name,
 		State:         string(detail.Campaign.State),
+		Mode:          string(detail.Campaign.Mode),
 		Disclosure:    detail.Campaign.Disclosure,
 		WindowOpenAt:  detail.Campaign.WindowOpenAt,
 		WindowCloseAt: detail.Campaign.WindowCloseAt,
