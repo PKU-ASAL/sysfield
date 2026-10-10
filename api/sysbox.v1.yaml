@@ -7,7 +7,7 @@ info:
   x-source-baseline:
     cyberfield: internal/adapter/sysbox/{client,operations,apply_operations,cleanup,capabilities}.go
     required_protocol: cyberfield-runtime-v1 with durable claim replay
-    verification: source inspection and isolated deployed-binary/PostgreSQL probes; see docs/operations/resource-execution-baseline.md
+    verification: source inspection and isolated deployed-binary/PostgreSQL probes; see docs/archive/acceptance/resource-execution-baseline.md
 servers:
 - url: http://127.0.0.1:8080
 paths:
