@@ -312,6 +312,22 @@ function ObservationContent({
                   ["process_exec", "process_exit", "process_kprobe"].find(
                     (name) => name in event,
                   ) ?? "event";
+                const payload = event[kind];
+                const subject =
+                  payload && typeof payload === "object"
+                    ? (payload as Record<string, unknown>)
+                    : {};
+                const process =
+                  subject.process && typeof subject.process === "object"
+                    ? (subject.process as Record<string, unknown>)
+                    : {};
+                const summary =
+                  [subject.function_name, process.binary]
+                    .filter(
+                      (part): part is string =>
+                        typeof part === "string" && part.length > 0,
+                    )
+                    .join(" · ") || "事件详情";
                 return (
                   <div
                     key={`${time}:${index}`}
@@ -321,9 +337,14 @@ function ObservationContent({
                       {new Date(Number(time) / 1e6).toLocaleTimeString("zh-CN")}
                     </span>
                     <Badge variant="secondary">{kind}</Badge>
-                    <span className="min-w-0 break-all font-mono text-xs">
-                      {raw.slice(0, 240)}
-                    </span>
+                    <details className="min-w-0 flex-1">
+                      <summary className="cursor-pointer break-all text-sm">
+                        {summary}
+                      </summary>
+                      <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 font-mono text-xs">
+                        {raw}
+                      </pre>
+                    </details>
                   </div>
                 );
               })}
