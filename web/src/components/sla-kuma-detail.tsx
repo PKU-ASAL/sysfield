@@ -12,14 +12,16 @@ import { KumaStatusGrid } from "./kuma-status-grid";
 export function SlaKumaDetail({
   environment,
   windowSeconds,
+  title,
 }: {
   environment: SlaEnvironment;
   windowSeconds: number;
+  title?: string;
 }) {
   return (
     <Card size="sm" className="gap-2">
       <CardHeader>
-        <CardTitle>{environment.team_id || "环境服务"}</CardTitle>
+        <CardTitle>{title ?? environment.team_id ?? "环境服务"}</CardTitle>
         <CardDescription>
           {environment.topology} · 最近 {Math.round(windowSeconds / 3600)} 小时
         </CardDescription>

@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
   CardContent,
+  CardDescription,
 } from "../../components/ui/card";
 type ResetRequest = {
   id: string;
@@ -65,6 +66,9 @@ export function ResetRequests({
     <Card>
       <CardHeader>
         <CardTitle>重置请求</CardTitle>
+        <CardDescription>
+          填写原因后提交；历史分数和日志会保留。
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <form
@@ -101,9 +105,8 @@ export function ResetRequests({
               key.current = undefined;
             }}
           />
-          <p>
-            重置会清除环境改动、撤销现有接入并更换
-            flag；已获分数和历史日志保留。对抗模式需管理员审批。
+          <p className="text-xs text-muted-foreground">
+            将清除环境改动、撤销现有接入并更换 flag；对抗模式需管理员审批。
           </p>
           <Button type="submit" disabled={!!pending || !reason.trim()}>
             提交重置申请
@@ -111,7 +114,6 @@ export function ResetRequests({
         </form>
         {error && <Failure error={error} />}
         <ResourceState resource={resource}>
-          {resource.data?.requests.length === 0 && <p>暂无重置请求</p>}
           {resource.data?.requests.map((r) => (
             <div
               key={r.id}

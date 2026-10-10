@@ -14,7 +14,8 @@ test("admin deep links survive reload and browser history", async ({
   await expect(
     page.getByRole("heading", { name: "队伍", exact: true }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "环境", exact: true }).first().click();
+  await page.getByRole("button", { name: "赛题与环境" }).click();
+  await page.getByRole("link", { name: "环境", exact: true }).click();
   await expect(page).toHaveURL(/\/environments$/);
   await page.goBack();
   await expect(
@@ -81,7 +82,10 @@ for (const width of [375, 1440]) {
     await mock(page);
     await page.goto("/admin/campaigns/l1/participants");
     if (width < 768)
-      await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      await page
+        .locator('[data-slot="sidebar-inset"]')
+        .getByRole("button", { name: "Toggle Sidebar" })
+        .click();
     await expect(page.getByText("管理控制台", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: /春季攻防演练.*比赛/ }).click();
     await expect(
@@ -93,11 +97,17 @@ for (const width of [375, 1440]) {
       page.getByRole("heading", { name: "队伍", exact: true }),
     ).toBeVisible();
     if (width < 768)
-      await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      await page
+        .locator('[data-slot="sidebar-inset"]')
+        .getByRole("button", { name: "Toggle Sidebar" })
+        .click();
     await page.getByRole("link", { name: "返回整体管理", exact: true }).click();
     await expect(page).toHaveURL("/admin");
     if (width < 768)
-      await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      await page
+        .locator('[data-slot="sidebar-inset"]')
+        .getByRole("button", { name: "Toggle Sidebar" })
+        .click();
     await expect(page.getByText("管理控制台", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("link", { name: "返回整体管理", exact: true }),

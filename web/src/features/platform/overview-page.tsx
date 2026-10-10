@@ -2,7 +2,7 @@ import EnvironmentResources from "../environments/resources";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import type { CampaignList } from "../../types";
-import { LinkButton, ResourceState } from "../../components/page";
+import { LinkButton, Page, ResourceState } from "../../components/page";
 import {
   Card,
   CardHeader,
@@ -27,13 +27,7 @@ export function PlatformOverviewPage() {
     archived: rows.filter((c) => c.state === "archived").length,
   };
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">平台概况</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          比赛平台运行摘要与管理入口。
-        </p>
-      </div>
+    <Page title="平台概况" description="比赛平台运行摘要与管理入口。">
       <EnvironmentResources />
       <ResourceState resource={metrics}>
         <div className="grid gap-4 sm:grid-cols-3">
@@ -93,6 +87,6 @@ export function PlatformOverviewPage() {
           </LinkButton>
         </CardContent>
       </Card>
-    </div>
+    </Page>
   );
 }

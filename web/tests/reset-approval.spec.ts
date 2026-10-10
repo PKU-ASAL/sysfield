@@ -1,9 +1,30 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { mock } from "./fixtures";
+async function mockDetail(page: Page) {
+  await page.route("**/v1/assignments/a1", (route) =>
+    route.fulfill({
+      json: {
+        assignment_id: "a1",
+        campaign_id: "l1",
+        team_id: "team-a",
+        scenario_revision_id: "rev-1",
+        ready_deadline_at: "2099-01-01T00:00:00Z",
+        phase: "ready",
+        outcome: "ready",
+        topology: { name: "cf-test-g0", nodes: [] },
+        conditions: [],
+        events: [],
+        failure_class: null,
+        failure_message: null,
+      },
+    }),
+  );
+}
 test("administrator can discover, approve and follow a durable reset", async ({
   page,
 }) => {
   await mock(page);
+  await mockDetail(page);
   let status = "awaiting_approval";
   await page.route("**/v1/assignments/a1/reset-requests", (route) =>
     route.fulfill({
@@ -28,6 +49,7 @@ test("administrator can discover, approve and follow a durable reset", async ({
 });
 test("failed reset history read is not an empty history", async ({ page }) => {
   await mock(page);
+  await mockDetail(page);
   await page.route("**/v1/assignments/a1/reset-requests", (route) =>
     route.fulfill({
       status: 503,

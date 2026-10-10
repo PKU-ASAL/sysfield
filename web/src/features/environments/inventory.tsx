@@ -63,13 +63,21 @@ export default function EnvironmentInventory({
             资源清单暂不可用，请稍后重试。
           </p>
         ) : resource.data?.nodes.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm" aria-label="节点资源">
+          <div
+            className="overflow-x-auto"
+            tabIndex={0}
+            role="region"
+            aria-label="节点资源表格"
+          >
+            <table
+              className="min-w-[40rem] w-full text-left text-sm"
+              aria-label="节点资源"
+            >
               <thead>
                 <tr>
                   {["节点", "运行类型", "状态", "地址", "资源标识"].map(
                     (label) => (
-                      <th key={label} className="p-2">
+                      <th key={label} className="whitespace-nowrap p-2">
                         {label}
                       </th>
                     ),
@@ -79,15 +87,17 @@ export default function EnvironmentInventory({
               <tbody>
                 {resource.data.nodes.map((node) => (
                   <tr key={node.resource} className="border-t">
-                    <td className="p-2">{node.name}</td>
-                    <td className="p-2">{node.provider || "未知"}</td>
+                    <td className="whitespace-nowrap p-2">{node.name}</td>
+                    <td className="whitespace-nowrap p-2">
+                      {node.provider || "未知"}
+                    </td>
                     <td className="p-2">
                       <Badge variant="secondary">{node.status}</Badge>
                     </td>
-                    <td className="p-2 font-mono">
+                    <td className="whitespace-nowrap p-2 font-mono">
                       {node.addresses.join(", ") || "尚未分配"}
                     </td>
-                    <td className="max-w-md break-all p-2 font-mono text-xs">
+                    <td className="max-w-md whitespace-nowrap p-2 font-mono text-xs">
                       {node.external_id || "尚未创建"}
                     </td>
                   </tr>

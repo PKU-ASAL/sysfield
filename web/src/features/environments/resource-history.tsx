@@ -113,34 +113,47 @@ export default function ResourceHistory({
     };
   }, [r.data, key]);
   const last = r.data?.points[r.data.points.length - 1];
+  const showSummary =
+    !assignmentId ||
+    [last?.cpu, last?.memory, last?.environments, last?.coverage].some(
+      (value) => value != null,
+    );
   return (
     <Card>
       <CardHeader>
         <CardTitle>资源分析</CardTitle>
         <CardDescription>
-          按时刻汇总后计算峰值；CPU
-          使用1分钟速率，历史保留30秒分辨率，空缺不补零。
+          {assignmentId
+            ? "CPU、内存与并发的历史采样；空缺不补零。"
+            : "按时刻汇总后计算峰值；CPU 使用1分钟速率，历史保留30秒分辨率，空缺不补零。"}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[
-            ["当前 CPU · 核", format(last?.cpu)],
-            ["当前内存 · GiB", format(last?.memory)],
-            ["已采样环境", last?.environments ?? "暂无采样"],
-            [
-              "已发现节点采样覆盖",
-              last?.coverage == null
-                ? "暂无采样"
-                : `${last.coverage.toFixed(1)}%`,
-            ],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-md border p-3">
-              <p className="text-xs text-muted-foreground">{label}</p>
-              <p className="mt-1 text-lg font-semibold tabular-nums">{value}</p>
-            </div>
-          ))}
-        </div>
+        {showSummary && (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              ["当前 CPU · 核", format(last?.cpu)],
+              ["当前内存 · GiB", format(last?.memory)],
+              ["已采样环境", last?.environments ?? "暂无采样"],
+              [
+                "已发现节点采样覆盖",
+                last?.coverage == null
+                  ? "暂无采样"
+                  : `${last.coverage.toFixed(1)}%`,
+              ],
+            ].map(([label, value]) => (
+              <div
+                key={label}
+                className="min-w-0 border-l border-border py-1 pl-3 first:border-l-0 first:pl-0"
+              >
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums">
+                  {value}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
         <Tabs.Root value={metric} onValueChange={(v) => setMetric(String(v))}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Tabs.List

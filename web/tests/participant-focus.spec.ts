@@ -35,7 +35,5 @@ test("team roster keeps access and match setup on separate pages", async ({
   await page.getByRole("button", { name: "新建对局" }).click();
   await expect(page.getByText("选择赛题", { exact: true })).toBeVisible();
   await page.goto("/admin/campaigns/l1/participants");
-  await page.getByRole("link", { name: "准入信息" }).click();
-  await expect(page).toHaveURL(/\/access$/);
-  await expect(page.getByRole("heading", { name: "准入信息" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "参赛准入" })).toBeVisible();
 });

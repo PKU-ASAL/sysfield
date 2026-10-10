@@ -2,7 +2,8 @@ import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
 import { LocalPasswordDialog } from "../features/auth/local-password-dialog";
 import { Skeleton } from "../components/ui/skeleton";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { Collapsible } from "@base-ui/react/collapsible";
 import {
   Link,
   NavLink,
@@ -24,13 +25,15 @@ import {
   Plus,
   ArrowLeft,
   Swords,
+  ChevronRight,
+  Languages,
+  LogOut,
 } from "lucide-react";
 import { adminApi } from "../lib/api";
 import type { CampaignList } from "../types";
 import { CAMPAIGN_STATE } from "../lib/format";
 import { Brand } from "../components/brand";
 import { ThemeToggle } from "../components/theme-toggle";
-import { Button } from "../components/ui/button";
 import {
   Sidebar,
   SidebarContent,
@@ -41,19 +44,14 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarGroupLabel,
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
 } from "../components/ui/sidebar";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "../components/ui/breadcrumb";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -69,12 +67,7 @@ import { PlatformOverviewPage } from "../features/platform/overview-page";
 import { useResource } from "../hooks/use-resource";
 import { CampaignBoundary, campaignUrl } from "../features/campaigns/context";
 import { CampaignListPage, ChallengePage } from "../features/campaigns/pages";
-import {
-  ParticipantsPage,
-  MatchesPage,
-  ImportPage,
-  AccessPage,
-} from "../features/participants/pages";
+import { ParticipantsPage, MatchesPage } from "../features/participants/pages";
 import {
   EnvironmentPage,
   EnvironmentDetail,
@@ -96,6 +89,18 @@ const menu = [
   { section: "environments", label: "环境", icon: Layers },
   { section: "announcements", label: "公告", icon: BookOpen },
   { section: "logs", label: "日志分析", icon: Activity },
+];
+const navGroups = [
+  {
+    label: "赛题与环境",
+    icon: Layers,
+    sections: ["challenges", "environments", "logs"],
+  },
+  {
+    label: "队伍与对局",
+    icon: Users,
+    sections: ["participants", "matches"],
+  },
 ];
 export default function AdminApp() {
   const auth = useAuthSession();
@@ -132,7 +137,7 @@ function AdminShell({ logout }: { logout: () => void }) {
   const auth = useAuthSession();
   const location = useLocation();
   const navigate = useNavigate();
-  const { setOpenMobile } = useSidebar();
+  const { setOpenMobile, isMobile, openMobile } = useSidebar();
   const match = location.pathname.match(/^\/admin\/campaigns\/([^/]+)/);
   const id = match && match[1] !== "new" ? decodeURIComponent(match[1]) : null;
   const section = location.pathname.split("/")[4] ?? "";
@@ -141,60 +146,81 @@ function AdminShell({ logout }: { logout: () => void }) {
     () => adminApi.get<CampaignList>("/v1/campaigns"),
     15000,
   );
-  const selected = campaigns.data?.campaigns.find((c) => c.id === id);
   useEffect(() => {
     setOpenMobile(false);
   }, [location.pathname, setOpenMobile]);
-  const label = id
-    ? (menu.find((m) => m.section === section)?.label ?? "详情")
-    : location.pathname.includes("new") || location.pathname.endsWith("build")
-      ? "新建比赛"
-      : location.pathname.endsWith("sla")
-        ? "服务状态"
-        : location.pathname.endsWith("scoreboard")
-          ? "比赛榜单"
-          : "比赛";
   return (
     <>
-      <Sidebar>
-        <SidebarHeader className="gap-2 p-2">
-          {!id && <Brand subtitle="管理控制台" />}
-          {id && (
-            <CampaignSwitcher
-              id={id}
-              campaigns={campaigns.data?.campaigns ?? []}
-              onChange={(next) =>
-                navigate(
-                  campaignUrl(
-                    next,
-                    menu.some((m) => m.section === section) ? section : "",
-                  ),
-                )
-              }
-            />
-          )}
+      <Sidebar collapsible="icon">
+        <SidebarHeader className="p-2">
+          <div className="flex min-w-0 items-center gap-1 group-data-[collapsible=icon]:justify-center">
+            <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
+              {id ? (
+                <CampaignSwitcher
+                  id={id}
+                  campaigns={campaigns.data?.campaigns ?? []}
+                  onChange={(next) =>
+                    navigate(
+                      campaignUrl(
+                        next,
+                        menu.some((m) => m.section === section) ? section : "",
+                      ),
+                    )
+                  }
+                />
+              ) : (
+                <Brand subtitle="管理控制台" />
+              )}
+            </div>
+            <SidebarTrigger className="shrink-0" title="折叠或展开侧栏" />
+          </div>
         </SidebarHeader>
         <SidebarContent>
           {id ? (
             <SidebarGroup>
               <SidebarGroupLabel>比赛工作区</SidebarGroupLabel>
               <SidebarMenu>
-                {menu.map((m) => (
-                  <SidebarMenuItem key={m.section}>
-                    <SidebarMenuButton
-                      render={
-                        <NavLink
-                          to={campaignUrl(id, m.section)}
-                          end={!m.section}
-                        />
-                      }
-                      isActive={m.section === section}
-                    >
-                      <m.icon />
-                      <span>{m.label}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
+                {menu
+                  .filter((m) => m.section === "")
+                  .map((m) => (
+                    <SidebarMenuItem key={m.section}>
+                      <SidebarMenuButton
+                        tooltip={m.label}
+                        render={
+                          <NavLink
+                            to={campaignUrl(id, m.section)}
+                            end={!m.section}
+                          />
+                        }
+                        isActive={m.section === section}
+                      >
+                        <m.icon />
+                        <span>{m.label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                {navGroups.map((group) => (
+                  <AdminNavGroup
+                    key={`${id}:${group.label}`}
+                    id={id}
+                    section={section}
+                    group={group}
+                  />
                 ))}
+                {menu
+                  .filter((m) => m.section === "announcements")
+                  .map((m) => (
+                    <SidebarMenuItem key={m.section}>
+                      <SidebarMenuButton
+                        tooltip={m.label}
+                        render={<NavLink to={campaignUrl(id, m.section)} />}
+                        isActive={m.section === section}
+                      >
+                        <m.icon />
+                        <span>{m.label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
               </SidebarMenu>
             </SidebarGroup>
           ) : (
@@ -234,57 +260,50 @@ function AdminShell({ logout }: { logout: () => void }) {
             </SidebarGroup>
           )}
         </SidebarContent>
-        <SidebarFooter className="p-4">
+        <SidebarFooter className="p-2">
           {id && (
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton render={<Link to="/admin" />}>
+                <SidebarMenuButton
+                  render={<Link to="/admin" />}
+                  tooltip="返回整体管理"
+                >
                   <ArrowLeft />
                   <span>返回整体管理</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
           )}
-          <div className="mb-2 text-xs text-muted-foreground">当前管理员</div>
-          {auth.mode === "local" && <LocalPasswordDialog />}
-          <Button variant="outline" onClick={logout}>
-            退出登录
-          </Button>
+          <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
+            <ThemeToggle />
+            <span
+              className="flex size-8 items-center justify-center text-sidebar-foreground/70"
+              title="当前语言：简体中文"
+              aria-label="当前语言：简体中文"
+              role="img"
+            >
+              <Languages className="size-4" />
+            </span>
+          </div>
+          <div className="group-data-[collapsible=icon]:hidden">
+            {auth.mode === "local" && <LocalPasswordDialog />}
+          </div>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton onClick={logout} tooltip="退出登录">
+                <LogOut />
+                <span>退出登录</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
       <SidebarInset className="min-w-0">
-        <header className="flex min-h-12 min-w-0 shrink-0 items-center gap-2 border-b px-4 md:px-6">
-          <SidebarTrigger className="-ml-1" />
-          <Breadcrumb className="min-w-0">
-            <BreadcrumbList className="flex-nowrap">
-              <BreadcrumbItem className="hidden md:block">
-                <BreadcrumbLink render={<Link to="/admin" />}>
-                  比赛
-                </BreadcrumbLink>
-              </BreadcrumbItem>
-              {id && (
-                <>
-                  <BreadcrumbSeparator />
-                  <BreadcrumbItem className="hidden min-w-0 sm:flex">
-                    <BreadcrumbLink
-                      className="truncate"
-                      render={<Link to={campaignUrl(id)} />}
-                    >
-                      {selected?.name || id}
-                    </BreadcrumbLink>
-                  </BreadcrumbItem>
-                </>
-              )}
-              <BreadcrumbSeparator className="hidden sm:block" />
-              <BreadcrumbItem>
-                <BreadcrumbPage>{label}</BreadcrumbPage>
-              </BreadcrumbItem>
-            </BreadcrumbList>
-          </Breadcrumb>
-          <div className="ml-auto">
-            <ThemeToggle />
+        {isMobile && !openMobile && (
+          <div className="px-4 pt-2">
+            <SidebarTrigger title="打开导航" />
           </div>
-        </header>
+        )}
         <main id="main-content" className="w-full min-w-0 flex-1 p-4 md:px-6">
           <Routes>
             <Route index element={<PlatformOverviewPage />} />
@@ -312,8 +331,6 @@ function AdminShell({ logout }: { logout: () => void }) {
               <Route path="overview" element={<Navigate replace to=".." />} />
               <Route path="participants" element={<ParticipantsPage />} />
               <Route path="matches" element={<MatchesPage />} />
-              <Route path="participants/import" element={<ImportPage />} />
-              <Route path="access" element={<AccessPage />} />
               <Route path="challenges" element={<ChallengePage />} />
               <Route path="announcements" element={<AnnouncementsPage />} />
               <Route path="environments" element={<EnvironmentPage />} />
@@ -331,6 +348,62 @@ function AdminShell({ logout }: { logout: () => void }) {
         </main>
       </SidebarInset>
     </>
+  );
+}
+function AdminNavGroup({
+  id,
+  section,
+  group,
+}: {
+  id: string;
+  section: string;
+  group: (typeof navGroups)[number];
+}) {
+  const [open, setOpen] = useState(() => group.sections.includes(section));
+  const { state, setOpen: setSidebarOpen } = useSidebar();
+  useEffect(() => {
+    if (group.sections.includes(section)) setOpen(true);
+  }, [group, section]);
+  return (
+    <Collapsible.Root
+      open={open}
+      onOpenChange={(next) => setOpen(state === "collapsed" ? true : next)}
+      render={<SidebarMenuItem />}
+    >
+      <Collapsible.Trigger
+        render={
+          <SidebarMenuButton
+            tooltip={group.label}
+            onClick={() => {
+              if (state === "collapsed") setSidebarOpen(true);
+            }}
+          />
+        }
+      >
+        <group.icon />
+        <span>{group.label}</span>
+        <ChevronRight
+          className={`ml-auto transition-transform ${open ? "rotate-90" : ""}`}
+        />
+      </Collapsible.Trigger>
+      <Collapsible.Panel>
+        <SidebarMenuSub>
+          {group.sections.map((name) => {
+            const item = menu.find((entry) => entry.section === name)!;
+            return (
+              <SidebarMenuSubItem key={name}>
+                <SidebarMenuSubButton
+                  render={<NavLink to={campaignUrl(id, name)} />}
+                  isActive={section === name}
+                >
+                  <span>{item.label}</span>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            );
+          })}
+        </SidebarMenuSub>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 function BuildRoute() {

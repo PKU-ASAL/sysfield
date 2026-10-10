@@ -63,6 +63,44 @@ test("admin sees provider-neutral Firecracker and Docker identities", async ({
   await expect(table.getByText("10.240.1.10", { exact: true })).toBeVisible();
 });
 
+test("node resource table stays readable on a narrow viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await mockInventoryPage(page);
+  await page.route("**/v1/assignments/a1/resources", (route) =>
+    route.fulfill({
+      json: {
+        assignment_id: "a1",
+        topology_name: "cf-test-g0",
+        nodes: [
+          {
+            resource: "node.web",
+            name: "web",
+            provider: "docker",
+            external_id: "demo-web",
+            status: "ready",
+            health: "healthy",
+            addresses: ["10.42.0.10"],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/environments/a1");
+  const table = page.getByRole("table", { name: "节点资源" });
+  await expect(
+    table.getByRole("columnheader", { name: "资源标识" }),
+  ).toBeVisible();
+  expect(
+    (await table.getByRole("columnheader", { name: "节点" }).boundingBox())!
+      .width,
+  ).toBeGreaterThan(40);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+});
+
 test("default disabled inventory does not alter the environment page", async ({
   page,
 }) => {
@@ -114,7 +152,11 @@ test("an assignment from another campaign never requests inventory", async ({
   await mockInventoryPage(page);
   const requests: string[] = [];
   page.on("request", (request) => {
-    if (request.url().endsWith("/resources")) requests.push(request.url());
+    if (
+      request.url().endsWith("/resources") ||
+      request.url().endsWith("/reset-requests")
+    )
+      requests.push(request.url());
   });
   await page.goto("/admin/campaigns/l2/environments/a1");
   await expect(

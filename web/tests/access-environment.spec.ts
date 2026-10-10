@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { mock } from "./fixtures";
 
-test("access information uses two compact rows and confirms reset", async ({
+test("team page shows access details and copies link with code", async ({
   page,
 }) => {
   await mock(page);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   let resets = 0;
   await page.route("**/access-code", (r) =>
     r.fulfill({
@@ -15,16 +16,20 @@ test("access information uses two compact rows and confirms reset", async ({
     resets++;
     return r.fulfill({ json: {} });
   });
-  await page.goto("/admin/campaigns/l1/access");
+  await page.goto("/admin/campaigns/l1/participants");
+  const access = page.getByRole("region", { name: "参赛准入" });
   const link = page.getByLabel("参赛链接", { exact: true });
   const code = page.getByLabel("比赛码", { exact: true });
   await expect(link).toBeVisible();
   await expect(code).toHaveValue("alpha-beta-gamma-delta");
-  const a = await link.boundingBox(),
-    b = await code.boundingBox();
-  expect(b!.y).toBeGreaterThan(a!.y);
-  expect(b!.y - a!.y).toBeLessThan(80);
-  await page.getByRole("button", { name: "重置比赛码", exact: true }).click();
+  await access.getByRole("button", { name: "复制准入信息" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("alpha-beta-gamma-delta");
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("/?campaign=l1");
+  await access.getByRole("button", { name: "重置比赛码", exact: true }).click();
   expect(resets).toBe(0);
   await page
     .getByRole("dialog")
@@ -93,6 +98,72 @@ test("environment shows real nodes and reverse chronological timeline", async ({
   await expect(page.locator(".react-flow__edge")).toHaveCount(0);
 });
 
+test("environment detail leads with status and avoids repeated empty metrics", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await mock(page);
+  await page.route("**/v1/assignments/a1", (route) =>
+    route.fulfill({
+      json: {
+        assignment_id: "a1",
+        campaign_id: "l1",
+        team_id: "team-a",
+        scenario_revision_id: "rev-1",
+        ready_deadline_at: "2099-01-01T00:00:00Z",
+        phase: "ready",
+        outcome: "ready",
+        topology: { name: "cf-test-g0", nodes: [] },
+        conditions: [],
+        events: [],
+        failure_class: null,
+        failure_message: null,
+      },
+    }),
+  );
+  await page.route("**/v1/platform/resource-usage?**", (route) =>
+    route.fulfill({
+      json: {
+        nodes: [
+          {
+            host_id: "host-1",
+            campaign_id: "l1",
+            team_id: "team-a",
+            assignment_id: "a1",
+            generation: "1",
+            node: "web",
+            cpu_cores: 0.18,
+            memory_bytes: 188743680,
+            memory_limit_bytes: 536870912,
+            sample_success: true,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/environments/a1");
+  const status = page.getByText("当前状态", { exact: true });
+  const reset = page.getByText("重置请求", { exact: true });
+  await expect(status).toBeVisible();
+  await expect(reset).toBeVisible();
+  expect((await status.boundingBox())!.y).toBeLessThan(
+    (await reset.boundingBox())!.y,
+  );
+  await expect(
+    page.getByRole("button", { name: "重置", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByText("暂无采样", { exact: true })).toHaveCount(0);
+  const usage = page.getByRole("table").first();
+  await expect(usage.getByRole("columnheader", { name: "节点" })).toBeVisible();
+  await expect(usage.getByRole("columnheader", { name: "比赛" })).toHaveCount(
+    0,
+  );
+  expect((await usage.boundingBox())!.width).toBeGreaterThan(500);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+});
+
 test("environment table resolves and filters scenario names", async ({
   page,
 }) => {
@@ -111,6 +182,25 @@ test("environment table resolves and filters scenario names", async ({
   await expect(
     page.getByRole("cell", { name: "边界门户", exact: true }),
   ).toHaveCount(0);
+});
+
+test("environment refresh sits with table filters and reloads assignments", async ({
+  page,
+}) => {
+  await mock(page);
+  let reads = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/v1/campaigns/l1/assignments")
+      reads++;
+  });
+  await page.goto("/admin/campaigns/l1/environments");
+  const toolbar = page.locator('[data-slot="data-table-toolbar"]');
+  await expect(toolbar.getByPlaceholder("筛选赛题名称")).toBeVisible();
+  const refresh = toolbar.getByRole("button", { name: "刷新环境" });
+  await expect(refresh.locator("svg")).toBeVisible();
+  await expect(refresh).toHaveText("");
+  await refresh.click();
+  await expect.poll(() => reads).toBeGreaterThan(1);
 });
 
 test("environment more menu navigates and resets only after confirmation", async ({
