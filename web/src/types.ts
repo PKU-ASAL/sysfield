@@ -44,6 +44,8 @@ export interface CampaignDetail {
 }
 
 export interface AssignmentSummary {
+  seat_role?: "red" | "blue";
+  generation?: number;
   topology_name?: string;
   assignment_id: string;
   team_id: string;

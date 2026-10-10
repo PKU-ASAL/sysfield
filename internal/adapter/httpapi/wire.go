@@ -16,6 +16,8 @@ import (
 // projected string, never a stored value.
 type assignmentSummary struct {
 	TopologyName       string    `json:"topology_name"`
+	SeatRole           string    `json:"seat_role,omitempty"`
+	Generation         int       `json:"generation"`
 	AssignmentID       string    `json:"assignment_id"`
 	TeamID             string    `json:"team_id"`
 	ScenarioRevisionID string    `json:"scenario_revision_id"`

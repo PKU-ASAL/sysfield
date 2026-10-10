@@ -107,6 +107,10 @@ npm --prefix web run test:browser
 
 ## 赛题与比赛
 
+管理控制台先建赛、登记队伍，再在“队伍”页为赛题创建 finalized Match。offensive 可只设红席，或增加只读蓝席；adversarial 必须同时设红蓝席。已定稿的席位不可后补或改派，需要创建新 Match。开赛后仅 active assignment 收敛；同队其他赛题排队，红席切题会停用旧环境并撤销旧接入。
+
+选手门户使用同一页面样式，但红席进入赛题/接入/flag/reset 页面，蓝席进入独立观测页。蓝席在 generation 列表中选择 G0/G1，实时查询使用 `/observations/stream?generation=N`，归档导出使用 `/observations/export?generation=N`；导出必须收到完整 checkpoint 才算成功。重置会撤销旧接入、轮换 flag、保留成绩与历史观测；旧 generation 的 flag 不再接受。
+
 导入赛题 bundle：
 
 ```sh

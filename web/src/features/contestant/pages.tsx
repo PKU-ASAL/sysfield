@@ -2,7 +2,7 @@ import { ResetRequests } from "../environments/reset-requests";
 import { FlagSubmission } from "./flag-submission";
 import { AgentCredentials } from "./agent-credentials";
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { Navigate, useParams } from "react-router-dom";
 import {
   ArrowRight,
   Download,
@@ -44,8 +44,9 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { notify } from "../../lib/notify";
 
-function taskPath(me: ContestantMe, id: string) {
-  return `/campaigns/${encodeURIComponent(me.campaign_id)}/challenges/${encodeURIComponent(id)}`;
+export function seatPath(me: ContestantMe, assignment: AssignmentSummary) {
+  const view = assignment.seat_role === "blue" ? "observations" : "challenges";
+  return `/campaigns/${encodeURIComponent(me.campaign_id)}/${view}/${encodeURIComponent(assignment.assignment_id)}`;
 }
 function PhaseBadge({ assignment }: { assignment: AssignmentSummary }) {
   const state = PHASE[assignment.phase];
@@ -62,7 +63,7 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
       `/v1/campaigns/${encodeURIComponent(me.campaign_id)}`,
     ),
   );
-  const active = me.assignments.find((a) => a.active);
+  const active = me.assignments.find((a) => a.active && a.seat_role === "red");
   const announcements = useResource(
     `contestant-announcements:${me.campaign_id}`,
     () =>
@@ -85,9 +86,13 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
     )?.display_name || assignment.scenario_revision_id;
   return (
     <Page
-      title="赛题"
+      title="我的对局"
       description={`${campaign.data?.name || me.campaign_id} · ${me.name}`}
-      actions={<PersonalScore />}
+      actions={
+        me.assignments.some((assignment) => assignment.seat_role === "red") ? (
+          <PersonalScore />
+        ) : undefined
+      }
     >
       <ResourceState resource={announcements}>
         <Card size="sm">
@@ -129,7 +134,7 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
           </CardHeader>
           <CardContent className="flex flex-wrap items-center justify-between gap-4">
             <PhaseBadge assignment={active} />
-            <LinkButton to={taskPath(me, active.assignment_id)}>
+            <LinkButton to={seatPath(me, active)}>
               继续当前赛题
               <ArrowRight data-icon="inline-end" />
             </LinkButton>
@@ -145,16 +150,17 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
                   <span className="break-all">{name(a)}</span>
                 </CardTitle>
                 <CardDescription>
-                  {a.active ? "当前活跃赛题" : "进入后可查看题面与切换环境"}
+                  {a.seat_role === "blue"
+                    ? "蓝队席位 · 只读观测"
+                    : a.active
+                      ? "红队席位 · 当前活跃赛题"
+                      : "红队席位 · 可切换环境"}
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex items-center justify-between gap-4">
                 <PhaseBadge assignment={a} />
-                <LinkButton
-                  variant="outline"
-                  to={taskPath(me, a.assignment_id)}
-                >
-                  查看赛题
+                <LinkButton variant="outline" to={seatPath(me, a)}>
+                  {a.seat_role === "blue" ? "查看观测" : "查看赛题"}
                 </LinkButton>
               </CardContent>
             </Card>
@@ -181,6 +187,16 @@ export function ContestantTask({
   const assignment = me.assignments.find(
     (a) => a.assignment_id === assignmentId,
   );
+  if (assignment?.seat_role === "blue") {
+    return <Navigate replace to={seatPath(me, assignment)} />;
+  }
+  if (assignment?.seat_role !== "red") {
+    return (
+      <NotFound
+        to={`/campaigns/${encodeURIComponent(me.campaign_id)}/challenges`}
+      />
+    );
+  }
   return assignment ? (
     <Task
       key={assignmentId}

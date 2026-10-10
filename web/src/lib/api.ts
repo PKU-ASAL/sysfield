@@ -47,6 +47,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
+  getRaw: async (path: string) => {
+    const response = await fetch(path, { credentials: "same-origin" });
+    if (response.status === 401)
+      window.dispatchEvent(new Event("cyberfield:session-expired"));
+    if (!response.ok)
+      throw new ApiError(response.status, `请求失败 (${response.status})`);
+    return response;
+  },
   post: <T>(
     path: string,
     body?: unknown,

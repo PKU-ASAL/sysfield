@@ -1,6 +1,6 @@
 # E2E 测试
 
-新增 [观测补发与恢复](../../docs/operations/2026-10-02-replay-recovery-acceptance.md)：e2e-observability 增强为 10 项，另有完整 e2e-recovery。9 月 30 日的 [观测验收](../../docs/operations/2026-09-30-observability-acceptance.md) 保留当时范围。
+当前 `e2e-observability` 覆盖 12 项真实观测与恢复；`e2e-recovery` 验证离线双库恢复。历史验收记录见 [2026-10-02 观测补发与恢复](../../docs/operations/2026-10-02-replay-recovery-acceptance.md)。
 
 共享部署重构后的实机记录与复跑清单：[2026-09-30 完整流程验收](../../docs/operations/2026-09-30-fullflow-acceptance.md)，4 项通过；不包含模型驱动选手、观测专项和恢复演练。
 
@@ -9,7 +9,7 @@
 全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 发布赛题 → 建赛/组队 →
 开赛 → 选手接入 → 解题提交 → 计分/排行榜 → 归档 → 清理校验。
 
-`e2e-flow` 是核心主链路；`e2e-access` 另含三条接入侧验收：
+`e2e-offensive-full` 验证 shared Match 的红队攻击记分、蓝队 G0/G1 观测与导出、自助 reset、归档清理。`e2e-adversarial` 验证必需红蓝席位与只读蓝权限。`e2e-flow` 验证 offensive 的每队独立多赛题切换；`e2e-access` 另含三条接入侧验收：
 
 - 数据面重启：只重启 cyberfield-wg，已签发的接入必须以同一份 wg0.conf 恢复（环境不重建，
   flag 不变），已撤销的租约则不得恢复。
@@ -26,6 +26,9 @@
 |------|--------|------|------|
 | `e2e-flow` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | Docker + Sysbox + WireGuard，无模型密钥 |
 | `e2e-access` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | 同上；重启数据面、跨队隔离、放宽配置 |
+| `e2e-offensive-full` | 真实攻击与观测 | 独立红蓝共享 Match | Sysbox + WireGuard + Tetragon；G0/G1 导出、reset 与清理 |
+| `e2e-adversarial` | 红蓝权限探针 | 红蓝共享 Match | 必需蓝席、红队观测拒绝、蓝队 flag 拒绝 |
+| `e2e-resource-execution` | 受控慢 Apply | controller 和 Sysbox API 重启 | 至少 2 个 worker；原 receipt 恢复 |
 | `e2e-live` | `ReferenceContestant`（固定攻击步骤） | 指定平台 | `E2E_BASE_URL` + 预创建的 `E2E_TOKEN_FILE` |
 | `e2e-dsh` | `DshContestant`（`dsh --profile headless`） | 显式选择 | 额外需要模型网关密钥 |
 | `e2e-observability` | 真实事件探针，无模型 | 隔离完整栈 + 观测层 | 额外需要内核 BTF/eBPF 与特权采集能力 |
@@ -34,11 +37,16 @@
 
 ## 运行
 
+以下套件需要 root、空闲 `cfwg0`、显式已验证 `SYSBOX_IMAGE`，并且必须在同一宿主串行运行。观测套件还需 `E2E_OBSERVATION_SOURCE_IMAGE` 指向已构建的 sensor 镜像。`PYTHON` 可指向已安装 pytest 的解释器。
+
 ```sh
 make test SUITE=e2e-flow    # 核心主链路全流程
 make test SUITE=e2e-access  # 接入隔离与恢复
 make test SUITE=e2e-observability # Tetragon/文件/Loki/鉴权/进程指标与恢复
 make test SUITE=e2e-recovery # 离线备份→新项目恢复→历史查询→新比赛
+make test SUITE=e2e-offensive-full # offensive shared Match 全流程
+make test SUITE=e2e-adversarial # adversarial 席位权限
+make test SUITE=e2e-resource-execution E2E_RESOURCE_WORKERS=2
 make test SUITE=e2e-live      # 指定平台全流程
 make test SUITE=e2e-dsh       # headless dsh 全流程，需模型密钥
 make e2e-clean        # 清理残留 E2E Compose 栈
@@ -104,6 +112,6 @@ tests/e2e/
   test_access.py        e2e-access 接入隔离与恢复
   test_live.py          e2e-live 全流程
   test_dsh.py           e2e-dsh 全流程
-  test_observability.py Tetragon 观测专项（10 个用例，含持久补发与引用登记）
+  test_observability.py Tetragon 观测专项（12 个用例，含持久补发与引用登记）
   test_recovery.py      双库、原文、身份与恢复后业务操作验收
 ```

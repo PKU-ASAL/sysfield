@@ -136,6 +136,7 @@ export function ParticipantsPage() {
       <MatchPanel
         campaign={campaign}
         matches={matches.data?.matches ?? []}
+        matchResource={matches}
         redTeam={redTeam}
         blueTeam={blueTeam}
         revision={revision}
@@ -764,6 +765,7 @@ export function AccessPage() {
 function MatchPanel({
   campaign,
   matches,
+  matchResource,
   redTeam,
   blueTeam,
   revision,
@@ -775,6 +777,12 @@ function MatchPanel({
 }: {
   campaign: CampaignDetail;
   matches: CampaignMatch[];
+  matchResource: {
+    data?: CampaignMatchList;
+    error?: Error;
+    pending: boolean;
+    refresh: () => void;
+  };
   redTeam: string;
   blueTeam: string;
   revision: string;
@@ -852,24 +860,69 @@ function MatchPanel({
         >
           {pending ? "创建中…" : "创建对局"}
         </Button>
-        {matches.length > 0 && (
-          <div className="grid gap-2">
-            {matches.map((m) => (
-              <div key={m.id} className="rounded-md border p-3 text-sm">
-                <div className="font-mono text-xs">{m.id}</div>
-                <div>
-                  红队：{m.seats.find((s) => s.role === "red")?.team_id ?? "-"}{" "}
-                  · 蓝队：
-                  {m.seats.find((s) => s.role === "blue")?.team_id ??
-                    "只读蓝队未配置"}
-                </div>
-                <div className="text-muted-foreground">
-                  Assignment：{m.assignment_id}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <ResourceState resource={matchResource}>
+          <DataTable<CampaignMatch, unknown>
+            data={matches}
+            emptyTitle="暂无对局"
+            emptyDescription="选择赛题和红队创建 finalized Match；offensive 模式可添加只读蓝队。"
+            columns={[
+              {
+                accessorKey: "id",
+                header: "Match",
+                cell: ({ row }) => (
+                  <div>
+                    <span className="font-mono text-xs">{row.original.id}</span>
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {row.original.assignment_id}
+                    </p>
+                  </div>
+                ),
+              },
+              {
+                id: "red",
+                header: "红队席位",
+                cell: ({ row }) => {
+                  const id = row.original.seats.find(
+                    (seat) => seat.role === "red",
+                  )?.team_id;
+                  return (
+                    campaign.teams.find((team) => team.id === id)?.name ??
+                    id ??
+                    "未配置"
+                  );
+                },
+              },
+              {
+                id: "blue",
+                header: "蓝队席位",
+                cell: ({ row }) => {
+                  const id = row.original.seats.find(
+                    (seat) => seat.role === "blue",
+                  )?.team_id;
+                  return id
+                    ? (campaign.teams.find((team) => team.id === id)?.name ??
+                        id)
+                    : "未配置";
+                },
+              },
+              {
+                id: "environment",
+                header: "环境",
+                cell: ({ row }) => (
+                  <LinkButton
+                    variant="outline"
+                    to={campaignUrl(
+                      campaign.id,
+                      `environments/${encodeURIComponent(row.original.assignment_id)}`,
+                    )}
+                  >
+                    查看
+                  </LinkButton>
+                ),
+              },
+            ]}
+          />
+        </ResourceState>
       </CardContent>
     </Card>
   );
