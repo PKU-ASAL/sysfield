@@ -32,12 +32,19 @@ func (s *Server) handleContestantMe(w http.ResponseWriter, r *http.Request) {
 
 	summaries := make([]assignmentSummary, 0, len(rows))
 	for _, row := range rows {
+		role := contestantSeatRole(row.Assignment, id.TeamID)
+		if role == "" {
+			writeError(w, http.StatusInternalServerError, errors.New("assignment has no finalized contestant seat"))
+			return
+		}
 		phase, _, err := s.observeAssignment(r.Context(), row.Assignment)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		summaries = append(summaries, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
+		summary := summarize(row.Assignment, phase, row.DisplayName, row.Ordinal)
+		summary.SeatRole = role
+		summaries = append(summaries, summary)
 	}
 
 	writeJSON(w, http.StatusOK, contestantMe{
@@ -46,6 +53,16 @@ func (s *Server) handleContestantMe(w http.ResponseWriter, r *http.Request) {
 		Name:        name,
 		Assignments: summaries,
 	})
+}
+
+func contestantSeatRole(a campaign.Assignment, teamID string) string {
+	if teamID != "" && teamID == a.RedTeamID {
+		return "red"
+	}
+	if teamID != "" && teamID == a.BlueTeamID {
+		return "blue"
+	}
+	return ""
 }
 
 // handleContestantScores returns the logged-in team's scoreboard row, matched by

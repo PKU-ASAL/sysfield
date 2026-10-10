@@ -25,6 +25,7 @@ export default defineConfig({
       "^/v1/assignments/[^/]+/observations/stream(\\?|$)":
         "http://localhost:39882",
       "/v1": "http://localhost:39880",
+      "/grafana/": "http://localhost:33000",
       "/health": "http://localhost:39880",
       "^/auth/(oauth/(login|callback|join)|local/(login|password)|team/(join|logout)|session|select|logout)(\\?|$)":
         "http://localhost:39880",

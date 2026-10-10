@@ -5,7 +5,7 @@ import { EnvironmentSlaBar } from "./sla";
 import { SlaKumaDetail } from "../../components/sla-kuma-detail";
 import type { SlaResult, SlaEnvironment } from "../../types";
 import { EnvironmentActions } from "./actions";
-import { lazy, Suspense, useEffect, useMemo, useState, useRef } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Skeleton } from "../../components/ui/skeleton";
 const EnvironmentTopology = lazy(() => import("./topology"));
 import { useParams } from "react-router-dom";
@@ -15,13 +15,7 @@ import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import type { AssignmentList, AssignmentDetail } from "../../types";
 import { PHASE } from "../../lib/format";
-import {
-  Page,
-  ResourceState,
-  Blank,
-  Refresh,
-  Confirm,
-} from "../../components/page";
+import { Page, ResourceState, Blank, Refresh } from "../../components/page";
 import {
   Card,
   CardHeader,
@@ -30,7 +24,6 @@ import {
   CardContent,
 } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
-import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 
@@ -217,29 +210,55 @@ export function EnvironmentPage() {
       title="环境管理"
       description="按队伍、赛题和阶段定位环境问题。环境阶段表示编排状态，健康条汇总近24小时采样，服务明细在环境详情中查看。"
     >
-      <div className="flex justify-end">
-        <Refresh resource={resource} />
-      </div>
       <ResourceState resource={resource}>
         {campaign.state === "open" && resource.data && (
-          <Alert>
-            <AlertTitle>环境准备</AlertTitle>
-            <AlertDescription className="flex flex-wrap gap-x-5 gap-y-1">
-              <span>
-                已就绪 {preparation.ready} / {preparation.total}
-              </span>
-              <span>准备中 {preparation.preparing}</span>
-              <span>失败 {preparation.failed}</span>
-              <span>准备超时 {preparation.timedOut}</span>
-              <span>
-                {preparation.nextDeadline
-                  ? `下一截止 ${new Date(preparation.nextDeadline).toLocaleString("zh-CN")} · 剩余 ${remainingLabel(preparation.nextDeadline, now)}`
-                  : "没有待完成环境"}
-              </span>
-            </AlertDescription>
-          </Alert>
+          <section aria-label="环境准备" className="flex flex-col gap-3">
+            <h2 className="text-sm font-medium">环境准备</h2>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {[
+                {
+                  label: "已就绪",
+                  value: `${preparation.ready} / ${preparation.total}`,
+                  tone: "text-ok",
+                },
+                {
+                  label: "准备中",
+                  value: preparation.preparing,
+                  tone: preparation.preparing ? "text-warn" : "text-foreground",
+                },
+                {
+                  label: "失败",
+                  value: preparation.failed,
+                  tone: preparation.failed ? "text-bad" : "text-foreground",
+                },
+                {
+                  label: "准备超时",
+                  value: preparation.timedOut,
+                  tone: preparation.timedOut ? "text-bad" : "text-foreground",
+                },
+              ].map((metric) => (
+                <Card key={metric.label} size="sm" className="min-h-24">
+                  <CardHeader>
+                    <CardDescription>{metric.label}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="mt-auto">
+                    <strong className={`text-2xl tabular-nums ${metric.tone}`}>
+                      {metric.value}
+                    </strong>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+            {preparation.nextDeadline && (
+              <p className="text-xs text-muted-foreground">
+                下一截止{" "}
+                {new Date(preparation.nextDeadline).toLocaleString("zh-CN")} ·
+                剩余 {remainingLabel(preparation.nextDeadline, now)}
+              </p>
+            )}
+          </section>
         )}
-        {resource.data?.assignments.length ? (
+        {resource.data && (
           <DataTable
             resizable
             data={rows}
@@ -262,10 +281,14 @@ export function EnvironmentPage() {
               },
               { id: "outcome", label: "结果", placeholder: "筛选结果" },
             ]}
-            emptyTitle="没有匹配的环境"
+            toolbarActions={
+              <Refresh resource={resource} compact label="刷新环境" />
+            }
+            emptyTitle={rows.length ? "没有匹配的环境" : "暂无环境"}
+            emptyDescription={
+              rows.length ? undefined : "环境创建后会显示在这里。"
+            }
           />
-        ) : (
-          <Blank title="暂无环境" description="环境创建后会显示在这里." />
         )}
       </ResourceState>
     </Page>
@@ -308,36 +331,12 @@ export function EnvironmentDetail() {
   const scenario = campaign.scenarios.find(
     (s) => s.revision_id === detail?.scenario_revision_id,
   );
-  const resetKey = useRef<string>();
-  const reset = async () => {
-    await adminApi.post(
-      `/v1/assignments/${encodeURIComponent(assignmentId)}/reset`,
-      { reason: "管理员重置环境" },
-      { "Idempotency-Key": (resetKey.current ??= crypto.randomUUID()) },
-    );
-    resetKey.current = undefined;
-    resource.refresh();
-  };
   return (
     <Page
       title="环境详情"
       description={scenario?.display_name ?? campaign.name}
-      actions={
-        <>
-          <Refresh resource={resource} />
-          {!awaitingOpen && (
-            <Confirm
-              label="重置"
-              title="重置环境？"
-              description="将撤销当前接入并重建环境，历史事件会保留。"
-              destructive
-              action={reset}
-            />
-          )}
-        </>
-      }
+      actions={<Refresh resource={resource} compact label="刷新环境详情" />}
     >
-      <ResetRequests key={assignmentId} assignmentId={assignmentId} />
       <ResourceState resource={resource}>
         {detail &&
           (detail.campaign_id !== campaign.id ? (
@@ -353,7 +352,7 @@ export function EnvironmentDetail() {
                     · {detail.assignment_id}
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-wrap items-center gap-3">
+                <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-2">
                   {awaitingOpen ? (
                     <>
                       <Badge variant="secondary">待开赛</Badge>
@@ -366,16 +365,27 @@ export function EnvironmentDetail() {
                       <Badge variant={PHASE[detail.phase]?.variant}>
                         {PHASE[detail.phase]?.label ?? detail.phase}
                       </Badge>
-                      <span>Sysbox 实时阶段：{detail.phase}</span>
-                      <span>CyberField 结果：{detail.outcome ?? "处理中"}</span>
-                      <span className="text-muted-foreground">
-                        准备截止：
-                        {new Date(detail.ready_deadline_at).toLocaleString(
-                          "zh-CN",
-                        )}
-                        {!detail.outcome &&
-                          ` · ${remainingLabel(detail.ready_deadline_at, now)}`}
+                      <span className="text-sm text-muted-foreground">
+                        Sysbox 阶段：
+                        {PHASE[detail.phase]?.label ?? detail.phase}
                       </span>
+                      <span className="text-sm text-muted-foreground">
+                        收敛结果：
+                        {detail.outcome === "ready"
+                          ? "已就绪"
+                          : detail.outcome === "failed"
+                            ? "失败"
+                            : "处理中"}
+                      </span>
+                      {!detail.outcome && (
+                        <span className="text-sm text-muted-foreground">
+                          准备截止{" "}
+                          {new Date(detail.ready_deadline_at).toLocaleString(
+                            "zh-CN",
+                          )}{" "}
+                          · {remainingLabel(detail.ready_deadline_at, now)}
+                        </span>
+                      )}
                       {detail.failure_message && (
                         <span className="text-destructive">
                           {detail.failure_class} · {detail.failure_message}
@@ -391,6 +401,7 @@ export function EnvironmentDetail() {
                   )}
                 </CardContent>
               </Card>
+              <ResetRequests key={assignmentId} assignmentId={assignmentId} />
               {awaitingOpen ? (
                 <Blank
                   title="环境待开赛"
@@ -404,6 +415,7 @@ export function EnvironmentDetail() {
                         (e) => e.topology === detail.topology?.name,
                       ) ? (
                         <SlaKumaDetail
+                          title="服务可用性"
                           environment={sla.data.environments.find(
                             (e) => e.topology === detail.topology?.name,
                           )!}
@@ -424,8 +436,7 @@ export function EnvironmentDetail() {
                 <CardHeader>
                   <CardTitle>环境拓扑</CardTitle>
                   <CardDescription>
-                    Sysbox
-                    当前节点和地址；暂无网络连线数据。可拖动画布、缩放查看节点。
+                    当前节点和地址；暂无网络连线数据。
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -446,7 +457,7 @@ export function EnvironmentDetail() {
                   <CardHeader>
                     <CardTitle>Sysbox 当前条件</CardTitle>
                     <CardDescription>
-                      最近一次观测到的健康与收敛条件。
+                      最近观测到的健康与收敛条件。
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="flex flex-col gap-3">
@@ -480,7 +491,9 @@ export function EnvironmentDetail() {
                         </div>
                       ))
                     ) : (
-                      <Blank title="暂无状态条件" />
+                      <p className="py-6 text-center text-sm text-muted-foreground">
+                        暂无状态条件
+                      </p>
                     )}
                   </CardContent>
                 </Card>
@@ -488,8 +501,7 @@ export function EnvironmentDetail() {
                   <CardHeader>
                     <CardTitle>生命周期时间线</CardTitle>
                     <CardDescription>
-                      CyberField 收敛器记录的状态变化，包含 Sysbox
-                      观测结果；最新事件在前。
+                      最近的状态变化，最新事件在前。
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -538,7 +550,9 @@ export function EnvironmentDetail() {
                         ))}
                       </ol>
                     ) : (
-                      <Blank title="暂无生命周期事件" />
+                      <p className="py-6 text-center text-sm text-muted-foreground">
+                        暂无生命周期事件
+                      </p>
                     )}
                   </CardContent>
                 </Card>

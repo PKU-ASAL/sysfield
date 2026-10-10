@@ -5,15 +5,21 @@ test("partial import retains input and exposes row failures", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/admin/campaigns/l1/participants/import");
-  await page.getByLabel("参加者名单").fill("2000010001,张三\n2000010002,李四");
+  await page.goto("/admin/campaigns/l1/participants");
+  await page.getByRole("button", { name: "添加队伍" }).click();
+  await page.getByRole("menuitem", { name: "批量导入" }).click();
+  await page.getByLabel("队伍名单").fill("2000010001,张三\n2000010002,李四");
   await page.getByRole("button", { name: "预览导入" }).click();
   await page.getByRole("button", { name: "确认导入" }).click();
   await expect(
     page.getByText("第 2 行：学号格式错误", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "返回修改" }).click();
-  await expect(page.getByLabel("参加者名单")).toHaveValue(/2000010001/);
+  await expect(page.getByLabel("队伍名单")).toHaveValue(/2000010001/);
+  await page.getByRole("button", { name: "取消导入" }).click();
+  await page.getByRole("button", { name: "添加队伍" }).click();
+  await page.getByRole("menuitem", { name: "批量导入" }).click();
+  await expect(page.getByLabel("队伍名单")).toBeEmpty();
 });
 
 test("competition code stays visible after reload and resets explicitly", async ({
@@ -59,16 +65,25 @@ test("committed campaign environments are shown as waiting for kickoff", async (
   );
 });
 
-test("open campaign shows a compact environment preparation summary", async ({
+test("open campaign shows four environment preparation metric cards", async ({
   page,
 }) => {
   await mock(page);
   await page.goto("/admin/campaigns/l1/environments");
-  await expect(page.getByText("环境准备", { exact: true })).toBeVisible();
-  await expect(page.getByText("已就绪 1 / 1", { exact: true })).toBeVisible();
-  await expect(page.getByText("准备中 0", { exact: true })).toBeVisible();
-  await expect(page.getByText("失败 0", { exact: true })).toBeVisible();
-  await expect(page.getByText("准备超时 0", { exact: true })).toBeVisible();
+  const summary = page.getByRole("region", { name: "环境准备" });
+  await expect(summary.locator('[data-slot="card"]')).toHaveCount(4);
+  for (const [label, value] of [
+    ["已就绪", "1 / 1"],
+    ["准备中", "0"],
+    ["失败", "0"],
+    ["准备超时", "0"],
+  ]) {
+    await expect(summary.getByText(label, { exact: true })).toBeVisible();
+    await expect(
+      summary.getByText(value, { exact: true }).first(),
+    ).toBeVisible();
+  }
+  await expect(summary.getByText("没有待完成环境")).toHaveCount(0);
 });
 
 test("environment preparation summary includes non-timeout failures", async ({
@@ -92,5 +107,7 @@ test("environment preparation summary includes non-timeout failures", async ({
     }),
   );
   await page.goto("/admin/campaigns/l1/environments");
-  await expect(page.getByText("失败 1", { exact: true })).toBeVisible();
+  const summary = page.getByRole("region", { name: "环境准备" });
+  await expect(summary.getByText("失败", { exact: true })).toBeVisible();
+  await expect(summary.getByText("1", { exact: true })).toBeVisible();
 });

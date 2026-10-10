@@ -55,7 +55,13 @@ scenarios:
   - L1-struts2
 window_open_offset: -1m          # 相对「现在」的开赛偏移（s/m/h 后缀）
 window_close_offset: 6h
-ready_deadline_offset: 30m       # 每个 assignment 的就绪截止
+mode: offensive
+reset_max: 1                    # 每个红席可自助重置次数；0 禁用
+reset_cooldown_seconds: 0
+matches:
+  - scenario: L1-struts2
+    red_team_id: team-a
+    blue_team_id: team-b          # offensive 可省略；adversarial 必填
 ```
 
 生产更新前先执行 `make backup-db`，再执行 `make deploy`。
@@ -70,13 +76,15 @@ ready_deadline_offset: 30m       # 每个 assignment 的就绪截止
 ## 比赛流程
 
 ```text
-导入赛题 → 创建比赛 → 加入队伍 → 开赛
-    → assignment 收敛 → 选手下载接入包
-    → 网页或 Agent 提交 flag → 归档
+导入赛题 → 创建比赛（offensive / adversarial）→ 登记队伍并 finalized Match/Seat → 开赛
+    → assignment 收敛 → 红席攻击、提交 flag / 蓝席只读观测与导出
+    → 按策略请求 reset，generation 切换 → 归档
     → 异步释放 topology、lease、package 和 subnet
 ```
 
 比赛状态是 `draft → committed → open → closed → archived`。`committed` 只冻结配置，不启动环境；执行“开赛”进入 `open` 后才开始收敛和分配运行资源。归档不删除成绩、事件或比赛配置；只有 `assignment_cleanup=complete` 才显示资源已经清理。
+
+每个 finalized Match 绑定一个 assignment。offensive 的蓝席可选、只读；adversarial 要求红蓝席位。选手门户按当前队伍在该 Match 的席位进入独立页面：红席看赛题、接入包、提交和 reset；蓝席看当前/历史 generation 的观测和归档导出。页面隐藏不是授权依据，后端每次请求仍按 finalized Seat 检查。
 
 赛题从目录导入：
 

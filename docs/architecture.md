@@ -26,6 +26,10 @@ HTTP 构造使用 `httpapi.Dependencies`，存储端口按 campaignquery.Reader�
 
 ## 比赛生命周期
 
+Campaign 冻结 `offensive` 或 `adversarial` 模式和 reset 配额。每个 finalized Match 绑定一个 Assignment、一名红席位和可选/必需的蓝席位；offensive 蓝席只读，adversarial 蓝席必需。共享环境的运行身份仍是 Assignment，授权、计分和观测以 finalized Seat 判定，不能从 `assignment.team_id` 推断权限。红席可攻击、提交当前 generation 的 flag 和按策略申请 reset；蓝席只能读取当前及已授权的历史观测并导出归档。相同 objective 跨 generation 只奖励一次。
+
+`GET /v1/contestant/me` 为当前队伍的每个 assignment 返回可信 `seat_role` 和 `generation`。前端红蓝页面共用视觉组件，但路由和可见操作分开；后端始终重新核验席位和 generation。
+
 `app/lifecycle.Service` 是开赛、手动归档、到期归档的唯一写入入口，规则由 core Campaign 状态机维护。`committed` 只冻结比赛配置和 assignment，不分配 Sysbox 运行资源；只有显式切换到 `open` 后收敛器才会创建环境。支持未开赛 committed 比赛直接归档，避免到期路径独有 SQL 状态规则。
 
 状态写入使用版本 CAS；冲突后重新读取状态，不能把输掉的竞争误报为成功。截止时间已过时拒绝开赛。独立 expiry worker 只查询候选 ID，再交给同一服务复核截止时间并归档；一个失败不阻塞其他候选。

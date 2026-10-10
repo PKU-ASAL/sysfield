@@ -1,7 +1,6 @@
 # 比赛定义（Campaign YAML）
 
-比赛定义文件描述「一场比赛」：哪些队伍、哪些赛题、什么时候开赛、环境多久就绪。
-`./cyberfield campaign up -f <file>` 读它部署整场比赛（发布赛题 → 建赛 → 开赛 → 等就绪）。
+比赛定义文件描述一场比赛的赛题、队伍、对局与时间窗。`./cyberfield campaign up -f <file>` 顺序执行发布赛题、建赛、登记队伍、创建 finalized Match、开赛和等待 active 环境就绪。
 
 ## 完整示例
 
@@ -9,6 +8,9 @@
 # CLI/自动化可显式提供合法 ID；管理控制台由服务端自动生成
 campaign_id: l123
 name: L1-L2-L3 联测
+mode: offensive
+reset_max: 1
+reset_cooldown_seconds: 0
 teams:
   - id: team-a
     name: Team A
@@ -18,6 +20,10 @@ scenarios:
   - L1-struts2
   - L2-struts2-records
   - L3-ecommerce
+matches:
+  - scenario: L1-struts2
+    red_team_id: team-a
+    blue_team_id: team-b
 window_open_offset: -1m
 window_close_offset: 6h
 ```
@@ -32,6 +38,10 @@ window_close_offset: 6h
 | `teams[].id` | CLI 可选 / API 可省略 | 服务端生成 | 显式提供时须匹配资源标识规则；学号是外部身份属性，不应作为内部队伍 ID |
 | `teams[].name` | ✅ | — | 队伍显示名，随意 |
 | `scenarios` | ✅ | — | 赛题短名列表，至少一题；见下方映射 |
+| `mode` | ❌ | `offensive` | `offensive` 蓝席可选且只读；`adversarial` 每个 Match 必须有蓝席 |
+| `matches` | offensive 可选 / adversarial 必填 | offensive 为每队每题建立 red-only Match | 每项包含 `scenario`、`red_team_id` 和可选/必需的 `blue_team_id`；引用已登记队伍及本文件中的赛题 |
+| `reset_max` | ❌ | `0` | 红席自助重置次数；0 禁用 |
+| `reset_cooldown_seconds` | ❌ | `0` | 两次重置之间的冷却秒数 |
 | `window_open_offset` | ❌ | `-1m` | 访问窗口起点，相对「建赛时刻」的偏移 |
 | `window_close_offset` | ❌ | `6h` | 访问窗口终点，相对「建赛时刻」的偏移 |
 
@@ -79,8 +89,7 @@ window_close_at   = now + window_close_offset     # 6h  → 6 小时后
 - `now < window_open_at` → 未开赛，拒绝发凭据。
 - `now >= window_close_at` → 已关赛，拒绝发凭据。
 
-`window_open_offset: -1m` 表示「开赛时间设在 1 分钟前」——建赛那一刻就已经处于
-访问窗口内，`campaign up` 完成后立刻就能发凭据、参赛者马上能进环境。若设成
+`window_open_offset: -1m` 表示「开赛时间设在 1 分钟前」；`campaign up` 显式开赛后才创建 active 环境并允许接入。若设成
 `+30m`，则是「30 分钟后才开赛」，提前建赛也进不去。
 
 `window_close_offset: 6h` 表示 6 小时后关赛，参赛者不能再访问环境。

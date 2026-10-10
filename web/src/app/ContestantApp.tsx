@@ -23,6 +23,7 @@ import {
   ContestantChallenges,
   ContestantTask,
 } from "../features/contestant/pages";
+import { BlueObservationRoute } from "../features/contestant/observations";
 import { ScoreboardView, SlaView } from "../components/dashboard-views";
 
 export default function ContestantApp() {
@@ -72,6 +73,9 @@ function ContestantShell({ logout }: { logout: () => void }) {
   const queryId = new URLSearchParams(location.search).get("campaign");
   const target = requestedId ? decodeURIComponent(requestedId) : queryId;
   const me = identity.data;
+  const hasRedSeat =
+    me?.assignments.some((assignment) => assignment.seat_role === "red") ??
+    false;
   const base = me ? `/campaigns/${encodeURIComponent(me.campaign_id)}` : "";
   const mismatch = me && target && target !== me.campaign_id;
   return (
@@ -82,13 +86,21 @@ function ContestantShell({ logout }: { logout: () => void }) {
           {me && (
             <nav
               aria-label="选手导航"
-              className="order-last flex w-full gap-2 sm:order-none sm:w-auto"
+              className="order-last flex w-full min-w-0 gap-2 overflow-x-auto sm:order-none sm:w-auto"
             >
               {[
                 { path: "announcements", label: "公告", icon: Bell },
-                { path: "challenges", label: "赛题", icon: BookOpen },
-                { path: "scoreboard", label: "排行榜", icon: Trophy },
-                { path: "availability", label: "服务状态", icon: Activity },
+                { path: "challenges", label: "我的对局", icon: BookOpen },
+                ...(hasRedSeat
+                  ? [
+                      { path: "scoreboard", label: "排行榜", icon: Trophy },
+                      {
+                        path: "availability",
+                        label: "服务状态",
+                        icon: Activity,
+                      },
+                    ]
+                  : []),
               ].map((item) => (
                 <Button
                   key={item.path}
@@ -172,25 +184,40 @@ function ContestantShell({ logout }: { logout: () => void }) {
                   }
                 />
                 <Route
+                  path="campaigns/:id/observations/:assignmentId"
+                  element={<BlueObservationRoute me={me} />}
+                />
+                <Route
                   path="campaigns/:id/scoreboard"
                   element={
-                    <Page
-                      title="排行榜"
-                      description="本场比赛的队伍成绩与趋势。"
-                    >
-                      <ScoreboardView contestant campaignId={me.campaign_id} />
-                    </Page>
+                    hasRedSeat ? (
+                      <Page
+                        title="排行榜"
+                        description="本场比赛的队伍成绩与趋势。"
+                      >
+                        <ScoreboardView
+                          contestant
+                          campaignId={me.campaign_id}
+                        />
+                      </Page>
+                    ) : (
+                      <Navigate replace to={`${base}/challenges`} />
+                    )
                   }
                 />
                 <Route
                   path="campaigns/:id/availability"
                   element={
-                    <Page
-                      title="我的服务状态"
-                      description="当前队伍的服务采样与可用性。"
-                    >
-                      <SlaView contestant campaignId={me.campaign_id} />
-                    </Page>
+                    hasRedSeat ? (
+                      <Page
+                        title="我的服务状态"
+                        description="当前队伍的服务采样与可用性。"
+                      >
+                        <SlaView contestant campaignId={me.campaign_id} />
+                      </Page>
+                    ) : (
+                      <Navigate replace to={`${base}/challenges`} />
+                    )
                   }
                 />
                 <Route

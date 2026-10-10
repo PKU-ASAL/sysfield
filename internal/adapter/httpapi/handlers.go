@@ -180,6 +180,7 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 		ID:            detail.Campaign.ID,
 		Name:          detail.Campaign.Name,
 		State:         string(detail.Campaign.State),
+		Mode:          string(detail.Campaign.Mode),
 		Disclosure:    detail.Campaign.Disclosure,
 		WindowOpenAt:  detail.Campaign.WindowOpenAt,
 		WindowCloseAt: detail.Campaign.WindowCloseAt,
@@ -457,6 +458,7 @@ func toConditionsFromSlice(conditions []campaign.Condition) []condition {
 func summarize(a campaign.Assignment, phase string, displayName string, ordinal int) assignmentSummary {
 	topology, _ := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.Generation)
 	return assignmentSummary{TopologyName: topology,
+		Generation:         a.Generation,
 		AssignmentID:       a.ID,
 		TeamID:             a.TeamID,
 		ScenarioRevisionID: a.ScenarioRevisionID,

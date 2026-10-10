@@ -8,7 +8,7 @@ test("campaign entry resolves identity without requiring scoreboard", async ({
   await page.goto("/?campaign=l1");
   await expect(page).toHaveURL("/campaigns/l1/challenges");
   await expect(
-    page.getByRole("heading", { name: "赛题", exact: true }),
+    page.getByRole("heading", { name: "我的对局", exact: true }),
   ).toBeVisible();
   await page.getByRole("link", { name: /继续当前赛题/ }).click();
   await expect(page).toHaveURL("/campaigns/l1/challenges/a1");

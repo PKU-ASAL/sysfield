@@ -39,23 +39,22 @@ export function Page({
   children: ReactNode;
 }) {
   return (
-    <section className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1
-            tabIndex={-1}
-            className="text-2xl font-semibold tracking-tight outline-none"
-          >
+    <section className="flex min-w-0 flex-col gap-5">
+      <div className="min-w-0">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <h1 tabIndex={-1} className="text-2xl font-semibold outline-none">
             {title}
           </h1>
-          {description && (
-            <p className="mt-1 max-w-2xl text-sm leading-5 text-muted-foreground">
-              {description}
-            </p>
+          {actions && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {actions}
+            </div>
           )}
         </div>
-        {actions && (
-          <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        {description && (
+          <p className="mt-1 max-w-2xl line-clamp-2 text-sm leading-5 text-muted-foreground">
+            {description}
+          </p>
         )}
       </div>
       {children}
@@ -163,8 +162,12 @@ export function ResourceState({
 }
 export function Refresh({
   resource,
+  compact = false,
+  label = "刷新",
 }: {
   resource: { pending: boolean; refresh: () => void; updated?: number };
+  compact?: boolean;
+  label?: string;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
@@ -174,12 +177,15 @@ export function Refresh({
           : "等待数据"}
       </span>
       <Button
-        variant="outline"
+        variant={compact ? "ghost" : "outline"}
+        size={compact ? "icon-sm" : "default"}
+        aria-label={compact ? label : undefined}
+        title={compact ? label : undefined}
         disabled={resource.pending}
         onClick={resource.refresh}
       >
-        <RefreshCw data-icon="inline-start" />
-        刷新
+        <RefreshCw data-icon={compact ? undefined : "inline-start"} />
+        {!compact && label}
       </Button>
     </div>
   );

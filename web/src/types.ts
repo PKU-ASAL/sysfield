@@ -37,6 +37,8 @@ export interface CampaignDetail {
   state: CampaignState;
   disclosure: string;
   mode: "offensive" | "adversarial";
+  reset_max: number;
+  reset_cooldown_seconds: number;
   window_open_at: string;
   window_close_at: string;
   teams: CampaignTeam[];
@@ -44,6 +46,8 @@ export interface CampaignDetail {
 }
 
 export interface AssignmentSummary {
+  seat_role?: "red" | "blue";
+  generation?: number;
   topology_name?: string;
   assignment_id: string;
   team_id: string;

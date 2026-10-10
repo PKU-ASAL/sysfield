@@ -113,3 +113,8 @@ def test_archive_export_routes_to_gateway_before_api_prefix():
         assert exported<prefix
     text=NGINX.read_text();block=next(m.group('body') for m in _NGINX_LOCATION.finditer(text) if 'observations/export' in m.group('pattern'))
     assert 'proxy_buffering off;' in block
+
+
+def test_grafana_explore_is_not_handled_by_the_spa_in_development():
+    assert 'location /grafana/' in NGINX.read_text()
+    assert '"/grafana/"' in VITE.read_text()

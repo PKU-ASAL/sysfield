@@ -167,6 +167,9 @@ def build_campaign(
     revision_map: dict[str, str],
     name: str | None = None,
     disclosure: str = "low",
+    mode: str = "offensive",
+    reset_max: int = 0,
+    reset_cooldown_seconds: int = 0,
     window_open_offset_s: int = -60,
     window_close_offset_s: int = 6 * 3600,
 ) -> int:
@@ -175,6 +178,9 @@ def build_campaign(
         "campaign_id": campaign_id,
         "name": name or campaign_id,
         "disclosure": disclosure,
+        "mode": mode,
+        "reset_max": reset_max,
+        "reset_cooldown_seconds": reset_cooldown_seconds,
         "teams": teams,
         "scenarios": [
             {"revision_id": revision_map[n], "display_name": n} for n in revision_map
@@ -199,6 +205,14 @@ def add_team(api_url: str, campaign_id: str, team_id: str, name: str) -> str:
     return result["team_id"]
 
 
+def create_match(api_url: str, campaign_id: str, revision_id: str, red_team_id: str, *, blue_team_id: str = "") -> str:
+    body = {"revision_id": revision_id, "red_team_id": red_team_id}
+    if blue_team_id:
+        body["blue_team_id"] = blue_team_id
+    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/matches", "POST", body, authenticated=True)
+    return result["assignment_id"]
+
+
 def archive_campaign(api_url: str, campaign_id: str) -> None:
     http_json(f"{api_url}/v1/campaigns/{campaign_id}/archive", "POST", authenticated=True)
 
@@ -212,17 +226,18 @@ def wait_ready(api_url: str, campaign_id: str, timeout_s: int = 900) -> list[dic
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         assignments = list_assignments(api_url, campaign_id)
-        ready = sum(1 for a in assignments if a.get("outcome") == "ready")
-        failed = sum(1 for a in assignments if a.get("outcome") == "failed")
+        active = [a for a in assignments if a.get("active")]
+        ready = sum(1 for a in active if a.get("outcome") == "ready")
+        failed = sum(1 for a in active if a.get("outcome") == "failed")
         phases = sorted({a.get("phase", "?") for a in assignments})
         print(f"  {len(assignments)} assignment(s): {ready} ready / {failed} failed "
               f"({', '.join(phases)})", flush=True)
         if failed:
             for a in assignments:
-                if a.get("outcome") == "failed":
+                if a.get("active") and a.get("outcome") == "failed":
                     print(f"  !! {a['assignment_id']} failed: {a.get('failure_message')}", flush=True)
             raise SystemExit("存在 failed assignment，终止")
-        if assignments and ready == len(assignments):
+        if active and ready == len(active):
             return assignments
         time.sleep(15)
     raise SystemExit("等待就绪超时")

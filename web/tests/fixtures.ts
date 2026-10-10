@@ -16,6 +16,8 @@ export const campaign = {
 export const assignments = [
   {
     assignment_id: "a1",
+    seat_role: "red",
+    generation: 0,
     team_id: "team-a",
     scenario_revision_id: "rev-1",
     ready_deadline_at: "2099-01-01T00:00:00Z",
@@ -26,6 +28,8 @@ export const assignments = [
   },
   {
     assignment_id: "a2",
+    seat_role: "red",
+    generation: 0,
     team_id: "team-a",
     scenario_revision_id: "rev-2",
     ready_deadline_at: "2099-01-01T00:00:00Z",

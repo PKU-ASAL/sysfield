@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -40,6 +40,8 @@ type DataTableProps<TData, TValue> = {
   pageSize?: number;
   getRowId?: (row: TData) => string;
   resizable?: boolean;
+  toolbarActions?: ReactNode;
+  minTableWidth?: number;
 };
 
 export function DataTable<TData, TValue>({
@@ -51,6 +53,8 @@ export function DataTable<TData, TValue>({
   pageSize = 10,
   getRowId,
   resizable = false,
+  toolbarActions,
+  minTableWidth,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -73,9 +77,14 @@ export function DataTable<TData, TValue>({
   const visibleRows = table.getRowModel().rows;
   return (
     <div className="flex w-full min-w-0 flex-col gap-2.5">
-      {filters.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <ListFilter aria-hidden="true" className="text-muted-foreground" />
+      {(filters.length > 0 || toolbarActions) && (
+        <div
+          data-slot="data-table-toolbar"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {filters.length > 0 && (
+            <ListFilter aria-hidden="true" className="text-muted-foreground" />
+          )}
           {filters.map((filter) => {
             const column = table.getColumn(filter.id);
             if (!column) return null;
@@ -116,9 +125,19 @@ export function DataTable<TData, TValue>({
               清除筛选
             </Button>
           )}
+          {toolbarActions && (
+            <div className="ml-auto flex items-center gap-2">
+              {toolbarActions}
+            </div>
+          )}
         </div>
       )}
-      <div className="overflow-x-auto rounded-md border">
+      <div
+        className="overflow-x-auto rounded-md border"
+        tabIndex={minTableWidth ? 0 : undefined}
+        role={minTableWidth ? "region" : undefined}
+        aria-label={minTableWidth ? "数据表格" : undefined}
+      >
         <Table
           style={
             resizable
@@ -127,7 +146,9 @@ export function DataTable<TData, TValue>({
                   width: table.getTotalSize(),
                   minWidth: "100%",
                 }
-              : undefined
+              : minTableWidth
+                ? { minWidth: minTableWidth }
+                : undefined
           }
         >
           <TableHeader>

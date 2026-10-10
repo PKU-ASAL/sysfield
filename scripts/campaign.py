@@ -40,6 +40,23 @@ def load_def(path: Path) -> dict:
         raise SystemExit(f"{path} 缺少 teams")
     if "scenarios" not in data or not data["scenarios"]:
         raise SystemExit(f"{path} 缺少 scenarios")
+    mode = data.get("mode", "offensive")
+    if mode not in ("offensive", "adversarial"):
+        raise SystemExit(f"{path} 的 mode 无效")
+    matches = data.get("matches")
+    if mode == "adversarial" and not matches:
+        raise SystemExit(f"{path} 的 adversarial 比赛必须显式配置 matches")
+    if matches is not None:
+        if not isinstance(matches, list) or not matches:
+            raise SystemExit(f"{path} 的 matches 必须是非空列表")
+        team_ids = {team["id"] for team in data["teams"]}
+        scenarios = set(data["scenarios"])
+        for match in matches:
+            if not isinstance(match, dict) or match.get("scenario") not in scenarios or match.get("red_team_id") not in team_ids:
+                raise SystemExit(f"{path} 的 match 引用了未知赛题或红队")
+            blue = match.get("blue_team_id")
+            if (blue and (blue not in team_ids or blue == match["red_team_id"])) or (mode == "adversarial" and not blue):
+                raise SystemExit(f"{path} 的 match 蓝队席位无效")
     return data
 
 
@@ -54,18 +71,31 @@ def cmd_up(args: argparse.Namespace) -> None:
         revision_map[name] = lib.publish_scenario(api, name)
         print(f"[up] 发布 {name}: {revision_map[name]}", flush=True)
 
-    count = lib.build_campaign(
+    lib.build_campaign(
         api, cid, defn["teams"], revision_map,
         name=defn.get("name"),
         disclosure=defn.get("disclosure", "low"),
+        mode=defn.get("mode", "offensive"),
+        reset_max=defn.get("reset_max", 0),
+        reset_cooldown_seconds=defn.get("reset_cooldown_seconds", 0),
         window_open_offset_s=parse_offset(defn.get("window_open_offset", "-1m")),
         window_close_offset_s=parse_offset(defn.get("window_close_offset", "6h")),
     )
     print(f"[up] campaign={cid}", flush=True)
-    # 动态队伍：build 后逐个 add team，每个 team 派生它的 assignments。
+    # Teams are registered first; finalized matches own assignments.
     for team in defn["teams"]:
         created_team = lib.add_team(api, cid, team["id"], team.get("name", team["id"]))
         print(f"[up] add team {team['id']} → {created_team}", flush=True)
+    matches = defn.get("matches")
+    if matches is None:
+        matches = [{"scenario": scenario, "red_team_id": team["id"]}
+                   for team in defn["teams"] for scenario in defn["scenarios"]]
+    for match in matches:
+        scenario = match["scenario"]
+        red = match["red_team_id"]
+        blue = match.get("blue_team_id", "")
+        aid = lib.create_match(api, cid, revision_map[scenario], red, blue_team_id=blue)
+        print(f"[up] match {red} / {blue or '-'} → {aid}", flush=True)
     lib.open_campaign(api, cid)
 
     print("[up] 等待就绪…", flush=True)
