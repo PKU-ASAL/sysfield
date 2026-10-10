@@ -28,7 +28,7 @@ test("competition code stays visible after reload and resets explicitly", async 
     code = "alpha-basil-crane-delta";
     return route.fulfill({ json: { access_code: code, configured: true } });
   });
-  await page.goto("/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/access");
   await expect(
     page.getByRole("textbox", { name: "比赛码", exact: true }),
   ).toHaveValue(code);

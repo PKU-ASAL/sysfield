@@ -23,6 +23,7 @@ import {
   Check,
   Plus,
   ArrowLeft,
+  Swords,
 } from "lucide-react";
 import { adminApi } from "../lib/api";
 import type { CampaignList } from "../types";
@@ -70,6 +71,7 @@ import { CampaignBoundary, campaignUrl } from "../features/campaigns/context";
 import { CampaignListPage, ChallengePage } from "../features/campaigns/pages";
 import {
   ParticipantsPage,
+  MatchesPage,
   ImportPage,
   AccessPage,
 } from "../features/participants/pages";
@@ -90,6 +92,7 @@ const menu = [
   { section: "", label: "概况", icon: LayoutDashboard },
   { section: "challenges", label: "赛题", icon: BookOpen },
   { section: "participants", label: "队伍", icon: Users },
+  { section: "matches", label: "对局", icon: Swords },
   { section: "environments", label: "环境", icon: Layers },
   { section: "announcements", label: "公告", icon: BookOpen },
   { section: "logs", label: "日志分析", icon: Activity },
@@ -308,6 +311,7 @@ function AdminShell({ logout }: { logout: () => void }) {
               <Route index element={<ScoreboardPage />} />
               <Route path="overview" element={<Navigate replace to=".." />} />
               <Route path="participants" element={<ParticipantsPage />} />
+              <Route path="matches" element={<MatchesPage />} />
               <Route path="participants/import" element={<ImportPage />} />
               <Route path="access" element={<AccessPage />} />
               <Route path="challenges" element={<ChallengePage />} />

@@ -15,7 +15,7 @@ test("access information uses two compact rows and confirms reset", async ({
     resets++;
     return r.fulfill({ json: {} });
   });
-  await page.goto("/admin/campaigns/l1/participants");
+  await page.goto("/admin/campaigns/l1/access");
   const link = page.getByLabel("参赛链接", { exact: true });
   const code = page.getByLabel("比赛码", { exact: true });
   await expect(link).toBeVisible();
