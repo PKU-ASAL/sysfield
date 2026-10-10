@@ -15,7 +15,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
 
@@ -76,6 +76,7 @@ class ConnectedAccess:
     assignment_id: str
     display_name: str
     wg_conf: Path
+    agent_token: str = field(default="", compare=False, repr=False)
 
 
 class ReferenceContestant:
@@ -142,6 +143,7 @@ class ReferenceContestant:
             assignment_id=assignment_id,
             display_name=assignment.get("display_name", ""),
             wg_conf=prepared.wg_conf,
+            agent_token=prepared.agent_token,
         )
 
     def read_flag(self, access: ConnectedAccess) -> str:

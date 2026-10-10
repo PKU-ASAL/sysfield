@@ -1,0 +1,15 @@
+campaign_id: e2e-offensive
+name: offensive shared simulation E2E
+mode: offensive
+reset_max: 1
+reset_cooldown_seconds: 0
+teams:
+  - id: team-red
+    name: Red Team
+  - id: team-blue
+    name: Blue Observer
+scenarios:
+  - test-L1-struts2-rce
+disclosure: high
+window_open_offset: -1m
+window_close_offset: 2h

@@ -247,10 +247,13 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	if err := campaign.ValidateIdentifier(teamID); err != nil {
 		return AddTeamResult{}, fmt.Errorf("%w: team id must use lowercase letters, digits, and hyphens", ErrInvalidCampaign)
 	}
-	if state.Mode == campaign.ModeAdversarial {
+	// Both modes register teams before a finalized match is created. Offensive
+	// pairing may include an observer blue seat, so deriving a red-only
+	// assignment here would freeze the match before CreateMatch can finalize it.
+	if state.Mode == campaign.ModeAdversarial || state.Mode == campaign.ModeOffensive {
 		team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer}
 		if err := u.store.AddTeam(ctx, input.CampaignID, team, nil); err != nil {
-			return AddTeamResult{}, fmt.Errorf("buildcampaign: add adversarial team %s: %w", teamID, err)
+			return AddTeamResult{}, fmt.Errorf("buildcampaign: register team %s: %w", teamID, err)
 		}
 		return AddTeamResult{TeamID: teamID, AssignmentCount: 0}, nil
 	}

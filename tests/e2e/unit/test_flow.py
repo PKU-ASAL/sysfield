@@ -87,6 +87,8 @@ def lifecycle_handler(ready_after: int | None = 1, cleanup_after: int | None = 0
                     "team_token": "cf_team_" + "B" * 43,
                 },
             )
+        if method == "POST" and url.endswith("/matches"):
+            return json_response(201, {"match_id": "match-a", "assignment_id": "a-0"})
         if method == "POST" and url.endswith("/open"):
             return json_response(200, {"campaign_id": "e2e", "state": "open"})
         if method == "POST" and url.endswith("/archive"):
@@ -166,7 +168,7 @@ def test_prepare_publishes_builds_adds_teams_and_asserts_no_topology(tmp_path: P
     prepared = flow.prepare()
 
     methods = [r[0] for r in transport.requests]
-    assert methods == ["POST", "POST", "POST", "POST", "GET"]
+    assert methods == ["POST", "POST", "POST", "POST", "POST", "GET"]
     assert prepared.revision_ids == {"test-L1-struts2-rce": "rev-1"}
     assert [t["team_id"] for t in prepared.teams] == ["team-a", "team-b"]
     assert prepared.campaign_id.startswith("e2e-")
