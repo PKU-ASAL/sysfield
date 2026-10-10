@@ -239,3 +239,13 @@ func TestAdversarialEnrollmentOnlyRegistersTeam(t *testing.T) {
 	require.Zero(t, result.AssignmentCount)
 	require.Empty(t, store.addedAssignments)
 }
+
+func TestOffensiveEnrollmentOnlyRegistersTeamBeforePairing(t *testing.T) {
+	store := &fakeStore{teamState: buildcampaign.TeamState{Mode: campaign.ModeOffensive, WindowCloseAt: time.Now().Add(time.Hour)}, snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1"}}}
+	u := buildcampaign.New(catalogWith([]campaign.FlagSpec{{Name: "flag"}}), store)
+	result, err := u.AddTeam(t.Context(), testMasterKey, buildcampaign.AddTeamInput{CampaignID: "c", TeamID: "red"})
+	require.NoError(t, err)
+	require.Equal(t, "red", result.TeamID)
+	require.Zero(t, result.AssignmentCount)
+	require.Empty(t, store.addedAssignments)
+}

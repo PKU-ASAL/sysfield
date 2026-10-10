@@ -34,6 +34,29 @@ func TestCreateMatchAdversarialPersistsBothSeatsAndIsRetrySafe(t *testing.T) {
 	require.Equal(t, 2, seats)
 }
 
+func TestCreateMatchQueuesSecondScenarioForSameRedSeat(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "draft", time.Now().Add(time.Hour), true)
+	red := randomID(t, "red")
+	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, red)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET mode='offensive',state='committed' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	repo := postgres.NewCampaignRepository(pool)
+	ids := []string{randomID(t, "first"), randomID(t, "second")}
+	for _, id := range ids {
+		a := campaign.Assignment{ID: id, CampaignID: f.CampaignID, TeamID: red, ScenarioRevisionID: f.RevisionID, SysboxRevision: "bundle", TopologyName: "cf-" + id, InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true}
+		_, err = repo.CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: f.RevisionID, RedTeamID: red}, buildcampaign.AssignmentCommit{Assignment: a})
+		require.NoError(t, err)
+	}
+	var first, second bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT active FROM assignments WHERE id=$1`, ids[0]).Scan(&first))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT active FROM assignments WHERE id=$1`, ids[1]).Scan(&second))
+	require.True(t, first)
+	require.False(t, second)
+}
+
 func TestCreateMatchRejectsWrongModeSeatsAndClosedCampaign(t *testing.T) {
 	for _, tc := range []struct {
 		name, mode, blue, state string

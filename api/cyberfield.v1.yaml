@@ -1490,8 +1490,9 @@ paths:
       description: >-
         Returns bounded NDJSON event envelopes followed by exactly one checkpoint frame.
         The opaque cursor resumes by segment and byte offset over a fixed committed
-        manifest prefix. It is authorized for the current assignment generation and
-        does not read Loki. A fully decoded checkpoint frame confirms this chunk only:
+        manifest prefix. It is authorized for the selected assignment generation
+        (the generation query parameter may pin an authorized historical generation)
+        and does not read Loki. A fully decoded checkpoint frame confirms this chunk only:
         complete=true means the entire fixed snapshot is exhausted; complete=false
         requires next_cursor. A missing or truncated checkpoint must be retried
         with the prior cursor, deduplicating events by sequence/offset or event_id.
@@ -1502,6 +1503,7 @@ paths:
         Later appends are ignored; unsupported non-manifest archives fail explicitly.
       parameters:
       - $ref: '#/components/parameters/AssignmentID'
+      - {name: generation, in: query, schema: {type: integer, minimum: 0}, description: Explicit authorized historical generation; omitted selects the current generation}
       - {name: cursor, in: query, schema: {type: string, maxLength: 4096}}
       responses:
         '200':

@@ -75,13 +75,13 @@ def test_offline_backup_restores_scores_identities_observations_and_new_competit
  try:
   endpoints=source.start();wait_sensor(source)
   admin=AdminSession().login(endpoints)
-  fixture=replace(load_fixture(ROOT/'tests/e2e/fixtures/campaign.yaml'),campaign_id='e2e-recovery',scenarios=['test-L1-struts2-rce'])
+  fixture=replace(load_fixture(ROOT/'tests/e2e/fixtures/campaign.yaml'),campaign_id='e2e-recovery',scenarios=['test-L1-struts2-rce'],shared_match=True)
   source_flow=CompetitionFlow(admin,Report(),fixture,scenario_root=ROOT/'campaigns/scenarios')
   prepared=source_flow.prepare();source_flow.open();rows=source_flow.wait_ready()
   result=ReferenceContestant().solve(SolveContext(endpoints,prepared.teams[0]['team_token'],tmp_path/'solve-source'))
   assert result.solved and result.score==100,result.error
   row=next(r for r in rows if r['team_id']==prepared.teams[0]['team_id'])
-  client=team_session(endpoints,prepared.teams[0]['team_token'])
+  client=team_session(endpoints,prepared.teams[1]['team_token'])
   marker='cfobs-recovery-data-'+secrets.token_hex(8);started=time.time_ns()
   def seed_evidence():
    container=topology_container(row['topology_name'])
