@@ -4,6 +4,11 @@ This directory is the only supported way to enable Firecracker for the first L0
 milestone. The base `deploy/compose.yaml` remains Docker-only unless this
 overlay is explicitly selected.
 
+The optional L1 guest artifact builder and its manifest live in
+[`images/l1-firecracker-web`](images/l1-firecracker-web/README.md). The runtime
+still reads the built ext4 image from `SYSBOX_VM_ARTIFACT_DIR`; moving the builder
+does not move deployed VM artifacts.
+
 ## Prerequisites
 
 - Linux host with `sudo test -r -w /dev/kvm`.
