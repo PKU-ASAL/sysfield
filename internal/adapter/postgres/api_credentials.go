@@ -87,8 +87,8 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 			return securityErr(err)
 		}
 		err = tx.QueryRow(ctx, `SELECT a.campaign_id,$2::text,a.generation,c.state,c.window_close_at,
-		CASE WHEN EXISTS(SELECT 1 FROM matches m JOIN match_seats seat ON seat.match_id=m.id AND seat.role='red' AND seat.team_id=$2 WHERE m.assignment_id=a.id AND m.finalized) THEN 'red'
-		WHEN EXISTS(SELECT 1 FROM match_group_environments e JOIN match_groups g ON g.id=e.match_group_id WHERE e.assignment_id=a.id AND g.blue_team_id=$2) THEN 'blue'
+		CASE WHEN EXISTS(SELECT 1 FROM assignment_match_scope m JOIN match_seats seat ON seat.match_id=m.id AND seat.role='red' AND seat.team_id=$2 WHERE m.assignment_id=a.id) THEN 'red'
+		WHEN EXISTS(SELECT 1 FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id AND COALESCE(o.team_id,g.blue_team_id)=$2) THEN 'blue'
 		ELSE '' END
 		FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1 FOR SHARE OF a,c`, b.AssignmentID, b.TeamID).Scan(&actual.CampaignID, &actual.TeamID, &actual.Generation, &state, &closeAt, &seatRole)
 		if err != nil {
@@ -146,8 +146,8 @@ func (s *SecurityStore) Authenticate(ctx context.Context, hash string) (identity
 		JOIN campaign_teams t ON t.campaign_id=a.campaign_id AND t.team_id=$3
 		WHERE a.id=$1 AND a.campaign_id=$2 AND a.generation=$4 AND c.window_close_at>now() AND c.state='open'
 		AND ($5='team' OR t.member_user_id=$6)
-		AND (EXISTS(SELECT 1 FROM matches m JOIN match_seats seat ON seat.match_id=m.id AND seat.role='red' AND seat.team_id=$3 WHERE m.assignment_id=a.id AND m.finalized)
-		 OR EXISTS(SELECT 1 FROM match_group_environments e JOIN match_groups g ON g.id=e.match_group_id WHERE e.assignment_id=a.id AND g.blue_team_id=$3)))`, p.Bounds.AssignmentID, p.CampaignID, p.TeamID, p.Bounds.Generation, p.Kind, userID).Scan(&member)
+		AND (EXISTS(SELECT 1 FROM assignment_match_scope m JOIN match_seats seat ON seat.match_id=m.id AND seat.role='red' AND seat.team_id=$3 WHERE m.assignment_id=a.id)
+		 OR EXISTS(SELECT 1 FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id AND COALESCE(o.team_id,g.blue_team_id)=$3)))`, p.Bounds.AssignmentID, p.CampaignID, p.TeamID, p.Bounds.Generation, p.Kind, userID).Scan(&member)
 	if err != nil {
 		return identity.Principal{}, err
 	}

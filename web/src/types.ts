@@ -281,19 +281,19 @@ export interface AccessCodeResult {
   access_code: string;
 }
 
-export interface MatchGroupEnvironment {
+export interface MatchEnvironment {
   assignment_id: string;
   scenario_revision_id: string;
   ordinal: number;
 }
-export interface MatchGroup {
+export interface MatchSummary {
   id: string;
   campaign_id: string;
   red_team_id: string;
   blue_team_id?: string;
   max_active_environments: number;
-  environments: MatchGroupEnvironment[];
+  environments: MatchEnvironment[];
 }
-export interface MatchGroupList {
-  match_groups: MatchGroup[];
+export interface MatchList {
+  matches: MatchSummary[];
 }

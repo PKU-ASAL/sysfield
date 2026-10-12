@@ -5,10 +5,10 @@ test("offensive teams appear once with their ordered environments", async ({
   page,
 }) => {
   await mock(page);
-  await page.route("**/v1/campaigns/l1/match-groups", (route) =>
+  await page.route("**/v1/campaigns/l1/matches", (route) =>
     route.fulfill({
       json: {
-        match_groups: [
+        matches: [
           {
             id: "group-a",
             campaign_id: "l1",
@@ -117,7 +117,7 @@ test("adversarial pairing submits its selected scenarios in one request", async 
   const request = page.waitForRequest(
     (candidate) =>
       candidate.method() === "POST" &&
-      candidate.url().endsWith("/v1/campaigns/l1/match-groups"),
+      candidate.url().endsWith("/v1/campaigns/l1/matches"),
   );
   await page.getByRole("button", { name: "确认创建" }).click();
   expect((await request).postDataJSON()).toEqual({
@@ -140,10 +140,10 @@ test("adversarial pairing excludes scenarios already assigned to the red team", 
       },
     }),
   );
-  await page.route("**/v1/campaigns/l1/match-groups", (route) =>
+  await page.route("**/v1/campaigns/l1/matches", (route) =>
     route.fulfill({
       json: {
-        match_groups: [
+        matches: [
           {
             id: "group-a",
             campaign_id: "l1",
@@ -181,10 +181,10 @@ test("offensive observer binding is Match-scoped", async ({ page }) => {
       },
     }),
   );
-  await page.route("**/v1/campaigns/l1/match-groups", (route) =>
+  await page.route("**/v1/campaigns/l1/matches", (route) =>
     route.fulfill({
       json: {
-        match_groups: [
+        matches: [
           {
             id: "group-a",
             campaign_id: "l1",
@@ -210,53 +210,20 @@ test("offensive observer binding is Match-scoped", async ({ page }) => {
   const request = page.waitForRequest(
     (candidate) =>
       candidate.method() === "POST" &&
-      candidate.url().endsWith("/match-groups/group-a/observer"),
+      candidate.url().endsWith("/matches/group-a/observer"),
   );
   await page.getByRole("button", { name: "保存" }).click();
   expect((await request).postDataJSON()).toEqual({ blue_team_id: "team-b" });
-});
-
-test("existing empty offensive Match can initialize its scenario environments", async ({
-  page,
-}) => {
-  await mock(page);
-  await page.route("**/v1/campaigns/l1", (route) =>
-    route.fulfill({ json: { ...campaign, mode: "offensive" } }),
-  );
-  await page.route("**/v1/campaigns/l1/match-groups", (route) =>
-    route.fulfill({
-      json: {
-        match_groups: [
-          {
-            id: "group-a",
-            campaign_id: "l1",
-            red_team_id: "team-a",
-            max_active_environments: 1,
-            environments: [],
-          },
-        ],
-      },
-    }),
-  );
-  await page.goto("/admin/campaigns/l1/matches");
-  await page.getByRole("button", { name: /第一队/ }).click();
-  const request = page.waitForRequest(
-    (candidate) =>
-      candidate.method() === "POST" &&
-      candidate.url().endsWith("/match-groups/group-a/initialize"),
-  );
-  await page.getByRole("button", { name: "生成赛题环境" }).click();
-  await request;
 });
 
 test("Match environment status failure is not reported as missing", async ({
   page,
 }) => {
   await mock(page);
-  await page.route("**/v1/campaigns/l1/match-groups", (route) =>
+  await page.route("**/v1/campaigns/l1/matches", (route) =>
     route.fulfill({
       json: {
-        match_groups: [
+        matches: [
           {
             id: "group-a",
             campaign_id: "l1",
@@ -284,7 +251,7 @@ test("Match environment status failure is not reported as missing", async ({
   await expect(page.getByText("未创建")).toHaveCount(0);
 });
 
-test("empty offensive environment links to its Match recovery step", async ({
+test("empty offensive environment links to its Match inventory", async ({
   page,
 }) => {
   await mock(page);

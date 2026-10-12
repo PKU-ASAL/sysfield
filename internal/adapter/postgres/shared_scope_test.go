@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
@@ -11,19 +12,22 @@ import (
 func TestLifecycleLocksBothMatchParticipants(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
-	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour), true)
+	f := seedFixture(t, ctx, pool, "draft", time.Now().Add(time.Hour), true)
 	blue := randomID(t, "blue")
 	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,'blue')`, f.CampaignID, blue)
 	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial',state='open' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3)`, "match-"+f.AssignmentID, f.CampaignID, f.AssignmentID)
+	matchID := campaign.DeriveAdversarialMatchID(f.CampaignID, f.TeamID, blue)
+	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,red_team_id,blue_team_id) VALUES($1,$2,$3,$4)`, matchID, f.CampaignID, f.TeamID, blue)
 	require.NoError(t, err)
 	for _, seat := range []struct{ team, role string }{{f.TeamID, "red"}, {blue, "blue"}} {
-		_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5)`, randomID(t, "seat"), "match-"+f.AssignmentID, f.CampaignID, seat.team, seat.role)
+		_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5)`, randomID(t, "seat"), matchID, f.CampaignID, seat.team, seat.role)
 		require.NoError(t, err)
 	}
-	_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, "match-"+f.AssignmentID)
+	_, err = tx.Exec(ctx, `INSERT INTO match_environments(match_id,campaign_id,assignment_id,scenario_revision_id,ordinal) VALUES($1,$2,$3,$4,0)`, matchID, f.CampaignID, f.AssignmentID, f.RevisionID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 	repo := postgres.NewAssignmentRepository(pool)
@@ -56,7 +60,7 @@ func TestLifecycleWithoutFinalizedMatchFailsClosed(t *testing.T) {
 	pool := testPool(t)
 	f := seedFixture(t, t.Context(), pool, "open", time.Now().Add(time.Hour), true)
 	_, err := postgres.NewAssignmentRepository(pool).CommitReset(t.Context(), f.AssignmentID, 1, 1, time.Now().Add(time.Hour))
-	require.ErrorContains(t, err, "no valid finalized participant scope")
+	require.ErrorContains(t, err, "no valid Match participant scope")
 }
 
 func TestRedActivationIgnoresBlueObserverSlots(t *testing.T) {
@@ -70,18 +74,8 @@ func TestRedActivationIgnoresBlueObserverSlots(t *testing.T) {
 		require.NoError(t, err)
 	}
 	pair := func(id, red string) {
-		tx, err := pool.Begin(ctx)
-		require.NoError(t, err)
-		defer tx.Rollback(ctx)
-		_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3)`, "match-"+id, f.CampaignID, id)
-		require.NoError(t, err)
-		for _, s := range []struct{ team, role string }{{red, "red"}, {blue, "blue"}} {
-			_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5)`, randomID(t, "seat"), "match-"+id, f.CampaignID, s.team, s.role)
-			require.NoError(t, err)
-		}
-		_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, "match-"+id)
-		require.NoError(t, err)
-		require.NoError(t, tx.Commit(ctx))
+		seedMatch(t, ctx, pool, id, f.CampaignID, red)
+		require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, campaign.DeriveOffensiveMatchID(f.CampaignID, red), blue))
 	}
 	pair(f.AssignmentID, f.TeamID)
 	second := randomID(t, "assign")

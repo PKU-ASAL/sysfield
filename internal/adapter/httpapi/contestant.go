@@ -34,7 +34,7 @@ func (s *Server) handleContestantMe(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		role := contestantSeatRole(row.Assignment, id.TeamID)
 		if role == "" {
-			writeError(w, http.StatusInternalServerError, errors.New("assignment has no finalized contestant seat"))
+			writeError(w, http.StatusInternalServerError, errors.New("assignment has no Match contestant seat"))
 			return
 		}
 		phase, _, err := s.observeAssignment(r.Context(), row.Assignment)

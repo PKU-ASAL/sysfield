@@ -13,9 +13,9 @@ CyberField 是单实例比赛控制面。它保存 Campaign、队伍、不可变
 
 Campaign 依次经历 `draft → committed → open → closed → archived`。`committed` 冻结比赛配置，但可登记队伍和对局的环境记录；运行资源只在 `open` 后激活。Offensive 前 `max_active_per_team` 道环境等待红队首次登录，adversarial 固定配对的首个环境在开赛后收敛；后续按环境切换，只有席位已满才暂停旧环境。归档保留比赛、成绩、事件和观测；只有 `assignment_cleanup=complete` 才证明资源已释放。[比赛模型](competition.md)描述 Match、代次和 YAML。
 
-管理员看到的 Match 是多环境聚合：Offensive 由一支红队拥有，Adversarial 由固定红蓝配对拥有。每个 Assignment 仍有不可变的每环境席位记录，供计分、reset 和历史外键使用。红席获得攻击接入、提交当前 generation flag；Offensive 的 Match 观察者和 Adversarial 蓝席只能读取当前及已授权历史 generation 的观测并导出归档。蓝队不能提交 flag、直接修改资源或取得攻击包；红席不能读蓝队观测。Offensive 仅红席可自助申请 reset；adversarial 参与席位的申请须管理员审批。防守写操作和 writeup 计分不是当前能力。
+Match 是多环境聚合：Offensive 由一支红队拥有，Adversarial 由固定红蓝配对拥有。每个 Assignment 通过环境归属指向唯一 Match，固定席位只挂在 Match 上。红席获得攻击接入、提交当前 generation flag；Offensive 的 Match 观察者和 Adversarial 蓝席只能读取当前及已授权历史 generation 的观测并导出归档。蓝队不能提交 flag、直接修改资源或取得攻击包；红席不能读蓝队观测。Offensive 仅红席可自助申请 reset；adversarial 参与席位的申请须管理员审批。防守写操作和 writeup 计分不是当前能力。
 
-观测授权从当前聚合 Match 与其 Assignment 关联解析；计分、reset 和资源协调仍核对该环境不可变席位，不能从 `assignment.team_id` 或拓扑名称推断。Offensive 建队事务保存所有赛题的 Assignment、定稿红席和 digest-only flag 实例，环境初始非活跃；adversarial 创建配对事务一次保存所选题目及固定红蓝席位。额度在 campaign 行锁内检查，已定稿的每环境席位不能改派或补入。Award 绑定每环境记录、Assignment、Campaign、红席和收分队伍；调用者不能选择收分方。
+观测、计分、reset 和资源协调都从环境归属解析 Match 席位，不能从 `assignment.team_id` 或拓扑名称推断。Offensive 建队事务保存 Match、红席、所有赛题 Assignment 和 digest-only flag 实例，环境初始非活跃；adversarial 创建配对事务一次保存所选题目及固定红蓝席位。额度在 campaign 行锁内检查，固定席位不能改派或补入。Award 绑定 Match、Assignment、Campaign、红席和收分队伍；调用者不能选择收分方。
 
 flag 由 assignment、generation、objective key 唯一派生。创建、reset 和自动重建将新代次、实例与事件原子提交。只接受当前代 flag，同一 objective 跨代只奖励一次。reset 是持久请求，独立受理、审批与执行；开始后先 fence 旧接入、确认暂停和 peer 注销，再原子切代，直到新环境 ready 才成功。旧成绩与历史观测保留。
 

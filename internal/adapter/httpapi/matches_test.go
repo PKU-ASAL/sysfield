@@ -3,7 +3,7 @@ package httpapi
 import (
 	"context"
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
 	"net/http/httptest"
@@ -11,13 +11,13 @@ import (
 	"testing"
 )
 
-type matchGroupReaderStub struct {
-	groups []matchgroups.Group
+type matchReaderStub struct {
+	groups []matches.Match
 	err    error
 }
 
 type observerWriterStub struct {
-	matchGroupReaderStub
+	matchReaderStub
 	groupID, blueID string
 }
 
@@ -28,15 +28,15 @@ func (s *observerWriterStub) SetObserver(_ context.Context, _, groupID, blueID s
 
 func TestMatchObserverBindingIsAdminOnly(t *testing.T) {
 	writer := &observerWriterStub{}
-	s := &Server{matchGroups: writer}
+	s := &Server{matches: writer}
 	for _, admin := range []bool{false, true} {
 		p := identity.Principal{Kind: identity.User, SubjectID: "user"}
 		if admin {
 			p.Role = "admin"
 		}
-		r := httptest.NewRequest("POST", "/v1/campaigns/c/match-groups/g/observer", strings.NewReader(`{"blue_team_id":"blue"}`))
+		r := httptest.NewRequest("POST", "/v1/campaigns/c/matches/g/observer", strings.NewReader(`{"blue_team_id":"blue"}`))
 		r.SetPathValue("campaign_id", "c")
-		r.SetPathValue("match_group_id", "g")
+		r.SetPathValue("match_id", "g")
 		r = r.WithContext(authentication.WithPrincipal(r.Context(), p))
 		w := httptest.NewRecorder()
 		s.requireAdmin(s.handleSetMatchObserver)(w, r)
@@ -51,20 +51,20 @@ func TestMatchObserverBindingIsAdminOnly(t *testing.T) {
 	}
 }
 
-func (s matchGroupReaderStub) ListGroups(context.Context, string) ([]matchgroups.Group, error) {
+func (s matchReaderStub) ListMatches(context.Context, string) ([]matches.Match, error) {
 	return s.groups, s.err
 }
 
-func TestMatchGroupReadIsAdminOnly(t *testing.T) {
-	s := &Server{matchGroups: matchGroupReaderStub{groups: []matchgroups.Group{{
+func TestMatchSummaryReadIsAdminOnly(t *testing.T) {
+	s := &Server{matches: matchReaderStub{groups: []matches.Match{{
 		ID: "group-1", CampaignID: "c", RedTeamID: "red", MaxActiveEnvironments: 1,
-		Environments: []matchgroups.Environment{{AssignmentID: "a", ScenarioRevisionID: "rev", Ordinal: 0}},
+		Environments: []matches.Environment{{AssignmentID: "a", ScenarioRevisionID: "rev", Ordinal: 0}},
 	}}}}
-	r := httptest.NewRequest("GET", "/v1/campaigns/c/match-groups", nil)
+	r := httptest.NewRequest("GET", "/v1/campaigns/c/matches", nil)
 	r.SetPathValue("campaign_id", "c")
 	r = r.WithContext(authentication.WithPrincipal(r.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}))
 	w := httptest.NewRecorder()
-	s.requireAdmin(s.handleListMatchGroups)(w, r)
+	s.requireAdmin(s.handleListMatches)(w, r)
 	require.Equal(t, 200, w.Code)
-	require.JSONEq(t, `{"match_groups":[{"id":"group-1","campaign_id":"c","red_team_id":"red","max_active_environments":1,"environments":[{"assignment_id":"a","scenario_revision_id":"rev","ordinal":0}]}]}`, w.Body.String())
+	require.JSONEq(t, `{"matches":[{"id":"group-1","campaign_id":"c","red_team_id":"red","max_active_environments":1,"environments":[{"assignment_id":"a","scenario_revision_id":"rev","ordinal":0}]}]}`, w.Body.String())
 }

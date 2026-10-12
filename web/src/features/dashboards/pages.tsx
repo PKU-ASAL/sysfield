@@ -16,7 +16,7 @@ import {
 import { useCampaign, campaignUrl } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
-import type { AssignmentList, MatchGroupList } from "../../types";
+import type { AssignmentList, MatchList } from "../../types";
 
 function CampaignNextStep() {
   const { campaign } = useCampaign();
@@ -139,25 +139,25 @@ export function AvailabilityPage() {
 
 export function LogsPage() {
   const { id } = useParams();
-  const [matchGroup, setMatchGroup] = useState("");
+  const [matchGroup, setMatchSummary] = useState("");
   const groups = useResource(
-    `log-match-groups:${id ?? ""}`,
+    `log-matches:${id ?? ""}`,
     () =>
-      adminApi.get<MatchGroupList>(
-        `/v1/campaigns/${encodeURIComponent(id ?? "")}/match-groups`,
+      adminApi.get<MatchList>(
+        `/v1/campaigns/${encodeURIComponent(id ?? "")}/matches`,
       ),
     15000,
   );
   const selected =
-    groups.data?.match_groups.find((group) => group.id === matchGroup) ??
-    groups.data?.match_groups[0];
+    groups.data?.matches.find((group) => group.id === matchGroup) ??
+    groups.data?.matches[0];
   const escapedID = id?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const query = id
     ? `{topology=~${JSON.stringify(`cf-${escapedID}-.+`)}}`
     : '{topology=~".+"}';
   const explore =
     selected && id
-      ? `/grafana/explore?campaign_id=${encodeURIComponent(id)}&match_group=${encodeURIComponent(selected.id)}&left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "cyberfield-loki" }, queries: [{ refId: "A", expr: query }], range: { from: "now-1h", to: "now" } }))}`
+      ? `/grafana/explore?campaign_id=${encodeURIComponent(id)}&match_id=${encodeURIComponent(selected.id)}&left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "cyberfield-loki" }, queries: [{ refId: "A", expr: query }], range: { from: "now-1h", to: "now" } }))}`
       : "";
   return (
     <Page
@@ -169,16 +169,16 @@ export function LogsPage() {
           Grafana 提供 LogQL、时间范围、日志流和聚合分析。
           {id ? `当前比赛：${id}` : ""}
         </p>
-        {id && groups.data && groups.data.match_groups.length > 0 && (
+        {id && groups.data && groups.data.matches.length > 0 && (
           <Select
             value={selected?.id ?? ""}
-            onValueChange={(value) => setMatchGroup(value ?? "")}
+            onValueChange={(value) => setMatchSummary(value ?? "")}
           >
             <SelectTrigger className="w-full max-w-sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {groups.data.match_groups.map((group) => (
+              {groups.data.matches.map((group) => (
                 <SelectItem key={group.id} value={group.id}>
                   {group.red_team_id} · {group.environments.length} 个环境
                 </SelectItem>
@@ -186,7 +186,7 @@ export function LogsPage() {
             </SelectContent>
           </Select>
         )}
-        {id && groups.data?.match_groups.length === 0 && (
+        {id && groups.data?.matches.length === 0 && (
           <p className="text-sm text-muted-foreground">当前比赛暂无对局。</p>
         )}
         {groups.error && (

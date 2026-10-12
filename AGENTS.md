@@ -27,30 +27,31 @@ Campaigns move `draft → committed → open → closed → archived`; committed
 configuration, and only explicit open creates runtime resources. Archiving
 preserves history. Only `assignment_cleanup=complete` proves release.
 
-The administrator-facing Match aggregates ordered Assignment environments:
-offensive uses one red team, adversarial one fixed red-blue pairing. Each
-Assignment retains an immutable per-environment Match/Seat record for scoring,
-reset and history. Offensive Match observation grants may bind or revoke a
-blue team without changing finalized seats. Reauthorize observation access
-against the current aggregate and its exact Assignment membership; resolve
-scoring and resource coordination from immutable red seats, never from
+Each Match aggregates ordered Assignment environments: offensive uses one red
+team, adversarial one fixed red-blue pairing. Each Assignment has exactly one
+Match membership; fixed seats belong to the Match, not to an Assignment.
+Offensive observation grants may bind or revoke a blue team independently of
+fixed seats. Reauthorize observation access against current Match membership
+and its exact Assignment; resolve scoring and resource coordination from Match
+red seats, never from
 `assignment.team_id` or topology names. Red seats submit current-generation
 flags and use attack access. Blue credentials read/export observations only;
 an adversarial blue browser seat may request a reset requiring administrator
 approval, but cannot directly mutate the environment. Blue defense writes and
-writeup scoring are not current capabilities. Awards bind the per-environment
-record, Assignment, Campaign, red seat and payee team; the caller cannot
+writeup scoring are not current capabilities. Awards bind Match, Assignment,
+Campaign, red seat and payee team; the caller cannot
 choose a payee.
 
 Generation flags derive from assignment, generation and objective key. Creation,
 reset and rebuild persist digest-only instances with the generation transition
 and event in one transaction. Old values are rejected; an objective earns one
-award across generations. Offensive enrollment atomically creates all ordered
-Assignment records, finalized red seats and flags under the campaign capacity
+award across generations. Offensive enrollment atomically creates one Match,
+its red seat, all ordered Assignment records and flags under the campaign capacity
 lock, initially inactive; first red-team login activates up to the configured
 parallel limit in scenario order.
 Adversarial pairing creation atomically creates its selected environments and
-fixed seats. Finalized per-environment seats cannot be changed or added late.
+fixed Match seats. Match seats and environment memberships cannot be changed
+or added late.
 
 Assignment switches atomically change all participant active slots, persist old
 lease revocation and invalidate old packages. Data-plane deletion may follow

@@ -66,11 +66,8 @@ func TestOffensiveObserverCredentialRevokesWithMatchBinding(t *testing.T) {
 	blue := randomID(t, "blue")
 	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, blue)
 	require.NoError(t, err)
-	groupID := campaign.DeriveMatchGroupID(f.CampaignID, f.TeamID)
-	_, err = pool.Exec(ctx, `INSERT INTO match_groups(id,campaign_id,red_team_id,blue_team_id) VALUES($1,$2,$3,$4)`, groupID, f.CampaignID, f.TeamID, blue)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO match_group_environments(match_group_id,campaign_id,assignment_id,scenario_revision_id,ordinal) VALUES($1,$2,$3,$4,0)`, groupID, f.CampaignID, f.AssignmentID, f.RevisionID)
-	require.NoError(t, err)
+	groupID := campaign.DeriveOffensiveMatchID(f.CampaignID, f.TeamID)
+	require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, groupID, blue))
 	issuer := identity.Principal{Kind: identity.Team, SubjectID: blue, CampaignID: f.CampaignID, TeamID: blue}
 	subject := issuer
 	subject.Scopes = []string{authorization.ObservationsRead, authorization.ObservationsExport}
@@ -80,8 +77,7 @@ func TestOffensiveObserverCredentialRevokesWithMatchBinding(t *testing.T) {
 	require.NoError(t, err)
 	_, err = service.Authenticate(ctx, raw)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `UPDATE match_groups SET blue_team_id=NULL WHERE id=$1`, groupID)
-	require.NoError(t, err)
+	require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, groupID, ""))
 	_, err = service.Authenticate(ctx, raw)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 }

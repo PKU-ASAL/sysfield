@@ -35,7 +35,7 @@ func (h *handler) handleGrafana(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if r.URL.Query().Get("match_group") != "" {
+	if r.URL.Query().Get("match_id") != "" {
 		campaignID := p.CampaignID
 		if campaignID == "" {
 			campaignID = r.URL.Query().Get("campaign_id")
@@ -68,7 +68,7 @@ func (h *handler) handleGrafana(w http.ResponseWriter, r *http.Request) {
 // tenant headers are never trusted. A team with multiple blue Matches must
 // select one by id so that one Grafana session cannot silently mix tenants.
 func (h *handler) grafanaOrganization(w http.ResponseWriter, r *http.Request, p identity.Principal) (string, bool) {
-	selected := strings.TrimSpace(r.URL.Query().Get("match_group"))
+	selected := strings.TrimSpace(r.URL.Query().Get("match_id"))
 	selectedCampaign := strings.TrimSpace(r.URL.Query().Get("campaign_id"))
 	if selected == "" {
 		if cookie, err := r.Cookie(grafanaMatchCookie); err == nil {
@@ -80,7 +80,7 @@ func (h *handler) grafanaOrganization(w http.ResponseWriter, r *http.Request, p 
 			writeError(w, http.StatusForbidden, errors.New("grafana Match selection required"))
 			return "", false
 		}
-		if h.matchGroups == nil {
+		if h.matches == nil {
 			writeError(w, http.StatusServiceUnavailable, errors.New("grafana Match authorization unavailable"))
 			return "", false
 		}
@@ -92,7 +92,7 @@ func (h *handler) grafanaOrganization(w http.ResponseWriter, r *http.Request, p 
 			writeError(w, http.StatusBadRequest, errors.New("grafana campaign selection required"))
 			return "", false
 		}
-		groups, err := h.matchGroups.ListGroups(r.Context(), campaignID)
+		groups, err := h.matches.ListMatches(r.Context(), campaignID)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, errors.New("grafana Match authorization unavailable"))
 			return "", false
@@ -105,7 +105,7 @@ func (h *handler) grafanaOrganization(w http.ResponseWriter, r *http.Request, p 
 		writeError(w, http.StatusForbidden, errors.New("grafana Match is not authorized"))
 		return "", false
 	}
-	if h.matchGroups == nil || p.TeamID == "" || p.CampaignID == "" {
+	if h.matches == nil || p.TeamID == "" || p.CampaignID == "" {
 		writeError(w, http.StatusForbidden, errors.New("grafana Match authorization unavailable"))
 		return "", false
 	}
@@ -113,7 +113,7 @@ func (h *handler) grafanaOrganization(w http.ResponseWriter, r *http.Request, p 
 		writeError(w, http.StatusForbidden, errors.New("grafana campaign is not authorized"))
 		return "", false
 	}
-	groups, err := h.matchGroups.ListGroups(r.Context(), p.CampaignID)
+	groups, err := h.matches.ListMatches(r.Context(), p.CampaignID)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, errors.New("grafana Match authorization unavailable"))
 		return "", false

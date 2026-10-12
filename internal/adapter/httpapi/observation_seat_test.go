@@ -4,7 +4,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
-	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
@@ -16,7 +16,7 @@ import (
 func TestObservationReferencesRequireCurrentMatchBlue(t *testing.T) {
 	s := &Server{
 		assignments: assignmentStub{row: assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "red", RedTeamID: "red", BlueTeamID: "blue"}}},
-		matchGroups: matchGroupReaderStub{groups: []matchgroups.Group{{ID: "g", RedTeamID: "red", BlueTeamID: "blue", Environments: []matchgroups.Environment{{AssignmentID: "a"}}}}},
+		matches:     matchReaderStub{groups: []matches.Match{{ID: "g", RedTeamID: "red", BlueTeamID: "blue", Environments: []matches.Environment{{AssignmentID: "a"}}}}},
 	}
 	for _, team := range []string{"red", "blue", "other"} {
 		r := httptest.NewRequest("GET", "/v1/assignments/a/observations", nil)
@@ -35,7 +35,7 @@ func TestObservationReferencesRequireCurrentMatchBlue(t *testing.T) {
 func TestOffensiveMatchObserverCanReadAllChildObservations(t *testing.T) {
 	s := &Server{
 		assignments: assignmentStub{row: assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "red", RedTeamID: "red"}}},
-		matchGroups: matchGroupReaderStub{groups: []matchgroups.Group{{ID: "g", CampaignID: "c", RedTeamID: "red", BlueTeamID: "blue", Environments: []matchgroups.Environment{{AssignmentID: "a"}}}}},
+		matches:     matchReaderStub{groups: []matches.Match{{ID: "g", CampaignID: "c", RedTeamID: "red", BlueTeamID: "blue", Environments: []matches.Environment{{AssignmentID: "a"}}}}},
 	}
 	for _, team := range []string{"blue", "red"} {
 		r := httptest.NewRequest("GET", "/v1/assignments/a/observations", nil)
@@ -54,7 +54,7 @@ func TestOffensiveMatchObserverCanReadAllChildObservations(t *testing.T) {
 func TestObservationRejectsLegacySeatWithoutAggregateMembership(t *testing.T) {
 	s := &Server{
 		assignments: assignmentStub{row: assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", RedTeamID: "red", BlueTeamID: "blue"}}},
-		matchGroups: matchGroupReaderStub{},
+		matches:     matchReaderStub{},
 	}
 	r := httptest.NewRequest("GET", "/v1/assignments/a/observations", nil)
 	r.SetPathValue("assignment_id", "a")

@@ -19,7 +19,7 @@ func (s *ScoringStore) Progress(ctx context.Context, p identity.Principal, id st
 	var resource identity.Bounds
 	resource.AssignmentID = id
 	var raw []byte
-	err = tx.QueryRow(ctx, `SELECT a.campaign_id,red.team_id,a.generation,a.canary_variable FROM assignments a JOIN matches m ON m.assignment_id=a.id AND m.finalized JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE a.id=$1`, id).Scan(&resource.CampaignID, &resource.TeamID, &resource.Generation, &raw)
+	err = tx.QueryRow(ctx, `SELECT a.campaign_id,red.team_id,a.generation,a.canary_variable FROM assignments a JOIN assignment_match_scope m ON m.assignment_id=a.id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE a.id=$1`, id).Scan(&resource.CampaignID, &resource.TeamID, &resource.Generation, &raw)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return out, scoring.ErrNotFound

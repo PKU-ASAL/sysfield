@@ -15,7 +15,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/generationquery"
-	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -34,7 +34,7 @@ type generationReader interface {
 }
 
 type matchGroupReader interface {
-	ListGroups(context.Context, string) ([]matchgroups.Group, error)
+	ListMatches(context.Context, string) ([]matches.Match, error)
 }
 
 // handler authenticates the contestant token, authorizes the request against
@@ -44,7 +44,7 @@ type matchGroupReader interface {
 type handler struct {
 	auth          authentication.Authenticator
 	reader        assignmentReader
-	matchGroups   matchGroupReader
+	matches       matchGroupReader
 	generations   generationReader
 	proxy         *httputil.ReverseProxy
 	grafanaProxy  *httputil.ReverseProxy
@@ -58,7 +58,7 @@ type handler struct {
 // newHandler builds the gateway's mux. The GET method in each pattern is the
 // read-only fence (non-GET requests answer 405 before any auth runs).
 func newHandler(auth authentication.Authenticator, reader assignmentReader, cyberfieldURL, lokiURL string, exports ...observationexport.Reader) (http.Handler, error) {
-	matchGroups, ok := reader.(matchGroupReader)
+	matches, ok := reader.(matchGroupReader)
 	if !ok {
 		return nil, errors.New("gateway: Match membership reader required")
 	}
@@ -73,12 +73,12 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 			}
 			return nil
 		}(),
-		auth:        auth,
-		reader:      reader,
-		matchGroups: matchGroups,
-		proxy:       httputil.NewSingleHostReverseProxy(upstream),
-		lokiURL:     strings.TrimRight(lokiURL, "/"),
-		client:      &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		auth:    auth,
+		reader:  reader,
+		matches: matches,
+		proxy:   httputil.NewSingleHostReverseProxy(upstream),
+		lokiURL: strings.TrimRight(lokiURL, "/"),
+		client:  &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 	if grafana, e := url.Parse(getenv("CYBERFIELD_GATEWAY_GRAFANA_URL", "http://grafana:3000")); e == nil {
 		h.grafanaProxy = httputil.NewSingleHostReverseProxy(grafana)
@@ -128,7 +128,7 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 	resourceTeam, tenant := "", ""
 	// The current Match and its exact Assignment membership own observation access.
 	{
-		groups, err := h.matchGroups.ListGroups(r.Context(), row.Assignment.CampaignID)
+		groups, err := h.matches.ListMatches(r.Context(), row.Assignment.CampaignID)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, errors.New("gateway: match authorization unavailable"))
 			return assignmentquery.Assignment{}, "", false

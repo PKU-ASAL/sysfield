@@ -11,7 +11,7 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/enrollment"
-	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
@@ -54,8 +54,8 @@ func TestFirstLoginFillsConfiguredParallelSlots(t *testing.T) {
 			{Assignment: campaign.Assignment{ID: "a-first", RedTeamID: "red"}, Ordinal: 0},
 			{Assignment: campaign.Assignment{ID: "a-second", RedTeamID: "red"}, Ordinal: 1},
 		}},
-		matchGroups: matchGroupReaderStub{groups: []matchgroups.Group{{RedTeamID: "red", MaxActiveEnvironments: 2}}},
-		activator:   activate,
+		matches:   matchReaderStub{groups: []matches.Match{{RedTeamID: "red", MaxActiveEnvironments: 2}}},
+		activator: activate,
 	}
 	r := httptest.NewRequest("POST", "https://example.test/auth/team/join", strings.NewReader(`{"token":"cf_team_abcdefghijklmnopqrstuvwxyz0123456789"}`))
 	r.Header.Set("Origin", "https://example.test")

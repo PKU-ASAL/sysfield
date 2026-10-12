@@ -45,10 +45,6 @@ func (s *fakeStore) CommitCampaign(_ context.Context, commit buildcampaign.Campa
 	return s.err
 }
 
-func (s *fakeStore) CreateMatch(_ context.Context, _ buildcampaign.MatchInput, _ buildcampaign.AssignmentCommit) (buildcampaign.MatchResult, error) {
-	return buildcampaign.MatchResult{}, s.err
-}
-
 func (s *fakeStore) CreatePairing(_ context.Context, _ buildcampaign.PairingInput, assignments []buildcampaign.AssignmentCommit) (buildcampaign.PairingResult, error) {
 	s.pairingAssignments = assignments
 	return buildcampaign.PairingResult{}, s.err

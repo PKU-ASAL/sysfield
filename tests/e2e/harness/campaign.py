@@ -150,22 +150,22 @@ class CompetitionFlow:
                     raise RuntimeError("pairings must cover registered teams exactly once")
                 if self.fixture.mode == "adversarial":
                     for red_team_id, blue_team_id in self.fixture.pairings:
-                        self.client.post(f"/v1/campaigns/{self.campaign_id}/match-groups", {"revision_ids": list(revision_ids.values()), "red_team_id": red_team_id, "blue_team_id": blue_team_id})
+                        self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_ids": list(revision_ids.values()), "red_team_id": red_team_id, "blue_team_id": blue_team_id})
                 else:
-                    groups = self.client.get(f"/v1/campaigns/{self.campaign_id}/match-groups")["match_groups"]
+                    groups = self.client.get(f"/v1/campaigns/{self.campaign_id}/matches")["matches"]
                     by_red = {group["red_team_id"]: group["id"] for group in groups}
                     for red_team_id, blue_team_id in self.fixture.pairings:
-                        self.client.post(f"/v1/campaigns/{self.campaign_id}/match-groups/{by_red[red_team_id]}/observer", {"blue_team_id": blue_team_id})
+                        self.client.post(f"/v1/campaigns/{self.campaign_id}/matches/{by_red[red_team_id]}/observer", {"blue_team_id": blue_team_id})
             elif self.fixture.mode == "adversarial":
                 if len(teams) != 2:
                     raise RuntimeError("shared fixture requires exactly two teams")
-                self.client.post(f"/v1/campaigns/{self.campaign_id}/match-groups", {"revision_ids": list(revision_ids.values()), "red_team_id": teams[0]["team_id"], "blue_team_id": teams[1]["team_id"]})
+                self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_ids": list(revision_ids.values()), "red_team_id": teams[0]["team_id"], "blue_team_id": teams[1]["team_id"]})
             elif self.fixture.shared_match:
                 if len(teams) != 2:
                     raise RuntimeError("shared fixture requires exactly two teams")
-                groups = self.client.get(f"/v1/campaigns/{self.campaign_id}/match-groups")["match_groups"]
+                groups = self.client.get(f"/v1/campaigns/{self.campaign_id}/matches")["matches"]
                 group = next(group for group in groups if group["red_team_id"] == teams[0]["team_id"])
-                self.client.post(f"/v1/campaigns/{self.campaign_id}/match-groups/{group['id']}/observer", {"blue_team_id": teams[1]["team_id"]})
+                self.client.post(f"/v1/campaigns/{self.campaign_id}/matches/{group['id']}/observer", {"blue_team_id": teams[1]["team_id"]})
             self._assert_no_topology()
         self._phase = "prepared"
         return PreparedCampaign(self.campaign_id, revision_ids, teams)

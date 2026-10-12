@@ -7,7 +7,7 @@ import (
 	"net/http"
 
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
@@ -44,48 +44,14 @@ func (s *Server) handleCreatePairing(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"match_group_id": result.MatchGroupID, "assignment_ids": result.AssignmentIDs})
-}
-
-func (s *Server) handleInitializeMatch(w http.ResponseWriter, r *http.Request) {
-	if s.matchGroups == nil || s.builder == nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("Match initialization unavailable"))
-		return
-	}
-	campaignID := r.PathValue("campaign_id")
-	groups, err := s.matchGroups.ListGroups(r.Context(), campaignID)
-	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("Match inventory unavailable"))
-		return
-	}
-	for _, group := range groups {
-		if group.ID != r.PathValue("match_group_id") {
-			continue
-		}
-		if len(group.Environments) != 0 {
-			writeError(w, http.StatusConflict, errors.New("Match already has environments"))
-			return
-		}
-		result, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{CampaignID: campaignID, TeamID: group.RedTeamID})
-		if err != nil {
-			writeError(w, http.StatusConflict, err)
-			return
-		}
-		if result.AssignmentCount == 0 {
-			writeError(w, http.StatusConflict, errors.New("Match is not an offensive red team"))
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]int{"assignment_count": result.AssignmentCount})
-		return
-	}
-	writeError(w, http.StatusNotFound, query.ErrNotFound)
+	writeJSON(w, http.StatusCreated, map[string]any{"match_id": result.MatchID, "assignment_ids": result.AssignmentIDs})
 }
 
 func (s *Server) matchObserverForAssignment(ctx context.Context, assignment campaign.Assignment) (string, error) {
-	if s.matchGroups == nil {
+	if s.matches == nil {
 		return "", identity.ErrForbidden
 	}
-	groups, err := s.matchGroups.ListGroups(ctx, assignment.CampaignID)
+	groups, err := s.matches.ListMatches(ctx, assignment.CampaignID)
 	if err != nil {
 		return "", err
 	}
@@ -102,41 +68,41 @@ func (s *Server) matchObserverForAssignment(ctx context.Context, assignment camp
 	return "", identity.ErrForbidden
 }
 
-type matchGroupEnvironmentResult struct {
+type matchEnvironmentResult struct {
 	AssignmentID       string `json:"assignment_id"`
 	ScenarioRevisionID string `json:"scenario_revision_id"`
 	Ordinal            int    `json:"ordinal"`
 }
 
-type matchGroupResult struct {
-	ID                    string                        `json:"id"`
-	CampaignID            string                        `json:"campaign_id"`
-	RedTeamID             string                        `json:"red_team_id"`
-	BlueTeamID            string                        `json:"blue_team_id,omitempty"`
-	MaxActiveEnvironments int                           `json:"max_active_environments"`
-	Environments          []matchGroupEnvironmentResult `json:"environments"`
+type matchResult struct {
+	ID                    string                   `json:"id"`
+	CampaignID            string                   `json:"campaign_id"`
+	RedTeamID             string                   `json:"red_team_id"`
+	BlueTeamID            string                   `json:"blue_team_id,omitempty"`
+	MaxActiveEnvironments int                      `json:"max_active_environments"`
+	Environments          []matchEnvironmentResult `json:"environments"`
 }
 
-func (s *Server) handleListMatchGroups(w http.ResponseWriter, r *http.Request) {
-	if s.matchGroups == nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("match group reader unavailable"))
+func (s *Server) handleListMatches(w http.ResponseWriter, r *http.Request) {
+	if s.matches == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("Match reader unavailable"))
 		return
 	}
-	groups, err := s.matchGroups.ListGroups(r.Context(), r.PathValue("campaign_id"))
+	groups, err := s.matches.ListMatches(r.Context(), r.PathValue("campaign_id"))
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("match group inventory unavailable"))
+		writeError(w, http.StatusServiceUnavailable, errors.New("Match inventory unavailable"))
 		return
 	}
-	out := make([]matchGroupResult, 0, len(groups))
+	out := make([]matchResult, 0, len(groups))
 	for _, group := range groups {
-		item := matchGroupResult{
+		item := matchResult{
 			ID: group.ID, CampaignID: group.CampaignID, RedTeamID: group.RedTeamID,
 			BlueTeamID:            group.BlueTeamID,
 			MaxActiveEnvironments: group.MaxActiveEnvironments,
-			Environments:          make([]matchGroupEnvironmentResult, 0, len(group.Environments)),
+			Environments:          make([]matchEnvironmentResult, 0, len(group.Environments)),
 		}
 		for _, environment := range group.Environments {
-			item.Environments = append(item.Environments, matchGroupEnvironmentResult{
+			item.Environments = append(item.Environments, matchEnvironmentResult{
 				AssignmentID:       environment.AssignmentID,
 				ScenarioRevisionID: environment.ScenarioRevisionID,
 				Ordinal:            environment.Ordinal,
@@ -144,7 +110,7 @@ func (s *Server) handleListMatchGroups(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, item)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"match_groups": out})
+	writeJSON(w, http.StatusOK, map[string]any{"matches": out})
 }
 
 func (s *Server) handleSetMatchObserver(w http.ResponseWriter, r *http.Request) {
@@ -163,12 +129,12 @@ func (s *Server) handleRevokeMatchObserver(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) setMatchObserver(w http.ResponseWriter, r *http.Request, blueTeamID string) {
-	writer, ok := s.matchGroups.(matchgroups.ObserverWriter)
+	writer, ok := s.matches.(matches.ObserverWriter)
 	if !ok {
 		writeError(w, http.StatusServiceUnavailable, errors.New("Match observer management unavailable"))
 		return
 	}
-	if err := writer.SetObserver(r.Context(), r.PathValue("campaign_id"), r.PathValue("match_group_id"), blueTeamID); err != nil {
+	if err := writer.SetObserver(r.Context(), r.PathValue("campaign_id"), r.PathValue("match_id"), blueTeamID); err != nil {
 		if errors.Is(err, query.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err)
 		} else {

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
 	"github.com/stretchr/testify/require"
 )
 
@@ -66,30 +65,17 @@ func TestAddTeamHandlerReturnsBadRequestForInvalidTeamID(t *testing.T) {
 
 func (b *identifierTestBuilder) CreatePairing(_ context.Context, _ []byte, input buildcampaign.PairingInput) (buildcampaign.PairingResult, error) {
 	b.pairingInput = input
-	return buildcampaign.PairingResult{MatchGroupID: "match-group-test", AssignmentIDs: []string{"asg-a", "asg-b"}}, nil
+	return buildcampaign.PairingResult{MatchID: "match-group-test", AssignmentIDs: []string{"asg-a", "asg-b"}}, nil
 }
 
 func TestCreatePairingHandlerAcceptsScenarioSelection(t *testing.T) {
 	builder := &identifierTestBuilder{}
 	srv := &Server{builder: builder}
-	req := httptest.NewRequest(http.MethodPost, "/v1/campaigns/cf-test/match-groups", bytes.NewReader([]byte(`{"red_team_id":"red","blue_team_id":"blue","revision_ids":["rev-a","rev-b"]}`)))
+	req := httptest.NewRequest(http.MethodPost, "/v1/campaigns/cf-test/matches", bytes.NewReader([]byte(`{"red_team_id":"red","blue_team_id":"blue","revision_ids":["rev-a","rev-b"]}`)))
 	req.SetPathValue("campaign_id", "cf-test")
 	response := httptest.NewRecorder()
 	srv.handleCreatePairing(response, req)
 	require.Equal(t, http.StatusCreated, response.Code)
 	require.Equal(t, []string{"rev-a", "rev-b"}, builder.pairingInput.RevisionIDs)
-	require.JSONEq(t, `{"match_group_id":"match-group-test","assignment_ids":["asg-a","asg-b"]}`, response.Body.String())
-}
-
-func TestInitializeExistingOffensiveMatchUsesItsTrustedRedTeam(t *testing.T) {
-	builder := &identifierTestBuilder{}
-	srv := &Server{builder: builder, matchGroups: matchGroupReaderStub{groups: []matchgroups.Group{{ID: "group-red", CampaignID: "cf-test", RedTeamID: "red"}}}}
-	req := httptest.NewRequest(http.MethodPost, "/v1/campaigns/cf-test/match-groups/group-red/initialize", nil)
-	req.SetPathValue("campaign_id", "cf-test")
-	req.SetPathValue("match_group_id", "group-red")
-	response := httptest.NewRecorder()
-	srv.handleInitializeMatch(response, req)
-	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, "red", builder.addInput.TeamID)
-	require.JSONEq(t, `{"assignment_count":2}`, response.Body.String())
+	require.JSONEq(t, `{"match_id":"match-group-test","assignment_ids":["asg-a","asg-b"]}`, response.Body.String())
 }

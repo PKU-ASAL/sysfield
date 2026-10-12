@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import type { AssignmentList, MatchGroup, MatchGroupList } from "../../types";
+import type { AssignmentList, MatchSummary, MatchList } from "../../types";
 
 function environmentStatus(
   assignment: AssignmentList["assignments"][number] | undefined,
@@ -44,10 +44,10 @@ export function MatchesPage() {
   const [observerTeam, setObserverTeam] = useState("");
   const [pending, setPending] = useState(false);
   const groups = useResource(
-    `match-groups:${campaign.id}`,
+    `matches:${campaign.id}`,
     () =>
-      adminApi.get<MatchGroupList>(
-        `/v1/campaigns/${encodeURIComponent(campaign.id)}/match-groups`,
+      adminApi.get<MatchList>(
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/matches`,
       ),
     15000,
   );
@@ -67,7 +67,7 @@ export function MatchesPage() {
   );
   const blueChoices = campaign.teams.filter((team) => team.id !== redTeam);
   const assignedRevisions = new Set(
-    groups.data?.match_groups
+    groups.data?.matches
       ?.filter((group) => group.red_team_id === redTeam)
       .flatMap((group) =>
         group.environments.map(
@@ -80,7 +80,7 @@ export function MatchesPage() {
     setPending(true);
     try {
       await adminApi.post(
-        `/v1/campaigns/${encodeURIComponent(campaign.id)}/match-groups`,
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/matches`,
         {
           red_team_id: redTeam,
           blue_team_id: blueTeam,
@@ -103,28 +103,12 @@ export function MatchesPage() {
   async function saveObserver(groupID: string, teamID: string) {
     setPending(true);
     try {
-      const path = `/v1/campaigns/${encodeURIComponent(campaign.id)}/match-groups/${encodeURIComponent(groupID)}/observer`;
+      const path = `/v1/campaigns/${encodeURIComponent(campaign.id)}/matches/${encodeURIComponent(groupID)}/observer`;
       if (teamID) await adminApi.post(path, { blue_team_id: teamID });
       else await adminApi.del(path);
       notify(teamID ? "蓝队观测权限已更新" : "蓝队观测权限已撤销");
       groups.refresh();
       setObserverGroup("");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : String(error), "error");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function initializeMatch(groupID: string) {
-    setPending(true);
-    try {
-      await adminApi.post(
-        `/v1/campaigns/${encodeURIComponent(campaign.id)}/match-groups/${encodeURIComponent(groupID)}/initialize`,
-      );
-      notify("赛题环境已生成");
-      groups.refresh();
-      assignments.refresh();
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), "error");
     } finally {
@@ -181,7 +165,7 @@ export function MatchesPage() {
                   setRedTeam(value ?? "");
                   if (value === blueTeam) setBlueTeam("");
                   const used = new Set(
-                    groups.data?.match_groups
+                    groups.data?.matches
                       ?.filter((group) => group.red_team_id === value)
                       .flatMap((group) =>
                         group.environments.map(
@@ -281,7 +265,7 @@ export function MatchesPage() {
         </section>
       )}
       <ResourceState resource={groups}>
-        {(groups.data?.match_groups?.length ?? 0) === 0 ? (
+        {(groups.data?.matches?.length ?? 0) === 0 ? (
           <Blank
             title="暂无对局"
             description={
@@ -292,7 +276,7 @@ export function MatchesPage() {
           />
         ) : (
           <div className="divide-y border-y">
-            {groups.data?.match_groups?.map((group: MatchGroup) => {
+            {groups.data?.matches?.map((group: MatchSummary) => {
               const opened = expanded === group.id;
               const ordered = [...group.environments].sort(
                 (a, b) => a.ordinal - b.ordinal,
@@ -400,52 +384,34 @@ export function MatchesPage() {
                             )}
                           </div>
                         )}
-                      {ordered.length === 0 ? (
-                        <div className="flex flex-wrap items-center gap-3">
-                          <p className="text-sm text-muted-foreground">
-                            尚未分配赛题
-                          </p>
-                          {campaign.mode === "offensive" && (
-                            <Button
+                      <div className="divide-y border-y">
+                        {ordered.map((environment) => (
+                          <div
+                            key={environment.assignment_id}
+                            className="flex min-w-0 flex-wrap items-center gap-3 py-2 text-sm"
+                          >
+                            <span className="min-w-0 flex-1 break-words">
+                              {scenarioName(environment.scenario_revision_id)}
+                            </span>
+                            <span className="text-muted-foreground">
+                              {environmentStatus(
+                                assignmentByID.get(environment.assignment_id),
+                                assignments.pending,
+                                assignments.error,
+                              )}
+                            </span>
+                            <LinkButton
                               variant="outline"
-                              size="sm"
-                              disabled={pending}
-                              onClick={() => void initializeMatch(group.id)}
+                              to={campaignUrl(
+                                campaign.id,
+                                `environments/${encodeURIComponent(environment.assignment_id)}`,
+                              )}
                             >
-                              生成赛题环境
-                            </Button>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="divide-y border-y">
-                          {ordered.map((environment) => (
-                            <div
-                              key={environment.assignment_id}
-                              className="flex min-w-0 flex-wrap items-center gap-3 py-2 text-sm"
-                            >
-                              <span className="min-w-0 flex-1 break-words">
-                                {scenarioName(environment.scenario_revision_id)}
-                              </span>
-                              <span className="text-muted-foreground">
-                                {environmentStatus(
-                                  assignmentByID.get(environment.assignment_id),
-                                  assignments.pending,
-                                  assignments.error,
-                                )}
-                              </span>
-                              <LinkButton
-                                variant="outline"
-                                to={campaignUrl(
-                                  campaign.id,
-                                  `environments/${encodeURIComponent(environment.assignment_id)}`,
-                                )}
-                              >
-                                查看环境
-                              </LinkButton>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                              查看环境
+                            </LinkButton>
+                          </div>
+                        ))}
+                      </div>
                       {assignments.error && (
                         <p
                           role="alert"

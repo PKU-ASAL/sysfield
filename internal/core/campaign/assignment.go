@@ -83,7 +83,7 @@ type Assignment struct {
 	ID         string
 	CampaignID string
 	TeamID     string
-	// ParticipantTeams is read from finalized Match seats, never inferred from topology naming.
+	// ParticipantTeams is read from the owning Match seats, never topology naming.
 	ParticipantTeams   [2]string
 	RedTeamID          string
 	BlueTeamID         string
@@ -139,17 +139,17 @@ func DeriveAssignmentID(campaignID, teamID, scenarioRevisionID string) string {
 	return "assign-" + hex.EncodeToString(sum[:])[:16]
 }
 
-// DeriveMatchGroupID identifies one team's aggregate multi-scenario match in
+// DeriveOffensiveMatchID identifies one team's aggregate multi-scenario match in
 // a campaign. Individual scenario environments keep their assignment IDs.
-func DeriveMatchGroupID(campaignID, teamID string) string {
-	sum := sha256.Sum256([]byte(campaignID + "\x00match-group\x00" + teamID))
-	return "match-group-" + hex.EncodeToString(sum[:])[:16]
+func DeriveOffensiveMatchID(campaignID, teamID string) string {
+	sum := sha256.Sum256([]byte(campaignID + "\x00match-offensive\x00" + teamID))
+	return "match-" + hex.EncodeToString(sum[:])[:16]
 }
 
-// DeriveMatchPairID identifies one fixed adversarial red-blue pairing.
-func DeriveMatchPairID(campaignID, redTeamID, blueTeamID string) string {
+// DeriveAdversarialMatchID identifies one fixed red-blue pairing.
+func DeriveAdversarialMatchID(campaignID, redTeamID, blueTeamID string) string {
 	sum := sha256.Sum256([]byte(campaignID + "\x00match-pair\x00" + redTeamID + "\x00" + blueTeamID))
-	return "match-group-" + hex.EncodeToString(sum[:])[:16]
+	return "match-" + hex.EncodeToString(sum[:])[:16]
 }
 
 // DeriveTopologyName builds the deterministic sysbox topology name for one

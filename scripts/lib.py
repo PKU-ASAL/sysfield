@@ -221,19 +221,19 @@ def login_team(api_url: str, token: str) -> None:
         raise RuntimeError(f"team login failed with status {error.code}") from error
 
 
-def list_match_groups(api_url: str, campaign_id: str) -> list[dict]:
-    return http_json(f"{api_url}/v1/campaigns/{campaign_id}/match-groups", authenticated=True)["match_groups"]
+def list_matches(api_url: str, campaign_id: str) -> list[dict]:
+    return http_json(f"{api_url}/v1/campaigns/{campaign_id}/matches", authenticated=True)["matches"]
 
 
 def set_match_observer(api_url: str, campaign_id: str, group_id: str, blue_team_id: str) -> None:
-    http_json(f"{api_url}/v1/campaigns/{campaign_id}/match-groups/{group_id}/observer", "POST", {"blue_team_id": blue_team_id}, authenticated=True)
+    http_json(f"{api_url}/v1/campaigns/{campaign_id}/matches/{group_id}/observer", "POST", {"blue_team_id": blue_team_id}, authenticated=True)
 
 
 def create_pairing(api_url: str, campaign_id: str, red_team_id: str, blue_team_id: str, revision_ids: list[str]) -> str:
-    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/match-groups", "POST", {
+    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/matches", "POST", {
         "red_team_id": red_team_id, "blue_team_id": blue_team_id, "revision_ids": revision_ids,
     }, authenticated=True)
-    return result["match_group_id"]
+    return result["match_id"]
 
 
 def archive_campaign(api_url: str, campaign_id: str) -> None:

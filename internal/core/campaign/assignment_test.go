@@ -49,11 +49,11 @@ func TestDeriveAssignmentIDIsDeterministicAndDistinct(t *testing.T) {
 		"different campaign must yield a different id")
 }
 
-func TestAdversarialMatchGroupIDSeparatesBluePairings(t *testing.T) {
-	first := campaign.DeriveMatchPairID("spring25", "red-a", "blue-a")
-	require.Equal(t, first, campaign.DeriveMatchPairID("spring25", "red-a", "blue-a"))
-	require.NotEqual(t, first, campaign.DeriveMatchPairID("spring25", "red-a", "blue-b"))
-	require.NotEqual(t, first, campaign.DeriveMatchGroupID("spring25", "red-a"))
+func TestAdversarialMatchIDSeparatesBluePairings(t *testing.T) {
+	first := campaign.DeriveAdversarialMatchID("spring25", "red-a", "blue-a")
+	require.Equal(t, first, campaign.DeriveAdversarialMatchID("spring25", "red-a", "blue-a"))
+	require.NotEqual(t, first, campaign.DeriveAdversarialMatchID("spring25", "red-a", "blue-b"))
+	require.NotEqual(t, first, campaign.DeriveOffensiveMatchID("spring25", "red-a"))
 }
 
 func TestDeriveTopologyNameSeparatesTeamsScenariosAndGenerations(t *testing.T) {

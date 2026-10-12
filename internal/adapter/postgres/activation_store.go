@@ -40,7 +40,7 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 		return nil, activate.ErrUnavailable
 	}
 	var resetting bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests rr JOIN matches m ON m.assignment_id=rr.assignment_id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE red.campaign_id=$1 AND red.team_id=$2 AND rr.status IN ('pending','running','rebuilding'))`, campaignID, teamID).Scan(&resetting); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests rr JOIN assignment_match_scope m ON m.assignment_id=rr.assignment_id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE red.campaign_id=$1 AND red.team_id=$2 AND rr.status IN ('pending','running','rebuilding'))`, campaignID, teamID).Scan(&resetting); err != nil {
 		return nil, err
 	}
 	if resetting {
@@ -55,7 +55,7 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `SELECT a.id,a.active,a.outcome,cs.ordinal FROM assignments a
- JOIN matches m ON m.assignment_id=a.id AND m.finalized
+ JOIN assignment_match_scope m ON m.assignment_id=a.id
  JOIN match_seats red ON red.match_id=m.id AND red.role='red'
  JOIN campaign_scenarios cs ON cs.campaign_id=a.campaign_id AND cs.revision_id=a.revision_id
  WHERE a.campaign_id=$1 AND red.team_id=$2 ORDER BY a.id FOR UPDATE OF a`, campaignID, teamID)

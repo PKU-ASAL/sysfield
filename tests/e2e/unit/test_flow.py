@@ -88,12 +88,12 @@ def lifecycle_handler(ready_after: int | None = 1, cleanup_after: int | None = 0
                     "team_token": "cf_team_" + "B" * 43,
                 },
             )
-        if method == "GET" and url.endswith("/match-groups"):
-            return json_response(200, {"match_groups": [
+        if method == "GET" and url.endswith("/matches"):
+            return json_response(200, {"matches": [
                 {"id": "group-" + team, "red_team_id": team} for team in state.get("teams", [])
             ]})
-        if method == "POST" and url.endswith("/match-groups"):
-            return json_response(201, {"match_group_id": "group-a", "assignment_ids": ["a-0"]})
+        if method == "POST" and url.endswith("/matches"):
+            return json_response(201, {"match_id": "group-a", "assignment_ids": ["a-0"]})
         if method == "POST" and url.endswith("/observer"):
             return json_response(204, {})
         if method == "POST" and url == "http://e2e/auth/team/join":

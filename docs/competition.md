@@ -4,7 +4,7 @@ Campaign 组织队伍、赛题 revision、时间窗、模式与 reset 策略。�
 
 比赛经历 `draft → committed → open → closed → archived`：提交冻结比赛配置，开赛前可创建环境记录，但不会启动运行资源。Offensive 导入队伍时为其建立全部赛题的待激活环境；开赛后红队首次登录按赛题顺序激活最前面的环境，数量不超过该比赛的并行上限，后续按环境切换。Adversarial 管理员先确定固定红蓝配对及赛题集合，创建事务一次保存全部环境。归档保存成绩和历史，待资源清理完成才释放接入与拓扑。
 
-每个 Assignment 仍保留不可变的每环境 Match/Seat 记录供计分、reset 和历史外键使用。Offensive 后续绑定的蓝队是 Match 级、可撤销的只读观测授权，不修改已定稿席位。Adversarial 的蓝队与该 Match 内所有环境固定一致；同一红队同一道题只分配一次。不能从 Assignment 的命名 team 推断收分和访问权。
+每个 Assignment 通过环境归属指向唯一 Match。红蓝席位只挂在 Match 上，供计分、reset 和授权使用。Offensive 后续绑定的蓝队是独立、可撤销的只读观测授权，不修改固定席位。Adversarial 的蓝队与该 Match 内所有环境固定一致；同一红队同一道题只分配一次。不能从 Assignment 的命名 team 推断收分和访问权。
 
 红席提交当前 generation 的 flag，同一 objective 跨代只计分一次。reset 会撤销旧接入和包、轮换 flag、保留成绩与历史观测，直到新环境 ready 才成功。`offensive` 仅红席可按额度自助申请；`adversarial` 的参与席位可申请，但须管理员审批。浏览器显示不代表权限，后端每次按席位和代次检查。
 

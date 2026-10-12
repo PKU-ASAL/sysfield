@@ -99,7 +99,7 @@ def cmd_up(args: argparse.Namespace) -> None:
         window_close_offset_s=parse_offset(defn.get("window_close_offset", "6h")),
     )
     print(f"[up] campaign={cid}", flush=True)
-    # Teams are registered first; finalized matches own assignments.
+    # Teams are registered first; Matches own their scenario environments.
     issued_teams = []
     for team in defn["teams"]:
         created_team = lib.add_team(api, cid, team["id"], team.get("name", team["id"]))
@@ -107,7 +107,7 @@ def cmd_up(args: argparse.Namespace) -> None:
         print(f"[up] add team {team['id']} → {created_team['team_id']}", flush=True)
     matches = defn.get("matches") or []
     if defn.get("mode", "offensive") == "offensive":
-        groups = {group["red_team_id"]: group["id"] for group in lib.list_match_groups(api, cid)} if matches else {}
+        groups = {group["red_team_id"]: group["id"] for group in lib.list_matches(api, cid)} if matches else {}
         for red, blue in sorted({(match["red_team_id"], match.get("blue_team_id", "")) for match in matches}):
             if blue:
                 lib.set_match_observer(api, cid, groups[red], blue)

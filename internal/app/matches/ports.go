@@ -1,7 +1,5 @@
-// Package matchgroups exposes the aggregate Match read model. It is separate
-// from the legacy per-assignment pairing reader while the storage transition
-// keeps old scoring and seat rows intact.
-package matchgroups
+// Package matches defines the aggregate Match read and observer ports.
+package matches
 
 import "context"
 
@@ -11,7 +9,7 @@ type Environment struct {
 	Ordinal            int
 }
 
-type Group struct {
+type Match struct {
 	ID                    string
 	CampaignID            string
 	RedTeamID             string
@@ -21,7 +19,7 @@ type Group struct {
 }
 
 type Reader interface {
-	ListGroups(context.Context, string) ([]Group, error)
+	ListMatches(context.Context, string) ([]Match, error)
 }
 
 type ObserverWriter interface {

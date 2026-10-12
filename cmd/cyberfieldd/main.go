@@ -177,7 +177,7 @@ func run() error {
 
 	api := httpapi.New(httpapi.Dependencies{
 		Generations:           store,
-		MatchGroups:           campaignStore,
+		Matches:               campaignStore,
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,
 		ObservationWriter:     store,

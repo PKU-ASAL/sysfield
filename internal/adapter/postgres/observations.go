@@ -50,7 +50,7 @@ func (s *AssignmentRepository) RegisterObservation(ctx context.Context, topology
 		return "", query.ErrNotFound
 	}
 	var tenant string
-	if err := s.pool.QueryRow(ctx, `SELECT match_group_id FROM match_group_environments WHERE assignment_id=$1`, matches[0]).Scan(&tenant); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT match_id FROM match_environments WHERE assignment_id=$1`, matches[0]).Scan(&tenant); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", query.ErrNotFound
 		}

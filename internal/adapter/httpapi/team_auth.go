@@ -69,8 +69,8 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	maxActive := 1
-	if s.matchGroups != nil {
-		groups, err := s.matchGroups.ListGroups(r.Context(), joined.CampaignID)
+	if s.matches != nil {
+		groups, err := s.matches.ListMatches(r.Context(), joined.CampaignID)
 		if err != nil {
 			_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(session))
 			writeError(w, 503, errors.New("队伍对局读取失败"))
