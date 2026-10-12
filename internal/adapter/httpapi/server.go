@@ -26,6 +26,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/enrollment"
 	"github.com/pku-asal/cyberfield/internal/app/generationquery"
 	"github.com/pku-asal/cyberfield/internal/app/matches"
+	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
 	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
 )
@@ -39,6 +40,7 @@ type Middleware func(http.Handler) http.Handler
 type Server struct {
 	generations       generationquery.Reader
 	matches           matches.Reader
+	matchGroups       matchgroups.Reader
 	packageAccess     PackageAccess
 	observationWriter observationWriter
 	readiness         func(context.Context) error
@@ -86,6 +88,7 @@ type Server struct {
 type Dependencies struct {
 	Generations           generationquery.Reader
 	Matches               matches.Reader
+	MatchGroups           matchgroups.Reader
 	PackageAccess         PackageAccess
 	ObservationWriter     observationWriter
 	Readiness             func(context.Context) error
@@ -120,6 +123,7 @@ type Dependencies struct {
 func New(d Dependencies) *Server {
 	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.matches = d.Matches
+	srv.matchGroups = d.MatchGroups
 	srv.generations = d.Generations
 	srv.inventory = d.Inventory
 	srv.packageAccess = d.PackageAccess
@@ -176,6 +180,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/campaigns", srv.requireOperator(srv.handleListCampaigns))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/matches", srv.requireAdmin(srv.handleCreateMatch))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/matches", srv.requireAdmin(srv.handleListMatches))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/match-groups", srv.requireAdmin(srv.handleListMatchGroups))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.requireOperator(srv.handleListAssignments))
 	mux.HandleFunc("POST /v1/campaigns", srv.requireOperator(srv.handleBuildCampaign))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.requireOperator(srv.handleArchiveCampaign))

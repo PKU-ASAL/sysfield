@@ -1,10 +1,60 @@
 import EnvironmentResources from "../environments/resources";
+import { useState } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useParams } from "react-router-dom";
 import { ScoreboardView, SlaView } from "../../components/dashboard-views";
 import { Page } from "../../components/page";
 import { LinkButton } from "../../components/page";
 import { Button } from "../../components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select";
+import { useCampaign, campaignUrl } from "../campaigns/context";
+import { useResource } from "../../hooks/use-resource";
+import { adminApi } from "../../lib/api";
+import type { AssignmentList, MatchGroupList } from "../../types";
+
+function CampaignNextStep() {
+  const { campaign } = useCampaign();
+  const assignments = useResource(
+    `assignments:${campaign.id}`,
+    () =>
+      adminApi.get<AssignmentList>(
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/assignments`,
+      ),
+    15000,
+  );
+  if (
+    !["committed", "open"].includes(campaign.state) ||
+    assignments.data?.assignments.length !== 0
+  ) {
+    return null;
+  }
+  const hasTeams = campaign.teams.length > 0;
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-3 border-y py-4">
+      <div>
+        <h2 className="text-sm font-medium">
+          {hasTeams ? "下一步：创建对局" : "下一步：添加队伍"}
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          {hasTeams
+            ? "为队伍选择赛题并确定席位，环境才会出现在列表中。"
+            : "先添加参赛队伍，再创建对局。"}
+        </p>
+      </div>
+      <LinkButton
+        to={campaignUrl(campaign.id, hasTeams ? "matches" : "participants")}
+      >
+        {hasTeams ? "新建对局" : "添加队伍"}
+      </LinkButton>
+    </section>
+  );
+}
 
 export function DashboardEntry({
   kind,
@@ -28,6 +78,7 @@ export function DashboardEntry({
         id ? "当前比赛的队伍成绩与得分趋势。" : "查看各场比赛的成绩与趋势。"
       }
     >
+      {id && kind === "scoreboard" && <CampaignNextStep />}
       {id ? (
         <Tabs.Root defaultValue="scores">
           <Tabs.List aria-label="比赛概览视图" className="flex gap-2">
@@ -77,11 +128,26 @@ export function AvailabilityPage() {
 
 export function LogsPage() {
   const { id } = useParams();
+  const [matchGroup, setMatchGroup] = useState("");
+  const groups = useResource(
+    `log-match-groups:${id ?? ""}`,
+    () =>
+      adminApi.get<MatchGroupList>(
+        `/v1/campaigns/${encodeURIComponent(id ?? "")}/match-groups`,
+      ),
+    15000,
+  );
+  const selected =
+    groups.data?.match_groups.find((group) => group.id === matchGroup) ??
+    groups.data?.match_groups[0];
   const escapedID = id?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const query = id
     ? `{topology=~${JSON.stringify(`cf-${escapedID}-.+`)}}`
     : '{topology=~".+"}';
-  const explore = `/grafana/explore?left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "cyberfield-loki" }, queries: [{ refId: "A", expr: query }], range: { from: "now-1h", to: "now" } }))}`;
+  const explore =
+    selected && id
+      ? `/grafana/explore?campaign_id=${encodeURIComponent(id)}&match_group=${encodeURIComponent(selected.id)}&left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "cyberfield-loki" }, queries: [{ refId: "A", expr: query }], range: { from: "now-1h", to: "now" } }))}`
+      : "";
   return (
     <Page
       title="日志分析"
@@ -92,7 +158,31 @@ export function LogsPage() {
           Grafana 提供 LogQL、时间范围、日志流和聚合分析。
           {id ? `当前比赛：${id}` : ""}
         </p>
+        {id && groups.data && groups.data.match_groups.length > 0 && (
+          <Select
+            value={selected?.id ?? ""}
+            onValueChange={(value) => setMatchGroup(value ?? "")}
+          >
+            <SelectTrigger className="w-full max-w-sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {groups.data.match_groups.map((group) => (
+                <SelectItem key={group.id} value={group.id}>
+                  {group.red_team_id} · {group.environments.length} 个环境
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {id && groups.data?.match_groups.length === 0 && (
+          <p className="text-sm text-muted-foreground">当前比赛暂无对局。</p>
+        )}
+        {groups.error && (
+          <p className="text-sm text-destructive">对局加载失败。</p>
+        )}
         <Button
+          disabled={!explore}
           nativeButton={false}
           role="link"
           render={<a href={explore} target="_blank" rel="noreferrer" />}

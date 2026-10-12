@@ -139,6 +139,13 @@ func DeriveAssignmentID(campaignID, teamID, scenarioRevisionID string) string {
 	return "assign-" + hex.EncodeToString(sum[:])[:16]
 }
 
+// DeriveMatchGroupID identifies one team's aggregate multi-scenario match in
+// a campaign. Individual scenario environments keep their assignment IDs.
+func DeriveMatchGroupID(campaignID, teamID string) string {
+	sum := sha256.Sum256([]byte(campaignID + "\x00match-group\x00" + teamID))
+	return "match-group-" + hex.EncodeToString(sum[:])[:16]
+}
+
 // DeriveTopologyName builds the deterministic sysbox topology name for one
 // generation of one assignment. This name is the only mapping between an
 // assignment and its topology; no table records it.

@@ -8,10 +8,45 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
+	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 )
+
+// ListGroups exposes the Match aggregate to the capability gateway. Keeping
+// this read on the same repository gives authorization a transactionally
+// consistent view of the current blue binding and its environments.
+func (r *AssignmentRepository) ListGroups(ctx context.Context, campaignID string) ([]matchgroups.Group, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(g.blue_team_id,''),g.finalized,g.max_active_environments,
+		       e.assignment_id,e.scenario_revision_id,e.ordinal
+		FROM match_groups g
+		LEFT JOIN match_group_environments e ON e.match_group_id=g.id
+		WHERE g.campaign_id=$1
+		ORDER BY g.id,e.ordinal,e.assignment_id
+	`, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	groups := make([]matchgroups.Group, 0)
+	for rows.Next() {
+		var g matchgroups.Group
+		var assignmentID, revisionID *string
+		var ordinal *int
+		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.Finalized, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal); err != nil {
+			return nil, err
+		}
+		if len(groups) == 0 || groups[len(groups)-1].ID != g.ID {
+			groups = append(groups, g)
+		}
+		if assignmentID != nil {
+			groups[len(groups)-1].Environments = append(groups[len(groups)-1].Environments, matchgroups.Environment{AssignmentID: *assignmentID, ScenarioRevisionID: *revisionID, Ordinal: *ordinal})
+		}
+	}
+	return groups, rows.Err()
+}
 
 // readAssignmentColumns is the column list both assignment read queries
 // select. It omits topology_name and inputs_digest because neither feeds the

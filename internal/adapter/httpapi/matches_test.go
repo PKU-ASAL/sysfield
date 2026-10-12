@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,29 @@ import (
 type matchReaderStub struct {
 	err   error
 	calls int
+}
+
+type matchGroupReaderStub struct {
+	groups []matchgroups.Group
+	err    error
+}
+
+func (s matchGroupReaderStub) ListGroups(context.Context, string) ([]matchgroups.Group, error) {
+	return s.groups, s.err
+}
+
+func TestMatchGroupReadIsAdminOnly(t *testing.T) {
+	s := &Server{matchGroups: matchGroupReaderStub{groups: []matchgroups.Group{{
+		ID: "group-1", CampaignID: "c", RedTeamID: "red", MaxActiveEnvironments: 1,
+		Environments: []matchgroups.Environment{{AssignmentID: "a", ScenarioRevisionID: "rev", Ordinal: 0}},
+	}}}}
+	r := httptest.NewRequest("GET", "/v1/campaigns/c/match-groups", nil)
+	r.SetPathValue("campaign_id", "c")
+	r = r.WithContext(authentication.WithPrincipal(r.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}))
+	w := httptest.NewRecorder()
+	s.requireAdmin(s.handleListMatchGroups)(w, r)
+	require.Equal(t, 200, w.Code)
+	require.JSONEq(t, `{"match_groups":[{"id":"group-1","campaign_id":"c","red_team_id":"red","finalized":false,"max_active_environments":1,"environments":[{"assignment_id":"a","scenario_revision_id":"rev","ordinal":0}]}]}`, w.Body.String())
 }
 
 func (s *matchReaderStub) ListMatches(context.Context, string) ([]campaign.Match, error) {

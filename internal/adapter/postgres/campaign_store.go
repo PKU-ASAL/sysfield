@@ -8,7 +8,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
 	"github.com/pku-asal/cyberfield/internal/app/query"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 // CampaignRepository is the write half of the build use case: it commits a whole
@@ -28,6 +30,38 @@ func NewCampaignRepository(pool *pgxpool.Pool) *CampaignRepository {
 
 // Compile-time assertion that CampaignRepository satisfies the buildcampaign port.
 var _ buildcampaign.CampaignStore = (*CampaignRepository)(nil)
+var _ matchgroups.Reader = (*CampaignRepository)(nil)
+
+func (s *CampaignRepository) ListGroups(ctx context.Context, campaignID string) ([]matchgroups.Group, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(g.blue_team_id,''),g.finalized,g.max_active_environments,
+		       e.assignment_id,e.scenario_revision_id,e.ordinal
+		FROM match_groups g
+		LEFT JOIN match_group_environments e ON e.match_group_id=g.id
+		WHERE g.campaign_id=$1
+		ORDER BY g.id,e.ordinal,e.assignment_id
+	`, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	groups := make([]matchgroups.Group, 0)
+	for rows.Next() {
+		var g matchgroups.Group
+		var assignmentID, revisionID *string
+		var ordinal *int
+		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.Finalized, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal); err != nil {
+			return nil, err
+		}
+		if len(groups) == 0 || groups[len(groups)-1].ID != g.ID {
+			groups = append(groups, g)
+		}
+		if assignmentID != nil {
+			groups[len(groups)-1].Environments = append(groups[len(groups)-1].Environments, matchgroups.Environment{AssignmentID: *assignmentID, ScenarioRevisionID: *revisionID, Ordinal: *ordinal})
+		}
+	}
+	return groups, rows.Err()
+}
 
 // CommitCampaign inserts the whole roster in one transaction. Idempotency is
 // ON CONFLICT DO NOTHING at every level: re-committing the same campaign id —
@@ -151,8 +185,8 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 	// Campaign lock precedes team/assignment locks and serializes capacity with
 	// concurrent enrollment and campaign closure. Retry of the same team is free.
 	var state, mode string
-	var maxTeams int
-	if err := tx.QueryRow(ctx, `SELECT state,max_teams,mode FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &maxTeams, &mode); err != nil {
+	var maxTeams, maxActive int
+	if err := tx.QueryRow(ctx, `SELECT state,max_teams,mode,max_active_per_team FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &maxTeams, &mode, &maxActive); err != nil {
 		return err
 	}
 	if state != "committed" && state != "open" {
@@ -180,6 +214,14 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 	`, campaignID, team.ID, team.Name, team.StudentID, team.Issuer); err != nil {
 		return fmt.Errorf("postgres: insert team %s: %w", team.ID, err)
 	}
+	matchGroupID := campaign.DeriveMatchGroupID(campaignID, team.ID)
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO match_groups (id,campaign_id,red_team_id,max_active_environments)
+		VALUES ($1,$2,$3,$4)
+		ON CONFLICT (id) DO NOTHING
+	`, matchGroupID, campaignID, team.ID, maxActive); err != nil {
+		return fmt.Errorf("postgres: insert match group %s: %w", matchGroupID, err)
+	}
 
 	for _, ac := range assignments {
 		a := ac.Assignment
@@ -202,6 +244,17 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 
 		if err := persistOffensiveMatch(ctx, tx, a); err != nil {
 			return err
+		}
+		var ordinal int
+		if err := tx.QueryRow(ctx, `SELECT ordinal FROM campaign_scenarios WHERE campaign_id=$1 AND revision_id=$2`, campaignID, a.ScenarioRevisionID).Scan(&ordinal); err != nil {
+			return fmt.Errorf("postgres: scenario ordinal %s: %w", a.ScenarioRevisionID, err)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO match_group_environments (match_group_id,campaign_id,assignment_id,scenario_revision_id,ordinal)
+			VALUES ($1,$2,$3,$4,$5)
+			ON CONFLICT (assignment_id) DO NOTHING
+		`, matchGroupID, campaignID, a.ID, a.ScenarioRevisionID, ordinal); err != nil {
+			return fmt.Errorf("postgres: link assignment %s to match group: %w", a.ID, err)
 		}
 		if err := recordResetGeneration(ctx, tx, a.ID, a.Generation, ""); err != nil {
 			return err

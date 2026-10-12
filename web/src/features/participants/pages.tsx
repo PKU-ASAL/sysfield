@@ -6,6 +6,7 @@ import {
   SelectItem,
 } from "../../components/ui/select";
 import { notify } from "../../lib/notify";
+import { shortRev } from "../../lib/format";
 import { useResource } from "../../hooks/use-resource";
 import { useEffect, useState } from "react";
 import {
@@ -28,6 +29,7 @@ import type {
   AssignmentList,
   CampaignDetail,
   CampaignMatch,
+  MatchGroupList,
 } from "../../types";
 import {
   Page,
@@ -39,6 +41,7 @@ import {
   Card,
   CardHeader,
   CardTitle,
+  CardDescription,
   CardContent,
 } from "../../components/ui/card";
 import {
@@ -749,6 +752,14 @@ export function MatchesPage() {
       ),
     15000,
   );
+  const matchGroups = useResource(
+    `match-groups:${campaign.id}`,
+    () =>
+      adminApi.get<MatchGroupList>(
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/match-groups`,
+      ),
+    15000,
+  );
 
   async function createMatch() {
     setPending(true);
@@ -787,6 +798,7 @@ export function MatchesPage() {
     >
       <MatchPanel
         campaign={campaign}
+        matchGroups={matchGroups.data?.match_groups ?? []}
         matches={matches.data?.matches ?? []}
         matchResource={matches}
         assignments={assignments.data?.assignments ?? []}
@@ -794,7 +806,10 @@ export function MatchesPage() {
         redTeam={redTeam}
         blueTeam={blueTeam}
         revision={revision}
-        onRed={setRedTeam}
+        onRed={(value) => {
+          setRedTeam(value);
+          if (value === blueTeam) setBlueTeam("");
+        }}
         onBlue={setBlueTeam}
         onRevision={setRevision}
         pending={pending}
@@ -807,6 +822,7 @@ export function MatchesPage() {
 
 function MatchPanel({
   campaign,
+  matchGroups,
   matches,
   matchResource,
   assignments,
@@ -822,6 +838,7 @@ function MatchPanel({
   onCreate,
 }: {
   campaign: CampaignDetail;
+  matchGroups: MatchGroupList["match_groups"];
   matches: CampaignMatch[];
   matchResource: {
     data?: CampaignMatchList;
@@ -846,169 +863,240 @@ function MatchPanel({
   showCreate: boolean;
   onCreate: () => Promise<void>;
 }) {
+  const availableBlueTeams = campaign.teams.filter((t) => t.id !== redTeam);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>对局列表</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {showCreate && (
-          <div className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3">
-            <p className="text-sm text-muted-foreground">
-              {campaign.mode === "adversarial"
-                ? "对抗模式必须选择蓝队。"
-                : "蓝队可选，加入后只能读取观测。"}
-            </p>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <Select
-                value={revision}
-                onValueChange={(v) => onRevision(v ?? "")}
+    <div className="flex flex-col gap-4">
+      {matchGroups.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Match 总览</CardTitle>
+            <CardDescription>
+              一个 Match
+              聚合该红队在本场比赛中的多道题目环境；具体启动、停止和重置仍在环境页操作。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            {matchGroups.map((group) => (
+              <div
+                key={group.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
               >
-                <SelectTrigger>
-                  <SelectValue placeholder="选择赛题" />
-                </SelectTrigger>
-                <SelectContent>
-                  {campaign.scenarios.map((s) => (
-                    <SelectItem key={s.revision_id} value={s.revision_id}>
-                      {s.display_name || s.revision_id}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={redTeam} onValueChange={(v) => onRed(v ?? "")}>
-                <SelectTrigger>
-                  <SelectValue placeholder="选择红队" />
-                </SelectTrigger>
-                <SelectContent>
-                  {campaign.teams.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.name || t.id}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={blueTeam} onValueChange={(v) => onBlue(v ?? "")}>
-                <SelectTrigger>
-                  <SelectValue
-                    placeholder={
-                      campaign.mode === "adversarial"
-                        ? "选择蓝队（必选）"
-                        : "选择蓝队（可选）"
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {campaign.teams
-                    .filter((t) => t.id !== redTeam)
-                    .map((t) => (
+                <div className="min-w-0">
+                  <p className="font-medium">
+                    {campaign.teams.find(
+                      (team) => team.id === group.red_team_id,
+                    )?.name ?? group.red_team_id}
+                  </p>
+                  <p
+                    className="truncate font-mono text-xs text-muted-foreground"
+                    title={group.id}
+                  >
+                    {group.id}
+                  </p>
+                </div>
+                <span className="text-muted-foreground">
+                  {group.environments.length} 道题 · 并行上限{" "}
+                  {group.max_active_environments}
+                </span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+      <Card>
+        <CardHeader>
+          <CardTitle>对局列表</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {showCreate && (
+            <div className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3">
+              <p className="text-sm text-muted-foreground">
+                {campaign.mode === "adversarial"
+                  ? "对抗模式必须选择蓝队。"
+                  : "蓝队可选，加入后只能读取观测。"}
+              </p>
+              <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3">
+                <Select
+                  value={revision}
+                  onValueChange={(v) => onRevision(v ?? "")}
+                >
+                  <SelectTrigger className="w-full min-w-0" title={revision}>
+                    <SelectValue className="min-w-0 truncate">
+                      {(value: string | null) => {
+                        if (!value) return "选择赛题";
+                        const scenario = campaign.scenarios.find(
+                          (item) => item.revision_id === value,
+                        );
+                        return `${scenario?.display_name || "赛题"} · ${shortRev(value)}`;
+                      }}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {campaign.scenarios.map((s) => (
+                      <SelectItem
+                        key={s.revision_id}
+                        value={s.revision_id}
+                        title={s.revision_id}
+                      >
+                        <span className="min-w-0 truncate">
+                          {s.display_name || "赛题"}
+                        </span>
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                          {shortRev(s.revision_id)}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={redTeam} onValueChange={(v) => onRed(v ?? "")}>
+                  <SelectTrigger className="w-full min-w-0">
+                    <SelectValue
+                      className="min-w-0 truncate"
+                      placeholder="选择红队"
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {campaign.teams.map((t) => (
                       <SelectItem key={t.id} value={t.id}>
                         {t.name || t.id}
                       </SelectItem>
                     ))}
-                </SelectContent>
-              </Select>
+                  </SelectContent>
+                </Select>
+                <Select value={blueTeam} onValueChange={(v) => onBlue(v ?? "")}>
+                  <SelectTrigger
+                    className="w-full min-w-0"
+                    disabled={availableBlueTeams.length === 0}
+                  >
+                    <SelectValue
+                      className="min-w-0 truncate"
+                      placeholder={
+                        campaign.mode === "adversarial"
+                          ? "选择蓝队（必选）"
+                          : "选择蓝队（可选）"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableBlueTeams.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.name || t.id}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {availableBlueTeams.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {campaign.mode === "offensive"
+                    ? "无可选择的蓝队，可留空"
+                    : "无可选择的蓝队，请先添加另一支队伍"}
+                </p>
+              )}
+              <Button
+                disabled={
+                  pending ||
+                  !revision ||
+                  !redTeam ||
+                  (campaign.mode === "adversarial" && !blueTeam)
+                }
+                onClick={onCreate}
+              >
+                {pending ? "创建中…" : "确认创建"}
+              </Button>
             </div>
-            <Button
-              disabled={
-                pending ||
-                !revision ||
-                !redTeam ||
-                (campaign.mode === "adversarial" && !blueTeam)
-              }
-              onClick={onCreate}
-            >
-              {pending ? "创建中…" : "确认创建"}
-            </Button>
-          </div>
-        )}
-        <ResourceState resource={matchResource}>
-          <ResourceState resource={assignmentResource}>
-            <DataTable<CampaignMatch, unknown>
-              data={matches}
-              emptyTitle="暂无对局"
-              emptyDescription="点击新建对局，为赛题安排红队和可选蓝队。"
-              columns={[
-                {
-                  id: "scenario",
-                  header: "赛题",
-                  cell: ({ row }) => {
-                    const revision = assignments.find(
-                      (assignment) =>
-                        assignment.assignment_id === row.original.assignment_id,
-                    )?.scenario_revision_id;
-                    return (
-                      campaign.scenarios.find(
-                        (scenario) => scenario.revision_id === revision,
-                      )?.display_name ??
-                      revision ??
-                      "未知赛题"
-                    );
+          )}
+          <ResourceState resource={matchResource}>
+            <ResourceState resource={assignmentResource}>
+              <DataTable<CampaignMatch, unknown>
+                data={matches}
+                emptyTitle="暂无对局"
+                emptyDescription="点击新建对局，为赛题安排红队和可选蓝队。"
+                columns={[
+                  {
+                    id: "scenario",
+                    header: "赛题",
+                    cell: ({ row }) => {
+                      const revision = assignments.find(
+                        (assignment) =>
+                          assignment.assignment_id ===
+                          row.original.assignment_id,
+                      )?.scenario_revision_id;
+                      return (
+                        campaign.scenarios.find(
+                          (scenario) => scenario.revision_id === revision,
+                        )?.display_name ??
+                        revision ??
+                        "未知赛题"
+                      );
+                    },
                   },
-                },
-                {
-                  id: "red",
-                  header: "红队席位",
-                  cell: ({ row }) => {
-                    const id = row.original.seats.find(
-                      (seat) => seat.role === "red",
-                    )?.team_id;
-                    return (
-                      campaign.teams.find((team) => team.id === id)?.name ??
-                      id ??
-                      "未配置"
-                    );
+                  {
+                    id: "red",
+                    header: "红队席位",
+                    cell: ({ row }) => {
+                      const id = row.original.seats.find(
+                        (seat) => seat.role === "red",
+                      )?.team_id;
+                      return (
+                        campaign.teams.find((team) => team.id === id)?.name ??
+                        id ??
+                        "未配置"
+                      );
+                    },
                   },
-                },
-                {
-                  id: "blue",
-                  header: "蓝队席位",
-                  cell: ({ row }) => {
-                    const id = row.original.seats.find(
-                      (seat) => seat.role === "blue",
-                    )?.team_id;
-                    return id
-                      ? (campaign.teams.find((team) => team.id === id)?.name ??
-                          id)
-                      : "未配置";
+                  {
+                    id: "blue",
+                    header: "蓝队席位",
+                    cell: ({ row }) => {
+                      const id = row.original.seats.find(
+                        (seat) => seat.role === "blue",
+                      )?.team_id;
+                      return id
+                        ? (campaign.teams.find((team) => team.id === id)
+                            ?.name ?? id)
+                        : "未配置";
+                    },
                   },
-                },
-                {
-                  id: "state",
-                  header: "状态",
-                  cell: ({ row }) => {
-                    const phase = assignments.find(
-                      (assignment) =>
-                        assignment.assignment_id === row.original.assignment_id,
-                    )?.phase;
-                    return phase === "ready"
-                      ? "就绪"
-                      : phase === "failed"
-                        ? "失败"
-                        : phase === "gone"
-                          ? "未启动"
-                          : "准备中";
+                  {
+                    id: "state",
+                    header: "状态",
+                    cell: ({ row }) => {
+                      const phase = assignments.find(
+                        (assignment) =>
+                          assignment.assignment_id ===
+                          row.original.assignment_id,
+                      )?.phase;
+                      return phase === "ready"
+                        ? "就绪"
+                        : phase === "failed"
+                          ? "失败"
+                          : phase === "gone"
+                            ? "未启动"
+                            : "准备中";
+                    },
                   },
-                },
-                {
-                  id: "environment",
-                  header: "环境",
-                  cell: ({ row }) => (
-                    <LinkButton
-                      variant="outline"
-                      to={campaignUrl(
-                        campaign.id,
-                        `environments/${encodeURIComponent(row.original.assignment_id)}`,
-                      )}
-                    >
-                      查看
-                    </LinkButton>
-                  ),
-                },
-              ]}
-            />
+                  {
+                    id: "environment",
+                    header: "环境",
+                    cell: ({ row }) => (
+                      <LinkButton
+                        variant="outline"
+                        to={campaignUrl(
+                          campaign.id,
+                          `environments/${encodeURIComponent(row.original.assignment_id)}`,
+                        )}
+                      >
+                        查看
+                      </LinkButton>
+                    ),
+                  },
+                ]}
+              />
+            </ResourceState>
           </ResourceState>
-        </ResourceState>
-      </CardContent>
-    </Card>
+        </CardContent>
+      </Card>
+    </div>
   );
 }

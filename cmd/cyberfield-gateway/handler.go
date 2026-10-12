@@ -15,6 +15,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/generationquery"
+	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -32,6 +33,10 @@ type generationReader interface {
 	List(context.Context, string) ([]generationquery.Generation, error)
 }
 
+type matchGroupReader interface {
+	ListGroups(context.Context, string) ([]matchgroups.Group, error)
+}
+
 // handler authenticates the contestant token, authorizes the request against
 // assignment ownership, and reverse-proxies read-only observations reads: the
 // metadata references to cyberfieldd, and the live telemetry to Loki. It holds
@@ -39,8 +44,11 @@ type generationReader interface {
 type handler struct {
 	auth          authentication.Authenticator
 	reader        assignmentReader
+	matchGroups   matchGroupReader
 	generations   generationReader
 	proxy         *httputil.ReverseProxy
+	grafanaProxy  *httputil.ReverseProxy
+	grafanaAdmin  grafanaProvisioner
 	lokiURL       string
 	client        *http.Client
 	cursorKey     []byte
@@ -61,11 +69,23 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 			}
 			return nil
 		}(),
-		auth:    auth,
-		reader:  reader,
+		auth:   auth,
+		reader: reader,
+		matchGroups: func() matchGroupReader {
+			if r, ok := reader.(matchGroupReader); ok {
+				return r
+			}
+			return nil
+		}(),
 		proxy:   httputil.NewSingleHostReverseProxy(upstream),
 		lokiURL: strings.TrimRight(lokiURL, "/"),
 		client:  &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+	}
+	if grafana, e := url.Parse(getenv("CYBERFIELD_GATEWAY_GRAFANA_URL", "http://grafana:3000")); e == nil {
+		h.grafanaProxy = httputil.NewSingleHostReverseProxy(grafana)
+		if password := getenv("CYBERFIELD_GATEWAY_GRAFANA_ADMIN_PASSWORD", ""); password != "" {
+			h.grafanaAdmin = &grafanaAdmin{base: grafana.String(), user: getenv("CYBERFIELD_GATEWAY_GRAFANA_ADMIN_USER", "admin"), password: password, client: h.client}
+		}
 	}
 
 	if len(exports) > 0 {
@@ -79,6 +99,7 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", h.handleObservations)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/stream", h.handleObservationsStream)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/export", h.handleObservationExport)
+	mux.HandleFunc("/grafana/", h.handleGrafana)
 	return mux, nil
 }
 
@@ -106,6 +127,30 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 		return assignmentquery.Assignment{}, false
 	}
 	resourceTeam := row.Assignment.BlueTeamID
+	// Blue observation authorization is Match-scoped. The legacy assignment
+	// seat remains a compatibility fallback for rows written before match
+	// groups were introduced, but a current group binding always wins.
+	if h.matchGroups != nil && row.Assignment.RedTeamID != "" {
+		groups, err := h.matchGroups.ListGroups(r.Context(), row.Assignment.CampaignID)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, errors.New("gateway: match authorization unavailable"))
+			return assignmentquery.Assignment{}, false
+		}
+		groupID := campaign.DeriveMatchGroupID(row.Assignment.CampaignID, row.Assignment.RedTeamID)
+		for _, group := range groups {
+			if group.ID != groupID {
+				continue
+			}
+			resourceTeam = ""
+			for _, env := range group.Environments {
+				if env.AssignmentID == row.Assignment.ID {
+					resourceTeam = group.BlueTeamID
+					break
+				}
+			}
+			break
+		}
+	}
 	if resourceTeam == "" && !p.IsAdmin() {
 		writeError(w, http.StatusForbidden, errors.New("gateway: no blue seat authorized"))
 		return assignmentquery.Assignment{}, false
@@ -174,7 +219,7 @@ func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	h.serveObservationPage(w, r, topology)
+	h.serveObservationPage(w, r, topology, campaign.DeriveMatchGroupID(row.Assignment.CampaignID, row.Assignment.RedTeamID))
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {

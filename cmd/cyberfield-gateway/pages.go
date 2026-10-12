@@ -21,11 +21,11 @@ const pageBytes = 1 << 20
 var errPageBudget = errors.New("observation page budget exceeded")
 
 type pageCursor struct {
-	Assignment, Topology, EventType string
-	Next, End                       int64
-	Limit                           int
-	GroupHash                       string `json:",omitempty"`
-	Offset                          int    `json:",omitempty"`
+	Assignment, Topology, EventType, Tenant string
+	Next, End                               int64
+	Limit                                   int
+	GroupHash                               string `json:",omitempty"`
+	Offset                                  int    `json:",omitempty"`
 }
 type logStream struct {
 	Stream map[string]string `json:"stream"`
@@ -85,10 +85,10 @@ func decodeCursor(key []byte, token string) (pageCursor, error) {
 	}
 	return p, nil
 }
-func fetchObservationPage(ctx context.Context, client *http.Client, base, topology, event string, start, end int64, limit int) (logPage, int, error) {
-	return fetchObservationBounded(ctx, client, base, topology, event, start, end, limit, pageBytes)
+func fetchObservationPage(ctx context.Context, client *http.Client, base, topology, event string, start, end int64, limit int, tenant ...string) (logPage, int, error) {
+	return fetchObservationBounded(ctx, client, base, topology, event, start, end, limit, pageBytes, tenant...)
 }
-func fetchObservationBounded(ctx context.Context, client *http.Client, base, topology, event string, start, end int64, limit, byteLimit int) (logPage, int, error) {
+func fetchObservationBounded(ctx context.Context, client *http.Client, base, topology, event string, start, end int64, limit, byteLimit int, tenant ...string) (logPage, int, error) {
 	var p logPage
 	labels := fmt.Sprintf(`topology=%q`, topology)
 	if event != "" {
@@ -98,6 +98,11 @@ func fetchObservationBounded(ctx context.Context, client *http.Client, base, top
 	req, e := http.NewRequestWithContext(ctx, "GET", base+"/loki/api/v1/query_range?"+q.Encode(), nil)
 	if e != nil {
 		return p, 0, e
+	}
+	if len(tenant) > 0 && tenant[0] != "" {
+		req.Header.Set("X-Scope-OrgID", tenant[0])
+	} else {
+		req.Header.Set("X-Scope-OrgID", topology)
 	}
 	resp, e := client.Do(req)
 	if e != nil {
@@ -139,7 +144,7 @@ func fetchObservationBounded(ctx context.Context, client *http.Client, base, top
 	}
 	return p, n, nil
 }
-func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, topology string) {
+func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, topology string, tenant ...string) {
 	q := r.URL.Query()
 	event := q.Get("event_type")
 	if len(event) > 64 {
@@ -153,10 +158,14 @@ func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, t
 		}
 	}
 	now := time.Now().UnixNano()
-	p := pageCursor{Assignment: r.PathValue("assignment_id"), Topology: topology, EventType: event, Next: now - int64(5*time.Minute), End: now, Limit: 100}
+	selectedTenant := topology
+	if len(tenant) > 0 && tenant[0] != "" {
+		selectedTenant = tenant[0]
+	}
+	p := pageCursor{Assignment: r.PathValue("assignment_id"), Topology: topology, Tenant: selectedTenant, EventType: event, Next: now - int64(5*time.Minute), End: now, Limit: 100}
 	if token := q.Get("cursor"); token != "" {
 		decoded, e := decodeCursor(h.cursorKey, token)
-		if e != nil || decoded.Assignment != p.Assignment || decoded.Topology != topology || decoded.EventType != event || q.Get("start") != "" || q.Get("end") != "" || q.Get("limit") != "" {
+		if e != nil || decoded.Assignment != p.Assignment || decoded.Topology != topology || decoded.Tenant != selectedTenant || decoded.EventType != event || q.Get("start") != "" || q.Get("end") != "" || q.Get("limit") != "" {
 			writeError(w, 400, errors.New("invalid or mismatched cursor"))
 			return
 		}
@@ -199,7 +208,7 @@ func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, t
 	if end-p.Next > int64(time.Minute) {
 		end = p.Next + int64(time.Minute)
 	}
-	page, _, e := fetchObservationPage(ctx, h.client, h.lokiURL, topology, event, p.Next, end, p.Limit)
+	page, _, e := fetchObservationPage(ctx, h.client, h.lokiURL, topology, event, p.Next, end, p.Limit, p.Tenant)
 	if errors.Is(e, errPageBudget) {
 		if prefix, boundary, ok := completePrefix(page, p.Limit); ok {
 			page = prefix
@@ -210,7 +219,7 @@ func (h *handler) serveObservationPage(w http.ResponseWriter, r *http.Request, t
 	if errors.Is(e, errPageBudget) {
 		stamp, ok := earliestStamp(page)
 		if !ok {
-			probe, _, probeErr := fetchObservationBounded(ctx, h.client, h.lokiURL, topology, event, p.Next, end, 1, 16<<20)
+			probe, _, probeErr := fetchObservationBounded(ctx, h.client, h.lokiURL, topology, event, p.Next, end, 1, 16<<20, p.Tenant)
 			if probeErr != nil && !errors.Is(probeErr, errPageBudget) {
 				writeError(w, 502, errors.New("observation upstream unavailable"))
 				return

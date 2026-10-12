@@ -57,6 +57,27 @@ func TestCreateMatchQueuesSecondScenarioForSameRedSeat(t *testing.T) {
 	require.False(t, second)
 }
 
+func TestCreateMatchAllowsRedTeamWhenItOnlyObservesAnotherMatch(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "committed", time.Now().Add(time.Hour), true)
+	red, blue := randomID(t, "red"), randomID(t, "blue")
+	for _, team := range []string{red, blue} {
+		_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, team)
+		require.NoError(t, err)
+	}
+	repo := postgres.NewCampaignRepository(pool)
+	first := randomID(t, "first")
+	_, err := repo.CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: f.RevisionID, RedTeamID: red, BlueTeamID: blue}, buildcampaign.AssignmentCommit{Assignment: campaign.Assignment{ID: first, CampaignID: f.CampaignID, TeamID: red, RedTeamID: red, BlueTeamID: blue, ScenarioRevisionID: f.RevisionID, SysboxRevision: "bundle", TopologyName: "cf-" + first, InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{red, blue}}})
+	require.NoError(t, err)
+	second := randomID(t, "second")
+	_, err = repo.CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: f.RevisionID, RedTeamID: blue}, buildcampaign.AssignmentCommit{Assignment: campaign.Assignment{ID: second, CampaignID: f.CampaignID, TeamID: blue, RedTeamID: blue, ScenarioRevisionID: f.RevisionID, SysboxRevision: "bundle", TopologyName: "cf-" + second, InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{blue}}})
+	require.NoError(t, err)
+	var active bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT active FROM assignments WHERE id=$1`, second).Scan(&active))
+	require.True(t, active)
+}
+
 func TestCreateMatchRejectsWrongModeSeatsAndClosedCampaign(t *testing.T) {
 	for _, tc := range []struct {
 		name, mode, blue, state string

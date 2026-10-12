@@ -28,8 +28,9 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 	var delivery *replay
+	registry := newTenantRegistry()
 	if *loki != "" {
-		delivery = newReplay(*base, *loki)
+		delivery = newReplay(*base, *loki, registry)
 		delivery.stateDir = *state
 	}
 	mux := http.NewServeMux()
@@ -45,7 +46,7 @@ func main() {
 		}
 	}()
 	if url := os.Getenv("CYBERFIELD_URL"); url != "" {
-		go referenceLoop(ctx, *base, url, os.Getenv("CYBERFIELD_OBSERVATION_TOKEN_FILE"))
+		go referenceLoop(ctx, *base, url, os.Getenv("CYBERFIELD_OBSERVATION_TOKEN_FILE"), registry)
 	}
 	if delivery != nil {
 		go delivery.run(ctx)

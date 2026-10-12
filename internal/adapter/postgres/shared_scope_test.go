@@ -33,7 +33,7 @@ func TestLifecycleLocksBothMatchParticipants(t *testing.T) {
 	candidate, ok, err := repo.LoadCandidate(ctx, f.AssignmentID)
 	require.NoError(t, err)
 	require.True(t, ok)
-	require.Equal(t, row.Assignment.ParticipantTeams, candidate.Assignment.ParticipantTeams)
+	require.Equal(t, [2]string{f.TeamID, ""}, candidate.Assignment.ParticipantTeams)
 	held, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer held.Rollback(ctx)
@@ -59,7 +59,7 @@ func TestLifecycleWithoutFinalizedMatchFailsClosed(t *testing.T) {
 	require.ErrorContains(t, err, "no valid finalized participant scope")
 }
 
-func TestSharedSwitchRespectsPartnerActiveSlot(t *testing.T) {
+func TestRedActivationIgnoresBlueObserverSlots(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour), true)
@@ -90,24 +90,24 @@ func TestSharedSwitchRespectsPartnerActiveSlot(t *testing.T) {
 	pair(second, otherRed)
 	repo := postgres.NewAssignmentRepository(pool)
 	_, err = repo.ActivateAssignmentWithDeadline(ctx, f.CampaignID, otherRed, second, time.Now().Add(time.Hour))
-	require.Error(t, err)
+	require.NoError(t, err)
 	var active bool
 	require.NoError(t, pool.QueryRow(ctx, `SELECT active FROM assignments WHERE id=$1`, f.AssignmentID).Scan(&active))
 	require.True(t, active)
-	// The observer can occupy a red seat in another match. Its red-only target
-	// must still be refused while it observes this active match.
+	// The observer can occupy a blue seat in another match. That read-only seat
+	// must not block the same team from activating its own red environment.
 	observerTarget := randomID(t, "observer-target")
 	_, err = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$1,'',now(),false)`, observerTarget, f.CampaignID, blue, f.RevisionID)
 	require.NoError(t, err)
 	seedMatch(t, ctx, pool, observerTarget, f.CampaignID, blue)
 	_, err = repo.ActivateAssignmentWithDeadline(ctx, f.CampaignID, blue, observerTarget, time.Now().Add(time.Hour))
-	require.Error(t, err, "participant already observes another red's active match")
+	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE assignments SET active=false WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
 	_, err = repo.ActivateAssignmentWithDeadline(ctx, f.CampaignID, otherRed, second, time.Now().Add(time.Hour))
 	require.NoError(t, err)
 	_, err = repo.ActivateAssignmentWithDeadline(ctx, f.CampaignID, blue, second, time.Now().Add(time.Hour))
-	require.Error(t, err, "viewing blue cannot switch resources")
+	require.Error(t, err, "a blue observer cannot activate another team's red environment")
 }
 
 func TestActivationAllowsTokenForeignKeyWhileWaitingForTeam(t *testing.T) {

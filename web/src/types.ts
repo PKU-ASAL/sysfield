@@ -4,7 +4,7 @@
 export type CampaignState =
   "draft" | "committed" | "open" | "closed" | "archived" | "discarded";
 
-export type Phase = "converging" | "ready" | "failed" | "gone";
+export type Phase = "converging" | "ready" | "failed" | "gone" | "queued";
 
 export interface CampaignSummary {
   id: string;
@@ -295,4 +295,21 @@ export interface CampaignMatch {
 }
 export interface CampaignMatchList {
   matches: CampaignMatch[];
+}
+export interface MatchGroupEnvironment {
+  assignment_id: string;
+  scenario_revision_id: string;
+  ordinal: number;
+}
+export interface MatchGroup {
+  id: string;
+  campaign_id: string;
+  red_team_id: string;
+  blue_team_id?: string;
+  finalized: boolean;
+  max_active_environments: number;
+  environments: MatchGroupEnvironment[];
+}
+export interface MatchGroupList {
+  match_groups: MatchGroup[];
 }

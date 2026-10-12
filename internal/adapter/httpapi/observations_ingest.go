@@ -13,7 +13,7 @@ import (
 )
 
 type observationWriter interface {
-	RegisterObservation(context.Context, string) error
+	RegisterObservation(context.Context, string) (string, error)
 }
 
 func (s *Server) handleRegisterObservation(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +35,7 @@ func (s *Server) handleRegisterObservation(w http.ResponseWriter, r *http.Reques
 		writeError(w, 400, errors.New("invalid observation reference"))
 		return
 	}
-	err := s.observationWriter.RegisterObservation(r.Context(), input.Topology)
+	tenant, err := s.observationWriter.RegisterObservation(r.Context(), input.Topology)
 	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, 404, errors.New("unknown topology"))
 		return
@@ -44,5 +44,5 @@ func (s *Server) handleRegisterObservation(w http.ResponseWriter, r *http.Reques
 		writeError(w, 500, errors.New("observation reference unavailable"))
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]string{"tenant_id": tenant})
 }

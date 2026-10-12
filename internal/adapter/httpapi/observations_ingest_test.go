@@ -12,9 +12,9 @@ import (
 
 type observationWriterStub struct{ calls int }
 
-func (s *observationWriterStub) RegisterObservation(context.Context, string) error {
+func (s *observationWriterStub) RegisterObservation(context.Context, string) (string, error) {
 	s.calls++
-	return nil
+	return "match-group-test", nil
 }
 func TestObservationRegistrationRequiresDedicatedWriter(t *testing.T) {
 	store := &observationWriterStub{}
@@ -29,7 +29,7 @@ func TestObservationRegistrationRequiresDedicatedWriter(t *testing.T) {
 		w := httptest.NewRecorder()
 		s.handleRegisterObservation(w, req)
 		if p.SubjectID == "observations" {
-			require.Equal(t, 204, w.Code)
+			require.Equal(t, 200, w.Code)
 		} else {
 			require.Equal(t, 403, w.Code)
 		}

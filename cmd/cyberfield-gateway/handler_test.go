@@ -14,6 +14,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
@@ -24,6 +25,15 @@ var testKey = []byte("0123456789abcdef0123456789abcdef") // 32 bytes
 type fakeReader struct {
 	assignment assignmentquery.Assignment
 	err        error
+}
+
+type matchReader struct {
+	fakeReader
+	groups []matchgroups.Group
+}
+
+func (m matchReader) ListGroups(context.Context, string) ([]matchgroups.Group, error) {
+	return m.groups, nil
 }
 
 func (f fakeReader) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
@@ -179,4 +189,25 @@ func TestRedTeamCannotReadTargetTelemetry(t *testing.T) {
 			t.Fatalf("%s returned %d instead of denying red telemetry", suffix, w.Code)
 		}
 	}
+}
+
+func TestObservationAuthorizationUsesCurrentMatchBlueBinding(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"observations":[]}`))
+	}))
+	defer upstream.Close()
+	assignment := assignmentquery.Assignment{Assignment: campaign.Assignment{
+		ID: "asg-1", CampaignID: "campaign-1", TeamID: "red-team", RedTeamID: "red-team", BlueTeamID: "stale-blue",
+	}}
+	groupID := campaign.DeriveMatchGroupID("campaign-1", "red-team")
+	reader := matchReader{fakeReader: fakeReader{assignment: assignment}, groups: []matchgroups.Group{{
+		ID: groupID, CampaignID: "campaign-1", RedTeamID: "red-team", BlueTeamID: "team-b",
+		Environments: []matchgroups.Environment{{AssignmentID: "asg-1"}},
+	}}}
+	h := newTestHandler(t, reader, upstream.URL, "")
+	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations", "campaign-1/team-b")
+	require.Equal(t, http.StatusOK, rec.Code)
+	rec = doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations", "campaign-1/team-a")
+	require.Equal(t, http.StatusForbidden, rec.Code)
 }

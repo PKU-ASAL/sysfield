@@ -30,6 +30,7 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/campaigns/{campaign_id}/archive", "post"},
 	{"/v1/campaigns/{campaign_id}/assignments", "get"},
 	{"/v1/campaigns/{campaign_id}/matches", "get"},
+	{"/v1/campaigns/{campaign_id}/match-groups", "get"},
 	{"/v1/campaigns/{campaign_id}/teams", "get"},
 	{"/v1/campaigns/{campaign_id}/teams", "post"},
 	{"/v1/campaigns/{campaign_id}/teams/{team_id}/assignments", "get"},

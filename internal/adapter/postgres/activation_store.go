@@ -38,7 +38,7 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 		return nil, activate.ErrUnavailable
 	}
 	var resetting bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests rr JOIN matches m ON m.assignment_id=rr.assignment_id JOIN match_seats ms ON ms.match_id=m.id WHERE ms.campaign_id=$1 AND (ms.team_id=$2 OR ms.team_id IN (SELECT ts.team_id FROM matches tm JOIN match_seats ts ON ts.match_id=tm.id WHERE tm.assignment_id=$3)) AND rr.status IN ('pending','running','rebuilding'))`, campaignID, teamID, id).Scan(&resetting); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests rr JOIN matches m ON m.assignment_id=rr.assignment_id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE red.campaign_id=$1 AND red.team_id=$2 AND rr.status IN ('pending','running','rebuilding'))`, campaignID, teamID).Scan(&resetting); err != nil {
 		return nil, err
 	}
 	if resetting {
@@ -87,21 +87,6 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 		return nil, campaign.ErrNotFound
 	}
 	if targetOutcome != nil && *targetOutcome == "destroyed" {
-		return nil, activate.ErrUnavailable
-	}
-	// An offensive red switch must not evict another red's match merely because
-	// they share an observing blue. Reject the target until that slot is free.
-	var partnerBusy bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(
- SELECT 1 FROM matches target JOIN match_seats participant ON participant.match_id=target.id
- JOIN match_seats other ON other.campaign_id=participant.campaign_id AND other.team_id=participant.team_id
- JOIN matches om ON om.id=other.match_id JOIN assignments oa ON oa.id=om.assignment_id
- JOIN match_seats red ON red.match_id=om.id AND red.role='red'
- WHERE target.assignment_id=$1 AND oa.active AND oa.id<>$1 AND red.team_id<>$2)`, id, teamID).Scan(&partnerBusy)
-	if err != nil {
-		return nil, err
-	}
-	if partnerBusy {
 		return nil, activate.ErrUnavailable
 	}
 	if alreadyActive {

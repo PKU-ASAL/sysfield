@@ -70,8 +70,9 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 	}
 	defer tx.Rollback(ctx)
 	var mode, state string
+	var maxActive int
 	var closeAt time.Time
-	if err := tx.QueryRow(ctx, `SELECT mode,state,window_close_at FROM campaigns WHERE id=$1 FOR UPDATE`, in.CampaignID).Scan(&mode, &state, &closeAt); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT mode,state,window_close_at,max_active_per_team FROM campaigns WHERE id=$1 FOR UPDATE`, in.CampaignID).Scan(&mode, &state, &closeAt, &maxActive); err != nil {
 		return buildcampaign.MatchResult{}, err
 	}
 	if state != "committed" && state != "open" {
@@ -110,10 +111,18 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 		return buildcampaign.MatchResult{}, err
 	}
 	var occupied bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM matches m JOIN match_seats seat ON seat.match_id=m.id JOIN assignments a ON a.id=m.assignment_id WHERE m.campaign_id=$1 AND seat.team_id=ANY($2) AND (a.active OR EXISTS(SELECT 1 FROM reset_requests rr WHERE rr.assignment_id=a.id AND rr.status IN ('pending','running','rebuilding'))))`, in.CampaignID, []string{in.RedTeamID, in.BlueTeamID}).Scan(&occupied); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM matches m JOIN match_seats seat ON seat.match_id=m.id AND seat.role='red' JOIN assignments a ON a.id=m.assignment_id WHERE m.campaign_id=$1 AND seat.team_id=$2 AND (a.active OR EXISTS(SELECT 1 FROM reset_requests rr WHERE rr.assignment_id=a.id AND rr.status IN ('pending','running','rebuilding'))))`, in.CampaignID, in.RedTeamID).Scan(&occupied); err != nil {
 		return buildcampaign.MatchResult{}, err
 	}
 	a := ac.Assignment
+	groupID := campaign.DeriveMatchGroupID(in.CampaignID, in.RedTeamID)
+	if _, err = tx.Exec(ctx, `
+		INSERT INTO match_groups (id,campaign_id,red_team_id,blue_team_id,max_active_environments)
+		VALUES ($1,$2,$3,NULLIF($4,''),$5)
+		ON CONFLICT (id) DO UPDATE SET blue_team_id=COALESCE(match_groups.blue_team_id,EXCLUDED.blue_team_id)
+	`, groupID, in.CampaignID, in.RedTeamID, in.BlueTeamID, maxActive); err != nil {
+		return buildcampaign.MatchResult{}, fmt.Errorf("ensure match group: %w", err)
+	}
 	// A participant may have several finalized assignments (one per scenario),
 	// but only one may be active at a time. Queue later matches as inactive;
 	// activation will acquire the participant scope before making them active.
@@ -147,6 +156,17 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 	}
 	if _, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, m.ID); err != nil {
 		return buildcampaign.MatchResult{}, err
+	}
+	var ordinal int
+	if err = tx.QueryRow(ctx, `SELECT ordinal FROM campaign_scenarios WHERE campaign_id=$1 AND revision_id=$2`, in.CampaignID, in.RevisionID).Scan(&ordinal); err != nil {
+		return buildcampaign.MatchResult{}, fmt.Errorf("scenario ordinal: %w", err)
+	}
+	if _, err = tx.Exec(ctx, `
+		INSERT INTO match_group_environments (match_group_id,campaign_id,assignment_id,scenario_revision_id,ordinal)
+		VALUES ($1,$2,$3,$4,$5)
+		ON CONFLICT (assignment_id) DO NOTHING
+	`, groupID, in.CampaignID, m.AssignmentID, in.RevisionID, ordinal); err != nil {
+		return buildcampaign.MatchResult{}, fmt.Errorf("link match environment: %w", err)
 	}
 	if err := recordResetGeneration(ctx, tx, a.ID, a.Generation, ""); err != nil {
 		return buildcampaign.MatchResult{}, err
