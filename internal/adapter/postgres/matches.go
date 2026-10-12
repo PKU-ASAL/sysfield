@@ -116,10 +116,20 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 	}
 	a := ac.Assignment
 	groupID := campaign.DeriveMatchGroupID(in.CampaignID, in.RedTeamID)
+	var groupBlue string
+	var hasGroupEnvironments bool
+	err = tx.QueryRow(ctx, `SELECT COALESCE(g.blue_team_id,''), EXISTS(SELECT 1 FROM match_group_environments e WHERE e.match_group_id=g.id)
+		FROM match_groups g WHERE g.id=$1 FOR UPDATE`, groupID).Scan(&groupBlue, &hasGroupEnvironments)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return buildcampaign.MatchResult{}, fmt.Errorf("inspect match group: %w", err)
+	}
+	if err == nil && hasGroupEnvironments && groupBlue != in.BlueTeamID {
+		return buildcampaign.MatchResult{}, fmt.Errorf("match group blue seat conflicts with existing environments")
+	}
 	if _, err = tx.Exec(ctx, `
 		INSERT INTO match_groups (id,campaign_id,red_team_id,blue_team_id,max_active_environments)
 		VALUES ($1,$2,$3,NULLIF($4,''),$5)
-		ON CONFLICT (id) DO UPDATE SET blue_team_id=COALESCE(match_groups.blue_team_id,EXCLUDED.blue_team_id)
+		ON CONFLICT (id) DO UPDATE SET blue_team_id=EXCLUDED.blue_team_id
 	`, groupID, in.CampaignID, in.RedTeamID, in.BlueTeamID, maxActive); err != nil {
 		return buildcampaign.MatchResult{}, fmt.Errorf("ensure match group: %w", err)
 	}
