@@ -327,7 +327,7 @@ export function EnvironmentPage() {
                 : campaign.teams.length
                   ? campaign.mode === "adversarial"
                     ? "创建固定红蓝配对后，环境会显示在这里。"
-                    : "已有红队尚无环境记录，请在对局页补齐赛题环境。"
+                    : "红队环境记录尚未生成，请检查队伍和赛题配置。"
                   : "先添加队伍。"
             }
           />
@@ -451,8 +451,7 @@ export function EnvironmentDetail() {
                   <AlertDescription>
                     赛题环境记录已创建，红队尚未激活这道题。Offensive
                     红队首次登录会按题目顺序启动环境；
-                    后续可在选手工作区切换到此题。蓝队观测不会占用运行席位；这不是
-                    Sysbox 故障。
+                    后续可在选手工作区切换到此题。蓝队观测不会占用运行席位。
                   </AlertDescription>
                 </Alert>
               )}

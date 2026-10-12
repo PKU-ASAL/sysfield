@@ -54,7 +54,7 @@ function CampaignNextStep() {
           {hasTeams
             ? campaign.mode === "adversarial"
               ? "选择固定红蓝配对和赛题后，环境会出现在列表中。"
-              : "查看对局，补齐已有红队的赛题环境。"
+              : "请检查队伍和赛题配置。"
             : "先添加参赛队伍。"}
         </p>
       </div>
@@ -139,7 +139,7 @@ export function AvailabilityPage() {
 
 export function LogsPage() {
   const { id } = useParams();
-  const [matchGroup, setMatchSummary] = useState("");
+  const [matchID, setMatchID] = useState("");
   const groups = useResource(
     `log-matches:${id ?? ""}`,
     () =>
@@ -149,7 +149,7 @@ export function LogsPage() {
     15000,
   );
   const selected =
-    groups.data?.matches.find((group) => group.id === matchGroup) ??
+    groups.data?.matches.find((group) => group.id === matchID) ??
     groups.data?.matches[0];
   const escapedID = id?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const query = id
@@ -172,7 +172,7 @@ export function LogsPage() {
         {id && groups.data && groups.data.matches.length > 0 && (
           <Select
             value={selected?.id ?? ""}
-            onValueChange={(value) => setMatchSummary(value ?? "")}
+            onValueChange={(value) => setMatchID(value ?? "")}
           >
             <SelectTrigger className="w-full max-w-sm">
               <SelectValue />
