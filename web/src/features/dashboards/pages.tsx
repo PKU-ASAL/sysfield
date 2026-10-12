@@ -5,6 +5,48 @@ import { ScoreboardView, SlaView } from "../../components/dashboard-views";
 import { Page } from "../../components/page";
 import { LinkButton } from "../../components/page";
 import { Button } from "../../components/ui/button";
+import { useCampaign, campaignUrl } from "../campaigns/context";
+import { useResource } from "../../hooks/use-resource";
+import { adminApi } from "../../lib/api";
+import type { AssignmentList } from "../../types";
+
+function CampaignNextStep() {
+  const { campaign } = useCampaign();
+  const assignments = useResource(
+    `assignments:${campaign.id}`,
+    () =>
+      adminApi.get<AssignmentList>(
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/assignments`,
+      ),
+    15000,
+  );
+  if (
+    !["committed", "open"].includes(campaign.state) ||
+    assignments.data?.assignments.length !== 0
+  ) {
+    return null;
+  }
+  const hasTeams = campaign.teams.length > 0;
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-3 border-y py-4">
+      <div>
+        <h2 className="text-sm font-medium">
+          {hasTeams ? "下一步：创建对局" : "下一步：添加队伍"}
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          {hasTeams
+            ? "为队伍选择赛题并确定席位，环境才会出现在列表中。"
+            : "先添加参赛队伍，再创建对局。"}
+        </p>
+      </div>
+      <LinkButton
+        to={campaignUrl(campaign.id, hasTeams ? "matches" : "participants")}
+      >
+        {hasTeams ? "新建对局" : "添加队伍"}
+      </LinkButton>
+    </section>
+  );
+}
 
 export function DashboardEntry({
   kind,
@@ -28,6 +70,7 @@ export function DashboardEntry({
         id ? "当前比赛的队伍成绩与得分趋势。" : "查看各场比赛的成绩与趋势。"
       }
     >
+      {id && kind === "scoreboard" && <CampaignNextStep />}
       {id ? (
         <Tabs.Root defaultValue="scores">
           <Tabs.List aria-label="比赛概览视图" className="flex gap-2">

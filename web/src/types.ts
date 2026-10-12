@@ -4,7 +4,7 @@
 export type CampaignState =
   "draft" | "committed" | "open" | "closed" | "archived" | "discarded";
 
-export type Phase = "converging" | "ready" | "failed" | "gone";
+export type Phase = "converging" | "ready" | "failed" | "gone" | "queued";
 
 export interface CampaignSummary {
   id: string;
