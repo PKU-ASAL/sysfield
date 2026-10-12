@@ -116,6 +116,17 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 	}
 	a := ac.Assignment
 	groupID := campaign.DeriveMatchGroupID(in.CampaignID, in.RedTeamID)
+	if mode == string(campaign.ModeAdversarial) {
+		groupID = campaign.DeriveMatchPairID(in.CampaignID, in.RedTeamID, in.BlueTeamID)
+		var existingID string
+		lookupErr := tx.QueryRow(ctx, `SELECT id FROM match_groups WHERE campaign_id=$1 AND red_team_id=$2 AND blue_team_id=$3 FOR UPDATE`, in.CampaignID, in.RedTeamID, in.BlueTeamID).Scan(&existingID)
+		if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
+			return buildcampaign.MatchResult{}, fmt.Errorf("lookup adversarial pairing: %w", lookupErr)
+		}
+		if lookupErr == nil {
+			groupID = existingID
+		}
+	}
 	var groupBlue string
 	var hasGroupEnvironments bool
 	err = tx.QueryRow(ctx, `SELECT COALESCE(g.blue_team_id,''), EXISTS(SELECT 1 FROM match_group_environments e WHERE e.match_group_id=g.id)

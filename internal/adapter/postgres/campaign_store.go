@@ -215,12 +215,14 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 		return fmt.Errorf("postgres: insert team %s: %w", team.ID, err)
 	}
 	matchGroupID := campaign.DeriveMatchGroupID(campaignID, team.ID)
-	if _, err := tx.Exec(ctx, `
+	if mode == string(campaign.ModeOffensive) {
+		if _, err := tx.Exec(ctx, `
 		INSERT INTO match_groups (id,campaign_id,red_team_id,max_active_environments)
 		VALUES ($1,$2,$3,$4)
 		ON CONFLICT (id) DO NOTHING
 	`, matchGroupID, campaignID, team.ID, maxActive); err != nil {
-		return fmt.Errorf("postgres: insert match group %s: %w", matchGroupID, err)
+			return fmt.Errorf("postgres: insert match group %s: %w", matchGroupID, err)
+		}
 	}
 
 	for _, ac := range assignments {

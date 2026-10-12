@@ -211,3 +211,18 @@ func TestObservationAuthorizationUsesCurrentMatchBlueBinding(t *testing.T) {
 	rec = doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations", "campaign-1/team-a")
 	require.Equal(t, http.StatusForbidden, rec.Code)
 }
+
+func TestObservationStreamUsesAdversarialPairTenant(t *testing.T) {
+	groupID := campaign.DeriveMatchPairID("campaign-1", "red-team", "team-a")
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, groupID, r.Header.Get("X-Scope-OrgID"))
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"streams","result":[]}}`))
+	}))
+	defer loki.Close()
+	reader := matchReader{fakeReader: fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{
+		ID: "asg-1", CampaignID: "campaign-1", TeamID: "red-team", RedTeamID: "red-team", BlueTeamID: "team-a", ScenarioRevisionID: "rev-9",
+	}}}, groups: []matchgroups.Group{{ID: groupID, CampaignID: "campaign-1", RedTeamID: "red-team", BlueTeamID: "team-a", Environments: []matchgroups.Environment{{AssignmentID: "asg-1"}}}}}
+	h := newTestHandler(t, reader, "http://unused", loki.URL)
+	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream", "campaign-1/team-a")
+	require.Equal(t, http.StatusOK, rec.Code)
+}

@@ -59,7 +59,7 @@ func (h *handler) parseExport(token string) (exportCursor, error) {
 	return c, nil
 }
 func (h *handler) handleObservationExport(w http.ResponseWriter, r *http.Request) {
-	row, ok := h.authorizeAction(w, r, authorization.ObservationsExport)
+	row, _, ok := h.authorizeAction(w, r, authorization.ObservationsExport)
 	if !ok {
 		return
 	}

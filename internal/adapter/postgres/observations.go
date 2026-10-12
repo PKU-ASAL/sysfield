@@ -2,9 +2,12 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -55,6 +58,14 @@ func (s *AssignmentRepository) RegisterObservation(ctx context.Context, topology
 	}
 	var campaignID, teamID string
 	if err := s.pool.QueryRow(ctx, `SELECT campaign_id,team_id FROM assignments WHERE id=$1`, matches[0]).Scan(&campaignID, &teamID); err != nil {
+		return "", err
+	}
+	var tenant string
+	err = s.pool.QueryRow(ctx, `SELECT match_group_id FROM match_group_environments WHERE assignment_id=$1`, matches[0]).Scan(&tenant)
+	if err == nil {
+		return tenant, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
 	return campaign.DeriveMatchGroupID(campaignID, teamID), nil

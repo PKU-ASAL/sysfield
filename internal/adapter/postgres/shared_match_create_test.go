@@ -34,7 +34,39 @@ func TestCreateMatchAdversarialPersistsBothSeatsAndIsRetrySafe(t *testing.T) {
 	require.Equal(t, 2, seats)
 }
 
-func TestCreateMatchRejectsDifferentBlueSeatWithinOneRedAggregate(t *testing.T) {
+func TestCreateMatchRejectsDifferentBlueSeatWithinOneOffensiveAggregate(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "draft", time.Now().Add(time.Hour), true)
+	blueA, blueB := randomID(t, "blue"), randomID(t, "blue")
+	for _, team := range []string{blueA, blueB} {
+		_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, team)
+		require.NoError(t, err)
+	}
+	otherRevision := randomID(t, "rev")
+	_, err := pool.Exec(ctx, `INSERT INTO scenarios(revision_id,digest,bundle_ref,published_at) VALUES($1,'digest','bundle',now())`, otherRevision)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO campaign_scenarios(campaign_id,revision_id,display_name,ordinal) VALUES($1,$2,'second',1)`, f.CampaignID, otherRevision)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET mode='offensive',state='committed' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	repo := postgres.NewCampaignRepository(pool)
+	create := func(revision, blue string) (string, error) {
+		id := randomID(t, "asg")
+		a := campaign.Assignment{ID: id, CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: blue, ScenarioRevisionID: revision, SysboxRevision: "bundle", TopologyName: "cf-" + id, InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{f.TeamID, blue}}
+		_, err := repo.CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: revision, RedTeamID: f.TeamID, BlueTeamID: blue}, buildcampaign.AssignmentCommit{Assignment: a})
+		return id, err
+	}
+	_, err = create(f.RevisionID, blueA)
+	require.NoError(t, err)
+	second, err := create(otherRevision, blueB)
+	require.ErrorContains(t, err, "blue seat")
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE id=$1`, second).Scan(&count))
+	require.Zero(t, count)
+}
+
+func TestAdversarialPairingsGetDistinctAggregates(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
 	f := seedFixture(t, ctx, pool, "draft", time.Now().Add(time.Hour), true)
@@ -51,19 +83,20 @@ func TestCreateMatchRejectsDifferentBlueSeatWithinOneRedAggregate(t *testing.T) 
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial',state='committed' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
 	repo := postgres.NewCampaignRepository(pool)
-	create := func(revision, blue string) (string, error) {
+	for _, pair := range []struct{ revision, blue string }{{f.RevisionID, blueA}, {otherRevision, blueB}} {
 		id := randomID(t, "asg")
-		a := campaign.Assignment{ID: id, CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: blue, ScenarioRevisionID: revision, SysboxRevision: "bundle", TopologyName: "cf-" + id, InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{f.TeamID, blue}}
-		_, err := repo.CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: revision, RedTeamID: f.TeamID, BlueTeamID: blue}, buildcampaign.AssignmentCommit{Assignment: a})
-		return id, err
+		a := campaign.Assignment{ID: id, CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: pair.blue, ScenarioRevisionID: pair.revision, SysboxRevision: "bundle", TopologyName: "cf-" + id, InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{f.TeamID, pair.blue}}
+		_, err := repo.CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: pair.revision, RedTeamID: f.TeamID, BlueTeamID: pair.blue}, buildcampaign.AssignmentCommit{Assignment: a})
+		require.NoError(t, err)
 	}
-	_, err = create(f.RevisionID, blueA)
+	groups, err := repo.ListGroups(ctx, f.CampaignID)
 	require.NoError(t, err)
-	second, err := create(otherRevision, blueB)
-	require.ErrorContains(t, err, "blue seat")
-	var count int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE id=$1`, second).Scan(&count))
-	require.Zero(t, count)
+	require.Len(t, groups, 2)
+	require.NotEqual(t, groups[0].ID, groups[1].ID)
+	for _, group := range groups {
+		require.NotEmpty(t, group.BlueTeamID)
+		require.Len(t, group.Environments, 1)
+	}
 }
 
 func TestCreateMatchQueuesSecondScenarioForSameRedSeat(t *testing.T) {

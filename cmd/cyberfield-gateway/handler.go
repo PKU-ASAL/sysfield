@@ -107,7 +107,7 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 // the token's team, returning the assignment row on success. Callers needing
 // the row (to derive the topology name) use it; the plain reference handler
 // only needs the ok.
-func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action string) (assignmentquery.Assignment, bool) {
+func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action string) (assignmentquery.Assignment, string, bool) {
 	p, err := h.auth.Authenticate(r)
 	if err != nil {
 		status := 503
@@ -115,18 +115,19 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 			status = 401
 		}
 		writeError(w, status, errors.New("gateway: authentication failed"))
-		return assignmentquery.Assignment{}, false
+		return assignmentquery.Assignment{}, "", false
 	}
 	row, err := h.reader.GetAssignment(r.Context(), r.PathValue("assignment_id"))
 	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, errors.New("gateway: assignment not found"))
-		return assignmentquery.Assignment{}, false
+		return assignmentquery.Assignment{}, "", false
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
-		return assignmentquery.Assignment{}, false
+		return assignmentquery.Assignment{}, "", false
 	}
 	resourceTeam := row.Assignment.BlueTeamID
+	tenant := campaign.DeriveMatchGroupID(row.Assignment.CampaignID, row.Assignment.RedTeamID)
 	// Blue observation authorization is Match-scoped. The legacy assignment
 	// seat remains a compatibility fallback for rows written before match
 	// groups were introduced, but a current group binding always wins.
@@ -134,39 +135,47 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 		groups, err := h.matchGroups.ListGroups(r.Context(), row.Assignment.CampaignID)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, errors.New("gateway: match authorization unavailable"))
-			return assignmentquery.Assignment{}, false
+			return assignmentquery.Assignment{}, "", false
 		}
-		groupID := campaign.DeriveMatchGroupID(row.Assignment.CampaignID, row.Assignment.RedTeamID)
+		hasRedGroup, found := false, false
 		for _, group := range groups {
-			if group.ID != groupID {
+			if group.RedTeamID != row.Assignment.RedTeamID {
 				continue
 			}
-			resourceTeam = ""
+			hasRedGroup = true
 			for _, env := range group.Environments {
 				if env.AssignmentID == row.Assignment.ID {
 					resourceTeam = group.BlueTeamID
+					tenant = group.ID
+					found = true
 					break
 				}
 			}
-			break
+			if found {
+				break
+			}
+		}
+		if hasRedGroup && !found {
+			writeError(w, http.StatusForbidden, errors.New("gateway: assignment has no Match membership"))
+			return assignmentquery.Assignment{}, "", false
 		}
 	}
 	if resourceTeam == "" && !p.IsAdmin() {
 		writeError(w, http.StatusForbidden, errors.New("gateway: no blue seat authorized"))
-		return assignmentquery.Assignment{}, false
+		return assignmentquery.Assignment{}, "", false
 	}
 
 	if authorization.Check(p, action, identity.Bounds{CampaignID: row.Assignment.CampaignID, TeamID: resourceTeam, AssignmentID: row.Assignment.ID, Generation: row.Assignment.Generation}) != nil {
 		writeError(w, http.StatusForbidden, errors.New("gateway: assignment does not belong to this team"))
-		return assignmentquery.Assignment{}, false
+		return assignmentquery.Assignment{}, "", false
 	}
-	return row, true
+	return row, tenant, true
 }
 
 // handleObservations proxies the metadata reference read to cyberfieldd, which
 // owns the observations contract.
 func (h *handler) handleObservations(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorizeAction(w, r, authorization.ObservationsRead); !ok {
+	if _, _, ok := h.authorizeAction(w, r, authorization.ObservationsRead); !ok {
 		return
 	}
 	h.proxy.ServeHTTP(w, r)
@@ -200,7 +209,7 @@ func (h *handler) selectedGeneration(ctx context.Context, assignment string, cur
 }
 
 func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Request) {
-	row, ok := h.authorizeAction(w, r, authorization.ObservationsRead)
+	row, tenant, ok := h.authorizeAction(w, r, authorization.ObservationsRead)
 	if !ok {
 		return
 	}
@@ -219,7 +228,7 @@ func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	h.serveObservationPage(w, r, topology, campaign.DeriveMatchGroupID(row.Assignment.CampaignID, row.Assignment.RedTeamID))
+	h.serveObservationPage(w, r, topology, tenant)
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {

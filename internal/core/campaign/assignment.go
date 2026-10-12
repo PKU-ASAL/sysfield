@@ -146,6 +146,12 @@ func DeriveMatchGroupID(campaignID, teamID string) string {
 	return "match-group-" + hex.EncodeToString(sum[:])[:16]
 }
 
+// DeriveMatchPairID identifies one fixed adversarial red-blue pairing.
+func DeriveMatchPairID(campaignID, redTeamID, blueTeamID string) string {
+	sum := sha256.Sum256([]byte(campaignID + "\x00match-pair\x00" + redTeamID + "\x00" + blueTeamID))
+	return "match-group-" + hex.EncodeToString(sum[:])[:16]
+}
+
 // DeriveTopologyName builds the deterministic sysbox topology name for one
 // generation of one assignment. This name is the only mapping between an
 // assignment and its topology; no table records it.
