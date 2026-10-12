@@ -223,10 +223,13 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, err)
 		return
 	}
-	status, err := s.observer.Observe(r.Context(), name)
-	if err != nil {
-		writeError(w, 502, err)
-		return
+	var status *campaign.TopologyStatus
+	if row.Assignment.Active || row.Assignment.Outcome != nil {
+		status, err = s.observer.Observe(r.Context(), name)
+		if err != nil {
+			writeError(w, 502, err)
+			return
+		}
 	}
 	var conditions []condition
 	var topology *assignmentTopology
@@ -238,6 +241,9 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	phase := projectPhase(status)
+	if !row.Assignment.Active && row.Assignment.Outcome == nil {
+		phase = "queued"
+	}
 
 	a := row.Assignment
 	writeJSON(w, http.StatusOK, assignmentDetail{
@@ -356,6 +362,11 @@ func (s *Server) identifyValue(ctx context.Context, value string) (verifyFlagRes
 // sysbox observer's report. It returns the projected phase string and the
 // observer's conditions verbatim for the detail view.
 func (s *Server) observeAssignment(ctx context.Context, a campaign.Assignment) (string, []condition, error) {
+	// An inactive assignment is waiting for its red team's active slot. Its
+	// topology has not started, so absence here means queued rather than gone.
+	if !a.Active && a.Outcome == nil {
+		return "queued", []condition{}, nil
+	}
 	name, err := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.Generation)
 	if err != nil {
 		return "", nil, err

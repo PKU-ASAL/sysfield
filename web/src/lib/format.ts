@@ -25,6 +25,7 @@ export const PHASE: Record<Phase, { label: string; variant: BadgeVariant }> = {
   ready: { label: "就绪", variant: "ok" },
   failed: { label: "失败", variant: "bad" },
   gone: { label: "已消失", variant: "info" },
+  queued: { label: "等待激活", variant: "secondary" },
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");

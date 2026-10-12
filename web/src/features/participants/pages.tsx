@@ -6,6 +6,7 @@ import {
   SelectItem,
 } from "../../components/ui/select";
 import { notify } from "../../lib/notify";
+import { shortRev } from "../../lib/format";
 import { useResource } from "../../hooks/use-resource";
 import { useEffect, useState } from "react";
 import {
@@ -794,7 +795,10 @@ export function MatchesPage() {
         redTeam={redTeam}
         blueTeam={blueTeam}
         revision={revision}
-        onRed={setRedTeam}
+        onRed={(value) => {
+          setRedTeam(value);
+          if (value === blueTeam) setBlueTeam("");
+        }}
         onBlue={setBlueTeam}
         onRevision={setRevision}
         pending={pending}
@@ -846,6 +850,7 @@ function MatchPanel({
   showCreate: boolean;
   onCreate: () => Promise<void>;
 }) {
+  const availableBlueTeams = campaign.teams.filter((t) => t.id !== redTeam);
   return (
     <Card>
       <CardHeader>
@@ -859,25 +864,45 @@ function MatchPanel({
                 ? "对抗模式必须选择蓝队。"
                 : "蓝队可选，加入后只能读取观测。"}
             </p>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3">
               <Select
                 value={revision}
                 onValueChange={(v) => onRevision(v ?? "")}
               >
-                <SelectTrigger>
-                  <SelectValue placeholder="选择赛题" />
+                <SelectTrigger className="w-full min-w-0" title={revision}>
+                  <SelectValue className="min-w-0 truncate">
+                    {(value: string | null) => {
+                      if (!value) return "选择赛题";
+                      const scenario = campaign.scenarios.find(
+                        (item) => item.revision_id === value,
+                      );
+                      return `${scenario?.display_name || "赛题"} · ${shortRev(value)}`;
+                    }}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {campaign.scenarios.map((s) => (
-                    <SelectItem key={s.revision_id} value={s.revision_id}>
-                      {s.display_name || s.revision_id}
+                    <SelectItem
+                      key={s.revision_id}
+                      value={s.revision_id}
+                      title={s.revision_id}
+                    >
+                      <span className="min-w-0 truncate">
+                        {s.display_name || "赛题"}
+                      </span>
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                        {shortRev(s.revision_id)}
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               <Select value={redTeam} onValueChange={(v) => onRed(v ?? "")}>
-                <SelectTrigger>
-                  <SelectValue placeholder="选择红队" />
+                <SelectTrigger className="w-full min-w-0">
+                  <SelectValue
+                    className="min-w-0 truncate"
+                    placeholder="选择红队"
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   {campaign.teams.map((t) => (
@@ -888,8 +913,12 @@ function MatchPanel({
                 </SelectContent>
               </Select>
               <Select value={blueTeam} onValueChange={(v) => onBlue(v ?? "")}>
-                <SelectTrigger>
+                <SelectTrigger
+                  className="w-full min-w-0"
+                  disabled={availableBlueTeams.length === 0}
+                >
                   <SelectValue
+                    className="min-w-0 truncate"
                     placeholder={
                       campaign.mode === "adversarial"
                         ? "选择蓝队（必选）"
@@ -898,16 +927,21 @@ function MatchPanel({
                   />
                 </SelectTrigger>
                 <SelectContent>
-                  {campaign.teams
-                    .filter((t) => t.id !== redTeam)
-                    .map((t) => (
-                      <SelectItem key={t.id} value={t.id}>
-                        {t.name || t.id}
-                      </SelectItem>
-                    ))}
+                  {availableBlueTeams.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>
+                      {t.name || t.id}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
+            {availableBlueTeams.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                {campaign.mode === "offensive"
+                  ? "无可选择的蓝队，可留空"
+                  : "无可选择的蓝队，请先添加另一支队伍"}
+              </p>
+            )}
             <Button
               disabled={
                 pending ||

@@ -10,12 +10,18 @@ import { Skeleton } from "../../components/ui/skeleton";
 const EnvironmentTopology = lazy(() => import("./topology"));
 import { useParams } from "react-router-dom";
 
-import { useCampaign } from "../campaigns/context";
+import { campaignUrl, useCampaign } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import type { AssignmentList, AssignmentDetail } from "../../types";
 import { PHASE } from "../../lib/format";
-import { Page, ResourceState, Blank, Refresh } from "../../components/page";
+import {
+  Page,
+  ResourceState,
+  Blank,
+  Refresh,
+  LinkButton,
+} from "../../components/page";
 import {
   Card,
   CardHeader,
@@ -24,6 +30,7 @@ import {
   CardContent,
 } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
+import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 
@@ -143,6 +150,9 @@ export function EnvironmentPage() {
   }, [resource.data, sla.data, campaign.scenarios]);
   const preparation = useMemo(() => {
     const active = rows.filter((row) => row.active);
+    const queued = rows.filter(
+      (row) => !row.active && row.outcome === null,
+    ).length;
     const ready = active.filter((row) => row.outcome === "ready").length;
     const timedOut = active.filter(
       (row) =>
@@ -168,6 +178,7 @@ export function EnvironmentPage() {
       timedOut,
       preparing: pending.length,
       total: active.length,
+      queued,
       nextDeadline,
     };
   }, [rows, now]);
@@ -256,6 +267,13 @@ export function EnvironmentPage() {
                 剩余 {remainingLabel(preparation.nextDeadline, now)}
               </p>
             )}
+            {preparation.queued > 0 && (
+              <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                {preparation.queued}{" "}
+                个对局等待激活：该队伍当前已作为蓝队占用活动席位。
+                请使用独立的红队账号，或先结束现有蓝队对局后再启动。
+              </p>
+            )}
           </section>
         )}
         {resource.data && (
@@ -282,11 +300,29 @@ export function EnvironmentPage() {
               { id: "outcome", label: "结果", placeholder: "筛选结果" },
             ]}
             toolbarActions={
-              <Refresh resource={resource} compact label="刷新环境" />
+              <>
+                {rows.length === 0 &&
+                  ["committed", "open"].includes(campaign.state) && (
+                    <LinkButton
+                      to={campaignUrl(
+                        campaign.id,
+                        campaign.teams.length ? "matches" : "participants",
+                      )}
+                      variant="outline"
+                    >
+                      {campaign.teams.length ? "新建对局" : "添加队伍"}
+                    </LinkButton>
+                  )}
+                <Refresh resource={resource} compact label="刷新环境" />
+              </>
             }
             emptyTitle={rows.length ? "没有匹配的环境" : "暂无环境"}
             emptyDescription={
-              rows.length ? undefined : "环境创建后会显示在这里。"
+              rows.length
+                ? undefined
+                : campaign.teams.length
+                  ? "为队伍创建对局后，环境会显示在这里。"
+                  : "先添加队伍，再创建对局。"
             }
           />
         )}
@@ -401,7 +437,19 @@ export function EnvironmentDetail() {
                   )}
                 </CardContent>
               </Card>
-              <ResetRequests key={assignmentId} assignmentId={assignmentId} />
+              {detail.phase === "queued" && (
+                <Alert>
+                  <AlertTitle>环境尚未启动</AlertTitle>
+                  <AlertDescription>
+                    这个对局已经创建，但红队当前作为蓝队占用了活动席位，因此环境在等待激活。
+                    请使用独立的红队账号，或先结束现有蓝队对局后再启动；这不是
+                    Sysbox 故障。
+                  </AlertDescription>
+                </Alert>
+              )}
+              {detail.phase !== "queued" && (
+                <ResetRequests key={assignmentId} assignmentId={assignmentId} />
+              )}
               {awaitingOpen ? (
                 <Blank
                   title="环境待开赛"
