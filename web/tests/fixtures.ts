@@ -3,6 +3,7 @@ import { type Page } from "@playwright/test";
 export const campaign = {
   id: "l1",
   name: "春季攻防演练",
+  mode: "offensive",
   state: "open",
   disclosure: "low",
   window_open_at: "2020-01-01T00:00:00Z",
@@ -86,6 +87,7 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
       body = { ...campaign, id: path.split("/").pop() };
     else if (path.endsWith("/assignments"))
       body = { assignments, ready_count: 1, failed_count: 0 };
+    else if (path.endsWith("/match-groups")) body = { match_groups: [] };
     else if (path.endsWith("/reset-requests")) body = { requests: [] };
     else if (path.endsWith("/teams/import"))
       body = { imported: 1, total: 2, failures: ["第 2 行：学号格式错误"] };

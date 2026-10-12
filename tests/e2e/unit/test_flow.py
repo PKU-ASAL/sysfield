@@ -68,7 +68,7 @@ def lifecycle_handler(ready_after: int | None = 1, cleanup_after: int | None = 0
     """Answers the full admin lifecycle; GET /assignments returns 'gone' once
     (pre-open) then poll values. ready_after=None keeps converging forever."""
 
-    state = {"assignments": 0, "campaigns": 0, "cid": None}
+    state = {"assignments": 0, "campaigns": 0, "cid": None, "teams": []}
 
     def handler(method: str, url: str, headers, body: bytes | None) -> Response:
         payload = json.loads(body) if body else None
@@ -78,6 +78,7 @@ def lifecycle_handler(ready_after: int | None = 1, cleanup_after: int | None = 0
             state["cid"] = payload["campaign_id"]
             return json_response(201, {"campaign_id": payload["campaign_id"]})
         if method == "POST" and url.endswith("/teams"):
+            state["teams"].append(payload["team_id"])
             return json_response(
                 200,
                 {
@@ -87,8 +88,16 @@ def lifecycle_handler(ready_after: int | None = 1, cleanup_after: int | None = 0
                     "team_token": "cf_team_" + "B" * 43,
                 },
             )
-        if method == "POST" and url.endswith("/matches"):
-            return json_response(201, {"match_id": "match-a", "assignment_id": "a-0"})
+        if method == "GET" and url.endswith("/match-groups"):
+            return json_response(200, {"match_groups": [
+                {"id": "group-" + team, "red_team_id": team} for team in state.get("teams", [])
+            ]})
+        if method == "POST" and url.endswith("/match-groups"):
+            return json_response(201, {"match_group_id": "group-a", "assignment_ids": ["a-0"]})
+        if method == "POST" and url.endswith("/observer"):
+            return json_response(204, {})
+        if method == "POST" and url == "http://e2e/auth/team/join":
+            return json_response(200, {"campaign_id": state["cid"], "team_id": "red"})
         if method == "POST" and url.endswith("/open"):
             return json_response(200, {"campaign_id": "e2e", "state": "open"})
         if method == "POST" and url.endswith("/archive"):
@@ -168,7 +177,7 @@ def test_prepare_publishes_builds_adds_teams_and_asserts_no_topology(tmp_path: P
     prepared = flow.prepare()
 
     methods = [r[0] for r in transport.requests]
-    assert methods == ["POST", "POST", "POST", "POST", "POST", "POST", "GET"]
+    assert methods == ["POST", "POST", "POST", "POST", "GET"]
     assert prepared.revision_ids == {"test-L1-struts2-rce": "rev-1"}
     assert [t["team_id"] for t in prepared.teams] == ["team-a", "team-b"]
     assert prepared.campaign_id.startswith("e2e-")
@@ -192,10 +201,8 @@ def test_prepare_creates_two_disjoint_observer_pairings(tmp_path: Path) -> None:
     transport = FakeTransport()
     transport.handler = lifecycle_handler()
     CompetitionFlow(APIClient("http://e2e", transport), Report(), chosen, scenario_root=tmp_path).prepare()
-    matches = [json.loads(body) for method, url, _, body in transport.requests if method == "POST" and url.endswith("/matches")]
-    assert [(match["red_team_id"], match["blue_team_id"]) for match in matches] == [
-        ("red-a", "blue-a"), ("red-b", "blue-b")
-    ]
+    observers = [json.loads(body)["blue_team_id"] for method, url, _, body in transport.requests if method == "POST" and url.endswith("/observer")]
+    assert observers == ["blue-a", "blue-b"]
 
 
 # ── timeouts ───────────────────────────────────────────────────────────────

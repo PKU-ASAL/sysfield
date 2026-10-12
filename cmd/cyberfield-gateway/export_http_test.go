@@ -10,6 +10,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationexportarchive"
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
+	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
@@ -31,7 +32,11 @@ type exportMutableAssignment struct {
 func (r *exportMutableAssignment) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return assignmentquery.Assignment{Assignment: campaign.Assignment{CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9", Generation: r.generation}}, nil
+	return assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "asg-1", CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9", Generation: r.generation}}, nil
+}
+
+func (*exportMutableAssignment) ListGroups(context.Context, string) ([]matchgroups.Group, error) {
+	return []matchgroups.Group{{ID: campaign.DeriveMatchGroupID("campaign-1", "red-team"), RedTeamID: "red-team", BlueTeamID: "team-a", Environments: []matchgroups.Environment{{AssignmentID: "asg-1"}}}}, nil
 }
 func exportHTTP(t *testing.T, reader observationexport.Reader) (*httptest.Server, *exportMutableAssignment, http.Handler) {
 	t.Helper()

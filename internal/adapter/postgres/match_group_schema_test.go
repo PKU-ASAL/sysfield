@@ -15,4 +15,11 @@ func TestMatchGroupSchemaIsPresent(t *testing.T) {
 			t.Fatalf("required match group table %s is missing", table)
 		}
 	}
+	var obsolete int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='match_groups' AND column_name='finalized'`).Scan(&obsolete); err != nil {
+		t.Fatal(err)
+	}
+	if obsolete != 0 {
+		t.Fatal("aggregate Match must not expose an unused finalized flag")
+	}
 }

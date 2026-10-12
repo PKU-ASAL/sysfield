@@ -18,7 +18,7 @@ make logs SERVICE=cyberfieldd TAIL=200
 
 ## 比赛运行与重置
 
-管理员导入赛题、建赛、登记队伍、定稿 Match/Seat，再显式开赛。`committed` 不创建环境；队伍页管理准入、名单和登录 token，对局页管理固定席位。模式、权限和 YAML 见[比赛模型](competition.md)，bundle 的贡献方式见[赛题指南](scenarios.md)。
+管理员导入赛题、建赛、登记队伍，再显式开赛。Offensive 建队时按赛题顺序生成待激活环境；红队首次登录启动不超过并行上限的前几道题，后续按环境切换。Adversarial 由管理员在对局页选择红蓝配对和题目集合，一次生成该对局的环境记录。`committed` 不启动运行资源；队伍页管理准入、名单和登录 token，对局页管理 Match 与只读蓝队观察授权，环境页管理具体题目的状态与重置。旧版空 Offensive Match 可在对局页显式补齐环境。模式、权限和 YAML 见[比赛模型](competition.md)，bundle 的贡献方式见[赛题指南](scenarios.md)。
 
 ```sh
 ./cyberfield scenario import --dir ./my-scenario
@@ -28,6 +28,8 @@ make logs SERVICE=cyberfieldd TAIL=200
 ```
 
 `campaign down` 只归档，不删除成绩或原始观测。只有 `assignment_cleanup=complete` 才证明 topology、lease、package 和 subnet 已释放。旧 peer 删除未获数据面确认时地址不可复用；不要手动删除 Assignment 或 Sysbox 元数据来缩短等待。
+
+从旧逐题对局升级时，`018_legacy_match_membership.sql` 按不可变席位补齐聚合 Match 归属。同一 Offensive 红队若历史题目有不同蓝席，迁移会拒绝启动并指出比赛与红队，必须先核对历史授权，不能删席位或成绩行来绕过。Adversarial 历史多配对会分成独立 tenant；迁移前 Loki 已写入旧红队 tenant 的在线日志不会自动搬迁，规范 Tetragon 归档及 Assignment 导出仍保留完整证据。需要历史 Explore 可见性时应单独规划受控重建索引，不能清生产消费者游标。
 
 重置需要原因和 `Idempotency-Key`。`reset_max=0` 禁用选手请求；offensive 仅红席可申请，adversarial 的参与席位申请须管理员审批，拒绝审批不消耗额度。`POST /v1/assignments/{id}/reset` 的成功只表示请求持久化；管理员在环境详情查看、批准/拒绝并跟踪状态。运行请求先撤销旧接入和资源，再原子切代；只有新环境 ready 才为成功。分数和历史观测保留。未确认的 journal 或 peer 会阻止切代；不要绕过审批或直接调用旧同步重置。详细历史推导留在[归档](archive/legacy/reset-requests-runbook.md)。
 

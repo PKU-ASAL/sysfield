@@ -16,11 +16,14 @@ type Group struct {
 	CampaignID            string
 	RedTeamID             string
 	BlueTeamID            string
-	Finalized             bool
 	MaxActiveEnvironments int
 	Environments          []Environment
 }
 
 type Reader interface {
 	ListGroups(context.Context, string) ([]Group, error)
+}
+
+type ObserverWriter interface {
+	SetObserver(context.Context, string, string, string) error
 }

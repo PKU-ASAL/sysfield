@@ -30,13 +30,14 @@ func (c *fakeCatalog) GetScenario(_ context.Context, revisionID string) (scenari
 // fakeStore records the commit Build and AddTeam hand it, and returns the
 // campaign state AddTeam reads.
 type fakeStore struct {
-	commit           buildcampaign.CampaignCommit
-	addedTeam        buildcampaign.TeamSnapshot
-	addedAssignments []buildcampaign.AssignmentCommit
-	teamState        buildcampaign.TeamState
-	snapshots        []buildcampaign.ScenarioSnapshot
-	err              error
-	addErr           error
+	commit             buildcampaign.CampaignCommit
+	addedTeam          buildcampaign.TeamSnapshot
+	addedAssignments   []buildcampaign.AssignmentCommit
+	pairingAssignments []buildcampaign.AssignmentCommit
+	teamState          buildcampaign.TeamState
+	snapshots          []buildcampaign.ScenarioSnapshot
+	err                error
+	addErr             error
 }
 
 func (s *fakeStore) CommitCampaign(_ context.Context, commit buildcampaign.CampaignCommit) error {
@@ -46,6 +47,11 @@ func (s *fakeStore) CommitCampaign(_ context.Context, commit buildcampaign.Campa
 
 func (s *fakeStore) CreateMatch(_ context.Context, _ buildcampaign.MatchInput, _ buildcampaign.AssignmentCommit) (buildcampaign.MatchResult, error) {
 	return buildcampaign.MatchResult{}, s.err
+}
+
+func (s *fakeStore) CreatePairing(_ context.Context, _ buildcampaign.PairingInput, assignments []buildcampaign.AssignmentCommit) (buildcampaign.PairingResult, error) {
+	s.pairingAssignments = assignments
+	return buildcampaign.PairingResult{}, s.err
 }
 
 func (s *fakeStore) AddTeam(_ context.Context, _ string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
@@ -241,7 +247,7 @@ func TestAdversarialEnrollmentOnlyRegistersTeam(t *testing.T) {
 }
 
 func TestOffensiveEnrollmentCreatesOrderedEnvironmentRecords(t *testing.T) {
-	store := &fakeStore{teamState: buildcampaign.TeamState{Mode: campaign.ModeOffensive, WindowCloseAt: time.Now().Add(time.Hour)}, snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1"}}}
+	store := &fakeStore{teamState: buildcampaign.TeamState{Mode: campaign.ModeOffensive, MaxActivePerTeam: 1, WindowCloseAt: time.Now().Add(time.Hour)}, snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1"}}}
 	u := buildcampaign.New(catalogWith([]campaign.FlagSpec{{Name: "flag"}}), store)
 	result, err := u.AddTeam(t.Context(), testMasterKey, buildcampaign.AddTeamInput{CampaignID: "c", TeamID: "red"})
 	require.NoError(t, err)
@@ -249,4 +255,17 @@ func TestOffensiveEnrollmentCreatesOrderedEnvironmentRecords(t *testing.T) {
 	require.Equal(t, 1, result.AssignmentCount)
 	require.Len(t, store.addedAssignments, 1)
 	require.Equal(t, "sha256:rev1", store.addedAssignments[0].Assignment.ScenarioRevisionID)
+	require.False(t, store.addedAssignments[0].Assignment.Active, "runtime waits for the red team's first login")
+}
+
+func TestCreateAdversarialPairingUsesCampaignScenarioOrder(t *testing.T) {
+	store := &fakeStore{teamState: buildcampaign.TeamState{Mode: campaign.ModeAdversarial, WindowCloseAt: time.Now().Add(time.Hour)}, snapshots: []buildcampaign.ScenarioSnapshot{{RevisionID: "sha256:rev1"}, {RevisionID: "sha256:rev2"}}}
+	catalog := catalogWith(nil)
+	catalog.revisions["sha256:rev2"] = scenario.Revision{RevisionID: "sha256:rev2", BundleRef: "bundle-2"}
+	u := buildcampaign.New(catalog, store)
+	_, err := u.CreatePairing(t.Context(), testMasterKey, buildcampaign.PairingInput{CampaignID: "c", RedTeamID: "red", BlueTeamID: "blue", RevisionIDs: []string{"sha256:rev2", "sha256:rev1"}})
+	require.NoError(t, err)
+	require.Len(t, store.pairingAssignments, 2)
+	require.Equal(t, "sha256:rev1", store.pairingAssignments[0].Assignment.ScenarioRevisionID)
+	require.Equal(t, "sha256:rev2", store.pairingAssignments[1].Assignment.ScenarioRevisionID)
 }

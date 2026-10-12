@@ -34,7 +34,7 @@ var _ matchgroups.Reader = (*CampaignRepository)(nil)
 
 func (s *CampaignRepository) ListGroups(ctx context.Context, campaignID string) ([]matchgroups.Group, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(g.blue_team_id,''),g.finalized,g.max_active_environments,
+		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(g.blue_team_id,''),g.max_active_environments,
 		       e.assignment_id,e.scenario_revision_id,e.ordinal
 		FROM match_groups g
 		LEFT JOIN match_group_environments e ON e.match_group_id=g.id
@@ -50,7 +50,7 @@ func (s *CampaignRepository) ListGroups(ctx context.Context, campaignID string) 
 		var g matchgroups.Group
 		var assignmentID, revisionID *string
 		var ordinal *int
-		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.Finalized, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal); err != nil {
+		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal); err != nil {
 			return nil, err
 		}
 		if len(groups) == 0 || groups[len(groups)-1].ID != g.ID {

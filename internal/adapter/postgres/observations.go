@@ -49,6 +49,13 @@ func (s *AssignmentRepository) RegisterObservation(ctx context.Context, topology
 	if len(matches) != 1 {
 		return "", query.ErrNotFound
 	}
+	var tenant string
+	if err := s.pool.QueryRow(ctx, `SELECT match_group_id FROM match_group_environments WHERE assignment_id=$1`, matches[0]).Scan(&tenant); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", query.ErrNotFound
+		}
+		return "", err
+	}
 	_, err = s.pool.Exec(ctx, `INSERT INTO observations(assignment_id,source,external_ref,occurred_at,metadata)
  VALUES($1,'tetragon-jsonl',$2,now(),jsonb_build_object('topology',$3::text,'generation',$4::int,'format','jsonl-directory'))
  ON CONFLICT(assignment_id,source,external_ref) WHERE source='tetragon-jsonl' DO NOTHING`,
@@ -56,17 +63,5 @@ func (s *AssignmentRepository) RegisterObservation(ctx context.Context, topology
 	if err != nil {
 		return "", err
 	}
-	var campaignID, teamID string
-	if err := s.pool.QueryRow(ctx, `SELECT campaign_id,team_id FROM assignments WHERE id=$1`, matches[0]).Scan(&campaignID, &teamID); err != nil {
-		return "", err
-	}
-	var tenant string
-	err = s.pool.QueryRow(ctx, `SELECT match_group_id FROM match_group_environments WHERE assignment_id=$1`, matches[0]).Scan(&tenant)
-	if err == nil {
-		return tenant, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", err
-	}
-	return campaign.DeriveMatchGroupID(campaignID, teamID), nil
+	return tenant, nil
 }

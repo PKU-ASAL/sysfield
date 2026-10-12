@@ -52,6 +52,34 @@ func TestActivationRearmsReadyInSameGeneration(t *testing.T) {
 	require.WithinDuration(t, deadline, row.Assignment.ReadyDeadlineAt, time.Millisecond)
 }
 
+func TestActivationHonorsTwoParallelRedSlots(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET max_active_per_team=2 WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	ids := []string{f.AssignmentID}
+	for range 2 {
+		id := randomID(t, "asg")
+		_, err = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,'digest',now()+interval '1 hour',false)`, id, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
+		require.NoError(t, err)
+		seedMatch(t, ctx, pool, id, f.CampaignID, f.TeamID)
+		ids = append(ids, id)
+	}
+	repo := postgres.NewAssignmentRepository(pool)
+	suspended, err := repo.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, ids[1], time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.Empty(t, suspended)
+	var activeCount int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE id=ANY($1) AND active`, ids).Scan(&activeCount))
+	require.Equal(t, 2, activeCount)
+	suspended, err = repo.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, ids[2], time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.Len(t, suspended, 1)
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE id=ANY($1) AND active`, ids).Scan(&activeCount))
+	require.Equal(t, 2, activeCount)
+}
+
 func TestActivationPersistsRevocationAndInvalidatesPackage(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()

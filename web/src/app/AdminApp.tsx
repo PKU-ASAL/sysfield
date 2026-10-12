@@ -67,7 +67,8 @@ import { PlatformOverviewPage } from "../features/platform/overview-page";
 import { useResource } from "../hooks/use-resource";
 import { CampaignBoundary, campaignUrl } from "../features/campaigns/context";
 import { CampaignListPage, ChallengePage } from "../features/campaigns/pages";
-import { ParticipantsPage, MatchesPage } from "../features/participants/pages";
+import { ParticipantsPage } from "../features/participants/pages";
+import { MatchesPage } from "../features/participants/matches-page";
 import {
   EnvironmentPage,
   EnvironmentDetail,

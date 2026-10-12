@@ -19,7 +19,7 @@ import (
 // consistent view of the current blue binding and its environments.
 func (r *AssignmentRepository) ListGroups(ctx context.Context, campaignID string) ([]matchgroups.Group, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(g.blue_team_id,''),g.finalized,g.max_active_environments,
+		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(g.blue_team_id,''),g.max_active_environments,
 		       e.assignment_id,e.scenario_revision_id,e.ordinal
 		FROM match_groups g
 		LEFT JOIN match_group_environments e ON e.match_group_id=g.id
@@ -35,7 +35,7 @@ func (r *AssignmentRepository) ListGroups(ctx context.Context, campaignID string
 		var g matchgroups.Group
 		var assignmentID, revisionID *string
 		var ordinal *int
-		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.Finalized, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal); err != nil {
+		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal); err != nil {
 			return nil, err
 		}
 		if len(groups) == 0 || groups[len(groups)-1].ID != g.ID {
@@ -58,7 +58,7 @@ const readAssignmentColumns = `
 		ready_deadline_at, outcome, failure_class, failure_message, generation, version, active, intent_revision, suspend_revision,
  ARRAY(SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND m.finalized ORDER BY s.team_id),
  COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND m.finalized AND s.role='red'),''),
-COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND m.finalized AND s.role='blue'),'')
+COALESCE((SELECT g.blue_team_id FROM match_group_environments e JOIN match_groups g ON g.id=e.match_group_id WHERE e.assignment_id=assignments.id),'')
 `
 
 // ListAssignments returns every assignment of one campaign, ordered by id.
@@ -121,10 +121,13 @@ func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campa
 			cs.display_name, cs.ordinal,
  ARRAY(SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized ORDER BY s.team_id),
  COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized AND s.role='red'),''),
-COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized AND s.role='blue'),'')
+COALESCE((SELECT g.blue_team_id FROM match_group_environments e JOIN match_groups g ON g.id=e.match_group_id WHERE e.assignment_id=a.id),'')
 		FROM assignments a
 		JOIN campaign_scenarios cs ON cs.campaign_id = a.campaign_id AND cs.revision_id = a.revision_id
-		WHERE a.campaign_id = $1 AND EXISTS (SELECT 1 FROM matches m JOIN match_seats ms ON ms.match_id=m.id AND ms.team_id=$2 WHERE m.assignment_id=a.id AND m.finalized)
+		WHERE a.campaign_id = $1 AND (
+			EXISTS (SELECT 1 FROM matches m JOIN match_seats ms ON ms.match_id=m.id AND ms.role='red' AND ms.team_id=$2 WHERE m.assignment_id=a.id AND m.finalized)
+			OR EXISTS (SELECT 1 FROM match_group_environments e JOIN match_groups g ON g.id=e.match_group_id WHERE e.assignment_id=a.id AND g.blue_team_id=$2)
+		)
 		ORDER BY cs.ordinal
 	`, campaignID, teamID)
 	if err != nil {

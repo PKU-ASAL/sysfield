@@ -197,20 +197,43 @@ def open_campaign(api_url: str, campaign_id: str) -> None:
     http_json(f"{api_url}/v1/campaigns/{campaign_id}/open", "POST", authenticated=True)
 
 
-def add_team(api_url: str, campaign_id: str, team_id: str, name: str) -> str:
-    """动态添加一支队伍（返回该队的标识）。"""
+def add_team(api_url: str, campaign_id: str, team_id: str, name: str) -> dict:
+    """动态添加队伍；返回标识和仅此一次显示的登录 token。"""
     result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/teams", "POST", {
         "team_id": team_id, "name": name,
     }, authenticated=True)
-    return result["team_id"]
+    return result
 
 
-def create_match(api_url: str, campaign_id: str, revision_id: str, red_team_id: str, *, blue_team_id: str = "") -> str:
-    body = {"revision_id": revision_id, "red_team_id": red_team_id}
-    if blue_team_id:
-        body["blue_team_id"] = blue_team_id
-    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/matches", "POST", body, authenticated=True)
-    return result["assignment_id"]
+def login_team(api_url: str, token: str) -> None:
+    """联测脚本以独立会话触发红队首次环境激活。"""
+    parsed = urllib.parse.urlsplit(api_url)
+    origin = os.environ.get("CYBERFIELD_AUTH_ORIGIN") or f"{parsed.scheme}://{parsed.netloc}"
+    req = urllib.request.Request(f"{api_url.rstrip('/')}/auth/team/join",
+        data=json.dumps({"token": token}).encode(), method="POST",
+        headers={"Content-Type": "application/json", "Origin": origin})
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    try:
+        with opener.open(req, timeout=30) as response:
+            if response.status != 200:
+                raise RuntimeError("team login did not activate its first environment")
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"team login failed with status {error.code}") from error
+
+
+def list_match_groups(api_url: str, campaign_id: str) -> list[dict]:
+    return http_json(f"{api_url}/v1/campaigns/{campaign_id}/match-groups", authenticated=True)["match_groups"]
+
+
+def set_match_observer(api_url: str, campaign_id: str, group_id: str, blue_team_id: str) -> None:
+    http_json(f"{api_url}/v1/campaigns/{campaign_id}/match-groups/{group_id}/observer", "POST", {"blue_team_id": blue_team_id}, authenticated=True)
+
+
+def create_pairing(api_url: str, campaign_id: str, red_team_id: str, blue_team_id: str, revision_ids: list[str]) -> str:
+    result = http_json(f"{api_url}/v1/campaigns/{campaign_id}/match-groups", "POST", {
+        "red_team_id": red_team_id, "blue_team_id": blue_team_id, "revision_ids": revision_ids,
+    }, authenticated=True)
+    return result["match_group_id"]
 
 
 def archive_campaign(api_url: str, campaign_id: str) -> None:

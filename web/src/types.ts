@@ -281,21 +281,6 @@ export interface AccessCodeResult {
   access_code: string;
 }
 
-export interface CampaignMatchSeat {
-  id: string;
-  team_id: string;
-  role: "red" | "blue";
-}
-export interface CampaignMatch {
-  id: string;
-  campaign_id: string;
-  assignment_id: string;
-  finalized: boolean;
-  seats: CampaignMatchSeat[];
-}
-export interface CampaignMatchList {
-  matches: CampaignMatch[];
-}
 export interface MatchGroupEnvironment {
   assignment_id: string;
   scenario_revision_id: string;
@@ -306,7 +291,6 @@ export interface MatchGroup {
   campaign_id: string;
   red_team_id: string;
   blue_team_id?: string;
-  finalized: boolean;
   max_active_environments: number;
   environments: MatchGroupEnvironment[];
 }

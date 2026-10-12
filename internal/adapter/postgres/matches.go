@@ -69,6 +69,55 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 		return buildcampaign.MatchResult{}, err
 	}
 	defer tx.Rollback(ctx)
+	result, err := s.createMatchTx(ctx, tx, in, ac)
+	if err != nil {
+		return buildcampaign.MatchResult{}, err
+	}
+	return result, tx.Commit(ctx)
+}
+
+func (s *CampaignRepository) CreatePairing(ctx context.Context, in buildcampaign.PairingInput, assignments []buildcampaign.AssignmentCommit) (buildcampaign.PairingResult, error) {
+	if in.RedTeamID == "" || in.BlueTeamID == "" || in.RedTeamID == in.BlueTeamID || len(assignments) == 0 {
+		return buildcampaign.PairingResult{}, buildcampaign.ErrInvalidCampaign
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return buildcampaign.PairingResult{}, err
+	}
+	defer tx.Rollback(ctx)
+	var mode string
+	if err := tx.QueryRow(ctx, `SELECT mode FROM campaigns WHERE id=$1 FOR UPDATE`, in.CampaignID).Scan(&mode); err != nil {
+		return buildcampaign.PairingResult{}, err
+	}
+	if mode != string(campaign.ModeAdversarial) {
+		return buildcampaign.PairingResult{}, buildcampaign.ErrInvalidCampaign
+	}
+	result := buildcampaign.PairingResult{AssignmentIDs: make([]string, 0, len(assignments))}
+	seen := make(map[string]bool, len(assignments))
+	for _, ac := range assignments {
+		a := ac.Assignment
+		if a.CampaignID != in.CampaignID || a.TeamID != in.RedTeamID || a.RedTeamID != in.RedTeamID || a.BlueTeamID != in.BlueTeamID || a.ScenarioRevisionID == "" || seen[a.ScenarioRevisionID] {
+			return buildcampaign.PairingResult{}, buildcampaign.ErrInvalidCampaign
+		}
+		seen[a.ScenarioRevisionID] = true
+		_, err := s.createMatchTx(ctx, tx, buildcampaign.MatchInput{
+			CampaignID: in.CampaignID, RevisionID: a.ScenarioRevisionID,
+			RedTeamID: in.RedTeamID, BlueTeamID: in.BlueTeamID,
+			ReadyDeadlineAt: a.ReadyDeadlineAt,
+		}, ac)
+		if err != nil {
+			return buildcampaign.PairingResult{}, err
+		}
+		result.AssignmentIDs = append(result.AssignmentIDs, a.ID)
+	}
+	if err := tx.QueryRow(ctx, `SELECT match_group_id FROM match_group_environments WHERE assignment_id=$1`, result.AssignmentIDs[0]).Scan(&result.MatchGroupID); err != nil {
+		return buildcampaign.PairingResult{}, err
+	}
+	return result, tx.Commit(ctx)
+}
+
+func (s *CampaignRepository) createMatchTx(ctx context.Context, tx pgx.Tx, in buildcampaign.MatchInput, ac buildcampaign.AssignmentCommit) (buildcampaign.MatchResult, error) {
+	var err error
 	var mode, state string
 	var maxActive int
 	var closeAt time.Time
@@ -105,7 +154,7 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 				return buildcampaign.MatchResult{}, fmt.Errorf("match seat retry conflicts with existing ownership")
 			}
 		}
-		return buildcampaign.MatchResult{MatchID: m.ID, AssignmentID: m.AssignmentID}, tx.Commit(ctx)
+		return buildcampaign.MatchResult{MatchID: m.ID, AssignmentID: m.AssignmentID}, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return buildcampaign.MatchResult{}, err
@@ -196,9 +245,6 @@ func (s *CampaignRepository) CreateMatch(ctx context.Context, in buildcampaign.M
 		if _, err = tx.Exec(ctx, `INSERT INTO flag_instances(assignment_id,generation,objective_key,derivation_version,digest) VALUES($1,$2,$3,$4,$5)`, a.ID, f.Generation, f.ObjectiveKey, f.DerivationVersion, f.Digest); err != nil {
 			return buildcampaign.MatchResult{}, err
 		}
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return buildcampaign.MatchResult{}, err
 	}
 	return buildcampaign.MatchResult{MatchID: m.ID, AssignmentID: a.ID}, nil
 }

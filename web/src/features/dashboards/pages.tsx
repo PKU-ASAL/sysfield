@@ -35,22 +35,33 @@ function CampaignNextStep() {
     return null;
   }
   const hasTeams = campaign.teams.length > 0;
+  const action = !hasTeams
+    ? "添加队伍"
+    : campaign.mode === "adversarial"
+      ? "新建对局"
+      : "查看对局";
   return (
     <section className="flex flex-wrap items-center justify-between gap-3 border-y py-4">
       <div>
         <h2 className="text-sm font-medium">
-          {hasTeams ? "下一步：创建对局" : "下一步：添加队伍"}
+          {hasTeams
+            ? campaign.mode === "adversarial"
+              ? "下一步：创建红蓝对局"
+              : "环境记录尚未生成"
+            : "下一步：添加队伍"}
         </h2>
         <p className="text-sm text-muted-foreground">
           {hasTeams
-            ? "为队伍选择赛题并确定席位，环境才会出现在列表中。"
-            : "先添加参赛队伍，再创建对局。"}
+            ? campaign.mode === "adversarial"
+              ? "选择固定红蓝配对和赛题后，环境会出现在列表中。"
+              : "查看对局，补齐已有红队的赛题环境。"
+            : "先添加参赛队伍。"}
         </p>
       </div>
       <LinkButton
         to={campaignUrl(campaign.id, hasTeams ? "matches" : "participants")}
       >
-        {hasTeams ? "新建对局" : "添加队伍"}
+        {action}
       </LinkButton>
     </section>
   );

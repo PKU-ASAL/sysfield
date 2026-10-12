@@ -58,6 +58,10 @@ type handler struct {
 // newHandler builds the gateway's mux. The GET method in each pattern is the
 // read-only fence (non-GET requests answer 405 before any auth runs).
 func newHandler(auth authentication.Authenticator, reader assignmentReader, cyberfieldURL, lokiURL string, exports ...observationexport.Reader) (http.Handler, error) {
+	matchGroups, ok := reader.(matchGroupReader)
+	if !ok {
+		return nil, errors.New("gateway: Match membership reader required")
+	}
 	upstream, err := url.Parse(cyberfieldURL)
 	if err != nil {
 		return nil, err
@@ -69,17 +73,12 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 			}
 			return nil
 		}(),
-		auth:   auth,
-		reader: reader,
-		matchGroups: func() matchGroupReader {
-			if r, ok := reader.(matchGroupReader); ok {
-				return r
-			}
-			return nil
-		}(),
-		proxy:   httputil.NewSingleHostReverseProxy(upstream),
-		lokiURL: strings.TrimRight(lokiURL, "/"),
-		client:  &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		auth:        auth,
+		reader:      reader,
+		matchGroups: matchGroups,
+		proxy:       httputil.NewSingleHostReverseProxy(upstream),
+		lokiURL:     strings.TrimRight(lokiURL, "/"),
+		client:      &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 	if grafana, e := url.Parse(getenv("CYBERFIELD_GATEWAY_GRAFANA_URL", "http://grafana:3000")); e == nil {
 		h.grafanaProxy = httputil.NewSingleHostReverseProxy(grafana)
@@ -126,23 +125,19 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 		writeError(w, http.StatusInternalServerError, err)
 		return assignmentquery.Assignment{}, "", false
 	}
-	resourceTeam := row.Assignment.BlueTeamID
-	tenant := campaign.DeriveMatchGroupID(row.Assignment.CampaignID, row.Assignment.RedTeamID)
-	// Blue observation authorization is Match-scoped. The legacy assignment
-	// seat remains a compatibility fallback for rows written before match
-	// groups were introduced, but a current group binding always wins.
-	if h.matchGroups != nil && row.Assignment.RedTeamID != "" {
+	resourceTeam, tenant := "", ""
+	// The current Match and its exact Assignment membership own observation access.
+	{
 		groups, err := h.matchGroups.ListGroups(r.Context(), row.Assignment.CampaignID)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, errors.New("gateway: match authorization unavailable"))
 			return assignmentquery.Assignment{}, "", false
 		}
-		hasRedGroup, found := false, false
+		found := false
 		for _, group := range groups {
 			if group.RedTeamID != row.Assignment.RedTeamID {
 				continue
 			}
-			hasRedGroup = true
 			for _, env := range group.Environments {
 				if env.AssignmentID == row.Assignment.ID {
 					resourceTeam = group.BlueTeamID
@@ -155,7 +150,7 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 				break
 			}
 		}
-		if hasRedGroup && !found {
+		if !found {
 			writeError(w, http.StatusForbidden, errors.New("gateway: assignment has no Match membership"))
 			return assignmentquery.Assignment{}, "", false
 		}

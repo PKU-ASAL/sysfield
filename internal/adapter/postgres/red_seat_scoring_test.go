@@ -5,6 +5,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
@@ -33,6 +34,11 @@ func TestScoringUsesRedSeatInsteadOfEnvironmentTeam(t *testing.T) {
 	_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, match)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
+	groupID := campaign.DeriveMatchGroupID(f.CampaignID, red)
+	_, err = pool.Exec(ctx, `INSERT INTO match_groups(id,campaign_id,red_team_id,blue_team_id) VALUES($1,$2,$3,$4)`, groupID, f.CampaignID, red, f.TeamID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO match_group_environments(match_group_id,campaign_id,assignment_id,scenario_revision_id,ordinal) VALUES($1,$2,$3,$4,0)`, groupID, f.CampaignID, f.AssignmentID, f.RevisionID)
+	require.NoError(t, err)
 	key := []byte("red-seat-test-key")
 	_, err = pool.Exec(ctx, `UPDATE assignments SET canary_variable='[{"name":"flag","value":100}]' WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)

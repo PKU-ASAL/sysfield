@@ -2,6 +2,29 @@ import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { mock, campaign, assignments } from "./fixtures";
 
+test("multiple active red environments remain visible together", async ({
+  page,
+}) => {
+  await mock(page, "contestant");
+  await page.route("**/v1/contestant/me", (route) =>
+    route.fulfill({
+      json: {
+        campaign_id: "l1",
+        team_id: "team-a",
+        name: "第一队",
+        assignments: assignments.map((assignment) => ({
+          ...assignment,
+          seat_role: "red",
+          active: true,
+          phase: "ready",
+        })),
+      },
+    }),
+  );
+  await page.goto("/campaigns/l1/challenges");
+  await expect(page.getByRole("link", { name: /继续当前赛题/ })).toHaveCount(2);
+});
+
 test("blue seat has an observation page without red actions", async ({
   page,
 }) => {

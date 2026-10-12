@@ -269,9 +269,9 @@ export function EnvironmentPage() {
             )}
             {preparation.queued > 0 && (
               <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                {preparation.queued}{" "}
-                个对局等待激活：该队伍当前已作为蓝队占用活动席位。
-                请使用独立的红队账号，或先结束现有蓝队对局后再启动。
+                {preparation.queued} 道环境等待红队激活。Offensive
+                红队首次登录会启动最前面的赛题；其余赛题由红队按需切换。
+                蓝队观测不会占用红队运行席位。
               </p>
             )}
           </section>
@@ -310,7 +310,11 @@ export function EnvironmentPage() {
                       )}
                       variant="outline"
                     >
-                      {campaign.teams.length ? "新建对局" : "添加队伍"}
+                      {campaign.teams.length
+                        ? campaign.mode === "adversarial"
+                          ? "新建对局"
+                          : "查看对局"
+                        : "添加队伍"}
                     </LinkButton>
                   )}
                 <Refresh resource={resource} compact label="刷新环境" />
@@ -321,8 +325,10 @@ export function EnvironmentPage() {
               rows.length
                 ? undefined
                 : campaign.teams.length
-                  ? "为队伍创建对局后，环境会显示在这里。"
-                  : "先添加队伍，再创建对局。"
+                  ? campaign.mode === "adversarial"
+                    ? "创建固定红蓝配对后，环境会显示在这里。"
+                    : "已有红队尚无环境记录，请在对局页补齐赛题环境。"
+                  : "先添加队伍。"
             }
           />
         )}
@@ -393,7 +399,9 @@ export function EnvironmentDetail() {
                     <>
                       <Badge variant="secondary">待开赛</Badge>
                       <span className="text-muted-foreground">
-                        开赛后将创建并收敛环境
+                        {campaign.mode === "offensive"
+                          ? "开赛后等待红队首次登录并激活环境"
+                          : "开赛后将收敛已分配的环境"}
                       </span>
                     </>
                   ) : (
@@ -441,8 +449,9 @@ export function EnvironmentDetail() {
                 <Alert>
                   <AlertTitle>环境尚未启动</AlertTitle>
                   <AlertDescription>
-                    这个对局已经创建，但红队当前作为蓝队占用了活动席位，因此环境在等待激活。
-                    请使用独立的红队账号，或先结束现有蓝队对局后再启动；这不是
+                    赛题环境记录已创建，红队尚未激活这道题。Offensive
+                    红队首次登录会按题目顺序启动环境；
+                    后续可在选手工作区切换到此题。蓝队观测不会占用运行席位；这不是
                     Sysbox 故障。
                   </AlertDescription>
                 </Alert>

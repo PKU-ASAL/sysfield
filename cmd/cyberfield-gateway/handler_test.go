@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -27,17 +28,52 @@ type fakeReader struct {
 	err        error
 }
 
+type assignmentOnlyReader struct{}
+
+func (assignmentOnlyReader) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
+	return assignmentquery.Assignment{}, nil
+}
+
+func TestGatewayRequiresMatchMembershipReader(t *testing.T) {
+	_, err := newHandler(authentication.Authenticator{}, assignmentOnlyReader{}, "http://unused", "")
+	require.ErrorContains(t, err, "Match membership reader")
+}
+
 type matchReader struct {
 	fakeReader
 	groups []matchgroups.Group
+}
+
+type mutableMatchReader struct {
+	fakeReader
+	group matchgroups.Group
+}
+
+func (m *mutableMatchReader) ListGroups(context.Context, string) ([]matchgroups.Group, error) {
+	return []matchgroups.Group{m.group}, nil
 }
 
 func (m matchReader) ListGroups(context.Context, string) ([]matchgroups.Group, error) {
 	return m.groups, nil
 }
 
-func (f fakeReader) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
-	return f.assignment, f.err
+func (f fakeReader) GetAssignment(_ context.Context, id string) (assignmentquery.Assignment, error) {
+	row := f.assignment
+	if row.Assignment.ID == "" {
+		row.Assignment.ID = id
+	}
+	return row, f.err
+}
+
+func (f fakeReader) ListGroups(context.Context, string) ([]matchgroups.Group, error) {
+	a := f.assignment.Assignment
+	if a.ID == "" {
+		a.ID = "asg-1"
+	}
+	return []matchgroups.Group{{
+		ID: campaign.DeriveMatchGroupID(a.CampaignID, a.RedTeamID), RedTeamID: a.RedTeamID,
+		BlueTeamID: a.BlueTeamID, Environments: []matchgroups.Environment{{AssignmentID: a.ID}},
+	}}, nil
 }
 
 func newTestHandler(t *testing.T, reader assignmentReader, upstreamURL, lokiURL string) http.Handler {
@@ -225,4 +261,51 @@ func TestObservationStreamUsesAdversarialPairTenant(t *testing.T) {
 	h := newTestHandler(t, reader, "http://unused", loki.URL)
 	rec := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream", "campaign-1/team-a")
 	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestAdversarialBlueCannotReadAnotherPairingForSameRed(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"observations":[]}`))
+	}))
+	defer upstream.Close()
+	reader := matchReader{fakeReader: fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{
+		ID: "asg-c", CampaignID: "campaign-1", TeamID: "red-team", RedTeamID: "red-team", BlueTeamID: "team-a",
+	}}}, groups: []matchgroups.Group{
+		{ID: campaign.DeriveMatchPairID("campaign-1", "red-team", "team-b"), RedTeamID: "red-team", BlueTeamID: "team-b", Environments: []matchgroups.Environment{{AssignmentID: "asg-b"}}},
+		{ID: campaign.DeriveMatchPairID("campaign-1", "red-team", "team-a"), RedTeamID: "red-team", BlueTeamID: "team-a", Environments: []matchgroups.Environment{{AssignmentID: "asg-c"}}},
+	}}
+	h := newTestHandler(t, reader, upstream.URL, "")
+	require.Equal(t, http.StatusForbidden, doRequest(h, http.MethodGet, "/v1/assignments/asg-c/observations", "campaign-1/team-b").Code)
+	require.Equal(t, http.StatusOK, doRequest(h, http.MethodGet, "/v1/assignments/asg-c/observations", "campaign-1/team-a").Code)
+}
+
+func TestObservationRejectsUnlinkedAssignmentEvenWithLegacyBlueSeat(t *testing.T) {
+	reader := matchReader{fakeReader: fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{
+		ID: "asg-1", CampaignID: "campaign-1", RedTeamID: "red-team", BlueTeamID: "team-a",
+	}}}}
+	h := newTestHandler(t, reader, "http://unused", "")
+	require.Equal(t, http.StatusForbidden, doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations", "campaign-1/team-a").Code)
+}
+
+func TestObservationCursorCannotCrossMatchTenantChange(t *testing.T) {
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"streams","result":[]}}`))
+	}))
+	defer loki.Close()
+	reader := &mutableMatchReader{fakeReader: fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{
+		ID: "asg-1", CampaignID: "campaign-1", TeamID: "red-team", RedTeamID: "red-team", BlueTeamID: "team-a", ScenarioRevisionID: "rev-9",
+	}}}, group: matchgroups.Group{ID: "match-group-first", RedTeamID: "red-team", BlueTeamID: "team-a", Environments: []matchgroups.Environment{{AssignmentID: "asg-1"}}}}
+	h := newTestHandler(t, reader, "http://unused", loki.URL)
+	first := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream?start=1&end=120000000001", "campaign-1/team-a")
+	require.Equal(t, http.StatusOK, first.Code)
+	var body struct {
+		Pagination struct {
+			NextCursor string `json:"next_cursor"`
+		} `json:"pagination"`
+	}
+	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &body))
+	require.NotEmpty(t, body.Pagination.NextCursor)
+	reader.group.ID = "match-group-second"
+	second := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream?cursor="+body.Pagination.NextCursor, "campaign-1/team-a")
+	require.Equal(t, http.StatusBadRequest, second.Code)
 }

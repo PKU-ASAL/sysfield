@@ -25,7 +25,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/credentials"
 	"github.com/pku-asal/cyberfield/internal/app/enrollment"
 	"github.com/pku-asal/cyberfield/internal/app/generationquery"
-	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
 	"github.com/pku-asal/cyberfield/internal/app/provision"
 	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
@@ -39,7 +38,6 @@ type Middleware func(http.Handler) http.Handler
 // goroutines.
 type Server struct {
 	generations       generationquery.Reader
-	matches           matches.Reader
 	matchGroups       matchgroups.Reader
 	packageAccess     PackageAccess
 	observationWriter observationWriter
@@ -87,7 +85,6 @@ type Server struct {
 // that generated the stored canary digests.
 type Dependencies struct {
 	Generations           generationquery.Reader
-	Matches               matches.Reader
 	MatchGroups           matchgroups.Reader
 	PackageAccess         PackageAccess
 	ObservationWriter     observationWriter
@@ -122,7 +119,6 @@ type Dependencies struct {
 
 func New(d Dependencies) *Server {
 	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
-	srv.matches = d.Matches
 	srv.matchGroups = d.MatchGroups
 	srv.generations = d.Generations
 	srv.inventory = d.Inventory
@@ -178,9 +174,11 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/platform/instance", srv.requireSuperAdmin(srv.handleInstance))
 	mux.HandleFunc("DELETE /v1/platform/admins/{student_id}", srv.requireSuperAdmin(srv.handleRevokeAdmin))
 	mux.HandleFunc("GET /v1/campaigns", srv.requireOperator(srv.handleListCampaigns))
-	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/matches", srv.requireAdmin(srv.handleCreateMatch))
-	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/matches", srv.requireAdmin(srv.handleListMatches))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/match-groups", srv.requireAdmin(srv.handleListMatchGroups))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/match-groups", srv.requireAdmin(srv.handleCreatePairing))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/match-groups/{match_group_id}/initialize", srv.requireAdmin(srv.handleInitializeMatch))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/match-groups/{match_group_id}/observer", srv.requireAdmin(srv.handleSetMatchObserver))
+	mux.HandleFunc("DELETE /v1/campaigns/{campaign_id}/match-groups/{match_group_id}/observer", srv.requireAdmin(srv.handleRevokeMatchObserver))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.requireOperator(srv.handleListAssignments))
 	mux.HandleFunc("POST /v1/campaigns", srv.requireOperator(srv.handleBuildCampaign))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.requireOperator(srv.handleArchiveCampaign))

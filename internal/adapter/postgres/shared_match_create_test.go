@@ -83,8 +83,10 @@ func TestAdversarialPairingsGetDistinctAggregates(t *testing.T) {
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial',state='committed' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
 	repo := postgres.NewCampaignRepository(pool)
+	assignmentIDs := make([]string, 0, 2)
 	for _, pair := range []struct{ revision, blue string }{{f.RevisionID, blueA}, {otherRevision, blueB}} {
 		id := randomID(t, "asg")
+		assignmentIDs = append(assignmentIDs, id)
 		a := campaign.Assignment{ID: id, CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: pair.blue, ScenarioRevisionID: pair.revision, SysboxRevision: "bundle", TopologyName: "cf-" + id, InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{f.TeamID, pair.blue}}
 		_, err := repo.CreateMatch(ctx, buildcampaign.MatchInput{CampaignID: f.CampaignID, RevisionID: pair.revision, RedTeamID: f.TeamID, BlueTeamID: pair.blue}, buildcampaign.AssignmentCommit{Assignment: a})
 		require.NoError(t, err)
@@ -97,6 +99,35 @@ func TestAdversarialPairingsGetDistinctAggregates(t *testing.T) {
 		require.NotEmpty(t, group.BlueTeamID)
 		require.Len(t, group.Environments, 1)
 	}
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='open' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	_, err = postgres.NewAssignmentRepository(pool).ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, assignmentIDs[1], time.Now().Add(time.Hour))
+	require.NoError(t, err, "adversarial red seat must be able to switch to its queued scenario")
+	var active bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT active FROM assignments WHERE id=$1`, assignmentIDs[1]).Scan(&active))
+	require.True(t, active)
+}
+
+func TestCreatePairingRollsBackAllEnvironmentsOnLaterFailure(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "draft", time.Now().Add(time.Hour), true)
+	blue := randomID(t, "blue")
+	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, blue)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial',state='committed' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	first := randomID(t, "asg")
+	assignments := make([]buildcampaign.AssignmentCommit, 0, 2)
+	for _, item := range []struct{ id, revision string }{{first, f.RevisionID}, {randomID(t, "asg"), "missing-revision"}} {
+		a := campaign.Assignment{ID: item.id, CampaignID: f.CampaignID, TeamID: f.TeamID, RedTeamID: f.TeamID, BlueTeamID: blue, ScenarioRevisionID: item.revision, SysboxRevision: "bundle", TopologyName: "cf-" + item.id, InputsDigest: "digest", ReadyDeadlineAt: time.Now().Add(time.Hour), Active: true, ParticipantTeams: [2]string{f.TeamID, blue}}
+		assignments = append(assignments, buildcampaign.AssignmentCommit{Assignment: a})
+	}
+	_, err = postgres.NewCampaignRepository(pool).CreatePairing(ctx, buildcampaign.PairingInput{CampaignID: f.CampaignID, RedTeamID: f.TeamID, BlueTeamID: blue}, assignments)
+	require.Error(t, err)
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE id=$1`, first).Scan(&count))
+	require.Zero(t, count)
 }
 
 func TestCreateMatchQueuesSecondScenarioForSameRedSeat(t *testing.T) {

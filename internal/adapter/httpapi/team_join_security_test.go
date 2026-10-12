@@ -3,15 +3,130 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/enrollment"
+	"github.com/pku-asal/cyberfield/internal/app/matchgroups"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 type teamJoinEnrollmentStub struct{ redeemErr error }
+
+type firstJoinEnrollmentStub struct {
+	teamJoinEnrollmentStub
+	revoked *bool
+}
+
+func (firstJoinEnrollmentStub) RedeemTeamToken(context.Context, string, string) (enrollment.Enrollment, error) {
+	return enrollment.Enrollment{CampaignID: "c", TeamID: "red", ExpiresAt: time.Now().Add(time.Hour)}, nil
+}
+
+func (s firstJoinEnrollmentStub) RevokeSession(context.Context, string) error {
+	if s.revoked != nil {
+		*s.revoked = true
+	}
+	return nil
+}
+
+type joinAssignmentStub struct {
+	assignmentStub
+	rows []assignmentquery.Assignment
+}
+
+type activationSequenceStub struct{ ids []string }
+
+func (s *activationSequenceStub) Activate(_ context.Context, _ identity.Principal, id string) error {
+	s.ids = append(s.ids, id)
+	return nil
+}
+
+func TestFirstLoginFillsConfiguredParallelSlots(t *testing.T) {
+	activate := &activationSequenceStub{}
+	s := &Server{
+		oauth: &oauthRuntime{origin: "https://example.test"}, enrollment: firstJoinEnrollmentStub{},
+		assignments: joinAssignmentStub{rows: []assignmentquery.Assignment{
+			{Assignment: campaign.Assignment{ID: "a-first", RedTeamID: "red"}, Ordinal: 0},
+			{Assignment: campaign.Assignment{ID: "a-second", RedTeamID: "red"}, Ordinal: 1},
+		}},
+		matchGroups: matchGroupReaderStub{groups: []matchgroups.Group{{RedTeamID: "red", MaxActiveEnvironments: 2}}},
+		activator:   activate,
+	}
+	r := httptest.NewRequest("POST", "https://example.test/auth/team/join", strings.NewReader(`{"token":"cf_team_abcdefghijklmnopqrstuvwxyz0123456789"}`))
+	r.Header.Set("Origin", "https://example.test")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.handleTeamJoin(w, r)
+	if w.Code != 200 || len(activate.ids) != 2 || activate.ids[0] != "a-first" || activate.ids[1] != "a-second" {
+		t.Fatalf("login status=%d activated=%v", w.Code, activate.ids)
+	}
+}
+
+func (s joinAssignmentStub) ListAssignmentsForTeam(context.Context, string, string) ([]assignmentquery.Assignment, error) {
+	return s.rows, nil
+}
+
+func TestFirstRedTeamLoginActivatesFirstScenario(t *testing.T) {
+	activate := &activationStub{}
+	s := &Server{
+		oauth:      &oauthRuntime{origin: "https://example.test"},
+		enrollment: firstJoinEnrollmentStub{},
+		assignments: joinAssignmentStub{rows: []assignmentquery.Assignment{
+			{Assignment: campaign.Assignment{ID: "a-first", RedTeamID: "red", Active: false}, Ordinal: 0},
+			{Assignment: campaign.Assignment{ID: "a-second", RedTeamID: "red", Active: false}, Ordinal: 1},
+		}},
+		activator: activate,
+	}
+	r := httptest.NewRequest("POST", "https://example.test/auth/team/join", strings.NewReader(`{"token":"cf_team_abcdefghijklmnopqrstuvwxyz0123456789"}`))
+	r.Header.Set("Origin", "https://example.test")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.handleTeamJoin(w, r)
+	if w.Code != 200 || activate.id != "a-first" {
+		t.Fatalf("login status=%d activated=%q", w.Code, activate.id)
+	}
+}
+
+func TestRepeatLoginDoesNotSwitchAwayFromCurrentScenario(t *testing.T) {
+	activate := &activationStub{}
+	s := &Server{
+		oauth: &oauthRuntime{origin: "https://example.test"}, enrollment: firstJoinEnrollmentStub{},
+		assignments: joinAssignmentStub{rows: []assignmentquery.Assignment{
+			{Assignment: campaign.Assignment{ID: "a-first", RedTeamID: "red", Active: false}, Ordinal: 0},
+			{Assignment: campaign.Assignment{ID: "a-second", RedTeamID: "red", Active: true}, Ordinal: 1},
+		}}, activator: activate,
+	}
+	r := httptest.NewRequest("POST", "https://example.test/auth/team/join", strings.NewReader(`{"token":"cf_team_abcdefghijklmnopqrstuvwxyz0123456789"}`))
+	r.Header.Set("Origin", "https://example.test")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.handleTeamJoin(w, r)
+	if w.Code != 200 || activate.id != "" {
+		t.Fatalf("repeat login status=%d switched=%q", w.Code, activate.id)
+	}
+}
+
+func TestActivationFailureRevokesNewTeamSession(t *testing.T) {
+	revoked := false
+	s := &Server{
+		oauth: &oauthRuntime{origin: "https://example.test"}, enrollment: firstJoinEnrollmentStub{revoked: &revoked},
+		assignments: joinAssignmentStub{rows: []assignmentquery.Assignment{{Assignment: campaign.Assignment{ID: "a-first", RedTeamID: "red"}}}},
+		activator:   &activationStub{err: errors.New("database unavailable")},
+	}
+	r := httptest.NewRequest("POST", "https://example.test/auth/team/join", strings.NewReader(`{"token":"cf_team_abcdefghijklmnopqrstuvwxyz0123456789"}`))
+	r.Header.Set("Origin", "https://example.test")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.handleTeamJoin(w, r)
+	if w.Code != 503 || !revoked {
+		t.Fatalf("failed login status=%d session revoked=%t", w.Code, revoked)
+	}
+}
 
 func (s teamJoinEnrollmentStub) IssueTeamToken(context.Context, string, string, string, time.Time) (enrollment.Enrollment, error) {
 	return enrollment.Enrollment{}, nil
