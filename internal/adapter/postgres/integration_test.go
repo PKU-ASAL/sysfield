@@ -120,11 +120,31 @@ func seedMatch(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id, cid, t
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3)`, "match-"+id, cid, id)
+	matchID := campaign.DeriveOffensiveMatchID(cid, team)
+	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,red_team_id) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING`, matchID, cid, team)
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,'red')`, "seat-"+id, "match-"+id, cid, team)
+	_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role)
+		SELECT $1,$2,$3,$4,'red' WHERE NOT EXISTS
+		(SELECT 1 FROM match_seats WHERE match_id=$2 AND role='red')`, matchID+"-red", matchID, cid, team)
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, "match-"+id)
+	var revision string
+	err = tx.QueryRow(ctx, `SELECT revision_id FROM assignments WHERE id=$1`, id).Scan(&revision)
+	require.NoError(t, err)
+	var duplicate bool
+	require.NoError(t, tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM match_environments WHERE match_id=$1 AND scenario_revision_id=$2)`, matchID, revision).Scan(&duplicate))
+	if duplicate {
+		// Switch tests often add a second environment to the same red Match.
+		revision = randomID(t, "rev")
+		_, err = tx.Exec(ctx, `INSERT INTO scenarios(revision_id,digest,bundle_ref,published_at) VALUES($1,'digest','bundle',now())`, revision)
+		require.NoError(t, err)
+		_, err = tx.Exec(ctx, `INSERT INTO campaign_scenarios(campaign_id,revision_id,display_name,ordinal)
+			VALUES($1,$2,'next',(SELECT COALESCE(max(ordinal),-1)+1 FROM campaign_scenarios WHERE campaign_id=$1))`, cid, revision)
+		require.NoError(t, err)
+		_, err = tx.Exec(ctx, `UPDATE assignments SET revision_id=$2 WHERE id=$1`, id, revision)
+		require.NoError(t, err)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO match_environments(match_id,campaign_id,assignment_id,scenario_revision_id,ordinal)
+		VALUES($1,$2,$3,$4,(SELECT ordinal FROM campaign_scenarios WHERE campaign_id=$2 AND revision_id=$4))`, matchID, cid, id, revision)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 }

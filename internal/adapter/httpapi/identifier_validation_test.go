@@ -15,8 +15,10 @@ import (
 )
 
 type identifierTestBuilder struct {
-	buildInput buildcampaign.Input
-	addErr     error
+	buildInput   buildcampaign.Input
+	addErr       error
+	addInput     buildcampaign.AddTeamInput
+	pairingInput buildcampaign.PairingInput
 }
 
 func (b *identifierTestBuilder) Build(_ context.Context, _ []byte, input buildcampaign.Input) (buildcampaign.Result, error) {
@@ -24,8 +26,9 @@ func (b *identifierTestBuilder) Build(_ context.Context, _ []byte, input buildca
 	return buildcampaign.Result{CampaignID: "cf-0123456789abcdef"}, nil
 }
 
-func (b *identifierTestBuilder) AddTeam(_ context.Context, _ []byte, _ buildcampaign.AddTeamInput) (buildcampaign.AddTeamResult, error) {
-	return buildcampaign.AddTeamResult{}, b.addErr
+func (b *identifierTestBuilder) AddTeam(_ context.Context, _ []byte, input buildcampaign.AddTeamInput) (buildcampaign.AddTeamResult, error) {
+	b.addInput = input
+	return buildcampaign.AddTeamResult{AssignmentCount: 2}, b.addErr
 }
 
 func TestBuildHandlerAllowsServerGeneratedCampaignID(t *testing.T) {
@@ -60,6 +63,19 @@ func TestAddTeamHandlerReturnsBadRequestForInvalidTeamID(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, response.Code)
 }
 
-func (b *identifierTestBuilder) CreateMatch(context.Context, []byte, buildcampaign.MatchInput) (buildcampaign.MatchResult, error) {
-	return buildcampaign.MatchResult{}, nil
+func (b *identifierTestBuilder) CreatePairing(_ context.Context, _ []byte, input buildcampaign.PairingInput) (buildcampaign.PairingResult, error) {
+	b.pairingInput = input
+	return buildcampaign.PairingResult{MatchID: "match-group-test", AssignmentIDs: []string{"asg-a", "asg-b"}}, nil
+}
+
+func TestCreatePairingHandlerAcceptsScenarioSelection(t *testing.T) {
+	builder := &identifierTestBuilder{}
+	srv := &Server{builder: builder}
+	req := httptest.NewRequest(http.MethodPost, "/v1/campaigns/cf-test/matches", bytes.NewReader([]byte(`{"red_team_id":"red","blue_team_id":"blue","revision_ids":["rev-a","rev-b"]}`)))
+	req.SetPathValue("campaign_id", "cf-test")
+	response := httptest.NewRecorder()
+	srv.handleCreatePairing(response, req)
+	require.Equal(t, http.StatusCreated, response.Code)
+	require.Equal(t, []string{"rev-a", "rev-b"}, builder.pairingInput.RevisionIDs)
+	require.JSONEq(t, `{"match_id":"match-group-test","assignment_ids":["asg-a","asg-b"]}`, response.Body.String())
 }

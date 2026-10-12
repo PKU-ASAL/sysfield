@@ -165,7 +165,15 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 		a := row.Assignment
 		teamID := a.TeamID
 		if action == authorization.ObservationsRead || action == authorization.ObservationsExport {
-			teamID = a.BlueTeamID
+			teamID, err = s.matchObserverForAssignment(r.Context(), a)
+			if err != nil {
+				if errors.Is(err, identity.ErrForbidden) {
+					writeSecurityError(w, err)
+				} else {
+					writeError(w, http.StatusServiceUnavailable, errors.New("Match observation authorization unavailable"))
+				}
+				return
+			}
 			if teamID == "" && !authentication.Principal(r.Context()).IsAdmin() {
 				writeSecurityError(w, identity.ErrForbidden)
 				return

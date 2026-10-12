@@ -52,6 +52,23 @@ func TestReplaySurvivesFailureAndRestartWithoutAdvancingCheckpoint(t *testing.T)
 	require.Equal(t, 3, calls)
 }
 
+func TestReplayUsesResolvedMatchTenant(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-own")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	file := filepath.Join(dir, "events-001.jsonl")
+	require.NoError(t, os.WriteFile(file, []byte("{\"time\":\"2026-09-01T00:00:00Z\",\"process_exec\":{}}\n"), 0600))
+	registry := newTenantRegistry()
+	registry.set("cf-own", "match-group-1")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "match-group-1", r.Header.Get("X-Scope-OrgID"))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	replay := newReplay(base, server.URL, registry)
+	require.NoError(t, replay.pass())
+}
+
 func TestReplayIgnoresPartialTailAndRejectsCorruptCheckpoint(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "observations", "cf-test")

@@ -41,16 +41,19 @@ type ScenarioCatalog interface {
 
 // CampaignStore commits a whole campaign frame and, separately, one team at a
 // time. Every write is idempotent — re-committing the same ids is a no-op.
-type MatchInput struct {
-	CampaignID, RevisionID, RedTeamID, BlueTeamID, Name string
-	ReadyDeadlineAt                                     time.Time
+type PairingInput struct {
+	CampaignID, RedTeamID, BlueTeamID string
+	RevisionIDs                       []string
 }
-type MatchResult struct{ MatchID, AssignmentID string }
+type PairingResult struct {
+	MatchID       string
+	AssignmentIDs []string
+}
 
 type CampaignStore interface {
 	CommitCampaign(ctx context.Context, commit CampaignCommit) error
 	AddTeam(ctx context.Context, campaignID string, team TeamSnapshot, assignments []AssignmentCommit) error
-	CreateMatch(context.Context, MatchInput, AssignmentCommit) (MatchResult, error)
+	CreatePairing(context.Context, PairingInput, []AssignmentCommit) (PairingResult, error)
 	TeamState(ctx context.Context, campaignID string) (TeamState, error)
 	ScenarioSnapshots(ctx context.Context, campaignID string) ([]ScenarioSnapshot, error)
 }
@@ -247,10 +250,10 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	if err := campaign.ValidateIdentifier(teamID); err != nil {
 		return AddTeamResult{}, fmt.Errorf("%w: team id must use lowercase letters, digits, and hyphens", ErrInvalidCampaign)
 	}
-	// Both modes register teams before a finalized match is created. Offensive
-	// pairing may include an observer blue seat, so deriving a red-only
-	// assignment here would freeze the match before CreateMatch can finalize it.
-	if state.Mode == campaign.ModeAdversarial || state.Mode == campaign.ModeOffensive {
+	// Adversarial assignments require a fixed blue pairing. Offensive teams
+	// receive their ordered red environments when enrolled; runtime starts only
+	// after the campaign is opened.
+	if state.Mode == campaign.ModeAdversarial {
 		team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer}
 		if err := u.store.AddTeam(ctx, input.CampaignID, team, nil); err != nil {
 			return AddTeamResult{}, fmt.Errorf("buildcampaign: register team %s: %w", teamID, err)
@@ -287,6 +290,11 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	if err != nil {
 		return AddTeamResult{}, err
 	}
+	if state.Mode == campaign.ModeOffensive {
+		for i := range assignments {
+			assignments[i].Assignment.Active = false
+		}
+	}
 
 	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer}
 	if err := u.store.AddTeam(ctx, input.CampaignID, team, assignments); err != nil {
@@ -295,35 +303,55 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	return AddTeamResult{TeamID: teamID, AssignmentCount: len(assignments)}, nil
 }
 
-// CreateMatch atomically creates a shared assignment and finalized seats. The
-// red team owns the stable runtime identity; blue is an optional observer in
-// offensive and required in adversarial.
-func (u *UseCase) CreateMatch(ctx context.Context, masterKey []byte, in MatchInput) (MatchResult, error) {
-	if in.RedTeamID == "" || in.RevisionID == "" {
-		return MatchResult{}, ErrInvalidCampaign
+// CreatePairing creates every selected scenario environment for a fixed
+// adversarial red-blue pair as one transaction. Omitted revisions select the
+// complete campaign roster in its published order.
+func (u *UseCase) CreatePairing(ctx context.Context, masterKey []byte, in PairingInput) (PairingResult, error) {
+	if in.RedTeamID == "" || in.BlueTeamID == "" || in.RedTeamID == in.BlueTeamID {
+		return PairingResult{}, ErrInvalidCampaign
 	}
-	rev, flags, err := u.scenarios.GetScenario(ctx, in.RevisionID)
+	state, err := u.store.TeamState(ctx, in.CampaignID)
 	if err != nil {
-		return MatchResult{}, err
+		return PairingResult{}, err
 	}
-	assignmentID := campaign.DeriveAssignmentID(in.CampaignID, in.RedTeamID, in.RevisionID)
-	top, err := campaign.DeriveTopologyName(in.CampaignID, in.RedTeamID, in.RevisionID, 0)
+	if state.Mode != campaign.ModeAdversarial {
+		return PairingResult{}, ErrInvalidCampaign
+	}
+	roster, err := u.store.ScenarioSnapshots(ctx, in.CampaignID)
 	if err != nil {
-		return MatchResult{}, err
+		return PairingResult{}, err
 	}
-	names := make([]string, 0, len(flags))
-	for _, f := range flags {
-		names = append(names, f.Name)
+	selected := make(map[string]bool, len(in.RevisionIDs))
+	for _, revision := range in.RevisionIDs {
+		if revision == "" || selected[revision] {
+			return PairingResult{}, ErrInvalidCampaign
+		}
+		selected[revision] = true
 	}
-	instances, digest, err := canary.DeriveInstances(masterKey, assignmentID, 0, names)
+	inputs := make([]ScenarioInput, 0, len(roster))
+	for _, scenario := range roster {
+		if len(in.RevisionIDs) == 0 || selected[scenario.RevisionID] {
+			inputs = append(inputs, ScenarioInput{RevisionID: scenario.RevisionID, DisplayName: scenario.DisplayName})
+		}
+	}
+	if len(inputs) == 0 || len(in.RevisionIDs) > 0 && len(inputs) != len(selected) {
+		return PairingResult{}, ErrInvalidCampaign
+	}
+	_, resolved, err := u.resolveScenarios(ctx, inputs)
 	if err != nil {
-		return MatchResult{}, err
+		return PairingResult{}, err
 	}
-	a := campaign.Assignment{ID: assignmentID, CampaignID: in.CampaignID, TeamID: in.RedTeamID, ScenarioRevisionID: in.RevisionID, SysboxRevision: rev.BundleRef, CanaryFlags: flags, TopologyName: top, InputsDigest: digest, ReadyDeadlineAt: in.ReadyDeadlineAt, Active: true, ParticipantTeams: [2]string{in.RedTeamID, in.BlueTeamID}, RedTeamID: in.RedTeamID, BlueTeamID: in.BlueTeamID}
-	if a.CampaignID != in.CampaignID || a.TeamID != in.RedTeamID || a.ScenarioRevisionID != in.RevisionID || a.ParticipantTeams[1] != in.BlueTeamID {
-		return MatchResult{}, ErrInvalidCampaign
+	assignments, err := deriveTeamAssignments(masterKey, in.CampaignID, in.RedTeamID, state.WindowCloseAt, state.MaxActivePerTeam, resolved)
+	if err != nil {
+		return PairingResult{}, err
 	}
-	return u.store.CreateMatch(ctx, in, AssignmentCommit{Assignment: a, FlagInstances: instances})
+	for i := range assignments {
+		a := &assignments[i].Assignment
+		a.RedTeamID = in.RedTeamID
+		a.BlueTeamID = in.BlueTeamID
+		a.ParticipantTeams = [2]string{in.RedTeamID, in.BlueTeamID}
+	}
+	return u.store.CreatePairing(ctx, in, assignments)
 }
 
 // resolvedScenario pairs a snapshot with its resolved revision + flags.

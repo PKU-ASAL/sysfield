@@ -21,7 +21,7 @@ func scanReset(row rowScanner) (reset.Request, error) {
 }
 
 // Caller attributes do not establish membership: recheck stored admin role,
-// finalized seat and OAuth membership inside the transaction.
+// fixed Match seat and OAuth membership inside the transaction.
 func resetActor(ctx context.Context, tx pgx.Tx, id string, p identity.Principal) (admin bool, seat, role string, err error) {
 	if p.SubjectID == "" {
 		return false, "", "", identity.ErrUnauthenticated
@@ -38,8 +38,8 @@ func resetActor(ctx context.Context, tx pgx.Tx, id string, p identity.Principal)
 			return true, "", "", nil
 		}
 	}
-	err = tx.QueryRow(ctx, `SELECT s.id,s.role FROM matches m JOIN match_seats s ON s.match_id=m.id JOIN campaign_teams t ON t.campaign_id=s.campaign_id AND t.team_id=s.team_id
- WHERE m.assignment_id=$1 AND m.finalized AND s.campaign_id=$2 AND s.team_id=$3 AND ($4='team' OR t.member_user_id::text=$5)`, id, p.CampaignID, p.TeamID, string(p.Kind), p.SubjectID).Scan(&seat, &role)
+	err = tx.QueryRow(ctx, `SELECT s.id,s.role FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id JOIN campaign_teams t ON t.campaign_id=s.campaign_id AND t.team_id=s.team_id
+ WHERE m.assignment_id=$1 AND s.campaign_id=$2 AND s.team_id=$3 AND ($4='team' OR t.member_user_id::text=$5)`, id, p.CampaignID, p.TeamID, string(p.Kind), p.SubjectID).Scan(&seat, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = identity.ErrForbidden
 	}

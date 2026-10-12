@@ -66,8 +66,9 @@ def test_real_offensive_simulation_full_lifecycle(tmp_path):
         prepared = flow.prepare()
         flow.open()
         rows = flow.wait_ready()
-        assert len(rows) == 1
-        assignment = rows[0]["assignment_id"]
+        assert len(rows) == 2
+        row = next(item for item in rows if item["team_id"] == prepared.teams[0]["team_id"])
+        assignment = row["assignment_id"]
         red = team_session(endpoints, prepared.teams[0]["team_token"])
         blue = team_session(endpoints, prepared.teams[1]["team_token"])
 
@@ -80,7 +81,7 @@ def test_real_offensive_simulation_full_lifecycle(tmp_path):
         duplicate = submit.post_bearer(f"/v1/contestant/assignments/{assignment}/submit", {"flag": old_flag}, access.agent_token)
         assert duplicate["score_delta"] == 0
 
-        topology = rows[0]["topology_name"]
+        topology = row["topology_name"]
         marker, started = emit_probe(topology_container(topology))
         def telemetry_seen():
             process = gateway_events(blue, assignment, started, kind="process_exec")

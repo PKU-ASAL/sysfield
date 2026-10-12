@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from .api import APIClient
+from .api import APIClient, HTTPTransport, cookie_opener
 from .report import Report
 
 
@@ -126,6 +126,7 @@ class CompetitionFlow:
         self.ready_timeout = ready_timeout
         self.cleanup_timeout = cleanup_timeout
         self.campaign_id: str | None = None
+        self._prepared_teams: list[dict] = []
         self._phase = "new"
 
     # ── lifecycle ──────────────────────────────────────────────────────
@@ -141,23 +142,30 @@ class CompetitionFlow:
                 revision_ids[scenario] = result["revision_id"]
             self._build(revision_ids)
             teams = [self._add_team(t) for t in self.fixture.teams]
+            self._prepared_teams = teams
             if self.fixture.pairings:
                 registered = {team["team_id"] for team in teams}
                 participants = [team_id for pair in self.fixture.pairings for team_id in pair]
                 if set(participants) != registered or len(participants) != len(registered):
                     raise RuntimeError("pairings must cover registered teams exactly once")
-                for red_team_id, blue_team_id in self.fixture.pairings:
-                    for revision_id in revision_ids.values():
-                        self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_id": revision_id, "red_team_id": red_team_id, "blue_team_id": blue_team_id})
-            elif self.fixture.mode == "adversarial" or self.fixture.shared_match:
+                if self.fixture.mode == "adversarial":
+                    for red_team_id, blue_team_id in self.fixture.pairings:
+                        self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_ids": list(revision_ids.values()), "red_team_id": red_team_id, "blue_team_id": blue_team_id})
+                else:
+                    groups = self.client.get(f"/v1/campaigns/{self.campaign_id}/matches")["matches"]
+                    by_red = {group["red_team_id"]: group["id"] for group in groups}
+                    for red_team_id, blue_team_id in self.fixture.pairings:
+                        self.client.post(f"/v1/campaigns/{self.campaign_id}/matches/{by_red[red_team_id]}/observer", {"blue_team_id": blue_team_id})
+            elif self.fixture.mode == "adversarial":
                 if len(teams) != 2:
                     raise RuntimeError("shared fixture requires exactly two teams")
-                for revision_id in revision_ids.values():
-                    self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_id": revision_id, "red_team_id": teams[0]["team_id"], "blue_team_id": teams[1]["team_id"]})
-            elif self.fixture.mode == "offensive":
-                for team in teams:
-                    for revision_id in revision_ids.values():
-                        self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_id": revision_id, "red_team_id": team["team_id"]})
+                self.client.post(f"/v1/campaigns/{self.campaign_id}/matches", {"revision_ids": list(revision_ids.values()), "red_team_id": teams[0]["team_id"], "blue_team_id": teams[1]["team_id"]})
+            elif self.fixture.shared_match:
+                if len(teams) != 2:
+                    raise RuntimeError("shared fixture requires exactly two teams")
+                groups = self.client.get(f"/v1/campaigns/{self.campaign_id}/matches")["matches"]
+                group = next(group for group in groups if group["red_team_id"] == teams[0]["team_id"])
+                self.client.post(f"/v1/campaigns/{self.campaign_id}/matches/{group['id']}/observer", {"blue_team_id": teams[1]["team_id"]})
             self._assert_no_topology()
         self._phase = "prepared"
         return PreparedCampaign(self.campaign_id, revision_ids, teams)
@@ -168,6 +176,10 @@ class CompetitionFlow:
             result = self.client.post(f"/v1/campaigns/{self.campaign_id}/open")
             if result.get("state") != "open":
                 raise RuntimeError(f"open returned state {result.get('state')}")
+            if self.fixture.mode == "offensive":
+                for team in self._prepared_teams:
+                    transport = HTTPTransport(cookie_opener()) if isinstance(self.client.transport, HTTPTransport) else self.client.transport
+                    APIClient(self.client.base_url, transport).post("/auth/team/join", {"token": team["team_token"]})
         self._phase = "opened"
 
     def wait_ready(self) -> list[dict]:

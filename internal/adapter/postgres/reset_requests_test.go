@@ -4,6 +4,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/app/reset"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
 	"testing"
@@ -23,15 +24,26 @@ func resetFixture(t *testing.T, mode string, max, cool int) (*pgxpool.Pool, fixt
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer tx.Rollback(ctx)
-	mid := "m-" + f.AssignmentID
-	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3)`, mid, f.CampaignID, f.AssignmentID)
+	mid := campaign.DeriveOffensiveMatchID(f.CampaignID, f.TeamID)
+	if mode == "adversarial" {
+		mid = campaign.DeriveAdversarialMatchID(f.CampaignID, f.TeamID, blue)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,red_team_id,blue_team_id) VALUES($1,$2,$3,NULLIF($4,''))`, mid, f.CampaignID, f.TeamID, map[bool]string{true: blue}[mode == "adversarial"])
 	require.NoError(t, err)
-	for _, s := range []struct{ team, role string }{{f.TeamID, "red"}, {blue, "blue"}} {
+	seats := []struct{ team, role string }{{f.TeamID, "red"}}
+	if mode == "adversarial" {
+		seats = append(seats, struct{ team, role string }{blue, "blue"})
+	}
+	for _, s := range seats {
 		_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5)`, mid+s.role, mid, f.CampaignID, s.team, s.role)
 		require.NoError(t, err)
 	}
-	_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, mid)
+	_, err = tx.Exec(ctx, `INSERT INTO match_environments(match_id,campaign_id,assignment_id,scenario_revision_id,ordinal) VALUES($1,$2,$3,$4,0)`, mid, f.CampaignID, f.AssignmentID, f.RevisionID)
 	require.NoError(t, err)
+	if mode == "offensive" {
+		_, err = tx.Exec(ctx, `INSERT INTO match_observers(match_id,campaign_id,team_id) VALUES($1,$2,$3)`, mid, f.CampaignID, blue)
+		require.NoError(t, err)
+	}
 	require.NoError(t, tx.Commit(ctx))
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='open',window_open_at=now()-interval '1 minute' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
@@ -181,7 +193,12 @@ func TestFailedResetAttemptMovesBehindUnattemptedRequest(t *testing.T) {
 	require.NoError(t, e)
 	// A second assignment in the same fixture has its own request history.
 	secondID := randomID(t, "fairness")
-	_, e = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at) SELECT $2,campaign_id,team_id,revision_id,$2,'',ready_deadline_at FROM assignments WHERE id=$1`, f.AssignmentID, secondID)
+	secondRevision := randomID(t, "rev")
+	_, e = pool.Exec(ctx, `INSERT INTO scenarios(revision_id,digest,bundle_ref,published_at) VALUES($1,'digest','bundle',now())`, secondRevision)
+	require.NoError(t, e)
+	_, e = pool.Exec(ctx, `INSERT INTO campaign_scenarios(campaign_id,revision_id,display_name,ordinal) VALUES($1,$2,'second',1)`, f.CampaignID, secondRevision)
+	require.NoError(t, e)
+	_, e = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at) SELECT $2,campaign_id,team_id,$3,$2,'',ready_deadline_at FROM assignments WHERE id=$1`, f.AssignmentID, secondID, secondRevision)
 	require.NoError(t, e)
 	seedMatch(t, ctx, pool, secondID, f.CampaignID, f.TeamID)
 	second, e := s.Admit(ctx, secondID, "second", "reason", red)

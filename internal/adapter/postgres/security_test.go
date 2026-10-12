@@ -19,6 +19,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/enrollment"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
 )
@@ -54,6 +55,29 @@ func TestAPICredentialLifecycle(t *testing.T) {
 	_, raw = issue()
 	_, err = pool.Exec(ctx, `UPDATE assignments SET generation=generation+1 WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
+	_, err = service.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+}
+
+func TestOffensiveObserverCredentialRevokesWithMatchBinding(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	blue := randomID(t, "blue")
+	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, blue)
+	require.NoError(t, err)
+	groupID := campaign.DeriveOffensiveMatchID(f.CampaignID, f.TeamID)
+	require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, groupID, blue))
+	issuer := identity.Principal{Kind: identity.Team, SubjectID: blue, CampaignID: f.CampaignID, TeamID: blue}
+	subject := issuer
+	subject.Scopes = []string{authorization.ObservationsRead, authorization.ObservationsExport}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: blue, AssignmentID: f.AssignmentID}
+	service := credentials.New(postgres.NewSecurityStore(pool))
+	_, raw, err := service.Issue(ctx, issuer, credentials.Token{Name: "observer", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)})
+	require.NoError(t, err)
+	_, err = service.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, groupID, ""))
 	_, err = service.Authenticate(ctx, raw)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 }

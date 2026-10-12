@@ -8,10 +8,46 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 )
+
+// ListMatches exposes the Match aggregate to the capability gateway. Keeping
+// this read on the same repository gives authorization a transactionally
+// consistent view of the current blue binding and its environments.
+func (r *AssignmentRepository) ListMatches(ctx context.Context, campaignID string) ([]matches.Match, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(o.team_id,g.blue_team_id,''),g.max_active_environments,
+		       e.assignment_id,e.scenario_revision_id,e.ordinal
+		FROM matches g
+		LEFT JOIN match_observers o ON o.match_id=g.id
+		LEFT JOIN match_environments e ON e.match_id=g.id
+		WHERE g.campaign_id=$1
+		ORDER BY g.id,e.ordinal,e.assignment_id
+	`, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	groups := make([]matches.Match, 0)
+	for rows.Next() {
+		var g matches.Match
+		var assignmentID, revisionID *string
+		var ordinal *int
+		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal); err != nil {
+			return nil, err
+		}
+		if len(groups) == 0 || groups[len(groups)-1].ID != g.ID {
+			groups = append(groups, g)
+		}
+		if assignmentID != nil {
+			groups[len(groups)-1].Environments = append(groups[len(groups)-1].Environments, matches.Environment{AssignmentID: *assignmentID, ScenarioRevisionID: *revisionID, Ordinal: *ordinal})
+		}
+	}
+	return groups, rows.Err()
+}
 
 // readAssignmentColumns is the column list both assignment read queries
 // select. It omits topology_name and inputs_digest because neither feeds the
@@ -21,9 +57,9 @@ import (
 const readAssignmentColumns = `
 		id, campaign_id, team_id, revision_id, canary_variable,
 		ready_deadline_at, outcome, failure_class, failure_message, generation, version, active, intent_revision, suspend_revision,
- ARRAY(SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND m.finalized ORDER BY s.team_id),
- COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND m.finalized AND s.role='red'),''),
-COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND m.finalized AND s.role='blue'),'')
+ ARRAY(SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id ORDER BY s.team_id),
+ COALESCE((SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND s.role='red'),''),
+COALESCE((SELECT COALESCE(o.team_id,g.blue_team_id) FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=assignments.id),'')
 `
 
 // ListAssignments returns every assignment of one campaign, ordered by id.
@@ -84,12 +120,15 @@ func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campa
 		SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.canary_variable,
 			a.ready_deadline_at, a.outcome, a.failure_class, a.failure_message, a.generation, a.version, a.active, a.intent_revision, a.suspend_revision,
 			cs.display_name, cs.ordinal,
- ARRAY(SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized ORDER BY s.team_id),
- COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized AND s.role='red'),''),
-COALESCE((SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized AND s.role='blue'),'')
+ ARRAY(SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id ORDER BY s.team_id),
+ COALESCE((SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND s.role='red'),''),
+COALESCE((SELECT COALESCE(o.team_id,g.blue_team_id) FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id),'')
 		FROM assignments a
 		JOIN campaign_scenarios cs ON cs.campaign_id = a.campaign_id AND cs.revision_id = a.revision_id
-		WHERE a.campaign_id = $1 AND EXISTS (SELECT 1 FROM matches m JOIN match_seats ms ON ms.match_id=m.id AND ms.team_id=$2 WHERE m.assignment_id=a.id AND m.finalized)
+		WHERE a.campaign_id = $1 AND (
+			EXISTS (SELECT 1 FROM assignment_match_scope m JOIN match_seats ms ON ms.match_id=m.id AND ms.role='red' AND ms.team_id=$2 WHERE m.assignment_id=a.id)
+			OR EXISTS (SELECT 1 FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id AND COALESCE(o.team_id,g.blue_team_id)=$2)
+		)
 		ORDER BY cs.ordinal
 	`, campaignID, teamID)
 	if err != nil {

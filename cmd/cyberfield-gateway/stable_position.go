@@ -64,7 +64,7 @@ func canonicalGroup(page logPage, stamp int64) ([]groupRecord, string, error) {
 	return records, hex.EncodeToString(hash.Sum(nil)), nil
 }
 func (h *handler) serveTimestampGroup(ctx context.Context, w http.ResponseWriter, cursor pageCursor, stamp int64) {
-	page, _, e := fetchObservationBounded(ctx, h.client, h.lokiURL, cursor.Topology, cursor.EventType, stamp, stamp+1, 4999, 16<<20)
+	page, _, e := fetchObservationBounded(ctx, h.client, h.lokiURL, cursor.Topology, cursor.EventType, stamp, stamp+1, 4999, 16<<20, cursor.Tenant)
 	if errors.Is(e, errPageBudget) {
 		writeError(w, 422, errors.New("timestamp group exceeds 4999 records or 16 MiB"))
 		return

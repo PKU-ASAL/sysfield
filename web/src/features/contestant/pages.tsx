@@ -63,7 +63,9 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
       `/v1/campaigns/${encodeURIComponent(me.campaign_id)}`,
     ),
   );
-  const active = me.assignments.find((a) => a.active && a.seat_role === "red");
+  const active = me.assignments.filter(
+    (a) => a.active && a.seat_role === "red",
+  );
   const announcements = useResource(
     `contestant-announcements:${me.campaign_id}`,
     () =>
@@ -126,18 +128,27 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
           </CardContent>
         </Card>
       </ResourceState>
-      {active && (
+      {active.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>当前赛题</CardTitle>
-            <CardDescription>{name(active)}</CardDescription>
+            <CardTitle>当前活跃赛题</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-wrap items-center justify-between gap-4">
-            <PhaseBadge assignment={active} />
-            <LinkButton to={seatPath(me, active)}>
-              继续当前赛题
-              <ArrowRight data-icon="inline-end" />
-            </LinkButton>
+          <CardContent className="divide-y">
+            {active.map((assignment) => (
+              <div
+                key={assignment.assignment_id}
+                className="flex flex-wrap items-center gap-3 py-2 first:pt-0 last:pb-0"
+              >
+                <span className="min-w-0 flex-1 break-words font-medium">
+                  {name(assignment)}
+                </span>
+                <PhaseBadge assignment={assignment} />
+                <LinkButton to={seatPath(me, assignment)}>
+                  继续当前赛题
+                  <ArrowRight data-icon="inline-end" />
+                </LinkButton>
+              </div>
+            ))}
           </CardContent>
         </Card>
       )}

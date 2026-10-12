@@ -6,10 +6,12 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/app/enrollment"
 	"github.com/pku-asal/cyberfield/internal/app/query"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 const teamSessionCookie = "cyberfield_team_session"
@@ -55,6 +57,63 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if s.assignments == nil || s.activator == nil {
+		_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(session))
+		writeError(w, 503, errors.New("队伍环境启动暂不可用"))
+		return
+	}
+	assignments, err := s.assignments.ListAssignmentsForTeam(r.Context(), joined.CampaignID, joined.TeamID)
+	if err != nil {
+		_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(session))
+		writeError(w, 503, errors.New("队伍环境读取失败"))
+		return
+	}
+	maxActive := 1
+	if s.matches != nil {
+		groups, err := s.matches.ListMatches(r.Context(), joined.CampaignID)
+		if err != nil {
+			_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(session))
+			writeError(w, 503, errors.New("队伍对局读取失败"))
+			return
+		}
+		for _, group := range groups {
+			if group.RedTeamID == joined.TeamID && group.MaxActiveEnvironments > maxActive {
+				maxActive = group.MaxActiveEnvironments
+			}
+		}
+	}
+	type candidate struct {
+		id      string
+		ordinal int
+	}
+	var candidates []candidate
+	activeCount := 0
+	for _, row := range assignments {
+		a := row.Assignment
+		if a.RedTeamID != joined.TeamID {
+			continue
+		}
+		if a.Active {
+			activeCount++
+		}
+		if !a.Active && a.Outcome == nil {
+			candidates = append(candidates, candidate{a.ID, row.Ordinal})
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].ordinal == candidates[j].ordinal {
+			return candidates[i].id < candidates[j].id
+		}
+		return candidates[i].ordinal < candidates[j].ordinal
+	})
+	principal := identity.Principal{Kind: identity.Team, SubjectID: joined.TeamID, CampaignID: joined.CampaignID, TeamID: joined.TeamID}
+	for _, next := range candidates[:min(len(candidates), max(0, maxActive-activeCount))] {
+		if err := s.activator.Activate(r.Context(), principal, next.id); err != nil {
+			_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(session))
+			writeError(w, 503, errors.New("队伍环境激活失败，请重试登录"))
+			return
+		}
+	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode})
 
 	http.SetCookie(w, &http.Cookie{Name: teamSessionCookie, Value: session, Path: "/", HttpOnly: true, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode, MaxAge: max(0, int(time.Until(joined.ExpiresAt).Seconds()))})
@@ -78,6 +137,13 @@ func (s *Server) handleTeamLogout(w http.ResponseWriter, r *http.Request) {
 }
 func max(a, b int) int {
 	if a > b {
+		return a
+	}
+	return b
+}
+
+func min(a, b int) int {
+	if a < b {
 		return a
 	}
 	return b

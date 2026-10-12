@@ -26,7 +26,7 @@ const loadActiveQuery = `
 	       a.ready_deadline_at, a.outcome, a.failure_class,
 	       a.failure_message, a.generation, a.version, a.active, c.state,
 	       COALESCE(ac.state = 'complete', FALSE), ac.assignment_id IS NOT NULL, a.suspend_pending, a.intent_revision, a.suspend_revision,
- ARRAY(SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized ORDER BY s.team_id)
+ ARRAY(SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id AND s.role='red' WHERE m.assignment_id=a.id ORDER BY s.team_id)
 	FROM assignments a
 	JOIN campaigns c ON c.id = a.campaign_id
 	LEFT JOIN assignment_cleanup ac ON ac.assignment_id = a.id

@@ -30,12 +30,15 @@ def cmd_up(args: argparse.Namespace) -> None:
     teams = [{"id": "team-a", "name": "Team A"}]
     lib.build_campaign(api, cid, teams, {args.name: rev})
     print(f"[up] campaign={cid}", flush=True)
-    # Build stores the frame; the finalized red-only match owns the assignment.
+    # Build stores the frame; adding the red team creates its ordered environments.
+    issued = []
     for team in teams:
         created_team = lib.add_team(api, cid, team["id"], team.get("name", team["id"]))
-        print(f"[up] add team {team['id']} → {created_team}", flush=True)
-    lib.create_match(api, cid, rev, "team-a")
+        issued.append(created_team)
+        print(f"[up] add team {team['id']} → {created_team['team_id']}", flush=True)
     lib.open_campaign(api, cid)
+    for team in issued:
+        lib.login_team(api, team["team_token"])
 
     print("[up] 等待就绪…", flush=True)
     lib.wait_ready(api, cid, args.timeout)

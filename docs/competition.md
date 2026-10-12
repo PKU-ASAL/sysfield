@@ -1,45 +1,75 @@
 # 比赛模型与定义
 
-Campaign 组织队伍、赛题 revision、时间窗、模式与 reset 策略。每个定稿 Match 关联一套 Assignment 环境和固定红蓝席位，队伍本身没有永久红/蓝角色。`offensive` 可选只读蓝席；`adversarial` 要求红蓝席位。蓝席当前可以查询/导出观测，没有环境防守写操作或 writeup 计分。
+Campaign 定义一场比赛的队伍、赛题 revision、时间窗、模式和重置策略。
 
-比赛经历 `draft → committed → open → closed → archived`：提交冻结配置，显式开赛才创建运行环境；归档保存成绩和历史，待资源清理完成才释放接入与拓扑。定稿席位不能改派或补入，不能从 Assignment 的命名 team 推断收分和访问权。
+## 生命周期
 
-红席提交当前 generation 的 flag，同一 objective 跨代只计分一次。reset 会撤销旧接入和包、轮换 flag、保留成绩与历史观测，直到新环境 ready 才成功。`offensive` 仅红席可按额度自助申请；`adversarial` 的参与席位可申请，但须管理员审批。浏览器显示不代表权限，后端每次按席位和代次检查。
+比赛按以下顺序推进：
+
+`draft → committed → open → closed → archived`
+
+- `draft`：编辑比赛配置。
+- `committed`：配置冻结，可以登记队伍或创建 Match，但不启动运行资源。
+- `open`：比赛窗口开放，红队登录后激活环境。
+- `closed`：停止新的接入和计分提交。
+- `archived`：保留成绩、事件和观测，等待资源清理完成。
+
+## Match、Assignment 与席位
+
+Match 是管理员和授权系统使用的比赛单元，包含按赛题顺序排列的多个 Assignment 环境。
+
+- `offensive`：每支红队一个 Match。Match 有一个固定红席，蓝队可以作为可撤销的只读观察者绑定到 Match。
+- `adversarial`：每个固定红蓝配对一个 Match。红席和蓝席在创建时确定，Match 内的所有环境共用这组席位。
+- Assignment 通过环境归属指向唯一 Match。环境的启动、停止、重置和观测导出使用 Assignment ID。
+- 席位属于 Match，不属于单个 Assignment。计分、接入和观测授权都从 Match 席位解析。
+
+Offensive 登记队伍时，平台按比赛赛题顺序创建该队全部 Assignment。比赛开放后，红队首次登录激活前 `max_active_per_team` 道题，默认并行上限为 1；切换题目时，只有并行席位已满才暂停旧环境。
+
+## 权限
+
+红席可以获得攻击接入、提交当前 generation 的 flag，并按策略申请重置。蓝席或 Offensive 观察者只能读取和导出授权 Match 的观测，不能提交 flag、修改环境或取得攻击接入。
+
+重置是持久请求：执行前撤销旧接入，完成资源暂停后切换 generation，直到新环境 ready 才成功。`offensive` 红席请求可按额度自动受理；`adversarial` 参与席位的请求需要管理员审批。
+
+同一 objective 在一个 Assignment 的多个 generation 中只奖励一次。当前 generation 的 flag 才能提交，重置不会清除已得分数。
 
 ## Campaign YAML
 
-`./cyberfield campaign up -f <file>` 发布引用的赛题、创建比赛和队伍、定稿 Match/Seat、显式开赛并等待 active 环境就绪。管理控制台可在页面上完成同一业务流程，不要求手填内部 ID。
-
 ```yaml
-campaign_id: l123
-name: L1 联测
+campaign_id: l1-offensive
+name: L1 联调
 mode: offensive
 disclosure: low
 reset_max: 1
 reset_cooldown_seconds: 0
 teams:
-  - id: team-a
-    name: Team A
-  - id: team-b
-    name: Team B
+  - id: red-alpha
+    name: Alpha
+  - id: red-beta
+    name: Beta
 scenarios:
   - L1-struts2
-matches:
-  - scenario: L1-struts2
-    red_team_id: team-a
-    blue_team_id: team-b
+  - L1-web
 window_open_offset: -1m
-window_close_offset: 6h
+window_close_offset: 72h
 ```
 
-| 字段 | 规则 |
-|---|---|
-| `campaign_id`、`teams[].id` | 此 CLI 文件必须显式提供合法的小写资源 ID；管理控制台可让服务端生成。显示名与 ID 分开。 |
-| `teams`、`scenarios` | 至少一支队伍和一道赛题；短名映射在 `scripts/lib.py` 的 `SCENARIOS`。 |
-| `mode` | 默认 `offensive`：红席必需、蓝席可选且只读。`adversarial` 要求每个 Match 有红蓝席位。 |
-| `matches` | 引用本文件的队伍和赛题。`offensive` 省略时，为每队每题创建单红席 Match；`adversarial` 必填。席位定稿后不能修改或补入。 |
-| `disclosure` | 题面披露档位：`low`、`mid`、`high`。 |
-| `reset_max`、`reset_cooldown_seconds` | 选手重置额度和冷却；0 次禁用选手请求。对抗模式的请求需要管理员审批。 |
-| `window_open_offset`、`window_close_offset` | 相对于执行建赛命令时刻的访问窗口；支持负数和 `s`/`m`/`h` 后缀。默认 `-1m` 与 `6h`。 |
+CLI 会发布赛题、创建比赛、登记队伍、开放比赛并等待环境就绪：
 
-窗口只定义时间边界；`committed` 不启动环境，显式开赛进入 `open` 后才开始收敛。关闭或归档后不再授予新接入，历史成绩与观测保留，资源由持久清理流程异步释放。详见[架构](architecture.md)与[运维指南](operations.md)。
+```sh
+./cyberfield campaign up -f campaigns/my-offensive.yaml
+```
+
+关键字段：
+
+| 字段                                        | 规则                                                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `campaign_id`、`teams[].id`                 | CLI 配置使用小写资源 ID；管理控制台可以生成 ID。                                       |
+| `teams`、`scenarios`                        | 至少一支队伍和一道赛题；赛题使用 `scripts/lib.py` 中的短名。                           |
+| `mode`                                      | `offensive` 或 `adversarial`，默认 `offensive`。                                       |
+| `matches`                                   | Offensive 通常省略，队伍登记时自动创建 Match；Adversarial 必须显式列出红蓝配对和赛题。 |
+| `disclosure`                                | `low`、`mid` 或 `high`。                                                               |
+| `reset_max`、`reset_cooldown_seconds`       | 选手重置额度和冷却时间。额度为 0 时禁用选手请求。                                      |
+| `window_open_offset`、`window_close_offset` | 相对于执行建赛命令时刻的时间偏移，支持 `s`、`m`、`h`。                                 |
+
+赛题发布不会创建环境；环境在队伍登记或 Adversarial Match 创建时建立，在比赛开放和选手激活后运行。

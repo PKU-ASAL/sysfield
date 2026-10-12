@@ -43,7 +43,16 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 		}
 		a := row.Assignment
 		teamID := p.TeamID
-		if teamID != "" && teamID == a.BlueTeamID {
+		observer, err := s.matchObserverForAssignment(r.Context(), a)
+		if err != nil {
+			if errors.Is(err, identity.ErrForbidden) {
+				writeSecurityError(w, err)
+			} else {
+				writeError(w, 503, errors.New("Match observation authorization unavailable"))
+			}
+			return
+		}
+		if teamID != "" && teamID == observer {
 			target.Scopes = []string{authorization.ObservationsRead, authorization.ObservationsExport}
 		} else if teamID == "" || teamID != a.RedTeamID {
 			writeSecurityError(w, identity.ErrForbidden)

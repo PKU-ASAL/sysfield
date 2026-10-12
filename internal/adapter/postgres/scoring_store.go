@@ -56,7 +56,7 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 		return scoring.Result{}, securityErr(err)
 	}
 	err = tx.QueryRow(ctx, `SELECT red.team_id,m.id,red.id,a.generation,a.canary_variable FROM assignments a
- JOIN matches m ON m.assignment_id=a.id AND m.finalized
+ JOIN assignment_match_scope m ON m.assignment_id=a.id
  JOIN match_seats red ON red.match_id=m.id AND red.role='red'
  WHERE a.id=$1 FOR UPDATE OF a`, assignmentID).Scan(&teamID, &matchID, &redSeatID, &generation, &flags)
 	if err != nil {

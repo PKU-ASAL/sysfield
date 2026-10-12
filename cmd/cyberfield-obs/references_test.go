@@ -28,7 +28,8 @@ func TestReferenceRetriesIndependentlyAndReregistersAfterDatabaseRestore(t *test
 		if calls == 1 {
 			w.WriteHeader(503)
 		} else {
-			w.WriteHeader(204)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"tenant_id":"match-group-test"}`))
 		}
 	}))
 	defer server.Close()
@@ -55,7 +56,7 @@ func TestReferenceFailureDoesNotPreventLaterTopology(t *testing.T) {
 		if body.Topology == "cf-a-g0" {
 			w.WriteHeader(500)
 		} else {
-			w.WriteHeader(204)
+			_, _ = w.Write([]byte(`{"tenant_id":"match-group-test"}`))
 		}
 	}))
 	defer server.Close()

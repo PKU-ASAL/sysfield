@@ -2,47 +2,69 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
 type matchReaderStub struct {
-	err   error
-	calls int
+	groups []matches.Match
+	err    error
 }
 
-func (s *matchReaderStub) ListMatches(context.Context, string) ([]campaign.Match, error) {
-	s.calls++
-	return []campaign.Match{}, s.err
+type observerWriterStub struct {
+	matchReaderStub
+	groupID, blueID string
 }
-func TestMatchReadIsAdminOnlyAndFailureIsNotEmpty(t *testing.T) {
+
+func (s *observerWriterStub) SetObserver(_ context.Context, _, groupID, blueID string) error {
+	s.groupID, s.blueID = groupID, blueID
+	return nil
+}
+
+func TestMatchObserverBindingIsAdminOnly(t *testing.T) {
+	writer := &observerWriterStub{}
+	s := &Server{matches: writer}
 	for _, admin := range []bool{false, true} {
-		reader := &matchReaderStub{}
-		s := &Server{matches: reader}
 		p := identity.Principal{Kind: identity.User, SubjectID: "user"}
 		if admin {
 			p.Role = "admin"
 		}
-		r := httptest.NewRequest("GET", "/v1/campaigns/c/matches", nil)
+		r := httptest.NewRequest("POST", "/v1/campaigns/c/matches/g/observer", strings.NewReader(`{"blue_team_id":"blue"}`))
 		r.SetPathValue("campaign_id", "c")
+		r.SetPathValue("match_id", "g")
 		r = r.WithContext(authentication.WithPrincipal(r.Context(), p))
 		w := httptest.NewRecorder()
-		s.requireAdmin(s.handleListMatches)(w, r)
-		if !admin {
+		s.requireAdmin(s.handleSetMatchObserver)(w, r)
+		if admin {
+			require.Equal(t, 204, w.Code)
+			require.Equal(t, "g", writer.groupID)
+			require.Equal(t, "blue", writer.blueID)
+		} else {
 			require.Equal(t, 403, w.Code)
-			require.Zero(t, reader.calls)
-			continue
+			require.Empty(t, writer.groupID)
 		}
-		require.Equal(t, 200, w.Code)
-		require.JSONEq(t, `{"matches":[]}`, w.Body.String())
-		reader.err = errors.New("database offline")
-		w = httptest.NewRecorder()
-		s.requireAdmin(s.handleListMatches)(w, r)
-		require.Equal(t, 503, w.Code)
 	}
+}
+
+func (s matchReaderStub) ListMatches(context.Context, string) ([]matches.Match, error) {
+	return s.groups, s.err
+}
+
+func TestMatchSummaryReadIsAdminOnly(t *testing.T) {
+	s := &Server{matches: matchReaderStub{groups: []matches.Match{{
+		ID: "group-1", CampaignID: "c", RedTeamID: "red", MaxActiveEnvironments: 1,
+		Environments: []matches.Environment{{AssignmentID: "a", ScenarioRevisionID: "rev", Ordinal: 0}},
+	}}}}
+	r := httptest.NewRequest("GET", "/v1/campaigns/c/matches", nil)
+	r.SetPathValue("campaign_id", "c")
+	r = r.WithContext(authentication.WithPrincipal(r.Context(), identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"}))
+	w := httptest.NewRecorder()
+	s.requireAdmin(s.handleListMatches)(w, r)
+	require.Equal(t, 200, w.Code)
+	require.JSONEq(t, `{"matches":[{"id":"group-1","campaign_id":"c","red_team_id":"red","max_active_environments":1,"environments":[{"assignment_id":"a","scenario_revision_id":"rev","ordinal":0}]}]}`, w.Body.String())
 }

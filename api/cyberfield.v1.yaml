@@ -646,7 +646,15 @@ paths:
               properties:
                 topology: {type: string, maxLength: 200}
       responses:
-        '204': {description: Reference registered or already present}
+        '200':
+          description: Reference registered or already present; returns the Match tenant used by Loki
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenant_id]
+                properties:
+                  tenant_id: {type: string}
         '400': {description: Invalid input}
         '401': {description: Authentication required}
         '403': {description: Dedicated observation writer required}
@@ -680,7 +688,7 @@ paths:
         '503': {description: Instance identity unconfigured}
   /v1/contestant/assignments/{assignment_id}/progress:
     get:
-      summary: Finalized red seat's per-flag solve progress
+      summary: Match red seat's per-flag solve progress
       description: Browser session or scoped red-seat agent credential required. Returns ordinal checkpoints, solved status, awarded scores and timestamps; never flag values, digests or internal names.
       security:
       - OAuthSession: []
@@ -774,7 +782,7 @@ paths:
                 flag: {type: string}
       responses:
         '200':
-          description: Only the finalized red seat may submit; awards belong to that seat's team. Only the current generation flag is accepted. Old flags return incorrect; valid duplicates never award twice.
+          description: Only the fixed Match red seat may submit; awards belong to that seat's team. Only the current generation flag is accepted. Old flags return incorrect; valid duplicates never award twice.
           content:
             application/json:
               schema:
@@ -1017,9 +1025,9 @@ paths:
                       $ref: '#/components/schemas/AssignmentSummary'
   /v1/campaigns/{campaign_id}/matches:
     post:
-      operationId: createCampaignMatch
-      summary: Create and finalize one shared match
-      description: Administrator only. Creates the assignment and red seat atomically; adversarial mode requires blue_team_id, offensive mode permits it.
+      operationId: createAdversarialPairing
+      summary: Create one fixed adversarial pairing and its scenario environments
+      description: Administrator only. Omitted revision_ids selects every campaign scenario in campaign order. All environments and seats are committed atomically.
       parameters:
       - name: campaign_id
         in: path
@@ -1031,20 +1039,35 @@ paths:
           application/json:
             schema:
               type: object
-              required: [revision_id, red_team_id]
+              required: [red_team_id, blue_team_id]
               properties:
-                revision_id: {type: string}
                 red_team_id: {type: string}
                 blue_team_id: {type: string}
-                ready_deadline_at: {type: string, format: date-time}
+                revision_ids:
+                  type: array
+                  uniqueItems: true
+                  items: {type: string}
       responses:
-        '201': {description: Finalized Match and Assignment created}
-        '400': {description: Invalid pairing or request}
+        '201':
+          description: Pairing and environment records created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [match_id, assignment_ids]
+                properties:
+                  match_id: {type: string}
+                  assignment_ids:
+                    type: array
+                    items: {type: string}
+        '400': {description: Invalid pairing or scenario selection}
+        '401': {description: Authentication required}
         '403': {description: Administrator permission required}
-        '409': {description: Mode, seat, capacity or revision conflict}
+        '409': {description: Campaign state or environment conflict}
     get:
       operationId: listCampaignMatches
-      summary: List finalized match pairings (administrator only)
+      summary: List aggregate Matches and their scenario environments
+      description: Administrator only. Offensive Matches have one red team; adversarial Matches have one fixed red-blue pairing. Each scenario environment remains independently managed by assignment id.
       parameters:
       - name: campaign_id
         in: path
@@ -1052,7 +1075,7 @@ paths:
         schema: {type: string}
       responses:
         '200':
-          description: Finalized matches; this read does not activate resources or grant seat access
+          description: Matches and their ordered environments
           content:
             application/json:
               schema:
@@ -1063,24 +1086,73 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [id, campaign_id, assignment_id, finalized, seats]
+                      required: [id, campaign_id, red_team_id, max_active_environments, environments]
                       properties:
                         id: {type: string}
                         campaign_id: {type: string}
-                        assignment_id: {type: string}
-                        finalized: {type: boolean}
-                        seats:
+                        red_team_id: {type: string}
+                        blue_team_id: {type: string}
+                        max_active_environments: {type: integer, minimum: 1}
+                        environments:
                           type: array
                           items:
                             type: object
-                            required: [id, team_id, role]
+                            required: [assignment_id, scenario_revision_id, ordinal]
                             properties:
-                              id: {type: string}
-                              team_id: {type: string}
-                              role: {type: string, enum: [red, blue]}
+                              assignment_id: {type: string}
+                              scenario_revision_id: {type: string}
+                              ordinal: {type: integer, minimum: 0}
         '401': {description: Authentication required}
         '403': {description: Administrator permission required}
         '503': {description: Match inventory unavailable}
+  /v1/campaigns/{campaign_id}/matches/{match_id}/observer:
+    post:
+      operationId: setMatchObserver
+      summary: Bind an offensive Match's read-only blue observer
+      description: Administrator only. Replaces the current Match observation grant; fixed Match seats remain immutable.
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      - name: match_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [blue_team_id]
+              properties:
+                blue_team_id: {type: string}
+      responses:
+        '204': {description: Observer bound}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Administrator permission required}
+        '404': {description: Match not found}
+        '409': {description: Invalid campaign mode, state, or observer}
+    delete:
+      operationId: revokeMatchObserver
+      summary: Revoke an offensive Match's blue observation grant
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      - name: match_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '204': {description: Observer revoked}
+        '401': {description: Authentication required}
+        '403': {description: Administrator permission required}
+        '404': {description: Match not found}
+        '409': {description: Invalid campaign mode or state}
   /v1/campaigns/{campaign_id}/teams/{team_id}/assignments:
     get:
       operationId: listAssignmentsForTeam
@@ -2518,7 +2590,7 @@ components:
         seat_role:
           type: string
           enum: [red, blue]
-          description: Current contestant's finalized seat; present in /v1/contestant/me only
+          description: Current contestant's Match seat; present in /v1/contestant/me only
         generation:
           type: integer
           minimum: 0

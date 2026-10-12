@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
@@ -28,6 +29,39 @@ func NewCampaignRepository(pool *pgxpool.Pool) *CampaignRepository {
 
 // Compile-time assertion that CampaignRepository satisfies the buildcampaign port.
 var _ buildcampaign.CampaignStore = (*CampaignRepository)(nil)
+var _ matches.Reader = (*CampaignRepository)(nil)
+
+func (s *CampaignRepository) ListMatches(ctx context.Context, campaignID string) ([]matches.Match, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(o.team_id,g.blue_team_id,''),g.max_active_environments,
+		       e.assignment_id,e.scenario_revision_id,e.ordinal
+		FROM matches g
+		LEFT JOIN match_observers o ON o.match_id=g.id
+		LEFT JOIN match_environments e ON e.match_id=g.id
+		WHERE g.campaign_id=$1
+		ORDER BY g.id,e.ordinal,e.assignment_id
+	`, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	groups := make([]matches.Match, 0)
+	for rows.Next() {
+		var g matches.Match
+		var assignmentID, revisionID *string
+		var ordinal *int
+		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal); err != nil {
+			return nil, err
+		}
+		if len(groups) == 0 || groups[len(groups)-1].ID != g.ID {
+			groups = append(groups, g)
+		}
+		if assignmentID != nil {
+			groups[len(groups)-1].Environments = append(groups[len(groups)-1].Environments, matches.Environment{AssignmentID: *assignmentID, ScenarioRevisionID: *revisionID, Ordinal: *ordinal})
+		}
+	}
+	return groups, rows.Err()
+}
 
 // CommitCampaign inserts the whole roster in one transaction. Idempotency is
 // ON CONFLICT DO NOTHING at every level: re-committing the same campaign id —
@@ -150,9 +184,9 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 
 	// Campaign lock precedes team/assignment locks and serializes capacity with
 	// concurrent enrollment and campaign closure. Retry of the same team is free.
-	var state, mode string
+	var state string
 	var maxTeams int
-	if err := tx.QueryRow(ctx, `SELECT state,max_teams,mode FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &maxTeams, &mode); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT state,max_teams FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &maxTeams); err != nil {
 		return err
 	}
 	if state != "committed" && state != "open" {
@@ -180,7 +214,6 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 	`, campaignID, team.ID, team.Name, team.StudentID, team.Issuer); err != nil {
 		return fmt.Errorf("postgres: insert team %s: %w", team.ID, err)
 	}
-
 	for _, ac := range assignments {
 		a := ac.Assignment
 		flagsJSON, err := marshalFlags(a.CanaryFlags)

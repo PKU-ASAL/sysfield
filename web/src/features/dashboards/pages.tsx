@@ -1,14 +1,22 @@
 import EnvironmentResources from "../environments/resources";
+import { useState } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useParams } from "react-router-dom";
 import { ScoreboardView, SlaView } from "../../components/dashboard-views";
 import { Page } from "../../components/page";
 import { LinkButton } from "../../components/page";
 import { Button } from "../../components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select";
 import { useCampaign, campaignUrl } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
-import type { AssignmentList } from "../../types";
+import type { AssignmentList, MatchList } from "../../types";
 
 function CampaignNextStep() {
   const { campaign } = useCampaign();
@@ -27,22 +35,33 @@ function CampaignNextStep() {
     return null;
   }
   const hasTeams = campaign.teams.length > 0;
+  const action = !hasTeams
+    ? "添加队伍"
+    : campaign.mode === "adversarial"
+      ? "新建对局"
+      : "查看对局";
   return (
     <section className="flex flex-wrap items-center justify-between gap-3 border-y py-4">
       <div>
         <h2 className="text-sm font-medium">
-          {hasTeams ? "下一步：创建对局" : "下一步：添加队伍"}
+          {hasTeams
+            ? campaign.mode === "adversarial"
+              ? "下一步：创建红蓝对局"
+              : "环境记录尚未生成"
+            : "下一步：添加队伍"}
         </h2>
         <p className="text-sm text-muted-foreground">
           {hasTeams
-            ? "为队伍选择赛题并确定席位，环境才会出现在列表中。"
-            : "先添加参赛队伍，再创建对局。"}
+            ? campaign.mode === "adversarial"
+              ? "选择固定红蓝配对和赛题后，环境会出现在列表中。"
+              : "请检查队伍和赛题配置。"
+            : "先添加参赛队伍。"}
         </p>
       </div>
       <LinkButton
         to={campaignUrl(campaign.id, hasTeams ? "matches" : "participants")}
       >
-        {hasTeams ? "新建对局" : "添加队伍"}
+        {action}
       </LinkButton>
     </section>
   );
@@ -120,11 +139,26 @@ export function AvailabilityPage() {
 
 export function LogsPage() {
   const { id } = useParams();
+  const [matchID, setMatchID] = useState("");
+  const groups = useResource(
+    `log-matches:${id ?? ""}`,
+    () =>
+      adminApi.get<MatchList>(
+        `/v1/campaigns/${encodeURIComponent(id ?? "")}/matches`,
+      ),
+    15000,
+  );
+  const selected =
+    groups.data?.matches.find((group) => group.id === matchID) ??
+    groups.data?.matches[0];
   const escapedID = id?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const query = id
     ? `{topology=~${JSON.stringify(`cf-${escapedID}-.+`)}}`
     : '{topology=~".+"}';
-  const explore = `/grafana/explore?left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "cyberfield-loki" }, queries: [{ refId: "A", expr: query }], range: { from: "now-1h", to: "now" } }))}`;
+  const explore =
+    selected && id
+      ? `/grafana/explore?campaign_id=${encodeURIComponent(id)}&match_id=${encodeURIComponent(selected.id)}&left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "cyberfield-loki" }, queries: [{ refId: "A", expr: query }], range: { from: "now-1h", to: "now" } }))}`
+      : "";
   return (
     <Page
       title="日志分析"
@@ -135,7 +169,31 @@ export function LogsPage() {
           Grafana 提供 LogQL、时间范围、日志流和聚合分析。
           {id ? `当前比赛：${id}` : ""}
         </p>
+        {id && groups.data && groups.data.matches.length > 0 && (
+          <Select
+            value={selected?.id ?? ""}
+            onValueChange={(value) => setMatchID(value ?? "")}
+          >
+            <SelectTrigger className="w-full max-w-sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {groups.data.matches.map((group) => (
+                <SelectItem key={group.id} value={group.id}>
+                  {group.red_team_id} · {group.environments.length} 个环境
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {id && groups.data?.matches.length === 0 && (
+          <p className="text-sm text-muted-foreground">当前比赛暂无对局。</p>
+        )}
+        {groups.error && (
+          <p className="text-sm text-destructive">对局加载失败。</p>
+        )}
         <Button
+          disabled={!explore}
           nativeButton={false}
           role="link"
           render={<a href={explore} target="_blank" rel="noreferrer" />}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,19 +27,20 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	// Match lifecycle's campaign-before-assignment ordering. Team row locks
 	// serialize concurrent switches even when they select different targets.
 	var state, mode string
+	var maxActive int
 	var closes time.Time
-	err = tx.QueryRow(ctx, `SELECT state,window_close_at,mode FROM campaigns WHERE id=$1 FOR NO KEY UPDATE`, campaignID).Scan(&state, &closes, &mode)
+	err = tx.QueryRow(ctx, `SELECT state,window_close_at,mode,max_active_per_team FROM campaigns WHERE id=$1 FOR NO KEY UPDATE`, campaignID).Scan(&state, &closes, &mode, &maxActive)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, campaign.ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if mode != "offensive" || state != "open" || !closes.After(time.Now()) {
+	if (mode != "offensive" && mode != "adversarial") || state != "open" || !closes.After(time.Now()) {
 		return nil, activate.ErrUnavailable
 	}
 	var resetting bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests rr JOIN matches m ON m.assignment_id=rr.assignment_id JOIN match_seats ms ON ms.match_id=m.id WHERE ms.campaign_id=$1 AND (ms.team_id=$2 OR ms.team_id IN (SELECT ts.team_id FROM matches tm JOIN match_seats ts ON ts.match_id=tm.id WHERE tm.assignment_id=$3)) AND rr.status IN ('pending','running','rebuilding'))`, campaignID, teamID, id).Scan(&resetting); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests rr JOIN assignment_match_scope m ON m.assignment_id=rr.assignment_id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE red.campaign_id=$1 AND red.team_id=$2 AND rr.status IN ('pending','running','rebuilding'))`, campaignID, teamID).Scan(&resetting); err != nil {
 		return nil, err
 	}
 	if resetting {
@@ -52,13 +54,19 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT a.id,a.active,a.outcome FROM assignments a
- JOIN matches m ON m.assignment_id=a.id AND m.finalized
+	rows, err := tx.Query(ctx, `SELECT a.id,a.active,a.outcome,cs.ordinal FROM assignments a
+ JOIN assignment_match_scope m ON m.assignment_id=a.id
  JOIN match_seats red ON red.match_id=m.id AND red.role='red'
+ JOIN campaign_scenarios cs ON cs.campaign_id=a.campaign_id AND cs.revision_id=a.revision_id
  WHERE a.campaign_id=$1 AND red.team_id=$2 ORDER BY a.id FOR UPDATE OF a`, campaignID, teamID)
 	if err != nil {
 		return nil, err
 	}
+	type activeEnvironment struct {
+		id      string
+		ordinal int
+	}
+	var activeEnvironments []activeEnvironment
 	var suspended []string
 	var found, alreadyActive bool
 	var targetOutcome *string
@@ -66,7 +74,8 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 		var rowID string
 		var active bool
 		var outcome *string
-		if err := rows.Scan(&rowID, &active, &outcome); err != nil {
+		var ordinal int
+		if err := rows.Scan(&rowID, &active, &outcome, &ordinal); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -75,7 +84,7 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 			alreadyActive = active
 			targetOutcome = outcome
 		} else if active {
-			suspended = append(suspended, rowID)
+			activeEnvironments = append(activeEnvironments, activeEnvironment{rowID, ordinal})
 		}
 	}
 	err = rows.Err()
@@ -89,23 +98,19 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	if targetOutcome != nil && *targetOutcome == "destroyed" {
 		return nil, activate.ErrUnavailable
 	}
-	// An offensive red switch must not evict another red's match merely because
-	// they share an observing blue. Reject the target until that slot is free.
-	var partnerBusy bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(
- SELECT 1 FROM matches target JOIN match_seats participant ON participant.match_id=target.id
- JOIN match_seats other ON other.campaign_id=participant.campaign_id AND other.team_id=participant.team_id
- JOIN matches om ON om.id=other.match_id JOIN assignments oa ON oa.id=om.assignment_id
- JOIN match_seats red ON red.match_id=om.id AND red.role='red'
- WHERE target.assignment_id=$1 AND oa.active AND oa.id<>$1 AND red.team_id<>$2)`, id, teamID).Scan(&partnerBusy)
-	if err != nil {
-		return nil, err
-	}
-	if partnerBusy {
-		return nil, activate.ErrUnavailable
-	}
 	if alreadyActive {
 		return nil, tx.Commit(ctx)
+	}
+	if overflow := len(activeEnvironments) - maxActive + 1; overflow > 0 {
+		sort.Slice(activeEnvironments, func(i, j int) bool {
+			if activeEnvironments[i].ordinal == activeEnvironments[j].ordinal {
+				return activeEnvironments[i].id < activeEnvironments[j].id
+			}
+			return activeEnvironments[i].ordinal < activeEnvironments[j].ordinal
+		})
+		for _, environment := range activeEnvironments[:overflow] {
+			suspended = append(suspended, environment.id)
+		}
 	}
 	if deadline.IsZero() {
 		deadline = time.Now().Add(30 * time.Minute)
