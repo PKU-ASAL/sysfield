@@ -67,6 +67,8 @@ type Server struct {
 	scoring           scoringService
 	announcements     announcements.Store
 	admins            admins.Store
+	users             userApprovalStore
+	archivedExports   archivedExportStore
 	enrollment        enrollment.Store
 	oauth             *oauthRuntime
 	sessions          browserauth.Sessions
@@ -113,12 +115,14 @@ type Dependencies struct {
 	Scoring               scoringService
 	Announcements         announcements.Store
 	Admins                admins.Store
+	Users                 userApprovalStore
+	ArchivedExports       archivedExportStore
 	Enrollment            enrollment.Store
 	MasterKey             []byte
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, enrollment: d.Enrollment, masterKey: d.MasterKey}
+	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, users: d.Users, archivedExports: d.ArchivedExports, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.matches = d.Matches
 	srv.generations = d.Generations
 	srv.inventory = d.Inventory
@@ -150,6 +154,7 @@ func New(d Dependencies) *Server {
 	public.HandleFunc("POST /auth/oauth/join", srv.handleOAuthJoin)
 	public.HandleFunc("POST /auth/team/join", srv.handleTeamJoin)
 	public.HandleFunc("POST /auth/team/logout", srv.handleTeamLogout)
+	public.HandleFunc("GET /v1/archive-exports/{export_id}/artifact", srv.handleDownloadArchivedExport)
 
 	mux.HandleFunc("POST /v1/verify-flag", srv.requireAdmin(srv.handleVerifyFlag))
 	mux.HandleFunc("POST /v1/scenarios", srv.requirePermission(authorization.ScenarioPublish, srv.handlePublishScenario))
@@ -157,6 +162,8 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/scenarios", srv.requirePermission(authorization.ScenarioRead, srv.handleGetScenarioByShort))
 	mux.HandleFunc("GET /v1/scenarios/{revision_id}", srv.requireScenario(srv.handleGetScenario))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}", srv.requireCampaign(srv.handleGetCampaign))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/join", srv.handleCampaignJoin)
+	mux.HandleFunc("GET /v1/contestant/campaigns", srv.handleContestantCampaigns)
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/assignments", srv.requireAdmin(srv.handleListAssignmentsForTeam))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", srv.requireAdmin(srv.handleGetAssignmentByTriple))
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}", srv.requireAssignment(authorization.EnvironmentRead, srv.handleGetAssignment))
@@ -170,6 +177,8 @@ func New(d Dependencies) *Server {
 
 	// 管理控制台（requireAdmin）
 	mux.HandleFunc("GET /v1/platform/admins", srv.requireSuperAdmin(srv.handleListAdmins))
+	mux.HandleFunc("GET /v1/platform/users", srv.requireAdmin(srv.handleListUsers))
+	mux.HandleFunc("PATCH /v1/platform/users/{user_id}/status", srv.requireAdmin(srv.handleSetUserStatus))
 	mux.HandleFunc("POST /v1/platform/admins", srv.requireSuperAdmin(srv.handleInviteAdmin))
 	mux.HandleFunc("GET /v1/platform/instance", srv.requireSuperAdmin(srv.handleInstance))
 	mux.HandleFunc("DELETE /v1/platform/admins/{student_id}", srv.requireSuperAdmin(srv.handleRevokeAdmin))
@@ -181,6 +190,10 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/assignments", srv.requireOperator(srv.handleListAssignments))
 	mux.HandleFunc("POST /v1/campaigns", srv.requireOperator(srv.handleBuildCampaign))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/archive", srv.requireOperator(srv.handleArchiveCampaign))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/exports", srv.requireAdmin(srv.handleCreateArchivedExport))
+	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/exports", srv.requireAdmin(srv.handleListArchivedExports))
+	mux.HandleFunc("GET /v1/archive-exports/{export_id}", srv.requireAdmin(srv.handleGetArchivedExport))
+	mux.HandleFunc("POST /v1/archive-exports/{export_id}/download-token", srv.requireAdmin(srv.handleIssueArchivedExportToken))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/open", srv.requireOperator(srv.handleOpenCampaign))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/teams", srv.requireOperator(srv.handleListTeams))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/announcements", srv.requireAdmin(srv.handleListAnnouncements))
@@ -191,6 +204,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("DELETE /v1/campaigns/{campaign_id}/teams/{team_id}/join-token", srv.requireAdmin(srv.handleRevokeTeamToken))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/{team_id}/sessions/revoke", srv.requireAdmin(srv.handleRevokeTeamSessions))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/import", srv.requireAdmin(srv.handleImportTeams))
+	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/teams/import/preview", srv.requireAdmin(srv.handlePreviewTeams))
 	mux.HandleFunc("GET /v1/campaigns/{campaign_id}/access-code", srv.requireAdmin(srv.handleReadAccessCode))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/access-code/reset", srv.requireAdmin(srv.handleResetAccessCode))
 	mux.HandleFunc("POST /v1/campaigns/{campaign_id}/access-code", srv.requireAdmin(srv.handleGenerateAccessCode))
@@ -211,12 +225,12 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/provision", srv.requireAdmin(srv.handlePackage))
 
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/package", srv.requireAdmin(srv.handlePackage))
-	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/package", srv.requireContestantOrAgent(authorization.AccessDownload, srv.handleContestantPackage))
+	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/package", srv.requireContestant(srv.handleContestantPackage))
 	// 选手自助（requireContestant）
 	mux.HandleFunc("GET /v1/contestant/me", srv.requireContestant(srv.handleContestantMe))
-	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/provision", srv.requireContestantOrAgent(authorization.AccessDownload, srv.handleContestantPackage))
-	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.requireContestantOrAgent(authorization.FlagSubmit, srv.handleContestantSubmit))
-	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/progress", srv.requireContestantOrAgent(authorization.FlagSubmit, srv.handleFlagProgress))
+	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/provision", srv.requireContestant(srv.handleContestantPackage))
+	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/submit", srv.requireFlagSubmitter(srv.handleContestantSubmit))
+	mux.HandleFunc("GET /v1/contestant/assignments/{assignment_id}/progress", srv.requireFlagSubmitter(srv.handleFlagProgress))
 	mux.HandleFunc("POST /v1/contestant/assignments/{assignment_id}/activate", srv.requireContestant(srv.handleContestantActivate))
 	mux.HandleFunc("GET /v1/contestant/scores", srv.requireContestant(srv.handleContestantScores))
 	mux.HandleFunc("GET /v1/contestant/scoreboard", srv.requireContestant(srv.handleContestantScoreboard))

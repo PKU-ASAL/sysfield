@@ -1,6 +1,8 @@
 package postgres_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,13 +26,43 @@ func TestOffensiveEnrollmentUsesOneMatchAndSeatForItsEnvironments(t *testing.T) 
 	require.NoError(t, err)
 	a := campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: team, ScenarioRevisionID: f.RevisionID, TopologyName: randomID(t, "cf"), ReadyDeadlineAt: time.Now().Add(time.Hour)}
 	b := campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: team, ScenarioRevisionID: secondRevision, TopologyName: randomID(t, "cf"), ReadyDeadlineAt: time.Now().Add(time.Hour)}
-	require.NoError(t, repo.AddTeam(ctx, f.CampaignID, buildcampaign.TeamSnapshot{ID: team, Name: "red"}, []buildcampaign.AssignmentCommit{{Assignment: a}, {Assignment: b}}))
+	_, err = repo.AddTeam(ctx, f.CampaignID, buildcampaign.TeamSnapshot{ID: team, Name: "red"}, []buildcampaign.AssignmentCommit{{Assignment: a}, {Assignment: b}})
+	require.NoError(t, err)
 	matchID := campaign.DeriveOffensiveMatchID(f.CampaignID, team)
 	var seatCount, envCount int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM match_seats WHERE match_id=$1`, matchID).Scan(&seatCount))
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM match_environments WHERE match_id=$1`, matchID).Scan(&envCount))
 	require.Equal(t, 1, seatCount)
 	require.Equal(t, 2, envCount)
+	for _, assignmentID := range []string{a.ID, b.ID} {
+		var count int
+		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM assignment_events WHERE assignment_id=$1 AND reason='enrolled' AND to_phase='queued'`, assignmentID).Scan(&count))
+		require.Equal(t, 1, count)
+	}
+}
+
+func TestOffensiveEnrollmentRollsBackWhenCreationEventFails(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, campaign.StateCommitted, time.Now().Add(time.Hour), true)
+	team := randomID(t, "team")
+	a := campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: team, ScenarioRevisionID: f.RevisionID, TopologyName: randomID(t, "cf"), ReadyDeadlineAt: time.Now().Add(time.Hour)}
+	name := "reject_creation_" + strings.ReplaceAll(randomID(t, "event"), "-", "_")
+	_, err := pool.Exec(ctx, fmt.Sprintf(`CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.assignment_id='%s' THEN RAISE EXCEPTION 'injected creation event failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER %s BEFORE INSERT ON assignment_events FOR EACH ROW EXECUTE FUNCTION %s()`, name, a.ID, name, name))
+	require.NoError(t, err)
+	defer pool.Exec(ctx, fmt.Sprintf(`DROP TRIGGER %s ON assignment_events; DROP FUNCTION %s()`, name, name))
+	_, err = postgres.NewCampaignRepository(pool).AddTeam(ctx, f.CampaignID, buildcampaign.TeamSnapshot{ID: team, Name: "red"}, []buildcampaign.AssignmentCommit{{Assignment: a}})
+	require.ErrorContains(t, err, "injected creation event failure")
+	for _, query := range []string{
+		`SELECT count(*) FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2`,
+		`SELECT count(*) FROM matches WHERE campaign_id=$1 AND red_team_id=$2`,
+		`SELECT count(*) FROM assignments WHERE campaign_id=$1 AND team_id=$2`,
+	} {
+		var count int
+		require.NoError(t, pool.QueryRow(ctx, query, f.CampaignID, team).Scan(&count))
+		require.Zero(t, count)
+	}
 }
 
 func TestAdversarialPairingCommitsItsSeatsAndEnvironmentsAtomically(t *testing.T) {
@@ -52,6 +84,9 @@ func TestAdversarialPairingCommitsItsSeatsAndEnvironmentsAtomically(t *testing.T
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM match_environments WHERE match_id=$1`, result.MatchID).Scan(&environments))
 	require.Equal(t, 2, seats)
 	require.Equal(t, 1, environments)
+	var creationEvents int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM assignment_events WHERE assignment_id=$1 AND reason='paired' AND to_phase='queued'`, a.ID).Scan(&creationEvents))
+	require.Equal(t, 1, creationEvents)
 	var active bool
 	require.NoError(t, pool.QueryRow(ctx, `SELECT active FROM assignments WHERE id=$1`, a.ID).Scan(&active))
 	require.True(t, active, "committed pairing must start its first environment when the campaign opens")

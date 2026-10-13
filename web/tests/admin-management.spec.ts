@@ -120,3 +120,37 @@ test("local administrator cannot open the invitation workflow", async ({
   ).toHaveCount(0);
   expect(requests).toEqual([]);
 });
+
+test("administrator approves a pending contestant", async ({ page }) => {
+  await mock(page);
+  let status = "pending";
+  await page.route("**/v1/platform/users", (route) =>
+    route.fulfill({
+      json: {
+        users: [
+          {
+            id: "00000000-0000-0000-0000-000000000001",
+            student_id: "student-1",
+            name: "测试用户",
+            email: "",
+            role: "contestant",
+            status,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/v1/platform/users/*/status", (route) => {
+    expect(route.request().method()).toBe("PATCH");
+    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
+    expect(route.request().postDataJSON()).toEqual({ status: "approved" });
+    status = "approved";
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/admin/users");
+  const row = page.getByRole("row").filter({ hasText: "测试用户" });
+  await expect(row.getByText("待审批")).toBeVisible();
+  await row.getByRole("button", { name: "批准" }).click();
+  await expect(row.getByText("已批准")).toBeVisible();
+  await expect(page.getByText("邀请管理员", { exact: true })).toHaveCount(0);
+});

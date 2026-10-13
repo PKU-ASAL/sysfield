@@ -50,10 +50,10 @@ func (s *fakeStore) CreatePairing(_ context.Context, _ buildcampaign.PairingInpu
 	return buildcampaign.PairingResult{}, s.err
 }
 
-func (s *fakeStore) AddTeam(_ context.Context, _ string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
+func (s *fakeStore) AddTeam(_ context.Context, _ string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) (buildcampaign.AddTeamResult, error) {
 	s.addedTeam = team
 	s.addedAssignments = assignments
-	return s.addErr
+	return buildcampaign.AddTeamResult{TeamID: team.ID, AssignmentCount: len(assignments), Created: true}, s.addErr
 }
 
 func (s *fakeStore) TeamState(_ context.Context, _ string) (buildcampaign.TeamState, error) {

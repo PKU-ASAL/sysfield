@@ -17,7 +17,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
 	"github.com/pku-asal/cyberfield/internal/app/browserauth"
-	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
@@ -264,6 +263,10 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if a.User.Status != "approved" {
+		writeError(w, http.StatusForbidden, errors.New("账户尚未批准或已暂停"))
+		return
+	}
 	var req struct {
 		CampaignID string `json:"campaign_id"`
 		TeamID     string `json:"team_id"`
@@ -293,6 +296,10 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, errors.New("当前账号未加入这支队伍"))
 		return
 	}
+	if err := s.activateBrowserCampaign(r, a, req.CampaignID, req.TeamID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("比赛环境激活失败，请重试"))
+		return
+	}
 	writeJSON(w, 200, map[string]string{"redirect": "/campaigns/" + url.PathEscape(req.CampaignID) + "/challenges"})
 }
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
@@ -314,6 +321,10 @@ func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	a, ok := s.requireBrowserWrite(w, r)
 	if !ok {
+		return
+	}
+	if a.User.Status != "approved" {
+		writeError(w, http.StatusForbidden, errors.New("账户尚未批准或已暂停"))
 		return
 	}
 	allowed, err := s.oauth.store.AllowJoinAttempt(r.Context(), a.TokenHash)
@@ -338,29 +349,8 @@ func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, errors.New("比赛码无效或比赛已结束"))
 		return
 	}
-	memberships, err := s.oauth.store.Memberships(r.Context(), a.User.ID)
-	if err != nil {
-		writeError(w, 500, errors.New("无法读取参赛信息"))
-		return
-	}
-	teamID := ""
-	for _, m := range memberships {
-		if m.CampaignID == id {
-			teamID = m.TeamID
-			break
-		}
-	}
-	if teamID == "" {
-		result, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{CampaignID: id, StudentID: a.User.StudentID, Issuer: s.oauth.config.Issuer, Name: a.User.Name, ReadyDeadlineAt: time.Now().Add(addTeamReadyTTL)})
-		if err != nil {
-			writeError(w, 409, errors.New("无法加入比赛，比赛可能已满，请联系管理员"))
-			return
-		}
-		teamID = result.TeamID
-	}
-	// SelectMembership verifies the student's actual binding, including team-ID collision cases.
-	if err := s.oauth.store.SelectMembership(r.Context(), a.TokenHash, id, teamID); err != nil {
-		writeError(w, 403, errors.New("队伍身份绑定冲突，请联系管理员"))
+	if _, err := s.joinBrowserCampaign(r, a, id); err != nil {
+		writeError(w, http.StatusConflict, errors.New("无法加入比赛，比赛可能已满或账户未获批准"))
 		return
 	}
 	writeJSON(w, 200, map[string]string{"redirect": "/campaigns/" + url.PathEscape(id) + "/challenges"})

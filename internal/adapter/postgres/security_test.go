@@ -100,6 +100,27 @@ func TestTeamTokenRedeemIsReusableAndRotatesAtomically(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestImportTokenRetryKeepsPreviouslyIssuedToken(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	store := postgres.NewTeamEnrollmentStore(pool)
+	first := "token-a-" + f.AssignmentID
+	second := "token-b-" + f.AssignmentID
+	_, created, err := store.IssueTeamTokenIfMissing(ctx, f.CampaignID, f.TeamID, first, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.True(t, created)
+	_, created, err = store.IssueTeamTokenIfMissing(ctx, f.CampaignID, f.TeamID, second, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.False(t, created)
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM team_tokens WHERE campaign_id=$1 AND team_id=$2 AND revoked_at IS NULL`, f.CampaignID, f.TeamID).Scan(&count))
+	require.Equal(t, 1, count)
+	_, err = store.RedeemTeamToken(ctx, first, "session-"+f.AssignmentID)
+	require.NoError(t, err)
+}
+
 func TestTeamTokenRedeemReportsCommittedCampaign(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
@@ -117,7 +138,7 @@ func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
 	var userID string
-	err := pool.QueryRow(ctx, `INSERT INTO users(name) VALUES($1) RETURNING id`, "Test").Scan(&userID)
+	err := pool.QueryRow(ctx, `INSERT INTO users(name,status) VALUES($1,'approved') RETURNING id`, "Test").Scan(&userID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$1 WHERE campaign_id=$2 AND team_id=$3`, userID, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
@@ -129,6 +150,12 @@ func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	token, raw, err := s.Issue(ctx, p, credentials.Token{Name: "Agent", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)})
 	require.NoError(t, err)
 	_, err = s.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE users SET status='suspended' WHERE id=$1`, userID)
+	require.NoError(t, err)
+	_, err = s.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+	_, err = pool.Exec(ctx, `UPDATE users SET status='approved' WHERE id=$1`, userID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=NULL WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
@@ -143,6 +170,27 @@ func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	other := p
 	require.NoError(t, pool.QueryRow(ctx, `SELECT gen_random_uuid()`).Scan(&other.SubjectID))
 	require.ErrorIs(t, s.Revoke(ctx, other, token.ID), identity.ErrForbidden)
+}
+
+func TestTeamTokenStopsWorkingAfterUserBinding(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	store := postgres.NewTeamEnrollmentStore(pool)
+	token := "token-" + f.AssignmentID
+	_, err := store.IssueTeamToken(ctx, f.CampaignID, f.TeamID, token, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	_, err = store.RedeemTeamToken(ctx, token, "session-"+f.AssignmentID)
+	require.NoError(t, err)
+	var userID string
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,status) VALUES('member','approved') RETURNING id`).Scan(&userID))
+	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$1 WHERE campaign_id=$2 AND team_id=$3`, userID, f.CampaignID, f.TeamID)
+	require.NoError(t, err)
+	_, err = store.Session(ctx, "session-"+f.AssignmentID)
+	require.ErrorIs(t, err, query.ErrNotFound)
+	_, err = store.RedeemTeamToken(ctx, token, "new-session-"+f.AssignmentID)
+	require.ErrorIs(t, err, query.ErrNotFound)
 }
 func TestTeamTokenRevocationDoesNotRevokeSessions(t *testing.T) {
 	pool := testPool(t)

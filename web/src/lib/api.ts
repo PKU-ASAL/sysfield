@@ -68,6 +68,12 @@ export const api = {
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     }),
+  patch: <T>(path: string, body: unknown) =>
+    request<T>(path, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
 };
 
 // All browser requests use the same OAuth session and CSRF policy.

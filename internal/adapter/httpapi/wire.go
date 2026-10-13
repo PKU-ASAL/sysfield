@@ -398,6 +398,15 @@ type importTeamsRequest struct {
 	CSV string `json:"csv"`
 }
 
+type previewTeamRow struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type previewTeamsResult struct {
+	Rows []previewTeamRow `json:"rows"`
+}
+
 // importTeamsResult is the body of POST /v1/campaigns/{id}/teams/import' 200
 // response. Failures is empty on full success and lists per-row errors otherwise.
 type importTeamsResult struct {

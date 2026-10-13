@@ -60,7 +60,7 @@ func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, stu
 		if bootstrap != "" && studentID == bootstrap {
 			role = "super_admin"
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO users(name,email,role,last_login_at) VALUES($1,$2,$3,now()) RETURNING id`, name, email, role).Scan(&userID)
+		err = tx.QueryRow(ctx, `INSERT INTO users(name,email,role,status,last_login_at) VALUES($1,$2,$3,CASE WHEN $3='contestant' THEN 'pending' ELSE 'approved' END,now()) RETURNING id`, name, email, role).Scan(&userID)
 		if err == nil {
 			_, err = tx.Exec(ctx, `INSERT INTO oidc_identities(issuer,subject,user_id,student_id,profile) VALUES($1,$2,$3,$4,$5)`, issuer, subject, userID, studentID, profile)
 		}
@@ -76,7 +76,7 @@ func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, stu
 		return browserauth.User{}, err
 	}
 	if tag.RowsAffected() > 0 {
-		if _, err = tx.Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1 AND role='contestant'`, userID); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE users SET role='admin',status='approved' WHERE id=$1 AND role='contestant'`, userID); err != nil {
 			return browserauth.User{}, err
 		}
 	}
@@ -84,7 +84,7 @@ func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, stu
 		return browserauth.User{}, err
 	}
 	u := browserauth.User{StudentID: studentID}
-	err = tx.QueryRow(ctx, `SELECT id,COALESCE(name,''),COALESCE(email,''),role FROM users WHERE id=$1`, userID).Scan(&u.ID, &u.Name, &u.Email, &u.Role)
+	err = tx.QueryRow(ctx, `SELECT id,COALESCE(name,''),COALESCE(email,''),role,status FROM users WHERE id=$1`, userID).Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Status)
 	if err != nil {
 		return browserauth.User{}, err
 	}
@@ -104,8 +104,77 @@ func (s *IdentityRepository) SaveSession(ctx context.Context, a browserauth.Sess
 func (s *IdentityRepository) Session(ctx context.Context, hash string) (browserauth.Session, error) {
 	var a browserauth.Session
 	a.TokenHash = hash
-	err := s.pool.QueryRow(ctx, `SELECT u.id,COALESCE((SELECT i.student_id FROM oidc_identities i WHERE i.user_id=u.id ORDER BY i.issuer LIMIT 1),''),COALESCE(u.name,''),COALESCE(u.email,''),u.role,s.campaign_id,s.team_id,s.expires_at,s.auth_mode FROM browser_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, hash).Scan(&a.User.ID, &a.User.StudentID, &a.User.Name, &a.User.Email, &a.User.Role, &a.CampaignID, &a.TeamID, &a.ExpiresAt, &a.Mode)
+	err := s.pool.QueryRow(ctx, `SELECT u.id,COALESCE((SELECT i.student_id FROM oidc_identities i WHERE i.user_id=u.id ORDER BY i.issuer LIMIT 1),''),COALESCE(u.name,''),COALESCE(u.email,''),u.role,u.status,s.campaign_id,s.team_id,s.expires_at,s.auth_mode FROM browser_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, hash).Scan(&a.User.ID, &a.User.StudentID, &a.User.Name, &a.User.Email, &a.User.Role, &a.User.Status, &a.CampaignID, &a.TeamID, &a.ExpiresAt, &a.Mode)
 	return a, authErr(err)
+}
+func (s *IdentityRepository) SessionUser(ctx context.Context, userID string) (browserauth.User, error) {
+	var u browserauth.User
+	err := s.pool.QueryRow(ctx, `SELECT id,COALESCE(name,''),COALESCE(email,''),role,status FROM users WHERE id=$1`, userID).Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Status)
+	return u, authErr(err)
+}
+func (s *IdentityRepository) ListUsers(ctx context.Context) ([]browserauth.User, error) {
+	rows, err := s.pool.Query(ctx, `SELECT u.id,COALESCE(i.student_id,''),COALESCE(u.name,''),COALESCE(u.email,''),u.role,u.status FROM users u LEFT JOIN LATERAL (SELECT student_id FROM oidc_identities WHERE user_id=u.id ORDER BY issuer LIMIT 1) i ON true ORDER BY u.created_at DESC,u.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	users := []browserauth.User{}
+	for rows.Next() {
+		var u browserauth.User
+		if err := rows.Scan(&u.ID, &u.StudentID, &u.Name, &u.Email, &u.Role, &u.Status); err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	return users, rows.Err()
+}
+func (s *IdentityRepository) ListAvailableCampaigns(ctx context.Context, userID string) ([]browserauth.CampaignParticipation, error) {
+	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,c.state,t.team_id IS NOT NULL,
+		CASE WHEN t.team_id IS NULL THEN 0 ELSE (SELECT count(*) FROM assignments a WHERE a.campaign_id=c.id AND a.team_id=t.team_id) END
+		FROM campaigns c LEFT JOIN campaign_teams t ON t.campaign_id=c.id AND t.member_user_id=$1
+		WHERE c.mode='offensive' AND (t.team_id IS NOT NULL OR (c.state IN ('committed','open') AND c.window_close_at>now()))
+		ORDER BY c.window_open_at DESC,c.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []browserauth.CampaignParticipation{}
+	for rows.Next() {
+		var item browserauth.CampaignParticipation
+		if err := rows.Scan(&item.ID, &item.Name, &item.State, &item.Joined, &item.AssignmentCount); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (s *IdentityRepository) SetUserStatus(ctx context.Context, userID, status, actorID string) error {
+	if status != "approved" && status != "suspended" {
+		return errors.New("invalid user status transition")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var previous, role string
+	if err := tx.QueryRow(ctx, `SELECT status,role FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&previous, &role); err != nil {
+		return authErr(err)
+	}
+	if role != "contestant" {
+		return errors.New("administrator approval status cannot be changed here")
+	}
+	if previous == status {
+		return tx.Commit(ctx)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE users SET status=$2 WHERE id=$1`, userID, status); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO user_status_events(user_id,actor_user_id,from_status,to_status) VALUES($1,$2,$3,$4)`, userID, actorID, previous, status); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 func (s *IdentityRepository) DeleteSession(ctx context.Context, hash string) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM browser_sessions WHERE token_hash=$1`, hash)

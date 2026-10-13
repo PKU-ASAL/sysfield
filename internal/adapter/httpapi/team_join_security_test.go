@@ -131,6 +131,9 @@ func TestActivationFailureRevokesNewTeamSession(t *testing.T) {
 func (s teamJoinEnrollmentStub) IssueTeamToken(context.Context, string, string, string, time.Time) (enrollment.Enrollment, error) {
 	return enrollment.Enrollment{}, nil
 }
+func (s teamJoinEnrollmentStub) IssueTeamTokenIfMissing(context.Context, string, string, string, time.Time) (enrollment.Enrollment, bool, error) {
+	return enrollment.Enrollment{}, false, nil
+}
 func (s teamJoinEnrollmentStub) RevokeTeamToken(context.Context, string, string) error { return nil }
 func (s teamJoinEnrollmentStub) RedeemTeamToken(context.Context, string, string) (enrollment.Enrollment, error) {
 	return enrollment.Enrollment{}, s.redeemErr

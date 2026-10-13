@@ -52,7 +52,7 @@ type PairingResult struct {
 
 type CampaignStore interface {
 	CommitCampaign(ctx context.Context, commit CampaignCommit) error
-	AddTeam(ctx context.Context, campaignID string, team TeamSnapshot, assignments []AssignmentCommit) error
+	AddTeam(ctx context.Context, campaignID string, team TeamSnapshot, assignments []AssignmentCommit) (AddTeamResult, error)
 	CreatePairing(context.Context, PairingInput, []AssignmentCommit) (PairingResult, error)
 	TeamState(ctx context.Context, campaignID string) (TeamState, error)
 	ScenarioSnapshots(ctx context.Context, campaignID string) ([]ScenarioSnapshot, error)
@@ -68,10 +68,11 @@ type externalTeamLookup interface {
 // team was added. StudentID and Issuer are a pending verified OIDC identifier;
 // authorization uses the bound member_user_id, never this external attribute.
 type TeamSnapshot struct {
-	ID        string
-	Name      string
-	StudentID string
-	Issuer    string
+	ID           string
+	Name         string
+	StudentID    string
+	Issuer       string
+	MemberUserID string
 }
 
 // ScenarioSnapshot is one frozen scenario row: which published revision the
@@ -148,6 +149,7 @@ type AddTeamInput struct {
 	Name            string
 	StudentID       string
 	Issuer          string
+	MemberUserID    string
 	ReadyDeadlineAt time.Time
 }
 
@@ -155,6 +157,7 @@ type AddTeamInput struct {
 type AddTeamResult struct {
 	TeamID          string
 	AssignmentCount int
+	Created         bool
 }
 
 // UseCase is the build orchestration. It holds no mutable state after
@@ -221,6 +224,9 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 // caller left it empty, deriving the team's team×scenario assignments + canaries,
 // and enforcing the campaign's max_teams cap.
 func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamInput) (AddTeamResult, error) {
+	if input.MemberUserID != "" && (input.TeamID != "" || input.StudentID != "" || input.Issuer != "") {
+		return AddTeamResult{}, ErrInvalidCampaign
+	}
 	if (input.StudentID == "") != (input.Issuer == "") {
 		return AddTeamResult{}, fmt.Errorf("%w: team external issuer and student id must be paired", ErrInvalidCampaign)
 	}
@@ -230,6 +236,9 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	}
 
 	teamID := input.TeamID
+	if input.MemberUserID != "" {
+		teamID = "user-" + input.MemberUserID
+	}
 	if teamID == "" && input.StudentID != "" && input.Issuer != "" {
 		if lookup, ok := u.store.(externalTeamLookup); ok {
 			existing, found, lookupErr := lookup.ExistingTeamID(ctx, input.CampaignID, input.Issuer, input.StudentID)
@@ -254,11 +263,15 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	// receive their ordered red environments when enrolled; runtime starts only
 	// after the campaign is opened.
 	if state.Mode == campaign.ModeAdversarial {
-		team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer}
-		if err := u.store.AddTeam(ctx, input.CampaignID, team, nil); err != nil {
+		if input.MemberUserID != "" {
+			return AddTeamResult{}, ErrInvalidCampaign
+		}
+		team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer, MemberUserID: input.MemberUserID}
+		result, err := u.store.AddTeam(ctx, input.CampaignID, team, nil)
+		if err != nil {
 			return AddTeamResult{}, fmt.Errorf("buildcampaign: register team %s: %w", teamID, err)
 		}
-		return AddTeamResult{TeamID: teamID, AssignmentCount: 0}, nil
+		return result, nil
 	}
 
 	snapshots, err := u.store.ScenarioSnapshots(ctx, input.CampaignID)
@@ -296,11 +309,12 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 		}
 	}
 
-	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer}
-	if err := u.store.AddTeam(ctx, input.CampaignID, team, assignments); err != nil {
+	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer, MemberUserID: input.MemberUserID}
+	result, err := u.store.AddTeam(ctx, input.CampaignID, team, assignments)
+	if err != nil {
 		return AddTeamResult{}, fmt.Errorf("buildcampaign: add team %s: %w", teamID, err)
 	}
-	return AddTeamResult{TeamID: teamID, AssignmentCount: len(assignments)}, nil
+	return result, nil
 }
 
 // CreatePairing creates every selected scenario environment for a fixed

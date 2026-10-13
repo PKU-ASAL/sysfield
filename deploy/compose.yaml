@@ -166,9 +166,11 @@ services:
       OAUTH_SUPER_ADMIN_STUDENT_ID: ${OAUTH_SUPER_ADMIN_STUDENT_ID:-}
       # 本地/测试用 http 上的 OIDC 上游；生产必须保持 false。
       OAUTH_ALLOW_INSECURE_HTTP: ${OAUTH_ALLOW_INSECURE_HTTP:-false}
+      CYBERFIELD_EXPORT_ROOT: /data/exports
     volumes:
       - cyberfield-service-tokens:/var/lib/cyberfield/service-tokens
       - cyberfield-observation-identity:/var/lib/cyberfield/observation-identity
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/exports:/data/exports:ro
     ports:
       - "${CYBERFIELD_API_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
     extra_hosts:
@@ -186,9 +188,11 @@ services:
     entrypoint: ["cyberfield-gateway"]
     user: "0:0"
     cap_drop: ["ALL"]
+    cap_add: ["CHOWN"]
     security_opt: ["no-new-privileges:true"]
     volumes:
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/exports:/data/exports
     depends_on:
       postgres:
         condition: service_healthy
@@ -213,6 +217,7 @@ services:
       CYBERFIELD_GATEWAY_GRAFANA_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       CYBERFIELD_GATEWAY_GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       CYBERFIELD_GATEWAY_ARCHIVE_ROOT: /data/campaigns
+      CYBERFIELD_EXPORT_ROOT: /data/exports
     ports:
       - "${CYBERFIELD_GATEWAY_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_GATEWAY_HOST_PORT:-39882}:39882"
     restart: unless-stopped

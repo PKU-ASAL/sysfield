@@ -267,6 +267,10 @@ export interface ImportTeamsRequest {
   csv: string;
 }
 
+export interface PreviewTeamsResult {
+  rows: { id: string; name: string }[];
+}
+
 export interface ImportTeamsResult {
   campaign_id: string;
   imported: number;

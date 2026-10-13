@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/adapter/archivedexport"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationexportarchive"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 )
@@ -48,6 +49,8 @@ func run() error {
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("ping postgres: %w", err)
 	}
+	exportWorker := archivedexport.New(pool, cfg.archiveRoot, os.Getenv("CYBERFIELD_EXPORT_ROOT")).WithArtifactOwner(0, 10001)
+	go exportWorker.Run(ctx)
 
 	handler, err := newHandler(authentication.Authenticator{Sessions: postgres.NewSecurityStore(pool).WithMode(cfg.authMode), Tokens: credentials.New(postgres.NewSecurityStore(pool))}, postgres.NewAssignmentRepository(pool), cfg.cyberfieldURL, cfg.lokiURL, observationexportarchive.NewReader(cfg.archiveRoot))
 	if err != nil {

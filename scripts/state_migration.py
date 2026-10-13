@@ -246,7 +246,7 @@ def backup(instance, destination: Path) -> None:
             # Container environment selects the actual DB/user; no password in argv.
             command = compose_argv(instance, args=('exec', '-T', service, 'sh', '-c', 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc'))
             subprocess.run(command, env=instance.environment(), stdout=stream, check=True)
-    for name in ('sysbox', 'campaigns', 'observation-consumers'):
+    for name in ('sysbox', 'campaigns', 'observation-consumers', 'exports'):
         source = instance.data_root / name
         if source.exists():
             preflight(source, destination / name)

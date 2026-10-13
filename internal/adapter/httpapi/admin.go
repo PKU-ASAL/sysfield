@@ -72,6 +72,19 @@ func (s *Server) issueTeamToken(ctx context.Context, campaignID, teamID string) 
 	return plain, expires, nil
 }
 
+func (s *Server) issueTeamTokenIfMissing(ctx context.Context, campaignID, teamID string) (string, error) {
+	detail, err := s.campaigns.GetCampaignDetail(ctx, campaignID)
+	if err != nil {
+		return "", err
+	}
+	plain := "cf_team_" + randomOpaque()
+	_, created, err := s.enrollment.IssueTeamTokenIfMissing(ctx, campaignID, teamID, opaqueHash(plain), detail.Campaign.WindowCloseAt)
+	if err != nil || !created {
+		return "", err
+	}
+	return plain, nil
+}
+
 // handleListTeams returns a campaign's teams.
 func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")

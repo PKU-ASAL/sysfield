@@ -13,6 +13,7 @@ type User struct {
 	Name      string `json:"name"`
 	Email     string `json:"email"`
 	Role      string `json:"role"`
+	Status    string `json:"status"`
 }
 
 type Membership struct {
@@ -21,6 +22,14 @@ type Membership struct {
 	TeamID       string `json:"team_id"`
 	TeamName     string `json:"team_name"`
 	State        string `json:"state"`
+}
+
+type CampaignParticipation struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	State           string `json:"state"`
+	Joined          bool   `json:"joined"`
+	AssignmentCount int    `json:"assignment_count"`
 }
 
 type Flow struct {

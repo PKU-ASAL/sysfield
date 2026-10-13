@@ -190,7 +190,7 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 
 	return Grant{
 		CampaignID:      assignment.CampaignID,
-		TeamID:          assignment.TeamID,
+		TeamID:          assignment.RedTeamID,
 		Profile:         profile,
 		ServerPublicKey: serverPublicKey,
 		Endpoint:        endpoint,

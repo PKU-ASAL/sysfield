@@ -77,6 +77,7 @@ export default function BuildView({
   const [loadingScenarios, setLoadingScenarios] = useState(true);
   const [scenarioError, setScenarioError] = useState<Error>();
   const listRequest = useRef({ version: 0 });
+  const detailRequest = useRef(0);
   const [importOpen, setImportOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
 
@@ -107,25 +108,28 @@ export default function BuildView({
   }, []);
 
   async function viewDetail(revisionId: string) {
+    const request = ++detailRequest.current;
     try {
-      setDetail(
-        await api.get<ScenarioDetail>(
-          `/v1/scenarios/${encodeURIComponent(revisionId)}`,
-        ),
+      const next = await api.get<ScenarioDetail>(
+        `/v1/scenarios/${encodeURIComponent(revisionId)}`,
       );
+      if (request === detailRequest.current) setDetail(next);
     } catch (e) {
-      notify(
-        `加载题面失败: ${e instanceof Error ? e.message : String(e)}`,
-        "error",
-      );
+      if (request === detailRequest.current)
+        notify(
+          `加载题面失败: ${e instanceof Error ? e.message : String(e)}`,
+          "error",
+        );
     }
   }
 
   useEffect(() => {
     void loadScenarios().catch(() => {});
     const requests = listRequest.current;
+    const details = detailRequest;
     return () => {
       requests.version++;
+      details.current++;
     };
   }, [loadScenarios]);
 
@@ -453,7 +457,12 @@ export default function BuildView({
       </CardContent>
       <Dialog
         open={detail !== null}
-        onOpenChange={(o) => !o && setDetail(null)}
+        onOpenChange={(o) => {
+          if (!o) {
+            detailRequest.current++;
+            setDetail(null);
+          }
+        }}
       >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>

@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
@@ -112,6 +114,9 @@ func (s *CampaignRepository) CreatePairing(ctx context.Context, in buildcampaign
 				VALUES($1,$2,$3,$4,$5)`, a.ID, f.Generation, f.ObjectiveKey, f.DerivationVersion, f.Digest); err != nil {
 				return buildcampaign.PairingResult{}, err
 			}
+		}
+		if err := appendAssignmentEvent(ctx, tx, reconcile.Event{AssignmentID: a.ID, OccurredAt: time.Now(), Actor: "gateway", FromPhase: "none", ToPhase: "queued", Reason: "paired"}); err != nil {
+			return buildcampaign.PairingResult{}, err
 		}
 		result.AssignmentIDs = append(result.AssignmentIDs, a.ID)
 	}

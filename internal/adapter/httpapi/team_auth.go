@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
@@ -57,27 +58,34 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if s.assignments == nil || s.activator == nil {
+	principal := identity.Principal{Kind: identity.Team, SubjectID: joined.TeamID, CampaignID: joined.CampaignID, TeamID: joined.TeamID}
+	if err := s.activateInitialEnvironments(r.Context(), joined.CampaignID, joined.TeamID, principal); err != nil {
 		_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(session))
-		writeError(w, 503, errors.New("队伍环境启动暂不可用"))
+		writeError(w, 503, errors.New("队伍环境激活失败，请重试登录"))
 		return
 	}
-	assignments, err := s.assignments.ListAssignmentsForTeam(r.Context(), joined.CampaignID, joined.TeamID)
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode})
+
+	http.SetCookie(w, &http.Cookie{Name: teamSessionCookie, Value: session, Path: "/", HttpOnly: true, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode, MaxAge: max(0, int(time.Until(joined.ExpiresAt).Seconds()))})
+	writeJSON(w, 200, map[string]string{"campaign_id": joined.CampaignID, "team_id": joined.TeamID})
+}
+
+func (s *Server) activateInitialEnvironments(ctx context.Context, campaignID, teamID string, principal identity.Principal) error {
+	if s.assignments == nil || s.activator == nil {
+		return errors.New("environment activation unavailable")
+	}
+	assignments, err := s.assignments.ListAssignmentsForTeam(ctx, campaignID, teamID)
 	if err != nil {
-		_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(session))
-		writeError(w, 503, errors.New("队伍环境读取失败"))
-		return
+		return err
 	}
 	maxActive := 1
 	if s.matches != nil {
-		groups, err := s.matches.ListMatches(r.Context(), joined.CampaignID)
+		groups, err := s.matches.ListMatches(ctx, campaignID)
 		if err != nil {
-			_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(session))
-			writeError(w, 503, errors.New("队伍对局读取失败"))
-			return
+			return err
 		}
 		for _, group := range groups {
-			if group.RedTeamID == joined.TeamID && group.MaxActiveEnvironments > maxActive {
+			if group.RedTeamID == teamID && group.MaxActiveEnvironments > maxActive {
 				maxActive = group.MaxActiveEnvironments
 			}
 		}
@@ -90,7 +98,7 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 	activeCount := 0
 	for _, row := range assignments {
 		a := row.Assignment
-		if a.RedTeamID != joined.TeamID {
+		if a.RedTeamID != teamID {
 			continue
 		}
 		if a.Active {
@@ -106,18 +114,12 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 		}
 		return candidates[i].ordinal < candidates[j].ordinal
 	})
-	principal := identity.Principal{Kind: identity.Team, SubjectID: joined.TeamID, CampaignID: joined.CampaignID, TeamID: joined.TeamID}
 	for _, next := range candidates[:min(len(candidates), max(0, maxActive-activeCount))] {
-		if err := s.activator.Activate(r.Context(), principal, next.id); err != nil {
-			_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(session))
-			writeError(w, 503, errors.New("队伍环境激活失败，请重试登录"))
-			return
+		if err := s.activator.Activate(ctx, principal, next.id); err != nil {
+			return err
 		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode})
-
-	http.SetCookie(w, &http.Cookie{Name: teamSessionCookie, Value: session, Path: "/", HttpOnly: true, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode, MaxAge: max(0, int(time.Until(joined.ExpiresAt).Seconds()))})
-	writeJSON(w, 200, map[string]string{"campaign_id": joined.CampaignID, "team_id": joined.TeamID})
+	return nil
 }
 func (s *Server) handleTeamLogout(w http.ResponseWriter, r *http.Request) {
 	if s.enrollment != nil {

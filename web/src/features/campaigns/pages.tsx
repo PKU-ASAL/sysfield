@@ -40,8 +40,10 @@ import {
 } from "../../components/ui/dropdown-menu";
 import { campaignUrl, useCampaign } from "./context";
 import { notify } from "../../lib/notify";
+import { ArchiveExportDialog } from "./archive-export-dialog";
 
 export function CampaignListPage() {
+  const [exportCampaignID, setExportCampaignID] = useState<string | null>(null);
   const resource = useResource(
     "campaigns",
     () => adminApi.get<CampaignList>("/v1/campaigns"),
@@ -171,6 +173,15 @@ export function CampaignListPage() {
                       >
                         归档
                       </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={
+                          row.original.state !== "archived" ||
+                          row.original.cleanup_state !== "complete"
+                        }
+                        onClick={() => setExportCampaignID(row.original.id)}
+                      >
+                        导出归档
+                      </DropdownMenuItem>
                     </DropdownMenuGroup>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -179,6 +190,11 @@ export function CampaignListPage() {
           ]}
         />
       </ResourceState>
+      <ArchiveExportDialog
+        key={exportCampaignID ?? "closed"}
+        campaignID={exportCampaignID}
+        onClose={() => setExportCampaignID(null)}
+      />
     </Page>
   );
 }

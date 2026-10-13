@@ -59,22 +59,26 @@ export default function SlaView({
 }
 function GlobalAvailability() {
   const [params, setParams] = useSearchParams();
-  const time = params.get("window") ?? "1h";
+  const requested = params.get("window") ?? "1h";
+  const time = windows.some((w) => w.value === requested) ? requested : "1h";
+  const selected = params.get("campaign") ?? "";
   const campaigns = useResource("sla-campaigns", () =>
     api.get<CampaignList>("/v1/campaigns"),
   );
   const ids = campaigns.data?.campaigns.map((c) => c.id) ?? [];
-  const all = useResource(`sla-global:${ids.join(",")}:${time}`, async () =>
-    Promise.all(
-      ids.map(async (id) => ({
-        id,
-        result: await api.get<SlaResult>(
-          `/v1/sla?campaign_id=${encodeURIComponent(id)}&window=${time}`,
-        ),
-      })),
-    ),
+  const queriedIds = selected ? [] : ids;
+  const all = useResource(
+    `sla-global:${queriedIds.join(",")}:${time}`,
+    async () =>
+      Promise.all(
+        queriedIds.map(async (id) => ({
+          id,
+          result: await api.get<SlaResult>(
+            `/v1/sla?campaign_id=${encodeURIComponent(id)}&window=${time}`,
+          ),
+        })),
+      ),
   );
-  const selected = params.get("campaign") ?? "";
   const environments: SlaEnvironment[] = (all.data ?? []).flatMap(
     ({ id, result }) =>
       result.environments.map((e) => ({

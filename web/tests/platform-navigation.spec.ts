@@ -30,9 +30,7 @@ test("platform navigation separates overview, campaigns and user management", as
   ).toBeDisabled();
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "用户管理", exact: true }).click();
-  await expect(
-    page.getByText("当前账号可以管理比赛，不能邀请或撤销管理员。"),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "账户审批" })).toBeVisible();
 });
 test("campaign announcement entry is discoverable", async ({ page }) => {
   await mock(page);

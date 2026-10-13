@@ -26,6 +26,43 @@ async function chooseBundle(page: Page, directory: string) {
   await page.getByLabel("赛题 bundle 文件夹").setInputFiles(directory);
 }
 
+test("late scenario detail cannot replace a newer preview", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/v1/scenarios", (route) =>
+    route.fulfill({
+      json: {
+        scenarios: [
+          { revision_id: "rev-1", name: "第一题" },
+          { revision_id: "rev-2", name: "第二题" },
+        ],
+      },
+    }),
+  );
+  let releaseFirst!: () => void;
+  const first = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let firstFinished = false;
+  await page.route("**/v1/scenarios/rev-*", async (route) => {
+    const id = route.request().url().split("/").pop();
+    if (id === "rev-1") await first;
+    await route.fulfill({
+      json: { revision_id: id, name: id === "rev-1" ? "第一题" : "第二题" },
+    });
+    if (id === "rev-1") firstFinished = true;
+  });
+
+  await page.goto("/admin/campaigns/new");
+  await page.getByRole("button", { name: "查看题面" }).first().click();
+  await page.getByRole("button", { name: "查看题面" }).nth(1).click();
+  await expect(page.getByRole("dialog", { name: "第二题" })).toBeVisible();
+  releaseFirst();
+  await expect.poll(() => firstFinished).toBe(true);
+  await expect(page.getByRole("dialog", { name: "第二题" })).toBeVisible();
+});
+
 test("admin imports a scenario bundle and the new revision is selected", async ({
   page,
 }, testInfo) => {

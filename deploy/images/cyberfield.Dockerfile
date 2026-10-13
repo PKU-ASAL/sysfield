@@ -30,7 +30,8 @@ FROM alpine:3.20
 
 # Shared runtime utilities; observation consumers do not use the Docker socket.
 RUN apk add --no-cache ca-certificates iptables iproute2 docker-cli \
-    && adduser -D -H -u 10001 app
+    && addgroup -g 10001 app \
+    && adduser -D -H -u 10001 -G app app
 
 COPY --from=builder /out/cyberfieldd /usr/local/bin/cyberfieldd
 COPY --from=builder /out/cyberfield-wg /usr/local/bin/cyberfield-wg

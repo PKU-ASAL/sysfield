@@ -13,6 +13,212 @@ security:
 servers:
 - url: http://127.0.0.1:39880
 paths:
+  /v1/platform/users:
+    get:
+      operationId: listPlatformUsers
+      summary: List platform accounts and approval states
+      security:
+      - OAuthSession: []
+      responses:
+        '200':
+          description: Platform users
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users]
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlatformUser'
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '503': {description: User store unavailable}
+  /v1/platform/users/{user_id}/status:
+    patch:
+      operationId: setPlatformUserStatus
+      summary: Approve or suspend a contestant account
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [approved, suspended]}
+      responses:
+        '204': {description: Status changed and audited}
+        '400': {description: Invalid status}
+        '401': {description: Authentication required}
+        '403': {description: Administrator or CSRF check failed}
+        '409': {description: Account cannot be changed}
+        '503': {description: User store unavailable}
+  /v1/campaigns/{campaign_id}/join:
+    post:
+      operationId: joinCampaign
+      summary: Enroll the approved current user in an offensive campaign
+      description: Creates or returns the user's internal team and its Match, environments and flags atomically. Requires same-origin Origin and X-CSRF-Token.
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Enrollment result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaign_id, joined, assignment_count]
+                properties:
+                  campaign_id: {type: string}
+                  joined: {type: boolean}
+                  assignment_count: {type: integer, minimum: 0}
+        '401': {description: Authentication required}
+        '403': {description: CSRF check failed}
+        '409': {description: Account or campaign does not permit enrollment}
+  /v1/contestant/campaigns:
+    get:
+      operationId: listContestantCampaigns
+      summary: List joinable and joined offensive campaigns for the current user
+      security:
+      - OAuthSession: []
+      responses:
+        '200':
+          description: Campaign participation list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaigns]
+                properties:
+                  campaigns:
+                    type: array
+                    items: {$ref: '#/components/schemas/CampaignParticipation'}
+        '401': {description: Browser session required}
+        '503': {description: Campaign list unavailable}
+  /v1/campaigns/{campaign_id}/exports:
+    get:
+      operationId: listArchivedExports
+      summary: List archived export tasks for a Campaign
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Export task history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [exports]
+                properties:
+                  exports:
+                    type: array
+                    items: {$ref: '#/components/schemas/ArchivedExportJob'}
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '503': {description: Export store unavailable}
+    post:
+      operationId: createArchivedExport
+      summary: Queue a complete archived Campaign export
+      description: Administrator browser session with Origin and CSRF. Requires archived state and complete assignment cleanup.
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '202':
+          description: Durable export task accepted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ArchivedExportJob'}
+        '401': {description: Authentication required}
+        '403': {description: Administrator or CSRF check failed}
+        '409': {description: Archive cleanup incomplete or campaign unavailable}
+  /v1/archive-exports/{export_id}:
+    get:
+      operationId: getArchivedExport
+      summary: Read archived export task status
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: export_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Export task status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ArchivedExportJob'}
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '404': {description: Task unavailable}
+  /v1/archive-exports/{export_id}/download-token:
+    post:
+      operationId: issueArchivedExportDownloadToken
+      summary: Issue a single-job download credential valid for ten minutes
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: export_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Download credential
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at]
+                properties:
+                  token: {type: string}
+                  expires_at: {type: string, format: date-time}
+        '401': {description: Authentication required}
+        '403': {description: Administrator or CSRF check failed}
+        '409': {description: Task is not ready}
+  /v1/archive-exports/{export_id}/artifact:
+    get:
+      operationId: downloadArchivedExportArtifact
+      summary: Download an immutable export with byte ranges
+      security:
+      - ArchiveExportToken: []
+      parameters:
+      - name: export_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: Range
+        in: header
+        schema: {type: string}
+      responses:
+        '200': {description: Complete ZIP artifact}
+        '206': {description: ZIP byte range}
+        '401': {description: Download token expired or invalid}
+        '416': {description: Requested range outside artifact}
   /v1/platform/admins:
     get:
       summary: List administrator invitations
@@ -330,8 +536,9 @@ paths:
       summary: Import OIDC student roster
       description: Administrator browser session, Origin and X-CSRF-Token required. Accepts CSV or tab-separated
         student ID and optional name; a header is optional. Each row commits independently. HTTP 200 may
-        contain row failures and successful team tokens; HTTP 409 may follow partial progress when the team
-        limit is reached.
+        contain row failures and successful team tokens; imported counts registered teams even when token
+        issuance fails. Rows not attempted after the team limit are included in failures. HTTP 409 means
+        the team limit was reached before any row was committed.
       security:
       - OAuthSession: []
       parameters:
@@ -369,7 +576,38 @@ paths:
         '400':
           description: Malformed or empty roster
         '409':
-          description: OIDC unavailable or team limit reached
+          description: OIDC unavailable or team limit reached before any row was committed
+  /v1/campaigns/{campaign_id}/teams/import/preview:
+    post:
+      summary: Preview an OIDC student roster using the import parser
+      description: Administrator browser session, Origin and X-CSRF-Token required. Parses the same CSV or tab-separated text as the import operation without creating teams.
+      security:
+      - OAuthSession: []
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv: {type: string}
+      responses:
+        '200':
+          description: Parsed roster rows that would be imported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewTeamsResult'
+        '400': {description: Malformed or empty roster}
+        '401': {description: Authentication required}
+        '403': {description: Permission denied or invalid Origin/CSRF token}
+        '409': {description: OIDC roster import unavailable}
   /v1/assignments/{assignment_id}/resources:
     get:
       summary: Read provider-neutral assignment resource inventory
@@ -1283,23 +1521,12 @@ paths:
   /v1/verify-flag:
     post:
       operationId: verifyFlag
-      summary: 校验一个提交值属于哪支队伍的哪个 assignment
-      description: '这是 CyberField 作为「靶场层拥有凭证」带来的、外部计分平台自身做不到
-
-        的能力：返回 team_id 而不只是 valid。A 队提交 B 队的 flag，这里会
-
-        解析出真正的 owner（B 队的 assignment），计分平台据此判定串题作弊。
-
-
-        不挂在 assignment 路径下是有意的：计分平台只知道「有支队伍提交了
-
-        一个值」，不知道它对应 CyberField 内部哪个 assignment——那正是这里
-
-        要回答的问题。校验本身是常量时间的（HMAC 比较），不随接近程度
-
-        泄露任何时序信号。
-
-        '
+      summary: 管理员校验当前代 flag 的归属
+      description: '仅管理员可调用。结果中的 team_id 是定稿 Match 的红席收分队伍，
+        不从 Assignment 的命名 team 推断。端点遍历当前代候选摘要并用恒定时间
+        HMAC 比较每个候选；整个候选搜索的运行时间随候选数量和匹配位置变化。'
+      security:
+      - OAuthSession: []
       requestBody:
         required: true
         content:
@@ -1313,6 +1540,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VerifyFlagResult'
+        '401': {description: Authentication required}
+        '403': {description: Administrator role or CSRF check failed}
 
   /v1/assignments/{assignment_id}/access:
     post:
@@ -1788,8 +2017,7 @@ paths:
     get:
       operationId: contestantReadPackage
       summary: 只读下载已准备的接入包
-      description: OAuth session required. Writes additionally require same-origin
-        Origin and X-CSRF-Token. No legacy bearer credentials.
+      description: Finalized red-seat browser session (OAuth or team) required. Bearer agent credentials cannot download packages.
       parameters:
       - name: assignment_id
         in: path
@@ -1805,9 +2033,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/ContestantPackage'
         '401':
-          description: OAuth session required
+          description: Browser session required
         '403':
-          description: Membership or CSRF check failed
+          description: Red-seat membership required
         '409':
           description: Package not prepared, inactive assignment or campaign outside
             access window
@@ -1886,8 +2114,7 @@ paths:
     post:
       operationId: contestantProvision
       summary: 显式准备接入包（幂等）
-      description: OAuth session required. Writes additionally require same-origin
-        Origin and X-CSRF-Token. No legacy bearer credentials.
+      description: Finalized red-seat browser session (OAuth or team) required. Same-origin Origin and X-CSRF-Token are checked; bearer agent credentials cannot provision packages.
       parameters:
       - name: assignment_id
         in: path
@@ -1903,9 +2130,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/ContestantPackage'
         '401':
-          description: OAuth session required
+          description: Browser session required
         '403':
-          description: Membership or CSRF check failed
+          description: Red-seat membership or CSRF check failed
         '409':
           description: Package not prepared, inactive assignment or campaign outside
             access window
@@ -1986,6 +2213,37 @@ components:
         type: string
         pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
   schemas:
+    CampaignParticipation:
+      type: object
+      required: [id, name, state, joined, assignment_count]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        state: {type: string, enum: [committed, open, closed, archived]}
+        joined: {type: boolean}
+        assignment_count: {type: integer, minimum: 0}
+    ArchivedExportJob:
+      type: object
+      required: [id, campaign_id, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        campaign_id: {type: string}
+        status: {type: string, enum: [queued, running, ready, failed]}
+        created_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        artifact_bytes: {type: integer, format: int64}
+        artifact_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        failure: {type: string}
+    PlatformUser:
+      type: object
+      required: [id, name, email, role, status]
+      properties:
+        id: {type: string, format: uuid}
+        student_id: {type: string}
+        name: {type: string}
+        email: {type: string}
+        role: {type: string, enum: [contestant, admin, super_admin]}
+        status: {type: string, enum: [pending, approved, suspended]}
     ArchiveExportSnapshot:
       type: object
       required: [tail_sequence, tail_bytes, prefix_digest]
@@ -2107,6 +2365,7 @@ components:
           type: string
         imported:
           type: integer
+          description: Number of registered teams, including teams whose token issuance failed
         total:
           type: integer
         failures:
@@ -2121,6 +2380,18 @@ components:
       - campaign_id
       - imported
       - total
+    PreviewTeamsResult:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string}
+              name: {type: string}
     AssignmentResource:
       type: object
       properties:
@@ -2770,7 +3041,7 @@ components:
         team_id:
           type: string
           nullable: true
-          description: 匹配到的 owner 队伍。计分平台据此判定串题作弊
+          description: 匹配到的定稿红席队伍
         assignment_id:
           type: string
           nullable: true
@@ -2780,10 +3051,10 @@ components:
         flag_name:
           type: string
           nullable: true
-          description: 匹配到的 flag 名（多 flag 场景里区分是哪一层的 flag）。计分平台据此给对应 challenge 记分
+          description: 匹配到的 objective key
         flag_value:
           type: integer
-          description: 该 flag 的动态分值初始值。计分平台据此给对应 challenge 设定分值
+          description: 该 objective 的配置分值
     AccessCredential:
       type: object
       required:
@@ -3116,6 +3387,10 @@ components:
         bundle_zip_base64:
           type: string
   securitySchemes:
+    ArchiveExportToken:
+      type: http
+      scheme: bearer
+      description: Short-lived opaque credential scoped to one completed export job.
     ApiToken:
       type: http
       scheme: bearer

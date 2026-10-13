@@ -196,7 +196,7 @@ func (s *Server) packageOperation(r *http.Request, id string) (packageResult, er
 		return packageResult{}, err
 	}
 	p.AssignmentID = id
-	p.TeamID = row.Assignment.TeamID
+	p.TeamID = row.Assignment.RedTeamID
 	p.ScenarioRevisionID = row.Assignment.ScenarioRevisionID
 	return refreshPackageDocuments(p, row.Assignment.CampaignID)
 }
