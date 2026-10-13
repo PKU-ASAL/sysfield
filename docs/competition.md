@@ -2,6 +2,8 @@
 
 Campaign 定义一场比赛的队伍、赛题 revision、时间窗、模式和重置策略。
 
+Offensive 用户报名和内部队伍规则见[用户报名与内部队伍模型](participation-model.md)。已批准的 OIDC 用户可在比赛大厅自助加入；管理员仍可操作维护用的内部队伍与 Match。
+
 ## 生命周期
 
 比赛按以下顺序推进：
@@ -23,7 +25,9 @@ Match 是管理员和授权系统使用的比赛单元，包含按赛题顺序�
 - Assignment 通过环境归属指向唯一 Match。环境的启动、停止、重置和观测导出使用 Assignment ID。
 - 席位属于 Match，不属于单个 Assignment。计分、接入和观测授权都从 Match 席位解析。
 
-Offensive 登记队伍时，平台按比赛赛题顺序创建该队全部 Assignment。比赛开放后，红队首次登录激活前 `max_active_per_team` 道题，默认并行上限为 1；切换题目时，只有并行席位已满才暂停旧环境。
+Offensive 用户报名时，平台在容量锁下创建或复用该用户的唯一内部 team，并按比赛赛题顺序创建该队全部 Assignment。比赛开放后，首次选择比赛激活前 `max_active_per_team` 道题，默认并行上限为 1；切换题目时，只有并行席位已满才暂停旧环境。
+
+OIDC 用户初次登录为 `pending`，管理员批准后才能加入比赛或使用 Agent 凭据；暂停立即使浏览器比赛权限和用户凭据失效。team token 仅用于尚未绑定用户的兼容内部队伍。
 
 ## 权限
 

@@ -15,6 +15,8 @@ CyberField 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命�
 
 PostgreSQL 是比赛状态和持久资源操作的事实来源。生命周期状态、事件和资源簿记在同一事务中提交；CAS 失败不追加事件。
 
+[用户报名与内部队伍模型](participation-model.md)记录 agent-first 用户报名及兼容边界。OIDC 用户状态与角色分离；已批准用户在一个 offensive Campaign 中只对应一条内部队伍，报名事务复用 Match 聚合并写入初始生命周期事件。
+
 ## 比赛与授权
 
 Match 聚合有序 Assignment 环境：Offensive Match 属于一支红队，Adversarial Match 属于固定红蓝配对。固定席位只属于 Match，环境归属把每个 Assignment 连接到 Match。
@@ -38,6 +40,8 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 固定版本 Tetragon 是 `campaigns/observations` 的唯一 writer。观测源将事件写入有序 JSONL、manifest 和 segment；消费者只读取已提交前缀。Loki 游标和进程状态保存在 `observation-consumers/loki`。
 
 观测查询是在线视图，规范导出独立于 Loki。导出冻结 manifest 前缀，续传绑定 segment 和字节偏移；完整 checkpoint 才确认 chunk，`complete=true` 才表示快照完成。每个查询和导出 chunk 都重新授权。
+
+已归档比赛的完整取证包由管理员在 `assignment_cleanup=complete` 后提交后台任务生成。任务校验每个 generation 的规范观测，再封装原始 manifest、已提交 segment 和比赛数据库快照；ZIP manifest 记录条目摘要，整包另有 SHA-256。下载凭据只对应单个已完成任务，HTTP Range 支持续传。
 
 蓝队只能访问其 Match 授权的观测租户；不同 Adversarial 配对使用不同租户。管理员 Grafana 视图可以按比赛和 Match 查看全部环境。
 

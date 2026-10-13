@@ -23,6 +23,8 @@
 
 发布前确认源码提交、镜像 digest、迁移状态和未完成资源 journal。控制器和 Sysbox API 各运行一个实例。
 
+本版本的 `019_match_aggregate.sql` 要求比赛数据库中没有 Campaign；因此升级到本版本要使用全新比赛数据库和实例数据根。旧实例若仍有比赛记录，应保持在兼容版本上读取或先做离线备份；不要删除迁移、journal 或比赛行来强行通过迁移。本版本不导入旧比赛历史。
+
 ## 比赛运行
 
 ```sh
@@ -81,13 +83,32 @@ python3 scripts/observation_export.py \
 
 管理员通过 Grafana 查看所有 Match；蓝队只能查看当前绑定 Match 的租户。
 
-## 备份与恢复
+### 已归档比赛取证包
 
-完整备份同时包含 CyberField 和 Sysbox PostgreSQL、`campaigns/` 观测归档与 ownership、`observation-consumers/` 状态、Sysbox home、服务身份和配置。
+只有 Campaign 已归档且全部 Assignment 的 `assignment_cleanup=complete` 时，管理员才能在比赛列表选择“导出归档”。关闭再打开弹窗会恢复已有任务；同场未失败的任务不会重复生成，失败后可以重试。后台任务生成不可变 ZIP，包含比赛配置、Match 与席位、Assignment、成绩、生命周期事件、重置记录，以及每个 generation 的规范观测原始 manifest 和 segment。任务的 `ready` 状态同时提供 ZIP 字节数与 SHA-256；缺失、截断或不合法的观测会使任务失败。
+
+任务完成后，在管理端生成有效期 10 分钟、仅用于该任务的下载凭据，并保存到私有文件。CLI 支持 HTTP Range 续传，完整下载后按响应 ETag 校验整包 SHA-256：
 
 ```sh
-make backup-db BACKUP_DIR=/private/backup
+python3 scripts/archive_export.py \
+  --base-url https://your-platform.example \
+  --export-id <任务 UUID> \
+  --token-file /private/path/to/export-token \
+  --output /private/path/to/campaign-export.zip
 ```
+
+中断后再次执行同一命令；凭据过期时在管理端重新生成，保留 `.part` 文件即可续传。ZIP 内 `manifest.json` 列出每个条目的字节数和 SHA-256。导出包不包含 token 原文、WireGuard 私钥或数据库凭据。
+
+## 备份与恢复
+
+完整离线备份同时包含 CyberField 和 Sysbox PostgreSQL、`campaigns/` 观测归档与 ownership、`observation-consumers/` 状态、`exports/` 已完成取证包、Sysbox home、服务身份和配置。先停止所选实例所有非数据库写入服务，再对明确归属的实例运行：
+
+```sh
+./cyberfield state backup --project cyberfield --env-file /absolute/path/to/instance.env --destination /absolute/private/new-backup
+./cyberfield state verify --source /absolute/private/new-backup
+```
+
+`make backup-db BACKUP_DIR=/private/backup` 只导出 CyberField 平台 PostgreSQL，不是完整实例备份。备份含受保护身份，必须保存在私有目录；校验通过后仍需独立实例恢复演练。
 
 恢复使用独立实例。导入数据库、Sysbox home、观测归档和服务身份后，验证比赛、席位、成绩、观测和接入。
 
