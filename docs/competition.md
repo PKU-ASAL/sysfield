@@ -2,7 +2,7 @@
 
 Campaign 定义一场比赛的队伍、赛题 revision、时间窗、模式和重置策略。
 
-Offensive 用户报名和内部队伍规则见[用户报名与内部队伍模型](participation-model.md)。已批准的 OIDC 用户可在比赛大厅自助加入；管理员仍可操作维护用的内部队伍与 Match。
+当前 Offensive 自助报名面向已批准的 OIDC 用户；管理员仍可操作维护用的内部队伍与 Match。两种账号来源统一凭比赛码加入的目标见[用户注册与比赛参与路线图](roadmap/participation-model.md)。
 
 ## 生命周期
 

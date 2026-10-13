@@ -29,7 +29,7 @@
 
 ## Task 2: Fresh-Instance Upgrade Contract
 
-**Files:** `docs/operations.md`, `docs/participation-model.md`, `docs/campaign.md`, `tests/python/test_make_suites.py` or a focused docs test.
+**Files:** `docs/operations.md`, `docs/roadmap/participation-model.md`, `docs/campaign.md`, `tests/python/test_make_suites.py` or a focused docs test.
 
 - [ ] Add a check showing `make backup-db` is not a complete instance backup.
 - [ ] State that migration 019 requires an empty competition database; old instances remain on a compatible release and are not reset by this command path.
