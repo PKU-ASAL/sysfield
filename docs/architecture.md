@@ -15,7 +15,7 @@ CyberField 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命�
 
 PostgreSQL 是比赛状态和持久资源操作的事实来源。生命周期状态、事件和资源簿记在同一事务中提交；CAS 失败不追加事件。
 
-[用户报名与内部队伍模型](participation-model.md)记录 agent-first 用户报名及兼容边界。OIDC 用户状态与角色分离；已批准用户在一个 offensive Campaign 中只对应一条内部队伍，报名事务复用 Match 聚合并写入初始生命周期事件。
+[用户注册与比赛参与路线图](roadmap/participation-model.md)说明两种账号来源与统一比赛码报名的目标。当前 OIDC 用户状态与角色分离；已批准用户在一个 offensive Campaign 中只对应一条内部队伍，报名事务复用 Match 聚合并写入初始生命周期事件。
 
 ## 比赛与授权
 
