@@ -1,0 +1,12 @@
+<!DOCTYPE html><html><body style="font-family:sans-serif">
+<h3>深澜智造 运维堡垒机</h3>
+<form onsubmit="doLogin(event)">
+用户 <input id="u"> 密码 <input id="p" type="password"> TOTP <input id="c" size="8">
+<button>登录</button></form>
+<div id="o"></div>
+<script>
+async function doLogin(e){e.preventDefault();
+ const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({u:u.value,p:p.value,c:c.value})});
+ const j=await r.json(); if(j.ok){sessionStorage.bs=j.session;location='/assets.html';}else{o.textContent='denied';}}
+</script></body></html>
