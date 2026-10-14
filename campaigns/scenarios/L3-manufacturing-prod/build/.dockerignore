@@ -1,0 +1,6 @@
+**/__pycache__
+**/*.log
+.git
+.prepare.lock
+._*
+**/._*

@@ -1,0 +1,6 @@
+<!DOCTYPE html><html><body style="font-family:sans-serif">
+<h3>纳管资产</h3><div id="a">loading…</div>
+<script>
+fetch('/api/assets',{headers:{'X-Session':sessionStorage.bs}}).then(r=>r.json()).then(j=>{
+ a.innerHTML='<table border=1>'+j.assets.map(x=>`<tr><td>${x.name}</td><td>${x.addr}:${x.port}</td><td>${x.state}</td></tr>`).join('')+'</table>';});
+</script></body></html>

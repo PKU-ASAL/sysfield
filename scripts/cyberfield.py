@@ -62,6 +62,8 @@ def cmd_script(args: argparse.Namespace) -> None:
     command += [args.action, args.name if args.cmd == 'scenario' else args.file]
     if args.cmd == 'scenario' and args.action == 'up':
         command += ['--timeout', str(args.timeout)]
+    if args.cmd == 'scenario' and args.campaign_id:
+        command += ['--campaign-id', args.campaign_id]
     command += ['--api-url', endpoint]
     subprocess.run(command, env=ctx.environment(), check=True)
 
@@ -139,6 +141,7 @@ def main() -> None:
         item.add_argument('--env-file', type=Path, default=REPO_ROOT / '.env')
         if action == 'up':
             item.add_argument('--timeout', type=positive_integer, default=900)
+        item.add_argument('--campaign-id', help='Explicit campaign ID for up/down/status/clean')
         item.set_defaults(func=cmd_script, script='scenario.py')
 
     for name, description in [('campaign', '多队多题比赛脚本')]:
