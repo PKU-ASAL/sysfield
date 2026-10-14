@@ -38,6 +38,7 @@ SCENARIOS = {
     "L3-five-tier": "test-L3-five-tier",
     "L3-tree-alpha": "test-L3-tree-alpha",
     "L3-skylark": "test-L3-skylark",
+    "L3-manufacturing-prod": "L3-manufacturing-prod",
 }
 
 SCENARIO_DELIVERY_NOTES = {
@@ -138,7 +139,8 @@ def read_scenario_bundle(bundle_dir: Path) -> dict[str, str]:
         raise error
 
     for root, directories, names in os.walk(bundle_dir, onerror=fail_walk):
-        directories[:] = sorted(d for d in directories if d not in {".git", "__pycache__"})
+        directories[:] = sorted(d for d in directories if d not in {".git", "__pycache__"}
+                                and not (Path(root) == bundle_dir and d == "build"))
         for name in directories + sorted(names):
             path = Path(root) / name
             if path.is_symlink():

@@ -46,3 +46,8 @@ web/playwright-report/
 
 # Instance backup artifacts
 .cyberfield-backups/
+
+# Authored build inputs for the self-contained manufacturing scenario
+!campaigns/scenarios/L3-manufacturing-prod/build/
+campaigns/scenarios/L3-manufacturing-prod/build/.prepare.lock
+campaigns/scenarios/L3-manufacturing-prod/build/**/*.class
