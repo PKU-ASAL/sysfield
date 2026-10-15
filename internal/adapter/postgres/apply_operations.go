@@ -73,7 +73,7 @@ func (r *AssignmentRepository) HandoffFailedApply(ctx context.Context, old recon
 	var generation int
 	var suspendRevision int64
 	var suspendPending bool
-	if err = tx.QueryRow(ctx, `SELECT a.intent_revision,c.state,a.generation,a.suspend_revision,a.suspend_pending FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1`, old.AssignmentID).Scan(&current, &state, &generation, &suspendRevision, &suspendPending); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT a.intent_revision,CASE WHEN a.retired_at IS NOT NULL THEN 'archived' ELSE c.state END,a.generation,a.suspend_revision,a.suspend_pending FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1`, old.AssignmentID).Scan(&current, &state, &generation, &suspendRevision, &suspendPending); err != nil {
 		return reconcile.RuntimeOperation{}, err
 	}
 	expectedRevision := current

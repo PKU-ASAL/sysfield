@@ -40,6 +40,7 @@ import {
 } from "../../components/ui/dropdown-menu";
 import { campaignUrl, useCampaign } from "./context";
 import { notify } from "../../lib/notify";
+import { ScenarioRetireDialog } from "./scenario-retire-dialog";
 import { CampaignScenarioImportDialog } from "./scenario-import-dialog";
 import { ArchiveExportDialog } from "./archive-export-dialog";
 
@@ -258,42 +259,19 @@ export function OverviewPage() {
 export function ChallengePage() {
   const { campaign, refresh } = useCampaign();
   const [importOpen, setImportOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const editable =
-    campaign.state === "committed" && campaign.teams.length === 0;
-  async function saveScenarios(scenarios: CampaignScenario[]) {
-    setSaving(true);
-    try {
-      await adminApi.put(
-        `/v1/campaigns/${encodeURIComponent(campaign.id)}/scenarios`,
-        {
-          expected_revision_ids: campaign.scenarios.map((s) => s.revision_id),
-          scenarios,
-        },
-      );
-      refresh();
-      notify("比赛赛题已更新");
-    } catch (error) {
-      refresh();
-      throw error;
-    } finally {
-      setSaving(false);
-    }
-  }
+  const [removing, setRemoving] = useState<CampaignScenario>();
+  const editable = ["committed", "open"].includes(campaign.state);
   const [revision, setRevision] = useState<string>();
   return (
     <Page
       title="赛题"
       description={
         editable
-          ? "从全局版本导入赛题；登记队伍或开赛后冻结，至少保留一道赛题。"
-          : "赛题配置已冻结：仅尚无队伍和 Match 的待开赛比赛可增删赛题。"
+          ? "可向指定对局导入赛题。所有队伍均停止使用后才能移除，至少保留一道赛题。"
+          : "比赛已关闭或归档，赛题只读。"
       }
       actions={
-        <Button
-          disabled={!editable || saving}
-          onClick={() => setImportOpen(true)}
-        >
+        <Button disabled={!editable} onClick={() => setImportOpen(true)}>
           导入赛题
         </Button>
       }
@@ -325,20 +303,14 @@ export function ChallengePage() {
                     预览题面
                   </Button>
                   {editable && (
-                    <Confirm
-                      label="移除赛题"
-                      title={`移除 ${row.original.display_name}？`}
-                      description="仅从本场比赛移除，全局赛题版本仍保留。至少需保留一道赛题。"
-                      destructive
-                      disabled={saving || campaign.scenarios.length <= 1}
-                      action={() =>
-                        saveScenarios(
-                          campaign.scenarios.filter(
-                            (s) => s.revision_id !== row.original.revision_id,
-                          ),
-                        )
-                      }
-                    />
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={campaign.scenarios.length <= 1}
+                      onClick={() => setRemoving(row.original)}
+                    >
+                      移除赛题
+                    </Button>
                   )}
                 </div>
               ),
@@ -351,11 +323,36 @@ export function ChallengePage() {
         <CampaignScenarioImportDialog
           existing={campaign.scenarios}
           onClose={() => setImportOpen(false)}
-          onImport={async (scenarios) => {
-            await saveScenarios([...campaign.scenarios, ...scenarios]);
+          onImport={() => {
+            refresh();
             setImportOpen(false);
+            notify("比赛赛题已导入");
           }}
         />
+      )}
+      {removing && (
+        <ScenarioRetireDialog
+          scenario={removing}
+          onClose={() => setRemoving(undefined)}
+          onRemoved={() => {
+            refresh();
+            setRemoving(undefined);
+            notify("赛题已移除，环境将在后台清理");
+          }}
+        />
+      )}
+      {!!campaign.retired_scenarios?.length && (
+        <div className="rounded-lg border p-4">
+          <h2 className="font-medium">已移除赛题</h2>
+          {campaign.retired_scenarios.map((s) => (
+            <p key={s.revision_id} className="text-sm">
+              {s.display_name} ·{" "}
+              {s.cleanup_state === "complete"
+                ? "清理完成，可重新导入"
+                : "正在清理环境…"}
+            </p>
+          ))}
+        </div>
       )}
       <Sheet
         open={!!revision}

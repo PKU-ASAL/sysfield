@@ -80,9 +80,12 @@ type FlagSpec struct {
 // once by the reconciler. It deliberately has no intermediate state field: the
 // current phase is projected from the topology's conditions on every read.
 type Assignment struct {
-	ID         string
-	CampaignID string
-	TeamID     string
+	RuntimeIdentity string
+	Retired         bool
+	HistoryVisible  bool
+	ID              string
+	CampaignID      string
+	TeamID          string
 	// ParticipantTeams is read from the owning Match seats, never topology naming.
 	ParticipantTeams   [2]string
 	RedTeamID          string
@@ -120,14 +123,14 @@ func (a Assignment) IsTerminal() bool { return a.Outcome != nil }
 // credential. It is deliberately pure; the application layer still checks the
 // campaign window and observes the runtime topology before granting access.
 func (a Assignment) ReadyForAccess() bool {
-	return a.Active && a.Outcome != nil && *a.Outcome == OutcomeReady
+	return !a.Retired && a.Active && a.Outcome != nil && *a.Outcome == OutcomeReady
 }
 
 // CanExecuteGeneration reports whether an external apply or subnet claim may
 // target generation. Database adapters repeat this invariant in their SQL so
 // a stale caller cannot bypass it between a read and a write.
 func (a Assignment) CanExecuteGeneration(generation int) bool {
-	return a.Active && !a.IsTerminal() && generation == a.Generation
+	return !a.Retired && a.Active && !a.IsTerminal() && generation == a.Generation
 }
 
 // DeriveAssignmentID builds a deterministic assignment id from the triple that
@@ -182,4 +185,13 @@ func DeriveTopologyName(campaignID, teamID, scenarioRevisionID string, generatio
 func ShortRevisionID(scenarioRevisionID string) string {
 	sum := sha256.Sum256([]byte(scenarioRevisionID))
 	return hex.EncodeToString(sum[:])[:8]
+}
+
+// TopologyForGeneration uses the immutable runtime identity for imported incarnations.
+func (a Assignment) TopologyForGeneration(generation int) (string, error) {
+	revision := a.ScenarioRevisionID
+	if a.RuntimeIdentity != "" {
+		revision = a.RuntimeIdentity
+	}
+	return DeriveTopologyName(a.CampaignID, a.TeamID, revision, generation)
 }

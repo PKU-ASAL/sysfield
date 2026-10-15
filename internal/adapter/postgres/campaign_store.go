@@ -250,7 +250,7 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 	// Inputs were derived before this lock. A concurrent roster edit must not
 	// enroll an offensive team with only part of the current roster.
 	if mode == "offensive" {
-		rows, err := tx.Query(ctx, `SELECT revision_id FROM campaign_scenarios WHERE campaign_id=$1 ORDER BY ordinal`, campaignID)
+		rows, err := tx.Query(ctx, `SELECT revision_id FROM campaign_scenarios WHERE campaign_id=$1 AND retired_at IS NULL ORDER BY ordinal`, campaignID)
 		if err != nil {
 			return buildcampaign.AddTeamResult{}, err
 		}
@@ -382,7 +382,7 @@ func (s *CampaignRepository) ScenarioSnapshots(ctx context.Context, campaignID s
 	rows, err := s.pool.Query(ctx, `
 		SELECT revision_id, display_name
 		FROM campaign_scenarios
-		WHERE campaign_id = $1
+		WHERE campaign_id = $1 AND retired_at IS NULL
 		ORDER BY ordinal
 	`, campaignID)
 	if err != nil {

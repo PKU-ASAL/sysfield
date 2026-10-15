@@ -20,10 +20,11 @@ import (
 func (r *AssignmentRepository) ListMatches(ctx context.Context, campaignID string) ([]matches.Match, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(o.team_id,g.blue_team_id,''),g.max_active_environments,
-		       e.assignment_id,e.scenario_revision_id,e.ordinal
+		       e.assignment_id,e.scenario_revision_id,e.ordinal,COALESCE(a.retired_at IS NOT NULL,false)
 		FROM matches g
 		LEFT JOIN match_observers o ON o.match_id=g.id
 		LEFT JOIN match_environments e ON e.match_id=g.id
+ LEFT JOIN assignments a ON a.id=e.assignment_id
 		WHERE g.campaign_id=$1
 		ORDER BY g.id,e.ordinal,e.assignment_id
 	`, campaignID)
@@ -36,14 +37,15 @@ func (r *AssignmentRepository) ListMatches(ctx context.Context, campaignID strin
 		var g matches.Match
 		var assignmentID, revisionID *string
 		var ordinal *int
-		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal); err != nil {
+		var retired bool
+		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal, &retired); err != nil {
 			return nil, err
 		}
 		if len(groups) == 0 || groups[len(groups)-1].ID != g.ID {
 			groups = append(groups, g)
 		}
 		if assignmentID != nil {
-			groups[len(groups)-1].Environments = append(groups[len(groups)-1].Environments, matches.Environment{AssignmentID: *assignmentID, ScenarioRevisionID: *revisionID, Ordinal: *ordinal})
+			groups[len(groups)-1].Environments = append(groups[len(groups)-1].Environments, matches.Environment{AssignmentID: *assignmentID, ScenarioRevisionID: *revisionID, Ordinal: *ordinal, Retired: retired})
 		}
 	}
 	return groups, rows.Err()
@@ -56,7 +58,7 @@ func (r *AssignmentRepository) ListMatches(ctx context.Context, campaignID strin
 // the name the loop derives.
 const readAssignmentColumns = `
 		id, campaign_id, team_id, revision_id, canary_variable,
-		ready_deadline_at, outcome, failure_class, failure_message, generation, version, active, intent_revision, suspend_revision,
+		ready_deadline_at, outcome, failure_class, failure_message, generation, version, active, intent_revision, suspend_revision, runtime_identity, retired_at IS NOT NULL, history_visible,
  ARRAY(SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id ORDER BY s.team_id),
  COALESCE((SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND s.role='red'),''),
 COALESCE((SELECT COALESCE(o.team_id,g.blue_team_id) FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=assignments.id),'')
@@ -118,14 +120,14 @@ func (r *AssignmentRepository) GetAssignment(ctx context.Context, assignmentID s
 func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campaignID, teamID string) ([]assignmentquery.Assignment, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.canary_variable,
-			a.ready_deadline_at, a.outcome, a.failure_class, a.failure_message, a.generation, a.version, a.active, a.intent_revision, a.suspend_revision,
+			a.ready_deadline_at, a.outcome, a.failure_class, a.failure_message, a.generation, a.version, a.active, a.intent_revision, a.suspend_revision, a.runtime_identity, a.retired_at IS NOT NULL, a.history_visible,
 			cs.display_name, cs.ordinal,
  ARRAY(SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id ORDER BY s.team_id),
  COALESCE((SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND s.role='red'),''),
 COALESCE((SELECT COALESCE(o.team_id,g.blue_team_id) FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id),'')
 		FROM assignments a
 		JOIN campaign_scenarios cs ON cs.campaign_id = a.campaign_id AND cs.revision_id = a.revision_id
-		WHERE a.campaign_id = $1 AND (
+		WHERE a.campaign_id = $1 AND a.history_visible AND (
 			EXISTS (SELECT 1 FROM assignment_match_scope m JOIN match_seats ms ON ms.match_id=m.id AND ms.role='red' AND ms.team_id=$2 WHERE m.assignment_id=a.id)
 			OR EXISTS (SELECT 1 FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id AND COALESCE(o.team_id,g.blue_team_id)=$2)
 		)
@@ -158,7 +160,7 @@ func (r *AssignmentRepository) GetAssignmentByTriple(ctx context.Context, campai
 	row, err := scanAssignmentRow(r.pool.QueryRow(ctx, `
 		SELECT `+readAssignmentColumns+`
 		FROM assignments
-		WHERE campaign_id = $1 AND team_id = $2 AND revision_id = $3
+		WHERE campaign_id = $1 AND team_id = $2 AND revision_id = $3 AND retired_at IS NULL
 	`, campaignID, teamID, revisionID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return assignmentquery.Assignment{}, query.ErrNotFound
@@ -180,7 +182,7 @@ func scanAssignmentRow(row rowScanner) (assignmentquery.Assignment, error) {
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
-		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision, &participants, &a.RedTeamID, &a.BlueTeamID,
+		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision, &a.RuntimeIdentity, &a.Retired, &a.HistoryVisible, &participants, &a.RedTeamID, &a.BlueTeamID,
 	); err != nil {
 		return assignmentquery.Assignment{}, err
 	}
@@ -204,7 +206,7 @@ func scanAssignmentRowWithScenario(row rowScanner) (assignmentquery.Assignment, 
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
-		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision,
+		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision, &a.RuntimeIdentity, &a.Retired, &a.HistoryVisible,
 		&displayName, &ordinal, &participants, &a.RedTeamID, &a.BlueTeamID,
 	); err != nil {
 		return assignmentquery.Assignment{}, err
@@ -334,7 +336,7 @@ func (r *AssignmentRepository) ListObservations(ctx context.Context, assignmentI
 func (r *AssignmentRepository) ListCanaryCandidates(ctx context.Context) ([]canary.Candidate, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT f.assignment_id, f.objective_key, f.digest
- FROM flag_instances f JOIN assignments a ON a.id=f.assignment_id AND a.generation=f.generation
+ FROM flag_instances f JOIN assignments a ON a.id=f.assignment_id AND a.generation=f.generation AND a.retired_at IS NULL
  ORDER BY f.assignment_id, f.objective_key
 	`)
 	if err != nil {

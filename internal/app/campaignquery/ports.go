@@ -14,9 +14,11 @@ type Team struct {
 }
 
 type Scenario struct {
-	RevisionID  string
-	DisplayName string
-	Ordinal     int
+	RevisionID   string
+	DisplayName  string
+	Retired      bool
+	CleanupState string
+	Ordinal      int
 }
 
 // Summary omits the rosters needed only by the detail view.
@@ -33,9 +35,10 @@ type Summary struct {
 
 // Detail includes the committed team and scenario rosters.
 type Detail struct {
-	Campaign  campaign.Campaign
-	Teams     []Team
-	Scenarios []Scenario
+	Campaign         campaign.Campaign
+	Teams            []Team
+	Scenarios        []Scenario
+	RetiredScenarios []Scenario
 }
 
 type Reader interface {

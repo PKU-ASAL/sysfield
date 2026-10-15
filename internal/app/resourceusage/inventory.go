@@ -40,7 +40,7 @@ func Discover(ctx context.Context, inventory Inventory, hostID string, assignmen
 	if hostID == "" {
 		return nil, fmt.Errorf("resource usage: host identity is required")
 	}
-	topology, err := campaign.DeriveTopologyName(assignment.CampaignID, assignment.TeamID, assignment.ScenarioRevisionID, assignment.Generation)
+	topology, err := assignment.TopologyForGeneration(assignment.Generation)
 	if err != nil {
 		return nil, err
 	}

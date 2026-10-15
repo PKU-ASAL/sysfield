@@ -41,3 +41,49 @@ func (s *Server) handleUpdateCampaignScenarios(w http.ResponseWriter, r *http.Re
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"updated": true})
 }
+
+func (s *Server) handleImportCampaignScenarios(w http.ResponseWriter, r *http.Request) {
+	s.handleScenarioChange(w, r, true)
+}
+func (s *Server) handleRetireCampaignScenario(w http.ResponseWriter, r *http.Request) {
+	s.handleScenarioChange(w, r, false)
+}
+func (s *Server) handleScenarioChange(w http.ResponseWriter, r *http.Request, importing bool) {
+	mutator, ok := s.builder.(buildcampaign.ScenarioMutator)
+	if !ok {
+		writeError(w, 503, errors.New("scenario changes unavailable"))
+		return
+	}
+	var in buildcampaign.ScenarioChange
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&in); err != nil {
+		writeError(w, 400, err)
+		return
+	}
+	in.CampaignID = r.PathValue("campaign_id")
+	var result buildcampaign.ScenarioChangeResult
+	var err error
+	if importing {
+		result, err = mutator.ImportScenarios(r.Context(), s.masterKey, in)
+	} else {
+		result, err = mutator.RetireScenario(r.Context(), in)
+	}
+	if err != nil {
+		var conflict *buildcampaign.ScenarioConflict
+		switch {
+		case errors.As(err, &conflict):
+			writeJSON(w, 409, map[string]any{"error": conflict.Message, "blockers": conflict.Blockers})
+		case errors.Is(err, buildcampaign.ErrScenariosFrozen):
+			writeError(w, 409, err)
+		case errors.Is(err, buildcampaign.ErrInvalidCampaign):
+			writeError(w, 400, err)
+		case errors.Is(err, campaign.ErrNotFound), errors.Is(err, buildcampaign.ErrScenarioNotFound):
+			writeError(w, 404, err)
+		default:
+			writeError(w, 500, err)
+		}
+		return
+	}
+	writeJSON(w, 200, result)
+}

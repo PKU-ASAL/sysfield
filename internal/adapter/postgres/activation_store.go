@@ -58,7 +58,7 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
  JOIN assignment_match_scope m ON m.assignment_id=a.id
  JOIN match_seats red ON red.match_id=m.id AND red.role='red'
  JOIN campaign_scenarios cs ON cs.campaign_id=a.campaign_id AND cs.revision_id=a.revision_id
- WHERE a.campaign_id=$1 AND red.team_id=$2 ORDER BY a.id FOR UPDATE OF a`, campaignID, teamID)
+ WHERE a.campaign_id=$1 AND red.team_id=$2 AND a.retired_at IS NULL ORDER BY a.id FOR UPDATE OF a`, campaignID, teamID)
 	if err != nil {
 		return nil, err
 	}

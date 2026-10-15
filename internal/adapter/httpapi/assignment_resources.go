@@ -68,7 +68,7 @@ func (s *Server) handleAssignmentResources(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	a := row.Assignment
-	name, err := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.Generation)
+	name, err := a.TopologyForGeneration(a.Generation)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, errors.New("invalid assignment topology"))
 		return

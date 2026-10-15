@@ -47,3 +47,43 @@ func TestUpdateCampaignScenariosRequiresExpectedRoster(t *testing.T) {
 	(&Server{}).handleUpdateCampaignScenarios(w, httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"scenarios":[]}`)))
 	require.Equal(t, 400, w.Code)
 }
+
+type scenarioMutationBuilder struct {
+	builder
+	input buildcampaign.ScenarioChange
+	err   error
+}
+
+func (b *scenarioMutationBuilder) ImportScenarios(_ context.Context, _ []byte, in buildcampaign.ScenarioChange) (buildcampaign.ScenarioChangeResult, error) {
+	b.input = in
+	return buildcampaign.ScenarioChangeResult{Version: 2, AssignmentIDs: []string{"a"}}, b.err
+}
+func (b *scenarioMutationBuilder) RetireScenario(_ context.Context, in buildcampaign.ScenarioChange) (buildcampaign.ScenarioChangeResult, error) {
+	b.input = in
+	return buildcampaign.ScenarioChangeResult{Version: 2, AssignmentIDs: []string{"a"}}, b.err
+}
+func TestScenarioMutationResponses(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+	}{
+		{nil, 200}, {buildcampaign.ErrInvalidCampaign, 400}, {buildcampaign.ErrScenariosFrozen, 409}, {buildcampaign.ErrScenarioNotFound, 404},
+		{&buildcampaign.ScenarioConflict{Message: "in use", Blockers: []buildcampaign.ScenarioBlocker{{MatchID: "m", AssignmentID: "a"}}}, 409},
+	} {
+		b := &scenarioMutationBuilder{err: tc.err}
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/", strings.NewReader(`{"expected_version":1,"idempotency_key":"remove","revision_id":"rev","policy":"keep"}`))
+		r.SetPathValue("campaign_id", "camp")
+		(&Server{builder: b}).handleRetireCampaignScenario(w, r)
+		require.Equal(t, tc.status, w.Code)
+		require.Equal(t, "camp", b.input.CampaignID)
+		if _, ok := tc.err.(*buildcampaign.ScenarioConflict); ok {
+			require.Contains(t, w.Body.String(), `"assignment_id":"a"`)
+		}
+	}
+}
+func TestScenarioMutationRejectsUnknownFields(t *testing.T) {
+	w := httptest.NewRecorder()
+	(&Server{builder: &scenarioMutationBuilder{}}).handleImportCampaignScenarios(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"payee":"other"}`)))
+	require.Equal(t, 400, w.Code)
+}

@@ -104,7 +104,8 @@ func (s *Server) activateInitialEnvironments(ctx context.Context, campaignID, te
 		if a.Active {
 			activeCount++
 		}
-		if !a.Active && a.Outcome == nil {
+		// Explicit imports require a player selection, including on later logins.
+		if !a.Active && !a.Retired && a.RuntimeIdentity == "" && a.Outcome == nil {
 			candidates = append(candidates, candidate{a.ID, row.Ordinal})
 		}
 	}

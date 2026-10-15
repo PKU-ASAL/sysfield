@@ -18,7 +18,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/pku-asal/cyberfield/internal/app/query"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"strconv"
 )
@@ -125,6 +124,10 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 		writeError(w, http.StatusInternalServerError, err)
 		return assignmentquery.Assignment{}, "", false
 	}
+	if row.Assignment.Retired && !row.Assignment.HistoryVisible && !p.IsAdmin() {
+		writeError(w, 403, errors.New("gateway: scenario history is hidden"))
+		return assignmentquery.Assignment{}, "", false
+	}
 	resourceTeam, tenant := "", ""
 	// The current Match and its exact Assignment membership own observation access.
 	{
@@ -214,10 +217,7 @@ func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Reques
 		writeError(w, 400, err)
 		return
 	}
-	topology, err := campaign.DeriveTopologyName(
-		row.Assignment.CampaignID, row.Assignment.TeamID,
-		row.Assignment.ScenarioRevisionID, generation,
-	)
+	topology, err := row.Assignment.TopologyForGeneration(generation)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

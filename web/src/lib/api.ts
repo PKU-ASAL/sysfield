@@ -5,9 +5,11 @@ export function setSessionCSRFToken(token?: string) {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  details: unknown;
+  constructor(status: number, message: string, details?: unknown) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -40,7 +42,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       data && typeof data === "object" && "error" in data
         ? String((data as { error: string }).error)
         : `${res.status} ${res.statusText}`;
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, data);
   }
   return data as T;
 }

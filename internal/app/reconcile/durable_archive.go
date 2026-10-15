@@ -19,7 +19,7 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 		}
 	}
 	for generation := 0; generation <= r.Assignment.Generation; generation++ {
-		name, err := campaign.DeriveTopologyName(r.Assignment.CampaignID, r.Assignment.TeamID, r.Assignment.ScenarioRevisionID, generation)
+		name, err := r.Assignment.TopologyForGeneration(generation)
 		if err != nil {
 			return err
 		}

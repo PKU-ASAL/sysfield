@@ -6,7 +6,6 @@ import {
   type FormEvent,
 } from "react";
 import { Eye } from "lucide-react";
-import { Link } from "react-router-dom";
 import { adminApi as api } from "../../lib/api";
 import type {
   BuildCampaignRequest,

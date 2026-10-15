@@ -49,6 +49,8 @@ export function seatPath(me: ContestantMe, assignment: AssignmentSummary) {
   return `/campaigns/${encodeURIComponent(me.campaign_id)}/${view}/${encodeURIComponent(assignment.assignment_id)}`;
 }
 function PhaseBadge({ assignment }: { assignment: AssignmentSummary }) {
+  if (assignment.retired)
+    return <Badge variant="secondary">已移除 · 历史</Badge>;
   const state = PHASE[assignment.phase];
   return (
     <Badge variant={state?.variant ?? "secondary"}>
@@ -161,11 +163,13 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
                   <span className="break-all">{name(a)}</span>
                 </CardTitle>
                 <CardDescription>
-                  {a.seat_role === "blue"
-                    ? "蓝队席位 · 只读观测"
-                    : a.active
-                      ? "红队席位 · 当前活跃赛题"
-                      : "红队席位 · 可切换环境"}
+                  {a.retired
+                    ? "已移除 · 只读历史"
+                    : a.seat_role === "blue"
+                      ? "蓝队席位 · 只读观测"
+                      : a.active
+                        ? "红队席位 · 当前活跃赛题"
+                        : "红队席位 · 可切换环境"}
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex items-center justify-between gap-4">
@@ -248,15 +252,17 @@ function Task({
   const [error, setError] = useState<Error>();
   const currentCampaign = campaign.data;
   const now = Date.now();
-  const accessUnavailable = !currentCampaign
-    ? "正在读取比赛状态，请稍候。"
-    : currentCampaign.state !== "open"
-      ? "比赛尚未开放接入，请联系管理员开赛。"
-      : now < Date.parse(currentCampaign.window_open_at)
-        ? "尚未到比赛开始时间，开始后可下载接入配置。"
-        : now >= Date.parse(currentCampaign.window_close_at)
-          ? "比赛时间已结束，无法领取新的接入配置。"
-          : null;
+  const accessUnavailable = assignment.retired
+    ? "赛题已移除，仅可查看保留的历史。"
+    : !currentCampaign
+      ? "正在读取比赛状态，请稍候。"
+      : currentCampaign.state !== "open"
+        ? "比赛尚未开放接入，请联系管理员开赛。"
+        : now < Date.parse(currentCampaign.window_open_at)
+          ? "尚未到比赛开始时间，开始后可下载接入配置。"
+          : now >= Date.parse(currentCampaign.window_close_at)
+            ? "比赛时间已结束，无法领取新的接入配置。"
+            : null;
   const disclosure = campaign.data?.disclosure;
   const task =
     detail.data &&
@@ -416,7 +422,7 @@ function Task({
               assignmentId={assignment.assignment_id}
               disabled={!!accessUnavailable}
             />
-            {!assignment.active && (
+            {!assignment.active && !assignment.retired && (
               <Confirm
                 label="切换到此题"
                 title="切换当前赛题？"
@@ -499,6 +505,7 @@ function Task({
         key={`reset:${assignment.assignment_id}`}
         assignmentId={assignment.assignment_id}
         canApprove={false}
+        readOnly={assignment.retired}
       />
       <FlagSubmission
         key={assignment.assignment_id}

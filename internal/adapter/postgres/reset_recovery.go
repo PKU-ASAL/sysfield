@@ -195,7 +195,7 @@ func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, de
 }
 func recordResetGeneration(ctx context.Context, tx pgx.Tx, aid string, g int, request string) error {
 	var c, t, r string
-	if err := tx.QueryRow(ctx, `SELECT campaign_id,team_id,revision_id FROM assignments WHERE id=$1`, aid).Scan(&c, &t, &r); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT campaign_id,team_id,COALESCE(NULLIF(runtime_identity,''),revision_id) FROM assignments WHERE id=$1`, aid).Scan(&c, &t, &r); err != nil {
 		return err
 	}
 	top, err := campaign.DeriveTopologyName(c, t, r, g)

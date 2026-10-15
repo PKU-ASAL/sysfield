@@ -24,7 +24,7 @@ func (s *AssignmentRepository) RegisterObservation(ctx context.Context, topology
 	}
 	// Prefix is a candidate lookup, never a campaign/team attribution. Verify
 	// by deriving the complete name from trusted DB fields, including old generations.
-	rows, err := s.pool.Query(ctx, `SELECT id,campaign_id,team_id,revision_id FROM assignments
+	rows, err := s.pool.Query(ctx, `SELECT id,campaign_id,team_id,COALESCE(NULLIF(runtime_identity,''),revision_id) FROM assignments
  WHERE regexp_replace(topology_name,'-g[0-9]+$','')=$1 AND generation >= $2`, topology[:split], generation)
 	if err != nil {
 		return "", err

@@ -1289,6 +1289,98 @@ paths:
         '403': {description: Administrator required}
         '404': {description: Campaign or global scenario revision not found}
         '409': {description: Campaign is frozen or the expected roster has changed}
+  /v1/campaigns/{campaign_id}/scenarios/import:
+    post:
+      operationId: importCampaignScenarios
+      summary: Import scenario revisions into a campaign and selected existing Matches
+      description: Administrator only. Allowed in committed and open campaigns. Requests are atomic and idempotent. Removal rejects active, activating, resetting or suspending environments. Exact-revision re-import waits for confirmed cleanup; environments start inactive. Historical records remain available for audit.
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignScenarioImport'
+      responses:
+        '200':
+          description: Mutation committed, or original result replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignScenarioChangeResult'
+        '400': {description: Invalid request or removal would leave no scenario}
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '404': {description: Campaign or scenario not found}
+        '409':
+          description: Stale version, mismatched idempotency key, unavailable campaign, unfinished cleanup or scenario in use
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: {type: string}
+                  blockers:
+                    type: array
+                    nullable: true
+                    items:
+                      type: object
+                      required: [match_id, assignment_id]
+                      properties:
+                        match_id: {type: string}
+                        assignment_id: {type: string}
+        '503': {description: Scenario mutation service unavailable}
+  /v1/campaigns/{campaign_id}/scenarios/retire:
+    post:
+      operationId: retireCampaignScenario
+      summary: Retire an inactive scenario across the campaign
+      description: Administrator only. Allowed in committed and open campaigns. Requests are atomic and idempotent. Removal rejects active, activating, resetting or suspending environments. Exact-revision re-import waits for confirmed cleanup; environments start inactive. Historical records remain available for audit.
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignScenarioRetirement'
+      responses:
+        '200':
+          description: Mutation committed, or original result replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignScenarioChangeResult'
+        '400': {description: Invalid request or removal would leave no scenario}
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '404': {description: Campaign or scenario not found}
+        '409':
+          description: Stale version, mismatched idempotency key, unavailable campaign, unfinished cleanup or scenario in use
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: {type: string}
+                  blockers:
+                    type: array
+                    nullable: true
+                    items:
+                      type: object
+                      required: [match_id, assignment_id]
+                      properties:
+                        match_id: {type: string}
+                        assignment_id: {type: string}
+        '503': {description: Scenario mutation service unavailable}
   /v1/campaigns/{campaign_id}/matches:
     post:
       operationId: createAdversarialPairing
@@ -1363,11 +1455,12 @@ paths:
                           type: array
                           items:
                             type: object
-                            required: [assignment_id, scenario_revision_id, ordinal]
+                            required: [assignment_id, scenario_revision_id, ordinal, retired]
                             properties:
                               assignment_id: {type: string}
                               scenario_revision_id: {type: string}
                               ordinal: {type: integer, minimum: 0}
+                              retired: {type: boolean}
         '401': {description: Authentication required}
         '403': {description: Administrator permission required}
         '503': {description: Match inventory unavailable}
@@ -2733,6 +2826,8 @@ components:
     CampaignDetail:
       type: object
       required:
+      - version
+      - retired_scenarios
       - id
       - name
       - state
@@ -2742,6 +2837,17 @@ components:
       - teams
       - scenarios
       properties:
+        version: {type: integer, format: int64, minimum: 1}
+        retired_scenarios:
+          type: array
+          items:
+            type: object
+            required: [revision_id, display_name, cleanup_state]
+            properties:
+              revision_id: {type: string}
+              display_name: {type: string}
+              cleanup_state: {type: string, enum: [pending, complete]}
+
         id:
           type: string
         name:
@@ -2813,6 +2919,47 @@ components:
             properties:
               revision_id: {type: string, minLength: 1}
               display_name: {type: string}
+    CampaignScenarioImport:
+      type: object
+      additionalProperties: false
+      required: [expected_version, idempotency_key, scenarios, match_ids, policy]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        idempotency_key: {type: string, minLength: 1, maxLength: 128}
+        scenarios:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CampaignScenario'
+        match_ids:
+          type: array
+          uniqueItems: true
+          description: Empty selects no existing Matches. Future offensive enrollment receives the updated campaign roster.
+          items: {type: string}
+        policy:
+          type: string
+          enum: [restore, fresh]
+          description: Restore the most recent progress lineage and its scores, or start a fresh lineage excluding old awards. Ignored for Matches with no previous incarnation.
+    CampaignScenarioRetirement:
+      type: object
+      additionalProperties: false
+      required: [expected_version, idempotency_key, revision_id, policy]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        idempotency_key: {type: string, minLength: 1, maxLength: 128}
+        revision_id: {type: string}
+        policy:
+          type: string
+          enum: [keep, hide]
+          description: Keep scores/history visible, or exclude scores and hide ordinary history while retaining audit records.
+    CampaignScenarioChangeResult:
+      type: object
+      required: [version, assignment_ids]
+      properties:
+        version: {type: integer, format: int64, minimum: 1}
+        assignment_ids:
+          type: array
+          items: {type: string}
     CampaignScenario:
       type: object
       required:
@@ -2903,6 +3050,8 @@ components:
       - phase
       - ready_deadline_at
       properties:
+        retired: {type: boolean, default: false, description: Retired environments are read-only history and cannot be activated}
+
         seat_role:
           type: string
           enum: [red, blue]
@@ -2951,6 +3100,8 @@ components:
       - scenario_revision_id
       - ready_deadline_at
       properties:
+        retired: {type: boolean, default: false}
+
         assignment_id:
           type: string
         campaign_id:

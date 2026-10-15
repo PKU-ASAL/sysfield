@@ -31,9 +31,11 @@ const labels: Record<string, string> = {
 export function ResetRequests({
   assignmentId,
   canApprove = true,
+  readOnly = false,
 }: {
   assignmentId: string;
   canApprove?: boolean;
+  readOnly?: boolean;
 }) {
   const reasonId = useId();
   const [reason, setReason] = useState("");
@@ -71,47 +73,49 @@ export function ResetRequests({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setPending("request");
-            setError(undefined);
-            try {
-              await adminApi.post(
-                `/v1/assignments/${encodeURIComponent(assignmentId)}/reset`,
-                { reason },
-                { "Idempotency-Key": (key.current ??= crypto.randomUUID()) },
-              );
-              key.current = undefined;
-              setReason("");
-              resource.refresh();
-            } catch (e) {
-              setError(e instanceof Error ? e : new Error(String(e)));
-            } finally {
-              setPending(undefined);
-            }
-          }}
-        >
-          <label htmlFor={reasonId}>重置原因</label>
-          <Input
-            id={reasonId}
-            value={reason}
-            maxLength={2000}
-            required
-            disabled={!!pending}
-            onChange={(e) => {
-              setReason(e.target.value);
-              key.current = undefined;
+        {!readOnly && (
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setPending("request");
+              setError(undefined);
+              try {
+                await adminApi.post(
+                  `/v1/assignments/${encodeURIComponent(assignmentId)}/reset`,
+                  { reason },
+                  { "Idempotency-Key": (key.current ??= crypto.randomUUID()) },
+                );
+                key.current = undefined;
+                setReason("");
+                resource.refresh();
+              } catch (e) {
+                setError(e instanceof Error ? e : new Error(String(e)));
+              } finally {
+                setPending(undefined);
+              }
             }}
-          />
-          <p className="text-xs text-muted-foreground">
-            将清除环境改动、撤销现有接入并更换 flag；对抗模式需管理员审批。
-          </p>
-          <Button type="submit" disabled={!!pending || !reason.trim()}>
-            提交重置申请
-          </Button>
-        </form>
+          >
+            <label htmlFor={reasonId}>重置原因</label>
+            <Input
+              id={reasonId}
+              value={reason}
+              maxLength={2000}
+              required
+              disabled={!!pending}
+              onChange={(e) => {
+                setReason(e.target.value);
+                key.current = undefined;
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              将清除环境改动、撤销现有接入并更换 flag；对抗模式需管理员审批。
+            </p>
+            <Button type="submit" disabled={!!pending || !reason.trim()}>
+              提交重置申请
+            </Button>
+          </form>
+        )}
         {error && <Failure error={error} />}
         <ResourceState resource={resource}>
           {resource.data?.requests.map((r) => (

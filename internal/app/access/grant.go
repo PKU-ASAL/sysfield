@@ -136,7 +136,7 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 		return Grant{}, fmt.Errorf("%w: %s", ErrWindowClosed, assignment.CampaignID)
 	}
 
-	topologyName, err := campaign.DeriveTopologyName(assignment.CampaignID, assignment.TeamID, assignment.ScenarioRevisionID, assignment.Generation)
+	topologyName, err := assignment.TopologyForGeneration(assignment.Generation)
 	if err != nil {
 		return Grant{}, fmt.Errorf("access: derive topology name: %w", err)
 	}

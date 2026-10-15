@@ -456,7 +456,11 @@ export function EnvironmentDetail() {
                 </Alert>
               )}
               {detail.phase !== "queued" && (
-                <ResetRequests key={assignmentId} assignmentId={assignmentId} />
+                <ResetRequests
+                  key={assignmentId}
+                  assignmentId={assignmentId}
+                  readOnly={detail.retired}
+                />
               )}
               {awaitingOpen ? (
                 <Blank

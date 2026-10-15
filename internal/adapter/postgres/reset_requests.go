@@ -48,7 +48,7 @@ func resetActor(ctx context.Context, tx pgx.Tx, id string, p identity.Principal)
 func resetWindow(ctx context.Context, tx pgx.Tx, id string) (mode string, max, cool int, err error) {
 	var state string
 	var open, close, timeNow time.Time
-	err = tx.QueryRow(ctx, `SELECT c.mode,c.state,c.reset_max,c.reset_cooldown_seconds,c.window_open_at,c.window_close_at,clock_timestamp() FROM campaigns c JOIN assignments a ON a.campaign_id=c.id WHERE a.id=$1`, id).Scan(&mode, &state, &max, &cool, &open, &close, &timeNow)
+	err = tx.QueryRow(ctx, `SELECT c.mode,c.state,c.reset_max,c.reset_cooldown_seconds,c.window_open_at,c.window_close_at,clock_timestamp() FROM campaigns c JOIN assignments a ON a.campaign_id=c.id WHERE a.id=$1 AND a.retired_at IS NULL`, id).Scan(&mode, &state, &max, &cool, &open, &close, &timeNow)
 	if err == nil && (state != "open" || timeNow.Before(open) || !timeNow.Before(close)) {
 		err = reset.ErrPolicy
 	}
@@ -57,7 +57,7 @@ func resetWindow(ctx context.Context, tx pgx.Tx, id string) (mode string, max, c
 func resetQuota(ctx context.Context, tx pgx.Tx, id string, max, cool int) error {
 	var used int
 	var cooling bool
-	err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(max(started_at)+make_interval(secs=>$2)>clock_timestamp(),false) FROM reset_requests WHERE assignment_id=$1 AND started_at IS NOT NULL`, id, cool).Scan(&used, &cooling)
+	err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(max(started_at)+make_interval(secs=>$2)>clock_timestamp(),false) FROM reset_requests WHERE assignment_id IN (SELECT id FROM assignments WHERE progress_root=(SELECT progress_root FROM assignments WHERE id=$1)) AND started_at IS NOT NULL`, id, cool).Scan(&used, &cooling)
 	if err != nil {
 		return err
 	}

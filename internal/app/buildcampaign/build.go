@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
@@ -79,8 +80,8 @@ type TeamSnapshot struct {
 // ScenarioSnapshot is one frozen scenario row: which published revision the
 // campaign committed to and the display name to present it under.
 type ScenarioSnapshot struct {
-	RevisionID  string
-	DisplayName string
+	RevisionID  string `json:"revision_id"`
+	DisplayName string `json:"display_name"`
 }
 
 // AssignmentCommit pairs one assignment's expected state with its flag
@@ -130,8 +131,8 @@ type Input struct {
 // ScenarioInput is one scenario in the roster. RevisionID is the published
 // scenario revision; DisplayName is how it is presented in this campaign.
 type ScenarioInput struct {
-	RevisionID  string
-	DisplayName string
+	RevisionID  string `json:"revision_id"`
+	DisplayName string `json:"display_name"`
 }
 
 // Result reports what Build committed.
@@ -164,8 +165,9 @@ type AddTeamResult struct {
 // UseCase is the build orchestration. It holds no mutable state after
 // construction, so a single instance may be shared across goroutines.
 type UseCase struct {
-	scenarios ScenarioCatalog
-	store     CampaignStore
+	coordinator coordination.ResourceCoordinator
+	scenarios   ScenarioCatalog
+	store       CampaignStore
 }
 
 // New builds a UseCase over the given ports.

@@ -15,6 +15,7 @@ import (
 // assignmentSummary is components/schemas/AssignmentSummary. phase is the
 // projected string, never a stored value.
 type assignmentSummary struct {
+	Retired            bool      `json:"retired,omitempty"`
 	TopologyName       string    `json:"topology_name"`
 	SeatRole           string    `json:"seat_role,omitempty"`
 	Generation         int       `json:"generation"`
@@ -52,6 +53,7 @@ type assignmentTopology struct {
 	Nodes []topologyNode `json:"nodes"`
 }
 type assignmentDetail struct {
+	Retired            bool                `json:"retired,omitempty"`
 	Topology           *assignmentTopology `json:"topology"`
 	AssignmentID       string              `json:"assignment_id"`
 	CampaignID         string              `json:"campaign_id"`
@@ -210,6 +212,8 @@ type campaignScenario struct {
 // campaignDetail is the body of GET /v1/campaigns/{id}: the campaign row plus
 // its frozen team and scenario rosters.
 type campaignDetail struct {
+	Version              int64              `json:"version"`
+	RetiredScenarios     []retiredScenario  `json:"retired_scenarios"`
 	ResetMax             int                `json:"reset_max"`
 	ResetCooldownSeconds int                `json:"reset_cooldown_seconds"`
 	ID                   string             `json:"id"`
@@ -450,3 +454,9 @@ type contestantScore struct {
 // token and flag→challenge map are platform-internal (persisted by the package
 // assembly, read back by submit), never handed to the agent.
 type packageResult = provision.Package
+
+type retiredScenario struct {
+	RevisionID   string `json:"revision_id"`
+	DisplayName  string `json:"display_name"`
+	CleanupState string `json:"cleanup_state"`
+}

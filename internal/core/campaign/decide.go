@@ -17,7 +17,7 @@ package campaign
 //     the scenario author's own message while a timeout carries nothing.
 //  5. Only then does the deadline apply.
 func Decide(in DecisionInput) Action {
-	if in.CampaignState == StateArchived {
+	if in.CampaignState == StateArchived || in.Assignment.Retired {
 		return decideArchived(in)
 	}
 
