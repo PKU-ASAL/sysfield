@@ -27,6 +27,7 @@ export interface CampaignTeam {
 }
 
 export interface CampaignScenario {
+  ordinal?: number;
   revision_id: string;
   display_name: string;
 }

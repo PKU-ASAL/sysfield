@@ -48,7 +48,7 @@ func (s *Server) handleCreatePairing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) matchObserverForAssignment(ctx context.Context, assignment campaign.Assignment) (string, error) {
-	if assignment.Retired && !assignment.HistoryVisible {
+	if assignment.Retired {
 		return "", nil
 	}
 	if s.matches == nil {

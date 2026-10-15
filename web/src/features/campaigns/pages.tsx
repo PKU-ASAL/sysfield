@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, MoreHorizontal } from "lucide-react";
+import { Plus, MoreHorizontal, LoaderCircle } from "lucide-react";
 import { adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
 import type {
@@ -15,7 +15,6 @@ import {
   LinkButton,
   ResourceState,
   Refresh,
-  Blank,
   Confirm,
 } from "../../components/page";
 import { Badge } from "../../components/ui/badge";
@@ -262,14 +261,15 @@ export function ChallengePage() {
   const [removing, setRemoving] = useState<CampaignScenario>();
   const editable = ["committed", "open"].includes(campaign.state);
   const [revision, setRevision] = useState<string>();
+  const scenarios = [
+    ...campaign.scenarios.map((s) => ({ ...s, cleaning: false })),
+    ...(campaign.retired_scenarios ?? [])
+      .filter((s) => s.cleanup_state === "pending")
+      .map((s) => ({ ...s, cleaning: true })),
+  ].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
   return (
     <Page
       title="赛题"
-      description={
-        editable
-          ? "可向指定对局导入赛题。所有队伍均停止使用后才能移除，至少保留一道赛题。"
-          : "比赛已关闭或归档，赛题只读。"
-      }
       actions={
         <Button disabled={!editable} onClick={() => setImportOpen(true)}>
           导入赛题
@@ -277,7 +277,9 @@ export function ChallengePage() {
       }
     >
       <DataTable
-        data={campaign.scenarios}
+        data={scenarios}
+        getRowId={(row) => row.revision_id}
+        emptyTitle="暂无赛题"
         columns={
           [
             { accessorKey: "display_name", header: "赛题" },
@@ -294,7 +296,7 @@ export function ChallengePage() {
               id: "actions",
               header: "操作",
               cell: ({ row }) => (
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
@@ -302,23 +304,35 @@ export function ChallengePage() {
                   >
                     预览题面
                   </Button>
-                  {editable && (
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      disabled={campaign.scenarios.length <= 1}
-                      onClick={() => setRemoving(row.original)}
+                  {row.original.cleaning ? (
+                    <span
+                      role="status"
+                      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
                     >
-                      移除赛题
-                    </Button>
+                      <LoaderCircle
+                        className="size-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                      移除中…
+                    </span>
+                  ) : (
+                    editable && (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={campaign.scenarios.length <= 1}
+                        onClick={() => setRemoving(row.original)}
+                      >
+                        移除赛题
+                      </Button>
+                    )
                   )}
                 </div>
               ),
             },
-          ] as ColumnDef<CampaignScenario, unknown>[]
+          ] as ColumnDef<(typeof scenarios)[number], unknown>[]
         }
       />
-      {!campaign.scenarios.length && <Blank title="暂无赛题" />}
       {importOpen && (
         <CampaignScenarioImportDialog
           existing={campaign.scenarios}
@@ -326,7 +340,7 @@ export function ChallengePage() {
           onImport={() => {
             refresh();
             setImportOpen(false);
-            notify("比赛赛题已导入");
+            notify("导入成功");
           }}
         />
       )}
@@ -337,22 +351,9 @@ export function ChallengePage() {
           onRemoved={() => {
             refresh();
             setRemoving(undefined);
-            notify("赛题已移除，环境将在后台清理");
+            notify("正在移除赛题");
           }}
         />
-      )}
-      {!!campaign.retired_scenarios?.length && (
-        <div className="rounded-lg border p-4">
-          <h2 className="font-medium">已移除赛题</h2>
-          {campaign.retired_scenarios.map((s) => (
-            <p key={s.revision_id} className="text-sm">
-              {s.display_name} ·{" "}
-              {s.cleanup_state === "complete"
-                ? "清理完成，可重新导入"
-                : "正在清理环境…"}
-            </p>
-          ))}
-        </div>
       )}
       <Sheet
         open={!!revision}

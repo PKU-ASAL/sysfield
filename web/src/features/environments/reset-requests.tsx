@@ -68,9 +68,11 @@ export function ResetRequests({
     <Card>
       <CardHeader>
         <CardTitle>重置请求</CardTitle>
-        <CardDescription>
-          填写原因后提交；历史分数和日志会保留。
-        </CardDescription>
+        {!readOnly && (
+          <CardDescription>
+            填写原因后提交；历史分数和日志会保留。
+          </CardDescription>
+        )}
       </CardHeader>
       <CardContent>
         {!readOnly && (
@@ -132,7 +134,7 @@ export function ResetRequests({
                   : ` → G${r.new_generation}`}
               </span>
               {r.failure && <span>{r.failure}</span>}
-              {canApprove && r.status === "awaiting_approval" && (
+              {!readOnly && canApprove && r.status === "awaiting_approval" && (
                 <>
                   <Button
                     disabled={!!pending}

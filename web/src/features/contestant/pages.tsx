@@ -20,7 +20,7 @@ import type {
   ContestantScore,
   ScenarioDetail,
 } from "../../types";
-import { PHASE } from "../../lib/format";
+import { PHASE, scenarioName } from "../../lib/format";
 import { useResource } from "../../hooks/use-resource";
 import {
   Page,
@@ -49,8 +49,6 @@ export function seatPath(me: ContestantMe, assignment: AssignmentSummary) {
   return `/campaigns/${encodeURIComponent(me.campaign_id)}/${view}/${encodeURIComponent(assignment.assignment_id)}`;
 }
 function PhaseBadge({ assignment }: { assignment: AssignmentSummary }) {
-  if (assignment.retired)
-    return <Badge variant="secondary">已移除 · 历史</Badge>;
   const state = PHASE[assignment.phase];
   return (
     <Badge variant={state?.variant ?? "secondary"}>
@@ -65,9 +63,8 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
       `/v1/campaigns/${encodeURIComponent(me.campaign_id)}`,
     ),
   );
-  const active = me.assignments.filter(
-    (a) => a.active && a.seat_role === "red",
-  );
+  const assignments = me.assignments.filter((a) => !a.retired);
+  const active = assignments.filter((a) => a.active && a.seat_role === "red");
   const announcements = useResource(
     `contestant-announcements:${me.campaign_id}`,
     () =>
@@ -85,15 +82,13 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
     30000,
   );
   const name = (assignment: AssignmentSummary) =>
-    campaign.data?.scenarios.find(
-      (s) => s.revision_id === assignment.scenario_revision_id,
-    )?.display_name || assignment.scenario_revision_id;
+    scenarioName(campaign.data, assignment.scenario_revision_id);
   return (
     <Page
       title="我的对局"
       description={`${campaign.data?.name || me.campaign_id} · ${me.name}`}
       actions={
-        me.assignments.some((assignment) => assignment.seat_role === "red") ? (
+        assignments.some((assignment) => assignment.seat_role === "red") ? (
           <PersonalScore />
         ) : undefined
       }
@@ -154,22 +149,20 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
           </CardContent>
         </Card>
       )}
-      {me.assignments.length ? (
+      {assignments.length ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {me.assignments.map((a) => (
+          {assignments.map((a) => (
             <Card key={a.assignment_id}>
               <CardHeader>
                 <CardTitle>
                   <span className="break-all">{name(a)}</span>
                 </CardTitle>
                 <CardDescription>
-                  {a.retired
-                    ? "已移除 · 只读历史"
-                    : a.seat_role === "blue"
-                      ? "蓝队席位 · 只读观测"
-                      : a.active
-                        ? "红队席位 · 当前活跃赛题"
-                        : "红队席位 · 可切换环境"}
+                  {a.seat_role === "blue"
+                    ? "蓝队席位 · 只读观测"
+                    : a.active
+                      ? "红队席位 · 当前活跃赛题"
+                      : "红队席位 · 可切换环境"}
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex items-center justify-between gap-4">
@@ -200,7 +193,7 @@ export function ContestantTask({
 }) {
   const { assignmentId = "" } = useParams();
   const assignment = me.assignments.find(
-    (a) => a.assignment_id === assignmentId,
+    (a) => a.assignment_id === assignmentId && !a.retired,
   );
   if (assignment?.seat_role === "blue") {
     return <Navigate replace to={seatPath(me, assignment)} />;
@@ -252,17 +245,15 @@ function Task({
   const [error, setError] = useState<Error>();
   const currentCampaign = campaign.data;
   const now = Date.now();
-  const accessUnavailable = assignment.retired
-    ? "赛题已移除，仅可查看保留的历史。"
-    : !currentCampaign
-      ? "正在读取比赛状态，请稍候。"
-      : currentCampaign.state !== "open"
-        ? "比赛尚未开放接入，请联系管理员开赛。"
-        : now < Date.parse(currentCampaign.window_open_at)
-          ? "尚未到比赛开始时间，开始后可下载接入配置。"
-          : now >= Date.parse(currentCampaign.window_close_at)
-            ? "比赛时间已结束，无法领取新的接入配置。"
-            : null;
+  const accessUnavailable = !currentCampaign
+    ? "正在读取比赛状态，请稍候。"
+    : currentCampaign.state !== "open"
+      ? "比赛尚未开放接入，请联系管理员开赛。"
+      : now < Date.parse(currentCampaign.window_open_at)
+        ? "尚未到比赛开始时间，开始后可下载接入配置。"
+        : now >= Date.parse(currentCampaign.window_close_at)
+          ? "比赛时间已结束，无法领取新的接入配置。"
+          : null;
   const disclosure = campaign.data?.disclosure;
   const task =
     detail.data &&
@@ -422,7 +413,7 @@ function Task({
               assignmentId={assignment.assignment_id}
               disabled={!!accessUnavailable}
             />
-            {!assignment.active && !assignment.retired && (
+            {!assignment.active && (
               <Confirm
                 label="切换到此题"
                 title="切换当前赛题？"
@@ -505,7 +496,6 @@ function Task({
         key={`reset:${assignment.assignment_id}`}
         assignmentId={assignment.assignment_id}
         canApprove={false}
-        readOnly={assignment.retired}
       />
       <FlagSubmission
         key={assignment.assignment_id}

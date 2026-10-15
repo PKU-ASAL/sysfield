@@ -68,9 +68,7 @@ export function ScenarioRetireDialog({
       <DialogContent showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>移除 {scenario.display_name}？</DialogTitle>
-          <DialogDescription>
-            从本场比赛和全部对局移除，全局版本仍保留。如果任何队伍正在使用、重置或暂停此题，将拒绝移除。环境清理在后台完成。
-          </DialogDescription>
+          <DialogDescription>将同时移除各队的赛题环境。</DialogDescription>
         </DialogHeader>
         <fieldset disabled={pending} className="flex flex-col gap-3">
           <label className="text-sm">
@@ -80,7 +78,7 @@ export function ScenarioRetireDialog({
               checked={policy === "keep"}
               onChange={() => setPolicy("keep")}
             />{" "}
-            保留成绩和历史
+            保留成绩
           </label>
           <label className="text-sm">
             <input
@@ -89,7 +87,7 @@ export function ScenarioRetireDialog({
               checked={policy === "hide"}
               onChange={() => setPolicy("hide")}
             />{" "}
-            不计成绩并隐藏历史（保留审计记录）
+            不计成绩
           </label>
         </fieldset>
         {error && (

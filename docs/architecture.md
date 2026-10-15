@@ -47,6 +47,8 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 
 蓝队只能访问其 Match 授权的观测租户；不同 Adversarial 配对使用不同租户。管理员 Grafana 视图可以按比赛和 Match 查看全部环境。
 
+赛题移除后，选手不能再读取或导出其环境观测，已签发的观测凭据也会失效。退休记录及观测保留给管理员用于诊断、审计和归档；相同赛题重导入后使用新的 Assignment 与运行身份。
+
 ## 数据库迁移
 
 迁移文件按编号追加并固定 SHA-256 校验和。当前 Match schema 以聚合 Match、Match 席位、环境归属和 Offensive 观察授权为核心；新实例从完整迁移链初始化。

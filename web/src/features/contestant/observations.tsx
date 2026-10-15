@@ -137,7 +137,7 @@ async function downloadArchive(id: string, generation: number) {
 export function BlueObservationRoute({ me }: { me: ContestantMe }) {
   const { assignmentId = "" } = useParams();
   const assignment = me.assignments.find(
-    (row) => row.assignment_id === assignmentId,
+    (row) => row.assignment_id === assignmentId && !row.retired,
   );
   if (assignment?.seat_role === "red") {
     return (

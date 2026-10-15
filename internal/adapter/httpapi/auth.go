@@ -123,7 +123,7 @@ func (s *Server) requireFlagSubmitter(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		a := row.Assignment
-		if a.Retired && (r.Method != http.MethodGet || !a.HistoryVisible) || a.RedTeamID == "" {
+		if a.Retired || a.RedTeamID == "" {
 			writeSecurityError(w, identity.ErrForbidden)
 			return
 		}
@@ -150,7 +150,7 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 			return
 		}
 		a := row.Assignment
-		if a.Retired && !a.HistoryVisible && !authentication.Principal(r.Context()).IsAdmin() {
+		if a.Retired && !authentication.Principal(r.Context()).IsAdmin() {
 			writeSecurityError(w, identity.ErrForbidden)
 			return
 		}
@@ -232,18 +232,6 @@ func (s *Server) requireScenario(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 		}
-		rows, historyErr := s.assignments.ListAssignmentsForTeam(r.Context(), p.CampaignID, p.TeamID)
-		if historyErr != nil {
-			writeError(w, 503, errors.New("scenario history unavailable"))
-			return
-		}
-		for _, row := range rows {
-			if row.Assignment.ScenarioRevisionID == r.PathValue("revision_id") && row.Assignment.HistoryVisible {
-				next(w, r)
-				return
-			}
-		}
-
 		writeSecurityError(w, identity.ErrForbidden)
 	}
 }

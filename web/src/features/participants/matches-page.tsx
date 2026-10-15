@@ -4,7 +4,7 @@ import { useCampaign, campaignUrl } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import { notify } from "../../lib/notify";
-import { shortRev } from "../../lib/format";
+import { shortRev, scenarioName } from "../../lib/format";
 import { Page, ResourceState, Blank, LinkButton } from "../../components/page";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -15,7 +15,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import type { AssignmentList, MatchSummary, MatchList } from "../../types";
+import type {
+  AssignmentList,
+  MatchEnvironment,
+  MatchSummary,
+  MatchList,
+} from "../../types";
 
 function environmentStatus(
   assignment: AssignmentList["assignments"][number] | undefined,
@@ -26,16 +31,19 @@ function environmentStatus(
     if (error) return "状态不可用";
     return pending ? "加载中" : "未创建";
   }
-  if (!assignment.active && assignment.outcome === null) return "等待激活";
-  if (assignment.outcome === "ready") return "就绪";
-  if (assignment.outcome === "failed") return "失败";
+  if (assignment.retired) return "已移除";
+  if (assignment.phase === "queued") return "等待激活";
+  if (assignment.active && assignment.phase === "ready") return "就绪";
+  if (assignment.phase === "failed") return "失败";
   if (assignment.outcome === "destroyed") return "已回收";
+  if (!assignment.active) return "已暂停";
   return "准备中";
 }
 
 export function MatchesPage() {
   const { campaign } = useCampaign();
   const [expanded, setExpanded] = useState("");
+  const [showRetired, setShowRetired] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [redTeam, setRedTeam] = useState("");
   const [blueTeam, setBlueTeam] = useState("");
@@ -66,13 +74,20 @@ export function MatchesPage() {
     ]) ?? [],
   );
   const blueChoices = campaign.teams.filter((team) => team.id !== redTeam);
+  const revisionsInCampaign = new Set(
+    campaign.scenarios.map((s) => s.revision_id),
+  );
+  const isRetired = (environment: MatchEnvironment) =>
+    environment.retired ||
+    !revisionsInCampaign.has(environment.scenario_revision_id) ||
+    assignmentByID.get(environment.assignment_id)?.retired;
   const assignedRevisions = new Set(
     groups.data?.matches
       ?.filter((group) => group.red_team_id === redTeam)
       .flatMap((group) =>
-        group.environments.map(
-          (environment) => environment.scenario_revision_id,
-        ),
+        group.environments
+          .filter((environment) => !isRetired(environment))
+          .map((environment) => environment.scenario_revision_id),
       ) ?? [],
   );
 
@@ -120,13 +135,6 @@ export function MatchesPage() {
     return campaign.teams.find((team) => team.id === id)?.name ?? id;
   }
 
-  function scenarioName(revisionID: string) {
-    return (
-      campaign.scenarios.find((scenario) => scenario.revision_id === revisionID)
-        ?.display_name ?? revisionID
-    );
-  }
-
   return (
     <Page
       title="对局"
@@ -168,9 +176,11 @@ export function MatchesPage() {
                     groups.data?.matches
                       ?.filter((group) => group.red_team_id === value)
                       .flatMap((group) =>
-                        group.environments.map(
-                          (environment) => environment.scenario_revision_id,
-                        ),
+                        group.environments
+                          .filter((environment) => !isRetired(environment))
+                          .map(
+                            (environment) => environment.scenario_revision_id,
+                          ),
                       ) ?? [],
                   );
                   setRevisions(
@@ -265,6 +275,17 @@ export function MatchesPage() {
         </section>
       )}
       <ResourceState resource={groups}>
+        {groups.data?.matches.some((group) =>
+          group.environments.some(isRetired),
+        ) && (
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={showRetired}
+              onCheckedChange={(checked) => setShowRetired(checked === true)}
+            />
+            显示已移除环境
+          </label>
+        )}
         {(groups.data?.matches?.length ?? 0) === 0 ? (
           <Blank
             title="暂无对局"
@@ -278,13 +299,16 @@ export function MatchesPage() {
           <div className="divide-y border-y">
             {groups.data?.matches?.map((group: MatchSummary) => {
               const opened = expanded === group.id;
-              const ordered = [...group.environments].sort(
-                (a, b) => a.ordinal - b.ordinal,
+              const current = group.environments.filter(
+                (env) => !isRetired(env),
               );
-              const ready = ordered.filter(
-                (env) =>
-                  assignmentByID.get(env.assignment_id)?.outcome === "ready",
-              ).length;
+              const ordered = (
+                showRetired ? [...group.environments] : current
+              ).sort((a, b) => a.ordinal - b.ordinal);
+              const ready = current.filter((env) => {
+                const assignment = assignmentByID.get(env.assignment_id);
+                return assignment?.active && assignment.phase === "ready";
+              }).length;
               return (
                 <section key={group.id} className="min-w-0">
                   <button
@@ -303,7 +327,7 @@ export function MatchesPage() {
                         : ""}
                     </span>
                     <span className="text-sm text-muted-foreground">
-                      {ordered.length} 道题 · {ready} 就绪 · 并行{" "}
+                      {current.length} 道题 · {ready} 就绪 · 并行{" "}
                       {group.max_active_environments}
                     </span>
                   </button>
@@ -391,14 +415,21 @@ export function MatchesPage() {
                             className="flex min-w-0 flex-wrap items-center gap-3 py-2 text-sm"
                           >
                             <span className="min-w-0 flex-1 break-words">
-                              {scenarioName(environment.scenario_revision_id)}
+                              {scenarioName(
+                                campaign,
+                                environment.scenario_revision_id,
+                              )}
                             </span>
                             <span className="text-muted-foreground">
-                              {environmentStatus(
-                                assignmentByID.get(environment.assignment_id),
-                                assignments.pending,
-                                assignments.error,
-                              )}
+                              {isRetired(environment)
+                                ? "已移除"
+                                : environmentStatus(
+                                    assignmentByID.get(
+                                      environment.assignment_id,
+                                    ),
+                                    assignments.pending,
+                                    assignments.error,
+                                  )}
                             </span>
                             <LinkButton
                               variant="outline"
@@ -412,6 +443,11 @@ export function MatchesPage() {
                           </div>
                         ))}
                       </div>
+                      {ordered.length === 0 && (
+                        <p className="py-2 text-sm text-muted-foreground">
+                          暂无环境
+                        </p>
+                      )}
                       {assignments.error && (
                         <p
                           role="alert"

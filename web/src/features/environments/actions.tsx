@@ -26,11 +26,13 @@ export function EnvironmentActions({
   label,
   onReset,
   canReset = true,
+  retired = false,
 }: {
   id: string;
   label: string;
   onReset: () => void;
   canReset?: boolean;
+  retired?: boolean;
 }) {
   const resetKey = useRef<string>();
   const [open, setOpen] = useState(false);
@@ -51,21 +53,26 @@ export function EnvironmentActions({
               <Eye />
               查看详情
             </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!canReset}
-              onClick={() => {
-                resetKey.current = crypto.randomUUID();
-                setError(undefined);
-                setOpen(true);
-              }}
-            >
-              <RotateCcw />
-              {canReset ? "重置环境" : "开赛后可重置"}
-            </DropdownMenuItem>
+            {!retired && (
+              <DropdownMenuItem
+                disabled={!canReset}
+                onClick={() => {
+                  resetKey.current = crypto.randomUUID();
+                  setError(undefined);
+                  setOpen(true);
+                }}
+              >
+                <RotateCcw />
+                {canReset ? "重置环境" : "开赛后可重置"}
+              </DropdownMenuItem>
+            )}
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog open={open} onOpenChange={(v) => !pending && setOpen(v)}>
+      <Dialog
+        open={open && !retired}
+        onOpenChange={(v) => !pending && setOpen(v)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>重置环境？</DialogTitle>

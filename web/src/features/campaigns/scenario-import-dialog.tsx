@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { adminApi, ApiError } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
 import type { CampaignScenario, ScenarioList, MatchList } from "../../types";
@@ -34,37 +33,60 @@ export function CampaignScenarioImportDialog({
       `/v1/campaigns/${encodeURIComponent(campaign.id)}/matches`,
     ),
   );
-  const [matchIDs, setMatchIDs] = useState<Set<string>>(new Set());
-  const [policy, setPolicy] = useState("restore");
   const catalog = useResource("campaign-scenario-catalog", () =>
     adminApi.get<ScenarioList>("/v1/scenarios"),
   );
+  const [matchIDs, setMatchIDs] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [policy, setPolicy] = useState("restore");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
+  const matchRows = matches.data?.matches ?? [];
+  const cleaning = new Set(
+    (campaign.retired_scenarios ?? [])
+      .filter((s) => s.cleanup_state === "pending")
+      .map((s) => s.revision_id),
+  );
   const available = (catalog.data?.scenarios ?? []).filter(
     (s) =>
       !existing.some((e) => e.revision_id === s.revision_id) ||
-      (matches.data?.matches ?? []).some(
+      matchRows.some(
         (m) =>
           !m.environments.some(
             (e) => e.scenario_revision_id === s.revision_id && !e.retired,
           ),
       ),
   );
+  const chosen = available.filter(
+    (s) => selected.has(s.revision_id) && !cleaning.has(s.revision_id),
+  );
+  const targets = matchRows.filter((m) => matchIDs.has(m.id));
+  const hasHistory = targets.some((m) =>
+    chosen.some(
+      (s) =>
+        m.environments.some(
+          (e) => e.scenario_revision_id === s.revision_id && e.retired,
+        ) &&
+        !m.environments.some(
+          (e) => e.scenario_revision_id === s.revision_id && !e.retired,
+        ),
+    ),
+  );
+  const allocationLabel =
+    campaign.mode === "adversarial" ? "分配对局" : "分配队伍";
+  const teamName = (id: string) =>
+    campaign.teams.find((t) => t.id === id)?.name || id;
   async function submit() {
     setPending(true);
     setError(undefined);
     try {
       await change("import", {
-        scenarios: available
-          .filter((s) => selected.has(s.revision_id))
-          .map((s) => ({
-            revision_id: s.revision_id,
-            display_name: s.name || s.revision_id,
-          })),
-        match_ids: [...matchIDs],
-        policy,
+        scenarios: chosen.map((s) => ({
+          revision_id: s.revision_id,
+          display_name: s.name || s.revision_id,
+        })),
+        match_ids: targets.map((m) => m.id),
+        policy: hasHistory ? policy : "restore",
       });
       onImport();
     } catch (cause) {
@@ -89,128 +111,130 @@ export function CampaignScenarioImportDialog({
         className="max-h-[90vh] overflow-y-auto"
       >
         <DialogHeader>
-          <DialogTitle>从全局赛题导入</DialogTitle>
-          <DialogDescription>
-            选择已有赛题版本，追加到本场比赛，并选择需要环境的现有对局。新环境由选手主动激活。新版本请先在
-            <Link to="/admin/scenarios" className="underline">
-              赛题列表
-            </Link>
-            中发布。
+          <DialogTitle>导入赛题</DialogTitle>
+          <DialogDescription className="sr-only">
+            选择赛题和分配队伍。
           </DialogDescription>
         </DialogHeader>
-        <ResourceState resource={catalog}>
-          {!available.length && (
-            <p className="text-sm text-muted-foreground">
-              暂无可导入的赛题版本。
-            </p>
-          )}
-          <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
-            {available.map((s) => (
-              <label
-                key={s.revision_id}
-                className="flex items-start gap-2 rounded-md border p-3 text-sm"
-              >
-                <input
-                  type="checkbox"
-                  disabled={
-                    pending ||
-                    campaign.retired_scenarios?.some(
-                      (r) =>
-                        r.revision_id === s.revision_id &&
-                        r.cleanup_state !== "complete",
-                    )
-                  }
-                  checked={selected.has(s.revision_id)}
-                  onChange={() =>
-                    setSelected((current) => {
-                      const next = new Set(current);
-                      if (next.has(s.revision_id)) next.delete(s.revision_id);
-                      else next.add(s.revision_id);
-                      return next;
-                    })
-                  }
-                />
-                <span>
-                  {s.name || s.revision_id}
-                  <span
-                    className="block font-mono text-xs text-muted-foreground"
-                    title={s.revision_id}
-                  >
-                    {shortRev(s.revision_id)}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </ResourceState>
-        <fieldset disabled={pending} className="flex flex-col gap-2">
-          <legend className="text-sm font-medium">现有对局</legend>
-          <p className="text-sm text-muted-foreground">
-            不选择对局时仅更新后续报名的赛题。已拥有该题的对局保持原状。
-          </p>
-          <ResourceState resource={matches}>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setMatchIDs(
-                  new Set((matches.data?.matches ?? []).map((m) => m.id)),
-                )
-              }
-            >
-              全选
-            </Button>
-            <div className="max-h-40 overflow-y-auto">
-              {(matches.data?.matches ?? []).map((m) => (
-                <label key={m.id} className="flex items-center gap-2 text-sm">
+        <fieldset disabled={pending} className="min-w-0 space-y-2">
+          <legend className="text-sm font-medium">赛题</legend>
+          <ResourceState resource={catalog}>
+            {!available.length && (
+              <p className="text-sm text-muted-foreground">
+                暂无可导入的赛题。
+              </p>
+            )}
+            <div className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+              {available.map((s) => (
+                <label
+                  key={s.revision_id}
+                  className="flex min-w-0 items-start gap-2 rounded-md border p-3 text-sm"
+                >
                   <input
                     type="checkbox"
-                    checked={matchIDs.has(m.id)}
-                    onChange={() =>
-                      setMatchIDs((current) => {
+                    disabled={cleaning.has(s.revision_id)}
+                    checked={selected.has(s.revision_id)}
+                    onChange={() => {
+                      setSelected((current) => {
                         const next = new Set(current);
-                        if (next.has(m.id)) next.delete(m.id);
-                        else next.add(m.id);
+                        if (next.has(s.revision_id)) next.delete(s.revision_id);
+                        else next.add(s.revision_id);
                         return next;
-                      })
-                    }
+                      });
+                      setPolicy("restore");
+                    }}
                   />
-                  导入到{" "}
-                  {campaign.teams.find((t) => t.id === m.red_team_id)?.name ||
-                    m.red_team_id}
-                  {m.blue_team_id
-                    ? ` / ${campaign.teams.find((t) => t.id === m.blue_team_id)?.name || m.blue_team_id}`
-                    : ""}
+                  <span className="min-w-0 flex-1 break-words">
+                    {s.name || s.revision_id}
+                    <span
+                      className="block font-mono text-xs text-muted-foreground"
+                      title={s.revision_id}
+                    >
+                      {shortRev(s.revision_id)}
+                    </span>
+                  </span>
+                  {cleaning.has(s.revision_id) && (
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      清理中…
+                    </span>
+                  )}
                 </label>
               ))}
-              {!matches.data?.matches.length && (
-                <p className="text-sm text-muted-foreground">暂无现有对局。</p>
-              )}
             </div>
           </ResourceState>
-          <p className="text-sm font-medium">重新导入已移除版本</p>
-          <label className="text-sm">
-            <input
-              type="radio"
-              name="reimport-policy"
-              checked={policy === "restore"}
-              onChange={() => setPolicy("restore")}
-            />{" "}
-            恢复原有进度和成绩
-          </label>
-          <label className="text-sm">
-            <input
-              type="radio"
-              name="reimport-policy"
-              checked={policy === "fresh"}
-              onChange={() => setPolicy("fresh")}
-            />{" "}
-            重新开始（原成绩不再计入，历史仅供审计）
-          </label>
-          <p className="text-sm text-muted-foreground">
-            等待旧环境清理完成后才能重新导入；不会恢复旧环境或接入凭据。
-          </p>
         </fieldset>
+        <ResourceState resource={matches}>
+          {matchRows.length > 0 && (
+            <fieldset disabled={pending} className="min-w-0 space-y-2">
+              <legend className="text-sm font-medium">{allocationLabel}</legend>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setMatchIDs(new Set(matchRows.map((m) => m.id)));
+                  setPolicy("restore");
+                }}
+              >
+                全选
+              </Button>
+              <div className="grid max-h-40 gap-2 overflow-y-auto sm:grid-cols-2">
+                {matchRows.map((m) => (
+                  <label
+                    key={m.id}
+                    className="flex min-w-0 items-start gap-2 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={matchIDs.has(m.id)}
+                      onChange={() => {
+                        setMatchIDs((current) => {
+                          const next = new Set(current);
+                          if (next.has(m.id)) next.delete(m.id);
+                          else next.add(m.id);
+                          return next;
+                        });
+                        setPolicy("restore");
+                      }}
+                    />
+                    <span className="min-w-0 break-words">
+                      {teamName(m.red_team_id)}
+                      {m.blue_team_id ? ` / ${teamName(m.blue_team_id)}` : ""}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {targets.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  不选队伍时，仅供后续报名使用。
+                </p>
+              )}
+            </fieldset>
+          )}
+        </ResourceState>
+        {hasHistory && (
+          <fieldset disabled={pending} className="flex flex-col gap-2">
+            <legend className="text-sm font-medium">历史进度</legend>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="reimport-policy"
+                checked={policy === "restore"}
+                onChange={() => setPolicy("restore")}
+              />
+              恢复进度和成绩
+            </label>
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="reimport-policy"
+                checked={policy === "fresh"}
+                onChange={() => setPolicy("fresh")}
+              />
+              重新开始
+              <span className="text-muted-foreground">原成绩不计入</span>
+            </label>
+          </fieldset>
+        )}
         {error && (
           <Alert variant="destructive">
             <AlertTitle>导入失败</AlertTitle>
@@ -224,7 +248,7 @@ export function CampaignScenarioImportDialog({
           <Button
             disabled={
               pending ||
-              !selected.size ||
+              !chosen.length ||
               catalog.pending ||
               !!catalog.error ||
               matches.pending ||

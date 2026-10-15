@@ -94,7 +94,7 @@ test("open campaign shows four environment preparation metric cards", async ({
   const summary = page.getByRole("region", { name: "环境准备" });
   await expect(summary.locator('[data-slot="card"]')).toHaveCount(4);
   for (const [label, value] of [
-    ["已就绪", "1 / 1"],
+    ["已就绪", "1 / 2"],
     ["准备中", "0"],
     ["失败", "0"],
     ["准备超时", "0"],

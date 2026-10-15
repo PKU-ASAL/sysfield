@@ -1,5 +1,18 @@
 import type { BadgeVariant } from "../components/ui/badge";
-import type { CampaignState, Phase } from "../types";
+import type { CampaignDetail, CampaignState, Phase } from "../types";
+
+export function scenarioName(
+  campaign: Pick<CampaignDetail, "scenarios" | "retired_scenarios"> | undefined,
+  revisionID: string,
+): string {
+  return (
+    campaign?.scenarios.find((s) => s.revision_id === revisionID)
+      ?.display_name ||
+    campaign?.retired_scenarios?.find((s) => s.revision_id === revisionID)
+      ?.display_name ||
+    revisionID
+  );
+}
 
 export function fmtTime(iso: string | null | undefined): string {
   if (!iso) return "—";

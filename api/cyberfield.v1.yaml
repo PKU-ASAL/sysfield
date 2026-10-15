@@ -1254,9 +1254,10 @@ paths:
                     type: string
                   ready_count:
                     type: integer
-                    description: 就绪的 assignment 数
+                    description: 未移除且 active 的环境中，当前投影阶段为 ready 的数量
                   failed_count:
                     type: integer
+                    description: 未移除且 active 的环境中，当前投影阶段为 failed 的数量
                   assignments:
                     type: array
                     items:
@@ -1539,8 +1540,10 @@ paths:
                     type: string
                   ready_count:
                     type: integer
+                    description: 未移除且 active 的环境中，当前投影阶段为 ready 的数量
                   failed_count:
                     type: integer
+                    description: 未移除且 active 的环境中，当前投影阶段为 failed 的数量
                   assignments:
                     type: array
                     items:
@@ -2842,11 +2845,12 @@ components:
           type: array
           items:
             type: object
-            required: [revision_id, display_name, cleanup_state]
+            required: [revision_id, display_name, cleanup_state, ordinal]
             properties:
               revision_id: {type: string}
               display_name: {type: string}
               cleanup_state: {type: string, enum: [pending, complete]}
+              ordinal: {type: integer, minimum: 0, readOnly: true}
 
         id:
           type: string
@@ -2951,7 +2955,7 @@ components:
         policy:
           type: string
           enum: [keep, hide]
-          description: Keep scores/history visible, or exclude scores and hide ordinary history while retaining audit records.
+          description: Keep or exclude scores. Retired environments and their observations are available only to administrators; audit records are always retained.
     CampaignScenarioChangeResult:
       type: object
       required: [version, assignment_ids]
@@ -2966,6 +2970,8 @@ components:
       - revision_id
       - display_name
       properties:
+        ordinal: {type: integer, minimum: 0, readOnly: true}
+
         revision_id:
           type: string
         display_name:
@@ -3050,7 +3056,7 @@ components:
       - phase
       - ready_deadline_at
       properties:
-        retired: {type: boolean, default: false, description: Retired environments are read-only history and cannot be activated}
+        retired: {type: boolean, default: false, description: Retired environments are available only to administrators for history and diagnostics; competitor inventory excludes them}
 
         seat_role:
           type: string
@@ -3529,6 +3535,7 @@ components:
           type: string
     ContestantMe:
       type: object
+      description: Current competitor identity and non-retired environments only. Removed scenarios cannot be read or observed by competitors.
       required:
       - campaign_id
       - team_id

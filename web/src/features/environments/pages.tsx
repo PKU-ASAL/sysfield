@@ -14,7 +14,7 @@ import { campaignUrl, useCampaign } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import type { AssignmentList, AssignmentDetail } from "../../types";
-import { PHASE } from "../../lib/format";
+import { PHASE, scenarioName } from "../../lib/format";
 import {
   Page,
   ResourceState,
@@ -30,6 +30,7 @@ import {
   CardContent,
 } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
+import { Checkbox } from "../../components/ui/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -84,26 +85,41 @@ const baseColumns = (awaitingOpen: boolean): ColumnDef<Assignment>[] => [
     ),
   },
   {
-    accessorKey: "phase",
+    id: "phase",
+    accessorFn: (row) => (row.retired ? "retired" : row.phase),
     header: "阶段",
     cell: ({ row }) => (
       <Badge
-        variant={awaitingOpen ? "secondary" : PHASE[row.original.phase].variant}
+        variant={
+          row.original.retired || awaitingOpen
+            ? "secondary"
+            : PHASE[row.original.phase].variant
+        }
       >
-        {awaitingOpen ? "待开赛" : PHASE[row.original.phase].label}
+        {row.original.retired
+          ? "已移除"
+          : awaitingOpen
+            ? "待开赛"
+            : PHASE[row.original.phase].label}
       </Badge>
     ),
   },
   {
-    accessorKey: "outcome",
+    id: "outcome",
+    accessorFn: (row) => (row.retired ? "" : row.outcome),
     header: "结果",
     cell: ({ row }) =>
-      awaitingOpen ? "待开赛" : (row.original.outcome ?? "处理中"),
+      row.original.retired
+        ? "—"
+        : awaitingOpen
+          ? "待开赛"
+          : (row.original.outcome ?? "处理中"),
   },
 ];
 export function EnvironmentPage() {
   const { campaign } = useCampaign();
   const awaitingOpen = campaign.state === "committed";
+  const [showRetired, setShowRetired] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000);
@@ -126,11 +142,9 @@ export function EnvironmentPage() {
     30000,
   );
   const rows = useMemo<Assignment[]>(() => {
+    const revisions = new Set(campaign.scenarios.map((s) => s.revision_id));
     const environments = new Map(
       sla.data?.environments.map((e) => [e.topology, e]),
-    );
-    const names = new Map(
-      campaign.scenarios.map((s) => [s.revision_id, s.display_name]),
     );
     return (resource.data?.assignments ?? []).map((a) => {
       const environment = a.topology_name
@@ -140,30 +154,43 @@ export function EnvironmentPage() {
         environment?.services.filter((s) => s.checks?.length) ?? [];
       return {
         ...a,
-        scenario_name: names.get(a.scenario_revision_id) || "未命名赛题",
+        retired: a.retired || !revisions.has(a.scenario_revision_id),
+        scenario_name: scenarioName(campaign, a.scenario_revision_id),
         sla_environment: environment,
         sla_uptime: services.length
           ? services.reduce((n, s) => n + s.uptime, 0) / services.length
           : undefined,
       };
     });
-  }, [resource.data, sla.data, campaign.scenarios]);
+  }, [resource.data, sla.data, campaign]);
+  const visibleRows = showRetired ? rows : rows.filter((row) => !row.retired);
   const preparation = useMemo(() => {
-    const active = rows.filter((row) => row.active);
-    const queued = rows.filter(
+    const current = rows.filter((row) => !row.retired);
+    const active = current.filter((row) => row.active);
+    const queued = current.filter(
       (row) => !row.active && row.outcome === null,
     ).length;
-    const ready = active.filter((row) => row.outcome === "ready").length;
+    const ready = active.filter((row) => row.phase === "ready").length;
     const timedOut = active.filter(
       (row) =>
-        row.failure_class === "timeout" ||
-        (!row.outcome && Date.parse(row.ready_deadline_at) <= now),
+        row.phase !== "ready" &&
+        (row.failure_class === "timeout" ||
+          (!row.outcome &&
+            row.phase !== "failed" &&
+            Date.parse(row.ready_deadline_at) <= now)),
     ).length;
     const failed = active.filter(
-      (row) => row.outcome === "failed" && row.failure_class !== "timeout",
+      (row) =>
+        row.phase !== "ready" &&
+        (row.phase === "failed" || row.outcome === "failed") &&
+        row.failure_class !== "timeout",
     ).length;
     const pending = active.filter(
-      (row) => !row.outcome && Date.parse(row.ready_deadline_at) > now,
+      (row) =>
+        row.phase !== "ready" &&
+        row.phase !== "failed" &&
+        !row.outcome &&
+        Date.parse(row.ready_deadline_at) > now,
     );
     const nextDeadline = pending.reduce<string | undefined>(
       (next, row) =>
@@ -177,7 +204,7 @@ export function EnvironmentPage() {
       failed,
       timedOut,
       preparing: pending.length,
-      total: active.length,
+      total: current.length,
       queued,
       nextDeadline,
     };
@@ -190,7 +217,7 @@ export function EnvironmentPage() {
       size: 250,
       sortUndefined: "last",
       cell: ({ row }) =>
-        awaitingOpen ? (
+        awaitingOpen && !row.original.retired ? (
           <span className="text-muted-foreground">开赛后采样</span>
         ) : sla.error ? (
           <span className="text-muted-foreground">SLA 加载失败</span>
@@ -212,6 +239,7 @@ export function EnvironmentPage() {
           label={`${row.original.team_id} · ${row.original.scenario_name}`}
           onReset={resource.refresh}
           canReset={!awaitingOpen}
+          retired={row.original.retired}
         />
       ),
     },
@@ -225,6 +253,10 @@ export function EnvironmentPage() {
         {campaign.state === "open" && resource.data && (
           <section aria-label="环境准备" className="flex flex-col gap-3">
             <h2 className="text-sm font-medium">环境准备</h2>
+            <p className="text-sm text-muted-foreground">
+              {campaign.scenarios.length} 道赛题 · {preparation.total}{" "}
+              个队伍环境
+            </p>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {[
                 {
@@ -269,7 +301,7 @@ export function EnvironmentPage() {
             )}
             {preparation.queued > 0 && (
               <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                {preparation.queued} 道环境等待红队激活。Offensive
+                {preparation.queued} 个环境等待红队激活。Offensive
                 红队首次登录会启动最前面的赛题；其余赛题由红队按需切换。
                 蓝队观测不会占用红队运行席位。
               </p>
@@ -279,7 +311,7 @@ export function EnvironmentPage() {
         {resource.data && (
           <DataTable
             resizable
-            data={rows}
+            data={visibleRows}
             getRowId={(row) => row.assignment_id}
             columns={columns}
             filters={[
@@ -292,15 +324,31 @@ export function EnvironmentPage() {
               {
                 id: "phase",
                 label: "环境阶段",
-                options: Object.entries(PHASE).map(([value, state]) => ({
-                  value,
-                  label: state.label,
-                })),
+                options: [
+                  ...Object.entries(PHASE).map(([value, state]) => ({
+                    value,
+                    label: state.label,
+                  })),
+                  ...(rows.some((row) => row.retired)
+                    ? [{ value: "retired", label: "已移除" }]
+                    : []),
+                ],
               },
               { id: "outcome", label: "结果", placeholder: "筛选结果" },
             ]}
             toolbarActions={
               <>
+                {rows.some((row) => row.retired) && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={showRetired}
+                      onCheckedChange={(checked) =>
+                        setShowRetired(checked === true)
+                      }
+                    />
+                    显示已移除环境
+                  </label>
+                )}
                 {rows.length === 0 &&
                   ["committed", "open"].includes(campaign.state) && (
                     <LinkButton
@@ -320,7 +368,7 @@ export function EnvironmentPage() {
                 <Refresh resource={resource} compact label="刷新环境" />
               </>
             }
-            emptyTitle={rows.length ? "没有匹配的环境" : "暂无环境"}
+            emptyTitle={visibleRows.length ? "没有匹配的环境" : "暂无环境"}
             emptyDescription={
               rows.length
                 ? undefined
@@ -370,13 +418,14 @@ export function EnvironmentDetail() {
       event.to_phase === "failed" ||
       ["apply_failed", "rebuild_apply_failed"].includes(event.reason),
   );
-  const scenario = campaign.scenarios.find(
-    (s) => s.revision_id === detail?.scenario_revision_id,
-  );
   return (
     <Page
       title="环境详情"
-      description={scenario?.display_name ?? campaign.name}
+      description={
+        detail && detail.campaign_id === campaign.id
+          ? scenarioName(campaign, detail.scenario_revision_id)
+          : campaign.name
+      }
       actions={<Refresh resource={resource} compact label="刷新环境详情" />}
     >
       <ResourceState resource={resource}>
@@ -387,7 +436,9 @@ export function EnvironmentDetail() {
             <>
               <Card size="sm">
                 <CardHeader>
-                  <CardTitle>当前状态</CardTitle>
+                  <CardTitle>
+                    {detail.retired ? "历史环境" : "当前状态"}
+                  </CardTitle>
                   <CardDescription>
                     {campaign.teams.find((t) => t.id === detail.team_id)
                       ?.name || detail.team_id}{" "}
@@ -395,7 +446,7 @@ export function EnvironmentDetail() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                  {awaitingOpen ? (
+                  {awaitingOpen && !detail.retired ? (
                     <>
                       <Badge variant="secondary">待开赛</Badge>
                       <span className="text-muted-foreground">
@@ -406,22 +457,36 @@ export function EnvironmentDetail() {
                     </>
                   ) : (
                     <>
-                      <Badge variant={PHASE[detail.phase]?.variant}>
-                        {PHASE[detail.phase]?.label ?? detail.phase}
+                      <Badge
+                        variant={
+                          detail.retired
+                            ? "secondary"
+                            : PHASE[detail.phase]?.variant
+                        }
+                      >
+                        {detail.retired
+                          ? "已移除"
+                          : (PHASE[detail.phase]?.label ?? detail.phase)}
                       </Badge>
                       <span className="text-sm text-muted-foreground">
                         Sysbox 阶段：
-                        {PHASE[detail.phase]?.label ?? detail.phase}
+                        {detail.retired && detail.phase === "queued"
+                          ? "未启动"
+                          : (PHASE[detail.phase]?.label ?? detail.phase)}
                       </span>
                       <span className="text-sm text-muted-foreground">
-                        收敛结果：
+                        {detail.retired ? "历史结果：" : "收敛结果："}
                         {detail.outcome === "ready"
                           ? "已就绪"
                           : detail.outcome === "failed"
                             ? "失败"
-                            : "处理中"}
+                            : detail.outcome === "destroyed"
+                              ? "已回收"
+                              : detail.retired
+                                ? "—"
+                                : "处理中"}
                       </span>
-                      {!detail.outcome && (
+                      {!detail.retired && !detail.outcome && (
                         <span className="text-sm text-muted-foreground">
                           准备截止{" "}
                           {new Date(detail.ready_deadline_at).toLocaleString(
@@ -445,7 +510,7 @@ export function EnvironmentDetail() {
                   )}
                 </CardContent>
               </Card>
-              {detail.phase === "queued" && (
+              {!detail.retired && detail.phase === "queued" && (
                 <Alert>
                   <AlertTitle>环境尚未启动</AlertTitle>
                   <AlertDescription>
@@ -455,14 +520,14 @@ export function EnvironmentDetail() {
                   </AlertDescription>
                 </Alert>
               )}
-              {detail.phase !== "queued" && (
+              {(detail.retired || detail.phase !== "queued") && (
                 <ResetRequests
                   key={assignmentId}
                   assignmentId={assignmentId}
                   readOnly={detail.retired}
                 />
               )}
-              {awaitingOpen ? (
+              {awaitingOpen && !detail.retired ? (
                 <Blank
                   title="环境待开赛"
                   description="比赛开赛后将开始部署，并展示 SLA、资源用量和拓扑状态。"

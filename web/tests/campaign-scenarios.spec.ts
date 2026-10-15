@@ -66,9 +66,9 @@ test("running campaign imports scenarios into selected Matches", async ({
   });
   await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
-  const dialog = page.getByRole("dialog", { name: "从全局赛题导入" });
+  const dialog = page.getByRole("dialog", { name: "导入赛题" });
   await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
-  await dialog.getByRole("checkbox", { name: /导入到 第一队/ }).check();
+  await dialog.getByRole("checkbox", { name: "第一队", exact: true }).check();
   await dialog.getByRole("button", { name: "确认导入" }).click();
   await expect(
     page.getByRole("cell", { name: "订单服务", exact: true }),
@@ -108,12 +108,15 @@ for (const policy of ["keep", "hide"]) {
       .click();
     const dialog = page.getByRole("dialog", { name: "移除 订单服务？" });
     if (policy === "hide")
-      await dialog.getByRole("radio", { name: /不计成绩并隐藏历史/ }).check();
+      await dialog
+        .getByRole("radio", { name: "不计成绩", exact: true })
+        .check();
     await dialog.getByRole("button", { name: "确认移除" }).click();
+    const cleaningRow = page.getByRole("row").filter({ hasText: "订单服务" });
+    await expect(cleaningRow.getByRole("status")).toHaveText("移除中…");
     await expect(
-      page.getByRole("cell", { name: "订单服务", exact: true }),
+      cleaningRow.getByRole("button", { name: "移除赛题" }),
     ).toHaveCount(0);
-    await expect(page.getByText(/订单服务 · 正在清理环境/)).toBeVisible();
     expect(body).toMatchObject({
       expected_version: 1,
       revision_id: "rev-2",
@@ -184,6 +187,24 @@ test("re-import can start fresh and lost responses reuse the operation key", asy
       },
     }),
   );
+  await page.route("**/v1/campaigns/l1/matches", (r) =>
+    r.fulfill({
+      json: {
+        matches: matches.map((m) => ({
+          ...m,
+          environments: [
+            ...m.environments,
+            {
+              assignment_id: `old-${m.id}`,
+              scenario_revision_id: "rev-2",
+              ordinal: 1,
+              retired: true,
+            },
+          ],
+        })),
+      },
+    }),
+  );
   const requests: Record<string, unknown>[] = [];
   await page.route("**/v1/campaigns/l1/scenarios/import", async (r) => {
     requests.push(r.request().postDataJSON());
@@ -191,7 +212,7 @@ test("re-import can start fresh and lost responses reuse the operation key", asy
   });
   await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
-  const dialog = page.getByRole("dialog", { name: "从全局赛题导入" });
+  const dialog = page.getByRole("dialog", { name: "导入赛题" });
   await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
   await dialog.getByRole("button", { name: "全选", exact: true }).click();
   await dialog.getByRole("radio", { name: /重新开始/ }).check();
@@ -233,4 +254,220 @@ test("new campaign selects global revisions without global management actions", 
   await page.goto("/admin/campaigns/new");
   await expect(page.getByLabel("名称", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "导入赛题" })).toHaveCount(0);
+});
+
+test("cleanup remains in the scenario table without a separate removed list", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route("**/v1/campaigns/l1", (r) =>
+    r.fulfill({
+      json: {
+        ...campaign,
+        scenarios: [{ ...campaign.scenarios[1], ordinal: 1 }],
+        retired_scenarios: [
+          { ...campaign.scenarios[0], ordinal: 0, cleanup_state: "pending" },
+          {
+            revision_id: "rev-old",
+            display_name: "旧赛题",
+            ordinal: 2,
+            cleanup_state: "complete",
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/challenges");
+  const row = page.getByRole("row").filter({ hasText: "边界门户" });
+  await expect(row.getByRole("status")).toHaveText("移除中…");
+  await expect(row.getByRole("button", { name: "移除赛题" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "已移除赛题" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("旧赛题")).toHaveCount(0);
+});
+
+test("history options depend on selected scenarios and target Matches", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route("**/v1/campaigns/l1/matches", (r) =>
+    r.fulfill({
+      json: {
+        matches: [
+          {
+            ...matches[0],
+            environments: [
+              ...matches[0].environments,
+              {
+                assignment_id: "old",
+                scenario_revision_id: "rev-2",
+                ordinal: 1,
+                retired: true,
+              },
+            ],
+          },
+          matches[1],
+        ],
+      },
+    }),
+  );
+  let body: Record<string, unknown> | undefined;
+  await page.route("**/v1/campaigns/l1/scenarios/import", async (r) => {
+    body = r.request().postDataJSON();
+    await r.fulfill({ json: { version: 2, assignment_ids: [] } });
+  });
+  // rev-2 is already back in the campaign, but m1 still has its retired environment.
+  await page.goto("/admin/campaigns/l1/challenges");
+  await page.getByRole("button", { name: "导入赛题" }).click();
+  const dialog = page.getByRole("dialog", { name: "导入赛题" });
+  await expect(dialog.getByRole("group", { name: "历史进度" })).toHaveCount(0);
+  await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
+  await expect(dialog.getByRole("group", { name: "历史进度" })).toHaveCount(0);
+  await dialog.getByRole("checkbox", { name: "team-b", exact: true }).check();
+  await expect(dialog.getByRole("group", { name: "历史进度" })).toHaveCount(0);
+  await dialog.getByRole("checkbox", { name: "第一队", exact: true }).check();
+  await expect(
+    dialog.getByRole("radio", { name: "恢复进度和成绩" }),
+  ).toBeChecked();
+  await dialog.getByRole("radio", { name: /重新开始/ }).check();
+  await dialog.getByRole("checkbox", { name: "第一队", exact: true }).uncheck();
+  await expect(dialog.getByRole("group", { name: "历史进度" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "确认导入" }).click();
+  expect(body).toMatchObject({ policy: "restore", match_ids: ["m2"] });
+});
+
+test("first-time imports have concise allocation labels without history controls", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route("**/v1/campaigns/l1", (r) =>
+    r.fulfill({ json: { ...campaign, scenarios: [campaign.scenarios[0]] } }),
+  );
+  await page.goto("/admin/campaigns/l1/challenges");
+  await page.getByRole("button", { name: "导入赛题" }).click();
+  const dialog = page.getByRole("dialog", { name: "导入赛题" });
+  await expect(dialog.getByRole("group", { name: "分配队伍" })).toBeVisible();
+  await expect(
+    dialog.getByText(/导入到|重新导入已移除版本|不会恢复旧环境/),
+  ).toHaveCount(0);
+  await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
+  await dialog.getByRole("button", { name: "全选", exact: true }).click();
+  await expect(
+    dialog.getByRole("checkbox", { name: "第一队", exact: true }),
+  ).toBeChecked();
+  await expect(
+    dialog.getByRole("checkbox", { name: "team-b", exact: true }),
+  ).toBeChecked();
+  await expect(dialog.getByRole("group", { name: "历史进度" })).toHaveCount(0);
+});
+
+test("campaign without Matches hides allocation and still imports for future enrollment", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route("**/v1/campaigns/l1/matches", (r) =>
+    r.fulfill({ json: { matches: [] } }),
+  );
+  await page.route("**/v1/campaigns/l1", (r) =>
+    r.fulfill({
+      json: { ...campaign, teams: [], scenarios: [campaign.scenarios[0]] },
+    }),
+  );
+  let body: Record<string, unknown> | undefined;
+  await page.route("**/v1/campaigns/l1/scenarios/import", async (r) => {
+    body = r.request().postDataJSON();
+    await r.fulfill({ json: { version: 2, assignment_ids: [] } });
+  });
+  await page.goto("/admin/campaigns/l1/challenges");
+  await page.getByRole("button", { name: "导入赛题" }).click();
+  const dialog = page.getByRole("dialog", { name: "导入赛题" });
+  await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
+  await expect(dialog.getByRole("group", { name: "分配队伍" })).toHaveCount(0);
+  await expect(dialog.getByRole("group", { name: "历史进度" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "确认导入" }).click();
+  expect(body).toMatchObject({ match_ids: [], policy: "restore" });
+});
+
+test("pending removal keeps its ordinal and disappears after cleanup polling", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await setup(page);
+  let complete = false;
+  await page.route("**/v1/campaigns/l1", (r) =>
+    r.fulfill({
+      json: {
+        ...campaign,
+        scenarios: [{ ...campaign.scenarios[1], ordinal: 1 }],
+        retired_scenarios: [
+          {
+            ...campaign.scenarios[0],
+            ordinal: 0,
+            cleanup_state: complete ? "complete" : "pending",
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/challenges");
+  const rows = page.getByRole("table").getByRole("row");
+  await expect(rows.nth(1).getByRole("cell").first()).toHaveText("边界门户");
+  await expect(
+    rows.nth(1).getByRole("button", { name: "预览题面" }),
+  ).toBeVisible();
+  await expect(rows.nth(1).getByRole("status")).toHaveText("移除中…");
+  complete = true;
+  const refreshed = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/v1/campaigns/l1",
+  );
+  await page.clock.fastForward(16_000);
+  await refreshed;
+  await expect(
+    page.getByRole("cell", { name: "边界门户", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("cell", { name: "订单服务", exact: true }),
+  ).toBeVisible();
+});
+
+test("adversarial allocation is keyboard accessible and fits a narrow dialog", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const longName = "一个很长的红队队伍名称用于窄屏测试".repeat(3);
+  await page.route("**/v1/campaigns/l1", (r) =>
+    r.fulfill({
+      json: {
+        ...campaign,
+        mode: "adversarial",
+        teams: [
+          { id: "team-a", name: longName },
+          { id: "blue", name: "蓝队" },
+        ],
+        scenarios: [campaign.scenarios[0]],
+      },
+    }),
+  );
+  await page.route("**/v1/campaigns/l1/matches", (r) =>
+    r.fulfill({ json: { matches: [{ ...matches[0], blue_team_id: "blue" }] } }),
+  );
+  await page.goto("/admin/campaigns/l1/challenges");
+  await page.getByRole("button", { name: "导入赛题" }).click();
+  const dialog = page.getByRole("dialog", { name: "导入赛题" });
+  const group = dialog.getByRole("group", { name: "分配对局" });
+  const checkbox = group.getByRole("checkbox", {
+    name: `${longName} / 蓝队`,
+    exact: true,
+  });
+  await checkbox.focus();
+  await page.keyboard.press("Space");
+  await expect(checkbox).toBeChecked();
+  await expect
+    .poll(() => dialog.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .toBe(true);
+  const bounds = await dialog.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(375);
 });

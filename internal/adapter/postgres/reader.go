@@ -127,7 +127,7 @@ func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campa
 COALESCE((SELECT COALESCE(o.team_id,g.blue_team_id) FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id),'')
 		FROM assignments a
 		JOIN campaign_scenarios cs ON cs.campaign_id = a.campaign_id AND cs.revision_id = a.revision_id
-		WHERE a.campaign_id = $1 AND a.history_visible AND (
+		WHERE a.campaign_id = $1 AND a.retired_at IS NULL AND cs.retired_at IS NULL AND (
 			EXISTS (SELECT 1 FROM assignment_match_scope m JOIN match_seats ms ON ms.match_id=m.id AND ms.role='red' AND ms.team_id=$2 WHERE m.assignment_id=a.id)
 			OR EXISTS (SELECT 1 FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id AND COALESCE(o.team_id,g.blue_team_id)=$2)
 		)

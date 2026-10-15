@@ -205,6 +205,7 @@ type campaignTeam struct {
 
 // campaignScenario is one scenario in a campaign's roster.
 type campaignScenario struct {
+	Ordinal     int    `json:"ordinal"`
 	RevisionID  string `json:"revision_id"`
 	DisplayName string `json:"display_name"`
 }
@@ -456,6 +457,7 @@ type contestantScore struct {
 type packageResult = provision.Package
 
 type retiredScenario struct {
+	Ordinal      int    `json:"ordinal"`
 	RevisionID   string `json:"revision_id"`
 	DisplayName  string `json:"display_name"`
 	CleanupState string `json:"cleanup_state"`

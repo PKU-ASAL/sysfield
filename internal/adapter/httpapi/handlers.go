@@ -25,7 +25,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 // handleListAssignments projects the readiness overview for one campaign. The
 // projection is the whole point: each assignment's phase is derived from the
 // sysbox observer's current report, and ready_count/failed_count are tallied
-// from those projections, never from a stored column.
+// from those projections for current active assignments. Retired and inactive
+// assignments remain in the list without contributing to those counts.
 func (s *Server) handleListAssignments(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")
 
@@ -47,11 +48,13 @@ func (s *Server) handleListAssignments(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		switch phase {
-		case string(campaign.PhaseReady):
-			readyCount++
-		case string(campaign.PhaseFailed):
-			failedCount++
+		if row.Assignment.Active && !row.Assignment.Retired {
+			switch phase {
+			case string(campaign.PhaseReady):
+				readyCount++
+			case string(campaign.PhaseFailed):
+				failedCount++
+			}
 		}
 		summaries = append(summaries, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
 	}
@@ -86,11 +89,13 @@ func (s *Server) handleListAssignmentsForTeam(w http.ResponseWriter, r *http.Req
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		switch phase {
-		case string(campaign.PhaseReady):
-			readyCount++
-		case string(campaign.PhaseFailed):
-			failedCount++
+		if row.Assignment.Active && !row.Assignment.Retired {
+			switch phase {
+			case string(campaign.PhaseReady):
+				readyCount++
+			case string(campaign.PhaseFailed):
+				failedCount++
+			}
 		}
 		summaries = append(summaries, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
 	}
@@ -195,10 +200,10 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 		out.Teams = append(out.Teams, campaignTeam{ID: t.ID, Name: t.Name})
 	}
 	for _, sc := range detail.RetiredScenarios {
-		out.RetiredScenarios = append(out.RetiredScenarios, retiredScenario{sc.RevisionID, sc.DisplayName, sc.CleanupState})
+		out.RetiredScenarios = append(out.RetiredScenarios, retiredScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, CleanupState: sc.CleanupState, Ordinal: sc.Ordinal})
 	}
 	for _, sc := range detail.Scenarios {
-		out.Scenarios = append(out.Scenarios, campaignScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName})
+		out.Scenarios = append(out.Scenarios, campaignScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, Ordinal: sc.Ordinal})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

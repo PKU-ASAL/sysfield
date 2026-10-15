@@ -124,8 +124,8 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 		writeError(w, http.StatusInternalServerError, err)
 		return assignmentquery.Assignment{}, "", false
 	}
-	if row.Assignment.Retired && !row.Assignment.HistoryVisible && !p.IsAdmin() {
-		writeError(w, 403, errors.New("gateway: scenario history is hidden"))
+	if row.Assignment.Retired && !p.IsAdmin() {
+		writeError(w, 403, errors.New("gateway: scenario has been removed"))
 		return assignmentquery.Assignment{}, "", false
 	}
 	resourceTeam, tenant := "", ""
