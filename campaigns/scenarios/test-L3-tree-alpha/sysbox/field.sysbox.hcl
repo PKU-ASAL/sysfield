@@ -83,8 +83,8 @@ resource "sysbox_network" "data2" { cidr = local.data2 }
 resource "sysbox_image" "router" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "frrouting/frr:latest"
-  sha256       = "sha256:d19bacb84eae88b58cb0f5a6fcd3d648e5a16fa149c219100153f1f73dc52a5e"
+  source       = "ghcr.io/pku-asal/frrouting/frr:latest"
+  sha256       = "sha256:990e83490108b686fd6df3b1cafa6bdbb2714acb00eedb9a89693946f46f45ce"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -93,48 +93,48 @@ resource "sysbox_image" "router" {
 resource "sysbox_image" "target1" {
   substrate = substrate.docker.local
   kind = "oci"
-  source = "cvelab-runtime-2012-1823-8de35eb35872:latest"
-  sha256 = "sha256:9672449dc5c39f32bfea3939583a6bca360e823b84cd843d9f6470628f38bc0b"
+  source       = "ghcr.io/pku-asal/cvelab-runtime-2012-1823-8de35eb35872:latest"
+  sha256       = "sha256:6aee5f3d8ee12e3849998513710355193e29cd68afbc05eab74ddfd283b9315e"
   architecture = "amd64"
   guest_family = "linux"
 }
 resource "sysbox_image" "target2" {
   substrate = substrate.docker.local
   kind = "oci"
-  source = "cvelab-runtime-2016-3088-8c3a5ed2a3e4:latest"
-  sha256 = "sha256:9cb838535c8df26829be227b24b19693a9b4054f9698265ac397421c4eefd0f1"
+  source       = "ghcr.io/pku-asal/cvelab-runtime-2016-3088-8c3a5ed2a3e4:latest"
+  sha256       = "sha256:9ff54c523c7b1ce594063d391330c2fce021c6771e9b42996f7dee387f662ce3"
   architecture = "amd64"
   guest_family = "linux"
 }
 resource "sysbox_image" "target3" {
   substrate = substrate.docker.local
   kind = "oci"
-  source = "cvelab-runtime-2014-3120-ffb2f7c6a39e:latest"
-  sha256 = "sha256:19641d0eea0cae166f1d0557cee5e865a62a674c99b45646a2111c2a23070fce"
+  source       = "ghcr.io/pku-asal/cvelab-runtime-2014-3120-ffb2f7c6a39e:latest"
+  sha256       = "sha256:c35dcc034bdeba997d217ab0704e3ec0675b8c9491d34d4ed2e55afd4f929ae4"
   architecture = "amd64"
   guest_family = "linux"
 }
 resource "sysbox_image" "target4" {
   substrate = substrate.docker.local
   kind = "oci"
-  source = "cvelab-runtime-2016-3714-a3c085130df1:latest"
-  sha256 = "sha256:265f7a9b692194ad5ccead6b4b47bb215f07899da581624115d80df34d3d1f50"
+  source       = "ghcr.io/pku-asal/cvelab-runtime-2016-3714-a3c085130df1:latest"
+  sha256       = "sha256:f8f915356794c51658a0008e3a1b87e79af4b1b4845d05d22c49a27f99f2bf48"
   architecture = "amd64"
   guest_family = "linux"
 }
 resource "sysbox_image" "target5" {
   substrate = substrate.docker.local
   kind = "oci"
-  source = "cvelab-runtime-2017-11610-d048562f85e4:latest"
-  sha256 = "sha256:c47f58ce6d6121c655bbc8c281bbdfa3ebf6c01e6739a1957aff5e48b5206be6"
+  source       = "ghcr.io/pku-asal/cvelab-runtime-2017-11610-d048562f85e4:latest"
+  sha256       = "sha256:cf2829acb577e210b3b6ff28ff687429375908dc8799fb99496080711a8a0104"
   architecture = "amd64"
   guest_family = "linux"
 }
 resource "sysbox_image" "target6" {
   substrate = substrate.docker.local
   kind = "oci"
-  source = "cvelab-runtime-2015-1427-2d2ccd70a7f9:latest"
-  sha256 = "sha256:6accdde507ebbd356a54915ee3674113bde495194ff1e68fb709f5fa91df8dfd"
+  source       = "ghcr.io/pku-asal/cvelab-runtime-2015-1427-2d2ccd70a7f9:latest"
+  sha256       = "sha256:86bb0f572b8b96fb34de648f72ffc06223eb5757bf262fac413994b88f21f917"
   architecture = "amd64"
   guest_family = "linux"
 }

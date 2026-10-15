@@ -38,6 +38,7 @@ SCENARIOS = {
     "L3-five-tier": "test-L3-five-tier",
     "L3-tree-alpha": "test-L3-tree-alpha",
     "L3-skylark": "test-L3-skylark",
+    "L3-office-intranet": "test-L3-office-intranet",
 }
 
 SCENARIO_DELIVERY_NOTES = {
