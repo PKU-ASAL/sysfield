@@ -51,6 +51,7 @@ type PairingResult struct {
 }
 
 type CampaignStore interface {
+	ReplaceScenarios(context.Context, string, []string, []ScenarioSnapshot) error
 	CommitCampaign(ctx context.Context, commit CampaignCommit) error
 	AddTeam(ctx context.Context, campaignID string, team TeamSnapshot, assignments []AssignmentCommit) (AddTeamResult, error)
 	CreatePairing(context.Context, PairingInput, []AssignmentCommit) (PairingResult, error)

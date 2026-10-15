@@ -1261,6 +1261,34 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/AssignmentSummary'
+  /v1/campaigns/{campaign_id}/scenarios:
+    put:
+      operationId: updateCampaignScenarios
+      summary: Replace the ordered scenario roster before enrollment
+      description: Administrator only. Requires committed state and no teams, Matches or Assignments. Rechecks eligibility and the expected ordered revision IDs under the enrollment lock. At least one scenario must remain. Removing a campaign reference preserves the global revision. Concurrent or frozen edits return 409.
+      parameters:
+        - $ref: '#/components/parameters/CampaignID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCampaignScenariosRequest'
+      responses:
+        '200':
+          description: Roster updated atomically
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updated]
+                properties:
+                  updated: {type: boolean}
+        '400': {description: Invalid or empty roster}
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '404': {description: Campaign or global scenario revision not found}
+        '409': {description: Campaign is frozen or the expected roster has changed}
   /v1/campaigns/{campaign_id}/matches:
     post:
       operationId: createAdversarialPairing
@@ -2768,6 +2796,23 @@ components:
           type: string
         name:
           type: string
+    UpdateCampaignScenariosRequest:
+      type: object
+      required: [expected_revision_ids, scenarios]
+      properties:
+        expected_revision_ids:
+          type: array
+          items: {type: string}
+          description: Current revision IDs in campaign order; stale edits are rejected.
+        scenarios:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [revision_id, display_name]
+            properties:
+              revision_id: {type: string, minLength: 1}
+              display_name: {type: string}
     CampaignScenario:
       type: object
       required:

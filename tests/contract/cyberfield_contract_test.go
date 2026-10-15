@@ -27,6 +27,7 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/campaigns", "post"},
 	{"/v1/campaigns", "get"},
 	{"/v1/campaigns/{campaign_id}", "get"},
+	{"/v1/campaigns/{campaign_id}/scenarios", "put"},
 	{"/v1/campaigns/{campaign_id}/archive", "post"},
 	{"/v1/campaigns/{campaign_id}/assignments", "get"},
 	{"/v1/campaigns/{campaign_id}/matches", "get"},

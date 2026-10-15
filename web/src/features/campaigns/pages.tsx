@@ -40,6 +40,7 @@ import {
 } from "../../components/ui/dropdown-menu";
 import { campaignUrl, useCampaign } from "./context";
 import { notify } from "../../lib/notify";
+import { CampaignScenarioImportDialog } from "./scenario-import-dialog";
 import { ArchiveExportDialog } from "./archive-export-dialog";
 
 export function CampaignListPage() {
@@ -255,12 +256,47 @@ export function OverviewPage() {
   );
 }
 export function ChallengePage() {
-  const { campaign } = useCampaign();
+  const { campaign, refresh } = useCampaign();
+  const [importOpen, setImportOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const editable =
+    campaign.state === "committed" && campaign.teams.length === 0;
+  async function saveScenarios(scenarios: CampaignScenario[]) {
+    setSaving(true);
+    try {
+      await adminApi.put(
+        `/v1/campaigns/${encodeURIComponent(campaign.id)}/scenarios`,
+        {
+          expected_revision_ids: campaign.scenarios.map((s) => s.revision_id),
+          scenarios,
+        },
+      );
+      refresh();
+      notify("比赛赛题已更新");
+    } catch (error) {
+      refresh();
+      throw error;
+    } finally {
+      setSaving(false);
+    }
+  }
   const [revision, setRevision] = useState<string>();
   return (
     <Page
       title="赛题"
-      description="查看本场比赛的赛题配置。已发布的赛题以固定版本参与比赛。"
+      description={
+        editable
+          ? "从全局版本导入赛题；登记队伍或开赛后冻结，至少保留一道赛题。"
+          : "赛题配置已冻结：仅尚无队伍和 Match 的待开赛比赛可增删赛题。"
+      }
+      actions={
+        <Button
+          disabled={!editable || saving}
+          onClick={() => setImportOpen(true)}
+        >
+          导入赛题
+        </Button>
+      }
     >
       <DataTable
         data={campaign.scenarios}
@@ -280,19 +316,47 @@ export function ChallengePage() {
               id: "actions",
               header: "操作",
               cell: ({ row }) => (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setRevision(row.original.revision_id)}
-                >
-                  预览题面
-                </Button>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRevision(row.original.revision_id)}
+                  >
+                    预览题面
+                  </Button>
+                  {editable && (
+                    <Confirm
+                      label="移除赛题"
+                      title={`移除 ${row.original.display_name}？`}
+                      description="仅从本场比赛移除，全局赛题版本仍保留。至少需保留一道赛题。"
+                      destructive
+                      disabled={saving || campaign.scenarios.length <= 1}
+                      action={() =>
+                        saveScenarios(
+                          campaign.scenarios.filter(
+                            (s) => s.revision_id !== row.original.revision_id,
+                          ),
+                        )
+                      }
+                    />
+                  )}
+                </div>
               ),
             },
           ] as ColumnDef<CampaignScenario, unknown>[]
         }
       />
       {!campaign.scenarios.length && <Blank title="暂无赛题" />}
+      {importOpen && (
+        <CampaignScenarioImportDialog
+          existing={campaign.scenarios}
+          onClose={() => setImportOpen(false)}
+          onImport={async (scenarios) => {
+            await saveScenarios([...campaign.scenarios, ...scenarios]);
+            setImportOpen(false);
+          }}
+        />
+      )}
       <Sheet
         open={!!revision}
         onOpenChange={(v) => !v && setRevision(undefined)}

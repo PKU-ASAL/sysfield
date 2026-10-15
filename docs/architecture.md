@@ -27,6 +27,8 @@ Match 聚合有序 Assignment 环境：Offensive Match 属于一支红队，Adve
 
 队伍登录 token 只用于换取可撤销浏览器 session。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口，原文只显示一次。浏览器写请求使用 HttpOnly session、Origin 和 CSRF 校验。
 
+平台概况的“赛题列表”管理全局不可变 revision；比赛“赛题”页可引用或移除全局版本。只有 committed 且没有队伍、Match 或 Assignment 的比赛可修改，至少保留一道赛题。修改在登记队伍共用的比赛锁内校验预期有序版本集合，陈旧请求返回 409；登记队伍时再次校验用于派生环境的集合。移除比赛引用不删除全局版本。
+
 ## 环境执行
 
 Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要、幂等 key 和 deadline；未知受理时重用原 key 和 payload。只有运行完成且权威库存为空时才释放资源所有权。

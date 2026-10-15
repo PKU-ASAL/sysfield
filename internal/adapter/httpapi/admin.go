@@ -33,7 +33,7 @@ func (s *Server) handleAddTeam(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		switch {
-		case errors.Is(err, buildcampaign.ErrTeamLimit):
+		case errors.Is(err, buildcampaign.ErrTeamLimit), errors.Is(err, buildcampaign.ErrScenariosFrozen):
 			writeError(w, http.StatusConflict, err)
 		case errors.Is(err, buildcampaign.ErrInvalidCampaign):
 			writeError(w, http.StatusBadRequest, err)

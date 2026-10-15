@@ -11,7 +11,7 @@ Campaign 定义一场比赛的队伍、赛题 revision、时间窗、模式和�
 `draft → committed → open → closed → archived`
 
 - `draft`：编辑比赛配置。
-- `committed`：配置冻结，可以登记队伍或创建 Match，但不启动运行资源。
+- `committed`：模式、时间窗及策略冻结；尚无队伍、Match 和 Assignment 时可增删赛题（至少保留一道）。首次登记队伍或开赛后赛题也冻结。不启动运行资源。
 - `open`：比赛窗口开放，红队登录后激活环境。
 - `closed`：停止新的接入和计分提交。
 - `archived`：保留成绩、事件和观测，等待资源清理完成。

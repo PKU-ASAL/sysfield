@@ -79,3 +79,7 @@ func TestCreatePairingHandlerAcceptsScenarioSelection(t *testing.T) {
 	require.Equal(t, []string{"rev-a", "rev-b"}, builder.pairingInput.RevisionIDs)
 	require.JSONEq(t, `{"match_id":"match-group-test","assignment_ids":["asg-a","asg-b"]}`, response.Body.String())
 }
+
+func (b *identifierTestBuilder) UpdateScenarios(context.Context, string, []string, []buildcampaign.ScenarioInput) error {
+	return nil
+}
