@@ -24,7 +24,7 @@ const loadActiveQuery = `
 	SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.sysbox_revision,
 	       a.canary_variable, a.topology_name, a.inputs_digest,
 	       a.ready_deadline_at, a.outcome, a.failure_class,
-	       a.failure_message, a.generation, a.version, a.active, CASE WHEN a.retired_at IS NOT NULL THEN 'archived' ELSE c.state END, a.runtime_identity,a.retired_at IS NOT NULL,a.history_visible,
+	       a.failure_message, a.generation, a.version, a.active, c.state, a.runtime_identity,a.retired_at IS NOT NULL,a.history_visible,
 	       COALESCE(ac.state = 'complete', FALSE), ac.assignment_id IS NOT NULL, a.suspend_pending, a.intent_revision, a.suspend_revision,
  ARRAY(SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id AND s.role='red' WHERE m.assignment_id=a.id ORDER BY s.team_id)
 	FROM assignments a

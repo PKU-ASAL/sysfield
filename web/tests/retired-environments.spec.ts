@@ -23,6 +23,82 @@ const detail = {
   ],
 };
 
+test("removed environment explains legacy abandonment as removal rather than campaign archive", async ({
+  page,
+}) => {
+  await setup(page);
+  const message = "campaign archived before assignment completed";
+  await page.route("**/v1/assignments/old", (r) =>
+    r.fulfill({
+      json: {
+        ...old,
+        campaign_id: "l1",
+        phase: "gone",
+        outcome: "failed",
+        failure_class: "abandoned",
+        failure_message: message,
+        conditions: [],
+        topology: null,
+        events: [
+          {
+            occurred_at: "2026-10-15T00:00:00Z",
+            actor: "reconciler",
+            from_phase: "gone",
+            to_phase: "failed",
+            reason: "abandoned",
+            message,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/environments/old");
+  await expect(
+    page.getByText("赛题已移除，环境准备已终止。", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(page.getByText(/campaign archived/)).toHaveCount(0);
+  await expect(
+    page.getByRole("list", { name: "生命周期时间线" }),
+  ).toContainText("赛题已移除，环境准备已终止。");
+});
+
+test("genuine campaign archive and runtime failure messages remain visible", async ({
+  page,
+}) => {
+  await setup(page);
+  let retired = false;
+  await page.route("**/v1/assignments/old", (r) =>
+    r.fulfill({
+      json: {
+        ...old,
+        retired,
+        campaign_id: "l1",
+        phase: "gone",
+        outcome: "failed",
+        failure_class: retired ? "assertion_failed" : "abandoned",
+        failure_message: retired
+          ? "database probe failed"
+          : "campaign archived before assignment completed",
+        conditions: [],
+        events: [],
+        topology: null,
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/environments/old");
+  await expect(
+    page.getByText(/abandoned · campaign archived before assignment completed/),
+  ).toBeVisible();
+  retired = true;
+  await page.getByRole("button", { name: "刷新环境详情" }).click();
+  await expect(
+    page.getByText(/assertion_failed · database probe failed/),
+  ).toBeVisible();
+  await expect(
+    page.getByText("赛题已移除，环境准备已终止。", { exact: true }),
+  ).toHaveCount(0);
+});
+
 async function setup(page: Page) {
   await mock(page);
   await page.route("**/v1/campaigns/l1", (r) => r.fulfill({ json: detail }));

@@ -131,7 +131,7 @@ func decideArchived(in DecisionInput) Action {
 		return Action{
 			Kind:           ActionCommitFailed,
 			FailureClass:   FailureAbandoned,
-			FailureMessage: "campaign archived before the assignment converged",
+			FailureMessage: in.Assignment.AbandonmentMessage(),
 		}
 	}
 	return Action{Kind: ActionDestroy}

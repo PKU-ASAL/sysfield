@@ -119,6 +119,15 @@ type Assignment struct {
 
 func (a Assignment) IsTerminal() bool { return a.Outcome != nil }
 
+// AbandonmentMessage distinguishes scenario removal from campaign archival
+// when cleanup terminates an assignment that never finished preparing.
+func (a Assignment) AbandonmentMessage() string {
+	if a.Retired {
+		return "scenario removed before assignment completed"
+	}
+	return "campaign archived before the assignment converged"
+}
+
 // ReadyForAccess reports whether the assignment projection permits issuing a
 // credential. It is deliberately pure; the application layer still checks the
 // campaign window and observes the runtime topology before granting access.

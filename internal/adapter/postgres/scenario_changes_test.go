@@ -283,12 +283,19 @@ func TestRetiredEnvironmentCleanupRecoversInClosedCampaign(t *testing.T) {
 	id := imp.AssignmentIDs[0]
 	for step := 0; step < 20; step++ {
 		store := postgres.NewAssignmentRepository(pool).WithFlagKey(key)
+		record, found, err := store.LoadCandidate(ctx, id)
+		require.NoError(t, err)
+		require.True(t, found)
+		require.Equal(t, campaign.StateClosed, record.CampaignState)
 		loop := reconcile.NewLoop(resetOneStore{store, id}, runtime, reconcile.ClockFunc(time.Now), key).CoordinateResources(coordination.NewResources()).WithWorkers(2).WithRuntimeOperations(store, runtime, runtime).WithApplyOperations(store, runtime)
 		_, err = loop.RunRound(ctx)
 		require.NoError(t, err)
 		var complete bool
 		require.NoError(t, pool.QueryRow(ctx, `SELECT state='complete' FROM assignment_cleanup WHERE assignment_id=$1`, id).Scan(&complete))
 		if complete {
+			row, err := store.GetAssignment(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, "scenario removed before assignment completed", row.Assignment.FailureMessage)
 			return
 		}
 	}

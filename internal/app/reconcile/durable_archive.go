@@ -49,7 +49,7 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 		}
 	}
 	if r.Assignment.Outcome == nil {
-		return exec.commitFailed(ctx, r, campaign.Action{Kind: campaign.ActionCommitFailed, FailureClass: campaign.FailureAbandoned, FailureMessage: "campaign archived before assignment completed"}, nil)
+		return exec.commitFailed(ctx, r, campaign.Action{Kind: campaign.ActionCommitFailed, FailureClass: campaign.FailureAbandoned, FailureMessage: r.Assignment.AbandonmentMessage()}, nil)
 	}
 	return exec.commitDestroyed(ctx, r)
 }

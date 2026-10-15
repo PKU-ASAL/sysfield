@@ -41,6 +41,8 @@ type Assignment = AssignmentList["assignments"][number] & {
   sla_environment?: SlaEnvironment;
 };
 
+const removedPreparationMessage = "赛题已移除，环境准备已终止。";
+
 function remainingLabel(deadline: string, now: number) {
   const remaining = Date.parse(deadline) - now;
   if (remaining <= 0) return "已到期";
@@ -405,6 +407,8 @@ export function EnvironmentDetail() {
     30000,
   );
   const detail = resource.data;
+  const abandonedByRemoval =
+    detail?.retired && detail.failure_class === "abandoned";
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000);
@@ -479,7 +483,9 @@ export function EnvironmentDetail() {
                         {detail.outcome === "ready"
                           ? "已就绪"
                           : detail.outcome === "failed"
-                            ? "失败"
+                            ? abandonedByRemoval
+                              ? "已终止"
+                              : "失败"
                             : detail.outcome === "destroyed"
                               ? "已回收"
                               : detail.retired
@@ -495,17 +501,25 @@ export function EnvironmentDetail() {
                           · {remainingLabel(detail.ready_deadline_at, now)}
                         </span>
                       )}
-                      {detail.failure_message && (
-                        <span className="text-destructive">
-                          {detail.failure_class} · {detail.failure_message}
+                      {abandonedByRemoval ? (
+                        <span className="text-muted-foreground">
+                          {removedPreparationMessage}
                         </span>
+                      ) : (
+                        detail.failure_message && (
+                          <span className="text-destructive">
+                            {detail.failure_class} · {detail.failure_message}
+                          </span>
+                        )
                       )}
-                      {latestFailure && !detail.failure_message && (
-                        <span className="text-destructive">
-                          最近失败：{latestFailure.reason} ·{" "}
-                          {latestFailure.message}
-                        </span>
-                      )}
+                      {latestFailure &&
+                        !detail.failure_message &&
+                        !abandonedByRemoval && (
+                          <span className="text-destructive">
+                            最近失败：{latestFailure.reason} ·{" "}
+                            {latestFailure.message}
+                          </span>
+                        )}
                     </>
                   )}
                 </CardContent>
@@ -644,13 +658,19 @@ export function EnvironmentDetail() {
                             <div className="flex flex-wrap items-center gap-2">
                               <Badge
                                 variant={
-                                  event.to_phase === "failed"
+                                  event.to_phase === "failed" &&
+                                  !(
+                                    detail.retired &&
+                                    event.reason === "abandoned"
+                                  )
                                     ? "destructive"
                                     : "secondary"
                                 }
                               >
-                                {PHASE[event.to_phase as keyof typeof PHASE]
-                                  ?.label ?? event.to_phase}
+                                {detail.retired && event.reason === "abandoned"
+                                  ? "已终止"
+                                  : (PHASE[event.to_phase as keyof typeof PHASE]
+                                      ?.label ?? event.to_phase)}
                               </Badge>
                               <time
                                 dateTime={event.occurred_at}
@@ -662,10 +682,14 @@ export function EnvironmentDetail() {
                               </time>
                             </div>
                             <p className="mt-2 text-sm font-medium">
-                              {event.reason || "状态更新"}
+                              {detail.retired && event.reason === "abandoned"
+                                ? "准备终止"
+                                : event.reason || "状态更新"}
                             </p>
                             <p className="break-words text-sm">
-                              {event.message}
+                              {detail.retired && event.reason === "abandoned"
+                                ? removedPreparationMessage
+                                : event.message}
                             </p>
                             <p className="mt-1 text-xs text-muted-foreground">
                               {event.actor || "收敛器"} ·{" "}

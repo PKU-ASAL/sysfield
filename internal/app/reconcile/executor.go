@@ -65,7 +65,7 @@ func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, ac
 	detached, cancel := terminalContext(ctx)
 	defer cancel()
 	commit := e.store.CommitFailed
-	if record.CampaignState == campaign.StateArchived && action.FailureClass == campaign.FailureAbandoned {
+	if (record.CampaignState == campaign.StateArchived || record.Assignment.Retired) && action.FailureClass == campaign.FailureAbandoned {
 		commit = e.store.CommitAbandoned
 	}
 	_, err = commit(detached, record.Assignment.ID, record.Version, action.FailureClass, action.FailureMessage, event)

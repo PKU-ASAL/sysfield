@@ -27,6 +27,16 @@ func pendingAssignment() campaign.Assignment {
 	}
 }
 
+func TestRemovedScenarioAbandonmentDoesNotClaimCampaignArchived(t *testing.T) {
+	a := pendingAssignment()
+	a.Retired = true
+	a.Active = false
+	action := campaign.Decide(campaign.DecisionInput{Assignment: a, CampaignState: campaign.StateOpen, Now: reconcileNow})
+	require.Equal(t, campaign.ActionCommitFailed, action.Kind)
+	require.Equal(t, campaign.FailureAbandoned, action.FailureClass)
+	require.Equal(t, "scenario removed before assignment completed", action.FailureMessage)
+}
+
 func statusWith(phase campaign.Phase, conditions ...campaign.Condition) *campaign.TopologyStatus {
 	return &campaign.TopologyStatus{Phase: phase, Conditions: conditions}
 }
