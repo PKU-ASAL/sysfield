@@ -74,19 +74,6 @@ export function PlatformOverviewPage() {
           ))}
         </div>
       </ResourceState>
-      <Card>
-        <CardHeader>
-          <CardTitle>比赛管理</CardTitle>
-          <CardDescription>
-            进入比赛配置、队伍、环境和日志工作区。
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LinkButton to="/admin/campaigns" variant="outline">
-            查看全部比赛
-          </LinkButton>
-        </CardContent>
-      </Card>
     </Page>
   );
 }
