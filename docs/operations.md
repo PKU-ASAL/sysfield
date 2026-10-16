@@ -162,3 +162,9 @@ canonical writer 提供显式 `Seal(topology, sequence)` 操作，生成 `seal-<
 封存先关闭当前句柄，后续追加进入新 sequence；哈希与侧车发布不持有 append mutex。侧车原子发布并同步目录，重复调用验证一致性后返回原记录。失败保留源文件，不删除未提交尾部；有额外尾部或截断时拒绝封存。v1 manifest 和 event ID 不改写，旧导出快照继续绑定原字节前缀。
 
 导出读已有封存的 segment 时验证其完整摘要，再按请求的逻辑前缀暴露字节。未封存 JSONL 继续按原 committed watermark 读取；它不具备新增的全段校验和保证。当前校验会读取整个封存段，后续压缩索引和缓存应单独测量优化。文件仍须由唯一源维护，不支持外部进程在读取期间原地改写证据；封存侧车并非对恶意磁盘写入者的签名认证。没有开启压缩、远端恢复或本地回收。
+
+### 观测维护队列与 catalog
+
+`observation_segment_catalog` 记录 topology、sequence、源文件、逻辑字节数、事件数、SHA-256 和发布状态；`observation_maintenance_tasks` 以 `(topology, sequence, operation)` 幂等。`seal`、`compress`、`upload`、`verify`、`reclaim` 任务由 PostgreSQL `SKIP LOCKED` 领取，lease 过期后可被其他 worker 重放；attempt、错误和下一次尝试时间持久化。完成和失败必须带本次 claim 返回的随机 lease token；worker 名称仅作诊断，旧执行结果不能覆盖新 claim。当前只有协调接口和测试，未启用 worker、远端上传或回收。
+
+当前 Store 只注册 sealed catalog 并列出记录，尚未提供状态推进方法；后续 worker 必须把状态推进做成带前置状态条件的事务，不能回退已验证的 `uploaded_verified`、`reclaimable` 或 `reclaimed` 表示。数据库 task 不代表文件已存在或证据已完整；worker 后续仍须在源文件、seal、远端校验和恢复探针全部成功后推进状态。维护队列故障不会阻塞 Tetragon canonical append。

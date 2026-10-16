@@ -279,3 +279,7 @@
 ## 本地封存基础接口进度
 
 已增加源 writer 显式 Seal 与只读逻辑段接口，并接入 NDJSON 导出。侧车记录不可变摘要，保留原 manifest 字节结构及旧快照前缀。自动调度、历史迁移、完整取证 ZIP 侧车收集和压缩/远端表示尚未接入；因此此进度不等于启用自动 retention。详见[本地封存说明](../operations.md#本地-segment-封存基础接口)。
+
+## 持久维护队列进度
+
+已追加迁移 `023_observation_retention.sql`，提供 segment catalog 和幂等维护任务队列。PostgreSQL adapter 支持唯一 enqueue、SKIP LOCKED claim、过期 lease 重放、owner fencing、durable backoff 和 catalog sealed identity 幂等校验；状态推进方法尚未开放。当前没有 worker 调度、压缩、对象存储或回收副作用；后续 worker 必须复用这些接口并先完成 restore probe。
