@@ -16,6 +16,7 @@ import {
 import { useCampaign, campaignUrl } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
+import { matchLabel } from "../../lib/format";
 import type { AssignmentList, MatchList } from "../../types";
 
 function CampaignNextStep() {
@@ -139,6 +140,7 @@ export function AvailabilityPage() {
 
 export function LogsPage() {
   const { id } = useParams();
+  const { campaign } = useCampaign();
   const [matchID, setMatchID] = useState("");
   const groups = useResource(
     `log-matches:${id ?? ""}`,
@@ -151,6 +153,10 @@ export function LogsPage() {
   const selected =
     groups.data?.matches.find((group) => group.id === matchID) ??
     groups.data?.matches[0];
+  const matchOptions = (groups.data?.matches ?? []).map((group) => ({
+    value: group.id,
+    label: `${matchLabel(campaign, group)} · ${group.environments.length} 个环境`,
+  }));
   const escapedID = id?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const query = id
     ? `{topology=~${JSON.stringify(`cf-${escapedID}-.+`)}}`
@@ -171,16 +177,17 @@ export function LogsPage() {
         </p>
         {id && groups.data && groups.data.matches.length > 0 && (
           <Select
+            items={matchOptions}
             value={selected?.id ?? ""}
             onValueChange={(value) => setMatchID(value ?? "")}
           >
-            <SelectTrigger className="w-full max-w-sm">
+            <SelectTrigger aria-label="对局" className="w-full max-w-sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {groups.data.matches.map((group) => (
-                <SelectItem key={group.id} value={group.id}>
-                  {group.red_team_id} · {group.environments.length} 个环境
+              {matchOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
                 </SelectItem>
               ))}
             </SelectContent>

@@ -4,7 +4,7 @@ import { useCampaign, campaignUrl } from "../campaigns/context";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import { notify } from "../../lib/notify";
-import { shortRev, scenarioName } from "../../lib/format";
+import { shortRev, scenarioName, matchLabel } from "../../lib/format";
 import { Page, ResourceState, Blank, LinkButton } from "../../components/page";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -71,6 +71,10 @@ export function MatchesPage() {
       assignment,
     ]) ?? [],
   );
+  const teamOptions = campaign.teams.map((team) => ({
+    value: team.id,
+    label: team.name || team.id,
+  }));
   const blueChoices = campaign.teams.filter((team) => team.id !== redTeam);
   const revisionsInCampaign = new Set(
     campaign.scenarios.map((s) => s.revision_id),
@@ -136,7 +140,7 @@ export function MatchesPage() {
   }
 
   function teamName(id: string) {
-    return campaign.teams.find((team) => team.id === id)?.name ?? id;
+    return campaign.teams.find((team) => team.id === id)?.name || id;
   }
 
   return (
@@ -172,6 +176,7 @@ export function MatchesPage() {
             <label className="flex min-w-0 flex-col gap-1 text-sm">
               红队
               <Select
+                items={teamOptions}
                 value={redTeam}
                 onValueChange={(value) => {
                   setRedTeam(value ?? "");
@@ -209,6 +214,7 @@ export function MatchesPage() {
             <label className="flex min-w-0 flex-col gap-1 text-sm">
               蓝队
               <Select
+                items={teamOptions.filter((team) => team.value !== redTeam)}
                 value={blueTeam}
                 onValueChange={(value) => setBlueTeam(value ?? "")}
               >
@@ -311,10 +317,7 @@ export function MatchesPage() {
                       className={`size-4 shrink-0 transition-transform ${opened ? "" : "-rotate-90"}`}
                     />
                     <span className="min-w-0 flex-1 font-medium">
-                      {teamName(group.red_team_id)}
-                      {group.blue_team_id
-                        ? ` · ${teamName(group.blue_team_id)}`
-                        : ""}
+                      {matchLabel(campaign, group)}
                     </span>
                     <span className="text-sm text-muted-foreground">
                       {ordered.length} 道题 · {ready} 就绪 · 并行{" "}
@@ -349,6 +352,9 @@ export function MatchesPage() {
                         campaign.mode === "offensive" && (
                           <div className="mb-4 flex max-w-md flex-wrap items-center gap-2">
                             <Select
+                              items={teamOptions.filter(
+                                (team) => team.value !== group.red_team_id,
+                              )}
                               value={observerTeam}
                               onValueChange={(value) =>
                                 setObserverTeam(value ?? "")

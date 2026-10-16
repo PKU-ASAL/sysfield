@@ -1,5 +1,10 @@
 import type { BadgeVariant } from "../components/ui/badge";
-import type { CampaignDetail, CampaignState, Phase } from "../types";
+import type {
+  CampaignDetail,
+  CampaignState,
+  MatchSummary,
+  Phase,
+} from "../types";
 
 export function scenarioName(
   campaign: Pick<CampaignDetail, "scenarios" | "retired_scenarios"> | undefined,
@@ -57,4 +62,16 @@ export function toISO(local: string): string {
 export function shortRev(id: string): string {
   const m = /^(sha256:[0-9a-f]{8})/.exec(id);
   return m ? `${m[1]}…` : id;
+}
+
+export function matchLabel(
+  campaign: Pick<CampaignDetail, "teams" | "mode">,
+  match: Pick<MatchSummary, "red_team_id" | "blue_team_id">,
+): string {
+  const name = (id: string) =>
+    campaign.teams.find((team) => team.id === id)?.name || id;
+  const red = `红队：${name(match.red_team_id)}`;
+  if (!match.blue_team_id) return red;
+  const blueRole = campaign.mode === "offensive" ? "蓝队观测" : "蓝队";
+  return `${red} · ${blueRole}：${name(match.blue_team_id)}`;
 }
