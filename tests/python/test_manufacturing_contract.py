@@ -11,11 +11,46 @@ def test_all_nodes_have_mandatory_network_init_and_name():
   assert 'NODE_NAME = "'+m[1]+'"' in m[0]
   assert '/opt/ws-init/network.sh' in m[0] and '/opt/ws-init/services.sh' in m[0]
   assert 'command -v ip6tables' not in m[0]
-def test_all_runtime_images_are_wrapped():
- manifest=json.loads((S/'build/images.json').read_text());tags={p['tag'] for p in manifest['images']}
- for m in blocks('sysbox_image'):
-  source=re.search(r'source\s*=\s*"([^"]+)"',m[0])[1]
-  assert source.startswith('ws-runtime-') and source in tags
+def test_all_runtime_images_are_wrapped_and_registry_pinned():
+ source_manifest=json.loads((S/'build/images.source.json').read_text())
+ authored={p['tag']:p for p in source_manifest['images']}
+ release=json.loads((S/'build/release.json').read_text())
+ published={row['resource']:row for row in release['images']}
+ image_blocks=blocks('sysbox_image')
+ assert len(image_blocks)==len(published)==33
+ assert {m[1] for m in image_blocks}==set(published)
+ for m in image_blocks:
+  source=re.search(r'source\s*=\s*"([^\"]+)"',m[0])[1]
+  row=published[m[1]]
+  assert source==row['reference']
+  assert re.fullmatch(r'ghcr\.io/fwhong/cyberfield-l3-manufacturing@sha256:[0-9a-f]{64}',source)
+  assert source.endswith('@'+row['manifest_digest'])
+  local=row['local_tag']
+  assert local.startswith('ws-runtime-') and local in authored
+  assert authored[local]['dockerfile']=='build/netwrap/Dockerfile'
+  # The source already pins the registry manifest. Docker-local IDs differ
+  # between classic/containerd stores and must not become portable HCL pins.
+  assert not re.search(r'^\s*sha256\s*=',m[0],re.M)
+
+
+def test_default_image_preparation_is_pull_only():
+ manifest=json.loads((S/'build/images.json').read_text())
+ release=json.loads((S/'build/release.json').read_text())
+ assert manifest['images']==[] and manifest.get('artifacts',[])==[]
+ assert set(manifest['required_images'])=={row['reference'] for row in release['images']}
+ assert len(manifest['required_images'])==33
+ assert '--manifest build/images.source.json' in (S/'build/build-all.sh').read_text()
+
+
+def test_registry_release_materials_match_committed_artifacts():
+ import hashlib
+ release=json.loads((S/'build/release.json').read_text())
+ expected={'sysbox/files/probe-service.b64','sysbox/files/vpn-ca.b64','sysbox/files/vpn-client.b64','sysbox/files/vpn-key.b64'}
+ assert set(release['artifacts_sha256'])==expected
+ for path,digest in release['artifacts_sha256'].items():
+  assert hashlib.sha256((S/path).read_bytes()).hexdigest()==digest,path
+ assert hashlib.sha256((S/'build/images.source.json').read_bytes()).hexdigest()==release['source_build_manifest_sha256']
+
 def test_entry_does_not_duplicate_gateway():
  assert re.search(r'root_address[^\n]*cidrhost\(local.entry,\s*1\)',H)
  assert re.search(r'gw_entry_leg\s*=\s*cidrhost\(local.entry,\s*2\)',H)
@@ -122,3 +157,8 @@ def test_sla_has_unique_services_and_keeps_entry_probe():
  for row in internal:
   assert row['node'] in nodes
   assert isinstance(row['process']['binary'],str) and row['process']['binary']
+
+
+def test_probe_multifile_copy_has_directory_destination():
+ recipe=(S/'build/probe/Dockerfile').read_text()
+ assert 'COPY probe/*.go ./\n' in recipe

@@ -1,4 +1,4 @@
-"""Local, explicit scenario image builds. Build assets never enter the API bundle."""
+"""Prepare scenario images; select a source-build manifest explicitly when needed."""
 from __future__ import annotations
 import fcntl
 import base64
@@ -16,8 +16,8 @@ def inside(root: Path, value: str) -> Path:
     return path
 
 
-def _prepare_images(bundle: Path) -> None:
-    manifest = bundle / 'build' / 'images.json'
+def _prepare_images(bundle: Path, manifest_name: str = 'build/images.json') -> None:
+    manifest = inside(bundle, manifest_name)
     if not manifest.is_file():
         return
     data = json.loads(manifest.read_text(encoding='utf-8'))
@@ -72,19 +72,23 @@ def _prepare_images(bundle: Path) -> None:
             subprocess.run(['docker', 'rm', '-v', cid], check=True, stdout=subprocess.DEVNULL)
 
 
-def prepare_images(bundle: Path) -> None:
+def prepare_images(bundle: Path, manifest_name: str = 'build/images.json') -> None:
     bundle = bundle.resolve()
-    manifest = bundle / 'build' / 'images.json'
+    manifest = inside(bundle, manifest_name)
     if not manifest.is_file():
+        if manifest_name != 'build/images.json':
+            raise ValueError(f'missing image manifest: {manifest_name}')
         return
-    inside(bundle, 'build/images.json')
     with (bundle / 'build' / '.prepare.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        _prepare_images(bundle)
+        _prepare_images(bundle, manifest_name)
 
 
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('bundle', type=Path)
-    prepare_images(parser.parse_args().bundle)
+    parser.add_argument('--manifest', default='build/images.json',
+                        help='Scenario-relative manifest; use build/images.source.json for source builds')
+    args = parser.parse_args()
+    prepare_images(args.bundle, manifest_name=args.manifest)
