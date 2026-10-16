@@ -78,6 +78,23 @@ test("resource history switches metric tabs and shows peak attribution", async (
   );
   await page.route("**/v1/platform/resources", (r) => r.fulfill({ json: {} }));
   await page.goto("/admin");
+  const expectedTimes = await page.evaluate(() =>
+    [1800000000, 1800000030].map((timestamp) =>
+      new Date(timestamp * 1000).toLocaleString("zh-CN"),
+    ),
+  );
+  for (const metric of ["CPU", "内存", "并发", "峰值分析"]) {
+    await page.getByRole("tab", { name: metric, exact: true }).click();
+    const chart = page.getByRole("tabpanel").getByRole("application");
+    await chart.focus();
+    await chart.press("ArrowRight");
+    const tooltip = page
+      .getByRole("tabpanel")
+      .locator(".recharts-tooltip-wrapper");
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).not.toContainText("Invalid Date");
+    await expect(tooltip).toContainText(new RegExp(expectedTimes.join("|")));
+  }
   await page.getByRole("tab", { name: "峰值分析" }).click();
   await expect(page.getByText("CPU 峰值时刻 · Top 节点")).toBeVisible();
   await expect(page.getByText("3.000 核")).toBeVisible();
