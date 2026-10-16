@@ -38,17 +38,15 @@ func validOperation(operation string) bool {
 
 // UpsertSegment registers only sealed immutable evidence. State transitions for
 // representations/reclamation require future verified operation-specific ports.
-func (s *ObservationRetentionStore) UpsertSegment(ctx context.Context, seg obs.Segment) error {
+func validateCatalogSegment(seg obs.Segment) error {
 	digest, err := hex.DecodeString(seg.SHA256)
 	if !validRetentionIdentity(seg.Topology, seg.Sequence) || seg.State != obs.StateSealed || seg.SourceFile != fmt.Sprintf("events-%020d.jsonl", seg.Sequence) || seg.LogicalBytes < 0 || seg.EventCount < 0 || err != nil || len(digest) != 32 || strings.ToLower(seg.SHA256) != seg.SHA256 {
 		return obs.ErrInvalid
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `INSERT INTO observation_segment_catalog(topology,sequence,source_file,logical_bytes,event_count,sha256,publication_state) VALUES($1,$2,$3,$4,$5,$6,'sealed') ON CONFLICT(topology,sequence) DO NOTHING`, seg.Topology, int64(seg.Sequence), seg.SourceFile, seg.LogicalBytes, seg.EventCount, seg.SHA256)
+	return nil
+}
+func registerCatalogSegment(ctx context.Context, tx pgx.Tx, seg obs.Segment) error {
+	_, err := tx.Exec(ctx, `INSERT INTO observation_segment_catalog(topology,sequence,source_file,logical_bytes,event_count,sha256,publication_state) VALUES($1,$2,$3,$4,$5,$6,'sealed') ON CONFLICT(topology,sequence) DO NOTHING`, seg.Topology, int64(seg.Sequence), seg.SourceFile, seg.LogicalBytes, seg.EventCount, seg.SHA256)
 	if err != nil {
 		return err
 	}
@@ -61,8 +59,23 @@ func (s *ObservationRetentionStore) UpsertSegment(ctx context.Context, seg obs.S
 	if file != seg.SourceFile || bytes != seg.LogicalBytes || events != seg.EventCount || hash != seg.SHA256 {
 		return obs.ErrConflict
 	}
+	return nil
+}
+func (s *ObservationRetentionStore) UpsertSegment(ctx context.Context, seg obs.Segment) error {
+	if err := validateCatalogSegment(seg); err != nil {
+		return err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err = registerCatalogSegment(ctx, tx, seg); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
+
 func (s *ObservationRetentionStore) Enqueue(ctx context.Context, topology string, sequence uint64, operation string) error {
 	if !validRetentionIdentity(topology, sequence) || !validOperation(operation) {
 		return obs.ErrInvalid

@@ -151,13 +151,13 @@ OIDC 仅接入受信任提供方；首次建户自动批准，旧 pending 用户
 
 内部 Tetragon `:2113/health` 提供 ready、reason 和容量快照；`/metrics` 增加文件系统总量、free/available、采样时间、最近增长率与有正增长样本时的预计耗尽秒数。reason 包括 `archive_mount_missing`、`archive_marker_invalid`、`archive_read_only`、`archive_not_writable`、`archive_storage_unavailable`、`archive_capacity_stale`、`archive_near_capacity`、`archive_quota_exhausted` 和 `source_unready`。没有样本时不伪造预计时间。消费者仍转发源 `/metrics`，源不可达时 capture_available 为 0。
 
-这不是完整 retention：尚无自动 segment seal 调度、压缩队列、S3 上传、自动回收或容量管理页面。24 小时故障缓冲、48 小时缓存和 180 天远端保留仅为待测量确认的目标。容量至少按实测峰值 JSONL 增长率乘故障时长，加 staging、其他文件和安全余量规划；同时提高独立盘容量和配置配额，否则大盘仍会在 8 GiB 停写。继续读取 Tetragon 实际 loss counters；健康或低积压不能证明事件无丢失。
+这不是完整 retention：已具备已关闭段封存和可选本地压缩 worker，但尚无 S3 上传、自动回收或容量管理页面。24 小时故障缓冲、48 小时缓存和 180 天远端保留仅为待测量确认的目标。容量至少按实测峰值 JSONL 增长率乘故障时长，加 staging、其他文件和安全余量规划；同时提高独立盘容量和配置配额，否则大盘仍会在 8 GiB 停写。继续读取 Tetragon 实际 loss counters；健康或低积压不能证明事件无丢失。
 
 必须重建并部署包含新 canonical packages 的 pinned Tetragon 镜像，旧镜像不会执行此预检。真实磁盘故障和恢复演练应在空闲隔离宿主串行进行；本阶段不会自动迁移或清理生产证据。
 
 ### 本地 segment 封存基础接口
 
-canonical writer 提供显式 `Seal(topology, sequence)` 操作，生成 `seal-<sequence>.json` 侧车，记录 topology、sequence、逻辑长度、事件数、SHA-256 和封存时间。仅持有源归档独占权的 writer 可执行；在线消费者不得单独实例化 writer 来封存。当前尚未启用自动封存调度或历史迁移 CLI。
+canonical writer 提供显式 `Seal(topology, sequence)` 操作，生成 `seal-<sequence>.json` 侧车，记录 topology、sequence、逻辑长度、事件数、SHA-256 和封存时间。仅持有源归档独占权的 writer 可执行；在线消费者不得单独实例化 writer 来封存。已关闭段由源后台周期封存；历史迁移 CLI 尚未提供。
 
 封存先关闭当前句柄，后续追加进入新 sequence；哈希与侧车发布不持有 append mutex。侧车原子发布并同步目录，重复调用验证一致性后返回原记录。失败保留源文件，不删除未提交尾部；有额外尾部或截断时拒绝封存。v1 manifest 和 event ID 不改写，旧导出快照继续绑定原字节前缀。
 
@@ -165,12 +165,24 @@ canonical writer 提供显式 `Seal(topology, sequence)` 操作，生成 `seal-<
 
 ### 观测维护队列与 catalog
 
-`observation_segment_catalog` 记录 topology、sequence、源文件、逻辑字节数、事件数、SHA-256 和发布状态；`observation_maintenance_tasks` 以 `(topology, sequence, operation)` 幂等。`seal`、`compress`、`upload`、`verify`、`reclaim` 任务由 PostgreSQL `SKIP LOCKED` 领取，lease 过期后可被其他 worker 重放；attempt、错误和下一次尝试时间持久化。完成和失败必须带本次 claim 返回的随机 lease token；worker 名称仅作诊断，旧执行结果不能覆盖新 claim。当前只有协调接口和测试，未启用 worker、远端上传或回收。
+`observation_segment_catalog` 记录 topology、sequence、源文件、逻辑字节数、事件数、SHA-256 和发布状态；`observation_maintenance_tasks` 以 `(topology, sequence, operation)` 幂等。`seal`、`compress`、`upload`、`verify`、`reclaim` 任务由 PostgreSQL `SKIP LOCKED` 领取，lease 过期后可被其他 worker 重放；attempt、错误和下一次尝试时间持久化。完成和失败必须带本次 claim 返回的随机 lease token；worker 名称仅作诊断，旧执行结果不能覆盖新 claim。可选 archive worker 消费 compress 任务；远端上传与回收仍未启用。
 
-当前 Store 只注册 sealed catalog 并列出记录，尚未提供状态推进方法；后续 worker 必须把状态推进做成带前置状态条件的事务，不能回退已验证的 `uploaded_verified`、`reclaimable` 或 `reclaimed` 表示。数据库 task 不代表文件已存在或证据已完整；worker 后续仍须在源文件、seal、远端校验和恢复探针全部成功后推进状态。维护队列故障不会阻塞 Tetragon canonical append。
+当前 Store 注册 sealed catalog，并在有效 compress claim 内原子推进到 compressed；更后续状态尚未开放，不能回退已验证的 `uploaded_verified`、`reclaimable` 或 `reclaimed` 表示。数据库 task 不代表文件已存在或证据已完整；本地 compressed 需要源文件、seal 和压缩副本验证，未来 uploaded_verified/reclaimable 还需远端校验和恢复探针。维护队列故障不会阻塞 Tetragon canonical append。
 
 ### 压缩表示基础接口
 
 压缩只消费已封存且摘要验证通过的 segment，在独立维护目录生成 `events-<sequence>-<sha256>.zst` 和 JSON 索引；canonical JSONL 与 seal 侧车永远保留。每个不超过 1 MiB 的逻辑 block 是独立 zstd frame，索引记录逻辑/物理偏移和 block 摘要，读取可以从任意逻辑 offset 开始。临时文件、fsync、校验和和 no-overwrite 发布全部完成后才返回 representation。
 
-该接口当前不会被队列 worker 调度，也不会改变导出 reader 的本地 JSONL 选择或删除源文件。压缩输出目录必须与 canonical archive 分离；取消、截断、摘要不匹配和已存在的冲突对象都会保留源并报错。完整读取会验证所有 frame 和逻辑 SHA-256，后续再按实际 workload 评估缓存和远端 Range 读取。固定 zstd 依赖只属于维护适配器，不进入 pinned Tetragon source tree。
+可选 archive worker 调度该接口；导出 reader 仍选本地 JSONL，不删除源文件。压缩输出目录必须与 canonical archive 分离；取消、截断、摘要不匹配和已存在的冲突对象都会保留源并报错。完整读取会验证所有 frame 和逻辑 SHA-256，后续再按实际 workload 评估缓存和远端 Range 读取。固定 zstd 依赖只属于维护适配器，不进入 pinned Tetragon source tree。
+
+### 本地压缩维护进程
+
+`cyberfield-archive` 通过显式 `archive` profile 启用，默认 profile 集合不包含它。启用前先升级数据库（追加迁移 `024_observation_compression.sql`）、后端镜像和 pinned Tetragon 镜像，再选择 `--profiles access observe archive`。本阶段不执行远端上传或本地源回收。
+
+Tetragon 在取得源独占锁后每分钟扫描已关闭的 segment，按原 manifest 封存；仍打开的活动段保持不动，轮转、句柄淘汰或传感器重启后才进入封存。后台哈希不持有 append mutex，数据库不可用不影响源。`cyberfield_observation_seal_failed` 报告最近一轮封存失败；失败段保留并在后续扫描重试。
+
+维护进程只读挂载 `campaigns`，输出到 `observation-consumers/archive/<topology>`，包含在既有全实例备份范围内。它验证 committed manifest、seal 和源摘要后，在数据库事务中登记 catalog 与 compress intent。任务持固定五分钟租约；已有压缩文件在重试时重新验证。只有本次有效 token 能在一个事务内登记本地表示、推进 `sealed → compressed` 并完成任务。崩溃留下的任务会在租约过期后重新领取；原始证据不会删除。
+
+当前每个实例仅运行一个本地压缩进程，输出目录使用独占锁。`CYBERFIELD_ARCHIVE_WORK_MAX_BYTES` 默认 8 GiB，包括已完成副本和 staging；每个新任务预留最多两倍逻辑长度加 16 MiB 元数据，并核对文件系统可用空间。失败临时文件正常退出时清理，崩溃残留计入配额并保留，运维在停 worker、确认归属后检查。不要自动删除残留目录或调大源配额来掩盖磁盘耗尽。
+
+压缩当前增加磁盘副本，不减少 canonical JSONL 的配额占用；源满仍会停写。导出仍读取原始 JSONL，尚未启用压缩/远端自动切换。扫描在段间检查上下文期限，但单段同步校验或阻塞磁盘 I/O 可能超出名义时限；扫描进度在进程内续接，坏段逐段报告并继续后续段，完成一轮后重试失败段。重启重新扫描。已完成任务的派生副本缺失时重新入队再验证；损坏副本报错保留，需人工调查。大规模归档扫描和性能仍需隔离负载演练。worker 日志仅记录 `discovery_failed`/`compression_failed` 原因类别，不记录凭据或事件原文。

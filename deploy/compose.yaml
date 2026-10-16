@@ -12,6 +12,7 @@
 # web、sysbox-postgres、sysbox-api）；其余按下面这组 profile 选择性启动。
 # 生产与 E2E 默认启用全部四层；可只起无显式 Linux 特权的控制面；sysbox-api 仍需要 Docker socket。
 # 两个消费者必须与本列表一致：Makefile 的 PROFILES、tests/python/test_stack_parity.py。
+x-cyberfield-optional-tiers: [archive]
 x-cyberfield-tiers:
   - access
   - observe
@@ -220,6 +221,33 @@ services:
       CYBERFIELD_EXPORT_ROOT: /data/exports
     ports:
       - "${CYBERFIELD_GATEWAY_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_GATEWAY_HOST_PORT:-39882}:39882"
+    restart: unless-stopped
+
+  # Opt-in derived local compression; canonical archive is read-only.
+  cyberfield-archive:
+    image: ${CYBERFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-cyberfield-archive}
+    logging: *bounded-logs
+    profiles: ["archive"]
+    build:
+      context: ..
+      dockerfile: deploy/images/cyberfield.Dockerfile
+    entrypoint: ["cyberfield-archive"]
+    user: "0:0"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive
+    environment:
+      CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
+      CYBERFIELD_OBS_DIR: /data/campaigns
+      CYBERFIELD_ARCHIVE_WORK_DIR: /data/archive
+      CYBERFIELD_ARCHIVE_WORK_MAX_BYTES: ${CYBERFIELD_ARCHIVE_WORK_MAX_BYTES:-8589934592}
+    depends_on:
+      cyberfieldd:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   # Source capture runs inside the sensor; this service only projects committed

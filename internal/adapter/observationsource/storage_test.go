@@ -92,3 +92,25 @@ func TestIdleRestartMetricsIncludeRetainedBytes(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 }
+
+func TestSourceSealerStopsBeforeOwnershipRelease(t *testing.T) {
+	base := t.TempDir()
+	source, err := New(Config{Base: base, SegmentBytes: 1, TotalBytes: 1 << 20, MaxOpen: 1, SealInterval: time.Millisecond, ObserverReady: func() bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, output := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- source.Run(input) }()
+	output.Close()
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+	second, err := New(Config{Base: base, SegmentBytes: 1, TotalBytes: 1 << 20, MaxOpen: 1, SealInterval: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = second.Run(strings.NewReader("")); err != nil {
+		t.Fatal("source ownership not released", err)
+	}
+}

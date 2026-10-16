@@ -56,7 +56,7 @@ func startCyberfieldSource(ctx context.Context,cancel context.CancelFunc,srv *se
  minFree:=int64(128<<20)
  if value:=os.Getenv("CYBERFIELD_OBS_MIN_FREE_BYTES");value!="" {var err error;minFree,err=strconv.ParseInt(value,10,64);if err!=nil||minFree<0{return fmt.Errorf("invalid archive free-space threshold")}}
  storage:=&observationarchive.StorageConfig{Base:base,HostPath:os.Getenv("CYBERFIELD_OBS_HOST_PATH"),MountInfo:os.Getenv("CYBERFIELD_OBS_MOUNTINFO"),VolumeID:os.Getenv("CYBERFIELD_OBS_VOLUME_ID"),MinFreeBytes:minFree}
- source,err:=observationsource.New(observationsource.Config{Storage:storage,Base:base,SegmentBytes:64<<20,TotalBytes:limit,MaxOpen:64,ObserverReady:observer.CyberfieldEventsReady})
+ source,err:=observationsource.New(observationsource.Config{SealInterval:time.Minute,Storage:storage,Base:base,SegmentBytes:64<<20,TotalBytes:limit,MaxOpen:64,ObserverReady:observer.CyberfieldEventsReady})
  if err!=nil{return err}
  source.StartIdentityRefresh(ctx)
  listener,err:=net.Listen("tcp",":2113");if err!=nil{return err}

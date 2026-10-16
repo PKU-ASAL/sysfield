@@ -4,7 +4,7 @@
 
 已实现第一阶段安全门槛：生产 Tetragon 在捕获前验证宿主精确挂载点、独立文件系统设备及卷标记，后台发布容量快照和明确故障原因。内部 `/health` 与 Prometheus 指标可读；保留现有 quota、canonical JSONL/manifest、消费者游标与 loss counters。部署和升级要求见[运维指南](../operations.md#观测磁盘安全门槛)。
 
-下文 seal、压缩、catalog/队列、S3、回收和管理页面仍是后续实施计划。24h/48h/180d 是待负载测量确认的容量及运营目标，不是现有保留保证。迁移已发布至 `022_local_registration.sql`，后续使用新的序号并固定校验和。
+当前已交付封存、逻辑读取、持久队列与可选本地压缩 worker；下文保留分阶段任务说明，S3、回收和管理页面仍待实现。24h/48h/180d 是待负载测量确认的容量及运营目标，不是现有保留保证。迁移已发布至 `024_observation_compression.sql`，后续使用新的序号并固定校验和。
 
 **Goal:** Keep canonical observation evidence available for live queries and historical export without allowing observation growth to fill the system disk or silently stop capture.
 
@@ -278,12 +278,16 @@
 
 ## 本地封存基础接口进度
 
-已增加源 writer 显式 Seal 与只读逻辑段接口，并接入 NDJSON 导出。侧车记录不可变摘要，保留原 manifest 字节结构及旧快照前缀。自动调度、历史迁移、完整取证 ZIP 侧车收集和压缩/远端表示尚未接入；因此此进度不等于启用自动 retention。详见[本地封存说明](../operations.md#本地-segment-封存基础接口)。
+已增加源 writer 显式 Seal 与只读逻辑段接口，并接入 NDJSON 导出。侧车记录不可变摘要，保留原 manifest 字节结构及旧快照前缀。已关闭段自动封存和本地压缩已接入；历史迁移 CLI、完整取证 ZIP 侧车收集与远端表示尚未接入；因此此进度不等于启用自动 retention。详见[本地封存说明](../operations.md#本地-segment-封存基础接口)。
 
 ## 持久维护队列进度
 
-已追加迁移 `023_observation_retention.sql`，提供 segment catalog 和幂等维护任务队列。PostgreSQL adapter 支持唯一 enqueue、SKIP LOCKED claim、过期 lease 重放、owner fencing、durable backoff 和 catalog sealed identity 幂等校验；状态推进方法尚未开放。当前没有 worker 调度、压缩、对象存储或回收副作用；后续 worker 必须复用这些接口并先完成 restore probe。
+已追加迁移 `023_observation_retention.sql`，提供 segment catalog 和幂等维护任务队列。PostgreSQL adapter 支持唯一 enqueue、SKIP LOCKED claim、过期 lease 重放、随机 lease token fencing、durable backoff 和 sealed identity 幂等校验。可选 worker 已接通 sealed→compressed 原子事务；更后续状态、对象存储和回收尚未开放。
 
 ## 压缩表示进度
 
-新增独立 `internal/adapter/observationcompression`：固定 zstd 版本、1 MiB 独立 frame、逻辑/物理索引、seal 身份验证、临时文件发布和完整 SHA-256 校验。canonical sensor 不引入该依赖，源 JSONL 永不删除。队列 worker 尚未调度压缩，catalog 状态尚未自动推进，远端 Range、回收和管理 UI 仍未实现。
+新增独立 `internal/adapter/observationcompression`：固定 zstd 版本、1 MiB 独立 frame、逻辑/物理索引、seal 身份验证、临时文件发布和完整 SHA-256 校验。canonical sensor 不引入该依赖，源 JSONL 永不删除。可选队列 worker 已调度压缩并原子推进 catalog；远端 Range、回收和管理 UI 仍未实现。
+
+## 本地调度与 worker 进度
+
+已接通 Tetragon 已关闭段后台封存、只读 seal 发现、原子 catalog+compress 入队，以及 opt-in `cyberfield-archive` 本地压缩进程。迁移 `024_observation_compression.sql` 持久记录已验证本地表示；表示、`sealed → compressed` 和任务完成原子提交。具备固定租约 token fencing、文件发布后的重试验证、独立目录锁和 staging 配额。没有远端上传、压缩导出自动切换或源回收，活动未轮转段不会被周期扫描封存。

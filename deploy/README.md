@@ -41,3 +41,10 @@ Observe deployments now require a dedicated persistent filesystem mounted at
 `CYBERFIELD_OBS_VOLUME_ID`. An ordinary directory or system-disk bind mount
 refuses sensor startup. Follow the [storage safety gate](../docs/operations.md#观测磁盘安全门槛)
 before updating the pinned Tetragon image; never mount over unbacked evidence.
+
+Optional `archive` profile runs one `cyberfield-archive` compressor with canonical
+read-only mounts and a bounded `observation-consumers/archive` output directory.
+Use `--profiles access observe archive` only after migration 024 and the updated
+sensor image are installed. The default profiles do not start compression. This
+stage retains all source JSONL and does not reclaim disk space; see the
+[maintenance runbook](../docs/operations.md#本地压缩维护进程).
