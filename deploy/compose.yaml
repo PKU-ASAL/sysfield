@@ -469,6 +469,10 @@ services:
     environment:
       CYBERFIELD_OBS_DIR: /data/campaigns
       CYBERFIELD_OBS_MAX_BYTES: ${CYBERFIELD_OBS_MAX_BYTES:-8589934592}
+      CYBERFIELD_OBS_HOST_PATH: ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns
+      CYBERFIELD_OBS_MOUNTINFO: /host/proc/1/mountinfo
+      CYBERFIELD_OBS_VOLUME_ID: ${CYBERFIELD_OBS_VOLUME_ID:-}
+      CYBERFIELD_OBS_MIN_FREE_BYTES: ${CYBERFIELD_OBS_MIN_FREE_BYTES:-134217728}
       CYBERFIELD_HOST_PROC: /host/proc
     volumes:
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns

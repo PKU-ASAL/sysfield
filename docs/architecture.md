@@ -58,3 +58,7 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 OIDC 信任边界为部署配置的 issuer、签名验证、audience、nonce/PKCE 及已验证 subject/student ID；只有通过现有认证适配器的新账号直接批准，后续登录不覆盖管理员暂停决定。普通密码账号使用 Argon2id；未提交平台注册邀请码时 pending，管理员签发的单次 24 小时邀请码在同一事务中核销并批准账号。邀请摘要、签发人、核销人及注册审计持久保存，不保存邀请码原文，也不与 Campaign 比赛码混用。用户名和 bootstrap 管理员共用唯一命名空间；不按姓名或邮箱合并 OIDC 身份。
 
 浏览器会话记录认证方式：`oidc`、bootstrap `local`、普通账号 `password`。普通密码账号在两种部署模式均可使用，bootstrap 本地会话不获得 OIDC 模式入口。普通账号和 bootstrap 的密码修改核验当前密码并撤销全部浏览器会话；OIDC 会话不能调用本地改密。所有账号报名共享比赛码、当前 approved 状态、容量锁与幂等事务。
+
+### 观测存储安全门槛
+
+Tetragon 仍为唯一 canonical writer。专用归档盘由宿主挂载表、实际设备号、持久文件系统类型和卷标识联合确认；生产源在订阅前预检，后台周期复核。容量以不可变原子快照发布，队列过滤不读取挂载表或磁盘。采样过期、存储错误和 perf reader 未就绪均不能报告 source ready。原 manifest、事件 ID、消费者 cursor 和导出 checkpoint 语义保持不变；本地自动回收尚未启用。见[运维指南](operations.md#观测磁盘安全门槛)。

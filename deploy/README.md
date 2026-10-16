@@ -35,3 +35,9 @@ cp .env.example .env
 `make test-db` 创建自动删除的一次性 PostgreSQL。真实 WireGuard、Sysbox、Tetragon 与 Firecracker 测试使用隔离实例和空闲专用宿主；本机 `cfwg0` 已存在时 E2E 会拒绝启动。Compose overlay 与参数位于 `tests/e2e/`，操作见 [E2E 指南](../tests/e2e/README.md)。
 
 Prometheus/Loki/Grafana 只作为受限的内部观测服务；Web 的 `/grafana/` 由 nginx 代理。公开部署还需按实际主机网络验证管理端口和数据面隔离。历史发布与验收结果在[归档](../docs/archive/README.md)，不代表新实例已自动通过。
+
+Observe deployments now require a dedicated persistent filesystem mounted at
+`CYBERFIELD_DATA_DIR/campaigns`, with a matching volume marker and
+`CYBERFIELD_OBS_VOLUME_ID`. An ordinary directory or system-disk bind mount
+refuses sensor startup. Follow the [storage safety gate](../docs/operations.md#观测磁盘安全门槛)
+before updating the pinned Tetragon image; never mount over unbacked evidence.

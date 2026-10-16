@@ -138,3 +138,19 @@ npm --prefix web run test:browser
 OIDC 仅接入受信任提供方；首次建户自动批准，旧 pending 用户仍需管理员批准，暂停不会因重新登录解除。用户名/密码注册在 OIDC 部署中同样可用，独立于学校身份。修改密码入口对密码登录用户展示，成功后需重新登录。
 
 迁移 `022_local_registration.sql` 追加普通账号、邀请码和注册审计表，保留现有 bootstrap 凭据及已发布迁移校验和。升级后不要用不识别新会话类型的旧程序连接该数据库。
+
+## 观测磁盘安全门槛
+
+启用 observe 前，将专用持久文件系统直接挂载到 `${CYBERFIELD_DATA_DIR}/campaigns`（必须是宿主机 mountinfo 中的精确挂载点）。文件系统必须不同于宿主根设备，不能是 tmpfs、ramfs 或 overlay，且可写。不要以普通目录或同系统盘 bind mount 替代。容器内 bind mount 本身不构成独立磁盘证据。
+
+由运维在确认实例归属和真实挂载后，在该挂载根创建 `.cyberfield-observation-volume` 文件，内容为自行选定的卷标识，同时配置同值 `CYBERFIELD_OBS_VOLUME_ID`。标识不是密码；传感器不会自动创建标记，以免掩盖挂载缺失。原路径下已有数据时，先停源和写入者、做离线备份并迁移校验，再挂载和恢复；不能把空盘直接覆盖仍有证据的目录。归档、ownership 与两个消费者状态继续纳入完整备份。
+
+传感器启动核对宿主 `/proc/1/mountinfo`、设备号、读写标志和卷标识，再执行小型写入/sync 探针。运行中每 5 秒后台复核，超过 15 秒无新容量证据 readiness 失败。预队列过滤仍不做任何文件系统 I/O。运行时挂载变化有采样检测窗口，并非跨系统原子保证。
+
+默认 `CYBERFIELD_OBS_MAX_BYTES=8589934592`（8 GiB）仍是累计 JSONL 配额；`CYBERFIELD_OBS_MIN_FREE_BYTES=134217728`（128 MiB）是剩余空间/配额告警阈值，不自动删除文件。低于阈值但仍可写时报告 `archive_near_capacity`；挂载失效、只读、配额或空间耗尽时停止源并保留已有证据。磁盘上其他文件也占用空间，因此同时查看文件系统可用字节和归档配额。
+
+内部 Tetragon `:2113/health` 提供 ready、reason 和容量快照；`/metrics` 增加文件系统总量、free/available、采样时间、最近增长率与有正增长样本时的预计耗尽秒数。reason 包括 `archive_mount_missing`、`archive_marker_invalid`、`archive_read_only`、`archive_not_writable`、`archive_storage_unavailable`、`archive_capacity_stale`、`archive_near_capacity`、`archive_quota_exhausted` 和 `source_unready`。没有样本时不伪造预计时间。消费者仍转发源 `/metrics`，源不可达时 capture_available 为 0。
+
+这不是完整 retention：尚无 segment seal、压缩队列、S3 上传、自动回收或容量管理页面。24 小时故障缓冲、48 小时缓存和 180 天远端保留仅为待测量确认的目标。容量至少按实测峰值 JSONL 增长率乘故障时长，加 staging、其他文件和安全余量规划；同时提高独立盘容量和配置配额，否则大盘仍会在 8 GiB 停写。继续读取 Tetragon 实际 loss counters；健康或低积压不能证明事件无丢失。
+
+必须重建并部署包含新 canonical packages 的 pinned Tetragon 镜像，旧镜像不会执行此预检。真实磁盘故障和恢复演练应在空闲隔离宿主串行进行；本阶段不会自动迁移或清理生产证据。

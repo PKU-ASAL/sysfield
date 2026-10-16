@@ -21,3 +21,18 @@ def test_capture_monitor_scrapes_source_independently_of_consumer():
     config=yaml.safe_load((ROOT/'deploy/config/prometheus/prometheus.yml').read_text())
     job=next(j for j in config['scrape_configs'] if j['job_name']=='observation-capture')
     assert job['static_configs']==[{'targets':['tetragon:2113']}]
+
+
+def test_sensor_requires_host_mount_identity_before_capture():
+    import yaml
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    services = yaml.safe_load((root / 'deploy/compose.yaml').read_text())['services']
+    env = services['tetragon']['environment']
+    assert env['CYBERFIELD_OBS_MOUNTINFO'] == '/host/proc/1/mountinfo'
+    assert env['CYBERFIELD_OBS_HOST_PATH'].endswith('/campaigns')
+    assert env['CYBERFIELD_OBS_VOLUME_ID'] == '${CYBERFIELD_OBS_VOLUME_ID:-}'
+    source = (root / 'integrations/tetragon/source.go.in').read_text()
+    assert 'Storage:storage' in source
+    assert 'source.MonitorStorage(ctx)' in source
+    assert 'mux.HandleFunc("/health",source.Health)' in source
