@@ -41,6 +41,7 @@ type Server struct {
 	matches           matches.Reader
 	packageAccess     PackageAccess
 	observationWriter observationWriter
+	observationHealth observationHealthSource
 	readiness         func(context.Context) error
 	instanceID        string
 	runtimeID         string
@@ -90,6 +91,7 @@ type Dependencies struct {
 	Matches               matches.Reader
 	PackageAccess         PackageAccess
 	ObservationWriter     observationWriter
+	ObservationHealth     observationHealthSource
 	Readiness             func(context.Context) error
 	InstanceID            string
 	RuntimeID             string
@@ -122,7 +124,7 @@ type Dependencies struct {
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, users: d.Users, archivedExports: d.ArchivedExports, enrollment: d.Enrollment, masterKey: d.MasterKey}
+	srv := &Server{observationHealth: d.ObservationHealth, observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, users: d.Users, archivedExports: d.ArchivedExports, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.matches = d.Matches
 	srv.generations = d.Generations
 	srv.inventory = d.Inventory
@@ -220,6 +222,7 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("GET /v1/platform/resource-history", srv.requireAdmin(srv.handleResourceHistory))
 	mux.HandleFunc("GET /v1/platform/resource-usage", srv.requireAdmin(srv.handleResourceUsage))
 	mux.HandleFunc("GET /v1/platform/resources", srv.requireAdmin(srv.handlePlatformResources))
+	mux.HandleFunc("GET /v1/platform/observation-health", srv.requireAdmin(srv.handleObservationHealth))
 	if d.Inventory != nil {
 		mux.HandleFunc("GET /v1/assignments/{assignment_id}/resources", srv.requireAdmin(srv.handleAssignmentResources))
 	}

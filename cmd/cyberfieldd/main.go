@@ -183,6 +183,7 @@ func run() error {
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,
 		ObservationWriter:     store,
+		ObservationHealth:     observationHealth(pool, os.Getenv("CYBERFIELD_OBSERVATION_SOURCE_URL")),
 		RuntimeID:             runtimeID,
 		Readiness:             pool.Ping,
 		InstanceID:            os.Getenv("COMPOSE_PROJECT_NAME"),

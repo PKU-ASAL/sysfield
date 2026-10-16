@@ -183,7 +183,7 @@ Tetragon 在取得源独占锁后每分钟扫描已关闭的 segment，按原 ma
 
 维护进程只读挂载 `campaigns`，输出到 `observation-consumers/archive/<topology>`，包含在既有全实例备份范围内。它验证 committed manifest、seal 和源摘要后，在数据库事务中登记 catalog 与 compress intent。任务持固定五分钟租约；已有压缩文件在重试时重新验证。只有本次有效 token 能在一个事务内登记本地表示、推进 `sealed → compressed` 并完成任务。崩溃留下的任务会在租约过期后重新领取；原始证据不会删除。
 
-当前每个实例仅运行一个本地压缩进程，输出目录使用独占锁。`CYBERFIELD_ARCHIVE_WORK_MAX_BYTES` 默认 8 GiB，包括已完成副本和 staging；每个新任务预留最多两倍逻辑长度加 16 MiB 元数据，并核对文件系统可用空间。失败临时文件正常退出时清理，崩溃残留计入配额并保留，运维在停 worker、确认归属后检查。不要自动删除残留目录或调大源配额来掩盖磁盘耗尽。
+当前每个实例仅运行一个本地压缩进程，输出目录使用独占锁。`CYBERFIELD_ARCHIVE_WORK_MAX_BYTES` 默认 8 GiB，包括已完成副本和 staging；每个新任务预留最多两倍逻辑长度加 16 MiB 元数据，并核对文件系统可用空间。失败临时文件正常退出时清理；重启取得维护目录独占锁后，仅清理带数字生成后缀的 `.compress-*` / `.compress-meta-*` 临时文件并同步目录。已发布副本、未知文件和 canonical 原件保留。不要手动清空维护目录或调大源配额来掩盖磁盘耗尽。
 
 压缩当前增加磁盘副本，不减少 canonical JSONL 的配额占用；源满仍会停写。导出默认读取原始 JSONL，可启用已验证本地压缩读取；远端自动切换尚未启用。扫描在段间检查上下文期限，但单段同步校验或阻塞磁盘 I/O 可能超出名义时限；扫描进度在进程内续接，坏段逐段报告并继续后续段，完成一轮后重试失败段。重启重新扫描。已完成任务的派生副本缺失时重新入队再验证；损坏副本报错保留，需人工调查。大规模归档扫描和性能仍需隔离负载演练。worker 日志仅记录 `discovery_failed`/`compression_failed` 原因类别，不记录凭据或事件原文。
 
@@ -206,3 +206,9 @@ NDJSON 导出和管理员 ZIP 可从有效压缩副本重建原始字节，ZIP �
 对象描述区分原 JSONL 的 logical SHA-256 与上传压缩数据/索引/seal 的 physical SHA-256。对象 key 根据受信任的 instance、topology、sequence、对象类型及摘要确定，不接受客户端路径或 URL，不从 topology 推导 Match 授权。桶、endpoint 和认证属于未来适配器配置，不混入 catalog 或事件数据。
 
 一个 segment 的远端包至少含压缩数据、frame 索引和 seal；三个对象须绑定同一逻辑身份。完整归档还依赖 canonical manifest 前缀和 ownership 等元数据，后续需另行实现上传发布与恢复探针。接口返回某个对象已验证，不代表整包可恢复，也不授权 local reclamation。当前内存 fake 仅验证契约示例；真实对象存储联调、故障演练和容量策略均延期。
+
+## 整体验收状态（2026-10-16）
+
+累计改动已完成代码 review、API/数据库/浏览器和 disposable PostgreSQL 验证。管理员概况页新增观测健康卡片，显示 source readiness/reason、freshness、归档占用/配额、文件系统可用空间、seal 失败、压缩积压/失败及 catalog 计数；它不把 503、空任务或 Loki 存在误判成健康或无丢失。
+
+当前主机不能做真实验收：存在 `cyberfield-demo`、多组运行中的 Sysbox assignment、WireGuard 数据面和其他容器；没有提供独立空闲主机或 verified `SYSBOX_IMAGE`。按照贡献指南，未停止、清理或复用这些实例。真实账号→报名→配对→环境、Tetragon→seal→压缩→读取及重启/磁盘故障演练必须在另一台空闲隔离主机串行执行，并记录实例归属、镜像 digest、实际 loss counters、capacity 和恢复结果。remote store 仍是接口，local reclamation 仍关闭。

@@ -121,6 +121,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      CYBERFIELD_OBSERVATION_SOURCE_URL: http://tetragon:2113
       CYBERFIELD_WG_CONTROL_TOKEN: ${CYBERFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
       # 容器内 postgres 的 DNS 名就是服务名 "postgres"
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable

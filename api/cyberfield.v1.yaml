@@ -754,6 +754,21 @@ paths:
           description: Topology or inventory unavailable/incomplete; this is not an empty inventory
         '500':
           description: Invalid assignment or storage failure
+  /v1/platform/observation-health:
+    get:
+      operationId: getObservationHealth
+      summary: Read administrator observation capture and retention health
+      security:
+      - OAuthSession: []
+      responses:
+        '200':
+          description: Source and local retention health
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ObservationHealth'}
+        '401': {description: Administrator browser authentication required}
+        '403': {description: Administrator permission required}
+        '503': {description: Observation source or health store unavailable}
   /v1/platform/resources:
     get:
       summary: Read measured platform utilization
@@ -2349,6 +2364,23 @@ components:
         artifact_bytes: {type: integer, format: int64}
         artifact_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
         failure: {type: string}
+    ObservationHealth:
+      type: object
+      required: [source_ready, archive_bytes, archive_quota_bytes, filesystem_available_bytes, seal_failed, compression_queued, compression_leased, compression_failed, catalog_sealed, catalog_compressed]
+      properties:
+        source_ready: {type: boolean}
+        source_reason: {type: string}
+        source_checked_at: {type: string, format: date-time}
+        archive_bytes: {type: integer, format: int64}
+        archive_quota_bytes: {type: integer, format: int64}
+        filesystem_available_bytes: {type: integer, format: int64}
+        time_to_full_seconds: {type: number, format: double, nullable: true}
+        seal_failed: {type: boolean}
+        compression_queued: {type: integer, format: int64}
+        compression_leased: {type: integer, format: int64}
+        compression_failed: {type: integer, format: int64}
+        catalog_sealed: {type: integer, format: int64}
+        catalog_compressed: {type: integer, format: int64}
     PlatformUser:
       type: object
       required: [id, name, email, role, status]

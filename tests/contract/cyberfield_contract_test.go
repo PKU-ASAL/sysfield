@@ -18,6 +18,7 @@ import (
 // endpoint does.
 var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/health", "get"},
+	{"/v1/platform/observation-health", "get"},
 	{"/auth/local/register", "post"},
 	{"/v1/platform/registration-invitations", "post"},
 	{"/ready", "get"},

@@ -96,3 +96,49 @@ func TestDiscoveryContinuesPastCorruptSegmentAndResumes(t *testing.T) {
 		t.Fatal("scan restarted instead of resuming", seen)
 	}
 }
+
+func TestRestartRecoversOnlyOwnedTemporaryFiles(t *testing.T) {
+	base, out := t.TempDir(), t.TempDir()
+	w := archive.NewWriter(base, 1024, 1)
+	defer w.Close()
+	if err := w.Append("cf-a", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Seal("cf-a", 1); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(out, "cf-a")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	temp, err := os.CreateTemp(dir, ".compress-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := temp.Name()
+	if err = temp.Truncate(49 << 20); err != nil {
+		t.Fatal(err)
+	}
+	temp.Close()
+	unknown := filepath.Join(dir, "operator-note")
+	if err = os.WriteFile(unknown, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := OpenMaintenance(base, out, 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if _, err = m.Compress(t.Context(), obs.MaintenanceTask{Topology: "cf-a", Sequence: 1, Operation: "compress"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(name); !os.IsNotExist(err) {
+		t.Fatal("orphan staging remains", err)
+	}
+	if _, err = os.Stat(unknown); err != nil {
+		t.Fatal("unknown file removed", err)
+	}
+	if _, err = os.Stat(filepath.Join(base, "observations", "cf-a", "events-00000000000000000001.jsonl")); err != nil {
+		t.Fatal("canonical removed", err)
+	}
+}

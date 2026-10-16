@@ -68,6 +68,12 @@ func OpenMaintenance(sourceBase, outputBase string, quota int64) (*Maintenance, 
 		output.Close()
 		return nil, errors.New("compression worker already owns output")
 	}
+	if err = recoverStaging(output); err != nil {
+		lock.Close()
+		output.Close()
+		source.Close()
+		return nil, err
+	}
 	return &Maintenance{source: source, output: output, outputPath: outputPath, quota: quota, lock: lock}, nil
 }
 func (m *Maintenance) Close() error {
@@ -313,4 +319,42 @@ func (m *Maintenance) Compress(ctx context.Context, task obs.MaintenanceTask) (o
 		return result, err
 	}
 	return obs.LocalRepresentation{Topology: task.Topology, Sequence: task.Sequence, File: rep.File, PhysicalBytes: rep.PhysicalBytes, SHA256: rep.SHA256}, nil
+}
+
+// Called only after exclusive output ownership. Generated temporary basenames
+// have numeric CreateTemp suffixes; unknown files and published objects remain.
+func recoverStaging(root *os.Root) error {
+	return fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		name := entry.Name()
+		suffix := strings.TrimPrefix(name, ".compress-meta-")
+		if suffix == name {
+			suffix = strings.TrimPrefix(name, ".compress-")
+		}
+		if suffix == name || suffix == "" {
+			return nil
+		}
+		for _, r := range suffix {
+			if r < '0' || r > '9' {
+				return nil
+			}
+		}
+		if !entry.Type().IsRegular() {
+			return errors.New("unsafe staging artifact")
+		}
+		if err := root.Remove(path); err != nil {
+			return err
+		}
+		parent, err := root.Open(filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		defer parent.Close()
+		return parent.Sync()
+	})
 }
