@@ -1,3 +1,4 @@
+import { UserError } from "../../lib/errors";
 import { ResetRequests } from "../environments/reset-requests";
 import { FlagSubmission } from "./flag-submission";
 import { AgentCredentials } from "./agent-credentials";
@@ -285,7 +286,7 @@ function Task({
               : kind === "flag-skill"
                 ? result.flag_skill_md
                 : result.wireguard_config;
-      if (!content) throw new Error("接入包内容缺失，请重试");
+      if (!content) throw new UserError("接入包内容缺失，请重试");
       const url = URL.createObjectURL(
         new Blob([content], {
           type: kind === "zip" ? "application/zip" : "text/plain;charset=utf-8",

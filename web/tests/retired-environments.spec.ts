@@ -62,7 +62,7 @@ test("removed environment explains legacy abandonment as removal rather than cam
   ).toContainText("赛题已移除，环境准备已终止。");
 });
 
-test("genuine campaign archive and runtime failure messages remain visible", async ({
+test("genuine archive and runtime failures remain failures without exposing internal text", async ({
   page,
 }) => {
   await setup(page);
@@ -86,14 +86,14 @@ test("genuine campaign archive and runtime failure messages remain visible", asy
     }),
   );
   await page.goto("/admin/campaigns/l1/environments/old");
+  await expect(page.getByText("操作失败", { exact: true })).toBeVisible();
   await expect(
-    page.getByText(/abandoned · campaign archived before assignment completed/),
-  ).toBeVisible();
+    page.getByText(/campaign archived before assignment completed/),
+  ).toHaveCount(0);
   retired = true;
   await page.getByRole("button", { name: "刷新环境详情" }).click();
-  await expect(
-    page.getByText(/assertion_failed · database probe failed/),
-  ).toBeVisible();
+  await expect(page.getByText("操作失败", { exact: true })).toBeVisible();
+  await expect(page.getByText(/database probe failed/)).toHaveCount(0);
   await expect(
     page.getByText("赛题已移除，环境准备已终止。", { exact: true }),
   ).toHaveCount(0);

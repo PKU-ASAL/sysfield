@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { Input } from "../../components/ui/input";
 import { useState, useRef, useId } from "react";
 import { api as adminApi } from "../../lib/api";
@@ -133,7 +134,7 @@ export function ResetRequests({
                   ? ""
                   : ` → G${r.new_generation}`}
               </span>
-              {r.failure && <span>{r.failure}</span>}
+              {r.failure && <span>{errorMessage(r.failure)}</span>}
               {!readOnly && canApprove && r.status === "awaiting_approval" && (
                 <>
                   <Button

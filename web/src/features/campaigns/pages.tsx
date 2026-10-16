@@ -56,7 +56,10 @@ export function CampaignListPage() {
       resource.refresh();
       notify(action === "open" ? "开赛已受理" : "归档已受理");
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error), "error");
+      notify(
+        error instanceof Error ? error : new Error(String(error)),
+        "error",
+      );
     }
   }
   return (

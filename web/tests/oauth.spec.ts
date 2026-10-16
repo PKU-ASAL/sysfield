@@ -213,7 +213,7 @@ test("multiple memberships offer selection and send CSRF before first action", a
     .locator("..")
     .getByRole("button", { name: "进入" })
     .click();
-  await expect(page.getByText("测试：无权加入")).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
 });
 test("single membership automatic selection includes CSRF token", async ({
   page,
@@ -236,7 +236,7 @@ test("single membership automatic selection includes CSRF token", async ({
   });
   await page.goto("/auth/continue");
   await expect.poll(() => selected).toBe(true);
-  await expect(page.getByText("测试拒绝")).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
 });
 test("approved user sees available campaign and receives inline join error", async ({
   page,
@@ -416,9 +416,7 @@ test("automatic membership selection does not repeat on session refresh and rema
     }),
   );
   await page.goto("/auth/continue");
-  await expect(
-    page.getByText("选择失败，请重试", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
   expect(selections).toBe(1);
 
   const refreshed = sessionReads + 1;
@@ -428,16 +426,12 @@ test("automatic membership selection does not repeat on session refresh and rema
   ).toBeVisible();
   // A new session object and ordinary local state updates must not auto-select again.
   await expect(page.getByText("春季比赛")).toBeVisible();
-  await expect(
-    page.getByText("选择失败，请重试", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
   expect(selections).toBe(1);
 
   await page.getByRole("button", { name: "进入", exact: true }).click();
   await expect.poll(() => selections).toBe(2);
-  await expect(
-    page.getByText("选择失败，请重试", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
 });
 
 test("explicit membership chooser suppresses automatic selection for a single membership", async ({
@@ -478,6 +472,6 @@ test("explicit membership chooser suppresses automatic selection for a single me
   await expect(enter).toBeEnabled();
   expect(selections).toBe(0);
   await enter.click();
-  await expect(page.getByText("手动选择已受理", { exact: true })).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
   expect(selections).toBe(1);
 });

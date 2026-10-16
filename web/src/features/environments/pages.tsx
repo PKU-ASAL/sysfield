@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { ResetRequests } from "./reset-requests";
 import EnvironmentResources from "./resources";
 import EnvironmentInventory from "./inventory";
@@ -508,7 +509,7 @@ export function EnvironmentDetail() {
                       ) : (
                         detail.failure_message && (
                           <span className="text-destructive">
-                            {detail.failure_class} · {detail.failure_message}
+                            {errorMessage(detail.failure_message)}
                           </span>
                         )
                       )}
@@ -516,8 +517,7 @@ export function EnvironmentDetail() {
                         !detail.failure_message &&
                         !abandonedByRemoval && (
                           <span className="text-destructive">
-                            最近失败：{latestFailure.reason} ·{" "}
-                            {latestFailure.message}
+                            最近失败：{errorMessage(latestFailure.message)}
                           </span>
                         )}
                     </>

@@ -81,7 +81,7 @@ export function ParticipantsPage() {
       setVisibleTokens((current) => ({ ...current, [teamId]: true }));
       notify("队伍 token 已生成");
     } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), "error");
+      notify(e instanceof Error ? e : new Error(String(e)), "error");
     }
   }
 
@@ -217,7 +217,7 @@ export function ParticipantsPage() {
                           notify("队伍登录 session 已撤销");
                         } catch (e) {
                           notify(
-                            e instanceof Error ? e.message : String(e),
+                            e instanceof Error ? e : new Error(String(e)),
                             "error",
                           );
                         }
@@ -352,7 +352,7 @@ function AccessPanel() {
       setConfirming(false);
       notify(codeResource.data?.configured ? "比赛码已重置" : "比赛码已生成");
     } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), "error");
+      notify(e instanceof Error ? e : new Error(String(e)), "error");
     } finally {
       setSaving(false);
     }

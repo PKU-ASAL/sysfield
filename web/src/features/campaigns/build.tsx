@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import {
   useCallback,
   useEffect,
@@ -104,10 +105,7 @@ export default function BuildView({
       if (request === detailRequest.current) setDetail(next);
     } catch (e) {
       if (request === detailRequest.current)
-        notify(
-          `加载题面失败: ${e instanceof Error ? e.message : String(e)}`,
-          "error",
-        );
+        notify(e instanceof Error ? e : new Error(String(e)), "error");
     }
   }
 
@@ -166,10 +164,7 @@ export default function BuildView({
       );
       onDone(res.campaign_id);
     } catch (e) {
-      notify(
-        `建赛失败: ${e instanceof Error ? e.message : String(e)}`,
-        "error",
-      );
+      notify(e instanceof Error ? e : new Error(String(e)), "error");
     } finally {
       setSubmitting(false);
     }
@@ -362,7 +357,9 @@ export default function BuildView({
               {scenarioError && (
                 <Alert variant="destructive">
                   <AlertTitle>赛题列表加载失败</AlertTitle>
-                  <AlertDescription>{scenarioError.message}</AlertDescription>
+                  <AlertDescription>
+                    {errorMessage(scenarioError)}
+                  </AlertDescription>
                   <Button
                     type="button"
                     variant="outline"

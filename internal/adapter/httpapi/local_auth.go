@@ -110,7 +110,7 @@ func (s *Server) handleLocalPasswordChange(w http.ResponseWriter, r *http.Reques
 	err := s.local.ChangePassword(r.Context(), session.User.Name, in.CurrentPassword, in.NewPassword)
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
-			writeError(w, 401, errors.New("当前密码无效"))
+			writeError(w, 400, errors.New("当前密码不正确"))
 		} else if errors.Is(err, browserauth.ErrInvalidLocalPassword) {
 			writeError(w, 400, errors.New("新密码长度须在 16 至 1024 字节之间"))
 		} else {

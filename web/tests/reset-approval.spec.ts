@@ -57,6 +57,6 @@ test("failed reset history read is not an empty history", async ({ page }) => {
     }),
   );
   await page.goto("/admin/campaigns/l1/environments/a1");
-  await expect(page.getByText("request store unavailable")).toBeVisible();
+  await expect(page.getByText("服务暂不可用", { exact: true })).toBeVisible();
   await expect(page.getByText("暂无重置请求")).toHaveCount(0);
 });

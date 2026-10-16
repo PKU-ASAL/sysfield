@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FolderUp, Trash2 } from "lucide-react";
 import { adminApi } from "../../lib/api";
@@ -108,7 +109,7 @@ export function ScenarioCatalog() {
         {error && (
           <Alert variant="destructive">
             <AlertTitle>赛题列表加载失败</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorMessage(error)}</AlertDescription>
             <Button
               variant="outline"
               disabled={pending}

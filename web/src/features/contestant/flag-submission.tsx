@@ -1,3 +1,4 @@
+import { errorMessage, UserError } from "../../lib/errors";
 import { useRef, useState, useEffect } from "react";
 import { api, ApiError } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
@@ -90,7 +91,7 @@ export function FlagSubmission({
           if (
             !["correct", "incorrect", "already_solved"].includes(result.status)
           )
-            throw new Error("无法识别提交结果，请检查比赛状态");
+            throw new UserError("无法识别提交结果，请检查比赛状态");
           items[i] = {
             ...items[i],
             state: result.status as Entry["state"],
@@ -100,7 +101,7 @@ export function FlagSubmission({
           items[i] = {
             ...items[i],
             state: "failed",
-            message: e instanceof Error ? e.message : "网络请求失败",
+            message: errorMessage(e),
             retry:
               !(e instanceof ApiError) || e.status >= 500 || e.status === 429,
           };

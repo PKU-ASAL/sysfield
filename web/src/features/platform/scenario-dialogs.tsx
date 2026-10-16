@@ -1,3 +1,4 @@
+import { errorMessage, UserError } from "../../lib/errors";
 import { useState, type ChangeEvent } from "react";
 import { FolderUp } from "lucide-react";
 import { adminApi as api } from "../../lib/api";
@@ -81,7 +82,7 @@ export function ScenarioRemoveDialog({
           <Alert variant="destructive">
             <AlertTitle>移除失败</AlertTitle>
             <AlertDescription className="break-words">
-              {error.message}
+              {errorMessage(error)}
             </AlertDescription>
           </Alert>
         )}
@@ -124,7 +125,7 @@ const directoryPickerProps = { webkitdirectory: "" };
 
 function readBundle(files: FileList | null): BundleSelection {
   const selected = Array.from(files ?? []);
-  if (selected.length === 0) throw new Error("请选择赛题 bundle 文件夹");
+  if (selected.length === 0) throw new UserError("请选择赛题 bundle 文件夹");
 
   const roots = new Set<string>();
   const paths = new Set<string>();
@@ -136,7 +137,9 @@ function readBundle(files: FileList | null): BundleSelection {
       parts.length < 2 ||
       parts.some((part) => !part || part === "." || part === "..")
     ) {
-      throw new Error("无法读取所选文件夹的相对路径，请重新选择 bundle 文件夹");
+      throw new UserError(
+        "无法读取所选文件夹的相对路径，请重新选择 bundle 文件夹",
+      );
     }
     roots.add(parts[0]);
     const relativeParts = parts.slice(1);
@@ -144,17 +147,19 @@ function readBundle(files: FileList | null): BundleSelection {
       continue;
 
     const path = relativeParts.join("/");
-    if (paths.has(path)) throw new Error(`bundle 中存在重复路径：${path}`);
+    if (paths.has(path)) throw new UserError(`bundle 中存在重复路径：${path}`);
     paths.add(path);
     entries.push({ path, file });
   }
 
-  if (roots.size !== 1) throw new Error("请选择一个完整的赛题 bundle 文件夹");
-  if (entries.length === 0) throw new Error("赛题 bundle 中没有可导入的文件");
+  if (roots.size !== 1)
+    throw new UserError("请选择一个完整的赛题 bundle 文件夹");
+  if (entries.length === 0)
+    throw new UserError("赛题 bundle 中没有可导入的文件");
   if (
     !entries.some(({ path }) => path.startsWith("sysbox/") && path.length > 7)
   ) {
-    throw new Error("赛题 bundle 必须包含非空的 sysbox/ 子目录");
+    throw new UserError("赛题 bundle 必须包含非空的 sysbox/ 子目录");
   }
 
   entries.sort((a, b) => a.path.localeCompare(b.path));
@@ -169,12 +174,12 @@ function fileAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () =>
-      reject(reader.error ?? new Error(`读取文件失败：${file.name}`));
+      reject(reader.error ?? new UserError(`读取文件失败：${file.name}`));
     reader.onload = () => {
       const dataURL = typeof reader.result === "string" ? reader.result : "";
       const separator = dataURL.indexOf(",");
       if (separator < 0) {
-        reject(new Error(`编码文件失败：${file.name}`));
+        reject(new UserError(`编码文件失败：${file.name}`));
         return;
       }
       resolve(dataURL.slice(separator + 1));
@@ -354,7 +359,7 @@ export function ScenarioImportDialog({
               {result ? "赛题已发布，列表刷新失败" : "导入失败"}
             </AlertTitle>
             <AlertDescription className="break-words">
-              {error.message}
+              {errorMessage(error)}
             </AlertDescription>
           </Alert>
         )}

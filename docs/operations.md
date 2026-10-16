@@ -8,6 +8,8 @@
 
 本地认证模式首次启动需要 `LOCAL_ADMIN_USERNAME` 和 `LOCAL_ADMIN_PASSWORD`。管理员写入数据库后，应从部署环境移除初始密码。
 
+`POST /auth/local/password` 修改本地管理员密码。当前密码错误返回 400，保留当前会话；会话无效返回 401。修改成功返回 204，并清除原会话。
+
 ```sh
 ./cyberfield config-check --project cyberfield --env-file .env
 ./cyberfield up --project cyberfield --env-file .env

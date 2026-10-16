@@ -141,7 +141,9 @@ test("active team blocks removal and preserves the scenario", async ({
   await page.getByRole("button", { name: "移除赛题" }).first().click();
   const dialog = page.getByRole("dialog", { name: "移除 边界门户？" });
   await dialog.getByRole("button", { name: "确认移除" }).click();
-  await expect(dialog.getByText("scenario is being played")).toBeVisible();
+  await expect(
+    dialog.getByText("赛题环境尚未停止或清理完成，无法移除"),
+  ).toBeVisible();
   await expect(dialog.getByText("第一队 · a1")).toBeVisible();
   await dialog.getByRole("button", { name: "取消" }).click();
   await expect(
@@ -217,7 +219,7 @@ test("re-import can start fresh and lost responses reuse the operation key", asy
   await dialog.getByRole("button", { name: "全选", exact: true }).click();
   await dialog.getByRole("radio", { name: /重新开始/ }).check();
   await dialog.getByRole("button", { name: "确认导入" }).click();
-  await expect(dialog.getByText("response unavailable")).toBeVisible();
+  await expect(dialog.getByText("服务暂不可用", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "确认导入" }).click();
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[0]).toEqual(requests[1]);

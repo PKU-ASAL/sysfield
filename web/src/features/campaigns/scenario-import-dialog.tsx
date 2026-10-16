@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { useState } from "react";
 import { adminApi, ApiError } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
@@ -238,7 +239,7 @@ export function CampaignScenarioImportDialog({
         {error && (
           <Alert variant="destructive">
             <AlertTitle>导入失败</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorMessage(error)}</AlertDescription>
           </Alert>
         )}
         <DialogFooter>

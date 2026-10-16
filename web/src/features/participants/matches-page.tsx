@@ -107,7 +107,10 @@ export function MatchesPage() {
       setRedTeam("");
       setBlueTeam("");
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error), "error");
+      notify(
+        error instanceof Error ? error : new Error(String(error)),
+        "error",
+      );
     } finally {
       setPending(false);
     }
@@ -123,7 +126,10 @@ export function MatchesPage() {
       groups.refresh();
       setObserverGroup("");
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error), "error");
+      notify(
+        error instanceof Error ? error : new Error(String(error)),
+        "error",
+      );
     } finally {
       setPending(false);
     }

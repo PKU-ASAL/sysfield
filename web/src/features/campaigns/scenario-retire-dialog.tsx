@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { useState } from "react";
 import { adminApi, ApiError } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
@@ -93,7 +94,7 @@ export function ScenarioRetireDialog({
         {error && (
           <Alert variant="destructive">
             <AlertTitle>移除失败</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
+            <AlertDescription>{errorMessage(error)}</AlertDescription>
             {blockers.map((b) => {
               const m = matches.data?.matches.find(
                 (item) => item.id === b.match_id,

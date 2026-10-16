@@ -91,9 +91,7 @@ test("failed administrator invitation preserves input and allows retry", async (
     .getByLabel("学号", { exact: true })
     .fill("student-1");
   await page.getByRole("button", { name: "邀请", exact: true }).click();
-  await expect(
-    page.getByText("邀请服务暂不可用", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("服务暂不可用", { exact: true })).toBeVisible();
   await expect(
     page.locator("form").getByLabel("学号", { exact: true }),
   ).toHaveValue("student-1");

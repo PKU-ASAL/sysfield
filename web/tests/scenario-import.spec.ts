@@ -171,9 +171,7 @@ test("publish failure keeps the selected bundle available for retry", async ({
   await chooseBundle(page, await makeBundle(testInfo));
   await page.getByRole("button", { name: "确认导入" }).click();
 
-  await expect(
-    page.getByText("sysbox unavailable", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("服务暂不可用", { exact: true })).toBeVisible();
   await expect(
     page.getByText("sysbox/main.hcl", { exact: true }),
   ).toBeVisible();
@@ -252,9 +250,7 @@ test("removal conflict preserves the checked scenarios", async ({ page }) => {
   await page.getByRole("button", { name: "移除赛题" }).click();
   await page.getByRole("button", { name: "确认移除" }).click();
 
-  await expect(
-    page.getByText("scenario revision is used by a campaign: rev-1"),
-  ).toBeVisible();
+  await expect(page.getByText("赛题已被比赛引用，无法删除")).toBeVisible();
   await page.getByRole("button", { name: "取消" }).click();
   await expect(page.getByRole("checkbox")).toBeChecked();
   await expect(page.getByText("边界门户", { exact: true })).toHaveCount(1);
