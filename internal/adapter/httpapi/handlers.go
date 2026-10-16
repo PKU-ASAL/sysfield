@@ -12,7 +12,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
 )
 
 // handleHealth answers the liveness probe. There is no readiness check here:
@@ -250,12 +249,10 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 
 	// entry-only scenarios hide every non-entry node (and raw conditions and
 	// events) from contestant and agent callers; admins keep the full view.
-	var policy scenario.Visibility
-	if rev, _, rerr := s.scenarios.GetScenario(r.Context(), a.ScenarioRevisionID); rerr == nil {
-		policy, _ = scenario.ParseVisibility(rev.Metadata)
-	} else {
-		// unreadable revision: fail closed — nothing is exposed.
-		policy = scenario.Visibility{EntryOnly: true, EntryNodes: []string{}}
+	policy, err := s.assignmentVisibility(r, a.ScenarioRevisionID)
+	if err != nil {
+		writeError(w, 503, errors.New("visibility policy unavailable"))
+		return
 	}
 	if policy.EntryOnly && !authentication.Principal(r.Context()).IsAdmin() {
 		if topology != nil {

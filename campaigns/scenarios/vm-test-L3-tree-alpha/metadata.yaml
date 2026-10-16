@@ -21,3 +21,7 @@ task_high: |
   - `target-3` → `target-6:9200`：Elasticsearch CVE-2015-1427，flag 位于该节点的 `/flag`。
 
   其他跨区新连接均被拒绝；必须先在上游节点取得执行能力后才能沿对应分支横向。
+
+# Explicit contestant visibility policy.
+contestant_view: full
+contestant_observation: assignment

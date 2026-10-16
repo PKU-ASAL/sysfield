@@ -50,7 +50,10 @@ func (p packageCampaign) GetCampaignState(context.Context, string) (campaign.Cam
 type packageScenario struct{}
 
 func (packageScenario) GetScenario(context.Context, string) (scenario.Revision, []campaign.FlagSpec, error) {
-	return scenario.Revision{}, nil, nil
+	return scenario.Revision{Metadata: map[string]string{
+		"contestant_view":        "full",
+		"contestant_observation": "assignment",
+	}}, nil, nil
 }
 
 type packageTopology struct{}

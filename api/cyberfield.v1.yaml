@@ -2537,6 +2537,7 @@ components:
       - points
       - contributors
     PublishScenarioRequest:
+      description: 'metadata.yaml must declare contestant_view (full or entry-only) and contestant_observation (assignment or admin-only). entry-only requires contestant_entry_nodes. Missing, empty, legacy and unknown policies are rejected with 400. admin-only denies non-administrator observation references, generation lists, streams and exports; policy is checked on every continuation.'
       type: object
       required:
       - files

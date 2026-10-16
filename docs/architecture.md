@@ -48,3 +48,7 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 ## 数据库迁移
 
 迁移文件按编号追加并固定 SHA-256 校验和。当前 Match schema 以聚合 Match、Match 席位、环境归属和 Offensive 观察授权为核心；新实例从完整迁移链初始化。
+
+## 场景可见性
+
+场景 revision 必须显式声明 `contestant_view=full|entry-only` 与 `contestant_observation=assignment|admin-only`。发布用例在外部 I/O 前验证策略；运行时从可信 revision 读取并拒绝无效策略。网络可见性与观测资格独立，观测资格始终以当前 Match、Assignment 和 generation 为基础。`admin-only` 进一步收窄权限，覆盖观测 API、gateway 续传及 Grafana 租户访问。具体字段见[赛题编写指南](scenarios.md)。

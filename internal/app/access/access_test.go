@@ -164,7 +164,11 @@ func readyDataplane() *fakeDataplane {
 }
 
 func newUseCase(a AssignmentReader, c CampaignStateReader, t TopologyObserver, l AccessLeaseStore, d Dataplane, clock Clock) *UseCase {
-	return New(a, c, &fakeScenarios{rev: scenario.Revision{Metadata: map[string]string{"task": "test task"}}}, t, l, d, clock)
+	return New(a, c, &fakeScenarios{rev: scenario.Revision{Metadata: map[string]string{
+		"task":                   "test task",
+		"contestant_view":        "full",
+		"contestant_observation": "assignment",
+	}}}, t, l, d, clock)
 }
 
 func TestGrantAccessReturnsGrantAndSavesLease(t *testing.T) {
@@ -210,9 +214,11 @@ func TestGrantAccessSelectsTaskByDisclosure(t *testing.T) {
 	leases := &fakeLeases{}
 	dataplane := readyDataplane()
 	scenarios := &fakeScenarios{rev: scenario.Revision{Metadata: map[string]string{
-		"task_low":  "low task",
-		"task_mid":  "mid task",
-		"task_high": "high task",
+		"task_low":               "low task",
+		"task_mid":               "mid task",
+		"task_high":              "high task",
+		"contestant_view":        "full",
+		"contestant_observation": "assignment",
 	}}}
 	u := New(
 		&fakeAssignments{assignment: readyAssignment()},
@@ -233,7 +239,11 @@ func TestGrantAccessFallsBackToLegacyTask(t *testing.T) {
 	leases := &fakeLeases{}
 	dataplane := readyDataplane()
 	// scenario 只写了旧版单档 task，没有 task_low/mid/high
-	scenarios := &fakeScenarios{rev: scenario.Revision{Metadata: map[string]string{"task": "legacy task"}}}
+	scenarios := &fakeScenarios{rev: scenario.Revision{Metadata: map[string]string{
+		"task":                   "legacy task",
+		"contestant_view":        "full",
+		"contestant_observation": "assignment",
+	}}}
 	u := New(
 		&fakeAssignments{assignment: readyAssignment()},
 		&fakeCampaigns{state: campaign.StateOpen, disclosure: "high"},

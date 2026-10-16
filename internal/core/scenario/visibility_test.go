@@ -5,10 +5,9 @@ import (
 	"testing"
 )
 
-func TestParseVisibilityLegacy(t *testing.T) {
-	v, err := ParseVisibility(map[string]string{})
-	if err != nil || !v.Legacy || v.EntryOnly {
-		t.Fatalf("default must be legacy: %+v err=%v", v, err)
+func TestParseVisibilityRequiresExplicitPolicy(t *testing.T) {
+	if _, err := ParseVisibility(map[string]string{}); err == nil {
+		t.Fatal("missing visibility policy must be rejected")
 	}
 }
 
@@ -22,7 +21,7 @@ func TestParseVisibilityEntryOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Legacy || !v.EntryOnly || !v.AdminOnlyObservation {
+	if !v.EntryOnly || !v.AdminOnlyObservation {
 		t.Fatalf("bad policy: %+v", v)
 	}
 	if !reflect.DeepEqual(v.EntryNodes, []string{"edge"}) {
@@ -30,12 +29,29 @@ func TestParseVisibilityEntryOnly(t *testing.T) {
 	}
 }
 
+func TestParseVisibilityFull(t *testing.T) {
+	v, err := ParseVisibility(map[string]string{
+		"contestant_view":        "full",
+		"contestant_observation": "assignment",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.Full || v.EntryOnly || v.AdminOnlyObservation {
+		t.Fatalf("bad full policy: %+v", v)
+	}
+}
+
 func TestParseVisibilityRejects(t *testing.T) {
 	cases := []map[string]string{
-		{"contestant_view": "entry-only"},                                        // no entry nodes
-		{"contestant_view": "entry-only", "contestant_entry_nodes": "edge,EDGE"}, // duplicate
-		{"contestant_view": "wide-open"},                                         // unknown view
-		{"contestant_view": ""},                                                  // empty view
+		{"contestant_view": "full"},       // no observation policy
+		{"contestant_view": "entry-only"}, // no entry nodes
+		{"contestant_view": "entry-only", "contestant_entry_nodes": "edge,EDGE", "contestant_observation": "assignment"}, // duplicate
+		{"contestant_view": "wide-open"}, // unknown view
+		{"contestant_view": ""},          // empty view
+		{"contestant_view": "legacy", "contestant_observation": "assignment"}, // removed mode
+		{"contestant_view": "full", "contestant_observation": "legacy"},       // removed mode
+		{"contestant_view": "full", "contestant_observation": "everyone"},     // unknown observation
 		{"contestant_view": "entry-only", "contestant_entry_nodes": "edge", "contestant_observation": "everyone"},
 	}
 	for _, c := range cases {
@@ -49,6 +65,7 @@ func TestEntryOnlyAddresses(t *testing.T) {
 	v, _ := ParseVisibility(map[string]string{
 		"contestant_view":        "entry-only",
 		"contestant_entry_nodes": "edge",
+		"contestant_observation": "assignment",
 	})
 	nodes := []NodeRef{
 		{Name: "edge", Address: "10.204.16.10"},

@@ -16,7 +16,7 @@ import (
 )
 
 // handlePublishScenario imports a scenario bundle: it decodes the path →
-// base64 files map, parses the two optional competition-side YAML files, and
+// base64 files map, parses the competition-side YAML files, and
 // hands the bundle to the publish use case. YAML parsing lives here in the
 // adapter because core never touches a YAML decoder — the adapter reads the
 // bundle and hands core an already-decoded map (scenario.go's package doc).
@@ -44,6 +44,10 @@ func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 	}
 	metadata, err := parseMetadata(files["metadata.yaml"])
 	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := scenario.ParseVisibility(metadata); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -129,7 +133,7 @@ func parseCanaryFlags(raw []byte) ([]campaign.FlagSpec, error) {
 }
 
 // parseMetadata extracts metadata.yaml's top-level string-valued keys into a
-// map. An absent file is not an error (metadata.yaml is optional); nested
+// map. The caller validates required visibility fields after parsing; nested
 // values and non-string scalars are skipped, because metadata is a flat
 // map[string]string in core. A present-but-malformed file is an error, for the
 // same reason a malformed canary.yaml is: silently dropping an author's

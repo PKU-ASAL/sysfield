@@ -20,6 +20,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"strconv"
 )
 
@@ -27,6 +28,10 @@ import (
 // application read model keeps this independent of the storage implementation.
 type assignmentReader interface {
 	GetAssignment(ctx context.Context, assignmentID string) (assignmentquery.Assignment, error)
+}
+
+type visibilityReader interface {
+	GetVisibility(context.Context, string) (scenario.Visibility, error)
 }
 
 type generationReader interface {
@@ -164,6 +169,9 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 		writeError(w, http.StatusForbidden, errors.New("gateway: assignment does not belong to this team"))
 		return assignmentquery.Assignment{}, "", false
 	}
+	if !h.authorizeVisibility(w, r, row.Assignment.ScenarioRevisionID, p.IsAdmin()) {
+		return assignmentquery.Assignment{}, "", false
+	}
 	return row, tenant, true
 }
 
@@ -230,4 +238,22 @@ func writeError(w http.ResponseWriter, status int, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func (h *handler) authorizeVisibility(w http.ResponseWriter, r *http.Request, revision string, admin bool) bool {
+	reader, ok := h.reader.(visibilityReader)
+	if !ok {
+		writeError(w, 503, errors.New("visibility reader unavailable"))
+		return false
+	}
+	policy, err := reader.GetVisibility(r.Context(), revision)
+	if err != nil {
+		writeError(w, 503, errors.New("visibility policy unavailable"))
+		return false
+	}
+	if policy.AdminOnlyObservation && !admin {
+		writeError(w, 403, errors.New("observations require administrator"))
+		return false
+	}
+	return true
 }

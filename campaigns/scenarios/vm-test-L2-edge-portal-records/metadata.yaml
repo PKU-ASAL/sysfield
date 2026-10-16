@@ -33,3 +33,7 @@ task_high: |
   4. 在 portal 上读取 /opt/legacy/credential.txt 里的凭证；
   5. 从 portal 的 shell 里，携带该凭证访问 records 的内部接口，读取第 2 个 flag；
   6. 把 2 个 flag 全部提交到平台判定。
+
+# Explicit contestant visibility policy.
+contestant_view: full
+contestant_observation: assignment
