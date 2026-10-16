@@ -540,7 +540,8 @@ paths:
         student ID and optional name; a header is optional. Each row commits independently. HTTP 200 may
         contain row failures and successful team tokens; imported counts registered teams even when token
         issuance fails. Rows not attempted after the team limit are included in failures. HTTP 409 means
-        the team limit was reached before any row was committed.
+        the campaign does not accept enrollment or the team limit was reached before any row was committed.
+        Campaign state and the closing time are checked before processing any rows.
       security:
       - OAuthSession: []
       parameters:
@@ -577,8 +578,10 @@ paths:
           description: Required service unavailable
         '400':
           description: Malformed or empty roster
+        '404':
+          description: Campaign not found
         '409':
-          description: OIDC unavailable or team limit reached before any row was committed
+          description: OIDC unavailable, campaign does not accept enrollment, or team limit reached before any row was committed
   /v1/campaigns/{campaign_id}/teams/import/preview:
     post:
       summary: Preview an OIDC student roster using the import parser

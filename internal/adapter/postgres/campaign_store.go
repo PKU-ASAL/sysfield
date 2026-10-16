@@ -12,6 +12,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 // CampaignRepository is the write half of the build use case: it commits a whole
@@ -195,7 +196,7 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 	if err := tx.QueryRow(ctx, `SELECT state,mode,max_teams,window_close_at FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &mode, &maxTeams, &windowClose); err != nil {
 		return buildcampaign.AddTeamResult{}, err
 	}
-	if state != "committed" && state != "open" || !windowClose.After(time.Now()) {
+	if !(campaign.Campaign{State: campaign.State(state), WindowCloseAt: windowClose}).AcceptsEnrollment(time.Now()) {
 		reason := "比赛报名已结束"
 		if state == "draft" && windowClose.After(time.Now()) {
 			reason = "比赛尚未确认，暂未开放报名"

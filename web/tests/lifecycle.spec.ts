@@ -132,3 +132,29 @@ test("environment preparation summary includes non-timeout failures", async ({
   await expect(summary.getByText("失败", { exact: true })).toBeVisible();
   await expect(summary.getByText("1", { exact: true })).toBeVisible();
 });
+
+test("unavailable enrollment rejects the import with one message", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/v1/campaigns/l1/teams/import", (route) =>
+    route.fulfill({
+      status: 409,
+      json: { error: "比赛当前不接受报名" },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/participants");
+  await page.getByRole("button", { name: "添加队伍" }).click();
+  await page.getByRole("menuitem", { name: "批量导入" }).click();
+  await page.getByLabel("队伍名单").fill("2000010001,张三\n2000010002,李四");
+  await page.getByRole("button", { name: "预览导入" }).click();
+  await page.getByRole("button", { name: "确认导入" }).click();
+  await expect(
+    page.getByText("比赛当前不接受报名", { exact: true }),
+  ).toHaveCount(1);
+  await expect(page.getByText(/已导入 \d/)).toHaveCount(0);
+  await page.getByRole("button", { name: "返回修改" }).click();
+  await expect(page.getByLabel("队伍名单")).toHaveValue(
+    "2000010001,张三\n2000010002,李四",
+  );
+});

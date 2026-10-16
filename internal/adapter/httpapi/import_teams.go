@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/query"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 // teamRow is one parsed roster line: a student id plus an optional name.
@@ -70,6 +72,20 @@ func (s *Server) handleImportTeams(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(rows) == 0 {
 		writeError(w, http.StatusBadRequest, userError("请至少填写一个学号"))
+		return
+	}
+
+	detail, err := s.campaigns.GetCampaignDetail(r.Context(), campaignID)
+	if err != nil {
+		status := http.StatusServiceUnavailable
+		if errors.Is(err, query.ErrNotFound) || errors.Is(err, campaign.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeError(w, status, err)
+		return
+	}
+	if !detail.Campaign.AcceptsEnrollment(time.Now()) {
+		writeError(w, http.StatusConflict, userError("比赛当前不接受报名"))
 		return
 	}
 

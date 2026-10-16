@@ -50,7 +50,7 @@ func importTeamsResponse(t *testing.T, builder *importTeamBuilder, enrollment en
 	}
 	s := &Server{
 		builder:    builder,
-		campaigns:  packageCampaign{c: campaign.Campaign{WindowCloseAt: time.Now().Add(time.Hour)}},
+		campaigns:  packageCampaign{c: campaign.Campaign{State: campaign.StateCommitted, WindowCloseAt: time.Now().Add(time.Hour)}},
 		enrollment: enrollment,
 		oauth:      &oauthRuntime{config: uaaa.Config{Issuer: "https://issuer.test"}},
 	}
@@ -146,4 +146,35 @@ func TestParseTeamCSVRejectsRowsThatWouldBeSilentlyDropped(t *testing.T) {
 		_, err := parseTeamCSV(roster)
 		require.ErrorContains(t, err, "第 2 行")
 	}
+}
+
+func TestImportTeamsRejectsUnavailableCampaignBeforeAddingRows(t *testing.T) {
+	for _, state := range campaign.AllStates() {
+		t.Run(string(state), func(t *testing.T) {
+			if state == campaign.StateCommitted || state == campaign.StateOpen {
+				return
+			}
+			assertImportRejected(t, campaign.Campaign{State: state, WindowCloseAt: time.Now().Add(time.Hour)})
+		})
+	}
+	for _, state := range []campaign.State{campaign.StateCommitted, campaign.StateOpen} {
+		t.Run(string(state)+" expired", func(t *testing.T) {
+			assertImportRejected(t, campaign.Campaign{State: state, WindowCloseAt: time.Now().Add(-time.Hour)})
+		})
+	}
+}
+
+func assertImportRejected(t *testing.T, c campaign.Campaign) {
+	t.Helper()
+	b := &importTeamBuilder{}
+	s := &Server{builder: b, campaigns: packageCampaign{c: c}, enrollment: importTeamEnrollment{}, oauth: &oauthRuntime{config: uaaa.Config{Issuer: "https://issuer.test"}}}
+	r := httptest.NewRequest(http.MethodPost, "/v1/campaigns/c1/teams/import", strings.NewReader(`{"csv":"1001,Alice\n1002,Bob"}`))
+	r.SetPathValue("campaign_id", "c1")
+	w := httptest.NewRecorder()
+	s.handleImportTeams(w, r)
+	require.Equal(t, http.StatusConflict, w.Code)
+	require.Zero(t, b.calls)
+	require.Contains(t, w.Body.String(), "比赛当前不接受报名")
+	require.NotContains(t, w.Body.String(), "1001")
+	require.NotContains(t, w.Body.String(), "failures")
 }
