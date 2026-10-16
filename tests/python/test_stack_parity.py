@@ -132,3 +132,10 @@ def test_tetragon_subscriber_queue_and_internal_loss_metrics_are_bounded():
     assert '--event-queue-size=65536' in sensor['command']
     assert '--metrics-server=:2112' in sensor['command']
     assert 'ports' not in sensor
+
+
+def test_gateway_creates_exports_in_download_service_group() -> None:
+    gateway = stack()["services"]["cyberfield-gateway"]
+    assert gateway["user"] == "0:10001"
+    assert gateway["cap_drop"] == ["ALL"]
+    assert "cap_add" not in gateway

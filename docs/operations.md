@@ -128,3 +128,5 @@ npm --prefix web run test:browser
 ## 显式可见性升级
 
 新版本不再支持缺省或 `legacy` 场景可见性。升级前检查数据库中仍被比赛引用的 revision 是否声明 `contestant_view` 和 `contestant_observation`。仓库 metadata 更新只产生新 revision，不会修改已发布记录。缺少字段的旧 revision 在接入和读取时拒绝服务；应保持旧实例在兼容版本上完成比赛，再重新发布显式策略 bundle 并创建新比赛。禁止原地修改历史 revision、digest、Assignment 或 journal。历史取证包的管理员导出与此场景策略独立。
+
+归档导出 worker 的 gateway 以 `0:10001` 运行，丢弃全部 capability；新 ZIP 使用下载服务组 `10001` 和 `0440` 权限，无需 `CAP_CHOWN`。升级保留已有已完成 ZIP 的所有者和校验和，不递归修改实例目录权限。

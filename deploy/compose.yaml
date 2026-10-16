@@ -186,9 +186,9 @@ services:
       context: ..
       dockerfile: deploy/images/cyberfield.Dockerfile
     entrypoint: ["cyberfield-gateway"]
-    user: "0:0"
+    # Own new export files in the download service group without CAP_CHOWN.
+    user: "0:10001"
     cap_drop: ["ALL"]
-    cap_add: ["CHOWN"]
     security_opt: ["no-new-privileges:true"]
     volumes:
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro

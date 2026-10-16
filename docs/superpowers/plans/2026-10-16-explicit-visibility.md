@@ -154,3 +154,5 @@ The gateway resolves visibility through `AssignmentRepository.GetVisibility(cont
 Validation: full Go suite, focused race suite, `make check` and disposable PostgreSQL `make test-db` passed. Python: 402 passed, 3 skipped; one existing deployment parity test fails because the gateway declares `cap_add: [CHOWN]`. Normal build cannot obtain VCS status in this environment; a build without VCS stamping is checked separately. Real runtime acceptance has not run.
 
 Remaining phase gate: resolve the pre-existing gateway capability/ownership deployment contract before proceeding to participation implementation. No claim that the entire multi-phase roadmap is complete.
+
+Follow-up: gateway now creates artifacts as `0:10001` with all capabilities dropped. The deployment parity failure is repaired and isolated-container ownership verification passed. The remaining build environment limitation is VCS stamping.
