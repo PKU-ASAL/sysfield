@@ -433,39 +433,34 @@ test("pending removal keeps its ordinal and disappears after cleanup polling", a
   ).toBeVisible();
 });
 
-test("adversarial allocation is keyboard accessible and fits a narrow dialog", async ({
+test("adversarial import is keyboard accessible and fits a narrow dialog", async ({
   page,
 }) => {
   await setup(page);
   await page.setViewportSize({ width: 375, height: 812 });
-  const longName = "一个很长的红队队伍名称用于窄屏测试".repeat(3);
+  const longName = "一个很长的赛题名称用于窄屏测试".repeat(3);
   await page.route("**/v1/campaigns/l1", (r) =>
     r.fulfill({
       json: {
         ...campaign,
         mode: "adversarial",
-        teams: [
-          { id: "team-a", name: longName },
-          { id: "blue", name: "蓝队" },
-        ],
         scenarios: [campaign.scenarios[0]],
       },
     }),
   );
-  await page.route("**/v1/campaigns/l1/matches", (r) =>
-    r.fulfill({ json: { matches: [{ ...matches[0], blue_team_id: "blue" }] } }),
+  await page.route("**/v1/scenarios", (r) =>
+    r.fulfill({
+      json: { scenarios: [{ revision_id: "rev-2", name: longName }] },
+    }),
   );
   await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog", { name: "导入赛题" });
-  const group = dialog.getByRole("group", { name: "分配对局" });
-  const checkbox = group.getByRole("checkbox", {
-    name: `${longName} / 蓝队`,
-    exact: true,
-  });
+  const checkbox = dialog.getByRole("checkbox", { name: new RegExp(longName) });
   await checkbox.focus();
   await page.keyboard.press("Space");
   await expect(checkbox).toBeChecked();
+  await expect(dialog.getByRole("group", { name: "分配对局" })).toHaveCount(0);
   await expect
     .poll(() => dialog.evaluate((el) => el.scrollWidth <= el.clientWidth))
     .toBe(true);

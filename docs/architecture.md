@@ -27,7 +27,7 @@ Match 聚合有序 Assignment 环境：Offensive Match 属于一支红队，Adve
 
 队伍登录 token 只用于换取可撤销浏览器 session。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口，原文只显示一次。浏览器写请求使用 HttpOnly session、Origin 和 CSRF 校验。
 
-平台独立的“赛题列表”管理全局不可变 revision。committed 和 open 比赛可向指定 Match 导入赛题；新增环境先休眠，固定席位和历史归属保持不变。移除前在比赛锁内确认所有关联环境均未活跃、重置或暂停中，然后保留历史关联并退休环境。后台 journal 完成清理，只有 assignment_cleanup=complete 才允许相同版本重导入。进度 lineage 连接恢复实例，fresh 实例使用新 lineage；计分对 lineage/objective 去重，保留或排除成绩通过显式可见性控制。变更、版本与幂等结果、flags 和事件在同一事务提交。陈旧请求及使用中移除返回 409。
+平台独立的“赛题列表”管理全局不可变 revision。committed 和 open 比赛可导入赛题并向指定 Match 追加环境。Offensive 导入时可分配到现有 Match；Adversarial 导入与分配分开，在对局页为固定配对添加比赛中已有的赛题。追加环境复用同一赛题变更用例，先保持休眠，固定席位和历史归属保持不变。移除前在比赛锁内确认所有关联环境均未活跃、重置或暂停中，然后保留历史关联并退休环境。后台 journal 完成清理，只有 assignment_cleanup=complete 才允许相同版本重导入。进度 lineage 连接恢复实例，fresh 实例使用新 lineage；计分对 lineage/objective 去重，保留或排除成绩通过显式可见性控制。变更、版本与幂等结果、flags 和事件在同一事务提交。陈旧请求及使用中移除返回 409。
 
 ## 环境执行
 

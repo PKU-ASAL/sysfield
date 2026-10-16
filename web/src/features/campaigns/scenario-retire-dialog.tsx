@@ -69,7 +69,11 @@ export function ScenarioRetireDialog({
       <DialogContent showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>移除 {scenario.display_name}？</DialogTitle>
-          <DialogDescription>将同时移除各队的赛题环境。</DialogDescription>
+          <DialogDescription>
+            {campaign.mode === "adversarial"
+              ? "将移除所有对局中的该赛题环境。"
+              : "将同时移除各队的赛题环境。"}
+          </DialogDescription>
         </DialogHeader>
         <fieldset disabled={pending} className="flex flex-col gap-3">
           <label className="text-sm">

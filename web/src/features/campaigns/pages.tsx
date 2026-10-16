@@ -326,7 +326,9 @@ export function ChallengePage() {
                         disabled={campaign.scenarios.length <= 1}
                         onClick={() => setRemoving(row.original)}
                       >
-                        移除赛题
+                        {campaign.mode === "adversarial"
+                          ? "从比赛移除"
+                          : "移除赛题"}
                       </Button>
                     )
                   )}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import { useCampaign, campaignUrl } from "../campaigns/context";
+import { MatchScenarioAddDialog } from "../campaigns/adversarial-scenario-dialog";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import { notify } from "../../lib/notify";
@@ -40,7 +41,9 @@ function environmentStatus(
 }
 
 export function MatchesPage() {
-  const { campaign } = useCampaign();
+  const { campaign, refresh } = useCampaign();
+  const editable = ["committed", "open"].includes(campaign.state);
+  const [addingTo, setAddingTo] = useState("");
   const [expanded, setExpanded] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [redTeam, setRedTeam] = useState("");
@@ -93,7 +96,15 @@ export function MatchesPage() {
       ) ?? [],
   );
 
+  const existingPair = groups.data?.matches?.find(
+    (group) => group.red_team_id === redTeam && group.blue_team_id === blueTeam,
+  );
+  const addingMatch = groups.data?.matches?.find(
+    (group) => group.id === addingTo,
+  );
+
   async function createPairing() {
+    if (existingPair || !editable) return;
     setPending(true);
     try {
       await adminApi.post(
@@ -154,7 +165,10 @@ export function MatchesPage() {
       actions={
         campaign.mode === "adversarial" ? (
           <Button
+            disabled={!editable || groups.pending || !!groups.error}
             onClick={() => {
+              setRedTeam("");
+              setBlueTeam("");
               setShowCreate((current) => !current);
               setRevisions(
                 campaign.scenarios.map((scenario) => scenario.revision_id),
@@ -167,7 +181,7 @@ export function MatchesPage() {
         ) : undefined
       }
     >
-      {showCreate && campaign.mode === "adversarial" && (
+      {showCreate && editable && campaign.mode === "adversarial" && (
         <section
           className="flex flex-col gap-4 border-y py-4"
           aria-label="新建对局"
@@ -239,44 +253,68 @@ export function MatchesPage() {
               无可选择的蓝队，请先添加另一支队伍
             </p>
           )}
-          <fieldset className="min-w-0">
-            <legend className="mb-2 text-sm font-medium">赛题</legend>
-            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
-              {campaign.scenarios.map((scenario) => (
-                <label
-                  key={scenario.revision_id}
-                  className="flex min-w-0 items-start gap-2 border p-2 text-sm"
-                >
-                  <Checkbox
-                    checked={revisions.includes(scenario.revision_id)}
-                    disabled={assignedRevisions.has(scenario.revision_id)}
-                    onCheckedChange={(checked) =>
-                      setRevisions((current) =>
-                        checked
-                          ? [...current, scenario.revision_id]
-                          : current.filter(
-                              (revision) => revision !== scenario.revision_id,
-                            ),
-                      )
-                    }
-                  />
-                  <span className="min-w-0 break-words">
-                    {scenario.display_name || "赛题"}
-                    <span className="block font-mono text-xs text-muted-foreground">
-                      {shortRev(scenario.revision_id)}
-                      {assignedRevisions.has(scenario.revision_id)
-                        ? " · 已分配"
-                        : ""}
-                    </span>
-                  </span>
-                </label>
-              ))}
+          {existingPair && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>该配对已有对局</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setExpanded(existingPair.id);
+                  setAddingTo(existingPair.id);
+                  setShowCreate(false);
+                }}
+              >
+                前往添加赛题
+              </Button>
             </div>
-          </fieldset>
+          )}
+          {!existingPair && (
+            <fieldset className="min-w-0">
+              <legend className="mb-2 text-sm font-medium">赛题</legend>
+              <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+                {campaign.scenarios.map((scenario) => (
+                  <label
+                    key={scenario.revision_id}
+                    className="flex min-w-0 items-start gap-2 border p-2 text-sm"
+                  >
+                    <Checkbox
+                      checked={revisions.includes(scenario.revision_id)}
+                      disabled={assignedRevisions.has(scenario.revision_id)}
+                      onCheckedChange={(checked) =>
+                        setRevisions((current) =>
+                          checked
+                            ? [...current, scenario.revision_id]
+                            : current.filter(
+                                (revision) => revision !== scenario.revision_id,
+                              ),
+                        )
+                      }
+                    />
+                    <span className="min-w-0 break-words">
+                      {scenario.display_name || "赛题"}
+                      <span className="block font-mono text-xs text-muted-foreground">
+                        {shortRev(scenario.revision_id)}
+                        {assignedRevisions.has(scenario.revision_id)
+                          ? " · 已分配"
+                          : ""}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <Button
             className="self-start"
             disabled={
-              pending || !redTeam || !blueTeam || revisions.length === 0
+              pending ||
+              groups.pending ||
+              !!groups.error ||
+              !!existingPair ||
+              !redTeam ||
+              !blueTeam ||
+              revisions.length === 0
             }
             onClick={() => void createPairing()}
           >
@@ -326,6 +364,17 @@ export function MatchesPage() {
                   </button>
                   {opened && (
                     <div className="min-w-0 border-t bg-muted/10 px-3 py-3 sm:pl-10">
+                      {campaign.mode === "adversarial" && editable && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="mb-3"
+                          onClick={() => setAddingTo(group.id)}
+                        >
+                          <Plus data-icon="inline-start" />
+                          添加赛题
+                        </Button>
+                      )}
                       {campaign.mode === "offensive" && (
                         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
                           <span className="text-muted-foreground">
@@ -456,6 +505,21 @@ export function MatchesPage() {
           </div>
         )}
       </ResourceState>
+      {addingMatch && editable && (
+        <MatchScenarioAddDialog
+          key={`${campaign.id}:${addingMatch.id}`}
+          match={addingMatch}
+          onClose={() => setAddingTo("")}
+          onConflict={groups.refresh}
+          onImport={() => {
+            refresh();
+            groups.refresh();
+            assignments.refresh();
+            setAddingTo("");
+            notify("赛题已添加");
+          }}
+        />
+      )}
     </Page>
   );
 }

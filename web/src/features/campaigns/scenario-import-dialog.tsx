@@ -4,6 +4,7 @@ import { adminApi, ApiError } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
 import type { CampaignScenario, ScenarioList, MatchList } from "../../types";
 import { useCampaign } from "./context";
+import { AdversarialScenarioImportDialog } from "./adversarial-scenario-dialog";
 import { useScenarioChange } from "./scenario-change";
 import { shortRev } from "../../lib/format";
 import { ResourceState } from "../../components/page";
@@ -18,15 +19,26 @@ import {
   DialogFooter,
 } from "../../components/ui/dialog";
 
-export function CampaignScenarioImportDialog({
-  existing,
-  onClose,
-  onImport,
-}: {
+type ImportDialogProps = {
   existing: CampaignScenario[];
   onClose: () => void;
   onImport: () => void;
-}) {
+};
+
+export function CampaignScenarioImportDialog(props: ImportDialogProps) {
+  const { campaign } = useCampaign();
+  return campaign.mode === "adversarial" ? (
+    <AdversarialScenarioImportDialog {...props} />
+  ) : (
+    <OffensiveScenarioImportDialog {...props} />
+  );
+}
+
+function OffensiveScenarioImportDialog({
+  existing,
+  onClose,
+  onImport,
+}: ImportDialogProps) {
   const { campaign, refresh } = useCampaign();
   const change = useScenarioChange(campaign.id, campaign.version);
   const matches = useResource(`scenario-import-matches:${campaign.id}`, () =>
@@ -73,8 +85,7 @@ export function CampaignScenarioImportDialog({
         ),
     ),
   );
-  const allocationLabel =
-    campaign.mode === "adversarial" ? "分配对局" : "分配队伍";
+  const allocationLabel = "分配队伍";
   const teamName = (id: string) =>
     campaign.teams.find((t) => t.id === id)?.name || id;
   async function submit() {
