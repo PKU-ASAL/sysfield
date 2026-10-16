@@ -275,3 +275,7 @@
 - `npm --prefix web run test:browser`
 - Isolated real Tetragon → canonical archive → Loki → gateway test with an independent archive disk and at least one object-store outage/recovery cycle.
 
+
+## 本地封存基础接口进度
+
+已增加源 writer 显式 Seal 与只读逻辑段接口，并接入 NDJSON 导出。侧车记录不可变摘要，保留原 manifest 字节结构及旧快照前缀。自动调度、历史迁移、完整取证 ZIP 侧车收集和压缩/远端表示尚未接入；因此此进度不等于启用自动 retention。详见[本地封存说明](../operations.md#本地-segment-封存基础接口)。

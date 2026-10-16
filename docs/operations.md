@@ -151,6 +151,14 @@ OIDC 仅接入受信任提供方；首次建户自动批准，旧 pending 用户
 
 内部 Tetragon `:2113/health` 提供 ready、reason 和容量快照；`/metrics` 增加文件系统总量、free/available、采样时间、最近增长率与有正增长样本时的预计耗尽秒数。reason 包括 `archive_mount_missing`、`archive_marker_invalid`、`archive_read_only`、`archive_not_writable`、`archive_storage_unavailable`、`archive_capacity_stale`、`archive_near_capacity`、`archive_quota_exhausted` 和 `source_unready`。没有样本时不伪造预计时间。消费者仍转发源 `/metrics`，源不可达时 capture_available 为 0。
 
-这不是完整 retention：尚无 segment seal、压缩队列、S3 上传、自动回收或容量管理页面。24 小时故障缓冲、48 小时缓存和 180 天远端保留仅为待测量确认的目标。容量至少按实测峰值 JSONL 增长率乘故障时长，加 staging、其他文件和安全余量规划；同时提高独立盘容量和配置配额，否则大盘仍会在 8 GiB 停写。继续读取 Tetragon 实际 loss counters；健康或低积压不能证明事件无丢失。
+这不是完整 retention：尚无自动 segment seal 调度、压缩队列、S3 上传、自动回收或容量管理页面。24 小时故障缓冲、48 小时缓存和 180 天远端保留仅为待测量确认的目标。容量至少按实测峰值 JSONL 增长率乘故障时长，加 staging、其他文件和安全余量规划；同时提高独立盘容量和配置配额，否则大盘仍会在 8 GiB 停写。继续读取 Tetragon 实际 loss counters；健康或低积压不能证明事件无丢失。
 
 必须重建并部署包含新 canonical packages 的 pinned Tetragon 镜像，旧镜像不会执行此预检。真实磁盘故障和恢复演练应在空闲隔离宿主串行进行；本阶段不会自动迁移或清理生产证据。
+
+### 本地 segment 封存基础接口
+
+canonical writer 提供显式 `Seal(topology, sequence)` 操作，生成 `seal-<sequence>.json` 侧车，记录 topology、sequence、逻辑长度、事件数、SHA-256 和封存时间。仅持有源归档独占权的 writer 可执行；在线消费者不得单独实例化 writer 来封存。当前尚未启用自动封存调度或历史迁移 CLI。
+
+封存先关闭当前句柄，后续追加进入新 sequence；哈希与侧车发布不持有 append mutex。侧车原子发布并同步目录，重复调用验证一致性后返回原记录。失败保留源文件，不删除未提交尾部；有额外尾部或截断时拒绝封存。v1 manifest 和 event ID 不改写，旧导出快照继续绑定原字节前缀。
+
+导出读已有封存的 segment 时验证其完整摘要，再按请求的逻辑前缀暴露字节。未封存 JSONL 继续按原 committed watermark 读取；它不具备新增的全段校验和保证。当前校验会读取整个封存段，后续压缩索引和缓存应单独测量优化。文件仍须由唯一源维护，不支持外部进程在读取期间原地改写证据；封存侧车并非对恶意磁盘写入者的签名认证。没有开启压缩、远端恢复或本地回收。
