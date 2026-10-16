@@ -35,35 +35,7 @@ var _ buildcampaign.CampaignStore = (*CampaignRepository)(nil)
 var _ matches.Reader = (*CampaignRepository)(nil)
 
 func (s *CampaignRepository) ListMatches(ctx context.Context, campaignID string) ([]matches.Match, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(o.team_id,g.blue_team_id,''),g.max_active_environments,
-		       e.assignment_id,e.scenario_revision_id,e.ordinal
-		FROM matches g
-		LEFT JOIN match_observers o ON o.match_id=g.id
-		LEFT JOIN match_environments e ON e.match_id=g.id
-		WHERE g.campaign_id=$1
-		ORDER BY g.id,e.ordinal,e.assignment_id
-	`, campaignID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	groups := make([]matches.Match, 0)
-	for rows.Next() {
-		var g matches.Match
-		var assignmentID, revisionID *string
-		var ordinal *int
-		if err := rows.Scan(&g.ID, &g.CampaignID, &g.RedTeamID, &g.BlueTeamID, &g.MaxActiveEnvironments, &assignmentID, &revisionID, &ordinal); err != nil {
-			return nil, err
-		}
-		if len(groups) == 0 || groups[len(groups)-1].ID != g.ID {
-			groups = append(groups, g)
-		}
-		if assignmentID != nil {
-			groups[len(groups)-1].Environments = append(groups[len(groups)-1].Environments, matches.Environment{AssignmentID: *assignmentID, ScenarioRevisionID: *revisionID, Ordinal: *ordinal})
-		}
-	}
-	return groups, rows.Err()
+	return listMatches(ctx, s.pool, campaignID)
 }
 
 // CommitCampaign inserts the campaign frame and its initial roster atomically.

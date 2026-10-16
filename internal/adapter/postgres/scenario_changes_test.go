@@ -13,6 +13,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
+	matchquery "github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
@@ -171,6 +172,8 @@ func TestScenarioReimportProgressAndScores(t *testing.T) {
 			require.Equal(t, "correct", result.Status)
 			retired, err := u.RetireScenario(ctx, buildcampaign.ScenarioChange{CampaignID: cid, ExpectedVersion: out.Version, IdempotencyKey: "retire", RevisionID: revs[1], Policy: "hide"})
 			require.NoError(t, err)
+			assertMatchRetirement(t, cid, postgres.NewCampaignRepository(pool), map[string]bool{id: true})
+			assertMatchRetirement(t, cid, repo, map[string]bool{id: true})
 			totals, err := scores.TeamScores(ctx, cid)
 			require.NoError(t, err)
 			require.Zero(t, totals[team])
@@ -185,6 +188,8 @@ func TestScenarioReimportProgressAndScores(t *testing.T) {
 			require.Len(t, imported.AssignmentIDs, 1)
 			next := imported.AssignmentIDs[0]
 			require.NotEqual(t, id, next)
+			assertMatchRetirement(t, cid, postgres.NewCampaignRepository(pool), map[string]bool{id: true, next: false})
+			assertMatchRetirement(t, cid, repo, map[string]bool{id: true, next: false})
 			old, err := repo.GetAssignment(ctx, id)
 			require.NoError(t, err)
 			current, err := repo.GetAssignment(ctx, next)
@@ -217,6 +222,22 @@ func TestScenarioReimportProgressAndScores(t *testing.T) {
 				require.Zero(t, totals[team], "inherited awards must also be excluded")
 			}
 		})
+	}
+}
+
+func assertMatchRetirement(t *testing.T, campaignID string, reader matchquery.Reader, expected map[string]bool) {
+	t.Helper()
+	groups, err := reader.ListMatches(t.Context(), campaignID)
+	require.NoError(t, err)
+	actual := make(map[string]bool)
+	for _, group := range groups {
+		for _, environment := range group.Environments {
+			actual[environment.AssignmentID] = environment.Retired
+		}
+	}
+	for id, retired := range expected {
+		require.Contains(t, actual, id, "%T must retain membership history", reader)
+		require.Equal(t, retired, actual[id], "%T returned the wrong retirement status for %s", reader, id)
 	}
 }
 

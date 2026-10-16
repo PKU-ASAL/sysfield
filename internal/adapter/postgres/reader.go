@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/query"
@@ -18,13 +19,19 @@ import (
 // this read on the same repository gives authorization a transactionally
 // consistent view of the current blue binding and its environments.
 func (r *AssignmentRepository) ListMatches(ctx context.Context, campaignID string) ([]matches.Match, error) {
-	rows, err := r.pool.Query(ctx, `
+	return listMatches(ctx, r.pool, campaignID)
+}
+
+// Both the campaign API and observation gateway need the same membership
+// history, including retirement status for exact-revision re-imports.
+func listMatches(ctx context.Context, pool *pgxpool.Pool, campaignID string) ([]matches.Match, error) {
+	rows, err := pool.Query(ctx, `
 		SELECT g.id,g.campaign_id,g.red_team_id,COALESCE(o.team_id,g.blue_team_id,''),g.max_active_environments,
 		       e.assignment_id,e.scenario_revision_id,e.ordinal,COALESCE(a.retired_at IS NOT NULL,false)
 		FROM matches g
 		LEFT JOIN match_observers o ON o.match_id=g.id
 		LEFT JOIN match_environments e ON e.match_id=g.id
- LEFT JOIN assignments a ON a.id=e.assignment_id
+		LEFT JOIN assignments a ON a.id=e.assignment_id
 		WHERE g.campaign_id=$1
 		ORDER BY g.id,e.ordinal,e.assignment_id
 	`, campaignID)
