@@ -295,3 +295,7 @@
 ## 压缩读取接入进度
 
 可选配置已将 NDJSON、完整取证 ZIP、Loki replay 和进程消费者接入统一表示解析器。发布 seal+索引后优先读压缩表示，校验失败显式报错；manifest、事件 ID、逻辑 offset 与快照前缀不变。ZIP 从逻辑字节重建 canonical 条目。Loki 仍依赖原 JSONL 时间戳元数据，因此源回收尚未允许。下一阶段为远端验证保全及其读取/恢复契约。
+
+## 远端保全范围调整
+
+用户决定暂时只交付接口，真实对象存储联调后置。已定义 provider-neutral RemoteEvidenceStore（PutVerified、Verify、OpenRange）、逻辑/物理对象身份、版本验证回执、范围边界、错误契约和内存测试替身。没有真实 S3 实现、依赖、配置、迁移、worker 调度或远端删除；下文 Task 6–8 的真实外部 I/O 与回收门槛仍待后续授权阶段实施。现有本地压缩及读取保持原行为。

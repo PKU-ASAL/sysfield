@@ -196,3 +196,13 @@ Tetragon 在取得源独占锁后每分钟扫描已关闭的 segment，按原 ma
 NDJSON 导出和管理员 ZIP 可从有效压缩副本重建原始字节，ZIP 中仍使用原 JSONL 条目名、manifest 与逐条目摘要。两者的授权和续传 checkpoint 不变。进程消费者仍原子保存状态和逻辑 offset；Loki 仍需源 JSONL 文件的元数据，以保留缺少事件时间时的稳定重放时间戳，所以这项功能不授权删除源。生产 cursor 不得为验证而清零。
 
 需要输出字节时打开压缩表示并验证全段逻辑 SHA-256；导出续传中的历史段及进程消费者已读完段只做索引/长度检查，不重复解压历史数据，也不把该检查视为重新验证内容完整性。单 reader 缓存最多一个 1 MiB 解压帧以避免逐行重复解压。不是跨请求共享缓存，也没有远端恢复或自动回收。本轮验证使用临时归档和临时 PostgreSQL；正式开启前仍需隔离环境验证性能与恢复。
+
+### 远端保全接口（暂不启用）
+
+按当前实施范围，远端保全仅定义 `internal/app/observationarchive.RemoteEvidenceStore`，没有 S3 适配器、SDK、端点、凭据配置或网络请求。现有 worker 不调用远端接口，catalog 不会因此进入 `uploaded_verified`，也不允许删除本地证据。
+
+接口分为 `PutVerified`（幂等上传并验证远端内容）、`Verify`（重新验证完整长度和 SHA-256）、`OpenRange`（绑定已验证版本读取物理字节范围）。未来实现须验证实际远端字节或对象存储权威 SHA-256；HTTP 成功、HEAD 元数据、上传者自填 checksum 和 ETag 均不能单独证明完整性。流中断、短读、对象缺失和版本改变必须报错，只有完整收到所请求字节后才能确认读取；单个范围不能代替全对象校验。
+
+对象描述区分原 JSONL 的 logical SHA-256 与上传压缩数据/索引/seal 的 physical SHA-256。对象 key 根据受信任的 instance、topology、sequence、对象类型及摘要确定，不接受客户端路径或 URL，不从 topology 推导 Match 授权。桶、endpoint 和认证属于未来适配器配置，不混入 catalog 或事件数据。
+
+一个 segment 的远端包至少含压缩数据、frame 索引和 seal；三个对象须绑定同一逻辑身份。完整归档还依赖 canonical manifest 前缀和 ownership 等元数据，后续需另行实现上传发布与恢复探针。接口返回某个对象已验证，不代表整包可恢复，也不授权 local reclamation。当前内存 fake 仅验证契约示例；真实对象存储联调、故障演练和容量策略均延期。
