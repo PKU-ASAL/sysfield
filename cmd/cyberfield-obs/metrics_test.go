@@ -74,7 +74,7 @@ func TestPartialSuccessfulPassDoesNotDeclareBacklogCleared(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "observations", "cf-test")
 	require.NoError(t, os.MkdirAll(dir, 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "events-old.jsonl"), []byte(strings.Repeat("{}\n", 600)), 0600))
+	require.NoError(t, writeReplayFixture(filepath.Join(dir, "events-00000000000000000001.jsonl"), []byte(strings.Repeat("{}\n", 600)), 0600))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	defer server.Close()
 	r := newReplay(base, server.URL)

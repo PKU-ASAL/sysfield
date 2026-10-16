@@ -290,4 +290,8 @@
 
 ## 本地调度与 worker 进度
 
-已接通 Tetragon 已关闭段后台封存、只读 seal 发现、原子 catalog+compress 入队，以及 opt-in `cyberfield-archive` 本地压缩进程。迁移 `024_observation_compression.sql` 持久记录已验证本地表示；表示、`sealed → compressed` 和任务完成原子提交。具备固定租约 token fencing、文件发布后的重试验证、独立目录锁和 staging 配额。没有远端上传、压缩导出自动切换或源回收，活动未轮转段不会被周期扫描封存。
+已接通 Tetragon 已关闭段后台封存、只读 seal 发现、原子 catalog+compress 入队，以及 opt-in `cyberfield-archive` 本地压缩进程。迁移 `024_observation_compression.sql` 持久记录已验证本地表示；表示、`sealed → compressed` 和任务完成原子提交。具备固定租约 token fencing、文件发布后的重试验证、独立目录锁和 staging 配额。没有远端上传或源回收；本地压缩读取可显式启用，活动未轮转段不会被周期扫描封存。
+
+## 压缩读取接入进度
+
+可选配置已将 NDJSON、完整取证 ZIP、Loki replay 和进程消费者接入统一表示解析器。发布 seal+索引后优先读压缩表示，校验失败显式报错；manifest、事件 ID、逻辑 offset 与快照前缀不变。ZIP 从逻辑字节重建 canonical 条目。Loki 仍依赖原 JSONL 时间戳元数据，因此源回收尚未允许。下一阶段为远端验证保全及其读取/恢复契约。

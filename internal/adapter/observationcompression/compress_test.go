@@ -109,3 +109,32 @@ func TestCompressionCancellationAndUntrustedSealPreserveSource(t *testing.T) {
 		t.Fatal("source modified")
 	}
 }
+
+func TestExtentCheckDoesNotDecodeButOpenVerifiesContent(t *testing.T) {
+	source, out, seal, _ := fixture(t)
+	rep, err := CompressSealedSegment(t.Context(), source, out, seal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	f, err := os.OpenFile(filepath.Join(out, rep.File), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteAt([]byte{0, 0, 0, 0}, 0)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A continuation extent check must not repeatedly decode consumed segments.
+	if err = Check(root, seal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Open(t.Context(), root, seal); err == nil {
+		t.Fatal("actual read accepted corrupt frame")
+	}
+}

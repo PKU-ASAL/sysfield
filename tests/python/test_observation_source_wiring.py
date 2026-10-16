@@ -36,3 +36,12 @@ def test_sensor_requires_host_mount_identity_before_capture():
     assert 'Storage:storage' in source
     assert 'source.MonitorStorage(ctx)' in source
     assert 'mux.HandleFunc("/health",source.Health)' in source
+
+
+def test_compressed_readers_have_only_read_only_representation_mounts():
+    services = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())['services']
+    for name in ('cyberfield-gateway', 'cyberfield-obs', 'cyberfield-process-exporter'):
+        service = services[name]
+        assert service['environment']['CYBERFIELD_OBS_COMPRESSED_ROOT'] == '${CYBERFIELD_OBS_COMPRESSED_ROOT:-}'
+        assert any(v.endswith('/observation-consumers/archive:/data/archive:ro') for v in service['volumes'])
+    assert 'CYBERFIELD_OBS_COMPRESSED_ROOT' not in services['tetragon']['environment']

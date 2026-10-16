@@ -192,6 +192,7 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     volumes:
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive:ro
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/exports:/data/exports
     depends_on:
@@ -205,6 +206,7 @@ services:
         condition: service_started
         required: false
     environment:
+      CYBERFIELD_OBS_COMPRESSED_ROOT: ${CYBERFIELD_OBS_COMPRESSED_ROOT:-}
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
       CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
       CYBERFIELD_AUTH_MODE: ${CYBERFIELD_AUTH_MODE:-oidc}
@@ -263,10 +265,12 @@ services:
     # Reads the source archive; checkpoints use a separate writable directory.
     user: "0:0"
     volumes:
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive:ro
       - cyberfield-observation-identity:/run/observation-identity:ro
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers:/data/observation-consumers
     environment:
+      CYBERFIELD_OBS_COMPRESSED_ROOT: ${CYBERFIELD_OBS_COMPRESSED_ROOT:-}
       CYBERFIELD_OBSERVATION_SOURCE_URL: http://tetragon:2113
       CYBERFIELD_OBS_REPLAY_STATE_DIR: /data/observation-consumers/loki
       CYBERFIELD_OBS_DIR: /data/campaigns
@@ -297,10 +301,12 @@ services:
     entrypoint: ["process-exporter"]
     user: "0:0"
     volumes:
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive:ro
       - cyberfield-service-tokens:/run/service-tokens:ro
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}:/data:ro
       - cyberfield-process-state:/var/lib/process-exporter
     environment:
+      CYBERFIELD_OBS_COMPRESSED_ROOT: ${CYBERFIELD_OBS_COMPRESSED_ROOT:-}
       CYBERFIELD_OBS_DIR: /data/campaigns
       CYBERFIELD_PROCESS_STATE: /var/lib/process-exporter/state.json
       CYBERFIELD_URL: http://cyberfieldd:39880

@@ -173,7 +173,7 @@ canonical writer 提供显式 `Seal(topology, sequence)` 操作，生成 `seal-<
 
 压缩只消费已封存且摘要验证通过的 segment，在独立维护目录生成 `events-<sequence>-<sha256>.zst` 和 JSON 索引；canonical JSONL 与 seal 侧车永远保留。每个不超过 1 MiB 的逻辑 block 是独立 zstd frame，索引记录逻辑/物理偏移和 block 摘要，读取可以从任意逻辑 offset 开始。临时文件、fsync、校验和和 no-overwrite 发布全部完成后才返回 representation。
 
-可选 archive worker 调度该接口；导出 reader 仍选本地 JSONL，不删除源文件。压缩输出目录必须与 canonical archive 分离；取消、截断、摘要不匹配和已存在的冲突对象都会保留源并报错。完整读取会验证所有 frame 和逻辑 SHA-256，后续再按实际 workload 评估缓存和远端 Range 读取。固定 zstd 依赖只属于维护适配器，不进入 pinned Tetragon source tree。
+可选 archive worker 调度该接口；导出 reader 默认选本地 JSONL，可显式配置已验证压缩读取；不删除源文件。压缩输出目录必须与 canonical archive 分离；取消、截断、摘要不匹配和已存在的冲突对象都会保留源并报错。完整读取会验证所有 frame 和逻辑 SHA-256，后续再按实际 workload 评估缓存和远端 Range 读取。固定 zstd 依赖只属于维护适配器，不进入 pinned Tetragon source tree。
 
 ### 本地压缩维护进程
 
@@ -185,4 +185,14 @@ Tetragon 在取得源独占锁后每分钟扫描已关闭的 segment，按原 ma
 
 当前每个实例仅运行一个本地压缩进程，输出目录使用独占锁。`CYBERFIELD_ARCHIVE_WORK_MAX_BYTES` 默认 8 GiB，包括已完成副本和 staging；每个新任务预留最多两倍逻辑长度加 16 MiB 元数据，并核对文件系统可用空间。失败临时文件正常退出时清理，崩溃残留计入配额并保留，运维在停 worker、确认归属后检查。不要自动删除残留目录或调大源配额来掩盖磁盘耗尽。
 
-压缩当前增加磁盘副本，不减少 canonical JSONL 的配额占用；源满仍会停写。导出仍读取原始 JSONL，尚未启用压缩/远端自动切换。扫描在段间检查上下文期限，但单段同步校验或阻塞磁盘 I/O 可能超出名义时限；扫描进度在进程内续接，坏段逐段报告并继续后续段，完成一轮后重试失败段。重启重新扫描。已完成任务的派生副本缺失时重新入队再验证；损坏副本报错保留，需人工调查。大规模归档扫描和性能仍需隔离负载演练。worker 日志仅记录 `discovery_failed`/`compression_failed` 原因类别，不记录凭据或事件原文。
+压缩当前增加磁盘副本，不减少 canonical JSONL 的配额占用；源满仍会停写。导出默认读取原始 JSONL，可启用已验证本地压缩读取；远端自动切换尚未启用。扫描在段间检查上下文期限，但单段同步校验或阻塞磁盘 I/O 可能超出名义时限；扫描进度在进程内续接，坏段逐段报告并继续后续段，完成一轮后重试失败段。重启重新扫描。已完成任务的派生副本缺失时重新入队再验证；损坏副本报错保留，需人工调查。大规模归档扫描和性能仍需隔离负载演练。worker 日志仅记录 `discovery_failed`/`compression_failed` 原因类别，不记录凭据或事件原文。
+
+### 启用已验证压缩读取
+
+确认 archive worker 已产生有效本地副本后，可设置 `CYBERFIELD_OBS_COMPRESSED_ROOT=/data/archive` 并更新 gateway、cyberfield-obs 和 process-exporter。三者只读挂载维护目录，Tetragon 不加载压缩依赖。配置留空时保持 JSONL 读取。
+
+配置启用后，读取器只在 canonical seal 和压缩索引均已发布时选择压缩表示。源 manifest 仍决定 sequence、文件名和 committed byte prefix；seal 验证全段摘要，旧导出快照不扩展到新尾部。已发布压缩索引存在但数据缺失、截断或摘要不匹配时显式报错，不静默降级。尚未发布压缩索引时继续读取 canonical JSONL。
+
+NDJSON 导出和管理员 ZIP 可从有效压缩副本重建原始字节，ZIP 中仍使用原 JSONL 条目名、manifest 与逐条目摘要。两者的授权和续传 checkpoint 不变。进程消费者仍原子保存状态和逻辑 offset；Loki 仍需源 JSONL 文件的元数据，以保留缺少事件时间时的稳定重放时间戳，所以这项功能不授权删除源。生产 cursor 不得为验证而清零。
+
+需要输出字节时打开压缩表示并验证全段逻辑 SHA-256；导出续传中的历史段及进程消费者已读完段只做索引/长度检查，不重复解压历史数据，也不把该检查视为重新验证内容完整性。单 reader 缓存最多一个 1 MiB 解压帧以避免逐行重复解压。不是跨请求共享缓存，也没有远端恢复或自动回收。本轮验证使用临时归档和临时 PostgreSQL；正式开启前仍需隔离环境验证性能与恢复。

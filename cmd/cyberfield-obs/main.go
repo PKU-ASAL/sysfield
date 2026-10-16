@@ -32,6 +32,7 @@ func main() {
 	if *loki != "" {
 		delivery = newReplay(*base, *loki, registry)
 		delivery.stateDir = *state
+		delivery.compressedRoot = os.Getenv("CYBERFIELD_OBS_COMPRESSED_ROOT")
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", sourceMetrics(*sensor))
