@@ -283,3 +283,7 @@
 ## 持久维护队列进度
 
 已追加迁移 `023_observation_retention.sql`，提供 segment catalog 和幂等维护任务队列。PostgreSQL adapter 支持唯一 enqueue、SKIP LOCKED claim、过期 lease 重放、owner fencing、durable backoff 和 catalog sealed identity 幂等校验；状态推进方法尚未开放。当前没有 worker 调度、压缩、对象存储或回收副作用；后续 worker 必须复用这些接口并先完成 restore probe。
+
+## 压缩表示进度
+
+新增独立 `internal/adapter/observationcompression`：固定 zstd 版本、1 MiB 独立 frame、逻辑/物理索引、seal 身份验证、临时文件发布和完整 SHA-256 校验。canonical sensor 不引入该依赖，源 JSONL 永不删除。队列 worker 尚未调度压缩，catalog 状态尚未自动推进，远端 Range、回收和管理 UI 仍未实现。

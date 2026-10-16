@@ -125,3 +125,12 @@ func OpenLogicalSegment(root SegmentDirectory, topology string, segment Segment)
 	ok = true
 	return &LogicalSegment{file: f, length: segment.Bytes}, nil
 }
+
+// LoadSeal reads a published seal from a confined source directory. Consumers
+// still verify bytes with OpenLogicalSegment before deriving representations.
+func LoadSeal(root SegmentDirectory, topology string, sequence uint64) (SealedSegment, error) {
+	if !validTopology(topology) || sequence == 0 {
+		return SealedSegment{}, fmt.Errorf("invalid seal identity")
+	}
+	return loadSeal(root, topology, sequence)
+}

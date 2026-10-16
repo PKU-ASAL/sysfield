@@ -168,3 +168,9 @@ canonical writer 提供显式 `Seal(topology, sequence)` 操作，生成 `seal-<
 `observation_segment_catalog` 记录 topology、sequence、源文件、逻辑字节数、事件数、SHA-256 和发布状态；`observation_maintenance_tasks` 以 `(topology, sequence, operation)` 幂等。`seal`、`compress`、`upload`、`verify`、`reclaim` 任务由 PostgreSQL `SKIP LOCKED` 领取，lease 过期后可被其他 worker 重放；attempt、错误和下一次尝试时间持久化。完成和失败必须带本次 claim 返回的随机 lease token；worker 名称仅作诊断，旧执行结果不能覆盖新 claim。当前只有协调接口和测试，未启用 worker、远端上传或回收。
 
 当前 Store 只注册 sealed catalog 并列出记录，尚未提供状态推进方法；后续 worker 必须把状态推进做成带前置状态条件的事务，不能回退已验证的 `uploaded_verified`、`reclaimable` 或 `reclaimed` 表示。数据库 task 不代表文件已存在或证据已完整；worker 后续仍须在源文件、seal、远端校验和恢复探针全部成功后推进状态。维护队列故障不会阻塞 Tetragon canonical append。
+
+### 压缩表示基础接口
+
+压缩只消费已封存且摘要验证通过的 segment，在独立维护目录生成 `events-<sequence>-<sha256>.zst` 和 JSON 索引；canonical JSONL 与 seal 侧车永远保留。每个不超过 1 MiB 的逻辑 block 是独立 zstd frame，索引记录逻辑/物理偏移和 block 摘要，读取可以从任意逻辑 offset 开始。临时文件、fsync、校验和和 no-overwrite 发布全部完成后才返回 representation。
+
+该接口当前不会被队列 worker 调度，也不会改变导出 reader 的本地 JSONL 选择或删除源文件。压缩输出目录必须与 canonical archive 分离；取消、截断、摘要不匹配和已存在的冲突对象都会保留源并报错。完整读取会验证所有 frame 和逻辑 SHA-256，后续再按实际 workload 评估缓存和远端 Range 读取。固定 zstd 依赖只属于维护适配器，不进入 pinned Tetragon source tree。
