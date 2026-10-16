@@ -31,7 +31,6 @@ function environmentStatus(
     if (error) return "状态不可用";
     return pending ? "加载中" : "未创建";
   }
-  if (assignment.retired) return "已移除";
   if (assignment.phase === "queued") return "等待激活";
   if (assignment.active && assignment.phase === "ready") return "就绪";
   if (assignment.phase === "failed") return "失败";
@@ -43,7 +42,6 @@ function environmentStatus(
 export function MatchesPage() {
   const { campaign } = useCampaign();
   const [expanded, setExpanded] = useState("");
-  const [showRetired, setShowRetired] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [redTeam, setRedTeam] = useState("");
   const [blueTeam, setBlueTeam] = useState("");
@@ -275,17 +273,6 @@ export function MatchesPage() {
         </section>
       )}
       <ResourceState resource={groups}>
-        {groups.data?.matches.some((group) =>
-          group.environments.some(isRetired),
-        ) && (
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={showRetired}
-              onCheckedChange={(checked) => setShowRetired(checked === true)}
-            />
-            显示已移除环境
-          </label>
-        )}
         {(groups.data?.matches?.length ?? 0) === 0 ? (
           <Blank
             title="暂无对局"
@@ -299,13 +286,10 @@ export function MatchesPage() {
           <div className="divide-y border-y">
             {groups.data?.matches?.map((group: MatchSummary) => {
               const opened = expanded === group.id;
-              const current = group.environments.filter(
-                (env) => !isRetired(env),
-              );
-              const ordered = (
-                showRetired ? [...group.environments] : current
-              ).sort((a, b) => a.ordinal - b.ordinal);
-              const ready = current.filter((env) => {
+              const ordered = group.environments
+                .filter((env) => !isRetired(env))
+                .sort((a, b) => a.ordinal - b.ordinal);
+              const ready = ordered.filter((env) => {
                 const assignment = assignmentByID.get(env.assignment_id);
                 return assignment?.active && assignment.phase === "ready";
               }).length;
@@ -327,7 +311,7 @@ export function MatchesPage() {
                         : ""}
                     </span>
                     <span className="text-sm text-muted-foreground">
-                      {current.length} 道题 · {ready} 就绪 · 并行{" "}
+                      {ordered.length} 道题 · {ready} 就绪 · 并行{" "}
                       {group.max_active_environments}
                     </span>
                   </button>
@@ -421,15 +405,11 @@ export function MatchesPage() {
                               )}
                             </span>
                             <span className="text-muted-foreground">
-                              {isRetired(environment)
-                                ? "已移除"
-                                : environmentStatus(
-                                    assignmentByID.get(
-                                      environment.assignment_id,
-                                    ),
-                                    assignments.pending,
-                                    assignments.error,
-                                  )}
+                              {environmentStatus(
+                                assignmentByID.get(environment.assignment_id),
+                                assignments.pending,
+                                assignments.error,
+                              )}
                             </span>
                             <LinkButton
                               variant="outline"

@@ -154,7 +154,7 @@ test("removed environments are hidden and history does not change readiness", as
   await expect(row).toBeVisible();
 });
 
-test("Match summaries and history ignore retired and inactive ready outcomes", async ({
+test("Match lists exclude retired environments and inactive ready outcomes", async ({
   page,
 }) => {
   await setup(page);
@@ -174,10 +174,11 @@ test("Match summaries and history ignore retired and inactive ready outcomes", a
   await expect(group).toBeVisible();
   await group.click();
   await expect(page.getByRole("link", { name: "查看环境" })).toHaveCount(2);
-  await page.getByRole("checkbox", { name: "显示已移除环境" }).check();
-  await expect(page.getByText("已移除的门户", { exact: true })).toBeVisible();
-  await expect(page.getByText("已移除", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "查看环境" })).toHaveCount(3);
+  await expect(
+    page.getByRole("checkbox", { name: "显示已移除环境" }),
+  ).toHaveCount(0);
+  await expect(page.getByText("已移除的门户", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("已移除", { exact: true })).toHaveCount(0);
   await expect(group).toBeVisible();
 });
 
@@ -366,11 +367,9 @@ test("Matches with only retired environments keep an empty current inventory", a
   await page.getByRole("button", { name: /第一队.*0 道题 · 0 就绪/ }).click();
   await expect(page.getByText("暂无环境", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "查看环境" })).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "显示已移除环境" }).check();
-  await expect(page.getByRole("link", { name: "查看环境" })).toHaveAttribute(
-    "href",
-    "/admin/campaigns/l1/environments/old",
-  );
+  await expect(
+    page.getByRole("checkbox", { name: "显示已移除环境" }),
+  ).toHaveCount(0);
 });
 
 test("retired memberships do not disable re-imported revisions in pairing creation", async ({
