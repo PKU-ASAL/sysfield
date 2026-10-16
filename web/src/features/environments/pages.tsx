@@ -37,6 +37,7 @@ import { DataTable, sortableColumn } from "../../components/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 
 type Assignment = AssignmentList["assignments"][number] & {
+  team_name: string;
   scenario_name: string;
   sla_uptime: number | undefined;
   sla_environment?: SlaEnvironment;
@@ -55,11 +56,11 @@ function remainingLabel(deadline: string, now: number) {
 
 const baseColumns = (awaitingOpen: boolean): ColumnDef<Assignment>[] => [
   {
-    accessorKey: "team_id",
+    accessorKey: "team_name",
     header: sortableColumn<Assignment>("队伍"),
     cell: ({ row }) => (
-      <span className="block truncate" title={row.original.team_id}>
-        {row.original.team_id}
+      <span className="block truncate" title={row.original.team_name}>
+        {row.original.team_name}
       </span>
     ),
   },
@@ -158,6 +159,9 @@ export function EnvironmentPage() {
       return {
         ...a,
         retired: a.retired || !revisions.has(a.scenario_revision_id),
+        team_name:
+          campaign.teams.find((team) => team.id === a.team_id)?.name ||
+          a.team_id,
         scenario_name: scenarioName(campaign, a.scenario_revision_id),
         sla_environment: environment,
         sla_uptime: services.length
@@ -239,7 +243,7 @@ export function EnvironmentPage() {
       cell: ({ row }) => (
         <EnvironmentActions
           id={row.original.assignment_id}
-          label={`${row.original.team_id} · ${row.original.scenario_name}`}
+          label={`${row.original.team_name} · ${row.original.scenario_name}`}
           onReset={resource.refresh}
           canReset={!awaitingOpen}
           retired={row.original.retired}
@@ -318,7 +322,7 @@ export function EnvironmentPage() {
             getRowId={(row) => row.assignment_id}
             columns={columns}
             filters={[
-              { id: "team_id", label: "队伍", placeholder: "筛选队伍" },
+              { id: "team_name", label: "队伍", placeholder: "筛选队伍" },
               {
                 id: "scenario_name",
                 label: "赛题名称",
