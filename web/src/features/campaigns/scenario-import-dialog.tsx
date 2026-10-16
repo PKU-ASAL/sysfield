@@ -74,6 +74,15 @@ function OffensiveScenarioImportDialog({
     (s) => selected.has(s.revision_id) && !cleaning.has(s.revision_id),
   );
   const targets = matchRows.filter((m) => matchIDs.has(m.id));
+  const allSelected =
+    matchRows.length > 0 && targets.length === matchRows.length;
+  const hasAssignedScenario = targets.some((m) =>
+    chosen.some((s) =>
+      m.environments.some(
+        (e) => e.scenario_revision_id === s.revision_id && !e.retired,
+      ),
+    ),
+  );
   const hasHistory = targets.some((m) =>
     chosen.some(
       (s) =>
@@ -89,6 +98,7 @@ function OffensiveScenarioImportDialog({
   const teamName = (id: string) =>
     campaign.teams.find((t) => t.id === id)?.name || id;
   async function submit() {
+    if (hasAssignedScenario) return;
     setPending(true);
     setError(undefined);
     try {
@@ -183,11 +193,15 @@ function OffensiveScenarioImportDialog({
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  setMatchIDs(new Set(matchRows.map((m) => m.id)));
+                  setMatchIDs(
+                    allSelected
+                      ? new Set()
+                      : new Set(matchRows.map((m) => m.id)),
+                  );
                   setPolicy("restore");
                 }}
               >
-                全选
+                {allSelected ? "取消全选" : "全选"}
               </Button>
               <div className="grid max-h-40 gap-2 overflow-y-auto sm:grid-cols-2">
                 {matchRows.map((m) => (
@@ -223,6 +237,11 @@ function OffensiveScenarioImportDialog({
             </fieldset>
           )}
         </ResourceState>
+        {hasAssignedScenario && (
+          <p role="status" className="text-sm text-muted-foreground">
+            所选队伍已分配部分赛题，请调整选择。
+          </p>
+        )}
         {hasHistory && (
           <fieldset disabled={pending} className="flex flex-col gap-2">
             <legend className="text-sm font-medium">历史进度</legend>
@@ -261,6 +280,7 @@ function OffensiveScenarioImportDialog({
             disabled={
               pending ||
               !chosen.length ||
+              hasAssignedScenario ||
               catalog.pending ||
               !!catalog.error ||
               matches.pending ||

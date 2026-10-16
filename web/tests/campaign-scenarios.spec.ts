@@ -362,6 +362,22 @@ test("first-time imports have concise allocation labels without history controls
     dialog.getByRole("checkbox", { name: "team-b", exact: true }),
   ).toBeChecked();
   await expect(dialog.getByRole("group", { name: "历史进度" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "取消全选", exact: true }).click();
+  await expect(
+    dialog.getByRole("checkbox", { name: "第一队", exact: true }),
+  ).not.toBeChecked();
+  await expect(
+    dialog.getByRole("checkbox", { name: "team-b", exact: true }),
+  ).not.toBeChecked();
+  await dialog.getByRole("checkbox", { name: "第一队", exact: true }).check();
+  await dialog.getByRole("button", { name: "全选", exact: true }).click();
+  await expect(
+    dialog.getByRole("checkbox", { name: "team-b", exact: true }),
+  ).toBeChecked();
+  await dialog.getByRole("checkbox", { name: "team-b", exact: true }).uncheck();
+  await expect(
+    dialog.getByRole("button", { name: "全选", exact: true }),
+  ).toBeVisible();
 });
 
 test("campaign without Matches hides allocation and still imports for future enrollment", async ({
@@ -468,3 +484,53 @@ test("adversarial import is keyboard accessible and fits a narrow dialog", async
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(375);
 });
+
+for (const blueTeam of [undefined, "blue"]) {
+  test(`import rejects overlapping scenario selections for ${blueTeam ? "a red/blue pair" : "a team"}`, async ({
+    page,
+  }) => {
+    await setup(page);
+    await page.route("**/v1/campaigns/l1/matches", (r) =>
+      r.fulfill({
+        json: {
+          matches: [
+            { ...matches[0], blue_team_id: blueTeam },
+            { ...matches[1], environments: [] },
+          ],
+        },
+      }),
+    );
+    await page.goto("/admin/campaigns/l1/challenges");
+    await page.getByRole("button", { name: "导入赛题" }).click();
+    const dialog = page.getByRole("dialog", { name: "导入赛题" });
+    await dialog.getByRole("checkbox", { name: /边界门户/ }).check();
+    await dialog.getByRole("checkbox", { name: "team-b", exact: true }).check();
+    await expect(
+      dialog.getByRole("button", { name: "确认导入" }),
+    ).toBeEnabled();
+    const occupied = dialog.getByRole("checkbox", {
+      name: blueTeam ? "第一队 / blue" : "第一队",
+      exact: true,
+    });
+    await occupied.check();
+    await expect(
+      dialog.getByRole("button", { name: "确认导入" }),
+    ).toBeDisabled();
+    await expect(
+      dialog.getByText("所选队伍已分配部分赛题，请调整选择。"),
+    ).toBeVisible();
+    await occupied.uncheck();
+    await expect(
+      dialog.getByRole("button", { name: "确认导入" }),
+    ).toBeEnabled();
+    await occupied.check();
+    await dialog.getByRole("checkbox", { name: /边界门户/ }).uncheck();
+    await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
+    await expect(
+      dialog.getByRole("button", { name: "确认导入" }),
+    ).toBeEnabled();
+    await expect(
+      dialog.getByText("所选队伍已分配部分赛题，请调整选择。"),
+    ).toHaveCount(0);
+  });
+}
