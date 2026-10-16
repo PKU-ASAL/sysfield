@@ -12,6 +12,26 @@
 
 **Tech Stack:** Go, PostgreSQL migrations, JSONL manifests, Zstandard seekable frames, S3-compatible object storage, Loki, Grafana, Docker Compose, React/Vite admin UI, Go/Python integration tests.
 
+## 交付状态
+
+| 任务 | 状态 | 当前边界 |
+| --- | --- | --- |
+| Task 1 retention contract | 部分完成 | 当前契约、逻辑 cursor、容量目标和运维限制已写入架构/运维文档；独立 spec 与自动契约 fixture 尚未单独抽出。 |
+| Task 2 preflight/capacity | 已完成 | Tetragon 启动挂载门槛、卷标识、容量快照、健康端点和 loss counters 已接入。 |
+| Task 3 sealed segments | 已完成 | source-owned Seal、摘要侧车、逻辑读取和旧 manifest 前缀兼容已接入。 |
+| Task 4 compression-compatible reads | 已完成（本地） | zstd frame、索引、本地压缩读取和消费者接入已完成；远端表示未接入。 |
+| Task 5 durable queue/catalog | 已完成（本地） | migration 023、租约 token、catalog 和 crash/retry 测试已完成。 |
+| Task 6 remote object storage | 接口完成，外部实现延后 | `RemoteEvidenceStore`、对象身份、范围和验证契约及 fake 已完成；无 S3/MinIO SDK、凭据或网络 I/O。 |
+| Task 7 archive worker/reclamation | 部分完成 | migration 024、本地压缩 worker、staging 配额和恢复已完成；无上传、`uploaded_verified`、reclaim 或删除。 |
+| Task 8 historical migration | 延后 | 尚无历史数据迁移 CLI；不会自动操作现有实例目录。 |
+| Task 9 retention health | 部分完成 | 管理员健康 API 已提供 source、容量、seal、压缩和 catalog 汇总；per-Match coverage、远端验证和完整 loss dashboard 尚未实现。 |
+| Task 10 admin evidence view | 部分完成 | 平台概况页已有观测健康卡片和失败/容量状态；per-Match/Assignment/generation 证据状态和远端字节视图尚未实现。 |
+| Task 11 recovery/loss drills | 延后 | disposable DB、文件系统、消费者和浏览器测试已完成；真实隔离主机的 Tetragon、磁盘、对象存储和恢复演练待独立主机。 |
+
+以下任务清单已按上表同步；未勾选项保持为后续工作，不代表当前代码缺少已标记完成的部分。
+
+`active → sealed → compressed` 是当前已实现的本地链路。`uploaded_verified → reclaimable → reclaimed` 仍是未来契约；当前不会删除 canonical JSONL、seal、manifest、消费者 cursor 或压缩源。
+
 ## Global Constraints
 
 - Tetragon is the sole writer of `campaigns/observations`; no second live capture path or WAL may be introduced.
@@ -40,7 +60,7 @@
 
 ## Phase 0: Baseline and Safety Gates
 
-### Task 1: Freeze the retention contract and measure real workloads
+### Task 1: Freeze the retention contract and measure real workloads（部分完成）
 
 **Files:**
 
@@ -59,7 +79,7 @@
 - [ ] Run `python3 -m pytest tests/python/test_observation_retention_contract.py -q` and require PASS before implementation phases.
 - [ ] Commit as `docs: define observation retention contract`.
 
-### Task 2: Establish preflight and capacity evidence
+### Task 2: Establish preflight and capacity evidence（已完成）
 
 **Files:**
 
@@ -71,16 +91,16 @@
 
 - Produces `Preflight(ctx) error`, `CapacitySnapshot() CapacitySnapshot` and readiness reasons consumed by health endpoints and the archive worker.
 
-- [ ] Add a preflight check that verifies the configured archive root is a mounted filesystem with the expected marker file and writable parent, and fails closed when it resolves to the system-disk fallback.
-- [ ] Add capacity snapshots for bytes used, bytes free, sealed backlog, compression backlog, upload backlog and estimated time-to-full based on a rolling rate.
-- [ ] Emit a stable reason code for `archive_mount_missing`, `archive_near_capacity`, `archive_quota_exhausted`, `remote_backlog`, and `source_unready`; do not hide the underlying error behind a generic restart message.
-- [ ] Add unit tests for wrong mount, read-only mount, low free space and healthy mount cases.
-- [ ] Run `go test ./internal/adapter/observationarchive ./internal/adapter/observationsource -count=1`.
-- [ ] Commit as `feat: add observation archive preflight and capacity evidence`.
+- [x] Add a preflight check that verifies the configured archive root is a mounted filesystem with the expected marker file and writable parent, and fails closed when it resolves to the system-disk fallback.
+- [x] Add capacity snapshots for bytes used, bytes free, local archive quota, growth rate and estimated time-to-full; remote backlog is not reported until remote storage is implemented.
+- [x] Emit a stable reason code for `archive_mount_missing`, `archive_near_capacity`, `archive_quota_exhausted`, `remote_backlog`, and `source_unready`; do not hide the underlying error behind a generic restart message.
+- [x] Add unit tests for wrong mount, read-only mount, low free space and healthy mount cases.
+- [x] Run `go test ./internal/adapter/observationarchive ./internal/adapter/observationsource -count=1`.
+- [x] Commit as `feat: add observation archive preflight and capacity evidence`.
 
 ## Phase 1: Local Sealing and Compression-Compatible Reads
 
-### Task 3: Add explicit sealed-segment metadata
+### Task 3: Add explicit sealed-segment metadata（已完成）
 
 **Files:**
 
@@ -92,14 +112,14 @@
 
 - Produces `Seal(topology string, sequence uint64) (SealedSegment, error)` and `OpenLogicalSegment(ctx context.Context, ref SegmentRef) (io.ReaderAt, error)`.
 
-- [ ] Add a sealed watermark that is published only after file `Sync`, manifest publication and directory `Sync` complete.
-- [ ] Store logical uncompressed length, SHA-256, event count when available, compression state and immutable source identity.
-- [ ] Ensure active segments cannot be sealed twice and a sealed segment cannot be appended to.
-- [ ] Add tests for crash-before-publish, duplicate seal, out-of-order seal and manifest-prefix preservation.
-- [ ] Run focused archive tests with `go test ./internal/adapter/observationarchive -count=1`.
-- [ ] Commit as `feat: publish immutable observation segment seals`.
+- [x] Add a sealed watermark that is published only after file `Sync`, manifest publication and directory `Sync` complete.
+- [x] Store logical uncompressed length, SHA-256, event count when available, compression state and immutable source identity.
+- [x] Ensure active segments cannot be sealed twice and a sealed segment cannot be appended to.
+- [x] Add tests for crash-before-publish, duplicate seal, out-of-order seal and manifest-prefix preservation.
+- [x] Run focused archive tests with `go test ./internal/adapter/observationarchive -count=1`.
+- [x] Commit as `feat: publish immutable observation segment seals`.
 
-### Task 4: Implement seekable compression and logical-offset reads
+### Task 4: Implement seekable compression and logical-offset reads（已完成：本地）
 
 **Files:**
 
@@ -111,15 +131,16 @@
 
 - Produces `CompressSealedSegment(ctx, ref, dst) (CompressedSegment, error)` and a reader that accepts the same logical `SegmentRef` regardless of physical encoding.
 
-- [ ] Use seekable Zstandard frames with a bounded uncompressed block size and an index mapping logical offsets to compressed frames.
-- [ ] Verify decompressed length and SHA-256 before publishing the compressed representation.
-- [ ] Keep manifest event IDs, sequence and logical `Bytes` unchanged; store encoding and physical location as separate metadata.
-- [ ] Make reads resolve local JSONL, local compressed data and remote-backed data through one reader interface.
-- [ ] Add tests proving byte-for-byte logical equality, random offset reads, truncated compressed data, checksum mismatch and interrupted compression.
-- [ ] Run `go test ./internal/adapter/observationarchive ./internal/adapter/observationexportarchive -count=1`.
-- [ ] Commit as `feat: read sealed observations through seekable compression`.
+- [x] Use seekable Zstandard frames with a bounded uncompressed block size and an index mapping logical offsets to compressed frames.
+- [x] Verify decompressed length and SHA-256 before publishing the compressed representation.
+- [x] Keep manifest event IDs, sequence and logical `Bytes` unchanged; store encoding and physical location as separate metadata.
+- [x] Make reads resolve local JSONL and local compressed data through one reader interface.
+- [ ] Add remote-backed resolution after a real provider adapter and restore contract exist.
+- [x] Add tests proving byte-for-byte logical equality, random offset reads, truncated compressed data, checksum mismatch and interrupted compression.
+- [x] Run `go test ./internal/adapter/observationarchive ./internal/adapter/observationexportarchive -count=1`.
+- [x] Commit as `feat: read sealed observations through seekable compression`.
 
-### Task 5: Add durable local maintenance queue
+### Task 5: Add durable local maintenance queue（已完成）
 
 **Files:**
 
@@ -132,15 +153,16 @@
 
 - Produces durable task operations `EnqueueSeal`, `ClaimMaintenanceTask`, `CompleteMaintenanceTask`, `FailMaintenanceTask` and `ListRetentionHealth`.
 
-- [ ] Add append-only task state with idempotency key `(topology, sequence, operation)` and attempts, deadline, last error and next retry time.
-- [ ] Add catalog rows for logical segment identity, physical representations, checksums, publication state and reclaim eligibility.
-- [ ] Implement claim replay so a worker restart reuses the same task identity without extending evidence retention silently.
-- [ ] Add concurrency tests for two workers, crash after upload, duplicate completion and stale claim recovery; run them with `go test -race`.
-- [ ] Commit as `feat: persist observation retention tasks and catalog`.
+- [x] Add append-only task state with idempotency key `(topology, sequence, operation)` and attempts, deadline, last error and next retry time.
+- [x] Add catalog rows for logical segment identity, local physical representations, checksums and publication state.
+- [ ] Add verified remote representation and reclaim eligibility transitions.
+- [x] Implement claim replay so a worker restart reuses the same task identity without extending evidence retention silently.
+- [x] Add concurrency tests for two workers, crash after upload, duplicate completion and stale claim recovery; run them with `go test -race`.
+- [x] Commit as `feat: persist observation retention tasks and catalog`.
 
 ## Phase 2: Remote Evidence and Safe Reclamation
 
-### Task 6: Add S3-compatible object storage adapter
+### Task 6: Add S3-compatible object storage adapter（接口完成，延后）
 
 **Files:**
 
@@ -158,7 +180,7 @@
 - [ ] Add tests using a local S3-compatible fixture for retry, timeout, checksum mismatch, partial upload and idempotent re-upload.
 - [ ] Commit as `feat: add verified object-store observation adapter`.
 
-### Task 7: Implement archive worker and safe reclamation
+### Task 7: Implement archive worker and safe reclamation（部分完成：本地压缩）
 
 **Files:**
 
@@ -179,7 +201,7 @@
 - [ ] Run `go test ./cmd/cyberfield-archive ./internal/app/observationarchive -race`.
 - [ ] Commit as `feat: add asynchronous observation archive worker`.
 
-### Task 8: Migrate the current instance safely
+### Task 8: Migrate the current instance safely（延后）
 
 **Files:**
 
@@ -201,7 +223,7 @@
 
 ## Phase 3: Health, UI and Recovery
 
-### Task 9: Expose observation retention health
+### Task 9: Expose observation retention health（部分完成）
 
 **Files:**
 
@@ -220,7 +242,7 @@
 - [ ] Update OpenAPI and consumer contract tests.
 - [ ] Commit as `feat: expose observation retention health`.
 
-### Task 10: Add admin retention and evidence status view
+### Task 10: Add admin retention and evidence status view（部分完成）
 
 **Files:**
 
@@ -237,7 +259,7 @@
 - [ ] Add loading, empty, failed and stale-response tests; run the production browser suite.
 - [ ] Commit as `feat: show observation evidence health in admin console`.
 
-### Task 11: Add operational recovery and loss drills
+### Task 11: Add operational recovery and loss drills（延后）
 
 **Files:**
 
@@ -278,7 +300,7 @@
 
 ## 本地封存基础接口进度
 
-已增加源 writer 显式 Seal 与只读逻辑段接口，并接入 NDJSON 导出。侧车记录不可变摘要，保留原 manifest 字节结构及旧快照前缀。已关闭段自动封存和本地压缩已接入；历史迁移 CLI、完整取证 ZIP 侧车收集与远端表示尚未接入；因此此进度不等于启用自动 retention。详见[本地封存说明](../operations.md#本地-segment-封存基础接口)。
+已增加源 writer 显式 Seal 与只读逻辑段接口，并接入 NDJSON 导出。侧车记录不可变摘要，保留原 manifest 字节结构及旧快照前缀。已关闭段自动封存和本地压缩已接入；历史迁移 CLI 和远端表示尚未接入；完整取证 ZIP 已能从已验证本地压缩表示重建逻辑字节；因此此进度不等于启用远端 retention。详见[本地封存说明](../operations.md#本地-segment-封存基础接口)。
 
 ## 持久维护队列进度
 
@@ -286,7 +308,7 @@
 
 ## 压缩表示进度
 
-新增独立 `internal/adapter/observationcompression`：固定 zstd 版本、1 MiB 独立 frame、逻辑/物理索引、seal 身份验证、临时文件发布和完整 SHA-256 校验。canonical sensor 不引入该依赖，源 JSONL 永不删除。可选队列 worker 已调度压缩并原子推进 catalog；远端 Range、回收和管理 UI 仍未实现。
+新增独立 `internal/adapter/observationcompression`：固定 zstd 版本、1 MiB 独立 frame、逻辑/物理索引、seal 身份验证、临时文件发布和完整 SHA-256 校验。canonical sensor 不引入该依赖，源 JSONL 永不删除。可选队列 worker 已调度压缩并原子推进 catalog；远端 Range、回收和 per-Match 证据管理仍未实现；基础管理员健康卡片已实现。
 
 ## 本地调度与 worker 进度
 
