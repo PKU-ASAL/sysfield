@@ -519,7 +519,7 @@ test("removed competitor routes cannot open challenge or observation workspaces"
       requests.push(r.url());
   });
   await page.goto("/campaigns/l1/challenges/old");
-  await expect(page.getByText("页面不存在", { exact: true })).toBeVisible();
+  await expect(page.getByText("没有参赛席位", { exact: true })).toBeVisible();
   await page.goto("/campaigns/l1/observations/old-blue");
   await expect(page.getByText("没有观测席位", { exact: true })).toBeVisible();
   expect(requests).toEqual([]);

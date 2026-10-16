@@ -30,7 +30,6 @@ import {
   Blank,
   Confirm,
   Failure,
-  NotFound,
 } from "../../components/page";
 import {
   Card,
@@ -201,21 +200,18 @@ export function ContestantTask({
   }
   if (assignment?.seat_role !== "red") {
     return (
-      <NotFound
-        to={`/campaigns/${encodeURIComponent(me.campaign_id)}/challenges`}
+      <Blank
+        title="没有参赛席位"
+        description="当前身份不能访问这个对局的赛题。"
       />
     );
   }
-  return assignment ? (
+  return (
     <Task
       key={assignmentId}
       me={me}
       assignment={assignment}
       refresh={refresh}
-    />
-  ) : (
-    <NotFound
-      to={`/campaigns/${encodeURIComponent(me.campaign_id)}/challenges`}
     />
   );
 }

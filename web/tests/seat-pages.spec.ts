@@ -226,3 +226,29 @@ test("blue seat selects G0 and downloads a complete checkpointed export", async 
   ]);
   expect(frames.at(-1).complete).toBe(true);
 });
+
+for (const [view, title] of [
+  ["challenges", "没有参赛席位"],
+  ["observations", "没有观测席位"],
+]) {
+  test(`${view} shows a seat explanation for an inaccessible assignment`, async ({
+    page,
+  }) => {
+    await mock(page, "contestant");
+    const protectedRequests: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (
+        path.startsWith("/v1/assignments/") ||
+        path.startsWith("/v1/scenarios/") ||
+        path.startsWith("/v1/credentials")
+      )
+        protectedRequests.push(path);
+    });
+    await page.goto(`/campaigns/l1/${view}/unassigned`);
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
+    await expect(page.locator('[data-slot="empty"]')).toBeVisible();
+    await expect(page.getByText("页面不存在", { exact: true })).toHaveCount(0);
+    expect(protectedRequests).toEqual([]);
+  });
+}
