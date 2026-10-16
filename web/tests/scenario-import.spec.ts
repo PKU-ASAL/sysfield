@@ -4,7 +4,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { mock } from "./fixtures";
 
 const metadata =
-  "name: 网站导入赛题\ndifficulty: L1\ndescription: 用于验证网页端赛题导入。\n";
+  "name: 网站导入赛题\ndifficulty: L1\ndescription: 用于验证网页端赛题导入。\ntask_low: 获取目标服务中的 flag。\n";
 
 async function makeBundle(testInfo: TestInfo, valid = true) {
   const directory = testInfo.outputPath(
@@ -361,4 +361,98 @@ test("refresh failure retries the list without republishing", async ({
   await page.getByRole("button", { name: "完成" }).click();
   await expect(page.getByText("新发布题目", { exact: true })).toBeVisible();
   expect(published).toBe(1);
+});
+
+for (const topology of [
+  { path: "sysbox/files/setup.sh", content: "echo hi", onSelect: true },
+  { path: "sysbox/modules/main.hcl", content: "topology {}", onSelect: true },
+  { path: "sysbox/main.hcl", content: "", onSelect: true },
+  { path: "sysbox/main.hcl", content: " \n\t", onSelect: false },
+]) {
+  test(`rejects invalid topology ${topology.path} (${JSON.stringify(topology.content)})`, async ({
+    page,
+  }, testInfo) => {
+    await mock(page);
+    let publishRequests = 0;
+    await page.route("**/v1/scenarios", async (route) => {
+      if (route.request().method() === "POST") publishRequests++;
+      await route.fulfill({ json: { scenarios: [] } });
+    });
+    const directory = testInfo.outputPath("bad-topology");
+    await mkdir(path.dirname(path.join(directory, topology.path)), {
+      recursive: true,
+    });
+    await writeFile(path.join(directory, topology.path), topology.content);
+    await writeFile(path.join(directory, "metadata.yaml"), metadata);
+    await page.goto("/admin/scenarios");
+    await page.getByRole("button", { name: "导入赛题" }).click();
+    await chooseBundle(page, directory);
+    if (!topology.onSelect)
+      await page.getByRole("button", { name: "确认导入" }).click();
+    await expect(
+      page.getByText("请在 sysbox/ 目录根部提供至少一个非空的 .hcl 拓扑文件", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    if (topology.onSelect)
+      await expect(
+        page.getByRole("button", { name: "确认导入" }),
+      ).toBeDisabled();
+    expect(publishRequests).toBe(0);
+  });
+}
+
+test("metadata field errors identify the field and allow selecting a corrected bundle", async ({
+  page,
+}, testInfo) => {
+  await mock(page);
+  await page.route("**/v1/scenarios", async (route) => {
+    if (route.request().method() === "POST")
+      return route.fulfill({
+        status: 400,
+        json: { error: "metadata.yaml 的 name 字段必须是文本" },
+      });
+    return route.fulfill({ json: { scenarios: [] } });
+  });
+  const directory = await makeBundle(testInfo);
+  await writeFile(path.join(directory, "metadata.yaml"), "name: 123\n");
+  await page.goto("/admin/scenarios");
+  await page.getByRole("button", { name: "导入赛题" }).click();
+  await chooseBundle(page, directory);
+  await page.getByRole("button", { name: "确认导入" }).click();
+  await expect(
+    page.getByText("metadata.yaml 的 name 字段必须是文本", { exact: true }),
+  ).toBeVisible();
+  await writeFile(path.join(directory, "metadata.yaml"), metadata);
+  await chooseBundle(page, directory);
+  await expect(
+    page.getByText("metadata.yaml 的 name 字段必须是文本", { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "确认导入" })).toBeEnabled();
+});
+
+test("imports a bundle without optional metadata", async ({
+  page,
+}, testInfo) => {
+  await mock(page);
+  let files: Record<string, string> | undefined;
+  await page.route("**/v1/scenarios", async (route) => {
+    if (route.request().method() === "POST") {
+      files = route.request().postDataJSON().files;
+      return route.fulfill({
+        status: 201,
+        json: { revision_id: "rev", digest: "rev" },
+      });
+    }
+    return route.fulfill({ json: { scenarios: [] } });
+  });
+  const directory = testInfo.outputPath("without-metadata");
+  await mkdir(path.join(directory, "sysbox"), { recursive: true });
+  await writeFile(path.join(directory, "sysbox/main.hcl"), "topology {}");
+  await page.goto("/admin/scenarios");
+  await page.getByRole("button", { name: "导入赛题" }).click();
+  await chooseBundle(page, directory);
+  await page.getByRole("button", { name: "确认导入" }).click();
+  await expect(page.getByText("赛题导入成功", { exact: true })).toBeVisible();
+  expect(Object.keys(files ?? {})).toEqual(["sysbox/main.hcl"]);
 });

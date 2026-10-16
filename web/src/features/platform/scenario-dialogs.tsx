@@ -162,12 +162,22 @@ function readBundle(files: FileList | null): BundleSelection {
     throw new UserError("赛题 bundle 必须包含非空的 sysbox/ 子目录");
   }
 
+  if (!entries.some(isRootTopology)) {
+    throw new UserError(
+      "请在 sysbox/ 目录根部提供至少一个非空的 .hcl 拓扑文件",
+    );
+  }
+
   entries.sort((a, b) => a.path.localeCompare(b.path));
   return {
     name: roots.values().next().value ?? "bundle",
     entries,
     totalSize: entries.reduce((total, entry) => total + entry.file.size, 0),
   };
+}
+
+function isRootTopology({ path, file }: BundleEntry): boolean {
+  return /^sysbox\/[^/]+\.hcl$/.test(path) && file.size > 0;
 }
 
 function fileAsBase64(file: File): Promise<string> {
@@ -239,6 +249,14 @@ export function ScenarioImportDialog({
     setPending(true);
     setError(undefined);
     try {
+      const topologies = await Promise.all(
+        bundle.entries.filter(isRootTopology).map(({ file }) => file.text()),
+      );
+      if (!topologies.some((text) => text.trim().length > 0)) {
+        throw new UserError(
+          "请在 sysbox/ 目录根部提供至少一个非空的 .hcl 拓扑文件",
+        );
+      }
       const encoded = await Promise.all(
         bundle.entries.map(
           async ({ path, file }) => [path, await fileAsBase64(file)] as const,
@@ -277,8 +295,7 @@ export function ScenarioImportDialog({
         <DialogHeader>
           <DialogTitle>导入赛题</DialogTitle>
           <DialogDescription>
-            选择包含 sysbox/ 子目录的赛题 bundle
-            文件夹。文件将在确认后发布为不可变版本。
+            选择包含 sysbox/ 拓扑文件的赛题文件夹。确认后将发布为不可变版本。
           </DialogDescription>
         </DialogHeader>
 

@@ -130,3 +130,14 @@ func TestNewRevisionRejectsEmptyIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateShapeRejectsMissingOrEmptyRootTopology(t *testing.T) {
+	for name, files := range map[string]scenario.BundleFiles{
+		"only assets": {"sysbox/files/setup.sh": []byte("echo hi")},
+		"only module": {"sysbox/modules/main.hcl": []byte("topology {}")},
+		"empty root":  {"sysbox/main.hcl": []byte(" \n\t")},
+	} {
+		t.Run(name, func(t *testing.T) { require.ErrorIs(t, scenario.ValidateShape(files), scenario.ErrIncompleteBundle) })
+	}
+	require.NoError(t, scenario.ValidateShape(scenario.BundleFiles{"sysbox/field.sysbox.hcl": []byte("topology {}")}))
+}

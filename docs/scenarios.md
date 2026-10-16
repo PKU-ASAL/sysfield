@@ -39,6 +39,9 @@ my-scenario/
 
 相同内容重复导入是幂等的。管理员也可以在赛题页面上传 bundle。
 
+导入要求 `sysbox/` 根目录至少有一个非空的 `.hcl` 拓扑文件；仅有资源文件或子模块不能作为完整拓扑。HCL 语法和拓扑语义由 Sysbox 校验。
+`metadata.yaml` 可选；提供时须为单个 YAML 对象。题面字段须为文本，`name` 和 `difficulty` 如填写不得为空。
+
 发布 revision 不创建比赛环境。Campaign YAML 使用已发布 revision 的短名；管理员创建 Offensive 队伍或 Adversarial Match 后，平台才创建对应的 Assignment 环境。
 
 ## 验收
