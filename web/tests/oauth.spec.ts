@@ -267,6 +267,9 @@ test("approved user sees available campaign and receives inline join error", asy
     }),
   );
   await page.route("**/v1/campaigns/l1/join", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      access_code: "test-campaign-code",
+    });
     expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
     await route.fulfill({
       status: 409,
@@ -274,6 +277,10 @@ test("approved user sees available campaign and receives inline join error", asy
     });
   });
   await page.goto("/auth/continue");
+  await expect(
+    page.getByRole("button", { name: "加入", exact: true }),
+  ).toBeDisabled();
+  await page.getByLabel("比赛码", { exact: true }).fill("test-campaign-code");
   await page.getByRole("button", { name: "加入", exact: true }).click();
   await expect(page.getByText("比赛已满")).toBeVisible();
 });

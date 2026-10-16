@@ -265,6 +265,7 @@ function CampaignChooser({
   onError: (error?: Error) => void;
   refresh: () => void;
 }) {
+  const [codes, setCodes] = useState<Record<string, string>>({});
   const campaigns = useResource(`contestant-campaigns:${userID}`, () =>
     api.get<{ campaigns: AvailableCampaign[] }>("/v1/contestant/campaigns"),
   );
@@ -309,33 +310,56 @@ function CampaignChooser({
                 进入
               </Button>
             ) : (
-              <Button
-                disabled={
-                  pending ||
-                  status !== "approved" ||
-                  !["open", "committed"].includes(item.state)
-                }
-                onClick={async () => {
-                  onPending(true);
-                  onError(undefined);
-                  try {
-                    await api.post(
-                      `/v1/campaigns/${encodeURIComponent(item.id)}/join`,
-                    );
-                    refresh();
-                    window.location.assign(
-                      `/campaigns/${encodeURIComponent(item.id)}/challenges`,
-                    );
-                  } catch (cause) {
-                    onError(
-                      cause instanceof Error ? cause : new Error(String(cause)),
-                    );
-                    onPending(false);
+              <Field className="max-w-xs">
+                <FieldLabel htmlFor={`campaign-code-${item.id}`}>
+                  比赛码
+                </FieldLabel>
+                <Input
+                  id={`campaign-code-${item.id}`}
+                  type="password"
+                  autoComplete="off"
+                  maxLength={256}
+                  disabled={pending || status !== "approved"}
+                  value={codes[`${userID}:${item.id}`] ?? ""}
+                  onChange={(event) =>
+                    setCodes((current) => ({
+                      ...current,
+                      [`${userID}:${item.id}`]: event.target.value,
+                    }))
                   }
-                }}
-              >
-                加入
-              </Button>
+                />
+                <Button
+                  disabled={
+                    !codes[`${userID}:${item.id}`]?.trim() ||
+                    pending ||
+                    status !== "approved" ||
+                    !["open", "committed"].includes(item.state)
+                  }
+                  onClick={async () => {
+                    onPending(true);
+                    onError(undefined);
+                    try {
+                      await api.post(
+                        `/v1/campaigns/${encodeURIComponent(item.id)}/join`,
+                        { access_code: codes[`${userID}:${item.id}`] },
+                      );
+                      refresh();
+                      window.location.assign(
+                        `/campaigns/${encodeURIComponent(item.id)}/challenges`,
+                      );
+                    } catch (cause) {
+                      onError(
+                        cause instanceof Error
+                          ? cause
+                          : new Error(String(cause)),
+                      );
+                      onPending(false);
+                    }
+                  }}
+                >
+                  加入
+                </Button>
+              </Field>
             )}
           </div>
         );

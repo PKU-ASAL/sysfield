@@ -66,7 +66,7 @@ paths:
     post:
       operationId: joinCampaign
       summary: Enroll the approved current user in an offensive campaign
-      description: Creates or returns the user's internal team and its Match, environments and flags atomically. Requires same-origin Origin and X-CSRF-Token.
+      description: Creates or returns the approved user's internal team and its Match, environments and flags atomically. First enrollment requires the current campaign access code, verified under the capacity lock. Existing members may omit the code; rotation does not revoke enrollment. Requires same-origin Origin and X-CSRF-Token. Attempts are limited to ten per minute per browser session.
       security:
       - OAuthSession: []
       parameters:
@@ -74,6 +74,16 @@ paths:
         in: path
         required: true
         schema: {type: string}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                access_code:
+                  type: string
+                  description: Required for first enrollment; omitted for an existing membership.
       responses:
         '200':
           description: Enrollment result
@@ -86,9 +96,12 @@ paths:
                   campaign_id: {type: string}
                   joined: {type: boolean}
                   assignment_count: {type: integer, minimum: 0}
+        '400': {description: Invalid request body}
         '401': {description: Authentication required}
-        '403': {description: CSRF check failed}
-        '409': {description: Account or campaign does not permit enrollment}
+        '403': {description: CSRF check failed or account not approved}
+        '409': {description: Campaign code or enrollment eligibility rejected}
+        '429': {description: Join attempt limit exceeded}
+        '503': {description: Join limiter unavailable}
   /v1/contestant/campaigns:
     get:
       operationId: listContestantCampaigns
