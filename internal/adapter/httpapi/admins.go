@@ -20,7 +20,7 @@ func (s *Server) requireSuperAdmin(next http.HandlerFunc) http.HandlerFunc {
 }
 func (s *Server) handleListAdmins(w http.ResponseWriter, r *http.Request) {
 	if s.admins == nil {
-		writeError(w, 503, errors.New("管理员服务未配置"))
+		writeError(w, 503, userError("管理员服务未配置"))
 		return
 	}
 	v, e := s.admins.List(r.Context())
@@ -36,7 +36,7 @@ func (s *Server) handleInviteAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.admins == nil {
-		writeError(w, 503, errors.New("管理员服务未配置"))
+		writeError(w, 503, userError("管理员服务未配置"))
 		return
 	}
 	a, e := s.browserSession(r)
@@ -48,7 +48,7 @@ func (s *Server) handleInviteAdmin(w http.ResponseWriter, r *http.Request) {
 		StudentID string `json:"student_id"`
 	}
 	if json.NewDecoder(r.Body).Decode(&in) != nil || in.StudentID == "" {
-		writeError(w, 400, errors.New("学号不能为空"))
+		writeError(w, 400, userError("学号不能为空"))
 		return
 	}
 	if e = s.admins.Invite(r.Context(), in.StudentID, a.User.ID); e != nil {
@@ -59,7 +59,7 @@ func (s *Server) handleInviteAdmin(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) handleRevokeAdmin(w http.ResponseWriter, r *http.Request) {
 	if s.admins == nil {
-		writeError(w, 503, errors.New("管理员服务未配置"))
+		writeError(w, 503, userError("管理员服务未配置"))
 		return
 	}
 	if e := s.admins.Revoke(r.Context(), r.PathValue("student_id")); e != nil {

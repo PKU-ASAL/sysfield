@@ -158,8 +158,9 @@ export default function BuildView({
     try {
       const res = await api.post<BuildCampaignResult>("/v1/campaigns", body);
       notify(
-        res.scoring_sync_error ??
-          `建赛成功：${res.campaign_id}，请继续添加队伍`,
+        res.scoring_sync_error
+          ? new Error(res.scoring_sync_error)
+          : `建赛成功：${res.campaign_id}，请继续添加队伍`,
         res.scoring_sync_error ? "error" : "ok",
       );
       onDone(res.campaign_id);

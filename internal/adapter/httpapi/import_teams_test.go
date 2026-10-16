@@ -74,6 +74,8 @@ func TestImportTeamsReturnsCommittedProgressAtCapacity(t *testing.T) {
 	require.Equal(t, 4, result.Total)
 	require.Contains(t, result.TeamTokens, "team-1001")
 	require.Len(t, result.Failures, 3)
+	require.Contains(t, result.Failures[0], "队伍数量已达上限")
+	require.NotContains(t, strings.Join(result.Failures, " "), "not attempted")
 	for _, id := range []string{"1002", "1003", "1004"} {
 		require.Contains(t, strings.Join(result.Failures, " "), id)
 	}
@@ -86,6 +88,8 @@ func TestImportTeamsCountsRegisteredTeamWhenTokenIssuanceFails(t *testing.T) {
 	require.Equal(t, 2, result.Total)
 	require.Empty(t, result.TeamTokens)
 	require.Len(t, result.Failures, 2)
+	require.Contains(t, result.Failures[0], "登录凭据生成失败")
+	require.NotContains(t, result.Failures[0], "token store unavailable")
 }
 
 func TestImportTeamsRetryDoesNotReissueTokens(t *testing.T) {
@@ -140,6 +144,6 @@ func TestParseTeamCSVRejectsRowsThatWouldBeSilentlyDropped(t *testing.T) {
 		"1001,Alice\n1001,Bob",
 	} {
 		_, err := parseTeamCSV(roster)
-		require.ErrorContains(t, err, "row 2")
+		require.ErrorContains(t, err, "第 2 行")
 	}
 }

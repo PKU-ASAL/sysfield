@@ -509,7 +509,7 @@ export function EnvironmentDetail() {
                       ) : (
                         detail.failure_message && (
                           <span className="text-destructive">
-                            {errorMessage(detail.failure_message)}
+                            {errorMessage(new Error(detail.failure_message))}
                           </span>
                         )
                       )}
@@ -517,7 +517,8 @@ export function EnvironmentDetail() {
                         !detail.failure_message &&
                         !abandonedByRemoval && (
                           <span className="text-destructive">
-                            最近失败：{errorMessage(latestFailure.message)}
+                            最近失败：
+                            {errorMessage(new Error(latestFailure.message))}
                           </span>
                         )}
                     </>

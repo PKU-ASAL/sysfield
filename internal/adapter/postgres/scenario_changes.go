@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -54,7 +53,7 @@ func beginScenarioChange(ctx context.Context, tx pgx.Tx, in buildcampaign.Scenar
 	if err == nil {
 		var result buildcampaign.ScenarioChangeResult
 		if digest != buildcampaign.ChangeDigest(kind, in) {
-			return result, false, buildcampaign.ErrScenariosFrozen
+			return result, false, &buildcampaign.ScenarioConflict{Message: "赛题变更内容与上次提交不一致"}
 		}
 		err = json.Unmarshal(raw, &result)
 		return result, true, err
@@ -62,8 +61,15 @@ func beginScenarioChange(ctx context.Context, tx pgx.Tx, in buildcampaign.Scenar
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return buildcampaign.ScenarioChangeResult{}, false, err
 	}
-	if version != in.ExpectedVersion || state != "committed" && state != "open" {
-		return buildcampaign.ScenarioChangeResult{}, false, buildcampaign.ErrScenariosFrozen
+	if version != in.ExpectedVersion {
+		return buildcampaign.ScenarioChangeResult{}, false, &buildcampaign.ScenarioConflict{Message: "赛题列表已变更，请刷新后重新选择"}
+	}
+	if state != "committed" && state != "open" {
+		message := "比赛已结束，不能变更赛题"
+		if state == "draft" {
+			message = "比赛尚未确认，暂不能变更赛题"
+		}
+		return buildcampaign.ScenarioChangeResult{}, false, &buildcampaign.ScenarioConflict{Message: message}
 	}
 	return buildcampaign.ScenarioChangeResult{Version: version + 1, AssignmentIDs: []string{}}, false, nil
 }
@@ -112,7 +118,7 @@ func (s *CampaignRepository) ImportScenarios(ctx context.Context, in buildcampai
 			return out, err
 		}
 		if busy {
-			return out, &buildcampaign.ScenarioConflict{Message: "previous scenario environments are still being cleaned up"}
+			return out, &buildcampaign.ScenarioConflict{Message: "上次移除的赛题环境仍在清理，暂不能重新导入"}
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO campaign_scenarios(campaign_id,revision_id,display_name,ordinal) VALUES($1,$2,$3,(SELECT COALESCE(max(ordinal),-1)+1 FROM campaign_scenarios WHERE campaign_id=$1)) ON CONFLICT(campaign_id,revision_id) DO UPDATE SET retired_at=NULL`, in.CampaignID, sc.RevisionID, sc.DisplayName)
 		if err != nil {
@@ -204,7 +210,7 @@ func (s *CampaignRepository) RetireScenario(ctx context.Context, in buildcampaig
 		return out, buildcampaign.ErrScenarioNotFound
 	}
 	if count <= 1 {
-		return out, fmt.Errorf("%w: at least one scenario is required", buildcampaign.ErrInvalidCampaign)
+		return out, buildcampaign.Invalid("比赛至少需要保留一道赛题")
 	}
 	rows, err := tx.Query(ctx, `SELECT e.match_id,a.id FROM assignments a JOIN match_environments e ON e.assignment_id=a.id WHERE a.campaign_id=$1 AND a.revision_id=$2 AND a.retired_at IS NULL AND (a.active OR a.suspend_pending OR EXISTS(SELECT 1 FROM reset_requests r WHERE r.assignment_id=a.id AND r.status IN ('pending','running','rebuilding'))) ORDER BY e.match_id,a.id`, in.CampaignID, in.RevisionID)
 	if err != nil {
@@ -225,7 +231,7 @@ func (s *CampaignRepository) RetireScenario(ctx context.Context, in buildcampaig
 		return out, err
 	}
 	if len(blockers) > 0 {
-		return out, &buildcampaign.ScenarioConflict{Message: "scenario is being played or suspended by at least one team", Blockers: blockers}
+		return out, &buildcampaign.ScenarioConflict{Message: "赛题环境尚未停止或清理完成，无法移除", Blockers: blockers}
 	}
 	rows, err = tx.Query(ctx, `UPDATE assignments SET retired_at=now(),active=false,history_visible=$3,score_included=$3,intent_revision=intent_revision+1,version=version+1 WHERE campaign_id=$1 AND revision_id=$2 AND retired_at IS NULL RETURNING id`, in.CampaignID, in.RevisionID, in.Policy == "keep")
 	if err != nil {

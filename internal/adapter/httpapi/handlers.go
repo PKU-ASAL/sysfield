@@ -546,7 +546,7 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+	writeJSON(w, status, map[string]string{"error": publicErrorMessage(status, err)})
 }
 
 func (s *Server) handleListGenerations(w http.ResponseWriter, r *http.Request) {

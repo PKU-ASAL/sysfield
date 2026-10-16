@@ -6,6 +6,8 @@ info:
     CyberField competition API. Browser clients use HttpOnly sessions and CSRF
     protection. Agents use scoped, revocable opaque Bearer credentials. Resource
     ownership and current competition state are checked by CyberField.
+    Error responses carry a user-facing Chinese error string for direct display.
+    Internal diagnostics are omitted from error responses.
 security:
 - OAuthSession: []
 - TeamSession: []
@@ -1761,7 +1763,11 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Permission denied}
         '404': {description: Request not found}
-        '409': {description: Lifecycle, quota or request state conflict}
+        '409':
+          description: Reset rejected; code identifies the specific admission or approval rule
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetError'}
         '503': {description: Storage unavailable}
   /v1/reset-requests/{request_id}/reject:
     post:
@@ -1781,7 +1787,11 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Permission denied}
         '404': {description: Request not found}
-        '409': {description: Lifecycle, quota or request state conflict}
+        '409':
+          description: Reset rejected; code identifies the specific admission or approval rule
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetError'}
         '503': {description: Storage unavailable}
   /v1/assignments/{assignment_id}/reset:
     post:
@@ -1817,10 +1827,18 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ResetRequest'}
-        '400': {description: Invalid key or reason}
+        '400':
+          description: Invalid key or reason
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetError'}
         '401': {description: Authentication required}
         '403': {description: Wrong seat or API credential used instead of browser session}
-        '409': {description: Active request, closed window, disabled policy, quota or cooldown}
+        '409':
+          description: Reset rejected; code identifies the specific admission or approval rule
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetError'}
         '503': {description: Storage unavailable}
   /v1/assignments/{assignment_id}/observations/generations:
     get:
@@ -3326,6 +3344,17 @@ components:
               metadata:
                 type: object
                 additionalProperties: true
+    ResetError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: User-facing Chinese error message; browsers display it directly
+        code:
+          type: string
+          description: Specific rejection reason; existing HTTP status and error field remain unchanged
+          enum: [reset_not_started, reset_closed, reset_inactive, reset_suspending, reset_removed, reset_disabled, reset_quota_exhausted, reset_cooldown, reset_awaiting_approval, reset_pending, reset_running, reset_payload_changed, reset_decided, reset_reason_required, reset_reason_too_long]
     ResetRequest:
       type: object
       required: [id, assignment_id, idempotency_key, status, reason, old_generation, created_at, updated_at]
@@ -3339,7 +3368,7 @@ components:
         approved_by: {type: string}
         old_generation: {type: integer, minimum: 0}
         new_generation: {type: integer, minimum: 0}
-        failure: {type: string}
+        failure: {type: string, description: User-facing failure summary; stored internal diagnostics are not returned}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
 

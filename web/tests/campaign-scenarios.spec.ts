@@ -132,7 +132,7 @@ test("active team blocks removal and preserves the scenario", async ({
     r.fulfill({
       status: 409,
       json: {
-        error: "scenario is being played",
+        error: "赛题环境尚未停止或清理完成，无法移除",
         blockers: [{ match_id: "m1", assignment_id: "a1" }],
       },
     }),
@@ -210,7 +210,7 @@ test("re-import can start fresh and lost responses reuse the operation key", asy
   const requests: Record<string, unknown>[] = [];
   await page.route("**/v1/campaigns/l1/scenarios/import", async (r) => {
     requests.push(r.request().postDataJSON());
-    await r.fulfill({ status: 503, json: { error: "response unavailable" } });
+    await r.fulfill({ status: 503, json: { error: "服务暂不可用" } });
   });
   await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();

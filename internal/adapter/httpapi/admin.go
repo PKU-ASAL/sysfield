@@ -108,7 +108,7 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleIssueTeamToken(w http.ResponseWriter, r *http.Request) {
 	if s.enrollment == nil {
-		writeError(w, 503, errors.New("队伍加入凭据服务尚未配置"))
+		writeError(w, 503, userError("队伍加入凭据服务尚未配置"))
 		return
 	}
 	campaignID, teamID := r.PathValue("campaign_id"), r.PathValue("team_id")
@@ -125,17 +125,17 @@ func (s *Server) handleIssueTeamToken(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !found {
-		writeError(w, 404, errors.New("队伍不存在"))
+		writeError(w, 404, userError("队伍不存在"))
 		return
 	}
 	plain := "cf_team_" + randomOpaque()
 	expires := detail.Campaign.WindowCloseAt
 	if string(detail.Campaign.State) == "archived" || !expires.After(time.Now()) {
-		writeError(w, 409, errors.New("比赛已结束，无法签发加入凭据"))
+		writeError(w, 409, userError("比赛已结束，无法签发加入凭据"))
 		return
 	}
 	if _, err := s.enrollment.IssueTeamToken(r.Context(), campaignID, teamID, opaqueHash(plain), expires); err != nil {
-		writeError(w, 500, errors.New("生成队伍加入凭据失败"))
+		writeError(w, 500, userError("生成队伍加入凭据失败"))
 		return
 	}
 	writeJSON(w, 201, map[string]any{"campaign_id": campaignID, "team_id": teamID, "token": plain, "expires_at": expires})
@@ -143,12 +143,12 @@ func (s *Server) handleIssueTeamToken(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRevokeTeamToken(w http.ResponseWriter, r *http.Request) {
 	if s.enrollment == nil {
-		writeError(w, 503, errors.New("队伍加入凭据服务尚未配置"))
+		writeError(w, 503, userError("队伍加入凭据服务尚未配置"))
 		return
 	}
 	err := s.enrollment.RevokeTeamToken(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id"))
 	if err != nil {
-		writeError(w, 500, errors.New("撤销队伍加入凭据失败"))
+		writeError(w, 500, userError("撤销队伍加入凭据失败"))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -156,7 +156,7 @@ func (s *Server) handleRevokeTeamToken(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRevokeTeamSessions(w http.ResponseWriter, r *http.Request) {
 	if err := s.enrollment.RevokeTeamSessions(r.Context(), r.PathValue("campaign_id"), r.PathValue("team_id")); err != nil {
-		writeError(w, http.StatusInternalServerError, errors.New("撤销队伍登录 session 失败"))
+		writeError(w, http.StatusInternalServerError, userError("撤销队伍登录 session 失败"))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

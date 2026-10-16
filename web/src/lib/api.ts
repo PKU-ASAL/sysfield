@@ -5,7 +5,7 @@ export function setSessionCSRFToken(token?: string) {
   sessionCSRFToken = token;
 }
 
-export class ApiError extends Error {
+export class ApiError extends UserError {
   status: number;
   details: unknown;
   constructor(status: number, message: string, details?: unknown, path = "") {

@@ -9,7 +9,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
 )
 
-var ErrNotPrepared = errors.New("接入包尚未生成或已失效，请先生成接入包")
+var ErrNotPrepared = errors.New("接入包尚未生成或已失效，需要重新生成")
 
 type Package struct {
 	AssignmentID       string `json:"assignment_id"`

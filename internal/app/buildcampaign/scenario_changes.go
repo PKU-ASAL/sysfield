@@ -35,8 +35,9 @@ type ScenarioConflict struct {
 	Blockers []ScenarioBlocker
 }
 
-func (e *ScenarioConflict) Error() string { return e.Message }
-func (e *ScenarioConflict) Unwrap() error { return ErrScenariosFrozen }
+func (e *ScenarioConflict) Error() string       { return e.Message }
+func (e *ScenarioConflict) UserMessage() string { return e.Message }
+func (e *ScenarioConflict) Unwrap() error       { return ErrScenariosFrozen }
 
 type ScenarioTarget struct{ MatchID, RedTeamID, BlueTeamID string }
 type ImportedEnvironment struct {

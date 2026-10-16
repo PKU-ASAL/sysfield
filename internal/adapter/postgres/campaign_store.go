@@ -196,7 +196,11 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 		return buildcampaign.AddTeamResult{}, err
 	}
 	if state != "committed" && state != "open" || !windowClose.After(time.Now()) {
-		return buildcampaign.AddTeamResult{}, fmt.Errorf("%w: campaign does not accept enrollment", buildcampaign.ErrInvalidCampaign)
+		reason := "比赛报名已结束"
+		if state == "draft" && windowClose.After(time.Now()) {
+			reason = "比赛尚未确认，暂未开放报名"
+		}
+		return buildcampaign.AddTeamResult{}, buildcampaign.Invalid(reason)
 	}
 	if team.MemberUserID != "" {
 		var status string

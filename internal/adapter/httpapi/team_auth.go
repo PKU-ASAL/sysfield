@@ -34,14 +34,14 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.enrollment == nil {
-		writeError(w, 503, errors.New("队伍登录尚未配置"))
+		writeError(w, 503, userError("队伍登录尚未配置"))
 		return
 	}
 	var req struct {
 		Token string `json:"token"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil || len(req.Token) < 20 {
-		writeError(w, 400, errors.New("请输入有效的队伍加入 token"))
+		writeError(w, 400, userError("请输入有效的队伍加入 token"))
 		return
 	}
 	// The token is already a high-entropy opaque secret; only its hash crosses the storage boundary.
@@ -50,18 +50,18 @@ func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 	joined, err := s.enrollment.RedeemTeamToken(r.Context(), hash, opaqueHash(session))
 	if err != nil {
 		if errors.Is(err, enrollment.ErrCampaignNotOpen) {
-			writeError(w, 409, errors.New("比赛尚未开赛，请等待管理员开赛"))
+			writeError(w, 409, userError("比赛尚未开赛，请等待管理员开赛"))
 		} else if errors.Is(err, query.ErrNotFound) {
-			writeError(w, 401, errors.New("token 无效、已使用或已过期"))
+			writeError(w, 401, userError("token 无效、已使用或已过期"))
 		} else {
-			writeError(w, 503, errors.New("队伍登录暂不可用"))
+			writeError(w, 503, userError("队伍登录暂不可用"))
 		}
 		return
 	}
 	principal := identity.Principal{Kind: identity.Team, SubjectID: joined.TeamID, CampaignID: joined.CampaignID, TeamID: joined.TeamID}
 	if err := s.activateInitialEnvironments(r.Context(), joined.CampaignID, joined.TeamID, principal); err != nil {
 		_ = s.enrollment.RevokeSession(r.Context(), opaqueHash(session))
-		writeError(w, 503, errors.New("队伍环境激活失败，请重试登录"))
+		writeError(w, 503, userError("队伍环境激活失败，请重试登录"))
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1, Secure: s.authSecure(), SameSite: http.SameSiteLaxMode})
@@ -126,11 +126,11 @@ func (s *Server) handleTeamLogout(w http.ResponseWriter, r *http.Request) {
 	if s.enrollment != nil {
 		if c, e := r.Cookie(teamSessionCookie); e == nil {
 			if !s.validTeamWrite(r, opaqueHash(c.Value)) {
-				writeError(w, 403, errors.New("请求来源或校验令牌无效"))
+				writeError(w, 403, userError("请求来源或校验令牌无效"))
 				return
 			}
 			if err := s.enrollment.RevokeSession(r.Context(), opaqueHash(c.Value)); err != nil {
-				writeError(w, 503, errors.New("退出失败，请重试"))
+				writeError(w, 503, userError("退出失败，请重试"))
 				return
 			}
 		}

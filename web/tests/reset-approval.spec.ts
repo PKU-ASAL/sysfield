@@ -53,7 +53,7 @@ test("failed reset history read is not an empty history", async ({ page }) => {
   await page.route("**/v1/assignments/a1/reset-requests", (route) =>
     route.fulfill({
       status: 503,
-      json: { error: "request store unavailable" },
+      json: { error: "服务暂不可用" },
     }),
   );
   await page.goto("/admin/campaigns/l1/environments/a1");

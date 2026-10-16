@@ -23,16 +23,16 @@ import (
 
 // ErrInvalidCampaign reports a frame that cannot become a campaign: an invalid
 // explicit id, name, time window, or missing scenario side of the roster.
-var ErrInvalidCampaign = errors.New("buildcampaign: invalid campaign")
+var ErrInvalidCampaign = errors.New("比赛参数有误")
 
 // ErrScenarioNotFound reports that a roster named a scenario revision id that
 // resolves to no published revision — a client mistake (404), distinct from
 // the internal errors that should surface as 500.
-var ErrScenarioNotFound = errors.New("buildcampaign: scenario revision not found")
+var ErrScenarioNotFound = errors.New("赛题版本不存在")
 
 // ErrTeamLimit reports that adding another team would exceed the campaign's
 // max_teams cap — a client mistake (409).
-var ErrTeamLimit = errors.New("buildcampaign: team limit reached")
+var ErrTeamLimit = errors.New("队伍数量已达上限")
 
 // ScenarioCatalog resolves a published scenario revision id back to its
 // immutable revision and the flag list its bundle declared.
@@ -231,7 +231,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 		return AddTeamResult{}, ErrInvalidCampaign
 	}
 	if (input.StudentID == "") != (input.Issuer == "") {
-		return AddTeamResult{}, fmt.Errorf("%w: team external issuer and student id must be paired", ErrInvalidCampaign)
+		return AddTeamResult{}, Invalid("统一认证来源和学号必须同时填写")
 	}
 	state, err := u.store.TeamState(ctx, input.CampaignID)
 	if err != nil {
@@ -260,7 +260,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 		}
 	}
 	if err := campaign.ValidateIdentifier(teamID); err != nil {
-		return AddTeamResult{}, fmt.Errorf("%w: team id must use lowercase letters, digits, and hyphens", ErrInvalidCampaign)
+		return AddTeamResult{}, Invalid("队伍标识只能包含小写字母、数字和连字符")
 	}
 	// Adversarial assignments require a fixed blue pairing. Offensive teams
 	// receive their ordered red environments when enrolled; runtime starts only
@@ -282,7 +282,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 		return AddTeamResult{}, fmt.Errorf("buildcampaign: scenario snapshots %s: %w", input.CampaignID, err)
 	}
 	if len(snapshots) == 0 {
-		return AddTeamResult{}, fmt.Errorf("%w: campaign %s has no scenarios", ErrInvalidCampaign, input.CampaignID)
+		return AddTeamResult{}, Invalid("比赛尚未添加赛题")
 	}
 
 	readyDeadline := input.ReadyDeadlineAt
@@ -451,32 +451,32 @@ func randomTeamID() (string, error) {
 
 func validate(input Input) error {
 	if input.ResetMax < 0 || input.ResetMax > 10000 || input.ResetCooldownSeconds < 0 || input.ResetCooldownSeconds > 31536000 {
-		return fmt.Errorf("%w: invalid reset policy", ErrInvalidCampaign)
+		return Invalid("重置次数或冷却时间超出允许范围")
 	}
 	if !input.Mode.Valid() {
-		return fmt.Errorf("%w: invalid campaign mode", ErrInvalidCampaign)
+		return Invalid("请选择有效的比赛模式")
 	}
 	if err := campaign.ValidateIdentifier(input.CampaignID); err != nil {
-		return fmt.Errorf("%w: campaign id must use lowercase letters, digits, and hyphens", ErrInvalidCampaign)
+		return Invalid("比赛标识只能包含小写字母、数字和连字符")
 	}
 	if strings.TrimSpace(input.Name) == "" {
-		return fmt.Errorf("%w: campaign name is empty", ErrInvalidCampaign)
+		return Invalid("请填写比赛名称")
 	}
 	if input.Disclosure != "low" && input.Disclosure != "mid" && input.Disclosure != "high" {
-		return fmt.Errorf("%w: disclosure must be low, mid, or high", ErrInvalidCampaign)
+		return Invalid("请选择有效的披露档位")
 	}
 	if input.MaxTeams < 0 {
-		return fmt.Errorf("%w: max teams cannot be negative", ErrInvalidCampaign)
+		return Invalid("队伍上限不能小于 0")
 	}
 	if !input.WindowCloseAt.After(input.WindowOpenAt) {
-		return fmt.Errorf("%w: window close must be after window open", ErrInvalidCampaign)
+		return Invalid("比赛结束时间须晚于开始时间")
 	}
 	if len(input.Scenarios) == 0 {
-		return fmt.Errorf("%w: at least one scenario is required", ErrInvalidCampaign)
+		return Invalid("请至少选择一道赛题")
 	}
 	for _, sc := range input.Scenarios {
 		if sc.RevisionID == "" {
-			return fmt.Errorf("%w: scenario revision id is empty", ErrInvalidCampaign)
+			return Invalid("请选择赛题版本")
 		}
 	}
 	return nil

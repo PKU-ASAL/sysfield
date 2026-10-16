@@ -31,7 +31,7 @@ func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 	for path, encoded := range req.Files {
 		content, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("httpapi: file %q is not valid base64: %w", path, err))
+			writeError(w, http.StatusBadRequest, userError(fmt.Sprintf("文件 %s 编码有误", path)))
 			return
 		}
 		files[path] = content
@@ -123,7 +123,7 @@ func parseCanaryFlags(raw []byte) ([]campaign.FlagSpec, error) {
 	}
 	var doc canaryFile
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("httpapi: parse canary.yaml: %w", err)
+		return nil, userError("canary.yaml 格式有误")
 	}
 	return doc.Canary.Flags, nil
 }
@@ -140,7 +140,7 @@ func parseMetadata(raw []byte) (map[string]string, error) {
 	}
 	var doc map[string]any
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("httpapi: parse metadata.yaml: %w", err)
+		return nil, userError("metadata.yaml 格式有误")
 	}
 	out := make(map[string]string, len(doc))
 	for key, value := range doc {

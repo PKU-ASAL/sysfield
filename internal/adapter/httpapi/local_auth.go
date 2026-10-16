@@ -53,16 +53,16 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 	user, err := s.local.Login(r.Context(), in.Username, in.Password)
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
-			writeError(w, 401, errors.New("用户名或密码无效"))
+			writeError(w, 401, userError("用户名或密码无效"))
 		} else {
-			writeError(w, 503, errors.New("登录暂不可用"))
+			writeError(w, 503, userError("登录暂不可用"))
 		}
 		return
 	}
 	raw := randomOpaque()
 	session := browserauth.Session{TokenHash: opaqueHash(raw), User: user, Mode: "local", ExpiresAt: time.Now().Add(8 * time.Hour)}
 	if err := s.sessions.SaveSession(r.Context(), session); err != nil {
-		writeError(w, 503, errors.New("登录暂不可用"))
+		writeError(w, 503, userError("登录暂不可用"))
 		return
 	}
 	// A concurrent password change may have revoked sessions after the first
@@ -71,9 +71,9 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.local.Login(r.Context(), in.Username, in.Password); err != nil {
 		_ = s.sessions.DeleteSession(r.Context(), session.TokenHash)
 		if errors.Is(err, query.ErrNotFound) {
-			writeError(w, 401, errors.New("用户名或密码无效"))
+			writeError(w, 401, userError("用户名或密码无效"))
 		} else {
-			writeError(w, 503, errors.New("登录暂不可用"))
+			writeError(w, 503, userError("登录暂不可用"))
 		}
 		return
 	}
@@ -110,11 +110,11 @@ func (s *Server) handleLocalPasswordChange(w http.ResponseWriter, r *http.Reques
 	err := s.local.ChangePassword(r.Context(), session.User.Name, in.CurrentPassword, in.NewPassword)
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
-			writeError(w, 400, errors.New("当前密码不正确"))
+			writeError(w, 400, userError("当前密码不正确"))
 		} else if errors.Is(err, browserauth.ErrInvalidLocalPassword) {
-			writeError(w, 400, errors.New("新密码长度须在 16 至 1024 字节之间"))
+			writeError(w, 400, userError("新密码长度须在 16 至 1024 字节之间"))
 		} else {
-			writeError(w, 503, errors.New("密码更新暂不可用"))
+			writeError(w, 503, userError("密码更新暂不可用"))
 		}
 		return
 	}

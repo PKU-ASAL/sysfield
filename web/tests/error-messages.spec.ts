@@ -1,69 +1,45 @@
 import { expect, test } from "@playwright/test";
 import { api, ApiError } from "../src/lib/api";
-import { errorMessage, importFailureMessage } from "../src/lib/errors";
+import { errorMessage } from "../src/lib/errors";
 import { mock } from "./fixtures";
 
-const cases = [
-  [
-    "buildcampaign: invalid campaign: window close must be after window open",
-    "比赛结束时间须晚于开始时间",
-  ],
-  ["buildcampaign: team limit reached", "队伍数量已达上限"],
-  ["campaign does not accept enrollment", "当前比赛不接受报名"],
-  [
-    "scenario revision is used by a campaign: private-id",
-    "赛题已被比赛引用，无法删除",
-  ],
-  [
-    "scenario is being played or cleanup pending",
-    "赛题环境尚未停止或清理完成，无法移除",
-  ],
-  ["reset: policy does not permit request", "当前不允许重置环境"],
-  [
-    "reset: request conflicts with current state",
-    "当前环境状态无法接受重置申请",
-  ],
-  ["access: assignment not ready", "环境尚未就绪，暂时无法下载"],
-  ["database: secret detail", "操作失败"],
-];
-
-for (const [raw, expected] of cases) {
-  test(`shared failure shows ${expected}`, async ({ page }) => {
+for (const message of [
+  "比赛结束时间须晚于开始时间",
+  "队伍数量已达上限",
+  "比赛报名已结束",
+  "赛题已被比赛引用，无法删除",
+  "环境尚未就绪，暂时无法下载",
+]) {
+  test(`shared failure displays the server message: ${message}`, async ({
+    page,
+  }) => {
     await mock(page);
     await page.route("**/v1/scenarios", (route) =>
-      route.fulfill({ status: 409, json: { error: raw } }),
+      route.fulfill({ status: 409, json: { error: message } }),
     );
     await page.goto("/admin/campaigns/new");
-    await expect(page.getByText(expected, { exact: true })).toBeVisible();
-    await expect(page.getByText(raw, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(message, { exact: true })).toBeVisible();
   });
 }
-
-for (const mode of ["network", "html", "unknown-chinese"] as const) {
+for (const mode of ["network", "html"] as const) {
   test(`shared failure handles ${mode}`, async ({ page }) => {
     await mock(page);
     await page.route("**/v1/scenarios", (route) =>
       mode === "network"
         ? route.abort()
         : route.fulfill({
-            status: mode === "html" ? 502 : 400,
-            ...(mode === "html"
-              ? { contentType: "text/html", body: "<h1>upstream failure</h1>" }
-              : { json: { error: "数据库密码错误：private" } }),
+            status: 502,
+            contentType: "text/html",
+            body: "<h1>upstream failure</h1>",
           }),
     );
     await page.goto("/admin/campaigns/new");
     await expect(
-      page.getByText(
-        mode === "network"
-          ? "网络连接失败"
-          : mode === "html"
-            ? "服务暂不可用"
-            : "操作失败",
-        { exact: true },
-      ),
+      page.getByText(mode === "network" ? "网络连接失败" : "服务暂不可用", {
+        exact: true,
+      }),
     ).toBeVisible();
-    await expect(page.getByText(/upstream failure|private/)).toHaveCount(0);
+    await expect(page.getByText("upstream failure")).toHaveCount(0);
   });
 }
 
@@ -71,7 +47,7 @@ test("downloads preserve the API reason and reject interrupted responses", async
   const original = globalThis.fetch;
   try {
     globalThis.fetch = async () =>
-      new Response(JSON.stringify({ error: "access: assignment not ready" }), {
+      new Response(JSON.stringify({ error: "环境尚未就绪，暂时无法下载" }), {
         status: 500,
       });
     await expect(api.getRaw("/v1/assignments/a1/package")).rejects.toThrow(
@@ -90,20 +66,9 @@ test("downloads preserve the API reason and reject interrupted responses", async
   }
 });
 
-test("batch failures retain row identity without service details", () => {
-  expect(importFailureMessage("123: buildcampaign: team limit reached")).toBe(
-    "123：队伍数量已达上限",
-  );
-  expect(importFailureMessage("456: database password=private")).toBe(
-    "456：操作失败",
-  );
-  expect(importFailureMessage("789: campaign does not accept enrollment")).toBe(
-    "789：当前比赛不接受报名",
-  );
+test("unexpected browser errors keep a generic fallback", () => {
   expect(errorMessage(new Error("private internals"))).toBe("操作失败");
-  expect(errorMessage(new ApiError(503, "private internals"))).toBe(
-    "服务暂不可用",
-  );
+  expect(errorMessage(new ApiError(503, ""))).toBe("服务暂不可用");
 });
 
 test("wrong current password keeps the dialog and session", async ({
@@ -156,10 +121,18 @@ test("expired session still triggers session refresh for normal and download req
     },
   } as Window & typeof globalThis;
   try {
-    globalThis.fetch = async () =>
-      new Response(JSON.stringify({ error: "session missing" }), {
-        status: 401,
-      });
+    globalThis.fetch = async (path) =>
+      new Response(
+        JSON.stringify({
+          error:
+            path === "/auth/local/login"
+              ? "用户名或密码无效"
+              : "登录已过期，请重新登录",
+        }),
+        {
+          status: 401,
+        },
+      );
     await expect(api.get("/v1/scenarios")).rejects.toThrow(
       "登录已过期，请重新登录",
     );
@@ -187,8 +160,7 @@ test("campaign form notification shows the time constraint without API text", as
     route.fulfill({
       status: 400,
       json: {
-        error:
-          "buildcampaign: invalid campaign: window close must be after window open",
+        error: "比赛结束时间须晚于开始时间",
       },
     }),
   );
@@ -214,7 +186,7 @@ for (const mode of ["not-ready", "network"] as const) {
         ? route.abort()
         : route.fulfill({
             status: 500,
-            json: { error: "access: assignment not ready" },
+            json: { error: "环境尚未就绪，暂时无法下载" },
           }),
     );
     await page.goto("/campaigns/l1/challenges/a1");
@@ -236,7 +208,7 @@ for (const mode of ["not-ready", "network"] as const) {
 test("scenario change errors retain blockers and PUT support with translated messages", async () => {
   const original = globalThis.fetch;
   const payload = {
-    error: "scenario is being played",
+    error: "赛题环境尚未停止或清理完成，无法移除",
     blockers: [{ match_id: "m1", assignment_id: "a1" }],
   };
   let sent: RequestInit | undefined;

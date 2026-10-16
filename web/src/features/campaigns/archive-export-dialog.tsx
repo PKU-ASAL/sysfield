@@ -144,7 +144,7 @@ export function ArchiveExportDialog({
               </p>
               {job.failure && (
                 <p className="text-destructive break-all">
-                  {errorMessage(job.failure)}
+                  {errorMessage(new Error(job.failure))}
                 </p>
               )}
               {job.artifact_sha256 && (

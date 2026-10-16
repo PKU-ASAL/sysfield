@@ -33,18 +33,18 @@ const SysboxDirectoryPrefix = "sysbox/"
 // ErrIncompleteBundle is the sentinel every ShapeError wraps, so a caller that
 // only needs "was this bundle usable" can check with errors.Is without
 // inspecting which paths were missing.
-var ErrIncompleteBundle = errors.New("incomplete scenario bundle")
+var ErrIncompleteBundle = errors.New("赛题文件不完整")
 
 // ErrNotFound reports that a scenario revision id resolves to no published
 // revision. It lives in core so the app layer can recognise a missing scenario
 // without importing the storage adapter's own sentinel — adapters map their
 // "no such row" onto this.
-var ErrNotFound = errors.New("scenario revision not found")
+var ErrNotFound = errors.New("赛题版本不存在")
 
 // ErrInUse reports that a scenario revision cannot be removed because a
 // campaign already references it. Campaign history owns that reference, so
 // removal must never cascade through it.
-var ErrInUse = errors.New("scenario revision is used by a campaign")
+var ErrInUse = errors.New("赛题已被比赛引用，无法删除")
 
 // ShapeError reports which required paths a bundle is missing. It carries the
 // missing paths as data rather than only prose, so a caller such as the

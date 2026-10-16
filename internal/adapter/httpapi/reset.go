@@ -10,6 +10,15 @@ import (
 )
 
 func resetError(w http.ResponseWriter, err error) {
+	var rejection *appreset.Rejection
+	if errors.As(err, &rejection) {
+		status := http.StatusConflict
+		if errors.Is(err, appreset.ErrInvalidRequest) {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, map[string]string{"error": rejection.UserMessage(), "code": rejection.Code()})
+		return
+	}
 	switch {
 	case errors.Is(err, identity.ErrUnauthenticated), errors.Is(err, identity.ErrForbidden):
 		writeSecurityError(w, err)
@@ -37,7 +46,7 @@ func (s *Server) handleResetAssignment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 202, result)
+	writeJSON(w, 202, resetResponse(result))
 }
 func (s *Server) handleGetReset(w http.ResponseWriter, r *http.Request) {
 	result, err := s.resetter.GetRequest(r.Context(), authentication.Principal(r.Context()), r.PathValue("request_id"))
@@ -46,7 +55,7 @@ func (s *Server) handleGetReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, result)
+	writeJSON(w, 200, resetResponse(result))
 }
 func (s *Server) handleApproveReset(w http.ResponseWriter, r *http.Request) {
 	s.decideReset(w, r, true)
@@ -60,7 +69,7 @@ func (s *Server) decideReset(w http.ResponseWriter, r *http.Request, approve boo
 		resetError(w, err)
 		return
 	}
-	writeJSON(w, 200, result)
+	writeJSON(w, 200, resetResponse(result))
 }
 
 func (s *Server) handleListReset(w http.ResponseWriter, r *http.Request) {
@@ -70,5 +79,32 @@ func (s *Server) handleListReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	for i := range rows {
+		rows[i] = resetResponse(rows[i])
+	}
 	writeJSON(w, 200, map[string]any{"requests": rows})
+}
+
+// Persisted diagnostics from older releases remain in the database; only known
+// public summaries are returned to the browser.
+func resetResponse(r appreset.Request) appreset.Request {
+	if r.Failure == "" {
+		return r
+	}
+	for _, rejection := range []*appreset.Rejection{
+		appreset.ErrNotStarted, appreset.ErrClosed, appreset.ErrInactive, appreset.ErrSuspending,
+		appreset.ErrRemoved, appreset.ErrDisabled, appreset.ErrQuotaExhausted, appreset.ErrCooldown,
+		appreset.ErrAwaitingApproval, appreset.ErrPending, appreset.ErrRunning,
+		appreset.ErrPayloadChanged, appreset.ErrDecided, appreset.ErrReasonRequired, appreset.ErrReasonTooLong,
+	} {
+		if r.Failure == rejection.UserMessage() {
+			return r
+		}
+	}
+	switch r.Failure {
+	case "比赛已结束，重置未完成", "申请人已失去重置权限", "环境已休眠，重置申请已取消", "环境已更新，本次重置未执行", "重置进度校验失败", "新环境启动失败", "清理期间环境已更新，重置未完成":
+	default:
+		r.Failure = "重置失败"
+	}
+	return r
 }

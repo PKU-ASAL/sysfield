@@ -25,14 +25,14 @@ var ErrNotFound = errors.New("access: assignment not found")
 // ErrNotReady reports that the assignment's environment has not converged yet
 // (its outcome is not ready). The HTTP adapter maps it to 409 — the access is
 // refused until the environment exists.
-var ErrNotReady = errors.New("access: assignment not ready")
+var ErrNotReady = errors.New("环境尚未就绪，暂时无法下载")
 
 // ErrWindowClosed reports that the campaign's access window is not open. The
 // HTTP adapter maps it to 409 — no credentials may be handed out outside the
 // competition window.
-var ErrAddressExhausted = errors.New("access: tunnel address pool exhausted")
+var ErrAddressExhausted = errors.New("接入地址已分配完，暂时无法建立连接")
 
-var ErrWindowClosed = errors.New("access: campaign window closed")
+var ErrWindowClosed = errors.New("比赛不在接入时间内，无法下载接入包")
 
 // Clock tells the use case the current time, so the granted timestamp is
 // controllable in tests exactly the way publish.Clock is.

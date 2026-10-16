@@ -162,7 +162,7 @@ test("publish failure keeps the selected bundle available for retry", async ({
     publishRequests++;
     return route.fulfill({
       status: 500,
-      json: { error: "sysbox unavailable" },
+      json: { error: "服务暂不可用" },
     });
   });
 
@@ -233,7 +233,7 @@ test("removal conflict preserves the checked scenarios", async ({ page }) => {
     if (route.request().method() === "DELETE") {
       return route.fulfill({
         status: 409,
-        json: { error: "scenario revision is used by a campaign: rev-1" },
+        json: { error: "赛题已被比赛引用，无法删除" },
       });
     }
     return route.fulfill({
@@ -338,7 +338,7 @@ test("refresh failure retries the list without republishing", async ({
     if (reads === 2)
       return route.fulfill({
         status: 503,
-        json: { error: "catalog unavailable" },
+        json: { error: "服务暂不可用" },
       });
     return route.fulfill({
       json: {

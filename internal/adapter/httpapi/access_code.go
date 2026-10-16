@@ -85,12 +85,12 @@ func (s *Server) writeAccessCode(w http.ResponseWriter, id string, c accesscode.
 		}
 		raw, err := base64.RawStdEncoding.DecodeString(c.Encrypted)
 		if err != nil || len(raw) < a.NonceSize() {
-			writeError(w, 500, errors.New("比赛码读取失败"))
+			writeError(w, 500, userError("比赛码读取失败"))
 			return
 		}
 		plain, err := a.Open(nil, raw[:a.NonceSize()], raw[a.NonceSize():], []byte(id))
 		if err != nil {
-			writeError(w, 500, errors.New("比赛码解密失败，请检查主密钥"))
+			writeError(w, 500, userError("比赛码解密失败，请检查主密钥"))
 			return
 		}
 		code = string(plain)

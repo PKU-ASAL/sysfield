@@ -82,7 +82,7 @@ test("failed administrator invitation preserves input and allows retry", async (
   await mockSuperAdmin(page);
   await page.route("**/v1/platform/admins", (route) =>
     route.request().method() === "POST"
-      ? route.fulfill({ status: 500, json: { error: "邀请服务暂不可用" } })
+      ? route.fulfill({ status: 500, json: { error: "服务暂不可用" } })
       : route.fulfill({ json: { admins: [] } }),
   );
   await page.goto("/admin/users");

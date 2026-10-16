@@ -1,4 +1,3 @@
-import { importFailureMessage } from "../../lib/errors";
 import { useState } from "react";
 import { Copy } from "lucide-react";
 import { useCampaign } from "../campaigns/context";
@@ -204,7 +203,7 @@ export function ImportDialog({
               </Alert>
               {result.failures?.map((failure, i) => (
                 <p key={i} className="break-words text-sm text-destructive">
-                  {importFailureMessage(failure)}
+                  {failure}
                 </p>
               ))}
               {result.team_tokens &&
