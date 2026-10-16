@@ -223,8 +223,10 @@ func run() error {
 			return fmt.Errorf("configure OAuth: %w", err)
 		}
 	} else {
-		api.WithLocal(cfg.authOrigin, identities, postgres.NewLocalAdminStore(pool))
+		api.WithLocal(cfg.authOrigin, identities, postgres.NewLocalAccountStore(pool))
 	}
+
+	api.WithLocalAccounts(postgres.NewLocalAccountStore(pool))
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 

@@ -147,6 +147,7 @@ func New(d Dependencies) *Server {
 	public.HandleFunc("GET /auth/oauth/login", srv.handleOAuthLogin)
 	public.HandleFunc("GET /auth/oauth/callback", srv.handleOAuthCallback)
 	public.HandleFunc("POST /auth/local/login", srv.handleLocalLogin)
+	public.HandleFunc("POST /auth/local/register", srv.handleLocalRegister)
 	public.HandleFunc("POST /auth/local/password", srv.handleLocalPasswordChange)
 	public.HandleFunc("GET /auth/session", srv.handleAuthSession)
 	public.HandleFunc("POST /auth/select", srv.handleAuthSelect)
@@ -178,6 +179,7 @@ func New(d Dependencies) *Server {
 	// 管理控制台（requireAdmin）
 	mux.HandleFunc("GET /v1/platform/admins", srv.requireSuperAdmin(srv.handleListAdmins))
 	mux.HandleFunc("GET /v1/platform/users", srv.requireAdmin(srv.handleListUsers))
+	mux.HandleFunc("POST /v1/platform/registration-invitations", srv.requireAdmin(srv.handleIssueRegistrationInvite))
 	mux.HandleFunc("PATCH /v1/platform/users/{user_id}/status", srv.requireAdmin(srv.handleSetUserStatus))
 	mux.HandleFunc("POST /v1/platform/admins", srv.requireSuperAdmin(srv.handleInviteAdmin))
 	mux.HandleFunc("GET /v1/platform/instance", srv.requireSuperAdmin(srv.handleInstance))

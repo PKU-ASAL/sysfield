@@ -287,7 +287,9 @@ function AdminShell({ logout }: { logout: () => void }) {
             </span>
           </div>
           <div className="group-data-[collapsible=icon]:hidden">
-            {auth.mode === "local" && <LocalPasswordDialog />}
+            {(auth.auth_method === "password" || auth.mode === "local") && (
+              <LocalPasswordDialog />
+            )}
           </div>
           <SidebarMenu>
             <SidebarMenuItem>

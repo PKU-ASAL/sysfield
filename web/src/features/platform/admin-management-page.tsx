@@ -22,16 +22,12 @@ interface AdminRow {
 }
 export function AdminManagementPage() {
   const auth = useAuthSession();
-  if (auth.mode === "local")
-    return (
-      <Page title="用户管理">
-        <p className="text-sm text-muted-foreground">
-          本地模式只使用一个超级管理员账号。
-        </p>
-      </Page>
-    );
   return auth.user?.role === "super_admin" || auth.user?.role === "admin" ? (
-    <AdminManagementContent isSuperAdmin={auth.user.role === "super_admin"} />
+    <AdminManagementContent
+      key={auth.user.id}
+      isSuperAdmin={auth.user.role === "super_admin"}
+      oidc={auth.mode !== "local"}
+    />
   ) : (
     <Page title="用户管理" description="管理员授权由超级管理员维护。">
       <p className="text-sm text-muted-foreground">
@@ -48,15 +44,25 @@ interface UserRow {
   role: string;
   status: "pending" | "approved" | "suspended";
 }
-function AdminManagementContent({ isSuperAdmin }: { isSuperAdmin: boolean }) {
-  const admins = useResource(`platform-admins:${isSuperAdmin}`, () =>
-    isSuperAdmin
+function AdminManagementContent({
+  isSuperAdmin,
+  oidc,
+}: {
+  isSuperAdmin: boolean;
+  oidc: boolean;
+}) {
+  const admins = useResource(`platform-admins:${isSuperAdmin}:${oidc}`, () =>
+    isSuperAdmin && oidc
       ? adminApi.get<{ admins: AdminRow[] }>("/v1/platform/admins")
       : Promise.resolve({ admins: [] }),
   );
   const users = useResource("platform-users", () =>
     adminApi.get<{ users: UserRow[] }>("/v1/platform/users"),
   );
+  const [registrationInvite, setRegistrationInvite] = useState<{
+    invitation: string;
+    expires_at: string;
+  }>();
   const [studentID, setStudentID] = useState("");
   const [error, setError] = useState<Error>();
   const [pending, setPending] = useState(false);
@@ -77,6 +83,56 @@ function AdminManagementContent({ isSuperAdmin }: { isSuperAdmin: boolean }) {
   }
   return (
     <Page title="用户管理">
+      <Card>
+        <CardHeader>
+          <CardTitle>平台注册邀请码</CardTitle>
+          <CardDescription>
+            单次使用，24 小时有效；用于批准新账号，不是比赛码。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <Button
+            disabled={pending}
+            onClick={async () => {
+              setPending(true);
+              setError(undefined);
+              setRegistrationInvite(undefined);
+              try {
+                setRegistrationInvite(
+                  await adminApi.post<{
+                    invitation: string;
+                    expires_at: string;
+                  }>("/v1/platform/registration-invitations"),
+                );
+              } catch (cause) {
+                setError(
+                  cause instanceof Error ? cause : new Error(String(cause)),
+                );
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            生成注册邀请码
+          </Button>
+          {registrationInvite && (
+            <>
+              <Input
+                aria-label="平台注册邀请码"
+                readOnly
+                value={registrationInvite.invitation}
+              />
+              <p className="text-sm">
+                有效期至{" "}
+                {new Date(registrationInvite.expires_at).toLocaleString(
+                  "zh-CN",
+                )}
+                ，请保存，此处关闭后无法重新查看原文。
+              </p>
+            </>
+          )}
+        </CardContent>
+      </Card>
       <h2 className="mb-3 text-lg font-semibold">账户审批</h2>
       <ResourceState resource={users}>
         <DataTable<UserRow, unknown>
@@ -135,7 +191,7 @@ function AdminManagementContent({ isSuperAdmin }: { isSuperAdmin: boolean }) {
         />
       </ResourceState>
       {error && <Failure error={error} />}
-      {isSuperAdmin && (
+      {isSuperAdmin && oidc && (
         <>
           <h2 className="mb-3 mt-8 text-lg font-semibold">管理员邀请</h2>
           <Card>

@@ -182,7 +182,7 @@ func (s *Server) browserSession(r *http.Request) (browserauth.Session, error) {
 		return browserauth.Session{}, query.ErrNotFound
 	}
 	a, err := store.Session(r.Context(), opaqueHash(cookie.Value))
-	if err == nil && a.Mode != s.sessionMode() {
+	if err == nil && a.Mode != s.sessionMode() && a.Mode != "password" {
 		return browserauth.Session{}, query.ErrNotFound
 	}
 	return a, err
@@ -244,7 +244,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
+	writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "auth_method": a.Mode, "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
 }
 func (s *Server) requireBrowserWrite(w http.ResponseWriter, r *http.Request) (browserauth.Session, bool) {
 	a, err := s.browserSession(r)
@@ -300,7 +300,11 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, errors.New("比赛环境激活失败，请重试"))
 		return
 	}
-	writeJSON(w, 200, map[string]string{"redirect": "/campaigns/" + url.PathEscape(req.CampaignID) + "/challenges"})
+	redirect := "/campaigns/" + url.PathEscape(req.CampaignID) + "/challenges"
+	if member.WaitingForPairing {
+		redirect = "/auth/continue?choose=1"
+	}
+	writeJSON(w, 200, map[string]string{"redirect": redirect})
 }
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.requireBrowserWrite(w, r)

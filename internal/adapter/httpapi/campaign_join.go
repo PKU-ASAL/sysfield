@@ -41,7 +41,7 @@ func (s *Server) activateBrowserCampaign(r *http.Request, session browserauth.Se
 		if err != nil {
 			return err
 		}
-		if detail.Campaign.State == campaign.StateOpen {
+		if detail.Campaign.State == campaign.StateOpen && detail.Campaign.Mode != campaign.ModeAdversarial {
 			p := identity.Principal{Kind: identity.User, SubjectID: session.User.ID, Role: session.User.Role, CampaignID: campaignID, TeamID: teamID}
 			if err := s.activateInitialEnvironments(r.Context(), campaignID, teamID, p); err != nil {
 				return err

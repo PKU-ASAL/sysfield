@@ -13,6 +13,105 @@ security:
 servers:
 - url: http://127.0.0.1:39880
 paths:
+  /auth/local/login:
+    post:
+      security: []
+      operationId: loginPasswordAccount
+      summary: Sign in with username and password
+      description: Same-origin JSON. Ordinary accounts work alongside OIDC; bootstrap administrator credentials are local-mode only. Returns a destination appropriate to the current role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+      responses:
+        '200': {description: Session created and redirect returned}
+        '400': {description: Invalid input}
+        '401': {description: Credentials invalid or account suspended}
+        '403': {description: Invalid Origin}
+        '415': {description: JSON required}
+        '429': {description: Login limit exceeded}
+        '503': {description: Login unavailable}
+  /auth/local/password:
+    post:
+      operationId: changePasswordAccount
+      summary: Change current password and revoke all browser sessions
+      description: Requires a password or bootstrap local browser session, Origin, CSRF and current password. OIDC sessions are rejected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: {type: string, format: password}
+                new_password: {type: string, format: password}
+      responses:
+        '204': {description: Password changed and sessions revoked}
+        '400': {description: Invalid password length or request}
+        '401': {description: Session or current password invalid}
+        '403': {description: Origin, CSRF or authentication method rejected}
+        '404': {description: Password authentication unavailable}
+        '503': {description: Password change unavailable}
+  /auth/local/register:
+    post:
+      security: []
+      operationId: registerPasswordAccount
+      summary: Register an ordinary username/password account
+      description: Same-origin JSON request; limited to ten registrations per minute per controller. No invitation creates a pending account. A valid single-use 24-hour platform invitation creates an approved account atomically. It never enrolls the user in a campaign. Passwords use Argon2id, 16–1024 bytes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string, pattern: '^[a-z][a-z0-9_-]{1,31}$'}
+                password: {type: string, format: password}
+                invitation: {type: string, maxLength: 256}
+      responses:
+        '201':
+          description: Account registered; log in to see approval status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [pending, approved]}
+        '400': {description: Invalid registration credentials or invitation}
+        '403': {description: Origin check failed}
+        '415': {description: JSON required}
+        '429': {description: Registration limit exceeded}
+        '503': {description: Registration unavailable}
+  /v1/platform/registration-invitations:
+    post:
+      operationId: issueRegistrationInvitation
+      summary: Issue a single-use platform registration invitation
+      description: Approved administrator browser session with Origin and CSRF required. Expires after 24 hours. Plaintext is returned only once; the database stores only a digest. Not a campaign access code.
+      security:
+      - OAuthSession: []
+      responses:
+        '201':
+          description: Invitation issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invitation, expires_at]
+                properties:
+                  invitation: {type: string}
+                  expires_at: {type: string, format: date-time}
+        '401': {description: Browser authentication required}
+        '403': {description: Administrator, approved status, Origin or CSRF check failed}
+        '503': {description: Invitation unavailable}
   /v1/platform/users:
     get:
       operationId: listPlatformUsers
@@ -65,8 +164,8 @@ paths:
   /v1/campaigns/{campaign_id}/join:
     post:
       operationId: joinCampaign
-      summary: Enroll the approved current user in an offensive campaign
-      description: Creates or returns the approved user's internal team and its Match, environments and flags atomically. First enrollment requires the current campaign access code, verified under the capacity lock. Existing members may omit the code; rotation does not revoke enrollment. Requires same-origin Origin and X-CSRF-Token. Attempts are limited to ten per minute per browser session.
+      summary: Enroll the approved current user in a campaign
+      description: Creates or returns the approved user's internal team and its Match, environments and flags atomically. Adversarial enrollment creates only an internal participant identity until an administrator fixes Match seats. First enrollment requires the current campaign access code, verified under the capacity lock. Existing members may omit the code; rotation does not revoke enrollment. Requires same-origin Origin and X-CSRF-Token. Attempts are limited to ten per minute per browser session.
       security:
       - OAuthSession: []
       parameters:
@@ -105,7 +204,7 @@ paths:
   /v1/contestant/campaigns:
     get:
       operationId: listContestantCampaigns
-      summary: List joinable and joined offensive campaigns for the current user
+      summary: List joinable and joined campaigns for the current user
       security:
       - OAuthSession: []
       responses:
@@ -2156,6 +2255,7 @@ paths:
     get:
       security: []
       summary: /auth/session
+      description: Returns deployment mode and authenticated auth_method (oidc, local bootstrap, or password), current user status, memberships with waiting_for_pairing, selected membership, and CSRF token.
       responses:
         '200':
           description: OAuth session operation
@@ -2228,11 +2328,13 @@ components:
   schemas:
     CampaignParticipation:
       type: object
-      required: [id, name, state, joined, assignment_count]
+      required: [id, name, state, joined, assignment_count, mode, waiting_for_pairing]
       properties:
         id: {type: string}
         name: {type: string}
         state: {type: string, enum: [committed, open, closed, archived]}
+        mode: {type: string, enum: [offensive, adversarial]}
+        waiting_for_pairing: {type: boolean, description: Registered adversarial user has no fixed Match seat yet}
         joined: {type: boolean}
         assignment_count: {type: integer, minimum: 0}
     ArchivedExportJob:

@@ -52,3 +52,9 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 ## 场景可见性
 
 场景 revision 必须显式声明 `contestant_view=full|entry-only` 与 `contestant_observation=assignment|admin-only`。发布用例在外部 I/O 前验证策略；运行时从可信 revision 读取并拒绝无效策略。网络可见性与观测资格独立，观测资格始终以当前 Match、Assignment 和 generation 为基础。`admin-only` 进一步收窄权限，覆盖观测 API、gateway 续传及 Grafana 租户访问。具体字段见[赛题编写指南](scenarios.md)。
+
+## 账号注册与资格
+
+OIDC 信任边界为部署配置的 issuer、签名验证、audience、nonce/PKCE 及已验证 subject/student ID；只有通过现有认证适配器的新账号直接批准，后续登录不覆盖管理员暂停决定。普通密码账号使用 Argon2id；未提交平台注册邀请码时 pending，管理员签发的单次 24 小时邀请码在同一事务中核销并批准账号。邀请摘要、签发人、核销人及注册审计持久保存，不保存邀请码原文，也不与 Campaign 比赛码混用。用户名和 bootstrap 管理员共用唯一命名空间；不按姓名或邮箱合并 OIDC 身份。
+
+浏览器会话记录认证方式：`oidc`、bootstrap `local`、普通账号 `password`。普通密码账号在两种部署模式均可使用，bootstrap 本地会话不获得 OIDC 模式入口。普通账号和 bootstrap 的密码修改核验当前密码并撤销全部浏览器会话；OIDC 会话不能调用本地改密。所有账号报名共享比赛码、当前 approved 状态、容量锁与幂等事务。

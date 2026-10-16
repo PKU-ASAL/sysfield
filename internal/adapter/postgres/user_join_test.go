@@ -71,6 +71,8 @@ func TestUserEnrollmentRejectsPendingAndFullCampaignWithoutWrites(t *testing.T) 
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET access_code_hash='code-hash' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE users SET status='pending' WHERE id=$1`, user.ID)
+	require.NoError(t, err)
 	team := "user-" + user.ID
 	a := campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: team, ScenarioRevisionID: f.RevisionID, TopologyName: randomID(t, "cf"), ReadyDeadlineAt: time.Now().Add(time.Hour)}
 	repo := postgres.NewCampaignRepository(pool)
@@ -140,4 +142,55 @@ func TestEnrollmentCodeRotationAndReentry(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.AddTeam(ctx, f.CampaignID, input, nil)
 	require.Error(t, err)
+}
+
+func TestAdversarialUserJoinsWithoutCreatingEnvironment(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, campaign.StateDraft, time.Now().Add(time.Hour), true)
+	_, err := pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial',state='committed',access_code_hash='code-hash' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
+	identities := postgres.NewIdentityRepository(pool)
+	user, err := identities.LoginUser(ctx, "https://issuer.test", randomID(t, "subject"), randomID(t, "student"), "Test", "", json.RawMessage(`{}`), "")
+	require.NoError(t, err)
+	service := buildcampaign.New(postgres.NewScenarioStore(pool), postgres.NewCampaignRepository(pool))
+	result, err := service.AddTeam(ctx, []byte("test-master-key"), buildcampaign.AddTeamInput{CampaignID: f.CampaignID, MemberUserID: user.ID, Name: user.Name, AccessCodeHash: "code-hash"})
+	require.NoError(t, err)
+	require.Zero(t, result.AssignmentCount)
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM match_seats WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, result.TeamID).Scan(&count))
+	require.Zero(t, count)
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, result.TeamID).Scan(&count))
+	require.Zero(t, count)
+	entries, err := identities.ListAvailableCampaigns(ctx, user.ID)
+	require.NoError(t, err)
+	found := false
+	for _, entry := range entries {
+		if entry.ID == f.CampaignID {
+			found = true
+			require.True(t, entry.Joined)
+			require.True(t, entry.WaitingForPairing)
+			require.Equal(t, "adversarial", entry.Mode)
+		}
+	}
+	require.True(t, found)
+	members, err := identities.Memberships(ctx, user.ID)
+	require.NoError(t, err)
+	require.Len(t, members, 1)
+	require.True(t, members[0].WaitingForPairing)
+	_, err = service.CreatePairing(ctx, []byte("test-master-key"), buildcampaign.PairingInput{CampaignID: f.CampaignID, RedTeamID: result.TeamID, BlueTeamID: f.TeamID, RevisionIDs: []string{f.RevisionID}})
+	require.NoError(t, err)
+	members, err = identities.Memberships(ctx, user.ID)
+	require.NoError(t, err)
+	require.False(t, members[0].WaitingForPairing)
+	entries, err = identities.ListAvailableCampaigns(ctx, user.ID)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		if entry.ID == f.CampaignID {
+			require.False(t, entry.WaitingForPairing)
+			require.Equal(t, 1, entry.AssignmentCount)
+		}
+	}
+
 }
