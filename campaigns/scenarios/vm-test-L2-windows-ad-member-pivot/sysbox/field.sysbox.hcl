@@ -122,7 +122,7 @@ check "app_shares" {
   data "sysbox_exec" "app_probe" {
     node    = sysbox_node.app.id
     timeout = 300
-    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "if ((Test-Path C:/sysbox/s2-1-ready) -and (Get-SmbShare PublicBackup) -and (Get-SmbShare AppFlag) -and ((Get-Content C:/Challenge/S2-1/AppFlag/flag.txt -Raw).Trim() -match '^[0-9a-f]{64}$')) { exit 0 } else { exit 1 }"]
+    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='SilentlyContinue'; for ($i=0; $i -lt 48; $i++) { $cs=Get-CimInstance Win32_ComputerSystem; $shares=Get-SmbShare; if (($cs.Name -ieq 'APP01') -and $cs.PartOfDomain -and ($cs.Domain -ieq 'arena.test') -and (Test-Path C:/sysbox/s2-1-ready) -and ($shares.Name -contains 'PublicBackup') -and ($shares.Name -contains 'AppFlag') -and ((Get-Content C:/Challenge/S2-1/AppFlag/flag.txt -Raw).Trim() -match '^[0-9a-f]{64}$')) { exit 0 }; Start-Sleep -Seconds 5 }; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.app_probe.exit_code == 0
