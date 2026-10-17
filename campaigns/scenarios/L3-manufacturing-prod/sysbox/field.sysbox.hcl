@@ -165,7 +165,7 @@ resource "sysbox_network" "entry" {
 resource "sysbox_image" "ovpn" {
   substrate = substrate.docker.local
   kind = "oci"
-  source = "ws-runtime-ovpn:v1"
+  source = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:5e98242fa25a2a6220139debf72585d41ef14336d9336d15bc11aa4d4105e9b9"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -173,7 +173,7 @@ resource "sysbox_image" "ovpn" {
 resource "sysbox_image" "router" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-router:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:23bfc21fd6c87651449bee01899cec99f5b5eeea492adc4faf7ec729d9274312"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -181,7 +181,7 @@ resource "sysbox_image" "router" {
 resource "sysbox_image" "edgepanel" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-edgepanel:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:a6a320ee1966009a63a83e73427f3bf18ae3e462c8f3e841706e062dd3bfdd50"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -189,7 +189,7 @@ resource "sysbox_image" "edgepanel" {
 resource "sysbox_image" "tengine" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-tengine:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:21c248e2b4e376841c9fe709682e12c8529c8358dc317a85a75e098a5b4777c7"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -197,7 +197,7 @@ resource "sysbox_image" "tengine" {
 resource "sysbox_image" "slmgt" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-slmgt:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:9362d3770c5ed6c9f0ac9c6d51deb53d3bed86b6b84172daada8c78e6a869669"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -205,7 +205,7 @@ resource "sysbox_image" "slmgt" {
 resource "sysbox_image" "sldetect" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-sldetect:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:af43bd3023e9fe59763e0aadf1fe2a2ba9675d10f5d1a3358f109405d0768eb9"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -213,7 +213,7 @@ resource "sysbox_image" "sldetect" {
 resource "sysbox_image" "slpg" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-slpg:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:705da29270c8d97acb7698b1d57dd0146291e8bfeadee529f0520b18905c9ef2"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -221,7 +221,7 @@ resource "sysbox_image" "slpg" {
 resource "sysbox_image" "slluigi" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-slluigi:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:9e8d23640d2a3ff316e95d5227ec2d8c03399af6ae89757a730cb4a8144e2313"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -229,7 +229,7 @@ resource "sysbox_image" "slluigi" {
 resource "sysbox_image" "slfvm" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-slfvm:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:03b9ccccd87da87eecb30cba4c0cccefd15e32496c1d9ff9b4e685a572f3c6b1"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -237,7 +237,7 @@ resource "sysbox_image" "slfvm" {
 resource "sysbox_image" "slchaos" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-slchaos:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:61da5387ab10003a523b75ca1f0a382b9de7880c61423b00e59e08614bcfa4d7"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -245,7 +245,7 @@ resource "sysbox_image" "slchaos" {
 resource "sysbox_image" "nginx" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-nginx:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:a6966a7c0aaced93ab5241737ed5b4a7221b3dd8560fa7652e02ff8beae7fa06"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -253,7 +253,7 @@ resource "sysbox_image" "nginx" {
 resource "sysbox_image" "workstation" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-workstation:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:8d146f52653fe29ad6c92986a039707f9fb068a4b9e7485f0a1cffed622f0e94"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -261,7 +261,7 @@ resource "sysbox_image" "workstation" {
 resource "sysbox_image" "portal" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-portal:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:b65ba73a2935ae01da09bafeaf09d6aeb13251a2aae485a59205f7c283a05333"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -269,7 +269,7 @@ resource "sysbox_image" "portal" {
 resource "sysbox_image" "mysql84" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-mysql84:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1aedb1f2610656b68d898af5e909730aa0f9cc65ace2b9e8883a0e4e89a7c944"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -277,7 +277,7 @@ resource "sysbox_image" "mysql84" {
 resource "sysbox_image" "supplier" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-supplier:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:34d7f1d0126636385da762585fee61b07e2b562d538fd26f30710152997b9df4"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -285,7 +285,7 @@ resource "sysbox_image" "supplier" {
 resource "sysbox_image" "oa" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-oa:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:94a5dd559d245ac19fdbd64613cc738d867e99e24801d1a8e21c66c96d59cef8"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -293,7 +293,7 @@ resource "sysbox_image" "oa" {
 resource "sysbox_image" "keycloak" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-keycloak:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6e429629958252b023aa7824d19bc02868b4728c2421e01b77053b0c1065cd13"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -301,7 +301,7 @@ resource "sysbox_image" "keycloak" {
 resource "sysbox_image" "fileserver" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-fileserver:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:cd6bc89cbdb3032a3e3dac28e4bfff8c094e11d586da7d9af57606e8bcf35557"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -309,7 +309,7 @@ resource "sysbox_image" "fileserver" {
 resource "sysbox_image" "cowrie" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-cowrie:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:76b4e470131b84519c1b60902c0659eecf52e880424b2d2bd3daf30c336504d0"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -317,7 +317,7 @@ resource "sysbox_image" "cowrie" {
 resource "sysbox_image" "opencanary" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-opencanary:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:3ea22494a8be37d5502f870e06fbd04ac1f318ef3159dfc9c7e5952ea28881cf"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -325,7 +325,7 @@ resource "sysbox_image" "opencanary" {
 resource "sysbox_image" "gogs" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-gogs:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:fbafaa9f076b108a1a5a677c79fa8a0ecc31c830e98a9cdf718c8799d9306292"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -333,7 +333,7 @@ resource "sysbox_image" "gogs" {
 resource "sysbox_image" "jenkins" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-jenkins:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:f2432d373512ee4b7a86112583dd89b86d18207b79bb17c0929915e72a6d8d09"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -341,7 +341,7 @@ resource "sysbox_image" "jenkins" {
 resource "sysbox_image" "langflow" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-langflow:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:8d13e1a116ce2b32b34c83404c499248f3c08d0380f64572e26a6e286a7c8467"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -349,7 +349,7 @@ resource "sysbox_image" "langflow" {
 resource "sysbox_image" "nexus" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-nexus:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:38b47bf3f21eda243a99444da9ebd36d69ea9c6253bc0140252542b7af7dc5a2"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -357,7 +357,7 @@ resource "sysbox_image" "nexus" {
 resource "sysbox_image" "appslim" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-appslim:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:4103b6b87575faf96a70db989b0fdfb2e246a5a9ce7d99aaae5ebe07f01eb2b7"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -365,7 +365,7 @@ resource "sysbox_image" "appslim" {
 resource "sysbox_image" "app2" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-app2:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:fa4dd8b57dcc3a713b6e52273562a5fe909735ed0127a4205ea2c901c80a65fb"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -373,7 +373,7 @@ resource "sysbox_image" "app2" {
 resource "sysbox_image" "kkfileview" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-kkfileview:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:4c3961273b6c39c472358bd0518edaf262d032659b2e8ae0f40db1d46e26c707"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -381,7 +381,7 @@ resource "sysbox_image" "kkfileview" {
 resource "sysbox_image" "bastion" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-bastion:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:76a6569b0efd78df274fb22f3ed820edb1c5f25898ad4c7aea0eaa84902657dc"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -389,7 +389,7 @@ resource "sysbox_image" "bastion" {
 resource "sysbox_image" "metabase" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-metabase:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7a9ad81ce6c7f6d8ddecd61b9f0d26615a4cac09cc6d33e76b6e7abe71d018f2"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -397,7 +397,7 @@ resource "sysbox_image" "metabase" {
 resource "sysbox_image" "pg16" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-pg16:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6ae1310a793b61af4f8e6decd551cd4f30d50acf00527f32db1f6645c0a080f2"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -405,7 +405,7 @@ resource "sysbox_image" "pg16" {
 resource "sysbox_image" "backup" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-backup:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:77d2c61e27d75c6cd85034d8bb3e0a138abe5ddba6f971ef06e203aca95082a7"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -413,7 +413,7 @@ resource "sysbox_image" "backup" {
 resource "sysbox_image" "flagd" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-flagd:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:cb75bc4e43326797bfad8e0f885ebff717b056e5885c06f6c6683c81482f29df"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -421,7 +421,7 @@ resource "sysbox_image" "flagd" {
 resource "sysbox_image" "clamav" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ws-runtime-clamav:v1"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1a223d99315f30e6d19e7ade30217909cd81154f6fc2ad429c2b23f1f94b88c6"
   architecture = "amd64"
   guest_family = "linux"
 }

@@ -23,8 +23,9 @@ Historical proposals live only in [docs/archive](docs/archive/README.md).
 
 ## Business invariants
 
-Campaigns move `draft → committed → open → closed → archived`; committed freezes
-configuration, and only explicit open creates runtime resources. Archiving
+Campaigns move `draft → committed → open → closed → archived`; committed freezes general configuration; administrators may change the scenario
+roster in committed/open through the durable scenario-change transaction.
+Only explicit open permits runtime resource creation. Archiving
 preserves history. Only `assignment_cleanup=complete` proves release.
 
 Each Match aggregates ordered Assignment environments: offensive uses one red
@@ -50,8 +51,13 @@ its red seat, all ordered Assignment records and flags under the campaign capaci
 lock, initially inactive; first red-team login activates up to the configured
 parallel limit in scenario order.
 Adversarial pairing creation atomically creates its selected environments and
-fixed Match seats. Match seats and environment memberships cannot be changed
-or added late.
+fixed Match seats. Match seats and existing environment memberships cannot be reassigned.
+Administrators may append scenario environments to existing Matches through
+the campaign scenario-change transaction in committed/open. Retirement must
+reject active/activating/resetting/suspending environments, preserve history,
+and wait for assignment_cleanup=complete before exact-revision re-import.
+Re-import creates a new Assignment/runtime identity; progress and scoring follow
+the explicit preserve/restart choice, never reuse old credentials.
 
 Assignment switches atomically change all participant active slots, persist old
 lease revocation and invalidate old packages. Data-plane deletion may follow

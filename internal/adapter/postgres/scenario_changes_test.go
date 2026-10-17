@@ -348,7 +348,7 @@ func TestScenarioMigrationBackfillsExistingProgressAndMembership(t *testing.T) {
  INSERT INTO match_environments VALUES('m','a','r');
  INSERT INTO score_awards VALUES('a','a:flag',100);`)
 	require.NoError(t, err)
-	sql, err := migrations.FS.ReadFile("022_campaign_scenario_changes.sql")
+	sql, err := migrations.FS.ReadFile("025_campaign_scenario_changes.sql")
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx, string(sql))
 	require.NoError(t, err)

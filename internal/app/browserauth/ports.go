@@ -8,28 +8,32 @@ import (
 )
 
 type User struct {
-	ID        string `json:"id"`
-	StudentID string `json:"student_id,omitempty"`
-	Name      string `json:"name"`
-	Email     string `json:"email"`
-	Role      string `json:"role"`
-	Status    string `json:"status"`
+	PasswordAccount bool   `json:"-"`
+	ID              string `json:"id"`
+	StudentID       string `json:"student_id,omitempty"`
+	Name            string `json:"name"`
+	Email           string `json:"email"`
+	Role            string `json:"role"`
+	Status          string `json:"status"`
 }
 
 type Membership struct {
-	CampaignID   string `json:"campaign_id"`
-	CampaignName string `json:"campaign_name"`
-	TeamID       string `json:"team_id"`
-	TeamName     string `json:"team_name"`
-	State        string `json:"state"`
+	CampaignID        string `json:"campaign_id"`
+	CampaignName      string `json:"campaign_name"`
+	TeamID            string `json:"team_id"`
+	TeamName          string `json:"team_name"`
+	State             string `json:"state"`
+	WaitingForPairing bool   `json:"waiting_for_pairing"`
 }
 
 type CampaignParticipation struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	State           string `json:"state"`
-	Joined          bool   `json:"joined"`
-	AssignmentCount int    `json:"assignment_count"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	State             string `json:"state"`
+	Joined            bool   `json:"joined"`
+	AssignmentCount   int    `json:"assignment_count"`
+	Mode              string `json:"mode"`
+	WaitingForPairing bool   `json:"waiting_for_pairing"`
 }
 
 type Flow struct {

@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { mock } from "./fixtures";
 
 async function expectToastAboveDialog(page: Page, title: string) {
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.locator('[data-slot="dialog-content"]')).toBeVisible();
   const message = page
     .locator('[data-slot="toast-title"]')
     .filter({ hasText: title });
@@ -54,7 +54,7 @@ test("team creation notification stays clear when another dialog opens", async (
   }
   await openDialog();
   await page.getByRole("button", { name: "创建队伍" }).click();
-  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(page.locator('[data-slot="dialog-content"]')).not.toBeVisible();
   await openDialog();
   await expectToastAboveDialog(page, "队伍已创建");
 });

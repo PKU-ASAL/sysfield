@@ -8,13 +8,14 @@ import (
 // config is everything the gateway needs, read from the environment with plain
 // os.Getenv — no config framework, matching cyberfieldd and cyberfield-wg.
 type config struct {
-	listenAddr    string // HTTP address the gateway binds
-	databaseURL   string // PostgreSQL pool URL (assignment ownership)
-	cyberfieldURL string // upstream for observations reads
-	lokiURL       string // upstream for live telemetry reads (LogQL query_range)
-	grafanaURL    string // internal Grafana upstream behind CyberField auth proxy
-	archiveRoot   string // read-only canonical archive root for NDJSON export
-	authMode      string // browser user sessions must match the control plane mode
+	compressedRoot string
+	listenAddr     string // HTTP address the gateway binds
+	databaseURL    string // PostgreSQL pool URL (assignment ownership)
+	cyberfieldURL  string // upstream for observations reads
+	lokiURL        string // upstream for live telemetry reads (LogQL query_range)
+	grafanaURL     string // internal Grafana upstream behind CyberField auth proxy
+	archiveRoot    string // read-only canonical archive root for NDJSON export
+	authMode       string // browser user sessions must match the control plane mode
 }
 
 func loadConfig() (config, error) {
@@ -23,13 +24,14 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("CYBERFIELD_AUTH_MODE must be oidc or local")
 	}
 	cfg := config{
-		listenAddr:    getenv("CYBERFIELD_GATEWAY_LISTEN_ADDR", "127.0.0.1:39882"),
-		databaseURL:   getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
-		cyberfieldURL: getenv("CYBERFIELD_GATEWAY_CYBERFIELD_URL", "http://cyberfieldd:39880"),
-		lokiURL:       getenv("CYBERFIELD_GATEWAY_LOKI_URL", "http://loki:3100"),
-		grafanaURL:    getenv("CYBERFIELD_GATEWAY_GRAFANA_URL", "http://grafana:3000"),
-		archiveRoot:   getenv("CYBERFIELD_GATEWAY_ARCHIVE_ROOT", "/var/lib/cyberfield/campaigns"),
-		authMode:      authMode,
+		compressedRoot: os.Getenv("CYBERFIELD_OBS_COMPRESSED_ROOT"),
+		listenAddr:     getenv("CYBERFIELD_GATEWAY_LISTEN_ADDR", "127.0.0.1:39882"),
+		databaseURL:    getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
+		cyberfieldURL:  getenv("CYBERFIELD_GATEWAY_CYBERFIELD_URL", "http://cyberfieldd:39880"),
+		lokiURL:        getenv("CYBERFIELD_GATEWAY_LOKI_URL", "http://loki:3100"),
+		grafanaURL:     getenv("CYBERFIELD_GATEWAY_GRAFANA_URL", "http://grafana:3000"),
+		archiveRoot:    getenv("CYBERFIELD_GATEWAY_ARCHIVE_ROOT", "/var/lib/cyberfield/campaigns"),
+		authMode:       authMode,
 	}
 	return cfg, nil
 }

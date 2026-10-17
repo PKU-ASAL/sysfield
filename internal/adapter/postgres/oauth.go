@@ -60,7 +60,10 @@ func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, stu
 		if bootstrap != "" && studentID == bootstrap {
 			role = "super_admin"
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO users(name,email,role,status,last_login_at) VALUES($1,$2,$3,CASE WHEN $3='contestant' THEN 'pending' ELSE 'approved' END,now()) RETURNING id`, name, email, role).Scan(&userID)
+		err = tx.QueryRow(ctx, `INSERT INTO users(name,email,role,status,last_login_at) VALUES($1,$2,$3,'approved',now()) RETURNING id`, name, email, role).Scan(&userID)
+		if err == nil {
+			_, err = tx.Exec(ctx, `INSERT INTO account_registration_events(user_id,source,status) VALUES($1,'oidc','approved')`, userID)
+		}
 		if err == nil {
 			_, err = tx.Exec(ctx, `INSERT INTO oidc_identities(issuer,subject,user_id,student_id,profile) VALUES($1,$2,$3,$4,$5)`, issuer, subject, userID, studentID, profile)
 		}
@@ -71,12 +74,12 @@ func (s *IdentityRepository) LoginUser(ctx context.Context, issuer, subject, stu
 		return browserauth.User{}, err
 	}
 	// Pending external identifiers become user memberships only after OIDC verification.
-	tag, err := tx.Exec(ctx, `UPDATE admin_invites SET status='accepted',accepted_at=now(),accepted_by_user_id=$3 WHERE issuer=$1 AND student_id=$2 AND status='pending'`, issuer, studentID, userID)
+	tag, err := tx.Exec(ctx, `UPDATE admin_invites SET status='accepted',accepted_at=now(),accepted_by_user_id=$3 WHERE issuer=$1 AND student_id=$2 AND status='pending' AND EXISTS(SELECT 1 FROM users WHERE id=$3 AND status<>'suspended')`, issuer, studentID, userID)
 	if err != nil {
 		return browserauth.User{}, err
 	}
 	if tag.RowsAffected() > 0 {
-		if _, err = tx.Exec(ctx, `UPDATE users SET role='admin',status='approved' WHERE id=$1 AND role='contestant'`, userID); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE users SET role='admin',status='approved' WHERE id=$1 AND role='contestant' AND status<>'suspended'`, userID); err != nil {
 			return browserauth.User{}, err
 		}
 	}
@@ -130,10 +133,11 @@ func (s *IdentityRepository) ListUsers(ctx context.Context) ([]browserauth.User,
 }
 func (s *IdentityRepository) ListAvailableCampaigns(ctx context.Context, userID string) ([]browserauth.CampaignParticipation, error) {
 	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,c.state,t.team_id IS NOT NULL,
-		CASE WHEN t.team_id IS NULL THEN 0 ELSE (SELECT count(*) FROM assignments a WHERE a.campaign_id=c.id AND a.team_id=t.team_id) END
-		FROM campaigns c LEFT JOIN campaign_teams t ON t.campaign_id=c.id AND t.member_user_id=$1
-		WHERE c.mode='offensive' AND (t.team_id IS NOT NULL OR (c.state IN ('committed','open') AND c.window_close_at>now()))
-		ORDER BY c.window_open_at DESC,c.id`, userID)
+ (SELECT count(DISTINCT e.assignment_id) FROM match_seats seat JOIN match_environments e ON e.match_id=seat.match_id WHERE seat.campaign_id=c.id AND seat.team_id=t.team_id),
+ c.mode, c.mode='adversarial' AND t.team_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM match_seats seat WHERE seat.campaign_id=c.id AND seat.team_id=t.team_id)
+ FROM campaigns c LEFT JOIN campaign_teams t ON t.campaign_id=c.id AND t.member_user_id=$1
+ WHERE t.team_id IS NOT NULL OR (c.state IN ('committed','open') AND c.window_close_at>now())
+ ORDER BY c.window_open_at DESC,c.id`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +145,7 @@ func (s *IdentityRepository) ListAvailableCampaigns(ctx context.Context, userID 
 	out := []browserauth.CampaignParticipation{}
 	for rows.Next() {
 		var item browserauth.CampaignParticipation
-		if err := rows.Scan(&item.ID, &item.Name, &item.State, &item.Joined, &item.AssignmentCount); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.State, &item.Joined, &item.AssignmentCount, &item.Mode, &item.WaitingForPairing); err != nil {
 			return nil, err
 		}
 		out = append(out, item)
@@ -158,6 +162,13 @@ func (s *IdentityRepository) SetUserStatus(ctx context.Context, userID, status, 
 		return err
 	}
 	defer tx.Rollback(ctx)
+	var actorRole, actorStatus string
+	if err := tx.QueryRow(ctx, `SELECT role,status FROM users WHERE id=$1 FOR SHARE`, actorID).Scan(&actorRole, &actorStatus); err != nil {
+		return err
+	}
+	if actorStatus != "approved" || (actorRole != "admin" && actorRole != "super_admin") {
+		return errors.New("administrator required")
+	}
 	var previous, role string
 	if err := tx.QueryRow(ctx, `SELECT status,role FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&previous, &role); err != nil {
 		return authErr(err)
@@ -181,7 +192,7 @@ func (s *IdentityRepository) DeleteSession(ctx context.Context, hash string) err
 	return err
 }
 func (s *IdentityRepository) Memberships(ctx context.Context, userID string) ([]browserauth.Membership, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,t.team_id,t.name,c.state FROM campaign_teams t JOIN campaigns c ON c.id=t.campaign_id WHERE t.member_user_id=$1 ORDER BY c.window_open_at DESC,c.id,t.team_id`, userID)
+	rows, err := s.pool.Query(ctx, `SELECT c.id,c.name,t.team_id,t.name,c.state,c.mode='adversarial' AND NOT EXISTS(SELECT 1 FROM match_seats seat WHERE seat.campaign_id=c.id AND seat.team_id=t.team_id) FROM campaign_teams t JOIN campaigns c ON c.id=t.campaign_id WHERE t.member_user_id=$1 ORDER BY c.window_open_at DESC,c.id,t.team_id`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +200,7 @@ func (s *IdentityRepository) Memberships(ctx context.Context, userID string) ([]
 	out := []browserauth.Membership{}
 	for rows.Next() {
 		var m browserauth.Membership
-		if err := rows.Scan(&m.CampaignID, &m.CampaignName, &m.TeamID, &m.TeamName, &m.State); err != nil {
+		if err := rows.Scan(&m.CampaignID, &m.CampaignName, &m.TeamID, &m.TeamName, &m.State, &m.WaitingForPairing); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

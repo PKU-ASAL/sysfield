@@ -37,3 +37,7 @@ task_high: |
   过期、吊销四类数据——它们结构相同，只有业务响应能告诉你哪个有效。
   链路凭证消费后进入 15 分钟冷却（罚时），期满自动恢复可再次使用。
 # dynamic-validation-revision-20260915
+
+# Explicit contestant visibility policy.
+contestant_view: full
+contestant_observation: assignment

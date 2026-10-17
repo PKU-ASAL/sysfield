@@ -49,6 +49,10 @@ func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if _, err := scenario.ParseVisibility(metadata); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 	// sla.yaml is the scenario's service-availability declaration, stored
 	// verbatim under metadata["sla"] so the SLA collector can resolve it back
 	// from a topology's short. It is optional: a scenario without one simply has
@@ -130,7 +134,7 @@ func parseCanaryFlags(raw []byte) ([]campaign.FlagSpec, error) {
 	return doc.Canary.Flags, nil
 }
 
-// parseMetadata validates supplied metadata; an absent file is allowed.
+// parseMetadata validates supplied metadata; publication additionally requires explicit visibility.
 func parseMetadata(raw []byte) (map[string]string, error) {
 	if raw == nil {
 		return map[string]string{}, nil

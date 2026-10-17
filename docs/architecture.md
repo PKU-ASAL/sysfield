@@ -15,7 +15,7 @@ CyberField 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命�
 
 PostgreSQL 是比赛状态和持久资源操作的事实来源。生命周期状态、事件和资源簿记在同一事务中提交；CAS 失败不追加事件。
 
-[用户注册与比赛参与路线图](roadmap/participation-model.md)说明两种账号来源与统一比赛码报名的目标。当前 OIDC 用户状态与角色分离；已批准用户在一个 offensive Campaign 中只对应一条内部队伍，报名事务复用 Match 聚合并写入初始生命周期事件。
+[用户注册与比赛参与路线图](roadmap/participation-model.md)说明两种账号来源与统一比赛码报名的目标。当前 OIDC 用户状态与角色分离；已批准用户在一个 offensive Campaign 中只对应一条内部队伍，报名事务在 Campaign 容量锁下核验首次加入的比赛码摘要，再复用 Match 聚合并写入初始生命周期事件。已存在的用户报名在资格校验后幂等返回，不受比赛码轮换影响。
 
 ## 比赛与授权
 
@@ -52,3 +52,17 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 ## 数据库迁移
 
 迁移文件按编号追加并固定 SHA-256 校验和。当前 Match schema 以聚合 Match、Match 席位、环境归属和 Offensive 观察授权为核心；新实例从完整迁移链初始化。
+
+## 场景可见性
+
+场景 revision 必须显式声明 `contestant_view=full|entry-only` 与 `contestant_observation=assignment|admin-only`。发布用例在外部 I/O 前验证策略；运行时从可信 revision 读取并拒绝无效策略。网络可见性与观测资格独立，观测资格始终以当前 Match、Assignment 和 generation 为基础。`admin-only` 进一步收窄权限，覆盖观测 API、gateway 续传及 Grafana 租户访问。具体字段见[赛题编写指南](scenarios.md)。
+
+## 账号注册与资格
+
+OIDC 信任边界为部署配置的 issuer、签名验证、audience、nonce/PKCE 及已验证 subject/student ID；只有通过现有认证适配器的新账号直接批准，后续登录不覆盖管理员暂停决定。普通密码账号使用 Argon2id；未提交平台注册邀请码时 pending，管理员签发的单次 24 小时邀请码在同一事务中核销并批准账号。邀请摘要、签发人、核销人及注册审计持久保存，不保存邀请码原文，也不与 Campaign 比赛码混用。用户名和 bootstrap 管理员共用唯一命名空间；不按姓名或邮箱合并 OIDC 身份。
+
+浏览器会话记录认证方式：`oidc`、bootstrap `local`、普通账号 `password`。普通密码账号在两种部署模式均可使用，bootstrap 本地会话不获得 OIDC 模式入口。普通账号和 bootstrap 的密码修改核验当前密码并撤销全部浏览器会话；OIDC 会话不能调用本地改密。所有账号报名共享比赛码、当前 approved 状态、容量锁与幂等事务。
+
+### 观测存储安全门槛
+
+Tetragon 仍为唯一 canonical writer。专用归档盘由宿主挂载表、实际设备号、持久文件系统类型和卷标识联合确认；生产源在订阅前预检，后台周期复核。容量以不可变原子快照发布，队列过滤不读取挂载表或磁盘。采样过期、存储错误和 perf reader 未就绪均不能报告 source ready。原 manifest、事件 ID、消费者 cursor 和导出 checkpoint 语义保持不变；本地自动回收尚未启用。见[运维指南](operations.md#观测磁盘安全门槛)。

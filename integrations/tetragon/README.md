@@ -40,3 +40,19 @@ persistent instance data volume. Preserve independent downstream cursor state.
 A stopped sensor still means missing capture; only committed archive records are
 durable. See the source-delivery design for loss counters, attribution limits
 and the required real collector-stop acceptance test.
+
+Storage safety requires `CYBERFIELD_OBS_HOST_PATH` (exact host mount point),
+`CYBERFIELD_OBS_MOUNTINFO` (host PID 1 mountinfo), and `CYBERFIELD_OBS_VOLUME_ID`
+matching `.cyberfield-observation-volume` on the dedicated filesystem. Missing,
+system-device, read-only, overlay and memory-backed mounts refuse capture.
+`CYBERFIELD_OBS_MIN_FREE_BYTES` defaults to 128 MiB as a warning threshold.
+Private `/health` returns source/storage readiness and immutable capacity
+snapshots; the monitor revalidates every five seconds outside queue callbacks.
+Rebuild this pinned integration before rollout. See the operations storage gate
+for provisioning and the sampling/retention limitations.
+
+The source now runs a retired-segment sealing pass every minute while holding
+exclusive archive ownership. Open segments are skipped; hashes run outside the
+append mutex. Shutdown joins this maintenance loop before releasing ownership.
+Sealing errors are retried and reported by `cyberfield_observation_seal_failed`;
+PostgreSQL and compression are never part of the source callback.

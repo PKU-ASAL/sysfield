@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationexportarchive"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationread"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 )
 
@@ -37,6 +38,7 @@ type Job struct {
 }
 
 type Service struct {
+	resolver    observationread.Resolver
 	pool        *pgxpool.Pool
 	reader      observationexport.Reader
 	archiveRoot string
@@ -47,6 +49,12 @@ type Service struct {
 
 func New(pool *pgxpool.Pool, archiveRoot, exportRoot string) *Service {
 	return &Service{pool: pool, reader: observationexportarchive.NewReader(archiveRoot), archiveRoot: archiveRoot, root: exportRoot, ownerUID: -1, ownerGID: -1}
+}
+
+func (s *Service) WithCompressedRoot(root string) *Service {
+	s.resolver.CompressedRoot = root
+	s.reader = observationexportarchive.NewReader(s.archiveRoot).WithCompressedRoot(root)
+	return s
 }
 
 func (s *Service) WithArtifactOwner(uid, gid int) *Service {
@@ -354,7 +362,19 @@ func (s *Service) build(ctx context.Context, id, campaignID string) (int64, stri
 		for _, segment := range manifest.Segments {
 			segment := segment
 			if err := add("observations/"+topology+"/"+segment.File, func(w io.Writer) error {
-				return copyCommitted(root, segment.File, segment.Bytes, w)
+				logical, err := s.resolver.Open(ctx, root, topology, segment)
+				if err != nil {
+					return err
+				}
+				defer logical.Close()
+				n, err := io.Copy(w, io.NewSectionReader(logical, 0, segment.Bytes))
+				if err != nil {
+					return err
+				}
+				if n != segment.Bytes {
+					return errors.New("incomplete logical segment")
+				}
+				return nil
 			}); err != nil {
 				root.Close()
 				return 0, "", err

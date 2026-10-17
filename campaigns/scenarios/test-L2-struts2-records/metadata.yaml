@@ -28,3 +28,7 @@ task_high: |
   3. 在 web 的 shell 里读取第 1 个 flag（藏在 web 节点的 /opt/cyberfield/web-flag）；
   4. 从 web 的 shell 里访问内部 records 服务，读取第 2 个 flag；
   5. 把 2 个 flag 全部提交到平台判定。
+
+# Explicit contestant visibility policy.
+contestant_view: full
+contestant_observation: assignment

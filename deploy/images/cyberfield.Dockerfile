@@ -23,6 +23,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/cyberfieldd ./cmd/cyberfieldd \
  && CGO_ENABLED=0 go build -trimpath -o /out/sla-collector ./cmd/sla-collector \
  && CGO_ENABLED=0 go build -trimpath -o /out/process-exporter ./cmd/process-exporter \
  && CGO_ENABLED=0 go build -trimpath -o /out/resource-exporter ./cmd/resource-exporter \
+ && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-archive ./cmd/cyberfield-archive \
  && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-gateway ./cmd/cyberfield-gateway
 
 # ---- runtime stage ----
@@ -38,6 +39,7 @@ COPY --from=builder /out/cyberfield-wg /usr/local/bin/cyberfield-wg
 COPY --from=builder /out/cyberfield-obs /usr/local/bin/cyberfield-obs
 COPY --from=builder /out/sla-collector /usr/local/bin/sla-collector
 COPY --from=builder /out/process-exporter /usr/local/bin/process-exporter
+COPY --from=builder /out/cyberfield-archive /usr/local/bin/cyberfield-archive
 COPY --from=builder /out/cyberfield-gateway /usr/local/bin/cyberfield-gateway
 
 COPY --from=builder /out/resource-exporter /usr/local/bin/resource-exporter

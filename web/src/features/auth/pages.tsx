@@ -2,6 +2,8 @@ import { UserError } from "../../lib/errors";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
+import { LocalPasswordDialog } from "./local-password-dialog";
+import { PasswordAccountForm } from "./password-form";
 import { LoginShell } from "../../components/login-shell";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -23,8 +25,6 @@ export function AuthContinue() {
   const auth = useAuthSession();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
   const returnTo = params.get("return_to") ?? "";
@@ -71,7 +71,9 @@ export function AuthContinue() {
     [refreshSession],
   );
   const userID = auth.user?.id;
-  const preferredCampaign = preferred?.campaign_id;
+  const preferredCampaign = preferred?.waiting_for_pairing
+    ? undefined
+    : preferred?.campaign_id;
   const preferredTeam = preferred?.team_id;
   const choose = params.get("choose") === "1";
   useEffect(() => {
@@ -108,7 +110,7 @@ export function AuthContinue() {
     );
   return (
     <LoginShell
-      subtitle={isLocal ? "本地管理员" : "统一认证"}
+      subtitle={isLocal ? "账号登录" : "账号与统一认证"}
       title={
         auth.user
           ? `你好，${auth.user.name || auth.user.student_id || auth.user.id}`
@@ -118,8 +120,8 @@ export function AuthContinue() {
         auth.user
           ? "选择比赛"
           : isLocal
-            ? "管理员登录"
-            : "使用学校账号验证身份后继续。"
+            ? "使用用户名和密码登录或注册。"
+            : "使用用户名和密码，或通过学校账号认证。"
       }
     >
       <div className="flex flex-col gap-4">
@@ -133,52 +135,8 @@ export function AuthContinue() {
         {auth.error && <Failure error={auth.error} retry={auth.refresh} />}
         {!auth.user || callbackError ? (
           <>
-            {isLocal ? (
-              <form
-                className="flex flex-col gap-3"
-                onSubmit={async (event) => {
-                  event.preventDefault();
-                  setPending(true);
-                  setError(undefined);
-                  try {
-                    await api.post("/auth/local/login", { username, password });
-                    setPassword("");
-                    window.location.assign("/admin");
-                  } catch (e) {
-                    setError(e instanceof Error ? e : new Error(String(e)));
-                    setPending(false);
-                  }
-                }}
-              >
-                {error && <Failure error={error} />}
-                <Field>
-                  <FieldLabel htmlFor="local-username">管理员用户名</FieldLabel>
-                  <Input
-                    id="local-username"
-                    autoComplete="username"
-                    value={username}
-                    onChange={(event) => setUsername(event.target.value)}
-                    required
-                    disabled={pending}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="local-password">管理员密码</FieldLabel>
-                  <Input
-                    id="local-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    required
-                    disabled={pending}
-                  />
-                </Field>
-                <Button type="submit" disabled={pending}>
-                  登录
-                </Button>
-              </form>
-            ) : (
+            <PasswordAccountForm />
+            {!isLocal && (
               <Button
                 nativeButton={false}
                 role="link"
@@ -195,7 +153,7 @@ export function AuthContinue() {
         ) : (
           <>
             {error && <Failure error={error} />}
-            {!isLocal && (
+            {!isAdmin && (
               <CampaignChooser
                 userID={auth.user.id}
                 memberships={memberships}
@@ -207,6 +165,7 @@ export function AuthContinue() {
                 refresh={auth.refresh}
               />
             )}
+            {auth.auth_method === "password" && <LocalPasswordDialog />}
             {pending && (
               <p className="text-sm text-muted-foreground">正在进入比赛…</p>
             )}
@@ -243,6 +202,8 @@ interface AvailableCampaign {
   state: string;
   joined: boolean;
   assignment_count: number;
+  mode?: "offensive" | "adversarial";
+  waiting_for_pairing?: boolean;
 }
 
 function CampaignChooser({
@@ -266,8 +227,12 @@ function CampaignChooser({
   onError: (error?: Error) => void;
   refresh: () => void;
 }) {
-  const campaigns = useResource(`contestant-campaigns:${userID}`, () =>
-    api.get<{ campaigns: AvailableCampaign[] }>("/v1/contestant/campaigns"),
+  const [codes, setCodes] = useState<Record<string, string>>({});
+  const campaigns = useResource(
+    `contestant-campaigns:${userID}`,
+    () =>
+      api.get<{ campaigns: AvailableCampaign[] }>("/v1/contestant/campaigns"),
+    15000,
   );
   if (status === "suspended")
     return <p className="text-sm text-muted-foreground">账号已暂停</p>;
@@ -294,49 +259,76 @@ function CampaignChooser({
             <div className="min-w-0">
               <p className="font-medium break-words">{item.name}</p>
               <p className="text-xs text-muted-foreground">
-                {item.joined
-                  ? "已加入"
-                  : item.state === "open"
-                    ? "进行中"
-                    : "报名中"}
+                {item.waiting_for_pairing
+                  ? "已报名，等待管理员配对"
+                  : item.joined
+                    ? "已加入"
+                    : item.state === "open"
+                      ? "进行中"
+                      : "报名中"}
               </p>
             </div>
             {membership ? (
               <Button
                 variant="outline"
-                disabled={pending}
+                disabled={pending || item.waiting_for_pairing}
                 onClick={() => void select(membership)}
               >
-                进入
+                {item.waiting_for_pairing ? "等待配对" : "进入"}
               </Button>
             ) : (
-              <Button
-                disabled={
-                  pending ||
-                  status !== "approved" ||
-                  !["open", "committed"].includes(item.state)
-                }
-                onClick={async () => {
-                  onPending(true);
-                  onError(undefined);
-                  try {
-                    await api.post(
-                      `/v1/campaigns/${encodeURIComponent(item.id)}/join`,
-                    );
-                    refresh();
-                    window.location.assign(
-                      `/campaigns/${encodeURIComponent(item.id)}/challenges`,
-                    );
-                  } catch (cause) {
-                    onError(
-                      cause instanceof Error ? cause : new Error(String(cause)),
-                    );
-                    onPending(false);
+              <Field className="max-w-xs">
+                <FieldLabel htmlFor={`campaign-code-${item.id}`}>
+                  比赛码
+                </FieldLabel>
+                <Input
+                  id={`campaign-code-${item.id}`}
+                  type="password"
+                  autoComplete="off"
+                  maxLength={256}
+                  disabled={pending || status !== "approved"}
+                  value={codes[`${userID}:${item.id}`] ?? ""}
+                  onChange={(event) =>
+                    setCodes((current) => ({
+                      ...current,
+                      [`${userID}:${item.id}`]: event.target.value,
+                    }))
                   }
-                }}
-              >
-                加入
-              </Button>
+                />
+                <Button
+                  disabled={
+                    !codes[`${userID}:${item.id}`]?.trim() ||
+                    pending ||
+                    status !== "approved" ||
+                    !["open", "committed"].includes(item.state)
+                  }
+                  onClick={async () => {
+                    onPending(true);
+                    onError(undefined);
+                    try {
+                      await api.post(
+                        `/v1/campaigns/${encodeURIComponent(item.id)}/join`,
+                        { access_code: codes[`${userID}:${item.id}`] },
+                      );
+                      refresh();
+                      window.location.assign(
+                        item.mode === "adversarial"
+                          ? "/auth/continue?choose=1"
+                          : `/campaigns/${encodeURIComponent(item.id)}/challenges`,
+                      );
+                    } catch (cause) {
+                      onError(
+                        cause instanceof Error
+                          ? cause
+                          : new Error(String(cause)),
+                      );
+                      onPending(false);
+                    }
+                  }}
+                >
+                  加入
+                </Button>
+              </Field>
             )}
           </div>
         );

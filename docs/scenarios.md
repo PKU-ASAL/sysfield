@@ -21,6 +21,27 @@ my-scenario/
 
 节点、镜像、网络、端口和健康检查必须与拓扑一致。敏感 flag 和管理员凭据不写入 HCL、文件、日志或版本库。bundle 不得包含指向目录外的符号链接。
 
+## 显式可见性策略
+
+每个 `metadata.yaml` 必须声明两个字段；缺失、空值、未知值及 `legacy` 均拒绝发布，运行时读取失败也不会扩大权限。
+
+```yaml
+contestant_view: full
+contestant_observation: assignment
+```
+
+`full` 显示完整 Assignment 拓扑并授权其网络范围；`entry-only` 仅显示和授权 `contestant_entry_nodes` 中的入口节点（IPv4 `/32`），同时对非管理员隐藏运行条件和事件。跨 Assignment 的隔离始终由服务端数据面执行。
+
+`assignment` 继续要求当前 Match 观察席位及精确 Assignment/generation 授权，不赋予红席观测权限。`admin-only` 在这些检查之上拒绝非管理员的观测引用、代次列表、stream 和 export；每次续传重新检查。Grafana 使用整个 Match 租户，因此包含任一 `admin-only` 场景的 Match 对非管理员关闭 Grafana 入口。
+
+```yaml
+contestant_view: entry-only
+contestant_entry_nodes: edge,ovpn
+contestant_observation: assignment
+```
+
+场景内故意提供的题目专用 fixture 凭据允许随题目提交；平台、开发者和部署服务的真实凭据不得混入其中。
+
 ## 校验与发布
 
 以 [L1 示例](../campaigns/scenarios/test-L1-struts2-rce/metadata.yaml) 为起点，先本地校验，再发布 revision：

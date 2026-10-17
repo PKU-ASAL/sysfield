@@ -11,6 +11,7 @@ import (
 
 	"github.com/pku-asal/cyberfield/internal/adapter/archivedexport"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationcompression"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
@@ -33,8 +34,19 @@ func TestArchivedExportContainsVerifiedCanonicalObservations(t *testing.T) {
 	archiveRoot, exportRoot := t.TempDir(), t.TempDir()
 	writer := observationarchive.NewWriter(archiveRoot, 1<<20, 1)
 	require.NoError(t, writer.Append(topology, `{"type":"test"}`))
+	seal, err := writer.Seal(topology, 1)
+	require.NoError(t, err)
 	require.NoError(t, writer.Close())
-	service := archivedexport.New(pool, archiveRoot, exportRoot)
+	source, err := os.OpenRoot(filepath.Join(archiveRoot, "observations", topology))
+	require.NoError(t, err)
+	defer source.Close()
+	compressed := t.TempDir()
+	out := filepath.Join(compressed, topology)
+	require.NoError(t, os.Mkdir(out, 0700))
+	_, err = observationcompression.CompressSealedSegment(ctx, source, out, seal)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(filepath.Join(archiveRoot, "observations", topology, seal.File)))
+	service := archivedexport.New(pool, archiveRoot, exportRoot).WithCompressedRoot(compressed)
 	job, err := service.Create(ctx, f.CampaignID, adminID)
 	require.NoError(t, err)
 	require.Equal(t, "queued", job.Status)

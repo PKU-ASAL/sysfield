@@ -87,6 +87,13 @@ func (s *LocalAdminStore) Bootstrap(ctx context.Context, username, password stri
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
+	var collision bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM local_user_credentials WHERE username=$1)`, username).Scan(&collision); err != nil {
+		return err
+	}
+	if collision {
+		return errors.New("bootstrap username already registered")
+	}
 	hash, err := HashLocalPassword(password)
 	if err != nil {
 		return err

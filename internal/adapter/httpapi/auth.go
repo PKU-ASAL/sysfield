@@ -174,6 +174,17 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 			writeSecurityError(w, err)
 			return
 		}
+		if action == authorization.ObservationsRead || action == authorization.ObservationsExport {
+			policy, err := s.assignmentVisibility(r, a.ScenarioRevisionID)
+			if err != nil {
+				writeError(w, 503, errors.New("visibility policy unavailable"))
+				return
+			}
+			if policy.AdminOnlyObservation && !authentication.Principal(r.Context()).IsAdmin() {
+				writeSecurityError(w, identity.ErrForbidden)
+				return
+			}
+		}
 		next(w, r.WithContext(context.WithValue(r.Context(), assignmentRowKey{}, row)))
 	}
 }

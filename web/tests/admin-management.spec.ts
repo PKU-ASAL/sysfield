@@ -111,7 +111,7 @@ test("local administrator cannot open the invitation workflow", async ({
   });
   await page.goto("/admin/users");
   await expect(
-    page.getByText("本地模式只使用一个超级管理员账号。", { exact: true }),
+    page.getByRole("button", { name: "生成注册邀请码", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "邀请", exact: true }),

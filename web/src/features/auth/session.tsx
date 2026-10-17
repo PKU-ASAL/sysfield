@@ -15,10 +15,12 @@ export interface Membership {
   team_id: string;
   team_name: string;
   state: string;
+  waiting_for_pairing?: boolean;
 }
 export interface AuthSession {
   enabled: boolean;
   mode?: "oidc" | "local";
+  auth_method?: "oidc" | "local" | "password";
   user: {
     id: string;
     student_id?: string;

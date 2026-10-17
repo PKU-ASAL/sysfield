@@ -1,0 +1,9 @@
+# Review, observation health, isolated acceptance
+
+User approved sequence: review accumulated dev changes, fix findings, add minimal operator health view, then isolated acceptance. Remote remains interfaces only; no reclamation or deployment to existing instances.
+
+1. Read-only identity and storage review of origin/dev..c5ee79a. Reproduce concrete findings, fix with focused regression, record evidence and remaining limits.
+2. Add administrator-only GET /v1/platform/observation-health. Aggregate bounded internal source health/metrics and PostgreSQL queue/catalog statistics. Model unavailable/stale source and database failures distinctly; zero jobs means no registered tasks, not proof of healthy worker. No host paths, raw errors, tokens or arbitrary upstream proxy. Use a narrow app read port and explicit server registration.
+3. Extend platform overview with existing shadcn Card/Badge/ResourceState primitives, useResource identity boundary, manual refresh and timed sampling. Show capture state, freshness, filesystem free/archive quota, sealing failures, queued/leased/retrying/expired compression work and recent reason codes. No inferred remote health or loss-free coverage.
+4. Validate API authorization/errors, bounded malformed upstreams, database counters, browser loading/empty/error/offline states and source freshness. Run build/check/Go/Python/production browser sequentially as appropriate plus disposable PostgreSQL race. Record exact results.
+5. Runtime acceptance requires idle identified isolated host, verified SYSBOX_IMAGE, >=2 workers and dedicated observation filesystem. Current host has existing demo and active workloads and cannot be used. Continue disposable DB/filesystem/browser acceptance; do not stop or clean existing instances. Ask for a separate host and keep runtime acceptance explicitly pending if unavailable.

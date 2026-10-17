@@ -73,6 +73,20 @@ func TestPublishRejectsIncompleteBundle(t *testing.T) {
 	require.Empty(t, store.saved)
 }
 
+func TestPublishRejectsMissingVisibilityPolicy(t *testing.T) {
+	store := newFakeStore()
+	publisher := &fakePublisher{revision: "sha256:sysbox-rev"}
+	u := publish.New(store, publisher, publish.ClockFunc(time.Now))
+
+	_, err := u.Publish(t.Context(), scenario.BundleFiles{
+		"sysbox/main.hcl": []byte("resource \"sysbox_node\" \"web\" {}"),
+	}, nil, nil)
+
+	require.Error(t, err)
+	require.Nil(t, publisher.got, "invalid metadata must not reach the topology publisher")
+	require.Empty(t, store.saved)
+}
+
 func TestPublishExtractsSysboxSubtreeAndStoresRevision(t *testing.T) {
 	store := newFakeStore()
 	publisher := &fakePublisher{revision: "sha256:sysbox-rev"}
@@ -83,9 +97,9 @@ func TestPublishExtractsSysboxSubtreeAndStoresRevision(t *testing.T) {
 		"sysbox/main.hcl":         []byte(`variable "flag" { sensitive = true }`),
 		"sysbox/files/static.txt": []byte("static"),
 		"canary.yaml":             []byte("canary:\n  flags:\n    - name: flag\n"),
-		"metadata.yaml":           []byte("name: demo\n"),
+		"metadata.yaml":           []byte("name: demo\ncontestant_view: full\ncontestant_observation: assignment\n"),
 	}
-	metadata := map[string]string{"name": "demo"}
+	metadata := map[string]string{"name": "demo", "contestant_view": "full", "contestant_observation": "assignment"}
 
 	rev, err := u.Publish(t.Context(), files, metadata, []campaign.FlagSpec{{Name: "flag"}})
 	require.NoError(t, err)
@@ -114,12 +128,13 @@ func TestPublishIsIdempotent(t *testing.T) {
 
 	files := scenario.BundleFiles{
 		"sysbox/main.hcl": []byte("resource \"sysbox_node\" \"web\" {}"),
-		"metadata.yaml":   []byte("name: a\n"),
+		"metadata.yaml":   []byte("name: a\ncontestant_view: full\ncontestant_observation: assignment\n"),
 	}
 
-	first, err := u.Publish(t.Context(), files, nil, nil)
+	metadata := map[string]string{"name": "a", "contestant_view": "full", "contestant_observation": "assignment"}
+	first, err := u.Publish(t.Context(), files, metadata, nil)
 	require.NoError(t, err)
-	second, err := u.Publish(t.Context(), files, nil, nil)
+	second, err := u.Publish(t.Context(), files, metadata, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, first.RevisionID, second.RevisionID, "same bundle must yield the same revision_id")

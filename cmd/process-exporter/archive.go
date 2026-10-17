@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationread"
 	"io"
 	"log"
 	"os"
@@ -23,15 +25,16 @@ type processSnapshot struct {
 	Services []savedService   `json:"services"`
 }
 type archiveConsumer struct {
-	base, path   string
-	live         *liveness
-	state        processSnapshot
-	config       func(string) (slaConfig, error)
-	legacyWarned bool
+	compressedRoot string
+	base, path     string
+	live           *liveness
+	state          processSnapshot
+	config         func(string) (slaConfig, error)
+	legacyWarned   bool
 }
 
 func newArchiveConsumer(base, path string, live *liveness, config func(string) (slaConfig, error)) (*archiveConsumer, error) {
-	c := &archiveConsumer{base: base, path: path, live: live, config: config, state: processSnapshot{Version: 1, Offsets: map[string]int64{}}}
+	c := &archiveConsumer{compressedRoot: os.Getenv("CYBERFIELD_OBS_COMPRESSED_ROOT"), base: base, path: path, live: live, config: config, state: processSnapshot{Version: 1, Offsets: map[string]int64{}}}
 	b, e := readSnapshot(path)
 	if e != nil && !os.IsNotExist(e) {
 		return nil, e
@@ -92,7 +95,12 @@ func (c *archiveConsumer) pass() error {
 		for _, s := range m.Segments {
 			key := d.Name() + "/" + s.File
 			offset := c.state.Offsets[key]
-			records, e := observationarchive.Read(c.base, d.Name(), s, offset, 1<<20)
+			root, e := os.OpenRoot(filepath.Join(c.base, "observations", d.Name()))
+			if e != nil {
+				return e
+			}
+			records, e := (observationread.Resolver{CompressedRoot: c.compressedRoot}).ReadRecords(context.Background(), root, d.Name(), s, offset, 1<<20)
+			root.Close()
 			if e != nil {
 				return e
 			}

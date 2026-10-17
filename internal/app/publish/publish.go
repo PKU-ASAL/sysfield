@@ -66,6 +66,9 @@ func (u *UseCase) Publish(ctx context.Context, files scenario.BundleFiles, metad
 	if err := scenario.ValidateShape(files); err != nil {
 		return scenario.Revision{}, err
 	}
+	if _, err := scenario.ParseVisibility(metadata); err != nil {
+		return scenario.Revision{}, err
+	}
 
 	subtree := sysboxSubtree(files)
 	if len(subtree) == 0 {

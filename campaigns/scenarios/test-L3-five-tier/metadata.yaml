@@ -23,3 +23,7 @@ task_high: |
 
   网络 ACL 按层隔离。你只能直接访问 DMZ；后续层必须从上一层取得执行位置后再访问。
   找到最终 flag 后提交到平台判定。
+
+# Explicit contestant visibility policy.
+contestant_view: full
+contestant_observation: assignment

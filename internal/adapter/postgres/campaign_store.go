@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"time"
@@ -165,7 +166,8 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 	var state, mode string
 	var maxTeams int
 	var windowClose time.Time
-	if err := tx.QueryRow(ctx, `SELECT state,mode,max_teams,window_close_at FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &mode, &maxTeams, &windowClose); err != nil {
+	var codeHash string
+	if err := tx.QueryRow(ctx, `SELECT state,mode,max_teams,window_close_at,COALESCE(access_code_hash,'') FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &mode, &maxTeams, &windowClose, &codeHash); err != nil {
 		return buildcampaign.AddTeamResult{}, err
 	}
 	if !(campaign.Campaign{State: campaign.State(state), WindowCloseAt: windowClose}).AcceptsEnrollment(time.Now()) {
@@ -194,6 +196,9 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return buildcampaign.AddTeamResult{}, err
+		}
+		if codeHash == "" || team.AccessCodeHash == "" || subtle.ConstantTimeCompare([]byte(codeHash), []byte(team.AccessCodeHash)) != 1 {
+			return buildcampaign.AddTeamResult{}, buildcampaign.ErrInvalidCampaign
 		}
 	}
 	var exists bool

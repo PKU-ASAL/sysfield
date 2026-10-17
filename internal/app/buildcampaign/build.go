@@ -75,6 +75,8 @@ type TeamSnapshot struct {
 	StudentID    string
 	Issuer       string
 	MemberUserID string
+	// AccessCodeHash is transient admission evidence, never a stored team attribute.
+	AccessCodeHash string
 }
 
 // ScenarioSnapshot is one frozen scenario row: which published revision the
@@ -152,6 +154,7 @@ type AddTeamInput struct {
 	StudentID       string
 	Issuer          string
 	MemberUserID    string
+	AccessCodeHash  string
 	ReadyDeadlineAt time.Time
 }
 
@@ -266,10 +269,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 	// receive their ordered red environments when enrolled; runtime starts only
 	// after the campaign is opened.
 	if state.Mode == campaign.ModeAdversarial {
-		if input.MemberUserID != "" {
-			return AddTeamResult{}, ErrInvalidCampaign
-		}
-		team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer, MemberUserID: input.MemberUserID}
+		team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer, MemberUserID: input.MemberUserID, AccessCodeHash: input.AccessCodeHash}
 		result, err := u.store.AddTeam(ctx, input.CampaignID, team, nil)
 		if err != nil {
 			return AddTeamResult{}, fmt.Errorf("buildcampaign: register team %s: %w", teamID, err)
@@ -312,7 +312,7 @@ func (u *UseCase) AddTeam(ctx context.Context, masterKey []byte, input AddTeamIn
 		}
 	}
 
-	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer, MemberUserID: input.MemberUserID}
+	team := TeamSnapshot{ID: teamID, Name: input.Name, StudentID: input.StudentID, Issuer: input.Issuer, MemberUserID: input.MemberUserID, AccessCodeHash: input.AccessCodeHash}
 	result, err := u.store.AddTeam(ctx, input.CampaignID, team, assignments)
 	if err != nil {
 		return AddTeamResult{}, fmt.Errorf("buildcampaign: add team %s: %w", teamID, err)

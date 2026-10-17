@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
@@ -99,6 +100,9 @@ func (h *handler) grafanaOrganization(w http.ResponseWriter, r *http.Request, p 
 		}
 		for _, group := range groups {
 			if group.ID == selected {
+				if !h.authorizeMatchVisibility(w, r, group.Environments, true) {
+					return "", false
+				}
 				return selected, true
 			}
 		}
@@ -121,6 +125,13 @@ func (h *handler) grafanaOrganization(w http.ResponseWriter, r *http.Request, p 
 	allowed := make(map[string]struct{})
 	for _, group := range groups {
 		if group.BlueTeamID == p.TeamID {
+			if selected != "" && selected != group.ID {
+				continue
+			}
+			if !h.authorizeMatchVisibility(w, r, group.Environments, false) {
+				return "", false
+			}
+
 			allowed[group.ID] = struct{}{}
 		}
 	}
@@ -139,4 +150,22 @@ func (h *handler) grafanaOrganization(w http.ResponseWriter, r *http.Request, p 
 		return id, true
 	}
 	return "", false
+}
+
+func (h *handler) authorizeMatchVisibility(w http.ResponseWriter, r *http.Request, envs []matches.Environment, admin bool) bool {
+	if len(envs) == 0 {
+		writeError(w, 403, errors.New("Match has no environments"))
+		return false
+	}
+	for _, env := range envs {
+		row, err := h.reader.GetAssignment(r.Context(), env.AssignmentID)
+		if err != nil {
+			writeError(w, 503, errors.New("assignment visibility unavailable"))
+			return false
+		}
+		if !h.authorizeVisibility(w, r, row.Assignment.ScenarioRevisionID, admin) {
+			return false
+		}
+	}
+	return true
 }

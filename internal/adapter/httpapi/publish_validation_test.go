@@ -53,7 +53,7 @@ func TestMetadataPreservesOptionalAndExtensionFields(t *testing.T) {
 	require.NotContains(t, metadata, "nested")
 }
 
-func TestPublishAcceptsMissingMetadata(t *testing.T) {
+func TestPublishRejectsMissingVisibilityMetadata(t *testing.T) {
 	publisher := &validationPublisher{}
 	body, err := json.Marshal(map[string]any{"files": map[string]string{
 		"sysbox/main.hcl": base64.StdEncoding.EncodeToString([]byte("topology {}")),
@@ -61,6 +61,6 @@ func TestPublishAcceptsMissingMetadata(t *testing.T) {
 	require.NoError(t, err)
 	w := httptest.NewRecorder()
 	(&Server{publisher: publisher}).handlePublishScenario(w, httptest.NewRequest(http.MethodPost, "/v1/scenarios", bytes.NewReader(body)))
-	require.Equal(t, http.StatusCreated, w.Code)
-	require.Equal(t, 1, publisher.calls)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Zero(t, publisher.calls)
 }

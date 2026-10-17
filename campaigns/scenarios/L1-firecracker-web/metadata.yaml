@@ -10,3 +10,7 @@ task_mid: |
 task_high: |
   GET /api/export?name=../flag reaches a guest-local flag that is not linked from
   the public page. Submit the returned 64-character value for your own assignment.
+
+# Explicit contestant visibility policy.
+contestant_view: full
+contestant_observation: assignment

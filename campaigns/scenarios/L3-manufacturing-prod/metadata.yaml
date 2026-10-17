@@ -86,3 +86,4 @@ task_high: |
 # 漏掉 tengine/ovpn 会导致 WAF 与办公 VPN 从隧道不可达（AllowedIPs 只有列出的 /32）。
 contestant_view: entry-only
 contestant_entry_nodes: edge-panel,tengine,news-static,legacy-404,monitor-demo,ovpn
+contestant_observation: assignment
