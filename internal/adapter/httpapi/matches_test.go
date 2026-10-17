@@ -66,5 +66,5 @@ func TestMatchSummaryReadIsAdminOnly(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.requireAdmin(s.handleListMatches)(w, r)
 	require.Equal(t, 200, w.Code)
-	require.JSONEq(t, `{"matches":[{"id":"group-1","campaign_id":"c","red_team_id":"red","max_active_environments":1,"environments":[{"assignment_id":"a","scenario_revision_id":"rev","ordinal":0}]}]}`, w.Body.String())
+	require.JSONEq(t, `{"matches":[{"id":"group-1","campaign_id":"c","red_team_id":"red","max_active_environments":1,"environments":[{"assignment_id":"a","scenario_revision_id":"rev","retired":false,"ordinal":0}]}]}`, w.Body.String())
 }

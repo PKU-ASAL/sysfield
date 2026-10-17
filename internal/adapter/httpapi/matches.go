@@ -48,6 +48,9 @@ func (s *Server) handleCreatePairing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) matchObserverForAssignment(ctx context.Context, assignment campaign.Assignment) (string, error) {
+	if assignment.Retired {
+		return "", nil
+	}
 	if s.matches == nil {
 		return "", identity.ErrForbidden
 	}
@@ -69,6 +72,7 @@ func (s *Server) matchObserverForAssignment(ctx context.Context, assignment camp
 }
 
 type matchEnvironmentResult struct {
+	Retired            bool   `json:"retired"`
 	AssignmentID       string `json:"assignment_id"`
 	ScenarioRevisionID string `json:"scenario_revision_id"`
 	Ordinal            int    `json:"ordinal"`
@@ -103,7 +107,7 @@ func (s *Server) handleListMatches(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, environment := range group.Environments {
 			item.Environments = append(item.Environments, matchEnvironmentResult{
-				AssignmentID:       environment.AssignmentID,
+				Retired: environment.Retired, AssignmentID: environment.AssignmentID,
 				ScenarioRevisionID: environment.ScenarioRevisionID,
 				Ordinal:            environment.Ordinal,
 			})

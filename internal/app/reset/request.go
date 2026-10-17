@@ -7,9 +7,10 @@ import (
 	"time"
 )
 
-var ErrInvalidRequest = errors.New("reset: key and bounded reason required")
+var ErrInvalidRequest = errors.New("重置申请内容不完整")
 var ErrPolicy = errors.New("reset: policy does not permit request")
-var ErrNotFound = errors.New("reset: request not found")
+var ErrUnavailable = errors.New("reset: service unavailable")
+var ErrNotFound = errors.New("重置申请不存在")
 
 type Request struct {
 	ID             string    `json:"id"`
@@ -40,25 +41,25 @@ type RequestStore interface {
 
 func (u *UseCase) Submit(ctx context.Context, p identity.Principal, id, key, reason string) (Request, error) {
 	if u.requestStore == nil {
-		return Request{}, ErrConflict
+		return Request{}, ErrUnavailable
 	}
 	return u.requestStore.Admit(ctx, id, key, reason, p)
 }
 func (u *UseCase) DecideRequest(ctx context.Context, p identity.Principal, id string, approve bool) (Request, error) {
 	if u.requestStore == nil {
-		return Request{}, ErrConflict
+		return Request{}, ErrUnavailable
 	}
 	return u.requestStore.Decision(ctx, id, p, approve)
 }
 func (u *UseCase) GetRequest(ctx context.Context, p identity.Principal, id string) (Request, error) {
 	if u.requestStore == nil {
-		return Request{}, ErrConflict
+		return Request{}, ErrUnavailable
 	}
 	return u.requestStore.Request(ctx, id, p)
 }
 func (u *UseCase) RecoverRequests(ctx context.Context) error {
 	if u.requestStore == nil || u.coordinator == nil {
-		return ErrConflict
+		return ErrUnavailable
 	}
 	requests, err := u.requestStore.DueRequests(ctx)
 	if err != nil {
@@ -78,7 +79,7 @@ func (u *UseCase) RecoverRequests(ctx context.Context) error {
 		err = u.coordinator.Run(step, request.AssignmentID, func(inner context.Context) error {
 			if request.Status == "running" {
 				if u.accessRevoker == nil {
-					return ErrConflict
+					return ErrUnavailable
 				}
 				if err := u.accessRevoker.RevokeForReset(inner, request.AssignmentID); err != nil {
 					return err
@@ -95,5 +96,8 @@ func (u *UseCase) RecoverRequests(ctx context.Context) error {
 }
 
 func (u *UseCase) ListRequests(ctx context.Context, p identity.Principal, aid string) ([]Request, error) {
+	if u.requestStore == nil {
+		return nil, ErrUnavailable
+	}
 	return u.requestStore.ListRequests(ctx, aid, p)
 }

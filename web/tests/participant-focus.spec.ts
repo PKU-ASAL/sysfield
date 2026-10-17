@@ -81,6 +81,9 @@ test("adversarial pairing requires a blue team and keeps long scenario names ins
   await selects.nth(0).click();
   await page.getByRole("option", { name: "第一队" }).click();
   await expect(
+    page.locator('[data-slot="select-trigger"]').first(),
+  ).toContainText("第一队");
+  await expect(
     page.getByText("无可选择的蓝队，请先添加另一支队伍"),
   ).toBeVisible();
   await expect(
@@ -112,8 +115,14 @@ test("adversarial pairing submits its selected scenarios in one request", async 
   const selects = page.locator('[data-slot="select-trigger"]');
   await selects.nth(0).click();
   await page.getByRole("option", { name: "第一队" }).click();
+  await expect(
+    page.locator('[data-slot="select-trigger"]').first(),
+  ).toContainText("第一队");
   await selects.nth(1).click();
   await page.getByRole("option", { name: "第二队" }).click();
+  await expect(
+    page.locator('[data-slot="select-trigger"]').last(),
+  ).toContainText("第二队");
   const request = page.waitForRequest(
     (candidate) =>
       candidate.method() === "POST" &&
@@ -166,6 +175,9 @@ test("adversarial pairing excludes scenarios already assigned to the red team", 
   await page.getByRole("button", { name: "新建对局" }).click();
   await page.locator('[data-slot="select-trigger"]').first().click();
   await page.getByRole("option", { name: "第一队" }).click();
+  await expect(
+    page.locator('[data-slot="select-trigger"]').first(),
+  ).toContainText("第一队");
   await expect(page.getByRole("checkbox", { name: /边界门户/ })).toBeDisabled();
   await expect(page.getByRole("checkbox", { name: /订单服务/ })).toBeChecked();
 });
@@ -207,6 +219,9 @@ test("offensive observer binding is Match-scoped", async ({ page }) => {
   await page.getByRole("button", { name: "配置蓝队" }).click();
   await page.locator('[data-slot="select-trigger"]').click();
   await page.getByRole("option", { name: "第二队" }).click();
+  await expect(
+    page.locator('[data-slot="select-trigger"]').last(),
+  ).toContainText("第二队");
   const request = page.waitForRequest(
     (candidate) =>
       candidate.method() === "POST" &&

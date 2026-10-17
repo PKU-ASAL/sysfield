@@ -75,7 +75,7 @@ func (s *fakeAssignmentStore) LoadActive(context.Context) ([]reconcile.Assignmen
 
 	out := make([]reconcile.AssignmentRecord, 0, len(s.records))
 	for _, record := range s.records {
-		if record.CampaignState != campaign.StateOpen && record.CampaignState != campaign.StateArchived {
+		if record.CampaignState != campaign.StateOpen && record.CampaignState != campaign.StateArchived && !record.Assignment.Retired {
 			continue
 		}
 		out = append(out, record)
@@ -124,7 +124,7 @@ func (s *fakeAssignmentStore) CommitAbandoned(_ context.Context, id string, expe
 	if !found {
 		return false, fmt.Errorf("fake store: unknown assignment %s", id)
 	}
-	if record.Version != expectedVersion || record.CampaignState != campaign.StateArchived || record.Assignment.Outcome != nil {
+	if record.Version != expectedVersion || (record.CampaignState != campaign.StateArchived && !record.Assignment.Retired) || record.Assignment.Outcome != nil {
 		return false, nil
 	}
 	failed := campaign.OutcomeFailed

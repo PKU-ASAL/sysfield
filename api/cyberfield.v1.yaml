@@ -6,6 +6,8 @@ info:
     CyberField competition API. Browser clients use HttpOnly sessions and CSRF
     protection. Agents use scoped, revocable opaque Bearer credentials. Resource
     ownership and current competition state are checked by CyberField.
+    Error responses carry a user-facing Chinese error string for direct display.
+    Internal diagnostics are omitted from error responses.
 security:
 - OAuthSession: []
 - TeamSession: []
@@ -54,8 +56,8 @@ paths:
                 new_password: {type: string, format: password}
       responses:
         '204': {description: Password changed and sessions revoked}
-        '400': {description: Invalid password length or request}
-        '401': {description: Session or current password invalid}
+        '400': {description: Current password incorrect, invalid new password length or request}
+        '401': {description: Session invalid}
         '403': {description: Origin, CSRF or authentication method rejected}
         '404': {description: Password authentication unavailable}
         '503': {description: Password change unavailable}
@@ -650,7 +652,8 @@ paths:
         student ID and optional name; a header is optional. Each row commits independently. HTTP 200 may
         contain row failures and successful team tokens; imported counts registered teams even when token
         issuance fails. Rows not attempted after the team limit are included in failures. HTTP 409 means
-        the team limit was reached before any row was committed.
+        the campaign does not accept enrollment or the team limit was reached before any row was committed.
+        Campaign state and the closing time are checked before processing any rows.
       security:
       - OAuthSession: []
       parameters:
@@ -687,8 +690,10 @@ paths:
           description: Required service unavailable
         '400':
           description: Malformed or empty roster
+        '404':
+          description: Campaign not found
         '409':
-          description: OIDC unavailable or team limit reached before any row was committed
+          description: OIDC unavailable, campaign does not accept enrollment, or team limit reached before any row was committed
   /v1/campaigns/{campaign_id}/teams/import/preview:
     post:
       summary: Preview an OIDC student roster using the import parser
@@ -1192,7 +1197,13 @@ paths:
 
         发布返回同一 revision_id。digest 覆盖整个 bundle（含比赛侧元数据），
 
-        路径是 digest 的一部分。sla.yaml 按原文存进 metadata.sla，供 SLA
+        路径是 digest 的一部分。sysbox/ 根目录必须包含至少一个非空的 .hcl 文件。
+
+        metadata.yaml 必须声明显式可见性策略，并须为单个 YAML 对象；
+
+        name、difficulty、description、task_low、task_mid、task_high 须为文本，name 和 difficulty 如填写不得为空。
+
+        sla.yaml 按原文存进 metadata.sla，供 SLA
 
         采集器按 topology 反查。
 
@@ -1211,7 +1222,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/PublishScenarioResult'
         '400':
-          description: bundle 形状不完整，或 canary.yaml/metadata.yaml 格式错误
+          description: 缺少非空根拓扑文件，或 canary.yaml/metadata.yaml 格式或字段错误
     delete:
       operationId: removeScenarios
       summary: 批量移除未被比赛使用的赛题 revision（管理员操作）
@@ -1381,13 +1392,134 @@ paths:
                     type: string
                   ready_count:
                     type: integer
-                    description: 就绪的 assignment 数
+                    description: 未移除且 active 的环境中，当前投影阶段为 ready 的数量
                   failed_count:
                     type: integer
+                    description: 未移除且 active 的环境中，当前投影阶段为 failed 的数量
                   assignments:
                     type: array
                     items:
                       $ref: '#/components/schemas/AssignmentSummary'
+  /v1/campaigns/{campaign_id}/scenarios:
+    put:
+      operationId: updateCampaignScenarios
+      summary: Replace the ordered scenario roster before enrollment
+      description: Administrator only. Requires committed state and no teams, Matches or Assignments. Rechecks eligibility and the expected ordered revision IDs under the enrollment lock. At least one scenario must remain. Removing a campaign reference preserves the global revision. Concurrent or frozen edits return 409.
+      parameters:
+        - $ref: '#/components/parameters/CampaignID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCampaignScenariosRequest'
+      responses:
+        '200':
+          description: Roster updated atomically
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updated]
+                properties:
+                  updated: {type: boolean}
+        '400': {description: Invalid or empty roster}
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '404': {description: Campaign or global scenario revision not found}
+        '409': {description: Campaign is frozen or the expected roster has changed}
+  /v1/campaigns/{campaign_id}/scenarios/import:
+    post:
+      operationId: importCampaignScenarios
+      summary: Import scenario revisions into a campaign and selected existing Matches
+      description: Administrator only. Allowed in committed and open campaigns. Requests are atomic and idempotent. Removal rejects active, activating, resetting or suspending environments. Exact-revision re-import waits for confirmed cleanup; environments start inactive. Historical records remain available for audit.
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignScenarioImport'
+      responses:
+        '200':
+          description: Mutation committed, or original result replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignScenarioChangeResult'
+        '400': {description: Invalid request or removal would leave no scenario}
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '404': {description: Campaign or scenario not found}
+        '409':
+          description: Stale version, mismatched idempotency key, unavailable campaign, unfinished cleanup or scenario in use
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: {type: string}
+                  blockers:
+                    type: array
+                    nullable: true
+                    items:
+                      type: object
+                      required: [match_id, assignment_id]
+                      properties:
+                        match_id: {type: string}
+                        assignment_id: {type: string}
+        '503': {description: Scenario mutation service unavailable}
+  /v1/campaigns/{campaign_id}/scenarios/retire:
+    post:
+      operationId: retireCampaignScenario
+      summary: Retire an inactive scenario across the campaign
+      description: Administrator only. Allowed in committed and open campaigns. Requests are atomic and idempotent. Removal rejects active, activating, resetting or suspending environments. Exact-revision re-import waits for confirmed cleanup; environments start inactive. Historical records remain available for audit.
+      parameters:
+      - name: campaign_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignScenarioRetirement'
+      responses:
+        '200':
+          description: Mutation committed, or original result replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignScenarioChangeResult'
+        '400': {description: Invalid request or removal would leave no scenario}
+        '401': {description: Authentication required}
+        '403': {description: Administrator required}
+        '404': {description: Campaign or scenario not found}
+        '409':
+          description: Stale version, mismatched idempotency key, unavailable campaign, unfinished cleanup or scenario in use
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: {type: string}
+                  blockers:
+                    type: array
+                    nullable: true
+                    items:
+                      type: object
+                      required: [match_id, assignment_id]
+                      properties:
+                        match_id: {type: string}
+                        assignment_id: {type: string}
+        '503': {description: Scenario mutation service unavailable}
   /v1/campaigns/{campaign_id}/matches:
     post:
       operationId: createAdversarialPairing
@@ -1462,11 +1594,12 @@ paths:
                           type: array
                           items:
                             type: object
-                            required: [assignment_id, scenario_revision_id, ordinal]
+                            required: [assignment_id, scenario_revision_id, ordinal, retired]
                             properties:
                               assignment_id: {type: string}
                               scenario_revision_id: {type: string}
                               ordinal: {type: integer, minimum: 0}
+                              retired: {type: boolean}
         '401': {description: Authentication required}
         '403': {description: Administrator permission required}
         '503': {description: Match inventory unavailable}
@@ -1545,8 +1678,10 @@ paths:
                     type: string
                   ready_count:
                     type: integer
+                    description: 未移除且 active 的环境中，当前投影阶段为 ready 的数量
                   failed_count:
                     type: integer
+                    description: 未移除且 active 的环境中，当前投影阶段为 failed 的数量
                   assignments:
                     type: array
                     items:
@@ -1764,7 +1899,11 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Permission denied}
         '404': {description: Request not found}
-        '409': {description: Lifecycle, quota or request state conflict}
+        '409':
+          description: Reset rejected; code identifies the specific admission or approval rule
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetError'}
         '503': {description: Storage unavailable}
   /v1/reset-requests/{request_id}/reject:
     post:
@@ -1784,7 +1923,11 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Permission denied}
         '404': {description: Request not found}
-        '409': {description: Lifecycle, quota or request state conflict}
+        '409':
+          description: Reset rejected; code identifies the specific admission or approval rule
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetError'}
         '503': {description: Storage unavailable}
   /v1/assignments/{assignment_id}/reset:
     post:
@@ -1820,10 +1963,18 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ResetRequest'}
-        '400': {description: Invalid key or reason}
+        '400':
+          description: Invalid key or reason
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetError'}
         '401': {description: Authentication required}
         '403': {description: Wrong seat or API credential used instead of browser session}
-        '409': {description: Active request, closed window, disabled policy, quota or cooldown}
+        '409':
+          description: Reset rejected; code identifies the specific admission or approval rule
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResetError'}
         '503': {description: Storage unavailable}
   /v1/assignments/{assignment_id}/observations/generations:
     get:
@@ -2853,6 +3004,8 @@ components:
     CampaignDetail:
       type: object
       required:
+      - version
+      - retired_scenarios
       - id
       - name
       - state
@@ -2862,6 +3015,18 @@ components:
       - teams
       - scenarios
       properties:
+        version: {type: integer, format: int64, minimum: 1}
+        retired_scenarios:
+          type: array
+          items:
+            type: object
+            required: [revision_id, display_name, cleanup_state, ordinal]
+            properties:
+              revision_id: {type: string}
+              display_name: {type: string}
+              cleanup_state: {type: string, enum: [pending, complete]}
+              ordinal: {type: integer, minimum: 0, readOnly: true}
+
         id:
           type: string
         name:
@@ -2916,12 +3081,72 @@ components:
           type: string
         name:
           type: string
+    UpdateCampaignScenariosRequest:
+      type: object
+      required: [expected_revision_ids, scenarios]
+      properties:
+        expected_revision_ids:
+          type: array
+          items: {type: string}
+          description: Current revision IDs in campaign order; stale edits are rejected.
+        scenarios:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [revision_id, display_name]
+            properties:
+              revision_id: {type: string, minLength: 1}
+              display_name: {type: string}
+    CampaignScenarioImport:
+      type: object
+      additionalProperties: false
+      required: [expected_version, idempotency_key, scenarios, match_ids, policy]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        idempotency_key: {type: string, minLength: 1, maxLength: 128}
+        scenarios:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CampaignScenario'
+        match_ids:
+          type: array
+          uniqueItems: true
+          description: Empty selects no existing Matches. Future offensive enrollment receives the updated campaign roster.
+          items: {type: string}
+        policy:
+          type: string
+          enum: [restore, fresh]
+          description: Restore the most recent progress lineage and its scores, or start a fresh lineage excluding old awards. Ignored for Matches with no previous incarnation.
+    CampaignScenarioRetirement:
+      type: object
+      additionalProperties: false
+      required: [expected_version, idempotency_key, revision_id, policy]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        idempotency_key: {type: string, minLength: 1, maxLength: 128}
+        revision_id: {type: string}
+        policy:
+          type: string
+          enum: [keep, hide]
+          description: Keep or exclude scores. Retired environments and their observations are available only to administrators; audit records are always retained.
+    CampaignScenarioChangeResult:
+      type: object
+      required: [version, assignment_ids]
+      properties:
+        version: {type: integer, format: int64, minimum: 1}
+        assignment_ids:
+          type: array
+          items: {type: string}
     CampaignScenario:
       type: object
       required:
       - revision_id
       - display_name
       properties:
+        ordinal: {type: integer, minimum: 0, readOnly: true}
+
         revision_id:
           type: string
         display_name:
@@ -3006,6 +3231,8 @@ components:
       - phase
       - ready_deadline_at
       properties:
+        retired: {type: boolean, default: false, description: Retired environments are available only to administrators for history and diagnostics; competitor inventory excludes them}
+
         seat_role:
           type: string
           enum: [red, blue]
@@ -3054,6 +3281,8 @@ components:
       - scenario_revision_id
       - ready_deadline_at
       properties:
+        retired: {type: boolean, default: false}
+
         assignment_id:
           type: string
         campaign_id:
@@ -3272,6 +3501,17 @@ components:
               metadata:
                 type: object
                 additionalProperties: true
+    ResetError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: User-facing Chinese error message; browsers display it directly
+        code:
+          type: string
+          description: Specific rejection reason; existing HTTP status and error field remain unchanged
+          enum: [reset_not_started, reset_closed, reset_inactive, reset_suspending, reset_removed, reset_disabled, reset_quota_exhausted, reset_cooldown, reset_awaiting_approval, reset_pending, reset_running, reset_payload_changed, reset_decided, reset_reason_required, reset_reason_too_long]
     ResetRequest:
       type: object
       required: [id, assignment_id, idempotency_key, status, reason, old_generation, created_at, updated_at]
@@ -3285,7 +3525,7 @@ components:
         approved_by: {type: string}
         old_generation: {type: integer, minimum: 0}
         new_generation: {type: integer, minimum: 0}
-        failure: {type: string}
+        failure: {type: string, description: User-facing failure summary; stored internal diagnostics are not returned}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
 
@@ -3481,6 +3721,7 @@ components:
           type: string
     ContestantMe:
       type: object
+      description: Current competitor identity and non-retired environments only. Removed scenarios cannot be read or observed by competitors.
       required:
       - campaign_id
       - team_id

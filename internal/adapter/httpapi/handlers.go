@@ -24,7 +24,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 // handleListAssignments projects the readiness overview for one campaign. The
 // projection is the whole point: each assignment's phase is derived from the
 // sysbox observer's current report, and ready_count/failed_count are tallied
-// from those projections, never from a stored column.
+// from those projections for current active assignments. Retired and inactive
+// assignments remain in the list without contributing to those counts.
 func (s *Server) handleListAssignments(w http.ResponseWriter, r *http.Request) {
 	campaignID := r.PathValue("campaign_id")
 
@@ -46,11 +47,13 @@ func (s *Server) handleListAssignments(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		switch phase {
-		case string(campaign.PhaseReady):
-			readyCount++
-		case string(campaign.PhaseFailed):
-			failedCount++
+		if row.Assignment.Active && !row.Assignment.Retired {
+			switch phase {
+			case string(campaign.PhaseReady):
+				readyCount++
+			case string(campaign.PhaseFailed):
+				failedCount++
+			}
 		}
 		summaries = append(summaries, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
 	}
@@ -85,11 +88,13 @@ func (s *Server) handleListAssignmentsForTeam(w http.ResponseWriter, r *http.Req
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		switch phase {
-		case string(campaign.PhaseReady):
-			readyCount++
-		case string(campaign.PhaseFailed):
-			failedCount++
+		if row.Assignment.Active && !row.Assignment.Retired {
+			switch phase {
+			case string(campaign.PhaseReady):
+				readyCount++
+			case string(campaign.PhaseFailed):
+				failedCount++
+			}
 		}
 		summaries = append(summaries, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
 	}
@@ -177,22 +182,27 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out := campaignDetail{
-		ID:            detail.Campaign.ID,
-		Name:          detail.Campaign.Name,
-		State:         string(detail.Campaign.State),
-		Mode:          string(detail.Campaign.Mode),
-		Disclosure:    detail.Campaign.Disclosure,
-		WindowOpenAt:  detail.Campaign.WindowOpenAt,
-		WindowCloseAt: detail.Campaign.WindowCloseAt,
-		ResetMax:      detail.Campaign.ResetMax, ResetCooldownSeconds: detail.Campaign.ResetCooldownSeconds,
+		Version:          detail.Campaign.Version,
+		RetiredScenarios: make([]retiredScenario, 0, len(detail.RetiredScenarios)),
+		ID:               detail.Campaign.ID,
+		Name:             detail.Campaign.Name,
+		State:            string(detail.Campaign.State),
+		Mode:             string(detail.Campaign.Mode),
+		Disclosure:       detail.Campaign.Disclosure,
+		WindowOpenAt:     detail.Campaign.WindowOpenAt,
+		WindowCloseAt:    detail.Campaign.WindowCloseAt,
+		ResetMax:         detail.Campaign.ResetMax, ResetCooldownSeconds: detail.Campaign.ResetCooldownSeconds,
 		Teams:     make([]campaignTeam, 0, len(detail.Teams)),
 		Scenarios: make([]campaignScenario, 0, len(detail.Scenarios)),
 	}
 	for _, t := range detail.Teams {
 		out.Teams = append(out.Teams, campaignTeam{ID: t.ID, Name: t.Name})
 	}
+	for _, sc := range detail.RetiredScenarios {
+		out.RetiredScenarios = append(out.RetiredScenarios, retiredScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, CleanupState: sc.CleanupState, Ordinal: sc.Ordinal})
+	}
 	for _, sc := range detail.Scenarios {
-		out.Scenarios = append(out.Scenarios, campaignScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName})
+		out.Scenarios = append(out.Scenarios, campaignScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, Ordinal: sc.Ordinal})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -218,7 +228,7 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name, err := campaign.DeriveTopologyName(row.Assignment.CampaignID, row.Assignment.TeamID, row.Assignment.ScenarioRevisionID, row.Assignment.Generation)
+	name, err := row.Assignment.TopologyForGeneration(row.Assignment.Generation)
 	if err != nil {
 		writeError(w, 500, err)
 		return
@@ -269,6 +279,7 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, assignmentDetail{
+		Retired:            a.Retired,
 		Topology:           topology,
 		AssignmentID:       a.ID,
 		CampaignID:         a.CampaignID,
@@ -389,7 +400,7 @@ func (s *Server) observeAssignment(ctx context.Context, a campaign.Assignment) (
 	if !a.Active && a.Outcome == nil {
 		return "queued", []condition{}, nil
 	}
-	name, err := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.Generation)
+	name, err := a.TopologyForGeneration(a.Generation)
 	if err != nil {
 		return "", nil, err
 	}
@@ -489,7 +500,7 @@ func toConditionsFromSlice(conditions []campaign.Condition) []condition {
 }
 
 func summarize(a campaign.Assignment, phase string, displayName string, ordinal int) assignmentSummary {
-	topology, _ := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.Generation)
+	topology, _ := a.TopologyForGeneration(a.Generation)
 	return assignmentSummary{TopologyName: topology,
 		Generation:         a.Generation,
 		AssignmentID:       a.ID,
@@ -503,6 +514,7 @@ func summarize(a campaign.Assignment, phase string, displayName string, ordinal 
 		FailureClass:       nullableString(string(a.FailureClass)),
 		FailureMessage:     nullableString(a.FailureMessage),
 		Active:             a.Active,
+		Retired:            a.Retired,
 	}
 }
 
@@ -531,7 +543,7 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+	writeJSON(w, status, map[string]string{"error": publicErrorMessage(status, err)})
 }
 
 func (s *Server) handleListGenerations(w http.ResponseWriter, r *http.Request) {

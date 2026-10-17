@@ -4,6 +4,7 @@ package matches
 import "context"
 
 type Environment struct {
+	Retired            bool
 	AssignmentID       string
 	ScenarioRevisionID string
 	Ordinal            int

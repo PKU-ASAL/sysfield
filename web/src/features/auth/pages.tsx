@@ -1,3 +1,4 @@
+import { UserError } from "../../lib/errors";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
@@ -127,7 +128,7 @@ export function AuthContinue() {
         {callbackError && (
           <Failure
             error={
-              new Error(errors[callbackError] ?? "登录未完成，请重新尝试。")
+              new UserError(errors[callbackError] ?? "登录未完成，请重新尝试。")
             }
           />
         )}

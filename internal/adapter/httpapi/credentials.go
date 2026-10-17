@@ -42,6 +42,10 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		a := row.Assignment
+		if a.Retired {
+			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
 		teamID := p.TeamID
 		observer, err := s.matchObserverForAssignment(r.Context(), a)
 		if err != nil {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, MoreHorizontal } from "lucide-react";
+import { Plus, MoreHorizontal, LoaderCircle } from "lucide-react";
 import { adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
 import type {
@@ -15,7 +15,6 @@ import {
   LinkButton,
   ResourceState,
   Refresh,
-  Blank,
   Confirm,
 } from "../../components/page";
 import { Badge } from "../../components/ui/badge";
@@ -40,6 +39,8 @@ import {
 } from "../../components/ui/dropdown-menu";
 import { campaignUrl, useCampaign } from "./context";
 import { notify } from "../../lib/notify";
+import { ScenarioRetireDialog } from "./scenario-retire-dialog";
+import { CampaignScenarioImportDialog } from "./scenario-import-dialog";
 import { ArchiveExportDialog } from "./archive-export-dialog";
 
 export function CampaignListPage() {
@@ -55,7 +56,10 @@ export function CampaignListPage() {
       resource.refresh();
       notify(action === "open" ? "开赛已受理" : "归档已受理");
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error), "error");
+      notify(
+        error instanceof Error ? error : new Error(String(error)),
+        "error",
+      );
     }
   }
   return (
@@ -255,15 +259,30 @@ export function OverviewPage() {
   );
 }
 export function ChallengePage() {
-  const { campaign } = useCampaign();
+  const { campaign, refresh } = useCampaign();
+  const [importOpen, setImportOpen] = useState(false);
+  const [removing, setRemoving] = useState<CampaignScenario>();
+  const editable = ["committed", "open"].includes(campaign.state);
   const [revision, setRevision] = useState<string>();
+  const scenarios = [
+    ...campaign.scenarios.map((s) => ({ ...s, cleaning: false })),
+    ...(campaign.retired_scenarios ?? [])
+      .filter((s) => s.cleanup_state === "pending")
+      .map((s) => ({ ...s, cleaning: true })),
+  ].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
   return (
     <Page
       title="赛题"
-      description="查看本场比赛的赛题配置。已发布的赛题以固定版本参与比赛。"
+      actions={
+        <Button disabled={!editable} onClick={() => setImportOpen(true)}>
+          导入赛题
+        </Button>
+      }
     >
       <DataTable
-        data={campaign.scenarios}
+        data={scenarios}
+        getRowId={(row) => row.revision_id}
+        emptyTitle="暂无赛题"
         columns={
           [
             { accessorKey: "display_name", header: "赛题" },
@@ -280,19 +299,67 @@ export function ChallengePage() {
               id: "actions",
               header: "操作",
               cell: ({ row }) => (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setRevision(row.original.revision_id)}
-                >
-                  预览题面
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRevision(row.original.revision_id)}
+                  >
+                    预览题面
+                  </Button>
+                  {row.original.cleaning ? (
+                    <span
+                      role="status"
+                      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
+                    >
+                      <LoaderCircle
+                        className="size-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                      移除中…
+                    </span>
+                  ) : (
+                    editable && (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={campaign.scenarios.length <= 1}
+                        onClick={() => setRemoving(row.original)}
+                      >
+                        {campaign.mode === "adversarial"
+                          ? "从比赛移除"
+                          : "移除赛题"}
+                      </Button>
+                    )
+                  )}
+                </div>
               ),
             },
-          ] as ColumnDef<CampaignScenario, unknown>[]
+          ] as ColumnDef<(typeof scenarios)[number], unknown>[]
         }
       />
-      {!campaign.scenarios.length && <Blank title="暂无赛题" />}
+      {importOpen && (
+        <CampaignScenarioImportDialog
+          existing={campaign.scenarios}
+          onClose={() => setImportOpen(false)}
+          onImport={() => {
+            refresh();
+            setImportOpen(false);
+            notify("导入成功");
+          }}
+        />
+      )}
+      {removing && (
+        <ScenarioRetireDialog
+          scenario={removing}
+          onClose={() => setRemoving(undefined)}
+          onRemoved={() => {
+            refresh();
+            setRemoving(undefined);
+            notify("正在移除赛题");
+          }}
+        />
+      )}
       <Sheet
         open={!!revision}
         onOpenChange={(v) => !v && setRevision(undefined)}

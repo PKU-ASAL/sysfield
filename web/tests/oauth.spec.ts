@@ -182,7 +182,7 @@ test("multiple memberships offer selection and send CSRF before first action", a
   await page.route("**/auth/select", async (route) => {
     expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
     expect(route.request().postDataJSON().campaign_id).toBe("l2");
-    await route.fulfill({ status: 403, json: { error: "测试：无权加入" } });
+    await route.fulfill({ status: 403, json: { error: "没有访问权限" } });
   });
   await page.route("**/v1/contestant/campaigns", (route) =>
     route.fulfill({
@@ -213,7 +213,7 @@ test("multiple memberships offer selection and send CSRF before first action", a
     .locator("..")
     .getByRole("button", { name: "进入" })
     .click();
-  await expect(page.getByText("测试：无权加入")).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
 });
 test("single membership automatic selection includes CSRF token", async ({
   page,
@@ -232,11 +232,11 @@ test("single membership automatic selection includes CSRF token", async ({
   await page.route("**/auth/select", async (route) => {
     expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
     selected = true;
-    await route.fulfill({ status: 403, json: { error: "测试拒绝" } });
+    await route.fulfill({ status: 403, json: { error: "没有访问权限" } });
   });
   await page.goto("/auth/continue");
   await expect.poll(() => selected).toBe(true);
-  await expect(page.getByText("测试拒绝")).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
 });
 test("approved user sees available campaign and receives inline join error", async ({
   page,
@@ -330,7 +330,10 @@ test("expired OAuth session can logout without reloading", async ({ page }) => {
   );
   await page.route("**/auth/logout", (route) => {
     expired = true;
-    return route.fulfill({ status: 401, json: { error: "expired" } });
+    return route.fulfill({
+      status: 401,
+      json: { error: "登录已过期，请重新登录" },
+    });
   });
   await page.goto("/admin");
   await page.getByRole("button", { name: "退出登录", exact: true }).click();
@@ -405,7 +408,7 @@ test("automatic membership selection does not repeat on session refresh and rema
       team_id: "t1",
     });
     expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
-    return route.fulfill({ status: 403, json: { error: "选择失败，请重试" } });
+    return route.fulfill({ status: 403, json: { error: "没有访问权限" } });
   });
   await page.route("**/v1/contestant/campaigns", (route) =>
     route.fulfill({
@@ -423,9 +426,7 @@ test("automatic membership selection does not repeat on session refresh and rema
     }),
   );
   await page.goto("/auth/continue");
-  await expect(
-    page.getByText("选择失败，请重试", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
   expect(selections).toBe(1);
 
   const refreshed = sessionReads + 1;
@@ -435,16 +436,12 @@ test("automatic membership selection does not repeat on session refresh and rema
   ).toBeVisible();
   // A new session object and ordinary local state updates must not auto-select again.
   await expect(page.getByText("春季比赛")).toBeVisible();
-  await expect(
-    page.getByText("选择失败，请重试", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
   expect(selections).toBe(1);
 
   await page.getByRole("button", { name: "进入", exact: true }).click();
   await expect.poll(() => selections).toBe(2);
-  await expect(
-    page.getByText("选择失败，请重试", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
 });
 
 test("explicit membership chooser suppresses automatic selection for a single membership", async ({
@@ -463,7 +460,7 @@ test("explicit membership chooser suppresses automatic selection for a single me
   );
   await page.route("**/auth/select", (route) => {
     selections++;
-    return route.fulfill({ status: 403, json: { error: "手动选择已受理" } });
+    return route.fulfill({ status: 403, json: { error: "没有访问权限" } });
   });
   await page.route("**/v1/contestant/campaigns", (route) =>
     route.fulfill({
@@ -485,7 +482,7 @@ test("explicit membership chooser suppresses automatic selection for a single me
   await expect(enter).toBeEnabled();
   expect(selections).toBe(0);
   await enter.click();
-  await expect(page.getByText("手动选择已受理", { exact: true })).toBeVisible();
+  await expect(page.getByText("没有访问权限", { exact: true })).toBeVisible();
   expect(selections).toBe(1);
 });
 

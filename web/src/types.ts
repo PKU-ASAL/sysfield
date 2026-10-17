@@ -27,11 +27,16 @@ export interface CampaignTeam {
 }
 
 export interface CampaignScenario {
+  ordinal?: number;
   revision_id: string;
   display_name: string;
 }
 
 export interface CampaignDetail {
+  version: number;
+  retired_scenarios: (CampaignScenario & {
+    cleanup_state: "pending" | "complete";
+  })[];
   id: string;
   name: string;
   state: CampaignState;
@@ -46,6 +51,7 @@ export interface CampaignDetail {
 }
 
 export interface AssignmentSummary {
+  retired?: boolean;
   seat_role?: "red" | "blue";
   generation?: number;
   topology_name?: string;
@@ -67,6 +73,7 @@ export interface AssignmentList {
   assignments: AssignmentSummary[];
 }
 export interface AssignmentDetail {
+  retired?: boolean;
   topology?: {
     name: string;
     nodes: { name: string; address: string; state: string }[];
@@ -286,6 +293,7 @@ export interface AccessCodeResult {
 }
 
 export interface MatchEnvironment {
+  retired?: boolean;
   assignment_id: string;
   scenario_revision_id: string;
   ordinal: number;

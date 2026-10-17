@@ -5,6 +5,10 @@ test("platform navigation separates overview, campaigns and user management", as
   page,
 }) => {
   await mock(page);
+  let scenarioReads = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/v1/scenarios") scenarioReads++;
+  });
   await page.route("**/v1/platform/observation-health", (r) =>
     r.fulfill({
       json: {
@@ -39,6 +43,19 @@ test("platform navigation separates overview, campaigns and user management", as
       .filter({ has: page.getByText("内存使用率", { exact: true }) })
       .getByText("暂无采样", { exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("button", { name: "导入赛题" })).toHaveCount(0);
+  expect(scenarioReads).toBe(0);
+  await page.getByRole("link", { name: "赛题列表", exact: true }).click();
+  await expect(page).toHaveURL("/admin/scenarios");
+  await expect(
+    page.getByRole("heading", { name: "赛题列表", exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "导入赛题" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "赛题列表", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "导入赛题" })).toBeVisible();
   await page.getByRole("link", { name: "比赛列表", exact: true }).click();
   await expect(page.getByRole("table")).toBeVisible();
   await page.getByRole("button", { name: "春季攻防演练的更多操作" }).click();

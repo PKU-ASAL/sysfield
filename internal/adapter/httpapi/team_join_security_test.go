@@ -191,3 +191,17 @@ func TestTeamJoinReportsCampaignNotOpen(t *testing.T) {
 		t.Fatalf("unexpected error %q", body["error"])
 	}
 }
+
+func TestLoginDoesNotActivateExplicitlyImportedEnvironments(t *testing.T) {
+	activate := &activationSequenceStub{}
+	s := &Server{assignments: joinAssignmentStub{rows: []assignmentquery.Assignment{
+		{Assignment: campaign.Assignment{ID: "imported", RedTeamID: "red", RuntimeIdentity: "rev:imported"}},
+		{Assignment: campaign.Assignment{ID: "retired", RedTeamID: "red", Retired: true}},
+	}}, activator: activate}
+	if err := s.activateInitialEnvironments(t.Context(), "c", "red", identity.Principal{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(activate.ids) != 0 {
+		t.Fatalf("login activated imported environments: %v", activate.ids)
+	}
+}

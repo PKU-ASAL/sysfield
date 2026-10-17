@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { useEffect, useState } from "react";
 import { Copy } from "lucide-react";
 import { adminApi } from "../../lib/api";
@@ -142,7 +143,9 @@ export function ArchiveExportDialog({
                 }
               </p>
               {job.failure && (
-                <p className="text-destructive break-all">{job.failure}</p>
+                <p className="text-destructive break-all">
+                  {errorMessage(new Error(job.failure))}
+                </p>
               )}
               {job.artifact_sha256 && (
                 <p className="font-mono break-all text-xs">

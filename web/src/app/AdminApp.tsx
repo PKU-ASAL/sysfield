@@ -64,6 +64,7 @@ import {
 import { NotFound } from "../components/page";
 import { AdminManagementPage } from "../features/platform/admin-management-page";
 import { PlatformOverviewPage } from "../features/platform/overview-page";
+import { ScenarioListPage } from "../features/platform/scenario-list-page";
 import { useResource } from "../hooks/use-resource";
 import { CampaignBoundary, campaignUrl } from "../features/campaigns/context";
 import { CampaignListPage, ChallengePage } from "../features/campaigns/pages";
@@ -246,6 +247,15 @@ function AdminShell({ logout }: { logout: () => void }) {
                     <span>比赛列表</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    render={<NavLink to="/admin/scenarios" />}
+                    isActive={location.pathname === "/admin/scenarios"}
+                  >
+                    <BookOpen />
+                    <span>赛题列表</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
                 {auth.mode !== "local" && (
                   <SidebarMenuItem>
                     <SidebarMenuButton
@@ -311,6 +321,7 @@ function AdminShell({ logout }: { logout: () => void }) {
           <Routes>
             <Route index element={<PlatformOverviewPage />} />
             <Route path="campaigns" element={<CampaignListPage />} />
+            <Route path="scenarios" element={<ScenarioListPage />} />
             <Route
               path="build"
               element={<Navigate replace to="/admin/campaigns/new" />}

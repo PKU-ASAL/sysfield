@@ -128,7 +128,8 @@ func TestEnrollmentCodeRotationAndReentry(t *testing.T) {
 	_, err = repo.AddTeam(ctx, f.CampaignID, input, nil)
 	require.Error(t, err)
 	input.AccessCodeHash = "current-hash"
-	first, err := repo.AddTeam(ctx, f.CampaignID, input, nil)
+	assignments := []buildcampaign.AssignmentCommit{{Assignment: campaign.Assignment{ID: randomID(t, "asg"), CampaignID: f.CampaignID, TeamID: input.ID, ScenarioRevisionID: f.RevisionID, TopologyName: randomID(t, "cf"), ReadyDeadlineAt: time.Now().Add(time.Hour)}}}
+	first, err := repo.AddTeam(ctx, f.CampaignID, input, assignments)
 	require.NoError(t, err)
 	require.True(t, first.Created)
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET access_code_hash='rotated-hash',max_teams=1 WHERE id=$1`, f.CampaignID)

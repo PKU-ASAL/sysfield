@@ -127,3 +127,16 @@ func TestAssignmentRuntimeGuards(t *testing.T) {
 	a.Active = false
 	require.False(t, a.ReadyForAccess())
 }
+
+func TestImportedIncarnationsHaveDistinctRuntimeNames(t *testing.T) {
+	a := campaign.Assignment{ID: "a1", CampaignID: "campaign", TeamID: "red", ScenarioRevisionID: "rev", Active: true}
+	first, err := a.TopologyForGeneration(0)
+	require.NoError(t, err)
+	a.RuntimeIdentity = "rev:a2"
+	second, err := a.TopologyForGeneration(0)
+	require.NoError(t, err)
+	require.NotEqual(t, first, second)
+	a.Retired = true
+	require.False(t, a.ReadyForAccess())
+	require.False(t, a.CanExecuteGeneration(0))
+}

@@ -46,7 +46,8 @@ func TestOptionalDiagnosticPrivacyKeepsDefaultAndAdminEvidence(t *testing.T) {
 				}
 			} else {
 				require.Contains(t, string(encoded), "FAKE_TOKEN")
-				require.Contains(t, w.Body.String(), "FAKE_TOKEN")
+				require.NotContains(t, w.Body.String(), "FAKE_TOKEN")
+				require.Contains(t, w.Body.String(), "服务暂不可用")
 			}
 			require.Equal(t, raw, conditions[0].Message)
 			require.Equal(t, raw, conditions[0].FailedChecks[0])

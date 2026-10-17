@@ -1,3 +1,4 @@
+import { UserError } from "../../lib/errors";
 import { ResetRequests } from "../environments/reset-requests";
 import { FlagSubmission } from "./flag-submission";
 import { AgentCredentials } from "./agent-credentials";
@@ -20,7 +21,7 @@ import type {
   ContestantScore,
   ScenarioDetail,
 } from "../../types";
-import { PHASE } from "../../lib/format";
+import { PHASE, scenarioName } from "../../lib/format";
 import { useResource } from "../../hooks/use-resource";
 import {
   Page,
@@ -29,7 +30,6 @@ import {
   Blank,
   Confirm,
   Failure,
-  NotFound,
 } from "../../components/page";
 import {
   Card,
@@ -63,9 +63,8 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
       `/v1/campaigns/${encodeURIComponent(me.campaign_id)}`,
     ),
   );
-  const active = me.assignments.filter(
-    (a) => a.active && a.seat_role === "red",
-  );
+  const assignments = me.assignments.filter((a) => !a.retired);
+  const active = assignments.filter((a) => a.active && a.seat_role === "red");
   const announcements = useResource(
     `contestant-announcements:${me.campaign_id}`,
     () =>
@@ -83,15 +82,13 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
     30000,
   );
   const name = (assignment: AssignmentSummary) =>
-    campaign.data?.scenarios.find(
-      (s) => s.revision_id === assignment.scenario_revision_id,
-    )?.display_name || assignment.scenario_revision_id;
+    scenarioName(campaign.data, assignment.scenario_revision_id);
   return (
     <Page
       title="我的对局"
       description={`${campaign.data?.name || me.campaign_id} · ${me.name}`}
       actions={
-        me.assignments.some((assignment) => assignment.seat_role === "red") ? (
+        assignments.some((assignment) => assignment.seat_role === "red") ? (
           <PersonalScore />
         ) : undefined
       }
@@ -152,9 +149,9 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
           </CardContent>
         </Card>
       )}
-      {me.assignments.length ? (
+      {assignments.length ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {me.assignments.map((a) => (
+          {assignments.map((a) => (
             <Card key={a.assignment_id}>
               <CardHeader>
                 <CardTitle>
@@ -196,28 +193,25 @@ export function ContestantTask({
 }) {
   const { assignmentId = "" } = useParams();
   const assignment = me.assignments.find(
-    (a) => a.assignment_id === assignmentId,
+    (a) => a.assignment_id === assignmentId && !a.retired,
   );
   if (assignment?.seat_role === "blue") {
     return <Navigate replace to={seatPath(me, assignment)} />;
   }
   if (assignment?.seat_role !== "red") {
     return (
-      <NotFound
-        to={`/campaigns/${encodeURIComponent(me.campaign_id)}/challenges`}
+      <Blank
+        title="没有参赛席位"
+        description="当前身份不能访问这个对局的赛题。"
       />
     );
   }
-  return assignment ? (
+  return (
     <Task
       key={assignmentId}
       me={me}
       assignment={assignment}
       refresh={refresh}
-    />
-  ) : (
-    <NotFound
-      to={`/campaigns/${encodeURIComponent(me.campaign_id)}/challenges`}
     />
   );
 }
@@ -288,7 +282,7 @@ function Task({
               : kind === "flag-skill"
                 ? result.flag_skill_md
                 : result.wireguard_config;
-      if (!content) throw new Error("接入包内容缺失，请重试");
+      if (!content) throw new UserError("接入包内容缺失，请重试");
       const url = URL.createObjectURL(
         new Blob([content], {
           type: kind === "zip" ? "application/zip" : "text/plain;charset=utf-8",

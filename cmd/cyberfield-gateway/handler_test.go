@@ -309,3 +309,13 @@ func TestObservationCursorCannotCrossMatchTenantChange(t *testing.T) {
 	second := doRequest(h, http.MethodGet, "/v1/assignments/asg-1/observations/stream?cursor="+body.Pagination.NextCursor, "campaign-1/team-a")
 	require.Equal(t, http.StatusBadRequest, second.Code)
 }
+
+func TestRetiredObservationsAreUnavailableToCompetitors(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"observations":[]}`)) }))
+	defer upstream.Close()
+	reader := &mutableMatchReader{fakeReader: fakeReader{assignment: assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "asg-1", CampaignID: "campaign-1", TeamID: "red", RedTeamID: "red", BlueTeamID: "team-a", Retired: true, HistoryVisible: true}}}, group: matches.Match{ID: "m", CampaignID: "campaign-1", RedTeamID: "red", BlueTeamID: "team-a", Environments: []matches.Environment{{AssignmentID: "asg-1", Retired: true}}}}
+	h := newTestHandler(t, reader, upstream.URL, "")
+	for _, suffix := range []string{"", "/stream", "/export?cursor=old"} {
+		require.Equal(t, 403, doRequest(h, "GET", "/v1/assignments/asg-1/observations"+suffix, "campaign-1/team-a").Code)
+	}
+}

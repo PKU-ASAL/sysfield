@@ -1,6 +1,8 @@
 import { type Page } from "@playwright/test";
 
 export const campaign = {
+  version: 1,
+  retired_scenarios: [],
   id: "l1",
   name: "春季攻防演练",
   mode: "offensive",

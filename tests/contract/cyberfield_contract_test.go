@@ -30,6 +30,9 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/campaigns", "post"},
 	{"/v1/campaigns", "get"},
 	{"/v1/campaigns/{campaign_id}", "get"},
+	{"/v1/campaigns/{campaign_id}/scenarios", "put"},
+	{"/v1/campaigns/{campaign_id}/scenarios/import", "post"},
+	{"/v1/campaigns/{campaign_id}/scenarios/retire", "post"},
 	{"/v1/campaigns/{campaign_id}/archive", "post"},
 	{"/v1/campaigns/{campaign_id}/assignments", "get"},
 	{"/v1/campaigns/{campaign_id}/matches", "get"},
@@ -214,4 +217,16 @@ func loadCyberFieldContract(t *testing.T) map[string]any {
 	document := map[string]any{}
 	require.NoError(t, yaml.Unmarshal(raw, &document))
 	return document
+}
+
+func TestCampaignScenarioOrdinalsAreResponseOnly(t *testing.T) {
+	document := loadCyberFieldContract(t)
+	scenario := cyberfieldSchema(t, document, "CampaignScenario")
+	properties := scenario["properties"].(map[string]any)
+	require.Equal(t, true, properties["ordinal"].(map[string]any)["readOnly"])
+	require.NotContains(t, scenario["required"], "ordinal")
+	detail := cyberfieldSchema(t, document, "CampaignDetail")
+	retired := detail["properties"].(map[string]any)["retired_scenarios"].(map[string]any)["items"].(map[string]any)
+	require.Contains(t, retired["required"], "ordinal")
+	require.Equal(t, true, retired["properties"].(map[string]any)["ordinal"].(map[string]any)["readOnly"])
 }

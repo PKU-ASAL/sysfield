@@ -252,10 +252,10 @@ export default function ResourceHistory({
                         <ChartTooltip
                           content={
                             <ChartTooltipContent
-                              labelFormatter={(v) =>
-                                new Date(Number(v) * 1000).toLocaleString(
-                                  "zh-CN",
-                                )
+                              labelFormatter={(_, payload) =>
+                                new Date(
+                                  payload[0].payload.timestamp * 1000,
+                                ).toLocaleString("zh-CN")
                               }
                             />
                           }

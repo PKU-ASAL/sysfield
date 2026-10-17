@@ -9,7 +9,6 @@ import (
 	"errors"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"io"
 	"net/http"
 	"strings"
@@ -68,7 +67,7 @@ func (h *handler) handleObservationExport(w http.ResponseWriter, r *http.Request
 		writeError(w, 400, e)
 		return
 	}
-	topology, e := campaign.DeriveTopologyName(row.Assignment.CampaignID, row.Assignment.TeamID, row.Assignment.ScenarioRevisionID, generation)
+	topology, e := row.Assignment.TopologyForGeneration(generation)
 	if e != nil {
 		writeError(w, 500, errors.New("invalid assignment topology"))
 		return

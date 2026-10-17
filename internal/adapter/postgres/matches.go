@@ -90,7 +90,7 @@ func (s *CampaignRepository) CreatePairing(ctx context.Context, in buildcampaign
 		}
 		seen[a.ScenarioRevisionID] = true
 		var ordinal int
-		if err := tx.QueryRow(ctx, `SELECT ordinal FROM campaign_scenarios WHERE campaign_id=$1 AND revision_id=$2`, in.CampaignID, a.ScenarioRevisionID).Scan(&ordinal); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT ordinal FROM campaign_scenarios WHERE campaign_id=$1 AND revision_id=$2 AND retired_at IS NULL`, in.CampaignID, a.ScenarioRevisionID).Scan(&ordinal); err != nil {
 			return buildcampaign.PairingResult{}, err
 		}
 		a.Active = index < maxActive-occupied

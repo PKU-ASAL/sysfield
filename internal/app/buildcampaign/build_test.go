@@ -265,3 +265,8 @@ func TestCreateAdversarialPairingUsesCampaignScenarioOrder(t *testing.T) {
 	require.Equal(t, "sha256:rev1", store.pairingAssignments[0].Assignment.ScenarioRevisionID)
 	require.Equal(t, "sha256:rev2", store.pairingAssignments[1].Assignment.ScenarioRevisionID)
 }
+
+func (s *fakeStore) ReplaceScenarios(_ context.Context, _ string, _ []string, snapshots []buildcampaign.ScenarioSnapshot) error {
+	s.snapshots = snapshots
+	return s.err
+}

@@ -8,6 +8,8 @@
 
 本地认证模式首次启动需要 `LOCAL_ADMIN_USERNAME` 和 `LOCAL_ADMIN_PASSWORD`。管理员写入数据库后，应从部署环境移除初始密码。
 
+`POST /auth/local/password` 修改本地密码账号（含 bootstrap 管理员）的密码。当前密码错误返回 400，保留当前会话；会话无效返回 401。修改成功返回 204，并清除原会话。
+
 ```sh
 ./cyberfield config-check --project cyberfield --env-file .env
 ./cyberfield up --project cyberfield --env-file .env
@@ -25,6 +27,8 @@
 
 本版本的 `019_match_aggregate.sql` 要求比赛数据库中没有 Campaign；因此升级到本版本要使用全新比赛数据库和实例数据根。旧实例若仍有比赛记录，应保持在兼容版本上读取或先做离线备份；不要删除迁移、journal 或比赛行来强行通过迁移。本版本不导入旧比赛历史。
 
+平台独立的“赛题列表”管理全局版本。比赛“赛题与环境 → 赛题”页在待开赛和进行中均支持导入、或从全场移除赛题，至少保留一道。Offensive 导入可选择现有 Match；Adversarial 导入只加入比赛赛题，再到对局页为指定 Match 添加。任一队伍仍活跃、重置或暂停中时会拒绝移除，提示阻塞对局和环境。全部休眠后可选择保留成绩或不计成绩。移除后选手不能再查看该题及其观测，管理端仍可查看历史；审计数据始终保留。等待后台清理完成后可重新导入。Offensive 在导入时选择“恢复进度和成绩”或“重新开始”；Adversarial 在向原对局添加该题时选择。新环境由选手主动激活。
+
 ## 比赛运行
 
 ```sh
@@ -34,9 +38,11 @@
 ./cyberfield campaign down -f campaigns/my-offensive.yaml
 ```
 
+重置申请或审批被拒绝时，响应的 `code` 区分未开赛、已结束、环境休眠、禁用选手申请、次数用尽、冷却中和已有申请等原因。管理员直接发起重置仍不受选手次数和冷却限制；审批选手申请时仍检查选手额度。接口的 `error` 直接返回具体中文原因，前端不再维护英文错误或原因码到文案的映射。
+
 Offensive 建队时创建一个 Match 和全部题目环境；比赛开放后红队首次登录激活环境。管理员在 Match 页管理观察者，在环境页管理具体 Assignment 的启动、停止和重置。
 
-Adversarial 在 Match 页选择固定红蓝席位和题目集合。创建后席位和环境集合不再改变；蓝队观测权限覆盖该 Match 的全部环境。
+Adversarial 在对局页选择固定红蓝席位和初始赛题。每组红蓝配对只创建一个 Match；已有对局通过“添加赛题”追加比赛中已有的赛题。固定席位不再改变，赛题页的“从比赛移除”作用于全部对局；蓝队观测权限覆盖该 Match 当前未移除的环境。
 
 归档保留成绩、事件和观测。`assignment_cleanup=complete` 表示对应环境、接入和拓扑已释放。
 
@@ -212,3 +218,5 @@ NDJSON 导出和管理员 ZIP 可从有效压缩副本重建原始字节，ZIP �
 累计改动已完成代码 review、API/数据库/浏览器和 disposable PostgreSQL 验证。管理员概况页新增观测健康卡片，显示 source readiness/reason、freshness、归档占用/配额、文件系统可用空间、seal 失败、压缩积压/失败及 catalog 计数；它不把 503、空任务或 Loki 存在误判成健康或无丢失。
 
 当前主机不能做真实验收：存在 `cyberfield-demo`、多组运行中的 Sysbox assignment、WireGuard 数据面和其他容器；没有提供独立空闲主机或 verified `SYSBOX_IMAGE`。按照贡献指南，未停止、清理或复用这些实例。真实账号→报名→配对→环境、Tetragon→seal→压缩→读取及重启/磁盘故障演练必须在另一台空闲隔离主机串行执行，并记录实例归属、镜像 digest、实际 loss counters、capacity 和恢复结果。remote store 仍是接口，local reclamation 仍关闭。
+
+PR #109 的动态赛题迁移使用 `025_campaign_scenario_changes.sql`，避免与已发布 022–024 冲突。通过已验证的升级链迁移，禁止改写旧迁移校验和；开发分支曾单独应用原 022 场景迁移的实例需另行审计升级路径，不删除迁移记录强行升级。

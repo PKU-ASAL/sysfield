@@ -3,7 +3,7 @@ import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import type { CampaignList } from "../../types";
 import { Badge } from "../../components/ui/badge";
-import { LinkButton, Page, ResourceState } from "../../components/page";
+import { Page, ResourceState } from "../../components/page";
 import {
   Card,
   CardHeader,
@@ -175,19 +175,6 @@ export function PlatformOverviewPage() {
           ))}
         </div>
       </ResourceState>
-      <Card>
-        <CardHeader>
-          <CardTitle>比赛管理</CardTitle>
-          <CardDescription>
-            进入比赛配置、队伍、环境和日志工作区。
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LinkButton to="/admin/campaigns" variant="outline">
-            查看全部比赛
-          </LinkButton>
-        </CardContent>
-      </Card>
     </Page>
   );
 }

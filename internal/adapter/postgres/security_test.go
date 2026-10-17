@@ -81,6 +81,46 @@ func TestOffensiveObserverCredentialRevokesWithMatchBinding(t *testing.T) {
 	_, err = service.Authenticate(ctx, raw)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 }
+
+func TestRetirementRevokesObserverCredentialsAndCompetitorInventory(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	blue := randomID(t, "blue")
+	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, blue)
+	require.NoError(t, err)
+	groupID := campaign.DeriveOffensiveMatchID(f.CampaignID, f.TeamID)
+	require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, groupID, blue))
+	issuer := identity.Principal{Kind: identity.Team, SubjectID: blue, CampaignID: f.CampaignID, TeamID: blue}
+	subject := issuer
+	subject.Scopes = []string{authorization.ObservationsRead, authorization.ObservationsExport}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: blue, AssignmentID: f.AssignmentID}
+	service := credentials.New(postgres.NewSecurityStore(pool))
+	in := credentials.Token{Name: "observer", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)}
+	_, raw, err := service.Issue(ctx, issuer, in)
+	require.NoError(t, err)
+	_, err = service.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	reader := postgres.NewAssignmentRepository(pool)
+	rows, err := reader.ListAssignmentsForTeam(ctx, f.CampaignID, blue)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET retired_at=now(),active=false,history_visible=true WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	for _, team := range []string{blue, f.TeamID} {
+		rows, err = reader.ListAssignmentsForTeam(ctx, f.CampaignID, team)
+		require.NoError(t, err)
+		require.Empty(t, rows)
+	}
+	_, err = service.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+	_, _, err = service.Issue(ctx, issuer, in)
+	require.Error(t, err)
+	rows, err = reader.ListAssignments(ctx, f.CampaignID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "administrators retain the retired assignment")
+	require.True(t, rows[0].Assignment.Retired)
+}
 func TestTeamTokenRedeemIsReusableAndRotatesAtomically(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()

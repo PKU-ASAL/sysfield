@@ -32,6 +32,9 @@ func (s *Server) handleContestantMe(w http.ResponseWriter, r *http.Request) {
 
 	summaries := make([]assignmentSummary, 0, len(rows))
 	for _, row := range rows {
+		if row.Assignment.Retired {
+			continue
+		}
 		role := contestantSeatRole(row.Assignment, id.TeamID)
 		if role == "" {
 			writeError(w, http.StatusInternalServerError, errors.New("assignment has no Match contestant seat"))

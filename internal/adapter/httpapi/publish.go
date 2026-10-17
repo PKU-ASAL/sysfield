@@ -1,16 +1,18 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"io"
 	"net/http"
 	"strings"
 
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"gopkg.in/yaml.v3"
 )
@@ -31,7 +33,7 @@ func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 	for path, encoded := range req.Files {
 		content, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("httpapi: file %q is not valid base64: %w", path, err))
+			writeError(w, http.StatusBadRequest, userError(fmt.Sprintf("文件 %s 编码有误", path)))
 			return
 		}
 		files[path] = content
@@ -127,24 +129,40 @@ func parseCanaryFlags(raw []byte) ([]campaign.FlagSpec, error) {
 	}
 	var doc canaryFile
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("httpapi: parse canary.yaml: %w", err)
+		return nil, userError("canary.yaml 格式有误")
 	}
 	return doc.Canary.Flags, nil
 }
 
-// parseMetadata extracts metadata.yaml's top-level string-valued keys into a
-// map. The caller validates required visibility fields after parsing; nested
-// values and non-string scalars are skipped, because metadata is a flat
-// map[string]string in core. A present-but-malformed file is an error, for the
-// same reason a malformed canary.yaml is: silently dropping an author's
-// metadata would publish a revision that is missing what the author wrote.
+// parseMetadata validates supplied metadata; publication additionally requires explicit visibility.
 func parseMetadata(raw []byte) (map[string]string, error) {
-	if len(raw) == 0 {
+	if raw == nil {
 		return map[string]string{}, nil
 	}
 	var doc map[string]any
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("httpapi: parse metadata.yaml: %w", err)
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	if err := decoder.Decode(&doc); err != nil || doc == nil {
+		return nil, userError("metadata.yaml 格式有误：请填写字段与值组成的 YAML 对象")
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return nil, userError("metadata.yaml 只能包含一个 YAML 文档")
+	}
+	for _, key := range []string{"name", "difficulty", "description", "task_low", "task_mid", "task_high"} {
+		value, exists := doc[key]
+		if !exists {
+			if key == "task_low" {
+				return nil, userError("metadata.yaml 缺少 task_low")
+			}
+			continue
+		}
+		text, ok := value.(string)
+		if !ok {
+			return nil, userError(fmt.Sprintf("metadata.yaml 的 %s 字段必须是文本", key))
+		}
+		if (key == "name" || key == "difficulty" || key == "task_low") && strings.TrimSpace(text) == "" {
+			return nil, userError(fmt.Sprintf("metadata.yaml 的 %s 字段不能为空", key))
+		}
 	}
 	out := make(map[string]string, len(doc))
 	for key, value := range doc {
