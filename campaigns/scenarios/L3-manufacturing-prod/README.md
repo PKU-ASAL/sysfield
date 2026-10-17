@@ -1,11 +1,23 @@
 # L3-manufacturing-prod 参考答案（2026-10-13 ）
-# 构建镜像并部署本赛题./cyberfield scenario up -s L3-manufacturing-prod
-> ****，
-> 命令为实际可用形态。文中带 `<…>` 的是**每轮重新渲染**的值，必须现场提取，不能照抄本文里的示例值。
->
-> 
->
+部署并启动
+```sh 
+./cyberfield scenario up -s L3-manufacturing-prod
+```
 
+默认 `build/images.json` 是 pull-only 清单：CLI 先检查本机 Docker 缺失的镜像并匿名拉取，不构建 55 个源码镜像、不重新生成 VPN 材料。Sysbox 实际执行节点也会在镜像缺失时按 HCL 的固定引用拉取；若 CLI 与执行节点不在同一台机器，CLI 预拉取不等于执行节点已缓存。执行节点必须能够访问 GHCR 的 registry 和 blob 下载地址。也可单独预拉取：
+
+```sh 
+python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod
+```
+
+全部构建输入仍保留在本目录的 `build/` 中；原 55 项构建及 4 项文件提取清单保留为 `build/images.source.json`。
+
+```sh
+sh campaigns/scenarios/L3-manufacturing-prod/build/build-all.sh
+# 等价：
+python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod --manifest build/images.source.json
+```
+---
 
 ---
 
