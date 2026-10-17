@@ -509,14 +509,19 @@ services:
       CYBERFIELD_OBS_VOLUME_ID: ${CYBERFIELD_OBS_VOLUME_ID:-}
       CYBERFIELD_OBS_MIN_FREE_BYTES: ${CYBERFIELD_OBS_MIN_FREE_BYTES:-134217728}
       CYBERFIELD_HOST_PROC: /host/proc
+      CYBERFIELD_OBSERVATION_INGEST_TOKEN_FILE: /run/observation-identity/token
     volumes:
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns
+      - cyberfield-observation-identity:/run/observation-identity:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /proc:/host/proc:ro
       - /sys/kernel/btf/vmlinux:/var/lib/tetragon/btf
       - ${CYBERFIELD_TETRAGON_RUN_DIR:-/var/run/cilium/tetragon}:/var/run/cilium/tetragon
       # 溯源图采集策略：目录是 Tetragon 的 tracing-policy-dir（tetragon.tp.d）
       - ./config/tetragon/tracingpolicy.yaml:/etc/tetragon/tetragon.tp.d/cyberfield-provenance.yaml
+    depends_on:
+      cyberfieldd:
+        condition: service_started
 
   # ══ 前端入口════════════════════════════════
   # 管理控制台前端：nginx 托管 React/Vite 构建产物，并把 /v1、/health 反代到

@@ -1,15 +1,17 @@
-# Firecracker VM overlay (opt-in)
+# VM overlays (opt-in)
 
-This directory is the only supported way to enable Firecracker for the first L0
-milestone. The base `deploy/compose.yaml` remains Docker-only unless this
-overlay is explicitly selected.
+The base `deploy/compose.yaml` remains Docker-only unless a VM overlay is
+explicitly selected. `compose.vm.yml` enables the Sysbox Firecracker and
+libvirt/KVM providers while preserving the existing Firecracker path.
+`compose.cyberfield.vm.yml` enables CyberField VM inventory, scoped WireGuard
+routes, and the Windows ETW collector.
 
 The optional L1 guest artifact builder and its manifest live in
 [`images/l1-firecracker-web`](images/l1-firecracker-web/README.md). The runtime
 still reads the built ext4 image from `SYSBOX_VM_ARTIFACT_DIR`; moving the builder
 does not move deployed VM artifacts.
 
-## Prerequisites
+## Firecracker prerequisites
 
 - Linux host with `sudo test -r -w /dev/kvm`.
 - A Firecracker binary whose version and SHA-256 were recorded by the operator.
@@ -38,12 +40,15 @@ docker compose \
 ```
 
 The first command is a non-mutating configuration review. The overlay grants
-`sysbox-api` the privileges required by Firecracker; do not apply it to the
-normal Docker-only deployment.
+`sysbox-api` the privileges and host mounts required by Firecracker and
+libvirt; do not apply it to the normal Docker-only deployment.
 
-The execution agent also mounts KVM, the binary, artifacts and the opt-in
-configuration. Its existing host network/PID settings are required for TAP
-creation and cleanup. The API uses the host PID namespace for inventory checks.
+The execution agent also mounts KVM, the binary, artifacts, libvirt socket,
+libvirt work directory, and the opt-in configuration. Its existing host
+network/PID settings are required for TAP creation and cleanup. The API uses
+the host PID namespace for inventory checks. Set `SYSBOX_LIBVIRT_HOST_DIR` to
+a persistent host directory with enough free space for per-assignment qcow2
+overlays.
 Use a fresh agent identity directory when enabling this overlay: an existing
 Docker-only identity is not automatically re-registered with new capabilities.
 Relative paths are resolved from `deploy/sysbox/`, the first Compose file;
@@ -84,3 +89,29 @@ Stop using the overlay, destroy every VM topology through Sysbox, then verify
 that Firecracker processes, TAP interfaces, loop devices, VM work directories,
 and Sysbox resource inventory are empty. Removing the overlay leaves the normal
 Docker-only compose path unchanged.
+
+## Windows AD and ETW
+
+Build the Windows Server baseline with Sysbox's `scripts/windows/ad/` tooling,
+place the hash-verified image in `SYSBOX_VM_ARTIFACT_DIR`, and provide the
+Windows ETW agent bundle and installer under
+`SYSBOX_VM_ARTIFACT_DIR/windows-etw/`. The HCL `windows_etw = true` setting
+installs the collector into each guest. `cyberfield-vm-obs` submits bounded,
+authenticated batches to Tetragon, which remains the only writer of
+`campaigns/observations`. Consumer cursors live in
+`<CYBERFIELD_DATA_DIR>/observation-consumers/vm`.
+
+Combine all three files when checking or running the Windows scenario:
+
+```sh
+docker compose \
+  --env-file deploy/vm/.env.vm \
+  -f deploy/compose.yaml -f deploy/vm/compose.vm.yml \
+  -f deploy/vm/compose.cyberfield.vm.yml --profile access --profile observe config
+```
+
+The default VM route pools include both `10.224.0.0/12` (Windows AD) and
+`10.240.0.0/12` (Firecracker). Reserve both ranges on the host before enabling
+scoped WireGuard; override `CYBERFIELD_WG_VM_CIDRS` if either overlaps an
+existing network. The collector only discovers libvirt Windows nodes whose
+Sysbox state advertises `observation_source=etw`.

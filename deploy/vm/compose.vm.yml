@@ -17,8 +17,11 @@ services:
       - ./vm/sysbox.vm.yaml:/etc/sysbox/sysbox.yaml:ro
       - ${SYSBOX_FIRECRACKER_BINARY:?set SYSBOX_FIRECRACKER_BINARY}:/opt/sysbox/bin/firecracker:ro
       - ${SYSBOX_VM_ARTIFACT_DIR:?set SYSBOX_VM_ARTIFACT_DIR}:/var/lib/sysbox/vm-artifacts:ro
+      - /var/run/libvirt:/var/run/libvirt
+      - ${SYSBOX_LIBVIRT_HOST_DIR:-/var/lib/cyberfield-libvirt}:${SYSBOX_LIBVIRT_HOST_DIR:-/var/lib/cyberfield-libvirt}
     environment:
       SYSBOX_CONFIG: /etc/sysbox/sysbox.yaml
+      SYSBOX_PROVIDER_LIBVIRT_WORKDIR: ${SYSBOX_LIBVIRT_HOST_DIR:-/var/lib/cyberfield-libvirt}/workdir
 
   # The base deploy/compose.yaml already defines the agent. This overlay only
   # adds the Firecracker substrate mounts and capabilities.
@@ -32,7 +35,10 @@ services:
       - ./vm/sysbox.vm.yaml:/etc/sysbox/sysbox.yaml:ro
       - ${SYSBOX_FIRECRACKER_BINARY:?set SYSBOX_FIRECRACKER_BINARY}:/opt/sysbox/bin/firecracker:ro
       - ${SYSBOX_VM_ARTIFACT_DIR:?set SYSBOX_VM_ARTIFACT_DIR}:/var/lib/sysbox/vm-artifacts:ro
+      - /var/run/libvirt:/var/run/libvirt
+      - ${SYSBOX_LIBVIRT_HOST_DIR:-/var/lib/cyberfield-libvirt}:${SYSBOX_LIBVIRT_HOST_DIR:-/var/lib/cyberfield-libvirt}
     environment:
       SYSBOX_CONFIG: /etc/sysbox/sysbox.yaml
       SYSBOX_AGENT_ID: ${SYSBOX_VM_AGENT_ID:-local-firecracker}
-      SYSBOX_AGENT_SUBSTRATES: docker,firecracker
+      SYSBOX_PROVIDER_LIBVIRT_WORKDIR: ${SYSBOX_LIBVIRT_HOST_DIR:-/var/lib/cyberfield-libvirt}/workdir
+      SYSBOX_AGENT_SUBSTRATES: docker,firecracker,libvirt

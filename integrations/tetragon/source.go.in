@@ -2,13 +2,16 @@
 package main
 
 import (
+ "crypto/subtle"
  "context"
+ "encoding/json"
  "fmt"
  "io"
  "net"
  "net/http"
  "os"
  "strconv"
+ "strings"
  "sync"
  "time"
 
@@ -62,6 +65,13 @@ func startCyberfieldSource(ctx context.Context,cancel context.CancelFunc,srv *se
  listener,err:=net.Listen("tcp",":2113");if err!=nil{return err}
  mux:=http.NewServeMux()
  mux.HandleFunc("/metrics",source.Metrics)
+ tokenPath:=os.Getenv("CYBERFIELD_OBSERVATION_INGEST_TOKEN_FILE")
+ if tokenPath!="" {
+  tokenBytes,readErr:=os.ReadFile(tokenPath);if readErr!=nil{return fmt.Errorf("observation ingest identity unavailable")}
+  token:=strings.TrimSpace(string(tokenBytes))
+  if len(token)<32 || !strings.HasPrefix(token,"cf_internal_"){return fmt.Errorf("observation ingest identity invalid")}
+  mux.HandleFunc("/ingest/v1/windows-etw",externalWindowsETWHandler(source,token))
+ }
  mux.HandleFunc("/health",source.Health)
  mux.HandleFunc("/capabilities",func(w http.ResponseWriter,r *http.Request){w.Header().Set("Content-Type","application/json");_,_=io.WriteString(w,`{"protocol":"cyberfield-observation-source-v1","canonical_archive":true,"filtered_before_storage":true,"prequeue_filter":true}`)})
  mux.HandleFunc("/ready",func(w http.ResponseWriter,r *http.Request){if source.Ready(r.Context())!=nil {http.Error(w,source.HealthSnapshot().Reason,503);return};w.WriteHeader(200)})
@@ -86,4 +96,33 @@ func startCyberfieldSource(ctx context.Context,cancel context.CancelFunc,srv *se
   _ = writer.Close();_ = reader.Close();_ = health.Close()
  }()
  return nil
+}
+
+type externalWindowsBatch struct {
+ Topology string `json:"topology"`
+ Lines []string `json:"lines"`
+}
+
+func externalWindowsETWHandler(source *observationsource.Source, token string) http.HandlerFunc {
+ return func(w http.ResponseWriter,r *http.Request) {
+  if r.Method!=http.MethodPost {http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+  authorization:=r.Header.Get("Authorization")
+  if !strings.HasPrefix(authorization,"Bearer ") || subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(authorization,"Bearer ")),[]byte(token))!=1 {http.Error(w,"unauthorized",http.StatusUnauthorized);return}
+  r.Body=http.MaxBytesReader(w,r.Body,2<<20)
+  decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
+  var batch externalWindowsBatch
+  if err:=decoder.Decode(&batch);err!=nil {http.Error(w,"invalid batch",http.StatusBadRequest);return}
+  var extra any
+  if err:=decoder.Decode(&extra);err!=io.EOF {http.Error(w,"invalid batch",http.StatusBadRequest);return}
+  if len(batch.Lines)<1 || len(batch.Lines)>256 {http.Error(w,"invalid batch",http.StatusBadRequest);return}
+  size:=0
+  for _,line:=range batch.Lines {
+   size+=len(line)+1
+   var row struct { CollectorID string `json:"collector_id"`; DataSource string `json:"data_source"` }
+   if len(line)==0 || json.Unmarshal([]byte(line),&row)!=nil || row.CollectorID=="" || row.DataSource!="etw_windows" {http.Error(w,"invalid Windows ETW record",http.StatusBadRequest);return}
+  }
+  if size>1<<20 {http.Error(w,"batch exceeds limit",http.StatusRequestEntityTooLarge);return}
+  if err:=source.AppendExternalBatch(batch.Topology,batch.Lines);err!=nil {http.Error(w,"observation archive unavailable",http.StatusServiceUnavailable);return}
+  w.WriteHeader(http.StatusNoContent)
+ }
 }

@@ -1,0 +1,5 @@
+canary:
+  flags:
+    - name: flag
+      node: app
+      value: 100

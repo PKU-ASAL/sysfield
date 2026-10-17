@@ -39,7 +39,7 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 
 ## 观测归档
 
-固定版本 Tetragon 是 `campaigns/observations` 的唯一 writer。观测源将事件写入有序 JSONL、manifest 和 segment；消费者只读取已提交前缀。Loki 游标和进程状态保存在 `observation-consumers/loki`。
+固定版本 Tetragon 是 `campaigns/observations` 的唯一 writer。Docker 事件由 Tetragon 内部观测源写入；经过认证的 Windows ETW collector 将有界批次提交给同一个观测源与归档 writer。观测事件保存在有序 JSONL、manifest 和 segment 中；消费者只读取已提交前缀。Loki 游标和进程状态保存在 `observation-consumers/loki`，VM 采集游标保存在 `observation-consumers/vm`。
 
 观测查询是在线视图，规范导出独立于 Loki。导出冻结 manifest 前缀，续传绑定 segment 和字节偏移；完整 checkpoint 才确认 chunk，`complete=true` 才表示快照完成。每个查询和导出 chunk 都重新授权。
 
