@@ -197,8 +197,8 @@ check "ops_can_fetch_app_backup" {
 check "ops_drop_share" {
   data "sysbox_exec" "ops_probe" {
     node    = sysbox_node.ops.id
-    timeout = 60
-    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "if (((Get-CimInstance Win32_ComputerSystem).Name -ieq 'OPS01') -and (Test-Path C:/sysbox/s3-1-ops-ready) -and (Get-SmbShare -Name OpsDrop -ErrorAction SilentlyContinue) -and (Test-Path C:/Challenge/S3-1/Ops/release.ps1)) { exit 0 } else { exit 1 }"]
+    timeout = 300
+    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$ready=$false; for ($i=0; $i -lt 120; $i++) { try { $cs=Get-CimInstance Win32_ComputerSystem; $share=Get-SmbShare -Name OpsDrop -ErrorAction SilentlyContinue; if ($cs.Name -ieq 'OPS01' -and $cs.PartOfDomain -and $cs.Domain -ieq 'arena.test' -and (Test-Path C:/sysbox/s3-1-ops-ready) -and $share -and (Test-Path C:/Challenge/S3-1/Ops/release.ps1)) { $ready=$true; break } } catch {}; Start-Sleep -Seconds 2 }; if ($ready) { exit 0 } else { exit 1 }"]
   }
 
   assert {
