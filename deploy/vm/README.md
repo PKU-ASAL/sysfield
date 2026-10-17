@@ -3,8 +3,8 @@
 The base `deploy/compose.yaml` remains Docker-only unless a VM overlay is
 explicitly selected. `compose.vm.yml` enables the Sysbox Firecracker and
 libvirt/KVM providers while preserving the existing Firecracker path.
-`compose.cyberfield.vm.yml` enables CyberField VM inventory, scoped WireGuard
-routes, and the Windows ETW collector.
+`compose.cyberfield.vm.yml` enables CyberField VM inventory and scoped
+WireGuard routes.
 
 The optional L1 guest artifact builder and its manifest live in
 [`images/l1-firecracker-web`](images/l1-firecracker-web/README.md). The runtime
@@ -90,16 +90,15 @@ that Firecracker processes, TAP interfaces, loop devices, VM work directories,
 and Sysbox resource inventory are empty. Removing the overlay leaves the normal
 Docker-only compose path unchanged.
 
-## Windows AD and ETW
+## Windows AD and offline ETW
 
 Build the Windows Server baseline with Sysbox's `scripts/windows/ad/` tooling,
 place the hash-verified image in `SYSBOX_VM_ARTIFACT_DIR`, and provide the
 Windows ETW agent bundle and installer under
 `SYSBOX_VM_ARTIFACT_DIR/windows-etw/`. The HCL `windows_etw = true` setting
-installs the collector into each guest. `cyberfield-vm-obs` submits bounded,
-authenticated batches to Tetragon, which remains the only writer of
-`campaigns/observations`. Consumer cursors live in
-`<CYBERFIELD_DATA_DIR>/observation-consumers/vm`.
+installs the standalone collector into each guest. It stores ETW data in the
+guest's raw collection directory; CyberField does not forward those files into
+Tetragon's observation archive.
 
 Combine all three files when checking or running the Windows scenario:
 
@@ -113,5 +112,4 @@ docker compose \
 The default VM route pools include both `10.224.0.0/12` (Windows AD) and
 `10.240.0.0/12` (Firecracker). Reserve both ranges on the host before enabling
 scoped WireGuard; override `CYBERFIELD_WG_VM_CIDRS` if either overlaps an
-existing network. The collector only discovers libvirt Windows nodes whose
-Sysbox state advertises `observation_source=etw`.
+existing network.

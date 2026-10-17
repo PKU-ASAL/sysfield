@@ -1,20 +1,12 @@
 package main
 import(
-	"bytes"
  "context"
- "encoding/json"
-	"fmt"
  "io"
- "net/http/httptest"
  "testing"
- "time"
  "github.com/cilium/tetragon/api/v1/tetragon"
- "github.com/cilium/tetragon/pkg/cyberfield/observationarchive"
- "github.com/cilium/tetragon/pkg/cyberfield/observationsource"
 )
 func TestDurableSourcePropagatesCaptureFailure(t *testing.T){
  reader,writer:=io.Pipe()
- defer writer.Close()
  _=reader.CloseWithError(io.ErrClosedPipe)
  sink:=&archiveStream{ctx:context.Background(),writer:writer}
  if err:=sink.Send(&tetragon.GetEventsResponse{});err==nil{t.Fatal("source failure silently accepted event")}
@@ -25,63 +17,4 @@ func TestCyberfieldSubjectUsesEventProcessNotParent(t *testing.T){
  e:=&tetragon.GetEventsResponse{Event:&tetragon.GetEventsResponse_ProcessExec{ProcessExec:&tetragon.ProcessExec{Process:subject,Parent:parent}}}
  if eventSubject(e)!=subject{t.Fatal("event subject replaced by parent ownership")}
  if eventSubject(nil)!=nil{t.Fatal("nil event has identity")}
-}
-
-func TestExternalWindowsETWHandlerRequiresIdentityAndETWEnvelope(t *testing.T){
- source,err:=observationsource.New(observationsource.Config{Base:t.TempDir(),SegmentBytes:1<<20,TotalBytes:1<<20,MaxOpen:4})
- if err!=nil{t.Fatal(err)}
- handler:=externalWindowsETWHandler(source,"cf_internal_test_token_01234567890123456789")
- unauthorized:=httptest.NewRecorder()
- handler.ServeHTTP(unauthorized,httptest.NewRequest("POST","/ingest/v1/windows-etw",nil))
- if unauthorized.Code!=401{t.Fatalf("unauthorized status=%d",unauthorized.Code)}
- body,_:=json.Marshal(externalWindowsBatch{Topology:"cf-camp-team-a-abcdef12-g0",Lines:[]string{`{"collector_id":"collector-a","data_source":"not-etw"}`}})
- request:=httptest.NewRequest("POST","/ingest/v1/windows-etw",bytes.NewReader(body))
- request.Header.Set("Authorization","Bearer cf_internal_test_token_01234567890123456789")
- invalid:=httptest.NewRecorder()
- handler.ServeHTTP(invalid,request)
- if invalid.Code!=400{t.Fatalf("invalid record status=%d",invalid.Code)}
-}
-
-func TestExternalWindowsETWHandlerRejectsOversizedBatch(t *testing.T){
- source,err:=observationsource.New(observationsource.Config{Base:t.TempDir(),SegmentBytes:1<<20,TotalBytes:1<<20,MaxOpen:4})
- if err!=nil{t.Fatal(err)}
- handler:=externalWindowsETWHandler(source,"cf_internal_test_token_01234567890123456789")
- lines:=make([]string,257)
- for i:=range lines{lines[i]=fmt.Sprintf(`{"collector_id":"collector-a","data_source":"etw_windows","sequence":%d}`,i+1)}
- body,_:=json.Marshal(externalWindowsBatch{Topology:"cf-camp-team-a-abcdef12-g0",Lines:lines})
- request:=httptest.NewRequest("POST","/ingest/v1/windows-etw",bytes.NewReader(body))
- request.Header.Set("Authorization","Bearer cf_internal_test_token_01234567890123456789")
- response:=httptest.NewRecorder()
- handler.ServeHTTP(response,request)
- if response.Code!=400{t.Fatalf("oversized batch status=%d body=%q",response.Code,response.Body.String())}
-}
-
-func TestExternalWindowsETWBatchUsesCanonicalArchive(t *testing.T){
- root:=t.TempDir()
- source,err:=observationsource.New(observationsource.Config{Base:root,SegmentBytes:1<<20,TotalBytes:1<<20,MaxOpen:4,ObserverReady:func()bool{return true}})
- if err!=nil{t.Fatal(err)}
- reader,writer:=io.Pipe()
- defer writer.Close()
- done:=make(chan error,1)
- go func(){done<-source.Run(reader)}()
- source.SetSubscribed(true)
- deadline:=time.Now().Add(time.Second)
- for source.Ready(context.Background())!=nil && time.Now().Before(deadline){time.Sleep(time.Millisecond)}
- if err:=source.Ready(context.Background());err!=nil{t.Fatal("source did not become ready:",err)}
- handler:=externalWindowsETWHandler(source,"cf_internal_test_token_01234567890123456789")
- lines:=make([]string,256)
- for i:=range lines{lines[i]=fmt.Sprintf(`{"collector_id":"collector-a","data_source":"etw_windows","sequence":%d}`,i+1)}
- payload,_:=json.Marshal(externalWindowsBatch{Topology:"cf-camp-team-a-abcdef12-g0",Lines:lines})
- request:=httptest.NewRequest("POST","/ingest/v1/windows-etw",bytes.NewReader(payload))
- request.Header.Set("Authorization","Bearer cf_internal_test_token_01234567890123456789")
- response:=httptest.NewRecorder()
- handler.ServeHTTP(response,request)
- if response.Code!=204{_ = writer.Close();t.Fatalf("ingest status=%d body=%q",response.Code,response.Body.String())}
- _=writer.Close()
- if err:=<-done;err!=nil{t.Fatal(err)}
- manifest,err:=observationarchive.Load(root,"cf-camp-team-a-abcdef12-g0")
- if err!=nil{t.Fatal(err)}
- records,err:=observationarchive.Read(root,"cf-camp-team-a-abcdef12-g0",manifest.Segments[0],0,1<<20)
- if err!=nil{t.Fatal(err)}
- if len(records)!=len(lines){t.Fatalf("record count=%d",len(records))}
 }

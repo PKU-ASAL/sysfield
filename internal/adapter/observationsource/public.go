@@ -9,16 +9,8 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"io"
 	"net/http"
-	"strings"
 	"sync/atomic"
 	"time"
-)
-
-// These bounds match the canonical archive writer's bounded append contract.
-const (
-	maxExternalBatchRecords = 256
-	maxExternalRecordBytes  = 1 << 20
-	maxExternalBatchBytes   = 1 << 20
 )
 
 type Config struct {
@@ -118,45 +110,6 @@ func (s *Source) Run(input io.Reader) (result error) {
 	return s.router.run(input)
 }
 func (s *Source) SetSubscribed(ready bool) { s.subscribed.Store(ready) }
-
-// AppendExternalBatch accepts bounded guest observations from the authenticated
-// VM collector and commits them through the same canonical archive writer used
-// for in-process Tetragon events. The caller must not expose this method to an
-// unauthenticated network listener.
-func (s *Source) AppendExternalBatch(topology string, lines []string) error {
-	if !s.router.capturing.Load() {
-		return fmt.Errorf("sensor archive capture unavailable")
-	}
-	if !validExternalTopology(topology) {
-		return fmt.Errorf("invalid external observation topology")
-	}
-	if len(lines) == 0 || len(lines) > maxExternalBatchRecords {
-		return fmt.Errorf("external observation batch must contain 1..%d records", maxExternalBatchRecords)
-	}
-	var size int
-	for _, line := range lines {
-		if len(line) == 0 || len(line) > maxExternalRecordBytes {
-			return fmt.Errorf("external observation record exceeds 1 MiB")
-		}
-		size += len(line) + 1
-	}
-	if size > maxExternalBatchBytes {
-		return fmt.Errorf("external observation batch exceeds 1 MiB")
-	}
-	return s.router.appendBatch(topology, lines)
-}
-
-func validExternalTopology(topology string) bool {
-	if !strings.HasPrefix(topology, "cf-") || len(topology) < 4 || len(topology) > 256 {
-		return false
-	}
-	for _, c := range topology {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
-			return false
-		}
-	}
-	return true
-}
 
 func (s *Source) Metrics(w http.ResponseWriter, r *http.Request) {
 	s.router.metricsReadyUsage(w, r, s.HealthSnapshot().Ready, s.initialUsed)

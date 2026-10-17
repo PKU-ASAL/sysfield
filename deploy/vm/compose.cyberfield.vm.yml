@@ -8,31 +8,3 @@ services:
   cyberfieldd:
     environment:
       CYBERFIELD_VM_ENABLED: "true"
-
-  # Windows ETW is collected through Sysbox, then committed by Tetragon to the
-  # same canonical archive used by Docker sensor events. This process has no
-  # write mount for campaigns/observations.
-  cyberfield-vm-obs:
-    image: ${CYBERFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-cyberfield-obs}
-    profiles: ["observe"]
-    build:
-      context: ../..
-      dockerfile: deploy/images/cyberfield.Dockerfile
-    entrypoint: ["cyberfield-vm-obs"]
-    user: "0:0"
-    volumes:
-      - cyberfield-observation-identity:/run/observation-identity:ro
-      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/vm:/data/observation-consumers/vm
-    environment:
-      SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://sysbox-api:9876}
-      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
-      CYBERFIELD_OBSERVATION_SOURCE_URL: http://tetragon:2113
-      CYBERFIELD_OBSERVATION_INGEST_TOKEN_FILE: /run/observation-identity/token
-      CYBERFIELD_VM_OBS_STATE_DIR: /data/observation-consumers/vm
-      CYBERFIELD_VM_OBS_DISCOVERY_INTERVAL: ${CYBERFIELD_VM_OBS_DISCOVERY_INTERVAL:-2s}
-    depends_on:
-      tetragon:
-        condition: service_started
-      sysbox-api:
-        condition: service_started
-    restart: unless-stopped

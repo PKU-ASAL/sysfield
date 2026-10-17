@@ -14,12 +14,12 @@ RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY migrations/ ./migrations/
-# 同一镜像承载控制面、数据面、观测消费者与 Windows VM 观测采集器；由 Compose
-# 通过 entrypoint 选择进程。VM 采集器只向 Tetragon 的规范归档入口提交事件。
+# 同一镜像同时承载控制面（cyberfieldd）、数据面（cyberfield-wg）、观测路由
+# （cyberfield-obs）、SLA 采集（sla-collector）、进程存活（process-exporter）与
+# agent 能力网关（cyberfield-gateway）六个二进制，由 compose 用 entrypoint 选择跑哪个。
 RUN CGO_ENABLED=0 go build -trimpath -o /out/cyberfieldd ./cmd/cyberfieldd \
  && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-wg ./cmd/cyberfield-wg \
  && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-obs ./cmd/cyberfield-obs \
- && CGO_ENABLED=0 go build -trimpath -o /out/cyberfield-vm-obs ./cmd/cyberfield-vm-obs \
  && CGO_ENABLED=0 go build -trimpath -o /out/sla-collector ./cmd/sla-collector \
  && CGO_ENABLED=0 go build -trimpath -o /out/process-exporter ./cmd/process-exporter \
  && CGO_ENABLED=0 go build -trimpath -o /out/resource-exporter ./cmd/resource-exporter \
@@ -37,7 +37,6 @@ RUN apk add --no-cache ca-certificates iptables iproute2 docker-cli \
 COPY --from=builder /out/cyberfieldd /usr/local/bin/cyberfieldd
 COPY --from=builder /out/cyberfield-wg /usr/local/bin/cyberfield-wg
 COPY --from=builder /out/cyberfield-obs /usr/local/bin/cyberfield-obs
-COPY --from=builder /out/cyberfield-vm-obs /usr/local/bin/cyberfield-vm-obs
 COPY --from=builder /out/sla-collector /usr/local/bin/sla-collector
 COPY --from=builder /out/process-exporter /usr/local/bin/process-exporter
 COPY --from=builder /out/cyberfield-archive /usr/local/bin/cyberfield-archive

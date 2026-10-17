@@ -68,28 +68,3 @@ func TestSubscribedSourceStillRequiresActualSensorReadiness(t *testing.T) {
 		}
 	}
 }
-
-func TestExternalBatchUsesCanonicalWriterAndRejectsUnscopedInput(t *testing.T) {
-	root := t.TempDir()
-	source, err := New(Config{Base: root, SegmentBytes: 1 << 20, TotalBytes: 1 << 20, MaxOpen: 4, ObserverReady: func() bool { return true }})
-	require.NoError(t, err)
-	source.router.capturing.Store(true)
-	lines := []string{
-		`{"collector_id":"collector-a","data_source":"etw_windows","sequence":1}`,
-		`{"collector_id":"collector-a","data_source":"etw_windows","sequence":2}`,
-	}
-	require.NoError(t, source.AppendExternalBatch("cf-camp-team-a-abcdef12-g0", lines))
-	manifest, err := observationarchive.Load(root, "cf-camp-team-a-abcdef12-g0")
-	require.NoError(t, err)
-	require.Len(t, manifest.Segments, 1)
-	records, err := observationarchive.Read(root, "cf-camp-team-a-abcdef12-g0", manifest.Segments[0], 0, 1<<20)
-	require.NoError(t, err)
-	require.Len(t, records, 2)
-	require.NotEmpty(t, records[0].ID)
-
-	require.Error(t, source.AppendExternalBatch("outside-topology", lines))
-	require.Error(t, source.AppendExternalBatch("cf-camp/../outside", lines))
-	require.Error(t, source.AppendExternalBatch("cf-camp-team-a-abcdef12-g0", []string{strings.Repeat("x", (1<<20)+1)}))
-	source.router.capturing.Store(false)
-	require.Error(t, source.AppendExternalBatch("cf-camp-team-a-abcdef12-g0", lines))
-}
