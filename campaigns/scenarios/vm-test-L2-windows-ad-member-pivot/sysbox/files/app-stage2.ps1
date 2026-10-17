@@ -11,7 +11,7 @@ for($i=0;$i-lt 60;$i++){try{if((Test-Connection $dc -Count 1 -Quiet) -and (Resol
 $cs=Get-CimInstance Win32_ComputerSystem
 if(-not $Continue -and -not $cs.PartOfDomain){
  $cred=New-Object System.Management.Automation.PSCredential("$domain\stage2-joiner",(ConvertTo-SecureString 'Join2026!Lab' -AsPlainText -Force))
- for($i=0;$i-lt 12;$i++){try{Add-Computer -DomainName $domain -Credential $cred -Force -ErrorAction Stop;break}catch{if($i-eq 11){throw};Start-Sleep 5}}
+ for($i=0;$i-lt 12;$i++){try{Add-Computer -DomainName $domain -NewName 'APP01' -Credential $cred -Force -ErrorAction Stop;break}catch{if($i-eq 11){throw};Start-Sleep 5}}
  $a=New-ScheduledTaskAction -Execute PowerShell.exe -Argument '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\sysbox\app-stage2.ps1 -Continue'
  $t=New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds(30); $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15); Register-ScheduledTask -TaskName $task -Action $a -Trigger $t -Settings $settings -User SYSTEM -RunLevel Highest -Force|Out-Null
  Set-Content C:\sysbox\s2-1-join-pending reboot -Encoding ASCII; shutdown.exe /r /t 5 /f; exit 0
