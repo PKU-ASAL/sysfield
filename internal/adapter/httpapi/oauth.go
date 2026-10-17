@@ -182,7 +182,7 @@ func (s *Server) browserSession(r *http.Request) (browserauth.Session, error) {
 		return browserauth.Session{}, query.ErrNotFound
 	}
 	a, err := store.Session(r.Context(), opaqueHash(cookie.Value))
-	if err == nil && a.Mode != s.sessionMode() {
+	if err == nil && a.Mode != s.sessionMode() && a.Mode != "password" {
 		return browserauth.Session{}, query.ErrNotFound
 	}
 	return a, err
@@ -244,7 +244,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
+	writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "auth_method": a.Mode, "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
 }
 func (s *Server) requireBrowserWrite(w http.ResponseWriter, r *http.Request) (browserauth.Session, bool) {
 	a, err := s.browserSession(r)
@@ -300,7 +300,11 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, errors.New("比赛环境激活失败，请重试"))
 		return
 	}
-	writeJSON(w, 200, map[string]string{"redirect": "/campaigns/" + url.PathEscape(req.CampaignID) + "/challenges"})
+	redirect := "/campaigns/" + url.PathEscape(req.CampaignID) + "/challenges"
+	if member.WaitingForPairing {
+		redirect = "/auth/continue?choose=1"
+	}
+	writeJSON(w, 200, map[string]string{"redirect": redirect})
 }
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.requireBrowserWrite(w, r)
@@ -323,17 +327,7 @@ func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if a.User.Status != "approved" {
-		writeError(w, http.StatusForbidden, errors.New("账户尚未批准或已暂停"))
-		return
-	}
-	allowed, err := s.oauth.store.AllowJoinAttempt(r.Context(), a.TokenHash)
-	if err != nil {
-		writeError(w, 500, errors.New("暂时无法验证比赛码"))
-		return
-	}
-	if !allowed {
-		writeError(w, 429, errors.New("尝试过于频繁，请一分钟后重试"))
+	if !s.allowBrowserJoin(w, r, a) {
 		return
 	}
 	var req struct {
@@ -344,12 +338,17 @@ func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, errors.New("比赛码参数无效"))
 		return
 	}
-	id, err := s.oauth.store.FindAccessCampaign(r.Context(), accessCodeHash(strings.ToLower(strings.TrimSpace(req.AccessCode))))
+	codeHash := accessCodeHash(strings.ToLower(strings.TrimSpace(req.AccessCode)))
+	id := req.CampaignID
+	var err error
+	if id == "" {
+		id, err = s.oauth.store.FindAccessCampaign(r.Context(), codeHash)
+	}
 	if err != nil || (req.CampaignID != "" && id != req.CampaignID) {
 		writeError(w, 400, errors.New("比赛码无效或比赛已结束"))
 		return
 	}
-	if _, err := s.joinBrowserCampaign(r, a, id); err != nil {
+	if _, err := s.joinBrowserCampaign(r, a, id, codeHash); err != nil {
 		writeError(w, http.StatusConflict, errors.New("无法加入比赛，比赛可能已满或账户未获批准"))
 		return
 	}

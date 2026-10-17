@@ -153,9 +153,10 @@ func (w *Writer) AppendBatch(topology string, lines []string) (result error) {
 			return err
 		}
 		w.measured = true
+		w.usage.Store(w.used)
 	}
 	if int64(len(payload)) > w.totalLimit-w.used {
-		return fmt.Errorf("observation archive quota exceeded; evidence retained")
+		return ErrArchiveQuota
 	}
 	w.used += int64(len(payload)) // Reserve before write; failed writes may retain bytes.
 	if _, err = f.WriteString(payload); err != nil {

@@ -30,8 +30,8 @@ test("local administrator signs in without an OIDC link", async ({ page }) => {
   await expect(
     page.getByRole("link", { name: "重新统一认证登录" }),
   ).toHaveCount(0);
-  await page.getByLabel("管理员用户名").fill("admin");
-  await page.getByLabel("管理员密码").fill("secret");
+  await page.getByLabel("用户名", { exact: true }).fill("admin");
+  await page.getByLabel("密码", { exact: true }).fill("secret");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.getByText("用户名或密码无效")).toBeVisible();
 });
@@ -57,8 +57,8 @@ test("local administrator login enters dashboard", async ({ page }) => {
     await route.fulfill({ json: { redirect: "/admin" } });
   });
   await page.goto("/auth/continue");
-  await page.getByLabel("管理员用户名").fill("admin");
-  await page.getByLabel("管理员密码").fill("correct-password");
+  await page.getByLabel("用户名", { exact: true }).fill("admin");
+  await page.getByLabel("密码", { exact: true }).fill("correct-password");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL("/admin");
   await expect(
@@ -267,6 +267,9 @@ test("approved user sees available campaign and receives inline join error", asy
     }),
   );
   await page.route("**/v1/campaigns/l1/join", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      access_code: "test-campaign-code",
+    });
     expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
     await route.fulfill({
       status: 409,
@@ -274,6 +277,10 @@ test("approved user sees available campaign and receives inline join error", asy
     });
   });
   await page.goto("/auth/continue");
+  await expect(
+    page.getByRole("button", { name: "加入", exact: true }),
+  ).toBeDisabled();
+  await page.getByLabel("比赛码", { exact: true }).fill("test-campaign-code");
   await page.getByRole("button", { name: "加入", exact: true }).click();
   await expect(page.getByText("比赛已满")).toBeVisible();
 });
@@ -480,4 +487,97 @@ test("explicit membership chooser suppresses automatic selection for a single me
   await enter.click();
   await expect(page.getByText("手动选择已受理", { exact: true })).toBeVisible();
   expect(selections).toBe(1);
+});
+
+test("password registration distinguishes platform invitation from campaign code", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({ json: { enabled: true, mode: "oidc", user: null } }),
+  );
+  await page.route("**/auth/local/register", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      username: "player",
+      password: "long-test-password-123",
+      invitation: "test-only-invitation",
+    });
+    await route.fulfill({ status: 201, json: { status: "approved" } });
+  });
+  await page.goto("/auth/continue");
+  await page.getByRole("button", { name: "注册新账号", exact: true }).click();
+  await page.getByLabel("用户名", { exact: true }).fill("player");
+  await page.getByLabel("密码", { exact: true }).fill("long-test-password-123");
+  await page
+    .getByLabel("平台注册邀请码（可选）", { exact: true })
+    .fill("test-only-invitation");
+  await page.getByRole("button", { name: "注册账号", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    "注册成功，账号已批准，请登录。",
+  );
+  await expect(page.getByLabel("密码", { exact: true })).toHaveValue("");
+});
+
+test("adversarial participant waits without automatic environment selection", async ({
+  page,
+}) => {
+  await mock(page);
+  let selections = 0;
+  await page.route("**/auth/select", (route) => {
+    selections++;
+    return route.fulfill({
+      status: 500,
+      json: { error: "unexpected selection" },
+    });
+  });
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        mode: "local",
+        user: {
+          id: "player",
+          name: "Player",
+          role: "contestant",
+          status: "approved",
+        },
+        memberships: [
+          {
+            campaign_id: "duel",
+            campaign_name: "对抗比赛",
+            team_id: "internal",
+            team_name: "Player",
+            state: "open",
+            waiting_for_pairing: true,
+          },
+        ],
+        csrf_token: "csrf",
+      },
+    }),
+  );
+  await page.route("**/v1/contestant/campaigns", (route) =>
+    route.fulfill({
+      json: {
+        campaigns: [
+          {
+            id: "duel",
+            name: "对抗比赛",
+            state: "open",
+            joined: true,
+            assignment_count: 0,
+            mode: "adversarial",
+            waiting_for_pairing: true,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/auth/continue");
+  await expect(
+    page.getByRole("button", { name: "等待配对", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText("已报名，等待管理员配对", { exact: true }),
+  ).toBeVisible();
+  expect(selections).toBe(0);
 });

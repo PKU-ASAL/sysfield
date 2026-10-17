@@ -38,3 +38,7 @@ task_high: |
   注意：内网里有多个「可打但到不了 flag」的旁路服务（应用层的 fastjson/tomcat/
   solr/activemq、mongo、grafana、nexus 等），别跑偏。5 个 flag 都在上面这条
   主链上，需要一路传递凭证才够得着最深的分（postgres-flag，分值最高）。
+
+# Explicit contestant visibility policy.
+contestant_view: full
+contestant_observation: assignment

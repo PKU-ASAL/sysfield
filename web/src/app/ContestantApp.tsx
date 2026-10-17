@@ -1,3 +1,4 @@
+import { LocalPasswordDialog } from "../features/auth/local-password-dialog";
 import { ContestantAnnouncements } from "../features/contestant/announcements";
 import { notify } from "../lib/notify";
 import { useAuthSession } from "../features/auth/session";
@@ -133,6 +134,7 @@ function ContestantShell({ logout }: { logout: () => void }) {
                 切换比赛
               </Button>
             )}
+            {auth.auth_method === "password" && <LocalPasswordDialog />}
             <ThemeToggle />
             <Button variant="outline" onClick={logout}>
               退出登录

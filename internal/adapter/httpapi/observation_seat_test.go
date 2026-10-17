@@ -15,6 +15,7 @@ import (
 
 func TestObservationReferencesRequireCurrentMatchBlue(t *testing.T) {
 	s := &Server{
+		scenarios:   fullVisibilityCatalog(),
 		assignments: assignmentStub{row: assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "red", RedTeamID: "red", BlueTeamID: "blue"}}},
 		matches:     matchReaderStub{groups: []matches.Match{{ID: "g", RedTeamID: "red", BlueTeamID: "blue", Environments: []matches.Environment{{AssignmentID: "a"}}}}},
 	}
@@ -34,6 +35,7 @@ func TestObservationReferencesRequireCurrentMatchBlue(t *testing.T) {
 
 func TestOffensiveMatchObserverCanReadAllChildObservations(t *testing.T) {
 	s := &Server{
+		scenarios:   fullVisibilityCatalog(),
 		assignments: assignmentStub{row: assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "red", RedTeamID: "red"}}},
 		matches:     matchReaderStub{groups: []matches.Match{{ID: "g", CampaignID: "c", RedTeamID: "red", BlueTeamID: "blue", Environments: []matches.Environment{{AssignmentID: "a"}}}}},
 	}
@@ -53,6 +55,7 @@ func TestOffensiveMatchObserverCanReadAllChildObservations(t *testing.T) {
 
 func TestObservationRejectsLegacySeatWithoutAggregateMembership(t *testing.T) {
 	s := &Server{
+		scenarios:   fullVisibilityCatalog(),
 		assignments: assignmentStub{row: assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", RedTeamID: "red", BlueTeamID: "blue"}}},
 		matches:     matchReaderStub{},
 	}

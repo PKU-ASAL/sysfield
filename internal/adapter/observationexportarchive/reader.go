@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationread"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"io"
 	"os"
@@ -16,17 +17,26 @@ import (
 	"strings"
 )
 
-type ExportReader struct{ base string }
+type ExportReader struct {
+	base     string
+	resolver observationread.Resolver
+}
 
 func NewReader(base string) *ExportReader { return &ExportReader{base: base} }
+func (e *ExportReader) WithCompressedRoot(root string) *ExportReader {
+	e.resolver.CompressedRoot = root
+	return e
+}
 
 type exportStream struct {
 	root     *os.Root
+	topology string
 	snapshot observationexport.Snapshot
 	segments []observationarchive.Segment
 	index    int
 	offset   int64
-	file     *os.File
+	file     observationread.ReadCloserAt
+	resolver observationread.Resolver
 	reader   *bufio.Reader
 }
 
@@ -112,10 +122,10 @@ func (e *ExportReader) Open(ctx context.Context, topology string, snapshot *obse
 			s.Bytes = snapshot.TailBytes
 			tailFound = true
 		}
-		st, e := root.Lstat(s.File)
-		if e != nil || !st.Mode().IsRegular() || st.Size() < s.Bytes {
-			return nil, observationexport.ErrChanged
+		if err := e.resolver.Check(ctx, root, topology, s); err != nil {
+			return nil, err
 		}
+
 		segments = append(segments, s)
 	}
 	if !tailFound || len(segments) == 0 {
@@ -128,7 +138,7 @@ func (e *ExportReader) Open(ctx context.Context, topology string, snapshot *obse
 	if snapshot != nil && actual != *snapshot {
 		return nil, observationexport.ErrChanged
 	}
-	s := &exportStream{root: root, snapshot: actual, segments: segments}
+	s := &exportStream{root: root, topology: topology, resolver: e.resolver, snapshot: actual, segments: segments}
 	if position.Sequence != 0 {
 		found := false
 		for i, segment := range segments {
@@ -176,11 +186,8 @@ func (s *exportStream) Next(ctx context.Context) (observationexport.Record, erro
 			continue
 		}
 		if s.file == nil {
-			st, e := s.root.Lstat(segment.File)
-			if e != nil || !st.Mode().IsRegular() {
-				return result, observationexport.ErrChanged
-			}
-			s.file, e = s.root.Open(segment.File)
+			var e error
+			s.file, e = s.resolver.Open(ctx, s.root, s.topology, segment)
 			if e != nil {
 				return result, e
 			}

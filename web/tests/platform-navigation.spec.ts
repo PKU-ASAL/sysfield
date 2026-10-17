@@ -5,6 +5,22 @@ test("platform navigation separates overview, campaigns and user management", as
   page,
 }) => {
   await mock(page);
+  await page.route("**/v1/platform/observation-health", (r) =>
+    r.fulfill({
+      json: {
+        source_ready: true,
+        archive_bytes: 2147483648,
+        archive_quota_bytes: 8589934592,
+        filesystem_available_bytes: 10737418240,
+        seal_failed: false,
+        compression_queued: 2,
+        compression_leased: 1,
+        compression_failed: 0,
+        catalog_sealed: 3,
+        catalog_compressed: 7,
+      },
+    }),
+  );
   await page.route("**/v1/platform/resources", (r) =>
     r.fulfill({
       json: { cpu_percent: 25.5, memory_percent: null, sla_percent: 99.2 },
@@ -13,6 +29,10 @@ test("platform navigation separates overview, campaigns and user management", as
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "平台概况" })).toBeVisible();
   await expect(page.getByText("25.5%", { exact: true })).toBeVisible();
+  await expect(page.getByText("观测归档", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("2.00 GiB / 8.00 GiB", { exact: true }),
+  ).toBeVisible();
   await expect(
     page
       .locator('[data-slot="card"]')

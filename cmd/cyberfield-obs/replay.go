@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationread"
 	"io"
 	"log"
 	"net/http"
@@ -29,6 +30,7 @@ type lokiStream struct {
 }
 
 type replay struct {
+	compressedRoot   string
 	archiveLock      *sync.Mutex
 	base, url        string
 	stateDir         string
@@ -261,14 +263,28 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 	if offset == committed {
 		return false, nil
 	}
-	f, err := os.Open(file)
+	root, err := os.OpenRoot(filepath.Dir(file))
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	manifest, err := observationarchive.Load(r.base, topology)
+	if err != nil {
+		return false, err
+	}
+	var segment observationarchive.Segment
+	for _, seg := range manifest.Segments {
+		if seg.File == filepath.Base(file) {
+			segment = seg
+			break
+		}
+	}
+	segment.Bytes = committed
+	f, err := (observationread.Resolver{CompressedRoot: r.compressedRoot}).Open(ctx, root, topology, segment)
 	if err != nil {
 		return false, err
 	}
 	defer f.Close()
-	if _, err = f.Seek(offset, io.SeekStart); err != nil {
-		return false, err
-	}
 	fallback := info.ModTime()
 	stampPath := progressFile + ".loki-time"
 	stamp, stampErr := os.ReadFile(stampPath)
@@ -285,7 +301,7 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 		}
 		fallback = time.Unix(0, nanos)
 	}
-	reader := bufio.NewReaderSize(io.LimitReader(f, committed-offset), 64*1024)
+	reader := bufio.NewReaderSize(io.NewSectionReader(f, offset, committed-offset), 64*1024)
 	streams := map[string]*lokiStream{}
 	next := offset
 	size := 0

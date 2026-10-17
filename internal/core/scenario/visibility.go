@@ -1,16 +1,10 @@
-// Package scenario: contestant visibility policy for restricted scenarios.
+// Package scenario parses the explicit contestant visibility policy declared by
+// a scenario revision.
 //
-// metadata.yaml's flat string map carries three optional keys (see the
-// skylark-dark design document chapter 15):
-//
-//	contestant_view         "legacy" (default) | "entry-only"
-//	contestant_entry_nodes  comma-separated node names (entry-only only)
-//	contestant_entry_ports  comma-separated ports (documentation only)
-//	contestant_observation  "legacy" (default) | "admin-only"
-//
-// Legacy scenarios that declare none of these keep every existing behavior.
-// Entry-only scenarios hand out only the entry node's /32 in the WireGuard
-// grant and hide every other node from contestant-facing API surfaces.
+// metadata.yaml carries contestant_view ("full" or "entry-only"), an optional
+// comma-separated contestant_entry_nodes list for entry-only views, and
+// contestant_observation ("assignment" or "admin-only"). Missing or unknown
+// values are invalid; callers must not silently widen a malformed policy.
 package scenario
 
 import (
@@ -21,8 +15,8 @@ import (
 
 // Visibility is the parsed contestant-visibility policy of one revision.
 type Visibility struct {
-	// Legacy is true when no contestant_view key was declared.
-	Legacy bool
+	// Full preserves the complete Assignment network and topology view.
+	Full bool
 	// EntryOnly is true for contestant_view=entry-only.
 	EntryOnly bool
 	// EntryNodes are the declared contestant entry node names (lowercased).
@@ -31,51 +25,52 @@ type Visibility struct {
 	AdminOnlyObservation bool
 }
 
-// ParseVisibility reads the policy out of a revision's flat metadata map.
-// Unknown view values are an error rather than a silent legacy fallback: a
-// typo in the policy must stop the publish/grant path, not widen it.
+// ParseVisibility reads and validates the explicit policy in a revision's flat
+// metadata map. A malformed policy is an error rather than a silent fallback.
 func ParseVisibility(metadata map[string]string) (Visibility, error) {
-	v := Visibility{Legacy: true}
+	var v Visibility
 	view, declared := metadata["contestant_view"]
-	if !declared || view == "" || view == "legacy" {
-		if declared && view == "" {
-			return v, fmt.Errorf("scenario: empty contestant_view")
-		}
-		return v, nil
+	if !declared || strings.TrimSpace(view) == "" {
+		return v, fmt.Errorf("scenario: contestant_view is required")
 	}
 	switch view {
+	case "full":
+		v.Full = true
 	case "entry-only":
-		v.Legacy = false
 		v.EntryOnly = true
 	default:
 		return v, fmt.Errorf("scenario: unknown contestant_view %q", view)
 	}
 
-	raw := metadata["contestant_entry_nodes"]
-	seen := map[string]bool{}
-	for _, name := range strings.Split(raw, ",") {
-		name = strings.ToLower(strings.TrimSpace(name))
-		if name == "" {
-			continue
+	if v.EntryOnly {
+		raw := metadata["contestant_entry_nodes"]
+		seen := map[string]bool{}
+		for _, name := range strings.Split(raw, ",") {
+			name = strings.ToLower(strings.TrimSpace(name))
+			if name == "" {
+				continue
+			}
+			if seen[name] {
+				return v, fmt.Errorf("scenario: duplicate entry node %q", name)
+			}
+			seen[name] = true
+			v.EntryNodes = append(v.EntryNodes, name)
 		}
-		if seen[name] {
-			return v, fmt.Errorf("scenario: duplicate entry node %q", name)
+		if len(v.EntryNodes) == 0 {
+			return v, fmt.Errorf("scenario: entry-only view requires contestant_entry_nodes")
 		}
-		seen[name] = true
-		v.EntryNodes = append(v.EntryNodes, name)
-	}
-	if len(v.EntryNodes) == 0 {
-		return v, fmt.Errorf("scenario: entry-only view requires contestant_entry_nodes")
 	}
 
-	if obs, ok := metadata["contestant_observation"]; ok && obs != "" {
-		switch obs {
-		case "admin-only":
-			v.AdminOnlyObservation = true
-		case "legacy":
-		default:
-			return v, fmt.Errorf("scenario: unknown contestant_observation %q", obs)
-		}
+	obs, declared := metadata["contestant_observation"]
+	if !declared || strings.TrimSpace(obs) == "" {
+		return v, fmt.Errorf("scenario: contestant_observation is required")
+	}
+	switch obs {
+	case "assignment":
+	case "admin-only":
+		v.AdminOnlyObservation = true
+	default:
+		return v, fmt.Errorf("scenario: unknown contestant_observation %q", obs)
 	}
 	return v, nil
 }

@@ -183,6 +183,7 @@ func run() error {
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,
 		ObservationWriter:     store,
+		ObservationHealth:     observationHealth(pool, os.Getenv("CYBERFIELD_OBSERVATION_SOURCE_URL")),
 		RuntimeID:             runtimeID,
 		Readiness:             pool.Ping,
 		InstanceID:            os.Getenv("COMPOSE_PROJECT_NAME"),
@@ -223,8 +224,10 @@ func run() error {
 			return fmt.Errorf("configure OAuth: %w", err)
 		}
 	} else {
-		api.WithLocal(cfg.authOrigin, identities, postgres.NewLocalAdminStore(pool))
+		api.WithLocal(cfg.authOrigin, identities, postgres.NewLocalAccountStore(pool))
 	}
+
+	api.WithLocalAccounts(postgres.NewLocalAccountStore(pool))
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 
