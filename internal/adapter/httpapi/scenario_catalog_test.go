@@ -47,7 +47,7 @@ func TestScenarioCatalogPreservesVariantsAndHistoricalRevisions(t *testing.T) {
 }
 
 func TestMetadataValidatesOptionalSubstrate(t *testing.T) {
-	for _, value := range []string{"docker", "firecracker", "mixed"} {
+	for _, value := range []string{"docker", "firecracker", "mixed", "libvirt"} {
 		metadata, err := parseMetadata([]byte("task_low: task\nsubstrate: " + value + "\n"))
 		require.NoError(t, err)
 		require.Equal(t, value, metadata["substrate"])

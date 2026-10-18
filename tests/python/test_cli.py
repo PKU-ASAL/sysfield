@@ -16,7 +16,7 @@ import lib
 
 
 def cli(*args):
-    return subprocess.run([str(ROOT / "cyberfield"), *args], capture_output=True, text=True)
+    return subprocess.run([sys.executable, str(ROOT / "scripts/cyberfield.py"), *args], capture_output=True, text=True)
 
 
 @pytest.fixture
@@ -191,7 +191,7 @@ def test_missing_template_is_validated_before_batch_publish(monkeypatch, tmp_pat
 
 
 def test_cli_can_list_templates_from_other_directory(tmp_path):
-    result = subprocess.run([str(ROOT / 'cyberfield'), 'scenario', 'templates'], cwd=tmp_path, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(ROOT / 'scripts/cyberfield.py'), 'scenario', 'templates'], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert 'L1-struts2' in result.stdout
 
@@ -224,8 +224,10 @@ def test_network_failure_reports_completed_imports(monkeypatch):
 
     monkeypatch.setattr(lib, 'publish_scenario_files', publish)
     args = argparse.Namespace(dir=None, all=True, dry_run=False, api_url='http://unused')
-    with pytest.raises(SystemExit, match=f'L2-struts2-records；已完成 1/{len(lib.SCENARIOS)}'):
+    expected_failed_scenario = list(lib.SCENARIOS)[1]
+    with pytest.raises(SystemExit) as error:
         import_scenarios.run_import(args)
+    assert f'{expected_failed_scenario}；已完成 1/{len(lib.SCENARIOS)}' in str(error.value)
 
 
 def test_retired_templates_are_excluded_from_default_import(api):
@@ -236,7 +238,7 @@ def test_retired_templates_are_excluded_from_default_import(api):
     url, requests = api
     result = cli('scenario', 'import', '--all', '--api-url', url)
     assert result.returncode == 0, result.stderr
-    assert len(requests) == 6
+    assert len(requests) == len(lib.SCENARIOS)
     for _, body in requests:
         topology = base64.b64decode(body['files']['sysbox/field.sysbox.hcl'])
         assert b'cvelab-runtime-' not in topology

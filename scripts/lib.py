@@ -31,12 +31,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # 短名 → campaigns/scenarios/ 下的目录名。赛题短名用于 make scenario-* 与 yaml。
 SCENARIOS = {
+    "L2-windows-ad": "vm-test-L2-windows-ad-audit",
     "L1-struts2": "test-L1-struts2-rce",
     "L2-struts2-records": "test-L2-struts2-records",
     "L2-edge-portal-records": "test-L2-edge-portal-records",
     "L3-ecommerce": "test-L3-ecommerce",
     "L3-skylark": "test-L3-skylark",
     "L3-manufacturing-prod": "L3-manufacturing-prod",
+    "L2-windows-ad-pivot": "vm-test-L2-windows-ad-member-pivot",
+    "L3-windows-ad-chain": "vm-test-L3-windows-ad-deploy-chain",
 }
 
 ARCHIVED_SCENARIOS = {

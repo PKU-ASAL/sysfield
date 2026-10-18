@@ -10,10 +10,10 @@ is already in use. Set a different free name in the deployment environment when
 a host already owns `cfwg0`. The configured name is used by WireGuard and its
 firewall rules.
 
-`CYBERFIELD_WG_VM_CIDRS=10.240.0.0/12` declares the L0 image's dedicated
-address pool; it is not a blanket firewall exception. The Compose default can
-be overridden per deployment and must match the VM pools configured in the
-Sysbox scenario definitions. The control
+`CYBERFIELD_WG_VM_CIDRS=10.224.0.0/12,10.240.0.0/12` declares the Windows AD
+and Firecracker address pools; it is not a blanket firewall exception. The
+Compose default can be overridden per deployment and must match the VM pools
+configured in the Sysbox scenario definitions. The control
 plane sends `destination_cidrs` separately from WireGuard's source
 `allowed_ips`. `/v1/info` must advertise `peer_scope=true`; an old data plane
 is refused rather than silently ignoring destination authorization.

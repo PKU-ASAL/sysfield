@@ -170,8 +170,8 @@ func parseMetadata(raw []byte) (map[string]string, error) {
 		}
 	}
 	if value, exists := doc["substrate"]; exists {
-		if value != "docker" && value != "firecracker" && value != "mixed" {
-			return nil, userError("metadata.yaml 的 substrate 必须是 docker、firecracker 或 mixed")
+		if value != "docker" && value != "firecracker" && value != "mixed" && value != "libvirt" {
+			return nil, userError("metadata.yaml 的 substrate 必须是 docker、firecracker、libvirt 或 mixed")
 		}
 	}
 	out := make(map[string]string, len(doc))
@@ -219,7 +219,7 @@ func scenarioSummaries(revs []scenario.Revision) []scenarioSummary {
 	for _, rev := range revs {
 		substrate := rev.Metadata["substrate"]
 		// Old extensions may use other values; never infer capabilities from names.
-		if substrate != "docker" && substrate != "firecracker" && substrate != "mixed" {
+		if substrate != "docker" && substrate != "firecracker" && substrate != "mixed" && substrate != "libvirt" {
 			substrate = ""
 		}
 		summaries = append(summaries, scenarioSummary{

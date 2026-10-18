@@ -203,3 +203,14 @@ def test_reviewed_inventory_preserves_literal_oci_digest_constraints():
                 continue
             digest = re.search(r'^\s*sha256\s*=\s*"([^"]+)"', body, re.M)
             assert images[resource].get('sha256') == (digest.group(1) if digest else None), (name, resource)
+
+
+def test_libvirt_vm_does_not_require_firecracker(monkeypatch):
+    import stat
+    monkeypatch.setattr(preflight.platform, 'machine', lambda: 'x86_64')
+    monkeypatch.setattr(preflight.Path, 'exists', lambda self: True)
+    monkeypatch.setattr(preflight.Path, 'stat', lambda self: SimpleNamespace(st_mode=stat.S_IFCHR))
+    monkeypatch.setattr(preflight.os, 'access', lambda *args: True)
+    monkeypatch.setattr(preflight, 'check_libvirt', lambda: None)
+    monkeypatch.delenv('SYSBOX_FIRECRACKER_BINARY', raising=False)
+    preflight.check_vm('amd64', 'libvirt')

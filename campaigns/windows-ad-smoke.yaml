@@ -1,0 +1,13 @@
+campaign_id: windows-ad-smoke
+name: Windows AD libvirt smoke test
+mode: offensive
+disclosure: low
+reset_max: 1
+reset_cooldown_seconds: 0
+teams:
+  - id: ad-team-1
+    name: AD Test Team
+scenarios:
+  - L2-windows-ad
+window_open_offset: -1m
+window_close_offset: 6h

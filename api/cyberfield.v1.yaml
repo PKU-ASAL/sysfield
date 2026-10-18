@@ -1199,7 +1199,7 @@ paths:
 
         metadata.yaml 必须声明显式可见性策略，并须为单个 YAML 对象；
 
-        name、difficulty、description、task_low、task_mid、task_high 须为文本，name 和 difficulty 如填写不得为空，task_low 必须为非空文本。可选 substrate 为 docker、firecracker 或 mixed，仅是作者声明，不表示已通过运行验收。
+        name、difficulty、description、task_low、task_mid、task_high 须为文本，name 和 difficulty 如填写不得为空，task_low 必须为非空文本。可选 substrate 为 docker、firecracker、libvirt 或 mixed，仅是作者声明，不表示已通过运行验收。
 
         sla.yaml 按原文存进 metadata.sla，供 SLA
 
@@ -2916,7 +2916,7 @@ components:
           description: 难度档位（metadata.difficulty）；未声明时为空
         substrate:
           type: string
-          enum: [docker, firecracker, mixed]
+          enum: [docker, firecracker, libvirt, mixed]
           description: 作者声明的工作负载后端；缺省表示未声明，不从名称推断。不代表制品可用或验收通过。
         published_at:
           type: string

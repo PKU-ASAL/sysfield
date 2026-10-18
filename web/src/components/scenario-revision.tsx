@@ -9,6 +9,7 @@ export function ScenarioRevision({
 }) {
   const backend = {
     docker: "Docker",
+    libvirt: "libvirt / KVM",
     firecracker: "Firecracker",
     mixed: "Docker + Firecracker",
   };
