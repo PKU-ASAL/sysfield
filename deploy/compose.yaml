@@ -12,6 +12,7 @@
 # web、sysbox-postgres、sysbox-api）；其余按下面这组 profile 选择性启动。
 # 生产与 E2E 默认启用全部四层；可只起无显式 Linux 特权的控制面；sysbox-api 仍需要 Docker socket。
 # 两个消费者必须与本列表一致：Makefile 的 PROFILES、tests/python/test_stack_parity.py。
+x-cyberfield-optional-tiers: [archive]
 x-cyberfield-tiers:
   - access
   - observe
@@ -120,6 +121,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      CYBERFIELD_OBSERVATION_SOURCE_URL: http://tetragon:2113
       CYBERFIELD_WG_CONTROL_TOKEN: ${CYBERFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
       # 容器内 postgres 的 DNS 名就是服务名 "postgres"
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
@@ -166,9 +168,11 @@ services:
       OAUTH_SUPER_ADMIN_STUDENT_ID: ${OAUTH_SUPER_ADMIN_STUDENT_ID:-}
       # 本地/测试用 http 上的 OIDC 上游；生产必须保持 false。
       OAUTH_ALLOW_INSECURE_HTTP: ${OAUTH_ALLOW_INSECURE_HTTP:-false}
+      CYBERFIELD_EXPORT_ROOT: /data/exports
     volumes:
       - cyberfield-service-tokens:/var/lib/cyberfield/service-tokens
       - cyberfield-observation-identity:/var/lib/cyberfield/observation-identity
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/exports:/data/exports:ro
     ports:
       - "${CYBERFIELD_API_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_API_HOST_PORT:-39880}:39880"
     extra_hosts:
@@ -184,11 +188,14 @@ services:
       context: ..
       dockerfile: deploy/images/cyberfield.Dockerfile
     entrypoint: ["cyberfield-gateway"]
-    user: "0:0"
+    # Own new export files in the download service group without CAP_CHOWN.
+    user: "0:10001"
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     volumes:
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive:ro
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/exports:/data/exports
     depends_on:
       postgres:
         condition: service_healthy
@@ -200,6 +207,7 @@ services:
         condition: service_started
         required: false
     environment:
+      CYBERFIELD_OBS_COMPRESSED_ROOT: ${CYBERFIELD_OBS_COMPRESSED_ROOT:-}
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
       CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
       CYBERFIELD_AUTH_MODE: ${CYBERFIELD_AUTH_MODE:-oidc}
@@ -209,9 +217,40 @@ services:
       CYBERFIELD_GATEWAY_CYBERFIELD_URL: http://cyberfieldd:39880
       # 实时遥测反代目标（LogQL query_range）。
       CYBERFIELD_GATEWAY_LOKI_URL: http://loki:3100
+      CYBERFIELD_GATEWAY_GRAFANA_URL: http://grafana:3000
+      CYBERFIELD_GATEWAY_GRAFANA_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      CYBERFIELD_GATEWAY_GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       CYBERFIELD_GATEWAY_ARCHIVE_ROOT: /data/campaigns
+      CYBERFIELD_EXPORT_ROOT: /data/exports
     ports:
       - "${CYBERFIELD_GATEWAY_HOST_ADDR:-127.0.0.1}:${CYBERFIELD_GATEWAY_HOST_PORT:-39882}:39882"
+    restart: unless-stopped
+
+  # Opt-in derived local compression; canonical archive is read-only.
+  cyberfield-archive:
+    image: ${CYBERFIELD_IMAGE:-${COMPOSE_PROJECT_NAME:-cyberfield}-cyberfield-archive}
+    logging: *bounded-logs
+    profiles: ["archive"]
+    build:
+      context: ..
+      dockerfile: deploy/images/cyberfield.Dockerfile
+    entrypoint: ["cyberfield-archive"]
+    user: "0:0"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive
+    environment:
+      CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
+      CYBERFIELD_OBS_DIR: /data/campaigns
+      CYBERFIELD_ARCHIVE_WORK_DIR: /data/archive
+      CYBERFIELD_ARCHIVE_WORK_MAX_BYTES: ${CYBERFIELD_ARCHIVE_WORK_MAX_BYTES:-8589934592}
+    depends_on:
+      cyberfieldd:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   # Source capture runs inside the sensor; this service only projects committed
@@ -227,10 +266,12 @@ services:
     # Reads the source archive; checkpoints use a separate writable directory.
     user: "0:0"
     volumes:
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive:ro
       - cyberfield-observation-identity:/run/observation-identity:ro
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers:/data/observation-consumers
     environment:
+      CYBERFIELD_OBS_COMPRESSED_ROOT: ${CYBERFIELD_OBS_COMPRESSED_ROOT:-}
       CYBERFIELD_OBSERVATION_SOURCE_URL: http://tetragon:2113
       CYBERFIELD_OBS_REPLAY_STATE_DIR: /data/observation-consumers/loki
       CYBERFIELD_OBS_DIR: /data/campaigns
@@ -261,10 +302,12 @@ services:
     entrypoint: ["process-exporter"]
     user: "0:0"
     volumes:
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive:ro
       - cyberfield-service-tokens:/run/service-tokens:ro
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}:/data:ro
       - cyberfield-process-state:/var/lib/process-exporter
     environment:
+      CYBERFIELD_OBS_COMPRESSED_ROOT: ${CYBERFIELD_OBS_COMPRESSED_ROOT:-}
       CYBERFIELD_OBS_DIR: /data/campaigns
       CYBERFIELD_PROCESS_STATE: /var/lib/process-exporter/state.json
       CYBERFIELD_URL: http://cyberfieldd:39880
@@ -290,9 +333,8 @@ services:
       - -server.grpc-max-recv-msg-size-bytes=33554432
       - -server.grpc-max-send-msg-size-bytes=33554432
     volumes:
+      - ./config/loki/local-config.yaml:/etc/loki/local-config.yaml:ro
       - loki-data:/loki
-    ports:
-      - "${LOKI_HOST_PORT:-3100}:3100"
     restart: unless-stopped
 
   # SLA：按 topology 反查其场景的 sla.yaml（经 cyberfield API）+ 查 sysbox
@@ -462,6 +504,10 @@ services:
     environment:
       CYBERFIELD_OBS_DIR: /data/campaigns
       CYBERFIELD_OBS_MAX_BYTES: ${CYBERFIELD_OBS_MAX_BYTES:-8589934592}
+      CYBERFIELD_OBS_HOST_PATH: ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns
+      CYBERFIELD_OBS_MOUNTINFO: /host/proc/1/mountinfo
+      CYBERFIELD_OBS_VOLUME_ID: ${CYBERFIELD_OBS_VOLUME_ID:-}
+      CYBERFIELD_OBS_MIN_FREE_BYTES: ${CYBERFIELD_OBS_MIN_FREE_BYTES:-134217728}
       CYBERFIELD_HOST_PROC: /host/proc
     volumes:
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns
@@ -484,6 +530,7 @@ services:
     depends_on:
       - cyberfieldd
       - cyberfield-gateway
+      - grafana
     ports:
       - "${CYBERFIELD_WEB_PORT:-39888}:8080"
     extra_hosts:
@@ -503,14 +550,17 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_PROXY_ENABLED: "true"
+      GF_AUTH_PROXY_HEADER_NAME: X-WEBAUTH-USER
+      GF_AUTH_PROXY_AUTO_SIGN_UP: "true"
+      GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN: "false"
+      GF_AUTH_PROXY_WHITELIST: "172.16.0.0/12"
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://agentfield.pku.edu.cn/grafana/}
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_SECURITY_ALLOW_EMBEDDING: "true"
     volumes:
       - grafana-data:/var/lib/grafana
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
-    ports:
-      - "${GRAFANA_HOST_PORT:-33000}:3000"
     depends_on:
       - loki
     restart: unless-stopped

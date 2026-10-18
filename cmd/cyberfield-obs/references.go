@@ -11,12 +11,37 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
+type tenantRegistry struct {
+	mu     sync.RWMutex
+	tenant map[string]string
+}
+
+func newTenantRegistry() *tenantRegistry { return &tenantRegistry{tenant: make(map[string]string)} }
+func (r *tenantRegistry) set(topology, tenant string) {
+	if r == nil || topology == "" || tenant == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tenant[topology] = tenant
+}
+func (r *tenantRegistry) get(topology string) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	v, ok := r.tenant[topology]
+	return v, ok
+}
+
 // References are retried independently of Loki. Periodically re-register even
 // after success so DB restore cannot leave a persistent local 'done' marker stale.
-func registerReferences(ctx context.Context, base, url, tokenFile string) error {
+func registerReferences(ctx context.Context, base, url, tokenFile string, registries ...*tenantRegistry) error {
 	dirs, err := os.ReadDir(filepath.Join(base, "observations"))
 	if os.IsNotExist(err) {
 		return nil
@@ -65,17 +90,23 @@ func registerReferences(ctx context.Context, base, url, tokenFile string) error 
 			}
 			continue
 		}
+		var reply struct {
+			TenantID string `json:"tenant_id"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&reply)
 		resp.Body.Close()
-		if resp.StatusCode != 204 && first == nil {
+		if resp.StatusCode != 200 && first == nil {
 			first = fmt.Errorf("reference endpoint status %d", resp.StatusCode)
+		} else if resp.StatusCode == 200 && reply.TenantID != "" && len(registries) > 0 {
+			registries[0].set(dir.Name(), reply.TenantID)
 		}
 	}
 	return first
 }
 
-func referenceLoop(ctx context.Context, base, url, tokenFile string) {
+func referenceLoop(ctx context.Context, base, url, tokenFile string, registries ...*tenantRegistry) {
 	for {
-		err := registerReferences(ctx, base, url, tokenFile)
+		err := registerReferences(ctx, base, url, tokenFile, registries...)
 		if err != nil {
 			log.Printf("observation references: %v; retrying", err)
 		}

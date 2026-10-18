@@ -29,9 +29,9 @@ type publisher interface {
 }
 
 type builder interface {
+	UpdateScenarios(context.Context, string, []string, []buildcampaign.ScenarioInput) error
 	Build(ctx context.Context, masterKey []byte, input buildcampaign.Input) (buildcampaign.Result, error)
 	AddTeam(ctx context.Context, masterKey []byte, input buildcampaign.AddTeamInput) (buildcampaign.AddTeamResult, error)
-	CreateMatch(context.Context, []byte, buildcampaign.MatchInput) (buildcampaign.MatchResult, error)
 }
 
 type archiver interface {

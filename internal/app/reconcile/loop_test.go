@@ -497,8 +497,27 @@ func TestArchivedGenerationZeroAbandonmentReleasesSubnet(t *testing.T) {
 	record := store.get(assignment.ID)
 	require.Equal(t, campaign.OutcomeFailed, *record.Assignment.Outcome)
 	require.Equal(t, campaign.FailureAbandoned, record.Assignment.FailureClass)
+	require.Equal(t, "campaign archived before the assignment converged", record.Assignment.FailureMessage)
 	require.False(t, store.hasSubnet(assignment.ID, assignment.Generation))
 	require.Len(t, sysbox.destroyCalls, 1, "release requires provider evidence even for absent topology")
+}
+
+func TestRemovedScenarioCleanupKeepsCampaignOpenAndRecordsRemoval(t *testing.T) {
+	a := testAssignment("removed", 0, loopNow.Add(time.Hour))
+	a.Retired = true
+	a.Active = false
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{Assignment: a, CampaignState: campaign.StateOpen})
+	_, err := store.ReserveSubnet(context.Background(), a.ID, 0)
+	require.NoError(t, err)
+	sysbox := newFakeSysbox()
+	loop := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	runRounds(t, loop, 5)
+	r := store.get(a.ID)
+	require.Equal(t, campaign.StateOpen, r.CampaignState)
+	require.True(t, r.CleanupComplete)
+	require.False(t, store.hasSubnet(a.ID, 0))
+	require.Equal(t, "scenario removed before assignment completed", r.Assignment.FailureMessage)
+	require.Len(t, sysbox.destroyCalls, 1)
 }
 
 func TestArchivedCampaignDestroysRetainedResetGenerations(t *testing.T) {

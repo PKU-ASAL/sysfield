@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/activate"
+	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
 	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
@@ -12,8 +13,11 @@ import (
 )
 
 // wireResourceExecution shares one campaign/team ownership graph across all mutations.
-func wireResourceExecution(reader access.AssignmentReader, loop *reconcile.Loop, life *lifecycle.Service, resetter *reset.UseCase, activator *activate.Service, peers *access.UseCase, workers int) coordination.Coordinator {
+func wireResourceExecution(reader access.AssignmentReader, loop *reconcile.Loop, life *lifecycle.Service, resetter *reset.UseCase, activator *activate.Service, peers *access.UseCase, workers int, builders ...*buildcampaign.UseCase) coordination.Coordinator {
 	resources := coordination.NewResources()
+	for _, builder := range builders {
+		builder.CoordinateScenarios(resources)
+	}
 	assignments := coordination.AssignmentScopes(resources, func(ctx context.Context, id string) (coordination.ParticipantScope, error) {
 		a, err := reader.GetAssignment(ctx, id)
 		return coordination.ParticipantScope{CampaignID: a.CampaignID, TeamIDs: a.ParticipantTeams}, err

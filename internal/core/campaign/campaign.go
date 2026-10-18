@@ -77,3 +77,8 @@ func (c *Campaign) TransitionTo(next State) error {
 	c.State = next
 	return nil
 }
+
+// AcceptsEnrollment reports whether new teams may join at the given time.
+func (c Campaign) AcceptsEnrollment(now time.Time) bool {
+	return (c.State == StateCommitted || c.State == StateOpen) && c.WindowCloseAt.After(now)
+}

@@ -100,7 +100,7 @@ def resolve_instance(*, project: str | None, env_file: Path, caller_cwd: Path,
         if values.get(key) and absolute(values[key]) != expected:
             raise ValueError(f'{key} conflicts with instance layout; migrate explicitly before changing mounts')
     selected_profiles = profiles if profiles is not None else tuple(values.get('PROFILES', ' '.join(DEFAULT_PROFILES)).split())
-    if set(selected_profiles) - set((*DEFAULT_PROFILES, 'test')):
+    if set(selected_profiles) - set((*DEFAULT_PROFILES, 'archive', 'test')):
         raise ValueError('unknown deployment profile')
     host = values.get('CYBERFIELD_API_HOST_ADDR') or '127.0.0.1'
     if host in ('0.0.0.0', '::'):

@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -14,11 +15,19 @@ export interface Membership {
   team_id: string;
   team_name: string;
   state: string;
+  waiting_for_pairing?: boolean;
 }
 export interface AuthSession {
   enabled: boolean;
   mode?: "oidc" | "local";
-  user: { id: string; student_id?: string; name: string; role: string } | null;
+  auth_method?: "oidc" | "local" | "password";
+  user: {
+    id: string;
+    student_id?: string;
+    name: string;
+    role: string;
+    status?: "pending" | "approved" | "suspended";
+  } | null;
   memberships?: Membership[];
   selected?: Membership | null;
   csrf_token?: string;
@@ -33,13 +42,15 @@ const Context = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const resource = useResource("browser-session", async () => {
     const data = await api.get<AuthSession>("/auth/session");
-    setSessionCSRFToken(data.csrf_token);
     if (data.user) {
       localStorage.removeItem("cyberfield_admin_token");
       localStorage.removeItem("cyberfield_contestant_token");
     }
     return data;
   });
+  useLayoutEffect(() => {
+    if (resource.data) setSessionCSRFToken(resource.data.csrf_token);
+  }, [resource.data]);
   const [loggedOut, setLoggedOut] = useState(false);
   async function logout() {
     try {

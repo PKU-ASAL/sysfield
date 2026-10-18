@@ -18,7 +18,7 @@ type ScoringStore struct{ pool *pgxpool.Pool }
 func NewScoringStore(pool *pgxpool.Pool) *ScoringStore { return &ScoringStore{pool: pool} }
 
 func (s *ScoringStore) TeamScores(ctx context.Context, campaignID string) (map[string]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT team_id, COALESCE(SUM(awarded_score),0) FROM score_awards WHERE campaign_id=$1 GROUP BY team_id`, campaignID)
+	rows, err := s.pool.Query(ctx, `SELECT team_id, COALESCE(SUM(awarded_score),0) FROM included_score_awards WHERE campaign_id=$1 GROUP BY team_id`, campaignID)
 	if err != nil {
 		return nil, err
 	}
@@ -56,9 +56,9 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 		return scoring.Result{}, securityErr(err)
 	}
 	err = tx.QueryRow(ctx, `SELECT red.team_id,m.id,red.id,a.generation,a.canary_variable FROM assignments a
- JOIN matches m ON m.assignment_id=a.id AND m.finalized
+ JOIN assignment_match_scope m ON m.assignment_id=a.id
  JOIN match_seats red ON red.match_id=m.id AND red.role='red'
- WHERE a.id=$1 FOR UPDATE OF a`, assignmentID).Scan(&teamID, &matchID, &redSeatID, &generation, &flags)
+ WHERE a.id=$1 AND a.retired_at IS NULL FOR UPDATE OF a`, assignmentID).Scan(&teamID, &matchID, &redSeatID, &generation, &flags)
 	if err != nil {
 		return scoring.Result{}, err
 	}
@@ -124,7 +124,7 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	if err != nil {
 		return scoring.Result{}, err
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO score_awards(event_id,campaign_id,assignment_id,team_id,scoring_key,kind,awarded_score,awarded_at,match_id,red_seat_id) VALUES($1,$2,$3,$4,$5,'flag',$6,now(),$7,$8) ON CONFLICT(assignment_id,scoring_key) DO NOTHING`, eventID, campaignID, assignmentID, teamID, keyName, points, matchID, redSeatID)
+	tag, err := tx.Exec(ctx, `INSERT INTO score_awards(event_id,campaign_id,assignment_id,team_id,scoring_key,kind,awarded_score,awarded_at,match_id,red_seat_id) VALUES($1,$2,$3,$4,$5,'flag',$6,now(),$7,$8) ON CONFLICT DO NOTHING`, eventID, campaignID, assignmentID, teamID, keyName, points, matchID, redSeatID)
 	if err != nil {
 		return scoring.Result{}, err
 	}
@@ -153,7 +153,7 @@ type HistoryPoint struct {
 }
 
 func (s *ScoringStore) Standings(ctx context.Context, campaignID string) ([]Standing, error) {
-	rows, err := s.pool.Query(ctx, `SELECT team_id,SUM(awarded_score) FROM score_awards WHERE campaign_id=$1 GROUP BY team_id ORDER BY SUM(awarded_score) DESC,team_id`, campaignID)
+	rows, err := s.pool.Query(ctx, `SELECT team_id,SUM(awarded_score) FROM included_score_awards WHERE campaign_id=$1 GROUP BY team_id ORDER BY SUM(awarded_score) DESC,team_id`, campaignID)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func (s *ScoringStore) Standings(ctx context.Context, campaignID string) ([]Stan
 	return out, rows.Err()
 }
 func (s *ScoringStore) History(ctx context.Context, campaignID string) ([]HistoryPoint, error) {
-	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM score_awards WHERE campaign_id=$1 ORDER BY awarded_at,event_id`, campaignID)
+	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM included_score_awards WHERE campaign_id=$1 ORDER BY awarded_at,event_id`, campaignID)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +186,7 @@ func (s *ScoringStore) History(ctx context.Context, campaignID string) ([]Histor
 }
 
 func (s *ScoringStore) AllTeamHistory(ctx context.Context, teamID string) ([]HistoryPoint, error) {
-	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM score_awards WHERE campaign_id||':'||team_id=$1 ORDER BY awarded_at,event_id`, teamID)
+	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM included_score_awards WHERE campaign_id||':'||team_id=$1 ORDER BY awarded_at,event_id`, teamID)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func (s *ScoringStore) AllTeamHistory(ctx context.Context, teamID string) ([]His
 }
 
 func (s *ScoringStore) TeamHistory(ctx context.Context, campaignID, teamID string) ([]HistoryPoint, error) {
-	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM score_awards WHERE campaign_id=$1 AND team_id=$2 ORDER BY awarded_at,event_id`, campaignID, teamID)
+	rows, err := s.pool.Query(ctx, `SELECT team_id,awarded_at,awarded_score FROM included_score_awards WHERE campaign_id=$1 AND team_id=$2 ORDER BY awarded_at,event_id`, campaignID, teamID)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (s *ScoringStore) TeamHistory(ctx context.Context, campaignID, teamID strin
 	return out, rows.Err()
 }
 func (s *ScoringStore) AllStandings(ctx context.Context) ([]Standing, error) {
-	rows, err := s.pool.Query(ctx, `SELECT campaign_id||':'||team_id,SUM(awarded_score) FROM score_awards GROUP BY campaign_id,team_id ORDER BY SUM(awarded_score) DESC,team_id`)
+	rows, err := s.pool.Query(ctx, `SELECT campaign_id||':'||team_id,SUM(awarded_score) FROM included_score_awards GROUP BY campaign_id,team_id ORDER BY SUM(awarded_score) DESC,team_id`)
 	if err != nil {
 		return nil, err
 	}

@@ -87,12 +87,19 @@ func (s *LocalAdminStore) Bootstrap(ctx context.Context, username, password stri
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
+	var collision bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM local_user_credentials WHERE username=$1)`, username).Scan(&collision); err != nil {
+		return err
+	}
+	if collision {
+		return errors.New("bootstrap username already registered")
+	}
 	hash, err := HashLocalPassword(password)
 	if err != nil {
 		return err
 	}
 	var id string
-	if err = tx.QueryRow(ctx, `INSERT INTO users(name,role) VALUES($1,'super_admin') RETURNING id`, username).Scan(&id); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO users(name,role,status) VALUES($1,'super_admin','approved') RETURNING id`, username).Scan(&id); err != nil {
 		return fmt.Errorf("bootstrap local admin user: %w", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO local_admin_credentials(id,user_id,username,password_hash) VALUES(1,$1,$2,$3)`, id, username, hash); err != nil {
@@ -104,7 +111,7 @@ func (s *LocalAdminStore) Bootstrap(ctx context.Context, username, password stri
 func (s *LocalAdminStore) Login(ctx context.Context, username, password string) (browserauth.User, error) {
 	var user browserauth.User
 	var hash string
-	err := s.pool.QueryRow(ctx, `SELECT u.id,COALESCE(u.name,''),COALESCE(u.email,''),u.role,c.password_hash FROM local_admin_credentials c JOIN users u ON u.id=c.user_id WHERE c.username=$1`, username).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &hash)
+	err := s.pool.QueryRow(ctx, `SELECT u.id,COALESCE(u.name,''),COALESCE(u.email,''),u.role,u.status,c.password_hash FROM local_admin_credentials c JOIN users u ON u.id=c.user_id WHERE c.username=$1`, username).Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.Status, &hash)
 	if err != nil {
 		return browserauth.User{}, authErr(err)
 	}

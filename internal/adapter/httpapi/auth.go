@@ -112,43 +112,30 @@ func (s *Server) requireContestant(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// requireContestantOrAgent permits browser team sessions and explicitly scoped
-// agent credentials for one assignment. Agent credentials never establish a
-// browser session and remain bounded by the assignment row.
-func (s *Server) requireContestantOrAgent(action string, next http.HandlerFunc) http.HandlerFunc {
+// requireFlagSubmitter accepts the finalized red browser seat or a scoped
+// credential bound to the same assignment and generation.
+func (s *Server) requireFlagSubmitter(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := authentication.Principal(r.Context())
-		if p.TokenID == "" {
-			row, err := s.assignments.GetAssignment(r.Context(), r.PathValue("assignment_id"))
-			if err != nil {
-				writeError(w, http.StatusNotFound, errors.New("assignment unavailable"))
-				return
-			}
-			a := row.Assignment
-			if action == authorization.FlagSubmit || action == authorization.AccessDownload {
-				if a.RedTeamID == "" || p.TeamID != a.RedTeamID {
-					writeSecurityError(w, identity.ErrForbidden)
-					return
-				}
-			}
-			s.requireContestant(next)(w, r)
-			return
-		}
 		row, err := s.assignments.GetAssignment(r.Context(), r.PathValue("assignment_id"))
 		if err != nil {
 			writeError(w, http.StatusNotFound, errors.New("assignment unavailable"))
 			return
 		}
 		a := row.Assignment
-		teamID := a.TeamID
-		if action == authorization.FlagSubmit {
-			teamID = a.RedTeamID
-			if teamID == "" {
+		if a.Retired || a.RedTeamID == "" {
+			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
+		if p.TokenID == "" {
+			if p.CampaignID != a.CampaignID || p.TeamID != a.RedTeamID {
 				writeSecurityError(w, identity.ErrForbidden)
 				return
 			}
+			s.requireContestant(next)(w, r)
+			return
 		}
-		if err := authorization.Check(p, action, authorization.Resource{CampaignID: a.CampaignID, TeamID: teamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
+		if err := authorization.Check(p, authorization.FlagSubmit, authorization.Resource{CampaignID: a.CampaignID, TeamID: a.RedTeamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
 			writeSecurityError(w, err)
 			return
 		}
@@ -163,9 +150,21 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 			return
 		}
 		a := row.Assignment
-		teamID := a.TeamID
+		if a.Retired && !authentication.Principal(r.Context()).IsAdmin() {
+			writeSecurityError(w, identity.ErrForbidden)
+			return
+		}
+		teamID := a.RedTeamID
 		if action == authorization.ObservationsRead || action == authorization.ObservationsExport {
-			teamID = a.BlueTeamID
+			teamID, err = s.matchObserverForAssignment(r.Context(), a)
+			if err != nil {
+				if errors.Is(err, identity.ErrForbidden) {
+					writeSecurityError(w, err)
+				} else {
+					writeError(w, http.StatusServiceUnavailable, errors.New("Match observation authorization unavailable"))
+				}
+				return
+			}
 			if teamID == "" && !authentication.Principal(r.Context()).IsAdmin() {
 				writeSecurityError(w, identity.ErrForbidden)
 				return
@@ -174,6 +173,17 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 		if err = authorization.Check(authentication.Principal(r.Context()), action, authorization.Resource{CampaignID: a.CampaignID, TeamID: teamID, AssignmentID: a.ID, Generation: a.Generation}); err != nil {
 			writeSecurityError(w, err)
 			return
+		}
+		if action == authorization.ObservationsRead || action == authorization.ObservationsExport {
+			policy, err := s.assignmentVisibility(r, a.ScenarioRevisionID)
+			if err != nil {
+				writeError(w, 503, errors.New("visibility policy unavailable"))
+				return
+			}
+			if policy.AdminOnlyObservation && !authentication.Principal(r.Context()).IsAdmin() {
+				writeSecurityError(w, identity.ErrForbidden)
+				return
+			}
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), assignmentRowKey{}, row)))
 	}

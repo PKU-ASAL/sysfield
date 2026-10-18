@@ -21,7 +21,7 @@ func scanReset(row rowScanner) (reset.Request, error) {
 }
 
 // Caller attributes do not establish membership: recheck stored admin role,
-// finalized seat and OAuth membership inside the transaction.
+// fixed Match seat and OAuth membership inside the transaction.
 func resetActor(ctx context.Context, tx pgx.Tx, id string, p identity.Principal) (admin bool, seat, role string, err error) {
 	if p.SubjectID == "" {
 		return false, "", "", identity.ErrUnauthenticated
@@ -38,8 +38,8 @@ func resetActor(ctx context.Context, tx pgx.Tx, id string, p identity.Principal)
 			return true, "", "", nil
 		}
 	}
-	err = tx.QueryRow(ctx, `SELECT s.id,s.role FROM matches m JOIN match_seats s ON s.match_id=m.id JOIN campaign_teams t ON t.campaign_id=s.campaign_id AND t.team_id=s.team_id
- WHERE m.assignment_id=$1 AND m.finalized AND s.campaign_id=$2 AND s.team_id=$3 AND ($4='team' OR t.member_user_id::text=$5)`, id, p.CampaignID, p.TeamID, string(p.Kind), p.SubjectID).Scan(&seat, &role)
+	err = tx.QueryRow(ctx, `SELECT s.id,s.role FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id JOIN campaign_teams t ON t.campaign_id=s.campaign_id AND t.team_id=s.team_id
+ WHERE m.assignment_id=$1 AND s.campaign_id=$2 AND s.team_id=$3 AND ($4='team' OR t.member_user_id::text=$5)`, id, p.CampaignID, p.TeamID, string(p.Kind), p.SubjectID).Scan(&seat, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = identity.ErrForbidden
 	}
@@ -48,27 +48,43 @@ func resetActor(ctx context.Context, tx pgx.Tx, id string, p identity.Principal)
 func resetWindow(ctx context.Context, tx pgx.Tx, id string) (mode string, max, cool int, err error) {
 	var state string
 	var open, close, timeNow time.Time
-	err = tx.QueryRow(ctx, `SELECT c.mode,c.state,c.reset_max,c.reset_cooldown_seconds,c.window_open_at,c.window_close_at,clock_timestamp() FROM campaigns c JOIN assignments a ON a.campaign_id=c.id WHERE a.id=$1`, id).Scan(&mode, &state, &max, &cool, &open, &close, &timeNow)
-	if err == nil && (state != "open" || timeNow.Before(open) || !timeNow.Before(close)) {
-		err = reset.ErrPolicy
+	err = tx.QueryRow(ctx, `SELECT c.mode,c.state,c.reset_max,c.reset_cooldown_seconds,c.window_open_at,c.window_close_at,clock_timestamp() FROM campaigns c JOIN assignments a ON a.campaign_id=c.id WHERE a.id=$1 AND a.retired_at IS NULL`, id).Scan(&mode, &state, &max, &cool, &open, &close, &timeNow)
+	if err == nil {
+		if state == "closed" || state == "archived" || !timeNow.Before(close) {
+			err = reset.ErrClosed
+		} else if state != "open" || timeNow.Before(open) {
+			err = reset.ErrNotStarted
+		}
 	}
 	return
 }
 func resetQuota(ctx context.Context, tx pgx.Tx, id string, max, cool int) error {
 	var used int
 	var cooling bool
-	err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(max(started_at)+make_interval(secs=>$2)>clock_timestamp(),false) FROM reset_requests WHERE assignment_id=$1 AND started_at IS NOT NULL`, id, cool).Scan(&used, &cooling)
+	err := tx.QueryRow(ctx, `SELECT count(*),COALESCE(max(started_at)+make_interval(secs=>$2)>clock_timestamp(),false) FROM reset_requests WHERE assignment_id IN (SELECT id FROM assignments WHERE progress_root=(SELECT progress_root FROM assignments WHERE id=$1)) AND started_at IS NOT NULL`, id, cool).Scan(&used, &cooling)
 	if err != nil {
 		return err
 	}
-	if max <= 0 || used >= max || cooling {
-		return reset.ErrPolicy
+	if max <= 0 {
+		return reset.ErrDisabled
+	}
+	if used >= max {
+		return reset.ErrQuotaExhausted
+	}
+	if cooling {
+		return reset.ErrCooldown
 	}
 	return nil
 }
 func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string, p identity.Principal) (reset.Request, error) {
-	if len(key) < 1 || len(key) > 128 || len(reason) > 2000 || strings.TrimSpace(reason) == "" {
+	if len(key) < 1 || len(key) > 128 {
 		return reset.Request{}, reset.ErrInvalidRequest
+	}
+	if strings.TrimSpace(reason) == "" {
+		return reset.Request{}, reset.ErrReasonRequired
+	}
+	if len(reason) > 2000 {
+		return reset.Request{}, reset.ErrReasonTooLong
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -90,19 +106,19 @@ func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string
 			return previous, err
 		}
 		if owner != p.SubjectID || kind != string(p.Kind) || previous.Reason != reason {
-			return previous, reset.ErrConflict
+			return previous, reset.ErrPayloadChanged
 		}
 		return previous, tx.Commit(ctx)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return previous, err
 	}
-	var active bool
-	if err = tx.QueryRow(ctx, `SELECT active FROM assignments WHERE id=$1`, id).Scan(&active); err != nil {
+	var active, removed, suspending bool
+	if err = tx.QueryRow(ctx, `SELECT active,retired_at IS NOT NULL,suspend_pending FROM assignments WHERE id=$1`, id).Scan(&active, &removed, &suspending); err != nil {
 		return reset.Request{}, err
 	}
-	if !active {
-		return reset.Request{}, reset.ErrPolicy
+	if removed {
+		return reset.Request{}, reset.ErrRemoved
 	}
 	mode, max, cool, err := resetWindow(ctx, tx, id)
 	if err != nil {
@@ -111,18 +127,33 @@ func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string
 	if !admin && mode == "offensive" && role != "red" {
 		return reset.Request{}, identity.ErrForbidden
 	}
+	// A running reset makes the assignment inactive and may consume its final
+	// quota. Report the existing request before advising activation or waiting.
+	var pendingStatus string
+	err = tx.QueryRow(ctx, `SELECT status FROM reset_requests WHERE assignment_id=$1 AND status IN ('awaiting_approval','pending','running','rebuilding') ORDER BY created_at DESC,id DESC LIMIT 1`, id).Scan(&pendingStatus)
+	if err == nil {
+		switch pendingStatus {
+		case "awaiting_approval":
+			return reset.Request{}, reset.ErrAwaitingApproval
+		case "pending":
+			return reset.Request{}, reset.ErrPending
+		default:
+			return reset.Request{}, reset.ErrRunning
+		}
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return reset.Request{}, err
+	}
+	if !active {
+		if suspending {
+			return reset.Request{}, reset.ErrSuspending
+		}
+		return reset.Request{}, reset.ErrInactive
+	}
 	if !admin {
 		if err = resetQuota(ctx, tx, id, max, cool); err != nil {
 			return reset.Request{}, err
 		}
-	}
-	var busy bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests WHERE assignment_id=$1 AND status IN ('awaiting_approval','pending','running','rebuilding'))`, id).Scan(&busy)
-	if err != nil {
-		return reset.Request{}, err
-	}
-	if busy {
-		return reset.Request{}, reset.ErrConflict
 	}
 	status := "pending"
 	if !admin && mode == "adversarial" {
@@ -196,7 +227,7 @@ func (s *AssignmentRepository) Decision(ctx context.Context, id string, p identi
 		return r, tx.Commit(ctx)
 	}
 	if r.Status != "awaiting_approval" {
-		return r, reset.ErrConflict
+		return r, reset.ErrDecided
 	}
 	if approve {
 		_, max, cool, e := resetWindow(ctx, tx, aid)

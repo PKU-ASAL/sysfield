@@ -23,26 +23,41 @@ Historical proposals live only in [docs/archive](docs/archive/README.md).
 
 ## Business invariants
 
-Campaigns move `draft → committed → open → closed → archived`; committed freezes
-configuration, and only explicit open creates runtime resources. Archiving
+Campaigns move `draft → committed → open → closed → archived`; committed freezes general configuration; administrators may change the scenario
+roster in committed/open through the durable scenario-change transaction.
+Only explicit open permits runtime resource creation. Archiving
 preserves history. Only `assignment_cleanup=complete` proves release.
 
-Each finalized Match owns one Assignment, a red seat and an optional/required
-blue seat. Resolve authorization, scoring and resource coordination from those
-seats, never from `assignment.team_id` or topology names. Red seats submit
-current-generation flags and use attack access. Blue credentials read/export
-observations only; an adversarial blue browser seat may request a reset that
-requires administrator approval, but cannot directly mutate the environment.
-Blue defense writes and writeup scoring are not current capabilities. Awards
-bind Match, Assignment, Campaign, red seat and payee team;
-the caller cannot choose a payee.
+Each Match aggregates ordered Assignment environments: offensive uses one red
+team, adversarial one fixed red-blue pairing. Each Assignment has exactly one
+Match membership; fixed seats belong to the Match, not to an Assignment.
+Offensive observation grants may bind or revoke a blue team independently of
+fixed seats. Reauthorize observation access against current Match membership
+and its exact Assignment; resolve scoring and resource coordination from Match
+red seats, never from
+`assignment.team_id` or topology names. Red seats submit current-generation
+flags and use attack access. Blue credentials read/export observations only;
+an adversarial blue browser seat may request a reset requiring administrator
+approval, but cannot directly mutate the environment. Blue defense writes and
+writeup scoring are not current capabilities. Awards bind Match, Assignment,
+Campaign, red seat and payee team; the caller cannot
+choose a payee.
 
 Generation flags derive from assignment, generation and objective key. Creation,
 reset and rebuild persist digest-only instances with the generation transition
 and event in one transaction. Old values are rejected; an objective earns one
-award across generations. Enrollment atomically creates Assignment, finalized
-Match/Seat and flags under the campaign capacity lock. Finalized seats cannot
-be changed or added late.
+award across generations. Offensive enrollment atomically creates one Match,
+its red seat, all ordered Assignment records and flags under the campaign capacity
+lock, initially inactive; first red-team login activates up to the configured
+parallel limit in scenario order.
+Adversarial pairing creation atomically creates its selected environments and
+fixed Match seats. Match seats and existing environment memberships cannot be reassigned.
+Administrators may append scenario environments to existing Matches through
+the campaign scenario-change transaction in committed/open. Retirement must
+reject active/activating/resetting/suspending environments, preserve history,
+and wait for assignment_cleanup=complete before exact-revision re-import.
+Re-import creates a new Assignment/runtime identity; progress and scoring follow
+the explicit preserve/restart choice, never reuse old credentials.
 
 Assignment switches atomically change all participant active slots, persist old
 lease revocation and invalidate old packages. Data-plane deletion may follow
@@ -90,7 +105,8 @@ Sysbox home and service identities. Never reset production cursors for a test.
 Delivery begins at source commit: sensor downtime, overflow and precommit
 failure may lose events. Preserve actual loss counts in pressure evidence.
 
-Observation read/export is a blue-seat capability. Reauthorize every export
+Observation read/export belongs to the current adversarial blue seat or
+offensive Match observer. Reauthorize every export
 chunk against the current assignment generation. Bind continuations to the
 committed manifest prefix and segment/byte offset, never caller paths. Only a
 fully received checkpoint confirms a chunk; `complete` covers the whole

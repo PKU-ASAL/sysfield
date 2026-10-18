@@ -8,15 +8,19 @@ import (
 // Availability means the source reader is running, not that the sensor has
 // never lost an event. EOF, capture failure and process death invalidate it.
 func (r *router) metrics(w http.ResponseWriter, req *http.Request) { r.metricsReady(w, req, true) }
-func (r *router) metricsReady(w http.ResponseWriter, _ *http.Request, subscribed bool) {
+func (r *router) metricsReady(w http.ResponseWriter, req *http.Request, subscribed bool) {
+	r.metricsReadyUsage(w, req, subscribed, 0)
+}
+func (r *router) metricsReadyUsage(w http.ResponseWriter, _ *http.Request, subscribed bool, initialUsed int64) {
 	available := 0
 	if r.capturing.Load() && subscribed && !r.lookupFailed.Load() {
 		available = 1
 	}
 	r.mu.Lock()
-	used, limit := int64(0), r.totalBytes
+	used, limit := initialUsed, r.totalBytes
 	if r.archive != nil {
-		used, limit = r.archive.Usage()
+		current, quota := r.archive.Usage()
+		used, limit = max(used, current), quota
 	}
 	r.mu.Unlock()
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")

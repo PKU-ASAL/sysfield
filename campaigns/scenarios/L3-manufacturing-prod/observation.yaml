@@ -1,0 +1,17 @@
+events:
+  - name: entry-chain
+    description: Edge segment access and token gate interaction
+  - name: waf-engagement
+    description: WAF interception, bypass attempts and upstream behavior
+  - name: dmz-breach
+    description: DMZ execution and webshell drop
+  - name: office-creds
+    description: OA/wiki/share credential archaeology
+  - name: dev-ci-poisoning
+    description: Gogs write and Jenkins build activity
+  - name: prod-pivot
+    description: app1 pivot and port forwarding
+  - name: hidden-segment
+    description: Hidden segment discovery and export decryption
+  - name: terminal-mtls
+    description: audit-export mTLS call sequence

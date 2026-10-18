@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { mock } from "./fixtures";
+import { mock, campaign } from "./fixtures";
 
 test("team page shows access details and copies link with code", async ({
   page,
@@ -219,7 +219,7 @@ test("environment more menu navigates and resets only after confirmation", async
   });
   await page.goto("/admin/campaigns/l1/environments");
   const trigger = page.getByRole("button", {
-    name: "team-a · 边界门户的更多操作",
+    name: "第一队 · 边界门户的更多操作",
   });
   await trigger.click();
   await expect(page.getByRole("menuitem", { name: "查看详情" })).toBeVisible();
@@ -240,7 +240,7 @@ test("table menu trigger forwards its DOM ref and supports keyboard", async ({
   await mock(page);
   await page.goto("/admin/campaigns/l1/environments");
   const trigger = page.getByRole("button", {
-    name: "team-a · 边界门户的更多操作",
+    name: "第一队 · 边界门户的更多操作",
   });
   await expect(trigger).toHaveCount(1);
   await expect(trigger.locator("button")).toHaveCount(0);
@@ -403,4 +403,37 @@ test("campaign overview shows scores while challenges only shows scenarios", asy
     page.getByRole("heading", { name: "赛题", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "比赛概览" })).toHaveCount(0);
+});
+
+test("environment list displays and filters by team name", async ({ page }) => {
+  await mock(page);
+  await page.goto("/admin/campaigns/l1/environments");
+  const team = page.getByRole("cell", { name: "第一队", exact: true }).first();
+  await expect(team).toBeVisible();
+  await page.getByPlaceholder("筛选队伍", { exact: true }).fill("第一队");
+  await expect(team).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "第一队 · 边界门户的更多操作" }),
+  ).toBeVisible();
+  await page.getByPlaceholder("筛选队伍", { exact: true }).fill("其他队伍");
+  await expect(
+    page.getByRole("cell", { name: "第一队", exact: true }),
+  ).toHaveCount(0);
+});
+
+test("environment list falls back to team ID when its name is unavailable", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/v1/campaigns/l1", (route) =>
+    route.fulfill({ json: { ...campaign, teams: [] } }),
+  );
+  await page.goto("/admin/campaigns/l1/environments");
+  await expect(
+    page.getByRole("cell", { name: "team-a", exact: true }).first(),
+  ).toBeVisible();
+  await page.getByPlaceholder("筛选队伍", { exact: true }).fill("team-a");
+  await expect(
+    page.getByRole("button", { name: "team-a · 边界门户的更多操作" }),
+  ).toBeVisible();
 });

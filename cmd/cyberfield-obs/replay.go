@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationread"
 	"io"
 	"log"
 	"net/http"
@@ -29,6 +30,7 @@ type lokiStream struct {
 }
 
 type replay struct {
+	compressedRoot   string
 	archiveLock      *sync.Mutex
 	base, url        string
 	stateDir         string
@@ -41,10 +43,15 @@ type replay struct {
 	pendingSinceUnix atomic.Int64
 	scanAvailable    atomic.Bool
 	lastScanUnix     atomic.Int64
+	tenantRegistry   *tenantRegistry
 }
 
-func newReplay(base, url string) *replay {
-	return &replay{base: base, url: url, client: &http.Client{Timeout: 10 * time.Second}}
+func newReplay(base, url string, registries ...*tenantRegistry) *replay {
+	r := &replay{base: base, url: url, client: &http.Client{Timeout: 10 * time.Second}}
+	if len(registries) > 0 {
+		r.tenantRegistry = registries[0]
+	}
+	return r
 }
 func (r *replay) run(ctx context.Context) {
 	delay := time.Second
@@ -256,14 +263,28 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 	if offset == committed {
 		return false, nil
 	}
-	f, err := os.Open(file)
+	root, err := os.OpenRoot(filepath.Dir(file))
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	manifest, err := observationarchive.Load(r.base, topology)
+	if err != nil {
+		return false, err
+	}
+	var segment observationarchive.Segment
+	for _, seg := range manifest.Segments {
+		if seg.File == filepath.Base(file) {
+			segment = seg
+			break
+		}
+	}
+	segment.Bytes = committed
+	f, err := (observationread.Resolver{CompressedRoot: r.compressedRoot}).Open(ctx, root, topology, segment)
 	if err != nil {
 		return false, err
 	}
 	defer f.Close()
-	if _, err = f.Seek(offset, io.SeekStart); err != nil {
-		return false, err
-	}
 	fallback := info.ModTime()
 	stampPath := progressFile + ".loki-time"
 	stamp, stampErr := os.ReadFile(stampPath)
@@ -280,7 +301,7 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 		}
 		fallback = time.Unix(0, nanos)
 	}
-	reader := bufio.NewReaderSize(io.LimitReader(f, committed-offset), 64*1024)
+	reader := bufio.NewReaderSize(io.NewSectionReader(f, offset, committed-offset), 64*1024)
 	streams := map[string]*lokiStream{}
 	next := offset
 	size := 0
@@ -336,6 +357,16 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 		return false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if r.tenantRegistry != nil {
+		tenant, ok := r.tenantRegistry.get(topology)
+		if !ok {
+			return false, fmt.Errorf("match tenant unavailable for topology %s", topology)
+		}
+		req.Header.Set("X-Scope-OrgID", tenant)
+	} else {
+		// Legacy unit callers use a single Loki tenant until the registry is wired.
+		req.Header.Set("X-Scope-OrgID", topology)
+	}
 	resp, err := r.client.Do(req)
 	if err != nil {
 		return false, fmt.Errorf("push unavailable")

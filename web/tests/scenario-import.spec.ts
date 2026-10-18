@@ -4,7 +4,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { mock } from "./fixtures";
 
 const metadata =
-  "name: 网站导入赛题\ndifficulty: L1\ndescription: 用于验证网页端赛题导入。\n";
+  "name: 网站导入赛题\ndifficulty: L1\ndescription: 用于验证网页端赛题导入。\ntask_low: 获取目标服务中的 flag。\n";
 
 async function makeBundle(testInfo: TestInfo, valid = true) {
   const directory = testInfo.outputPath(
@@ -26,7 +26,44 @@ async function chooseBundle(page: Page, directory: string) {
   await page.getByLabel("赛题 bundle 文件夹").setInputFiles(directory);
 }
 
-test("admin imports a scenario bundle and the new revision is selected", async ({
+test("late scenario detail cannot replace a newer preview", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/v1/scenarios", (route) =>
+    route.fulfill({
+      json: {
+        scenarios: [
+          { revision_id: "rev-1", name: "第一题" },
+          { revision_id: "rev-2", name: "第二题" },
+        ],
+      },
+    }),
+  );
+  let releaseFirst!: () => void;
+  const first = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let firstFinished = false;
+  await page.route("**/v1/scenarios/rev-*", async (route) => {
+    const id = route.request().url().split("/").pop();
+    if (id === "rev-1") await first;
+    await route.fulfill({
+      json: { revision_id: id, name: id === "rev-1" ? "第一题" : "第二题" },
+    });
+    if (id === "rev-1") firstFinished = true;
+  });
+
+  await page.goto("/admin/campaigns/new");
+  await page.getByRole("button", { name: "查看题面" }).first().click();
+  await page.getByRole("button", { name: "查看题面" }).nth(1).click();
+  await expect(page.getByRole("dialog", { name: "第二题" })).toBeVisible();
+  releaseFirst();
+  await expect.poll(() => firstFinished).toBe(true);
+  await expect(page.getByRole("dialog", { name: "第二题" })).toBeVisible();
+});
+
+test("admin imports a scenario bundle in the platform catalog", async ({
   page,
 }, testInfo) => {
   await mock(page);
@@ -61,7 +98,7 @@ test("admin imports a scenario bundle and the new revision is selected", async (
     });
   });
 
-  await page.goto("/admin/campaigns/new");
+  await page.goto("/admin/scenarios");
   await expect(page.getByText("暂无已发布赛题。")).toBeVisible();
   await expect(page.getByText("先用脚本发布 scenario。")).toHaveCount(0);
 
@@ -102,7 +139,7 @@ test("invalid bundle is rejected before publishing", async ({
     await route.fulfill({ json: { scenarios: [] } });
   });
 
-  await page.goto("/admin/campaigns/new");
+  await page.goto("/admin/scenarios");
   await page.getByRole("button", { name: "导入赛题" }).click();
   await chooseBundle(page, await makeBundle(testInfo, false));
 
@@ -125,18 +162,16 @@ test("publish failure keeps the selected bundle available for retry", async ({
     publishRequests++;
     return route.fulfill({
       status: 500,
-      json: { error: "sysbox unavailable" },
+      json: { error: "服务暂不可用" },
     });
   });
 
-  await page.goto("/admin/campaigns/new");
+  await page.goto("/admin/scenarios");
   await page.getByRole("button", { name: "导入赛题" }).click();
   await chooseBundle(page, await makeBundle(testInfo));
   await page.getByRole("button", { name: "确认导入" }).click();
 
-  await expect(
-    page.getByText("sysbox unavailable", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("服务暂不可用", { exact: true })).toBeVisible();
   await expect(
     page.getByText("sysbox/main.hcl", { exact: true }),
   ).toBeVisible();
@@ -164,7 +199,7 @@ test("admin atomically removes all checked scenario revisions", async ({
     return route.fulfill({ json: { scenarios: removed ? [] : scenarios } });
   });
 
-  await page.goto("/admin/campaigns/new");
+  await page.goto("/admin/scenarios");
   const importButton = page.getByRole("button", { name: "导入赛题" });
   const removeButton = page.getByRole("button", { name: "移除赛题" });
   await expect(removeButton).toBeDisabled();
@@ -198,7 +233,7 @@ test("removal conflict preserves the checked scenarios", async ({ page }) => {
     if (route.request().method() === "DELETE") {
       return route.fulfill({
         status: 409,
-        json: { error: "scenario revision is used by a campaign: rev-1" },
+        json: { error: "赛题已被比赛引用，无法删除" },
       });
     }
     return route.fulfill({
@@ -210,14 +245,12 @@ test("removal conflict preserves the checked scenarios", async ({ page }) => {
     });
   });
 
-  await page.goto("/admin/campaigns/new");
+  await page.goto("/admin/scenarios");
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "移除赛题" }).click();
   await page.getByRole("button", { name: "确认移除" }).click();
 
-  await expect(
-    page.getByText("scenario revision is used by a campaign: rev-1"),
-  ).toBeVisible();
+  await expect(page.getByText("赛题已被比赛引用，无法删除")).toBeVisible();
   await page.getByRole("button", { name: "取消" }).click();
   await expect(page.getByRole("checkbox")).toBeChecked();
   await expect(page.getByText("边界门户", { exact: true })).toHaveCount(1);
@@ -262,7 +295,7 @@ test("late initial list cannot overwrite a newly imported revision", async ({
       },
     });
   });
-  await page.goto("/admin/campaigns/new");
+  await page.goto("/admin/scenarios");
   await initialRequested;
   await page.getByRole("button", { name: "导入赛题" }).click();
   await chooseBundle(page, await makeBundle(testInfo));
@@ -305,7 +338,7 @@ test("refresh failure retries the list without republishing", async ({
     if (reads === 2)
       return route.fulfill({
         status: 503,
-        json: { error: "catalog unavailable" },
+        json: { error: "服务暂不可用" },
       });
     return route.fulfill({
       json: {
@@ -315,7 +348,7 @@ test("refresh failure retries the list without republishing", async ({
       },
     });
   });
-  await page.goto("/admin/campaigns/new");
+  await page.goto("/admin/scenarios");
   await expect(page.getByText("暂无已发布赛题。")).toBeVisible();
   await page.getByRole("button", { name: "导入赛题" }).click();
   await chooseBundle(page, await makeBundle(testInfo));
@@ -328,4 +361,98 @@ test("refresh failure retries the list without republishing", async ({
   await page.getByRole("button", { name: "完成" }).click();
   await expect(page.getByText("新发布题目", { exact: true })).toBeVisible();
   expect(published).toBe(1);
+});
+
+for (const topology of [
+  { path: "sysbox/files/setup.sh", content: "echo hi", onSelect: true },
+  { path: "sysbox/modules/main.hcl", content: "topology {}", onSelect: true },
+  { path: "sysbox/main.hcl", content: "", onSelect: true },
+  { path: "sysbox/main.hcl", content: " \n\t", onSelect: false },
+]) {
+  test(`rejects invalid topology ${topology.path} (${JSON.stringify(topology.content)})`, async ({
+    page,
+  }, testInfo) => {
+    await mock(page);
+    let publishRequests = 0;
+    await page.route("**/v1/scenarios", async (route) => {
+      if (route.request().method() === "POST") publishRequests++;
+      await route.fulfill({ json: { scenarios: [] } });
+    });
+    const directory = testInfo.outputPath("bad-topology");
+    await mkdir(path.dirname(path.join(directory, topology.path)), {
+      recursive: true,
+    });
+    await writeFile(path.join(directory, topology.path), topology.content);
+    await writeFile(path.join(directory, "metadata.yaml"), metadata);
+    await page.goto("/admin/scenarios");
+    await page.getByRole("button", { name: "导入赛题" }).click();
+    await chooseBundle(page, directory);
+    if (!topology.onSelect)
+      await page.getByRole("button", { name: "确认导入" }).click();
+    await expect(
+      page.getByText("请在 sysbox/ 目录根部提供至少一个非空的 .hcl 拓扑文件", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    if (topology.onSelect)
+      await expect(
+        page.getByRole("button", { name: "确认导入" }),
+      ).toBeDisabled();
+    expect(publishRequests).toBe(0);
+  });
+}
+
+test("metadata field errors identify the field and allow selecting a corrected bundle", async ({
+  page,
+}, testInfo) => {
+  await mock(page);
+  await page.route("**/v1/scenarios", async (route) => {
+    if (route.request().method() === "POST")
+      return route.fulfill({
+        status: 400,
+        json: { error: "metadata.yaml 的 name 字段必须是文本" },
+      });
+    return route.fulfill({ json: { scenarios: [] } });
+  });
+  const directory = await makeBundle(testInfo);
+  await writeFile(path.join(directory, "metadata.yaml"), "name: 123\n");
+  await page.goto("/admin/scenarios");
+  await page.getByRole("button", { name: "导入赛题" }).click();
+  await chooseBundle(page, directory);
+  await page.getByRole("button", { name: "确认导入" }).click();
+  await expect(
+    page.getByText("metadata.yaml 的 name 字段必须是文本", { exact: true }),
+  ).toBeVisible();
+  await writeFile(path.join(directory, "metadata.yaml"), metadata);
+  await chooseBundle(page, directory);
+  await expect(
+    page.getByText("metadata.yaml 的 name 字段必须是文本", { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "确认导入" })).toBeEnabled();
+});
+
+test("imports a bundle without optional metadata", async ({
+  page,
+}, testInfo) => {
+  await mock(page);
+  let files: Record<string, string> | undefined;
+  await page.route("**/v1/scenarios", async (route) => {
+    if (route.request().method() === "POST") {
+      files = route.request().postDataJSON().files;
+      return route.fulfill({
+        status: 201,
+        json: { revision_id: "rev", digest: "rev" },
+      });
+    }
+    return route.fulfill({ json: { scenarios: [] } });
+  });
+  const directory = testInfo.outputPath("without-metadata");
+  await mkdir(path.join(directory, "sysbox"), { recursive: true });
+  await writeFile(path.join(directory, "sysbox/main.hcl"), "topology {}");
+  await page.goto("/admin/scenarios");
+  await page.getByRole("button", { name: "导入赛题" }).click();
+  await chooseBundle(page, directory);
+  await page.getByRole("button", { name: "确认导入" }).click();
+  await expect(page.getByText("赛题导入成功", { exact: true })).toBeVisible();
+  expect(Object.keys(files ?? {})).toEqual(["sysbox/main.hcl"]);
 });

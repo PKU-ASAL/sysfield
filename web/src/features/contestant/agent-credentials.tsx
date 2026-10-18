@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { useState } from "react";
 import { Copy, KeyRound, Trash2 } from "lucide-react";
 import { adminApi as api } from "../../lib/api";
@@ -44,7 +45,7 @@ export function AgentCredentials({
       setSecret(result.token);
       list.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "创建失败");
+      setError(errorMessage(e));
     } finally {
       setPending(false);
     }
@@ -57,7 +58,7 @@ export function AgentCredentials({
       list.refresh();
       notify("凭据已撤销");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "撤销失败");
+      setError(errorMessage(e));
     } finally {
       setPending(false);
     }
@@ -86,7 +87,7 @@ export function AgentCredentials({
       </div>
       {(error || list.error) && (
         <p role="alert" className="text-sm text-destructive">
-          {error || list.error?.message}
+          {error || errorMessage(list.error)}
         </p>
       )}
       <ul className="flex max-h-40 flex-col gap-2 overflow-y-auto">

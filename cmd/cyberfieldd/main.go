@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pku-asal/cyberfield/internal/adapter/archivedexport"
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
@@ -172,8 +173,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("runtime identity: %w", err)
 	}
-	assignmentCoordinator := wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers)
+	assignmentCoordinator := wireResourceExecution(accessStore, loop, lifecycleService, resetter, activator, accessUseCase, cfg.reconcileWorkers, builder)
 	loop.WithRuntimeOperations(store, sysboxClient, sysboxClient).WithApplyOperations(store, sysboxClient).WithApplyTTL(cfg.applyTTL)
+	exportService := archivedexport.New(pool, os.Getenv("CYBERFIELD_ARCHIVE_ROOT"), os.Getenv("CYBERFIELD_EXPORT_ROOT"))
 
 	api := httpapi.New(httpapi.Dependencies{
 		Generations:           store,
@@ -181,6 +183,7 @@ func run() error {
 		AssignmentCoordinator: assignmentCoordinator,
 		PackageAccess:         accessUseCase,
 		ObservationWriter:     store,
+		ObservationHealth:     observationHealth(pool, os.Getenv("CYBERFIELD_OBSERVATION_SOURCE_URL")),
 		RuntimeID:             runtimeID,
 		Readiness:             pool.Ping,
 		InstanceID:            os.Getenv("COMPOSE_PROJECT_NAME"),
@@ -199,19 +202,21 @@ func run() error {
 			}
 			return nil
 		}(),
-		Scenarios:     scenarioStore,
-		Publisher:     publisher,
-		Builder:       builder,
-		Archiver:      lifecycleService,
-		Opener:        lifecycleService,
-		Resetter:      resetter,
-		Activator:     activator,
-		Access:        accessUseCase,
-		Scoring:       scoringService,
-		Announcements: postgres.NewAnnouncementStore(pool),
-		Admins:        postgres.NewAdminStore(pool, cfg.oauth.Issuer),
-		Enrollment:    postgres.NewTeamEnrollmentStore(pool),
-		MasterKey:     cfg.masterKey,
+		Scenarios:       scenarioStore,
+		Publisher:       publisher,
+		Builder:         builder,
+		Archiver:        lifecycleService,
+		Opener:          lifecycleService,
+		Resetter:        resetter,
+		Activator:       activator,
+		Access:          accessUseCase,
+		Scoring:         scoringService,
+		Announcements:   postgres.NewAnnouncementStore(pool),
+		Admins:          postgres.NewAdminStore(pool, cfg.oauth.Issuer),
+		Users:           identities,
+		ArchivedExports: exportService,
+		Enrollment:      postgres.NewTeamEnrollmentStore(pool),
+		MasterKey:       cfg.masterKey,
 	})
 	api.WithDashboards(dashboards.NewInternalScoreboard(postgres.NewScoringStore(pool)), dashboards.NewPrometheus(cfg.prometheusURL))
 	if cfg.authMode == "oidc" {
@@ -219,8 +224,10 @@ func run() error {
 			return fmt.Errorf("configure OAuth: %w", err)
 		}
 	} else {
-		api.WithLocal(cfg.authOrigin, identities, postgres.NewLocalAdminStore(pool))
+		api.WithLocal(cfg.authOrigin, identities, postgres.NewLocalAccountStore(pool))
 	}
+
+	api.WithLocalAccounts(postgres.NewLocalAccountStore(pool))
 
 	server := &http.Server{Addr: cfg.listenAddr, Handler: api}
 

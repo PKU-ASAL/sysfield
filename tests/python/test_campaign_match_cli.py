@@ -9,7 +9,7 @@ import campaign
 import lib
 
 
-def test_campaign_up_creates_matches_before_open(monkeypatch, tmp_path):
+def test_offensive_campaign_binds_observer_after_team_enrollment(monkeypatch, tmp_path):
     fixture = tmp_path / "campaign.yaml"
     fixture.write_text("campaign_id: test-campaign\nteams:\n  - {id: red, name: Red}\n  - {id: blue, name: Blue}\nscenarios:\n  - L1-struts2\nmode: offensive\nmatches:\n  - {scenario: L1-struts2, red_team_id: red, blue_team_id: blue}\n")
     calls = []
@@ -17,12 +17,30 @@ def test_campaign_up_creates_matches_before_open(monkeypatch, tmp_path):
     monkeypatch.setattr(lib, "campaign_log_path", lambda cid: tmp_path / cid)
     monkeypatch.setattr(lib, "publish_scenario", lambda api, name: "revision-1")
     monkeypatch.setattr(lib, "build_campaign", lambda *args, **kwargs: calls.append("build"))
-    monkeypatch.setattr(lib, "add_team", lambda *args: calls.append("team"))
-    monkeypatch.setattr(lib, "create_match", lambda *args, **kwargs: calls.append(("match", kwargs)))
+    monkeypatch.setattr(lib, "add_team", lambda *args: (calls.append("team") or {"team_id": args[2], "team_token": "token-" + args[2]}))
+    monkeypatch.setattr(lib, "list_matches", lambda *args: [{"id": "group-red", "red_team_id": "red"}, {"id": "group-blue", "red_team_id": "blue"}])
+    monkeypatch.setattr(lib, "set_match_observer", lambda *args: calls.append(("observer", args[-1])))
     monkeypatch.setattr(lib, "open_campaign", lambda *args: calls.append("open"))
+    monkeypatch.setattr(lib, "login_team", lambda *args: calls.append(("login", args[-1])))
     monkeypatch.setattr(lib, "wait_ready", lambda *args: [])
     campaign.cmd_up(type("Args", (), {"file": fixture, "api_url": "http://test", "timeout": 1})())
-    assert calls == ["build", "team", "team", ("match", {"blue_team_id": "blue"}), "open"]
+    assert calls == ["build", "team", "team", ("observer", "blue"), "open", ("login", "token-red"), ("login", "token-blue")]
+
+
+def test_adversarial_campaign_creates_pairing_once_for_multiple_scenarios(monkeypatch, tmp_path):
+    fixture = tmp_path / "campaign.yaml"
+    fixture.write_text("campaign_id: test-campaign\nteams:\n  - {id: red, name: Red}\n  - {id: blue, name: Blue}\nscenarios:\n  - L1-struts2\n  - second\nmode: adversarial\nmatches:\n  - {scenario: L1-struts2, red_team_id: red, blue_team_id: blue}\n  - {scenario: second, red_team_id: red, blue_team_id: blue}\n")
+    calls = []
+    monkeypatch.setattr(lib, "Tee", lambda path: sys.stdout)
+    monkeypatch.setattr(lib, "campaign_log_path", lambda cid: tmp_path / cid)
+    monkeypatch.setattr(lib, "publish_scenario", lambda api, name: "revision-" + name)
+    monkeypatch.setattr(lib, "build_campaign", lambda *args, **kwargs: None)
+    monkeypatch.setattr(lib, "add_team", lambda *args: {"team_id": args[2], "team_token": "token-" + args[2]})
+    monkeypatch.setattr(lib, "create_pairing", lambda *args: calls.append(args[-1]))
+    monkeypatch.setattr(lib, "open_campaign", lambda *args: None)
+    monkeypatch.setattr(lib, "wait_ready", lambda *args: [])
+    campaign.cmd_up(type("Args", (), {"file": fixture, "api_url": "http://test", "timeout": 1})())
+    assert calls == [["revision-L1-struts2", "revision-second"]]
 
 
 def test_wait_ready_ignores_queued_assignments(monkeypatch):

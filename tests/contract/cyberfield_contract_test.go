@@ -18,6 +18,9 @@ import (
 // endpoint does.
 var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/health", "get"},
+	{"/v1/platform/observation-health", "get"},
+	{"/auth/local/register", "post"},
+	{"/v1/platform/registration-invitations", "post"},
 	{"/ready", "get"},
 	{"/v1/platform/instance", "get"},
 	{"/v1/scenarios", "post"},
@@ -27,11 +30,18 @@ var cyberfieldRequiredOperations = []struct{ path, method string }{
 	{"/v1/campaigns", "post"},
 	{"/v1/campaigns", "get"},
 	{"/v1/campaigns/{campaign_id}", "get"},
+	{"/v1/campaigns/{campaign_id}/scenarios", "put"},
+	{"/v1/campaigns/{campaign_id}/scenarios/import", "post"},
+	{"/v1/campaigns/{campaign_id}/scenarios/retire", "post"},
 	{"/v1/campaigns/{campaign_id}/archive", "post"},
 	{"/v1/campaigns/{campaign_id}/assignments", "get"},
 	{"/v1/campaigns/{campaign_id}/matches", "get"},
+	{"/v1/campaigns/{campaign_id}/matches", "post"},
+	{"/v1/campaigns/{campaign_id}/matches/{match_id}/observer", "post"},
+	{"/v1/campaigns/{campaign_id}/matches/{match_id}/observer", "delete"},
 	{"/v1/campaigns/{campaign_id}/teams", "get"},
 	{"/v1/campaigns/{campaign_id}/teams", "post"},
+	{"/v1/campaigns/{campaign_id}/teams/import/preview", "post"},
 	{"/v1/campaigns/{campaign_id}/teams/{team_id}/assignments", "get"},
 	{"/v1/campaigns/{campaign_id}/teams/{team_id}/scenarios/{revision_id}/assignment", "get"},
 	{"/v1/assignments/{assignment_id}", "get"},
@@ -207,4 +217,16 @@ func loadCyberFieldContract(t *testing.T) map[string]any {
 	document := map[string]any{}
 	require.NoError(t, yaml.Unmarshal(raw, &document))
 	return document
+}
+
+func TestCampaignScenarioOrdinalsAreResponseOnly(t *testing.T) {
+	document := loadCyberFieldContract(t)
+	scenario := cyberfieldSchema(t, document, "CampaignScenario")
+	properties := scenario["properties"].(map[string]any)
+	require.Equal(t, true, properties["ordinal"].(map[string]any)["readOnly"])
+	require.NotContains(t, scenario["required"], "ordinal")
+	detail := cyberfieldSchema(t, document, "CampaignDetail")
+	retired := detail["properties"].(map[string]any)["retired_scenarios"].(map[string]any)["items"].(map[string]any)
+	require.Contains(t, retired["required"], "ordinal")
+	require.Equal(t, true, retired["properties"].(map[string]any)["ordinal"].(map[string]any)["readOnly"])
 }

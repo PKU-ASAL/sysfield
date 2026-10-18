@@ -25,7 +25,7 @@ func TestScoringAndCredentialsFollowLifecycleLockOrder(t *testing.T) {
 			defer cancel()
 			f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Hour))
 			var userID string
-			require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name) VALUES('lock-order-test') RETURNING id`).Scan(&userID))
+			require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,status) VALUES('lock-order-test','approved') RETURNING id`).Scan(&userID))
 			_, err := pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$1 WHERE campaign_id=$2 AND team_id=$3`, userID, f.CampaignID, f.TeamID)
 			require.NoError(t, err)
 			p := identity.Principal{Kind: identity.User, SubjectID: userID, CampaignID: f.CampaignID, TeamID: f.TeamID}

@@ -196,3 +196,31 @@ func TestLocalLoginRequiresCorrectOriginAndDoesNotRevealAccount(t *testing.T) {
 		}
 	}
 }
+
+type localWrongPasswordCredentials struct{ localTestCredentials }
+
+func (localWrongPasswordCredentials) ChangePassword(context.Context, string, string, string) error {
+	return query.ErrNotFound
+}
+
+func TestLocalPasswordChangeWrongPasswordPreservesSession(t *testing.T) {
+	sessions := &localTestStore{}
+	s := New(Dependencies{MasterKey: []byte(strings.Repeat("a", 32))})
+	s.WithLocal("https://example.test", sessions, localWrongPasswordCredentials{})
+	sessions.saved = browserauth.Session{TokenHash: opaqueHash("raw-session"), User: browserauth.User{ID: "local-user-id", Name: "admin", Role: "super_admin"}, Mode: "local"}
+	req := httptest.NewRequest("POST", "https://example.test/auth/local/password", strings.NewReader(`{"current_password":"wrong","new_password":"valid-new-password"}`))
+	req.Header.Set("Origin", "https://example.test")
+	req.Header.Set("X-CSRF-Token", s.csrfToken(opaqueHash("raw-session")))
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "raw-session"})
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, req)
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "当前密码不正确") {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
+	}
+	if len(w.Result().Cookies()) != 0 {
+		t.Fatal("password error changed cookies")
+	}
+	if _, err := s.browserSession(req); err != nil {
+		t.Fatalf("lost session: %v", err)
+	}
+}

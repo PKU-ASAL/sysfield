@@ -1,8 +1,11 @@
 import { type Page } from "@playwright/test";
 
 export const campaign = {
+  version: 1,
+  retired_scenarios: [],
   id: "l1",
   name: "春季攻防演练",
+  mode: "offensive",
   state: "open",
   disclosure: "low",
   window_open_at: "2020-01-01T00:00:00Z",
@@ -49,6 +52,7 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
           student_id: "test-user",
           name: "第一队",
           role,
+          status: "approved",
         },
         csrf_token: "csrf-fixture",
         memberships:
@@ -78,6 +82,18 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
       body = { points: [], step_seconds: 30, contributors: [] };
     else if (path === "/v1/platform/resource-usage") body = { nodes: [] };
     else if (path === "/v1/credentials") body = { credentials: [] };
+    else if (path === "/v1/contestant/campaigns")
+      body = {
+        campaigns: [
+          {
+            id: "l1",
+            name: campaign.name,
+            state: "open",
+            joined: role === "contestant",
+            assignment_count: 2,
+          },
+        ],
+      };
     else if (path === "/v1/campaigns")
       body = {
         campaigns: [campaign, { ...campaign, id: "l2", name: "夏季演练" }],
@@ -86,7 +102,15 @@ export async function mock(page: Page, role: "admin" | "contestant" = "admin") {
       body = { ...campaign, id: path.split("/").pop() };
     else if (path.endsWith("/assignments"))
       body = { assignments, ready_count: 1, failed_count: 0 };
+    else if (path.endsWith("/matches")) body = { matches: [] };
     else if (path.endsWith("/reset-requests")) body = { requests: [] };
+    else if (path.endsWith("/teams/import/preview"))
+      body = {
+        rows: [
+          { id: "2000010001", name: "张三" },
+          { id: "2000010002", name: "李四" },
+        ],
+      };
     else if (path.endsWith("/teams/import"))
       body = { imported: 1, total: 2, failures: ["第 2 行：学号格式错误"] };
     else if (path.endsWith("/teams")) body = { teams: campaign.teams };

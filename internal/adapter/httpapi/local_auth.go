@@ -24,7 +24,7 @@ func (s *Server) WithLocal(origin string, sessions browserauth.Sessions, credent
 
 func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if s.authMode != "local" || s.local == nil || s.sessions == nil {
+	if s.local == nil || s.sessions == nil {
 		writeError(w, 503, errors.New("local login unavailable"))
 		return
 	}
@@ -53,16 +53,24 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 	user, err := s.local.Login(r.Context(), in.Username, in.Password)
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
-			writeError(w, 401, errors.New("用户名或密码无效"))
+			writeError(w, 401, userError("用户名或密码无效"))
 		} else {
-			writeError(w, 503, errors.New("登录暂不可用"))
+			writeError(w, 503, userError("登录暂不可用"))
 		}
 		return
 	}
+	if user.Status == "suspended" || (!user.PasswordAccount && s.authMode != "local") {
+		writeError(w, 401, errors.New("用户名或密码无效"))
+		return
+	}
+	mode := "password"
+	if !user.PasswordAccount {
+		mode = "local"
+	}
 	raw := randomOpaque()
-	session := browserauth.Session{TokenHash: opaqueHash(raw), User: user, Mode: "local", ExpiresAt: time.Now().Add(8 * time.Hour)}
+	session := browserauth.Session{TokenHash: opaqueHash(raw), User: user, Mode: mode, ExpiresAt: time.Now().Add(8 * time.Hour)}
 	if err := s.sessions.SaveSession(r.Context(), session); err != nil {
-		writeError(w, 503, errors.New("登录暂不可用"))
+		writeError(w, 503, userError("登录暂不可用"))
 		return
 	}
 	// A concurrent password change may have revoked sessions after the first
@@ -71,9 +79,9 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.local.Login(r.Context(), in.Username, in.Password); err != nil {
 		_ = s.sessions.DeleteSession(r.Context(), session.TokenHash)
 		if errors.Is(err, query.ErrNotFound) {
-			writeError(w, 401, errors.New("用户名或密码无效"))
+			writeError(w, 401, userError("用户名或密码无效"))
 		} else {
-			writeError(w, 503, errors.New("登录暂不可用"))
+			writeError(w, 503, userError("登录暂不可用"))
 		}
 		return
 	}
@@ -82,12 +90,16 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setAuthCookie(w, teamSessionCookie, "", -1)
 	s.setAuthCookie(w, sessionCookie, raw, 8*3600)
-	writeJSON(w, 200, map[string]string{"redirect": "/admin"})
+	redirect := "/auth/continue"
+	if user.Role == "admin" || user.Role == "super_admin" {
+		redirect = "/admin"
+	}
+	writeJSON(w, 200, map[string]string{"redirect": redirect})
 }
 
 func (s *Server) handleLocalPasswordChange(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if s.authMode != "local" || s.local == nil {
+	if s.local == nil {
 		writeError(w, 404, errors.New("unavailable"))
 		return
 	}
@@ -95,7 +107,7 @@ func (s *Server) handleLocalPasswordChange(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if session.User.Role != "super_admin" {
+	if session.Mode != "local" && session.Mode != "password" {
 		writeError(w, 403, errors.New("permission denied"))
 		return
 	}
@@ -110,11 +122,11 @@ func (s *Server) handleLocalPasswordChange(w http.ResponseWriter, r *http.Reques
 	err := s.local.ChangePassword(r.Context(), session.User.Name, in.CurrentPassword, in.NewPassword)
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
-			writeError(w, 401, errors.New("当前密码无效"))
+			writeError(w, 400, userError("当前密码不正确"))
 		} else if errors.Is(err, browserauth.ErrInvalidLocalPassword) {
-			writeError(w, 400, errors.New("新密码长度须在 16 至 1024 字节之间"))
+			writeError(w, 400, userError("新密码长度须在 16 至 1024 字节之间"))
 		} else {
-			writeError(w, 503, errors.New("密码更新暂不可用"))
+			writeError(w, 503, userError("密码更新暂不可用"))
 		}
 		return
 	}
@@ -129,3 +141,6 @@ func ValidLocalOrigin(raw string) error {
 	}
 	return nil
 }
+
+// WithLocalAccounts enables ordinary password accounts alongside configured OIDC.
+func (s *Server) WithLocalAccounts(credentials browserauth.LocalCredentials) { s.local = credentials }

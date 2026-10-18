@@ -58,7 +58,7 @@ def test_the_stack_declares_its_tiers_and_the_makefile_agrees() -> None:
 
 
 def test_every_profile_a_service_uses_is_declared() -> None:
-    tiers = set(stack()["x-cyberfield-tiers"]) | {"test"}
+    tiers = set(stack()["x-cyberfield-tiers"]) | set(stack().get("x-cyberfield-optional-tiers", [])) | {"test"}
     for name, service in stack()["services"].items():
         for profile in service.get("profiles", []):
             assert profile in tiers, f"{name} 用了未声明的 profile {profile}"
@@ -132,3 +132,20 @@ def test_tetragon_subscriber_queue_and_internal_loss_metrics_are_bounded():
     assert '--event-queue-size=65536' in sensor['command']
     assert '--metrics-server=:2112' in sensor['command']
     assert 'ports' not in sensor
+
+
+def test_gateway_creates_exports_in_download_service_group() -> None:
+    gateway = stack()["services"]["cyberfield-gateway"]
+    assert gateway["user"] == "0:10001"
+    assert gateway["cap_drop"] == ["ALL"]
+    assert "cap_add" not in gateway
+
+
+def test_archive_worker_is_opt_in_and_canonical_mount_is_read_only() -> None:
+    service = stack()["services"]["cyberfield-archive"]
+    assert service["profiles"] == ["archive"]
+    assert "archive" not in stack()["x-cyberfield-tiers"]
+    assert any(v.endswith(":/data/campaigns:ro") for v in service["volumes"])
+    assert any("/observation-consumers/archive:/data/archive" in v for v in service["volumes"])
+    assert "ports" not in service
+    assert service["cap_drop"] == ["ALL"]

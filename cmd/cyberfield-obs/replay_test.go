@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"github.com/pku-asal/cyberfield/internal/adapter/observationcompression"
 	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
@@ -20,9 +21,9 @@ func TestReplaySurvivesFailureAndRestartWithoutAdvancingCheckpoint(t *testing.T)
 	base := t.TempDir()
 	dir := filepath.Join(base, "observations", "cf-own")
 	require.NoError(t, os.MkdirAll(dir, 0700))
-	file := filepath.Join(dir, "events-001.jsonl")
+	file := filepath.Join(dir, "events-00000000000000000001.jsonl")
 	line := "{\"time\":\"2026-09-01T00:00:00Z\",\"process_exec\":{\"process\":{\"arguments\":\"marker\"}}}\n"
-	require.NoError(t, os.WriteFile(file, []byte(line), 0600))
+	require.NoError(t, writeReplayFixture(file, []byte(line), 0600))
 	fail := true
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,17 +48,34 @@ func TestReplaySurvivesFailureAndRestartWithoutAdvancingCheckpoint(t *testing.T)
 	replay = newReplay(base, server.URL)
 	require.NoError(t, replay.pass())
 	require.Equal(t, 2, calls)
-	require.NoError(t, os.WriteFile(file, []byte(line+line), 0600))
+	require.NoError(t, writeReplayFixture(file, []byte(line+line), 0600))
 	require.NoError(t, replay.pass())
 	require.Equal(t, 3, calls)
+}
+
+func TestReplayUsesResolvedMatchTenant(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "observations", "cf-own")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	file := filepath.Join(dir, "events-00000000000000000001.jsonl")
+	require.NoError(t, writeReplayFixture(file, []byte("{\"time\":\"2026-09-01T00:00:00Z\",\"process_exec\":{}}\n"), 0600))
+	registry := newTenantRegistry()
+	registry.set("cf-own", "match-group-1")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "match-group-1", r.Header.Get("X-Scope-OrgID"))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	replay := newReplay(base, server.URL, registry)
+	require.NoError(t, replay.pass())
 }
 
 func TestReplayIgnoresPartialTailAndRejectsCorruptCheckpoint(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "observations", "cf-test")
 	require.NoError(t, os.MkdirAll(dir, 0700))
-	file := filepath.Join(dir, "events-001.jsonl")
-	require.NoError(t, os.WriteFile(file, []byte("{\"partial\":"), 0600))
+	file := filepath.Join(dir, "events-00000000000000000001.jsonl")
+	require.NoError(t, writeReplayFixture(file, []byte("{\"partial\":"), 0600))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("partial line sent") }))
 	defer server.Close()
 	replay := newReplay(base, server.URL)
@@ -81,9 +99,9 @@ func TestMissingTimestampRemainsStableWhenSegmentGrows(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "observations", "cf-own")
 	require.NoError(t, os.MkdirAll(dir, 0700))
-	file := filepath.Join(dir, "events-001.jsonl")
+	file := filepath.Join(dir, "events-00000000000000000001.jsonl")
 	line := "{\"process_exec\":{\"process\":{\"arguments\":\"marker\"}}}\n"
-	require.NoError(t, os.WriteFile(file, []byte(line), 0600))
+	require.NoError(t, writeReplayFixture(file, []byte(line), 0600))
 	var timestamps []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var p lokiPush
@@ -93,7 +111,7 @@ func TestMissingTimestampRemainsStableWhenSegmentGrows(t *testing.T) {
 	}))
 	defer server.Close()
 	require.Error(t, newReplay(base, server.URL).pass())
-	require.NoError(t, os.WriteFile(file, []byte(line+line), 0600))
+	require.NoError(t, writeReplayFixture(file, []byte(line+line), 0600))
 	require.Error(t, newReplay(base, server.URL).pass())
 	require.Equal(t, timestamps[0], timestamps[1])
 }
@@ -102,7 +120,7 @@ func TestReplayReadsOnlyAfterArchiveDurabilityBarrier(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "observations", "cf-own")
 	require.NoError(t, os.MkdirAll(dir, 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "events-1.jsonl"), []byte("{\"time\":\"2026-09-01T00:00:00Z\",\"process_exec\":{}}\n"), 0600))
+	require.NoError(t, writeReplayFixture(filepath.Join(dir, "events-00000000000000000001.jsonl"), []byte("{\"time\":\"2026-09-01T00:00:00Z\",\"process_exec\":{}}\n"), 0600))
 	called := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called <- struct{}{}; w.WriteHeader(204) }))
 	defer server.Close()
@@ -155,7 +173,7 @@ func TestReplayDrainsBacklogBeforeIdleWait(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "observations", "cf-test")
 	require.NoError(t, os.MkdirAll(dir, 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "events-old.jsonl"), []byte(strings.Repeat("{\"process_exec\":{}}\n", 600)), 0600))
+	require.NoError(t, writeReplayFixture(filepath.Join(dir, "events-00000000000000000001.jsonl"), []byte(strings.Repeat("{\"process_exec\":{}}\n", 600)), 0600))
 	delivered := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		var p lokiPush
@@ -210,9 +228,9 @@ func TestReplayImportsHistoricalAcknowledgementWithoutWritingSource(t *testing.T
 	base, state := t.TempDir(), t.TempDir()
 	dir := filepath.Join(base, "observations", "cf-own")
 	require.NoError(t, os.MkdirAll(dir, 0700))
-	source := filepath.Join(dir, "events-old.jsonl")
+	source := filepath.Join(dir, "events-00000000000000000001.jsonl")
 	line := "{\"process_exec\":{}}\n"
-	require.NoError(t, os.WriteFile(source, []byte(line), 0600))
+	require.NoError(t, writeReplayFixture(source, []byte(line), 0600))
 	require.NoError(t, os.WriteFile(source+".loki-time", []byte("123\n"), 0600))
 	require.NoError(t, os.WriteFile(source+".loki-offset", []byte(strconv.Itoa(len(line))+"\n"), 0600))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("acknowledged source must not replay") }))
@@ -220,10 +238,58 @@ func TestReplayImportsHistoricalAcknowledgementWithoutWritingSource(t *testing.T
 	replay := newReplay(base, server.URL)
 	replay.stateDir = state
 	require.NoError(t, replay.pass())
-	offset, err := os.ReadFile(filepath.Join(state, "cf-own", "events-old.jsonl.loki-offset"))
+	offset, err := os.ReadFile(filepath.Join(state, "cf-own", "events-00000000000000000001.jsonl.loki-offset"))
 	require.NoError(t, err)
 	require.Equal(t, strings.TrimSpace(strconv.Itoa(len(line))), strings.TrimSpace(string(offset)))
-	timestamp, err := os.ReadFile(filepath.Join(state, "cf-own", "events-old.jsonl.loki-time"))
+	timestamp, err := os.ReadFile(filepath.Join(state, "cf-own", "events-00000000000000000001.jsonl.loki-time"))
 	require.NoError(t, err)
 	require.Equal(t, "123", strings.TrimSpace(string(timestamp)))
+}
+
+// Fixtures explicitly publish the newline-complete prefix, matching the
+// canonical writer. Partial tails remain physically present but uncommitted.
+func writeReplayFixture(path string, raw []byte, mode os.FileMode) error {
+	if err := os.WriteFile(path, raw, mode); err != nil {
+		return err
+	}
+	committed := strings.LastIndexByte(string(raw), '\n') + 1
+	manifest := observationarchive.Manifest{Version: 1, Segments: []observationarchive.Segment{{Sequence: 1, File: filepath.Base(path), Bytes: int64(committed)}}}
+	encoded, err := json.Marshal(manifest)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(filepath.Dir(path), "manifest.json"), encoded, 0600)
+}
+
+func TestReplayCompressedBytesPreserveCheckpointAndTimestamp(t *testing.T) {
+	base, state, compressed := t.TempDir(), t.TempDir(), t.TempDir()
+	w := observationarchive.NewWriter(base, 4096, 1)
+	defer w.Close()
+	require.NoError(t, w.Append("cf-own", `{"process_exec":{}}`))
+	seal, err := w.Seal("cf-own", 1)
+	require.NoError(t, err)
+	root, err := os.OpenRoot(filepath.Join(base, "observations", "cf-own"))
+	require.NoError(t, err)
+	defer root.Close()
+	out := filepath.Join(compressed, "cf-own")
+	require.NoError(t, os.Mkdir(out, 0700))
+	rep, err := observationcompression.CompressSealedSegment(t.Context(), root, out, seal)
+	require.NoError(t, err)
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; w.WriteHeader(204) }))
+	defer server.Close()
+	replay := newReplay(base, server.URL)
+	replay.stateDir = state
+	replay.compressedRoot = compressed
+	require.NoError(t, os.Truncate(filepath.Join(out, rep.File), 1))
+	require.Error(t, replay.pass())
+	require.Zero(t, calls)
+	require.NoFileExists(t, filepath.Join(state, "cf-own", seal.File+".loki-offset"))
+	require.NoError(t, os.Remove(filepath.Join(out, rep.File)))
+	_, err = observationcompression.CompressSealedSegment(t.Context(), root, out, seal)
+	require.NoError(t, err)
+	require.NoError(t, replay.pass())
+	require.Equal(t, 1, calls)
+	require.NoError(t, replay.pass())
+	require.Equal(t, 1, calls)
 }

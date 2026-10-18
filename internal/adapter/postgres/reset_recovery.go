@@ -78,7 +78,7 @@ func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, de
 	_, max, cool, windowErr := resetWindow(ctx, tx, aid)
 	if windowErr != nil {
 		if errors.Is(windowErr, reset.ErrPolicy) {
-			return finish("failed", "campaign window closed; cleanup ownership retained")
+			return finish("failed", "比赛已结束，重置未完成")
 		}
 		return windowErr
 	}
@@ -97,21 +97,21 @@ func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, de
 		}
 		if _, _, _, err = resetActor(ctx, tx, aid, actor); err != nil {
 			if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrUnauthenticated) {
-				return finish("rejected", "requester no longer authorized")
+				return finish("rejected", "申请人已失去重置权限")
 			}
 			return err
 		}
 
 		if !active {
-			return finish("rejected", "assignment suspended before reset began")
+			return finish("rejected", "环境已休眠，重置申请已取消")
 		}
 		if generation != r.OldGeneration {
-			return finish("failed", "generation changed before reset began")
+			return finish("failed", "环境已更新，本次重置未执行")
 		}
 		if r.RequesterSeat != "" {
 			if err = resetQuota(ctx, tx, aid, max, cool); err != nil {
 				if errors.Is(err, reset.ErrPolicy) {
-					return finish("rejected", "reset quota or cooldown no longer permits execution")
+					return finish("rejected", err.Error())
 				}
 				return err
 			}
@@ -141,13 +141,13 @@ func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, de
 	}
 	if r.Status == "rebuilding" {
 		if r.NewGeneration == nil || generation < *r.NewGeneration {
-			return finish("failed", "reset generation checkpoint mismatch")
+			return finish("failed", "重置进度校验失败")
 		}
 		if outcome != nil {
 			if *outcome == "ready" {
 				return finish("succeeded", "")
 			}
-			return finish("failed", "replacement failed; generation and journal retained")
+			return finish("failed", "新环境启动失败")
 		}
 		_, err = tx.Exec(ctx, `UPDATE reset_requests SET updated_at=clock_timestamp() WHERE id=$1`, id)
 		if err != nil {
@@ -156,7 +156,7 @@ func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, de
 		return tx.Commit(ctx)
 	}
 	if generation != r.OldGeneration {
-		return finish("failed", "reset generation changed during cleanup")
+		return finish("failed", "清理期间环境已更新，重置未完成")
 	}
 	var unfinished, peers, cleaned bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignment_runtime_operations WHERE assignment_id=$1 AND status NOT IN ('succeeded','handed_off')),EXISTS(SELECT 1 FROM access_leases WHERE assignment_id=$1 AND deregistered_at IS NULL),EXISTS(SELECT 1 FROM assignment_runtime_operations WHERE assignment_id=$1 AND generation=$2 AND intent='suspend' AND intent_revision=$3 AND status='succeeded')`, aid, generation, revision).Scan(&unfinished, &peers, &cleaned); err != nil {
@@ -195,7 +195,7 @@ func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, de
 }
 func recordResetGeneration(ctx context.Context, tx pgx.Tx, aid string, g int, request string) error {
 	var c, t, r string
-	if err := tx.QueryRow(ctx, `SELECT campaign_id,team_id,revision_id FROM assignments WHERE id=$1`, aid).Scan(&c, &t, &r); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT campaign_id,team_id,COALESCE(NULLIF(runtime_identity,''),revision_id) FROM assignments WHERE id=$1`, aid).Scan(&c, &t, &r); err != nil {
 		return err
 	}
 	top, err := campaign.DeriveTopologyName(c, t, r, g)

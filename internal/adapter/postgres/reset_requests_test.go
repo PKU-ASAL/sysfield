@@ -4,6 +4,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/app/reset"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
 	"testing"
@@ -23,15 +24,26 @@ func resetFixture(t *testing.T, mode string, max, cool int) (*pgxpool.Pool, fixt
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer tx.Rollback(ctx)
-	mid := "m-" + f.AssignmentID
-	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3)`, mid, f.CampaignID, f.AssignmentID)
+	mid := campaign.DeriveOffensiveMatchID(f.CampaignID, f.TeamID)
+	if mode == "adversarial" {
+		mid = campaign.DeriveAdversarialMatchID(f.CampaignID, f.TeamID, blue)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,red_team_id,blue_team_id) VALUES($1,$2,$3,NULLIF($4,''))`, mid, f.CampaignID, f.TeamID, map[bool]string{true: blue}[mode == "adversarial"])
 	require.NoError(t, err)
-	for _, s := range []struct{ team, role string }{{f.TeamID, "red"}, {blue, "blue"}} {
+	seats := []struct{ team, role string }{{f.TeamID, "red"}}
+	if mode == "adversarial" {
+		seats = append(seats, struct{ team, role string }{blue, "blue"})
+	}
+	for _, s := range seats {
 		_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5)`, mid+s.role, mid, f.CampaignID, s.team, s.role)
 		require.NoError(t, err)
 	}
-	_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, mid)
+	_, err = tx.Exec(ctx, `INSERT INTO match_environments(match_id,campaign_id,assignment_id,scenario_revision_id,ordinal) VALUES($1,$2,$3,$4,0)`, mid, f.CampaignID, f.AssignmentID, f.RevisionID)
 	require.NoError(t, err)
+	if mode == "offensive" {
+		_, err = tx.Exec(ctx, `INSERT INTO match_observers(match_id,campaign_id,team_id) VALUES($1,$2,$3)`, mid, f.CampaignID, blue)
+		require.NoError(t, err)
+	}
 	require.NoError(t, tx.Commit(ctx))
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='open',window_open_at=now()-interval '1 minute' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
@@ -181,7 +193,12 @@ func TestFailedResetAttemptMovesBehindUnattemptedRequest(t *testing.T) {
 	require.NoError(t, e)
 	// A second assignment in the same fixture has its own request history.
 	secondID := randomID(t, "fairness")
-	_, e = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at) SELECT $2,campaign_id,team_id,revision_id,$2,'',ready_deadline_at FROM assignments WHERE id=$1`, f.AssignmentID, secondID)
+	secondRevision := randomID(t, "rev")
+	_, e = pool.Exec(ctx, `INSERT INTO scenarios(revision_id,digest,bundle_ref,published_at) VALUES($1,'digest','bundle',now())`, secondRevision)
+	require.NoError(t, e)
+	_, e = pool.Exec(ctx, `INSERT INTO campaign_scenarios(campaign_id,revision_id,display_name,ordinal) VALUES($1,$2,'second',1)`, f.CampaignID, secondRevision)
+	require.NoError(t, e)
+	_, e = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at) SELECT $2,campaign_id,team_id,$3,$2,'',ready_deadline_at FROM assignments WHERE id=$1`, f.AssignmentID, secondID, secondRevision)
 	require.NoError(t, e)
 	seedMatch(t, ctx, pool, secondID, f.CampaignID, f.TeamID)
 	second, e := s.Admit(ctx, secondID, "second", "reason", red)
@@ -211,4 +228,78 @@ func TestAwaitingResetExpiresWhenCampaignCloses(t *testing.T) {
 	a, e := s.GetAssignment(ctx, f.AssignmentID)
 	require.NoError(t, e)
 	require.Zero(t, a.Assignment.Generation)
+}
+
+func TestResetRejectionsHaveSpecificReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name, code, state, busy, window        string
+		max, cool                              int
+		inactive, started, suspending, removed bool
+	}{
+		{name: "disabled", code: "reset_disabled", max: 0},
+		{name: "quota", code: "reset_quota_exhausted", max: 1, started: true},
+		{name: "cooldown", code: "reset_cooldown", max: 2, cool: 3600, started: true},
+		{name: "not started", code: "reset_not_started", max: 2, state: "committed"},
+		{name: "ended", code: "reset_closed", max: 2, state: "closed"},
+		{name: "inactive", code: "reset_inactive", max: 2, inactive: true},
+		{name: "closed inactive", code: "reset_closed", max: 2, state: "closed", inactive: true},
+		{name: "future window", code: "reset_not_started", max: 2, window: "future"},
+		{name: "past window", code: "reset_closed", max: 2, window: "past"},
+		{name: "suspending", code: "reset_suspending", max: 2, inactive: true, suspending: true},
+		{name: "removed", code: "reset_removed", max: 2, inactive: true, removed: true},
+		{name: "approval", code: "reset_awaiting_approval", max: 2, busy: "awaiting_approval"},
+		{name: "pending", code: "reset_pending", max: 2, busy: "pending"},
+		{name: "running", code: "reset_running", max: 2, busy: "running", inactive: true},
+		{name: "rebuilding", code: "reset_running", max: 2, busy: "rebuilding", inactive: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool, f, admin, red, _ := resetFixture(t, "offensive", tc.max, tc.cool)
+			ctx := t.Context()
+			s := postgres.NewAssignmentRepository(pool)
+			if tc.started || tc.busy != "" {
+				r, err := s.Admit(ctx, f.AssignmentID, "old", "previous", admin)
+				require.NoError(t, err)
+				if tc.started {
+					_, err = pool.Exec(ctx, `UPDATE reset_requests SET status='failed',started_at=clock_timestamp() WHERE id=$1`, r.ID)
+				} else {
+					_, err = pool.Exec(ctx, `UPDATE reset_requests SET status=$2 WHERE id=$1`, r.ID, tc.busy)
+				}
+				require.NoError(t, err)
+			}
+			if tc.state != "" {
+				_, err := pool.Exec(ctx, `UPDATE campaigns SET state=$2 WHERE id=$1`, f.CampaignID, tc.state)
+				require.NoError(t, err)
+			}
+			if tc.inactive {
+				_, err := pool.Exec(ctx, `UPDATE assignments SET active=false WHERE id=$1`, f.AssignmentID)
+				require.NoError(t, err)
+			}
+			if tc.suspending {
+				_, err := pool.Exec(ctx, `UPDATE assignments SET suspend_pending=true WHERE id=$1`, f.AssignmentID)
+				require.NoError(t, err)
+			}
+			actor := red
+			if tc.removed {
+				_, err := pool.Exec(ctx, `UPDATE assignments SET retired_at=now() WHERE id=$1`, f.AssignmentID)
+				require.NoError(t, err)
+				actor = admin
+			}
+			if tc.window == "future" {
+				_, err := pool.Exec(ctx, `UPDATE campaigns SET window_open_at=now()+interval '10 minutes',window_close_at=now()+interval '1 hour' WHERE id=$1`, f.CampaignID)
+				require.NoError(t, err)
+			}
+			if tc.window == "past" {
+				_, err := pool.Exec(ctx, `UPDATE campaigns SET window_open_at=now()-interval '1 hour',window_close_at=now()-interval '10 minutes' WHERE id=$1`, f.CampaignID)
+				require.NoError(t, err)
+			}
+			_, err := s.Admit(ctx, f.AssignmentID, "new", "new reason", actor)
+			require.Error(t, err)
+			var rejection *reset.Rejection
+			require.ErrorAs(t, err, &rejection)
+			require.Equal(t, tc.code, rejection.Code())
+			var count int
+			require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM reset_requests WHERE assignment_id=$1 AND idempotency_key='new'`, f.AssignmentID).Scan(&count))
+			require.Zero(t, count)
+		})
+	}
 }

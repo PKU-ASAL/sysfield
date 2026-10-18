@@ -43,7 +43,7 @@ test("mismatched contestant identity never renders another campaign", async ({
   await mock(page, "contestant");
   await page.goto("/campaigns/l2/challenges");
   await expect(
-    page.getByText("你尚未加入链接中的比赛，请输入该比赛的准入码。", {
+    page.getByText("春季攻防演练", {
       exact: true,
     }),
   ).toBeVisible();

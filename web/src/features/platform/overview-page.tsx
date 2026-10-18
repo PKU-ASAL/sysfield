@@ -2,7 +2,8 @@ import EnvironmentResources from "../environments/resources";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
 import type { CampaignList } from "../../types";
-import { LinkButton, Page, ResourceState } from "../../components/page";
+import { Badge } from "../../components/ui/badge";
+import { Page, ResourceState } from "../../components/page";
 import {
   Card,
   CardHeader,
@@ -11,11 +12,41 @@ import {
   CardContent,
 } from "../../components/ui/card";
 
+interface ObservationHealth {
+  source_ready: boolean;
+  source_reason?: string;
+  source_checked_at?: string;
+  archive_bytes: number;
+  archive_quota_bytes: number;
+  filesystem_available_bytes: number;
+  time_to_full_seconds?: number | null;
+  seal_failed: boolean;
+  compression_queued: number;
+  compression_leased: number;
+  compression_failed: number;
+  catalog_sealed: number;
+  catalog_compressed: number;
+}
+function bytes(value: number) {
+  if (value < 1024 ** 2) return `${Math.round(value / 1024)} KiB`;
+  return `${(value / 1024 ** 3).toFixed(2)} GiB`;
+}
+function healthLabel(h: ObservationHealth) {
+  if (!h.source_ready) return "采集停止";
+  if (h.source_reason === "archive_near_capacity") return "容量接近上限";
+  if (h.seal_failed || h.compression_failed > 0) return "维护有错误";
+  return "正常";
+}
 export function PlatformOverviewPage() {
   const metrics = useResource(
     "platform-resources",
     () => adminApi.get<Record<string, number | null>>("/v1/platform/resources"),
     30000,
+  );
+  const observation = useResource(
+    "platform-observation-health",
+    () => adminApi.get<ObservationHealth>("/v1/platform/observation-health"),
+    15000,
   );
   const campaigns = useResource("platform-dashboard-campaigns", () =>
     adminApi.get<CampaignList>("/v1/campaigns"),
@@ -56,6 +87,76 @@ export function PlatformOverviewPage() {
           ))}
         </div>
       </ResourceState>
+      <ResourceState resource={observation}>
+        {observation.data && (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-4">
+              <div>
+                <CardTitle>观测归档</CardTitle>
+                <CardDescription>
+                  采集源、容量和本地压缩维护状态
+                </CardDescription>
+              </div>
+              <Badge
+                variant={
+                  observation.data.source_ready &&
+                  !observation.data.seal_failed &&
+                  observation.data.compression_failed === 0
+                    ? "secondary"
+                    : "destructive"
+                }
+              >
+                {healthLabel(observation.data)}
+              </Badge>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <p className="text-xs text-muted-foreground">归档占用 / 配额</p>
+                <strong>
+                  {bytes(observation.data.archive_bytes)} /{" "}
+                  {bytes(observation.data.archive_quota_bytes)}
+                </strong>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">文件系统可用</p>
+                <strong>
+                  {bytes(observation.data.filesystem_available_bytes)}
+                </strong>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">压缩任务</p>
+                <strong>
+                  {observation.data.compression_queued} 排队 ·{" "}
+                  {observation.data.compression_leased} 执行
+                </strong>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">封存段 / 压缩段</p>
+                <strong>
+                  {observation.data.catalog_sealed} /{" "}
+                  {observation.data.catalog_compressed}
+                </strong>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">封存失败</p>
+                <strong>{observation.data.seal_failed ? "有" : "无"}</strong>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">压缩失败</p>
+                <strong>{observation.data.compression_failed}</strong>
+              </div>
+            </CardContent>
+            {observation.data.source_reason && (
+              <p className="px-6 pb-4 text-xs text-muted-foreground">
+                状态原因：{observation.data.source_reason}
+                {observation.data.source_checked_at
+                  ? ` · 检查于 ${new Date(observation.data.source_checked_at).toLocaleString("zh-CN")}`
+                  : ""}
+              </p>
+            )}
+          </Card>
+        )}
+      </ResourceState>
       <ResourceState resource={campaigns}>
         <div className="grid gap-4 sm:grid-cols-3">
           {[
@@ -74,19 +175,6 @@ export function PlatformOverviewPage() {
           ))}
         </div>
       </ResourceState>
-      <Card>
-        <CardHeader>
-          <CardTitle>比赛管理</CardTitle>
-          <CardDescription>
-            进入比赛配置、队伍、环境和日志工作区。
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LinkButton to="/admin/campaigns" variant="outline">
-            查看全部比赛
-          </LinkButton>
-        </CardContent>
-      </Card>
     </Page>
   );
 }

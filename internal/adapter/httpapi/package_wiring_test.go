@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -48,7 +50,10 @@ func (p packageCampaign) GetCampaignState(context.Context, string) (campaign.Cam
 type packageScenario struct{}
 
 func (packageScenario) GetScenario(context.Context, string) (scenario.Revision, []campaign.FlagSpec, error) {
-	return scenario.Revision{}, nil, nil
+	return scenario.Revision{Metadata: map[string]string{
+		"contestant_view":        "full",
+		"contestant_observation": "assignment",
+	}}, nil, nil
 }
 
 type packageTopology struct{}
@@ -87,15 +92,22 @@ func (p *packageDataplane) DeregisterPeer(_ context.Context, id string) error {
 	return nil
 }
 
-type packageRepository struct{ fail bool }
+type packageRepository struct {
+	fail   bool
+	record *provision.Record
+}
 
-func (*packageRepository) ReadPackage(context.Context, string) (provision.Record, error) {
+func (p *packageRepository) ReadPackage(context.Context, string) (provision.Record, error) {
+	if p.record != nil {
+		return *p.record, nil
+	}
 	return provision.Record{}, provision.ErrNotPrepared
 }
-func (p *packageRepository) SavePackage(context.Context, string, provision.Record) error {
+func (p *packageRepository) SavePackage(_ context.Context, _ string, record provision.Record) error {
 	if p.fail {
 		return errors.New("save failure")
 	}
+	p.record = &record
 	return nil
 }
 
@@ -106,7 +118,7 @@ func TestProductionPackageWiringCompletesAndCompensates(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{false: "success", true: "save failure"}[fail], func(t *testing.T) {
 			ready := campaign.OutcomeReady
-			a := campaign.Assignment{ID: "assignment", CampaignID: "campaign", TeamID: "team", ScenarioRevisionID: "revision", Active: true, Outcome: &ready}
+			a := campaign.Assignment{ID: "assignment", CampaignID: "campaign", TeamID: "naming-team", RedTeamID: "red-team", ScenarioRevisionID: "revision", Active: true, Outcome: &ready}
 			c := packageCampaign{c: campaign.Campaign{State: campaign.StateOpen, WindowOpenAt: time.Now().Add(-time.Hour), WindowCloseAt: time.Now().Add(time.Hour)}}
 			leases := &packageLeases{}
 			dp := &packageDataplane{}
@@ -121,7 +133,8 @@ func TestProductionPackageWiringCompletesAndCompensates(t *testing.T) {
 			defer cancel()
 			ctx = authentication.WithPrincipal(ctx, identity.Principal{Kind: identity.User, SubjectID: "admin", Role: "admin"})
 			done := make(chan error, 1)
-			go func() { _, err := srv.packages.Ensure(ctx, a.ID); done <- err }()
+			var generated provision.Package
+			go func() { var err error; generated, err = srv.packages.Ensure(ctx, a.ID); done <- err }()
 			select {
 			case err := <-done:
 				if (err != nil) != fail {
@@ -137,8 +150,19 @@ func TestProductionPackageWiringCompletesAndCompensates(t *testing.T) {
 				if len(dp.removed) != 1 || dp.removed[0] != leases.created[0] || len(leases.marked) != 1 {
 					t.Fatalf("compensation=%v marked=%v", dp.removed, leases.marked)
 				}
-			} else if len(dp.removed) != 0 {
-				t.Fatal("successful grant compensated")
+			} else {
+				if len(dp.removed) != 0 {
+					t.Fatal("successful grant compensated")
+				}
+				if generated.TeamID != "red-team" {
+					t.Fatalf("generated package team = %q, want red seat", generated.TeamID)
+				}
+				request := httptest.NewRequest(http.MethodGet, "/v1/contestant/assignments/assignment/package", nil)
+				request = request.WithContext(ctx)
+				read, err := srv.packageOperation(request, a.ID)
+				if err != nil || read.TeamID != "red-team" {
+					t.Fatalf("read package team = %q, err = %v; want red seat", read.TeamID, err)
+				}
 			}
 		})
 	}

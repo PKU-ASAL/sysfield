@@ -19,6 +19,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/enrollment"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
 )
@@ -57,6 +58,69 @@ func TestAPICredentialLifecycle(t *testing.T) {
 	_, err = service.Authenticate(ctx, raw)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 }
+
+func TestOffensiveObserverCredentialRevokesWithMatchBinding(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	blue := randomID(t, "blue")
+	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, blue)
+	require.NoError(t, err)
+	groupID := campaign.DeriveOffensiveMatchID(f.CampaignID, f.TeamID)
+	require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, groupID, blue))
+	issuer := identity.Principal{Kind: identity.Team, SubjectID: blue, CampaignID: f.CampaignID, TeamID: blue}
+	subject := issuer
+	subject.Scopes = []string{authorization.ObservationsRead, authorization.ObservationsExport}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: blue, AssignmentID: f.AssignmentID}
+	service := credentials.New(postgres.NewSecurityStore(pool))
+	_, raw, err := service.Issue(ctx, issuer, credentials.Token{Name: "observer", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)})
+	require.NoError(t, err)
+	_, err = service.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, groupID, ""))
+	_, err = service.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+}
+
+func TestRetirementRevokesObserverCredentialsAndCompetitorInventory(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	blue := randomID(t, "blue")
+	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,$2)`, f.CampaignID, blue)
+	require.NoError(t, err)
+	groupID := campaign.DeriveOffensiveMatchID(f.CampaignID, f.TeamID)
+	require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, groupID, blue))
+	issuer := identity.Principal{Kind: identity.Team, SubjectID: blue, CampaignID: f.CampaignID, TeamID: blue}
+	subject := issuer
+	subject.Scopes = []string{authorization.ObservationsRead, authorization.ObservationsExport}
+	subject.Bounds = identity.Bounds{CampaignID: f.CampaignID, TeamID: blue, AssignmentID: f.AssignmentID}
+	service := credentials.New(postgres.NewSecurityStore(pool))
+	in := credentials.Token{Name: "observer", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)}
+	_, raw, err := service.Issue(ctx, issuer, in)
+	require.NoError(t, err)
+	_, err = service.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	reader := postgres.NewAssignmentRepository(pool)
+	rows, err := reader.ListAssignmentsForTeam(ctx, f.CampaignID, blue)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	_, err = pool.Exec(ctx, `UPDATE assignments SET retired_at=now(),active=false,history_visible=true WHERE id=$1`, f.AssignmentID)
+	require.NoError(t, err)
+	for _, team := range []string{blue, f.TeamID} {
+		rows, err = reader.ListAssignmentsForTeam(ctx, f.CampaignID, team)
+		require.NoError(t, err)
+		require.Empty(t, rows)
+	}
+	_, err = service.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+	_, _, err = service.Issue(ctx, issuer, in)
+	require.Error(t, err)
+	rows, err = reader.ListAssignments(ctx, f.CampaignID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "administrators retain the retired assignment")
+	require.True(t, rows[0].Assignment.Retired)
+}
 func TestTeamTokenRedeemIsReusableAndRotatesAtomically(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
@@ -73,6 +137,27 @@ func TestTeamTokenRedeemIsReusableAndRotatesAtomically(t *testing.T) {
 	_, err = s.RedeemTeamToken(ctx, "token-a-"+f.AssignmentID, "session-c-"+f.AssignmentID)
 	require.ErrorIs(t, err, query.ErrNotFound)
 	_, err = s.RedeemTeamToken(ctx, "token-b-"+f.AssignmentID, "session-d-"+f.AssignmentID)
+	require.NoError(t, err)
+}
+
+func TestImportTokenRetryKeepsPreviouslyIssuedToken(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	store := postgres.NewTeamEnrollmentStore(pool)
+	first := "token-a-" + f.AssignmentID
+	second := "token-b-" + f.AssignmentID
+	_, created, err := store.IssueTeamTokenIfMissing(ctx, f.CampaignID, f.TeamID, first, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.True(t, created)
+	_, created, err = store.IssueTeamTokenIfMissing(ctx, f.CampaignID, f.TeamID, second, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	require.False(t, created)
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM team_tokens WHERE campaign_id=$1 AND team_id=$2 AND revoked_at IS NULL`, f.CampaignID, f.TeamID).Scan(&count))
+	require.Equal(t, 1, count)
+	_, err = store.RedeemTeamToken(ctx, first, "session-"+f.AssignmentID)
 	require.NoError(t, err)
 }
 
@@ -93,7 +178,7 @@ func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	ctx := context.Background()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
 	var userID string
-	err := pool.QueryRow(ctx, `INSERT INTO users(name) VALUES($1) RETURNING id`, "Test").Scan(&userID)
+	err := pool.QueryRow(ctx, `INSERT INTO users(name,status) VALUES($1,'approved') RETURNING id`, "Test").Scan(&userID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$1 WHERE campaign_id=$2 AND team_id=$3`, userID, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
@@ -105,6 +190,12 @@ func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	token, raw, err := s.Issue(ctx, p, credentials.Token{Name: "Agent", Principal: subject, ExpiresAt: time.Now().Add(time.Minute)})
 	require.NoError(t, err)
 	_, err = s.Authenticate(ctx, raw)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE users SET status='suspended' WHERE id=$1`, userID)
+	require.NoError(t, err)
+	_, err = s.Authenticate(ctx, raw)
+	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+	_, err = pool.Exec(ctx, `UPDATE users SET status='approved' WHERE id=$1`, userID)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=NULL WHERE campaign_id=$1 AND team_id=$2`, f.CampaignID, f.TeamID)
 	require.NoError(t, err)
@@ -119,6 +210,27 @@ func TestCredentialRevalidatesMembershipAndArchive(t *testing.T) {
 	other := p
 	require.NoError(t, pool.QueryRow(ctx, `SELECT gen_random_uuid()`).Scan(&other.SubjectID))
 	require.ErrorIs(t, s.Revoke(ctx, other, token.ID), identity.ErrForbidden)
+}
+
+func TestTeamTokenStopsWorkingAfterUserBinding(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+	ctx := t.Context()
+	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour))
+	store := postgres.NewTeamEnrollmentStore(pool)
+	token := "token-" + f.AssignmentID
+	_, err := store.IssueTeamToken(ctx, f.CampaignID, f.TeamID, token, time.Now().Add(time.Minute))
+	require.NoError(t, err)
+	_, err = store.RedeemTeamToken(ctx, token, "session-"+f.AssignmentID)
+	require.NoError(t, err)
+	var userID string
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users(name,status) VALUES('member','approved') RETURNING id`).Scan(&userID))
+	_, err = pool.Exec(ctx, `UPDATE campaign_teams SET member_user_id=$1 WHERE campaign_id=$2 AND team_id=$3`, userID, f.CampaignID, f.TeamID)
+	require.NoError(t, err)
+	_, err = store.Session(ctx, "session-"+f.AssignmentID)
+	require.ErrorIs(t, err, query.ErrNotFound)
+	_, err = store.RedeemTeamToken(ctx, token, "new-session-"+f.AssignmentID)
+	require.ErrorIs(t, err, query.ErrNotFound)
 }
 func TestTeamTokenRevocationDoesNotRevokeSessions(t *testing.T) {
 	pool := testPool(t)

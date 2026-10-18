@@ -318,6 +318,35 @@ test("global SLA shows all environments as a selectable matrix", async ({
   await expect(page.getByRole("combobox", { name: "查看比赛" })).toBeVisible();
 });
 
+test("selected platform SLA does not depend on other campaigns", async ({
+  page,
+}) => {
+  await mock(page);
+  const requested: string[] = [];
+  await page.route("**/v1/sla?**", async (route) => {
+    const id =
+      new URL(route.request().url()).searchParams.get("campaign_id") ?? "";
+    requested.push(id);
+    if (id === "l2")
+      return route.fulfill({
+        status: 503,
+        json: { error: "other campaign unavailable" },
+      });
+    return route.fulfill({
+      json: {
+        campaign_id: id,
+        window_seconds: 3600,
+        environments: [
+          { topology: "selected-environment", team_id: "第一队", services: [] },
+        ],
+      },
+    });
+  });
+  await page.goto("/admin/sla?campaign=l1");
+  await expect(page.getByText("selected-environment")).toBeVisible();
+  expect(new Set(requested)).toEqual(new Set(["l1"]));
+});
+
 test("campaign SLA uses Kuma detail cards with service status", async ({
   page,
 }) => {

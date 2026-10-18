@@ -1,0 +1,4 @@
+RewriteEngine On
+RewriteRule ^portal/wiki-sso$ index.php?p=portal [L,QSA]
+RewriteRule ^api/wiki/verify$ verify.php [L]
+RewriteRule ^sso/login$ wiki.php?w=sso [L,QSA]

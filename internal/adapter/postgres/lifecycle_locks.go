@@ -40,12 +40,12 @@ func lockAssignmentOwnership(ctx context.Context, tx pgx.Tx, id string) error {
 	return lockMatchParticipants(ctx, tx, id, "SHARE")
 }
 
-// Seat identity is immutable after finalization. Lock all participants in a
+// Seat identity is immutable after Match creation. Lock all participants in a
 // stable order before locking the target assignment, including both teams.
 func lockMatchParticipants(ctx context.Context, tx pgx.Tx, id, mode string) error {
 	rows, err := tx.Query(ctx, `SELECT t.team_id FROM campaign_teams t
  JOIN match_seats s ON s.campaign_id=t.campaign_id AND s.team_id=t.team_id
- JOIN matches m ON m.id=s.match_id WHERE m.assignment_id=$1 AND m.finalized
+ JOIN assignment_match_scope m ON m.id=s.match_id WHERE m.assignment_id=$1
  ORDER BY t.team_id FOR `+mode+` OF t`, id)
 	if err != nil {
 		return err
@@ -59,7 +59,7 @@ func lockMatchParticipants(ctx context.Context, tx pgx.Tx, id, mode string) erro
 		return err
 	}
 	if count < 1 || count > 2 {
-		return fmt.Errorf("assignment has no valid finalized participant scope")
+		return fmt.Errorf("assignment has no valid Match participant scope")
 	}
 	return nil
 }

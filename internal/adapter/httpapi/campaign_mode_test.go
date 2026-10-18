@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
@@ -25,4 +27,39 @@ func TestCampaignDetailIncludesModeAndResetPolicy(t *testing.T) {
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
 	require.Equal(t, "adversarial", body.Mode)
 	require.Equal(t, 2, body.ResetMax)
+}
+
+type scenarioOrdinalReader struct {
+	campaignquery.Reader
+	detail campaignquery.Detail
+}
+
+func (s scenarioOrdinalReader) GetCampaignDetail(context.Context, string) (campaignquery.Detail, error) {
+	return s.detail, nil
+}
+
+func TestCampaignDetailPreservesActiveAndRetiredScenarioOrdinals(t *testing.T) {
+	server := &Server{campaigns: scenarioOrdinalReader{detail: campaignquery.Detail{
+		Campaign:         campaign.Campaign{ID: "camp"},
+		Scenarios:        []campaignquery.Scenario{{RevisionID: "active", DisplayName: "Current", Ordinal: 4}},
+		RetiredScenarios: []campaignquery.Scenario{{RevisionID: "retired", DisplayName: "Cleaning", Ordinal: 2, CleanupState: "pending"}},
+	}}}
+	req := httptest.NewRequest("GET", "/v1/campaigns/camp", nil)
+	req.SetPathValue("campaign_id", "camp")
+	w := httptest.NewRecorder()
+	server.handleGetCampaign(w, req)
+	require.Equal(t, 200, w.Code)
+	var body struct {
+		Scenarios []struct {
+			Ordinal int `json:"ordinal"`
+		} `json:"scenarios"`
+		RetiredScenarios []struct {
+			Ordinal int `json:"ordinal"`
+		} `json:"retired_scenarios"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Len(t, body.Scenarios, 1)
+	require.Equal(t, 4, body.Scenarios[0].Ordinal)
+	require.Len(t, body.RetiredScenarios, 1)
+	require.Equal(t, 2, body.RetiredScenarios[0].Ordinal)
 }

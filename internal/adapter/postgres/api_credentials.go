@@ -86,21 +86,30 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 		if err = lockAssignmentOwnership(ctx, tx, b.AssignmentID); err != nil {
 			return securityErr(err)
 		}
-		err = tx.QueryRow(ctx, `SELECT a.campaign_id,seat.team_id,a.generation,c.state,c.window_close_at,seat.role FROM assignments a JOIN campaigns c ON c.id=a.campaign_id JOIN matches m ON m.assignment_id=a.id AND m.finalized JOIN match_seats seat ON seat.match_id=m.id AND seat.team_id=$2 WHERE a.id=$1 FOR SHARE OF a,c`, b.AssignmentID, b.TeamID).Scan(&actual.CampaignID, &actual.TeamID, &actual.Generation, &state, &closeAt, &seatRole)
+		err = tx.QueryRow(ctx, `SELECT a.campaign_id,$2::text,a.generation,c.state,c.window_close_at,
+		CASE WHEN EXISTS(SELECT 1 FROM assignment_match_scope m JOIN match_seats seat ON seat.match_id=m.id AND seat.role='red' AND seat.team_id=$2 WHERE m.assignment_id=a.id) THEN 'red'
+		WHEN EXISTS(SELECT 1 FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id AND COALESCE(o.team_id,g.blue_team_id)=$2) THEN 'blue'
+		ELSE '' END
+		FROM assignments a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=$1 AND a.retired_at IS NULL FOR SHARE OF a,c`, b.AssignmentID, b.TeamID).Scan(&actual.CampaignID, &actual.TeamID, &actual.Generation, &state, &closeAt, &seatRole)
 		if err != nil {
 			return securityErr(err)
 		}
-		if actual != b || state != "open" || t.ExpiresAt.After(closeAt) {
+		if actual != b || seatRole == "" || state != "open" || t.ExpiresAt.After(closeAt) {
 			return credentials.ErrInvalidRequest
 		}
 		if p.Kind == identity.User {
 			var member string
-			err = tx.QueryRow(ctx, `SELECT member_user_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 AND member_user_id=$3 FOR SHARE`, b.CampaignID, b.TeamID, p.SubjectID).Scan(&member)
+			err = tx.QueryRow(ctx, `SELECT t.member_user_id FROM campaign_teams t JOIN users u ON u.id=t.member_user_id WHERE t.campaign_id=$1 AND t.team_id=$2 AND t.member_user_id=$3 AND u.status='approved' FOR SHARE OF t,u`, b.CampaignID, b.TeamID, p.SubjectID).Scan(&member)
 			if err != nil {
 				return securityErr(err)
 			}
 		} else if issuer.CampaignID != b.CampaignID || issuer.TeamID != b.TeamID {
 			return identity.ErrForbidden
+		} else {
+			var legacy bool
+			if err := tx.QueryRow(ctx, `SELECT member_user_id IS NULL FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2`, b.CampaignID, b.TeamID).Scan(&legacy); err != nil || !legacy {
+				return identity.ErrForbidden
+			}
 		}
 		for _, scope := range p.Scopes {
 			if (seatRole == "red" && scope != authorization.FlagSubmit) || (seatRole == "blue" && scope != authorization.ObservationsRead && scope != authorization.ObservationsExport) {
@@ -138,7 +147,12 @@ func (s *SecurityStore) Authenticate(ctx context.Context, hash string) (identity
 	}
 	var member bool
 	userID, _ := principalColumns(p)
-	err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignments a JOIN campaigns c ON c.id=a.campaign_id JOIN matches m ON m.assignment_id=a.id AND m.finalized JOIN match_seats seat ON seat.match_id=m.id JOIN campaign_teams t ON t.campaign_id=a.campaign_id AND t.team_id=seat.team_id WHERE a.id=$1 AND a.campaign_id=$2 AND seat.team_id=$3 AND a.generation=$4 AND c.window_close_at>now() AND c.state='open' AND ($5='team' OR t.member_user_id=$6))`, p.Bounds.AssignmentID, p.CampaignID, p.TeamID, p.Bounds.Generation, p.Kind, userID).Scan(&member)
+	err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignments a JOIN campaigns c ON c.id=a.campaign_id
+		JOIN campaign_teams t ON t.campaign_id=a.campaign_id AND t.team_id=$3
+		WHERE a.id=$1 AND a.campaign_id=$2 AND a.generation=$4 AND c.window_close_at>now() AND c.state='open' AND a.retired_at IS NULL
+		AND (($5='team' AND t.member_user_id IS NULL) OR (t.member_user_id=$6 AND EXISTS(SELECT 1 FROM users u WHERE u.id=$6 AND u.status='approved')))
+		AND (EXISTS(SELECT 1 FROM assignment_match_scope m JOIN match_seats seat ON seat.match_id=m.id AND seat.role='red' AND seat.team_id=$3 WHERE m.assignment_id=a.id)
+		 OR EXISTS(SELECT 1 FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=a.id AND COALESCE(o.team_id,g.blue_team_id)=$3)))`, p.Bounds.AssignmentID, p.CampaignID, p.TeamID, p.Bounds.Generation, p.Kind, userID).Scan(&member)
 	if err != nil {
 		return identity.Principal{}, err
 	}

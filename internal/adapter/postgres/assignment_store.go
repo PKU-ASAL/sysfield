@@ -24,13 +24,13 @@ const loadActiveQuery = `
 	SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.sysbox_revision,
 	       a.canary_variable, a.topology_name, a.inputs_digest,
 	       a.ready_deadline_at, a.outcome, a.failure_class,
-	       a.failure_message, a.generation, a.version, a.active, c.state,
+	       a.failure_message, a.generation, a.version, a.active, c.state, a.runtime_identity,a.retired_at IS NOT NULL,a.history_visible,
 	       COALESCE(ac.state = 'complete', FALSE), ac.assignment_id IS NOT NULL, a.suspend_pending, a.intent_revision, a.suspend_revision,
- ARRAY(SELECT s.team_id FROM matches m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND m.finalized ORDER BY s.team_id)
+ ARRAY(SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id AND s.role='red' WHERE m.assignment_id=a.id ORDER BY s.team_id)
 	FROM assignments a
 	JOIN campaigns c ON c.id = a.campaign_id
 	LEFT JOIN assignment_cleanup ac ON ac.assignment_id = a.id
-	WHERE c.state IN ('open', 'archived')
+	WHERE (c.state IN ('open', 'archived') OR a.retired_at IS NOT NULL)
 	ORDER BY a.id
 `
 
@@ -101,7 +101,7 @@ func scanAssignmentRecord(row rowScanner) (reconcile.AssignmentRecord, error) {
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &a.SysboxRevision,
 		&canaryRaw, &a.TopologyName, &a.InputsDigest, &a.ReadyDeadlineAt,
-		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state, &cleanupComplete, &cleanupTracked, &suspendPending, &a.IntentRevision, &a.SuspendRevision, &participants,
+		&outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &state, &a.RuntimeIdentity, &a.Retired, &a.HistoryVisible, &cleanupComplete, &cleanupTracked, &suspendPending, &a.IntentRevision, &a.SuspendRevision, &participants,
 	); err != nil {
 		return reconcile.AssignmentRecord{}, err
 	}
@@ -151,7 +151,7 @@ func (s *AssignmentRepository) CommitReady(ctx context.Context, assignmentID str
 		SET outcome = 'ready', version = a.version + 1
 		FROM campaigns AS c
 		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
-		  AND c.id = a.campaign_id AND c.state = 'open'
+		  AND c.id = a.campaign_id AND c.state = 'open' AND a.retired_at IS NULL
 	`, assignmentID, expectedVersion)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit ready: %w", err)
@@ -188,7 +188,7 @@ func (s *AssignmentRepository) CommitFailed(ctx context.Context, assignmentID st
 		SET outcome = 'failed', failure_class = $3, failure_message = $4, version = a.version + 1
 		FROM campaigns AS c
 		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
-		  AND c.id = a.campaign_id AND c.state = 'open'
+		  AND c.id = a.campaign_id AND c.state = 'open' AND a.retired_at IS NULL
 	`, assignmentID, expectedVersion, string(class), message)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit failed: %w", err)
@@ -230,7 +230,7 @@ func (s *AssignmentRepository) CommitAbandoned(ctx context.Context, assignmentID
 		    version = a.version + 1
 		FROM campaigns AS c
 		WHERE a.id = $1 AND a.version = $2 AND a.outcome IS NULL
-		  AND c.id = a.campaign_id AND c.state = 'archived'
+		  AND c.id = a.campaign_id AND (c.state = 'archived' OR a.retired_at IS NOT NULL)
 	`, assignmentID, expectedVersion, string(class), message)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit abandoned: %w", err)
@@ -286,7 +286,7 @@ func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID s
 		SET generation = $3, intent_revision = a.intent_revision + 1, version = a.version + 1
 		FROM campaigns AS c
 		WHERE a.id = $1 AND a.version = $2 AND a.generation=$3-1 AND a.outcome IS NULL AND a.active AND NOT a.suspend_pending
-		  AND c.id = a.campaign_id AND c.state = 'open'
+		  AND c.id = a.campaign_id AND c.state = 'open' AND a.retired_at IS NULL
 	`, assignmentID, expectedVersion, nextGeneration)
 	if err != nil {
 		return false, fmt.Errorf("postgres: commit rebuild: %w", err)
@@ -307,7 +307,7 @@ func (s *AssignmentRepository) CommitRebuild(ctx context.Context, assignmentID s
 	// this commit cannot strand a superseded topology outside the recovery scan.
 	var campaignID, teamID, revisionID string
 	var intentRevision int64
-	if err := tx.QueryRow(ctx, `SELECT campaign_id,team_id,revision_id,intent_revision FROM assignments WHERE id=$1`, assignmentID).Scan(&campaignID, &teamID, &revisionID, &intentRevision); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT campaign_id,team_id,COALESCE(NULLIF(runtime_identity,''),revision_id),intent_revision FROM assignments WHERE id=$1`, assignmentID).Scan(&campaignID, &teamID, &revisionID, &intentRevision); err != nil {
 		return false, err
 	}
 	topology, err := campaign.DeriveTopologyName(campaignID, teamID, revisionID, nextGeneration-1)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/app/coordination"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"sync"
 	"time"
 )
@@ -84,7 +83,7 @@ func (l *Loop) schedule(ctx context.Context, exec *executor, records []Assignmen
 }
 func (l *Loop) executeCandidate(ctx context.Context, exec *executor, key coordination.ParticipantScope, candidate AssignmentRecord) scheduledResult {
 	result := scheduledResult{record: candidate}
-	result.name, _ = campaign.DeriveTopologyName(candidate.Assignment.CampaignID, candidate.Assignment.TeamID, candidate.Assignment.ScenarioRevisionID, candidate.Assignment.Generation)
+	result.name, _ = candidate.Assignment.TopologyForGeneration(candidate.Assignment.Generation)
 	timeout := l.stepTimeout
 	if timeout <= 0 {
 		timeout = 10 * time.Second

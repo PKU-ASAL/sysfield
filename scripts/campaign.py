@@ -57,6 +57,23 @@ def load_def(path: Path) -> dict:
             blue = match.get("blue_team_id")
             if (blue and (blue not in team_ids or blue == match["red_team_id"])) or (mode == "adversarial" and not blue):
                 raise SystemExit(f"{path} 的 match 蓝队席位无效")
+        if mode == "offensive":
+            by_red: dict[str, tuple[str, set[str]]] = {}
+            for match in matches:
+                red, blue = match["red_team_id"], match.get("blue_team_id", "")
+                previous_blue, selected = by_red.setdefault(red, (blue, set()))
+                if previous_blue != blue or match["scenario"] in selected:
+                    raise SystemExit(f"{path} 的同一红队 Match 蓝队必须一致且赛题不得重复")
+                selected.add(match["scenario"])
+            if any(selected != scenarios for _, selected in by_red.values()):
+                raise SystemExit(f"{path} 的 offensive Match 观察授权必须覆盖该队全部赛题")
+        else:
+            seen = set()
+            for match in matches:
+                key = (match["red_team_id"], match["scenario"])
+                if key in seen:
+                    raise SystemExit(f"{path} 的同一红队赛题不能重复分配给不同配对")
+                seen.add(key)
     return data
 
 
@@ -82,21 +99,31 @@ def cmd_up(args: argparse.Namespace) -> None:
         window_close_offset_s=parse_offset(defn.get("window_close_offset", "6h")),
     )
     print(f"[up] campaign={cid}", flush=True)
-    # Teams are registered first; finalized matches own assignments.
+    # Teams are registered first; Matches own their scenario environments.
+    issued_teams = []
     for team in defn["teams"]:
         created_team = lib.add_team(api, cid, team["id"], team.get("name", team["id"]))
-        print(f"[up] add team {team['id']} → {created_team}", flush=True)
-    matches = defn.get("matches")
-    if matches is None:
-        matches = [{"scenario": scenario, "red_team_id": team["id"]}
-                   for team in defn["teams"] for scenario in defn["scenarios"]]
-    for match in matches:
-        scenario = match["scenario"]
-        red = match["red_team_id"]
-        blue = match.get("blue_team_id", "")
-        aid = lib.create_match(api, cid, revision_map[scenario], red, blue_team_id=blue)
-        print(f"[up] match {red} / {blue or '-'} → {aid}", flush=True)
+        issued_teams.append(created_team)
+        print(f"[up] add team {team['id']} → {created_team['team_id']}", flush=True)
+    matches = defn.get("matches") or []
+    if defn.get("mode", "offensive") == "offensive":
+        groups = {group["red_team_id"]: group["id"] for group in lib.list_matches(api, cid)} if matches else {}
+        for red, blue in sorted({(match["red_team_id"], match.get("blue_team_id", "")) for match in matches}):
+            if blue:
+                lib.set_match_observer(api, cid, groups[red], blue)
+                print(f"[up] observer {red} ← {blue}", flush=True)
+    else:
+        pairings: dict[tuple[str, str], list[str]] = {}
+        for match in matches:
+            key = (match["red_team_id"], match["blue_team_id"])
+            pairings.setdefault(key, []).append(revision_map[match["scenario"]])
+        for (red, blue), revisions in pairings.items():
+            group_id = lib.create_pairing(api, cid, red, blue, revisions)
+            print(f"[up] pairing {red} / {blue} → {group_id}", flush=True)
     lib.open_campaign(api, cid)
+    if defn.get("mode", "offensive") == "offensive":
+        for team in issued_teams:
+            lib.login_team(api, team["team_token"])
 
     print("[up] 等待就绪…", flush=True)
     assignments = lib.wait_ready(api, cid, args.timeout)

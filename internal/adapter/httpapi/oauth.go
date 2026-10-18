@@ -17,7 +17,6 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
 	"github.com/pku-asal/cyberfield/internal/app/browserauth"
-	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
 	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
@@ -106,13 +105,13 @@ func safeReturnTo(v string) string {
 func (s *Server) handleOAuthLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if s.oauth == nil {
-		writeError(w, 503, errors.New("统一认证尚未配置"))
+		writeError(w, 503, userError("统一认证尚未配置"))
 		return
 	}
 	state, browser, nonce, verifier := randomOpaque(), randomOpaque(), randomOpaque(), randomOpaque()
 	f := browserauth.Flow{StateHash: opaqueHash(state), BrowserHash: opaqueHash(browser), Nonce: nonce, Verifier: verifier, ReturnTo: safeReturnTo(r.URL.Query().Get("return_to")), ExpiresAt: time.Now().Add(10 * time.Minute)}
 	if err := s.oauth.store.SaveFlow(r.Context(), f); err != nil {
-		writeError(w, 500, errors.New("无法创建登录请求"))
+		writeError(w, 500, userError("无法创建登录请求"))
 		return
 	}
 	s.setAuthCookie(w, flowCookie, browser, 600)
@@ -183,7 +182,7 @@ func (s *Server) browserSession(r *http.Request) (browserauth.Session, error) {
 		return browserauth.Session{}, query.ErrNotFound
 	}
 	a, err := store.Session(r.Context(), opaqueHash(cookie.Value))
-	if err == nil && a.Mode != s.sessionMode() {
+	if err == nil && a.Mode != s.sessionMode() && a.Mode != "password" {
 		return browserauth.Session{}, query.ErrNotFound
 	}
 	return a, err
@@ -217,7 +216,7 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 		if c, cookieErr := r.Cookie(teamSessionCookie); cookieErr == nil && s.enrollment != nil {
 			team, sessionErr := s.enrollment.Session(r.Context(), opaqueHash(c.Value))
 			if sessionErr != nil && !errors.Is(sessionErr, query.ErrNotFound) {
-				writeError(w, 503, errors.New("无法读取登录状态"))
+				writeError(w, 503, userError("无法读取登录状态"))
 				return
 			}
 			if sessionErr == nil {
@@ -229,12 +228,12 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, 503, errors.New("无法读取登录状态"))
+		writeError(w, 503, userError("无法读取登录状态"))
 		return
 	}
 	memberships, err := s.sessionStore().Memberships(r.Context(), a.User.ID)
 	if err != nil {
-		writeError(w, 503, errors.New("无法读取参赛信息"))
+		writeError(w, 503, userError("无法读取参赛信息"))
 		return
 	}
 	var selected *browserauth.Membership
@@ -245,16 +244,16 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
+	writeJSON(w, 200, map[string]any{"enabled": true, "mode": s.sessionMode(), "auth_method": a.Mode, "user": a.User, "memberships": memberships, "selected": selected, "csrf_token": s.csrfToken(a.TokenHash)})
 }
 func (s *Server) requireBrowserWrite(w http.ResponseWriter, r *http.Request) (browserauth.Session, bool) {
 	a, err := s.browserSession(r)
 	if err != nil {
-		writeError(w, 401, errors.New("请先登录"))
+		writeError(w, 401, userError("请先登录"))
 		return a, false
 	}
 	if !s.validSessionWrite(r, a) {
-		writeError(w, 403, errors.New("请求来源或校验令牌无效，请刷新页面"))
+		writeError(w, 403, userError("请求来源或校验令牌无效，请刷新页面"))
 		return a, false
 	}
 	return a, true
@@ -264,17 +263,21 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if a.User.Status != "approved" {
+		writeError(w, http.StatusForbidden, userError("账户尚未批准或已暂停"))
+		return
+	}
 	var req struct {
 		CampaignID string `json:"campaign_id"`
 		TeamID     string `json:"team_id"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil {
-		writeError(w, 400, errors.New("比赛参数无效"))
+		writeError(w, 400, userError("比赛参数无效"))
 		return
 	}
 	memberships, err := s.sessionStore().Memberships(r.Context(), a.User.ID)
 	if err != nil {
-		writeError(w, 503, errors.New("无法读取参赛信息"))
+		writeError(w, 503, userError("无法读取参赛信息"))
 		return
 	}
 	var member *browserauth.Membership
@@ -286,14 +289,22 @@ func (s *Server) handleAuthSelect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if member == nil {
-		writeError(w, 403, errors.New("当前账号未加入这支队伍"))
+		writeError(w, 403, userError("当前账号未加入这支队伍"))
 		return
 	}
 	if err := s.sessionStore().SelectMembership(r.Context(), a.TokenHash, req.CampaignID, req.TeamID); err != nil {
-		writeError(w, 403, errors.New("当前账号未加入这支队伍"))
+		writeError(w, 403, userError("当前账号未加入这支队伍"))
 		return
 	}
-	writeJSON(w, 200, map[string]string{"redirect": "/campaigns/" + url.PathEscape(req.CampaignID) + "/challenges"})
+	if err := s.activateBrowserCampaign(r, a, req.CampaignID, req.TeamID); err != nil {
+		writeError(w, http.StatusServiceUnavailable, userError("比赛环境激活失败，请重试"))
+		return
+	}
+	redirect := "/campaigns/" + url.PathEscape(req.CampaignID) + "/challenges"
+	if member.WaitingForPairing {
+		redirect = "/auth/continue?choose=1"
+	}
+	writeJSON(w, 200, map[string]string{"redirect": redirect})
 }
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.requireBrowserWrite(w, r)
@@ -301,7 +312,7 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.sessionStore().DeleteSession(r.Context(), a.TokenHash); err != nil {
-		writeError(w, 500, errors.New("退出失败，请重试"))
+		writeError(w, 500, userError("退出失败，请重试"))
 		return
 	}
 	s.setAuthCookie(w, sessionCookie, "", -1)
@@ -316,13 +327,7 @@ func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	allowed, err := s.oauth.store.AllowJoinAttempt(r.Context(), a.TokenHash)
-	if err != nil {
-		writeError(w, 500, errors.New("暂时无法验证比赛码"))
-		return
-	}
-	if !allowed {
-		writeError(w, 429, errors.New("尝试过于频繁，请一分钟后重试"))
+	if !s.allowBrowserJoin(w, r, a) {
 		return
 	}
 	var req struct {
@@ -330,37 +335,21 @@ func (s *Server) handleOAuthJoin(w http.ResponseWriter, r *http.Request) {
 		CampaignID string `json:"campaign_id"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil {
-		writeError(w, 400, errors.New("比赛码参数无效"))
+		writeError(w, 400, userError("比赛码参数无效"))
 		return
 	}
-	id, err := s.oauth.store.FindAccessCampaign(r.Context(), accessCodeHash(strings.ToLower(strings.TrimSpace(req.AccessCode))))
+	codeHash := accessCodeHash(strings.ToLower(strings.TrimSpace(req.AccessCode)))
+	id := req.CampaignID
+	var err error
+	if id == "" {
+		id, err = s.oauth.store.FindAccessCampaign(r.Context(), codeHash)
+	}
 	if err != nil || (req.CampaignID != "" && id != req.CampaignID) {
-		writeError(w, 400, errors.New("比赛码无效或比赛已结束"))
+		writeError(w, 400, userError("比赛码无效或比赛已结束"))
 		return
 	}
-	memberships, err := s.oauth.store.Memberships(r.Context(), a.User.ID)
-	if err != nil {
-		writeError(w, 500, errors.New("无法读取参赛信息"))
-		return
-	}
-	teamID := ""
-	for _, m := range memberships {
-		if m.CampaignID == id {
-			teamID = m.TeamID
-			break
-		}
-	}
-	if teamID == "" {
-		result, err := s.builder.AddTeam(r.Context(), s.masterKey, buildcampaign.AddTeamInput{CampaignID: id, StudentID: a.User.StudentID, Issuer: s.oauth.config.Issuer, Name: a.User.Name, ReadyDeadlineAt: time.Now().Add(addTeamReadyTTL)})
-		if err != nil {
-			writeError(w, 409, errors.New("无法加入比赛，比赛可能已满，请联系管理员"))
-			return
-		}
-		teamID = result.TeamID
-	}
-	// SelectMembership verifies the student's actual binding, including team-ID collision cases.
-	if err := s.oauth.store.SelectMembership(r.Context(), a.TokenHash, id, teamID); err != nil {
-		writeError(w, 403, errors.New("队伍身份绑定冲突，请联系管理员"))
+	if _, err := s.joinBrowserCampaign(r, a, id, codeHash); err != nil {
+		writeError(w, http.StatusConflict, userError("无法加入比赛，比赛码无效、比赛已满或账户未获批准"))
 		return
 	}
 	writeJSON(w, 200, map[string]string{"redirect": "/campaigns/" + url.PathEscape(id) + "/challenges"})

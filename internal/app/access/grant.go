@@ -12,6 +12,7 @@ import (
 
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"github.com/pku-asal/cyberfield/internal/core/scenario"
 )
 
 // Grant is the complete credential a successful grant produces: the peer's
@@ -108,6 +109,16 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 		return Grant{}, fmt.Errorf("%w: %s", ErrNotReady, assignmentID)
 	}
 
+	rev, _, err := u.scenarios.GetScenario(ctx, assignment.ScenarioRevisionID)
+	if err != nil {
+		return Grant{}, fmt.Errorf("access: get scenario: %w", err)
+	}
+	policy, err := scenario.ParseVisibility(rev.Metadata)
+	if err != nil {
+		// A malformed visibility policy must fail closed, never widen to /24.
+		return Grant{}, fmt.Errorf("access: visibility policy: %w", err)
+	}
+
 	c, err := u.campaigns.GetCampaignState(ctx, assignment.CampaignID)
 	if errors.Is(err, campaign.ErrNotFound) {
 		return Grant{}, fmt.Errorf("%w: %s", ErrNotFound, assignment.CampaignID)
@@ -125,7 +136,7 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 		return Grant{}, fmt.Errorf("%w: %s", ErrWindowClosed, assignment.CampaignID)
 	}
 
-	topologyName, err := campaign.DeriveTopologyName(assignment.CampaignID, assignment.TeamID, assignment.ScenarioRevisionID, assignment.Generation)
+	topologyName, err := assignment.TopologyForGeneration(assignment.Generation)
 	if err != nil {
 		return Grant{}, fmt.Errorf("access: derive topology name: %w", err)
 	}
@@ -141,13 +152,20 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 		return Grant{}, fmt.Errorf("%w: topology %s not observed", ErrNotReady, topologyName)
 	}
 
-	allowedIPs := coreaccess.DeriveAllowedIPs(nodeAddresses(status))
+	var allowedIPs []string
+	if policy.EntryOnly {
+		// entry-only: exactly the declared entry nodes as /32s — never the
+		// whole /24 the legacy derivation would hand out.
+		refs := make([]scenario.NodeRef, 0, len(status.Nodes))
+		for _, n := range status.Nodes {
+			refs = append(refs, scenario.NodeRef{Name: n.Name, Address: n.Address})
+		}
+		allowedIPs = policy.EntryOnlyAddresses(refs)
+	} else {
+		allowedIPs = coreaccess.DeriveAllowedIPs(nodeAddresses(status))
+	}
 	if len(allowedIPs) == 0 {
 		return Grant{}, ErrNotReady
-	}
-	rev, _, err := u.scenarios.GetScenario(ctx, assignment.ScenarioRevisionID)
-	if err != nil {
-		return Grant{}, fmt.Errorf("access: get scenario: %w", err)
 	}
 	task := rev.Metadata["task_"+c.Disclosure]
 	if task == "" {
@@ -190,7 +208,7 @@ func (u *UseCase) grantAccess(ctx context.Context, p identity.Principal, assignm
 
 	return Grant{
 		CampaignID:      assignment.CampaignID,
-		TeamID:          assignment.TeamID,
+		TeamID:          assignment.RedTeamID,
 		Profile:         profile,
 		ServerPublicKey: serverPublicKey,
 		Endpoint:        endpoint,

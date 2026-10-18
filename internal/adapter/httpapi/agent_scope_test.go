@@ -149,8 +149,7 @@ func TestAgentCredentialIsBoundedToItsOwnAssignment(t *testing.T) {
 			// The guard reads whatever the path names; the credential is what has
 			// to be constrained, so the server serves this case's row.
 			served := false
-			guard := (&Server{assignments: assignmentStub{row: c.row}}).requireContestantOrAgent(
-				authorization.FlagSubmit,
+			guard := (&Server{assignments: assignmentStub{row: c.row}}).requireFlagSubmitter(
 				func(w http.ResponseWriter, _ *http.Request) {
 					served = true
 					w.WriteHeader(http.StatusNoContent)
@@ -178,20 +177,67 @@ func TestFlagAgentUsesRedSeatNotRuntimeNamingTeam(t *testing.T) {
 	request = request.WithContext(authentication.WithPrincipal(request.Context(), p))
 	called := false
 	response := httptest.NewRecorder()
-	s.requireContestantOrAgent(authorization.FlagSubmit, func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(204) })(response, request)
+	s.requireFlagSubmitter(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(204) })(response, request)
 	require.True(t, called)
 	require.Equal(t, 204, response.Code)
+}
+
+func TestFlagBrowserCannotUseSameTeamIDInAnotherCampaign(t *testing.T) {
+	row := assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "target", RedTeamID: "shared-team"}}
+	s := New(Dependencies{Assignments: assignmentStub{row: row}})
+	req := httptest.NewRequest(http.MethodPost, "/v1/contestant/assignments/a/submit", nil)
+	req.SetPathValue("assignment_id", "a")
+	req = req.WithContext(authentication.WithPrincipal(req.Context(), identity.Principal{Kind: identity.User, SubjectID: "user", CampaignID: "other", TeamID: "shared-team"}))
+	response := httptest.NewRecorder()
+	s.requireFlagSubmitter(func(http.ResponseWriter, *http.Request) { t.Fatal("cross-campaign browser reached flag handler") })(response, req)
+	require.Equal(t, http.StatusForbidden, response.Code)
+}
+
+func TestAssignmentReadUsesRedSeatNotRuntimeNamingTeam(t *testing.T) {
+	row := assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "blue", RedTeamID: "red", BlueTeamID: "blue"}}
+	s := New(Dependencies{Assignments: assignmentStub{row: row}})
+	for _, tc := range []struct {
+		team string
+		want int
+	}{{"red", 204}, {"blue", 403}} {
+		req := httptest.NewRequest("GET", "/v1/assignments/a", nil)
+		req.SetPathValue("assignment_id", "a")
+		req = req.WithContext(authentication.WithPrincipal(req.Context(), identity.Principal{Kind: identity.User, SubjectID: tc.team, CampaignID: "c", TeamID: tc.team}))
+		response := httptest.NewRecorder()
+		s.requireAssignment(authorization.EnvironmentRead, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })(response, req)
+		require.Equal(t, tc.want, response.Code, tc.team)
+	}
+}
+
+type packageAgentToken struct{}
+
+func (packageAgentToken) Authenticate(context.Context, string) (identity.Principal, error) {
+	return identity.Principal{Kind: identity.Team, SubjectID: "red", CampaignID: "c", TeamID: "red", TokenID: "agent", Scopes: []string{authorization.AccessDownload}, Bounds: identity.Bounds{CampaignID: "c", TeamID: "red", AssignmentID: "a"}}, nil
+}
+
+func TestPackageRoutesRequireBrowserSession(t *testing.T) {
+	row := assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "red", RedTeamID: "red", Active: true}}
+	s := New(Dependencies{Assignments: assignmentStub{row: row}})
+	s.authentication.Tokens = packageAgentToken{}
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		req := httptest.NewRequest(method, "/v1/contestant/assignments/a/"+map[string]string{http.MethodGet: "package", http.MethodPost: "provision"}[method], nil)
+		req.Header.Set("Authorization", "Bearer cf_test")
+		response := httptest.NewRecorder()
+		s.ServeHTTP(response, req)
+		require.Equal(t, http.StatusForbidden, response.Code, method)
+	}
 }
 
 func TestBlueBrowserCannotReachRedMutationRoutes(t *testing.T) {
 	row := assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "blue", RedTeamID: "red", BlueTeamID: "blue", Generation: 1}}
 	s := New(Dependencies{Assignments: assignmentStub{row: row}})
-	for _, action := range []string{authorization.FlagSubmit, authorization.AccessDownload} {
-		req := httptest.NewRequest("POST", "/v1/assignments/a", nil)
-		req.SetPathValue("assignment_id", "a")
-		req = req.WithContext(authentication.WithPrincipal(req.Context(), identity.Principal{Kind: identity.User, SubjectID: "blue-user", CampaignID: "c", TeamID: "blue"}))
-		w := httptest.NewRecorder()
-		s.requireContestantOrAgent(action, func(http.ResponseWriter, *http.Request) { t.Fatal("blue browser reached red mutation") })(w, req)
-		require.Equal(t, 403, w.Code)
-	}
+	req := httptest.NewRequest("POST", "/v1/assignments/a", nil)
+	req.SetPathValue("assignment_id", "a")
+	req = req.WithContext(authentication.WithPrincipal(req.Context(), identity.Principal{Kind: identity.User, SubjectID: "blue-user", CampaignID: "c", TeamID: "blue"}))
+	submit := httptest.NewRecorder()
+	s.requireFlagSubmitter(func(http.ResponseWriter, *http.Request) { t.Fatal("blue browser reached flag submission") })(submit, req)
+	require.Equal(t, 403, submit.Code)
+	packageResponse := httptest.NewRecorder()
+	s.handleContestantPackage(packageResponse, req)
+	require.Equal(t, 403, packageResponse.Code)
 }

@@ -23,6 +23,7 @@ type Reader interface {
 // Writer owns mutations; readers cannot accidentally issue them.
 type Writer interface {
 	IssueTeamToken(context.Context, string, string, string, time.Time) (Enrollment, error)
+	IssueTeamTokenIfMissing(context.Context, string, string, string, time.Time) (Enrollment, bool, error)
 	RevokeTeamToken(context.Context, string, string) error
 	RedeemTeamToken(context.Context, string, string) (Enrollment, error)
 	RevokeSession(context.Context, string) error

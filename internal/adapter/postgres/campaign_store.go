@@ -2,13 +2,18 @@ package postgres
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/query"
+	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 // CampaignRepository is the write half of the build use case: it commits a whole
@@ -28,18 +33,15 @@ func NewCampaignRepository(pool *pgxpool.Pool) *CampaignRepository {
 
 // Compile-time assertion that CampaignRepository satisfies the buildcampaign port.
 var _ buildcampaign.CampaignStore = (*CampaignRepository)(nil)
+var _ matches.Reader = (*CampaignRepository)(nil)
 
-// CommitCampaign inserts the whole roster in one transaction. Idempotency is
-// ON CONFLICT DO NOTHING at every level: re-committing the same campaign id —
-// with the same derived assignment ids and team/scenario pairs — is a no-op,
-// never an error. Re-committing with an extended roster adds only the new rows,
-// because every id in the commit is deterministic (the campaign id the caller
-// supplied, and the assignment ids derived from campaign/team/revision).
-//
-// The five inserts run in foreign-key order: campaign, teams, scenarios,
-// assignments, canaries. A scenario whose revision_id is not already in
-// scenarios fails on the campaign_scenarios foreign key, which is correct —
-// a campaign can only commit to a published revision.
+func (s *CampaignRepository) ListMatches(ctx context.Context, campaignID string) ([]matches.Match, error) {
+	return listMatches(ctx, s.pool, campaignID)
+}
+
+// CommitCampaign inserts the campaign frame and its initial roster atomically.
+// Replaying an existing ID is a no-op; roster edits use ReplaceScenarios so
+// eligibility and the expected roster are checked under the campaign lock.
 func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcampaign.CampaignCommit) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -52,12 +54,17 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 	if disclosure == "" {
 		disclosure = "low"
 	}
-	if _, err := tx.Exec(ctx, `
+	campaignTag, err := tx.Exec(ctx, `
 		INSERT INTO campaigns (id, name, state, mode, disclosure, window_open_at, window_close_at, max_teams, reset_max, reset_cooldown_seconds)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (id) DO NOTHING
-	`, c.ID, c.Name, string(c.State), string(c.Mode), disclosure, c.WindowOpenAt, c.WindowCloseAt, c.MaxTeams, c.ResetMax, c.ResetCooldownSeconds); err != nil {
+	`, c.ID, c.Name, string(c.State), string(c.Mode), disclosure, c.WindowOpenAt, c.WindowCloseAt, c.MaxTeams, c.ResetMax, c.ResetCooldownSeconds)
+	if err != nil {
 		return fmt.Errorf("postgres: insert campaign %s: %w", c.ID, err)
+	}
+
+	if campaignTag.RowsAffected() == 0 {
+		return tx.Commit(ctx)
 	}
 
 	for _, team := range commit.Teams {
@@ -97,7 +104,7 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
+		assignmentTag, err := tx.Exec(ctx, `
 			INSERT INTO assignments
 				(id, campaign_id, team_id, revision_id, sysbox_revision, canary_variable,
 				 topology_name, inputs_digest, ready_deadline_at, active)
@@ -106,7 +113,8 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 		`,
 			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision,
 			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active,
-		); err != nil {
+		)
+		if err != nil {
 			return fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)
 		}
 
@@ -131,6 +139,11 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 				return fmt.Errorf("postgres: insert canary for assignment %s: %w", a.ID, err)
 			}
 		}
+		if assignmentTag.RowsAffected() > 0 {
+			if err := appendAssignmentEvent(ctx, tx, reconcile.Event{AssignmentID: a.ID, OccurredAt: time.Now(), Actor: "gateway", FromPhase: "none", ToPhase: "queued", Reason: "enrolled"}); err != nil {
+				return err
+			}
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -141,10 +154,10 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 
 // AddTeam inserts one team and its assignments + flag instances in one transaction,
 // idempotently, under the campaign capacity/lifecycle lock.
-func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) error {
+func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, team buildcampaign.TeamSnapshot, assignments []buildcampaign.AssignmentCommit) (buildcampaign.AddTeamResult, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("postgres: begin add team: %w", err)
+		return buildcampaign.AddTeamResult{}, fmt.Errorf("postgres: begin add team: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
@@ -152,40 +165,113 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 	// concurrent enrollment and campaign closure. Retry of the same team is free.
 	var state, mode string
 	var maxTeams int
-	if err := tx.QueryRow(ctx, `SELECT state,max_teams,mode FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &maxTeams, &mode); err != nil {
-		return err
+	var windowClose time.Time
+	var codeHash string
+	if err := tx.QueryRow(ctx, `SELECT state,mode,max_teams,window_close_at,COALESCE(access_code_hash,'') FROM campaigns WHERE id=$1 FOR UPDATE`, campaignID).Scan(&state, &mode, &maxTeams, &windowClose, &codeHash); err != nil {
+		return buildcampaign.AddTeamResult{}, err
 	}
-	if state != "committed" && state != "open" {
-		return fmt.Errorf("%w: campaign does not accept enrollment", buildcampaign.ErrInvalidCampaign)
+	if !(campaign.Campaign{State: campaign.State(state), WindowCloseAt: windowClose}).AcceptsEnrollment(time.Now()) {
+		reason := "比赛报名已结束"
+		if state == "draft" && windowClose.After(time.Now()) {
+			reason = "比赛尚未确认，暂未开放报名"
+		}
+		return buildcampaign.AddTeamResult{}, buildcampaign.Invalid(reason)
+	}
+	if team.MemberUserID != "" {
+		var status string
+		if err := tx.QueryRow(ctx, `SELECT status FROM users WHERE id=$1 FOR SHARE`, team.MemberUserID).Scan(&status); err != nil {
+			return buildcampaign.AddTeamResult{}, err
+		}
+		if status != "approved" {
+			return buildcampaign.AddTeamResult{}, buildcampaign.ErrInvalidCampaign
+		}
+		var existingTeam string
+		err := tx.QueryRow(ctx, `SELECT team_id FROM campaign_teams WHERE campaign_id=$1 AND member_user_id=$2`, campaignID, team.MemberUserID).Scan(&existingTeam)
+		if err == nil {
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE campaign_id=$1 AND team_id=$2`, campaignID, existingTeam).Scan(&n); err != nil {
+				return buildcampaign.AddTeamResult{}, err
+			}
+			return buildcampaign.AddTeamResult{TeamID: existingTeam, AssignmentCount: n}, tx.Commit(ctx)
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return buildcampaign.AddTeamResult{}, err
+		}
+		if codeHash == "" || team.AccessCodeHash == "" || subtle.ConstantTimeCompare([]byte(codeHash), []byte(team.AccessCodeHash)) != 1 {
+			return buildcampaign.AddTeamResult{}, buildcampaign.ErrInvalidCampaign
+		}
 	}
 	var exists bool
 	var count int
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2), (SELECT count(*) FROM campaign_teams WHERE campaign_id=$1)`, campaignID, team.ID).Scan(&exists, &count); err != nil {
-		return err
+		return buildcampaign.AddTeamResult{}, err
 	}
 	if !exists && maxTeams > 0 && count >= maxTeams {
-		return buildcampaign.ErrTeamLimit
+		return buildcampaign.AddTeamResult{}, buildcampaign.ErrTeamLimit
 	}
 	for _, ac := range assignments {
 		if ac.Assignment.CampaignID != campaignID || ac.Assignment.TeamID != team.ID {
-			return fmt.Errorf("%w: enrollment assignment ownership mismatch", buildcampaign.ErrInvalidCampaign)
+			return buildcampaign.AddTeamResult{}, fmt.Errorf("%w: enrollment assignment ownership mismatch", buildcampaign.ErrInvalidCampaign)
+		}
+	}
+	if exists {
+		var member *string
+		if err := tx.QueryRow(ctx, `SELECT member_user_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2`, campaignID, team.ID).Scan(&member); err != nil {
+			return buildcampaign.AddTeamResult{}, err
+		}
+		if team.MemberUserID != "" && (member == nil || *member != team.MemberUserID) {
+			return buildcampaign.AddTeamResult{}, buildcampaign.ErrInvalidCampaign
+		}
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM assignments WHERE campaign_id=$1 AND team_id=$2`, campaignID, team.ID).Scan(&n); err != nil {
+			return buildcampaign.AddTeamResult{}, err
+		}
+		return buildcampaign.AddTeamResult{TeamID: team.ID, AssignmentCount: n}, tx.Commit(ctx)
+	}
+
+	// Inputs were derived before this lock. A concurrent roster edit must not
+	// enroll an offensive team with only part of the current roster.
+	if mode == "offensive" {
+		rows, err := tx.Query(ctx, `SELECT revision_id FROM campaign_scenarios WHERE campaign_id=$1 AND retired_at IS NULL ORDER BY ordinal`, campaignID)
+		if err != nil {
+			return buildcampaign.AddTeamResult{}, err
+		}
+		index := 0
+		valid := true
+		for rows.Next() {
+			var revision string
+			if err := rows.Scan(&revision); err != nil {
+				rows.Close()
+				return buildcampaign.AddTeamResult{}, err
+			}
+			if index >= len(assignments) || assignments[index].Assignment.ScenarioRevisionID != revision {
+				valid = false
+			}
+			index++
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return buildcampaign.AddTeamResult{}, err
+		}
+		if !valid || index != len(assignments) || index == 0 {
+			return buildcampaign.AddTeamResult{}, buildcampaign.ErrScenariosFrozen
 		}
 	}
 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO campaign_teams (campaign_id, team_id, name, invited_student_id, invited_issuer, member_user_id)
 		VALUES ($1, $2, $3, NULLIF($4,''), NULLIF($5,''),
-		    (SELECT user_id FROM oidc_identities WHERE issuer=$5 AND student_id=$4))
+		    COALESCE($6::uuid,(SELECT user_id FROM oidc_identities WHERE issuer=$5 AND student_id=$4)))
 		ON CONFLICT (campaign_id, team_id) DO NOTHING
-	`, campaignID, team.ID, team.Name, team.StudentID, team.Issuer); err != nil {
-		return fmt.Errorf("postgres: insert team %s: %w", team.ID, err)
+	`, campaignID, team.ID, team.Name, team.StudentID, team.Issuer, nullableUserID(team.MemberUserID)); err != nil {
+		return buildcampaign.AddTeamResult{}, fmt.Errorf("postgres: insert team %s: %w", team.ID, err)
 	}
-
 	for _, ac := range assignments {
 		a := ac.Assignment
 		flagsJSON, err := marshalFlags(a.CanaryFlags)
 		if err != nil {
-			return err
+			return buildcampaign.AddTeamResult{}, err
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO assignments
@@ -197,33 +283,45 @@ func (s *CampaignRepository) AddTeam(ctx context.Context, campaignID string, tea
 			a.ID, a.CampaignID, a.TeamID, a.ScenarioRevisionID, a.SysboxRevision,
 			flagsJSON, a.TopologyName, a.InputsDigest, a.ReadyDeadlineAt, a.Active,
 		); err != nil {
-			return fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)
+			return buildcampaign.AddTeamResult{}, fmt.Errorf("postgres: insert assignment %s: %w", a.ID, err)
 		}
 
 		if err := persistOffensiveMatch(ctx, tx, a); err != nil {
-			return err
+			return buildcampaign.AddTeamResult{}, err
 		}
 		if err := recordResetGeneration(ctx, tx, a.ID, a.Generation, ""); err != nil {
-			return err
+			return buildcampaign.AddTeamResult{}, err
 		}
 		for _, cc := range ac.FlagInstances {
 			if !cc.IsCurrent(a.ID, a.Generation, cc.ObjectiveKey) {
-				return fmt.Errorf("invalid assignment flag instance")
+				return buildcampaign.AddTeamResult{}, fmt.Errorf("invalid assignment flag instance")
 			}
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO flag_instances (assignment_id, generation, objective_key, derivation_version, digest)
 				VALUES ($1, $4, $2, 'generation-v1', $3)
 				ON CONFLICT (assignment_id, generation, objective_key) DO NOTHING
 			`, a.ID, cc.ObjectiveKey, string(cc.Digest), a.Generation); err != nil {
-				return fmt.Errorf("postgres: insert canary for assignment %s: %w", a.ID, err)
+				return buildcampaign.AddTeamResult{}, fmt.Errorf("postgres: insert canary for assignment %s: %w", a.ID, err)
+			}
+		}
+		if !exists {
+			if err := appendAssignmentEvent(ctx, tx, reconcile.Event{AssignmentID: a.ID, OccurredAt: time.Now(), Actor: "gateway", FromPhase: "none", ToPhase: "queued", Reason: "enrolled"}); err != nil {
+				return buildcampaign.AddTeamResult{}, err
 			}
 		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("postgres: commit add team %s: %w", team.ID, err)
+		return buildcampaign.AddTeamResult{}, fmt.Errorf("postgres: commit add team %s: %w", team.ID, err)
 	}
-	return nil
+	return buildcampaign.AddTeamResult{TeamID: team.ID, AssignmentCount: len(assignments), Created: true}, nil
+}
+
+func nullableUserID(id string) any {
+	if id == "" {
+		return nil
+	}
+	return id
 }
 
 // TeamState returns the campaign's team cap, current team count, and window
@@ -266,7 +364,7 @@ func (s *CampaignRepository) ScenarioSnapshots(ctx context.Context, campaignID s
 	rows, err := s.pool.Query(ctx, `
 		SELECT revision_id, display_name
 		FROM campaign_scenarios
-		WHERE campaign_id = $1
+		WHERE campaign_id = $1 AND retired_at IS NULL
 		ORDER BY ordinal
 	`, campaignID)
 	if err != nil {

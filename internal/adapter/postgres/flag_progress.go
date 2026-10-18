@@ -19,7 +19,7 @@ func (s *ScoringStore) Progress(ctx context.Context, p identity.Principal, id st
 	var resource identity.Bounds
 	resource.AssignmentID = id
 	var raw []byte
-	err = tx.QueryRow(ctx, `SELECT a.campaign_id,red.team_id,a.generation,a.canary_variable FROM assignments a JOIN matches m ON m.assignment_id=a.id AND m.finalized JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE a.id=$1`, id).Scan(&resource.CampaignID, &resource.TeamID, &resource.Generation, &raw)
+	err = tx.QueryRow(ctx, `SELECT a.campaign_id,red.team_id,a.generation,a.canary_variable FROM assignments a JOIN assignment_match_scope m ON m.assignment_id=a.id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE a.id=$1 AND a.history_visible`, id).Scan(&resource.CampaignID, &resource.TeamID, &resource.Generation, &raw)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return out, scoring.ErrNotFound
@@ -49,7 +49,7 @@ func (s *ScoringStore) Progress(ctx context.Context, p identity.Principal, id st
 	}
 	for i, f := range flags {
 		item := scoring.ProgressItem{Number: i + 1}
-		err = tx.QueryRow(ctx, `SELECT awarded_score,awarded_at FROM score_awards WHERE assignment_id=$1 AND scoring_key=$2 AND kind='flag'`, id, id+":"+f.Name).Scan(&item.Score, &item.SolvedAt)
+		err = tx.QueryRow(ctx, `SELECT awarded_score,awarded_at FROM score_awards WHERE progress_root=(SELECT progress_root FROM assignments WHERE id=$1) AND objective_key=$2 AND kind='flag'`, id, f.Name).Scan(&item.Score, &item.SolvedAt)
 		if err != nil && err != pgx.ErrNoRows {
 			return out, err
 		}

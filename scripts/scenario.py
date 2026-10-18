@@ -23,19 +23,24 @@ import lib
 
 def cmd_up(args: argparse.Namespace) -> None:
     api = args.api_url
-    cid = lib.campaign_id_for(args.name)
+    cid = getattr(args, "campaign_id", None) or lib.campaign_id_for(args.name)
+    from scenario_images import prepare_images
+    prepare_images(lib.scenario_dir(args.name))
     rev = lib.publish_scenario(api, args.name)
     print(f"[up] {args.name}: revision={rev}, campaign={cid}", flush=True)
 
     teams = [{"id": "team-a", "name": "Team A"}]
     lib.build_campaign(api, cid, teams, {args.name: rev})
     print(f"[up] campaign={cid}", flush=True)
-    # Build stores the frame; the finalized red-only match owns the assignment.
+    # Build stores the frame; adding the red team creates its ordered environments.
+    issued = []
     for team in teams:
         created_team = lib.add_team(api, cid, team["id"], team.get("name", team["id"]))
-        print(f"[up] add team {team['id']} → {created_team}", flush=True)
-    lib.create_match(api, cid, rev, "team-a")
+        issued.append(created_team)
+        print(f"[up] add team {team['id']} → {created_team['team_id']}", flush=True)
     lib.open_campaign(api, cid)
+    for team in issued:
+        lib.login_team(api, team["team_token"])
 
     print("[up] 等待就绪…", flush=True)
     lib.wait_ready(api, cid, args.timeout)
@@ -43,13 +48,13 @@ def cmd_up(args: argparse.Namespace) -> None:
 
 
 def cmd_down(args: argparse.Namespace) -> None:
-    cid = lib.campaign_id_for(args.name)
+    cid = getattr(args, "campaign_id", None) or lib.campaign_id_for(args.name)
     lib.archive_campaign(args.api_url, cid)
     print(f"[down] {args.name} (campaign={cid}) 已归档", flush=True)
 
 
 def cmd_status(args: argparse.Namespace) -> None:
-    cid = lib.campaign_id_for(args.name)
+    cid = getattr(args, "campaign_id", None) or lib.campaign_id_for(args.name)
     assignments = lib.list_assignments(args.api_url, cid)
     print(f"[status] {args.name} (campaign={cid})", flush=True)
     for a in assignments:
@@ -58,7 +63,7 @@ def cmd_status(args: argparse.Namespace) -> None:
 
 def cmd_clean(args: argparse.Namespace) -> None:
     from cleanup import archive_and_wait
-    cid = lib.campaign_id_for(args.name)
+    cid = getattr(args, "campaign_id", None) or lib.campaign_id_for(args.name)
     archive_and_wait(args.api_url, [cid])
     print(f"[clean] {cid} resources released; scores and records retained", flush=True)
 
@@ -69,19 +74,23 @@ def main() -> None:
 
     p_up = sub.add_parser("up", help="发布+建赛+开赛+等 ready")
     p_up.add_argument("name")
+    p_up.add_argument("--campaign-id")
     p_up.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
     p_up.add_argument("--timeout", type=int, default=900)
 
     p_down = sub.add_parser("down", help="归档")
     p_down.add_argument("name")
+    p_down.add_argument("--campaign-id")
     p_down.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
 
     p_status = sub.add_parser("status", help="查询就绪状态")
     p_status.add_argument("name")
+    p_status.add_argument("--campaign-id")
     p_status.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
 
     p_clean = sub.add_parser("clean", help="归档并等待资源释放（保留成绩和记录）")
     p_clean.add_argument("name")
+    p_clean.add_argument("--campaign-id")
     p_clean.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
 
     args = parser.parse_args()

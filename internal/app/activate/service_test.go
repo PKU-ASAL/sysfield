@@ -49,7 +49,7 @@ func TestServiceAuthorizesPrincipalAndKeepsCommittedSwitchOnRevokeFailure(t *tes
 		{"contestant", identity.Principal{SubjectID: "user", Kind: identity.User, CampaignID: "camp", TeamID: "team"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &repository{assignment: campaign.Assignment{ID: "a", CampaignID: "camp", TeamID: "team"}}
+			r := &repository{assignment: campaign.Assignment{ID: "a", CampaignID: "camp", TeamID: "team", RedTeamID: "team"}}
 			v := &revoker{}
 			s := activate.New(r, r, v, func() time.Time { return now }, time.Minute)
 			err := s.Activate(t.Context(), tc.p, "a")
@@ -67,7 +67,7 @@ func TestServiceAuthorizesPrincipalAndKeepsCommittedSwitchOnRevokeFailure(t *tes
 }
 func TestServiceDoesNotRevokeOnTransactionFailure(t *testing.T) {
 	failure := errors.New("transaction rolled back")
-	r := &repository{assignment: campaign.Assignment{ID: "a", CampaignID: "camp", TeamID: "team"}, err: failure}
+	r := &repository{assignment: campaign.Assignment{ID: "a", CampaignID: "camp", TeamID: "team", RedTeamID: "team"}, err: failure}
 	v := &revoker{}
 	s := activate.New(r, r, v, time.Now, 0)
 	err := s.Activate(t.Context(), identity.Principal{SubjectID: "user", Kind: identity.User, CampaignID: "camp", TeamID: "team"}, "a")
@@ -87,7 +87,7 @@ func (r scopeCheckedAssignment) GetAssignment(ctx context.Context, id string) (c
 }
 func TestActivationReadsAndWritesInsideParticipantScope(t *testing.T) {
 	owned := false
-	r := &repository{assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t"}}
+	r := &repository{assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t", RedTeamID: "t"}}
 	c := coordination.Func(func(ctx context.Context, id string, fn func(context.Context) error) error {
 		require.Equal(t, "a", id)
 		owned = true
@@ -96,5 +96,13 @@ func TestActivationReadsAndWritesInsideParticipantScope(t *testing.T) {
 	})
 	service := activate.New(scopeCheckedAssignment{r, &owned, t}, r, nil, time.Now, time.Minute).CoordinateWith(c)
 	require.NoError(t, service.Activate(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "u", CampaignID: "c", TeamID: "t"}, "a"))
+	require.Equal(t, 1, r.calls)
+}
+
+func TestActivationUsesFinalizedRedSeatNotLegacyAssignmentTeam(t *testing.T) {
+	r := &repository{assignment: campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "legacy", RedTeamID: "red"}}
+	service := activate.New(r, r, nil, time.Now, time.Minute)
+	err := service.Activate(t.Context(), identity.Principal{Kind: identity.User, SubjectID: "u", CampaignID: "c", TeamID: "red"}, "a")
+	require.NoError(t, err)
 	require.Equal(t, 1, r.calls)
 }

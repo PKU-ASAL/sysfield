@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
@@ -11,19 +12,22 @@ import (
 func TestLifecycleLocksBothMatchParticipants(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
-	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour), true)
+	f := seedFixture(t, ctx, pool, "draft", time.Now().Add(time.Hour), true)
 	blue := randomID(t, "blue")
 	_, err := pool.Exec(ctx, `INSERT INTO campaign_teams(campaign_id,team_id,name) VALUES($1,$2,'blue')`, f.CampaignID, blue)
 	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE campaigns SET mode='adversarial',state='open' WHERE id=$1`, f.CampaignID)
+	require.NoError(t, err)
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3)`, "match-"+f.AssignmentID, f.CampaignID, f.AssignmentID)
+	matchID := campaign.DeriveAdversarialMatchID(f.CampaignID, f.TeamID, blue)
+	_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,red_team_id,blue_team_id) VALUES($1,$2,$3,$4)`, matchID, f.CampaignID, f.TeamID, blue)
 	require.NoError(t, err)
 	for _, seat := range []struct{ team, role string }{{f.TeamID, "red"}, {blue, "blue"}} {
-		_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5)`, randomID(t, "seat"), "match-"+f.AssignmentID, f.CampaignID, seat.team, seat.role)
+		_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5)`, randomID(t, "seat"), matchID, f.CampaignID, seat.team, seat.role)
 		require.NoError(t, err)
 	}
-	_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, "match-"+f.AssignmentID)
+	_, err = tx.Exec(ctx, `INSERT INTO match_environments(match_id,campaign_id,assignment_id,scenario_revision_id,ordinal) VALUES($1,$2,$3,$4,0)`, matchID, f.CampaignID, f.AssignmentID, f.RevisionID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 	repo := postgres.NewAssignmentRepository(pool)
@@ -33,7 +37,7 @@ func TestLifecycleLocksBothMatchParticipants(t *testing.T) {
 	candidate, ok, err := repo.LoadCandidate(ctx, f.AssignmentID)
 	require.NoError(t, err)
 	require.True(t, ok)
-	require.Equal(t, row.Assignment.ParticipantTeams, candidate.Assignment.ParticipantTeams)
+	require.Equal(t, [2]string{f.TeamID, ""}, candidate.Assignment.ParticipantTeams)
 	held, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer held.Rollback(ctx)
@@ -56,10 +60,10 @@ func TestLifecycleWithoutFinalizedMatchFailsClosed(t *testing.T) {
 	pool := testPool(t)
 	f := seedFixture(t, t.Context(), pool, "open", time.Now().Add(time.Hour), true)
 	_, err := postgres.NewAssignmentRepository(pool).CommitReset(t.Context(), f.AssignmentID, 1, 1, time.Now().Add(time.Hour))
-	require.ErrorContains(t, err, "no valid finalized participant scope")
+	require.ErrorContains(t, err, "no valid Match participant scope")
 }
 
-func TestSharedSwitchRespectsPartnerActiveSlot(t *testing.T) {
+func TestRedActivationIgnoresBlueObserverSlots(t *testing.T) {
 	pool := testPool(t)
 	ctx := t.Context()
 	f := seedFixture(t, ctx, pool, "open", time.Now().Add(time.Hour), true)
@@ -70,18 +74,8 @@ func TestSharedSwitchRespectsPartnerActiveSlot(t *testing.T) {
 		require.NoError(t, err)
 	}
 	pair := func(id, red string) {
-		tx, err := pool.Begin(ctx)
-		require.NoError(t, err)
-		defer tx.Rollback(ctx)
-		_, err = tx.Exec(ctx, `INSERT INTO matches(id,campaign_id,assignment_id) VALUES($1,$2,$3)`, "match-"+id, f.CampaignID, id)
-		require.NoError(t, err)
-		for _, s := range []struct{ team, role string }{{red, "red"}, {blue, "blue"}} {
-			_, err = tx.Exec(ctx, `INSERT INTO match_seats(id,match_id,campaign_id,team_id,role) VALUES($1,$2,$3,$4,$5)`, randomID(t, "seat"), "match-"+id, f.CampaignID, s.team, s.role)
-			require.NoError(t, err)
-		}
-		_, err = tx.Exec(ctx, `UPDATE matches SET finalized=true WHERE id=$1`, "match-"+id)
-		require.NoError(t, err)
-		require.NoError(t, tx.Commit(ctx))
+		seedMatch(t, ctx, pool, id, f.CampaignID, red)
+		require.NoError(t, postgres.NewCampaignRepository(pool).SetObserver(ctx, f.CampaignID, campaign.DeriveOffensiveMatchID(f.CampaignID, red), blue))
 	}
 	pair(f.AssignmentID, f.TeamID)
 	second := randomID(t, "assign")
@@ -90,24 +84,24 @@ func TestSharedSwitchRespectsPartnerActiveSlot(t *testing.T) {
 	pair(second, otherRed)
 	repo := postgres.NewAssignmentRepository(pool)
 	_, err = repo.ActivateAssignmentWithDeadline(ctx, f.CampaignID, otherRed, second, time.Now().Add(time.Hour))
-	require.Error(t, err)
+	require.NoError(t, err)
 	var active bool
 	require.NoError(t, pool.QueryRow(ctx, `SELECT active FROM assignments WHERE id=$1`, f.AssignmentID).Scan(&active))
 	require.True(t, active)
-	// The observer can occupy a red seat in another match. Its red-only target
-	// must still be refused while it observes this active match.
+	// The observer can occupy a blue seat in another match. That read-only seat
+	// must not block the same team from activating its own red environment.
 	observerTarget := randomID(t, "observer-target")
 	_, err = pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$1,'',now(),false)`, observerTarget, f.CampaignID, blue, f.RevisionID)
 	require.NoError(t, err)
 	seedMatch(t, ctx, pool, observerTarget, f.CampaignID, blue)
 	_, err = repo.ActivateAssignmentWithDeadline(ctx, f.CampaignID, blue, observerTarget, time.Now().Add(time.Hour))
-	require.Error(t, err, "participant already observes another red's active match")
+	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE assignments SET active=false WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
 	_, err = repo.ActivateAssignmentWithDeadline(ctx, f.CampaignID, otherRed, second, time.Now().Add(time.Hour))
 	require.NoError(t, err)
 	_, err = repo.ActivateAssignmentWithDeadline(ctx, f.CampaignID, blue, second, time.Now().Add(time.Hour))
-	require.Error(t, err, "viewing blue cannot switch resources")
+	require.Error(t, err, "a blue observer cannot activate another team's red environment")
 }
 
 func TestActivationAllowsTokenForeignKeyWhileWaitingForTeam(t *testing.T) {

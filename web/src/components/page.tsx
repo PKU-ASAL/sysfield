@@ -25,7 +25,7 @@ import {
   AlertDialogTrigger,
 } from "./ui/alert-dialog";
 import { notify } from "../lib/notify";
-import { ApiError } from "../lib/api";
+import { errorMessage } from "../lib/errors";
 
 export function Page({
   title,
@@ -104,22 +104,10 @@ export function Failure({
   error: Error;
   retry?: () => void;
 }) {
-  const status = error instanceof ApiError ? error.status : 0;
-  const title =
-    status === 401
-      ? "登录已过期，请重新登录"
-      : status === 403
-        ? "没有访问权限"
-        : status === 404
-          ? "找不到请求的内容"
-          : status === 503
-            ? "服务暂不可用"
-            : "加载或操作失败";
   return (
     <Alert variant="destructive">
-      <AlertTitle>{title}</AlertTitle>
+      <AlertTitle>{errorMessage(error)}</AlertTitle>
       <AlertDescription>
-        <p className="break-words">{error.message}</p>
         {retry && (
           <Button variant="outline" onClick={retry}>
             重试

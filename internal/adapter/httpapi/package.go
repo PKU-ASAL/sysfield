@@ -17,7 +17,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
-var errPackageWindowClosed = errors.New("比赛尚未开放接入，请先开赛并在比赛时间内下载")
+var errPackageWindowClosed = userError("比赛不在接入时间内，无法下载接入包")
 
 // handlePackage assembles the contestant package (wg profile + task + contestant
 // token) for an arbitrary assignment. It is the operator-facing endpoint — no
@@ -60,7 +60,7 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !row.Assignment.Active {
-		writeError(w, http.StatusConflict, errors.New("httpapi: assignment is suspended; activate it first"))
+		writeError(w, http.StatusConflict, userError("环境处于休眠状态，请先激活环境"))
 		return
 	}
 
@@ -179,7 +179,7 @@ Authorization: Bearer <CYBERFIELD_API_TOKEN>
 
 func (s *Server) packageOperation(r *http.Request, id string) (packageResult, error) {
 	if s.packages == nil {
-		return packageResult{}, errors.New("接入包服务尚未配置")
+		return packageResult{}, userError("接入包服务尚未配置")
 	}
 	var p packageResult
 	var err error
@@ -196,7 +196,7 @@ func (s *Server) packageOperation(r *http.Request, id string) (packageResult, er
 		return packageResult{}, err
 	}
 	p.AssignmentID = id
-	p.TeamID = row.Assignment.TeamID
+	p.TeamID = row.Assignment.RedTeamID
 	p.ScenarioRevisionID = row.Assignment.ScenarioRevisionID
 	return refreshPackageDocuments(p, row.Assignment.CampaignID)
 }

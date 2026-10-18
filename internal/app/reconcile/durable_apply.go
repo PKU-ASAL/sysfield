@@ -28,7 +28,7 @@ func (l *Loop) reconstructApplyInputs(ctx context.Context, op RuntimeOperation) 
 		return nil, errors.New("apply assignment unavailable")
 	}
 	a := record.Assignment
-	name, err := campaign.DeriveTopologyName(a.CampaignID, a.TeamID, a.ScenarioRevisionID, op.Generation)
+	name, err := a.TopologyForGeneration(op.Generation)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func (l *Loop) advanceRebuild(ctx context.Context, exec *executor, r AssignmentR
 	if !ok {
 		return "", nil
 	}
-	return campaign.DeriveTopologyName(r.Assignment.CampaignID, r.Assignment.TeamID, r.Assignment.ScenarioRevisionID, next)
+	return r.Assignment.TopologyForGeneration(next)
 }
 
 // CommitRebuild atomically journals old-generation cleanup with the new business intent.
@@ -121,7 +121,7 @@ func (l *Loop) rebuildDurable(ctx context.Context, exec *executor, r AssignmentR
 // cannot make an unknown external operation disappear by changing generation.
 func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r AssignmentRecord) (bool, string, error) {
 	for generation := 0; generation <= r.Assignment.Generation; generation++ {
-		name, err := campaign.DeriveTopologyName(r.Assignment.CampaignID, r.Assignment.TeamID, r.Assignment.ScenarioRevisionID, generation)
+		name, err := r.Assignment.TopologyForGeneration(generation)
 		if err != nil {
 			return true, "", err
 		}

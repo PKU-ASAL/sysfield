@@ -4,7 +4,7 @@
 export type CampaignState =
   "draft" | "committed" | "open" | "closed" | "archived" | "discarded";
 
-export type Phase = "converging" | "ready" | "failed" | "gone";
+export type Phase = "converging" | "ready" | "failed" | "gone" | "queued";
 
 export interface CampaignSummary {
   id: string;
@@ -27,11 +27,16 @@ export interface CampaignTeam {
 }
 
 export interface CampaignScenario {
+  ordinal?: number;
   revision_id: string;
   display_name: string;
 }
 
 export interface CampaignDetail {
+  version: number;
+  retired_scenarios: (CampaignScenario & {
+    cleanup_state: "pending" | "complete";
+  })[];
   id: string;
   name: string;
   state: CampaignState;
@@ -46,6 +51,7 @@ export interface CampaignDetail {
 }
 
 export interface AssignmentSummary {
+  retired?: boolean;
   seat_role?: "red" | "blue";
   generation?: number;
   topology_name?: string;
@@ -67,6 +73,7 @@ export interface AssignmentList {
   assignments: AssignmentSummary[];
 }
 export interface AssignmentDetail {
+  retired?: boolean;
   topology?: {
     name: string;
     nodes: { name: string; address: string; state: string }[];
@@ -267,6 +274,10 @@ export interface ImportTeamsRequest {
   csv: string;
 }
 
+export interface PreviewTeamsResult {
+  rows: { id: string; name: string }[];
+}
+
 export interface ImportTeamsResult {
   campaign_id: string;
   imported: number;
@@ -281,18 +292,20 @@ export interface AccessCodeResult {
   access_code: string;
 }
 
-export interface CampaignMatchSeat {
-  id: string;
-  team_id: string;
-  role: "red" | "blue";
+export interface MatchEnvironment {
+  retired?: boolean;
+  assignment_id: string;
+  scenario_revision_id: string;
+  ordinal: number;
 }
-export interface CampaignMatch {
+export interface MatchSummary {
   id: string;
   campaign_id: string;
-  assignment_id: string;
-  finalized: boolean;
-  seats: CampaignMatchSeat[];
+  red_team_id: string;
+  blue_team_id?: string;
+  max_active_environments: number;
+  environments: MatchEnvironment[];
 }
-export interface CampaignMatchList {
-  matches: CampaignMatch[];
+export interface MatchList {
+  matches: MatchSummary[];
 }

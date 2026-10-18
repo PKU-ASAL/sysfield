@@ -160,12 +160,11 @@ func (l *Loop) reread(ctx context.Context, id string) (AssignmentRecord, bool, e
 // name that now belongs to this assignment — the current-generation name
 // unless the action advanced the generation, in which case the new one.
 func (l *Loop) processRecord(ctx context.Context, exec *executor, record AssignmentRecord) (string, error) {
-	name, err := campaign.DeriveTopologyName(
-		record.Assignment.CampaignID, record.Assignment.TeamID, record.Assignment.ScenarioRevisionID, record.Assignment.Generation)
+	name, err := record.Assignment.TopologyForGeneration(record.Assignment.Generation)
 	if err != nil {
 		return "", fmt.Errorf("derive topology name: %w", err)
 	}
-	if record.CampaignState == campaign.StateArchived {
+	if record.CampaignState == campaign.StateArchived || record.Assignment.Retired {
 		return name, l.archiveDurable(ctx, exec, record)
 	}
 	if handled, claimed, err := l.recoverPriorOperations(ctx, exec, record); handled {

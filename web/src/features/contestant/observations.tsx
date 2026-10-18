@@ -1,3 +1,4 @@
+import { UserError } from "../../lib/errors";
 import { useEffect, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { Navigate, useParams } from "react-router-dom";
@@ -63,7 +64,7 @@ async function readStream(id: string, generation: Generation) {
   const path = `${observationPath(id, generation.generation, "stream")}&${query}`;
   const result = await api.get<StreamPage>(path);
   if (result.status !== "success" || !Array.isArray(result.data?.result)) {
-    throw new Error("观测响应无效");
+    throw new UserError("观测响应无效");
   }
   return result;
 }
@@ -80,10 +81,9 @@ async function downloadArchive(id: string, generation: number) {
       (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
     const response = await api.getRaw(path);
     if (!response.headers.get("content-type")?.includes("application/x-ndjson"))
-      throw new Error("归档响应格式无效");
+      throw new UserError("归档响应格式无效");
     const body = await response.text();
-    if (!body.endsWith("\n"))
-      throw new Error("归档响应已截断，未收到完整 checkpoint");
+    if (!body.endsWith("\n")) throw new UserError("归档下载中断");
     const lines = body.slice(0, -1).split("\n");
     let checkpoint: Checkpoint | undefined;
     let checkpointLine = "";
@@ -91,7 +91,7 @@ async function downloadArchive(id: string, generation: number) {
     for (const [position, line] of lines.entries()) {
       const frame: unknown = JSON.parse(line);
       if (!frame || typeof frame !== "object" || !("type" in frame))
-        throw new Error("归档记录无效");
+        throw new UserError("归档记录无效");
       if (frame.type === "checkpoint" && position === lines.length - 1) {
         checkpoint = frame as Checkpoint;
         checkpointLine = line;
@@ -99,10 +99,10 @@ async function downloadArchive(id: string, generation: number) {
         chunks.push(line);
         totalBytes += line.length + 1;
         if (totalBytes > 64 * 1024 * 1024)
-          throw new Error("归档超过浏览器下载上限，请使用命令行导出");
+          throw new UserError("归档超过浏览器下载上限，请使用命令行导出");
         count++;
       } else {
-        throw new Error("归档缺少最终 checkpoint");
+        throw new UserError("归档下载不完整");
       }
     }
     if (
@@ -110,9 +110,9 @@ async function downloadArchive(id: string, generation: number) {
       checkpoint.count !== count ||
       typeof checkpoint.complete !== "boolean"
     )
-      throw new Error("归档 checkpoint 无效");
+      throw new UserError("归档数据校验失败");
     const digest = JSON.stringify(checkpoint.snapshot);
-    if (snapshot && snapshot !== digest) throw new Error("归档快照已变化");
+    if (snapshot && snapshot !== digest) throw new UserError("归档快照已变化");
     snapshot = digest;
     chunks.push(checkpointLine);
     if (checkpoint.complete) {
@@ -127,17 +127,17 @@ async function downloadArchive(id: string, generation: number) {
       return;
     }
     if (!checkpoint.next_cursor || seen.has(checkpoint.next_cursor))
-      throw new Error("归档 continuation 无效");
+      throw new UserError("归档续传失败");
     seen.add(checkpoint.next_cursor);
     cursor = checkpoint.next_cursor;
   }
-  throw new Error("归档超过导出上限");
+  throw new UserError("归档超过导出上限");
 }
 
 export function BlueObservationRoute({ me }: { me: ContestantMe }) {
   const { assignmentId = "" } = useParams();
   const assignment = me.assignments.find(
-    (row) => row.assignment_id === assignmentId,
+    (row) => row.assignment_id === assignmentId && !row.retired,
   );
   if (assignment?.seat_role === "red") {
     return (

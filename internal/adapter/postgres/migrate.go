@@ -31,6 +31,17 @@ import (
 // ReadMigrations rejects any *.sql file this map does not mention, and the
 // checksum test rejects any pinned entry with no matching file.
 var migrationChecksums = map[string]string{
+	"025_campaign_scenario_changes.sql":     "3f287a076332242880ffdfd4343615da21fcaf545486a629c243a622d1816e9b",
+	"024_observation_compression.sql":       "946261e7acf394aa5c459c05ce0dd7021907803ea1350116df44a1982c5ed682",
+	"023_observation_retention.sql":         "5a025ee7d8f975a450732b3df8af1dde4d18579a2139ff45982851ef64fe8ba8",
+	"022_local_registration.sql":            "ebfd0eb843c40dec3302671bcead07d383805b44c8fb07bed5f68779bea9f361",
+	"021_archived_exports.sql":              "94d90fb9c27351ebbdb3c701d994e5c0c5f13fdda02dcb21f8ef1107a780af57",
+	"020_user_approval.sql":                 "949d30541f8db3ede861956ecbaea774224bfbc6787b11a41070bfe8a171ed81",
+	"019_match_aggregate.sql":               "bb0ea9017163569bbe8234f457317415ab9711bd00f4316d5a4f4b063ebd0136",
+	"018_legacy_match_membership.sql":       "744795dc640fc664f165bce90304f8a3552edf7ef8027dacf0be09c2347d3efa",
+	"017_match_aggregate_cleanup.sql":       "f5564c847c1f2ba2b5abb9e83d3590ad501d7094f3d97e40550d27f12e66d5b4",
+	"016_match_pairing.sql":                 "50f231d12942f42adae6fa4b1ea008f19c4d2b6a955f61c24c9eb018705899d5",
+	"015_match_groups.sql":                  "40b97426526bd497871cb916d3e7999f06a4a4dc347eac4ae053de809ed6706e",
 	"014_reset_approval.sql":                "c0b0c2b7560e4ca226774fdcf5833f761c2d2769a95dcc8cbc96e3972a1147f7",
 	"013_reset_policy.sql":                  "2a47b5dc77dfdf4cda42ec89581c51fbbb1fdf4d91919221affa70774bc64860",
 	"012_reset_requests.sql":                "ca301056287af5048eb32c3dcc3118437328ea4b9cf5f62fbe552361ef43411d",

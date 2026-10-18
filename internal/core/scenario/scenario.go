@@ -8,6 +8,7 @@
 package scenario
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -26,25 +27,25 @@ type BundleFiles map[string][]byte
 
 // SysboxDirectoryPrefix is the one required part of a bundle. Everything
 // under it is a standard sysbox project that sysbox alone interprets;
-// CyberField only needs to know it must exist and contain at least one file,
-// because sysbox needs a project to read.
+// CyberField checks for a nonempty root HCL file so assets or submodules alone
+// cannot be mistaken for a deployable project.
 const SysboxDirectoryPrefix = "sysbox/"
 
 // ErrIncompleteBundle is the sentinel every ShapeError wraps, so a caller that
 // only needs "was this bundle usable" can check with errors.Is without
 // inspecting which paths were missing.
-var ErrIncompleteBundle = errors.New("incomplete scenario bundle")
+var ErrIncompleteBundle = errors.New("赛题文件不完整")
 
 // ErrNotFound reports that a scenario revision id resolves to no published
 // revision. It lives in core so the app layer can recognise a missing scenario
 // without importing the storage adapter's own sentinel — adapters map their
 // "no such row" onto this.
-var ErrNotFound = errors.New("scenario revision not found")
+var ErrNotFound = errors.New("赛题版本不存在")
 
 // ErrInUse reports that a scenario revision cannot be removed because a
 // campaign already references it. Campaign history owns that reference, so
 // removal must never cascade through it.
-var ErrInUse = errors.New("scenario revision is used by a campaign")
+var ErrInUse = errors.New("赛题已被比赛引用，无法删除")
 
 // ShapeError reports which required paths a bundle is missing. It carries the
 // missing paths as data rather than only prose, so a caller such as the
@@ -61,17 +62,32 @@ func (e *ShapeError) Error() string {
 // regardless of which paths it names.
 func (e *ShapeError) Is(target error) bool { return target == ErrIncompleteBundle }
 
-// ValidateShape checks the bundle's shape, not its contents: sysbox/ must
-// exist and contain at least one file. The competition-side files
-// (canary.yaml, observation.yaml, metadata.yaml) are optional and are not
-// checked here, because the doc treats them as optional.
+// UserMessage identifies the missing part without exposing internal diagnostics.
+func (e *ShapeError) UserMessage() string {
+	return "赛题文件不完整：请在 sysbox/ 目录根部提供至少一个非空的 .hcl 拓扑文件"
+}
+
+// ValidateShape requires a nonempty root HCL file in the Sysbox project.
+// Sysbox owns HCL syntax and topology semantics. Competition YAML is validated separately by the HTTP adapter.
 func ValidateShape(files BundleFiles) error {
-	for path := range files {
-		if strings.HasPrefix(path, SysboxDirectoryPrefix) && len(path) > len(SysboxDirectoryPrefix) {
+	hasSysboxFile := false
+	for path, content := range files {
+		if !strings.HasPrefix(path, SysboxDirectoryPrefix) {
+			continue
+		}
+		relative := strings.TrimPrefix(path, SysboxDirectoryPrefix)
+		if relative == "" {
+			continue
+		}
+		hasSysboxFile = true
+		if !strings.Contains(relative, "/") && strings.HasSuffix(relative, ".hcl") && len(bytes.TrimSpace(content)) > 0 {
 			return nil
 		}
 	}
-	return &ShapeError{Missing: []string{SysboxDirectoryPrefix}}
+	if !hasSysboxFile {
+		return &ShapeError{Missing: []string{SysboxDirectoryPrefix}}
+	}
+	return &ShapeError{Missing: []string{"sysbox/*.hcl"}}
 }
 
 // ComputeDigest returns a deterministic digest over a bundle's files: same

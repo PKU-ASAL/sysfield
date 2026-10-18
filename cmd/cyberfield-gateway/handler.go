@@ -15,10 +15,11 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/generationquery"
+	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/pku-asal/cyberfield/internal/app/query"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"strconv"
 )
 
@@ -28,8 +29,16 @@ type assignmentReader interface {
 	GetAssignment(ctx context.Context, assignmentID string) (assignmentquery.Assignment, error)
 }
 
+type visibilityReader interface {
+	GetVisibility(context.Context, string) (scenario.Visibility, error)
+}
+
 type generationReader interface {
 	List(context.Context, string) ([]generationquery.Generation, error)
+}
+
+type matchGroupReader interface {
+	ListMatches(context.Context, string) ([]matches.Match, error)
 }
 
 // handler authenticates the contestant token, authorizes the request against
@@ -39,8 +48,11 @@ type generationReader interface {
 type handler struct {
 	auth          authentication.Authenticator
 	reader        assignmentReader
+	matches       matchGroupReader
 	generations   generationReader
 	proxy         *httputil.ReverseProxy
+	grafanaProxy  *httputil.ReverseProxy
+	grafanaAdmin  grafanaProvisioner
 	lokiURL       string
 	client        *http.Client
 	cursorKey     []byte
@@ -50,6 +62,10 @@ type handler struct {
 // newHandler builds the gateway's mux. The GET method in each pattern is the
 // read-only fence (non-GET requests answer 405 before any auth runs).
 func newHandler(auth authentication.Authenticator, reader assignmentReader, cyberfieldURL, lokiURL string, exports ...observationexport.Reader) (http.Handler, error) {
+	matches, ok := reader.(matchGroupReader)
+	if !ok {
+		return nil, errors.New("gateway: Match membership reader required")
+	}
 	upstream, err := url.Parse(cyberfieldURL)
 	if err != nil {
 		return nil, err
@@ -63,9 +79,16 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 		}(),
 		auth:    auth,
 		reader:  reader,
+		matches: matches,
 		proxy:   httputil.NewSingleHostReverseProxy(upstream),
 		lokiURL: strings.TrimRight(lokiURL, "/"),
 		client:  &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+	}
+	if grafana, e := url.Parse(getenv("CYBERFIELD_GATEWAY_GRAFANA_URL", "http://grafana:3000")); e == nil {
+		h.grafanaProxy = httputil.NewSingleHostReverseProxy(grafana)
+		if password := getenv("CYBERFIELD_GATEWAY_GRAFANA_ADMIN_PASSWORD", ""); password != "" {
+			h.grafanaAdmin = &grafanaAdmin{base: grafana.String(), user: getenv("CYBERFIELD_GATEWAY_GRAFANA_ADMIN_USER", "admin"), password: password, client: h.client}
+		}
 	}
 
 	if len(exports) > 0 {
@@ -79,6 +102,7 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations", h.handleObservations)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/stream", h.handleObservationsStream)
 	mux.HandleFunc("GET /v1/assignments/{assignment_id}/observations/export", h.handleObservationExport)
+	mux.HandleFunc("/grafana/", h.handleGrafana)
 	return mux, nil
 }
 
@@ -86,7 +110,7 @@ func newHandler(auth authentication.Authenticator, reader assignmentReader, cybe
 // the token's team, returning the assignment row on success. Callers needing
 // the row (to derive the topology name) use it; the plain reference handler
 // only needs the ok.
-func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action string) (assignmentquery.Assignment, bool) {
+func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action string) (assignmentquery.Assignment, string, bool) {
 	p, err := h.auth.Authenticate(r)
 	if err != nil {
 		status := 503
@@ -94,34 +118,70 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 			status = 401
 		}
 		writeError(w, status, errors.New("gateway: authentication failed"))
-		return assignmentquery.Assignment{}, false
+		return assignmentquery.Assignment{}, "", false
 	}
 	row, err := h.reader.GetAssignment(r.Context(), r.PathValue("assignment_id"))
 	if errors.Is(err, query.ErrNotFound) {
 		writeError(w, http.StatusNotFound, errors.New("gateway: assignment not found"))
-		return assignmentquery.Assignment{}, false
+		return assignmentquery.Assignment{}, "", false
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
-		return assignmentquery.Assignment{}, false
+		return assignmentquery.Assignment{}, "", false
 	}
-	resourceTeam := row.Assignment.BlueTeamID
+	if row.Assignment.Retired && !p.IsAdmin() {
+		writeError(w, 403, errors.New("gateway: scenario has been removed"))
+		return assignmentquery.Assignment{}, "", false
+	}
+	resourceTeam, tenant := "", ""
+	// The current Match and its exact Assignment membership own observation access.
+	{
+		groups, err := h.matches.ListMatches(r.Context(), row.Assignment.CampaignID)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, errors.New("gateway: match authorization unavailable"))
+			return assignmentquery.Assignment{}, "", false
+		}
+		found := false
+		for _, group := range groups {
+			if group.RedTeamID != row.Assignment.RedTeamID {
+				continue
+			}
+			for _, env := range group.Environments {
+				if env.AssignmentID == row.Assignment.ID {
+					resourceTeam = group.BlueTeamID
+					tenant = group.ID
+					found = true
+					break
+				}
+			}
+			if found {
+				break
+			}
+		}
+		if !found {
+			writeError(w, http.StatusForbidden, errors.New("gateway: assignment has no Match membership"))
+			return assignmentquery.Assignment{}, "", false
+		}
+	}
 	if resourceTeam == "" && !p.IsAdmin() {
 		writeError(w, http.StatusForbidden, errors.New("gateway: no blue seat authorized"))
-		return assignmentquery.Assignment{}, false
+		return assignmentquery.Assignment{}, "", false
 	}
 
 	if authorization.Check(p, action, identity.Bounds{CampaignID: row.Assignment.CampaignID, TeamID: resourceTeam, AssignmentID: row.Assignment.ID, Generation: row.Assignment.Generation}) != nil {
 		writeError(w, http.StatusForbidden, errors.New("gateway: assignment does not belong to this team"))
-		return assignmentquery.Assignment{}, false
+		return assignmentquery.Assignment{}, "", false
 	}
-	return row, true
+	if !h.authorizeVisibility(w, r, row.Assignment.ScenarioRevisionID, p.IsAdmin()) {
+		return assignmentquery.Assignment{}, "", false
+	}
+	return row, tenant, true
 }
 
 // handleObservations proxies the metadata reference read to cyberfieldd, which
 // owns the observations contract.
 func (h *handler) handleObservations(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorizeAction(w, r, authorization.ObservationsRead); !ok {
+	if _, _, ok := h.authorizeAction(w, r, authorization.ObservationsRead); !ok {
 		return
 	}
 	h.proxy.ServeHTTP(w, r)
@@ -155,7 +215,7 @@ func (h *handler) selectedGeneration(ctx context.Context, assignment string, cur
 }
 
 func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Request) {
-	row, ok := h.authorizeAction(w, r, authorization.ObservationsRead)
+	row, tenant, ok := h.authorizeAction(w, r, authorization.ObservationsRead)
 	if !ok {
 		return
 	}
@@ -165,20 +225,35 @@ func (h *handler) handleObservationsStream(w http.ResponseWriter, r *http.Reques
 		writeError(w, 400, err)
 		return
 	}
-	topology, err := campaign.DeriveTopologyName(
-		row.Assignment.CampaignID, row.Assignment.TeamID,
-		row.Assignment.ScenarioRevisionID, generation,
-	)
+	topology, err := row.Assignment.TopologyForGeneration(generation)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
-	h.serveObservationPage(w, r, topology)
+	h.serveObservationPage(w, r, topology, tenant)
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func (h *handler) authorizeVisibility(w http.ResponseWriter, r *http.Request, revision string, admin bool) bool {
+	reader, ok := h.reader.(visibilityReader)
+	if !ok {
+		writeError(w, 503, errors.New("visibility reader unavailable"))
+		return false
+	}
+	policy, err := reader.GetVisibility(r.Context(), revision)
+	if err != nil {
+		writeError(w, 503, errors.New("visibility policy unavailable"))
+		return false
+	}
+	if policy.AdminOnlyObservation && !admin {
+		writeError(w, 403, errors.New("observations require administrator"))
+		return false
+	}
+	return true
 }

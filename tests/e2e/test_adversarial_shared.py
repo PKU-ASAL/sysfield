@@ -29,8 +29,9 @@ def test_real_adversarial_red_blue_shared_environment(tmp_path):
   with pytest.raises(APIError) as blue_submit:
    blue_client.post(f"/v1/contestant/assignments/{assignment}/submit",{"flag":"wrong"})
   assert blue_submit.value.status==403
-  # Shared Match has one Assignment and two finalized seats.
+  # One aggregate owns the fixed red-blue pairing and its environment.
   matches=admin.get(f"/v1/campaigns/{flow.campaign_id}/matches")["matches"]
-  assert len(matches)==1 and {s["role"] for s in matches[0]["seats"]}=={"red","blue"}
+  assert len(matches)==1 and matches[0]["red_team_id"]==prepared.teams[0]["team_id"]
+  assert matches[0]["blue_team_id"]==prepared.teams[1]["team_id"] and len(matches[0]["environments"])==1
  finally:
   flow.best_effort_cleanup();stack.stop()

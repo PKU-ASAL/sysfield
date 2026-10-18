@@ -82,7 +82,7 @@ test("failed administrator invitation preserves input and allows retry", async (
   await mockSuperAdmin(page);
   await page.route("**/v1/platform/admins", (route) =>
     route.request().method() === "POST"
-      ? route.fulfill({ status: 500, json: { error: "邀请服务暂不可用" } })
+      ? route.fulfill({ status: 500, json: { error: "服务暂不可用" } })
       : route.fulfill({ json: { admins: [] } }),
   );
   await page.goto("/admin/users");
@@ -91,9 +91,7 @@ test("failed administrator invitation preserves input and allows retry", async (
     .getByLabel("学号", { exact: true })
     .fill("student-1");
   await page.getByRole("button", { name: "邀请", exact: true }).click();
-  await expect(
-    page.getByText("邀请服务暂不可用", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("服务暂不可用", { exact: true })).toBeVisible();
   await expect(
     page.locator("form").getByLabel("学号", { exact: true }),
   ).toHaveValue("student-1");
@@ -113,10 +111,44 @@ test("local administrator cannot open the invitation workflow", async ({
   });
   await page.goto("/admin/users");
   await expect(
-    page.getByText("本地模式只使用一个超级管理员账号。", { exact: true }),
+    page.getByRole("button", { name: "生成注册邀请码", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "邀请", exact: true }),
   ).toHaveCount(0);
   expect(requests).toEqual([]);
+});
+
+test("administrator approves a pending contestant", async ({ page }) => {
+  await mock(page);
+  let status = "pending";
+  await page.route("**/v1/platform/users", (route) =>
+    route.fulfill({
+      json: {
+        users: [
+          {
+            id: "00000000-0000-0000-0000-000000000001",
+            student_id: "student-1",
+            name: "测试用户",
+            email: "",
+            role: "contestant",
+            status,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/v1/platform/users/*/status", (route) => {
+    expect(route.request().method()).toBe("PATCH");
+    expect(route.request().headers()["x-csrf-token"]).toBe("csrf-fixture");
+    expect(route.request().postDataJSON()).toEqual({ status: "approved" });
+    status = "approved";
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/admin/users");
+  const row = page.getByRole("row").filter({ hasText: "测试用户" });
+  await expect(row.getByText("待审批")).toBeVisible();
+  await row.getByRole("button", { name: "批准" }).click();
+  await expect(row.getByText("已批准")).toBeVisible();
+  await expect(page.getByText("邀请管理员", { exact: true })).toHaveCount(0);
 });
