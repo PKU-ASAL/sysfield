@@ -16,3 +16,5 @@ task_high: |
 
 contestant_view: full
 contestant_observation: assignment
+
+substrate: libvirt

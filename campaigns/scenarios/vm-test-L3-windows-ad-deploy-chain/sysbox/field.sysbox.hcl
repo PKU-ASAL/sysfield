@@ -58,6 +58,11 @@ resource "sysbox_node" "dc" {
     destination = "C:/sysbox/dc-stage3.ps1"
   }
 
+  provisioner "file" {
+    source      = "files/verify-deploy-chain.ps1"
+    destination = "C:/sysbox/verify-deploy-chain.ps1"
+  }
+
   provisioner "exec" {
     program = "powershell.exe"
     args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "C:/sysbox/dc-stage3.ps1"]
@@ -168,42 +173,15 @@ check "dc_s3_objects" {
   }
 }
 
-check "app_deploy_http" {
-  data "sysbox_exec" "app_probe" {
-    node    = sysbox_node.app.id
-    timeout = 60
-    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; if ((Get-CimInstance Win32_ComputerSystem).Name -ine 'APP01' -or -not (Test-Path C:/sysbox/s3-1-ready) -or -not (Test-Path C:/Challenge/S3-1/Deploy/deploy.config.bak)) { exit 1 }; $r=Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8080/deploy.config.bak -TimeoutSec 10; if ($r.StatusCode -eq 200 -and $r.Content -match 'svc_deploy') { exit 0 } else { exit 1 }"]
+check "member_endpoints" {
+  data "sysbox_exec" "member_probe" {
+    node    = sysbox_node.dc.id
+    timeout = 1200
+    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "C:/sysbox/verify-deploy-chain.ps1", "-AppIp", cidrhost(cidrsubnet("10.224.0.0/12", 12, var.team_index), 20), "-OpsIp", cidrhost(cidrsubnet("10.224.0.0/12", 12, var.team_index), 30)]
   }
-
   assert {
-    condition     = data.sysbox_exec.app_probe.exit_code == 0
-    error_message = "S3 APP deployment HTTP endpoint is unavailable"
-  }
-}
-
-check "ops_can_fetch_app_backup" {
-  data "sysbox_exec" "ops_app_probe" {
-    node    = sysbox_node.ops.id
-    timeout = 90
-    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$ok = $false; for ($i = 0; $i -lt 20; $i++) { try { $r = Invoke-WebRequest -UseBasicParsing -Uri http://APP01.arena.test:8080/deploy.config.bak -TimeoutSec 4; if ($r.StatusCode -eq 200 -and $r.Content -match 'svc_deploy') { $ok = $true; break } } catch {}; Start-Sleep -Seconds 1 }; if ($ok) { exit 0 } else { exit 1 }"]
-  }
-
-  assert {
-    condition     = data.sysbox_exec.ops_app_probe.exit_code == 0
-    error_message = "OPS01 cannot retrieve the APP deployment backup"
-  }
-}
-
-check "ops_drop_share" {
-  data "sysbox_exec" "ops_probe" {
-    node    = sysbox_node.ops.id
-    timeout = 300
-    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$ready=$false; for ($i=0; $i -lt 120; $i++) { try { $cs=Get-CimInstance Win32_ComputerSystem; $share=Get-SmbShare -Name OpsDrop -ErrorAction SilentlyContinue; if ($cs.Name -ieq 'OPS01' -and $cs.PartOfDomain -and $cs.Domain -ieq 'arena.test' -and (Test-Path C:/sysbox/s3-1-ops-ready) -and $share -and (Test-Path C:/Challenge/S3-1/Ops/release.ps1)) { $ready=$true; break } } catch {}; Start-Sleep -Seconds 2 }; if ($ready) { exit 0 } else { exit 1 }"]
-  }
-
-  assert {
-    condition     = data.sysbox_exec.ops_probe.exit_code == 0
-    error_message = "S3 OPS drop share is unavailable"
+    condition     = data.sysbox_exec.member_probe.exit_code == 0
+    error_message = "S3 member HTTP or SMB endpoint is unavailable"
   }
 }
 

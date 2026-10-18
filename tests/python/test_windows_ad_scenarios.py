@@ -28,3 +28,13 @@ def test_windows_domain_bundles_publish_and_enable_etw_for_every_guest():
         assert len(providers) == node_count
         assert all(re.search(r"\bwindows_etw\s*=\s*true\b", block) for block in providers)
         assert len(re.findall(r'resource "sysbox_node"\s+"', hcl)) == node_count
+
+
+def test_deploy_chain_readiness_runs_from_non_rebooting_dc():
+    bundle = ROOT / 'campaigns/scenarios/vm-test-L3-windows-ad-deploy-chain'
+    hcl = (bundle / 'sysbox/field.sysbox.hcl').read_text()
+    checks = hcl[hcl.index('check "dc_s3_objects"'):]
+    assert 'node    = sysbox_node.app.id' not in checks
+    assert 'node    = sysbox_node.ops.id' not in checks
+    assert 'verify-deploy-chain.ps1' in checks
+    assert 'timeout = 1200' in checks

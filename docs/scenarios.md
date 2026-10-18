@@ -72,11 +72,11 @@ contestant_observation: assignment
 
 ## 仓库支持状态与退役
 
-仓库保留 18 个 bundle，其中 6 个当前模板、10 个实验 / 测试变体、2 个退役场景。当前模板是默认导入清单，不代表已在目标宿主完成运行验收。
+仓库保留 21 个 bundle，其中 9 个默认模板（含 3 个待运行验收的 Windows/libvirt 场景）、10 个实验 / 测试变体、2 个退役场景。当前模板是默认导入清单，不代表已在目标宿主完成运行验收。
 
 | 状态 | 目录 / 短名 | 使用方式 |
 | --- | --- | --- |
-| 当前模板 | `L1-struts2`、`L2-struts2-records`、`L2-edge-portal-records`、`L3-ecommerce`、`L3-skylark`、`L3-manufacturing-prod` | `scenario templates` 列出，`import --all` 仅导入这 6 个 |
+| 当前模板 | `L1-struts2`、`L2-struts2-records`、`L2-edge-portal-records`、`L3-ecommerce`、`L3-skylark`、`L3-manufacturing-prod` | `scenario templates` 列出，`import --all` 导入当前 9 个模板（含下列 Windows 场景） |
 | 实验变体 | `vm-test-*` 共 7 个、`mixed-test-L2-struts2-records` | 仅显式目录导入；先准备并核验宿主 VM / 混合后端制品 |
 | 测试场景 | `L0-firecracker-smoke`、`L1-firecracker-web` | 仅显式目录导入；用于后端 smoke / Firecracker 验证 |
 | 已退役 | `archive-test-L3-five-tier`、`archive-test-L3-tree-alpha` | 不再通过模板短名导入或名称建赛；源码保留供审计与复现 |
@@ -90,7 +90,7 @@ contestant_observation: assignment
 
 ## 运行变体与历史版本选择
 
-可选的 metadata 字段 `substrate` 描述工作负载节点的后端：`docker`、`firecracker` 或 `mixed`。Firecracker 场景仍可能使用 Docker 路由器；该字段不是宿主能力、镜像可取得性或运行验收证明。非归档仓库 bundle 已补充声明，再次发布会生成新 revision；已发布数据库记录和归档 bundle 不改写。
+可选的 metadata 字段 `substrate` 描述工作负载节点的后端：`docker`、`firecracker`、`libvirt` 或 `mixed`。Firecracker 场景仍可能使用 Docker 路由器；该字段不是宿主能力、镜像可取得性或运行验收证明。非归档仓库 bundle 已补充声明，再次发布会生成新 revision；已发布数据库记录和归档 bundle 不改写。
 
 `GET /v1/scenarios` 返回所有已发布 revision，不再按 `name` 折叠。平台目录、建赛和比赛导入显示声明的后端、revision 以及发布时间；同一后端的历史版本仍可选择，提交始终绑定选中的完整 revision ID。旧版本没有该字段时显示“后端未声明”，不通过名称或目录猜测。赛题显示名称仍可重复。
 
@@ -115,3 +115,10 @@ Docker 镜像须预先存在于目标 daemon：核验架构，固定 digest 的�
 VM / mixed 场景还要求 kernel/rootfs 声明的架构与宿主匹配、可读写的 `/dev/kvm` 字符设备和 `SYSBOX_FIRECRACKER_BINARY` 指定的可执行文件。rootfs / kernel 本地文件流式校验 SHA-256；HTTPS kernel 来源会实际读取内容并验证摘要（HTTPS 校验子进程硬超时 120 秒，网络读取超时 15 秒），不把 HTTP 200 当作内容正确。若宿主、CLI 和容器内路径不同，先提供一致的受控命名空间，不能通过设置 local 绕过事实核对。
 
 预检不启动或删除环境，不触碰生产游标，也不证明 Firecracker 版本兼容、guest 观测覆盖或 Apply 一定成功；检查后缓存 / 文件仍可能变化。远端 Sysbox 缺少制品预检契约，本阶段不支持远端验收；浏览器和直接 API 建赛尚未接入此 CLI 门槛。真实运行验收仍按隔离主机要求执行。
+
+
+### Windows AD / libvirt 集成条件
+
+新增短名 `L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain` 可发布源码；运行依赖 [Sysbox Windows PR #48](https://git.pku.edu.cn/oslab/sysbox/pulls/48) 对应且经验证的 API/agent 同版镜像，不能直接认为默认 `sysbox:runtime-release` 已具备能力。当前只完成静态集成和单元验证，Windows 真机验收未完成。
+
+libvirt 场景的本地预检检查 KVM、宿主架构、qcow2 摘要及 `virsh --connect qemu:///system capabilities`，要求 `virsh` / `qemu-img`；不要求 Firecracker binary。组合 VM Compose overlay 本身仍同时启用 Firecracker，因此使用该 overlay 时仍须按其配置提供 binary 挂载。ETW 安装包和 guest 初始化能力需在支持的 Sysbox 镜像上另行验证；ETW 目前仅 guest 离线收集，蓝队规范观测工作区尚未接入这些 Windows 数据。

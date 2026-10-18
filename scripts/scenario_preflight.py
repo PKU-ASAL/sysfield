@@ -14,6 +14,8 @@ import stat
 import platform
 import sys
 import subprocess
+import shutil
+import xml.etree.ElementTree as ET
 
 CATALOG = Path(__file__).with_name('scenario-requirements.json')
 
@@ -113,13 +115,30 @@ print(h.hexdigest())
 """
 
 
-def check_vm(architecture: str = 'amd64') -> None:
+def check_libvirt() -> None:
+    if not shutil.which('virsh') or not shutil.which('qemu-img'):
+        raise ValueError('libvirt preflight requires virsh and qemu-img')
+    try:
+        result = subprocess.run(['virsh', '--connect', 'qemu:///system', 'capabilities'], capture_output=True, text=True, timeout=30, check=True)
+        capabilities = ET.fromstring(result.stdout)
+        if not any(domain.get('type') == 'kvm' for domain in capabilities.findall('.//guest/arch/domain')):
+            raise ValueError('libvirt does not advertise KVM')
+    except (OSError, subprocess.SubprocessError, ET.ParseError):
+        raise ValueError('local libvirt inspection failed') from None
+
+
+def check_vm(architecture: str = 'amd64', backend: str = 'firecracker') -> None:
     host = {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(platform.machine(), platform.machine())
     if architecture != host:
         raise ValueError('VM artifact architecture does not match runtime host')
     kvm = Path('/dev/kvm')
     if not kvm.exists() or not stat.S_ISCHR(kvm.stat().st_mode) or not os.access(kvm, os.R_OK | os.W_OK):
         raise ValueError('VM host requires readable/writable /dev/kvm character device')
+    if backend == 'libvirt':
+        check_libvirt()
+        return
+    if backend != 'firecracker':
+        raise ValueError('unsupported VM backend')
     binary = Path(os.environ.get('SYSBOX_FIRECRACKER_BINARY', ''))
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError('SYSBOX_FIRECRACKER_BINARY must identify the target executable')
@@ -128,8 +147,8 @@ def check_vm(architecture: str = 'amd64') -> None:
 def preflight(bundle: Path) -> dict:
     plan = requirements(bundle)
     check_host()
-    for architecture in {item['architecture'] for item in plan['files']}:
-        check_vm(architecture)
+    for architecture, backend in {(item['architecture'], item.get('backend', 'firecracker')) for item in plan['files']}:
+        check_vm(architecture, backend)
     failures = []
     images = []
     for item in plan['images']:

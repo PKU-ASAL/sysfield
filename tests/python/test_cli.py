@@ -238,7 +238,7 @@ def test_retired_templates_are_excluded_from_default_import(api):
     url, requests = api
     result = cli('scenario', 'import', '--all', '--api-url', url)
     assert result.returncode == 0, result.stderr
-    assert len(requests) == 6
+    assert len(requests) == len(lib.SCENARIOS)
     for _, body in requests:
         topology = base64.b64decode(body['files']['sysbox/field.sysbox.hcl'])
         assert b'cvelab-runtime-' not in topology

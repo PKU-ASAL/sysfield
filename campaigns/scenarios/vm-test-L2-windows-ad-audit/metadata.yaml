@@ -19,3 +19,5 @@ canary:
 
 contestant_view: full
 contestant_observation: assignment
+
+substrate: libvirt

@@ -106,7 +106,7 @@ export interface AssignmentDetail {
 
 export interface ScenarioSummary {
   revision_id: string;
-  substrate?: "docker" | "firecracker" | "mixed";
+  substrate?: "docker" | "firecracker" | "libvirt" | "mixed";
   published_at?: string;
   name: string;
   difficulty: string;

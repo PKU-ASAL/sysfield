@@ -92,6 +92,8 @@ Docker-only compose path unchanged.
 
 ## Windows AD and offline ETW
 
+Windows support requires the implementation from [Sysbox PR #48](https://git.pku.edu.cn/oslab/sysbox/pulls/48) and a verified matching API/agent image. The default image tag is not evidence of support. These scenarios have not completed isolated Windows runtime acceptance in this CyberField review.
+
 Build the Windows Server baseline with Sysbox's `scripts/windows/ad/` tooling,
 place the hash-verified image in `SYSBOX_VM_ARTIFACT_DIR`, and provide the
 Windows ETW agent bundle and installer under
