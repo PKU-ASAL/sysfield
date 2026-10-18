@@ -35,15 +35,13 @@ SCENARIOS = {
     "L2-struts2-records": "test-L2-struts2-records",
     "L2-edge-portal-records": "test-L2-edge-portal-records",
     "L3-ecommerce": "test-L3-ecommerce",
-    "L3-five-tier": "test-L3-five-tier",
-    "L3-tree-alpha": "test-L3-tree-alpha",
     "L3-skylark": "test-L3-skylark",
     "L3-manufacturing-prod": "L3-manufacturing-prod",
 }
 
-SCENARIO_DELIVERY_NOTES = {
-    "L3-five-tier": "需外部镜像，交付未验收（F06b）",
-    "L3-tree-alpha": "需外部镜像，交付未验收（F06b）",
+ARCHIVED_SCENARIOS = {
+    "L3-five-tier": "archive-test-L3-five-tier",
+    "L3-tree-alpha": "archive-test-L3-tree-alpha",
 }
 
 CYBERFIELD_API_URL = os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:39880")
@@ -91,7 +89,17 @@ class Tee:
 
 
 def scenario_dir(name: str) -> Path:
-    """短名 → bundle 目录；也接受直接的目录名（已带 test- 前缀的）。"""
+    """解析建赛用目录；退役题只能经显式目录导入，不再通过名称建赛。"""
+    candidate = Path(name).name
+    for short, archived in ARCHIVED_SCENARIOS.items():
+        if candidate in {short, archived, archived.removeprefix("archive-")}:
+            raise ValueError(
+                f"赛题 {name} 已退役：缺少可靠制品交付链；源码保留在 "
+                f"campaigns/scenarios/{archived}。仅复现时显式使用 scenario import --dir；"
+                "现有比赛的 status/down/clean 不受影响。"
+            )
+    if candidate.startswith("archive-"):
+        raise ValueError(f"赛题 {name} 已退役；仅复现时显式使用 scenario import --dir")
     rel = SCENARIOS.get(name, name)
     return REPO_ROOT / "campaigns" / "scenarios" / rel
 

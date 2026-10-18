@@ -1,3 +1,5 @@
+import { ActionConfirmation } from "../../components/action-confirmation";
+import { enrollmentBlockReason } from "./enrollment";
 import { notify } from "../../lib/notify";
 import { useResource } from "../../hooks/use-resource";
 import { useEffect, useState } from "react";
@@ -62,6 +64,11 @@ export function ParticipantsPage() {
     {},
   );
   const [now, setNow] = useState(() => Date.now());
+  const [confirming, setConfirming] = useState<{
+    team: CampaignTeam;
+    kind: "token" | "sessions";
+  }>();
+  const enrollmentReason = enrollmentBlockReason(campaign, now);
   const teams = campaign.teams;
   const tokenUnavailable =
     campaign.state === "archived" ||
@@ -73,16 +80,14 @@ export function ParticipantsPage() {
   }, []);
 
   async function issueToken(teamId: string) {
-    try {
-      const result = await adminApi.post<{ token: string; expires_at: string }>(
-        `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(teamId)}/join-token`,
-      );
-      setJoinTokens((current) => ({ ...current, [teamId]: result }));
-      setVisibleTokens((current) => ({ ...current, [teamId]: true }));
-      notify("队伍 token 已生成");
-    } catch (e) {
-      notify(e instanceof Error ? e : new Error(String(e)), "error");
-    }
+    if (tokenUnavailable || Date.now() >= Date.parse(campaign.window_close_at))
+      throw new Error("比赛已结束，无法生成 token");
+    const result = await adminApi.post<{ token: string; expires_at: string }>(
+      `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(teamId)}/join-token`,
+    );
+    setJoinTokens((current) => ({ ...current, [teamId]: result }));
+    setVisibleTokens((current) => ({ ...current, [teamId]: true }));
+    notify("队伍 token 已生成");
   }
 
   return (
@@ -91,7 +96,11 @@ export function ParticipantsPage() {
       description="管理本场比赛的参赛队伍与加入凭据。"
       actions={
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button />}>
+          <DropdownMenuTrigger
+            render={
+              <Button disabled={!!enrollmentReason} title={enrollmentReason} />
+            }
+          >
             <Plus data-icon="inline-start" />
             添加队伍
             <ChevronDown data-icon="inline-end" />
@@ -111,6 +120,11 @@ export function ParticipantsPage() {
         </DropdownMenu>
       }
     >
+      {enrollmentReason && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {enrollmentReason}
+        </p>
+      )}
       <AccessPanel />
       <DataTable<CampaignTeam, unknown>
         data={teams}
@@ -138,117 +152,119 @@ export function ParticipantsPage() {
               cell: ({ row }) => {
                 const team = row.original;
                 const token = joinTokens[team.id];
-                return token ? (
-                  <div className="flex items-center gap-1">
-                    <span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">
-                      {visibleTokens[team.id] ? token.token : "••••••••••••"}
-                    </span>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="复制队伍 token"
-                      title="复制队伍 token"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(token.token);
-                          notify("队伍 token 已复制");
-                        } catch {
-                          notify("复制失败，请手动复制", "error");
-                        }
-                      }}
-                    >
-                      <Copy />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={
-                        visibleTokens[team.id]
-                          ? "隐藏队伍 token"
-                          : "显示队伍 token"
-                      }
-                      title={
-                        visibleTokens[team.id]
-                          ? "隐藏队伍 token"
-                          : "显示队伍 token"
-                      }
-                      onClick={() =>
-                        setVisibleTokens((current) => ({
-                          ...current,
-                          [team.id]: !current[team.id],
-                        }))
-                      }
-                    >
-                      {visibleTokens[team.id] ? <EyeOff /> : <Eye />}
-                    </Button>
-                    <Tooltip>
-                      <TooltipTrigger render={<span className="inline-flex" />}>
+                return (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {token ? (
+                      <div className="flex items-center gap-1">
+                        <span className="w-28 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">
+                          {visibleTokens[team.id]
+                            ? token.token
+                            : "••••••••••••"}
+                        </span>
                         <Button
                           size="icon"
                           variant="ghost"
-                          disabled={tokenUnavailable}
-                          aria-label="重新生成队伍 token"
-                          title={
-                            tokenUnavailable
-                              ? "比赛已结束，无法重新生成 token"
-                              : "重新生成队伍 token"
-                          }
-                          onClick={() => issueToken(team.id)}
+                          aria-label="复制队伍 token"
+                          title="复制队伍 token"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(token.token);
+                              notify("队伍 token 已复制");
+                            } catch {
+                              notify("复制失败，请手动复制", "error");
+                            }
+                          }}
                         >
-                          <RotateCcw />
+                          <Copy />
                         </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {tokenUnavailable
-                          ? "比赛已结束，无法重新生成 token"
-                          : "重新生成队伍 token"}
-                      </TooltipContent>
-                    </Tooltip>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={
+                            visibleTokens[team.id]
+                              ? "隐藏队伍 token"
+                              : "显示队伍 token"
+                          }
+                          title={
+                            visibleTokens[team.id]
+                              ? "隐藏队伍 token"
+                              : "显示队伍 token"
+                          }
+                          onClick={() =>
+                            setVisibleTokens((current) => ({
+                              ...current,
+                              [team.id]: !current[team.id],
+                            }))
+                          }
+                        >
+                          {visibleTokens[team.id] ? <EyeOff /> : <Eye />}
+                        </Button>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={<span className="inline-flex" />}
+                          >
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              disabled={tokenUnavailable}
+                              aria-label="重新生成队伍 token"
+                              title={
+                                tokenUnavailable
+                                  ? "比赛已结束，无法重新生成 token"
+                                  : "重新生成队伍 token"
+                              }
+                              onClick={() =>
+                                setConfirming({ team, kind: "token" })
+                              }
+                            >
+                              <RotateCcw />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {tokenUnavailable
+                              ? "比赛已结束，无法重新生成 token"
+                              : "重新生成队伍 token"}
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
+                    ) : (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={<span className="inline-flex" />}
+                        >
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={tokenUnavailable}
+                            title={
+                              tokenUnavailable
+                                ? "比赛已结束，无法生成 token"
+                                : "生成队伍 token"
+                            }
+                            onClick={() =>
+                              setConfirming({ team, kind: "token" })
+                            }
+                          >
+                            生成 token
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {tokenUnavailable
+                            ? "比赛已结束，无法生成 token"
+                            : "生成队伍 token"}
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
                     <Button
                       size="icon"
                       variant="ghost"
                       aria-label="撤销队伍登录 session"
                       title="撤销队伍登录 session"
-                      onClick={async () => {
-                        try {
-                          await adminApi.post(
-                            `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(team.id)}/sessions/revoke`,
-                          );
-                          notify("队伍登录 session 已撤销");
-                        } catch (e) {
-                          notify(
-                            e instanceof Error ? e : new Error(String(e)),
-                            "error",
-                          );
-                        }
-                      }}
+                      onClick={() => setConfirming({ team, kind: "sessions" })}
                     >
                       <LogOut />
                     </Button>
                   </div>
-                ) : (
-                  <Tooltip>
-                    <TooltipTrigger render={<span className="inline-flex" />}>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={tokenUnavailable}
-                        title={
-                          tokenUnavailable
-                            ? "比赛已结束，无法生成 token"
-                            : "生成队伍 token"
-                        }
-                        onClick={() => issueToken(team.id)}
-                      >
-                        生成 token
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {tokenUnavailable
-                        ? "比赛已结束，无法生成 token"
-                        : "生成队伍 token"}
-                    </TooltipContent>
-                  </Tooltip>
                 );
               },
             },
@@ -270,6 +286,11 @@ export function ParticipantsPage() {
             className="flex flex-col gap-4"
             onSubmit={async (e) => {
               e.preventDefault();
+              const reason = enrollmentBlockReason(campaign, Date.now());
+              if (reason) {
+                setError(new Error(reason));
+                return;
+              }
               setPending("create");
               setError(undefined);
               try {
@@ -311,14 +332,43 @@ export function ParticipantsPage() {
                 <FieldDescription>可留空，由系统分配标识。</FieldDescription>
               </Field>
             </FieldGroup>
+            {enrollmentReason && <p role="status">{enrollmentReason}</p>}
             {error && <Failure error={error} />}
-            <Button type="submit" disabled={!!pending}>
+            <Button type="submit" disabled={!!pending || !!enrollmentReason}>
               {pending ? "创建中…" : "创建队伍"}
             </Button>
           </form>
         </DialogContent>
       </Dialog>
-      <ImportDialog open={importing} onOpenChange={setImporting} />
+      <ImportDialog
+        open={importing}
+        onOpenChange={setImporting}
+        blockedReason={enrollmentReason}
+      />
+      {confirming && (
+        <ActionConfirmation
+          key={`${confirming.team.id}:${confirming.kind}`}
+          title={`${confirming.kind === "token" ? "重新生成登录凭据" : "撤销全部队伍登录会话"}：${confirming.team.name || confirming.team.id}？`}
+          description={
+            confirming.kind === "token"
+              ? "该队伍之前的 token 将立即失效，新 token 原文仅在本页展示。已有登录会话仍有效；如需退出会话，请另行撤销。"
+              : "该队伍通过 team token 建立的全部登录会话将失效。持有有效 token 的用户仍可再次登录；此操作不暂停平台账号。"
+          }
+          disabled={confirming.kind === "token" && tokenUnavailable}
+          onClose={() => setConfirming(undefined)}
+          action={async () => {
+            if (confirming.kind === "token")
+              await issueToken(confirming.team.id);
+            else {
+              await adminApi.post(
+                `/v1/campaigns/${encodeURIComponent(campaign.id)}/teams/${encodeURIComponent(confirming.team.id)}/sessions/revoke`,
+              );
+              notify("队伍登录 session 已撤销");
+            }
+            refresh();
+          }}
+        />
+      )}
     </Page>
   );
 }

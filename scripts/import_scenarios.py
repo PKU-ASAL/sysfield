@@ -8,9 +8,19 @@ from pathlib import Path
 import lib
 
 
+def active_template(name: str) -> str:
+    try:
+        lib.scenario_dir(name)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+    if name not in lib.SCENARIOS:
+        raise argparse.ArgumentTypeError(f"未知模板 {name}；使用 scenario templates 查看当前模板")
+    return name
+
+
 def add_import_arguments(parser: argparse.ArgumentParser) -> None:
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument('-s', '--template', choices=lib.SCENARIOS, help='仓库内置模板短名')
+    source.add_argument('-s', '--template', type=active_template, help='当前仓库模板短名（scenario templates 查看）')
     source.add_argument('--dir', type=Path, help='赛题 bundle 文件夹（包含 sysbox/）')
     source.add_argument('--all', action='store_true', help='导入全部当前内置模板，不含 archive 目录')
     parser.add_argument('--api-url', default=lib.CYBERFIELD_API_URL, help='平台 API 地址（默认读取 CYBERFIELD_API_URL）')
@@ -19,13 +29,14 @@ def add_import_arguments(parser: argparse.ArgumentParser) -> None:
 
 def list_templates() -> None:
     for name, directory in lib.SCENARIOS.items():
-        note = lib.SCENARIO_DELIVERY_NOTES.get(name, '')
-        print(f'{name:26} campaigns/scenarios/{directory}  {note}'.rstrip())
+        print(f'{name:26} campaigns/scenarios/{directory}')
 
 
 def run_import(args: argparse.Namespace) -> None:
     if args.dir is not None:
         sources = [(str(args.dir), args.dir.expanduser())]
+        if args.dir.expanduser().resolve().name.startswith('archive-'):
+            print('[已退役] 显式导入归档场景，仅供复现；制品交付未验收，不推荐用于新比赛。', flush=True)
     else:
         names = lib.SCENARIOS if args.all else [args.template]
         sources = [(name, lib.scenario_dir(name)) for name in names]
@@ -33,8 +44,6 @@ def run_import(args: argparse.Namespace) -> None:
     bundles = [(name, lib.read_scenario_bundle(path)) for name, path in sources]
     completed = 0
     for name, files in bundles:
-        if name in lib.SCENARIO_DELIVERY_NOTES:
-            print(f'[依赖] {name}: {lib.SCENARIO_DELIVERY_NOTES[name]}；导入不等于环境可运行', flush=True)
         if args.dry_run:
             print(f'[检查] {name}: {len(files)} 个文件', flush=True)
             continue

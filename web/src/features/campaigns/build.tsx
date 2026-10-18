@@ -1,3 +1,4 @@
+import { ScenarioRevision } from "../../components/scenario-revision";
 import { errorMessage } from "../../lib/errors";
 import {
   useCallback,
@@ -14,7 +15,7 @@ import type {
   ScenarioDetail,
   ScenarioList,
 } from "../../types";
-import { shortRev, toISO, toLocalInputValue } from "../../lib/format";
+import { toISO, toLocalInputValue } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { notify } from "../../lib/notify";
 import { Button } from "../../components/ui/button";
@@ -333,12 +334,7 @@ export default function BuildView({
                         · {s.difficulty}
                       </span>
                     )}
-                    <span
-                      className="block font-mono text-xs text-muted-foreground"
-                      title={s.revision_id}
-                    >
-                      {shortRev(s.revision_id)}
-                    </span>
+                    <ScenarioRevision scenario={s} />
                   </span>
                   <button
                     type="button"

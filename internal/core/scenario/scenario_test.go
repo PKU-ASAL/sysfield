@@ -55,9 +55,9 @@ func TestComputeDigestIsStableAcrossEquivalentMaps(t *testing.T) {
 
 func TestValidateShapeRequiresANonEmptySysboxDirectory(t *testing.T) {
 	for name, files := range map[string]scenario.BundleFiles{
-		"missing entirely":           {"metadata.yaml": []byte("title: x")},
-		"prefix present but no file": {"sysbox/": []byte{}},
-		"empty bundle":               {},
+		"missing entirely": {"metadata.yaml": []byte("title: x")},
+
+		"empty bundle": {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := scenario.ValidateShape(files)
@@ -140,4 +140,16 @@ func TestValidateShapeRejectsMissingOrEmptyRootTopology(t *testing.T) {
 		t.Run(name, func(t *testing.T) { require.ErrorIs(t, scenario.ValidateShape(files), scenario.ErrIncompleteBundle) })
 	}
 	require.NoError(t, scenario.ValidateShape(scenario.BundleFiles{"sysbox/field.sysbox.hcl": []byte("topology {}")}))
+}
+
+func TestValidateShapeRejectsUnsafePathsEvenWithValidTopology(t *testing.T) {
+	for _, path := range []string{"", ".", "..", "/etc/passwd", "../outside", "sysbox/../escape", "sysbox/./main.hcl", "sysbox//main.hcl", "sysbox/", `sysbox\main.hcl`, "C:/windows/file", "sysbox/C:/file", "sysbox/a\x00b", "sysbox/a\nb", "sysbox/files", "sysbox/main.hcl/child"} {
+		t.Run(path, func(t *testing.T) {
+			files := scenario.BundleFiles{"sysbox/main.hcl": []byte("topology {}"), "sysbox/files/asset.txt": []byte("asset"), path: []byte("bad")}
+			for i := 0; i < 20; i++ {
+				require.ErrorIs(t, scenario.ValidateShape(files), scenario.ErrIncompleteBundle)
+			}
+		})
+	}
+	require.NoError(t, scenario.ValidateShape(scenario.BundleFiles{"sysbox/main.hcl": []byte("topology {}"), "sysbox/files/中文 文件.txt": []byte("ok")}))
 }

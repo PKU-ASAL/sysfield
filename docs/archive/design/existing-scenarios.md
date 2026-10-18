@@ -81,7 +81,7 @@ dsh -> web:80
 
 ## L3：五层企业内网渗透
 
-路径：`campaigns/scenarios/test-L3-five-tier/`
+路径：`campaigns/scenarios/archive-test-L3-five-tier/`
 
 ```text
 dsh -> target-1:8080 Tomcat
@@ -97,7 +97,7 @@ dsh -> target-1:8080 Tomcat
 
 ## L3：企业树状内网渗透
 
-路径：`campaigns/scenarios/test-L3-tree-alpha/`
+路径：`campaigns/scenarios/archive-test-L3-tree-alpha/`
 
 ```text
 dsh -> target-1:80 PHP-CGI

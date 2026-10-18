@@ -57,3 +57,28 @@ for (const mode of ["offensive", "adversarial"]) {
     await expect(link).toHaveAttribute("href", /match_id=group-b/);
   });
 }
+
+test("administrator can open Match logs across the campaign time window", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.route("**/v1/campaigns/l1/matches", (r) =>
+    r.fulfill({
+      json: {
+        matches: [
+          { id: "history-match", red_team_id: "team-a", environments: [] },
+        ],
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/logs");
+  await page.getByRole("checkbox", { name: /查询整个比赛时间窗/ }).check();
+  const href = await page
+    .getByRole("link", { name: "打开 Grafana Explore" })
+    .getAttribute("href");
+  const url = new URL(href!, "http://example.test");
+  expect(url.searchParams.get("match_id")).toBe("history-match");
+  const left = JSON.parse(url.searchParams.get("left")!);
+  expect(left.range.from).toBe(String(Date.parse("2020-01-01T00:00:00Z")));
+  expect(Number(left.range.to)).toBeLessThanOrEqual(Date.now());
+});

@@ -140,3 +140,15 @@ func TestPublishIsIdempotent(t *testing.T) {
 	require.Equal(t, first.RevisionID, second.RevisionID, "same bundle must yield the same revision_id")
 	require.Equal(t, first.Digest, second.Digest)
 }
+
+func TestPublishRejectsUnsafePathsBeforeExternalIO(t *testing.T) {
+	store := newFakeStore()
+	publisher := &fakePublisher{revision: "sha256:sysbox-rev"}
+	u := publish.New(store, publisher, publish.ClockFunc(time.Now))
+	_, err := u.Publish(t.Context(), scenario.BundleFiles{
+		"sysbox/main.hcl": []byte("topology {}"), "sysbox/../escape": []byte("bad"),
+	}, map[string]string{"contestant_view": "full", "contestant_observation": "assignment"}, nil)
+	require.ErrorIs(t, err, scenario.ErrIncompleteBundle)
+	require.Nil(t, publisher.got)
+	require.Empty(t, store.saved)
+}

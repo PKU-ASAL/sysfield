@@ -1,3 +1,4 @@
+import { ScenarioRevision } from "../../components/scenario-revision";
 import { errorMessage, UserError } from "../../lib/errors";
 import { useState, type ChangeEvent } from "react";
 import { FolderUp } from "lucide-react";
@@ -69,11 +70,8 @@ export function ScenarioRemoveDialog({
               <span className="min-w-0 truncate font-medium">
                 {scenario.name || "未命名赛题"}
               </span>
-              <span
-                className="shrink-0 font-mono text-xs text-muted-foreground"
-                title={scenario.revision_id}
-              >
-                {shortRev(scenario.revision_id)}
+              <span className="min-w-0">
+                <ScenarioRevision scenario={scenario} />
               </span>
             </li>
           ))}
