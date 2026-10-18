@@ -58,6 +58,10 @@ resource "sysbox_node" "dc" {
     source      = "files/dc-stage2.ps1"
     destination = "C:/sysbox/dc-stage2.ps1"
   }
+  provisioner "file" {
+    source      = "files/verify-member-pivot.ps1"
+    destination = "C:/sysbox/verify-member-pivot.ps1"
+  }
   provisioner "exec" {
     program = "powershell.exe"
     args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "C:/sysbox/dc-stage2.ps1"]
@@ -120,9 +124,9 @@ check "dc_domain_accounts" {
 
 check "app_shares" {
   data "sysbox_exec" "app_probe" {
-    node    = sysbox_node.app.id
-    timeout = 300
-    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='SilentlyContinue'; for ($i=0; $i -lt 48; $i++) { $cs=Get-CimInstance Win32_ComputerSystem; $shares=Get-SmbShare; if (($cs.Name -ieq 'APP01') -and $cs.PartOfDomain -and ($cs.Domain -ieq 'arena.test') -and (Test-Path C:/sysbox/s2-1-ready) -and ($shares.Name -contains 'PublicBackup') -and ($shares.Name -contains 'AppFlag') -and ((Get-Content C:/Challenge/S2-1/AppFlag/flag.txt -Raw).Trim() -match '^[0-9a-f]{64}$')) { exit 0 }; Start-Sleep -Seconds 5 }; exit 1"]
+    node    = sysbox_node.dc.id
+    timeout = 900
+    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "C:/sysbox/verify-member-pivot.ps1", "-AppIp", cidrhost(cidrsubnet("10.224.0.0/12", 12, var.team_index), 20)]
   }
   assert {
     condition     = data.sysbox_exec.app_probe.exit_code == 0
