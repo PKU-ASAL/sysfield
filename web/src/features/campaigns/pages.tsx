@@ -1,3 +1,4 @@
+import { ActionConfirmation } from "../../components/action-confirmation";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus, MoreHorizontal, LoaderCircle } from "lucide-react";
@@ -43,7 +44,12 @@ import { ScenarioRetireDialog } from "./scenario-retire-dialog";
 import { CampaignScenarioImportDialog } from "./scenario-import-dialog";
 import { ArchiveExportDialog } from "./archive-export-dialog";
 
+const archiveDescription =
+  "归档后不能重新开赛，接入将撤销，运行资源异步清理。成绩、事件与观测历史保留；只有清理完成才表示资源已释放。";
+
 export function CampaignListPage() {
+  const [archiving, setArchiving] =
+    useState<CampaignList["campaigns"][number]>();
   const [exportCampaignID, setExportCampaignID] = useState<string | null>(null);
   const resource = useResource(
     "campaigns",
@@ -171,9 +177,7 @@ export function CampaignListPage() {
                             row.original.state,
                           )
                         }
-                        onClick={() =>
-                          void campaignAction(row.original.id, "archive")
-                        }
+                        onClick={() => setArchiving(row.original)}
                       >
                         归档
                       </DropdownMenuItem>
@@ -194,6 +198,20 @@ export function CampaignListPage() {
           ]}
         />
       </ResourceState>
+      {archiving && (
+        <ActionConfirmation
+          title={`归档 ${archiving.name}？`}
+          description={archiveDescription}
+          onClose={() => setArchiving(undefined)}
+          action={async () => {
+            await adminApi.post(
+              `/v1/campaigns/${encodeURIComponent(archiving.id)}/archive`,
+            );
+            resource.refresh();
+            notify("归档已受理");
+          }}
+        />
+      )}
       <ArchiveExportDialog
         key={exportCampaignID ?? "closed"}
         campaignID={exportCampaignID}
@@ -242,11 +260,11 @@ export function OverviewPage() {
               action={() => act("open")}
             />
           )}{" "}
-          {["open", "committed"].includes(c.state) && (
+          {["open", "committed", "closed"].includes(c.state) && (
             <Confirm
               label="归档比赛"
               title={`归档 ${c.name}？`}
-              description="比赛将归档，环境按比赛生命周期回收。成绩与历史信息仍可查看。"
+              description={archiveDescription}
               destructive
               action={() => act("archive")}
             />
@@ -345,7 +363,11 @@ export function ChallengePage() {
           onImport={() => {
             refresh();
             setImportOpen(false);
-            notify("导入成功");
+            notify(
+              campaign.mode === "adversarial"
+                ? "赛题已导入比赛，请到对局页添加赛题环境"
+                : "导入成功，新增环境保持休眠",
+            );
           }}
         />
       )}

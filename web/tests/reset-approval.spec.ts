@@ -60,3 +60,38 @@ test("failed reset history read is not an empty history", async ({ page }) => {
   await expect(page.getByText("服务暂不可用", { exact: true })).toBeVisible();
   await expect(page.getByText("暂无重置请求")).toHaveCount(0);
 });
+
+test("empty reset history is explicit and reasons accept multiple lines", async ({
+  page,
+}) => {
+  await mock(page);
+  await mockDetail(page);
+  await page.goto("/admin/campaigns/l1/environments/a1");
+  await expect(page.getByText("暂无重置请求", { exact: true })).toBeVisible();
+  const reason = page.getByLabel("重置原因", { exact: true });
+  await expect(reason).toHaveJSProperty("tagName", "TEXTAREA");
+  await reason.fill("服务不可用\n已尝试重新连接");
+  await expect(reason).toHaveValue("服务不可用\n已尝试重新连接");
+});
+
+test("long reset reasons preserve full multiline evidence behind expansion", async ({
+  page,
+}) => {
+  await mock(page);
+  await mockDetail(page);
+  const reason = "服务诊断记录\n" + "重复连接失败".repeat(50);
+  await page.route("**/v1/assignments/a1/reset-requests", (r) =>
+    r.fulfill({
+      json: {
+        requests: [{ id: "long", status: "failed", reason, old_generation: 0 }],
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/environments/a1");
+  const details = page
+    .locator("details")
+    .filter({ hasText: "查看完整重置原因" });
+  await expect(details.locator("p")).not.toBeVisible();
+  await details.locator("summary").click();
+  await expect(details.locator("p")).toHaveText(reason);
+});

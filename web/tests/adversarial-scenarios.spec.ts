@@ -288,3 +288,33 @@ test("first-time additions do not offer historical progress", async ({
   await expect(dialog.getByRole("group", { name: "历史进度" })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "确认添加" })).toBeEnabled();
 });
+
+test("adversarial import shows roster-only impact and links to Match allocation", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.goto("/admin/campaigns/l1/challenges");
+  await page.getByRole("button", { name: "导入赛题" }).click();
+  const dialog = page.getByRole("dialog", { name: "导入赛题" });
+  await dialog.getByRole("checkbox", { name: /新赛题/ }).check();
+  await expect(dialog).toContainText(
+    "比赛赛题清单新增 1 个版本，当前对局不新增环境",
+  );
+  await expect(
+    dialog.getByRole("link", { name: "前往对局管理" }),
+  ).toHaveAttribute("href", "/admin/campaigns/l1/matches");
+});
+
+test("Match addition previews fresh progress impact without affecting other Matches", async ({
+  page,
+}) => {
+  await setup(page);
+  const dialog = await openAdd(page);
+  await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
+  await expect(dialog).toContainText(
+    "为当前对局新增 1 个休眠环境，其他对局不变",
+  );
+  await expect(dialog).toContainText("同一目标不重复奖励");
+  await dialog.getByRole("radio", { name: /重新开始/ }).check();
+  await expect(dialog).toContainText("旧成绩不计入，旧历史对选手隐藏");
+});

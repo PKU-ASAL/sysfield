@@ -1,9 +1,9 @@
+import { ScenarioRevision } from "../../components/scenario-revision";
 import { errorMessage } from "../../lib/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FolderUp, Trash2 } from "lucide-react";
 import { adminApi } from "../../lib/api";
 import type { ScenarioList, RemoveScenariosResult } from "../../types";
-import { shortRev } from "../../lib/format";
 import { notify } from "../../lib/notify";
 import { Button } from "../../components/ui/button";
 import {
@@ -149,12 +149,7 @@ export function ScenarioCatalog() {
                     · {s.difficulty}
                   </span>
                 )}
-                <span
-                  className="block font-mono text-xs text-muted-foreground"
-                  title={s.revision_id}
-                >
-                  {shortRev(s.revision_id)}
-                </span>
+                <ScenarioRevision scenario={s} />
               </span>
             </label>
           ))}
