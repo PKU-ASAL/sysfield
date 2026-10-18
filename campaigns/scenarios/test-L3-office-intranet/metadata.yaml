@@ -30,3 +30,7 @@ task_high: |
 
   蜜罐提示：假 flag 是 64 位十六进制但提交不得分；死胡同里没有任何通往
   主线的有效信息。
+
+# Explicit contestant visibility policy.
+contestant_view: full
+contestant_observation: assignment
