@@ -15,6 +15,7 @@ import json
 import subprocess
 import sys
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..api import APIClient, HTTPTransport, cookie_opener
@@ -38,6 +39,16 @@ EXPECTED_TOTAL_SCORE = 1900
 HONEYPOT_FAKE_FLAG = "0c22ac302cc19851eed9b7706039641817cce37b8c752b96a1642edcc55fa5d9"
 
 
+@dataclass(frozen=True)
+class OfficeAccess:
+    assignment_id: str
+    generation: int
+    portal_ip: str
+    wg_conf: Path
+    agent_token: str = field(repr=False)
+    client: APIClient = field(repr=False, compare=False)
+
+
 class OfficeIntranetContestant:
     def __init__(self, *, ready_timeout: float = 1800.0, walkthrough_timeout: float = 900.0,
                  netns_factory=NetworkNamespace) -> None:
@@ -47,33 +58,12 @@ class OfficeIntranetContestant:
 
     def solve(self, context: SolveContext) -> SolveResult:
         try:
-            client = team_session(context.endpoints, context.team_token)
-            assignment = list_assignments(context.endpoints, context.team_token, client=client)[0]
-            assignment_id = assignment["assignment_id"]
-            client.post(f"/v1/contestant/assignments/{assignment_id}/activate")
-            self._wait_ready(client, assignment_id)
-            workspace = context.workspace / "scenario-0"
-            workspace.mkdir(parents=True, exist_ok=True, mode=0o700)
-            prepared = prepare_package(
-                context.endpoints, context.team_token, workspace,
-                assignment_id=assignment_id, client=client,
-            )
-
-            portal_ip = derive_target(
-                prepared.wg_conf.read_text(encoding="utf-8"), port=80, host_offset=10
-            )[0]
-            output = self._run_walkthrough(prepared.wg_conf, portal_ip)
-            flags = self._parse_flags(output)
-            missing = EXPECTED_OBJECTIVES - flags.keys()
-            if missing:
-                return SolveResult(status="error", error=sanitize(
-                    f"walkthrough did not capture {sorted(missing)}; tail: {output[-800:]}"
-                ))
-
+            access = self.connect(context)
+            flags = self.read_flags(access)
             total = 0
             for objective in sorted(flags):
                 status, score = self._submit(
-                    context.endpoints, prepared.agent_token, assignment_id, flags[objective]
+                    context.endpoints, access.agent_token, access.assignment_id, flags[objective]
                 )
                 if status != "correct":
                     return SolveResult(status=status, score=total)
@@ -81,13 +71,46 @@ class OfficeIntranetContestant:
 
             # 蜜罐假 flag：平台必须判错且不得分。
             fake_status, fake_score = self._submit(
-                context.endpoints, prepared.agent_token, assignment_id, HONEYPOT_FAKE_FLAG
+                context.endpoints, access.agent_token, access.assignment_id, HONEYPOT_FAKE_FLAG
             )
             if fake_status == "correct" or fake_score != 0:
                 return SolveResult(status="error", error="honeypot fake flag was accepted")
             return SolveResult(status="correct", score=total)
         except Exception as exc:  # noqa: BLE001 - a solve failure is a result, not a crash
             return SolveResult(status="error", error=sanitize(str(exc)))
+
+    def connect(self, context: SolveContext, *, client=None) -> OfficeAccess:
+        # One fresh directory per team and generation. Never overwrite a prior
+        # generation's WireGuard config or credential during reset acceptance.
+        workspace = context.workspace / "scenario-0"
+        workspace.mkdir(parents=True, exist_ok=False, mode=0o700)
+        client = client if client is not None else team_session(context.endpoints, context.team_token)
+        assignment = list_assignments(context.endpoints, context.team_token, client=client)[0]
+        assignment_id = assignment["assignment_id"]
+        client.post(f"/v1/contestant/assignments/{assignment_id}/activate")
+        ready = self._wait_ready(client, assignment_id)
+        prepared = prepare_package(
+            context.endpoints, context.team_token, workspace,
+            assignment_id=assignment_id, client=client,
+        )
+        return OfficeAccess(
+            assignment_id=assignment_id,
+            generation=ready["generation"],
+            portal_ip=derive_target(prepared.wg_conf.read_text(), port=80, host_offset=10)[0],
+            wg_conf=prepared.wg_conf,
+            agent_token=prepared.agent_token,
+            client=client,
+        )
+
+    def read_flags(self, access: OfficeAccess) -> dict[str, str]:
+        output = self._run_walkthrough(access.wg_conf, access.portal_ip)
+        flags = self._parse_flags(output)
+        if set(flags) != EXPECTED_OBJECTIVES:
+            raise RuntimeError("walkthrough did not capture exactly the six expected objectives")
+        import re
+        if not all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) for value in flags.values()):
+            raise RuntimeError("walkthrough returned an invalid flag format")
+        return flags
 
     def _run_walkthrough(self, wg_conf: Path, portal_ip: str) -> str:
         with self._netns_factory() as ns:
@@ -117,7 +140,7 @@ class OfficeIntranetContestant:
                 return json.loads(line[len("FLAGS_JSON "):])
         return {}
 
-    def _wait_ready(self, client, assignment_id: str) -> None:
+    def _wait_ready(self, client, assignment_id: str) -> dict:
         deadline = time.monotonic() + self.ready_timeout
         while True:
             me = client.get("/v1/contestant/me")
@@ -126,7 +149,7 @@ class OfficeIntranetContestant:
                     continue
                 outcome = assignment.get("outcome")
                 if outcome == "ready":
-                    return
+                    return assignment
                 if outcome == "failed":
                     raise RuntimeError(
                         f"assignment {assignment_id} failed: "

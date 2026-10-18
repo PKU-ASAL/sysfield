@@ -14,7 +14,7 @@ from tests.e2e.harness.contestants import reference as reference_module
 from tests.e2e.harness.contestants.base import SolveContext
 from tests.e2e.harness.contestants.reference import ConnectedAccess, ReferenceContestant, _scenario_config
 from tests.e2e.harness.contestants.s2_045 import fetch_flag
-from tests.e2e.harness.netns import NetworkNamespace
+from tests.e2e.harness.netns import HOST_IP, NS_IP, NetworkNamespace
 from tests.e2e.harness.package import PreparedPackage
 from tests.e2e.harness.stack import Endpoints
 from tests.e2e.harness.wgconf import allowed_subnets, rewrite_endpoint, widen_allowed_ips
@@ -57,6 +57,14 @@ def test_network_namespace_names_are_unique_and_short() -> None:
     names = {NetworkNamespace(runner=_FakeRunner()).name for _ in range(64)}
     assert len(names) == 64
     assert all(len(name) <= 15 for name in names)
+
+
+def test_network_namespace_link_index_allocates_distinct_link_local_pairs() -> None:
+    pairs = {(ns.host_ip, ns.ns_ip) for ns in (NetworkNamespace(link_index=i, runner=_FakeRunner()) for i in range(4))}
+    assert len(pairs) == 4
+    assert (HOST_IP, NS_IP) == (NetworkNamespace(runner=_FakeRunner()).host_ip, NetworkNamespace(runner=_FakeRunner()).ns_ip)
+    with pytest.raises(ValueError, match="link_index"):
+        NetworkNamespace(link_index=64, runner=_FakeRunner())
 
 
 def test_network_namespace_setup_and_run_sequence() -> None:
