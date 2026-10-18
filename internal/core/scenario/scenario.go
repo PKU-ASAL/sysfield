@@ -70,6 +70,9 @@ func (e *ShapeError) UserMessage() string {
 // ValidateShape requires a nonempty root HCL file in the Sysbox project.
 // Sysbox owns HCL syntax and topology semantics. Competition YAML is validated separately by the HTTP adapter.
 func ValidateShape(files BundleFiles) error {
+	if err := ValidatePaths(files); err != nil {
+		return err
+	}
 	hasSysboxFile := false
 	for path, content := range files {
 		if !strings.HasPrefix(path, SysboxDirectoryPrefix) {

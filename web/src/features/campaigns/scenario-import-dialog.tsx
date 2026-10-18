@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { ScenarioRevision } from "../../components/scenario-revision";
 import { errorMessage } from "../../lib/errors";
 import { useState } from "react";
 import { adminApi, ApiError } from "../../lib/api";
@@ -6,7 +8,6 @@ import type { CampaignScenario, ScenarioList, MatchList } from "../../types";
 import { useCampaign } from "./context";
 import { AdversarialScenarioImportDialog } from "./adversarial-scenario-dialog";
 import { useScenarioChange } from "./scenario-change";
-import { shortRev } from "../../lib/format";
 import { ResourceState } from "../../components/page";
 import { Button } from "../../components/ui/button";
 import { Alert, AlertTitle, AlertDescription } from "../../components/ui/alert";
@@ -94,11 +95,36 @@ function OffensiveScenarioImportDialog({
         ),
     ),
   );
+  const newEnvironments = targets.reduce(
+    (count, match) =>
+      count +
+      chosen.filter(
+        (s) =>
+          !match.environments.some(
+            (e) => !e.retired && e.scenario_revision_id === s.revision_id,
+          ),
+      ).length,
+    0,
+  );
+  const newRosterCount = chosen.filter(
+    (s) => !existing.some((e) => e.revision_id === s.revision_id),
+  ).length;
+  const editable = ["committed", "open"].includes(campaign.state);
   const allocationLabel = "分配队伍";
   const teamName = (id: string) =>
     campaign.teams.find((t) => t.id === id)?.name || id;
   async function submit() {
-    if (hasAssignedScenario) return;
+    if (
+      pending ||
+      !editable ||
+      hasAssignedScenario ||
+      !chosen.length ||
+      matches.pending ||
+      matches.error ||
+      catalog.pending ||
+      catalog.error
+    )
+      return;
     setPending(true);
     setError(undefined);
     try {
@@ -134,8 +160,8 @@ function OffensiveScenarioImportDialog({
       >
         <DialogHeader>
           <DialogTitle>导入赛题</DialogTitle>
-          <DialogDescription className="sr-only">
-            选择赛题和分配队伍。
+          <DialogDescription>
+            选择赛题和分配队伍；新增环境先保持休眠，由选手主动激活。
           </DialogDescription>
         </DialogHeader>
         <fieldset disabled={pending} className="min-w-0 space-y-2">
@@ -168,12 +194,7 @@ function OffensiveScenarioImportDialog({
                   />
                   <span className="min-w-0 flex-1 break-words">
                     {s.name || s.revision_id}
-                    <span
-                      className="block font-mono text-xs text-muted-foreground"
-                      title={s.revision_id}
-                    >
-                      {shortRev(s.revision_id)}
-                    </span>
+                    <ScenarioRevision scenario={s} />
                   </span>
                   {cleaning.has(s.revision_id) && (
                     <span className="shrink-0 text-xs text-muted-foreground">
@@ -237,6 +258,42 @@ function OffensiveScenarioImportDialog({
             </fieldset>
           )}
         </ResourceState>
+        {!catalog.pending &&
+          !catalog.error &&
+          !matches.pending &&
+          !matches.error &&
+          chosen.length > 0 && (
+            <div role="status" className="flex flex-col gap-2 text-sm">
+              <p>比赛赛题清单新增 {newRosterCount} 个版本。</p>
+              <p>
+                {targets.length === 0
+                  ? "当前对局不新增环境；新增赛题供后续报名使用。"
+                  : `为 ${targets.length} 个对局新增 ${newEnvironments} 个休眠环境；未选中的对局不变。`}
+              </p>
+              <p>
+                {hasHistory
+                  ? policy === "restore"
+                    ? "恢复所选环境最近一次历史进度、成绩及重置用量，同一目标不重复奖励。"
+                    : "所选环境重新开始，旧成绩不计入，旧历史对选手隐藏；管理员审计记录保留。"
+                  : "新增环境使用新的运行身份，不自动恢复旧接入。"}
+              </p>
+            </div>
+          )}
+        {cleaning.size > 0 && (
+          <p className="text-sm text-muted-foreground">
+            清理中的版本暂不可导入。完成后重新打开此窗口。{" "}
+            {!pending && (
+              <Link
+                className="underline"
+                to={`/admin/campaigns/${encodeURIComponent(campaign.id)}/environments`}
+                onClick={onClose}
+              >
+                查看环境清理状态
+              </Link>
+            )}
+          </p>
+        )}
+        {!editable && <p role="status">当前比赛状态不能变更赛题。</p>}
         {hasAssignedScenario && (
           <p role="status" className="text-sm text-muted-foreground">
             所选队伍已分配部分赛题，请调整选择。
@@ -279,6 +336,7 @@ function OffensiveScenarioImportDialog({
           <Button
             disabled={
               pending ||
+              !editable ||
               !chosen.length ||
               hasAssignedScenario ||
               catalog.pending ||

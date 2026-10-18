@@ -1,3 +1,4 @@
+import { enrollmentBlockReason } from "./enrollment";
 import { useState } from "react";
 import { Copy } from "lucide-react";
 import { useCampaign } from "../campaigns/context";
@@ -29,8 +30,10 @@ import { Textarea } from "../../components/ui/textarea";
 export function ImportDialog({
   open,
   onOpenChange,
+  blockedReason,
 }: {
   open: boolean;
+  blockedReason?: string;
   onOpenChange: (open: boolean) => void;
 }) {
   const { campaign, refresh } = useCampaign();
@@ -69,6 +72,11 @@ export function ImportDialog({
     }
   }
   async function submit() {
+    const reason = enrollmentBlockReason(campaign, Date.now());
+    if (reason) {
+      setError(new Error(reason));
+      return;
+    }
     setPending(true);
     setError(undefined);
     try {
@@ -99,6 +107,7 @@ export function ImportDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-4">
+          {blockedReason && <p role="status">{blockedReason}</p>}
           {error && <Failure error={error} />}
           {step === "input" && (
             <>
@@ -183,7 +192,10 @@ export function ImportDialog({
                 >
                   返回修改
                 </Button>
-                <Button disabled={pending || !rows.length} onClick={submit}>
+                <Button
+                  disabled={pending || !rows.length || !!blockedReason}
+                  onClick={submit}
+                >
                   {pending ? "导入中…" : "确认导入"}
                 </Button>
               </DialogFooter>

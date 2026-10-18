@@ -534,3 +534,80 @@ for (const blueTeam of [undefined, "blue"]) {
     ).toHaveCount(0);
   });
 }
+
+test("retirement previews only current environments and links server blockers", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route("**/v1/campaigns/l1/matches", (r) =>
+    r.fulfill({
+      json: {
+        matches: [
+          ...matches,
+          {
+            ...matches[0],
+            id: "historic",
+            environments: [
+              {
+                assignment_id: "old",
+                scenario_revision_id: "rev-1",
+                retired: true,
+                ordinal: 0,
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/v1/campaigns/l1/scenarios/retire", (r) =>
+    r.fulfill({
+      status: 409,
+      json: {
+        error: "环境尚未停止",
+        blockers: [{ match_id: "m1", assignment_id: "a1" }],
+      },
+    }),
+  );
+  await page.goto("/admin/campaigns/l1/challenges");
+  await page.getByRole("button", { name: "移除赛题" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("影响 2 个对局、2 个当前环境");
+  await expect(dialog).toContainText("继续计入排行榜");
+  await dialog.getByRole("radio", { name: "不计成绩", exact: true }).check();
+  await expect(dialog).toContainText("不再计入排行榜");
+  await dialog.getByRole("button", { name: "确认移除" }).click();
+  await expect(
+    dialog.getByRole("link", { name: /查看环境 a1/ }),
+  ).toHaveAttribute("href", "/admin/campaigns/l1/environments/a1");
+});
+
+test("retirement cannot submit an unknown impact when matches fail to load", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route("**/v1/campaigns/l1/matches", (r) =>
+    r.fulfill({ status: 503, json: { error: "读取失败" } }),
+  );
+  await page.goto("/admin/campaigns/l1/challenges");
+  await page.getByRole("button", { name: "移除赛题" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "确认移除" })).toBeDisabled();
+  await expect(dialog).not.toContainText("影响 0 个对局");
+});
+
+test("offensive import distinguishes roster-only and selected Match environments", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route("**/v1/campaigns/l1", (r) =>
+    r.fulfill({ json: { ...campaign, scenarios: [campaign.scenarios[0]] } }),
+  );
+  await page.goto("/admin/campaigns/l1/challenges");
+  await page.getByRole("button", { name: "导入赛题" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("checkbox", { name: /订单服务/ }).check();
+  await expect(dialog).toContainText("当前对局不新增环境");
+  await dialog.getByRole("checkbox", { name: "第一队", exact: true }).check();
+  await expect(dialog).toContainText("为 1 个对局新增 1 个休眠环境");
+});

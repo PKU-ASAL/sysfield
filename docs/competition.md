@@ -55,12 +55,12 @@ teams:
     name: Beta
 scenarios:
   - L1-struts2
-  - L1-web
+  - L2-struts2-records
 window_open_offset: -1m
 window_close_offset: 72h
 ```
 
-CLI 会发布赛题、创建比赛、登记队伍、开放比赛并等待环境就绪：
+CLI 先在已声明的目标宿主检查整批场景制品，再发布赛题、创建比赛、登记队伍、开放比赛并等待环境就绪。先完成[目标宿主预检](scenarios.md#建赛前的目标宿主预检)，导出 `CYBERFIELD_PREFLIGHT_HOST=local`：
 
 ```sh
 ./cyberfield campaign up -f campaigns/my-offensive.yaml

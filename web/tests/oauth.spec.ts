@@ -280,7 +280,14 @@ test("approved user sees available campaign and receives inline join error", asy
   await expect(
     page.getByRole("button", { name: "加入", exact: true }),
   ).toBeDisabled();
-  await page.getByLabel("比赛码", { exact: true }).fill("test-campaign-code");
+  const code = page.getByLabel("比赛码", { exact: true });
+  await code.fill("  test-campaign-code  ");
+  await expect(code).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "显示比赛码", exact: true }).click();
+  await expect(code).toHaveAttribute("type", "text");
+  await expect(code).toHaveValue("  test-campaign-code  ");
+  await page.getByRole("button", { name: "隐藏比赛码", exact: true }).click();
+  await expect(code).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "加入", exact: true }).click();
   await expect(page.getByText("比赛已满")).toBeVisible();
 });

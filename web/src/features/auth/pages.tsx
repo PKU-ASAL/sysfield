@@ -228,6 +228,7 @@ function CampaignChooser({
   refresh: () => void;
 }) {
   const [codes, setCodes] = useState<Record<string, string>>({});
+  const [visibleCodes, setVisibleCodes] = useState<Record<string, boolean>>({});
   const campaigns = useResource(
     `contestant-campaigns:${userID}`,
     () =>
@@ -283,8 +284,13 @@ function CampaignChooser({
                 </FieldLabel>
                 <Input
                   id={`campaign-code-${item.id}`}
-                  type="password"
+                  type={
+                    visibleCodes[`${userID}:${item.id}`] ? "text" : "password"
+                  }
                   autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-describedby={`campaign-code-help-${item.id}`}
                   maxLength={256}
                   disabled={pending || status !== "approved"}
                   value={codes[`${userID}:${item.id}`] ?? ""}
@@ -295,6 +301,31 @@ function CampaignChooser({
                     }))
                   }
                 />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={pending || status !== "approved"}
+                  aria-controls={`campaign-code-${item.id}`}
+                  aria-pressed={!!visibleCodes[`${userID}:${item.id}`]}
+                  onClick={() =>
+                    setVisibleCodes((current) => ({
+                      ...current,
+                      [`${userID}:${item.id}`]:
+                        !current[`${userID}:${item.id}`],
+                    }))
+                  }
+                >
+                  {visibleCodes[`${userID}:${item.id}`]
+                    ? "隐藏比赛码"
+                    : "显示比赛码"}
+                </Button>
+                <p
+                  id={`campaign-code-help-${item.id}`}
+                  className="text-xs text-muted-foreground"
+                >
+                  可直接粘贴管理员提供的比赛码，提交时忽略首尾空格。
+                </p>
                 <Button
                   disabled={
                     !codes[`${userID}:${item.id}`]?.trim() ||
@@ -308,7 +339,7 @@ function CampaignChooser({
                     try {
                       await api.post(
                         `/v1/campaigns/${encodeURIComponent(item.id)}/join`,
-                        { access_code: codes[`${userID}:${item.id}`] },
+                        { access_code: codes[`${userID}:${item.id}`].trim() },
                       );
                       refresh();
                       window.location.assign(

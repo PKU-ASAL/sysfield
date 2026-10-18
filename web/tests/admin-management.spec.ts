@@ -149,6 +149,58 @@ test("administrator approves a pending contestant", async ({ page }) => {
   const row = page.getByRole("row").filter({ hasText: "测试用户" });
   await expect(row.getByText("待审批")).toBeVisible();
   await row.getByRole("button", { name: "批准" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "确认", exact: true })
+    .click();
   await expect(row.getByText("已批准")).toBeVisible();
   await expect(page.getByText("邀请管理员", { exact: true })).toHaveCount(0);
+});
+
+test("registration invitation has copy and one-time guidance, suspension needs confirmation", async ({
+  page,
+}) => {
+  await mockSuperAdmin(page);
+  await page.route("**/v1/platform/registration-invitations", (r) =>
+    r.fulfill({
+      json: {
+        invitation: "example-invite",
+        expires_at: "2099-01-01T00:00:00Z",
+      },
+    }),
+  );
+  await page.route("**/v1/platform/users", (r) =>
+    r.fulfill({
+      json: {
+        users: [
+          {
+            id: "user-1",
+            name: "测试选手",
+            role: "contestant",
+            status: "approved",
+          },
+        ],
+      },
+    }),
+  );
+  let mutations = 0;
+  await page.route("**/v1/platform/users/user-1/status", (r) => {
+    mutations++;
+    return r.fulfill({ json: {} });
+  });
+  await page.goto("/admin/users");
+  await page.getByRole("button", { name: "生成注册邀请码" }).click();
+  await expect(
+    page.getByRole("button", { name: "复制注册邀请码" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/刷新或离开页面后无法重新查看原文/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "暂停", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("测试选手");
+  await expect(dialog).toContainText("已批准 → 已暂停");
+  expect(mutations).toBe(0);
+  await dialog.getByRole("button", { name: "取消" }).click();
+  expect(mutations).toBe(0);
 });

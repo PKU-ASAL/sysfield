@@ -142,6 +142,7 @@ export function LogsPage() {
   const { id } = useParams();
   const { campaign } = useCampaign();
   const [matchID, setMatchID] = useState("");
+  const [wholeCampaign, setWholeCampaign] = useState(false);
   const groups = useResource(
     `log-matches:${id ?? ""}`,
     () =>
@@ -163,7 +164,7 @@ export function LogsPage() {
     : '{topology=~".+"}';
   const explore =
     selected && id
-      ? `/grafana/explore?campaign_id=${encodeURIComponent(id)}&match_id=${encodeURIComponent(selected.id)}&left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "cyberfield-loki" }, queries: [{ refId: "A", expr: query }], range: { from: "now-1h", to: "now" } }))}`
+      ? `/grafana/explore?campaign_id=${encodeURIComponent(id)}&match_id=${encodeURIComponent(selected.id)}&left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "cyberfield-loki" }, queries: [{ refId: "A", expr: query }], range: wholeCampaign ? { from: String(Date.parse(campaign.window_open_at)), to: String(Math.min(Date.now(), Date.parse(campaign.window_close_at))) } : { from: "now-1h", to: "now" } }))}`
       : "";
   return (
     <Page
@@ -172,7 +173,10 @@ export function LogsPage() {
     >
       <div className="flex flex-col gap-4 rounded-xl border bg-card p-6">
         <p className="text-sm text-muted-foreground">
-          Grafana 提供 LogQL、时间范围、日志流和聚合分析。
+          Grafana 提供
+          LogQL、时间范围、日志流和聚合分析。每次仅查询所选对局，包含其各环境及重置前后的历史代次；默认最近一小时，查看重置前日志请在
+          Explore 扩大时间范围。在线结果以 Loki
+          保留的数据为准，不能据此判断规范归档完整。
           {id ? `当前比赛：${id}` : ""}
         </p>
         {id && groups.data && groups.data.matches.length > 0 && (
@@ -193,6 +197,14 @@ export function LogsPage() {
             </SelectContent>
           </Select>
         )}
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={wholeCampaign}
+            onChange={(event) => setWholeCampaign(event.target.checked)}
+          />
+          查询整个比赛时间窗（包含重置前日志）
+        </label>
         {id && groups.data?.matches.length === 0 && (
           <p className="text-sm text-muted-foreground">当前比赛暂无对局。</p>
         )}

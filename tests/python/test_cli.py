@@ -230,13 +230,40 @@ def test_network_failure_reports_completed_imports(monkeypatch):
     assert f'{expected_failed_scenario}；已完成 1/{len(lib.SCENARIOS)}' in str(error.value)
 
 
-def test_template_listing_marks_unverified_external_l3_images(capsys):
-    import import_scenarios
-    import_scenarios.list_templates()
-    lines=capsys.readouterr().out.splitlines()
-    for name in ('L3-five-tier','L3-tree-alpha'):
-        line=next(line for line in lines if line.startswith(name))
-        assert '外部镜像' in line and '未验收' in line
+def test_retired_templates_are_excluded_from_default_import(api):
+    result = cli('scenario', 'templates')
+    assert result.returncode == 0, result.stderr
+    for name in ('L3-five-tier', 'L3-tree-alpha'):
+        assert name not in result.stdout
+    url, requests = api
+    result = cli('scenario', 'import', '--all', '--api-url', url)
+    assert result.returncode == 0, result.stderr
+    assert len(requests) == 6
+    for _, body in requests:
+        topology = base64.b64decode(body['files']['sysbox/field.sysbox.hcl'])
+        assert b'cvelab-runtime-' not in topology
+
+
+@pytest.mark.parametrize('name', ['L3-five-tier', 'L3-tree-alpha',
+    'test-L3-five-tier', 'test-L3-tree-alpha',
+    'archive-test-L3-five-tier', 'archive-test-L3-tree-alpha'])
+def test_retired_template_reports_archive_location_without_publication(name, api):
+    url, requests = api
+    result = cli('scenario', 'import', '--template', name, '--api-url', url)
+    assert result.returncode != 0
+    assert '已退役' in result.stderr
+    assert 'archive-test-' in result.stderr
+    assert requests == []
+
+
+def test_explicit_archive_directory_import_warns_but_preserves_bundle(api):
+    url, requests = api
+    path = ROOT / 'campaigns/scenarios/archive-test-L3-five-tier'
+    result = cli('scenario', 'import', '--dir', str(path), '--api-url', url)
+    assert result.returncode == 0, result.stderr
+    assert '已退役' in result.stdout
+    assert len(requests) == 1
+    assert requests[0][1]['files'] == lib.read_scenario_bundle(path)
 
 
 def test_campaign_dispatch_passes_instance_paths_and_public_endpoint(monkeypatch,tmp_path):

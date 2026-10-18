@@ -180,7 +180,7 @@ make test SUITE=e2e-allinone PYTHON=python3
 
 **关联：** A09/F06b，独立外部依赖。
 
-**文件：** `campaigns/scenarios/test-L3-five-tier/`、`campaigns/scenarios/test-L3-tree-alpha/`、`docs/archive/design/scenario-artifacts.md`、`docs/archive/design/sysbox-gaps-and-sync.md` 与现有赛题入口说明。
+**文件：** `campaigns/scenarios/archive-test-L3-five-tier/`、`campaigns/scenarios/archive-test-L3-tree-alpha/`、`docs/archive/design/scenario-artifacts.md`、`docs/archive/design/sysbox-gaps-and-sync.md` 与现有赛题入口说明。
 
 - [ ] 对每个缺来源制品要求贡献者提供可重建配方、可导入制品或可拉取引用之一；确认内容与钉定摘要一致。
 - [ ] 来源未齐的场景明确标为不可交付，不因 test-* 命名让用户自行猜测。

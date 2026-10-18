@@ -1191,9 +1191,7 @@ paths:
     post:
       operationId: publishScenario
       summary: 发布一个赛题 bundle（运维操作）
-      description: '上传整个 bundle 目录树（sysbox/ 子目录 + 可选的 canary.yaml、
-
-        metadata.yaml 与 sla.yaml）。内容寻址、幂等：同一 bundle 内容重复
+      description: '上传整个 bundle 目录树（sysbox/ 子目录、必需的 metadata.yaml、可选的 canary.yaml 与 sla.yaml）。内容寻址、幂等：同一 bundle 内容重复
 
         发布返回同一 revision_id。digest 覆盖整个 bundle（含比赛侧元数据），
 
@@ -1201,7 +1199,7 @@ paths:
 
         metadata.yaml 必须声明显式可见性策略，并须为单个 YAML 对象；
 
-        name、difficulty、description、task_low、task_mid、task_high 须为文本，name 和 difficulty 如填写不得为空。
+        name、difficulty、description、task_low、task_mid、task_high 须为文本，name 和 difficulty 如填写不得为空，task_low 必须为非空文本。可选 substrate 为 docker、firecracker 或 mixed，仅是作者声明，不表示已通过运行验收。
 
         sla.yaml 按原文存进 metadata.sla，供 SLA
 
@@ -1222,7 +1220,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/PublishScenarioResult'
         '400':
-          description: 缺少非空根拓扑文件，或 canary.yaml/metadata.yaml 格式或字段错误
+          description: 路径或编码无效、重复文件键、缺少非空根拓扑文件，或 canary.yaml/metadata.yaml 格式或字段错误
     delete:
       operationId: removeScenarios
       summary: 批量移除未被比赛使用的赛题 revision（管理员操作）
@@ -1246,8 +1244,7 @@ paths:
     get:
       operationId: getScenarios
       summary: 列已发布赛题，或按 short 反查赛题及其 sla.yaml
-      description: "一个端点两种形态，由是否带 ?short= 区分：\n\n- 不带 short：返回已发布赛题列表（revision_id\
-        \ + name + difficulty），\n  管理控制台的建赛表单用它把场景呈现为可勾选项。\n- 带 short：按 topology 名内嵌的\
+      description: "一个端点两种形态，由是否带 ?short= 区分：\n\n- 不带 short：返回全部已发布 revision（不按名称去重；包含 name、difficulty、可选 substrate 和 published_at），\n  管理控制台的建赛表单用它把场景呈现为可勾选项。\n- 带 short：按 topology 名内嵌的\
         \ 8-hex short 反查赛题并返回其\n  sla.yaml（metadata.sla）。SLA 采集器用这个形态把 topology 反查回\n\
         \  它所属赛题。遍历 scenarios 表逐条算 short 匹配——表很小，采集器\n  30s 轮询一次，成本可忽略。\n"
       parameters:
@@ -2844,7 +2841,7 @@ components:
           type: object
           description: '相对 bundle 根的路径 → base64 编码的文件内容。必须含 sysbox/ 子目录
 
-            （root HCL + modules/ + files/）；canary.yaml 与 metadata.yaml 可选。
+            （root HCL + modules/ + files/）；metadata.yaml 必需，canary.yaml 可选。路径须为 UTF-8、正斜杠分隔的相对文件路径；拒绝绝对路径、空路径段、点路径段、反斜杠、冒号、控制字符、文件与目录冲突及 JSON files 对象中的重复键；不会规范化后继续发布。
 
             '
           additionalProperties:
@@ -2917,6 +2914,14 @@ components:
         difficulty:
           type: string
           description: 难度档位（metadata.difficulty）；未声明时为空
+        substrate:
+          type: string
+          enum: [docker, firecracker, mixed]
+          description: 作者声明的工作负载后端；缺省表示未声明，不从名称推断。不代表制品可用或验收通过。
+        published_at:
+          type: string
+          format: date-time
+          description: 此不可变 revision 的发布时间
     ScenarioDetail:
       type: object
       required:

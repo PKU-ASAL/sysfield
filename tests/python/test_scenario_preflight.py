@@ -1,0 +1,205 @@
+"""Read-only dependency checks use temporary artifacts and fake Docker responses."""
+import hashlib
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+import scenario_preflight as preflight
+import campaign
+import lib
+
+
+def test_manifest_tracks_every_nonarchive_bundle_and_topology_bytes():
+    root = Path('campaigns/scenarios')
+    catalog = json.loads(preflight.CATALOG.read_text())
+    assert set(catalog) == {p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith('archive-')}
+    for name in catalog:
+        plan = preflight.requirements(root / name)
+        assert plan['images'] or plan['files']
+
+
+def test_changed_topology_cannot_reuse_verified_requirements(tmp_path, monkeypatch):
+    bundle = tmp_path / 'example'
+    (bundle / 'sysbox').mkdir(parents=True)
+    (bundle / 'sysbox/main.hcl').write_text('changed')
+    catalog = tmp_path / 'catalog.json'
+    catalog.write_text(json.dumps({'example': {'hcl_sha256': {'sysbox/main.hcl': '0'*64}, 'images': [], 'files': []}}))
+    monkeypatch.setattr(preflight, 'CATALOG', catalog)
+    with pytest.raises(ValueError, match='HCL'):
+        preflight.requirements(bundle)
+
+
+def test_unknown_target_never_probes_docker(monkeypatch):
+    monkeypatch.delenv('CYBERFIELD_PREFLIGHT_HOST', raising=False)
+    monkeypatch.setattr(preflight, 'docker_json', lambda *args: pytest.fail('must not probe unidentified host'))
+    with pytest.raises(ValueError, match='CYBERFIELD_PREFLIGHT_HOST'):
+        preflight.check_host()
+
+
+def test_remote_docker_daemon_is_rejected(monkeypatch):
+    monkeypatch.setenv('CYBERFIELD_PREFLIGHT_HOST', 'local')
+    monkeypatch.setenv('DOCKER_HOST', 'ssh://other')
+    with pytest.raises(ValueError, match='Docker'):
+        preflight.check_host()
+
+
+def test_image_digest_and_architecture_are_verified(monkeypatch):
+    digest = 'registry.example/lab@sha256:' + 'a'*64
+    monkeypatch.setattr(preflight, 'docker_json', lambda *args: [{'Architecture': 'amd64', 'RepoDigests': [digest]}])
+    assert preflight.check_image({'source': digest, 'architecture': 'amd64'})['pinned']
+    with pytest.raises(ValueError, match='digest'):
+        preflight.check_image({'source': digest.replace('a'*64, 'b'*64), 'architecture': 'amd64'})
+    with pytest.raises(ValueError, match='architecture'):
+        preflight.check_image({'source': digest, 'architecture': 'arm64'})
+
+
+def test_missing_and_corrupt_vm_artifacts_fail(tmp_path):
+    path = tmp_path / 'rootfs.ext4'
+    item = {'source': str(path), 'sha256': hashlib.sha256(b'expected').hexdigest()}
+    with pytest.raises(ValueError, match='artifact'):
+        preflight.check_file(item)
+    path.write_bytes(b'wrong')
+    with pytest.raises(ValueError, match='SHA-256'):
+        preflight.check_file(item)
+    path.write_bytes(b'expected')
+    preflight.check_file(item)
+
+
+def test_campaign_checks_all_before_first_publication(tmp_path, monkeypatch):
+    fixture = tmp_path / 'campaign.yaml'
+    fixture.write_text('campaign_id: test\nteams: [{id: red}]\nscenarios: [L1-struts2, L2-struts2-records]\n')
+    checked = []
+    def check(bundle):
+        checked.append(bundle.name)
+        if len(checked) == 2:
+            raise ValueError('missing artifact')
+    monkeypatch.setattr(preflight, 'preflight', check)
+    monkeypatch.setattr(lib, 'publish_scenario', lambda *args: pytest.fail('published before complete preflight'))
+    monkeypatch.setattr(lib, 'Tee', lambda *args: sys.stdout)
+    with pytest.raises(SystemExit, match='missing artifact'):
+        campaign.cmd_up(SimpleNamespace(file=fixture, api_url='http://unused', timeout=1))
+    assert checked == ['test-L1-struts2-rce', 'test-L2-struts2-records']
+
+
+def test_remote_context_overrides_local_docker_host(monkeypatch):
+    monkeypatch.setenv('CYBERFIELD_PREFLIGHT_HOST', 'local')
+    monkeypatch.setenv('DOCKER_HOST', 'unix:///var/run/docker.sock')
+    monkeypatch.setenv('DOCKER_CONTEXT', 'remote')
+    monkeypatch.setattr(preflight, 'docker_json', lambda *args: [{'Endpoints': {'docker': {'Host': 'tcp://remote:2376'}}}])
+    with pytest.raises(ValueError, match='remote'):
+        preflight.check_host()
+
+
+def test_preflight_reports_missing_dependencies_without_runtime_mutations(monkeypatch):
+    monkeypatch.setattr(preflight, 'requirements', lambda path: {'images': [{'resource': 'app', 'source': 'example/app:v1', 'architecture': 'amd64'}], 'files': []})
+    monkeypatch.setattr(preflight, 'check_host', lambda: None)
+    calls = []
+    def docker(*args):
+        calls.append(args)
+        raise ValueError('missing image')
+    monkeypatch.setattr(preflight, 'docker_json', docker)
+    with pytest.raises(ValueError, match='app: missing image'):
+        preflight.preflight(Path('bundle'))
+    assert calls == [('image', 'inspect', 'example/app:v1')]
+
+
+def test_tag_only_image_is_explicitly_not_reproducible(monkeypatch, capsys):
+    monkeypatch.setattr(preflight, 'requirements', lambda path: {'images': [{'resource': 'app', 'source': 'example/app:v1', 'architecture': 'amd64'}], 'files': []})
+    monkeypatch.setattr(preflight, 'check_host', lambda: None)
+    monkeypatch.setattr(preflight, 'docker_json', lambda *args: [{'Architecture': 'amd64', 'Id': 'sha256:local'}])
+    result = preflight.preflight(Path('bundle'))
+    assert not result['reproducible_images']
+    assert 'not digest-pinned' in capsys.readouterr().out
+
+
+def test_vm_host_without_kvm_is_rejected(monkeypatch):
+    monkeypatch.setattr(preflight.platform, 'machine', lambda: 'x86_64')
+    monkeypatch.setattr(preflight.Path, 'exists', lambda self: False)
+    with pytest.raises(ValueError, match='/dev/kvm'):
+        preflight.check_vm()
+
+
+def test_http_artifact_checks_bytes_not_just_status(monkeypatch):
+    import subprocess
+    item = {'source': 'https://example.test/kernel', 'sha256': hashlib.sha256(b'kernel').hexdigest()}
+    def run(argv, **kwargs):
+        assert argv[-1] == item['source']
+        assert kwargs['timeout'] == 120
+        return subprocess.CompletedProcess(argv, 0, item['sha256'] + '\n')
+    monkeypatch.setattr(preflight.subprocess, 'run', run)
+    preflight.check_file(item)
+    monkeypatch.setattr(preflight.subprocess, 'run', lambda *a, **kw: subprocess.CompletedProcess(a[0], 0, 'b'*64))
+    with pytest.raises(ValueError, match='SHA-256'):
+        preflight.check_file(item)
+
+
+def test_vm_architecture_must_match_runtime_host(monkeypatch):
+    import platform
+    monkeypatch.setattr(platform, 'machine', lambda: 'aarch64')
+    with pytest.raises(ValueError, match='architecture'):
+        preflight.check_vm('amd64')
+
+
+def test_https_artifact_has_hard_process_deadline(monkeypatch):
+    import subprocess
+    calls = []
+    def slow(*args, **kwargs):
+        calls.append(args)
+        assert kwargs['timeout'] == 120
+        raise subprocess.TimeoutExpired(args[0], 120)
+    monkeypatch.setattr(preflight.subprocess, 'run', slow)
+    with pytest.raises(ValueError, match='artifact'):
+        preflight.check_file({'source': 'https://example.test/kernel', 'sha256': 'a'*64})
+
+    assert len(calls) == 1
+
+
+def test_local_context_checks_linux_daemon(monkeypatch):
+    monkeypatch.setenv('CYBERFIELD_PREFLIGHT_HOST', 'local')
+    monkeypatch.delenv('DOCKER_HOST', raising=False)
+    monkeypatch.delenv('DOCKER_CONTEXT', raising=False)
+    calls = []
+    def docker(*args):
+        calls.append(args)
+        return [{'Endpoints': {'docker': {'Host': 'unix:///var/run/docker.sock'}}}] if args[0] == 'context' else {'OSType': 'linux'}
+    monkeypatch.setattr(preflight, 'docker_json', docker)
+    preflight.check_host()
+    assert [args[0] for args in calls] == ['context', 'info']
+
+
+def test_single_scenario_preflight_failure_does_not_publish(monkeypatch):
+    import scenario
+    def fail(bundle):
+        raise ValueError('missing artifact')
+    monkeypatch.setattr(preflight, 'preflight', fail)
+    monkeypatch.setattr(lib, 'publish_scenario', lambda *args: pytest.fail('unexpected publication'))
+    with pytest.raises(SystemExit, match='missing artifact'):
+        scenario.cmd_up(SimpleNamespace(name='L1-struts2', api_url='http://unused'))
+
+
+def test_oci_explicit_sha256_matches_sysbox_image_id(monkeypatch):
+    item = {'source': 'frrouting/frr:latest', 'architecture': 'amd64', 'sha256': 'sha256:' + 'a' * 64}
+    monkeypatch.setattr(preflight, 'docker_json', lambda *args: [{'Architecture': 'amd64', 'Id': 'sha256:' + 'b' * 64}])
+    with pytest.raises(ValueError, match='digest'):
+        preflight.check_image(item)
+    monkeypatch.setattr(preflight, 'docker_json', lambda *args: [{'Architecture': 'amd64', 'Id': 'sha256:' + 'a' * 64}])
+    assert preflight.check_image(item)['pinned']
+    item['sha256'] = 'a' * 64
+    assert preflight.check_image(item)['pinned']
+
+
+def test_reviewed_inventory_preserves_literal_oci_digest_constraints():
+    import re
+    catalog = json.loads(preflight.CATALOG.read_text())
+    for name, plan in catalog.items():
+        text = '\n'.join(p.read_text() for p in (Path('campaigns/scenarios') / name / 'sysbox').rglob('*.hcl'))
+        images = {item['resource']: item for item in plan['images']}
+        for resource, body in re.findall(r'^resource "sysbox_image" "([^"]+)" \{\n(.*?)^\}', text, re.M | re.S):
+            if resource not in images:
+                continue
+            digest = re.search(r'^\s*sha256\s*=\s*"([^"]+)"', body, re.M)
+            assert images[resource].get('sha256') == (digest.group(1) if digest else None), (name, resource)

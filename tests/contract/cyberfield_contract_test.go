@@ -100,7 +100,7 @@ func TestScenarioSummaryDeclaresBuildFormFields(t *testing.T) {
 	properties, ok := schema["properties"].(map[string]any)
 	require.True(t, ok, "ScenarioSummary must declare properties")
 
-	for _, field := range []string{"revision_id", "name", "difficulty"} {
+	for _, field := range []string{"revision_id", "name", "difficulty", "substrate", "published_at"} {
 		_, found := properties[field]
 		require.Truef(t, found, "ScenarioSummary is missing field %s", field)
 	}

@@ -32,3 +32,5 @@ task_high: |
 # Explicit contestant visibility policy.
 contestant_view: full
 contestant_observation: assignment
+
+substrate: mixed

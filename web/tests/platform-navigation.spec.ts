@@ -81,3 +81,69 @@ test("campaign announcement entry is discoverable", async ({ page }) => {
     page.getByRole("button", { name: "发布公告", exact: true }),
   ).toBeVisible();
 });
+
+test("observation health exposes freshness, manual refresh and bounded capacity estimate", async ({
+  page,
+}) => {
+  await mock(page);
+  let reads = 0;
+  await page.route("**/v1/platform/observation-health", (r) => {
+    reads++;
+    return r.fulfill({
+      json: {
+        source_ready: true,
+        source_checked_at: "2026-10-17T00:00:00Z",
+        archive_bytes: 1,
+        archive_quota_bytes: 1000,
+        filesystem_available_bytes: 1000,
+        time_to_full_seconds: 3600,
+        seal_failed: false,
+        compression_queued: 0,
+        compression_leased: 0,
+        compression_failed: 0,
+        catalog_sealed: 1,
+        catalog_compressed: 1,
+      },
+    });
+  });
+  await page.goto("/admin");
+  await expect(page.getByText(/采集源检查时间/)).toBeVisible();
+  await expect(page.getByText(/预计剩余 60 分钟/)).toBeVisible();
+  const before = reads;
+  await page.getByRole("button", { name: "刷新观测健康" }).click();
+  await expect.poll(() => reads).toBeGreaterThan(before);
+});
+
+test("missing capacity estimate stays unknown and failed refresh is visible", async ({
+  page,
+}) => {
+  await mock(page);
+  let reads = 0;
+  await page.route("**/v1/platform/observation-health", (r) => {
+    reads++;
+    return reads > 1
+      ? r.fulfill({ status: 503, json: { error: "观测健康不可用" } })
+      : r.fulfill({
+          json: {
+            source_ready: true,
+            archive_bytes: 0,
+            archive_quota_bytes: 1000,
+            filesystem_available_bytes: 1000,
+            time_to_full_seconds: null,
+            seal_failed: false,
+            compression_queued: 0,
+            compression_leased: 0,
+            compression_failed: 0,
+            catalog_sealed: 0,
+            catalog_compressed: 0,
+          },
+        });
+  });
+  await page.goto("/admin");
+  await expect(page.getByText("容量耗尽时间暂无可靠估算")).toBeVisible();
+  await page.getByRole("button", { name: "刷新观测健康" }).click();
+  await expect(page.getByText("观测健康不可用", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "刷新观测健康" }),
+  ).toBeEnabled();
+});

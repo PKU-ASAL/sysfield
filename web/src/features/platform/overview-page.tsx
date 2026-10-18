@@ -1,3 +1,5 @@
+import { Button } from "../../components/ui/button";
+import { fmtTime } from "../../lib/format";
 import EnvironmentResources from "../environments/resources";
 import { useResource } from "../../hooks/use-resource";
 import { adminApi } from "../../lib/api";
@@ -87,6 +89,23 @@ export function PlatformOverviewPage() {
           ))}
         </div>
       </ResourceState>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          健康数据最后获取：
+          {observation.updated
+            ? fmtTime(new Date(observation.updated).toISOString())
+            : "尚未成功获取"}
+          （每 15 秒刷新）
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={observation.pending}
+          onClick={observation.refresh}
+        >
+          刷新观测健康
+        </Button>
+      </div>
       <ResourceState resource={observation}>
         {observation.data && (
           <Card>
@@ -146,12 +165,19 @@ export function PlatformOverviewPage() {
                 <strong>{observation.data.compression_failed}</strong>
               </div>
             </CardContent>
+            <p className="px-6 pb-2 text-xs text-muted-foreground">
+              采集源检查时间：{fmtTime(observation.data.source_checked_at)}
+            </p>
+            <p className="px-6 pb-4 text-sm">
+              {observation.data.time_to_full_seconds != null &&
+              Number.isFinite(observation.data.time_to_full_seconds) &&
+              observation.data.time_to_full_seconds >= 0
+                ? `预计剩余 ${Math.ceil(observation.data.time_to_full_seconds / 60)} 分钟达到容量上限（按当前写入速率估算）`
+                : "容量耗尽时间暂无可靠估算"}
+            </p>
             {observation.data.source_reason && (
               <p className="px-6 pb-4 text-xs text-muted-foreground">
                 状态原因：{observation.data.source_reason}
-                {observation.data.source_checked_at
-                  ? ` · 检查于 ${new Date(observation.data.source_checked_at).toLocaleString("zh-CN")}`
-                  : ""}
               </p>
             )}
           </Card>

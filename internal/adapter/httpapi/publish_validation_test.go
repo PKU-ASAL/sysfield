@@ -64,3 +64,52 @@ func TestPublishRejectsMissingVisibilityMetadata(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, w.Code)
 	require.Zero(t, publisher.calls)
 }
+
+func TestPublishRejectsUnsafeAndDuplicatePaths(t *testing.T) {
+	metadata := base64.StdEncoding.EncodeToString([]byte("task_low: task\ncontestant_view: full\ncontestant_observation: assignment\n"))
+	for _, entry := range []string{`"sysbox/../escape":"eA=="`, `"sysbox/./main.hcl":"eA=="`, `"sysbox/main.hcl":"eA=="`, `"sysbox/files":"eA==","sysbox/files/asset":"eA=="`} {
+		t.Run(entry, func(t *testing.T) {
+			publisher := &validationPublisher{}
+			body := `{"files":{"metadata.yaml":"` + metadata + `","sysbox/main.hcl":"eA==",` + entry + `}}`
+			w := httptest.NewRecorder()
+			(&Server{publisher: publisher}).handlePublishScenario(w, httptest.NewRequest(http.MethodPost, "/v1/scenarios", bytes.NewBufferString(body)))
+			require.Equal(t, http.StatusBadRequest, w.Code)
+			require.Zero(t, publisher.calls)
+		})
+	}
+}
+
+func TestPublishRejectsInvalidPathEncodingWithoutReplacement(t *testing.T) {
+	metadata := base64.StdEncoding.EncodeToString([]byte("task_low: task\ncontestant_view: full\ncontestant_observation: assignment\n"))
+	for _, path := range []string{"sysbox/" + string([]byte{0xff}) + ".txt", `sysbox/\ud800.txt`, `sysbox/\udc00.txt`} {
+		publisher := &validationPublisher{}
+		body := `{"files":{"metadata.yaml":"` + metadata + `","sysbox/main.hcl":"eA==","` + path + `":"eA=="}}`
+		w := httptest.NewRecorder()
+		(&Server{publisher: publisher}).handlePublishScenario(w, httptest.NewRequest(http.MethodPost, "/v1/scenarios", bytes.NewBufferString(body)))
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		require.Zero(t, publisher.calls)
+	}
+}
+
+func TestPublishAcceptsUnicodePathsAndRejectsEscapedDuplicateKeys(t *testing.T) {
+	metadata := base64.StdEncoding.EncodeToString([]byte("task_low: task\ncontestant_view: full\ncontestant_observation: assignment\n"))
+	for _, tc := range []struct {
+		entry  string
+		status int
+	}{
+		{`"sysbox/\ud83d\ude00.txt":"eA=="`, 201},
+		{`"sysbox/中文.txt":"eA=="`, 201},
+		{`"sysbox/\u006dain.hcl":"eA=="`, 400},
+	} {
+		publisher := &validationPublisher{}
+		body := `{"files":{"metadata.yaml":"` + metadata + `","sysbox/main.hcl":"eA==",` + tc.entry + `}}`
+		w := httptest.NewRecorder()
+		(&Server{publisher: publisher}).handlePublishScenario(w, httptest.NewRequest(http.MethodPost, "/v1/scenarios", bytes.NewBufferString(body)))
+		require.Equal(t, tc.status, w.Code)
+		if tc.status == 400 {
+			require.Zero(t, publisher.calls)
+		} else {
+			require.Equal(t, 1, publisher.calls)
+		}
+	}
+}
