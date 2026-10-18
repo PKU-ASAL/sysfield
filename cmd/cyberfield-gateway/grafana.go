@@ -158,9 +158,21 @@ func (h *handler) authorizeMatchVisibility(w http.ResponseWriter, r *http.Reques
 		return false
 	}
 	for _, env := range envs {
+		// Grafana grants the entire Match tenant, including retained history.
+		// Skipping retired rows or adding a default LogQL filter cannot enforce
+		// per-assignment access: the user can issue a different query.
+		if env.Retired && !admin {
+			writeError(w, 403, errors.New("此对局包含已移除环境，蓝队请通过观测工作区查看未移除环境"))
+			return false
+		}
 		row, err := h.reader.GetAssignment(r.Context(), env.AssignmentID)
 		if err != nil {
 			writeError(w, 503, errors.New("assignment visibility unavailable"))
+			return false
+		}
+		// Recheck the assignment in case retirement followed the Match read.
+		if row.Assignment.Retired && !admin {
+			writeError(w, 403, errors.New("此对局包含已移除环境，蓝队请通过观测工作区查看未移除环境"))
 			return false
 		}
 		if !h.authorizeVisibility(w, r, row.Assignment.ScenarioRevisionID, admin) {

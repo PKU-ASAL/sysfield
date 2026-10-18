@@ -204,6 +204,9 @@ func TestScenarioReimportProgressAndScores(t *testing.T) {
 			} else {
 				require.Zero(t, progress.Solved)
 			}
+			stale, staleErr := scores.Submit(ctx, key, p, next, string(canary.DeriveValue(key, id, 0, "flag")))
+			require.NoError(t, staleErr)
+			require.Equal(t, "incorrect", stale.Status, "old assignment flag must not authenticate the replacement")
 			result, err = scores.Submit(ctx, key, p, next, string(canary.DeriveValue(key, next, 0, "flag")))
 			require.NoError(t, err)
 			if policy == "restore" {
@@ -369,4 +372,121 @@ func TestScenarioMigrationBackfillsExistingProgressAndMembership(t *testing.T) {
 	var score int
 	require.NoError(t, tx.QueryRow(ctx, `SELECT sum(awarded_score) FROM included_score_awards`).Scan(&score))
 	require.Equal(t, 100, score)
+}
+
+// These tests intentionally use separate transactions (no in-process coordinator)
+// to verify the campaign row lock and persisted idempotency boundary themselves.
+func TestScenarioConcurrentImportsVersionAndReplay(t *testing.T) {
+	for _, sameKey := range []bool{true, false} {
+		t.Run(fmt.Sprint("same-key=", sameKey), func(t *testing.T) {
+			pool, u, cid, revs, matches, key := scenarioChangeCampaign(t, campaign.ModeOffensive)
+			input := buildcampaign.ScenarioChange{CampaignID: cid, ExpectedVersion: scenarioChangeVersion(t, pool, cid), IdempotencyKey: "race-a", Policy: "restore", Scenarios: []buildcampaign.ScenarioInput{{RevisionID: revs[1]}}, MatchIDs: matches}
+			other := input
+			if !sameKey {
+				other.IdempotencyKey = "race-b"
+			}
+			type result struct {
+				out buildcampaign.ScenarioChangeResult
+				err error
+			}
+			results := make(chan result, 2)
+			start := make(chan struct{})
+			for _, in := range []buildcampaign.ScenarioChange{input, other} {
+				go func(in buildcampaign.ScenarioChange) {
+					<-start
+					out, err := u.ImportScenarios(t.Context(), key, in)
+					results <- result{out, err}
+				}(in)
+			}
+			close(start)
+			a, b := <-results, <-results
+			if sameKey {
+				require.NoError(t, a.err)
+				require.NoError(t, b.err)
+				require.Equal(t, a.out, b.out)
+			} else {
+				require.NotEqual(t, a.err == nil, b.err == nil)
+				if a.err != nil {
+					require.ErrorIs(t, a.err, buildcampaign.ErrScenariosFrozen)
+				}
+				if b.err != nil {
+					require.ErrorIs(t, b.err, buildcampaign.ErrScenariosFrozen)
+				}
+			}
+			require.Equal(t, input.ExpectedVersion+1, scenarioChangeVersion(t, pool, cid))
+			var assignments, operations, events int
+			require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM assignments WHERE campaign_id=$1 AND revision_id=$2`, cid, revs[1]).Scan(&assignments))
+			require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM campaign_scenario_operations WHERE campaign_id=$1`, cid).Scan(&operations))
+			require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM assignment_events e JOIN assignments a ON a.id=e.assignment_id WHERE a.campaign_id=$1 AND e.reason='scenario_imported'`, cid).Scan(&events))
+			require.Equal(t, len(matches), assignments)
+			require.Equal(t, 1, operations)
+			require.Equal(t, len(matches), events)
+		})
+	}
+}
+
+func TestScenarioRosterOnlyThenOverlappingTargets(t *testing.T) {
+	for _, mode := range []campaign.Mode{campaign.ModeOffensive, campaign.ModeAdversarial} {
+		t.Run(string(mode), func(t *testing.T) {
+			pool, u, cid, revs, matches, key := scenarioChangeCampaign(t, mode)
+			in := buildcampaign.ScenarioChange{CampaignID: cid, ExpectedVersion: scenarioChangeVersion(t, pool, cid), IdempotencyKey: "roster-only", Policy: "restore", Scenarios: []buildcampaign.ScenarioInput{{RevisionID: revs[1]}}}
+			out, err := u.ImportScenarios(t.Context(), key, in)
+			require.NoError(t, err)
+			require.Empty(t, out.AssignmentIDs)
+			var n int
+			require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM assignments WHERE campaign_id=$1 AND revision_id=$2`, cid, revs[1]).Scan(&n))
+			require.Zero(t, n)
+			in.ExpectedVersion = out.Version
+			in.IdempotencyKey = "first"
+			in.MatchIDs = matches[:1]
+			out, err = u.ImportScenarios(t.Context(), key, in)
+			require.NoError(t, err)
+			require.Len(t, out.AssignmentIDs, 1)
+			first := out.AssignmentIDs[0]
+			in.ExpectedVersion = out.Version
+			in.IdempotencyKey = "overlap"
+			in.MatchIDs = matches
+			out, err = u.ImportScenarios(t.Context(), key, in)
+			require.NoError(t, err)
+			require.Len(t, out.AssignmentIDs, 1)
+			require.NotEqual(t, first, out.AssignmentIDs[0])
+			require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM assignments WHERE campaign_id=$1 AND revision_id=$2`, cid, revs[1]).Scan(&n))
+			require.Equal(t, 2, n)
+		})
+	}
+}
+
+func TestScenarioImportEventFailureRollsBackAndRetries(t *testing.T) {
+	pool, u, cid, revs, matches, key := scenarioChangeCampaign(t, campaign.ModeOffensive)
+	ctx := t.Context()
+	in := buildcampaign.ScenarioChange{CampaignID: cid, ExpectedVersion: scenarioChangeVersion(t, pool, cid), IdempotencyKey: "event-failure", Policy: "restore", Scenarios: []buildcampaign.ScenarioInput{{RevisionID: revs[1]}}, MatchIDs: matches}
+	// Reject only this campaign's import; cleanup runs before testPool closes.
+	_, err := pool.Exec(ctx, fmt.Sprintf(`CREATE FUNCTION scenario_import_fail_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.reason='scenario_imported' AND EXISTS(SELECT 1 FROM assignments WHERE id=NEW.assignment_id AND campaign_id='%s') THEN RAISE EXCEPTION 'test event failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER scenario_import_fail BEFORE INSERT ON assignment_events FOR EACH ROW EXECUTE FUNCTION scenario_import_fail_fn()`, cid))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DROP TRIGGER IF EXISTS scenario_import_fail ON assignment_events; DROP FUNCTION IF EXISTS scenario_import_fail_fn()`)
+	})
+	_, err = u.ImportScenarios(ctx, key, in)
+	require.Error(t, err)
+	require.Equal(t, in.ExpectedVersion, scenarioChangeVersion(t, pool, cid))
+	for _, query := range []string{
+		`SELECT count(*) FROM campaign_scenarios WHERE campaign_id=$1 AND revision_id=$2`,
+		`SELECT count(*) FROM assignments WHERE campaign_id=$1 AND revision_id=$2`,
+		`SELECT count(*) FROM match_environments WHERE campaign_id=$1 AND scenario_revision_id=$2`,
+	} {
+		var count int
+		require.NoError(t, pool.QueryRow(ctx, query, cid, revs[1]).Scan(&count))
+		require.Zero(t, count)
+	}
+	var operations int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM campaign_scenario_operations WHERE campaign_id=$1`, cid).Scan(&operations))
+	require.Zero(t, operations)
+	_, err = pool.Exec(ctx, `DROP TRIGGER scenario_import_fail ON assignment_events`)
+	require.NoError(t, err)
+	out, err := u.ImportScenarios(ctx, key, in)
+	require.NoError(t, err)
+	require.Len(t, out.AssignmentIDs, len(matches))
+	replay, err := u.ImportScenarios(ctx, key, in)
+	require.NoError(t, err)
+	require.Equal(t, out, replay)
 }
