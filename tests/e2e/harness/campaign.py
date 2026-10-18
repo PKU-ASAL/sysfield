@@ -258,7 +258,9 @@ class CompetitionFlow:
         if not assignments:
             raise RuntimeError("expected assignments before open, found none")
         for a in assignments:
-            if a.get("phase") != "gone":
+            # queued = enrolled but waiting for the team's active slot; the
+            # topology has not started. Both mean no live topology exists.
+            if a.get("phase") not in ("gone", "queued"):
                 raise RuntimeError(
                     f"committed campaign must not own a topology; assignment "
                     f"{a.get('assignment_id')} reports phase {a.get('phase')}"
