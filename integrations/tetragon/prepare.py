@@ -16,7 +16,7 @@ def prepare(archive: Path, target: Path, root: Path) -> None:
         raise ValueError("target must not exist")
     target.mkdir(parents=True)
     with tarfile.open(archive) as source:
-        extract_pinned_source(source, target)
+        source.extractall(target, filter="data")
     upstream = target / "tetragon-1.0.0"
     for package in ("observationarchive", "observationsource"):
         destination = upstream / "pkg/cyberfield" / package
@@ -63,42 +63,6 @@ def prepare(archive: Path, target: Path, root: Path) -> None:
     (upstream / "pkg/observer/cyberfield_readiness.go").write_text("package observer\nimport \"sync/atomic\"\nvar cyberfieldEventsReady atomic.Bool\nfunc CyberfieldEventsReady()bool{return cyberfieldEventsReady.Load()}\n")
 
     print(upstream)
-
-
-def extract_pinned_source(source: tarfile.TarFile, target: Path) -> None:
-    """Extract regular files/directories; upstream's docs symlink escapes the tar root."""
-    root = target.resolve()
-    skipped_links: set[tuple[str, ...]] = set()
-    for member in source.getmembers():
-        name = member.name.rstrip("/")
-        if "\\" in name or "\x00" in name:
-            raise ValueError("upstream archive contains an unsafe path")
-        parts = tuple(name.split("/"))
-        if not parts or parts[0] != "tetragon-1.0.0" or any(part in ("", ".", "..") for part in parts):
-            raise ValueError("upstream archive contains an unsafe path")
-        if member.issym() or member.islnk():
-            # The pinned source archive has a docs-only README link that resolves
-            # outside the extracted repository. It is not needed to build Tetragon.
-            skipped_links.add(parts)
-            continue
-        if any(parts[:len(link)] == link for link in skipped_links):
-            continue
-        destination = target.joinpath(*parts)
-        if not destination.resolve(strict=False).is_relative_to(root):
-            raise ValueError("upstream archive path escapes its destination")
-        if member.isdir():
-            destination.mkdir(parents=True, exist_ok=True)
-            destination.chmod(0o755)
-            continue
-        if not member.isfile():
-            raise ValueError("upstream archive contains an unsupported file type")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        source_file = source.extractfile(member)
-        if source_file is None:
-            raise ValueError("upstream archive contains an unreadable file")
-        with source_file, destination.open("xb") as output:
-            shutil.copyfileobj(source_file, output)
-        destination.chmod(0o644 | (member.mode & 0o111))
 
 
 if __name__ == "__main__":
