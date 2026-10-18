@@ -1,10 +1,18 @@
 param([switch]$Continue)
 $ErrorActionPreference = 'Stop'
 $task = 'Sysbox-S31-Continue'
+$rebootTask = 'Sysbox-S31-Reboot'
 $httpTask = 'Sysbox-S31-DeployHTTP'
 $domain = 'arena.test'
 $computerName = 'APP01'
 $joinPendingPath = 'C:\sysbox\s3-1-join-pending'
+function Request-DeferredRestart {
+  $action = New-ScheduledTaskAction -Execute 'C:\Windows\System32\shutdown.exe' -Argument '/r /t 0 /f'
+  $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+  Register-ScheduledTask -TaskName $rebootTask -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+  if (-not (Get-ScheduledTask -TaskName $rebootTask -ErrorAction SilentlyContinue)) { throw 'Deferred restart task was not registered' }
+}
 $dc = $env:DC_IP
 if (-not $dc -and (Test-Path 'C:\sysbox\dc-ip.txt')) { $dc = (Get-Content 'C:\sysbox\dc-ip.txt' -Raw).Trim() }
 if (-not $dc) { throw 'DC_IP is unavailable' }
@@ -24,8 +32,11 @@ for ($i = 0; $i -lt 90; $i++) {
 
 $cs = Get-CimInstance Win32_ComputerSystem
 if (-not $Continue -and (Test-Path $joinPendingPath)) {
-  Restart-Computer -Force -ErrorAction Stop
+  Request-DeferredRestart
   exit 0
+}
+if ($Continue -and (Get-ScheduledTask -TaskName $rebootTask -ErrorAction SilentlyContinue)) {
+  Unregister-ScheduledTask -TaskName $rebootTask -Confirm:$false
 }
 if (-not $Continue -and -not ($cs.PartOfDomain -and $cs.Domain -ieq $domain -and $cs.Name -ieq $computerName)) {
   $cred = New-Object System.Management.Automation.PSCredential(
@@ -49,10 +60,10 @@ if (-not $Continue -and -not ($cs.PartOfDomain -and $cs.Domain -ieq $domain -and
   }
   Set-Content -Path $joinPendingPath -Value 'reboot' -Encoding ASCII
   $action = New-ScheduledTaskAction -Execute 'PowerShell.exe' -Argument '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\sysbox\app-stage3.ps1 -Continue'
-  $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
+  $trigger = New-ScheduledTaskTrigger -AtStartup
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
   Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
-  Restart-Computer -Force -ErrorAction Stop
+  Request-DeferredRestart
   exit 0
 }
 
@@ -121,6 +132,6 @@ for ($i = 0; $i -lt 30; $i++) {
 }
 if (-not $httpReady) { throw 'S3 APP deployment HTTP endpoint did not become ready' }
 
-& schtasks.exe /Delete /TN $task /F | Out-Null
+Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
 Remove-Item $joinPendingPath -Force -ErrorAction SilentlyContinue
 Set-Content -Path 'C:\sysbox\s3-1-ready' -Value 'ready' -Encoding ASCII
