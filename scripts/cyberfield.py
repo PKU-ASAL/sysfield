@@ -130,7 +130,13 @@ def main() -> None:
     importer = actions.add_parser('import', help='发布赛题，不建赛或启动参赛环境')
     import_scenarios.add_import_arguments(importer)
     importer.set_defaults(func=import_scenarios.run_import)
-    templates = actions.add_parser('templates', help='列出可导入的内置模板')
+    checker = actions.add_parser('preflight', help='只读检查目标运行宿主上的场景制品')
+    checker.add_argument('--dir', type=Path, required=True)
+    def check_scenario(args):
+        from scenario_preflight import preflight
+        preflight(args.dir.expanduser().resolve())
+    checker.set_defaults(func=check_scenario)
+    templates = actions.add_parser('templates' , help='列出可导入的内置模板')
     templates.set_defaults(func=lambda args: import_scenarios.list_templates())
     for action, description in [('up', '发布、建赛、开赛并等就绪'), ('down', '归档联测比赛'),
                                 ('status', '查询联测状态'), ('clean', '删除联测环境和比赛记录')]:

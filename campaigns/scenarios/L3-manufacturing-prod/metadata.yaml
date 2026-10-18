@@ -87,3 +87,5 @@ task_high: |
 contestant_view: entry-only
 contestant_entry_nodes: edge-panel,tengine,news-static,legacy-404,monitor-demo,ovpn
 contestant_observation: assignment
+
+substrate: docker

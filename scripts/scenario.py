@@ -24,8 +24,15 @@ import lib
 def cmd_up(args: argparse.Namespace) -> None:
     api = args.api_url
     cid = getattr(args, "campaign_id", None) or lib.campaign_id_for(args.name)
-    from scenario_images import prepare_images
-    prepare_images(lib.scenario_dir(args.name))
+    try:
+        bundle = lib.scenario_dir(args.name)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    from scenario_preflight import preflight
+    try:
+        preflight(bundle)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     rev = lib.publish_scenario(api, args.name)
     print(f"[up] {args.name}: revision={rev}, campaign={cid}", flush=True)
 

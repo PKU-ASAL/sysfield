@@ -80,6 +80,19 @@ def load_def(path: Path) -> dict:
 def cmd_up(args: argparse.Namespace) -> None:
     api = args.api_url
     defn = load_def(args.file)
+    # Resolve every name before publishing any item. Historical operations only
+    # need the campaign ID and must remain usable with retired scenario names.
+    try:
+        for name in defn["scenarios"]:
+            lib.scenario_dir(name)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    from scenario_preflight import preflight
+    try:
+        for name in defn["scenarios"]:
+            preflight(lib.scenario_dir(name))
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     cid = defn["campaign_id"]
     sys.stdout = lib.Tee(lib.campaign_log_path(cid))  # 比赛日志落盘
 
