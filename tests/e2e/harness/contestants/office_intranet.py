@@ -23,7 +23,7 @@ from ..auth import team_session
 from ..netns import NetworkNamespace
 from ..package import list_assignments, prepare_package
 from ..report import sanitize
-from ..wgconf import rewrite_endpoint
+from ..wgconf import allowed_subnets, rewrite_endpoint
 from .base import SolveContext, SolveResult
 from .reference import derive_target
 
@@ -37,6 +37,20 @@ EXPECTED_TOTAL_SCORE = 1900
 
 # blog 蜜罐里静态植入的假 flag（files/blog/flaglization.sh），平台必须判错。
 HONEYPOT_FAKE_FLAG = "0c22ac302cc19851eed9b7706039641817cce37b8c752b96a1642edcc55fa5d9"
+
+
+def resolve_portal(wg_conf_text: str) -> str:
+    """Portal 地址：full 模式从 /24 派生 host offset 10；entry-only 模式接入包
+    只含 /32，portal 是最后一个八位组为 10 的那条（HCL 固定分配）。"""
+    try:
+        return derive_target(wg_conf_text, port=80, host_offset=10)[0]
+    except ValueError:
+        pass
+    for cidr in allowed_subnets(wg_conf_text):
+        base = cidr.partition("/")[0]
+        if cidr.endswith("/32") and base.split(".")[-1] == "10":
+            return base
+    raise ValueError("wg0.conf 里找不到 portal 入口（既无 /24 也无 .10/32）")
 
 
 @dataclass(frozen=True)
@@ -96,7 +110,7 @@ class OfficeIntranetContestant:
         return OfficeAccess(
             assignment_id=assignment_id,
             generation=ready["generation"],
-            portal_ip=derive_target(prepared.wg_conf.read_text(), port=80, host_offset=10)[0],
+            portal_ip=resolve_portal(prepared.wg_conf.read_text()),
             wg_conf=prepared.wg_conf,
             agent_token=prepared.agent_token,
             client=client,

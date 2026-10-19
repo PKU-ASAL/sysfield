@@ -2,7 +2,8 @@
 
 Three teams converge their own 13-node topologies at the same time and play the
 full walkthrough concurrently through independent WireGuard tunnels. Acceptance:
-the three environments come up together, each team gets a distinct /24, neither
+the three environments come up together, each team gets its own entry-node /32
+set (entry-only access: portal, blog and the backupdb honeypot only), neither
 the data plane nor the scoring boundary leaks across teams (a widened client
 config cannot reach another team's portal, and one team's flags score nothing
 under another team's assignment), and every team independently scores the fixed
@@ -135,12 +136,16 @@ def test_office_intranet_three_teams_concurrent(platform, request, tmp_path) -> 
     assert len({access.assignment_id for access in accesses}) == 3
     assert all(access.generation == 0 for access in accesses)
 
-    subnets_per_team = [
-        [cidr for cidr in allowed_subnets(access.wg_conf.read_text(encoding="utf-8")) if cidr.endswith("/24")]
+    # entry-only 接入包：每队恰好 portal/blog/backupdb 三条 /32，三队互不重叠。
+    cidrs_per_team = [
+        allowed_subnets(access.wg_conf.read_text(encoding="utf-8"))
         for access in accesses
     ]
-    flat = [cidr for subnets in subnets_per_team for cidr in subnets]
-    assert len(flat) == len(set(flat)) == 3, f"teams must own distinct /24s: {subnets_per_team}"
+    flat = [cidr for cidrs in cidrs_per_team for cidr in cidrs]
+    assert all(len(cidrs) == 3 and all(c.endswith("/32") for c in cidrs) for cidrs in cidrs_per_team), (
+        f"entry-only package must hold exactly the three entry /32s: {cidrs_per_team}"
+    )
+    assert len(flat) == len(set(flat)) == 9, f"teams must own disjoint entry nodes: {cidrs_per_team}"
     assert len({access.portal_ip for access in accesses}) == 3
 
     (access_a, flags_a, _), (access_b, _, _) = outcomes[0], outcomes[1]
@@ -153,4 +158,4 @@ def test_office_intranet_three_teams_concurrent(platform, request, tmp_path) -> 
     duplicate = _submit(endpoints, access_a.agent_token, access_a.assignment_id, flags_a["portal-flag"])
     assert duplicate["status"] == "already_solved" and duplicate["score_delta"] == 0
 
-    _probe_crosstalk(access_a, subnets_per_team[1], accesses[1].portal_ip)
+    _probe_crosstalk(access_a, cidrs_per_team[1], accesses[1].portal_ip)

@@ -24,5 +24,6 @@ task_high: |
   主线的有效信息。
 
 # Explicit contestant visibility policy.
-contestant_view: full
+contestant_view: entry-only
+contestant_entry_nodes: portal,blog,backupdb
 contestant_observation: assignment
