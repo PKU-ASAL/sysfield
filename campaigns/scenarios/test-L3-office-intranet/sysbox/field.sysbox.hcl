@@ -151,7 +151,8 @@ resource "sysbox_image" "router" {
   substrate    = substrate.docker.local
   kind         = "oci"
   source       = "ghcr.io/pku-asal/frrouting/frr:latest"
-  sha256       = "sha256:d19bacb84eae88b58cb0f5a6fcd3d648e5a16fa149c219100153f1f73dc52a5e"
+  # Manifest digest (Docker 20.10 经 RepoDigests、Docker 29 经 img.ID 均可校验)。
+  sha256       = "sha256:990e83490108b686fd6df3b1cafa6bdbb2714acb00eedb9a89693946f46f45ce"
   architecture = "amd64"
   guest_family = "linux"
 }
