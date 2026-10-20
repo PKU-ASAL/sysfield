@@ -32,7 +32,7 @@ contestant_observation: assignment
 
 `full` 显示完整 Assignment 拓扑并授权其网络范围；`entry-only` 仅显示和授权 `contestant_entry_nodes` 中的入口节点（IPv4 `/32`），同时对非管理员隐藏运行条件和事件。跨 Assignment 的隔离始终由服务端数据面执行。
 
-`assignment` 继续要求当前 Match 观察席位及精确 Assignment/generation 授权，不赋予红席观测权限。`admin-only` 在这些检查之上拒绝非管理员的观测引用、代次列表、stream 和 export；每次续传重新检查。Grafana 使用整个 Match 租户，因此包含任一 `admin-only` 场景的 Match 对非管理员关闭 Grafana 入口。
+`assignment` 继续要求当前 Match 观察席位及精确 Assignment/generation 授权，不赋予红席观测权限。`admin-only` 在这些检查之上拒绝非管理员的观测引用、代次列表、stream 和 export；每次续传重新检查。Grafana 使用整个 Match 租户，因此包含任一 `admin-only` 场景或退休环境的 Match 对非管理员关闭 Grafana 入口。退休记录保留在 Match 中，即使重新导入相同赛题也不会重新开放整个历史租户；蓝队仍可通过观测工作区读取、导出未退休且已授权的环境。管理员保留历史查询权限。
 
 ```yaml
 contestant_view: entry-only
@@ -52,7 +52,7 @@ contestant_observation: assignment
 ./cyberfield scenario import --dir ./my-scenario
 ```
 
-`--dry-run` 检查 bundle 并预览文件数，不调用 API。批量导入：
+`--dry-run` 只检查本地目录读取、符号链接和非空 `sysbox/` 子目录并预览文件数，不调用 API；不验证 metadata、HCL 语义或镜像可运行性。批量导入：
 
 ```sh
 ./cyberfield scenario import --all --dry-run
@@ -61,10 +61,64 @@ contestant_observation: assignment
 相同内容重复导入是幂等的。管理员也可以在赛题页面上传 bundle。
 
 导入要求 `sysbox/` 根目录至少有一个非空的 `.hcl` 拓扑文件；仅有资源文件或子模块不能作为完整拓扑。HCL 语法和拓扑语义由 Sysbox 校验。
-`metadata.yaml` 可选；提供时须为单个 YAML 对象。题面字段须为文本，`name` 和 `difficulty` 如填写不得为空。
+`metadata.yaml` 必需，须为单个 YAML 对象，包含非空文本 `task_low` 及上述两个显式可见性字段；`entry-only` 还必须提供 `contestant_entry_nodes`。题面字段须为文本，`name` 和 `difficulty` 如填写不得为空。
 
-发布 revision 不创建比赛环境。Campaign YAML 使用已发布 revision 的短名；管理员创建 Offensive 队伍或 Adversarial Match 后，平台才创建对应的 Assignment 环境。
+发布 revision 不创建比赛环境。Campaign YAML 使用仓库模板短名，CLI 发布对应 bundle 后使用返回的 revision 建赛；管理员创建 Offensive 队伍或 Adversarial Match 后，平台才创建对应的 Assignment 环境。
 
 ## 验收
 
 发布前验证实际运行中的 flag 注入、服务健康、观测归档和环境清理。镜像或 VM 制品必须能在目标宿主取得。
+
+
+## 仓库支持状态与退役
+
+仓库保留 21 个 bundle，其中 9 个默认模板（含 3 个待运行验收的 Windows/libvirt 场景）、10 个实验 / 测试变体、2 个退役场景。当前模板是默认导入清单，不代表已在目标宿主完成运行验收。
+
+| 状态 | 目录 / 短名 | 使用方式 |
+| --- | --- | --- |
+| 当前模板 | `L1-struts2`、`L2-struts2-records`、`L2-edge-portal-records`、`L3-ecommerce`、`L3-skylark`、`L3-manufacturing-prod` | `scenario templates` 列出，`import --all` 导入当前 9 个模板（含下列 Windows 场景） |
+| 实验变体 | `vm-test-*` 共 7 个、`mixed-test-L2-struts2-records` | 仅显式目录导入；先准备并核验宿主 VM / 混合后端制品 |
+| 测试场景 | `L0-firecracker-smoke`、`L1-firecracker-web` | 仅显式目录导入；用于后端 smoke / Firecracker 验证 |
+| 已退役 | `archive-test-L3-five-tier`、`archive-test-L3-tree-alpha` | 不再通过模板短名导入或名称建赛；源码保留供审计与复现 |
+
+首批两道退役题缺少可靠的外部镜像构建与获取流程。旧短名 `L3-five-tier` / `L3-tree-alpha` 和旧目录名会返回退役说明，不会静默指向另一道题。确需复现时可显式使用 `scenario import --dir campaigns/scenarios/archive-test-L3-five-tier`，CLI 会显示退役提示；发布成功不表示运行制品已就绪。归档名称是仓库维护约定，不是服务端针对已发布 revision 的访问控制。
+
+归档只重命名目录，不改 bundle 内部内容，不删除已发布 revision、比赛、成绩或观测。旧比赛的 status / down / clean 仍使用原比赛 ID；比赛内退休赛题须走独立的管理员操作与 cleanup 流程。7 个 VM 变体暂不随 Docker 版本自动退役，需逐项核验；恢复当前模板前须补齐制品 digest、准备步骤及 flag、接入、观测、清理验收。
+
+完整问题与优先级见 [2026-10-17 集成审查](reviews/2026-10-17-dev-integration.md)。
+
+
+## 运行变体与历史版本选择
+
+可选的 metadata 字段 `substrate` 描述工作负载节点的后端：`docker`、`firecracker`、`libvirt` 或 `mixed`。Firecracker 场景仍可能使用 Docker 路由器；该字段不是宿主能力、镜像可取得性或运行验收证明。非归档仓库 bundle 已补充声明，再次发布会生成新 revision；已发布数据库记录和归档 bundle 不改写。
+
+`GET /v1/scenarios` 返回所有已发布 revision，不再按 `name` 折叠。平台目录、建赛和比赛导入显示声明的后端、revision 以及发布时间；同一后端的历史版本仍可选择，提交始终绑定选中的完整 revision ID。旧版本没有该字段时显示“后端未声明”，不通过名称或目录猜测。赛题显示名称仍可重复。
+
+发布文件必须采用 UTF-8、正斜杠分隔的相对路径。拒绝绝对路径、空路径段、`.` / `..`、反斜杠、冒号、控制字符、文件与目录冲突及 JSON `files` 对象的重复键。合法嵌套资源目录保持原路径；不会清洗非法路径后继续发布或计算不同 digest。
+
+## 建赛前的目标宿主预检
+
+`scenario up` 和 `campaign up` 在发布前执行只读制品检查；多题必须全部通过才开始发布。运行这些命令前，在 **Sysbox 实际执行宿主** 的 shell 中显式声明：
+
+```sh
+export CYBERFIELD_PREFLIGHT_HOST=local
+./cyberfield scenario preflight --dir campaigns/scenarios/test-L1-struts2-rce
+./cyberfield campaign up -f campaigns/campaign.example.yaml
+```
+
+该声明意味着操作者已确认 CLI 的本地 Docker daemon、文件路径命名空间与目标 Sysbox 一致；系统无法根据平台 API URL 自动验证这一关联。远程 Docker context 被拒绝。变量须在 shell 中导出，不能仅写入部署 `.env` 后假设自动传递。
+
+检查使用 `scripts/scenario-requirements.json` 中审阅过的依赖清单，逐一核对全部 HCL 文件 SHA-256。新增或修改 HCL 必须同时复核镜像、kernel/rootfs 依赖并更新清单；未登记的自定义场景不能通过此 CLI 建赛预检。单纯 `scenario import` 仍只发布 bundle，不做宿主检查。
+
+Docker 镜像须预先存在于目标 daemon：核验架构，固定 digest 的引用还须匹配 `RepoDigests`；HCL 独立声明的 OCI `sha256` 则按 Sysbox 语义匹配 Docker image ID。tag-only 缓存允许通过，但报告明确标为不可复现；本批不自动将 tag 转为 digest。缺失镜像应先由运维显式准备；Manufacturing 可在核对目标 daemon 后运行 `python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod`。`up` 不再隐式 build/pull/create，源码构建仍须显式选择 source manifest。
+
+VM / mixed 场景还要求 kernel/rootfs 声明的架构与宿主匹配、可读写的 `/dev/kvm` 字符设备和 `SYSBOX_FIRECRACKER_BINARY` 指定的可执行文件。rootfs / kernel 本地文件流式校验 SHA-256；HTTPS kernel 来源会实际读取内容并验证摘要（HTTPS 校验子进程硬超时 120 秒，网络读取超时 15 秒），不把 HTTP 200 当作内容正确。若宿主、CLI 和容器内路径不同，先提供一致的受控命名空间，不能通过设置 local 绕过事实核对。
+
+预检不启动或删除环境，不触碰生产游标，也不证明 Firecracker 版本兼容、guest 观测覆盖或 Apply 一定成功；检查后缓存 / 文件仍可能变化。远端 Sysbox 缺少制品预检契约，本阶段不支持远端验收；浏览器和直接 API 建赛尚未接入此 CLI 门槛。真实运行验收仍按隔离主机要求执行。
+
+
+### Windows AD / libvirt 集成条件
+
+新增短名 `L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain` 可发布源码；运行依赖 [Sysbox Windows PR #48](https://git.pku.edu.cn/oslab/sysbox/pulls/48) 对应且经验证的 API/agent 同版镜像，不能直接认为默认 `sysbox:runtime-release` 已具备能力。当前只完成静态集成和单元验证，Windows 真机验收未完成。
+
+libvirt 场景的本地预检检查 KVM、宿主架构、qcow2 摘要及 `virsh --connect qemu:///system capabilities`，要求 `virsh` / `qemu-img`；不要求 Firecracker binary。组合 VM Compose overlay 本身仍同时启用 Firecracker，因此使用该 overlay 时仍须按其配置提供 binary 挂载。ETW 安装包和 guest 初始化能力需在支持的 Sysbox 镜像上另行验证；ETW 目前仅 guest 离线收集，蓝队规范观测工作区尚未接入这些 Windows 数据。

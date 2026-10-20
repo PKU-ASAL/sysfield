@@ -116,7 +116,7 @@ type verifyFlagRequest struct {
 // may be binary; the handler decodes them back into bytes before handing the
 // bundle to the publish use case.
 type publishScenarioRequest struct {
-	Files map[string]string `json:"files"`
+	Files encodedBundleFiles `json:"files"`
 }
 
 // publishScenarioResult is the body of POST /v1/scenarios' 201 response. The
@@ -147,9 +147,11 @@ type scenarioByShortResult struct {
 // (GET /v1/scenarios without ?short=). It carries just enough for a build form
 // to offer choices: the identity plus the author-facing name and difficulty.
 type scenarioSummary struct {
-	RevisionID string `json:"revision_id"`
-	Name       string `json:"name"`
-	Difficulty string `json:"difficulty"`
+	RevisionID  string    `json:"revision_id"`
+	Name        string    `json:"name"`
+	Difficulty  string    `json:"difficulty"`
+	Substrate   string    `json:"substrate,omitempty"`
+	PublishedAt time.Time `json:"published_at"`
 }
 
 // scenarioList is the body of GET /v1/scenarios without ?short=.

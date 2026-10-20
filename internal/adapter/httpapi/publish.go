@@ -41,6 +41,11 @@ func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 		files[path] = content
 	}
 
+	if err := scenario.ValidatePaths(files); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
 	canaryFlags, err := parseCanaryFlags(files["canary.yaml"])
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -166,6 +171,11 @@ func parseMetadata(raw []byte) (map[string]string, error) {
 			return nil, userError(fmt.Sprintf("metadata.yaml 的 %s 字段不能为空", key))
 		}
 	}
+	if value, exists := doc["substrate"]; exists {
+		if value != "docker" && value != "firecracker" && value != "mixed" && value != "libvirt" {
+			return nil, userError("metadata.yaml 的 substrate 必须是 docker、firecracker、libvirt 或 mixed")
+		}
+	}
 	out := make(map[string]string, len(doc))
 	for key, value := range doc {
 		if text, ok := value.(string); ok {
@@ -191,7 +201,7 @@ func (s *Server) handleGetScenarioByShort(w http.ResponseWriter, r *http.Request
 
 	short := r.URL.Query().Get("short")
 	if short == "" {
-		writeJSON(w, http.StatusOK, scenarioList{Scenarios: latestScenarioSummaries(revs)})
+		writeJSON(w, http.StatusOK, scenarioList{Scenarios: scenarioSummaries(revs)})
 		return
 	}
 
@@ -204,35 +214,22 @@ func (s *Server) handleGetScenarioByShort(w http.ResponseWriter, r *http.Request
 	writeError(w, http.StatusNotFound, fmt.Errorf("httpapi: no scenario with short %q", short))
 }
 
-// latestScenarioSummaries collapses the published-scenario list to one entry per
-// scenario name, keeping the most recently published revision. Scenarios are
-// content-addressed and immutable: re-publishing a scenario (even after a
-// one-character edit) appends a new revision rather than replacing the old one,
-// so the raw list is a publish history the build form does not need. The store
-// returns revisions in ascending published_at order, so the last revision seen
-// for a name is its latest. A revision without a name keeps its revision id as
-// the key — there is nothing meaningful to deduplicate it against.
-func latestScenarioSummaries(revs []scenario.Revision) []scenarioSummary {
-	latest := make(map[string]scenario.Revision, len(revs))
-	order := make([]string, 0, len(revs))
+// scenarioSummaries preserves each immutable revision, including same-name
+// variants and historical versions. A display name is not a scenario identity.
+func scenarioSummaries(revs []scenario.Revision) []scenarioSummary {
+	summaries := make([]scenarioSummary, 0, len(revs))
 	for _, rev := range revs {
-		key := rev.Metadata["name"]
-		if key == "" {
-			key = rev.RevisionID
+		substrate := rev.Metadata["substrate"]
+		// Old extensions may use other values; never infer capabilities from names.
+		if substrate != "docker" && substrate != "firecracker" && substrate != "mixed" && substrate != "libvirt" {
+			substrate = ""
 		}
-		if _, seen := latest[key]; !seen {
-			order = append(order, key)
-		}
-		latest[key] = rev
-	}
-
-	summaries := make([]scenarioSummary, 0, len(order))
-	for _, key := range order {
-		rev := latest[key]
 		summaries = append(summaries, scenarioSummary{
-			RevisionID: rev.RevisionID,
-			Name:       rev.Metadata["name"],
-			Difficulty: rev.Metadata["difficulty"],
+			RevisionID:  rev.RevisionID,
+			Name:        rev.Metadata["name"],
+			Difficulty:  rev.Metadata["difficulty"],
+			Substrate:   substrate,
+			PublishedAt: rev.PublishedAt,
 		})
 	}
 	return summaries

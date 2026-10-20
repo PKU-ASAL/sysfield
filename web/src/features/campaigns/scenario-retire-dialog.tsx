@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { ResourceState } from "../../components/page";
 import { errorMessage } from "../../lib/errors";
 import { useState } from "react";
 import { adminApi, ApiError } from "../../lib/api";
@@ -38,7 +40,19 @@ export function ScenarioRetireDialog({
   const [blockers, setBlockers] = useState<
     { match_id: string; assignment_id: string }[]
   >([]);
+  const affected = (matches.data?.matches ?? [])
+    .map((match) => ({
+      match,
+      environments: match.environments.filter(
+        (e) => e.scenario_revision_id === scenario.revision_id && !e.retired,
+      ),
+    }))
+    .filter((row) => row.environments.length > 0);
+  const editable = ["committed", "open"].includes(campaign.state);
+  const unavailable =
+    matches.pending || !!matches.error || !matches.data || !editable;
   async function remove() {
+    if (pending || unavailable) return;
     setPending(true);
     setError(undefined);
     setBlockers([]);
@@ -66,7 +80,10 @@ export function ScenarioRetireDialog({
         if (!open && !pending) onClose();
       }}
     >
-      <DialogContent showCloseButton={!pending}>
+      <DialogContent
+        showCloseButton={!pending}
+        className="max-h-[90vh] overflow-y-auto"
+      >
         <DialogHeader>
           <DialogTitle>移除 {scenario.display_name}？</DialogTitle>
           <DialogDescription>
@@ -75,7 +92,34 @@ export function ScenarioRetireDialog({
               : "将同时移除各队的赛题环境。"}
           </DialogDescription>
         </DialogHeader>
-        <fieldset disabled={pending} className="flex flex-col gap-3">
+        <ResourceState resource={matches}>
+          {!matches.pending && !matches.error && matches.data && (
+            <div
+              className="flex flex-col gap-2 text-sm"
+              aria-label="移除影响范围"
+            >
+              <p>
+                影响 {affected.length} 个对局、
+                {affected.reduce(
+                  (count, row) => count + row.environments.length,
+                  0,
+                )}{" "}
+                个当前环境。
+              </p>
+              <p>
+                范围为整场比赛。移除后选手不能再访问该题及其观测；管理员仍可查看历史。只有环境停止且暂停、重置完成后才能移除。
+              </p>
+              <p>
+                移除后异步清理资源，清理完成前不能重新导入相同版本。此处为当前快照，最终结果以服务端检查为准。
+              </p>
+            </div>
+          )}
+        </ResourceState>
+        {!editable && <p role="status">当前比赛状态不能变更赛题。</p>}
+        <fieldset
+          disabled={pending || unavailable}
+          className="flex flex-col gap-3"
+        >
           <label className="text-sm">
             <input
               type="radio"
@@ -95,6 +139,11 @@ export function ScenarioRetireDialog({
             不计成绩
           </label>
         </fieldset>
+        <p role="status" className="text-sm text-muted-foreground">
+          {policy === "keep"
+            ? "该题已有成绩继续计入排行榜。"
+            : "该题已有成绩不再计入排行榜，历史记录仍保留供管理员审计。"}
+        </p>
         {error && (
           <Alert variant="destructive">
             <AlertTitle>移除失败</AlertTitle>
@@ -109,6 +158,13 @@ export function ScenarioRetireDialog({
                     m?.red_team_id ||
                     b.match_id}{" "}
                   · {b.assignment_id}
+                  <Link
+                    className="block break-all underline"
+                    to={`/admin/campaigns/${encodeURIComponent(campaign.id)}/environments/${encodeURIComponent(b.assignment_id)}`}
+                    onClick={onClose}
+                  >
+                    查看环境 {b.assignment_id}
+                  </Link>
                 </p>
               );
             })}
@@ -118,7 +174,11 @@ export function ScenarioRetireDialog({
           <Button variant="outline" disabled={pending} onClick={onClose}>
             取消
           </Button>
-          <Button variant="destructive" disabled={pending} onClick={remove}>
+          <Button
+            variant="destructive"
+            disabled={pending || unavailable}
+            onClick={remove}
+          >
             {pending ? "移除中…" : "确认移除"}
           </Button>
         </DialogFooter>

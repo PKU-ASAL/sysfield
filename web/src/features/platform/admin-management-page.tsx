@@ -1,3 +1,5 @@
+import { ActionConfirmation } from "../../components/action-confirmation";
+import { CopyValue } from "../../components/page";
 import { useState } from "react";
 import { useAuthSession } from "../auth/session";
 import { useResource } from "../../hooks/use-resource";
@@ -63,6 +65,7 @@ function AdminManagementContent({
     invitation: string;
     expires_at: string;
   }>();
+  const [changingUser, setChangingUser] = useState<UserRow>();
   const [studentID, setStudentID] = useState("");
   const [error, setError] = useState<Error>();
   const [pending, setPending] = useState(false);
@@ -117,17 +120,16 @@ function AdminManagementContent({
           </Button>
           {registrationInvite && (
             <>
-              <Input
-                aria-label="平台注册邀请码"
-                readOnly
+              <CopyValue
                 value={registrationInvite.invitation}
+                label="复制注册邀请码"
               />
               <p className="text-sm">
                 有效期至{" "}
                 {new Date(registrationInvite.expires_at).toLocaleString(
                   "zh-CN",
                 )}
-                ，请保存，此处关闭后无法重新查看原文。
+                ，请先复制保存；刷新或离开页面后无法重新查看原文。
               </p>
             </>
           )}
@@ -162,26 +164,7 @@ function AdminManagementContent({
                     size="sm"
                     variant="outline"
                     disabled={pending}
-                    onClick={async () => {
-                      setPending(true);
-                      setError(undefined);
-                      try {
-                        await adminApi.patch(
-                          `/v1/platform/users/${encodeURIComponent(row.original.id)}/status`,
-                          {
-                            status:
-                              row.original.status === "approved"
-                                ? "suspended"
-                                : "approved",
-                          },
-                        );
-                        users.refresh();
-                      } catch (e) {
-                        setError(e instanceof Error ? e : new Error(String(e)));
-                      } finally {
-                        setPending(false);
-                      }
-                    }}
+                    onClick={() => setChangingUser(row.original)}
                   >
                     {row.original.status === "approved" ? "暂停" : "批准"}
                   </Button>
@@ -190,6 +173,27 @@ function AdminManagementContent({
           ]}
         />
       </ResourceState>
+      {changingUser && (
+        <ActionConfirmation
+          title={`${changingUser.status === "approved" ? "暂停" : "批准"} ${changingUser.name || changingUser.id}？`}
+          description={
+            changingUser.status === "approved"
+              ? "已批准 → 已暂停。该账号的浏览器比赛权限和用户凭据将立即失效；历史记录保留。"
+              : `${changingUser.status === "pending" ? "待审批" : "已暂停"} → 已批准。该账号将恢复报名与授权范围内的比赛访问。`
+          }
+          onClose={() => setChangingUser(undefined)}
+          action={async () => {
+            await adminApi.patch(
+              `/v1/platform/users/${encodeURIComponent(changingUser.id)}/status`,
+              {
+                status:
+                  changingUser.status === "approved" ? "suspended" : "approved",
+              },
+            );
+            users.refresh();
+          }}
+        />
+      )}
       {error && <Failure error={error} />}
       {isSuperAdmin && oidc && (
         <>

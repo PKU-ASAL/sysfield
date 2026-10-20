@@ -1,5 +1,5 @@
 import { errorMessage } from "../../lib/errors";
-import { Input } from "../../components/ui/input";
+import { Textarea } from "../../components/ui/textarea";
 import { useState, useRef, useId } from "react";
 import { api as adminApi } from "../../lib/api";
 import { useResource } from "../../hooks/use-resource";
@@ -100,7 +100,8 @@ export function ResetRequests({
             }}
           >
             <label htmlFor={reasonId}>重置原因</label>
-            <Input
+            <Textarea
+              rows={3}
               id={reasonId}
               value={reason}
               maxLength={2000}
@@ -121,13 +122,31 @@ export function ResetRequests({
         )}
         {error && <Failure error={error} />}
         <ResourceState resource={resource}>
+          {!resource.pending &&
+            !resource.error &&
+            resource.data?.requests.length === 0 && (
+              <p className="py-3 text-sm text-muted-foreground">暂无重置请求</p>
+            )}
           {resource.data?.requests.map((r) => (
             <div
               key={r.id}
               className="flex flex-wrap items-center gap-3 border-b py-3"
             >
               <span>{labels[r.status] ?? r.status}</span>
-              <span>{r.reason}</span>
+              {r.reason.length > 160 ? (
+                <details className="min-w-0 basis-full">
+                  <summary className="cursor-pointer break-words">
+                    查看完整重置原因（{r.reason.length} 字符）
+                  </summary>
+                  <p className="mt-2 whitespace-pre-wrap break-all">
+                    {r.reason}
+                  </p>
+                </details>
+              ) : (
+                <span className="whitespace-pre-wrap break-words">
+                  {r.reason}
+                </span>
+              )}
               <span>
                 G{r.old_generation}
                 {r.new_generation === undefined
