@@ -182,6 +182,13 @@ func setupRouting(policy forwardPolicy, wgPort uint16) error {
 			return err
 		}
 	}
+	// Docker 28+ rejects direct container-IP ingress in raw/PREROUTING,
+	// before DOCKER-USER. Admit only already-decrypted/peer-filtered tunnel
+	// traffic to the challenge pool; normal filter/NAT/isolation still apply.
+	rule := authenticatedTunnelRawRule()
+	if err := ensureInsertedTableRule(rule); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -268,6 +275,7 @@ type iptablesRule struct {
 
 func ownedRoutingRules(wgPort uint16) []iptablesRule {
 	rules := []iptablesRule{
+		authenticatedTunnelRawRule(),
 		{table: "nat", chain: "POSTROUTING", args: []string{"-s", overlayCIDR, "-j", "MASQUERADE"}},
 		{table: "filter", chain: "INPUT", args: []string{"-p", "udp", "--dport", fmt.Sprint(wgPort), "-j", "ACCEPT"}},
 	}
@@ -375,4 +383,19 @@ func cleanupRouting(policy forwardPolicy, wgPort uint16) {
 	}
 	_ = exec.Command("iptables", "-D", chain, "-s", overlayCIDR, "-i", tunName, "-j", "ACCEPT").Run()
 	_ = exec.Command("iptables", "-D", chain, "-o", tunName, "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT").Run()
+}
+
+func authenticatedTunnelRawRule() iptablesRule {
+	return iptablesRule{table: "raw", chain: "PREROUTING", args: []string{"-i", tunName, "-s", overlayCIDR, "-d", environmentCIDR, "-m", "comment", "--comment", "cyberfield-authenticated-tunnel", "-j", "ACCEPT"}}
+}
+func ensureInsertedTableRule(rule iptablesRule) error {
+	check := append([]string{"-w", "5", "-t", rule.table, "-C", rule.chain}, rule.args...)
+	if exec.Command("iptables", check...).Run() == nil {
+		return nil
+	}
+	insert := append([]string{"-w", "5", "-t", rule.table, "-I", rule.chain, "1"}, rule.args...)
+	if out, err := exec.Command("iptables", insert...).CombinedOutput(); err != nil {
+		return fmt.Errorf("insert owned %s/%s rule: %w: %s", rule.table, rule.chain, err, out)
+	}
+	return nil
 }
