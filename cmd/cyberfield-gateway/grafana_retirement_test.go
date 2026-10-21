@@ -39,7 +39,7 @@ func (p *retirementProvisioner) Ensure(context.Context, string, string, string) 
 	return 7, nil
 }
 
-func TestGrafanaRetirementRecheckedForExistingCookieAndQueries(t *testing.T) {
+func TestGrafanaBlueDeniedEvenWithExistingCookieAndQueries(t *testing.T) {
 	upstreamCalls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { upstreamCalls++; w.WriteHeader(204) }))
 	defer upstream.Close()
@@ -52,6 +52,7 @@ func TestGrafanaRetirementRecheckedForExistingCookieAndQueries(t *testing.T) {
 		r := httptest.NewRequest(method, path, nil)
 		sum := sha256.Sum256([]byte("campaign-1/team-a"))
 		r.Header.Set("Origin", h.auth.Origin)
+		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("X-CSRF-Token", authentication.CSRF(h.auth.Key, hex.EncodeToString(sum[:])))
 		r.AddCookie(&http.Cookie{Name: "cyberfield_session", Value: "campaign-1/team-a"})
 		r.AddCookie(&http.Cookie{Name: grafanaMatchCookie, Value: "campaign-1.match-1"})
@@ -59,14 +60,14 @@ func TestGrafanaRetirementRecheckedForExistingCookieAndQueries(t *testing.T) {
 		h.handleGrafana(w, r)
 		return w
 	}
-	require.Equal(t, 204, request("GET", "/grafana/explore?campaign_id=campaign-1&match_id=match-1").Code)
+	require.Equal(t, 403, request("GET", "/grafana/explore?campaign_id=campaign-1&match_id=match-1").Code)
 	reader.retired = true // Match listing may still be a pre-retirement snapshot.
 	for _, path := range []string{"/grafana/explore", "/grafana/api/datasources/proxy/uid/cyberfield-loki/loki/api/v1/query_range?query=%7Btopology%3D~%22.%2B%22%7D"} {
 		require.Equal(t, 403, request("GET", path).Code)
 	}
 	require.Equal(t, 403, request("POST", "/grafana/api/ds/query").Code)
-	require.Equal(t, 1, upstreamCalls)
-	require.Equal(t, 1, provisioner.calls)
+	require.Zero(t, upstreamCalls)
+	require.Zero(t, provisioner.calls)
 }
 
 func TestGrafanaRetiredHistoryDeniesBlueButKeepsAdminAndExactCurrentReads(t *testing.T) {

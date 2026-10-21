@@ -83,7 +83,7 @@ func TestGrafanaVisibilityForSelectedMatch(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			_, ok := h.grafanaOrganization(w, request, p)
-			want := obs == "assignment" || (obs == "admin-only" && admin)
+			want := admin && (obs == "assignment" || obs == "admin-only")
 			if ok != want {
 				t.Errorf("obs=%s admin=%v status=%d", obs, admin, w.Code)
 			}

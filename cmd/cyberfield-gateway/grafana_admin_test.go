@@ -32,6 +32,9 @@ func TestGrafanaAdminEnsuresOrgAndTenantDatasource(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/admin/users":
 			w.WriteHeader(http.StatusCreated)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/orgs/7/users":
+			var body map[string]any
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			require.Equal(t, "Viewer", body["role"])
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
