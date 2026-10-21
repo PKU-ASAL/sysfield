@@ -1,3 +1,9 @@
+import { ArchiveCLI } from "./archive-cli";
+import {
+  downloadArchive,
+  supportsDiskExport,
+  type ExportProgress,
+} from "./archive-download";
 import { Input } from "../../components/ui/input";
 import { fmtTime } from "../../lib/format";
 import { UserError } from "../../lib/errors";
@@ -36,13 +42,6 @@ type StreamPage = {
   status: "success";
   data: { result: { values: [string, string][] }[] };
   pagination: { has_more: boolean; next_cursor?: string };
-};
-type Checkpoint = {
-  type: "checkpoint";
-  count: number;
-  complete: boolean;
-  next_cursor?: string;
-  snapshot: unknown;
 };
 
 function observationPath(
@@ -140,71 +139,6 @@ async function readStream(
   throw new UserError("日志扫描未完成");
 }
 
-async function downloadArchive(id: string, generation: number) {
-  const chunks: string[] = [];
-  let totalBytes = 0;
-  let cursor = "";
-  let snapshot = "";
-  const seen = new Set<string>();
-  for (let index = 0; index < 100; index++) {
-    const path =
-      observationPath(id, generation, "export") +
-      (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
-    const response = await api.getRaw(path);
-    if (!response.headers.get("content-type")?.includes("application/x-ndjson"))
-      throw new UserError("归档响应格式无效");
-    const body = await response.text();
-    if (!body.endsWith("\n")) throw new UserError("归档下载中断");
-    const lines = body.slice(0, -1).split("\n");
-    let checkpoint: Checkpoint | undefined;
-    let checkpointLine = "";
-    let count = 0;
-    for (const [position, line] of lines.entries()) {
-      const frame: unknown = JSON.parse(line);
-      if (!frame || typeof frame !== "object" || !("type" in frame))
-        throw new UserError("归档记录无效");
-      if (frame.type === "checkpoint" && position === lines.length - 1) {
-        checkpoint = frame as Checkpoint;
-        checkpointLine = line;
-      } else if (frame.type === "event" && !checkpoint) {
-        chunks.push(line);
-        totalBytes += line.length + 1;
-        if (totalBytes > 64 * 1024 * 1024)
-          throw new UserError("归档超过浏览器下载上限，请使用命令行导出");
-        count++;
-      } else {
-        throw new UserError("归档下载不完整");
-      }
-    }
-    if (
-      !checkpoint ||
-      checkpoint.count !== count ||
-      typeof checkpoint.complete !== "boolean"
-    )
-      throw new UserError("归档数据校验失败");
-    const digest = JSON.stringify(checkpoint.snapshot);
-    if (snapshot && snapshot !== digest) throw new UserError("归档快照已变化");
-    snapshot = digest;
-    chunks.push(checkpointLine);
-    if (checkpoint.complete) {
-      const url = URL.createObjectURL(
-        new Blob([chunks.join("\n") + "\n"], { type: "application/x-ndjson" }),
-      );
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `cyberfield-${id}-g${generation}.ndjson`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      return;
-    }
-    if (!checkpoint.next_cursor || seen.has(checkpoint.next_cursor))
-      throw new UserError("归档续传失败");
-    seen.add(checkpoint.next_cursor);
-    cursor = checkpoint.next_cursor;
-  }
-  throw new UserError("归档超过导出上限");
-}
-
 export function BlueObservationRoute({ me }: { me: ContestantMe }) {
   const { assignmentId = "" } = useParams();
   const assignment = me.assignments.find(
@@ -249,6 +183,8 @@ function BlueObservationPage({
   );
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<Error>();
+  const [exportProgress, setExportProgress] = useState<ExportProgress>();
+  const [exportComplete, setExportComplete] = useState(false);
   const campaign = useResource(`contestant-campaign:${campaignId}`, () =>
     api.get<CampaignDetail>(`/v1/campaigns/${encodeURIComponent(campaignId)}`),
   );
@@ -345,8 +281,16 @@ function BlueObservationPage({
               if (!canExport) return;
               setExporting(true);
               setExportError(undefined);
+              setExportProgress(undefined);
+              setExportComplete(false);
               try {
-                await downloadArchive(assignment.assignment_id, selected);
+                setExportComplete(
+                  await downloadArchive(
+                    assignment.assignment_id,
+                    selected,
+                    setExportProgress,
+                  ),
+                );
               } catch (error) {
                 setExportError(
                   error instanceof Error ? error : new Error(String(error)),
@@ -363,7 +307,28 @@ function BlueObservationPage({
                 ? `导出 G${selected}`
                 : "暂无可导出的代次"}
           </Button>
+          <p className="text-sm text-muted-foreground">
+            {supportsDiskExport()
+              ? "导出时请选择保存位置。归档逐批校验并写入磁盘，不受 64 MiB 总量限制；请保持页面打开，完成前不要关闭。"
+              : "当前浏览器使用内存下载（限 64 MiB）。大文件请用 Chrome 或 Edge 打开本页并选择保存位置。"}
+          </p>
+          {exportProgress && (
+            <p role="status" className="text-sm">
+              {exportComplete
+                ? "导出完成"
+                : exportError
+                  ? "导出未完成"
+                  : "已校验"}
+              ：{(exportProgress.bytes / 1024 / 1024).toFixed(1)} MiB ·{" "}
+              {exportProgress.records} 条事件 · {exportProgress.chunks} 批
+            </p>
+          )}
           {exportError && <Failure error={exportError} />}
+          <ArchiveCLI
+            assignmentId={assignment.assignment_id}
+            generation={selected}
+            disabled={!canExport}
+          />
         </CardContent>
       </Card>
       {campaign.error && (

@@ -50,13 +50,15 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):raise ValueError('export redirect refused')
 
 
-def download(base,assignment,token_file,output):
+def download(base,assignment,token_file,output,generation=None):
+    if generation is not None and (type(generation) is not int or generation<0):raise ValueError("invalid generation")
     parsed=urllib.parse.urlsplit(base)
     if parsed.scheme not in ('http','https') or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ('','/'):
         raise ValueError('base URL must be an HTTP(S) origin without credentials')
     if not re.fullmatch('[A-Za-z0-9_-]+',assignment):raise ValueError('invalid assignment')
     origin=base.rstrip('/');output=Path(output)
     config={'origin':origin,'assignment':assignment,'format':'cyberfield-archive-chunks-v1'}
+    if generation is not None:config['generation']=generation
     if output.is_symlink():raise ValueError('export directory must not be a symlink')
     if not output.exists():
         if not output.parent.is_dir():raise ValueError('export parent must already exist')
@@ -81,7 +83,9 @@ def download(base,assignment,token_file,output):
     if not token or '\n' in token or '\r' in token:raise ValueError('invalid token file')
     opener=urllib.request.build_opener(NoRedirect())
     for index in range(len(chunks),100000):
-        query=urllib.parse.urlencode({'cursor':cursor}) if cursor else ''
+        params={'generation':str(generation)} if generation is not None else {}
+        if cursor:params['cursor']=cursor
+        query=urllib.parse.urlencode(params)
         url=origin+'/v1/assignments/'+assignment+'/observations/export'+('?' +query if query else '')
         req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token})
         part=output/(f'chunk-{index:08d}.partial');target=output/(f'chunk-{index:08d}.ndjson')
@@ -110,9 +114,9 @@ def download(base,assignment,token_file,output):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--base-url',required=True);p.add_argument('--assignment',required=True);p.add_argument('--token-file',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--base-url',required=True);p.add_argument('--assignment',required=True);p.add_argument('--token-file',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--generation',type=int,help='Explicit current or historical generation (kept on every chunk)')
     a=p.parse_args()
-    try:print(json.dumps(download(a.base_url,a.assignment,a.token_file,a.output)))
+    try:print(json.dumps(download(a.base_url,a.assignment,a.token_file,a.output,a.generation)))
     except urllib.error.HTTPError as e:p.exit(1,f'export HTTP {e.code}; completed chunks retained\n')
     except (OSError,ValueError) as e:p.exit(1,f'export failed: {type(e).__name__}; completed chunks retained\n')
 
