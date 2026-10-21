@@ -39,6 +39,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
+      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
       CYBERFIELD_OBSERVATION_EXPECTED: ${CYBERFIELD_OBSERVATION_EXPECTED:-false}
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
       SYSBOX_URL: http://sysbox-api:9876
@@ -121,6 +122,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
       CYBERFIELD_OBSERVATION_SOURCE_URL: http://tetragon:2113
       CYBERFIELD_WG_CONTROL_TOKEN: ${CYBERFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
       # 容器内 postgres 的 DNS 名就是服务名 "postgres"
@@ -350,6 +352,7 @@ services:
     volumes:
       - cyberfield-service-tokens:/run/service-tokens:ro
     environment:
+      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
       SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:39876}
       CYBERFIELD_URL: http://cyberfieldd:39880
       CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
