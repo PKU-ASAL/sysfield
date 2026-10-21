@@ -162,3 +162,35 @@ def test_sla_has_unique_services_and_keeps_entry_probe():
 def test_probe_multifile_copy_has_directory_destination():
  recipe=(S/'build/probe/Dockerfile').read_text()
  assert 'COPY probe/*.go ./\n' in recipe
+
+
+def test_event_driven_supervision_replaces_polling_bootstraps():
+ wrappers=[]
+ for path in (S/'sysbox/files').glob('*.sh'):
+  text=path.read_text()
+  if '${SERVICE_CMD:?missing SERVICE_CMD}' not in text:
+   continue
+  wrappers.append(path.name)
+  assert 'exec /opt/ws-runtime/runtime supervise' in text,path.name
+  assert 'kill -0 "$pid"' not in text,path.name
+  assert 'sleep 2\ndone' not in text,path.name
+ assert len(wrappers)==43
+ runtime=(S/'build/runtime/runtime.c').read_text()
+ assert 'sigwaitinfo' in runtime and 'PR_SET_CHILD_SUBREAPER' in runtime
+ assert 'SERVICE_AUX2' in runtime and 'signal_groups(SIGKILL)' in runtime
+ assert 'COPY --from=runtime /runtime /opt/ws-runtime/runtime' in (S/'build/netwrap/Dockerfile').read_text()
+ manifest=json.loads((S/'build/images.source.json').read_text())
+ assert manifest['images'][0]['tag']=='ws-runtime-tools:v1'
+
+
+def test_health_checks_keep_live_protocol_validation_without_python_or_shell():
+ for image,port,path in [('clamav',3311,'/PING'),('gogs',3000,'/healthcheck')]:
+  recipe=(S/f'build/{image}/Dockerfile').read_text()
+  health=[line for line in recipe.splitlines() if line.startswith('HEALTHCHECK ')]
+  assert len(health)==1
+  assert f'CMD ["/opt/ws-runtime/runtime", "http-check", "{port}", "{path}"]' in health[0]
+  assert 'NONE' not in health[0] and 'python' not in health[0]
+ # Do not replace a live clamd round trip with a stale healthy marker.
+ fmon=(S/'build/clamav/fmon.py').read_text()
+ assert "probe.sendall(b'zPING\\0')" in fmon
+ assert "self._json(503" in fmon

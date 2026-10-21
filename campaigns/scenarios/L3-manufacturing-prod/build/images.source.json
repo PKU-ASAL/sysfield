@@ -2,6 +2,11 @@
   "version": 1,
   "images": [
     {
+      "tag": "ws-runtime-tools:v1",
+      "context": "build",
+      "dockerfile": "build/runtime/Dockerfile"
+    },
+    {
       "tag": "ws-nettools:v1",
       "context": "build",
       "dockerfile": "build/nettools/Dockerfile"
