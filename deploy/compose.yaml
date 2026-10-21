@@ -306,7 +306,7 @@ services:
     volumes:
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive:ro
       - cyberfield-service-tokens:/run/service-tokens:ro
-      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}:/data:ro
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
       - cyberfield-process-state:/var/lib/process-exporter
     environment:
       CYBERFIELD_OBS_COMPRESSED_ROOT: ${CYBERFIELD_OBS_COMPRESSED_ROOT:-}
@@ -503,8 +503,12 @@ services:
     # 1 MiB per CPU bounds burst buffering; the upstream ~65 KiB default
     # overflowed during real scenario startup. A bounded subscriber queue
     # absorbs startup bursts; internal metrics reveal losses at either boundary.
-    command: ["--disable-kprobe-multi", "--enable-process-ns", "--rb-size=1048576", "--metrics-server=:2112", "--event-queue-size=65536"]
+    command: ["--disable-kprobe-multi", "--enable-process-ns", "--rb-size=1048576", "--metrics-server=:2112", "--event-queue-size=262144"]
     environment:
+      # Real 45-node startup profile: reduce GC scanning of queued protobufs;
+      # keep a bounded 4 GiB Go heap budget rather than unbounded buffering.
+      GOGC: "200"
+      GOMEMLIMIT: 4GiB
       CYBERFIELD_OBS_DIR: /data/campaigns
       CYBERFIELD_OBS_MAX_BYTES: ${CYBERFIELD_OBS_MAX_BYTES:-8589934592}
       CYBERFIELD_OBS_HOST_PATH: ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns

@@ -15,28 +15,51 @@ var topologyPattern = regexp.MustCompile(`^cf-[A-Za-z0-9_-]+$`)
 type ownershipRecord struct {
 	ContainerID string `json:"container_id"`
 	Topology    string `json:"topology"`
+	Node        string `json:"node,omitempty"`
 }
 
+func (r *router) rememberNode(record ownershipRecord) {
+	if record.Node == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.nodes == nil {
+		r.nodes = map[string]ownershipRecord{}
+	}
+	r.nodes[record.ContainerID] = record
+}
 func (r *router) resolveDocker(id string) (string, error) {
+	var previous ownershipRecord
 	if len(id) == 64 && isHex(id) {
 		record, err := r.loadOwnership(id)
 		if err == nil {
-			return record.Topology, nil
+			previous = record
+			r.rememberNode(record)
+			if record.Node != "" {
+				return record.Topology, nil
+			}
 		}
-		if !os.IsNotExist(err) {
+		if err != nil && !os.IsNotExist(err) {
 			return "", err
 		}
 	}
-	full, topology, err := inspectContainer(context.Background(), dockerHTTP, "http://docker", id)
+	c, err := inspectContainerDetails(context.Background(), dockerHTTP, "http://docker", id)
 	if err != nil {
 		return "", err
 	}
+	if c.ID == "" {
+		return previous.Topology, nil
+	}
+	topology := c.Config.Labels["sysbox.topology"]
 	if !topologyPattern.MatchString(topology) {
 		return "", nil
 	}
-	if err := r.saveOwnership(ownershipRecord{full, topology}); err != nil {
+	record := ownershipRecord{ContainerID: c.ID, Topology: topology, Node: nodeLabel(c)}
+	if err := r.saveOwnership(record); err != nil {
 		return "", err
 	}
+	r.rememberNode(record)
 	return topology, nil
 }
 func (r *router) loadOwnership(id string) (ownershipRecord, error) {
@@ -59,25 +82,30 @@ func (r *router) loadOwnership(id string) (ownershipRecord, error) {
 	if err != nil {
 		return record, err
 	}
-	if json.Unmarshal(raw, &record) != nil || record.ContainerID != id || !topologyPattern.MatchString(record.Topology) {
+	if json.Unmarshal(raw, &record) != nil || record.ContainerID != id || !topologyPattern.MatchString(record.Topology) || (record.Node != "" && !nodePattern.MatchString(record.Node)) {
 		return ownershipRecord{}, fmt.Errorf("invalid ownership metadata")
 	}
 	return record, nil
 }
 func (r *router) saveOwnership(record ownershipRecord) error {
-	if len(record.ContainerID) != 64 || !isHex(record.ContainerID) || !topologyPattern.MatchString(record.Topology) {
+	r.ownershipMu.Lock()
+	defer r.ownershipMu.Unlock()
+	if len(record.ContainerID) != 64 || !isHex(record.ContainerID) || !topologyPattern.MatchString(record.Topology) || (record.Node != "" && !nodePattern.MatchString(record.Node)) {
 		return fmt.Errorf("invalid ownership identity")
 	}
 	// Docker resolves every short prefix to its canonical immutable ID. Once
 	// that ownership is durable, later events must not rewrite/fsync it.
 	existing, err := r.loadOwnership(record.ContainerID)
 	if err == nil {
-		if existing != record {
+		if existing.ContainerID != record.ContainerID || existing.Topology != record.Topology || (existing.Node != "" && record.Node != "" && existing.Node != record.Node) {
 			return fmt.Errorf("immutable container ownership conflict")
 		}
-		return nil
+		// Additive enrichment for old metadata; never rewrite topology or erase a node.
+		if existing.Node != "" || record.Node == "" {
+			return nil
+		}
 	}
-	if !os.IsNotExist(err) {
+	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	dir := filepath.Join(r.base, "source-ownership")

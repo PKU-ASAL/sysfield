@@ -66,8 +66,10 @@ type process struct {
 // event is one Tetragon line; process_exec and process_exit are mutually
 // exclusive top-level keys. Both carry a process object with the same fields.
 type event struct {
-	ProcessExec *procEvent `json:"process_exec"`
-	ProcessExit *procEvent `json:"process_exit"`
+	ProcessExec       *procEvent `json:"process_exec"`
+	ProcessExit       *procEvent `json:"process_exit"`
+	ProcessKprobe     *procEvent `json:"process_kprobe"`
+	ProcessTracepoint *procEvent `json:"process_tracepoint"`
 }
 
 type procEvent struct {
@@ -76,10 +78,12 @@ type procEvent struct {
 
 type procInfo struct {
 	ExecID    string `json:"exec_id"`
+	Node      string `json:"cyberfield_node"`
 	Binary    string `json:"binary"`
 	Arguments string `json:"arguments"`
 	Docker    string `json:"docker"`
 	PID       int    `json:"pid"`
+	StartTime string `json:"start_time"`
 }
 
 // ── container id → topology (same discipline as cyberfield-obs) ──────────────
@@ -168,42 +172,116 @@ type procKey struct {
 }
 
 // liveness tracks the currently-live matched processes by their Tetragon
-// exec_id: process_exec records the exec_id, process_exit removes it. A service
+// exec_id: exec/kernel subject activity records it; exit terminates it. A service
 // is alive while at least one of its recorded exec_ids is still present.
 // Tracking exec_id (not a per-service boolean) is what keeps a
 // "master + worker/backend" daemon from flapping dead when a worker exits while
 // the master lives (postgres's 900 backend exits must not outvote the one
 // postmaster that is still up).
 type processIdentity struct{ topology, execID string }
+type processPID struct {
+	topology string
+	pid      int
+}
+type processImage struct {
+	execID  string
+	started time.Time
+}
 
 type liveness struct {
-	mu    sync.Mutex
-	alive map[processIdentity]procKey // exec_id → procKey, currently-live matched processes
-	meta  map[procKey]internalService
+	mu        sync.Mutex
+	alive     map[processIdentity][]procKey // exec_id → procKey, currently-live matched processes
+	meta      map[procKey]internalService
+	exited    map[processIdentity]bool
+	images    map[processPID]processImage
+	maxExited int
 }
 
 func newLiveness() *liveness {
-	return &liveness{alive: map[processIdentity]procKey{}, meta: map[procKey]internalService{}}
+	return &liveness{alive: map[processIdentity][]procKey{}, meta: map[procKey]internalService{}, exited: map[processIdentity]bool{}, images: map[processPID]processImage{}, maxExited: 100000}
 }
 
 // observe records one event against a topology's internal declarations. isExec
 // marks a start (record the exec_id) or an exit (remove it); events matching no
 // declaration are ignored.
-func (l *liveness) observe(topology string, cfg slaConfig, isExec bool, info procInfo) {
+// Positive evidence can be exec or a native kprobe/tracepoint SUBJECT. This
+// adopts daemonized/forked children that never performed a second execve.
+// Terminal exec IDs prevent delayed activity from resurrecting an exited task.
+func (l *liveness) observe(topology string, cfg slaConfig, isLive bool, info procInfo) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	for _, svc := range cfg.Internal {
-		if !match(info, svc.Process) {
+		l.meta[procKey{topology, svc.Service}] = svc
+	}
+	if info.ExecID == "" {
+		return nil
+	}
+	identity := processIdentity{topology, info.ExecID}
+	if l.exited[identity] && isLive {
+		return nil
+	}
+	// execve replaces a process image without emitting EXIT for the old exec_id.
+	// A forked JVM/Go child may expose inherited service activity immediately
+	// before execing an unrelated helper. Keep a durable image floor per SLA PID.
+	pid := processPID{topology, info.PID}
+	previous, tracked := l.images[pid]
+	candidate := tracked
+	for _, svc := range cfg.Internal {
+		if (svc.Node == "" || svc.Node == info.Node) && match(info, svc.Process) {
+			candidate = true
+		}
+	}
+	if candidate && info.PID > 0 && info.StartTime != "" {
+		started, err := time.Parse(time.RFC3339Nano, info.StartTime)
+		if err != nil {
+			return fmt.Errorf("invalid process image timestamp")
+		}
+		if tracked && previous.execID != info.ExecID {
+			if !started.After(previous.started) {
+				return nil
+			}
+			old := processIdentity{topology, previous.execID}
+			if !l.exited[old] && len(l.exited) >= l.maxExited {
+				return fmt.Errorf("process lifecycle tombstone capacity exceeded; cursor retained")
+			}
+			l.exited[old] = true
+			delete(l.alive, old)
+		}
+		if !tracked && len(l.images) >= l.maxExited {
+			return fmt.Errorf("process image capacity exceeded; cursor retained")
+		}
+		l.images[pid] = processImage{info.ExecID, started}
+	}
+	if !isLive {
+		candidate := tracked || len(l.alive[identity]) > 0
+		for _, svc := range cfg.Internal {
+			if match(info, process{Binary: svc.Process.Binary}) {
+				candidate = true
+			}
+		}
+		if candidate && !l.exited[identity] {
+			if len(l.exited) >= l.maxExited {
+				return fmt.Errorf("process lifecycle tombstone capacity exceeded; cursor retained")
+			}
+			l.exited[identity] = true
+		}
+		delete(l.alive, identity)
+		return nil
+	}
+	if l.exited[identity] {
+		return nil
+	}
+	keys := []procKey{}
+	for _, svc := range cfg.Internal {
+		if (svc.Node != "" && svc.Node != info.Node) || !match(info, svc.Process) {
 			continue
 		}
-		key := procKey{topology: topology, service: svc.Service}
-		l.mu.Lock()
-		l.meta[key] = svc
-		if isExec {
-			l.alive[processIdentity{topology, info.ExecID}] = key
-		} else {
-			delete(l.alive, processIdentity{topology, info.ExecID})
-		}
-		l.mu.Unlock()
+		keys = append(keys, procKey{topology, svc.Service})
 	}
+	if len(keys) > 0 {
+		l.alive[identity] = keys
+	}
+	return nil
 }
 
 func match(info procInfo, p process) bool {
@@ -226,8 +304,10 @@ func (l *liveness) metrics(w http.ResponseWriter, _ *http.Request) {
 
 	// Project which declared services have at least one live process.
 	aliveSet := make(map[procKey]bool, len(l.alive))
-	for _, key := range l.alive {
-		aliveSet[key] = true
+	for _, keys := range l.alive {
+		for _, key := range keys {
+			aliveSet[key] = true
+		}
 	}
 
 	keys := make([]procKey, 0, len(l.meta))

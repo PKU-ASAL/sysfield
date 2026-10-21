@@ -15,6 +15,11 @@ import (
 	"sync/atomic"
 )
 
+// Commit batches remain bounded; source bursts amortize data/manifest fsyncs
+// without weakening the committed-prefix publication barrier.
+const MaxBatchRecords = 2048
+const MaxBatchBytes = 8 << 20
+
 type Segment struct {
 	Sequence uint64 `json:"sequence"`
 	File     string `json:"file"`
@@ -52,8 +57,8 @@ func (w *Writer) AppendBatch(topology string, lines []string) (result error) {
 	if len(lines) == 0 {
 		return nil
 	}
-	if len(lines) > 256 {
-		return fmt.Errorf("batch exceeds 256 records")
+	if len(lines) > MaxBatchRecords {
+		return fmt.Errorf("batch exceeds %d records", MaxBatchRecords)
 	}
 	docs := make([]map[string]json.RawMessage, len(lines))
 	size := 0
@@ -63,8 +68,8 @@ func (w *Writer) AppendBatch(topology string, lines []string) (result error) {
 			return fmt.Errorf("invalid observation json")
 		}
 	}
-	if len(lines) > 1 && size > 1<<20 {
-		return fmt.Errorf("batch exceeds 1 MiB")
+	if len(lines) > 1 && size > MaxBatchBytes {
+		return fmt.Errorf("batch exceeds %d bytes", MaxBatchBytes)
 	}
 	if !validTopology(topology) {
 		return fmt.Errorf("invalid topology")

@@ -11,9 +11,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type savedProcess struct{ ExecID, Topology, Service string }
+type savedExit struct{ ExecID, Topology string }
+type savedImage struct {
+	Topology  string
+	PID       int
+	ExecID    string
+	StartedAt time.Time
+}
 type savedService struct {
 	Topology string
 	Service  internalService
@@ -23,6 +31,8 @@ type processSnapshot struct {
 	Offsets  map[string]int64 `json:"offsets"`
 	Alive    []savedProcess   `json:"alive"`
 	Services []savedService   `json:"services"`
+	Exited   []savedExit      `json:"exited,omitempty"`
+	Images   []savedImage     `json:"images,omitempty"`
 }
 type archiveConsumer struct {
 	compressedRoot string
@@ -34,7 +44,7 @@ type archiveConsumer struct {
 }
 
 func newArchiveConsumer(base, path string, live *liveness, config func(string) (slaConfig, error)) (*archiveConsumer, error) {
-	c := &archiveConsumer{compressedRoot: os.Getenv("CYBERFIELD_OBS_COMPRESSED_ROOT"), base: base, path: path, live: live, config: config, state: processSnapshot{Version: 1, Offsets: map[string]int64{}}}
+	c := &archiveConsumer{compressedRoot: os.Getenv("CYBERFIELD_OBS_COMPRESSED_ROOT"), base: base, path: path, live: live, config: config, state: processSnapshot{Version: 4, Offsets: map[string]int64{}}}
 	b, e := readSnapshot(path)
 	if e != nil && !os.IsNotExist(e) {
 		return nil, e
@@ -43,7 +53,7 @@ func newArchiveConsumer(base, path string, live *liveness, config func(string) (
 		if e = json.Unmarshal(b, &c.state); e != nil {
 			return nil, e
 		}
-		if c.state.Version != 1 || c.state.Offsets == nil {
+		if (c.state.Version != 1 && c.state.Version != 2 && c.state.Version != 3 && c.state.Version != 4) || c.state.Offsets == nil {
 			return nil, fmt.Errorf("invalid process snapshot")
 		}
 		for _, off := range c.state.Offsets {
@@ -52,16 +62,33 @@ func newArchiveConsumer(base, path string, live *liveness, config func(string) (
 			}
 		}
 	}
+	if len(c.state.Exited) > live.maxExited || len(c.state.Images) > live.maxExited {
+		return nil, fmt.Errorf("process lifecycle snapshot capacity exceeded")
+	}
+	for _, p := range c.state.Images {
+		if p.PID <= 0 || p.ExecID == "" || p.StartedAt.IsZero() {
+			return nil, fmt.Errorf("invalid process image snapshot")
+		}
+	}
 	c.restore()
 	return c, nil
 }
 func (c *archiveConsumer) restore() {
 	c.live.mu.Lock()
 	defer c.live.mu.Unlock()
-	c.live.alive = map[processIdentity]procKey{}
+	c.live.alive = map[processIdentity][]procKey{}
 	c.live.meta = map[procKey]internalService{}
+	c.live.exited = map[processIdentity]bool{}
+	c.live.images = map[processPID]processImage{}
+	for _, p := range c.state.Images {
+		c.live.images[processPID{p.Topology, p.PID}] = processImage{p.ExecID, p.StartedAt}
+	}
+	for _, p := range c.state.Exited {
+		c.live.exited[processIdentity{p.Topology, p.ExecID}] = true
+	}
 	for _, p := range c.state.Alive {
-		c.live.alive[processIdentity{p.Topology, p.ExecID}] = procKey{topology: p.Topology, service: p.Service}
+		id := processIdentity{p.Topology, p.ExecID}
+		c.live.alive[id] = append(c.live.alive[id], procKey{topology: p.Topology, service: p.Service})
 	}
 	for _, s := range c.state.Services {
 		c.live.meta[procKey{topology: s.Topology, service: s.Service.Service}] = s.Service
@@ -99,7 +126,7 @@ func (c *archiveConsumer) pass() error {
 			if e != nil {
 				return e
 			}
-			records, e := (observationread.Resolver{CompressedRoot: c.compressedRoot}).ReadRecords(context.Background(), root, d.Name(), s, offset, 1<<20)
+			records, e := (observationread.Resolver{CompressedRoot: c.compressedRoot}).ReadRecords(context.Background(), root, d.Name(), s, offset, 8<<20)
 			root.Close()
 			if e != nil {
 				return e
@@ -108,8 +135,15 @@ func (c *archiveConsumer) pass() error {
 				continue
 			}
 			next := newLiveness()
+			for _, p := range c.state.Images {
+				next.images[processPID{p.Topology, p.PID}] = processImage{p.ExecID, p.StartedAt}
+			}
+			for _, p := range c.state.Exited {
+				next.exited[processIdentity{p.Topology, p.ExecID}] = true
+			}
 			for _, p := range c.state.Alive {
-				next.alive[processIdentity{p.Topology, p.ExecID}] = procKey{p.Topology, p.Service}
+				id := processIdentity{p.Topology, p.ExecID}
+				next.alive[id] = append(next.alive[id], procKey{p.Topology, p.Service})
 			}
 			for _, v := range c.state.Services {
 				next.meta[procKey{v.Topology, v.Service.Service}] = v.Service
@@ -119,33 +153,57 @@ func (c *archiveConsumer) pass() error {
 				if e = json.Unmarshal([]byte(r.Line), &event); e != nil {
 					return e
 				}
-				if event.ProcessExec != nil && event.ProcessExit != nil {
-					return fmt.Errorf("ambiguous process event")
-				}
+				count := 0
 				var info procInfo
 				isExec := false
-				if event.ProcessExec != nil {
+				for _, candidate := range []*procEvent{event.ProcessExec, event.ProcessExit, event.ProcessKprobe, event.ProcessTracepoint} {
+					if candidate != nil {
+						count++
+					}
+				}
+				if count > 1 {
+					return fmt.Errorf("ambiguous process event")
+				}
+				switch {
+				case event.ProcessExec != nil:
 					info = event.ProcessExec.Process
 					isExec = true
-				} else if event.ProcessExit != nil {
+				case event.ProcessExit != nil:
 					info = event.ProcessExit.Process
+				case event.ProcessKprobe != nil:
+					info = event.ProcessKprobe.Process
+					isExec = true
+				case event.ProcessTracepoint != nil:
+					info = event.ProcessTracepoint.Process
+					isExec = true
 				}
-				if info.Binary != "" && info.ExecID != "" {
+
+				if info.ExecID != "" {
 					cfg, e := c.config(d.Name())
 					if e != nil {
 						return e
 					}
-					next.observe(d.Name(), cfg, isExec, info)
+					if e = next.observe(d.Name(), cfg, isExec, info); e != nil {
+						return e
+					}
 				}
 				offset = r.Offset + int64(len(r.Line)+1)
 			}
-			snapshot := processSnapshot{Version: 1, Offsets: map[string]int64{}, Alive: []savedProcess{}, Services: []savedService{}}
+			snapshot := processSnapshot{Version: 4, Offsets: map[string]int64{}, Alive: []savedProcess{}, Services: []savedService{}}
 			for k, v := range c.state.Offsets {
 				snapshot.Offsets[k] = v
 			}
 			snapshot.Offsets[key] = offset
-			for id, k := range next.alive {
-				snapshot.Alive = append(snapshot.Alive, savedProcess{id.execID, k.topology, k.service})
+			for id, keys := range next.alive {
+				for _, k := range keys {
+					snapshot.Alive = append(snapshot.Alive, savedProcess{id.execID, k.topology, k.service})
+				}
+			}
+			for id, image := range next.images {
+				snapshot.Images = append(snapshot.Images, savedImage{id.topology, id.pid, image.execID, image.started})
+			}
+			for id := range next.exited {
+				snapshot.Exited = append(snapshot.Exited, savedExit{id.execID, id.topology})
 			}
 			for k, v := range next.meta {
 				snapshot.Services = append(snapshot.Services, savedService{k.topology, v})

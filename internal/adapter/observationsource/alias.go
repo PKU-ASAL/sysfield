@@ -65,11 +65,13 @@ func (r *router) topologyForSubject(subject *eventProcess) string {
 		r.rememberNegativeAlias(id, now)
 		return ""
 	}
-	if err := r.saveOwnership(ownershipRecord{container.ID, topology}); err != nil {
+	record := ownershipRecord{ContainerID: container.ID, Topology: topology, Node: nodeLabel(container)}
+	if err := r.saveOwnership(record); err != nil {
 		r.lookupFailed.Store(true)
 		r.unresolved.Add(1)
 		return ""
 	}
+	r.rememberNode(record)
 	// The kernel event namespace and Docker's authoritative init PID must agree.
 	// Event PID may be in the initial host namespace and invisible through a
 	// private daemon's /proc view; numeric subject PID is not cache authority.

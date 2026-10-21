@@ -22,16 +22,18 @@ type Config struct {
 	SealInterval             time.Duration
 }
 type Source struct {
-	sealInterval  time.Duration
-	sealFailed    atomic.Bool
-	storage       *observationarchive.StorageConfig
-	capacity      atomic.Pointer[observationarchive.CapacitySnapshot]
-	failure       atomic.Pointer[captureFailure]
-	initialUsed   int64
-	gate          identityGate
-	router        *router
-	subscribed    atomic.Bool
-	observerReady func() bool
+	preencoded     atomic.Uint64
+	encodeExcluded atomic.Uint64
+	sealInterval   time.Duration
+	sealFailed     atomic.Bool
+	storage        *observationarchive.StorageConfig
+	capacity       atomic.Pointer[observationarchive.CapacitySnapshot]
+	failure        atomic.Pointer[captureFailure]
+	initialUsed    int64
+	gate           identityGate
+	router         *router
+	subscribed     atomic.Bool
+	observerReady  func() bool
 }
 
 func New(cfg Config) (*Source, error) {
@@ -120,6 +122,7 @@ func (s *Source) Metrics(w http.ResponseWriter, r *http.Request) {
 	}
 	fmt.Fprintf(w, "cyberfield_observation_seal_failed %d\n", failed)
 	s.gate.metrics(w)
+	fmt.Fprintf(w, "cyberfield_observation_preencode_decisions_total{decision=\"owned\"} %d\ncyberfield_observation_preencode_decisions_total{decision=\"unowned_or_unresolved\"} %d\n", s.preencoded.Load(), s.encodeExcluded.Load())
 }
 func (s *Source) Ready(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
