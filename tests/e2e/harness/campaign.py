@@ -117,6 +117,7 @@ class CompetitionFlow:
         poll_interval: float = 1.0,
         ready_timeout: float = 600.0,
         cleanup_timeout: float = 300.0,
+        absence_probe=None,
     ) -> None:
         self.client = client
         self.report = report
@@ -125,6 +126,7 @@ class CompetitionFlow:
         self.poll_interval = poll_interval
         self.ready_timeout = ready_timeout
         self.cleanup_timeout = cleanup_timeout
+        self.absence_probe = absence_probe
         self.campaign_id: str | None = None
         self._prepared_teams: list[dict] = []
         self._phase = "new"
@@ -258,11 +260,16 @@ class CompetitionFlow:
         if not assignments:
             raise RuntimeError("expected assignments before open, found none")
         for a in assignments:
-            if a.get("phase") != "gone":
+            if (a.get("phase") not in ("queued", "gone") or a.get("outcome") is not None
+                    or (a.get("phase") == "queued" and a.get("active", False))):
                 raise RuntimeError(
                     f"committed campaign must not own a topology; assignment "
                     f"{a.get('assignment_id')} reports phase {a.get('phase')}"
                 )
+        if self.absence_probe is not None:
+            inventory = self.absence_probe(self.campaign_id)
+            if not inventory.clean:
+                raise RuntimeError("committed campaign owns resources: " + ", ".join(inventory.residual()))
 
     def _ready_state(self) -> tuple[bool, list[dict]]:
         result = self.client.get(f"/v1/campaigns/{self.campaign_id}/assignments")

@@ -15,7 +15,7 @@ pytestmark=pytest.mark.skipif(not os.environ.get("SYSBOX_IMAGE"),reason="require
 def test_real_adversarial_red_blue_shared_environment(tmp_path):
  stack=Stack.create(tmp_path/"stack",profiles=("access", "observe"))
  endpoints=stack.start();report=Report();admin=AdminSession().login(endpoints)
- flow=CompetitionFlow(admin,report,load_fixture(FIXTURE),scenario_root=ROOT/"campaigns/scenarios",ready_timeout=900)
+ flow=CompetitionFlow(admin,report,load_fixture(FIXTURE),scenario_root=ROOT/"campaigns/scenarios",ready_timeout=900, absence_probe=CleanupAssertions.for_stack(stack).verify)
  try:
   prepared=flow.prepare(); flow.open(); rows=flow.wait_ready(); assert len(rows)==1
   red=prepared.teams[0]["team_token"];blue=prepared.teams[1]["team_token"]

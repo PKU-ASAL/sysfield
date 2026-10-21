@@ -20,14 +20,16 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECT = "cyberfield-e2e-deadbeef42"
-DECOY_CONTAINER = "sysbox-lab-cf-decoy"
-DECOY_NETWORK = "sysbox-nat-lab-cf-decoy"
+RUN = uuid.uuid4().hex[:10]
+PROJECT = "cyberfield-e2e-" + RUN
+DECOY_CONTAINER = "sysbox-lab-cf-decoy-" + RUN
+DECOY_NETWORK = "sysbox-nat-lab-cf-decoy-" + RUN
+FIXTURE_IMAGE = "alpine:3.20"
 
-COMPOSE = """
+COMPOSE = f"""
 services:
   marker:
-    image: alpine:latest
+    image: {FIXTURE_IMAGE}
     command: ["sleep", "900"]
     volumes:
       - marker-data:/data
@@ -59,17 +61,22 @@ def fixtures(tmp_path: Path):
     compose_file = tmp_path / "compose.yaml"
     compose_file.write_text(COMPOSE, encoding="utf-8")
 
-    docker("network", "create", DECOY_NETWORK)
-    docker("run", "-d", "--name", DECOY_CONTAINER, "alpine:latest", "sleep", "900")
-    docker("compose", "-p", PROJECT, "-f", str(compose_file), "up", "-d", "--wait")
-
+    network_id = container_id = None
+    compose_attempted = False
     try:
+        network_id = docker("network", "create", DECOY_NETWORK).stdout.strip()
+        container_id = docker("run", "-d", "--name", DECOY_CONTAINER, FIXTURE_IMAGE, "sleep", "900").stdout.strip()
+        compose_attempted = True
+        docker("compose", "-p", PROJECT, "-f", str(compose_file), "up", "-d", "--wait")
         yield
     finally:
-        docker("rm", "-f", DECOY_CONTAINER, check=False)
-        docker("network", "rm", DECOY_NETWORK, check=False)
-        # Only reached when a test failed and left the project behind.
-        docker("compose", "-p", PROJECT, "-f", str(compose_file), "down", "--volumes", check=False)
+        # Even partial setup failures release only exact IDs created by this run.
+        if container_id:
+            docker("rm", "-f", container_id, check=False)
+        if network_id:
+            docker("network", "rm", network_id, check=False)
+        if compose_attempted:
+            docker("compose", "-p", PROJECT, "-f", str(compose_file), "down", "--volumes", check=False)
 
 
 def _projects() -> set[str]:

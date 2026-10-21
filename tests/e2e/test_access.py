@@ -11,6 +11,7 @@ platform.
 """
 
 from __future__ import annotations
+from tests.e2e.harness.cleanup import CleanupAssertions
 
 import json
 from pathlib import Path
@@ -76,7 +77,7 @@ def test_handed_out_access_survives_a_data_plane_restart(platform, request) -> N
     stack, endpoints = platform
     report = Report()
     admin = AdminSession().login(endpoints)
-    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
+    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT, absence_probe=CleanupAssertions.for_stack(stack).verify)
     request.addfinalizer(flow.best_effort_cleanup)
 
     prepared = flow.prepare()
@@ -145,10 +146,10 @@ def test_contestant_cannot_act_on_another_teams_assignment(platform, request) ->
     Network isolation between two teams' environments is a different property and
     is covered by test_widened_tunnel_reaches_only_its_own_environment.
     """
-    _, endpoints = platform
+    stack, endpoints = platform
     report = Report()
     admin = AdminSession().login(endpoints)
-    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
+    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT, absence_probe=CleanupAssertions.for_stack(stack).verify)
     request.addfinalizer(flow.best_effort_cleanup)
 
     prepared = flow.prepare()
@@ -218,7 +219,7 @@ def test_widened_tunnel_reaches_only_its_own_environment(platform, request) -> N
     stack, endpoints = platform
     report = Report()
     admin = AdminSession().login(endpoints)
-    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
+    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT, absence_probe=CleanupAssertions.for_stack(stack).verify)
     request.addfinalizer(flow.best_effort_cleanup)
 
     prepared = flow.prepare()
