@@ -17,25 +17,6 @@ sh campaigns/scenarios/L3-manufacturing-prod/build/build-all.sh
 # 等价：
 python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod --manifest build/images.source.json
 ```
-## 低开销运行时（1.0.1）
-
-GHCR 发布：`20261020-runtime-r2`；HCL 与 pull-only 清单均使用新镜像的固定 digest。
-
-业务启动脚本在完成配置后 exec 到静态 /opt/ws-runtime/runtime supervise。
-监督器通过 SIGCHLD/waitpid 等待服务退出，不再每两秒启动 sleep。
-SERVICE_CMD、SERVICE_AUX、SERVICE_AUX2 均为必需长驻服务：任意退出（含退出码 0）都会使环境失败并终止兄弟进程组。
-TERM/INT/HUP 转发至服务进程组；宽限 5 秒后强制终止。监督器回收孤儿子进程。
-
-ClamAV 仍每 20 秒实时请求 /PING，且 /PING 仍实时询问 clamd；Gogs 仍每 30 秒检查 /healthcheck。
-两个 Docker HEALTHCHECK 改用静态原生 HTTP 客户端，不启动 shell/Python/curl，也不依赖缓存的健康标记。
-Docker 的健康检查仍会创建一次轻量探针进程；并非完全取消健康探针。
-
-此次发布是在上一版固定 digest 镜像之上增加运行时层，保留应用、漏洞版本及 VPN 材料。
-build/tools/release-runtime.py 保存每个新镜像的 base_reference 并验证原应用层不变。
-源码全量构建仍走 build/build-all.sh（先构建 ws-runtime-tools，再构建业务与包装镜像）。
-更新目录不会热更新已创建的比赛：需导入新 revision，新建/按正常生命周期重建环境；不得直接替换运行中比赛的冻结版本。
-
----
 
 ---
 
