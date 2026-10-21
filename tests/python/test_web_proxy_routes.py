@@ -118,3 +118,19 @@ def test_archive_export_routes_to_gateway_before_api_prefix():
 def test_grafana_explore_is_not_handled_by_the_spa_in_development():
     assert 'location /grafana/' in NGINX.read_text()
     assert '"/grafana/"' in VITE.read_text()
+
+
+def test_local_registration_and_password_routes_are_proxied_not_spa():
+    import json
+    nginx_pattern = next(
+        m.group('pattern') for m in _NGINX_LOCATION.finditer(NGINX.read_text())
+        if m.group('pattern').startswith('^/auth/')
+    )
+    vite_pattern = next(
+        json.loads(m.group('key')) for m in _VITE_PROXY_ENTRY.finditer(VITE.read_text())
+        if '/auth/' in m.group('key')
+    )
+    for pattern in (nginx_pattern, vite_pattern):
+        for path in ('/auth/local/login', '/auth/local/register', '/auth/local/password'):
+            assert re.search(pattern, path), (pattern, path)
+        assert not re.search(pattern, '/auth/continue')

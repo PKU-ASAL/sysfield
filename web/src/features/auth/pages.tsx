@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { LocalPasswordDialog } from "./local-password-dialog";
 import { PasswordAccountForm } from "./password-form";
+import { TeamTokenForm } from "./team-token-form";
 import { LoginShell } from "../../components/login-shell";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -136,6 +137,7 @@ export function AuthContinue() {
         {!auth.user || callbackError ? (
           <>
             <PasswordAccountForm />
+            <TeamTokenForm returnTo={returnTo} />
             {!isLocal && (
               <Button
                 nativeButton={false}
@@ -153,7 +155,13 @@ export function AuthContinue() {
         ) : (
           <>
             {error && <Failure error={error} />}
-            {!isAdmin && (
+            {!isAdmin && auth.user.id.startsWith("team:") && auth.selected ? (
+              <Link
+                to={`/campaigns/${encodeURIComponent(auth.selected.campaign_id)}/challenges`}
+              >
+                进入已登录队伍的比赛
+              </Link>
+            ) : !isAdmin ? (
               <CampaignChooser
                 userID={auth.user.id}
                 memberships={memberships}
@@ -164,7 +172,7 @@ export function AuthContinue() {
                 onError={setError}
                 refresh={auth.refresh}
               />
-            )}
+            ) : null}
             {auth.auth_method === "password" && <LocalPasswordDialog />}
             {pending && (
               <p className="text-sm text-muted-foreground">正在进入比赛…</p>
