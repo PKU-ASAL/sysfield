@@ -46,6 +46,31 @@ def _export_chunk(client: APIClient, assignment: str, cursor: str = "", generati
     return events, checkpoint
 
 
+def _export_snapshot(client: APIClient, assignment: str, generation: int):
+    """Drain the real bounded export protocol; one chunk need not be complete."""
+    cursor = ""
+    snapshot = None
+    events = []
+    positions = set()
+    for _ in range(4096):
+        batch, checkpoint = _export_chunk(client, assignment, cursor=cursor,
+                                          generation=generation)
+        if snapshot is None:
+            snapshot = checkpoint["snapshot"]
+        assert checkpoint["snapshot"] == snapshot, "export snapshot changed while following cursors"
+        for frame in batch:
+            position = (frame["sequence"], frame["offset"])
+            assert position not in positions, "export repeated an event position"
+            positions.add(position)
+        events.extend(batch)
+        if checkpoint["complete"]:
+            return events, checkpoint
+        next_cursor = checkpoint.get("next_cursor")
+        assert batch and next_cursor and next_cursor != cursor, "incomplete export made no progress"
+        cursor = next_cursor
+    raise AssertionError("export exceeded bounded snapshot page budget")
+
+
 def _wait_assignment(client, assignment_id, generation=None, timeout=300):
     def ready():
         rows = client.get("/v1/contestant/me")["assignments"]
@@ -62,7 +87,7 @@ def test_real_offensive_simulation_full_lifecycle(tmp_path):
     try:
         endpoints = stack.start()
         admin = AdminSession().login(endpoints)
-        flow = CompetitionFlow(admin, Report(), load_fixture(Path(FIXTURE)), scenario_root=ROOT / "campaigns/scenarios", ready_timeout=900)
+        flow = CompetitionFlow(admin, Report(), load_fixture(Path(FIXTURE)), scenario_root=ROOT / "campaigns/scenarios", ready_timeout=900, absence_probe=CleanupAssertions.for_stack(stack).verify)
         prepared = flow.prepare()
         flow.open()
         rows = flow.wait_ready()
@@ -99,7 +124,7 @@ def test_real_offensive_simulation_full_lifecycle(tmp_path):
         generations = blue.get(f"/v1/assignments/{assignment}/observations/generations")["generations"]
         assert {entry["generation"] for entry in generations} >= {0, 1}
 
-        archived, checkpoint = _export_chunk(blue, assignment, generation=0)
+        archived, checkpoint = _export_snapshot(blue, assignment, generation=0)
         assert checkpoint["complete"] and any(marker in json.dumps(frame) for frame in archived)
 
         new_access = contestant.connect(SolveContext(endpoints, prepared.teams[0]["team_token"], tmp_path / "red-after-reset"))
@@ -113,7 +138,7 @@ def test_real_offensive_simulation_full_lifecycle(tmp_path):
         assert stream_g1["status"] == "success"
 
         def export_g1_contains_marker():
-            events_g1, checkpoint_g1 = _export_chunk(blue, assignment, generation=1)
+            events_g1, checkpoint_g1 = _export_snapshot(blue, assignment, generation=1)
             return checkpoint_g1["complete"] and any(marker_g1 in json.dumps(frame) for frame in events_g1)
 
         assert wait_until("G1 archive export marker", export_g1_contains_marker, timeout=90)

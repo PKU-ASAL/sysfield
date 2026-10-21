@@ -157,6 +157,12 @@ test("adversarial blue seat can request an approved reset without approval contr
 test("blue seat selects G0 and downloads a complete checkpointed export", async ({
   page,
 }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "showSaveFilePicker", {
+      value: undefined,
+      configurable: true,
+    }),
+  );
   await mock(page, "contestant");
   await page.route("**/v1/contestant/me", (route) =>
     route.fulfill({
@@ -391,16 +397,32 @@ test("generation refresh preserves expanded historical events", async ({
     });
   });
   await page.goto("/campaigns/l1/observations/a1");
-  await page.locator("details summary").click();
-  await expect(page.locator("details")).toHaveAttribute("open", "");
+  await page
+    .locator("details")
+    .filter({ has: page.getByText("事件详情", { exact: true }) })
+    .locator("summary")
+    .click();
+  await expect(
+    page
+      .locator("details")
+      .filter({ has: page.getByText("事件详情", { exact: true }) }),
+  ).toHaveAttribute("open", "");
   await page.getByRole("button", { name: "刷新观测代次" }).click();
   await expect.poll(() => reads).toBe(2);
-  await expect(page.locator("details")).toHaveAttribute("open", "");
+  await expect(
+    page
+      .locator("details")
+      .filter({ has: page.getByText("事件详情", { exact: true }) }),
+  ).toHaveAttribute("open", "");
   release();
   await expect(
     page.getByRole("button", { name: "刷新观测代次" }),
   ).toBeEnabled();
-  await expect(page.locator("details")).toHaveAttribute("open", "");
+  await expect(
+    page
+      .locator("details")
+      .filter({ has: page.getByText("事件详情", { exact: true }) }),
+  ).toHaveAttribute("open", "");
   expect(streams).toBe(1);
 });
 

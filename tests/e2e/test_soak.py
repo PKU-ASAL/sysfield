@@ -116,7 +116,7 @@ def test_runtime_stability(tmp_path):
         hcl.write_text(hcl.read_text()+'\n# Distinct immutable revision for switch workload.\n')
         make_bundles(ROOT/'campaigns/scenarios/test-L1-struts2-rce',copies)
         fixture=CampaignFixture('e2e-soak','Runtime stability soak',[Team(f'team-{i}',f'Team {i}') for i in range(teams)],['first','second','slow'])
-        flow=CompetitionFlow(admin,Report(),fixture,scenario_root=copies,ready_timeout=600,cleanup_timeout=300)
+        flow=CompetitionFlow(admin,Report(),fixture,scenario_root=copies,ready_timeout=600,cleanup_timeout=300, absence_probe=CleanupAssertions.for_stack(stack).verify)
         prepared=flow.prepare();started=time.monotonic();flow.open();flow.wait_ready()
         clients=[team_session(endpoints,t['team_token']) for t in prepared.teams]
         def collect():

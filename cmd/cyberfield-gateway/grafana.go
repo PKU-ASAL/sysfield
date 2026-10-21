@@ -2,10 +2,12 @@ package main
 
 import (
 	"errors"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
@@ -19,7 +21,16 @@ func (h *handler) handleGrafana(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, errors.New("grafana proxy unavailable"))
 		return
 	}
-	p, err := h.auth.Authenticate(r)
+	authRequest, err := h.grafanaAuthenticationRequest(r)
+	if err != nil {
+		status := http.StatusForbidden
+		if errors.Is(err, errGrafanaMethod) {
+			status = http.StatusMethodNotAllowed
+		}
+		writeError(w, status, err)
+		return
+	}
+	p, err := h.auth.Authenticate(authRequest)
 	if err != nil {
 		status := http.StatusServiceUnavailable
 		if errors.Is(err, identity.ErrUnauthenticated) {
@@ -60,15 +71,54 @@ func (h *handler) handleGrafana(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, errors.New("grafana organization provisioning unavailable"))
 		return
 	}
-	r.Header.Set("X-Grafana-Org-Id", strconv.FormatInt(orgID, 10))
+	trustedOrgID := strconv.FormatInt(orgID, 10)
+	r.Header.Set("X-Grafana-Org-Id", trustedOrgID)
+	r.Header.Del("X-Scope-OrgID")
+	// Grafana also consults orgId in the URL. A stale/bookmarked orgId can
+	// otherwise cause a redirect loop against the trusted organization header.
+	// It must never select a different tenant than the authorized Match.
+	query := r.URL.Query()
+	if query.Has("orgId") {
+		query.Set("orgId", trustedOrgID)
+		r.URL.RawQuery = query.Encode()
+	}
 	h.grafanaProxy.ServeHTTP(w, r)
+}
+
+var errGrafanaMethod = errors.New("Grafana proxy only supports reads and native query POSTs")
+
+// Grafana is a separate native browser client: it cannot add CyberField's
+// session-bound API CSRF header. Only these read-only/telemetry POSTs use a
+// strict Origin + JSON + Fetch-Metadata CSRF boundary instead. Authentication,
+// current Match membership, retirement and tenant checks still run every time.
+// Arbitrary Grafana mutations never reach upstream.
+func (h *handler) grafanaAuthenticationRequest(r *http.Request) (*http.Request, error) {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return r, nil
+	}
+	if r.Method != http.MethodPost || (r.URL.EscapedPath() != "/grafana/api/ds/query" && r.URL.EscapedPath() != "/grafana/api/frontend-metrics") {
+		return nil, errGrafanaMethod
+	}
+	content, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	site := r.Header.Get("Sec-Fetch-Site")
+	if h.auth.Origin == "" || r.Header.Get("Origin") != h.auth.Origin || err != nil || content != "application/json" || (site != "" && site != "same-origin") {
+		return nil, authentication.ErrCSRF
+	}
+	// This clone is for credential lookup only. Proxy the original POST unchanged.
+	authenticatedRead := r.Clone(r.Context())
+	authenticatedRead.Method = http.MethodGet
+	return authenticatedRead, nil
 }
 
 // grafanaOrganization derives the organization from the authenticated
 // principal and the current Match binding. Browser supplied organization and
-// tenant headers are never trusted. A team with multiple blue Matches must
-// select one by id so that one Grafana session cannot silently mix tenants.
+// tenant headers are never trusted. Grafana is admin-only; blue seats use
+// the assignment-scoped observation APIs instead of a whole-tenant UI.
 func (h *handler) grafanaOrganization(w http.ResponseWriter, r *http.Request, p identity.Principal) (string, bool) {
+	if !p.IsAdmin() {
+		writeError(w, http.StatusForbidden, errors.New("Grafana is restricted to platform administrators; use the observation workspace"))
+		return "", false
+	}
 	selected := strings.TrimSpace(r.URL.Query().Get("match_id"))
 	selectedCampaign := strings.TrimSpace(r.URL.Query().Get("campaign_id"))
 	if selected == "" {
@@ -76,79 +126,36 @@ func (h *handler) grafanaOrganization(w http.ResponseWriter, r *http.Request, p 
 			selectedCampaign, selected, _ = strings.Cut(cookie.Value, ".")
 		}
 	}
-	if p.IsAdmin() {
-		if selected == "" {
-			writeError(w, http.StatusForbidden, errors.New("grafana Match selection required"))
-			return "", false
-		}
-		if h.matches == nil {
-			writeError(w, http.StatusServiceUnavailable, errors.New("grafana Match authorization unavailable"))
-			return "", false
-		}
-		campaignID := p.CampaignID
-		if campaignID == "" {
-			campaignID = selectedCampaign
-		}
-		if campaignID == "" {
-			writeError(w, http.StatusBadRequest, errors.New("grafana campaign selection required"))
-			return "", false
-		}
-		groups, err := h.matches.ListMatches(r.Context(), campaignID)
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, errors.New("grafana Match authorization unavailable"))
-			return "", false
-		}
-		for _, group := range groups {
-			if group.ID == selected {
-				if !h.authorizeMatchVisibility(w, r, group.Environments, true) {
-					return "", false
-				}
-				return selected, true
-			}
-		}
-		writeError(w, http.StatusForbidden, errors.New("grafana Match is not authorized"))
+	if selected == "" {
+		writeError(w, http.StatusForbidden, errors.New("grafana Match selection required"))
 		return "", false
 	}
-	if h.matches == nil || p.TeamID == "" || p.CampaignID == "" {
-		writeError(w, http.StatusForbidden, errors.New("grafana Match authorization unavailable"))
+	if h.matches == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("grafana Match authorization unavailable"))
 		return "", false
 	}
-	if selectedCampaign != "" && selectedCampaign != p.CampaignID {
-		writeError(w, http.StatusForbidden, errors.New("grafana campaign is not authorized"))
+	campaignID := p.CampaignID
+	if campaignID == "" {
+		campaignID = selectedCampaign
+	}
+	if campaignID == "" {
+		writeError(w, http.StatusBadRequest, errors.New("grafana campaign selection required"))
 		return "", false
 	}
-	groups, err := h.matches.ListMatches(r.Context(), p.CampaignID)
+	groups, err := h.matches.ListMatches(r.Context(), campaignID)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, errors.New("grafana Match authorization unavailable"))
 		return "", false
 	}
-	allowed := make(map[string]struct{})
 	for _, group := range groups {
-		if group.BlueTeamID == p.TeamID {
-			if selected != "" && selected != group.ID {
-				continue
-			}
-			if !h.authorizeMatchVisibility(w, r, group.Environments, false) {
+		if group.ID == selected {
+			if !h.authorizeMatchVisibility(w, r, group.Environments, true) {
 				return "", false
 			}
-
-			allowed[group.ID] = struct{}{}
+			return selected, true
 		}
 	}
-	if selected != "" {
-		if _, ok := allowed[selected]; !ok {
-			writeError(w, http.StatusForbidden, errors.New("grafana Match is not authorized"))
-			return "", false
-		}
-		return selected, true
-	}
-	if len(allowed) != 1 {
-		writeError(w, http.StatusForbidden, errors.New("grafana Match selection required"))
-		return "", false
-	}
-	for id := range allowed {
-		return id, true
-	}
+	writeError(w, http.StatusForbidden, errors.New("grafana Match is not authorized"))
 	return "", false
 }
 

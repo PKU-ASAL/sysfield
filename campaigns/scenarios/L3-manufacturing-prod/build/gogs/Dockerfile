@@ -1,3 +1,4 @@
+FROM ws-runtime-tools:v1 AS runtime
 FROM docker.1ms.run/gogs/gogs:0.14.2
 # [V3] 目标镜像原样 + wrapper 注入；安装/建仓由 provisioner seed 完成（05 §四 实测字段名脚本）
 COPY --chown=git:git common/hardened /opt/hardened/run
@@ -9,3 +10,5 @@ RUN chmod 755 /opt/hardened/run /opt/bootstrap.sh \
  # sqlite3：hook-watchdog 枚举全部注册用户（含未建仓者——C4 协作者授予的前提）
  # python3：seed 组装 issue JSON payload（穿越线索游戏内可发现性）
  && apk add --no-cache sqlite python3
+COPY --from=runtime /runtime /opt/ws-runtime/runtime
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["/opt/ws-runtime/runtime", "http-check", "3000", "/healthcheck"]

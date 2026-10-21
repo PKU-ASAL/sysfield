@@ -1,27 +1,868 @@
-# 溯源图采集策略：在默认 process（exec/exit）之上，补 file open 与 network
-# connect 两类事件，用于构建「进程→文件」「进程→网络连接」的溯源图边。
-#
-# 只采「建图关键」的 open / connect，不采 read/write/send/recv（那些是全量噪音，
-# 数量级 ×100 且溯源图用不到）。process_exec/process_exit 是 Tetragon 默认事件，
-# 无需在此声明。
-#
-# 注意：本策略依赖 --disable-kprobe-multi（见 docker-compose.yaml 的 command），
-# 否则 bpf_multi_kprobe 程序在内核 6.8 上加载报 invalid argument。
+# Low-noise security observability for the pinned Tetragon v1.0.0 source.
+# Default process_exec/process_exit remain enabled; no enforcement actions.
+# All additional probes exclude the host PID namespace. CyberField's existing
+# source gate further admits only verified scenario identities to the archive.
+# Paths/operation arguments are filtered in BPF; no bulk IO, payloads, stack
+# traces, blanket commit_creds, or silent rateLimit sampling.
+# LSM return=0 means permission granted, NOT proof that the final syscall succeeded.
+# See README.md for path coverage, known gaps, testing, reload, and SLA caveats.
 apiVersion: cilium.io/v1alpha1
 kind: TracingPolicy
 metadata:
-  name: cyberfield-provenance
+  name: cyberfield-security-sensitive-v1
 spec:
   kprobes:
-    # 文件打开（LSM hook security_file_open，参数 0 是 struct file，解析成路径）
-    - call: "security_file_open"
-      syscall: false
-      args:
-        - index: 0
-          type: "file"
-    # TCP 连接建立（参数 0 是 struct sock，解析成源/目标 IP:port）
-    - call: "tcp_connect"
-      syscall: false
-      args:
-        - index: 0
-          type: "sock"
+  # Sensitive opens only; normal libraries, passwd/NSS, app data and health-check paths are not collected.
+  - call: security_file_open
+    syscall: false
+    args:
+    - index: 0
+      type: file
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: &container_pid_namespaces
+      - namespace: Pid
+        operator: NotIn
+        values:
+        - host_ns
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values:
+        - /etc/shadow
+        - /etc/gshadow
+        - /etc/sudoers
+        - /etc/ld.so.preload
+        - /etc/ssh/
+        - /root/.ssh/
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Postfix
+        values: &ssh_sensitive_suffixes
+        - /.ssh/authorized_keys
+        - /.ssh/authorized_keys2
+        - /.ssh/id_rsa
+        - /.ssh/id_ed25519
+        - /.ssh/config
+  # MAY_WRITE on sensitive files; no payload and no blanket write tracing.
+  - call: security_file_permission
+    syscall: false
+    args:
+    - index: 0
+      type: file
+    - index: 1
+      type: int
+      label: permission_mask
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: &sensitive_write_paths
+        - /etc/passwd
+        - /etc/shadow
+        - /etc/group
+        - /etc/gshadow
+        - /etc/sudoers
+        - /etc/ld.so.preload
+        - /etc/ssh/
+        - /etc/pam.d/
+        - /etc/cron
+        - /etc/systemd/
+        - /etc/init.d/
+        - /etc/profile
+        - /root/.ssh/
+        - /var/spool/cron/
+      - &id001
+        index: 1
+        operator: Mask
+        values:
+        - '2'
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Postfix
+        values: *ssh_sensitive_suffixes
+      - *id001
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: &web_roots
+        - /var/www/html/
+        - /usr/local/tomcat/webapps/
+        - /opt/tomcat/webapps/
+      - index: 0
+        operator: Postfix
+        values: &web_code_suffixes
+        - .php
+        - .phtml
+        - .jsp
+        - .jspx
+        - .war
+        - .sh
+        - .conf
+        - .xml
+        - .properties
+      - *id001
+  # Writable SHARED mmap of sensitive files. Records mapping authorization, not each dirty page.
+  - call: security_mmap_file
+    syscall: false
+    args:
+    - index: 0
+      type: file
+    - index: 1
+      type: uint32
+      label: prot
+    - index: 2
+      type: uint32
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: *sensitive_write_paths
+      - &id002
+        index: 1
+        operator: Mask
+        values:
+        - '2'
+      - &id003
+        index: 2
+        operator: Mask
+        values:
+        - '1'
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Postfix
+        values: *ssh_sensitive_suffixes
+      - *id002
+      - *id003
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: *web_roots
+      - index: 0
+        operator: Postfix
+        values: *web_code_suffixes
+      - *id002
+      - *id003
+  - call: security_path_truncate
+    syscall: false
+    args:
+    - index: 0
+      type: path
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: *sensitive_write_paths
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Postfix
+        values: *ssh_sensitive_suffixes
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: *web_roots
+      - index: 0
+        operator: Postfix
+        values: *web_code_suffixes
+  # Resolved parent directory (including relative-path callers). v1.0 lacks dentry decoding: child basename is not emitted.
+  - call: security_path_unlink
+    syscall: false
+    args:
+    - index: 0
+      type: path
+      label: parent_directory
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - /etc
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: &sensitive_directories
+        - /etc/ssh
+        - /etc/pam.d
+        - /etc/cron
+        - /etc/systemd
+        - /etc/init.d
+        - /etc/sudoers.d
+        - /root/.ssh
+        - /var/spool/cron
+        - /var/www/html
+        - /usr/local/tomcat/webapps
+        - /opt/tomcat/webapps
+  # OR old/new directory: catches moving files into or out of watched directories. Basenames unavailable in v1.0.
+  - call: security_path_rename
+    syscall: false
+    args:
+    - index: 0
+      type: path
+      label: old_parent
+    - index: 2
+      type: path
+      label: new_parent
+    - index: 4
+      type: uint32
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - /etc
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: *sensitive_directories
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 2
+        operator: Equal
+        values:
+        - /etc
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 2
+        operator: Prefix
+        values: *sensitive_directories
+  # Sensitive-path chmod plus SUID/SGID-setting attempts on ANY container path (mode & 06000).
+  - call: security_path_chmod
+    syscall: false
+    args:
+    - index: 0
+      type: path
+    - index: 1
+      type: uint32
+      label: mode
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: *sensitive_write_paths
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Postfix
+        values: *ssh_sensitive_suffixes
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: *web_roots
+      - index: 0
+        operator: Postfix
+        values: *web_code_suffixes
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 1
+        operator: Mask
+        values:
+        - '3072'
+  # Sensitive-path ownership changes, not every recursive service-data chown.
+  - call: security_path_chown
+    syscall: false
+    args:
+    - index: 0
+      type: path
+    - index: 1
+      type: uint32
+      label: uid
+    - index: 2
+      type: uint32
+      label: gid
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: *sensitive_write_paths
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Postfix
+        values: *ssh_sensitive_suffixes
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Prefix
+        values: *web_roots
+      - index: 0
+        operator: Postfix
+        values: *web_code_suffixes
+  # Keep outbound TCP attempts; not proof of established connection. No send/recv packet payload.
+  - call: tcp_connect
+    syscall: false
+    args:
+    - index: 0
+      type: sock
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # TCP IPv4/IPv6 listener setup with endpoint and return status; no UDP/UNIX or every bind.
+  - call: inet_csk_listen_start
+    syscall: false
+    args:
+    - index: 0
+      type: sock
+    - index: 1
+      type: int
+      label: backlog
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # Only requests involving UID/GID 0; excludes normal non-root switches and -1 queries. fsuid/fsgid return previous ID, not errno.
+  - call: sys_setuid
+    syscall: true
+    args:
+    - index: 0
+      type: int
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - '0'
+  # Only requests involving UID/GID 0; excludes normal non-root switches and -1 queries. fsuid/fsgid return previous ID, not errno.
+  - call: sys_setgid
+    syscall: true
+    args:
+    - index: 0
+      type: int
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - '0'
+  # Only requests involving UID/GID 0; excludes normal non-root switches and -1 queries. fsuid/fsgid return previous ID, not errno.
+  - call: sys_setreuid
+    syscall: true
+    args:
+    - index: 0
+      type: int
+    - index: 1
+      type: int
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - '0'
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 1
+        operator: Equal
+        values:
+        - '0'
+  # Only requests involving UID/GID 0; excludes normal non-root switches and -1 queries. fsuid/fsgid return previous ID, not errno.
+  - call: sys_setregid
+    syscall: true
+    args:
+    - index: 0
+      type: int
+    - index: 1
+      type: int
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - '0'
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 1
+        operator: Equal
+        values:
+        - '0'
+  # Only requests involving UID/GID 0; excludes normal non-root switches and -1 queries. fsuid/fsgid return previous ID, not errno.
+  - call: sys_setresuid
+    syscall: true
+    args:
+    - index: 0
+      type: int
+    - index: 1
+      type: int
+    - index: 2
+      type: int
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - '0'
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 1
+        operator: Equal
+        values:
+        - '0'
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 2
+        operator: Equal
+        values:
+        - '0'
+  # Only requests involving UID/GID 0; excludes normal non-root switches and -1 queries. fsuid/fsgid return previous ID, not errno.
+  - call: sys_setresgid
+    syscall: true
+    args:
+    - index: 0
+      type: int
+    - index: 1
+      type: int
+    - index: 2
+      type: int
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - '0'
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 1
+        operator: Equal
+        values:
+        - '0'
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 2
+        operator: Equal
+        values:
+        - '0'
+  # Only requests involving UID/GID 0; excludes normal non-root switches and -1 queries. fsuid/fsgid return previous ID, not errno.
+  - call: sys_setfsuid
+    syscall: true
+    args:
+    - index: 0
+      type: int
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - '0'
+  # Only requests involving UID/GID 0; excludes normal non-root switches and -1 queries. fsuid/fsgid return previous ID, not errno.
+  - call: sys_setfsgid
+    syscall: true
+    args:
+    - index: 0
+      type: int
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - '0'
+  # Capture explicit capability-set requests, not high-volume commit_creds/permission checks.
+  - call: security_capset
+    syscall: false
+    args:
+    - index: 0
+      type: cred
+      label: requested_credentials
+    - index: 1
+      type: cred
+      label: old_credentials
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # File capabilities only; xattr value/content is never captured.
+  - call: sys_setxattr
+    syscall: true
+    args:
+    - index: 0
+      type: string
+      label: path
+    - index: 1
+      type: string
+      label: attribute
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 1
+        operator: Equal
+        values:
+        - security.capability
+  # File capabilities only; xattr value/content is never captured.
+  - call: sys_lsetxattr
+    syscall: true
+    args:
+    - index: 0
+      type: string
+      label: path
+    - index: 1
+      type: string
+      label: attribute
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 1
+        operator: Equal
+        values:
+        - security.capability
+  # FD-based file capability changes; FD is not resolved to a pathname.
+  - call: sys_fsetxattr
+    syscall: true
+    args:
+    - index: 0
+      type: int
+      label: fd
+    - index: 1
+      type: string
+      label: attribute
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 1
+        operator: Equal
+        values:
+        - security.capability
+  - call: sys_unshare
+    syscall: true
+    args:
+    - index: 0
+      type: uint64
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Mask
+        values:
+        - '2114060416'
+  # Namespace entry attempts including type=0; no ordinary fork events added.
+  - call: sys_setns
+    syscall: true
+    args:
+    - index: 0
+      type: int
+      label: fd
+    - index: 1
+      type: int
+      label: namespace_type
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # Only legacy clone requesting a NEW namespace. Ordinary worker/thread creation is excluded.
+  - call: sys_clone
+    syscall: true
+    args:
+    - index: 0
+      type: uint64
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Mask
+        values:
+        - '2114060416'
+  # User-namespace creation authorization, also covers clone3's user-namespace route; not all clone3 namespace types.
+  - call: security_create_user_ns
+    syscall: false
+    args:
+    - index: 0
+      type: cred
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # Container PID namespaces only. Mount option/data buffers are omitted to avoid secrets.
+  - call: sys_mount
+    syscall: true
+    args:
+    - index: 0
+      type: string
+      label: source
+    - index: 1
+      type: string
+      label: target
+    - index: 2
+      type: string
+      label: filesystem
+    - index: 3
+      type: uint64
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # Container PID namespaces only. Mount option/data buffers are omitted to avoid secrets.
+  - call: sys_umount
+    syscall: true
+    args:
+    - index: 0
+      type: string
+      label: target
+    - index: 1
+      type: int
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # Container PID namespaces only. Mount option/data buffers are omitted to avoid secrets.
+  - call: sys_move_mount
+    syscall: true
+    args:
+    - index: 0
+      type: int
+      label: from_dfd
+    - index: 1
+      type: string
+      label: from_path
+    - index: 2
+      type: int
+      label: to_dfd
+    - index: 3
+      type: string
+      label: to_path
+    - index: 4
+      type: uint32
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # Container PID namespaces only. Mount option/data buffers are omitted to avoid secrets.
+  - call: sys_fsopen
+    syscall: true
+    args:
+    - index: 0
+      type: string
+      label: filesystem
+    - index: 1
+      type: uint32
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # Container PID namespaces only. Mount option/data buffers are omitted to avoid secrets.
+  - call: sys_fsmount
+    syscall: true
+    args:
+    - index: 0
+      type: int
+      label: fd
+    - index: 1
+      type: uint32
+      label: flags
+    - index: 2
+      type: uint32
+      label: attributes
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # Container PID namespaces only. Mount option/data buffers are omitted to avoid secrets.
+  - call: sys_mount_setattr
+    syscall: true
+    args:
+    - index: 0
+      type: int
+      label: dfd
+    - index: 1
+      type: string
+      label: path
+    - index: 2
+      type: uint32
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  # BPF_PROG_LOAD / BPF_PROG_ATTACH / BPF_LINK_CREATE only. No map lookup/update or program bytecode.
+  - call: sys_bpf
+    syscall: true
+    args:
+    - index: 0
+      type: int
+      label: command
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+      matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - '5'
+        - '8'
+        - '28'
+  # No module bytes or parameter contents.
+  - call: sys_init_module
+    syscall: true
+    args:
+    - index: 1
+      type: uint64
+      label: image_length
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  - call: sys_finit_module
+    syscall: true
+    args:
+    - index: 0
+      type: int
+      label: fd
+    - index: 2
+      type: int
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces
+  - call: sys_delete_module
+    syscall: true
+    args:
+    - index: 0
+      type: string
+      label: module_name
+    - index: 1
+      type: uint32
+      label: flags
+    return: true
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchNamespaces: *container_pid_namespaces

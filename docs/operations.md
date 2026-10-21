@@ -87,7 +87,7 @@ python3 scripts/observation_export.py \
   --output /private/path/to/export
 ```
 
-管理员通过 Grafana 查看所有 Match；蓝队只能查看当前绑定 Match 的租户。
+管理员从日志分析选择 Match 打开 Grafana Explore；Grafana 仅对平台管理员开放，帐号仍为 Viewer，网关阻止写入和非管理员访问。禁用 Grafana 查询历史自动保存以避免只读网关的 405 提示；不影响 Loki 日志、规范归档或采集。蓝队通过观测工作区查询当前授权的 Assignment。归档导出下展开“命令行导出”，下载工具和只读 API 凭据，再执行页面按站点、Assignment 和 Generation 生成的完整命令。工具逐块校验及断点续传，不使用队伍登录 Token；环境重置后需要重新创建凭据。
 
 ### 已归档比赛取证包
 

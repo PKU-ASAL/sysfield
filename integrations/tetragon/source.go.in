@@ -21,7 +21,8 @@ import (
  "google.golang.org/protobuf/encoding/protojson"
 )
 
-type archiveStream struct{grpc.ServerStream;ctx context.Context;writer *io.PipeWriter;source *observationsource.Source}
+type archiveSource interface { AllowBeforeQueue(observationsource.Subject) bool; ShouldEncode(observationsource.ProcessSubject) bool }
+type archiveStream struct{grpc.ServerStream;ctx context.Context;writer *io.PipeWriter;source archiveSource}
 func(s *archiveStream) Context()context.Context{return s.ctx}
 // The listener invokes this before enqueueing. No JSON encoding or I/O occurs.
 func(s *archiveStream) AllowBeforeQueue(event *tetragon.GetEventsResponse)bool{
@@ -42,6 +43,8 @@ func eventSubject(event *tetragon.GetEventsResponse)*tetragon.Process{
 }
 
 func(s *archiveStream) Send(event *tetragon.GetEventsResponse)error{
+ subject:=eventSubject(event)
+ if s.source!=nil && (subject==nil || !s.source.ShouldEncode(observationsource.ProcessSubject{Subject:observationsource.Subject{DockerID:subject.GetDocker(),PIDNamespace:uint64(subject.GetNs().GetPid().GetInum()),IsHost:subject.GetNs().GetPid().GetIsHost()},PID:int64(subject.GetPid().GetValue()),ExecID:subject.GetExecId()})) {return nil}
  raw,err:=(protojson.MarshalOptions{UseProtoNames:true}).Marshal(event)
  if err!=nil{return fmt.Errorf("source event encoding failed")}
  _,err=s.writer.Write(append(raw,'\n'))

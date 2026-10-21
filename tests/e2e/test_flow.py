@@ -54,7 +54,7 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
     stack, endpoints = platform
     report = Report()
     admin = AdminSession().login(endpoints)
-    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
+    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT, absence_probe=CleanupAssertions.for_stack(stack).verify)
     request.addfinalizer(flow.best_effort_cleanup)
 
     prepared = flow.prepare()
@@ -134,7 +134,7 @@ def test_ready_assignment_restores_after_full_and_rapid_switches(platform, reque
     admin = AdminSession().login(endpoints)
     fixture = load_fixture(FIXTURE_PATH)
     fixture = replace(fixture, teams=fixture.teams[:1], scenarios=fixture.scenarios[:2])
-    flow = CompetitionFlow(admin, Report(), fixture, scenario_root=SCENARIO_ROOT)
+    flow = CompetitionFlow(admin, Report(), fixture, scenario_root=SCENARIO_ROOT, absence_probe=CleanupAssertions.for_stack(stack).verify)
     request.addfinalizer(flow.best_effort_cleanup)
     prepared = flow.prepare()
     flow.open()

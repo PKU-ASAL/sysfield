@@ -129,7 +129,9 @@ def test_tetragon_ring_buffer_has_an_explicit_bounded_capacity():
 def test_tetragon_subscriber_queue_and_internal_loss_metrics_are_bounded():
     config = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())
     sensor = config['services']['tetragon']
-    assert '--event-queue-size=65536' in sensor['command']
+    assert '--event-queue-size=262144' in sensor['command']
+    assert sensor['environment']['GOGC'] == '200'
+    assert sensor['environment']['GOMEMLIMIT'] == '4GiB'
     assert '--metrics-server=:2112' in sensor['command']
     assert 'ports' not in sensor
 

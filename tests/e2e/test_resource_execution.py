@@ -196,7 +196,7 @@ def test_other_team_progress_and_same_receipt_after_api_restart(platform, reques
                               [Team('team-a', 'Team A'), Team('team-b', 'Team B')], ['fast', 'slow'])
     admin = AdminSession().login(endpoints)
     provider = APIClient(endpoints.sysbox, HTTPTransport(cookie_opener()))
-    flow = CompetitionFlow(admin, Report(), fixture, scenario_root=bundle_root)
+    flow = CompetitionFlow(admin, Report(), fixture, scenario_root=bundle_root, absence_probe=CleanupAssertions.for_stack(stack).verify)
     request.addfinalizer(flow.best_effort_cleanup)
     prepared = flow.prepare()
     flow.open()
