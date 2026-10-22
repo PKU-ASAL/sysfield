@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -63,8 +63,15 @@ export function DataTable<TData, TValue>({
     columns,
     getRowId,
     state: { sorting, columnFilters },
-    onSortingChange: setSorting,
-    onColumnFiltersChange: setColumnFilters,
+    onSortingChange: (updater) => {
+      setSorting(updater);
+      table.resetPageIndex();
+    },
+    onColumnFiltersChange: (updater) => {
+      setColumnFilters(updater);
+      table.resetPageIndex();
+    },
+    autoResetPageIndex: false,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -73,6 +80,11 @@ export function DataTable<TData, TValue>({
     columnResizeMode: "onChange",
     initialState: { pagination: { pageSize } },
   });
+  const pageIndex = table.getState().pagination.pageIndex;
+  const lastPageIndex = Math.max(0, table.getPageCount() - 1);
+  useEffect(() => {
+    if (pageIndex > lastPageIndex) table.setPageIndex(lastPageIndex);
+  }, [pageIndex, lastPageIndex, table]);
   const hasFilters = columnFilters.length > 0;
   const visibleRows = table.getRowModel().rows;
   return (

@@ -41,6 +41,8 @@ type Assignment = AssignmentList["assignments"][number] & {
   scenario_name: string;
   sla_uptime: number | undefined;
   sla_environment?: SlaEnvironment;
+  sla_error: boolean;
+  sla_end: number;
 };
 
 const removedPreparationMessage = "赛题已移除，环境准备已终止。";
@@ -164,12 +166,14 @@ export function EnvironmentPage() {
           a.team_id,
         scenario_name: scenarioName(campaign, a.scenario_revision_id),
         sla_environment: environment,
+        sla_error: !!sla.error,
+        sla_end: Math.floor((sla.updated ?? Date.now()) / 1000),
         sla_uptime: services.length
           ? services.reduce((n, s) => n + s.uptime, 0) / services.length
           : undefined,
       };
     });
-  }, [resource.data, sla.data, campaign]);
+  }, [resource.data, sla.data, sla.error, sla.updated, campaign]);
   const visibleRows = showRetired ? rows : rows.filter((row) => !row.retired);
   const preparation = useMemo(() => {
     const current = rows.filter((row) => !row.retired);
@@ -216,41 +220,45 @@ export function EnvironmentPage() {
       nextDeadline,
     };
   }, [rows, now]);
-  const columns: ColumnDef<Assignment>[] = [
-    ...baseColumns(awaitingOpen),
-    {
-      accessorKey: "sla_uptime",
-      header: sortableColumn<Assignment>("SLA · 24 小时"),
-      size: 250,
-      sortUndefined: "last",
-      cell: ({ row }) =>
-        awaitingOpen && !row.original.retired ? (
-          <span className="text-muted-foreground">开赛后采样</span>
-        ) : sla.error ? (
-          <span className="text-muted-foreground">SLA 加载失败</span>
-        ) : (
-          <EnvironmentSlaBar
-            environment={row.original.sla_environment}
-            end={Math.floor((sla.updated ?? Date.now()) / 1000)}
+  const refreshAssignments = resource.refresh;
+  const columns = useMemo<ColumnDef<Assignment>[]>(
+    () => [
+      ...baseColumns(awaitingOpen),
+      {
+        accessorKey: "sla_uptime",
+        header: sortableColumn<Assignment>("SLA · 24 小时"),
+        size: 250,
+        sortUndefined: "last",
+        cell: ({ row }) =>
+          awaitingOpen && !row.original.retired ? (
+            <span className="text-muted-foreground">开赛后采样</span>
+          ) : row.original.sla_error ? (
+            <span className="text-muted-foreground">SLA 加载失败</span>
+          ) : (
+            <EnvironmentSlaBar
+              environment={row.original.sla_environment}
+              end={row.original.sla_end}
+            />
+          ),
+      },
+      {
+        id: "actions",
+        enableSorting: false,
+        enableColumnFilter: false,
+        header: "操作",
+        cell: ({ row }) => (
+          <EnvironmentActions
+            id={row.original.assignment_id}
+            label={`${row.original.team_name} · ${row.original.scenario_name}`}
+            onReset={refreshAssignments}
+            canReset={!awaitingOpen}
+            retired={row.original.retired}
           />
         ),
-    },
-    {
-      id: "actions",
-      enableSorting: false,
-      enableColumnFilter: false,
-      header: "操作",
-      cell: ({ row }) => (
-        <EnvironmentActions
-          id={row.original.assignment_id}
-          label={`${row.original.team_name} · ${row.original.scenario_name}`}
-          onReset={resource.refresh}
-          canReset={!awaitingOpen}
-          retired={row.original.retired}
-        />
-      ),
-    },
-  ];
+      },
+    ],
+    [awaitingOpen, refreshAssignments],
+  );
   return (
     <Page
       title="环境管理"
