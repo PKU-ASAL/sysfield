@@ -42,6 +42,8 @@ cat > /srv/exchange/oa_maintenance/README.txt <<'EOF'
 历史 OA 会话导出为 Base64 DES-CBC。oa-legacy-key.txt 为旧应用字符串，取前 8 个 ASCII 字节作密钥。
 IV 为 8 个零字节；PKCS#7 填充，无 salt。OpenSSL 3 需加载 default 和 legacy provider。
 会话重放前请查询知识库公开值班表；离线人员会返回 401。
+会话重放：把 token 作为 remember cookie 发给 OA 的 ?p=portal，换取一次性
+SSO ticket。
 EOF
 chmod 755 /srv /srv/exchange /srv/exchange/oa_maintenance
 echo fileserver-seed-done

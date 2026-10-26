@@ -220,3 +220,18 @@ NDJSON 导出和管理员 ZIP 可从有效压缩副本重建原始字节，ZIP �
 当前主机不能做真实验收：存在 `cyberfield-demo`、多组运行中的 Sysbox assignment、WireGuard 数据面和其他容器；没有提供独立空闲主机或 verified `SYSBOX_IMAGE`。按照贡献指南，未停止、清理或复用这些实例。真实账号→报名→配对→环境、Tetragon→seal→压缩→读取及重启/磁盘故障演练必须在另一台空闲隔离主机串行执行，并记录实例归属、镜像 digest、实际 loss counters、capacity 和恢复结果。remote store 仍是接口，local reclamation 仍关闭。
 
 PR #109 的动态赛题迁移使用 `025_campaign_scenario_changes.sql`，避免与已发布 022–024 冲突。通过已验证的升级链迁移，禁止改写旧迁移校验和；开发分支曾单独应用原 022 场景迁移的实例需另行审计升级路径，不删除迁移记录强行升级。
+
+
+### 管理员单环境暂停、恢复与归档
+
+环境管理每行的更多操作支持“暂停环境”“恢复环境”和“归档并回收环境”。目标为唯一 Assignment，不改变比赛赛题目录、队伍账号或其他环境。红蓝共享 Assignment 时对双方同时生效。所有操作要求管理员浏览器会话、CSRF、操作原因、幂等键和确认时的 generation/control_version。响应 202 只表示持久受理。
+
+暂停设置持久管理员锁、撤销该环境接入与已签发 API 凭据，并通过既有 suspend journal 回收运行资源；选手切题、重新登录和直接调用激活接口都不能解除此锁。暂停不是内存快照，不保证容器临时文件保留。suspend_pending=false 后才显示暂停完成。
+
+恢复仅允许比赛进行中、暂停清理及 peer 注销确认完成时执行；按原 generation 重新准备环境，不停掉其他环境来腾席位。席位已满返回 409。原本 failed 的环境保留失败结果，解除管理员锁后仍需显式重置。恢复不会恢复旧凭据。
+
+单环境归档永久退休该 Assignment，撤销接入，并清理所有 generation 的受管资源；只有 assignment_cleanup=complete 才能显示已回收。保留成绩、事件、重置历史、规范观测、压缩副本和 Loki 日志，不删除共享镜像，不自动创建容器快照或取证 ZIP。归档后选手观测权限遵循现有退休规则，管理员保留诊断与取证访问。
+
+执行中的重置与控制请求冲突；待审批重置会被拒绝并记录原因。回收中控制器重启后继续持久工作，不手工删除 journal、重置消费游标或用 Sysbox 404 充当资源释放证明。列表保留单环境归档行，暂停和归档环境从准备统计中排除。
+
+验证：`go test ./... -count=1`、真实临时 PostgreSQL 集成与 race 测试、Python 单元测试、`npm --prefix web run test:browser`。真实生命周期验收：在独立空闲 Docker/WireGuard 实例设置显式 `SYSBOX_IMAGE` 和 `E2E_RECONCILE_WORKERS=2`，运行 `python3 -m pytest tests/e2e/test_admin_environment_control.py -v`。禁止对生产 cfwg0 执行该隔离测试；可使用独立 VM 或独立 Docker-in-Docker 网络命名空间。

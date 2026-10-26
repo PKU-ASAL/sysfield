@@ -8,5 +8,5 @@
 async function doLogin(e){e.preventDefault();
  const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({u:u.value,p:p.value,c:c.value})});
- const j=await r.json(); if(j.ok){sessionStorage.bs=j.session;location='/assets.html';}else{o.textContent='denied';}}
+ const j=await r.json(); if(j.ok){sessionStorage.bs=j.session;location='/assets.html';}else{o.textContent=j.hint ? (j.err + '; ' + j.hint) : (j.err || 'denied');}}
 </script></body></html>

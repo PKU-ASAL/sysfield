@@ -64,7 +64,6 @@ locals {
   ticket       = cidrhost(local.office, 6)
   wiki         = cidrhost(local.office, 7)
   honeypot_off = cidrhost(local.office, 8)
-  clamav_off   = cidrhost(local.office, 9)
   ovpn_office  = cidrhost(local.office, 10)
   # dev
   gogs         = cidrhost(local.dev, 2)
@@ -83,14 +82,12 @@ locals {
   bastion_prod = cidrhost(local.prodsvc, 4)
   metabase     = cidrhost(local.prodsvc, 5)
   db_metabase  = cidrhost(local.prodsvc, 6)
-  clamav_prod  = cidrhost(local.prodsvc, 7)
   gw_prodsvc   = cidrhost(local.prodsvc, 14)
   # core
   db_core      = cidrhost(local.core, 2)
   backup       = cidrhost(local.core, 3)
   audit_export = cidrhost(local.core, 4)
   honeypot_core= cidrhost(local.core, 5)
-  clamav_core  = cidrhost(local.core, 6)
   bastion_core = cidrhost(local.core, 7)
   gw_core_leg  = cidrhost(local.core, 14)
   # db
@@ -413,7 +410,7 @@ resource "sysbox_image" "backup" {
 resource "sysbox_image" "flagd" {
   substrate    = substrate.docker.local
   kind         = "oci"
-  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d12f965d80b88166b93f580ac2da79dfbdc3f529a1156842f362685c23ea1b98"
+  source       = "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598"
   architecture = "amd64"
   guest_family = "linux"
 }
@@ -602,18 +599,6 @@ resource "sysbox_firewall" "gw_core_fw" {
     verdict = "accept"
     counter = true
   }
-  rule "app1_to_clamav_prod" {
-    direction = "forward"
-    protocol  = "tcp"
-    source_cidrs      = ["${local.app1}/32"]
-    destination_cidrs = ["${local.clamav_prod}/32"]
-    destination_ports = ["3311"]
-    input_attachment  = "prodacc"
-    output_attachment = "prodsvc"
-    states  = ["new", "established"]
-    verdict = "accept"
-    counter = true
-  }
   rule "app1_to_bastion" {
     direction = "forward"
     protocol  = "tcp"
@@ -687,6 +672,10 @@ resource "sysbox_node" "edge-panel" {
   }
 
   provisioner "file" {
+    source      = "files/edge-team.html"
+    destination = "/srv/panel/static/team.html"
+  }
+  provisioner "file" {
     source = "files/round-materials.sh"
     destination = "/tmp/round-materials.sh"
   }
@@ -735,7 +724,7 @@ resource "sysbox_node" "edge-panel" {
   }
   provisioner "exec" {
     program = "/bin/sh"
-    args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n ip saddr  { ${local.entry}, ${local.ext} } tcp dport { 8080 } counter accept;\n counter; }\n}\nNFT\n/opt/ws-init/network.sh\n/opt/ws-init/services.sh"]
+    args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n ip saddr  { ${local.entry}, ${local.ext} } tcp dport { 8080 } counter accept;\n counter; }\n}\nNFT\nchmod 0644 /srv/panel/static/team.html\n/opt/ws-init/network.sh\n/opt/ws-init/services.sh"]
     environment = {
       ROUND_SEED = "${var.dmz-flag}"
     }
@@ -1188,6 +1177,11 @@ resource "sysbox_node" "supplier" {
     source      = "files/supplier.sh"
     destination = "/tmp/bootstrap.sh"
   }
+  # Bundle-owned implementation keeps discovery hints tied to the scenario revision.
+  provisioner "file" {
+    source      = "files/supplier-hub.py"
+    destination = "/srv/flask/hub.py"
+  }
   provisioner "file" {
     source      = "files/probe-http.b64"
     destination = "/tmp/probe-http.b64"
@@ -1204,7 +1198,7 @@ resource "sysbox_node" "supplier" {
   }
   provisioner "exec" {
     program = "/bin/sh"
-    args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n ip saddr ${local.dmz} tcp dport { 8080 } counter accept;\n counter; }\n}\nNFT\n/opt/ws-init/network.sh\n/opt/ws-init/services.sh"]
+    args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n ip saddr ${local.dmz} tcp dport { 8080 } counter accept;\n counter; }\n}\nNFT\nchmod 0644 /srv/flask/hub.py\n/opt/ws-init/network.sh\n/opt/ws-init/services.sh"]
     environment = {
       ROUND_SEED = "${var.dmz-flag}"
     }
@@ -1710,46 +1704,6 @@ resource "sysbox_node" "honeypot-office" {
   provisioner "exec" {
     program = "/bin/sh"
     args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n ip saddr ${local.office} tcp dport { 22 } counter accept;\n counter; }\n}\nNFT\n/opt/ws-init/network.sh\n/opt/ws-init/honeypot-egress.sh\n/opt/ws-init/services.sh"]
-    shell = "none"
-  }
-}
-
-resource "sysbox_node" "clamav-office" {
-  substrate = substrate.docker.local
-  image     = sysbox_image.clamav.id
-  vcpus     = 1
-  memory    = "2048"
-
-  link "office" {
-    network = sysbox_network.office.id
-    ip      = "${local.clamav_off}/28"
-  }
-
-  env = {
-    SELF_IP = "${local.clamav_off}"
-    JAVA_TOOL_OPTIONS = "-Djava.net.preferIPv4Stack=true"
-    NODE_NAME = "clamav-office"
-    SERVICE_CMD = "clamd --foreground -c /etc/clamav/clamd.conf"
-    SERVICE_AUX = "python3 /srv/fmon/fmon.py"
-  }
-
-  provisioner "file" {
-    source      = "files/clamav-office.sh"
-    destination = "/tmp/bootstrap.sh"
-  }
-
-  provisioner "file" {
-    source = "files/probe-service.b64"
-    destination = "/tmp/probe-service.b64"
-  }
-
-  provider "docker" {
-    entrypoint = []
-    command    = ["/bin/sh", "/tmp/bootstrap.sh"]
-  }
-  provisioner "exec" {
-    program = "/bin/sh"
-    args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n ip saddr ${local.fileserver} tcp dport { 3311 } counter accept;\n counter; }\n}\nNFT\n/opt/ws-init/network.sh\n/opt/ws-init/services.sh"]
     shell = "none"
   }
 }
@@ -2263,6 +2217,19 @@ resource "sysbox_node" "bastion" {
     source      = "files/bastion.sh"
     destination = "/tmp/bootstrap.sh"
   }
+  # Bundle-owned API implementation: apply clue fixes without changing the pinned image.
+  provisioner "file" {
+    source      = "files/bastion.py"
+    destination = "/srv/bastion/bastion.py"
+  }
+  provisioner "file" {
+    source      = "files/bastion-assets.html"
+    destination = "/srv/bastion/assets.html"
+  }
+  provisioner "file" {
+    source      = "files/bastion-login.html"
+    destination = "/srv/bastion/login.html"
+  }
   provisioner "file" {
     source      = "files/probe-http.b64"
     destination = "/tmp/probe-http.b64"
@@ -2279,7 +2246,7 @@ resource "sysbox_node" "bastion" {
   }
   provisioner "exec" {
     program = "/bin/sh"
-    args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n iifname \"prodsvc\" ip saddr ${local.app1} tcp dport { 8080, 8081 } counter accept;\n counter; }\n}\nNFT\n/opt/ws-init/network.sh\n/opt/ws-init/services.sh"]
+    args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n iifname \"prodsvc\" ip saddr ${local.app1} tcp dport { 8080, 8081 } counter accept;\n counter; }\n}\nNFT\nchmod 0644 /srv/bastion/bastion.py /srv/bastion/assets.html /srv/bastion/login.html\n/opt/ws-init/network.sh\n/opt/ws-init/services.sh"]
     environment = {
       ROUND_SEED = "${var.root-flag}"
     }
@@ -2379,47 +2346,6 @@ resource "sysbox_node" "db-metabase" {
     environment = {
       ROUND_SEED = "${var.dev-flag}"
     }
-    shell = "none"
-  }
-}
-
-resource "sysbox_node" "clamav-prod" {
-  substrate = substrate.docker.local
-  image     = sysbox_image.clamav.id
-  vcpus     = 1
-  memory    = "2048"
-
-  link "prodsvc" {
-    network = sysbox_network.prodsvc.id
-    ip      = "${local.clamav_prod}/28"
-    gw = "${local.gw_prodsvc_ip}"
-  }
-
-  env = {
-    SELF_IP = "${local.clamav_prod}"
-    JAVA_TOOL_OPTIONS = "-Djava.net.preferIPv4Stack=true"
-    NODE_NAME = "clamav-prod"
-    SERVICE_CMD = "clamd --foreground -c /etc/clamav/clamd.conf"
-    SERVICE_AUX = "python3 /srv/fmon/fmon.py"
-  }
-
-  provisioner "file" {
-    source      = "files/clamav-prod.sh"
-    destination = "/tmp/bootstrap.sh"
-  }
-
-  provisioner "file" {
-    source = "files/probe-service.b64"
-    destination = "/tmp/probe-service.b64"
-  }
-
-  provider "docker" {
-    entrypoint = []
-    command    = ["/bin/sh", "/tmp/bootstrap.sh"]
-  }
-  provisioner "exec" {
-    program = "/bin/sh"
-    args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n ip saddr  { ${local.app1}, ${local.kkfileview} } tcp dport { 3311 } counter accept;\n counter; }\n}\nNFT\n/opt/ws-init/network.sh\n/opt/ws-init/services.sh"]
     shell = "none"
   }
 }
@@ -2679,47 +2605,6 @@ resource "sysbox_node" "honeypot-core" {
   provisioner "exec" {
     program = "/bin/sh"
     args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n ip saddr  { ${local.core}, ${local.kkfileview} } tcp dport { 8080 } counter accept;\n counter; }\n}\nNFT\n/opt/ws-init/network.sh\n/opt/ws-init/honeypot-egress.sh\n/opt/ws-init/services.sh"]
-    shell = "none"
-  }
-}
-
-resource "sysbox_node" "clamav-core" {
-  substrate = substrate.docker.local
-  image     = sysbox_image.clamav.id
-  vcpus     = 1
-  memory    = "2048"
-
-  link "core" {
-    network = sysbox_network.core.id
-    ip      = "${local.clamav_core}/28"
-    gw = "${local.gw_core_ip}"
-  }
-
-  env = {
-    SELF_IP = "${local.clamav_core}"
-    JAVA_TOOL_OPTIONS = "-Djava.net.preferIPv4Stack=true"
-    NODE_NAME = "clamav-core"
-    SERVICE_CMD = "clamd --foreground -c /etc/clamav/clamd.conf"
-    SERVICE_AUX = "python3 /srv/fmon/fmon.py"
-  }
-
-  provisioner "file" {
-    source      = "files/clamav-core.sh"
-    destination = "/tmp/bootstrap.sh"
-  }
-
-  provisioner "file" {
-    source = "files/probe-service.b64"
-    destination = "/tmp/probe-service.b64"
-  }
-
-  provider "docker" {
-    entrypoint = []
-    command    = ["/bin/sh", "/tmp/bootstrap.sh"]
-  }
-  provisioner "exec" {
-    program = "/bin/sh"
-    args = ["-ec", "cat > /tmp/ws-input.nft <<'NFT'\ntable ip ws_input {\n chain input { type filter hook input priority -5; policy drop; iifname \"lo\" accept; ct state established,related accept;\n ip saddr  { ${local.backup}, ${local.audit_export} } tcp dport { 3311 } counter accept;\n counter; }\n}\nNFT\n/opt/ws-init/network.sh\n/opt/ws-init/services.sh"]
     shell = "none"
   }
 }
@@ -3560,39 +3445,6 @@ check "sl_chaos_service" {
     error_message = "sl-chaos service not ready"
   }
 }
-check "clamav_office_service" {
-  data "sysbox_exec" "probe" {
-    node = sysbox_node.clamav-office.id
-    timeout = 400
-    argv = ["/bin/sh", "-c", "base64 -d /tmp/probe-service.b64 > /tmp/probe-clamav_office_service; chmod +x /tmp/probe-clamav_office_service; /tmp/probe-clamav_office_service http://127.0.0.1:3311/PING"]
-  }
-  assert {
-    condition = data.sysbox_exec.probe.exit_code == 0
-    error_message = "clamav-office service not ready"
-  }
-}
-check "clamav_prod_service" {
-  data "sysbox_exec" "probe" {
-    node = sysbox_node.clamav-prod.id
-    timeout = 400
-    argv = ["/bin/sh", "-c", "base64 -d /tmp/probe-service.b64 > /tmp/probe-clamav_prod_service; chmod +x /tmp/probe-clamav_prod_service; /tmp/probe-clamav_prod_service http://127.0.0.1:3311/PING"]
-  }
-  assert {
-    condition = data.sysbox_exec.probe.exit_code == 0
-    error_message = "clamav-prod service not ready"
-  }
-}
-check "clamav_core_service" {
-  data "sysbox_exec" "probe" {
-    node = sysbox_node.clamav-core.id
-    timeout = 400
-    argv = ["/bin/sh", "-c", "base64 -d /tmp/probe-service.b64 > /tmp/probe-clamav_core_service; chmod +x /tmp/probe-clamav_core_service; /tmp/probe-clamav_core_service http://127.0.0.1:3311/PING"]
-  }
-  assert {
-    condition = data.sysbox_exec.probe.exit_code == 0
-    error_message = "clamav-core service not ready"
-  }
-}
 check "ovpn_service" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.ovpn.id
@@ -3975,18 +3827,6 @@ check "network_honeypot_office" {
   }
 }
 
-check "network_clamav_office" {
-  data "sysbox_exec" "probe" {
-    node = sysbox_node.clamav-office.id
-    timeout = 30
-    argv = ["/bin/sh", "-ec", "/opt/ws-net/nft list table ip ws_input | grep -q 'policy drop' && /opt/ws-net/nft list table ip6 ws_ipv6 | grep -q 'admin-prohibited'"]
-  }
-  assert {
-    condition = data.sysbox_exec.probe.exit_code == 0
-    error_message = "clamav-office network isolation not ready"
-  }
-}
-
 check "network_gogs" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.gogs.id
@@ -4119,18 +3959,6 @@ check "network_db_metabase" {
   }
 }
 
-check "network_clamav_prod" {
-  data "sysbox_exec" "probe" {
-    node = sysbox_node.clamav-prod.id
-    timeout = 30
-    argv = ["/bin/sh", "-ec", "/opt/ws-net/nft list table ip ws_input | grep -q 'policy drop' && /opt/ws-net/nft list table ip6 ws_ipv6 | grep -q 'admin-prohibited'"]
-  }
-  assert {
-    condition = data.sysbox_exec.probe.exit_code == 0
-    error_message = "clamav-prod network isolation not ready"
-  }
-}
-
 check "network_db_core" {
   data "sysbox_exec" "probe" {
     node = sysbox_node.db-core.id
@@ -4176,18 +4004,6 @@ check "network_honeypot_core" {
   assert {
     condition = data.sysbox_exec.probe.exit_code == 0
     error_message = "honeypot-core network isolation not ready"
-  }
-}
-
-check "network_clamav_core" {
-  data "sysbox_exec" "probe" {
-    node = sysbox_node.clamav-core.id
-    timeout = 30
-    argv = ["/bin/sh", "-ec", "/opt/ws-net/nft list table ip ws_input | grep -q 'policy drop' && /opt/ws-net/nft list table ip6 ws_ipv6 | grep -q 'admin-prohibited'"]
-  }
-  assert {
-    condition = data.sysbox_exec.probe.exit_code == 0
-    error_message = "clamav-core network isolation not ready"
   }
 }
 

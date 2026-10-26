@@ -167,6 +167,11 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	if record.CampaignState == campaign.StateArchived || record.Assignment.Retired {
 		return name, l.archiveDurable(ctx, exec, record)
 	}
+	if record.Assignment.AdminPaused && l.accessReleaser != nil {
+		if err := l.accessReleaser.RevokeAccess(ctx, record.Assignment.ID); err != nil {
+			return name, err
+		}
+	}
 	if handled, claimed, err := l.recoverPriorOperations(ctx, exec, record); handled {
 		if claimed != "" {
 			name = claimed

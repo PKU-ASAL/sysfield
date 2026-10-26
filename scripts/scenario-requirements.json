@@ -41,7 +41,7 @@
   },
   "L3-manufacturing-prod": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "517b843e870ec9cc11018b06222c71de898a19a71910026d98b48499a2dfe5a7"
+      "sysbox/field.sysbox.hcl": "a3680172da7ef5cd7c989b9db4ea65d58aafa848a0c83c31879cdea56e2739dc"
     },
     "images": [
       {
@@ -201,7 +201,7 @@
       },
       {
         "resource": "flagd",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d12f965d80b88166b93f580ac2da79dfbdc3f529a1156842f362685c23ea1b98",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598",
         "architecture": "amd64"
       },
       {

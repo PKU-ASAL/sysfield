@@ -410,7 +410,10 @@ function Task({
               assignmentId={assignment.assignment_id}
               disabled={!!accessUnavailable}
             />
-            {!assignment.active && (
+            {assignment.admin_paused && (
+              <p role="status">环境已被管理员暂停，必须由管理员恢复。</p>
+            )}
+            {!assignment.active && !assignment.admin_paused && (
               <Confirm
                 label="切换到此题"
                 title="切换当前赛题？"

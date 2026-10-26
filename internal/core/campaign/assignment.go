@@ -82,6 +82,11 @@ type FlagSpec struct {
 type Assignment struct {
 	RuntimeIdentity string
 	Retired         bool
+	AdminPaused     bool
+	AdminArchived   bool
+	SuspendPending  bool
+	CleanupState    string
+	ControlVersion  int64
 	HistoryVisible  bool
 	ID              string
 	CampaignID      string
@@ -122,6 +127,9 @@ func (a Assignment) IsTerminal() bool { return a.Outcome != nil }
 // AbandonmentMessage distinguishes scenario removal from campaign archival
 // when cleanup terminates an assignment that never finished preparing.
 func (a Assignment) AbandonmentMessage() string {
+	if a.AdminArchived {
+		return "environment archived by administrator before assignment completed"
+	}
 	if a.Retired {
 		return "scenario removed before assignment completed"
 	}
