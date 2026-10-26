@@ -1926,6 +1926,108 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ResetError'}
         '503': {description: Storage unavailable}
+  /v1/assignments/{assignment_id}/pause:
+    post:
+      operationId: pauseEnvironment
+      summary: Administrator-only pause of one Assignment
+      description: >-
+        Requires an administrator browser session, CSRF protection, a reason and
+        an idempotency key. Expected generation and control version fence stale
+        confirmations. Pause prohibits contestant reactivation until administrator
+        resume. Resume waits for cleanup and never evicts another active environment.
+        Archive retires this Assignment only, preserving scores, events and observations.
+        A 202 confirms durable admission, not completed resource reclamation.
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EnvironmentControlRequest'}
+      responses:
+        '202':
+          description: Durable control intent accepted; poll Assignment state
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnvironmentControlResult'}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Administrator browser session required}
+        '404': {description: Assignment not found}
+        '409': {description: Stale confirmation, changed idempotent payload, reset or cleanup in progress, or unavailable capacity}
+        '503': {description: Service unavailable}
+  /v1/assignments/{assignment_id}/resume:
+    post:
+      operationId: resumeEnvironment
+      summary: Administrator-only resume of one Assignment
+      description: >-
+        Requires an administrator browser session, CSRF protection, a reason and
+        an idempotency key. Expected generation and control version fence stale
+        confirmations. Pause prohibits contestant reactivation until administrator
+        resume. Resume waits for cleanup and never evicts another active environment.
+        Archive retires this Assignment only, preserving scores, events and observations.
+        A 202 confirms durable admission, not completed resource reclamation.
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EnvironmentControlRequest'}
+      responses:
+        '202':
+          description: Durable control intent accepted; poll Assignment state
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnvironmentControlResult'}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Administrator browser session required}
+        '404': {description: Assignment not found}
+        '409': {description: Stale confirmation, changed idempotent payload, reset or cleanup in progress, or unavailable capacity}
+        '503': {description: Service unavailable}
+  /v1/assignments/{assignment_id}/archive:
+    post:
+      operationId: archiveEnvironment
+      summary: Administrator-only archive of one Assignment
+      description: >-
+        Requires an administrator browser session, CSRF protection, a reason and
+        an idempotency key. Expected generation and control version fence stale
+        confirmations. Pause prohibits contestant reactivation until administrator
+        resume. Resume waits for cleanup and never evicts another active environment.
+        Archive retires this Assignment only, preserving scores, events and observations.
+        A 202 confirms durable admission, not completed resource reclamation.
+      parameters:
+      - $ref: '#/components/parameters/AssignmentID'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EnvironmentControlRequest'}
+      responses:
+        '202':
+          description: Durable control intent accepted; poll Assignment state
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnvironmentControlResult'}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Administrator browser session required}
+        '404': {description: Assignment not found}
+        '409': {description: Stale confirmation, changed idempotent payload, reset or cleanup in progress, or unavailable capacity}
+        '503': {description: Service unavailable}
   /v1/assignments/{assignment_id}/reset:
     post:
       operationId: resetAssignment
@@ -3227,6 +3329,21 @@ components:
           enum:
           - open
           description: 开赛后的状态，恒为 open
+    EnvironmentControlRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, expected_generation, expected_version]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 2000}
+        expected_generation: {type: integer, minimum: 0}
+        expected_version: {type: integer, minimum: 1}
+    EnvironmentControlResult:
+      type: object
+      required: [assignment_id, operation, accepted]
+      properties:
+        assignment_id: {type: string}
+        operation: {type: string, enum: [pause, resume, archive]}
+        accepted: {type: boolean}
     AssignmentSummary:
       type: object
       required:
@@ -3236,6 +3353,11 @@ components:
       - phase
       - ready_deadline_at
       properties:
+        admin_paused: {type: boolean, default: false, description: Only an administrator may remove this activation lock}
+        admin_archived: {type: boolean, default: false}
+        suspend_pending: {type: boolean, default: false}
+        cleanup_state: {type: string, description: Only complete proves archive resource release}
+        control_version: {type: integer, minimum: 1}
         retired: {type: boolean, default: false, description: Retired environments are available only to administrators for history and diagnostics; competitor inventory excludes them}
 
         seat_role:
@@ -3286,6 +3408,11 @@ components:
       - scenario_revision_id
       - ready_deadline_at
       properties:
+        admin_paused: {type: boolean, default: false, description: Only an administrator may remove this activation lock}
+        admin_archived: {type: boolean, default: false}
+        suspend_pending: {type: boolean, default: false}
+        cleanup_state: {type: string, description: Only complete proves archive resource release}
+        control_version: {type: integer, minimum: 1}
         retired: {type: boolean, default: false}
 
         assignment_id:

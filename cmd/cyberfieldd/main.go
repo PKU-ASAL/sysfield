@@ -33,6 +33,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/activate"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/environmentcontrol"
 	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
@@ -179,6 +180,7 @@ func run() error {
 	exportService := archivedexport.New(pool, os.Getenv("CYBERFIELD_ARCHIVE_ROOT"), os.Getenv("CYBERFIELD_EXPORT_ROOT"))
 
 	api := httpapi.New(httpapi.Dependencies{
+		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
 		Matches:               campaignStore,
 		AssignmentCoordinator: assignmentCoordinator,

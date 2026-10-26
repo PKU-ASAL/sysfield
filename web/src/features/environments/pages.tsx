@@ -5,6 +5,7 @@ import EnvironmentInventory from "./inventory";
 import { EnvironmentSlaBar } from "./sla";
 import { SlaKumaDetail } from "../../components/sla-kuma-detail";
 import type { SlaResult, SlaEnvironment } from "../../types";
+import { environmentControlLabel } from "./admin-control";
 import { EnvironmentActions } from "./actions";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Skeleton } from "../../components/ui/skeleton";
@@ -90,21 +91,29 @@ const baseColumns = (awaitingOpen: boolean): ColumnDef<Assignment>[] => [
   },
   {
     id: "phase",
-    accessorFn: (row) => (row.retired ? "retired" : row.phase),
+    accessorFn: (row) =>
+      row.admin_archived
+        ? "admin_archived"
+        : row.admin_paused
+          ? "admin_paused"
+          : row.retired
+            ? "retired"
+            : row.phase,
     header: "阶段",
     cell: ({ row }) => (
       <Badge
         variant={
-          row.original.retired || awaitingOpen
+          row.original.retired || row.original.admin_paused || awaitingOpen
             ? "secondary"
             : PHASE[row.original.phase].variant
         }
       >
-        {row.original.retired
-          ? "已移除"
-          : awaitingOpen
-            ? "待开赛"
-            : PHASE[row.original.phase].label}
+        {environmentControlLabel(row.original) ??
+          (row.original.retired
+            ? "已移除"
+            : awaitingOpen
+              ? "待开赛"
+              : PHASE[row.original.phase].label)}
       </Badge>
     ),
   },
@@ -113,7 +122,7 @@ const baseColumns = (awaitingOpen: boolean): ColumnDef<Assignment>[] => [
     accessorFn: (row) => (row.retired ? "" : row.outcome),
     header: "结果",
     cell: ({ row }) =>
-      row.original.retired
+      row.original.retired || row.original.admin_paused
         ? "—"
         : awaitingOpen
           ? "待开赛"
@@ -170,9 +179,11 @@ export function EnvironmentPage() {
       };
     });
   }, [resource.data, sla.data, campaign]);
-  const visibleRows = showRetired ? rows : rows.filter((row) => !row.retired);
+  const visibleRows = showRetired
+    ? rows
+    : rows.filter((row) => !row.retired || row.admin_archived);
   const preparation = useMemo(() => {
-    const current = rows.filter((row) => !row.retired);
+    const current = rows.filter((row) => !row.retired && !row.admin_paused);
     const active = current.filter((row) => row.active);
     const queued = current.filter(
       (row) => !row.active && row.outcome === null,
@@ -242,6 +253,8 @@ export function EnvironmentPage() {
       header: "操作",
       cell: ({ row }) => (
         <EnvironmentActions
+          assignment={row.original}
+          campaignState={campaign.state}
           id={row.original.assignment_id}
           label={`${row.original.team_name} · ${row.original.scenario_name}`}
           onReset={resource.refresh}
@@ -336,7 +349,9 @@ export function EnvironmentPage() {
                     value,
                     label: state.label,
                   })),
-                  ...(rows.some((row) => row.retired)
+                  { value: "admin_paused", label: "管理员暂停" },
+                  { value: "admin_archived", label: "管理员归档" },
+                  ...(rows.some((row) => row.retired && !row.admin_archived)
                     ? [{ value: "retired", label: "已移除" }]
                     : []),
                 ],
@@ -413,7 +428,9 @@ export function EnvironmentDetail() {
   );
   const detail = resource.data;
   const abandonedByRemoval =
-    detail?.retired && detail.failure_class === "abandoned";
+    detail?.retired &&
+    !detail.admin_archived &&
+    detail.failure_class === "abandoned";
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000);
@@ -446,7 +463,8 @@ export function EnvironmentDetail() {
               <Card size="sm">
                 <CardHeader>
                   <CardTitle>
-                    {detail.retired ? "历史环境" : "当前状态"}
+                    {environmentControlLabel(detail) ??
+                      (detail.retired ? "历史环境" : "当前状态")}
                   </CardTitle>
                   <CardDescription>
                     {campaign.teams.find((t) => t.id === detail.team_id)
@@ -529,21 +547,23 @@ export function EnvironmentDetail() {
                   )}
                 </CardContent>
               </Card>
-              {!detail.retired && detail.phase === "queued" && (
-                <Alert>
-                  <AlertTitle>环境尚未启动</AlertTitle>
-                  <AlertDescription>
-                    赛题环境记录已创建，红队尚未激活这道题。Offensive
-                    红队首次登录会按题目顺序启动环境；
-                    后续可在选手工作区切换到此题。蓝队观测不会占用运行席位。
-                  </AlertDescription>
-                </Alert>
-              )}
+              {!detail.retired &&
+                !detail.admin_paused &&
+                detail.phase === "queued" && (
+                  <Alert>
+                    <AlertTitle>环境尚未启动</AlertTitle>
+                    <AlertDescription>
+                      赛题环境记录已创建，红队尚未激活这道题。Offensive
+                      红队首次登录会按题目顺序启动环境；
+                      后续可在选手工作区切换到此题。蓝队观测不会占用运行席位。
+                    </AlertDescription>
+                  </Alert>
+                )}
               {(detail.retired || detail.phase !== "queued") && (
                 <ResetRequests
                   key={assignmentId}
                   assignmentId={assignmentId}
-                  readOnly={detail.retired}
+                  readOnly={detail.retired || detail.admin_paused}
                 />
               )}
               {awaitingOpen && !detail.retired ? (

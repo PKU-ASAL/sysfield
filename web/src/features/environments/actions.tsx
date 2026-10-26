@@ -1,3 +1,9 @@
+import {
+  AdminEnvironmentControl,
+  controlLabels,
+  type Operation,
+} from "./admin-control";
+import type { AssignmentSummary, CampaignDetail } from "../../types";
 import { useState, useRef } from "react";
 import { Link } from "react-router-dom";
 import { MoreHorizontal, RotateCcw, Eye } from "lucide-react";
@@ -27,13 +33,23 @@ export function EnvironmentActions({
   onReset,
   canReset = true,
   retired = false,
+  assignment,
+  campaignState,
 }: {
   id: string;
   label: string;
   onReset: () => void;
   canReset?: boolean;
   retired?: boolean;
+  assignment?: AssignmentSummary;
+  campaignState?: CampaignDetail["state"];
 }) {
+  const [control, setControl] = useState<Operation>();
+  const controlAvailable =
+    assignment &&
+    !retired &&
+    campaignState &&
+    ["committed", "open", "closed"].includes(campaignState);
   const resetKey = useRef<string>();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -53,7 +69,31 @@ export function EnvironmentActions({
               <Eye />
               查看详情
             </DropdownMenuItem>
-            {!retired && (
+            {controlAvailable && (
+              <>
+                <DropdownMenuItem
+                  disabled={
+                    !assignment.control_version ||
+                    (assignment.admin_paused &&
+                      (assignment.suspend_pending || campaignState !== "open"))
+                  }
+                  onClick={() =>
+                    setControl(assignment.admin_paused ? "resume" : "pause")
+                  }
+                >
+                  {assignment.admin_paused
+                    ? controlLabels.resume
+                    : controlLabels.pause}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!assignment.control_version}
+                  onClick={() => setControl("archive")}
+                >
+                  {controlLabels.archive}
+                </DropdownMenuItem>
+              </>
+            )}
+            {!retired && !assignment?.admin_paused && (
               <DropdownMenuItem
                 disabled={!canReset}
                 onClick={() => {
@@ -69,8 +109,18 @@ export function EnvironmentActions({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      {control && assignment && (
+        <AdminEnvironmentControl
+          key={control}
+          assignment={assignment}
+          label={label}
+          operation={control}
+          onClose={() => setControl(undefined)}
+          onChange={onReset}
+        />
+      )}
       <Dialog
-        open={open && !retired}
+        open={open && !retired && !assignment?.admin_paused}
         onOpenChange={(v) => !pending && setOpen(v)}
       >
         <DialogContent>

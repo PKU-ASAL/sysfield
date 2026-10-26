@@ -37,46 +37,47 @@ type Middleware func(http.Handler) http.Handler
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Server struct {
-	generations       generationquery.Reader
-	matches           matches.Reader
-	packageAccess     PackageAccess
-	observationWriter observationWriter
-	observationHealth observationHealthSource
-	readiness         func(context.Context) error
-	instanceID        string
-	runtimeID         string
-	budget            *requestBudget
-	authentication    authentication.Authenticator
-	credentials       *credentials.Service
-	packages          *provision.Service
-	campaigns         campaignquery.Reader
-	assignments       assignmentquery.Reader
-	participants      campaignquery.ParticipantReader
-	codes             accesscode.Store
-	observer          observer
-	inventory         resourceusage.Inventory
-	scenarios         scenarioReader
-	publisher         publisher
-	builder           builder
-	archiver          archiver
-	opener            opener
-	resetter          resetter
-	activator         assignmentActivator
-	access            accessUseCase
-	scoreboard        scoreboardSource
-	sla               slaSource
-	scoring           scoringService
-	announcements     announcements.Store
-	admins            admins.Store
-	users             userApprovalStore
-	archivedExports   archivedExportStore
-	enrollment        enrollment.Store
-	oauth             *oauthRuntime
-	sessions          browserauth.Sessions
-	local             browserauth.LocalCredentials
-	authMode          string
-	origin            string
-	secure            bool
+	environmentControl environmentController
+	generations        generationquery.Reader
+	matches            matches.Reader
+	packageAccess      PackageAccess
+	observationWriter  observationWriter
+	observationHealth  observationHealthSource
+	readiness          func(context.Context) error
+	instanceID         string
+	runtimeID          string
+	budget             *requestBudget
+	authentication     authentication.Authenticator
+	credentials        *credentials.Service
+	packages           *provision.Service
+	campaigns          campaignquery.Reader
+	assignments        assignmentquery.Reader
+	participants       campaignquery.ParticipantReader
+	codes              accesscode.Store
+	observer           observer
+	inventory          resourceusage.Inventory
+	scenarios          scenarioReader
+	publisher          publisher
+	builder            builder
+	archiver           archiver
+	opener             opener
+	resetter           resetter
+	activator          assignmentActivator
+	access             accessUseCase
+	scoreboard         scoreboardSource
+	sla                slaSource
+	scoring            scoringService
+	announcements      announcements.Store
+	admins             admins.Store
+	users              userApprovalStore
+	archivedExports    archivedExportStore
+	enrollment         enrollment.Store
+	oauth              *oauthRuntime
+	sessions           browserauth.Sessions
+	local              browserauth.LocalCredentials
+	authMode           string
+	origin             string
+	secure             bool
 	// embedded into the submit-flag script (where the contestant reaches
 	masterKey []byte
 	mux       *http.ServeMux
@@ -87,6 +88,7 @@ type Server struct {
 // verify-flag and the campaign build use case share; it is the same []byte
 // that generated the stored canary digests.
 type Dependencies struct {
+	EnvironmentControl    environmentController
 	Generations           generationquery.Reader
 	Matches               matches.Reader
 	PackageAccess         PackageAccess
@@ -124,7 +126,7 @@ type Dependencies struct {
 }
 
 func New(d Dependencies) *Server {
-	srv := &Server{observationHealth: d.ObservationHealth, observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, users: d.Users, archivedExports: d.ArchivedExports, enrollment: d.Enrollment, masterKey: d.MasterKey}
+	srv := &Server{environmentControl: d.EnvironmentControl, observationHealth: d.ObservationHealth, observationWriter: d.ObservationWriter, readiness: d.Readiness, instanceID: d.InstanceID, runtimeID: d.RuntimeID, campaigns: d.Campaigns, assignments: d.Assignments, participants: d.Participants, codes: d.Codes, observer: d.Observer, scenarios: d.Scenarios, publisher: d.Publisher, builder: d.Builder, archiver: d.Archiver, opener: d.Opener, resetter: d.Resetter, activator: d.Activator, access: d.Access, scoring: d.Scoring, announcements: d.Announcements, admins: d.Admins, users: d.Users, archivedExports: d.ArchivedExports, enrollment: d.Enrollment, masterKey: d.MasterKey}
 	srv.matches = d.Matches
 	srv.generations = d.Generations
 	srv.inventory = d.Inventory
@@ -220,6 +222,9 @@ func New(d Dependencies) *Server {
 	mux.HandleFunc("POST /v1/reset-requests/{request_id}/reject", srv.requireAdmin(srv.handleRejectReset))
 	mux.HandleFunc("POST /v1/reset-requests/{request_id}/approve", srv.requireAdmin(srv.handleApproveReset))
 	mux.HandleFunc("POST /v1/assignments/{assignment_id}/reset", srv.handleResetAssignment)
+	mux.HandleFunc("POST /v1/assignments/{assignment_id}/pause", srv.requireAdmin(srv.handlePauseEnvironment))
+	mux.HandleFunc("POST /v1/assignments/{assignment_id}/resume", srv.requireAdmin(srv.handleResumeEnvironment))
+	mux.HandleFunc("POST /v1/assignments/{assignment_id}/archive", srv.requireAdmin(srv.handleArchiveEnvironment))
 	mux.HandleFunc("GET /v1/scoreboard", srv.requireOperator(srv.handleScoreboard))
 	mux.HandleFunc("GET /v1/scoreboard/history", srv.requireOperator(srv.handleScoreboardHistory))
 	mux.HandleFunc("GET /v1/platform/resource-history", srv.requireAdmin(srv.handleResourceHistory))

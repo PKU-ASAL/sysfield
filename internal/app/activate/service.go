@@ -46,6 +46,9 @@ func (s *Service) activate(ctx context.Context, p identity.Principal, id string)
 	if err != nil {
 		return err
 	}
+	if a.AdminPaused || a.Retired {
+		return ErrUnavailable
+	}
 	if a.RedTeamID != p.TeamID || a.CampaignID != p.CampaignID {
 		return identity.ErrForbidden
 	}
