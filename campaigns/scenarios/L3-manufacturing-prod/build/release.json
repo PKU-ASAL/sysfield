@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "release": "20261020-runtime-r2",
+  "release": "20261026-discovery-r1",
   "repository": "ghcr.io/fwhong/cyberfield-l3-manufacturing",
-  "created_at": "2026-10-20T13:39:56.975125+00:00",
-  "source_commit": "a0ac111ca5e44efd4dcb4a15c38d6583b66d2e3a",
+  "created_at": "2026-10-26T08:39:16.659729+00:00",
+  "source_commit": "e8326a39ca68e5bbf32da388eed97c274a041705",
   "platform": "linux/amd64",
   "images": [
     {
@@ -474,17 +474,20 @@
     {
       "resource": "flagd",
       "local_tag": "ws-runtime-flagd:v1",
-      "local_image_id": "sha256:5da73f99cecaf8c3546868ad6939593ca82cb91422b57c2c2266e9f1625ab093",
-      "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:flagd-20261020-runtime-r2",
-      "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d12f965d80b88166b93f580ac2da79dfbdc3f529a1156842f362685c23ea1b98",
-      "manifest_digest": "sha256:d12f965d80b88166b93f580ac2da79dfbdc3f529a1156842f362685c23ea1b98",
-      "config_digest": "sha256:03187583c97a53006ee714a11662aecd454d47d73842129ff0f0d66d9793d1b8",
+      "local_image_id": "sha256:09c9f4330c890b22fde4466f5b7ad53a7174c521a831a88d4b9e5202d5dfb420",
+      "tag": "ghcr.io/fwhong/cyberfield-l3-manufacturing:flagd-20261026-discovery-r1",
+      "reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598",
+      "manifest_digest": "sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598",
+      "config_digest": "sha256:f7d9ba3737c3624c0555dbf99fdb36774dffc68ef2a759180ccb3ffce33d538f",
       "platform": "linux/amd64",
-      "rootfs_config_sha256": "db679ad980307d16d4f19fa86bf90716c96424f53f70d00acbb08dad9abec4c1",
+      "rootfs_config_sha256": "8b32eb04593da18553c74e5449d87df37ee9bb6670f78f79f39f188632f568c6",
       "anonymous_manifest_verified": true,
-      "base_reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:cb75bc4e43326797bfad8e0f885ebff717b056e5885c06f6c6683c81482f29df",
-      "build_tag": "cf-l3-runtime-upgrade:flagd-20261020-runtime-r2",
-      "runtime_tool_image_id": "sha256:f9ce4c7fc9c8081b488f50a3e32d0fdc2f2a8381c5af11d3b7cc09c0321b98e7"
+      "base_reference": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d12f965d80b88166b93f580ac2da79dfbdc3f529a1156842f362685c23ea1b98",
+      "build_tag": "cf-l3-discovery:flagd-20261026",
+      "runtime_tool_image_id": "sha256:f9ce4c7fc9c8081b488f50a3e32d0fdc2f2a8381c5af11d3b7cc09c0321b98e7",
+      "application_source_sha256": "7abba9e9f06f9dd972a20d966f66ffdfff8009d963904b9d3c69fa98040aceb1",
+      "application_binary_sha256": "513e36660ae8dba3883c19f4a358468ef016c647f6be61663ec3d8b4e2372ea6",
+      "application_toolchain": "go version go1.26.1 linux/amd64"
     },
     {
       "resource": "clamav",
@@ -509,7 +512,7 @@
     "sysbox/files/vpn-key.b64": "184b8dae0a05613fe36d58ffec2448d57363beae37bfc004b16d070cb7a2e00c"
   },
   "source_build_manifest_sha256": "fa0e4cde15f3e1d3effb8c12ea95007806341584b66f3bffbf5ade61f0d38b5a",
-  "build_method": "additive static runtime layer over each previous pinned image; original application layers unchanged",
-  "previous_release": "20261016-381b777-r1",
+  "build_method": "partial release: replace flagd binary in additive layer over previous pinned flagd image; runtime/config retained; other 32 image records unchanged",
+  "previous_release": "20261020-runtime-r2",
   "runtime_source_sha256": "327e758f6b7a944f5df8cb7e99141057aa552d044666913f400b8eecf8dbab08"
 }

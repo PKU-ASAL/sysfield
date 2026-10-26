@@ -43,10 +43,10 @@ python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod --m
 ```
 ext      .2 edge-panel  .3 tengine  .4 news-static  .5 legacy-404  .6 monitor-demo  .7 ovpn
 dmz      .18 portal     .19 db-portal .20 supplier  .21 honeypot-dmz .22 clamav-dmz
-office   .34 oa .35 db-office .36 sso .37 fileserver .38 ticket .39 wiki .40 honeypot .41 clamav .42 ovpn-office腿
+office   .34 oa .35 db-office .36 sso .37 fileserver .38 ticket .39 wiki .40 honeypot .42 ovpn-office
 dev      .50 gogs .51 jenkins .52 langflow .53 nexus .54 honeypot-dev
-prodsvc  .66 app2 .67 kkfileview .68 bastion .69 metabase .70 db-metabase .71 clamav-prod
-core     .82 db-core .83 backup .84 audit-export .85 honeypot-core .86 clamav-core .87 bastion-core腿
+prodsvc  .66 app2 .67 kkfileview .68 bastion .69 metabase .70 db-metabase
+core     .82 db-core .83 backup .84 audit-export .85 honeypot-core .87 bastion-core腿
 prodacc  .226 app1  .227 jenkins-prodacc腿
 db       .234 db-old
 ```
