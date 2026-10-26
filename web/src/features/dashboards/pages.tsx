@@ -1,5 +1,5 @@
 import EnvironmentResources from "../environments/resources";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useParams } from "react-router-dom";
 import { ScoreboardView, SlaView } from "../../components/dashboard-views";
@@ -154,6 +154,10 @@ export function LogsPage() {
   const selected =
     groups.data?.matches.find((group) => group.id === matchID) ??
     groups.data?.matches[0];
+  const selectedID = selected?.id;
+  useEffect(() => {
+    if (selectedID && selectedID !== matchID) setMatchID(selectedID);
+  }, [selectedID, matchID]);
   const matchOptions = (groups.data?.matches ?? []).map((group) => ({
     value: group.id,
     label: `${matchLabel(campaign, group)} · ${group.environments.length} 个环境`,

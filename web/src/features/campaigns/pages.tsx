@@ -1,5 +1,5 @@
 import { ActionConfirmation } from "../../components/action-confirmation";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus, MoreHorizontal, LoaderCircle } from "lucide-react";
 import { adminApi } from "../../lib/api";
@@ -56,18 +56,124 @@ export function CampaignListPage() {
     () => adminApi.get<CampaignList>("/v1/campaigns"),
     15000,
   );
-  async function campaignAction(id: string, action: "open" | "archive") {
-    try {
-      await adminApi.post(`/v1/campaigns/${encodeURIComponent(id)}/${action}`);
-      resource.refresh();
-      notify(action === "open" ? "开赛已受理" : "归档已受理");
-    } catch (error) {
-      notify(
-        error instanceof Error ? error : new Error(String(error)),
-        "error",
-      );
-    }
-  }
+  const refresh = resource.refresh;
+  const campaignAction = useCallback(
+    async (id: string, action: "open" | "archive") => {
+      try {
+        await adminApi.post(
+          `/v1/campaigns/${encodeURIComponent(id)}/${action}`,
+        );
+        refresh();
+        notify(action === "open" ? "开赛已受理" : "归档已受理");
+      } catch (error) {
+        notify(
+          error instanceof Error ? error : new Error(String(error)),
+          "error",
+        );
+      }
+    },
+    [refresh],
+  );
+  const columns = useMemo<
+    ColumnDef<CampaignList["campaigns"][number], unknown>[]
+  >(
+    () => [
+      {
+        accessorKey: "name",
+        header: "比赛",
+        cell: ({ row }) => (
+          <div>
+            <Link
+              className="font-medium hover:underline"
+              to={campaignUrl(row.original.id)}
+            >
+              {row.original.name}
+            </Link>
+            <p className="text-xs text-muted-foreground">{row.original.id}</p>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "state",
+        header: "状态",
+        cell: ({ row }) => (
+          <div className="flex flex-wrap gap-1">
+            <Badge variant={CAMPAIGN_STATE[row.original.state]?.variant}>
+              {CAMPAIGN_STATE[row.original.state]?.label ?? row.original.state}
+            </Badge>
+            {row.original.state === "archived" && (
+              <Badge
+                variant={
+                  row.original.cleanup_state === "complete" ? "ok" : "warn"
+                }
+              >
+                {row.original.cleanup_state === "complete"
+                  ? "资源已清理"
+                  : "资源清理中"}
+              </Badge>
+            )}
+          </div>
+        ),
+      },
+      {
+        accessorKey: "window_open_at",
+        header: "比赛时间",
+        cell: ({ row }) => (
+          <div className="text-sm">
+            {fmtTime(row.original.window_open_at)}
+            <p className="text-muted-foreground">
+              至 {fmtTime(row.original.window_close_at)}
+            </p>
+          </div>
+        ),
+      },
+      {
+        id: "actions",
+        header: "更多",
+        cell: ({ row }) => (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={`${row.original.name}的更多操作`}
+              render={<Button variant="ghost" size="icon" />}
+            >
+              <MoreHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  disabled={row.original.state !== "committed"}
+                  onClick={() => void campaignAction(row.original.id, "open")}
+                >
+                  开赛
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={
+                    !["committed", "open", "closed"].includes(
+                      row.original.state,
+                    )
+                  }
+                  onClick={() => setArchiving(row.original)}
+                >
+                  归档
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={
+                    row.original.state !== "archived" ||
+                    row.original.cleanup_state !== "complete"
+                  }
+                  onClick={() => setExportCampaignID(row.original.id)}
+                >
+                  导出归档
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ),
+      },
+    ],
+    [campaignAction],
+  );
+
   return (
     <Page
       title="比赛"
@@ -83,6 +189,7 @@ export function CampaignListPage() {
       <ResourceState resource={resource}>
         <DataTable<CampaignList["campaigns"][number], unknown>
           data={resource.data?.campaigns ?? []}
+          getRowId={(row) => row.id}
           filters={[
             { id: "name", label: "比赛", placeholder: "搜索比赛名称" },
             {
@@ -95,107 +202,7 @@ export function CampaignListPage() {
             },
           ]}
           emptyTitle="暂无比赛"
-          columns={[
-            {
-              accessorKey: "name",
-              header: "比赛",
-              cell: ({ row }) => (
-                <div>
-                  <Link
-                    className="font-medium hover:underline"
-                    to={campaignUrl(row.original.id)}
-                  >
-                    {row.original.name}
-                  </Link>
-                  <p className="text-xs text-muted-foreground">
-                    {row.original.id}
-                  </p>
-                </div>
-              ),
-            },
-            {
-              accessorKey: "state",
-              header: "状态",
-              cell: ({ row }) => (
-                <div className="flex flex-wrap gap-1">
-                  <Badge variant={CAMPAIGN_STATE[row.original.state]?.variant}>
-                    {CAMPAIGN_STATE[row.original.state]?.label ??
-                      row.original.state}
-                  </Badge>
-                  {row.original.state === "archived" && (
-                    <Badge
-                      variant={
-                        row.original.cleanup_state === "complete"
-                          ? "ok"
-                          : "warn"
-                      }
-                    >
-                      {row.original.cleanup_state === "complete"
-                        ? "资源已清理"
-                        : "资源清理中"}
-                    </Badge>
-                  )}
-                </div>
-              ),
-            },
-            {
-              accessorKey: "window_open_at",
-              header: "比赛时间",
-              cell: ({ row }) => (
-                <div className="text-sm">
-                  {fmtTime(row.original.window_open_at)}
-                  <p className="text-muted-foreground">
-                    至 {fmtTime(row.original.window_close_at)}
-                  </p>
-                </div>
-              ),
-            },
-            {
-              id: "actions",
-              header: "更多",
-              cell: ({ row }) => (
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    aria-label={`${row.original.name}的更多操作`}
-                    render={<Button variant="ghost" size="icon" />}
-                  >
-                    <MoreHorizontal />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuGroup>
-                      <DropdownMenuItem
-                        disabled={row.original.state !== "committed"}
-                        onClick={() =>
-                          void campaignAction(row.original.id, "open")
-                        }
-                      >
-                        开赛
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={
-                          !["committed", "open", "closed"].includes(
-                            row.original.state,
-                          )
-                        }
-                        onClick={() => setArchiving(row.original)}
-                      >
-                        归档
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={
-                          row.original.state !== "archived" ||
-                          row.original.cleanup_state !== "complete"
-                        }
-                        onClick={() => setExportCampaignID(row.original.id)}
-                      >
-                        导出归档
-                      </DropdownMenuItem>
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ),
-            },
-          ]}
+          columns={columns}
         />
       </ResourceState>
       {archiving && (
@@ -288,6 +295,60 @@ export function ChallengePage() {
       .filter((s) => s.cleanup_state === "pending")
       .map((s) => ({ ...s, cleaning: true })),
   ].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
+  const columns = useMemo<ColumnDef<(typeof scenarios)[number], unknown>[]>(
+    () => [
+      { accessorKey: "display_name", header: "赛题" },
+      {
+        accessorKey: "revision_id",
+        header: "版本",
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-muted-foreground">
+            {row.original.revision_id}
+          </span>
+        ),
+      },
+      {
+        id: "actions",
+        header: "操作",
+        cell: ({ row }) => (
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setRevision(row.original.revision_id)}
+            >
+              预览题面
+            </Button>
+            {row.original.cleaning ? (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
+              >
+                <LoaderCircle
+                  className="size-3.5 animate-spin"
+                  aria-hidden="true"
+                />
+                移除中…
+              </span>
+            ) : (
+              editable && (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={campaign.scenarios.length <= 1}
+                  onClick={() => setRemoving(row.original)}
+                >
+                  {campaign.mode === "adversarial" ? "从比赛移除" : "移除赛题"}
+                </Button>
+              )
+            )}
+          </div>
+        ),
+      },
+    ],
+    [editable, campaign.mode, campaign.scenarios.length],
+  );
+
   return (
     <Page
       title="赛题"
@@ -301,60 +362,7 @@ export function ChallengePage() {
         data={scenarios}
         getRowId={(row) => row.revision_id}
         emptyTitle="暂无赛题"
-        columns={
-          [
-            { accessorKey: "display_name", header: "赛题" },
-            {
-              accessorKey: "revision_id",
-              header: "版本",
-              cell: ({ row }) => (
-                <span className="font-mono text-xs text-muted-foreground">
-                  {row.original.revision_id}
-                </span>
-              ),
-            },
-            {
-              id: "actions",
-              header: "操作",
-              cell: ({ row }) => (
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setRevision(row.original.revision_id)}
-                  >
-                    预览题面
-                  </Button>
-                  {row.original.cleaning ? (
-                    <span
-                      role="status"
-                      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
-                    >
-                      <LoaderCircle
-                        className="size-3.5 animate-spin"
-                        aria-hidden="true"
-                      />
-                      移除中…
-                    </span>
-                  ) : (
-                    editable && (
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        disabled={campaign.scenarios.length <= 1}
-                        onClick={() => setRemoving(row.original)}
-                      >
-                        {campaign.mode === "adversarial"
-                          ? "从比赛移除"
-                          : "移除赛题"}
-                      </Button>
-                    )
-                  )}
-                </div>
-              ),
-            },
-          ] as ColumnDef<(typeof scenarios)[number], unknown>[]
-        }
+        columns={columns}
       />
       {importOpen && (
         <CampaignScenarioImportDialog

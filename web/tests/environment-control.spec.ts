@@ -187,3 +187,69 @@ test("admin can resume a completed pause; stale confirmation stays an error", as
   ).toHaveCount(0);
   await expect(page.getByText("管理员已暂停", { exact: true })).toHaveCount(0);
 });
+
+for (const operation of [
+  { path: "pause", label: "暂停环境" },
+  { path: "archive", label: "归档并回收环境" },
+]) {
+  test(`${operation.path} confirmation retains its target and reason across polling and reordering`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await mock(page);
+    let reordered = false;
+    let reads = 0;
+    let submitted = false;
+    await page.route("**/v1/campaigns/l1/assignments", (route) => {
+      reads++;
+      const rows = assignments.map((a) => ({ ...a, control_version: 1 }));
+      return route.fulfill({
+        json: {
+          assignments: reordered ? rows.reverse() : rows,
+          ready_count: 1,
+          failed_count: 0,
+        },
+      });
+    });
+    await page.route(`**/v1/assignments/*/${operation.path}`, async (route) => {
+      expect(new URL(route.request().url()).pathname).toBe(
+        `/v1/assignments/a1/${operation.path}`,
+      );
+      expect(route.request().postDataJSON()).toEqual({
+        reason: "retain this confirmation",
+        expected_generation: 0,
+        expected_version: 1,
+      });
+      submitted = true;
+      await route.fulfill({ status: 202, json: { accepted: true } });
+    });
+    await page.goto("/admin/campaigns/l1/environments");
+    await page
+      .getByRole("button", { name: "第一队 · 边界门户的更多操作" })
+      .click();
+    await page
+      .getByRole("menuitem", { name: operation.label, exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: `${operation.label}？`,
+      exact: true,
+    });
+    await expect(dialog).toContainText("a1");
+    await page
+      .getByRole("textbox", { name: "操作原因" })
+      .fill("retain this confirmation");
+    const before = reads;
+    reordered = true;
+    await page.clock.fastForward(16000);
+    await expect.poll(() => reads).toBeGreaterThan(before);
+    await page.clock.fastForward(16000);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("a1");
+    await expect(page.getByRole("textbox", { name: "操作原因" })).toHaveValue(
+      "retain this confirmation",
+    );
+    await page.getByRole("button", { name: "确认操作" }).click();
+    await expect.poll(() => submitted).toBe(true);
+    await expect(dialog).toHaveCount(0);
+  });
+}
