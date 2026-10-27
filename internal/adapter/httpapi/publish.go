@@ -24,7 +24,9 @@ import (
 // bundle and hands core an already-decoded map (scenario.go's package doc).
 func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 	var req publishScenarioRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// 实战向赛题需要烘焙数据（数据库 dump、离线安装包），包体可达数 MB；
+	// 该接口仅管理员可用，上限取 32MiB。
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}

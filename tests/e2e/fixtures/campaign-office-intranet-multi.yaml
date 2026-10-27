@@ -1,0 +1,16 @@
+# E2E 比赛定义：杉数科技办公内网（L3）× 3 队并发验证。
+campaign_id: e2e-office-intranet-multi
+name: 办公内网多队并发 E2E
+teams:
+  - id: team-a
+    name: Team A
+  - id: team-b
+    name: Team B
+  - id: team-c
+    name: Team C
+scenarios:
+  - test-L3-office-intranet
+disclosure: high
+window_open_offset: -1m
+window_close_offset: 6h
+ready_deadline_offset: 30m

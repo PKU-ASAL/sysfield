@@ -66,9 +66,15 @@ def check_image(item: dict) -> dict:
     if image.get('Architecture') != item['architecture']:
         raise ValueError(f'image architecture mismatch: {source}')
     reference_pinned = '@sha256:' in source
-    expected = item.get('sha256', '').removeprefix('sha256:').lower()
+    expected = item.get('sha256', '').lower().removeprefix('sha256:')
     if expected:
-        if not re.fullmatch(r'[a-f0-9]{64}', expected) or image.get('Id', '').lower() != 'sha256:' + expected:
+        # Match Sysbox's immutable identities across Docker 20.10 and 29.
+        candidates = {image.get('Id', '').lower()}
+        for ref in image.get('RepoDigests') or []:
+            if '@' in ref:
+                digest = ref.rsplit('@', 1)[1].lower().removeprefix('sha256:')
+                candidates.add('sha256:' + digest)
+        if not re.fullmatch(r'[a-f0-9]{64}', expected) or 'sha256:' + expected not in candidates:
             raise ValueError(f'image digest mismatch: {source}')
     pinned = reference_pinned or bool(expected)
     if reference_pinned and source not in image.get('RepoDigests', []):
