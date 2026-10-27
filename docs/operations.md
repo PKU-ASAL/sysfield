@@ -48,6 +48,8 @@ Adversarial 在对局页选择固定红蓝席位和初始赛题。每组红蓝�
 
 ## 资源执行与诊断
 
+Web Nginx 通过 Docker 内置 DNS `127.0.0.11` 在请求时解析 API 和能力网关，上游容器更换地址后，后续请求自动重新解析。
+
 资源执行使用持久 journal。Apply 固定 revision、输入摘要、key 和 deadline；未知受理复用原 payload。Destroy 只有在运行完成且权威库存为空时才结束。
 
 ```sh
