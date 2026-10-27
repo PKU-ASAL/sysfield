@@ -15,6 +15,13 @@ import (
 // than turning routine concurrent claims into retry loops.
 const subnetAllocationLock int64 = 2026090806
 
+// WithSubnetExclusions supplies the runtime host's occupied slots. Configure
+// before serving; retained generations keep their original allocation.
+func (s *AssignmentRepository) WithSubnetExclusions(source func(context.Context) ([]int, error)) *AssignmentRepository {
+	s.subnetExclusions = source
+	return s
+}
+
 // ReserveSubnet returns an existing active allocation for a generation or
 // atomically claims the lowest free slot. A generation whose slot was released
 // belongs to an archived topology and must never be recreated under the same
@@ -47,7 +54,7 @@ func (s *AssignmentRepository) ReserveSubnet(ctx context.Context, assignmentID s
 	if !allowed {
 		return 0, fmt.Errorf("postgres: subnet reservation rejected for assignment %s generation %d", assignmentID, generation)
 	}
-	index, err := claimSubnet(ctx, tx, assignmentID, generation)
+	index, err := claimSubnet(ctx, tx, assignmentID, generation, s.subnetExclusions)
 	if err != nil {
 		return 0, err
 	}
@@ -67,7 +74,7 @@ func lockSubnetAllocations(ctx context.Context, tx pgx.Tx) error {
 // claimSubnet runs inside a transaction holding subnetAllocationLock. It is
 // shared by initial creates and generation transitions so a successful reset
 // or rebuild cannot advance an assignment without reserving a CIDR for it.
-func claimSubnet(ctx context.Context, tx pgx.Tx, assignmentID string, generation int) (int, error) {
+func claimSubnet(ctx context.Context, tx pgx.Tx, assignmentID string, generation int, sources ...func(context.Context) ([]int, error)) (int, error) {
 	if generation < 0 {
 		return 0, fmt.Errorf("postgres: invalid subnet generation %d", generation)
 	}
@@ -90,6 +97,14 @@ func claimSubnet(ctx context.Context, tx pgx.Tx, assignmentID string, generation
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, fmt.Errorf("postgres: read subnet allocation: %w", err)
 	}
+	excluded := []int{}
+	if len(sources) > 0 && sources[0] != nil {
+		indexes, err := sources[0](ctx)
+		if err != nil {
+			return 0, fmt.Errorf("postgres: inspect occupied subnets: %w", err)
+		}
+		excluded = append(excluded, indexes...)
+	}
 
 	err = tx.QueryRow(ctx, `
 		SELECT candidate
@@ -99,11 +114,12 @@ func claimSubnet(ctx context.Context, tx pgx.Tx, assignmentID string, generation
 			FROM assignment_subnets
 			WHERE subnet_index = candidate AND released_at IS NULL
 		)
+		AND NOT (candidate = ANY($2::integer[]))
 		ORDER BY candidate
 		LIMIT 1
-	`, reconcile.SubnetIndexCapacity).Scan(&index)
+	`, reconcile.SubnetIndexCapacity, excluded).Scan(&index)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, fmt.Errorf("%w: all %d slots are retained", reconcile.ErrSubnetExhausted, reconcile.SubnetIndexCapacity)
+		return 0, fmt.Errorf("%w: all %d slots are retained or occupied", reconcile.ErrSubnetExhausted, reconcile.SubnetIndexCapacity)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("postgres: select free subnet allocation: %w", err)

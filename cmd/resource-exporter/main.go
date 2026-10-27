@@ -79,6 +79,7 @@ func main() {
 		log.Fatal(err)
 	}
 	mux := http.NewServeMux()
+	mux.Handle("GET /network-subnets", networkSubnets(docker))
 	mux.Handle("GET /observation-config", expectation)
 	mux.Handle("GET /runtime-metrics", runtimeMetrics(store))
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
