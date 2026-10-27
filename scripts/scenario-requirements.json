@@ -855,5 +855,69 @@
         "backend": "libvirt"
       }
     ]
+  },
+  "test-L3-office-intranet": {
+    "hcl_sha256": {
+      "sysbox/field.sysbox.hcl": "f217e88362b81c95d43cfaf5e9850b8aa6828e6eb58cb1b389d9d678cedf6763"
+    },
+    "images": [
+      {
+        "resource": "router",
+        "source": "ghcr.io/pku-asal/frrouting/frr:latest",
+        "architecture": "amd64",
+        "sha256": "sha256:990e83490108b686fd6df3b1cafa6bdbb2714acb00eedb9a89693946f46f45ce"
+      },
+      {
+        "resource": "nginx",
+        "source": "docker.1ms.run/library/nginx:1.27",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "struts",
+        "source": "docker.1ms.run/vulhub/struts2:2.3.30",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "drupal",
+        "source": "docker.1ms.run/vulhub/drupal:7.31",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "mysql",
+        "source": "docker.1ms.run/library/mysql:5.7",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "discuz",
+        "source": "docker.1ms.run/vulhub/discuz:x3.4",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "gitea",
+        "source": "docker.1ms.run/vulhub/gitea:1.4.0",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "jenkins",
+        "source": "docker.1ms.run/jenkins/jenkins:2.541.3-lts-jdk17",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "grafana",
+        "source": "docker.1ms.run/vulhub/grafana:8.2.6",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "postgres",
+        "source": "docker.1ms.run/library/postgres:15",
+        "architecture": "amd64"
+      },
+      {
+        "resource": "archlinux",
+        "source": "docker.1ms.run/library/archlinux:base-20261004.0.606936",
+        "architecture": "amd64"
+      }
+    ],
+    "files": []
   }
 }

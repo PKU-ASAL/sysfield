@@ -214,3 +214,25 @@ def test_libvirt_vm_does_not_require_firecracker(monkeypatch):
     monkeypatch.setattr(preflight, 'check_libvirt', lambda: None)
     monkeypatch.delenv('SYSBOX_FIRECRACKER_BINARY', raising=False)
     preflight.check_vm('amd64', 'libvirt')
+
+
+@pytest.mark.parametrize('prefixed', [True, False])
+def test_explicit_oci_digest_accepts_manifest_identity(monkeypatch, prefixed):
+    digest = 'a' * 64
+    item = {'source': 'ghcr.io/pku-asal/frrouting/frr:latest',
+            'architecture': 'amd64', 'sha256': ('sha256:' if prefixed else '') + digest}
+    monkeypatch.setattr(preflight, 'docker_json', lambda *args: [{
+        'Architecture': 'amd64', 'Id': 'sha256:' + 'b' * 64,
+        'RepoDigests': ['ghcr.io/pku-asal/frrouting/frr@sha256:' + digest]}])
+    assert preflight.check_image(item)['pinned']
+    item['sha256'] = 'sha256:' + 'c' * 64
+    with pytest.raises(ValueError, match='digest'):
+        preflight.check_image(item)
+
+
+def test_manifest_digest_does_not_bypass_architecture_check(monkeypatch):
+    digest = 'sha256:' + 'a' * 64
+    monkeypatch.setattr(preflight, 'docker_json', lambda *args: [{
+        'Architecture': 'arm64', 'Id': digest, 'RepoDigests': ['registry/image@' + digest]}])
+    with pytest.raises(ValueError, match='architecture'):
+        preflight.check_image({'source': 'registry/image:latest', 'architecture': 'amd64', 'sha256': digest})
