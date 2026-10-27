@@ -39,6 +39,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
+      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
       CYBERFIELD_OBSERVATION_EXPECTED: ${CYBERFIELD_OBSERVATION_EXPECTED:-false}
       CYBERFIELD_DATABASE_URL: postgres://cyberfield:cyberfield@postgres:5432/cyberfield?sslmode=disable
       SYSBOX_URL: http://sysbox-api:9876
@@ -121,6 +122,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
       CYBERFIELD_OBSERVATION_SOURCE_URL: http://tetragon:2113
       CYBERFIELD_WG_CONTROL_TOKEN: ${CYBERFIELD_WG_CONTROL_TOKEN:?set a dedicated WireGuard control token}
       # 容器内 postgres 的 DNS 名就是服务名 "postgres"
@@ -212,6 +214,7 @@ services:
       CYBERFIELD_MASTER_KEY: ${CYBERFIELD_MASTER_KEY:?set CYBERFIELD_MASTER_KEY in .env — generate with `openssl rand -hex 32`}
       CYBERFIELD_AUTH_MODE: ${CYBERFIELD_AUTH_MODE:-oidc}
       CYBERFIELD_AUTH_ORIGIN: ${CYBERFIELD_AUTH_ORIGIN:-}
+      CYBERFIELD_PUBLIC_URL: ${CYBERFIELD_PUBLIC_URL:-http://127.0.0.1:39888}
       CYBERFIELD_GATEWAY_LISTEN_ADDR: 0.0.0.0:39882
       # 反代目标：同 compose 网络里 cyberfieldd 的 DNS 名。
       CYBERFIELD_GATEWAY_CYBERFIELD_URL: http://cyberfieldd:39880
@@ -304,7 +307,7 @@ services:
     volumes:
       - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/observation-consumers/archive:/data/archive:ro
       - cyberfield-service-tokens:/run/service-tokens:ro
-      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}:/data:ro
+      - ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns:/data/campaigns:ro
       - cyberfield-process-state:/var/lib/process-exporter
     environment:
       CYBERFIELD_OBS_COMPRESSED_ROOT: ${CYBERFIELD_OBS_COMPRESSED_ROOT:-}
@@ -350,6 +353,7 @@ services:
     volumes:
       - cyberfield-service-tokens:/run/service-tokens:ro
     environment:
+      SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
       SYSBOX_URL: ${CYBERFIELD_SYSBOX_URL:-http://host.docker.internal:39876}
       CYBERFIELD_URL: http://cyberfieldd:39880
       CYBERFIELD_INTERNAL_TOKEN_FILE: /run/service-tokens/sampler
@@ -500,8 +504,12 @@ services:
     # 1 MiB per CPU bounds burst buffering; the upstream ~65 KiB default
     # overflowed during real scenario startup. A bounded subscriber queue
     # absorbs startup bursts; internal metrics reveal losses at either boundary.
-    command: ["--disable-kprobe-multi", "--enable-process-ns", "--rb-size=1048576", "--metrics-server=:2112", "--event-queue-size=65536"]
+    command: ["--disable-kprobe-multi", "--enable-process-ns", "--rb-size=1048576", "--metrics-server=:2112", "--event-queue-size=262144"]
     environment:
+      # Real 45-node startup profile: reduce GC scanning of queued protobufs;
+      # keep a bounded 4 GiB Go heap budget rather than unbounded buffering.
+      GOGC: "200"
+      GOMEMLIMIT: 4GiB
       CYBERFIELD_OBS_DIR: /data/campaigns
       CYBERFIELD_OBS_MAX_BYTES: ${CYBERFIELD_OBS_MAX_BYTES:-8589934592}
       CYBERFIELD_OBS_HOST_PATH: ${CYBERFIELD_DATA_DIR:?set an absolute instance data root}/campaigns
@@ -549,6 +557,12 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      # Explore for Viewer accounts; gateway admits platform admins only and
+      # rejects write methods. Do not grant Grafana Editor/Admin to users.
+      GF_USERS_VIEWERS_CAN_EDIT: "true"
+      # Do not issue automatic query-history writes through a read-only proxy.
+      # This does not disable Loki queries or observation archive collection.
+      GF_QUERY_HISTORY_ENABLED: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_AUTH_PROXY_ENABLED: "true"
       GF_AUTH_PROXY_HEADER_NAME: X-WEBAUTH-USER

@@ -15,6 +15,12 @@ import (
 // assignmentSummary is components/schemas/AssignmentSummary. phase is the
 // projected string, never a stored value.
 type assignmentSummary struct {
+	AdminPaused    bool   `json:"admin_paused,omitempty"`
+	AdminArchived  bool   `json:"admin_archived,omitempty"`
+	SuspendPending bool   `json:"suspend_pending,omitempty"`
+	CleanupState   string `json:"cleanup_state,omitempty"`
+	ControlVersion int64  `json:"control_version,omitempty"`
+
 	Retired            bool      `json:"retired,omitempty"`
 	TopologyName       string    `json:"topology_name"`
 	SeatRole           string    `json:"seat_role,omitempty"`
@@ -53,6 +59,12 @@ type assignmentTopology struct {
 	Nodes []topologyNode `json:"nodes"`
 }
 type assignmentDetail struct {
+	AdminPaused    bool   `json:"admin_paused,omitempty"`
+	AdminArchived  bool   `json:"admin_archived,omitempty"`
+	SuspendPending bool   `json:"suspend_pending,omitempty"`
+	CleanupState   string `json:"cleanup_state,omitempty"`
+	ControlVersion int64  `json:"control_version,omitempty"`
+
 	Retired            bool                `json:"retired,omitempty"`
 	Topology           *assignmentTopology `json:"topology"`
 	AssignmentID       string              `json:"assignment_id"`

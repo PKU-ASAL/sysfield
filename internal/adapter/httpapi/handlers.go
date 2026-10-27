@@ -279,7 +279,8 @@ func (s *Server) handleGetAssignment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, assignmentDetail{
-		Retired:            a.Retired,
+		Retired:     a.Retired,
+		AdminPaused: a.AdminPaused, AdminArchived: a.AdminArchived, SuspendPending: a.SuspendPending, CleanupState: a.CleanupState, ControlVersion: a.ControlVersion,
 		Topology:           topology,
 		AssignmentID:       a.ID,
 		CampaignID:         a.CampaignID,
@@ -515,6 +516,7 @@ func summarize(a campaign.Assignment, phase string, displayName string, ordinal 
 		FailureMessage:     nullableString(a.FailureMessage),
 		Active:             a.Active,
 		Retired:            a.Retired,
+		AdminPaused:        a.AdminPaused, AdminArchived: a.AdminArchived, SuspendPending: a.SuspendPending, CleanupState: a.CleanupState, ControlVersion: a.ControlVersion,
 	}
 }
 

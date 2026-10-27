@@ -7,6 +7,8 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci
 
 COPY web/ ./
+# Embed the canonical CLI in the UI download; no second maintained copy.
+COPY scripts/observation_export.py /scripts/observation_export.py
 RUN npm run build
 
 # ---- runtime stage：nginx 托管 dist + 反代 /v1 到 cyberfieldd ----

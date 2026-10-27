@@ -111,6 +111,7 @@ function rejectResponse(
   if (
     response.status === 401 &&
     path !== "/auth/session" &&
+    path !== "/auth/team/join" &&
     !path.includes("/auth/admin/login") &&
     !path.includes("/auth/local/login")
   )

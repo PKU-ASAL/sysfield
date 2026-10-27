@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { mock, campaign } from "./fixtures";
 
-test("filtering, sorting and refreshed data reset a high table page", async ({
+test("filters and sorting reset pagination while shrinking data clamps it", async ({
   page,
 }) => {
   await mock(page);

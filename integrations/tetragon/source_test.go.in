@@ -4,6 +4,7 @@ import(
  "io"
  "testing"
  "github.com/cilium/tetragon/api/v1/tetragon"
+ "github.com/cilium/tetragon/pkg/cyberfield/observationsource"
 )
 func TestDurableSourcePropagatesCaptureFailure(t *testing.T){
  reader,writer:=io.Pipe()
@@ -17,4 +18,16 @@ func TestCyberfieldSubjectUsesEventProcessNotParent(t *testing.T){
  e:=&tetragon.GetEventsResponse{Event:&tetragon.GetEventsResponse_ProcessExec{ProcessExec:&tetragon.ProcessExec{Process:subject,Parent:parent}}}
  if eventSubject(e)!=subject{t.Fatal("event subject replaced by parent ownership")}
  if eventSubject(nil)!=nil{t.Fatal("nil event has identity")}
+}
+
+type testArchiveSource struct{own bool}
+func(s testArchiveSource)AllowBeforeQueue(observationsource.Subject)bool{return true}
+func(s testArchiveSource)ShouldEncode(observationsource.ProcessSubject)bool{return s.own}
+func TestCyberfieldFinalAttributionPrecedesEncodingWithoutSuppressingOwnedSinkFailure(t *testing.T){
+ reader,writer:=io.Pipe();_ = reader.CloseWithError(io.ErrClosedPipe)
+ event:=&tetragon.GetEventsResponse{Event:&tetragon.GetEventsResponse_ProcessExec{ProcessExec:&tetragon.ProcessExec{Process:&tetragon.Process{Docker:"host",Binary:string([]byte{0xff})}}}}
+ sink:=&archiveStream{ctx:context.Background(),writer:writer,source:testArchiveSource{false}}
+ if err:=sink.Send(event);err!=nil {t.Fatal("unclassified host payload was serialized before final attribution")}
+ sink.source=testArchiveSource{true};event.GetProcessExec().Process.Binary="/bin/true"
+ if err:=sink.Send(event);err==nil {t.Fatal("owned source failure silently accepted")}
 }

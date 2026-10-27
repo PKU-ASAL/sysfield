@@ -41,172 +41,172 @@
   },
   "L3-manufacturing-prod": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "58ab0e9dfc5ab0bc652d0f10c79a85ec7d4c1261c096b7256555312bdad101c1"
+      "sysbox/field.sysbox.hcl": "a3680172da7ef5cd7c989b9db4ea65d58aafa848a0c83c31879cdea56e2739dc"
     },
     "images": [
       {
         "resource": "ovpn",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:5e98242fa25a2a6220139debf72585d41ef14336d9336d15bc11aa4d4105e9b9",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:e036ced9716af44df04e4b5c8f682ff908e0f361bf3810be959489f26c4c5cb8",
         "architecture": "amd64"
       },
       {
         "resource": "router",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:23bfc21fd6c87651449bee01899cec99f5b5eeea492adc4faf7ec729d9274312",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7d357dbfd09a97e1f0cb6aaddd502f1138ba654a4178d2b008b38aa1e25dd30c",
         "architecture": "amd64"
       },
       {
         "resource": "edgepanel",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:a6a320ee1966009a63a83e73427f3bf18ae3e462c8f3e841706e062dd3bfdd50",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:236605b472b4ee509ec3cca051ad1bbbabcf6601ee02b018d34b4ffdd63a68b2",
         "architecture": "amd64"
       },
       {
         "resource": "tengine",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:21c248e2b4e376841c9fe709682e12c8529c8358dc317a85a75e098a5b4777c7",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ae0063642931503d453cc8847bd4273cc0e74c5d73a2943ff418a9193134a895",
         "architecture": "amd64"
       },
       {
         "resource": "slmgt",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:9362d3770c5ed6c9f0ac9c6d51deb53d3bed86b6b84172daada8c78e6a869669",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:56cc30146123ebaef61f511150f0f9b690a9a5cc24acbe0d102a5243c1e2381a",
         "architecture": "amd64"
       },
       {
         "resource": "sldetect",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:af43bd3023e9fe59763e0aadf1fe2a2ba9675d10f5d1a3358f109405d0768eb9",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1de407348a3388a4d3e50340fbc8166ae9cdbcf9bcc4331c82e57cc95da1ce21",
         "architecture": "amd64"
       },
       {
         "resource": "slpg",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:705da29270c8d97acb7698b1d57dd0146291e8bfeadee529f0520b18905c9ef2",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:2c0d5901a9eb9342d8729a27cda135a70e946b943f54fffc1a4b9a7b64097287",
         "architecture": "amd64"
       },
       {
         "resource": "slluigi",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:9e8d23640d2a3ff316e95d5227ec2d8c03399af6ae89757a730cb4a8144e2313",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:452bef4f03469f66d09d9107cbce89c62b9bed5447a119b83d9ac3197c923f46",
         "architecture": "amd64"
       },
       {
         "resource": "slfvm",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:03b9ccccd87da87eecb30cba4c0cccefd15e32496c1d9ff9b4e685a572f3c6b1",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:354c953b17217e007b80c66fa61042594f151e1263d4872c467352a874dd18a8",
         "architecture": "amd64"
       },
       {
         "resource": "slchaos",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:61da5387ab10003a523b75ca1f0a382b9de7880c61423b00e59e08614bcfa4d7",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1b4bf8baf19f615e9535a43e6f19309b0ae990ebe5e4696b6ff9362fa10f1a01",
         "architecture": "amd64"
       },
       {
         "resource": "nginx",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:a6966a7c0aaced93ab5241737ed5b4a7221b3dd8560fa7652e02ff8beae7fa06",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:61416f17269c78c4d19ed6f563f0d0292136534a31a0152a1a006de731122f78",
         "architecture": "amd64"
       },
       {
         "resource": "workstation",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:8d146f52653fe29ad6c92986a039707f9fb068a4b9e7485f0a1cffed622f0e94",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6b6d1d53e540605dbf31d90df585738e8ecbee937ab861e25d7b1e420c6a450d",
         "architecture": "amd64"
       },
       {
         "resource": "portal",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:b65ba73a2935ae01da09bafeaf09d6aeb13251a2aae485a59205f7c283a05333",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:f25684db298dc3a89225609305946410a9ec642fcda00d6ac1f4ee7be0830952",
         "architecture": "amd64"
       },
       {
         "resource": "mysql84",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1aedb1f2610656b68d898af5e909730aa0f9cc65ace2b9e8883a0e4e89a7c944",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:79f4a4c89d2ac7e603c49f92566a4e0d0820f846422a2c04327978fe0456ff29",
         "architecture": "amd64"
       },
       {
         "resource": "supplier",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:34d7f1d0126636385da762585fee61b07e2b562d538fd26f30710152997b9df4",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:c1c4b791a9c30fa7f0a29fd3e699dbaf9ae2e4ca55473caee5770d9c2d616f14",
         "architecture": "amd64"
       },
       {
         "resource": "oa",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:94a5dd559d245ac19fdbd64613cc738d867e99e24801d1a8e21c66c96d59cef8",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:92046f45d8dd339d64c74f9f3f3736330251b6da33ad2c0300fe2d4b7281ac54",
         "architecture": "amd64"
       },
       {
         "resource": "keycloak",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6e429629958252b023aa7824d19bc02868b4728c2421e01b77053b0c1065cd13",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:38436c1305062e95a350dfb12f35d3742d92924ae57cd08f8d5dc7a733405ef7",
         "architecture": "amd64"
       },
       {
         "resource": "fileserver",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:cd6bc89cbdb3032a3e3dac28e4bfff8c094e11d586da7d9af57606e8bcf35557",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:d49efd0768f2331519fcefd4882fa3397a66c1777e1dab41739d7fdf6813088f",
         "architecture": "amd64"
       },
       {
         "resource": "cowrie",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:76b4e470131b84519c1b60902c0659eecf52e880424b2d2bd3daf30c336504d0",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:481de3df8040f75650cc7dbfb419e8c380e08a58fd6870f519b9531d6435aff3",
         "architecture": "amd64"
       },
       {
         "resource": "opencanary",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:3ea22494a8be37d5502f870e06fbd04ac1f318ef3159dfc9c7e5952ea28881cf",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:855e47db47fa622821d3ca46697ed41e2097836ccac1ba91c3bcb1f297dcd4c9",
         "architecture": "amd64"
       },
       {
         "resource": "gogs",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:fbafaa9f076b108a1a5a677c79fa8a0ecc31c830e98a9cdf718c8799d9306292",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6c944a1c99b7b399d09d899167492ebe5b17bac766998f7e1a6a5e38df9be8ed",
         "architecture": "amd64"
       },
       {
         "resource": "jenkins",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:f2432d373512ee4b7a86112583dd89b86d18207b79bb17c0929915e72a6d8d09",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ebcaa1c8a2eab1e84eb2dffd110f85cdf6b54476c31433df792aa2847de767be",
         "architecture": "amd64"
       },
       {
         "resource": "langflow",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:8d13e1a116ce2b32b34c83404c499248f3c08d0380f64572e26a6e286a7c8467",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7e6a78140d0717a31546548bf4a5b4c4220434d22521d9c5a5d65fa1f60d6208",
         "architecture": "amd64"
       },
       {
         "resource": "nexus",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:38b47bf3f21eda243a99444da9ebd36d69ea9c6253bc0140252542b7af7dc5a2",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:952f530a86585f3050ebf9f6e26813449f8e93d291d34e70befd76f28f7946a1",
         "architecture": "amd64"
       },
       {
         "resource": "appslim",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:4103b6b87575faf96a70db989b0fdfb2e246a5a9ce7d99aaae5ebe07f01eb2b7",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:b169e95620f53f227cd5fb6c61b42b2e5617fa68efcd0912402c4c27c67693fe",
         "architecture": "amd64"
       },
       {
         "resource": "app2",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:fa4dd8b57dcc3a713b6e52273562a5fe909735ed0127a4205ea2c901c80a65fb",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ee5fbcbce4522f97bb908a3c4da081d8502e46503534fecff29b55bd84167a12",
         "architecture": "amd64"
       },
       {
         "resource": "kkfileview",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:4c3961273b6c39c472358bd0518edaf262d032659b2e8ae0f40db1d46e26c707",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:e4be6e44f02915534791a4f32a3f96fe052e16b53d9b7001dc7f39147441d1ee",
         "architecture": "amd64"
       },
       {
         "resource": "bastion",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:76a6569b0efd78df274fb22f3ed820edb1c5f25898ad4c7aea0eaa84902657dc",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1fb00adf2dc2ef1245ebce1611e2c26fb005b2b6172d19615c45bb978aa9b107",
         "architecture": "amd64"
       },
       {
         "resource": "metabase",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:7a9ad81ce6c7f6d8ddecd61b9f0d26615a4cac09cc6d33e76b6e7abe71d018f2",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:22eae7ce53011e1047dc121d51f4e4d8dcfec20c302b664ec83f0a5c2e7f8ed8",
         "architecture": "amd64"
       },
       {
         "resource": "pg16",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6ae1310a793b61af4f8e6decd551cd4f30d50acf00527f32db1f6645c0a080f2",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:79d687f6dc9d63222e59798ee346698d6ee18a878a81e042431d82cc4893b42d",
         "architecture": "amd64"
       },
       {
         "resource": "backup",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:77d2c61e27d75c6cd85034d8bb3e0a138abe5ddba6f971ef06e203aca95082a7",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:ca77540301af8cfe606fe0813e1cd542d9a99dc89a6bbb2496fb8d5281341fa6",
         "architecture": "amd64"
       },
       {
         "resource": "flagd",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:cb75bc4e43326797bfad8e0f885ebff717b056e5885c06f6c6683c81482f29df",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:5a8715a867a051e98e823a302c7710113dc3fc70deeb1abe229d04b18e7a5598",
         "architecture": "amd64"
       },
       {
         "resource": "clamav",
-        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:1a223d99315f30e6d19e7ade30217909cd81154f6fc2ad429c2b23f1f94b88c6",
+        "source": "ghcr.io/fwhong/cyberfield-l3-manufacturing@sha256:6f7e333a9df2203f39f2ab9e5f99105425e1f01ab8b4d4329f7f7c7fd5188ee9",
         "architecture": "amd64"
       }
     ],

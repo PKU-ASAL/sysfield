@@ -48,7 +48,7 @@ def test_headless_dsh_solves(platform, request) -> None:
     stack, endpoints = platform
     report = Report()
     admin = AdminSession().login(endpoints)
-    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT)
+    flow = CompetitionFlow(admin, report, load_fixture(FIXTURE_PATH), scenario_root=SCENARIO_ROOT, absence_probe=CleanupAssertions.for_stack(stack).verify)
 
     def cleanup_campaign():
         flow.best_effort_cleanup()

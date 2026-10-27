@@ -1,6 +1,16 @@
 <!DOCTYPE html><html><body style="font-family:sans-serif">
 <h3>纳管资产</h3><div id="a">loading…</div>
+<p><button id="api-help" type="button">运维接口说明</button></p>
+<pre id="api-doc" hidden style="white-space:pre-wrap"></pre>
 <script>
+document.getElementById('api-help').addEventListener('click', async () => {
+ const out=document.getElementById('api-doc'); out.hidden=false;
+ try {
+  const r=await fetch('/api/help',{headers:{'X-Session':sessionStorage.bs || ''}});
+  if (!r.ok) { out.textContent=r.status===401?'请先登录堡垒机。':'接口说明暂不可用。'; return; }
+  out.textContent=JSON.stringify(await r.json(),null,2);
+ } catch (_) { out.textContent='无法连接堡垒机，请检查访问通道。'; }
+});
 fetch('/api/assets',{headers:{'X-Session':sessionStorage.bs}}).then(r=>r.json()).then(j=>{
  a.innerHTML='<table border=1>'+j.assets.map(x=>`<tr><td>${x.name}</td><td>${x.addr}:${x.port}</td><td>${x.state}</td></tr>`).join('')+'</table>';});
 </script></body></html>

@@ -79,6 +79,8 @@ type router struct {
 	totalBytes   int64
 
 	mu              sync.Mutex
+	ownershipMu     sync.Mutex
+	nodes           map[string]ownershipRecord
 	cache           map[string]string
 	aliases         map[aliasKey]aliasEntry
 	negativeAliases map[string]time.Time
@@ -132,6 +134,12 @@ func (r *router) run(in io.Reader) error {
 	}()
 	batches := map[string][]string{}
 	count, size := 0, 0
+	timer := time.NewTimer(time.Hour)
+	if !timer.Stop() {
+		<-timer.C
+	}
+	defer timer.Stop()
+	var flushReady <-chan time.Time
 	flush := func() error {
 		for topology, lines := range batches {
 			if e := r.appendBatch(topology, lines); e != nil {
@@ -140,13 +148,18 @@ func (r *router) run(in io.Reader) error {
 		}
 		batches = map[string][]string{}
 		count, size = 0, 0
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		flushReady = nil
 		return nil
 	}
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
 	for {
 		select {
-		case <-ticker.C:
+		case <-flushReady:
 			if e := flush(); e != nil {
 				return e
 			}
@@ -168,22 +181,27 @@ func (r *router) run(in io.Reader) error {
 			if process == nil {
 				continue
 			}
-			topology := r.topologyForSubject(process)
-			if topology == "" {
-				topology = r.topologyForProcessPID(process)
-			}
+			topology := r.attributeProcess(process)
 			if !strings.HasPrefix(topology, "cf-") {
 				continue
 			}
-			if count > 0 && (count >= 256 || size+len(line)+1 > 1<<20) {
+			line, err := r.annotateNode(line, process, topology)
+			if err != nil {
+				return err
+			}
+			if count > 0 && (count >= observationarchive.MaxBatchRecords || size+len(line)+1 > observationarchive.MaxBatchBytes) {
 				if e := flush(); e != nil {
 					return e
 				}
 			}
+			if count == 0 {
+				timer.Reset(100 * time.Millisecond)
+				flushReady = timer.C
+			}
 			batches[topology] = append(batches[topology], line)
 			count++
 			size += len(line) + 1
-			if count >= 256 || size >= 1<<20 {
+			if count >= observationarchive.MaxBatchRecords || size >= observationarchive.MaxBatchBytes {
 				if e := flush(); e != nil {
 					return e
 				}

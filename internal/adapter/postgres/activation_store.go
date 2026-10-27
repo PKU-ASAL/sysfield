@@ -54,7 +54,7 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT a.id,a.active,a.outcome,cs.ordinal FROM assignments a
+	rows, err := tx.Query(ctx, `SELECT a.id,a.active,a.outcome,cs.ordinal,a.admin_paused FROM assignments a
  JOIN assignment_match_scope m ON m.assignment_id=a.id
  JOIN match_seats red ON red.match_id=m.id AND red.role='red'
  JOIN campaign_scenarios cs ON cs.campaign_id=a.campaign_id AND cs.revision_id=a.revision_id
@@ -68,14 +68,14 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	}
 	var activeEnvironments []activeEnvironment
 	var suspended []string
-	var found, alreadyActive bool
+	var found, alreadyActive, targetPaused bool
 	var targetOutcome *string
 	for rows.Next() {
 		var rowID string
-		var active bool
+		var active, paused bool
 		var outcome *string
 		var ordinal int
-		if err := rows.Scan(&rowID, &active, &outcome, &ordinal); err != nil {
+		if err := rows.Scan(&rowID, &active, &outcome, &ordinal, &paused); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -83,6 +83,7 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 			found = true
 			alreadyActive = active
 			targetOutcome = outcome
+			targetPaused = paused
 		} else if active {
 			activeEnvironments = append(activeEnvironments, activeEnvironment{rowID, ordinal})
 		}
@@ -94,6 +95,9 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	}
 	if !found {
 		return nil, campaign.ErrNotFound
+	}
+	if targetPaused {
+		return nil, activate.ErrUnavailable
 	}
 	if targetOutcome != nil && *targetOutcome == "destroyed" {
 		return nil, activate.ErrUnavailable

@@ -234,3 +234,31 @@ def test_observation_fixture_isolates_blackbox_from_production(tmp_path):
     config = stack.prepare_prometheus_config()
     assert f'host.docker.internal:{stack.ports["blackbox"]}' in config.read_text()
     assert 'host.docker.internal:9115' not in config.read_text()
+
+
+def test_observation_storage_requires_explicit_dedicated_disk(monkeypatch, tmp_path):
+    monkeypatch.delenv('E2E_OBSERVATION_STORAGE_ROOT', raising=False)
+    stack = Stack.create(tmp_path / 'artifacts', profiles=('access', 'observe'))
+    assert stack.environment()['CYBERFIELD_OBS_VOLUME_ID'] == stack.observation_volume_id
+    assert stack.observation_volume_id
+    with pytest.raises(RuntimeError, match='E2E_OBSERVATION_STORAGE_ROOT'):
+        stack.prepare_observation_storage()
+    monkeypatch.setenv('E2E_OBSERVATION_STORAGE_ROOT', str(tmp_path))
+    with pytest.raises(RuntimeError, match='system filesystem'):
+        stack.prepare_observation_storage()
+    assert not stack.observation_mounted
+
+
+def test_observation_storage_does_not_reuse_existing_run_path(monkeypatch, tmp_path):
+    stack = Stack.create(tmp_path / 'artifacts', profiles=('observe',))
+    root = tmp_path / 'disk'; root.mkdir(); (root / stack.project).mkdir()
+    monkeypatch.setenv('E2E_OBSERVATION_STORAGE_ROOT', str(root))
+    if Path('/dev/shm').is_dir():
+        monkeypatch.setenv('E2E_OBSERVATION_STORAGE_ROOT', '/dev/shm')
+        owned = Path('/dev/shm') / stack.project
+        owned.mkdir()
+        try:
+            with pytest.raises(FileExistsError):
+                stack.prepare_observation_storage()
+        finally:
+            owned.rmdir()

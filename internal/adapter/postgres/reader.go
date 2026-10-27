@@ -65,7 +65,7 @@ func listMatches(ctx context.Context, pool *pgxpool.Pool, campaignID string) ([]
 // the name the loop derives.
 const readAssignmentColumns = `
 		id, campaign_id, team_id, revision_id, canary_variable,
-		ready_deadline_at, outcome, failure_class, failure_message, generation, version, active, intent_revision, suspend_revision, runtime_identity, retired_at IS NOT NULL, history_visible,
+		ready_deadline_at, outcome, failure_class, failure_message, generation, version, active, intent_revision, suspend_revision, runtime_identity, retired_at IS NOT NULL, history_visible, admin_paused, admin_archived_at IS NOT NULL, suspend_pending, COALESCE((SELECT state FROM assignment_cleanup WHERE assignment_id=assignments.id),''),
  ARRAY(SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id ORDER BY s.team_id),
  COALESCE((SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=assignments.id AND s.role='red'),''),
 COALESCE((SELECT COALESCE(o.team_id,g.blue_team_id) FROM match_environments e JOIN matches g ON g.id=e.match_id LEFT JOIN match_observers o ON o.match_id=g.id WHERE e.assignment_id=assignments.id),'')
@@ -127,7 +127,7 @@ func (r *AssignmentRepository) GetAssignment(ctx context.Context, assignmentID s
 func (r *AssignmentRepository) ListAssignmentsForTeam(ctx context.Context, campaignID, teamID string) ([]assignmentquery.Assignment, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT a.id, a.campaign_id, a.team_id, a.revision_id, a.canary_variable,
-			a.ready_deadline_at, a.outcome, a.failure_class, a.failure_message, a.generation, a.version, a.active, a.intent_revision, a.suspend_revision, a.runtime_identity, a.retired_at IS NOT NULL, a.history_visible,
+			a.ready_deadline_at, a.outcome, a.failure_class, a.failure_message, a.generation, a.version, a.active, a.intent_revision, a.suspend_revision, a.runtime_identity, a.retired_at IS NOT NULL, a.history_visible, a.admin_paused, a.admin_archived_at IS NOT NULL, a.suspend_pending, COALESCE((SELECT state FROM assignment_cleanup WHERE assignment_id=a.id),''),
 			cs.display_name, cs.ordinal,
  ARRAY(SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id ORDER BY s.team_id),
  COALESCE((SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id WHERE m.assignment_id=a.id AND s.role='red'),''),
@@ -189,7 +189,7 @@ func scanAssignmentRow(row rowScanner) (assignmentquery.Assignment, error) {
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
-		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision, &a.RuntimeIdentity, &a.Retired, &a.HistoryVisible, &participants, &a.RedTeamID, &a.BlueTeamID,
+		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision, &a.RuntimeIdentity, &a.Retired, &a.HistoryVisible, &a.AdminPaused, &a.AdminArchived, &a.SuspendPending, &a.CleanupState, &participants, &a.RedTeamID, &a.BlueTeamID,
 	); err != nil {
 		return assignmentquery.Assignment{}, err
 	}
@@ -213,7 +213,7 @@ func scanAssignmentRowWithScenario(row rowScanner) (assignmentquery.Assignment, 
 	)
 	if err := row.Scan(
 		&a.ID, &a.CampaignID, &a.TeamID, &a.ScenarioRevisionID, &canaryRaw,
-		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision, &a.RuntimeIdentity, &a.Retired, &a.HistoryVisible,
+		&a.ReadyDeadlineAt, &outcome, &failureClass, &failureMessage, &a.Generation, &version, &a.Active, &a.IntentRevision, &a.SuspendRevision, &a.RuntimeIdentity, &a.Retired, &a.HistoryVisible, &a.AdminPaused, &a.AdminArchived, &a.SuspendPending, &a.CleanupState,
 		&displayName, &ordinal, &participants, &a.RedTeamID, &a.BlueTeamID,
 	); err != nil {
 		return assignmentquery.Assignment{}, err
@@ -228,6 +228,7 @@ func scanAssignmentRowWithScenario(row rowScanner) (assignmentquery.Assignment, 
 // finishAssignmentRow decodes the raw nullable columns shared by every
 // assignment scan into a filled assignmentquery.Assignment.
 func finishAssignmentRow(a campaign.Assignment, version int64, canaryRaw string, outcome, failureClass, failureMessage *string) assignmentquery.Assignment {
+	a.ControlVersion = version
 	a.CanaryFlags = decodeFlags(canaryRaw)
 	if outcome != nil {
 		o := campaign.Outcome(*outcome)

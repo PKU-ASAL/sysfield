@@ -52,6 +52,11 @@ export interface CampaignDetail {
 
 export interface AssignmentSummary {
   retired?: boolean;
+  admin_paused?: boolean;
+  admin_archived?: boolean;
+  suspend_pending?: boolean;
+  cleanup_state?: string;
+  control_version?: number;
   seat_role?: "red" | "blue";
   generation?: number;
   topology_name?: string;
@@ -74,6 +79,11 @@ export interface AssignmentList {
 }
 export interface AssignmentDetail {
   retired?: boolean;
+  admin_paused?: boolean;
+  admin_archived?: boolean;
+  suspend_pending?: boolean;
+  cleanup_state?: string;
+  control_version?: number;
   topology?: {
     name: string;
     nodes: { name: string; address: string; state: string }[];

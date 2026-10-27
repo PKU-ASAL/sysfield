@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net/url"
 	"os"
 )
 
@@ -15,6 +16,7 @@ type config struct {
 	lokiURL        string // upstream for live telemetry reads (LogQL query_range)
 	grafanaURL     string // internal Grafana upstream behind CyberField auth proxy
 	archiveRoot    string // read-only canonical archive root for NDJSON export
+	authOrigin     string
 	authMode       string // browser user sessions must match the control plane mode
 }
 
@@ -32,6 +34,11 @@ func loadConfig() (config, error) {
 		grafanaURL:     getenv("CYBERFIELD_GATEWAY_GRAFANA_URL", "http://grafana:3000"),
 		archiveRoot:    getenv("CYBERFIELD_GATEWAY_ARCHIVE_ROOT", "/var/lib/cyberfield/campaigns"),
 		authMode:       authMode,
+		authOrigin:     getenv("CYBERFIELD_AUTH_ORIGIN", getenv("CYBERFIELD_PUBLIC_URL", "http://127.0.0.1:39888")),
+	}
+	origin, err := url.Parse(cfg.authOrigin)
+	if err != nil || (origin.Scheme != "http" && origin.Scheme != "https") || origin.Host == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
+		return config{}, errors.New("CYBERFIELD_AUTH_ORIGIN must be an http(s) origin without path or credentials")
 	}
 	return cfg, nil
 }

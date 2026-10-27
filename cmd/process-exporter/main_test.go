@@ -37,14 +37,14 @@ func TestObserveRecordsExecAndRemovesOnExit(t *testing.T) {
 	cfg := slaConfig{Internal: []internalService{
 		{Service: "web-http", Node: "web", Process: process{Binary: "python3", Args: "main.py"}},
 	}}
-	info := procInfo{ExecID: "exec-1", Binary: "/usr/bin/python3", Arguments: "main.py"}
+	info := procInfo{Node: "web", ExecID: "exec-1", Binary: "/usr/bin/python3", Arguments: "main.py"}
 
 	// A non-matching event must not touch state.
 	live.observe("cf-camp-team-a-abcdef12-g0", slaConfig{}, true, info)
 	require.Empty(t, live.alive)
 
 	live.observe("cf-camp-team-a-abcdef12-g0", cfg, true, info)
-	require.Equal(t, key, live.alive[processIdentity{"cf-camp-team-a-abcdef12-g0", "exec-1"}])
+	require.Equal(t, []procKey{key}, live.alive[processIdentity{"cf-camp-team-a-abcdef12-g0", "exec-1"}])
 
 	live.observe("cf-camp-team-a-abcdef12-g0", cfg, false, info)
 	_, ok := live.alive[processIdentity{"cf-camp-team-a-abcdef12-g0", "exec-1"}]
@@ -58,19 +58,19 @@ func TestObserveMasterSurvivesWorkerExit(t *testing.T) {
 	}}
 
 	// postmaster exec, then a backend exec and exit; the postmaster is still up.
-	live.observe("topo", cfg, true, procInfo{ExecID: "postmaster", Binary: "/usr/lib/postgresql/15/bin/postgres"})
-	live.observe("topo", cfg, true, procInfo{ExecID: "backend-1", Binary: "/usr/lib/postgresql/15/bin/postgres"})
-	live.observe("topo", cfg, false, procInfo{ExecID: "backend-1", Binary: "/usr/lib/postgresql/15/bin/postgres"})
+	live.observe("topo", cfg, true, procInfo{Node: "postgres", ExecID: "postmaster", Binary: "/usr/lib/postgresql/15/bin/postgres"})
+	live.observe("topo", cfg, true, procInfo{Node: "postgres", ExecID: "backend-1", Binary: "/usr/lib/postgresql/15/bin/postgres"})
+	live.observe("topo", cfg, false, procInfo{Node: "postgres", ExecID: "backend-1", Binary: "/usr/lib/postgresql/15/bin/postgres"})
 
 	// The master's exec_id is still present → the service is alive.
-	require.Equal(t, procKey{topology: "topo", service: "postgres"}, live.alive[processIdentity{"topo", "postmaster"}])
+	require.Equal(t, []procKey{{topology: "topo", service: "postgres"}}, live.alive[processIdentity{"topo", "postmaster"}])
 }
 
 func TestMetricsRendersProcessAlive(t *testing.T) {
 	live := newLiveness()
 	live.observe("cf-camp-team-a-abcdef12-g0",
 		slaConfig{Internal: []internalService{{Service: "web-http", Node: "web", Process: process{Binary: "python3"}}}},
-		true, procInfo{ExecID: "exec-1", Binary: "/usr/bin/python3"})
+		true, procInfo{Node: "web", ExecID: "exec-1", Binary: "/usr/bin/python3"})
 
 	rec := httptest.NewRecorder()
 	live.metrics(rec, &http.Request{})
@@ -83,8 +83,8 @@ func TestMetricsRendersProcessAlive(t *testing.T) {
 func TestMetricsReportsZeroAfterAllExits(t *testing.T) {
 	live := newLiveness()
 	cfg := slaConfig{Internal: []internalService{{Service: "web-http", Node: "web", Process: process{Binary: "python3"}}}}
-	live.observe("topo", cfg, true, procInfo{ExecID: "exec-1", Binary: "/usr/bin/python3"})
-	live.observe("topo", cfg, false, procInfo{ExecID: "exec-1", Binary: "/usr/bin/python3"})
+	live.observe("topo", cfg, true, procInfo{Node: "web", ExecID: "exec-1", Binary: "/usr/bin/python3"})
+	live.observe("topo", cfg, false, procInfo{Node: "web", ExecID: "exec-1", Binary: "/usr/bin/python3"})
 
 	rec := httptest.NewRecorder()
 	live.metrics(rec, &http.Request{})
@@ -103,7 +103,7 @@ func TestObserveIgnoresNonMatchingBinary(t *testing.T) {
 
 	live.observe("topo", cfg, true, procInfo{ExecID: "e1", Binary: "/usr/bin/python3", Arguments: "main.py"})
 	require.Empty(t, live.alive, "a python event must not match a java-declared key process")
-	require.Empty(t, live.meta)
+	require.Len(t, live.meta, 1, "every declaration is visible even before its process is observed")
 }
 
 func TestSameExecIDIsIsolatedAcrossTopologies(t *testing.T) {

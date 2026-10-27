@@ -4,20 +4,19 @@
 ./cyberfield scenario up -s L3-manufacturing-prod
 ```
 
-默认 `build/images.json` 是 pull-only 清单：CLI 先检查本机 Docker 缺失的镜像并匿名拉取，不构建 55 个源码镜像、不重新生成 VPN 材料。Sysbox 实际执行节点也会在镜像缺失时按 HCL 的固定引用拉取；若 CLI 与执行节点不在同一台机器，CLI 预拉取不等于执行节点已缓存。执行节点必须能够访问 GHCR 的 registry 和 blob 下载地址。也可单独预拉取：
+默认 `build/images.json` 是 pull-only 清单：CLI 先检查本机 Docker 缺失的镜像并匿名拉取，不构建 56 个源码镜像、不重新生成 VPN 材料。Sysbox 实际执行节点也会在镜像缺失时按 HCL 的固定引用拉取；若 CLI 与执行节点不在同一台机器，CLI 预拉取不等于执行节点已缓存。执行节点必须能够访问 GHCR 的 registry 和 blob 下载地址。也可单独预拉取：
 
 ```sh 
 python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod
 ```
 
-全部构建输入仍保留在本目录的 `build/` 中；原 55 项构建及 4 项文件提取清单保留为 `build/images.source.json`。
+全部构建输入仍保留在本目录的 `build/` 中；56 项构建及 4 项文件提取清单保留为 `build/images.source.json`。
 
 ```sh
 sh campaigns/scenarios/L3-manufacturing-prod/build/build-all.sh
 # 等价：
 python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod --manifest build/images.source.json
 ```
----
 
 ---
 
@@ -44,10 +43,10 @@ python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod --m
 ```
 ext      .2 edge-panel  .3 tengine  .4 news-static  .5 legacy-404  .6 monitor-demo  .7 ovpn
 dmz      .18 portal     .19 db-portal .20 supplier  .21 honeypot-dmz .22 clamav-dmz
-office   .34 oa .35 db-office .36 sso .37 fileserver .38 ticket .39 wiki .40 honeypot .41 clamav .42 ovpn-office腿
+office   .34 oa .35 db-office .36 sso .37 fileserver .38 ticket .39 wiki .40 honeypot .42 ovpn-office
 dev      .50 gogs .51 jenkins .52 langflow .53 nexus .54 honeypot-dev
-prodsvc  .66 app2 .67 kkfileview .68 bastion .69 metabase .70 db-metabase .71 clamav-prod
-core     .82 db-core .83 backup .84 audit-export .85 honeypot-core .86 clamav-core .87 bastion-core腿
+prodsvc  .66 app2 .67 kkfileview .68 bastion .69 metabase .70 db-metabase
+core     .82 db-core .83 backup .84 audit-export .85 honeypot-core .87 bastion-core腿
 prodacc  .226 app1  .227 jenkins-prodacc腿
 db       .234 db-old
 ```

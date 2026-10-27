@@ -61,7 +61,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer pool.Close()
-	inventory, err := sysbox.NewClient(env("SYSBOX_URL", "http://sysbox-api:9876"))
+	inventory, err := sysbox.NewClientWithToken(env("SYSBOX_URL", "http://sysbox-api:9876"), os.Getenv("SYSBOX_API_TOKEN"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -79,6 +79,7 @@ func main() {
 		log.Fatal(err)
 	}
 	mux := http.NewServeMux()
+	mux.Handle("GET /network-subnets", networkSubnets(docker))
 	mux.Handle("GET /observation-config", expectation)
 	mux.Handle("GET /runtime-metrics", runtimeMetrics(store))
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {

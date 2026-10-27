@@ -91,3 +91,6 @@ Adversarial 的“导入赛题”只把版本加入比赛，不分配对局。�
 旧环境的 assignment_cleanup=complete 后可重新导入相同 revision。Adversarial 在把该题添加回原 Match 时选择历史进度；只导入到比赛不会改变原有进度或成绩。恢复模式继承最近一次进度、成绩和重置用量，同一 objective 不重复奖励；重新开始模式排除原成绩、隐藏原历史并重置进度和额度。两种方式都创建新 Assignment、flags 和运行身份，由选手主动激活，不恢复旧接入凭据或运行状态。closed 和 archived 比赛不能变更。
 
 Adversarial 用户报名只创建内部参赛身份，比赛大厅显示“已报名，等待管理员配对”。管理员创建固定红蓝 Match 后进入正常参赛流程；报名和登录不会启动 adversarial 环境。等待状态从当前固定席位投影，不能由用户选择或补席。
+
+
+管理员可以单独暂停或归档一个 Match 的 Assignment。暂停持久阻止选手激活，必须由管理员恢复；恢复不推进 generation，也不是进程内存/容器快照恢复。归档不移除整场比赛的赛题，只退休目标 Assignment 并回收其运行资源；保留已有成绩、事件与观测，不影响其他 Assignment。共享环境同时影响红蓝双方。

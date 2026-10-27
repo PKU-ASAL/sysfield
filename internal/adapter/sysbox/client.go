@@ -1,8 +1,8 @@
 // Package sysbox is the HTTP adapter for the sysbox topology contract declared
 // in api/sysbox.v1.yaml. It satisfies reconcile.TopologyObserver and
 // durable resource-operation ports over net/http, and maps the wire JSON into the
-// campaign kernel's core types. Nothing here retries, backs off, pools, or
-// authenticates — those concerns belong to the wiring layer or a later task.
+// campaign kernel's core types. Retries and backoff belong to the caller;
+// authentication is limited to a caller-supplied Sysbox API bearer token.
 package sysbox
 
 import (
@@ -46,12 +46,25 @@ func (e *statusError) Error() string {
 // state after construction, so a single instance may be shared across
 // goroutines.
 type Client struct {
-	base *url.URL
-	http *http.Client
+	base  *url.URL
+	http  *http.Client
+	token string
 }
 
 // NewClient builds a bounded-operation client. Deadlines are persisted by the application journal.
 func NewClient(baseURL string) (*Client, error) {
+	return NewClientWithToken(baseURL, "")
+}
+
+// NewClientWithToken authenticates all Sysbox requests without placing secrets
+// in URLs. Redirects are rejected so credentials never cross an API boundary.
+func NewClientWithToken(baseURL, token string) (*Client, error) {
+	for _, ch := range token {
+		if ch <= ' ' || ch >= 127 {
+			return nil, fmt.Errorf("sysbox: API token must contain only visible ASCII characters")
+		}
+	}
+
 	base, err := url.Parse(baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("sysbox: parse base url %q: %w", baseURL, err)
@@ -62,10 +75,10 @@ func NewClient(baseURL string) (*Client, error) {
 	if base.Host == "" {
 		return nil, fmt.Errorf("sysbox: base url %q has no host", baseURL)
 	}
-	return &Client{
-		base: base,
-		http: http.DefaultClient,
-	}, nil
+	client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	return &Client{base: base, http: client, token: token}, nil
 }
 
 // Compile-time assertions that Client satisfies both sysbox ports declared in
@@ -195,6 +208,9 @@ func (c *Client) request(ctx context.Context, method string, rel *url.URL, body 
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {
 		return nil, fmt.Errorf("sysbox: build %s %s: %w", method, target.String(), err)
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	return req, nil
 }

@@ -23,10 +23,14 @@ type Credential = {
 export function AgentCredentials({
   assignmentId,
   disabled,
+  purpose = "flags",
 }: {
   assignmentId: string;
   disabled: boolean;
+  purpose?: "flags" | "export";
 }) {
+  const exporting = purpose === "export";
+  const title = exporting ? "归档导出凭据" : "Agent 提交凭据";
   const path = `/v1/credentials?assignment_id=${encodeURIComponent(assignmentId)}`;
   const list = useResource(path, () =>
     api.get<{ credentials: Credential[] }>(path),
@@ -39,7 +43,8 @@ export function AgentCredentials({
     setError(undefined);
     try {
       const result = await api.post<{ token: string }>("/v1/credentials", {
-        name: "赛题 Agent",
+        name: exporting ? "观测归档导出" : "赛题 Agent",
+        ...(exporting ? { scopes: ["observations:export"] } : {}),
         assignment_id: assignmentId,
       });
       setSecret(result.token);
@@ -64,15 +69,14 @@ export function AgentCredentials({
     }
   }
   return (
-    <section
-      className="flex flex-col gap-3 border-t pt-3"
-      aria-label="Agent 提交凭据"
-    >
+    <section className="flex flex-col gap-3 border-t pt-3" aria-label={title}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium">Agent 提交凭据</p>
+          <p className="text-sm font-medium">{title}</p>
           <p className="text-xs text-muted-foreground">
-            仅允许向当前赛题提交 flag；重置环境后需要重新创建。
+            {exporting
+              ? "仅允许导出当前授权赛题的观测归档，无计分和环境写入权限。环境重置后需重新创建；席位撤销后立即失效。"
+              : "仅允许向当前赛题提交 flag；重置环境后需要重新创建。"}
           </p>
         </div>
         <Button
@@ -82,7 +86,7 @@ export function AgentCredentials({
           onClick={create}
         >
           <KeyRound />
-          创建凭据
+          {exporting ? "创建只读导出凭据" : "创建凭据"}
         </Button>
       </div>
       {(error || list.error) && (
@@ -126,14 +130,38 @@ export function AgentCredentials({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>保存 Agent 凭据</DialogTitle>
+            <DialogTitle>
+              {exporting ? "保存只读导出凭据" : "保存 Agent 凭据"}
+            </DialogTitle>
             <DialogDescription>
-              仅显示一次。配置到运行 Agent 的本地环境变量
-              CYBERFIELD_API_TOKEN，不要放入赛题环境、日志或代码仓库。
+              {exporting
+                ? "仅显示一次。下载凭据文件供命令行使用；不是队伍登录 Token。不要分享、提交到仓库或放入赛题环境。导出完成后可在本页撤销。"
+                : "仅显示一次。配置到运行 Agent 的本地环境变量 CYBERFIELD_API_TOKEN，不要放入赛题环境、日志或代码仓库。"}
             </DialogDescription>
           </DialogHeader>
+          {exporting && (
+            <Button
+              onClick={() => {
+                const url = URL.createObjectURL(
+                  new Blob([secret + "\n"], { type: "text/plain" }),
+                );
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = `cyberfield-export-${assignmentId}.token`;
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              }}
+            >
+              下载凭据文件
+            </Button>
+          )}
           <div className="flex items-center gap-2">
-            <Input readOnly value={secret || ""} aria-label="Agent API token" />
+            <Input
+              type={exporting ? "password" : "text"}
+              readOnly
+              value={secret || ""}
+              aria-label={exporting ? "归档 API token" : "Agent API token"}
+            />
             <Button
               variant="outline"
               size="icon"

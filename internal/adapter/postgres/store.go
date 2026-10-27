@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"context"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
@@ -18,8 +19,9 @@ type AssignmentRepository struct {
 	// docs/architecture.md 第六节's schema gives it a column — the budget is
 	// operational configuration, not campaign data — so it is supplied once
 	// here rather than invented as a table nothing else asks for.
-	rebuildBudget int
-	flagKey       []byte
+	rebuildBudget    int
+	flagKey          []byte
+	subnetExclusions func(context.Context) ([]int, error)
 }
 
 // NewAssignmentRepository builds an assignment repository over an already-connected pool. rebuildBudget is

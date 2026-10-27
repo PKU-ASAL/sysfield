@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
 	"github.com/pku-asal/cyberfield/internal/app/scoring"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
@@ -58,7 +59,10 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 	err = tx.QueryRow(ctx, `SELECT red.team_id,m.id,red.id,a.generation,a.canary_variable FROM assignments a
  JOIN assignment_match_scope m ON m.assignment_id=a.id
  JOIN match_seats red ON red.match_id=m.id AND red.role='red'
- WHERE a.id=$1 AND a.retired_at IS NULL FOR UPDATE OF a`, assignmentID).Scan(&teamID, &matchID, &redSeatID, &generation, &flags)
+ WHERE a.id=$1 AND a.retired_at IS NULL AND NOT a.admin_paused FOR UPDATE OF a`, assignmentID).Scan(&teamID, &matchID, &redSeatID, &generation, &flags)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return scoring.Result{}, identity.ErrForbidden
+	}
 	if err != nil {
 		return scoring.Result{}, err
 	}

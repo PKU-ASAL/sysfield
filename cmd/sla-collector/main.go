@@ -280,8 +280,18 @@ func fetchNodes(sysboxURL, topology string) (map[string]string, error) {
 }
 
 func getJSON(url string, out any) error {
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get(url)
+	// This helper is used only for Sysbox inventory, never CyberField requests.
+	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return fmt.Errorf("build Sysbox request: %w", err)
+	}
+	if token := os.Getenv("SYSBOX_API_TOKEN"); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("GET %s: %w", url, err)
 	}

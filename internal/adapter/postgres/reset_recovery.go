@@ -176,7 +176,7 @@ func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, de
 	if err = s.rotateFlagInstances(ctx, tx, aid, next); err != nil {
 		return err
 	}
-	if _, err = claimSubnet(ctx, tx, aid, next); err != nil {
+	if _, err = claimSubnet(ctx, tx, aid, next, s.subnetExclusions); err != nil {
 		return err
 	}
 	if err = recordResetGeneration(ctx, tx, aid, next, id); err != nil {

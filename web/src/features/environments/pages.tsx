@@ -5,6 +5,7 @@ import EnvironmentInventory from "./inventory";
 import { EnvironmentSlaBar } from "./sla";
 import { SlaKumaDetail } from "../../components/sla-kuma-detail";
 import type { SlaResult, SlaEnvironment } from "../../types";
+import { environmentControlLabel } from "./admin-control";
 import { EnvironmentActions } from "./actions";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Skeleton } from "../../components/ui/skeleton";
@@ -41,6 +42,8 @@ type Assignment = AssignmentList["assignments"][number] & {
   scenario_name: string;
   sla_uptime: number | undefined;
   sla_environment?: SlaEnvironment;
+  sla_error: boolean;
+  sla_end: number;
 };
 
 const removedPreparationMessage = "赛题已移除，环境准备已终止。";
@@ -90,21 +93,29 @@ const baseColumns = (awaitingOpen: boolean): ColumnDef<Assignment>[] => [
   },
   {
     id: "phase",
-    accessorFn: (row) => (row.retired ? "retired" : row.phase),
+    accessorFn: (row) =>
+      row.admin_archived
+        ? "admin_archived"
+        : row.admin_paused
+          ? "admin_paused"
+          : row.retired
+            ? "retired"
+            : row.phase,
     header: "阶段",
     cell: ({ row }) => (
       <Badge
         variant={
-          row.original.retired || awaitingOpen
+          row.original.retired || row.original.admin_paused || awaitingOpen
             ? "secondary"
             : PHASE[row.original.phase].variant
         }
       >
-        {row.original.retired
-          ? "已移除"
-          : awaitingOpen
-            ? "待开赛"
-            : PHASE[row.original.phase].label}
+        {environmentControlLabel(row.original) ??
+          (row.original.retired
+            ? "已移除"
+            : awaitingOpen
+              ? "待开赛"
+              : PHASE[row.original.phase].label)}
       </Badge>
     ),
   },
@@ -113,7 +124,7 @@ const baseColumns = (awaitingOpen: boolean): ColumnDef<Assignment>[] => [
     accessorFn: (row) => (row.retired ? "" : row.outcome),
     header: "结果",
     cell: ({ row }) =>
-      row.original.retired
+      row.original.retired || row.original.admin_paused
         ? "—"
         : awaitingOpen
           ? "待开赛"
@@ -164,15 +175,19 @@ export function EnvironmentPage() {
           a.team_id,
         scenario_name: scenarioName(campaign, a.scenario_revision_id),
         sla_environment: environment,
+        sla_error: !!sla.error,
+        sla_end: Math.floor((sla.updated ?? Date.now()) / 1000),
         sla_uptime: services.length
           ? services.reduce((n, s) => n + s.uptime, 0) / services.length
           : undefined,
       };
     });
-  }, [resource.data, sla.data, campaign]);
-  const visibleRows = showRetired ? rows : rows.filter((row) => !row.retired);
+  }, [resource.data, sla.data, sla.error, sla.updated, campaign]);
+  const visibleRows = showRetired
+    ? rows
+    : rows.filter((row) => !row.retired || row.admin_archived);
   const preparation = useMemo(() => {
-    const current = rows.filter((row) => !row.retired);
+    const current = rows.filter((row) => !row.retired && !row.admin_paused);
     const active = current.filter((row) => row.active);
     const queued = current.filter(
       (row) => !row.active && row.outcome === null,
@@ -216,41 +231,47 @@ export function EnvironmentPage() {
       nextDeadline,
     };
   }, [rows, now]);
-  const columns: ColumnDef<Assignment>[] = [
-    ...baseColumns(awaitingOpen),
-    {
-      accessorKey: "sla_uptime",
-      header: sortableColumn<Assignment>("SLA · 24 小时"),
-      size: 250,
-      sortUndefined: "last",
-      cell: ({ row }) =>
-        awaitingOpen && !row.original.retired ? (
-          <span className="text-muted-foreground">开赛后采样</span>
-        ) : sla.error ? (
-          <span className="text-muted-foreground">SLA 加载失败</span>
-        ) : (
-          <EnvironmentSlaBar
-            environment={row.original.sla_environment}
-            end={Math.floor((sla.updated ?? Date.now()) / 1000)}
+  const refreshAssignments = resource.refresh;
+  const columns = useMemo<ColumnDef<Assignment>[]>(
+    () => [
+      ...baseColumns(awaitingOpen),
+      {
+        accessorKey: "sla_uptime",
+        header: sortableColumn<Assignment>("SLA · 24 小时"),
+        size: 250,
+        sortUndefined: "last",
+        cell: ({ row }) =>
+          awaitingOpen && !row.original.retired ? (
+            <span className="text-muted-foreground">开赛后采样</span>
+          ) : row.original.sla_error ? (
+            <span className="text-muted-foreground">SLA 加载失败</span>
+          ) : (
+            <EnvironmentSlaBar
+              environment={row.original.sla_environment}
+              end={row.original.sla_end}
+            />
+          ),
+      },
+      {
+        id: "actions",
+        enableSorting: false,
+        enableColumnFilter: false,
+        header: "操作",
+        cell: ({ row }) => (
+          <EnvironmentActions
+            assignment={row.original}
+            campaignState={campaign.state}
+            id={row.original.assignment_id}
+            label={`${row.original.team_name} · ${row.original.scenario_name}`}
+            onReset={refreshAssignments}
+            canReset={!awaitingOpen}
+            retired={row.original.retired}
           />
         ),
-    },
-    {
-      id: "actions",
-      enableSorting: false,
-      enableColumnFilter: false,
-      header: "操作",
-      cell: ({ row }) => (
-        <EnvironmentActions
-          id={row.original.assignment_id}
-          label={`${row.original.team_name} · ${row.original.scenario_name}`}
-          onReset={resource.refresh}
-          canReset={!awaitingOpen}
-          retired={row.original.retired}
-        />
-      ),
-    },
-  ];
+      },
+    ],
+    [awaitingOpen, refreshAssignments, campaign.state],
+  );
   return (
     <Page
       title="环境管理"
@@ -336,7 +357,9 @@ export function EnvironmentPage() {
                     value,
                     label: state.label,
                   })),
-                  ...(rows.some((row) => row.retired)
+                  { value: "admin_paused", label: "管理员暂停" },
+                  { value: "admin_archived", label: "管理员归档" },
+                  ...(rows.some((row) => row.retired && !row.admin_archived)
                     ? [{ value: "retired", label: "已移除" }]
                     : []),
                 ],
@@ -413,7 +436,9 @@ export function EnvironmentDetail() {
   );
   const detail = resource.data;
   const abandonedByRemoval =
-    detail?.retired && detail.failure_class === "abandoned";
+    detail?.retired &&
+    !detail.admin_archived &&
+    detail.failure_class === "abandoned";
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000);
@@ -446,7 +471,8 @@ export function EnvironmentDetail() {
               <Card size="sm">
                 <CardHeader>
                   <CardTitle>
-                    {detail.retired ? "历史环境" : "当前状态"}
+                    {environmentControlLabel(detail) ??
+                      (detail.retired ? "历史环境" : "当前状态")}
                   </CardTitle>
                   <CardDescription>
                     {campaign.teams.find((t) => t.id === detail.team_id)
@@ -529,21 +555,23 @@ export function EnvironmentDetail() {
                   )}
                 </CardContent>
               </Card>
-              {!detail.retired && detail.phase === "queued" && (
-                <Alert>
-                  <AlertTitle>环境尚未启动</AlertTitle>
-                  <AlertDescription>
-                    赛题环境记录已创建，红队尚未激活这道题。Offensive
-                    红队首次登录会按题目顺序启动环境；
-                    后续可在选手工作区切换到此题。蓝队观测不会占用运行席位。
-                  </AlertDescription>
-                </Alert>
-              )}
+              {!detail.retired &&
+                !detail.admin_paused &&
+                detail.phase === "queued" && (
+                  <Alert>
+                    <AlertTitle>环境尚未启动</AlertTitle>
+                    <AlertDescription>
+                      赛题环境记录已创建，红队尚未激活这道题。Offensive
+                      红队首次登录会按题目顺序启动环境；
+                      后续可在选手工作区切换到此题。蓝队观测不会占用运行席位。
+                    </AlertDescription>
+                  </Alert>
+                )}
               {(detail.retired || detail.phase !== "queued") && (
                 <ResetRequests
                   key={assignmentId}
                   assignmentId={assignmentId}
-                  readOnly={detail.retired}
+                  readOnly={detail.retired || detail.admin_paused}
                 />
               )}
               {awaitingOpen && !detail.retired ? (

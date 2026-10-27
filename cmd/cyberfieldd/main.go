@@ -27,12 +27,14 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
 	"github.com/pku-asal/cyberfield/internal/adapter/httpapi"
 	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"github.com/pku-asal/cyberfield/internal/adapter/subnetinventory"
 	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
 	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
 	"github.com/pku-asal/cyberfield/internal/adapter/wireguard"
 	"github.com/pku-asal/cyberfield/internal/app/access"
 	"github.com/pku-asal/cyberfield/internal/app/activate"
 	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"github.com/pku-asal/cyberfield/internal/app/environmentcontrol"
 	"github.com/pku-asal/cyberfield/internal/app/lifecycle"
 	"github.com/pku-asal/cyberfield/internal/app/publish"
 	"github.com/pku-asal/cyberfield/internal/app/reconcile"
@@ -52,6 +54,7 @@ type config struct {
 	localAdminPassword     string
 	databaseURL            string
 	sysboxURL              string
+	sysboxAPIToken         string
 	wireguardURL           string
 	wireguardControlToken  string
 	prometheusURL          string
@@ -99,7 +102,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	sysboxClient, err := sysbox.NewClient(cfg.sysboxURL)
+	sysboxClient, err := sysbox.NewClientWithToken(cfg.sysboxURL, cfg.sysboxAPIToken)
 	if err != nil {
 		return err
 	}
@@ -121,7 +124,7 @@ func run() error {
 		return err
 	}
 
-	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey)
+	store := postgres.NewAssignmentRepository(pool, cfg.rebuildBudget).WithFlagKey(cfg.masterKey).WithSubnetExclusions(subnetinventory.ExcludedIndexes)
 
 	identities := postgres.NewIdentityRepository(pool)
 	scenarioStore := postgres.NewScenarioStore(pool)
@@ -178,6 +181,7 @@ func run() error {
 	exportService := archivedexport.New(pool, os.Getenv("CYBERFIELD_ARCHIVE_ROOT"), os.Getenv("CYBERFIELD_EXPORT_ROOT"))
 
 	api := httpapi.New(httpapi.Dependencies{
+		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
 		Matches:               campaignStore,
 		AssignmentCoordinator: assignmentCoordinator,
@@ -401,6 +405,7 @@ func loadConfig() (config, error) {
 		},
 		databaseURL:            getenv("CYBERFIELD_DATABASE_URL", "postgres://cyberfield:cyberfield@localhost:5432/cyberfield?sslmode=disable"),
 		sysboxURL:              getenv("CYBERFIELD_SYSBOX_URL", "http://127.0.0.1:8080"),
+		sysboxAPIToken:         os.Getenv("SYSBOX_API_TOKEN"),
 		wireguardControlToken:  os.Getenv("CYBERFIELD_WG_CONTROL_TOKEN"),
 		wireguardURL:           getenv("CYBERFIELD_WG_URL", "http://127.0.0.1:9881"),
 		prometheusURL:          getenv("CYBERFIELD_PROMETHEUS_URL", "http://prometheus:9090"),

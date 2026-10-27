@@ -44,6 +44,8 @@ type replay struct {
 	scanAvailable    atomic.Bool
 	lastScanUnix     atomic.Int64
 	tenantRegistry   *tenantRegistry
+	manifests        map[string]observationarchive.Manifest
+	loadManifest     func(string) (observationarchive.Manifest, error)
 }
 
 func newReplay(base, url string, registries ...*tenantRegistry) *replay {
@@ -94,6 +96,8 @@ func waitReplay(ctx context.Context, delay time.Duration) bool {
 func (r *replay) pass() error                           { return r.passContext(context.Background()) }
 func (r *replay) passContext(ctx context.Context) error { _, err := r.passProgress(ctx); return err }
 func (r *replay) passProgress(ctx context.Context) (progressResult bool, passErr error) {
+	r.manifests = map[string]observationarchive.Manifest{}
+	defer func() { r.manifests = nil }()
 	defer func() {
 		if passErr != nil {
 			r.errors.Add(1)
@@ -141,6 +145,10 @@ func (r *replay) passProgress(ctx context.Context) (progressResult bool, passErr
 }
 
 func (r *replay) refreshPending() (result error) {
+	if r.manifests == nil {
+		r.manifests = map[string]observationarchive.Manifest{}
+		defer func() { r.manifests = nil }()
+	}
 	defer func() {
 		if result != nil {
 			r.scanAvailable.Store(false)
@@ -159,7 +167,7 @@ func (r *replay) refreshPending() (result error) {
 		if !dir.IsDir() || !strings.HasPrefix(dir.Name(), "cf-") {
 			continue
 		}
-		manifest, err := observationarchive.Load(r.base, dir.Name())
+		manifest, err := r.manifest(dir.Name())
 		if err != nil {
 			return err
 		}
@@ -184,7 +192,7 @@ func (r *replay) refreshPending() (result error) {
 			if !info.Mode().IsRegular() {
 				return fmt.Errorf("non-regular archive segment")
 			}
-			committed, found, err := committedSize(r.base, dir.Name(), path, info.Size())
+			committed, found, err := r.committedSize(dir.Name(), path, info.Size())
 			if err != nil {
 				return err
 			}
@@ -239,7 +247,7 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 	if !info.Mode().IsRegular() {
 		return false, fmt.Errorf("not a regular segment")
 	}
-	committed, found, err := committedSize(r.base, topology, file, info.Size())
+	committed, found, err := r.committedSize(topology, file, info.Size())
 	if err != nil {
 		return false, err
 	}
@@ -268,7 +276,7 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 		return false, err
 	}
 	defer root.Close()
-	manifest, err := observationarchive.Load(r.base, topology)
+	manifest, err := r.manifest(topology)
 	if err != nil {
 		return false, err
 	}
@@ -306,7 +314,7 @@ func (r *replay) deliverProgress(ctx context.Context, topology, file string) (bo
 	next := offset
 	size := 0
 	// Per-segment budget lets other topologies make progress during a backlog.
-	for n := 0; n < 256 && size < 1<<20; n++ {
+	for n := 0; n < 2048 && size < 1<<20; n++ {
 		line, e := readArchiveLine(reader)
 		if e == io.EOF {
 			break
@@ -510,6 +518,44 @@ func committedSize(base, topology, file string, size int64) (int64, bool, error)
 				return 0, false, fmt.Errorf("committed archive truncated")
 			}
 			return segment.Bytes, true, nil
+		}
+	}
+	if len(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), "events-"), ".jsonl")) == 20 {
+		return 0, false, nil
+	}
+	return size, true, nil
+}
+
+// A pass consumes one durability-confirmed immutable manifest prefix per
+// topology. Previously every segment reloaded and fsynced the whole manifest
+// several times: O(segments^2) scans and thousands of disk barriers per round.
+func (r *replay) manifest(topology string) (observationarchive.Manifest, error) {
+	if m, ok := r.manifests[topology]; ok {
+		return m, nil
+	}
+	var m observationarchive.Manifest
+	var err error
+	if r.loadManifest != nil {
+		m, err = r.loadManifest(topology)
+	} else {
+		m, err = observationarchive.Load(r.base, topology)
+	}
+	if err == nil && r.manifests != nil {
+		r.manifests[topology] = m
+	}
+	return m, err
+}
+func (r *replay) committedSize(topology, file string, size int64) (int64, bool, error) {
+	m, err := r.manifest(topology)
+	if err != nil {
+		return 0, false, err
+	}
+	for _, s := range m.Segments {
+		if s.File == filepath.Base(file) {
+			if s.Bytes > size {
+				return 0, false, fmt.Errorf("committed archive truncated")
+			}
+			return s.Bytes, true, nil
 		}
 	}
 	if len(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), "events-"), ".jsonl")) == 20 {

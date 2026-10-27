@@ -66,7 +66,7 @@ def observed(tmp_path_factory):
                         teams=[Team('red-a','Red A'),Team('blue-a','Blue A'),Team('red-b','Red B'),Team('blue-b','Blue B')],
                         pairings=(('red-a','blue-a'),('red-b','blue-b')))
         admin=AdminSession().login(endpoints)
-        flow=CompetitionFlow(admin,Report(),fixture,scenario_root=scenarios)
+        flow=CompetitionFlow(admin,Report(),fixture,scenario_root=scenarios, absence_probe=CleanupAssertions.for_stack(stack).verify)
         prepared=flow.prepare();flow.open();rows=flow.wait_ready()
         teams=[]
         tokens={team['team_id']:team['team_token'] for team in prepared.teams}
