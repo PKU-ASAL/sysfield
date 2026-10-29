@@ -24,10 +24,25 @@ import (
 // bundle and hands core an already-decoded map (scenario.go's package doc).
 func (s *Server) handlePublishScenario(w http.ResponseWriter, r *http.Request) {
 	var req publishScenarioRequest
-	// 实战向赛题需要烘焙数据（数据库 dump、离线安装包），包体可达数 MB；
-	// 该接口仅管理员可用，上限取 32MiB。
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
+	// The limit covers the complete JSON body, including Base64 and whitespace.
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20))
+	err := decoder.Decode(&req)
+	if err == nil {
+		var extra json.RawMessage
+		if tailErr := decoder.Decode(&extra); tailErr != io.EOF {
+			err = tailErr
+			if err == nil {
+				err = errors.New("expected a single JSON object")
+			}
+		}
+	}
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, userError("赛题上传请求体不能超过 64 MiB"))
+		} else {
+			writeError(w, http.StatusBadRequest, err)
+		}
 		return
 	}
 

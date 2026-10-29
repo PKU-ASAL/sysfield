@@ -122,3 +122,7 @@ VM / mixed 场景还要求 kernel/rootfs 声明的架构与宿主匹配、可读
 新增短名 `L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain` 可发布源码；运行依赖 [Sysbox Windows PR #48](https://git.pku.edu.cn/oslab/sysbox/pulls/48) 对应且经验证的 API/agent 同版镜像，不能直接认为默认 `sysbox:runtime-release` 已具备能力。当前只完成静态集成和单元验证，Windows 真机验收未完成。
 
 libvirt 场景的本地预检检查 KVM、宿主架构、qcow2 摘要及 `virsh --connect qemu:///system capabilities`，要求 `virsh` / `qemu-img`；不要求 Firecracker binary。组合 VM Compose overlay 本身仍同时启用 Firecracker，因此使用该 overlay 时仍须按其配置提供 binary 挂载。ETW 安装包和 guest 初始化能力需在支持的 Sysbox 镜像上另行验证；ETW 目前仅 guest 离线收集，蓝队规范观测工作区尚未接入这些 Windows 数据。
+
+## 赛题上传大小
+
+`POST /v1/scenarios` 默认接受最多 64 MiB（67,108,864 字节）的完整 JSON 请求体，包含 Base64 编码和空白，超限返回 413。Base64 通常增加约三分之一体积，因此原始文件总量应小于约 48 MiB，并为 JSON 元数据预留空间。Web Nginx 对该精确路径使用 `64m`；其他 API 路径保持原有上限。更新限制需要同时发布 Web 与后端镜像，仅重启旧镜像不会改变限制。
