@@ -134,3 +134,14 @@ def test_local_registration_and_password_routes_are_proxied_not_spa():
         for path in ('/auth/local/login', '/auth/local/register', '/auth/local/password'):
             assert re.search(pattern, path), (pattern, path)
         assert not re.search(pattern, '/auth/continue')
+
+
+def test_scenario_upload_has_dedicated_limit_and_api_headers():
+    text = NGINX.read_text()
+    block = re.search(r'location\s*=\s*/v1/scenarios\s*\{(.*?)\n\s*\}', text, re.S).group(1)
+    assert 'client_max_body_size 64m;' in block
+    assert 'proxy_pass http://$cyberfield_api:39880;' in block
+    for header in ('Host', 'X-Real-IP', 'X-Forwarded-For', 'X-Forwarded-Proto'):
+        assert f'proxy_set_header {header} ' in block
+    general = re.search(r'location /v1/\s*\{(.*?)\n\s*\}', text, re.S).group(1)
+    assert 'client_max_body_size 40m;' in general
