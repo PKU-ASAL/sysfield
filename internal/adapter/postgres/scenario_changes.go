@@ -104,14 +104,19 @@ func (s *CampaignRepository) ImportScenarios(ctx context.Context, in buildcampai
 	if replay {
 		return out, tx.Commit(ctx)
 	}
-	// Published immutable revisions cannot disappear while the roster references them.
+	// Lock available revisions in the same order as catalog removal.
+	ids := make([]string, 0, len(snapshots))
 	for _, sc := range snapshots {
-		var found string
-		if err = tx.QueryRow(ctx, `SELECT revision_id FROM scenarios WHERE revision_id=$1 FOR KEY SHARE`, sc.RevisionID).Scan(&found); errors.Is(err, pgx.ErrNoRows) {
-			return out, buildcampaign.ErrScenarioNotFound
-		} else if err != nil {
-			return out, err
-		}
+		ids = append(ids, sc.RevisionID)
+	}
+	found, err := queryRevisionIDs(ctx, tx, `SELECT revision_id FROM scenarios WHERE revision_id=ANY($1) ORDER BY revision_id FOR KEY SHARE`, ids)
+	if err != nil {
+		return out, err
+	}
+	if len(found) != len(ids) {
+		return out, buildcampaign.ErrScenarioNotFound
+	}
+	for _, sc := range snapshots {
 		var busy bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM assignments a LEFT JOIN assignment_cleanup ac ON ac.assignment_id=a.id WHERE a.campaign_id=$1 AND a.revision_id=$2 AND a.retired_at IS NOT NULL AND COALESCE(ac.state,'pending')<>'complete')`, in.CampaignID, sc.RevisionID).Scan(&busy)
 		if err != nil {

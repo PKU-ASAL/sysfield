@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
 	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
 	"github.com/pku-asal/cyberfield/internal/app/authorization"
@@ -18,10 +19,52 @@ import (
 type visibilityCatalog struct {
 	scenarioReader
 	metadata map[string]string
+	err      error
 }
 
 func (c visibilityCatalog) GetScenario(context.Context, string) (scenario.Revision, []campaign.FlagSpec, error) {
-	return scenario.Revision{Metadata: c.metadata}, nil, nil
+	return scenario.Revision{Metadata: c.metadata}, nil, c.err
+}
+
+func TestDeletedScenarioPreservesAdministratorHistoryReads(t *testing.T) {
+	for _, admin := range []bool{false, true} {
+		for _, catalogErr := range []error{scenario.ErrNotFound, errors.New("database unavailable")} {
+			s := &Server{
+				scenarios: visibilityCatalog{err: catalogErr},
+				assignments: assignmentStub{row: assignmentquery.Assignment{Assignment: campaign.Assignment{
+					ID: "a", CampaignID: "c", TeamID: "red", ScenarioRevisionID: "deleted", Retired: true,
+				}}},
+			}
+			p := identity.Principal{Kind: identity.User, SubjectID: "u"}
+			if admin {
+				p.Role = "admin"
+			}
+			for _, action := range []string{authorization.EnvironmentRead, authorization.ObservationsRead, authorization.ObservationsExport} {
+				r := httptest.NewRequest("GET", "/", nil)
+				r.SetPathValue("assignment_id", "a")
+				r = r.WithContext(authentication.WithPrincipal(r.Context(), p))
+				w := httptest.NewRecorder()
+				next := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }
+				if action == authorization.EnvironmentRead {
+					next = s.handleGetAssignment
+				}
+				s.requireAssignment(action, next)(w, r)
+				want := 403
+				if admin {
+					want = 503
+					if errors.Is(catalogErr, scenario.ErrNotFound) {
+						want = 204
+						if action == authorization.EnvironmentRead {
+							want = 200
+						}
+					}
+				}
+				if w.Code != want {
+					t.Errorf("admin=%v error=%v action=%s got=%d want=%d: %s", admin, catalogErr, action, w.Code, want, w.Body.String())
+				}
+			}
+		}
+	}
 }
 func fullVisibilityCatalog() visibilityCatalog {
 	return visibilityCatalog{metadata: map[string]string{"contestant_view": "full", "contestant_observation": "assignment"}}

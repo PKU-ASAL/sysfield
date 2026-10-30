@@ -34,10 +34,8 @@ func NewScenarioStore(pool *pgxpool.Pool) *ScenarioStore {
 // not a test failure someone could skip past.
 var _ publish.ScenarioStore = (*ScenarioStore)(nil)
 
-// SaveScenario inserts one immutable revision row. It is idempotent by design:
-// ON CONFLICT (revision_id) DO NOTHING means a repeated publish of the same
-// bundle — content-addressed to the same revision_id — is a no-op, not an
-// error.
+// SaveScenario inserts one immutable revision row. Publishing the same bundle
+// is idempotent; after deletion it recreates the same content-addressed identity.
 func (s *ScenarioStore) SaveScenario(ctx context.Context, rev scenario.Revision, flags []campaign.FlagSpec) error {
 	metadataJSON, err := marshalMetadata(rev.Metadata)
 	if err != nil {
@@ -86,7 +84,7 @@ func (s *ScenarioStore) GetScenario(ctx context.Context, revisionID string) (sce
 	return rev, decodeFlags(canaryRaw), nil
 }
 
-// ListScenarios returns every published revision with its metadata. It backs
+// ListScenarios returns every available catalog revision with its metadata. It backs
 // the reverse-look-up a topology name's short form does — the short is a hash
 // of the revision id, so resolving it means walking the (small) scenarios table
 // and computing each revision's short in Go. There is no SQL path: short is not
@@ -120,10 +118,9 @@ func (s *ScenarioStore) ListScenarios(ctx context.Context) ([]scenario.Revision,
 	return out, nil
 }
 
-// DeleteScenarios atomically removes revisions that have never been attached
-// to a campaign. Locking every requested scenario row keeps a concurrent
-// campaign commit from acquiring the foreign-key key-share lock between the
-// reference check and the delete.
+// DeleteScenarios atomically removes revisions from the catalog once no current
+// campaign roster uses them. Historical memberships retain their revision IDs.
+// Explicit row locks serialize removal with campaign admission and publishing.
 func (s *ScenarioStore) DeleteScenarios(ctx context.Context, revisionIDs []string) error {
 	ids := append([]string(nil), revisionIDs...)
 	sort.Strings(ids)
@@ -152,7 +149,7 @@ func (s *ScenarioStore) DeleteScenarios(ctx context.Context, revisionIDs []strin
 	inUse, err := queryRevisionIDs(ctx, tx, `
 		SELECT DISTINCT revision_id
 		FROM campaign_scenarios
-		WHERE revision_id = ANY($1)
+		WHERE revision_id = ANY($1) AND retired_at IS NULL
 		ORDER BY revision_id
 	`, ids)
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"github.com/pku-asal/cyberfield/internal/core/scenario"
 	"github.com/stretchr/testify/require"
 )
 
@@ -174,6 +175,21 @@ func TestScenarioReimportProgressAndScores(t *testing.T) {
 			require.NoError(t, err)
 			assertMatchRetirement(t, cid, postgres.NewCampaignRepository(pool), map[string]bool{id: true})
 			assertMatchRetirement(t, cid, repo, map[string]bool{id: true})
+			// Global removal retains scored environments and events,
+			// even while their durable resource cleanup is still pending.
+			catalog := postgres.NewScenarioStore(pool)
+			revision, flags, err := catalog.GetScenario(ctx, revs[1])
+			require.NoError(t, err)
+			require.NoError(t, catalog.DeleteScenarios(ctx, []string{revs[1]}))
+			var awards, events int
+			require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM score_awards WHERE assignment_id=$1`, id).Scan(&awards))
+			require.Equal(t, 1, awards)
+			require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM assignment_events WHERE assignment_id=$1 AND reason='scenario_retired'`, id).Scan(&events))
+			require.Equal(t, 1, events)
+			_, _, err = catalog.GetScenario(ctx, revs[1])
+			require.ErrorIs(t, err, scenario.ErrNotFound)
+			assertMatchRetirement(t, cid, repo, map[string]bool{id: true})
+			require.NoError(t, catalog.SaveScenario(ctx, revision, flags))
 			totals, err := scores.TeamScores(ctx, cid)
 			require.NoError(t, err)
 			require.Zero(t, totals[team])

@@ -43,6 +43,18 @@ type policyReader struct {
 	failure  error
 }
 
+func TestDeletedScenarioVisibilityRemainsAdministratorOnly(t *testing.T) {
+	for _, admin := range []bool{false, true} {
+		r := &policyReader{failure: scenario.ErrNotFound}
+		h := &handler{reader: r}
+		w := httptest.NewRecorder()
+		ok := h.authorizeVisibility(w, httptest.NewRequest("GET", "/", nil), "deleted", admin)
+		if ok != admin {
+			t.Errorf("admin=%v authorized=%v status=%d", admin, ok, w.Code)
+		}
+	}
+}
+
 func (r *policyReader) GetVisibility(context.Context, string) (scenario.Visibility, error) {
 	if r.failure != nil {
 		return scenario.Visibility{}, r.failure
