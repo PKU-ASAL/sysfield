@@ -23,7 +23,7 @@ export function ScenarioCatalog() {
   const [importOpen, setImportOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
   const version = useRef({ value: 0 });
-  const load = useCallback(async (selectRevision?: string) => {
+  const load = useCallback(async () => {
     const request = ++version.current.value;
     setPending(true);
     setError(undefined);
@@ -36,11 +36,7 @@ export function ScenarioCatalog() {
         (current) =>
           new Set(
             rows
-              .filter(
-                (s) =>
-                  current.has(s.revision_id) ||
-                  s.revision_id === selectRevision,
-              )
+              .filter((s) => current.has(s.revision_id))
               .map((s) => s.revision_id),
           ),
       );

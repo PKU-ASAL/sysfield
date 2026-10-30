@@ -209,7 +209,7 @@ export function ScenarioImportDialog({
 }: Readonly<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onPublished: (revisionId: string) => Promise<void>;
+  onPublished: () => Promise<void>;
 }>) {
   const [bundle, setBundle] = useState<BundleSelection>();
   const [pending, setPending] = useState(false);
@@ -264,7 +264,7 @@ export function ScenarioImportDialog({
         files: Object.fromEntries(encoded),
       });
       setResult(published);
-      await onPublished(published.revision_id);
+      await onPublished();
       setRefreshed(true);
     } catch (e) {
       setError(e instanceof Error ? e : new Error(String(e)));
@@ -278,7 +278,7 @@ export function ScenarioImportDialog({
     setPending(true);
     setError(undefined);
     try {
-      await onPublished(result.revision_id);
+      await onPublished();
       setRefreshed(true);
     } catch (e) {
       setError(e instanceof Error ? e : new Error(String(e)));

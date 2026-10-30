@@ -126,7 +126,8 @@ test("admin imports a scenario bundle in the platform catalog", async ({
 
   await page.getByRole("button", { name: "完成" }).click();
   await expect(page.getByText("网站导入赛题", { exact: true })).toBeVisible();
-  await expect(page.getByRole("checkbox")).toBeChecked();
+  await expect(page.getByRole("checkbox")).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "移除赛题" })).toBeDisabled();
 });
 
 test("invalid bundle is rejected before publishing", async ({
@@ -317,7 +318,7 @@ test("late initial list cannot overwrite a newly imported revision", async ({
   );
   await expect(page.getByText("新发布题目", { exact: true })).toBeVisible();
   await expect(page.getByText("过期列表", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("checkbox")).toBeChecked();
+  await expect(page.getByRole("checkbox")).not.toBeChecked();
 });
 
 test("refresh failure retries the list without republishing", async ({
@@ -360,6 +361,7 @@ test("refresh failure retries the list without republishing", async ({
   await page.getByRole("button", { name: "重试刷新" }).click();
   await page.getByRole("button", { name: "完成" }).click();
   await expect(page.getByText("新发布题目", { exact: true })).toBeVisible();
+  await expect(page.getByRole("checkbox")).not.toBeChecked();
   expect(published).toBe(1);
 });
 
