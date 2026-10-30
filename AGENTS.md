@@ -123,6 +123,21 @@ Hooks dependency checks and repository formatting; fix stale dependencies
 instead of suppressing them. Update OpenAPI schemas and consumer tests for any
 API change. Do not hide new routes behind nonliteral registration.
 
+## Maintainability
+
+- Minimize maintenance burden and sources of truth. Avoid duplicating shared
+  literals, constants, and definitions across source files; reuse existing
+  abstractions where appropriate. Do not introduce abstractions for incidental
+  similarities.
+- Keep documentation concise and focused on architecture, intent, invariants,
+  and non-obvious constraints. Avoid exhaustive descriptions of implementation
+  details, defensive edge-case catalogs, or behavior already evident from code.
+- Give each concept one authoritative documentation location. Link to it rather
+  than repeating paragraphs across documents.
+- Prefer changes that reduce synchronization requirements between code, tests,
+  and documentation. Document stable contracts, not implementation details that
+  would require routine updates alongside code changes.
+
 ## Verification and operations
 
 - Run focused tests before affected suites; demonstrate a bug before fixing it.
