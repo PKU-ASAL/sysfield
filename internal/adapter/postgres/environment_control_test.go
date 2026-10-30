@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -123,7 +124,7 @@ func TestAdminPauseActivationRaceCannotUnlock(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		_, e := s.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, f.AssignmentID, time.Now().Add(time.Minute))
-		if e != nil && e != activate.ErrUnavailable {
+		if e != nil && !errors.Is(e, activate.ErrUnavailable) {
 			errs <- e
 		}
 	}()

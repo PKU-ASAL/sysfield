@@ -942,13 +942,13 @@ paths:
         '429':
           description: Request budget exceeded
         '503':
-          description: Required service unavailable
+          description: Activation service unavailable or request interrupted; error provides retry guidance.
         '404':
           description: Assignment not found
         '409':
-          description: Competition window closed or assignment cannot be activated
+          description: Activation rejected; error provides the specific reason.
         '500':
-          description: Cannot commit activation
+          description: Cannot commit activation; error provides recovery guidance without internal diagnostics.
   /v1/contestant/scoreboard:
     get:
       summary: Read current campaign scoreboard

@@ -36,15 +36,29 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	if (mode != "offensive" && mode != "adversarial") || state != "open" || !closes.After(time.Now()) {
+	if mode != "offensive" && mode != "adversarial" {
 		return nil, activate.ErrUnavailable
+	}
+	switch campaign.State(state) {
+	case campaign.StateDraft, campaign.StateCommitted:
+		return nil, activate.ErrNotStarted
+	case campaign.StateClosed:
+		return nil, activate.ErrClosed
+	case campaign.StateArchived:
+		return nil, activate.ErrArchived
+	case campaign.StateOpen:
+	default:
+		return nil, activate.ErrUnavailable
+	}
+	if !closes.After(time.Now()) {
+		return nil, activate.ErrExpired
 	}
 	var resetting bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests rr JOIN assignment_match_scope m ON m.assignment_id=rr.assignment_id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE red.campaign_id=$1 AND red.team_id=$2 AND rr.status IN ('pending','running','rebuilding'))`, campaignID, teamID).Scan(&resetting); err != nil {
 		return nil, err
 	}
 	if resetting {
-		return nil, activate.ErrUnavailable
+		return nil, activate.ErrResetting
 	}
 	var lockedTeam string
 	err = tx.QueryRow(ctx, `SELECT team_id FROM campaign_teams WHERE campaign_id=$1 AND team_id=$2 FOR UPDATE`, campaignID, teamID).Scan(&lockedTeam)
@@ -54,11 +68,11 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT a.id,a.active,a.outcome,cs.ordinal,a.admin_paused FROM assignments a
+	rows, err := tx.Query(ctx, `SELECT a.id,a.active,a.outcome,cs.ordinal,a.admin_paused,a.retired_at IS NOT NULL FROM assignments a
  JOIN assignment_match_scope m ON m.assignment_id=a.id
  JOIN match_seats red ON red.match_id=m.id AND red.role='red'
  JOIN campaign_scenarios cs ON cs.campaign_id=a.campaign_id AND cs.revision_id=a.revision_id
- WHERE a.campaign_id=$1 AND red.team_id=$2 AND a.retired_at IS NULL ORDER BY a.id FOR UPDATE OF a`, campaignID, teamID)
+ WHERE a.campaign_id=$1 AND red.team_id=$2 ORDER BY a.id FOR UPDATE OF a`, campaignID, teamID)
 	if err != nil {
 		return nil, err
 	}
@@ -68,14 +82,14 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	}
 	var activeEnvironments []activeEnvironment
 	var suspended []string
-	var found, alreadyActive, targetPaused bool
+	var found, alreadyActive, targetPaused, targetRetired bool
 	var targetOutcome *string
 	for rows.Next() {
 		var rowID string
-		var active, paused bool
+		var active, paused, retired bool
 		var outcome *string
 		var ordinal int
-		if err := rows.Scan(&rowID, &active, &outcome, &ordinal, &paused); err != nil {
+		if err := rows.Scan(&rowID, &active, &outcome, &ordinal, &paused, &retired); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -84,7 +98,8 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 			alreadyActive = active
 			targetOutcome = outcome
 			targetPaused = paused
-		} else if active {
+			targetRetired = retired
+		} else if active && !retired {
 			activeEnvironments = append(activeEnvironments, activeEnvironment{rowID, ordinal})
 		}
 	}
@@ -96,11 +111,14 @@ func (r *AssignmentRepository) ActivateAssignmentWithDeadline(ctx context.Contex
 	if !found {
 		return nil, campaign.ErrNotFound
 	}
+	if targetRetired {
+		return nil, activate.ErrRetired
+	}
 	if targetPaused {
-		return nil, activate.ErrUnavailable
+		return nil, activate.ErrPaused
 	}
 	if targetOutcome != nil && *targetOutcome == "destroyed" {
-		return nil, activate.ErrUnavailable
+		return nil, activate.ErrDestroyed
 	}
 	if alreadyActive {
 		return nil, tx.Commit(ctx)

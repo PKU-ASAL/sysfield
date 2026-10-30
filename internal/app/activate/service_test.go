@@ -106,3 +106,21 @@ func TestActivationUsesFinalizedRedSeatNotLegacyAssignmentTeam(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, r.calls)
 }
+
+func TestActivationIdentifiesUnavailableEnvironmentAfterAuthorization(t *testing.T) {
+	for _, retired := range []bool{false, true} {
+		r := &repository{assignment: campaign.Assignment{ID: "a", CampaignID: "c", RedTeamID: "red", AdminPaused: !retired, Retired: retired}}
+		s := activate.New(r, r, nil, time.Now, time.Minute)
+		p := identity.Principal{Kind: identity.User, SubjectID: "u", CampaignID: "c", TeamID: "red"}
+		err := s.Activate(t.Context(), p, "a")
+		want := error(activate.ErrPaused)
+		if retired {
+			want = activate.ErrRetired
+		}
+		require.ErrorIs(t, err, want)
+		require.ErrorIs(t, err, activate.ErrUnavailable)
+		require.Zero(t, r.calls)
+		p.TeamID = "other"
+		require.ErrorIs(t, s.Activate(t.Context(), p, "a"), identity.ErrForbidden, "specific status must not be disclosed to other teams")
+	}
+}

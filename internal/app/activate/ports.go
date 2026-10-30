@@ -3,13 +3,10 @@ package activate
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
-
-var ErrUnavailable = errors.New("activation requires an open campaign and a live assignment")
 
 type AssignmentReader interface {
 	GetAssignment(context.Context, string) (campaign.Assignment, error)
