@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { mock } from "./fixtures";
+import { assignments, campaign, mock } from "./fixtures";
 
 const metadata =
   "name: 网站导入赛题\ndifficulty: L1\ndescription: 用于验证网页端赛题导入。\ntask_low: 获取目标服务中的 flag。\n";
@@ -226,6 +226,70 @@ test("admin atomically removes all checked scenario revisions", async ({
   expect(requestBody).toEqual({ revision_ids: ["rev-1", "rev-2"] });
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByText("暂无已发布赛题。")).toBeVisible();
+});
+
+test("archived campaign details stay readable after global scenario deletion", async ({
+  page,
+}) => {
+  await mock(page);
+  let removed = false;
+  await page.route("**/v1/scenarios", (route) => {
+    if (route.request().method() === "DELETE") {
+      removed = true;
+      return route.fulfill({ json: { removed: ["rev-1"] } });
+    }
+    return route.fulfill({
+      json: {
+        scenarios: removed ? [] : [{ revision_id: "rev-1", name: "边界门户" }],
+      },
+    });
+  });
+  await page.route("**/v1/scenarios/rev-1", (route) =>
+    route.fulfill({ status: 404, json: { error: "Deleted scenario" } }),
+  );
+  await page.route("**/v1/campaigns/l1", (route) =>
+    route.fulfill({ json: { ...campaign, state: "archived" } }),
+  );
+  await page.route("**/v1/assignments/a1", (route) =>
+    route.fulfill({
+      json: {
+        ...assignments[0],
+        campaign_id: "l1",
+        active: false,
+        phase: "gone",
+        outcome: "abandoned",
+        events: [
+          {
+            occurred_at: "2026-10-29T00:00:00Z",
+            actor: "controller",
+            from_phase: "ready",
+            to_phase: "gone",
+            reason: "campaign_archived",
+            message: "Historical archive event",
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/admin/scenarios");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "移除赛题", exact: true }).click();
+  await page.getByRole("button", { name: "确认移除", exact: true }).click();
+  await expect(
+    page.getByText("暂无已发布赛题。", { exact: true }),
+  ).toBeVisible();
+  await page.goto("/admin/campaigns/l1/challenges");
+  await expect(
+    page.getByRole("row").filter({ hasText: "边界门户" }),
+  ).toContainText("rev-1");
+  await page.goto("/admin/campaigns/l1/environments/a1");
+  await expect(
+    page.getByRole("heading", { name: "环境详情", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("边界门户", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Historical archive event", { exact: true }),
+  ).toBeVisible();
 });
 
 test("removal conflict preserves the checked scenarios", async ({ page }) => {

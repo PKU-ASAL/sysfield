@@ -12,6 +12,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/adapter/archivedexport"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 	"github.com/pku-asal/cyberfield/internal/adapter/observationcompression"
+	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
@@ -31,6 +32,8 @@ func TestArchivedExportContainsVerifiedCanonicalObservations(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET state='archived' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
+	// The campaign roster and canonical evidence outlive global catalog data.
+	require.NoError(t, postgres.NewScenarioStore(pool).DeleteScenarios(ctx, []string{f.RevisionID}))
 	archiveRoot, exportRoot := t.TempDir(), t.TempDir()
 	writer := observationarchive.NewWriter(archiveRoot, 1<<20, 1)
 	require.NoError(t, writer.Append(topology, `{"type":"test"}`))
@@ -81,6 +84,9 @@ func TestArchivedExportContainsVerifiedCanonicalObservations(t *testing.T) {
 	require.Contains(t, found, "manifest.json")
 	require.Contains(t, found, "data/score_awards.jsonl")
 	require.Contains(t, found, "data/assignment_events.jsonl")
+	require.Contains(t, found["data/campaign_scenarios.jsonl"], f.RevisionID)
+	require.Contains(t, found["data/campaign_scenarios.jsonl"], "test scenario")
+	require.Contains(t, found["data/assignments.jsonl"], f.AssignmentID)
 	require.Contains(t, found, "observations/"+topology+"/manifest.json")
 	require.Contains(t, found, "observations/"+topology+"/events-00000000000000000001.jsonl")
 	require.Contains(t, found["observations/"+topology+"/events-00000000000000000001.jsonl"], `"type":"test"`)

@@ -1242,7 +1242,7 @@ paths:
                 $ref: '#/components/schemas/RemoveScenariosResult'
         '400': {description: revision_ids 为空、重复或格式错误}
         '404': {description: 至少一个 revision 不存在，未删除任何内容}
-        '409': {description: 至少一个 revision 已被比赛使用，未删除任何内容}
+        '409': {description: 至少一个 revision 正被比赛使用，未删除任何内容}
     get:
       operationId: getScenarios
       summary: 列已发布赛题，或按 short 反查赛题及其 sla.yaml

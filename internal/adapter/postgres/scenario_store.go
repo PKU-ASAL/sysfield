@@ -119,7 +119,8 @@ func (s *ScenarioStore) ListScenarios(ctx context.Context) ([]scenario.Revision,
 }
 
 // DeleteScenarios atomically removes revisions from the catalog once no current
-// campaign roster uses them. Historical memberships retain their revision IDs.
+// non-archived campaign roster uses them. Historical memberships retain their
+// revision IDs.
 // Explicit row locks serialize removal with campaign admission and publishing.
 func (s *ScenarioStore) DeleteScenarios(ctx context.Context, revisionIDs []string) error {
 	ids := append([]string(nil), revisionIDs...)
@@ -147,10 +148,10 @@ func (s *ScenarioStore) DeleteScenarios(ctx context.Context, revisionIDs []strin
 	}
 
 	inUse, err := queryRevisionIDs(ctx, tx, `
-		SELECT DISTINCT revision_id
-		FROM campaign_scenarios
-		WHERE revision_id = ANY($1) AND retired_at IS NULL
-		ORDER BY revision_id
+		SELECT DISTINCT cs.revision_id
+		FROM campaign_scenarios cs JOIN campaigns c ON c.id = cs.campaign_id
+		WHERE cs.revision_id = ANY($1) AND cs.retired_at IS NULL AND c.state <> 'archived'
+		ORDER BY cs.revision_id
 	`, ids)
 	if err != nil {
 		return fmt.Errorf("postgres: check scenario references: %w", err)
