@@ -13,6 +13,7 @@ import (
 	"fmt"
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -154,6 +155,7 @@ func (c *Client) DeregisterPeer(ctx context.Context, publicKey string) error {
 // statusError builds a diagnosable error for an unexpected status, including a
 // bounded slice of the response body.
 func (c *Client) statusError(resp *http.Response, what string) error {
+	log.Printf("wireguard: %s failed status=%d", what, resp.StatusCode)
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	detail := strings.TrimSpace(string(body))
 	if detail == "" {
@@ -175,5 +177,14 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.controlToken)
-	return c.http.Do(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		cause := err
+		// URL errors include the complete URL; log only the underlying cause.
+		if requestErr, ok := err.(*url.Error); ok {
+			cause = requestErr.Err
+		}
+		log.Printf("wireguard: request failed method=%s host=%q error=%q", req.Method, req.URL.Host, cause)
+	}
+	return resp, err
 }
