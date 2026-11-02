@@ -17,14 +17,12 @@
         --accent: var(--red);
         --accent-soft: #f6ebe7;
         --accent-line: #dcbcb4;
-        --other: var(--blue);
-        --dwell: 4200ms;
+        --dwell: 3200ms;
       }
       [data-mode="defense"] {
         --accent: var(--blue);
         --accent-soft: #e8eff5;
         --accent-line: #b7c9da;
-        --other: var(--red);
       }
       * {
         box-sizing: border-box;
@@ -68,12 +66,10 @@
         padding: 4px;
       }
 
-      /* Toolbar: the view switch decides which side is in focus. */
+      /* Toolbar: the view switch alone, centered above the board. */
       .toolbar {
         display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 8px 12px;
+        justify-content: center;
         padding: 0 0 12px;
       }
       .views {
@@ -88,7 +84,7 @@
         align-items: center;
         gap: 8px;
         min-height: 32px;
-        padding: 4px 14px;
+        padding: 4px 18px;
         color: var(--muted);
         font-weight: 500;
       }
@@ -116,54 +112,13 @@
       .views [data-view="defense"][aria-pressed="true"] {
         color: var(--blue);
       }
-      .view-hint {
-        color: var(--muted);
-        font-size: 12px;
-      }
-      .badge {
-        margin-left: auto;
-        padding: 2px 10px;
-        border: 1px dashed #cecbbf;
-        border-radius: 999px;
-        color: var(--muted);
-        font-size: 11px;
-        white-space: nowrap;
-      }
-      .tour-toggle {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        min-height: 32px;
-        padding: 4px 12px;
-        border-color: var(--line);
-        color: var(--muted);
-        font-size: 12px;
-      }
-      .tour-toggle:hover {
-        color: var(--ink);
-        background: var(--soft);
-      }
-      .tour-icon {
-        width: 10px;
-        height: 10px;
-        border-inline: 3px solid currentColor;
-        border-block: 0;
-        box-sizing: border-box;
-        padding-inline: 2px;
-      }
-      .tour-toggle[aria-pressed="false"] .tour-icon {
-        border: 0;
-        border-left: 9px solid currentColor;
-        border-block: 5px solid transparent;
-        padding: 0;
-      }
 
-      /* Board: agent trace, the range itself, and the provenance graph. */
+      /* Board: agent chain, the range, and the provenance tree. */
       .board {
         display: grid;
         grid-template-columns:
-          minmax(238px, 0.96fr) minmax(360px, 1.55fr)
-          minmax(232px, 0.9fr);
+          minmax(250px, 1fr) minmax(340px, 1.5fr)
+          minmax(238px, 0.92fr);
         gap: 18px;
         align-items: stretch;
       }
@@ -228,134 +183,169 @@
         font-size: 11px;
         text-align: right;
       }
-      .col-focus {
-        display: none;
-        color: var(--side);
-        font-size: 10px;
-      }
-      [data-mode="attack"] .col-agent .col-focus,
-      [data-mode="defense"] .col-proof .col-focus {
-        display: inline;
-      }
 
-      /* Agent trace: one row per step, thinking above the tool call. */
-      .trace {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
+      /* Agent chain: a call tree of step cards on one spine. */
+      .tree {
+        position: relative;
         margin: 0;
         padding: 0;
         list-style: none;
       }
-      .trace-step {
-        display: grid;
-        grid-template-columns: 54px minmax(0, 1fr);
-        gap: 8px;
-        padding: 5px 6px;
-        border-radius: 8px;
-        transition: background-color 200ms ease;
+      .tree:before {
+        content: "";
+        position: absolute;
+        left: 10px;
+        top: 48px;
+        bottom: 22px;
+        border-left: 1px solid var(--side-line);
       }
-      .trace-step.current {
+      .tree-step {
+        position: relative;
+        margin-top: 6px;
+        padding-left: 28px;
+      }
+      .tree-step:after {
+        content: "";
+        position: absolute;
+        left: 10px;
+        top: 22px;
+        width: 18px;
+        border-top: 1px solid var(--side-line);
+      }
+      .tree-step.done:after,
+      .tree-step.current:after {
+        border-top-color: var(--side);
+      }
+      .agent-card {
+        width: 100%;
+        display: block;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--paper);
+        box-shadow: 0 1px 2px #2828220a;
+        text-align: left;
+        line-height: 1.45;
+        transition:
+          border-color 200ms ease,
+          background-color 200ms ease;
+      }
+      button.agent-card {
+        min-height: 0;
+      }
+      .agent-card:hover {
+        border-color: var(--side-line);
+      }
+      .tree-root .agent-card {
+        background: var(--soft);
+        border-color: var(--line);
+      }
+      .tree-step.current .agent-card {
+        border-color: var(--side);
         background: var(--side-soft);
       }
-      .trace-head {
+      .tree-step.queued .agent-card {
+        opacity: 0.62;
+      }
+      .agent-top {
         display: flex;
-        flex-direction: column;
         align-items: flex-start;
-        gap: 1px;
-        min-height: 0;
-        padding: 2px 0 0;
-        color: var(--muted);
-        text-align: left;
-        line-height: 1.3;
+        gap: 8px;
       }
-      .trace-head .num {
-        font-size: 10px;
-        color: var(--muted);
-      }
-      .trace-head .tactic {
-        font-size: 11px;
-      }
-      .trace-step.done .trace-head {
-        color: var(--ink);
-      }
-      .trace-step.current .trace-head .num,
-      .trace-step.current .trace-head .tactic {
+      .avatar {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: var(--side-soft);
         color: var(--side);
+        font-size: 10px;
+        font-weight: 600;
       }
-      .trace-blocks {
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-        min-width: 0;
+      .tree-root .avatar {
+        background: var(--side);
+        color: #fff;
+        font-size: 9px;
       }
-      .block {
+      .agent-name {
         display: flex;
         align-items: center;
         gap: 6px;
-        width: 100%;
-        min-height: 0;
-        padding: 2px 8px;
-        border: 1px solid var(--side-line);
-        border-radius: 6px;
-        background: var(--paper);
-        font-size: 11.5px;
-        line-height: 1.45;
-        text-align: left;
-        white-space: nowrap;
-      }
-      .block.think {
-        border-style: dashed;
-        background: transparent;
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
         color: var(--ink);
       }
-      .block.tool {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0;
-        padding: 3px 8px;
-        line-height: 1.3;
+      .agent-status {
+        flex: none;
+        padding: 0 6px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 500;
+        line-height: 16px;
       }
-      .tool-call {
+      .current .agent-status {
+        border-color: var(--side-line);
+        background: var(--side-soft);
+        color: var(--side);
+      }
+      .agent-task {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .agent-tools {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 5px;
-        font-size: 11px;
+        margin-top: 6px;
       }
-      .tool-result {
-        font-family:
-          system-ui,
-          -apple-system,
-          "PingFang SC",
-          "Microsoft YaHei",
-          sans-serif;
-        font-size: 11px;
+      .tool-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: 4px;
+        background: var(--soft);
+        font-size: 10.5px;
+      }
+      .agent-result {
         color: var(--muted);
+        font-size: 10.5px;
       }
-      .trace-step.upcoming .block {
-        visibility: hidden;
+      .flag-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: 4px;
+        background: var(--side-soft);
+        color: var(--red);
+        font-size: 10.5px;
       }
-      .trace-step.current .block {
-        border-color: var(--side);
-        background: var(--side);
-        color: #fff;
+      .flag-chip .flag-icon {
+        width: 9px;
+        height: 10px;
       }
-      .trace-step.current .block.think {
-        color: #fff;
+      .flag-chip .flag-icon .cloth {
+        fill: currentColor;
       }
-      .trace-step.current .block .kind {
-        color: #fff;
-      }
-      .trace-step.current .tool-result {
-        color: #ffffffd0;
-      }
-      .block:hover {
-        border-color: var(--side);
+      .queued .agent-task,
+      .queued .agent-tools {
+        display: none;
       }
 
       /* Range column: the map, then the step controls. */
       .col-range {
-        justify-content: space-between;
+        justify-content: center;
+        gap: 12px;
       }
       .map {
         position: relative;
@@ -366,7 +356,7 @@
         display: block;
         width: 100%;
         height: auto;
-        max-height: 330px;
+        max-height: 340px;
       }
       .range-nav {
         display: flex;
@@ -398,109 +388,84 @@
         color: var(--ink);
       }
 
-      /* Provenance: one row per telemetry batch, links between rows. */
+      /* Provenance tree: one column per device, events descending in time. */
       .proof {
-        display: flex;
+        position: relative;
         flex: 1;
-        flex-direction: column;
-        margin: 0;
-        padding: 0;
-        list-style: none;
+        min-height: 300px;
       }
-      .proof-step {
-        display: flex;
-        flex-direction: column;
-      }
-      .proof-link {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        height: 22px;
-        margin-left: 58px;
+      .proof-lane {
+        position: absolute;
+        top: 0;
+        transform: translateX(-50%);
         color: var(--muted);
-        font-size: 10px;
+        font-size: 10.5px;
+        white-space: nowrap;
+        transition: color 200ms ease;
       }
-      .proof-link:before {
-        content: "";
-        align-self: stretch;
-        border-left: 1.5px solid var(--side);
-      }
-      .proof-link.inferred:before {
-        border-left-style: dashed;
-      }
-      .proof-body {
-        display: flex;
-        align-items: flex-start;
-        gap: 6px;
-        padding: 3px 6px;
-        border-radius: 7px;
-        transition: background-color 200ms ease;
-      }
-      .proof-step.current .proof-body {
-        background: var(--side-soft);
-      }
-      .proof-device {
-        flex: none;
-        width: 52px;
-        padding-top: 4px;
-        color: var(--muted);
-        font-size: 11px;
-        line-height: 1.4;
-      }
-      .proof-step.current .proof-device {
+      .proof-lane.active {
         color: var(--side);
+        font-weight: 600;
       }
-      .proof-chain {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 3px;
-        min-width: 0;
+      .proof-links {
+        position: absolute;
+        inset: 0;
+        overflow: visible;
+        pointer-events: none;
       }
-      .chain-arrow {
-        color: var(--side-line);
-        font-size: 11px;
+      .proof-links path {
+        fill: none;
+        stroke: var(--side);
+        stroke-width: 1.4;
+        stroke-opacity: 0.55;
+      }
+      .proof-links path.inferred {
+        stroke-dasharray: 4 3;
+      }
+      .proof-links circle {
+        fill: var(--side);
+        opacity: 0.7;
+      }
+      .proof-edge-label {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        padding: 0 4px;
+        border-radius: 3px;
+        background: var(--paper);
+        color: var(--side);
+        font-size: 10px;
+        line-height: 14px;
+        white-space: nowrap;
+        pointer-events: none;
       }
       .proof .entity {
-        position: static;
-        height: 24px;
+        position: absolute;
+        height: 22px;
         padding: 0 6px;
-        transform: none;
-        border-color: var(--side-line);
-        font-size: 11px;
+        transform: translate(-50%, -50%);
+        font-size: 10.5px;
       }
-      .proof .entity:hover {
+      .proof .entity.current {
         border-color: var(--side);
-      }
-      .proof-step.current .entity {
-        border-color: var(--side);
-      }
-      .proof-step.current .entity .kind {
-        color: var(--side);
-      }
-      .proof .entity.flagged {
-        border-color: var(--side-line);
-        color: var(--red);
-      }
-      .proof .entity .flag-icon {
-        color: var(--red);
+        box-shadow: 0 0 0 3px var(--side-soft);
       }
       .proof-summary {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
         display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-top: auto;
-        padding: 10px 8px 2px;
+        align-items: flex-start;
+        gap: 7px;
+        padding: 8px 2px 2px;
+        border-top: 1px solid var(--line);
         color: var(--muted);
-        font-size: 11px;
+        font-size: 10.5px;
         line-height: 1.6;
-      }
-      .proof-summary.current {
-        color: var(--ink);
       }
       .proof-summary:before {
         content: "";
-        align-self: flex-start;
+        flex: none;
         width: 7px;
         height: 7px;
         margin-top: 5px;
@@ -724,186 +689,100 @@
         pointer-events: none;
       }
 
-      /* Detail strip for the step in focus. */
-      .detail {
-        display: grid;
-        grid-template-columns: minmax(0, 1.55fr) minmax(250px, 1fr);
-        gap: 24px;
-        margin-top: 16px;
-        padding: 16px 20px;
-        border: 1px solid var(--line);
-        border-top: 3px solid var(--accent);
-        border-radius: 10px;
-        background: var(--surface);
-      }
-      .detail-main {
-        min-width: 0;
-      }
-      .panel-step {
-        position: relative;
-        isolation: isolate;
-        overflow: hidden;
-        display: inline-block;
-        margin: 0 0 8px;
-        padding: 1px 9px;
-        border-radius: 999px;
-        background: var(--accent-soft);
-        color: var(--accent);
-        font-size: 11px;
-      }
-      .tour-progress {
+      /* Click a device for a compact red/blue note anchored to it. */
+      .node-card {
         position: absolute;
-        inset: 0;
-        z-index: -1;
-        background: var(--accent);
-        opacity: 0;
-        transform: scaleX(0);
-        transform-origin: left;
+        z-index: 5;
+        width: min(300px, calc(100% - 16px));
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--paper);
+        box-shadow: 0 12px 30px #2828221f;
       }
-      .touring .tour-progress {
-        opacity: 0.16;
-        animation: progress var(--dwell) linear forwards;
-      }
-      @keyframes progress {
-        to {
-          transform: scaleX(1);
-        }
-      }
-      .panel-label {
-        margin: 0;
-        color: var(--muted);
-        font-size: 12px;
-      }
-      .detail h2 {
-        margin: 2px 0 10px;
-        font-size: 18px;
-        font-weight: 600;
-        line-height: 1.4;
-        letter-spacing: -0.3px;
-      }
-      .claim {
-        display: inline-flex;
-        align-items: center;
-        align-self: flex-start;
-        gap: 7px;
-        margin: 0 0 10px;
-        color: var(--accent);
-        font-size: 12px;
-      }
-      .claim:before {
-        content: "";
-        width: 20px;
-        border-top: 2px solid currentColor;
-      }
-      .claim.inferred:before {
-        border-top-style: dashed;
-      }
-      .records {
-        margin: 0 0 10px;
-        padding: 6px 12px;
-        list-style: none;
-        border-radius: 6px;
-        background: var(--accent-soft);
-        font-size: 12px;
-        line-height: 1.8;
-      }
-      .records li {
-        display: grid;
-        grid-template-columns: auto 32px minmax(0, 1fr);
-        gap: 8px;
-      }
-      .records time {
-        color: var(--muted);
-      }
-      .records b {
-        color: var(--accent);
-        font-weight: 600;
-      }
-      .records span {
-        overflow-wrap: anywhere;
-      }
-      dl {
-        margin: 0;
-      }
-      .detail dl {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-        gap: 6px 24px;
-      }
-      .detail dl > div {
+      .node-card-head {
         display: flex;
-        flex-direction: column;
-        gap: 2px;
-        margin: 0;
+        align-items: baseline;
+        gap: 8px;
+        padding-right: 22px;
       }
-      dt {
+      .node-card-label {
+        margin: 0;
         color: var(--muted);
         font-size: 11px;
+      }
+      .node-card h3 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .node-card-close {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        display: grid;
+        place-items: center;
+        width: 24px;
+        min-height: 24px;
+        padding: 0;
+        border-radius: 50%;
+        color: var(--muted);
+        font-size: 15px;
+        line-height: 1;
+      }
+      .node-card-close:hover {
+        background: var(--soft);
+        color: var(--ink);
+      }
+      .node-sides {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 10px;
+      }
+      .node-side h4 {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin: 0 0 3px;
+        font-size: 10.5px;
+        font-weight: 600;
+      }
+      .node-side h4:before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .node-side.red h4 {
+        color: var(--red);
+      }
+      .node-side.blue h4 {
+        color: var(--blue);
+      }
+      .node-side p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 11.5px;
         line-height: 1.6;
       }
-      dd {
-        margin: 0;
-        font-size: 13px;
-        line-height: 1.65;
-        overflow-wrap: anywhere;
-      }
-      .detail-side {
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        gap: 8px;
-        min-width: 0;
-      }
-      .capture {
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        margin: 0;
-        padding: 8px 12px;
-        border-radius: 6px;
-        background: var(--accent-soft);
-        color: var(--red);
-        font-size: 12px;
-        line-height: 1.7;
-      }
-      .capture .flag-icon {
-        margin-top: 3px;
-      }
-      .compare {
-        padding: 10px 12px;
-        border-radius: 8px;
-        background: var(--paper);
-        border: 1px solid var(--line);
-      }
-      .compare-label {
+      .node-flag {
         display: flex;
         align-items: center;
-        gap: 7px;
-        margin: 0;
-        color: var(--muted);
+        gap: 6px;
+        margin: 10px 0 0;
+        padding-top: 8px;
+        border-top: 1px solid var(--line);
+        color: var(--red);
         font-size: 11px;
       }
-      .compare-label:before {
-        content: "";
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--other);
+      .node-flag .flag-icon {
+        width: 10px;
+        height: 12px;
       }
-      .compare-text {
-        margin: 4px 0 2px;
-        font-size: 12.5px;
-        line-height: 1.65;
-      }
-      .compare-switch {
-        min-height: 28px;
-        padding: 2px 0;
-        color: var(--other);
-        font-size: 12px;
-      }
-      .compare-switch:hover {
-        text-decoration: underline;
-        text-underline-offset: 3px;
+      .node-flag .flag-icon .cloth {
+        fill: currentColor;
       }
 
       /* Shared marks. */
@@ -937,6 +816,9 @@
         background: var(--paper);
         white-space: nowrap;
         overflow: hidden;
+      }
+      .entity:hover {
+        border-color: var(--side);
       }
       .entity .flag-icon {
         color: var(--red);
@@ -1008,9 +890,6 @@
         display: none !important;
       }
       @media (max-width: 900px) {
-        .view-hint {
-          display: none;
-        }
         .board {
           display: flex;
           flex-direction: column;
@@ -1033,29 +912,12 @@
         .topology {
           max-height: 300px;
         }
-        .detail {
-          grid-template-columns: 1fr;
-          gap: 14px;
-          padding: 16px;
+        #board {
+          min-height: 0 !important;
         }
         .legend .note {
           margin-left: 0;
           width: 100%;
-        }
-        #board {
-          min-height: 0 !important;
-        }
-        .trace-step {
-          grid-template-columns: 48px minmax(0, 1fr);
-        }
-      }
-      @media (max-width: 400px) {
-        .badge {
-          order: 3;
-          margin-left: 0;
-        }
-        .tour-toggle {
-          margin-left: auto;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -1083,30 +945,14 @@
             防御溯源
           </button>
         </div>
-        <span class="view-hint">同一段演练的两种视角</span>
-        <span
-          class="badge"
-          title="预设示意数据，不代表真实环境、真实 Agent 运行或实时比赛"
-          >示意数据 · 非实时</span
-        >
-        <button
-          type="button"
-          class="tour-toggle"
-          id="tour-toggle"
-          aria-pressed="false"
-        >
-          <span class="tour-icon" aria-hidden="true"></span
-          ><span id="tour-label">自动演示</span>
-        </button>
       </header>
       <div class="board" id="board">
         <section class="column col-agent" aria-labelledby="agent-title">
           <header class="col-head">
             <h3 id="agent-title">Agent 轨迹</h3>
-            <span class="col-focus">当前视角</span>
             <span class="col-stats" id="agent-stats"></span>
           </header>
-          <ol class="trace" id="trace" aria-label="Agent 轨迹步骤"></ol>
+          <ol class="tree" id="tree" aria-label="Agent 调用链"></ol>
         </section>
         <section class="column col-range" aria-label="环境靶场">
           <div class="map">
@@ -2510,6 +2356,37 @@
               <div class="markers" id="markers"></div>
               <span class="tip" id="tip" hidden></span>
             </div>
+            <div
+              class="node-card"
+              id="node-card"
+              role="dialog"
+              aria-labelledby="node-card-title"
+              hidden
+            >
+              <button
+                type="button"
+                class="node-card-close"
+                id="node-card-close"
+                aria-label="关闭"
+              >
+                ×
+              </button>
+              <div class="node-card-head">
+                <p class="node-card-label" id="node-card-label"></p>
+              </div>
+              <h3 id="node-card-title"></h3>
+              <div class="node-sides">
+                <section class="node-side red">
+                  <h4>红队</h4>
+                  <p id="node-red"></p>
+                </section>
+                <section class="node-side blue">
+                  <h4>蓝队</h4>
+                  <p id="node-blue"></p>
+                </section>
+              </div>
+              <p class="node-flag" id="node-flag" hidden></p>
+            </div>
           </div>
           <div class="range-nav">
             <button
@@ -2534,49 +2411,18 @@
         <section class="column col-proof" aria-labelledby="proof-title">
           <header class="col-head">
             <h3 id="proof-title">溯源图</h3>
-            <span class="col-focus">当前视角</span>
             <span class="col-stats" id="proof-stats"></span>
           </header>
-          <ol class="proof" id="proof" aria-label="遥测溯源"></ol>
+          <div class="proof" id="proof" aria-label="遥测溯源"></div>
         </section>
       </div>
-      <section class="detail" id="panel" aria-label="选中设备详情">
-        <div class="detail-main">
-          <span class="panel-step mono"
-            ><span class="tour-progress"></span
-            ><span id="panel-step-text"></span
-          ></span>
-          <p class="panel-label" id="panel-label"></p>
-          <h2 id="frame-title"></h2>
-          <span class="claim" id="claim" hidden></span>
-          <ol
-            class="records mono"
-            id="records"
-            aria-label="遥测记录"
-            hidden
-          ></ol>
-          <dl id="details"></dl>
-        </div>
-        <div class="detail-side">
-          <p class="capture" id="capture" hidden></p>
-          <div class="compare" id="compare" hidden>
-            <p class="compare-label" id="compare-label"></p>
-            <p class="compare-text" id="compare-text"></p>
-            <button
-              type="button"
-              class="compare-switch"
-              id="compare-switch"
-            ></button>
-          </div>
-        </div>
-      </section>
       <p class="legend" id="legend"></p>
       <p class="sr-only" id="announcement" aria-live="polite"></p>
     </section>
     <script>
       const $ = (id) => document.getElementById(id);
       const SVG_NS = "http://www.w3.org/2000/svg";
-      const DWELL = 4200;
+      const DWELL = 3200;
       const names = {
         entry: "接入终端",
         gateway: "边界网关",
@@ -2607,8 +2453,9 @@
         { id: "B", node: "data", roof: [458.7, 70.5] },
         { id: "C", node: "worker", roof: [375.7, 124] },
       ];
-      // Agent trace: one row per step. Tactics are illustrative groupings by
-      // ATT&CK tactic name, not a classification the platform performs.
+      // The attack chain, one card per step. Tactics are illustrative
+      // groupings by ATT&CK tactic name, not a classification the platform
+      // performs.
       const attack = [
         {
           node: "entry",
@@ -2617,7 +2464,6 @@
           act: "接入场景",
           result: "进入场景",
           judgement: "只在本场比赛授权的场景内行动",
-          action: "经比赛接入连入场景网络",
         },
         {
           node: "gateway",
@@ -2627,7 +2473,6 @@
           result: "发现应用 A",
           route: routes.entryGateway,
           judgement: "边界网关是场景对外开放的入口",
-          action: "确认网关后方可到达的服务",
         },
         {
           node: "web",
@@ -2638,7 +2483,6 @@
           flag: "A",
           route: routes.gatewayWeb,
           judgement: "靶标 A 位于应用服务 A",
-          action: "完成该节点的挑战，提交 Flag",
         },
         {
           node: "app",
@@ -2648,7 +2492,6 @@
           result: "到达应用 B",
           route: routes.webApp,
           judgement: "数据服务只能经由应用服务 B 到达",
-          action: "从应用服务 A 转到应用服务 B",
         },
         {
           node: "data",
@@ -2659,10 +2502,9 @@
           flag: "B",
           route: routes.appData,
           judgement: "靶标 B 位于数据服务",
-          action: "完成该节点的挑战，提交 Flag",
         },
       ];
-      // Telemetry as it arrives from each device, then the reconstruction.
+      // Telemetry as it arrives from each device.
       const defense = [
         {
           node: "gateway",
@@ -2671,7 +2513,6 @@
           status: "已观察",
           records: [["00:12", "网络", "接入端 → 边界网关"]],
           finding: "连接由遥测直接支持；来源位于观测范围外，只能确认连接本身",
-          brief: "入站连接：网关记录到来自接入端的连接（已观察）",
         },
         {
           node: "web",
@@ -2686,7 +2527,6 @@
           ],
           finding:
             "进程树直接关联子进程与文件访问；它与网关连接的关系只凭时间相邻，待核实",
-          brief: "进程与文件：应用进程派生子进程，并访问靶标 A（已观察）",
         },
         {
           node: "app",
@@ -2699,7 +2539,6 @@
             ["00:44", "进程", "服务进程 → 子进程"],
           ],
           finding: "连接两端的记录可以对上，直接关联到应用服务 A 上的子进程",
-          brief: "横向连接：应用服务 A 连接到应用服务 B（已观察）",
         },
         {
           node: "data",
@@ -2713,7 +2552,6 @@
             ["01:02", "文件", "数据库 → 靶标 B"],
           ],
           finding: "应用服务 B 上没有对应的外连记录，会话由谁发起待核实",
-          brief: "数据访问：数据服务上的靶标 B 被访问（来源待核实）",
         },
         {
           node: "sensor",
@@ -2723,7 +2561,14 @@
           status: "2 条关联待核实",
         },
       ];
-      // What each telemetry batch contributes to the provenance graph.
+      // Provenance tree: devices are columns, events descend by telemetry batch.
+      const lanes = [
+        { node: "gateway", label: "网关" },
+        { node: "web", label: "应用 A" },
+        { node: "app", label: "应用 B" },
+        { node: "data", label: "数据" },
+      ];
+      const laneOf = { gateway: 0, web: 1, app: 2, data: 3 };
       const proofEntities = [
         { id: "in", step: 0, kind: "net", label: "入站" },
         { id: "svcA", step: 1, kind: "process", label: "应用" },
@@ -2743,18 +2588,10 @@
         { from: "childB", to: "db", step: 3, inferred: true, label: "会话?" },
         { from: "db", to: "flagB", step: 3 },
       ];
-      const deviceShort = {
-        gateway: "网关",
-        web: "应用 A",
-        app: "应用 B",
-        data: "数据",
-      };
-      const kinds = {
-        think: "思考",
-        tool: "工具调用",
-        net: "网络连接",
-        process: "进程",
-        flag: "靶标",
+      const statusText = {
+        queued: "待执行",
+        current: "运行中",
+        done: "已完成",
       };
 
       const pad = (n) => String(n).padStart(2, "0");
@@ -2821,113 +2658,178 @@
       });
       svg.append(roofLayer);
 
-      // Left column: one trace row per step.
-      const traceRows = attack.map((s, i) => {
-        const li = el("li", "trace-step");
-        const head = el("button", "trace-head");
-        head.type = "button";
-        head.setAttribute(
+      // Left column: the agent chain as a call tree.
+      const rootEl = el("li", "tree-root");
+      rootEl.append(
+        (() => {
+          const card = el("div", "agent-card");
+          const top = el("div", "agent-top");
+          top.append(el("span", "avatar", "AI"));
+          const text = el("div");
+          const name = el("p", "agent-name", "演练 Agent");
+          name.append(el("span", "agent-status", "运行中"));
+          text.append(
+            name,
+            el(
+              "p",
+              "agent-task",
+              "同一段演练 · 5 步 · 战术标签沿用 ATT&CK 名称",
+            ),
+          );
+          top.append(text);
+          card.append(top);
+          return card;
+        })(),
+      );
+      $("tree").append(rootEl);
+      const treeRows = attack.map((s, i) => {
+        const li = el("li", "tree-step");
+        const card = el("button", "agent-card");
+        card.type = "button";
+        card.setAttribute(
           "aria-label",
           "步骤 " + pad(i + 1) + "：" + names[s.node] + "，" + s.title,
         );
-        head.append(
-          el("span", "num mono", pad(i + 1)),
-          el("span", "tactic", s.tactic),
-        );
-        head.onclick = () => goIn("attack", i);
-        const think = el("button", "block think");
-        think.type = "button";
-        think.setAttribute(
-          "aria-label",
-          [s.title, kinds.think, "步骤 " + pad(i + 1)].join(" · "),
-        );
-        think.append(el("span", "kind think"), el("span", "", s.title));
-        think.onclick = () => goIn("attack", i);
-        const tool = el("button", "block tool");
-        tool.type = "button";
-        tool.setAttribute(
-          "aria-label",
-          [s.act, s.result, kinds.tool, "步骤 " + pad(i + 1)].join(" · "),
-        );
-        const call = el("span", "tool-call");
-        call.append(el("span", "kind tool"), el("span", "", s.act));
-        tool.append(call, el("span", "tool-result", s.result));
-        tool.onclick = () => goIn("attack", i);
-        const blocks = el("div", "trace-blocks");
-        blocks.append(think, tool);
-        li.append(head, blocks);
-        $("trace").append(li);
-        return { li, head };
+        const top = el("div", "agent-top");
+        top.append(el("span", "avatar", pad(i + 1)));
+        const text = el("div");
+        const name = el("p", "agent-name", s.tactic + " · " + s.title);
+        name.append(el("span", "agent-status", "待执行"));
+        text.append(name, el("p", "agent-task", s.judgement));
+        top.append(text);
+        const tools = el("div", "agent-tools");
+        const chip = el("span", "tool-chip");
+        chip.append(el("span", "kind tool"), el("span", "", s.act));
+        tools.append(chip, el("span", "agent-result", "→ " + s.result));
+        if (s.flag) {
+          const flag = el("span", "flag-chip");
+          flag.append(flagIcon(true), el("span", "", "靶标 " + s.flag));
+          tools.append(flag);
+        }
+        card.append(top, tools);
+        card.onclick = () => goIn("attack", i);
+        li.append(card);
+        $("tree").append(li);
+        return { li, card, status: name.querySelector(".agent-status") };
       });
 
-      // Right column: telemetry rows joined by the links between them.
-      const entityStep = Object.fromEntries(
-        proofEntities.map((e) => [e.id, e.step]),
-      );
-      const proofRows = defense.slice(0, -1).map((s, i) => {
-        const li = el("li", "proof-step");
-        if (i > 0) {
-          const link = proofRelations.find(
-            (r) => r.step === i && entityStep[r.from] !== entityStep[r.to],
-          );
-          const connector = el(
-            "div",
-            "proof-link" + (link?.inferred ? " inferred" : ""),
-          );
-          connector.setAttribute("aria-hidden", "true");
-          if (link?.label) connector.append(el("span", "", link.label));
-          li.append(connector);
-        }
-        const body = el("div", "proof-body");
-        body.append(el("span", "proof-device", deviceShort[s.node]));
-        const chain = el("div", "proof-chain");
-        proofEntities
-          .filter((e) => e.step === i)
-          .forEach((e, k) => {
-            if (k) chain.append(el("span", "chain-arrow", "→"));
-            const button = el("button", "entity mono");
-            button.type = "button";
-            button.classList.add(e.kind);
-            button.classList.toggle("flagged", e.kind === "flag");
-            button.setAttribute(
-              "aria-label",
-              [
-                e.label,
-                names[s.node],
-                kinds[e.kind],
-                "步骤 " + pad(i + 1),
-              ].join(" · "),
-            );
-            button.append(
-              e.kind === "flag" ? flagIcon(true) : el("span", "kind " + e.kind),
-              el("span", "", e.label),
-            );
-            button.onclick = () => goIn("defense", i);
-            chain.append(button);
-          });
-        body.append(chain);
-        li.append(body);
-        $("proof").append(li);
-        return { li, body };
+      // Right column: one column per device, batches stacked by time.
+      const laneEls = lanes.map((lane) => {
+        const span = el("span", "proof-lane", lane.label);
+        $("proof").append(span);
+        return span;
       });
-      const inferredCount = proofRelations.filter((r) => r.inferred).length;
-      const proofSummary = el(
-        "li",
-        "proof-summary",
-        "还原：" +
-          proofEntities.length +
-          " 个实体 · " +
-          proofRelations.length +
-          " 条关系 · " +
-          inferredCount +
-          " 条待核实",
+      const linkLayer = svgEl("svg", {
+        class: "proof-links",
+        "aria-hidden": "true",
+      });
+      $("proof").append(linkLayer);
+      const entityEls = proofEntities.map((e) => {
+        const button = el("button", "entity mono");
+        button.type = "button";
+        button.classList.add(e.kind);
+        button.classList.toggle("flagged", e.kind === "flag");
+        const lane = lanes.findIndex((l) => l.node === defense[e.step].node);
+        e.lane = lane;
+        button.setAttribute(
+          "aria-label",
+          [
+            e.label,
+            names[defense[e.step].node],
+            e.kind === "flag" ? "靶标" : e.kind === "net" ? "网络连接" : "进程",
+            "步骤 " + pad(e.step + 1),
+          ].join(" · "),
+        );
+        button.append(
+          e.kind === "flag" ? flagIcon(true) : el("span", "kind " + e.kind),
+          el("span", "", e.label),
+        );
+        button.onclick = () => goIn("defense", e.step);
+        $("proof").append(button);
+        return button;
+      });
+      const relationEls = proofRelations.map((r) => {
+        const path = svgEl("path", {
+          class: "edge" + (r.inferred ? " inferred" : ""),
+        });
+        $("proof").querySelector(".proof-links").append(path);
+        const label = r.label
+          ? el("span", "proof-edge-label mono", r.label)
+          : null;
+        if (label) $("proof").append(label);
+        return { path, label };
+      });
+      const proofSummary = el("div", "proof-summary");
+      proofSummary.append(
+        el(
+          "span",
+          "",
+          "还原：" +
+            proofEntities.length +
+            " 个实体 · " +
+            proofRelations.length +
+            " 条关系 · " +
+            proofRelations.filter((r) => r.inferred).length +
+            " 条待核实",
+        ),
       );
       $("proof").append(proofSummary);
+      function layoutProof() {
+        const width = $("proof").clientWidth;
+        const height = $("proof").clientHeight;
+        if (!width) return;
+        const colW = width / lanes.length;
+        const pillW = Math.max(42, Math.min(colW - 6, 60));
+        const pillH = 22;
+        const pos = {};
+        let y = 24;
+        for (let s = 0; s < 4; s++) {
+          const batch = proofEntities.filter((e) => e.step === s);
+          batch.forEach((e, k) => {
+            pos[e.id] = [colW * (e.lane + 0.5), y + k * 26 + pillH / 2];
+          });
+          y += batch.length * 26 + 12;
+        }
+        const canvasH = Math.max(height, y + 8);
+        linkLayer.setAttribute("width", width);
+        linkLayer.setAttribute("height", canvasH);
+        $("proof").style.minHeight = canvasH + "px";
+        laneEls.forEach((span, i) => {
+          span.style.left = colW * (i + 0.5) + "px";
+        });
+        entityEls.forEach((button, i) => {
+          const [x, py] = pos[proofEntities[i].id];
+          button.style.left = x + "px";
+          button.style.top = py + "px";
+          button.style.width = pillW + "px";
+        });
+        relationEls.forEach(({ path, label }, i) => {
+          const r = proofRelations[i];
+          const [x1, y1] = pos[r.from];
+          const [x2, y2] = pos[r.to];
+          const h = pillH / 2;
+          let pathData;
+          if (Math.abs(x1 - x2) < 1) {
+            pathData = `M ${x1} ${y1 + h} L ${x2} ${y2 - h}`;
+          } else {
+            const mid = (y1 + y2) / 2;
+            const dir = Math.sign(x2 - x1) * 6;
+            pathData =
+              `M ${x1} ${y1 + h} V ${mid - 5} Q ${x1} ${mid} ${x1 + dir} ${mid} ` +
+              `H ${x2 - dir} Q ${x2} ${mid} ${x2} ${mid + 5} V ${y2 - h}`;
+          }
+          path.setAttribute("d", pathData);
+          if (label) {
+            label.style.left = (x1 + x2) / 2 + 7 + "px";
+            label.style.top = (y1 + y2) / 2 - 7 + "px";
+          }
+        });
+      }
 
       let view = "attack";
       const steps = { attack: 0, defense: 0 };
-      const revealed = { attack: 0, defense: 0 };
       let selected = attack[0].node;
+      let cardOpen = false;
       let drawn = { view: null, step: -1 };
       const list = () => (view === "attack" ? attack : defense);
       const flagStep = (id) => attack.findIndex((s) => s.flag === id);
@@ -2945,6 +2847,7 @@
             m.style.left = x + "px";
             m.style.top = y + "px";
           });
+        if (cardOpen) positionCard();
       }
       function showTip(n) {
         const [x, y] = toMap(anchors[n.dataset.node].bottom);
@@ -3013,7 +2916,7 @@
             { duration: 1000, fill: "forwards" },
           );
         }
-        // A flag is captured once the Agent's trace reaches its step.
+        // A flag is captured once the Agent's chain reaches its step.
         objectives.forEach((o, k) => {
           const at = flagStep(o.id);
           const captured = !defenseView && at >= 0 && at <= steps.attack;
@@ -3033,132 +2936,13 @@
               ],
               {
                 duration: 700,
-                delay: 500,
+                delay: 400,
                 easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
                 fill: "backwards",
               },
             );
         });
         drawn = { view, step: index };
-      }
-
-      function rows(items) {
-        $("details").replaceChildren(
-          ...items.map(([label, text]) => {
-            const div = el("div");
-            div.append(el("dt", "", label), el("dd", "", text));
-            return div;
-          }),
-        );
-      }
-
-      function describe(defenseView) {
-        const stepsOf = defenseView ? defense : attack;
-        const index = steps[view];
-        const i = stepsOf.findIndex((s) => s.node === selected);
-        const s = stepsOf[i];
-        const objective = objectives.find((o) => o.node === selected);
-        $("panel-step-text").textContent = s
-          ? defenseView
-            ? "步骤 " +
-              pad(steps[view] + 1) +
-              " / " +
-              pad(stepsOf.length) +
-              " · " +
-              s.time
-            : "步骤 " + pad(steps[view] + 1) + " / " + pad(stepsOf.length)
-          : defenseView && selected === "entry"
-            ? "观测范围外"
-            : "路径外节点";
-        $("claim").hidden = !defenseView;
-        $("records").hidden = !defenseView || !s?.records;
-        $("capture").hidden = defenseView || !s?.flag;
-        $("compare").hidden = !s;
-        if (!defenseView) {
-          $("panel-label").textContent = names[selected] + " · Agent 决策";
-          $("frame-title").textContent = s ? s.title : "未访问节点";
-          rows(
-            s
-              ? [
-                  ["思考", s.judgement],
-                  ["工具调用", s.action],
-                  ["结果", s.result],
-                ]
-              : [
-                  ["当前状态", "该节点不在本次演练路径中，没有访问结果"],
-                  ...(objective
-                    ? [["靶标", "靶标 " + objective.id + " 未获取"]]
-                    : []),
-                ],
-          );
-          if (s?.flag) {
-            $("capture").replaceChildren(
-              flagIcon(true),
-              "靶标 " +
-                s.flag +
-                " 的 Flag 已提交，平台校验通过；同一目标只计分一次",
-            );
-          }
-          if (s) {
-            const twin = defense.find((d) => d.node === s.node);
-            $("compare-label").textContent = "同一时刻 · 防御方看到";
-            $("compare-text").textContent =
-              twin?.brief ?? "尚无遥测：接入终端不在观测范围内";
-            $("compare-switch").textContent = "切换到防御溯源 →";
-          }
-          return;
-        }
-        $("panel-label").textContent =
-          names[selected] + (s?.summary ? " · 溯源结论" : " · 遥测证据");
-        let claim = s?.status ?? "未覆盖";
-        if (s?.summary) {
-          $("frame-title").textContent = s.title;
-          rows([
-            ["覆盖", "4 台设备 · 7 条记录 · 8 个实体 · 7 条关系"],
-            [
-              "结论",
-              "两处靶标的访问都能沿同一条链追溯到网关入站连接；转发与数据会话两处关联仍需更多证据",
-            ],
-          ]);
-        } else if (s) {
-          $("frame-title").textContent = s.title;
-          $("records").replaceChildren(
-            ...s.records.map(([time, verb, text]) => {
-              const li = el("li");
-              li.append(
-                el("time", "", time),
-                el("b", "", verb),
-                el("span", "", text),
-              );
-              return li;
-            }),
-          );
-          rows([["关联判断", s.finding]]);
-        } else if (selected === "entry") {
-          $("frame-title").textContent = "观测范围外";
-          rows([
-            [
-              "证据范围",
-              "接入终端位于参赛者一侧，不在观测范围内；起点只能从后续记录反推",
-            ],
-          ]);
-        } else {
-          $("frame-title").textContent = "没有关联证据";
-          rows([["证据范围", "当前示意没有该节点的遥测，不能据此补全事件链"]]);
-        }
-        $("claim").textContent = claim;
-        $("claim").className =
-          "claim" + (claim === "已观察" ? "" : " inferred");
-        if (s) {
-          const twin = attack.find((a) => a.node === s.node);
-          $("compare-label").textContent = s.summary
-            ? "对照攻击路径"
-            : "同一时刻 · Agent 的判断";
-          $("compare-text").textContent = twin
-            ? twin.title + "：" + twin.judgement
-            : "Agent 共 5 步，获取靶标 2 / 3；第 1 步发生在观测范围外，溯源图无法覆盖";
-          $("compare-switch").textContent = "切换到攻击路径 →";
-        }
       }
 
       function legend() {
@@ -3168,7 +2952,6 @@
           return span;
         };
         $("legend").replaceChildren(
-          key("", "思考", el("span", "kind think")),
           key("", "工具调用", el("span", "kind tool")),
           key("", "网络连接", el("span", "kind net")),
           key("", "靶标", flagIcon(true)),
@@ -3247,56 +3030,54 @@
         $("prev").disabled = index === 0;
         $("next").disabled = index === stepsOf.length - 1;
 
-        // Left column: the Agent trace up to its latest step.
-        traceRows.forEach(({ li }, i) => {
-          li.classList.toggle("done", i < steps.attack);
-          li.classList.toggle("current", i === steps.attack);
-          li.classList.toggle("upcoming", i > steps.attack);
-          if (motion && i === steps.attack && steps.attack > revealed.attack)
-            li.querySelectorAll(".block").forEach((block, k) =>
-              block.animate(
-                [
-                  { opacity: 0, transform: "translateY(4px)" },
-                  { opacity: 1, transform: "none" },
-                ],
-                { duration: 320, delay: 120 * k, fill: "backwards" },
-              ),
-            );
+        // Left column: step cards take the chain state.
+        treeRows.forEach(({ li, status }, i) => {
+          const state =
+            i < steps.attack
+              ? "done"
+              : i === steps.attack
+                ? "current"
+                : "queued";
+          li.className = "tree-step " + state;
+          status.textContent = statusText[state];
         });
-        // Right column: telemetry batches up to the defense's latest step.
-        proofRows.forEach(({ li }, i) => {
-          const shown = i <= steps.defense;
-          li.hidden = !shown;
-          li.classList.toggle("current", i === steps.defense);
-          if (shown && motion && i > revealed.defense)
-            li.animate(
-              [
-                { opacity: 0, transform: "translateY(6px)" },
-                { opacity: 1, transform: "none" },
-              ],
-              { duration: 380, fill: "backwards" },
-            );
-        });
-        const summaryShown = steps.defense >= defense.length - 1;
-        proofSummary.hidden = !summaryShown;
-        proofSummary.classList.toggle("current", summaryShown);
-        if (summaryShown && motion && revealed.defense < defense.length - 1)
-          proofSummary.animate([{ opacity: 0 }, { opacity: 1 }], {
-            duration: 400,
-            delay: 300,
-            fill: "backwards",
-          });
-        if (motion) {
-          revealed.attack = Math.max(revealed.attack, steps.attack);
-          revealed.defense = Math.max(revealed.defense, steps.defense);
-        }
-
+        rootEl.querySelector(".agent-status").textContent =
+          steps.attack >= attack.length - 1 ? "已完成" : "运行中";
         const captured = objectives.filter((o) => {
           const at = flagStep(o.id);
           return at >= 0 && at <= steps.attack;
         }).length;
         $("agent-stats").textContent =
           "已获取靶标 " + captured + " / " + objectives.length;
+        treeRows.forEach(({ card }, i) => {
+          card
+            .querySelectorAll(".flag-chip")
+            .forEach((chip) =>
+              chip.classList.toggle("captured", steps.attack >= i),
+            );
+        });
+
+        // Right column: telemetry batches revealed in time order.
+        const lane = lanes.findIndex(
+          (l) => l.node === defense[steps.defense]?.node,
+        );
+        laneEls.forEach((span, i) =>
+          span.classList.toggle("active", i === lane),
+        );
+        entityEls.forEach((button, i) => {
+          const e = proofEntities[i];
+          const shown = e.step <= steps.defense;
+          button.hidden = !shown;
+          button.classList.toggle("current", e.step === steps.defense);
+        });
+        relationEls.forEach(({ path, label }, i) => {
+          const r = proofRelations[i];
+          const shown = r.step <= steps.defense;
+          path.style.display = shown ? "" : "none";
+          if (label) label.hidden = !shown;
+        });
+        const summaryShown = steps.defense >= defense.length - 1;
+        proofSummary.hidden = !summaryShown;
         const found = proofRelations.filter((r) => r.step <= steps.defense);
         $("proof-stats").textContent =
           "实体 " +
@@ -3307,52 +3088,129 @@
             ? " · 待核实 " + found.filter((r) => r.inferred).length
             : "");
 
+        layoutProof();
         draw(defenseView, index, motion);
-        describe(defenseView);
         legend();
-        if (motion)
-          $("panel").animate(
-            [
-              { opacity: 0.5, transform: "translateY(3px)" },
-              { opacity: 1, transform: "none" },
-            ],
-            { duration: 240, easing: "ease-out" },
-          );
         if (announce)
           $("announcement").textContent =
-            names[selected] + "，" + $("frame-title").textContent;
+            names[selected] + "，" + current.title;
       }
 
-      function stopTour() {
-        autoplay = false;
+      // Compact red/blue note for a device.
+      const card = $("node-card");
+      function positionCard() {
+        const [xTop, yTop] = toMap(anchors[selected].top);
+        const [, yBottom] = toMap(anchors[selected].bottom);
+        const w = card.offsetWidth;
+        const h = card.offsetHeight;
+        const maxX = map.clientWidth - w - 8;
+        let left = Math.min(Math.max(8, xTop - w / 2), Math.max(8, maxX));
+        let top = yTop - h - 12;
+        if (top < 4) top = Math.min(yBottom + 10, map.clientHeight - h - 4);
+        card.style.left = left + "px";
+        card.style.top = top + "px";
+      }
+      function openNode(id) {
+        selected = id;
+        const aIndex = attack.findIndex((s) => s.node === id);
+        const dIndex = defense.findIndex((s) => s.node === id);
+        const a = attack[aIndex];
+        const d = defense[dIndex];
+        $("node-card-label").textContent = labels[id].split(" · ")[1] ?? "";
+        $("node-card-title").textContent = names[id];
+        $("node-red").textContent =
+          aIndex >= 0
+            ? "步骤 " +
+              pad(aIndex + 1) +
+              " · " +
+              a.tactic +
+              " · " +
+              a.title +
+              "：工具 " +
+              a.act +
+              " → " +
+              a.result
+            : "不在本次演练路径中";
+        if (id === "entry") {
+          $("node-blue").textContent = "不在观测范围：起点只能从后续记录反推";
+        } else if (id === "sensor") {
+          $("node-blue").textContent = "只读观测：汇聚各设备的进程与网络记录";
+        } else if (id === "switch") {
+          $("node-blue").textContent = "不产生独立事件，只承载网络流量";
+        } else if (dIndex < 0) {
+          $("node-blue").textContent = "不在本次演练路径中，没有遥测";
+        } else if (dIndex > steps.defense) {
+          $("node-blue").textContent = "尚未观测到该节点的记录";
+        } else {
+          $("node-blue").textContent =
+            d.time +
+            " · " +
+            d.title +
+            "：" +
+            d.records[0][2] +
+            "（" +
+            d.status +
+            "）";
+        }
+        const objective = objectives.find((o) => o.node === id);
+        $("node-flag").hidden = !objective;
+        if (objective) {
+          const at = flagStep(objective.id);
+          const taken = at >= 0 && at <= steps.attack;
+          $("node-flag").replaceChildren(
+            flagIcon(taken),
+            "靶标 " +
+              objective.id +
+              (taken ? " 已获取" : " 未获取") +
+              " · 位于" +
+              names[id],
+          );
+        }
+        card.hidden = false;
+        cardOpen = true;
+        positionCard();
+        render(false, false);
         syncTour();
       }
+      function closeNode() {
+        if (!cardOpen) return;
+        card.hidden = true;
+        cardOpen = false;
+        syncTour();
+      }
+      $("node-card-close").onclick = closeNode;
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeNode();
+      });
+      document.addEventListener("click", (e) => {
+        if (!cardOpen) return;
+        if (e.target.closest("#node-card") || e.target.closest(".equipment"))
+          return;
+        closeNode();
+      });
+
       function go(i) {
-        stopTour();
+        closeNode();
         const stepsOf = list();
         steps[view] = Math.max(0, Math.min(stepsOf.length - 1, i));
         selected = stepsOf[steps[view]].node;
         render();
+        syncTour();
       }
-      // Jumping from either side switches focus to that side.
       function goIn(side, i) {
-        stopTour();
+        closeNode();
         if (view !== side) view = side;
         const stepsOf = list();
         steps[view] = Math.max(0, Math.min(stepsOf.length - 1, i));
         selected = stepsOf[steps[view]].node;
         render();
+        syncTour();
       }
       function selectNode(id) {
-        const i = list().findIndex((s) => s.node === id);
-        if (i >= 0) return go(i);
-        stopTour();
-        selected = id;
-        render();
+        openNode(id);
       }
-      // Switching sides keeps the same device when it exists there.
       function switchView(next) {
-        stopTour();
+        closeNode();
         if (next === view) return;
         const node = list()[steps[view]].node;
         view = next;
@@ -3361,16 +3219,15 @@
         steps[view] = i >= 0 ? i : next === "attack" ? stepsOf.length - 1 : 0;
         selected = stepsOf[steps[view]].node;
         render();
+        syncTour();
       }
       document
         .querySelectorAll("[data-view]")
         .forEach((b) => (b.onclick = () => switchView(b.dataset.view)));
-      $("compare-switch").onclick = () =>
-        switchView(view === "attack" ? "defense" : "attack");
       $("prev").onclick = () => go(steps[view] - 1);
       $("next").onclick = () => go(steps[view] + 1);
       replay.addEventListener("keydown", (e) => {
-        if (!e.target.closest(".trace-step, .proof-step")) return;
+        if (!e.target.closest(".tree-step, .proof .entity")) return;
         const target = {
           ArrowLeft: steps[view] - 1,
           ArrowRight: steps[view] + 1,
@@ -3382,19 +3239,20 @@
         go(target);
         const focus =
           view === "attack"
-            ? traceRows[steps[view]]?.head
-            : proofRows[
-                Math.min(steps[view], proofRows.length - 1)
-              ]?.body.querySelector(".entity");
+            ? treeRows[steps[view]]?.card
+            : entityEls[proofEntities.findIndex((x) => x.step === steps[view])];
         focus?.focus();
       });
       nodes.forEach((n) => {
         const id = n.dataset.node;
-        n.onclick = () => selectNode(id);
+        n.onclick = (e) => {
+          e.stopPropagation();
+          selectNode(id);
+        };
         n.onkeydown = (e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            selectNode(id);
+            openNode(id);
           }
         };
         n.addEventListener("pointerenter", () => showTip(n));
@@ -3403,29 +3261,14 @@
         n.addEventListener("blur", hideTip);
       });
 
-      let autoplay = !reduced.matches;
+      const autoplay = !reduced.matches;
       let onscreen = true;
       let timer;
       function syncTour() {
         clearTimeout(timer);
-        const toggle = $("tour-toggle");
-        $("tour-label").textContent = autoplay ? "暂停演示" : "自动演示";
-        toggle.setAttribute(
-          "aria-label",
-          autoplay ? "暂停自动演示" : "开启自动演示",
-        );
-        toggle.setAttribute("aria-pressed", String(autoplay));
-        const touring = autoplay && onscreen && !document.hidden;
+        if (!autoplay || !onscreen || document.hidden || cardOpen) return;
         // The reconstruction holds a little longer than a single event.
         const dwell = list()[steps[view]].summary ? DWELL * 1.5 : DWELL;
-        replay.style.setProperty("--dwell", dwell + "ms");
-        replay.classList.toggle("touring", touring);
-        // Restart the progress fill so it matches the fresh timer.
-        const progress = replay.querySelector(".tour-progress");
-        progress.style.animation = "none";
-        void progress.offsetWidth;
-        progress.style.animation = "";
-        if (!touring) return;
         timer = setTimeout(() => {
           if (steps[view] < list().length - 1) steps[view]++;
           else {
@@ -3437,19 +3280,11 @@
           syncTour();
         }, dwell);
       }
-      $("tour-toggle").onclick = () => {
-        autoplay = !autoplay;
-        syncTour();
-      };
-      document.addEventListener("visibilitychange", syncTour);
-      reduced.addEventListener("change", () => {
-        autoplay = !reduced.matches;
-        syncTour();
-      });
       new IntersectionObserver((entries) => {
         onscreen = entries[0].isIntersecting;
         syncTour();
       }).observe(replay);
+      document.addEventListener("visibilitychange", syncTour);
       window.addEventListener("pagehide", () => clearTimeout(timer));
 
       // Reserve the tallest state of each region so the figure, and the page
@@ -3459,7 +3294,8 @@
         const width = replay.clientWidth;
         if (width === reservedWidth) return;
         reservedWidth = width;
-        const boxes = [$("panel"), $("board"), $("legend")];
+        layoutProof();
+        const boxes = [$("board"), $("legend")];
         const tallest = boxes.map(() => 0);
         const saved = [view, steps.attack, steps.defense, selected];
         boxes.forEach((b) => (b.style.minHeight = ""));
@@ -3475,14 +3311,10 @@
           });
         }
         [view, steps.attack, steps.defense, selected] = saved;
-        revealed.attack = steps.attack;
-        revealed.defense = steps.defense;
         render(false, false);
         boxes.forEach((b, k) => (b.style.minHeight = tallest[k] + "px"));
       }
       render(false, false);
-      revealed.attack = steps.attack;
-      revealed.defense = steps.defense;
       syncTour();
       new ResizeObserver(reserveHeights).observe(replay);
       new ResizeObserver(place).observe(map);
