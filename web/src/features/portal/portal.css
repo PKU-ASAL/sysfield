@@ -801,13 +801,13 @@
   margin: 0 0 4px;
 }
 .portal-environment {
-  height: 750px;
+  height: 830px;
 }
 .portal-product-figure {
   max-width: none;
 }
 .portal-product-figure iframe {
-  height: 750px;
+  height: 830px;
 }
 @media (max-width: 767px) {
   .portal-explore-head {
@@ -822,6 +822,6 @@
   }
   .portal-environment,
   .portal-product-figure iframe {
-    height: 1030px;
+    height: 1200px;
   }
 }
