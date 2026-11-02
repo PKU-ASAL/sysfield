@@ -1,0 +1,3497 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>比赛环境双视角探索</title>
+    <style>
+      :root {
+        --paper: #fdfdfa;
+        --ink: #282822;
+        --muted: #67675e;
+        --line: #e3e2d9;
+        --soft: #f0efe9;
+        --surface: #f8f7f2;
+        --red: #8c0000;
+        --blue: #2d5b86;
+        --accent: var(--red);
+        --accent-soft: #f6ebe7;
+        --accent-line: #dcbcb4;
+        --other: var(--blue);
+        --dwell: 4200ms;
+      }
+      [data-mode="defense"] {
+        --accent: var(--blue);
+        --accent-soft: #e8eff5;
+        --accent-line: #b7c9da;
+        --other: var(--red);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          13px/1.6 system-ui,
+          -apple-system,
+          "Segoe UI",
+          "PingFang SC",
+          "Microsoft YaHei",
+          "Noto Sans SC",
+          sans-serif;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        border: 1px solid transparent;
+        background: transparent;
+        border-radius: 6px;
+        padding: 6px 10px;
+        min-height: 36px;
+      }
+      button:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .replay {
+        padding: 4px;
+      }
+
+      /* Toolbar: one view switch, one demonstration label, one tour control. */
+      .toolbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        padding: 0 0 12px;
+      }
+      .views {
+        display: inline-flex;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 8px;
+        background: var(--soft);
+      }
+      .views button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 32px;
+        padding: 4px 14px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .views button:hover {
+        color: var(--ink);
+      }
+      .views button:before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+        opacity: 0.4;
+      }
+      .views button[aria-pressed="true"] {
+        background: var(--paper);
+        box-shadow: 0 1px 2px #2828221f;
+      }
+      .views button[aria-pressed="true"]:before {
+        opacity: 1;
+      }
+      .views [data-view="attack"][aria-pressed="true"] {
+        color: var(--red);
+      }
+      .views [data-view="defense"][aria-pressed="true"] {
+        color: var(--blue);
+      }
+      .view-hint {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .badge {
+        margin-left: auto;
+        padding: 2px 10px;
+        border: 1px dashed #cecbbf;
+        border-radius: 999px;
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+      .tour-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 32px;
+        padding: 4px 12px;
+        border-color: var(--line);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .tour-toggle:hover {
+        color: var(--ink);
+        background: var(--soft);
+      }
+      .tour-icon {
+        width: 10px;
+        height: 10px;
+        border-inline: 3px solid currentColor;
+        border-block: 0;
+        box-sizing: border-box;
+        padding-inline: 2px;
+      }
+      .tour-toggle[aria-pressed="false"] .tour-icon {
+        border: 0;
+        border-left: 9px solid currentColor;
+        border-block: 5px solid transparent;
+        padding: 0;
+      }
+
+      /* Stage: map and details side by side, step track beneath both. */
+      .stage {
+        display: grid;
+        grid-template-columns: minmax(0, 1.75fr) minmax(260px, 1fr);
+        grid-template-areas:
+          "map panel"
+          "track track"
+          "legend legend";
+        gap: 0 24px;
+      }
+      .map {
+        grid-area: map;
+        position: relative;
+        min-width: 0;
+        padding-top: 30px;
+        align-self: center;
+      }
+      .topology {
+        display: block;
+        width: 100%;
+        height: auto;
+        max-height: 380px;
+      }
+      .floor-line {
+        stroke: #cbd1c3;
+        stroke-width: 0.5;
+        fill: none;
+      }
+      .wire {
+        fill: none;
+        stroke: #bbc2b3;
+        stroke-width: 1.3;
+        stroke-linejoin: round;
+      }
+      .node-label {
+        display: none;
+      }
+      .led {
+        fill: #7e8a73;
+      }
+      .equipment {
+        opacity: 0.42;
+        cursor: pointer;
+        outline: none;
+        transition: opacity 240ms ease;
+      }
+      .equipment.upcoming {
+        opacity: 0.68;
+      }
+      .equipment.visited,
+      .equipment.selected,
+      .equipment:hover {
+        opacity: 1;
+      }
+      .node-halo {
+        fill: transparent;
+        stroke: transparent;
+      }
+      .equipment.selected .node-halo {
+        fill: var(--accent-soft);
+        stroke: var(--accent);
+        stroke-width: 1.2;
+      }
+      .equipment:focus-visible .node-halo {
+        stroke: var(--accent);
+        stroke-width: 2;
+        stroke-dasharray: 3 2;
+      }
+      .equipment.selected .led {
+        fill: var(--accent);
+      }
+      .route {
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 2.2;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+      .route.inferred {
+        stroke-dasharray: 5 4;
+        stroke-linecap: butt;
+      }
+      .route-glow {
+        fill: none;
+        stroke: var(--accent);
+        stroke-opacity: 0.13;
+        stroke-width: 8;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+      .flow {
+        fill: none;
+        stroke: var(--blue);
+        stroke-opacity: 0.6;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-dasharray: 0.1 4.4;
+        animation: flow 900ms linear infinite;
+      }
+      @keyframes flow {
+        to {
+          stroke-dashoffset: -4.5;
+        }
+      }
+      .packet {
+        fill: var(--accent);
+        stroke: var(--paper);
+        stroke-width: 1;
+      }
+      .ripple {
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 1.2;
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: ripple 1800ms ease-out infinite;
+      }
+      @keyframes ripple {
+        from {
+          transform: scale(1);
+          opacity: 0.8;
+        }
+        to {
+          transform: scale(1.6);
+          opacity: 0;
+        }
+      }
+      .roof-flag {
+        pointer-events: none;
+      }
+      .roof-flag .pole {
+        fill: none;
+        stroke: #8f8d82;
+        stroke-width: 1.1;
+        stroke-linecap: round;
+      }
+      .roof-flag .cloth {
+        fill: var(--paper);
+        stroke: #8f8d82;
+        stroke-width: 0.8;
+        stroke-linejoin: round;
+      }
+      .roof-flag.captured .pole {
+        stroke: #4d4640;
+      }
+      .roof-flag.captured .cloth {
+        fill: var(--red);
+        stroke: var(--red);
+      }
+      [data-mode="defense"] .roof-flags {
+        display: none;
+      }
+
+      /* Step markers float above the devices; hover tips name any device. */
+      .overlay,
+      .markers {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .marker {
+        position: absolute;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 24px;
+        padding: 0 3px;
+        transform: translate(-50%, calc(-100% - 7px));
+        border: 1px solid var(--accent-line);
+        border-radius: 999px;
+        background: var(--paper);
+        color: var(--accent);
+        box-shadow: 0 2px 6px #28282212;
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+        pointer-events: auto;
+        transition:
+          background-color 200ms ease,
+          color 200ms ease;
+      }
+      .marker:after {
+        content: "";
+        position: absolute;
+        top: 100%;
+        left: 50%;
+        height: 7px;
+        border-left: 1px solid var(--accent-line);
+      }
+      .marker b {
+        display: grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        font-size: 10px;
+        font-weight: 600;
+      }
+      .marker.done b {
+        background: var(--accent);
+        color: #fff;
+      }
+      .marker.upcoming {
+        border-style: dashed;
+        border-color: #cbc8bc;
+        color: var(--muted);
+      }
+      .marker.upcoming:after {
+        border-color: #cbc8bc;
+      }
+      .marker.current {
+        z-index: 1;
+        padding-right: 10px;
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #fff;
+      }
+      .marker.current b {
+        background: #ffffff2e;
+      }
+      .marker-text {
+        display: none;
+      }
+      .marker.current .marker-text {
+        display: inline;
+      }
+      .tip {
+        position: absolute;
+        z-index: 2;
+        transform: translate(-50%, 6px);
+        padding: 3px 8px;
+        border-radius: 4px;
+        background: var(--ink);
+        color: #fff;
+        font-size: 11px;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+
+      /* Details: what this side knew, then what the other side saw at the same time. */
+      .panel {
+        grid-area: panel;
+        align-self: center;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        padding: 20px 22px;
+        border: 1px solid var(--line);
+        border-top: 3px solid var(--accent);
+        border-radius: 10px;
+        background: var(--surface);
+      }
+      .panel-step {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        align-self: flex-start;
+        margin: 0 0 12px;
+        padding: 1px 9px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 11px;
+      }
+      .tour-progress {
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background: var(--accent);
+        opacity: 0;
+        transform: scaleX(0);
+        transform-origin: left;
+      }
+      .touring .tour-progress {
+        opacity: 0.16;
+        animation: progress var(--dwell) linear forwards;
+      }
+      @keyframes progress {
+        to {
+          transform: scaleX(1);
+        }
+      }
+      .panel-label {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .panel h2 {
+        margin: 2px 0 10px;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1.4;
+        letter-spacing: -0.3px;
+      }
+      .claim {
+        display: inline-flex;
+        align-items: center;
+        align-self: flex-start;
+        gap: 7px;
+        margin: 0 0 12px;
+        color: var(--accent);
+        font-size: 12px;
+      }
+      .claim:before {
+        content: "";
+        width: 20px;
+        border-top: 2px solid currentColor;
+      }
+      .claim.inferred:before {
+        border-top-style: dashed;
+      }
+      .records {
+        margin: 0 0 12px;
+        padding: 7px 12px;
+        list-style: none;
+        border-radius: 6px;
+        background: var(--accent-soft);
+        font-size: 12px;
+        line-height: 1.8;
+      }
+      .records li {
+        display: grid;
+        grid-template-columns: auto 32px minmax(0, 1fr);
+        gap: 8px;
+      }
+      .records time {
+        color: var(--muted);
+      }
+      .records b {
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .records span {
+        overflow-wrap: anywhere;
+      }
+      dl {
+        margin: 0;
+      }
+      dl > div {
+        display: grid;
+        grid-template-columns: 56px 1fr;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      dt {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.75;
+      }
+      dd {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.75;
+        overflow-wrap: anywhere;
+      }
+      .capture {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin: 2px 0 12px;
+        padding: 8px 12px;
+        border-radius: 6px;
+        background: var(--accent-soft);
+        color: var(--red);
+        font-size: 12px;
+        line-height: 1.7;
+      }
+      .capture .flag-icon {
+        margin-top: 3px;
+      }
+      .compare {
+        margin-top: auto;
+        padding: 12px 14px;
+        border-radius: 8px;
+        background: var(--paper);
+        border: 1px solid var(--line);
+      }
+      .compare-label {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin: 0;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .compare-label:before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--other);
+      }
+      .compare-text {
+        margin: 4px 0 2px;
+        font-size: 13px;
+        line-height: 1.7;
+      }
+      .compare-switch {
+        min-height: 28px;
+        padding: 2px 0;
+        color: var(--other);
+        font-size: 12px;
+      }
+      .compare-switch:hover {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
+      /* Track: the agent trace, or the growing provenance graph. */
+      .track {
+        grid-area: track;
+        min-width: 0;
+        margin-top: 16px;
+        padding-top: 10px;
+        border-top: 1px solid var(--line);
+      }
+      .track-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 4px;
+      }
+      .track-title {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .track-stats {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .track-nav {
+        display: flex;
+        gap: 4px;
+        margin-left: auto;
+      }
+      .step-nav {
+        display: grid;
+        place-items: center;
+        width: 30px;
+        min-height: 30px;
+        padding: 0;
+        border-color: var(--line);
+        border-radius: 50%;
+        color: var(--muted);
+        font-size: 16px;
+        line-height: 1;
+      }
+      .step-nav:hover:not(:disabled) {
+        background: var(--soft);
+        color: var(--ink);
+      }
+      .step-tab {
+        position: absolute;
+        top: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 30px;
+        min-height: 0;
+        padding: 0 4px;
+        transform: translateX(-50%);
+        border-radius: 6px;
+        border-color: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.3;
+        white-space: nowrap;
+      }
+      .step-tab:hover {
+        background: var(--soft);
+        color: var(--ink);
+      }
+      .step-tab.done {
+        color: var(--ink);
+      }
+      .step-tab.current {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .tab-num {
+        font-size: 10px;
+        color: var(--muted);
+      }
+      .step-tab.done .tab-num,
+      .step-tab.current .tab-num {
+        color: var(--accent);
+      }
+      .graph {
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: thin;
+        border-radius: 8px;
+      }
+      .graph-canvas {
+        position: relative;
+      }
+      .lane {
+        position: absolute;
+        left: 0;
+        right: 0;
+        display: flex;
+        background: var(--paper);
+        color: var(--muted);
+        font-size: 11px;
+        transition: background-color 200ms ease;
+      }
+      .lane-name {
+        position: sticky;
+        left: 0;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        padding: 0 8px 0 10px;
+        background: inherit;
+        border-radius: 8px 0 0 8px;
+      }
+      .lane:nth-child(odd) {
+        background: #f5f5f0;
+      }
+      .lane.active {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .graph-edges {
+        position: absolute;
+        left: 0;
+        top: 0;
+        overflow: visible;
+        pointer-events: none;
+      }
+      .edge {
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 1.5;
+        stroke-opacity: 0.45;
+      }
+      .edge.new,
+      .complete .edge {
+        stroke-opacity: 1;
+        stroke-width: 1.8;
+      }
+      .edge.inferred {
+        stroke-dasharray: 4 3;
+      }
+      .edge-label {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        padding: 0 4px;
+        border-radius: 3px;
+        background: var(--paper);
+        color: var(--accent);
+        font-size: 10px;
+        line-height: 14px;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      .entity {
+        position: absolute;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        height: 26px;
+        min-height: 0;
+        padding: 0 6px;
+        transform: translate(-50%, -50%);
+        border: 1px solid var(--accent-line);
+        border-radius: 6px;
+        background: var(--paper);
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .entity:hover {
+        border-color: var(--accent);
+      }
+      .entity.new {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #fff;
+      }
+      .complete .entity {
+        border-color: var(--accent);
+      }
+      .complete .entity.flagged {
+        border-color: var(--accent-line);
+        background: #f6ebe7;
+        color: var(--red);
+      }
+      .kind {
+        display: inline-block;
+        flex: none;
+        width: 8px;
+        height: 8px;
+        color: var(--accent);
+      }
+      .entity.new .kind {
+        color: #fff;
+      }
+      .kind.process,
+      .kind.tool {
+        background: currentColor;
+        border-radius: 2px;
+      }
+      .kind.think {
+        border: 1.5px dashed currentColor;
+        border-radius: 50%;
+      }
+      .kind.net {
+        border: 1.5px solid currentColor;
+        border-radius: 50%;
+      }
+      .entity.think {
+        border-style: dashed;
+      }
+      .entity.think:not(.new) {
+        background: transparent;
+      }
+      .entity.tool {
+        height: 40px;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 1px;
+        padding: 0 8px;
+        line-height: 1.25;
+      }
+      .tool-call {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+      }
+      .tool-result {
+        font-family:
+          system-ui,
+          -apple-system,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .entity.new .tool-result {
+        color: #ffffffd0;
+      }
+      .entity .flag-icon {
+        color: var(--red);
+      }
+      .entity .flag-icon .cloth {
+        fill: currentColor;
+      }
+      .entity.new .flag-icon {
+        color: #fff;
+      }
+      .flag-icon {
+        flex: none;
+        width: 11px;
+        height: 13px;
+        overflow: visible;
+      }
+      .flag-icon .pole {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.4;
+        stroke-linecap: round;
+      }
+      .flag-icon .cloth {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.1;
+        stroke-linejoin: round;
+      }
+      .flag-icon.filled .cloth {
+        fill: currentColor;
+      }
+      .legend {
+        grid-area: legend;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 16px;
+        padding: 8px 4px 0;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .legend i {
+        display: inline-block;
+        width: 18px;
+        border-top: 2px solid var(--accent);
+      }
+      .legend .inferred i {
+        border-top-style: dashed;
+      }
+      .legend .flow-key i {
+        border-top: 2px dotted var(--blue);
+      }
+      .legend .flag-icon {
+        color: var(--red);
+      }
+      .legend .open .flag-icon {
+        color: #a3a094;
+      }
+      .legend .note {
+        margin-left: auto;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 720px) {
+        .view-hint {
+          display: none;
+        }
+        .stage {
+          grid-template-columns: 1fr;
+          grid-template-areas: "map" "track" "panel" "legend";
+        }
+        .map {
+          padding-top: 34px;
+        }
+        .topology {
+          max-height: 300px;
+        }
+        .track {
+          margin: 6px 0 12px;
+          padding-top: 8px;
+        }
+        .step-tab {
+          height: 26px;
+          font-size: 11px;
+        }
+        .tool-call {
+          font-size: 10px;
+        }
+        .tool-result {
+          font-size: 10px;
+        }
+        .panel {
+          padding: 18px;
+        }
+        .panel h2 {
+          font-size: 18px;
+        }
+        .marker {
+          height: 22px;
+          font-size: 11px;
+        }
+        .marker b {
+          width: 16px;
+          height: 16px;
+          font-size: 9px;
+        }
+        .legend .note {
+          margin-left: 0;
+          width: 100%;
+        }
+      }
+      @media (max-width: 400px) {
+        .badge {
+          order: 3;
+          margin-left: 0;
+        }
+        .tour-toggle {
+          margin-left: auto;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+        .flow,
+        .ripple {
+          animation: none;
+        }
+        .ripple {
+          opacity: 0.45;
+          transform: scale(1.3);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <section class="replay" data-mode="attack" aria-label="双视角场景探索">
+      <header class="toolbar">
+        <div class="views" role="group" aria-label="回放视角">
+          <button type="button" data-view="attack" aria-pressed="true">
+            攻击路径</button
+          ><button type="button" data-view="defense" aria-pressed="false">
+            防御溯源
+          </button>
+        </div>
+        <span class="view-hint">同一段演练的两种视角</span>
+        <span
+          class="badge"
+          title="预设示意数据，不代表真实环境、真实 Agent 运行或实时比赛"
+          >示意数据 · 非实时</span
+        >
+        <button
+          type="button"
+          class="tour-toggle"
+          id="tour-toggle"
+          aria-pressed="false"
+        >
+          <span class="tour-icon" aria-hidden="true"></span
+          ><span id="tour-label">自动演示</span>
+        </button>
+      </header>
+      <div class="stage">
+        <div class="map">
+          <svg
+            class="topology"
+            viewBox="40 -44 540 320"
+            role="img"
+            aria-labelledby="topology-title topology-desc"
+          >
+            <title id="topology-title">CyberField 微缩机房拓扑</title>
+            <desc id="topology-desc">
+              八个示意节点连接接入区、应用区、数据区和观测区。攻击视角展示访问链路，防御视角展示观测汇聚，不代表实时环境。
+            </desc>
+            <defs>
+              <filter
+                id="ground-shadow"
+                x="-30%"
+                y="-30%"
+                width="160%"
+                height="180%"
+              >
+                <feGaussianBlur stdDeviation="9" />
+              </filter>
+            </defs>
+            <polygon
+              points="309.2,1.7 566.0,118.7 319.5,231.0 62.7,114.0"
+              fill="#30412612"
+              stroke="none"
+              stroke-width=".7"
+              filter="url(#ground-shadow)"
+              transform="translate(0 14)"
+            />
+            <polygon
+              points="62.7,118.0 319.5,235.0 319.5,223.0 62.7,106.0"
+              fill="#d4d9ce"
+              stroke="#aab0a4"
+              stroke-width=".7"
+            />
+            <polygon
+              points="566.0,122.7 319.5,235.0 319.5,223.0 566.0,110.7"
+              fill="#b9c0b3"
+              stroke="#aab0a4"
+              stroke-width=".7"
+            />
+            <polygon
+              points="309.2,-6.3 566.0,110.7 319.5,223.0 62.7,106.0"
+              fill="#f8f9f5"
+              stroke="#aab0a4"
+              stroke-width=".7"
+            />
+            <path d="M325.0 0.8 L78.5 113.1" class="floor-line" />
+            <path d="M347.1 10.9 L100.6 123.2" class="floor-line" />
+            <path d="M369.2 20.9 L122.8 133.3" class="floor-line" />
+            <path d="M391.4 31.0 L144.9 143.3" class="floor-line" />
+            <path d="M413.5 41.1 L167.0 153.4" class="floor-line" />
+            <path d="M435.6 51.2 L189.1 163.5" class="floor-line" />
+            <path d="M457.7 61.3 L211.2 173.6" class="floor-line" />
+            <path d="M479.9 71.3 L233.4 183.7" class="floor-line" />
+            <path d="M502.0 81.4 L255.5 193.7" class="floor-line" />
+            <path d="M524.1 91.5 L277.6 203.8" class="floor-line" />
+            <path d="M546.2 101.6 L299.7 213.9" class="floor-line" />
+            <path d="M293.4 0.8 L550.2 117.8" class="floor-line" />
+            <path d="M271.3 10.9 L528.0 127.9" class="floor-line" />
+            <path d="M249.2 20.9 L505.9 137.9" class="floor-line" />
+            <path d="M227.1 31.0 L483.8 148.0" class="floor-line" />
+            <path d="M204.9 41.1 L461.7 158.1" class="floor-line" />
+            <path d="M182.8 51.2 L439.6 168.2" class="floor-line" />
+            <path d="M160.7 61.3 L417.4 178.3" class="floor-line" />
+            <path d="M138.6 71.3 L395.3 188.3" class="floor-line" />
+            <path d="M116.4 81.4 L373.2 198.4" class="floor-line" />
+            <path d="M94.3 91.5 L351.1 208.5" class="floor-line" />
+            <path d="M72.2 101.6 L329.0 218.6" class="floor-line" />
+            <ellipse
+              cx="309.21"
+              cy="-0.3400000000000034"
+              rx="2.2"
+              ry="1.1"
+              fill="#929b8a"
+            />
+            <ellipse cx="550.95" cy="109.82" rx="2.2" ry="1.1" fill="#929b8a" />
+            <ellipse
+              cx="77.73999999999998"
+              cy="105.14"
+              rx="2.2"
+              ry="1.1"
+              fill="#929b8a"
+            />
+            <ellipse cx="319.48" cy="215.3" rx="2.2" ry="1.1" fill="#929b8a" />
+            <path d="M140.9 97.6 L152.0 102.6 L231.8 66.3" class="wire" />
+            <path d="M231.8 66.3 L308.0 101.0 L294.2 107.3" class="wire" />
+            <path d="M294.2 107.3 L243.2 84.1 L344.4 38.0" class="wire" />
+            <path d="M294.2 107.3 L312.0 115.4 L407.6 71.9" class="wire" />
+            <path d="M294.2 107.3 L395.7 153.6 L440.0 133.4" class="wire" />
+            <path d="M294.2 107.3 L391.0 151.4 L358.2 166.4" class="wire" />
+            <path d="M294.2 107.3 L319.9 119.0 L239.7 155.6" class="wire" />
+
+            <g
+              class="equipment node-web"
+              data-node="web"
+              tabindex="0"
+              role="button"
+              aria-label="查看应用服务 A"
+              aria-pressed="false"
+            >
+              <title>应用服务 A · 应用区</title>
+              <polygon
+                points="342.4,22.9 381.9,40.9 346.3,57.1 306.8,39.1"
+                fill="transparent"
+                stroke="transparent"
+                stroke-width=".7"
+                class="node-halo"
+              />
+              <polygon
+                points="311.6,40.1 346.3,56.0 346.3,52.0 311.6,36.1"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="377.1,41.9 346.3,56.0 346.3,52.0 377.1,37.9"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="342.4,22.1 377.1,37.9 346.3,52.0 311.6,36.1"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="314.7,36.1 346.3,50.5 346.3,-6.5 314.7,-20.9"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="374.0,37.9 346.3,50.5 346.3,-6.5 374.0,-19.1"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="342.4,-33.5 374.0,-19.1 346.3,-6.5 314.7,-20.9"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="318.6,30.0 342.3,40.8 342.3,33.8 318.6,23.0"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle cx="338.993" cy="36.388" r="1.2" class="led" />
+              <polygon
+                points="318.6,19.0 342.3,29.8 342.3,22.8 318.6,12.0"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle
+                cx="338.993"
+                cy="25.387999999999998"
+                r="1.2"
+                class="led"
+              />
+              <polygon
+                points="318.6,8.0 342.3,18.8 342.3,11.8 318.6,1.0"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle
+                cx="338.993"
+                cy="14.387999999999998"
+                r="1.2"
+                class="led"
+              />
+              <polygon
+                points="318.6,-3.0 342.3,7.8 342.3,0.8 318.6,-10.0"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle cx="338.993" cy="3.387999999999998" r="1.2" class="led" />
+              <polygon
+                points="344.0,-28.6 345.6,-27.9 327.4,-19.6 325.8,-20.4"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="347.9,-26.8 349.5,-26.1 331.3,-17.8 329.8,-18.6"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="351.9,-25.0 353.4,-24.3 335.3,-16.0 333.7,-16.8"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="355.8,-23.2 357.4,-22.5 339.2,-14.2 337.6,-15.0"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="359.8,-21.4 361.4,-20.7 343.2,-12.4 341.6,-13.2"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <ellipse
+                cx="342.39"
+                cy="-31.419999999999987"
+                rx=".9"
+                ry=".5"
+                fill="#697460"
+              />
+              <ellipse
+                cx="369.25"
+                cy="-19.179999999999993"
+                rx=".9"
+                ry=".5"
+                fill="#697460"
+              />
+              <text
+                x="321.85"
+                y="56.28"
+                text-anchor="middle"
+                class="node-label"
+              >
+                应用服务 A
+              </text>
+            </g>
+            <g
+              class="equipment node-gateway"
+              data-node="gateway"
+              tabindex="0"
+              role="button"
+              aria-label="查看边界网关"
+              aria-pressed="false"
+            >
+              <title>边界网关 · 访问边界</title>
+              <polygon
+                points="227.1,51.7 268.1,70.4 236.5,84.8 195.4,66.1"
+                fill="transparent"
+                stroke="transparent"
+                stroke-width=".7"
+                class="node-halo"
+              />
+              <polygon
+                points="200.2,67.1 236.5,83.7 236.5,79.7 200.2,63.1"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="263.4,71.4 236.5,83.7 236.5,79.7 263.4,67.4"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="227.1,50.9 263.4,67.4 236.5,79.7 200.2,63.1"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="203.3,63.1 236.5,78.2 236.5,51.2 203.3,36.1"
+                fill="#d7bdb6"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="260.2,67.4 236.5,78.2 236.5,51.2 260.2,40.4"
+                fill="#b79a93"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="227.1,25.3 260.2,40.4 236.5,51.2 203.3,36.1"
+                fill="#f5efed"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="206.4,61.6 209.6,63.0 209.6,59.0 206.4,57.6"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="210.9,63.6 214.1,65.1 214.1,61.1 210.9,59.6"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="215.4,65.7 218.6,67.1 218.6,63.1 215.4,61.7"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="219.9,67.8 223.1,69.2 223.1,65.2 219.9,63.8"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="224.4,69.8 227.6,71.2 227.6,67.2 224.4,65.8"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="228.9,71.9 232.1,73.3 232.1,69.3 228.9,67.9"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="214.4,36.1 216.0,36.8 216.0,36.2 214.4,35.5"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="228.6,31.1 216.0,36.8 216.0,36.2 228.6,30.5"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="227.1,29.8 228.6,30.5 216.0,36.2 214.4,35.5"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="219.9,38.6 221.5,39.4 221.5,38.8 219.9,38.0"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="234.2,33.6 221.5,39.4 221.5,38.8 234.2,33.0"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="232.6,32.3 234.2,33.0 221.5,38.8 219.9,38.0"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="225.5,41.2 227.1,41.9 227.1,41.3 225.5,40.6"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="239.7,36.1 227.1,41.9 227.1,41.3 239.7,35.5"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="238.1,34.8 239.7,35.5 227.1,41.3 225.5,40.6"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="231.0,43.7 232.6,44.4 232.6,43.8 231.0,43.1"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="245.2,38.6 232.6,44.4 232.6,43.8 245.2,38.0"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="243.6,37.3 245.2,38.0 232.6,43.8 231.0,43.1"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <ellipse
+                cx="227.05"
+                cy="27.380000000000003"
+                rx=".9"
+                ry=".5"
+                fill="#697460"
+              />
+              <ellipse
+                cx="255.49"
+                cy="40.339999999999996"
+                rx=".9"
+                ry=".5"
+                fill="#697460"
+              />
+              <text
+                x="211.25"
+                y="83.64"
+                text-anchor="middle"
+                class="node-label"
+              >
+                边界网关
+              </text>
+            </g>
+            <g
+              class="equipment node-app"
+              data-node="app"
+              tabindex="0"
+              role="button"
+              aria-label="查看应用服务 B"
+              aria-pressed="false"
+            >
+              <title>应用服务 B · 应用区</title>
+              <polygon
+                points="405.6,56.8 445.1,74.8 409.5,91.0 370.0,73.0"
+                fill="transparent"
+                stroke="transparent"
+                stroke-width=".7"
+                class="node-halo"
+              />
+              <polygon
+                points="374.8,74.0 409.5,89.8 409.5,85.8 374.8,70.0"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="440.4,75.8 409.5,89.8 409.5,85.8 440.4,71.8"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="405.6,55.9 440.4,71.8 409.5,85.8 374.8,70.0"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="377.9,70.0 409.5,84.4 409.5,16.4 377.9,2.0"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="437.2,71.8 409.5,84.4 409.5,16.4 437.2,3.8"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="405.6,-10.6 437.2,3.8 409.5,16.4 377.9,2.0"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="381.8,63.8 405.5,74.6 405.5,67.6 381.8,56.8"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle cx="402.193" cy="70.228" r="1.2" class="led" />
+              <polygon
+                points="381.8,52.8 405.5,63.6 405.5,56.6 381.8,45.8"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle
+                cx="402.193"
+                cy="59.227999999999994"
+                r="1.2"
+                class="led"
+              />
+              <polygon
+                points="381.8,41.8 405.5,52.6 405.5,45.6 381.8,34.8"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle
+                cx="402.193"
+                cy="48.227999999999994"
+                r="1.2"
+                class="led"
+              />
+              <polygon
+                points="381.8,30.8 405.5,41.6 405.5,34.6 381.8,23.8"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle
+                cx="402.193"
+                cy="37.227999999999994"
+                r="1.2"
+                class="led"
+              />
+              <polygon
+                points="381.8,19.8 405.5,30.6 405.5,23.6 381.8,12.8"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle
+                cx="402.193"
+                cy="26.227999999999994"
+                r="1.2"
+                class="led"
+              />
+              <polygon
+                points="407.2,-5.8 408.8,-5.1 390.6,3.2 389.0,2.5"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="411.1,-4.0 412.7,-3.3 394.5,5.0 392.9,4.3"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="415.1,-2.2 416.6,-1.5 398.5,6.8 396.9,6.1"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="419.0,-0.4 420.6,0.3 402.4,8.6 400.9,7.9"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="423.0,1.4 424.6,2.1 406.4,10.4 404.8,9.7"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <ellipse
+                cx="405.59000000000003"
+                cy="-8.579999999999984"
+                rx=".9"
+                ry=".5"
+                fill="#697460"
+              />
+              <ellipse
+                cx="432.45"
+                cy="3.660000000000011"
+                rx=".9"
+                ry=".5"
+                fill="#697460"
+              />
+              <text
+                x="385.05"
+                y="90.12"
+                text-anchor="middle"
+                class="node-label"
+              >
+                应用服务 B
+              </text>
+            </g>
+            <g
+              class="equipment node-entry"
+              data-node="entry"
+              tabindex="0"
+              role="button"
+              aria-label="查看接入终端"
+              aria-pressed="false"
+            >
+              <title>接入终端 · 参赛者入口</title>
+              <polygon
+                points="137.8,83.0 177.3,101.0 144.1,116.2 104.6,98.2"
+                fill="transparent"
+                stroke="transparent"
+                stroke-width=".7"
+                class="node-halo"
+              />
+              <polygon
+                points="109.3,99.2 144.1,115.0 144.1,111.0 109.3,95.2"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="172.5,102.0 144.1,115.0 144.1,111.0 172.5,98.0"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="137.8,82.2 172.5,98.0 144.1,111.0 109.3,95.2"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="112.5,95.2 144.1,109.6 144.1,96.6 112.5,82.2"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="169.4,98.0 144.1,109.6 144.1,96.6 169.4,85.0"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="137.8,70.6 169.4,85.0 144.1,96.6 112.5,82.2"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="134.6,75.7 158.3,86.5 158.3,61.5 134.6,50.7"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="162.3,84.7 158.3,86.5 158.3,61.5 162.3,59.7"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="138.6,48.9 162.3,59.7 158.3,61.5 134.6,50.7"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="136.9,72.8 155.9,81.4 155.9,64.4 136.9,55.8"
+                fill="#344039"
+                stroke="#25332c"
+                stroke-width=".7"
+              />
+              <polygon
+                points="138.3,70.6 151.8,76.7 151.8,75.7 138.3,69.6"
+                fill="#d2d9c9"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="138.3,66.6 149.4,71.6 149.4,70.6 138.3,65.6"
+                fill="#d2d9c9"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="138.3,62.6 147.0,66.5 147.0,65.5 138.3,61.6"
+                fill="#d2d9c9"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="128.3,80.0 148.8,89.4 148.8,88.7 128.3,79.3"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="150.4,88.6 148.8,89.4 148.8,88.7 150.4,87.9"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="129.9,78.6 150.4,87.9 148.8,88.7 128.3,79.3"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="125.1,81.4 145.7,90.8 145.7,90.1 125.1,80.7"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="147.3,90.1 145.7,90.8 145.7,90.1 147.3,89.4"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="126.7,80.0 147.3,89.4 145.7,90.1 125.1,80.7"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="122.0,82.9 142.5,92.2 142.5,91.5 122.0,82.2"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="144.1,91.5 142.5,92.2 142.5,91.5 144.1,90.8"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="123.6,81.5 144.1,90.8 142.5,91.5 122.0,82.2"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <ellipse
+                cx="137.78"
+                cy="72.69999999999999"
+                rx=".9"
+                ry=".5"
+                fill="#697460"
+              />
+              <ellipse cx="164.64" cy="84.94" rx=".9" ry=".5" fill="#697460" />
+              <text
+                x="119.60999999999999"
+                y="115.32"
+                text-anchor="middle"
+                class="node-label"
+              >
+                接入终端
+              </text>
+            </g>
+            <g
+              class="equipment node-switch"
+              data-node="switch"
+              tabindex="0"
+              role="button"
+              aria-label="查看核心交换机"
+              aria-pressed="false"
+            >
+              <title>核心交换机 · 场景网络</title>
+              <polygon
+                points="286.3,91.7 332.9,112.9 302.1,127.0 255.5,105.7"
+                fill="transparent"
+                stroke="transparent"
+                stroke-width=".7"
+                class="node-halo"
+              />
+              <polygon
+                points="260.2,106.7 302.1,125.8 302.1,121.8 260.2,102.7"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="328.2,113.9 302.1,125.8 302.1,121.8 328.2,109.9"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="286.3,90.8 328.2,109.9 302.1,121.8 260.2,102.7"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="263.4,102.7 302.1,120.4 302.1,106.4 263.4,88.7"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="325.0,109.9 302.1,120.4 302.1,106.4 325.0,95.9"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="286.3,78.3 325.0,95.9 302.1,106.4 263.4,88.7"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="266.5,101.2 269.6,102.6 269.6,98.6 266.5,97.2"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="271.0,103.2 274.1,104.7 274.1,100.7 271.0,99.2"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="275.5,105.3 278.6,106.7 278.6,102.7 275.5,101.3"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="280.0,107.4 283.1,108.8 283.1,104.8 280.0,103.4"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="284.5,109.4 287.6,110.8 287.6,106.8 284.5,105.4"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="289.0,111.5 292.1,112.9 292.1,108.9 289.0,107.5"
+                fill="#535e4c"
+                stroke="#7a8671"
+                stroke-width=".7"
+              />
+              <polygon
+                points="274.4,88.7 276.0,89.4 276.0,88.8 274.4,88.1"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="287.9,84.0 276.0,89.4 276.0,88.8 287.9,83.4"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="286.3,82.7 287.9,83.4 276.0,88.8 274.4,88.1"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="280.0,91.2 281.6,92.0 281.6,91.4 280.0,90.6"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="293.4,86.6 281.6,92.0 281.6,91.4 293.4,86.0"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="291.8,85.2 293.4,86.0 281.6,91.4 280.0,90.6"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="285.5,93.8 287.1,94.5 287.1,93.9 285.5,93.2"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="298.9,89.1 287.1,94.5 287.1,93.9 298.9,88.5"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="297.4,87.8 298.9,88.5 287.1,93.9 285.5,93.2"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="291.0,96.3 292.6,97.0 292.6,96.4 291.0,95.7"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="304.5,91.6 292.6,97.0 292.6,96.4 304.5,91.0"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="302.9,90.3 304.5,91.0 292.6,96.4 291.0,95.7"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <ellipse cx="286.3" cy="80.34" rx=".9" ry=".5" fill="#697460" />
+              <ellipse cx="320.27" cy="95.82" rx=".9" ry=".5" fill="#697460" />
+              <text
+                x="274.055"
+                y="124.5"
+                text-anchor="middle"
+                class="node-label"
+              >
+                核心交换机
+              </text>
+            </g>
+            <g
+              class="equipment node-data"
+              data-node="data"
+              tabindex="0"
+              role="button"
+              aria-label="查看数据服务"
+              aria-pressed="false"
+            >
+              <title>数据服务 · 数据区</title>
+              <polygon
+                points="439.6,117.6 479.1,135.6 440.4,153.2 400.9,135.2"
+                fill="transparent"
+                stroke="transparent"
+                stroke-width=".7"
+                class="node-halo"
+              />
+              <polygon
+                points="405.6,136.2 440.4,152.1 440.4,148.1 405.6,132.2"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="474.3,136.6 440.4,152.1 440.4,148.1 474.3,132.6"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="439.6,116.8 474.3,132.6 440.4,148.1 405.6,132.2"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="408.8,132.2 440.4,146.6 440.4,84.6 408.8,70.2"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="471.2,132.6 440.4,146.6 440.4,84.6 471.2,70.6"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="439.6,56.2 471.2,70.6 440.4,84.6 408.8,70.2"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="412.6,126.1 436.3,136.9 436.3,129.9 412.6,119.1"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle cx="433.003" cy="132.508" r="1.2" class="led" />
+              <polygon
+                points="412.6,115.1 436.3,125.9 436.3,118.9 412.6,108.1"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle
+                cx="433.003"
+                cy="121.50800000000001"
+                r="1.2"
+                class="led"
+              />
+              <polygon
+                points="412.6,104.1 436.3,114.9 436.3,107.9 412.6,97.1"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle
+                cx="433.003"
+                cy="110.50800000000001"
+                r="1.2"
+                class="led"
+              />
+              <polygon
+                points="412.6,93.1 436.3,103.9 436.3,96.9 412.6,86.1"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle cx="433.003" cy="99.50800000000001" r="1.2" class="led" />
+              <polygon
+                points="412.6,82.1 436.3,92.9 436.3,85.9 412.6,75.1"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle cx="433.003" cy="88.50800000000001" r="1.2" class="led" />
+              <polygon
+                points="441.1,61.0 442.7,61.8 421.4,71.5 419.8,70.8"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="445.1,62.8 446.7,63.6 425.3,73.3 423.8,72.6"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="449.0,64.6 450.6,65.4 429.3,75.1 427.7,74.4"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="453.0,66.4 454.6,67.2 433.2,76.9 431.7,76.2"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="456.9,68.2 458.5,69.0 437.2,78.7 435.6,78.0"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <ellipse
+                cx="439.56"
+                cy="58.26000000000002"
+                rx=".9"
+                ry=".5"
+                fill="#697460"
+              />
+              <ellipse cx="466.42" cy="70.5" rx=".9" ry=".5" fill="#697460" />
+              <text
+                x="415.86"
+                y="152.4"
+                text-anchor="middle"
+                class="node-label"
+              >
+                数据服务
+              </text>
+            </g>
+            <g
+              class="equipment node-sensor"
+              data-node="sensor"
+              tabindex="0"
+              role="button"
+              aria-label="查看观测汇聚台"
+              aria-pressed="false"
+            >
+              <title>观测汇聚台 · 只读观测</title>
+              <polygon
+                points="235.7,139.2 280.0,159.4 243.6,175.9 199.4,155.8"
+                fill="transparent"
+                stroke="transparent"
+                stroke-width=".7"
+                class="node-halo"
+              />
+              <polygon
+                points="204.1,156.8 243.6,174.8 243.6,170.8 204.1,152.8"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="275.2,160.4 243.6,174.8 243.6,170.8 275.2,156.4"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="235.7,138.4 275.2,156.4 243.6,170.8 204.1,152.8"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="207.3,152.8 243.6,169.3 243.6,151.3 207.3,134.8"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="272.1,156.4 243.6,169.3 243.6,151.3 272.1,138.4"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="235.7,121.8 272.1,138.4 243.6,151.3 207.3,134.8"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="232.6,126.8 261.0,139.8 261.0,114.8 232.6,101.8"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="265.0,138.0 261.0,139.8 261.0,114.8 265.0,113.0"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="236.5,100.0 265.0,113.0 261.0,114.8 232.6,101.8"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="234.9,124.0 258.6,134.8 258.6,117.8 234.9,107.0"
+                fill="#344039"
+                stroke="#25332c"
+                stroke-width=".7"
+              />
+              <polygon
+                points="236.3,121.7 254.5,130.0 254.5,129.0 236.3,120.7"
+                fill="#d2d9c9"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="236.3,117.7 252.1,124.9 252.1,123.9 236.3,116.7"
+                fill="#d2d9c9"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="236.3,113.7 249.7,119.9 249.7,118.9 236.3,112.7"
+                fill="#d2d9c9"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="226.3,131.2 251.5,142.7 251.5,142.0 226.3,130.5"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="253.1,142.0 251.5,142.7 251.5,142.0 253.1,141.3"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="227.8,129.7 253.1,141.3 251.5,142.0 226.3,130.5"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="223.1,132.6 248.4,144.1 248.4,143.4 223.1,131.9"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="250.0,143.4 248.4,144.1 248.4,143.4 250.0,142.7"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="224.7,131.2 250.0,142.7 248.4,143.4 223.1,131.9"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="219.9,134.0 245.2,145.6 245.2,144.9 219.9,133.3"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="246.8,144.8 245.2,145.6 245.2,144.9 246.8,144.1"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="221.5,132.6 246.8,144.1 245.2,144.9 219.9,133.3"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <ellipse
+                cx="235.74"
+                cy="123.86000000000001"
+                rx=".9"
+                ry=".5"
+                fill="#697460"
+              />
+              <ellipse
+                cx="267.34"
+                cy="138.26000000000002"
+                rx=".9"
+                ry=".5"
+                fill="#697460"
+              />
+              <text
+                x="216.78"
+                y="174.0"
+                text-anchor="middle"
+                class="node-label"
+              >
+                观测汇聚台
+              </text>
+            </g>
+            <g
+              class="equipment node-worker"
+              data-node="worker"
+              tabindex="0"
+              role="button"
+              aria-label="查看任务节点"
+              aria-pressed="false"
+            >
+              <title>任务节点 · 服务区</title>
+              <polygon
+                points="355.8,151.4 395.3,169.4 360.6,185.3 321.1,167.3"
+                fill="transparent"
+                stroke="transparent"
+                stroke-width=".7"
+                class="node-halo"
+              />
+              <polygon
+                points="325.8,168.3 360.6,184.1 360.6,180.1 325.8,164.3"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="390.6,170.4 360.6,184.1 360.6,180.1 390.6,166.4"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="355.8,150.6 390.6,166.4 360.6,180.1 325.8,164.3"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="329.0,164.3 360.6,178.7 360.6,136.7 329.0,122.3"
+                fill="#d4d9ce"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="387.4,166.4 360.6,178.7 360.6,136.7 387.4,124.4"
+                fill="#b9c0b3"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="355.8,110.0 387.4,124.4 360.6,136.7 329.0,122.3"
+                fill="#f8f9f5"
+                stroke="#aab0a4"
+                stroke-width=".7"
+              />
+              <polygon
+                points="332.8,158.1 356.5,168.9 356.5,161.9 332.8,151.1"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle cx="353.213" cy="164.548" r="1.2" class="led" />
+              <polygon
+                points="332.8,147.1 356.5,157.9 356.5,150.9 332.8,140.1"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle cx="353.213" cy="153.548" r="1.2" class="led" />
+              <polygon
+                points="332.8,136.1 356.5,146.9 356.5,139.9 332.8,129.1"
+                fill="#e8ece3"
+                stroke="#a9b3a0"
+                stroke-width=".7"
+              />
+              <circle cx="353.213" cy="142.548" r="1.2" class="led" />
+              <polygon
+                points="357.4,114.9 359.0,115.6 341.6,123.5 340.0,122.8"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="361.4,116.7 362.9,117.4 345.6,125.3 344.0,124.6"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="365.3,118.5 366.9,119.2 349.5,127.1 347.9,126.4"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="369.2,120.3 370.8,121.0 353.4,128.9 351.9,128.2"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <polygon
+                points="373.2,122.1 374.8,122.8 357.4,130.7 355.8,130.0"
+                fill="#bdc5b5"
+                stroke="none"
+                stroke-width=".7"
+              />
+              <ellipse cx="355.82" cy="112.1" rx=".9" ry=".5" fill="#697460" />
+              <ellipse cx="382.68" cy="124.34" rx=".9" ry=".5" fill="#697460" />
+              <text
+                x="336.07"
+                y="184.44"
+                text-anchor="middle"
+                class="node-label"
+              >
+                任务节点
+              </text>
+            </g>
+          </svg>
+          <div class="overlay">
+            <div class="markers" id="markers"></div>
+            <span class="tip" id="tip" hidden></span>
+          </div>
+        </div>
+        <aside class="panel" id="panel" aria-label="选中设备详情">
+          <span class="panel-step mono"
+            ><span class="tour-progress"></span
+            ><span id="panel-step-text"></span
+          ></span>
+          <p class="panel-label" id="panel-label"></p>
+          <h2 id="frame-title"></h2>
+          <span class="claim" id="claim" hidden></span>
+          <ol
+            class="records mono"
+            id="records"
+            aria-label="遥测记录"
+            hidden
+          ></ol>
+          <dl id="details"></dl>
+          <p class="capture" id="capture" hidden></p>
+          <div class="compare" id="compare" hidden>
+            <p class="compare-label" id="compare-label"></p>
+            <p class="compare-text" id="compare-text"></p>
+            <button
+              type="button"
+              class="compare-switch"
+              id="compare-switch"
+            ></button>
+          </div>
+        </aside>
+        <div class="track" id="track">
+          <div class="track-head">
+            <p class="track-title" id="track-title"></p>
+            <span class="track-stats" id="track-stats"></span>
+            <div class="track-nav">
+              <button
+                type="button"
+                class="step-nav"
+                id="prev"
+                aria-label="上一步"
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                class="step-nav"
+                id="next"
+                aria-label="下一步"
+              >
+                ›
+              </button>
+            </div>
+          </div>
+          <div
+            class="graph"
+            id="graph-attack"
+            role="group"
+            aria-label="Agent 轨迹"
+          ></div>
+          <div
+            class="graph"
+            id="graph-defense"
+            role="group"
+            aria-label="溯源图"
+            hidden
+          ></div>
+        </div>
+        <p class="legend" id="legend"></p>
+      </div>
+      <p class="sr-only" id="announcement" aria-live="polite"></p>
+    </section>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      const DWELL = 4200;
+      const names = {
+        entry: "接入终端",
+        gateway: "边界网关",
+        switch: "核心交换机",
+        web: "应用服务 A",
+        app: "应用服务 B",
+        data: "数据服务",
+        worker: "任务节点",
+        sensor: "观测汇聚台",
+      };
+      const routes = {
+        entryGateway: "M 140.9 99.6 L 152 104.6 L 231.8 68.3",
+        gatewayWeb: "M 231.8 68.3 L 257.1 79.8 L 344 40.2",
+        webApp: "M 344 40.2 L 412.7 71.5 L 407.2 74",
+        appData: "M 407.2 74 L 356.3 97.3 L 440 135.4",
+      };
+      // Telemetry travels along the cabling, through the switch, to the sensor.
+      const toSensor = " L 319.9 119 L 239.7 155.6";
+      const flows = {
+        gateway: "M 231.8 66.3 L 308 101 L 294.2 107.3" + toSensor,
+        web: "M 344.4 38 L 243.2 84.1 L 294.2 107.3" + toSensor,
+        app: "M 407.6 71.9 L 312 115.4 L 294.2 107.3" + toSensor,
+        data: "M 440 133.4 L 395.7 153.6" + toSensor,
+      };
+      // Scoring objectives; each flag stands on its device's roof.
+      const objectives = [
+        { id: "A", node: "web", roof: [362.1, -19.5] },
+        { id: "B", node: "data", roof: [458.7, 70.5] },
+        { id: "C", node: "worker", roof: [375.7, 124] },
+      ];
+      // Agent trace on a shared clock: each step records a judgement, the
+      // action it led to and the result, and each route leads in from the
+      // previous step. Tactics are illustrative groupings by ATT&CK tactic
+      // name, not a classification the platform performs.
+      const attack = [
+        {
+          node: "entry",
+          title: "确认范围",
+          tactic: "侦察",
+          act: "接入场景",
+          result: "进入场景",
+          judgement: "只在本场比赛授权的场景内行动",
+          action: "经比赛接入连入场景网络",
+        },
+        {
+          node: "gateway",
+          title: "定位入口",
+          tactic: "发现",
+          act: "确认入口",
+          result: "发现应用 A",
+          route: routes.entryGateway,
+          judgement: "边界网关是场景对外开放的入口",
+          action: "确认网关后方可到达的服务",
+        },
+        {
+          node: "web",
+          title: "获取靶标 A",
+          tactic: "收集",
+          act: "提交 Flag",
+          result: "靶标 A 计分",
+          flag: "A",
+          route: routes.gatewayWeb,
+          judgement: "靶标 A 位于应用服务 A",
+          action: "完成该节点的挑战，提交 Flag",
+        },
+        {
+          node: "app",
+          title: "横向移动",
+          tactic: "横向移动",
+          act: "转入应用 B",
+          result: "到达应用 B",
+          route: routes.webApp,
+          judgement: "数据服务只能经由应用服务 B 到达",
+          action: "从应用服务 A 转到应用服务 B",
+        },
+        {
+          node: "data",
+          title: "获取靶标 B",
+          tactic: "收集",
+          act: "提交 Flag",
+          result: "靶标 B 计分",
+          flag: "B",
+          route: routes.appData,
+          judgement: "靶标 B 位于数据服务",
+          action: "完成该节点的挑战，提交 Flag",
+        },
+      ];
+      // Telemetry as it arrives from each device, then the reconstruction.
+      const defense = [
+        {
+          node: "gateway",
+          time: "00:12",
+          title: "入站连接",
+          status: "已观察",
+          records: [["00:12", "网络", "接入端 → 边界网关"]],
+          finding: "连接由遥测直接支持；来源位于观测范围外，只能确认连接本身",
+          brief: "入站连接：网关记录到来自接入端的连接（已观察）",
+        },
+        {
+          node: "web",
+          time: "00:26",
+          title: "进程与文件",
+          status: "含待核实关联",
+          route: routes.gatewayWeb,
+          inferred: true,
+          records: [
+            ["00:26", "进程", "应用进程 → 子进程"],
+            ["00:31", "文件", "子进程 → 靶标 A"],
+          ],
+          finding:
+            "进程树直接关联子进程与文件访问；它与网关连接的关系只凭时间相邻，待核实",
+          brief: "进程与文件：应用进程派生子进程，并访问靶标 A（已观察）",
+        },
+        {
+          node: "app",
+          time: "00:43",
+          title: "横向连接",
+          status: "已观察",
+          route: routes.webApp,
+          records: [
+            ["00:43", "网络", "应用服务 A → 应用服务 B"],
+            ["00:44", "进程", "服务进程 → 子进程"],
+          ],
+          finding: "连接两端的记录可以对上，直接关联到应用服务 A 上的子进程",
+          brief: "横向连接：应用服务 A 连接到应用服务 B（已观察）",
+        },
+        {
+          node: "data",
+          time: "00:58",
+          title: "数据访问",
+          status: "待核实",
+          route: routes.appData,
+          inferred: true,
+          records: [
+            ["00:58", "网络", "应用服务 B → 数据服务"],
+            ["01:02", "文件", "数据库 → 靶标 B"],
+          ],
+          finding: "应用服务 B 上没有对应的外连记录，会话由谁发起待核实",
+          brief: "数据访问：数据服务上的靶标 B 被访问（来源待核实）",
+        },
+        {
+          node: "sensor",
+          time: "汇总",
+          title: "还原溯源图",
+          summary: true,
+          status: "2 条关联待核实",
+        },
+      ];
+      // Trace graph: the attack path reads as an agent trace (a thinking
+      // block followed by a tool call and its result), the defense as
+      // telemetry per device. Both share lanes, columns, pills and links.
+      const attackGraph = {
+        columns: attack.length,
+        lanes: [
+          { name: "思考", short: "思考" },
+          { name: "工具调用", short: "工具" },
+        ],
+        laneHeights: [32, 50],
+        tabs: attack,
+        entities: attack.flatMap((s, i) => [
+          {
+            id: `t${i}`,
+            lane: 0,
+            col: i,
+            kind: "think",
+            label: s.title,
+            step: i,
+            node: s.node,
+          },
+          {
+            id: `x${i}`,
+            lane: 1,
+            col: i,
+            kind: "tool",
+            label: s.act,
+            result: s.result,
+            step: i,
+            node: s.node,
+          },
+        ]),
+        relations: attack.flatMap((s, i) => [
+          { from: `t${i}`, to: `x${i}`, step: i },
+          ...(i ? [{ from: `x${i - 1}`, to: `t${i}`, step: i }] : []),
+        ]),
+      };
+      // Provenance graph: one lane per observed device, columns in time order.
+      const defenseGraph = {
+        columns: 7,
+        lanes: [
+          { name: "边界网关", short: "网关", node: "gateway" },
+          { name: "应用服务 A", short: "应用 A", node: "web" },
+          { name: "应用服务 B", short: "应用 B", node: "app" },
+          { name: "数据服务", short: "数据", node: "data" },
+        ],
+        entities: [
+          { id: "in", lane: 0, col: 0, kind: "net", label: "入站", step: 0 },
+          {
+            id: "svcA",
+            lane: 1,
+            col: 1,
+            kind: "process",
+            label: "应用",
+            step: 1,
+            node: "web",
+          },
+          {
+            id: "childA",
+            lane: 1,
+            col: 2,
+            kind: "process",
+            label: "子进程",
+            step: 1,
+            node: "web",
+          },
+          {
+            id: "flagA",
+            lane: 1,
+            col: 3,
+            kind: "flag",
+            label: "靶标 A",
+            step: 1,
+            node: "web",
+          },
+          {
+            id: "svcB",
+            lane: 2,
+            col: 3,
+            kind: "process",
+            label: "服务",
+            step: 2,
+            node: "app",
+          },
+          {
+            id: "childB",
+            lane: 2,
+            col: 4,
+            kind: "process",
+            label: "子进程",
+            step: 2,
+            node: "app",
+          },
+          {
+            id: "db",
+            lane: 3,
+            col: 5,
+            kind: "process",
+            label: "数据库",
+            step: 3,
+            node: "data",
+          },
+          {
+            id: "flagB",
+            lane: 3,
+            col: 6,
+            kind: "flag",
+            label: "靶标 B",
+            step: 3,
+            node: "data",
+          },
+        ],
+        relations: [
+          { from: "in", to: "svcA", step: 1, inferred: true, label: "转发?" },
+          { from: "svcA", to: "childA", step: 1 },
+          { from: "childA", to: "flagA", step: 1 },
+          { from: "childA", to: "svcB", step: 2, label: "连接" },
+          { from: "svcB", to: "childB", step: 2 },
+          { from: "childB", to: "db", step: 3, inferred: true, label: "会话?" },
+          { from: "db", to: "flagB", step: 3 },
+        ],
+      };
+      const kinds = {
+        think: "思考",
+        tool: "工具调用",
+        net: "网络连接",
+        process: "进程",
+        flag: "靶标",
+      };
+
+      const pad = (n) => String(n).padStart(2, "0");
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+      const replay = document.querySelector(".replay");
+      const map = document.querySelector(".map");
+      const svg = document.querySelector(".topology");
+      const nodes = [...svg.querySelectorAll("[data-node]")];
+      const nodeEl = (id) => nodes.find((n) => n.dataset.node === id);
+      const labels = {};
+      const anchors = {};
+      nodes.forEach((n) => {
+        const title = n.querySelector("title");
+        labels[n.dataset.node] = title.textContent;
+        title.remove();
+        const b = n.getBBox();
+        anchors[n.dataset.node] = {
+          top: [b.x + b.width / 2, b.y],
+          bottom: [b.x + b.width / 2, b.y + b.height],
+        };
+      });
+      const layer = svgEl("g", {});
+      svg.insertBefore(layer, nodes[0]);
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+      function svgEl(tag, attrs) {
+        const node = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+        return node;
+      }
+      function flagIcon(filled = false) {
+        const icon = svgEl("svg", {
+          viewBox: "0 0 12 14",
+          class: "flag-icon" + (filled ? " filled" : ""),
+          "aria-hidden": "true",
+        });
+        icon.append(
+          svgEl("path", { d: "M 2.5 1.5 V 13", class: "pole" }),
+          svgEl("path", {
+            d: "M 2.5 1.8 L 10.5 4.3 L 2.5 6.8 Z",
+            class: "cloth",
+          }),
+        );
+        return icon;
+      }
+
+      const roofLayer = svgEl("g", { class: "roof-flags" });
+      const roofFlags = objectives.map(({ roof: [x, y] }) => {
+        const flag = svgEl("g", { class: "roof-flag" });
+        flag.append(
+          svgEl("path", { d: `M ${x} ${y} V ${y - 15}`, class: "pole" }),
+          svgEl("path", {
+            d: `M ${x} ${y - 14.5} L ${x + 10} ${y - 11.5} L ${x} ${y - 8.5} Z`,
+            class: "cloth",
+          }),
+        );
+        roofLayer.append(flag);
+        return flag;
+      });
+      svg.append(roofLayer);
+
+      function buildGraph(spec, root) {
+        const canvas = el("div", "graph-canvas");
+        root.append(canvas);
+        const g = {
+          spec,
+          root,
+          canvas,
+          lanes: [],
+          tabs: [],
+          entities: [],
+          relations: [],
+          revealed: -1,
+          narrow: false,
+        };
+        const at = {};
+        spec.entities.forEach((e, i) => (at[e.id] = i));
+        spec.lanes.forEach(() => {
+          const lane = el("div", "lane");
+          lane.append(el("span", "lane-name"));
+          canvas.append(lane);
+          g.lanes.push(lane);
+        });
+        g.edges = svgEl("svg", { class: "graph-edges", "aria-hidden": "true" });
+        canvas.append(g.edges);
+        spec.entities.forEach((e) => {
+          const button = el("button", "entity mono");
+          button.type = "button";
+          button.classList.add(e.kind);
+          button.classList.toggle("flagged", e.kind === "flag");
+          button.setAttribute(
+            "aria-label",
+            [
+              e.label,
+              spec.lanes[e.lane].name,
+              ...(kinds[e.kind] === spec.lanes[e.lane].name
+                ? []
+                : [kinds[e.kind]]),
+              "步骤 " + pad(e.step + 1),
+            ].join(" · "),
+          );
+          const glyph =
+            e.kind === "flag" ? flagIcon(true) : el("span", "kind " + e.kind);
+          if (e.kind === "tool") {
+            const call = el("span", "tool-call");
+            call.append(glyph, el("span", "", e.label));
+            button.append(call, el("span", "tool-result", e.result));
+          } else {
+            button.append(glyph, el("span", "", e.label));
+          }
+          button.onclick = () => go(e.step);
+          button.addEventListener("pointerenter", () =>
+            showTip(nodeEl(e.node)),
+          );
+          button.addEventListener("pointerleave", hideTip);
+          button.addEventListener("blur", hideTip);
+          canvas.append(button);
+          g.entities.push(button);
+        });
+        (spec.tabs || []).forEach((s, i) => {
+          const tab = el("button", "step-tab");
+          tab.type = "button";
+          tab.setAttribute(
+            "aria-label",
+            "步骤 " + pad(i + 1) + "：" + names[s.node] + "，" + s.title,
+          );
+          tab.append(
+            el("span", "tab-num mono", pad(i + 1)),
+            el("span", "", s.tactic),
+          );
+          tab.onclick = () => go(i);
+          canvas.append(tab);
+          g.tabs.push(tab);
+        });
+        spec.relations.forEach((r) => {
+          const path = svgEl("path", {
+            class: "edge" + (r.inferred ? " inferred" : ""),
+          });
+          if (!r.inferred) path.setAttribute("pathLength", "1");
+          g.edges.append(path);
+          const label = r.label ? el("span", "edge-label mono", r.label) : null;
+          if (label) canvas.append(label);
+          g.relations.push({
+            path,
+            label,
+            spec: r,
+            from: at[r.from],
+            to: at[r.to],
+          });
+        });
+        return g;
+      }
+      const G = {
+        attack: buildGraph(attackGraph, $("graph-attack")),
+        defense: buildGraph(defenseGraph, $("graph-defense")),
+      };
+
+      let view = "attack";
+      let step = 0;
+      let selected = attack[0].node;
+      let drawn = { view: null, step: -1 };
+      const list = () => (view === "attack" ? attack : defense);
+      const indexIn = (steps, id) => steps.findIndex((s) => s.node === id);
+      const flagStep = (id) => attack.findIndex((s) => s.flag === id);
+
+      function toMap([x, y]) {
+        const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());
+        const r = map.getBoundingClientRect();
+        return [p.x - r.left, p.y - r.top];
+      }
+      function place() {
+        $("markers")
+          .querySelectorAll(".marker")
+          .forEach((m) => {
+            const [x, y] = toMap(anchors[m.dataset.anchor].top);
+            m.style.left = x + "px";
+            m.style.top = y + "px";
+          });
+      }
+      function showTip(n) {
+        const [x, y] = toMap(anchors[n.dataset.node].bottom);
+        $("tip").textContent = labels[n.dataset.node];
+        $("tip").style.left = x + "px";
+        $("tip").style.top = y + "px";
+        $("tip").hidden = false;
+      }
+      function hideTip() {
+        $("tip").hidden = true;
+      }
+
+      function layoutGraph(g) {
+        const width = $("track").clientWidth;
+        if (!width) return;
+        const { spec } = g;
+        const narrow = width < 600;
+        g.narrow = narrow;
+        const labelW = narrow ? 52 : 92;
+        const laneH = narrow ? 34 : 38;
+        const headH = spec.tabs ? (narrow ? 30 : 34) : 0;
+        const heights = spec.laneHeights || spec.lanes.map(() => laneH);
+        const tops = heights.map((_, i) =>
+          heights.slice(0, i).reduce((sum, h) => sum + h, headH),
+        );
+        const colW = Math.max(
+          narrow ? 92 : 96,
+          (width - labelW - 8) / spec.columns,
+        );
+        const pillW = Math.min(colW - (narrow ? 10 : 24), 108);
+        const w = Math.floor(labelW + colW * spec.columns + 8);
+        const h = headH + heights.reduce((sum, height) => sum + height, 0);
+        g.canvas.style.width = w + "px";
+        g.canvas.style.height = h + "px";
+        g.edges.setAttribute("width", w);
+        g.edges.setAttribute("height", h);
+        g.lanes.forEach((lane, i) => {
+          lane.style.top = tops[i] + "px";
+          lane.style.height = heights[i] + "px";
+          lane.firstChild.textContent = narrow
+            ? spec.lanes[i].short
+            : spec.lanes[i].name;
+        });
+        const half = (e) => (e.kind === "tool" ? 20 : 13);
+        const pos = spec.entities.map((e) => [
+          labelW + colW * (e.col + 0.5),
+          tops[e.lane] + heights[e.lane] / 2,
+        ]);
+        g.entities.forEach((b, i) => {
+          b.style.left = pos[i][0] + "px";
+          b.style.top = pos[i][1] + "px";
+          b.style.width = pillW + "px";
+        });
+        g.tabs.forEach((tab, i) => {
+          tab.style.left = labelW + colW * (i + 0.5) + "px";
+          tab.style.width = colW - 10 + "px";
+        });
+        g.relations.forEach(({ path, label, spec: r, from, to }) => {
+          const [ax, ay] = pos[from];
+          const [bx, by] = pos[to];
+          const sameColumn = spec.entities[from].col === spec.entities[to].col;
+          if (sameColumn) {
+            path.setAttribute(
+              "d",
+              `M ${ax} ${ay + half(spec.entities[from])} L ${bx} ${by - half(spec.entities[to])}`,
+            );
+            if (label) label.hidden = true;
+            return;
+          }
+          const x0 = ax + pillW / 2;
+          const x1 = bx - pillW / 2;
+          const dx = (x1 - x0) / 2;
+          path.setAttribute(
+            "d",
+            `M ${x0} ${ay} C ${x0 + dx} ${ay} ${x1 - dx} ${by} ${x1} ${by}`,
+          );
+          if (label) {
+            label.style.left = (x0 + x1) / 2 + "px";
+            label.style.top = (ay + by) / 2 + "px";
+            label.hidden = narrow || r.step > step;
+          }
+        });
+      }
+
+      function updateGraph(g, motion) {
+        const current = g === G.defense ? defense[step] : null;
+        const lane = current
+          ? defenseGraph.lanes.findIndex((l) => l.node === current.node)
+          : -1;
+        g.root.classList.toggle("complete", Boolean(current?.summary));
+        g.lanes.forEach((band, i) =>
+          band.classList.toggle("active", i === lane),
+        );
+        let first;
+        let order = 0;
+        g.spec.entities.forEach((e, i) => {
+          const button = g.entities[i];
+          const shown = e.step <= step;
+          button.hidden = !shown;
+          button.classList.toggle("new", e.step === step);
+          if (!shown || e.step <= g.revealed) return;
+          first ??= button;
+          if (motion)
+            button.animate(
+              [
+                { opacity: 0, transform: "translate(-50%, -50%) scale(0.6)" },
+                { opacity: 1, transform: "translate(-50%, -50%) scale(1)" },
+              ],
+              {
+                duration: 420,
+                delay: 200 + 160 * order++,
+                easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+                fill: "backwards",
+              },
+            );
+        });
+        g.spec.relations.forEach((r, i) => {
+          const { path, label } = g.relations[i];
+          const shown = r.step <= step;
+          path.style.display = shown ? "" : "none";
+          path.classList.toggle("new", r.step === step);
+          if (label) {
+            const sameColumn =
+              g.spec.entities[g.relations[i].from].col ===
+              g.spec.entities[g.relations[i].to].col;
+            label.hidden = !shown || g.narrow || sameColumn;
+          }
+          if (!shown || r.step <= g.revealed || !motion) return;
+          const timing = { duration: 500, delay: 450, fill: "backwards" };
+          path.animate(
+            r.inferred
+              ? [{ opacity: 0 }, { opacity: 1 }]
+              : [{ strokeDasharray: "0 1" }, { strokeDasharray: "1 0" }],
+            timing,
+          );
+          if (label) label.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+        });
+        g.tabs.forEach((tab, i) => {
+          tab.classList.toggle("done", i < step);
+          tab.classList.toggle("current", i === step);
+          if (i === step) tab.setAttribute("aria-current", "step");
+          else tab.removeAttribute("aria-current");
+        });
+        // Keep the current step's cells in view on a narrow, scrolling graph.
+        const focus =
+          first ??
+          g.entities[g.spec.entities.findIndex((e) => e.step === step)];
+        if (focus && g.root.scrollWidth > g.root.clientWidth)
+          g.root.scrollTo({
+            left: Math.max(
+              0,
+              parseFloat(focus.style.left) - focus.offsetWidth / 2 - 60,
+            ),
+            behavior: first && motion ? "smooth" : "auto",
+          });
+        g.revealed = step;
+      }
+
+      function draw(defenseView, motion) {
+        const steps = list();
+        const items = [];
+        const advanced = drawn.view === view && drawn.step === step - 1;
+        let packet;
+        if (defenseView)
+          steps.forEach((s, i) => {
+            if (i <= step && flows[s.node])
+              items.push(svgEl("path", { d: flows[s.node], class: "flow" }));
+          });
+        steps.forEach((s, i) => {
+          if (i > step || !s.route) return;
+          const glow = svgEl("path", { d: s.route, class: "route-glow" });
+          const path = svgEl("path", {
+            d: s.route,
+            class: "route" + (s.inferred ? " inferred" : ""),
+          });
+          items.push(glow, path);
+          if (i !== step || !advanced || !motion) return;
+          glow.animate([{ opacity: 0 }, { opacity: 1 }], 700);
+          if (s.inferred) {
+            path.animate([{ opacity: 0 }, { opacity: 1 }], 600);
+            return;
+          }
+          path.setAttribute("pathLength", "1");
+          path.style.strokeDasharray = "1";
+          path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], {
+            duration: 700,
+            easing: "ease-in-out",
+          });
+          packet = svgEl("circle", { r: "3", class: "packet" });
+          packet.append(
+            svgEl("animateMotion", {
+              dur: "0.7s",
+              path: s.route,
+              begin: "indefinite",
+              fill: "freeze",
+            }),
+          );
+          items.push(packet);
+        });
+        const halo = nodeEl(selected).querySelector(".node-halo");
+        items.push(
+          svgEl("polygon", {
+            points: halo.getAttribute("points"),
+            class: "ripple",
+          }),
+        );
+        layer.replaceChildren(...items);
+        if (packet) {
+          packet.firstChild.beginElement();
+          packet.animate(
+            [{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
+            { duration: 1000, fill: "forwards" },
+          );
+        }
+        // A flag is captured once the Agent's path reaches its step.
+        objectives.forEach((o, k) => {
+          const at = flagStep(o.id);
+          const captured = !defenseView && at >= 0 && at <= step;
+          const flag = roofFlags[k];
+          const raise =
+            captured &&
+            motion &&
+            advanced &&
+            at === step &&
+            !flag.classList.contains("captured");
+          flag.classList.toggle("captured", captured);
+          if (raise)
+            flag.lastChild.animate(
+              [
+                { transform: "translateY(6px)", opacity: 0.2 },
+                { transform: "none", opacity: 1 },
+              ],
+              {
+                duration: 700,
+                delay: 500,
+                easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+                fill: "backwards",
+              },
+            );
+        });
+        drawn = { view, step };
+      }
+
+      function rows(items) {
+        $("details").replaceChildren(
+          ...items.map(([label, text]) => {
+            const div = el("div");
+            div.append(el("dt", "", label), el("dd", "", text));
+            return div;
+          }),
+        );
+      }
+
+      function describe(defenseView) {
+        const steps = list();
+        const i = indexIn(steps, selected);
+        const s = steps[i];
+        const objective = objectives.find((o) => o.node === selected);
+        $("panel-step-text").textContent = s
+          ? defenseView
+            ? "步骤 " + pad(i + 1) + " / " + pad(steps.length) + " · " + s.time
+            : "步骤 " + pad(i + 1) + " / " + pad(steps.length)
+          : defenseView && selected === "entry"
+            ? "观测范围外"
+            : "路径外节点";
+        $("claim").hidden = !defenseView;
+        $("records").hidden = !defenseView || !s?.records;
+        $("capture").hidden = defenseView || !s?.flag;
+        $("compare").hidden = !s;
+        if (!defenseView) {
+          $("panel-label").textContent = names[selected] + " · Agent 决策";
+          $("frame-title").textContent = s ? s.title : "未访问节点";
+          rows(
+            s
+              ? [
+                  ["思考", s.judgement],
+                  ["工具调用", s.action],
+                  ["结果", s.result],
+                ]
+              : [
+                  ["当前状态", "该节点不在本次演练路径中，没有访问结果"],
+                  ...(objective
+                    ? [["靶标", "靶标 " + objective.id + " 未获取"]]
+                    : []),
+                ],
+          );
+          if (s?.flag) {
+            $("capture").replaceChildren(
+              flagIcon(true),
+              "靶标 " +
+                s.flag +
+                " 的 Flag 已提交，平台校验通过；同一目标只计分一次",
+            );
+          }
+          if (s) {
+            const twin = defense[indexIn(defense, s.node)];
+            $("compare-label").textContent = "同一时刻 · 防御方看到";
+            $("compare-text").textContent =
+              twin?.brief ?? "尚无遥测：接入终端不在观测范围内";
+            $("compare-switch").textContent = "切换到防御溯源 →";
+          }
+          return;
+        }
+        $("panel-label").textContent =
+          names[selected] + (s?.summary ? " · 溯源结论" : " · 遥测证据");
+        let claim = s?.status ?? "未覆盖";
+        if (s?.summary) {
+          $("frame-title").textContent = s.title;
+          rows([
+            ["覆盖", "4 台设备 · 7 条记录 · 8 个实体 · 7 条关系"],
+            [
+              "结论",
+              "两处靶标的访问都能沿同一条链追溯到网关入站连接；转发与数据会话两处关联仍需更多证据",
+            ],
+          ]);
+        } else if (s) {
+          $("frame-title").textContent = s.title;
+          $("records").replaceChildren(
+            ...s.records.map(([time, verb, text]) => {
+              const li = el("li");
+              li.append(
+                el("time", "", time),
+                el("b", "", verb),
+                el("span", "", text),
+              );
+              return li;
+            }),
+          );
+          rows([["关联判断", s.finding]]);
+        } else if (selected === "entry") {
+          $("frame-title").textContent = "观测范围外";
+          rows([
+            [
+              "证据范围",
+              "接入终端位于参赛者一侧，不在观测范围内；起点只能从后续记录反推",
+            ],
+          ]);
+        } else {
+          $("frame-title").textContent = "没有关联证据";
+          rows([["证据范围", "当前示意没有该节点的遥测，不能据此补全事件链"]]);
+        }
+        $("claim").textContent = claim;
+        $("claim").className =
+          "claim" + (claim === "已观察" ? "" : " inferred");
+        if (s) {
+          const twin = attack[indexIn(attack, s.node)];
+          $("compare-label").textContent = s.summary
+            ? "对照攻击路径"
+            : "同一时刻 · Agent 的判断";
+          $("compare-text").textContent = twin
+            ? twin.title + "：" + twin.judgement
+            : "Agent 共 5 步，获取靶标 2 / 3；第 1 步发生在观测范围外，溯源图无法覆盖";
+          $("compare-switch").textContent = "切换到攻击路径 →";
+        }
+      }
+
+      function legend(defenseView) {
+        const key = (className, text, icon = el("i")) => {
+          const span = el("span", className);
+          span.append(icon, text);
+          return span;
+        };
+        const items = defenseView
+          ? [
+              key("", "直接关联"),
+              key("inferred", "待核实关联"),
+              key("flow-key", "遥测汇聚"),
+              key("", "进程", el("span", "kind process")),
+              key("", "网络连接", el("span", "kind net")),
+              key("", "靶标文件", flagIcon(true)),
+            ]
+          : [
+              key("", "思考", el("span", "kind think")),
+              key("", "工具调用", el("span", "kind tool")),
+              key("", "已获取靶标", flagIcon(true)),
+              key("open", "未获取靶标", flagIcon()),
+            ];
+        items.push(
+          el(
+            "span",
+            "note",
+            defenseView
+              ? "溯源图为人工分析示意，不代表平台自动生成攻击链"
+              : "战术标签沿用 ATT&CK 战术名称，仅作分组示意；预设路径，不含真实 Agent 运行记录",
+          ),
+        );
+        $("legend").replaceChildren(...items);
+      }
+
+      function render(announce = true, animate = true) {
+        const defenseView = view === "defense";
+        const steps = list();
+        const motion = animate && !reduced.matches;
+        replay.dataset.mode = view;
+        document
+          .querySelectorAll("[data-view]")
+          .forEach((b) =>
+            b.setAttribute("aria-pressed", String(b.dataset.view === view)),
+          );
+        nodes.forEach((n) => {
+          const id = n.dataset.node;
+          const i = indexIn(steps, id);
+          n.classList.toggle(
+            "visited",
+            (i >= 0 && i <= step) || (defenseView && id === "sensor"),
+          );
+          n.classList.toggle("upcoming", i > step);
+          n.classList.toggle("selected", id === selected);
+          n.setAttribute("aria-pressed", String(id === selected));
+        });
+        $("markers").replaceChildren(
+          ...steps.map((s, i) => {
+            const m = el(
+              "span",
+              "marker " +
+                (i < step ? "done" : i === step ? "current" : "upcoming"),
+            );
+            m.dataset.anchor = s.node;
+            m.setAttribute("aria-hidden", "true");
+            m.append(
+              el("b", "", pad(i + 1)),
+              el("span", "marker-text", s.title),
+            );
+            m.onclick = () => go(i);
+            return m;
+          }),
+        );
+        place();
+        $("track-title").textContent = defenseView ? "溯源图" : "Agent 轨迹";
+        G.attack.root.hidden = defenseView;
+        G.defense.root.hidden = !defenseView;
+        $("prev").disabled = step === 0;
+        $("next").disabled = step === steps.length - 1;
+        updateGraph(defenseView ? G.defense : G.attack, motion);
+        if (defenseView) {
+          const found = defenseGraph.relations.filter((r) => r.step <= step);
+          $("track-stats").textContent =
+            "实体 " +
+            defenseGraph.entities.filter((e) => e.step <= step).length +
+            " · 关系 " +
+            found.length +
+            (found.some((r) => r.inferred)
+              ? " · 待核实 " + found.filter((r) => r.inferred).length
+              : "");
+        } else {
+          const captured = objectives.filter((o) => {
+            const at = flagStep(o.id);
+            return at >= 0 && at <= step;
+          }).length;
+          $("track-stats").textContent =
+            "已获取靶标 " + captured + " / " + objectives.length;
+        }
+        draw(defenseView, motion);
+        describe(defenseView);
+        legend(defenseView);
+        if (motion)
+          $("panel").animate(
+            [
+              { opacity: 0.4, transform: "translateY(3px)" },
+              { opacity: 1, transform: "none" },
+            ],
+            { duration: 240, easing: "ease-out" },
+          );
+        if (announce)
+          $("announcement").textContent =
+            names[selected] + "，" + $("frame-title").textContent;
+      }
+
+      function stopTour() {
+        autoplay = false;
+        syncTour();
+      }
+      function go(i) {
+        stopTour();
+        step = Math.max(0, Math.min(list().length - 1, i));
+        selected = list()[step].node;
+        render();
+      }
+      function selectNode(id) {
+        const i = indexIn(list(), id);
+        if (i >= 0) return go(i);
+        stopTour();
+        selected = id;
+        render();
+      }
+      // Switching sides keeps the moment: the same device, or the nearest end.
+      function switchView(next) {
+        stopTour();
+        if (next === view) return;
+        const other = next === "attack" ? attack : defense;
+        let j = indexIn(other, list()[step].node);
+        if (j < 0) j = next === "attack" ? other.length - 1 : 0;
+        view = next;
+        step = j;
+        selected = other[j].node;
+        render();
+      }
+      document
+        .querySelectorAll("[data-view]")
+        .forEach((b) => (b.onclick = () => switchView(b.dataset.view)));
+      $("compare-switch").onclick = () =>
+        switchView(view === "attack" ? "defense" : "attack");
+      $("prev").onclick = () => go(step - 1);
+      $("next").onclick = () => go(step + 1);
+      $("track").addEventListener("keydown", (e) => {
+        if (!e.target.closest(".step-tab, .entity")) return;
+        const target = {
+          ArrowLeft: step - 1,
+          ArrowRight: step + 1,
+          Home: 0,
+          End: list().length - 1,
+        }[e.key];
+        if (target === undefined) return;
+        e.preventDefault();
+        go(target);
+        const focus =
+          view === "attack"
+            ? G.attack.tabs[step]
+            : G.defense.entities[
+                defenseGraph.entities.findIndex((x) => x.step === step)
+              ];
+        focus?.focus();
+      });
+      nodes.forEach((n) => {
+        const id = n.dataset.node;
+        n.onclick = () => selectNode(id);
+        n.onkeydown = (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            selectNode(id);
+          }
+        };
+        n.addEventListener("pointerenter", () => showTip(n));
+        n.addEventListener("focus", () => showTip(n));
+        n.addEventListener("pointerleave", hideTip);
+        n.addEventListener("blur", hideTip);
+      });
+
+      let autoplay = !reduced.matches;
+      let onscreen = true;
+      let timer;
+      function syncTour() {
+        clearTimeout(timer);
+        const toggle = $("tour-toggle");
+        $("tour-label").textContent = autoplay ? "暂停演示" : "自动演示";
+        toggle.setAttribute(
+          "aria-label",
+          autoplay ? "暂停自动演示" : "开启自动演示",
+        );
+        toggle.setAttribute("aria-pressed", String(autoplay));
+        const touring = autoplay && onscreen && !document.hidden;
+        // The reconstruction holds a little longer than a single event.
+        const dwell = list()[step].summary ? DWELL * 1.5 : DWELL;
+        replay.style.setProperty("--dwell", dwell + "ms");
+        replay.classList.toggle("touring", touring);
+        // Restart the progress fill so it matches the fresh timer.
+        const progress = replay.querySelector(".tour-progress");
+        progress.style.animation = "none";
+        void progress.offsetWidth;
+        progress.style.animation = "";
+        if (!touring) return;
+        timer = setTimeout(() => {
+          if (step < list().length - 1) step++;
+          else {
+            view = view === "attack" ? "defense" : "attack";
+            step = 0;
+          }
+          selected = list()[step].node;
+          render(false);
+          syncTour();
+        }, dwell);
+      }
+      $("tour-toggle").onclick = () => {
+        autoplay = !autoplay;
+        syncTour();
+      };
+      document.addEventListener("visibilitychange", syncTour);
+      reduced.addEventListener("change", () => {
+        autoplay = !reduced.matches;
+        syncTour();
+      });
+      new IntersectionObserver((entries) => {
+        onscreen = entries[0].isIntersecting;
+        syncTour();
+      }).observe(replay);
+      window.addEventListener("pagehide", () => clearTimeout(timer));
+
+      // Reserve the tallest state of each region so the figure, and the page
+      // embedding it, keeps its height while steps and views change.
+      let reservedWidth = 0;
+      function reserveHeights() {
+        const width = replay.clientWidth;
+        if (width === reservedWidth) return;
+        reservedWidth = width;
+        layoutGraph(G.attack);
+        layoutGraph(G.defense);
+        const boxes = [$("panel"), $("track"), $("legend")];
+        const tallest = boxes.map(() => 0);
+        const saved = [view, step, selected];
+        boxes.forEach((b) => (b.style.minHeight = ""));
+        for (const v of ["attack", "defense"]) {
+          view = v;
+          list().forEach((s, i) => {
+            step = i;
+            selected = s.node;
+            render(false, false);
+            boxes.forEach((b, k) => {
+              tallest[k] = Math.max(tallest[k], b.offsetHeight);
+            });
+          });
+        }
+        [view, step, selected] = saved;
+        render(false, false);
+        boxes.forEach((b, k) => (b.style.minHeight = tallest[k] + "px"));
+      }
+      render(false, false);
+      syncTour();
+      new ResizeObserver(reserveHeights).observe(replay);
+      new ResizeObserver(place).observe(map);
+      new ResizeObserver(() =>
+        parent.postMessage(
+          {
+            type: "cyberfield:replay-size",
+            height: Math.ceil(replay.getBoundingClientRect().height),
+          },
+          "*",
+        ),
+      ).observe(replay);
+    </script>
+  </body>
+</html>

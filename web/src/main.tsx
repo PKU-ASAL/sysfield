@@ -5,6 +5,33 @@ import "./index.css";
 import { AuthProvider } from "./features/auth/session";
 import { AuthContinue } from "./features/auth/pages";
 const AdminApp = lazy(() => import("./app/AdminApp"));
+const PortalApp = lazy(() => import("./app/PortalApp"));
+const PortalPages = {
+  Home: lazy(() =>
+    import("./features/portal/pages").then((m) => ({ default: m.HomePage })),
+  ),
+  Competitions: lazy(() =>
+    import("./features/portal/pages").then((m) => ({
+      default: m.CompetitionsPage,
+    })),
+  ),
+  Product: lazy(() =>
+    import("./features/portal/pages").then((m) => ({ default: m.ProductPage })),
+  ),
+  Evaluation: lazy(() =>
+    import("./features/portal/pages").then((m) => ({
+      default: m.EvaluationPage,
+    })),
+  ),
+  Contribute: lazy(() =>
+    import("./features/portal/pages").then((m) => ({
+      default: m.ContributePage,
+    })),
+  ),
+  About: lazy(() =>
+    import("./features/portal/pages").then((m) => ({ default: m.AboutPage })),
+  ),
+};
 const ContestantApp = lazy(() => import("./app/ContestantApp"));
 import { Skeleton } from "./components/ui/skeleton";
 import { Toaster } from "./components/ui/toast";
@@ -37,6 +64,23 @@ createRoot(document.getElementById("root")!).render(
               fallback={<Skeleton className="m-6 h-64" aria-label="加载页面" />}
             >
               <Routes>
+                <Route element={<PortalApp />}>
+                  <Route path="/" element={<PortalPages.Home />} />
+                  <Route
+                    path="/competitions"
+                    element={<PortalPages.Competitions />}
+                  />
+                  <Route path="/product" element={<PortalPages.Product />} />
+                  <Route
+                    path="/evaluation"
+                    element={<PortalPages.Evaluation />}
+                  />
+                  <Route
+                    path="/contribute"
+                    element={<PortalPages.Contribute />}
+                  />
+                  <Route path="/about" element={<PortalPages.About />} />
+                </Route>
                 <Route path="/auth/continue" element={<AuthContinue />} />
                 <Route path="/admin/*" element={<AdminApp />} />
                 <Route path="/*" element={<ContestantApp />} />
