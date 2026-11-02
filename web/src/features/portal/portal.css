@@ -211,14 +211,6 @@
   border-top: 0;
   padding: 24px 0 28px;
 }
-.portal-environment {
-  width: 100%;
-  height: 392px;
-  border: 0;
-  display: block;
-  background: var(--background);
-  border-radius: 8px;
-}
 .portal-text-link {
   display: inline-flex;
   align-items: center;
@@ -373,9 +365,6 @@
   max-width: 700px;
   margin: auto;
 }
-.portal-product-figure iframe {
-  height: 460px;
-}
 .portal-document-list {
   margin-bottom: 24px;
   max-width: 850px;
@@ -525,9 +514,6 @@
   .portal-document-grid {
     grid-template-columns: 1fr;
     gap: 24px;
-  }
-  .portal-product-figure iframe {
-    height: 355px;
   }
   .portal-about dl > div {
     grid-template-columns: 100px 1fr;
@@ -800,14 +786,8 @@
   flex: none;
   margin: 0 0 4px;
 }
-.portal-environment {
-  height: 670px;
-}
 .portal-product-figure {
   max-width: none;
-}
-.portal-product-figure iframe {
-  height: 670px;
 }
 @media (max-width: 767px) {
   .portal-explore-head {
@@ -819,9 +799,5 @@
   }
   .portal-explore-head .portal-text-link {
     margin-top: 12px;
-  }
-  .portal-environment,
-  .portal-product-figure iframe {
-    height: 950px;
   }
 }

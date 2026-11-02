@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -15,41 +14,8 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { CampaignList } from "./campaigns";
+import { EnvironmentFigure } from "./environment/EnvironmentFigure";
 
-function EnvironmentFigure() {
-  const frame = useRef<HTMLIFrameElement>(null);
-  useEffect(() => {
-    function resize(event: MessageEvent) {
-      if (
-        event.source !== frame.current?.contentWindow ||
-        event.data?.type !== "cyberfield:replay-size"
-      )
-        return;
-      const height = event.data.height;
-      if (
-        typeof height === "number" &&
-        Number.isFinite(height) &&
-        height >= 200 &&
-        height <= 1600 &&
-        frame.current
-      ) {
-        frame.current.style.height = `${height + 4}px`;
-      }
-    }
-    window.addEventListener("message", resize);
-    return () => window.removeEventListener("message", resize);
-  }, []);
-  return (
-    <iframe
-      ref={frame}
-      className="portal-environment"
-      src="/environment-preview.html"
-      title="比赛环境演练示意：攻击路径与防御溯源两种视角"
-      loading="lazy"
-      sandbox="allow-scripts"
-    />
-  );
-}
 export function HomePage() {
   return (
     <>
