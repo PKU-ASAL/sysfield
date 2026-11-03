@@ -55,3 +55,6 @@ campaigns/scenarios/L3-manufacturing-prod/build/**/*.class
 node_modules/
 **/test-results/
 **/playwright-report/
+
+# Astro generated type declarations and cache
+**/.astro/

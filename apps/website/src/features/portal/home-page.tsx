@@ -1,8 +1,8 @@
-import { ArrowUpRight, Trophy, Network, ShieldCheck } from "lucide-react";
+import { Trophy, Network, ShieldCheck } from "lucide-react";
 import { FeatureIcon } from "./feature-icon";
 import { PublicCampaigns } from "./public-campaigns";
-import { EnvironmentFigure } from "./environment/EnvironmentFigure";
-export function HomePage() {
+import type { ReactNode } from "react";
+export function HomePage({ children }: { children: ReactNode }) {
   return (
     <>
       <section className="portal-hero">
@@ -21,10 +21,6 @@ export function HomePage() {
               <FeatureIcon icon={Trophy} tone="task" compact />
               活跃比赛
             </h2>
-            <a href="/match/">
-              全部比赛
-              <ArrowUpRight size={14} />
-            </a>
           </div>
           <PublicCampaigns />
           <div className="portal-live-note">使用分配的账号进入比赛平台</div>
@@ -39,9 +35,7 @@ export function HomePage() {
             分析遥测日志，还原攻击链路。最终分数综合考虑任务成果与行动隐蔽性。
           </p>
         </header>
-        <div className="portal-explore">
-          <EnvironmentFigure />
-        </div>
+        <div className="portal-explore">{children}</div>
       </section>
       <section className="home-guide" aria-labelledby="home-guide-title">
         <header className="home-section-heading">

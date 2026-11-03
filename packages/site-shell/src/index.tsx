@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { Button } from "@sysfield/ui/button";
 const links = [
-  { href: "/match/", label: "比赛" },
+  { href: "/", label: "比赛" },
   { href: "/product", label: "产品" },
   { href: "/benchmark/", label: "评测" },
   { href: "/about", label: "关于" },

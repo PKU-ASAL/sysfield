@@ -40,12 +40,11 @@ const pctX = (x: number) => ((x - VB.x) / VB.w) * 100;
 const pctY = (y: number) => ((y - VB.y) / VB.h) * 100;
 
 function useReducedMotion() {
-  const [reduced, setReduced] = useState(
-    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const [reduced, setReduced] = useState(true);
   useEffect(() => {
     const query = matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => setReduced(query.matches);
+    update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);

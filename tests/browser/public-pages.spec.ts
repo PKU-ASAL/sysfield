@@ -54,8 +54,8 @@ test("product catalogue links public repos and keeps sysfield unpublished", asyn
   await expect(
     page
       .locator(".repository-grid .catalog-card-actions")
-      .getByRole("link", { name: "参加比赛", exact: true }),
-  ).toHaveAttribute("href", "/match/auth/continue?choose=1");
+      .getByRole("link", { name: "比赛介绍", exact: true }),
+  ).toHaveAttribute("href", "/");
   await expect(
     page.locator('a[href="https://github.com/PKU-ASAL/sysbox"]'),
   ).toHaveCount(1);

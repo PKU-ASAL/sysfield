@@ -21,8 +21,7 @@ http
     };
     if (url.pathname === "/match" || url.pathname === "/benchmark")
       return redirect(url.pathname + "/" + url.search);
-    if (url.pathname === "/competitions")
-      return redirect("/match/" + url.search);
+    if (url.pathname === "/competitions") return redirect("/" + url.search);
     if (url.pathname === "/evaluation")
       return redirect("/benchmark/" + url.search);
     if (
@@ -47,13 +46,27 @@ http
       return res.end();
     }
     try {
-      if (!(await stat(file)).isFile()) throw new Error();
+      if (!(await stat(file)).isFile()) {
+        file = path.join(file, "index.html");
+        if (!(await stat(file)).isFile()) throw new Error();
+      }
     } catch {
       if (path.extname(relative)) {
         res.writeHead(404);
         return res.end();
       }
-      file = path.join(base, "index.html");
+      if (app === "website") {
+        const html = path.resolve(base, "." + relative + ".html");
+        try {
+          if (!(await stat(html)).isFile()) throw new Error();
+          file = html;
+        } catch {
+          res.writeHead(404, { "Content-Type": "text/html" });
+          return res.end(await readFile(path.join(base, "404.html")));
+        }
+      } else {
+        file = path.join(base, "index.html");
+      }
     }
     try {
       const data = await readFile(file);

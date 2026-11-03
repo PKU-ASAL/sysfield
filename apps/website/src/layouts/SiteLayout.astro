@@ -1,3 +1,9 @@
+---
+import { SiteShell } from "@sysfield/site-shell";
+import "../index.css";
+interface Props { active: string; }
+const { active } = Astro.props;
+---
 <!doctype html>
 <html lang="zh-CN">
   <head>
@@ -6,7 +12,6 @@
     <title>sysfield</title>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <SiteShell active={active}><slot /></SiteShell>
   </body>
 </html>

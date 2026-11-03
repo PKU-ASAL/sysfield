@@ -14,7 +14,7 @@ pnpm lint
 make test-unit
 ```
 
-- `apps/website`: `/`, `/product`, `/about`.
+- `apps/website`: Astro 静态主站，`/`、`/product`、`/about`；React 仅用于首页交互岛。
 - `apps/benchmark`: `/benchmark/`.
 - `apps/match`: `/match/`, including administrator routes.
 - `services/match`: Go competition services and API contracts.

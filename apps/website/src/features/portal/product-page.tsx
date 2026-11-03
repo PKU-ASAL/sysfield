@@ -107,10 +107,10 @@ export function ProductPage() {
                       role="link"
                       variant="outline"
                       size="sm"
-                      render={<a href="/match/auth/continue?choose=1" />}
+                      render={<a href="/" />}
                     >
                       <Trophy data-icon="inline-start" aria-hidden="true" />
-                      参加比赛
+                      比赛介绍
                     </Button>
                   )}
                   {name === "sysarmor" && (
