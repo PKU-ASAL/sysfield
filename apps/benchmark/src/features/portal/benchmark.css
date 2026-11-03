@@ -66,15 +66,15 @@
 .evaluation-sidebar nav {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .portal .evaluation-page .evaluation-category {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 46px;
-  padding: 9px 10px;
+  min-height: 44px;
+  padding: 8px 12px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -436,5 +436,32 @@
 @supports not (backdrop-filter: blur(3px)) {
   .benchmark-pending-overlay {
     background: color-mix(in srgb, var(--card) 92%, transparent);
+  }
+}
+
+/* One stable result viewport for both representations; content scrolls within it. */
+.benchmark-results {
+  height: 404px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.benchmark-results > .benchmark-pending,
+.benchmark-results > .evaluation-pareto {
+  height: 100%;
+  min-height: 0;
+}
+.benchmark-results .evaluation-table {
+  height: 100%;
+}
+.benchmark-results .evaluation-table > [data-slot="table-container"] {
+  height: 100%;
+  max-height: none;
+}
+.benchmark-results .pareto-plot {
+  min-height: 0;
+}
+@media (max-width: 767px) {
+  .benchmark-results {
+    height: 424px;
   }
 }

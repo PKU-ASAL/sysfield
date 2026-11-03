@@ -306,51 +306,53 @@ export function BenchmarkPage() {
               />
             </div>
           </div>
-          {view === "rank" ? (
-            <PendingResults search={search}>
-              <BenchmarkRanking label={selected.label} />
-            </PendingResults>
-          ) : (
-            <figure
-              className="evaluation-pareto"
-              aria-label={`${selected.label} Pareto 结果占位`}
-            >
-              <div className="pareto-controls">
-                <span className="pareto-y-label">任务完成率 ↑</span>
-                <ToggleGroup
-                  aria-label="Pareto 横轴"
-                  value={[axis]}
-                  onValueChange={(values) => {
-                    if (values[0]) setAxis(values[0]);
-                  }}
-                  variant="outline"
-                  size="sm"
-                >
-                  <ToggleGroupItem value="time" aria-label="横轴：耗时">
-                    耗时
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="cost" aria-label="横轴：成本">
-                    成本
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </div>
+          <div className="benchmark-results">
+            {view === "rank" ? (
               <PendingResults search={search}>
-                <div className="pareto-plot">
-                  <div className="pareto-placeholder" aria-hidden="true">
-                    <Skeleton className="h-3 w-32" />
-                    <Skeleton className="h-2 w-44" />
-                  </div>
-                </div>
+                <BenchmarkRanking label={selected.label} />
               </PendingResults>
-              <figcaption>
-                <span>{axis === "time" ? "耗时" : "成本"} →</span>
-                <p>
-                  对比任务完成率与{axis === "time" ? "耗时" : "成本"}
-                  ，越靠左上越优。
-                </p>
-              </figcaption>
-            </figure>
-          )}
+            ) : (
+              <figure
+                className="evaluation-pareto"
+                aria-label={`${selected.label} Pareto 结果占位`}
+              >
+                <div className="pareto-controls">
+                  <span className="pareto-y-label">任务完成率 ↑</span>
+                  <ToggleGroup
+                    aria-label="Pareto 横轴"
+                    value={[axis]}
+                    onValueChange={(values) => {
+                      if (values[0]) setAxis(values[0]);
+                    }}
+                    variant="outline"
+                    size="sm"
+                  >
+                    <ToggleGroupItem value="time" aria-label="横轴：耗时">
+                      耗时
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="cost" aria-label="横轴：成本">
+                      成本
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </div>
+                <PendingResults search={search}>
+                  <div className="pareto-plot">
+                    <div className="pareto-placeholder" aria-hidden="true">
+                      <Skeleton className="h-3 w-32" />
+                      <Skeleton className="h-2 w-44" />
+                    </div>
+                  </div>
+                </PendingResults>
+                <figcaption>
+                  <span>{axis === "time" ? "耗时" : "成本"} →</span>
+                  <p>
+                    对比任务完成率与{axis === "time" ? "耗时" : "成本"}
+                    ，越靠左上越优。
+                  </p>
+                </figcaption>
+              </figure>
+            )}
+          </div>
         </div>
       </section>
     </div>
