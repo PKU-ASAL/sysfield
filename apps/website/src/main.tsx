@@ -4,7 +4,8 @@ import { SiteShell } from "@sysfield/site-shell";
 import { TooltipProvider } from "@sysfield/ui/tooltip";
 import "./index.css";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
-import { HomePage, AboutPage } from "./features/portal/pages";
+import { HomePage } from "./features/portal/home-page";
+import { AboutPage } from "./features/portal/about-page";
 import { ProductPage } from "./features/portal/product-page";
 function App() {
   const location = useLocation();

@@ -8,12 +8,12 @@ ENV GOPROXY=https://goproxy.io,direct
 
 # Cache dependency downloads separately from source, so a code change does not
 # re-fetch the module graph.
-COPY go.mod go.sum ./
+COPY services/match/go.mod services/match/go.sum ./
 RUN go mod download
 
-COPY cmd/ ./cmd/
-COPY internal/ ./internal/
-COPY migrations/ ./migrations/
+COPY services/match/cmd/ ./cmd/
+COPY services/match/internal/ ./internal/
+COPY services/match/migrations/ ./migrations/
 # 同一镜像同时承载控制面（cyberfieldd）、数据面（cyberfield-wg）、观测路由
 # （cyberfield-obs）、SLA 采集（sla-collector）、进程存活（process-exporter）与
 # agent 能力网关（cyberfield-gateway）六个二进制，由 compose 用 entrypoint 选择跑哪个。

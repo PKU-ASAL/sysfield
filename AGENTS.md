@@ -1,4 +1,4 @@
-# CyberField contributor guide
+# sysfield contributor guide
 
 CyberField is a Go modular-monolith competition control plane with PostgreSQL
 and a React/Vite frontend. Sysbox converges environments; WireGuard controls
@@ -9,15 +9,15 @@ Historical proposals live only in [docs/archive](docs/archive/README.md).
 
 ## Ownership
 
-- `internal/core`: pure domain decisions, no I/O. `internal/app`: use cases and
-  narrow ports, no adapter or database-driver imports. `internal/adapter`:
-  HTTP, PostgreSQL and external protocols. `cmd`: configuration and assembly,
+- `services/match/internal/core`: pure domain decisions, no I/O. `services/match/internal/app`: use cases and
+  narrow ports, no adapter or database-driver imports. `services/match/internal/adapter`:
+  HTTP, PostgreSQL and external protocols. `services/match/cmd`: configuration and assembly,
   not business policy.
-- `web/src/app`: routing, auth gates and layout. `web/src/features`: business
+- `apps/match/src/app`: routing, auth gates and layout. `apps/match/src/features`: business
   pages and requests; platform administration belongs in `features/platform`.
-  Preserve `web/src/components/ui` primitive APIs.
-- `api`: consumer contracts. Every `/v1` route and OpenAPI operation must match
-  both ways. `migrations`: append-only published SQL and checksums.
+  Preserve `packages/ui/src` primitive APIs.
+- `services/match/api`: consumer contracts. Every `/v1` route and OpenAPI operation must match
+  both ways. `services/match/migrations`: append-only published SQL and checksums.
 - `campaigns/scenarios`: immutable scenario bundles, not control-plane code.
   `deploy` owns Compose assets; `scripts` owns operational CLIs.
 
@@ -127,10 +127,10 @@ API change. Do not hide new routes behind nonliteral registration.
 
 - Run focused tests before affected suites; demonstrate a bug before fixing it.
   New concurrent code needs `go test -race`.
-- `make build`, `make check`, `go test ./... -count=1` and
+- `make build`, `make check`, `make test-unit` and
   `python3 -m pytest tests/python tests/e2e/unit -q` cover distinct layers.
   `make test-db` uses disposable PostgreSQL; skipped integration tests are not
-  successful database verification. `npm --prefix web run test:browser` uses a
+  successful database verification. `pnpm --filter @sysfield/match test:browser` uses a
   production preview, not real Sysbox or Firecracker.
 - Real Docker/Sysbox/WireGuard/Tetragon E2E suites must run serially on an idle
   isolated host with a verified `SYSBOX_IMAGE`; resource execution requires at
@@ -141,3 +141,11 @@ API change. Do not hide new routes behind nonliteral registration.
 - This repository uses Gitea/Forgejo and `.gitea/workflows`. Do not bypass
   branch protection or required checks. Describe the problem, final behavior,
   validation and material limits in each PR.
+
+## Monorepo applications
+
+- `apps/website`: static public content and illustrative environment demos, no session dependency.
+- `apps/benchmark`: public benchmark display, no private competition data dependency.
+- `apps/match`: authenticated competition and administration UI, mounted at `/match/`.
+- `packages/ui`, `packages/design-tokens`, `packages/site-shell`: shared presentation only. Never import another app's source.
+- `services/match`: existing single Go module. Root Go module holds scenario build inputs and test helpers; `go.work` connects them.
