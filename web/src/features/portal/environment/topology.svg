@@ -4,7 +4,7 @@
               role="img"
               aria-labelledby="topology-title topology-desc"
             >
-              <title id="topology-title">CyberField 微缩机房拓扑</title>
+              <title id="topology-title">sysfield 微缩机房拓扑</title>
               <desc id="topology-desc">
                 八个示意节点连接接入区、应用区、数据区和观测区。攻击视角展示访问链路，防御视角展示观测汇聚，不代表实时环境。
               </desc>

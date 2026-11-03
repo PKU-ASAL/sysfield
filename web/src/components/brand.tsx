@@ -1,7 +1,7 @@
 import { Swords } from "lucide-react";
 import { cn } from "../lib/utils";
 
-// 品牌标识：CyberField logo + 标题 + 副标题。管理端与选手端共用，保证风格一致。
+// 品牌标识：sysfield logo + 标题 + 副标题。管理端与选手端共用，保证风格一致。
 export function Brand({
   subtitle,
   className,
@@ -16,7 +16,7 @@ export function Brand({
       </div>
       <div className="min-w-0">
         <div className="truncate text-sm font-semibold tracking-tight">
-          CyberField
+          sysfield
         </div>
         <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
       </div>

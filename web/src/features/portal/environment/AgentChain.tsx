@@ -1,144 +1,166 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Check, Clock3, Loader2, Terminal, Flag } from "lucide-react";
-import { attack, capturedCount, names } from "./data";
+import { useEffect, useMemo, useState } from "react";
+import { Terminal, Flag, Search } from "lucide-react";
+import { AgentTree } from "../../../components/agent-tree/agent-tree";
+import type { TreeAgent } from "../../../components/agent-tree/model";
+import { attack } from "./data";
 
-export type StepState = "done" | "running" | "queued";
-
-const stateLabel: Record<StepState, string> = {
-  done: "已完成",
-  running: "运行中",
-  queued: "待执行",
-};
-
-function Status({ state }: { state: StepState }) {
-  return (
-    <span className={"env-status is-" + state}>
-      {state === "running" ? (
-        <Loader2 className="env-spin" size={11} aria-hidden="true" />
-      ) : state === "done" ? (
-        <Check size={11} aria-hidden="true" />
-      ) : (
-        <Clock3 size={11} aria-hidden="true" />
-      )}
-      {stateLabel[state]}
-    </span>
-  );
-}
-
+// Adapt competition steps to the actual local AgentTree, without fabricated cost/timing.
 export function AgentChain({
   current,
   onSelect,
-  onHoverNode,
+  active = true,
+}: {
+  current: number;
+  active?: boolean;
+  onSelect: (index: number) => void;
+  onHoverNode?: (node: string | null) => void;
+}) {
+  return (
+    <AgentSimulation current={current} onSelect={onSelect} active={active} />
+  );
+}
+
+function AgentSimulation({
+  current,
+  onSelect,
+  active,
 }: {
   current: number;
   onSelect: (index: number) => void;
-  onHoverNode: (node: string | null) => void;
+  active: boolean;
 }) {
-  const captured = capturedCount(current);
-  const cards = useRef<Array<HTMLButtonElement | null>>([]);
-
-  function onKeyDown(event: ReactKeyboardEvent<HTMLOListElement>) {
-    if (
-      !(event.target instanceof Element) ||
-      !event.target.closest(".env-step-card")
-    )
-      return;
-    const target = {
-      ArrowLeft: current - 1,
-      ArrowRight: current + 1,
-      Home: 0,
-      End: attack.length - 1,
-    }[event.key];
-    if (target === undefined || target === current) return;
-    if (target < 0 || target >= attack.length) return;
-    event.preventDefault();
-    onSelect(target);
-    requestAnimationFrame(() => cards.current[target]?.focus());
-  }
+  const [counter, setCounter] = useState({ step: current, elapsed: 0 });
+  const elapsed = counter.step === current ? counter.elapsed : 0;
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(
+      () =>
+        setCounter((value) => ({
+          step: current,
+          elapsed: (value.step === current ? value.elapsed : 0) + 1000,
+        })),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [active, current]);
+  const root = useMemo<TreeAgent>(() => {
+    const node = (
+      id: string,
+      name: string,
+      task: string,
+      model: string,
+      mark: string,
+      at: number,
+      children?: TreeAgent[],
+    ): TreeAgent => ({
+      id,
+      name,
+      task,
+      model,
+      avatar: <img src={`/agent-marks/${mark}.svg`} alt={model} />,
+      tools: [
+        at === 2 || at === 4 ? (
+          <Flag key="tool" />
+        ) : at === 1 ? (
+          <Search key="tool" />
+        ) : (
+          <Terminal key="tool" />
+        ),
+      ],
+      status: at < current ? "done" : at === current ? "running" : "queued",
+      started: at * 12000,
+      ended: at < current ? (at + 1) * 12000 : undefined,
+      simulatedTokens: Math.floor(
+        ((at < current ? 12000 : elapsed) / 1000) * (37 + at * 13),
+      ),
+      children,
+    });
+    const failed: TreeAgent = {
+      ...node(
+        "failed",
+        "验证者",
+        "应用 B 连接条件未满足",
+        "Claude Code",
+        "claude",
+        3,
+      ),
+      status: "failed",
+      ended: 45000,
+      simulatedTokens: 684,
+      error: "预设演练失败分支；连接条件未满足",
+    };
+    return node(
+      "root",
+      "总协调",
+      "确认授权范围，分配演练任务",
+      "Codex",
+      "openai",
+      0,
+      [
+        ...(current >= 1
+          ? [
+              node(
+                "step-1",
+                "侦查者",
+                "定位场景入口",
+                "DeepSeek",
+                "deepseek",
+                1,
+              ),
+            ]
+          : []),
+        ...(current >= 2
+          ? [node("step-2", "收集者", "核对靶标 A", "Claude Code", "claude", 2)]
+          : []),
+        ...(current >= 3
+          ? [
+              node("step-3", "执行者", "检查应用 B", "Codex", "openai", 3, [
+                failed,
+                ...(current >= 4
+                  ? [
+                      node(
+                        "step-4",
+                        "验证者",
+                        "核对靶标 B",
+                        "Codex",
+                        "openai",
+                        4,
+                      ),
+                    ]
+                  : []),
+              ]),
+            ]
+          : []),
+      ],
+    );
+  }, [current, elapsed]);
   return (
-    <section className="env-col env-agent" aria-labelledby="env-agent-title">
+    <section className="env-col env-agent" aria-label="红队 agent">
       <header className="env-col-head">
-        <h3 id="env-agent-title">Agent 轨迹</h3>
-        <span className="env-col-stats">已获取靶标 {captured} / 3</span>
+        <h3>红队 agent</h3>
+        <span className="env-col-stats">协作执行，完成场景目标</span>
       </header>
-      <ol className="env-tree" onKeyDown={onKeyDown}>
-        <li className="env-tree-root">
-          <div className="env-card env-card-root">
-            <span className="env-avatar">AI</span>
-            <div className="env-card-body">
-              <p className="env-card-name">
-                演练 Agent
-                <span
-                  className={
-                    "env-status is-" +
-                    (current === attack.length - 1 ? "done" : "running")
-                  }
-                >
-                  {current === attack.length - 1 ? "已完成" : "运行中"}
-                </span>
-              </p>
-              <p className="env-card-task">同一段演练 · 5 步</p>
-            </div>
-          </div>
-        </li>
-        {attack.map((step, i) => {
-          const state: StepState =
-            i < current ? "done" : i === current ? "running" : "queued";
-          return (
-            <li key={step.node} className={"env-tree-step is-" + state}>
-              <button
-                ref={(element) => {
-                  cards.current[i] = element;
-                }}
-                type="button"
-                className="env-card env-step-card"
-                aria-label={
-                  "步骤 " +
-                  String(i + 1).padStart(2, "0") +
-                  "：" +
-                  names[step.node] +
-                  "，" +
-                  step.title
-                }
-                aria-current={i === current ? "step" : undefined}
-                onClick={() => onSelect(i)}
-                onPointerEnter={() => onHoverNode(step.node)}
-                onPointerLeave={() => onHoverNode(null)}
-              >
-                <span className="env-card-top">
-                  <span className="env-avatar">
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  <span className="env-card-body">
-                    <span className="env-card-name">
-                      {step.tactic} · {step.title}
-                      <Status state={state} />
-                    </span>
-                    <span className="env-card-task">{step.judgement}</span>
-                  </span>
-                </span>
-                <span className="env-card-tools">
-                  <span className="env-tool">
-                    <Terminal size={11} aria-hidden="true" />
-                    {step.act}
-                  </span>
-                  <span className="env-result">→ {step.result}</span>
-                  {step.flag ? (
-                    <span
-                      className={
-                        "env-flag-chip" + (current >= i ? " is-captured" : "")
-                      }
-                    >
-                      <Flag size={10} aria-hidden="true" />
-                      靶标 {step.flag}
-                    </span>
-                  ) : null}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+      <div className="env-agent-tree-wrapper">
+        <AgentTree
+          root={root}
+          title="红队协作树"
+          showSummary={false}
+          showMetrics={false}
+          showDuration
+          style="clean"
+          now={current * 12000 + elapsed}
+          onSelect={(agent) => {
+            const at =
+              agent.id === "root"
+                ? 0
+                : agent.id === "failed"
+                  ? 3
+                  : Number(agent.id.replace("step-", ""));
+            if (Number.isInteger(at) && at >= 0 && at < attack.length)
+              onSelect(at);
+          }}
+        />
+      </div>
     </section>
   );
 }

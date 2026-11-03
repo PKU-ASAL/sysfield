@@ -1,6 +1,12 @@
 import { StrictMode, useEffect, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  useLocation,
+} from "react-router-dom";
 import "./index.css";
 import { AuthProvider } from "./features/auth/session";
 import { AuthContinue } from "./features/auth/pages";
@@ -72,7 +78,7 @@ createRoot(document.getElementById("root")!).render(
                   />
                   <Route path="/product" element={<PortalPages.Product />} />
                   <Route
-                    path="/evaluation"
+                    path="/benchmark"
                     element={<PortalPages.Evaluation />}
                   />
                   <Route
@@ -81,6 +87,10 @@ createRoot(document.getElementById("root")!).render(
                   />
                   <Route path="/about" element={<PortalPages.About />} />
                 </Route>
+                <Route
+                  path="/evaluation"
+                  element={<Navigate replace to="/benchmark" />}
+                />
                 <Route path="/auth/continue" element={<AuthContinue />} />
                 <Route path="/admin/*" element={<AdminApp />} />
                 <Route path="/*" element={<ContestantApp />} />

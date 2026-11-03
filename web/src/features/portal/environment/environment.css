@@ -27,7 +27,7 @@
 .env-figure *::after {
   box-sizing: border-box;
 }
-.env-figure button {
+.env-figure :where(button) {
   font: inherit;
   color: inherit;
   background: transparent;
@@ -100,10 +100,10 @@
 .env-board {
   display: grid;
   grid-template-columns:
-    minmax(250px, 1fr) minmax(340px, 1.5fr)
-    minmax(238px, 0.92fr);
+    minmax(280px, 1fr) minmax(300px, 1.35fr)
+    minmax(290px, 1fr);
   gap: 18px;
-  align-items: stretch;
+  align-items: start;
 }
 .env-col {
   display: flex;
@@ -137,7 +137,7 @@
 }
 [data-mode="attack"] .env-proof,
 [data-mode="defense"] .env-agent {
-  opacity: 0.44;
+  opacity: 1;
 }
 .env-col-head {
   display: flex;
@@ -224,6 +224,9 @@ button.env-card {
   border-color: var(--side-line);
 }
 .env-card-root {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   background: var(--soft);
 }
 .env-tree-step.is-running .env-card {
@@ -664,7 +667,7 @@ button.env-card {
 .env-proof-canvas {
   position: relative;
   min-height: 240px;
-  margin: auto 0;
+  margin: 16px 0 0;
 }
 .env-proof-lane {
   position: absolute;
@@ -905,9 +908,1405 @@ button.env-card {
     width: 100%;
   }
 }
+
+@media (min-width: 901px) {
+  .env-board-defense {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 270px 338px;
+    gap: 16px;
+  }
+  .env-board-defense > .env-range {
+    grid-column: 1;
+    grid-row: 1;
+    height: 270px;
+  }
+  .env-board-defense > .env-proof {
+    grid-column: 1;
+    grid-row: 2;
+    height: 338px;
+  }
+  .env-board-defense > .env-events {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    height: 624px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .env-figure * {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* Compact agent-tree treatment, adapted from the local agent-tree reference. */
+.env-agent,
+.env-proof {
+  padding: 16px;
+  background: #fafaf6;
+}
+.env-col-head {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 28px;
+}
+.env-col-head h3 {
+  font-size: 13px;
+}
+.env-col-stats {
+  font-size: 11px;
+}
+.env-tree {
+  margin-top: 8px;
+}
+.env-tree::before {
+  left: 12px;
+  top: 46px;
+  bottom: 48px;
+}
+.env-tree-step {
+  margin-top: 12px;
+  padding-left: 24px;
+}
+.env-tree-step::after {
+  left: 12px;
+  width: 12px;
+  top: 28px;
+}
+.env-card {
+  padding: 12px;
+  box-shadow: 0 1px 3px #28282208;
+  border-radius: 8px;
+}
+.env-card-top {
+  gap: 8px;
+}
+.env-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.env-card-name {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.env-card-task {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.env-card-tools {
+  gap: 6px;
+  margin-top: 10px;
+}
+.env-tree-step.is-queued .env-card {
+  opacity: 1;
+  background: #f5f5f0;
+}
+.env-tree-step.is-running .env-card {
+  background: var(--paper);
+  border-color: var(--side-line);
+  box-shadow: inset 3px 0 var(--side);
+}
+.env-status {
+  border: 0;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.env-status.is-done {
+  background: #edf1e8;
+}
+.env-card-root .env-card-name {
+  justify-content: space-between;
+}
+.env-card-root .env-card-body {
+  flex: 1;
+}
+.env-proof {
+  overflow: hidden;
+}
+.env-proof-canvas {
+  flex: none;
+}
+.env-pill {
+  height: 30px;
+  font-size: 11px;
+  padding: 0 4px;
+  gap: 4px;
+}
+.env-pill .env-kind {
+  width: 6px;
+  height: 6px;
+}
+.env-proof-summary {
+  position: static;
+  margin-top: 16px;
+  padding: 12px 0 0;
+}
+.env-edge-label {
+  font-size: 10px;
+  padding: 1px 4px;
+}
+.env-proof-lane {
+  font-size: 11px;
+}
+@media (min-width: 901px) and (max-width: 1150px) {
+  .env-board {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .env-range {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    max-width: 640px;
+    width: 100%;
+    justify-self: center;
+  }
+  .env-agent,
+  .env-proof {
+    grid-row: 2;
+  }
+}
+@media (max-width: 900px) {
+  .env-agent,
+  .env-proof {
+    padding: 14px;
+  }
+  .env-tree-step {
+    padding-left: 24px;
+  }
+}
+
+/* Balanced panels: one shared desktop height and a scrollable, compact tree. */
+.env-board {
+  align-items: stretch;
+  grid-template-columns: minmax(260px, 1fr) minmax(300px, 1.4fr) minmax(
+      280px,
+      1fr
+    );
+}
+.env-board > .env-col {
+  height: 624px;
+  min-height: 0;
+}
+.env-agent,
+.env-proof {
+  padding: 14px;
+}
+.env-agent .env-tree {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 3px 2px 0;
+  margin: 0;
+  flex: 1;
+}
+.env-harnesses {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 0 12px;
+}
+.env-harnesses span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.env-harnesses img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+.env-agent .env-card {
+  padding: 9px 10px;
+}
+.env-agent .env-tree-step {
+  margin-top: 8px;
+}
+.env-agent .env-step-card {
+  min-height: 72px;
+}
+.env-agent .env-card-tools {
+  margin-top: 6px;
+}
+.env-agent .env-card-task {
+  margin-top: 2px;
+}
+.env-agent .env-card-name {
+  font-size: 11px;
+}
+.env-agent .env-avatar {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+}
+.env-proof-key {
+  display: flex;
+  gap: 14px;
+  font-size: 10px;
+  color: var(--muted);
+  padding: 8px 0;
+}
+.env-proof-key span:before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 12px;
+  border-top: 2px solid #b17454;
+  margin-right: 5px;
+}
+.env-proof-key span:last-child:before {
+  border-color: #8b99a7;
+  border-top-style: dashed;
+}
+.env-flow-canvas {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  border-radius: 6px;
+  background: var(--paper);
+}
+.env-evidence-card {
+  width: 168px;
+  height: 76px;
+  padding: 10px;
+  background: #faf0e8;
+  border: 1px solid #c79573;
+  border-radius: 8px;
+  color: #6e4f38;
+}
+.env-evidence-card.is-uncertain {
+  background: #f0f2f5;
+  border-color: #9aa9ba;
+  color: #5c6c7d;
+}
+.env-evidence-card.is-current {
+  box-shadow: 0 0 0 2px #2d5b8626;
+}
+.env-evidence-name {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.env-evidence-name strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.env-evidence-name > span {
+  margin-left: auto;
+  font-size: 9px;
+}
+.env-evidence-card p {
+  margin: 5px 0 0;
+  font-size: 11px;
+}
+.env-evidence-card small {
+  font-size: 10px;
+  opacity: 0.8;
+}
+.env-flow-canvas .react-flow__handle {
+  width: 4px;
+  height: 4px;
+  background: #9aa9ba;
+  border: 0;
+}
+.env-flow-canvas .react-flow__controls button {
+  min-height: 26px;
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  border-radius: 0;
+  background: var(--paper);
+}
+.env-proof .env-proof-summary {
+  min-height: 40px;
+  margin: 0;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+@media (min-width: 901px) and (max-width: 1150px) {
+  .env-board {
+    grid-template-columns: 1fr 1fr;
+  }
+  .env-board > .env-range {
+    height: 360px;
+  }
+  .env-range {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+  .env-agent,
+  .env-proof {
+    grid-row: 2;
+  }
+}
+@media (max-width: 900px) {
+  .env-board > .env-range {
+    height: auto;
+  }
+  .env-board > .env-agent,
+  .env-board > .env-proof {
+    height: 624px;
+  }
+  .env-harnesses {
+    gap: 14px;
+  }
+}
+
+.env-agent .env-card-top {
+  gap: 6px;
+}
+.env-agent .env-card-tools {
+  margin-top: 4px;
+}
+.env-agent .env-card {
+  padding: 8px 10px;
+}
+.env-agent .env-tree-step {
+  margin-top: 6px;
+}
+.env-agent .env-harnesses {
+  padding: 4px 0 6px;
+}
+
+/* Red-team tree: each card carries the tool identity; branches stay visible. */
+.env-agent-card {
+  position: relative;
+}
+.env-agent-mark {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px;
+  background: var(--paper);
+}
+.env-card-root .env-agent-mark {
+  width: 26px;
+  height: 26px;
+}
+.env-agent .env-card-top {
+  align-items: center;
+}
+.env-agent .env-card-body {
+  flex: 1;
+}
+.env-agent-branches {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 0 24px;
+  padding-left: 16px;
+}
+.env-agent-branches:before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: 20px;
+  border-left: 1px solid var(--side-line);
+}
+.env-agent-branch-state {
+  margin-left: auto;
+  font-size: 10px;
+  color: #b34b3f;
+}
+.env-agent-branch-state.is-done {
+  color: #5d6b57;
+}
+.env-agent-branches .env-agent-card {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #f5f5f0;
+  font-size: 10px;
+}
+.env-agent-branches .env-agent-card:before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  width: 16px;
+  border-top: 1px solid var(--side-line);
+}
+.env-agent-branches .env-agent-card strong,
+.env-agent-branches .env-agent-card span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.env-agent-branches .env-agent-card strong {
+  font-size: 10px;
+  font-weight: 500;
+}
+.env-agent-branches .env-agent-card div {
+  min-width: 0;
+  flex: 1;
+}
+.env-agent-branches .env-agent-card div span {
+  color: var(--muted);
+  font-size: 9px;
+  margin-top: 2px;
+}
+.env-agent-branches .env-agent-card.is-failed {
+  border-color: #d59b91;
+  background: #fbefeb;
+}
+@media (max-width: 900px) {
+  .env-agent-branches {
+    grid-template-columns: 1fr;
+  }
+  .env-agent-branches .env-agent-card {
+    min-height: 48px;
+  }
+}
+
+.env-board-attack,
+.env-board-defense {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.env-board-attack > .env-col,
+.env-board-defense > .env-col {
+  height: 624px;
+}
+.env-events {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafaf6;
+  padding: 16px;
+  min-width: 0;
+  overflow: hidden;
+}
+.env-event-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.env-event-row {
+  display: grid;
+  grid-template-columns: 45px 48px 1fr;
+  column-gap: 8px;
+  align-items: start;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 7px;
+  padding: 9px 10px;
+  min-height: 52px;
+}
+.env-event-row:hover {
+  border-color: var(--blue);
+}
+.env-event-time {
+  font:
+    11px ui-monospace,
+    monospace;
+  color: var(--muted);
+}
+.env-event-kind {
+  font-size: 10px;
+  color: var(--blue);
+}
+.env-event-text {
+  font-size: 11px;
+  line-height: 1.5;
+}
+.env-event-row small {
+  grid-column: 3;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 3px;
+}
+.env-event-note {
+  flex-shrink: 0;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+}
+.env-board-defense > .env-range {
+  grid-column: 1;
+  grid-row: 1;
+}
+.env-board-defense > .env-proof {
+  grid-column: 1;
+  grid-row: 1;
+}
+.env-board-defense > .env-events {
+  grid-column: 2;
+  grid-row: 1;
+}
+@media (max-width: 900px) {
+  .env-board-attack,
+  .env-board-defense {
+    grid-template-columns: 1fr;
+  }
+  .env-board-attack > .env-col,
+  .env-board-defense > .env-col {
+    height: 624px;
+  }
+  .env-board-defense > .env-range {
+    order: 1;
+  }
+  .env-board-defense > .env-proof {
+    order: 2;
+  }
+  .env-board-defense > .env-events {
+    order: 3;
+  }
+}
+
+/* Final two-column workspaces. Blue evidence remains on the right: graph above,
+   raw records below. */
+@media (min-width: 901px) {
+  .env-board-attack {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 624px;
+  }
+  .env-board-attack > .env-agent {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .env-board-attack > .env-range {
+    grid-column: 2;
+    grid-row: 1;
+    height: 624px;
+  }
+  .env-board-defense {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 440px 168px;
+    gap: 16px;
+  }
+  .env-board-defense > .env-range {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    height: 624px;
+  }
+  .env-board-defense > .env-proof {
+    grid-column: 2;
+    grid-row: 1;
+    height: 440px;
+  }
+  .env-board-defense > .env-events {
+    grid-column: 2;
+    grid-row: 2;
+    height: 168px;
+  }
+}
+
+/* Keep the tree's connector layer behind cards, as in the reference Agent Tree. */
+.env-agent .env-tree {
+  overflow: visible;
+}
+.env-agent .env-tree::before {
+  z-index: 0;
+}
+.env-agent .env-tree-step::after {
+  z-index: 0;
+}
+.env-agent .env-card {
+  position: relative;
+  z-index: 1;
+}
+.env-agent-branches {
+  z-index: 1;
+}
+
+/* Agent Tree geometry: root, first-level cards, then nested branch cards. */
+.env-agent .env-tree {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  overflow: visible;
+  position: relative;
+  padding: 44px 4px 18px;
+}
+.env-agent .env-tree-root {
+  grid-column: 1 / -1;
+  width: min(260px, 100%);
+  justify-self: center;
+  margin: 0 0 28px;
+}
+.env-agent .env-tree-root:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  height: 28px;
+  border-left: 1px solid var(--side-line);
+}
+.env-agent .env-tree-step {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.env-agent .env-tree-step:after {
+  left: 50%;
+  top: -28px;
+  width: 0;
+  height: 28px;
+  border-left: 1px solid var(--side-line);
+  border-top: 0;
+}
+.env-agent .env-tree-step:nth-of-type(2):before {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  top: -28px;
+  border-top: 1px solid var(--side-line);
+}
+.env-agent .env-tree-step:nth-of-type(5) {
+  grid-column: 1 / span 2;
+}
+.env-agent .env-tree-step:nth-of-type(6) {
+  grid-column: 3;
+}
+.env-agent .env-step-card {
+  height: 86px;
+  min-height: 86px;
+}
+.env-agent .env-agent-branches {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 28px;
+}
+@media (max-width: 1150px) and (min-width: 901px) {
+  .env-agent .env-tree {
+    grid-template-columns: 1fr 1fr;
+  }
+  .env-agent .env-tree-step:nth-of-type(5),
+  .env-agent .env-tree-step:nth-of-type(6) {
+    grid-column: auto;
+  }
+  .env-agent .env-tree-root {
+    margin-bottom: 16px;
+  }
+}
+@media (max-width: 900px) {
+  .env-agent .env-tree {
+    display: flex;
+    flex-direction: column;
+    padding-top: 8px;
+  }
+  .env-agent .env-tree-root {
+    margin: 0;
+  }
+  .env-agent .env-tree-root:after,
+  .env-agent .env-tree-step:after,
+  .env-agent .env-tree-step:nth-of-type(2):before {
+    display: none;
+  }
+  .env-agent .env-tree-step:nth-of-type(5),
+  .env-agent .env-tree-step:nth-of-type(6) {
+    grid-column: auto;
+  }
+}
+/* Actual docs/agent-tree integration. Keep its measured SVG connections and layout. */
+.env-agent-tree-wrapper {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 4px;
+}
+.env-agent .agt {
+  --agt-bg: #fdfdfa;
+  --agt-text: #282822;
+  --agt-muted: #73736b;
+  --agt-task-color: #62625b;
+  --agt-border: #e3e2d9;
+  --agt-shadow: 0 0 0 0.5px #28282215, 0 1px 3px #28282208;
+  --ui-agtc-link: #b37d72;
+  --agt-blue: #8c0000;
+  --agt-blue-bg: #f6ebe7;
+  font-family: inherit;
+}
+.env-agent .agt-canvas {
+  --agt-card-width: min(
+    192px,
+    calc(
+      (100cqw - (var(--agt-columns) - 1) * 8px) / var(--agt-columns) -
+        var(--agt-hang-depth) * 12px
+    )
+  );
+  --agt-column-width: calc(
+    var(--agt-card-width) + var(--agt-hang-depth) * 12px
+  );
+}
+.env-agent .agt-children {
+  padding-left: 12px;
+}
+.env-agent .agt-depth-root > .agt-card {
+  left: calc(var(--agt-hang-depth) * -6px);
+}
+.env-agent .agt-depth-root > .agt-children {
+  padding: 32px 0 0;
+}
+.env-agent .agt-card {
+  padding: 10px 8px 8px;
+}
+.env-agent .agt-identity strong {
+  font-size: 12px;
+}
+.env-agent .agt-card-top {
+  height: auto;
+  min-height: 32px;
+  flex-wrap: wrap;
+}
+.env-agent .agt-status {
+  min-height: 18px;
+  padding: 0 4px;
+  border: 0;
+}
+.env-agent .agt-fold {
+  min-height: 20px;
+  padding: 0 4px;
+  border: 0;
+}
+.env-agent .agt-card-bottom {
+  justify-content: flex-end;
+}
+.env-agent .agt-task {
+  min-height: 38px;
+  max-height: none;
+}
+.env-agent .agt-summary {
+  height: auto;
+  min-height: 24px;
+}
+.env-agent .agt-totals {
+  gap: 4px;
+}
+.env-agent .agt-shimmer {
+  background: none;
+  color: var(--agt-text) !important;
+  animation: none;
+}
+.env-agent-disclaimer {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+@container (max-width:459px) {
+  .env-agent .agt-canvas {
+    --agt-card-width: calc(100cqw - var(--agt-depth) * 20px);
+  }
+  .env-agent .agt-depth-root > .agt-card {
+    left: 0;
+  }
+  .env-agent .agt-depth-root > .agt-children,
+  .env-agent .agt-children {
+    padding: 12px 0 0 20px;
+  }
+}
+.env-agent .agt-card {
+  height: 104px;
+  padding: 8px;
+  gap: 4px;
+}
+.env-agent .agt-card-top {
+  flex-wrap: nowrap;
+  gap: 6px;
+  height: 30px;
+  min-height: 30px;
+}
+.env-agent .agt-identity {
+  flex: 1;
+  min-width: 0;
+}
+.env-agent .agt-identity strong {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.env-agent .agt-identity small {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.env-agent .agt-avatar {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.env-agent .agt-status {
+  font-size: 10px !important;
+  padding: 0 3px;
+  gap: 2px;
+}
+.env-agent .agt-task {
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  font-size: 11px;
+  line-height: 14px;
+}
+.env-agent .agt-card-bottom {
+  height: 18px;
+  line-height: 18px;
+}
+.env-agent .agt-fold {
+  min-height: 18px;
+  height: 18px;
+}
+/* Agent footer contains meaningful demo duration; indentation clears the measured port. */
+.env-agent .agt-card-bottom {
+  justify-content: space-between;
+}
+.env-agent .agt-card {
+  height: 100px;
+}
+.env-agent .agt-children {
+  padding-left: 30px;
+}
+.env-agent .agt-canvas {
+  --agt-card-width: min(
+    192px,
+    calc(
+      (100cqw - (var(--agt-columns) - 1) * 10px) / var(--agt-columns) -
+        var(--agt-hang-depth) * 30px
+    )
+  );
+  --agt-column-width: calc(
+    var(--agt-card-width) + var(--agt-hang-depth) * 30px
+  );
+}
+.env-agent .agt-depth-root > .agt-card {
+  left: calc(var(--agt-hang-depth) * -15px);
+}
+.env-agent .agt-depth-root > .agt-children {
+  padding: 32px 0 0;
+  gap: 10px;
+}
+.env-agent .agt-identity strong {
+  font-size: 11px;
+}
+@container (max-width:459px) {
+  .env-agent .agt-canvas {
+    --agt-card-width: calc(100cqw - var(--agt-depth) * 30px);
+  }
+  .env-agent .agt-depth-root > .agt-card {
+    left: 0;
+  }
+  .env-agent .agt-depth-root > .agt-children,
+  .env-agent .agt-children {
+    padding: 12px 0 0 30px;
+  }
+}
+/* Scene left, original showcase graph and raw log panels together on the right. */
+.env-board.env-board-defense {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: 624px;
+}
+.env-board.env-board-defense > .env-range {
+  grid-column: 1;
+  grid-row: 1;
+  height: 624px;
+}
+.env-board.env-board-defense > .env-proof {
+  grid-column: 2;
+  grid-row: 1;
+  height: 624px;
+}
+.env-blue-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(160px, 1fr);
+  flex: 1;
+  min-height: 0;
+  gap: 16px;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+.env-showcase-graph {
+  min-width: 0;
+  height: 100%;
+}
+.env-raw-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  border-left: 0;
+}
+.env-raw-panel > header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 12px;
+  font-size: 11px;
+}
+.env-raw-panel > header strong {
+  font-weight: 500;
+}
+.env-raw-panel > header span {
+  color: var(--muted);
+}
+.env-raw-panel > header button {
+  min-height: 24px;
+  padding: 0;
+  font-size: 10px;
+  color: var(--blue);
+}
+.env-raw-scroll {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+}
+.env-raw-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+  text-align: left;
+}
+.env-raw-scroll th {
+  font-weight: 500;
+  background: #efefe9;
+  position: sticky;
+  top: 0;
+}
+.env-raw-scroll th,
+.env-raw-scroll td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.env-raw-scroll td:first-child {
+  font-family: monospace;
+  white-space: nowrap;
+}
+.env-raw-scroll td small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.env-raw-scroll p {
+  padding: 12px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.showcase-provenance {
+  container-type: inline-size;
+}
+.showcase-provenance .react-flow__controls button {
+  min-height: 26px;
+  padding: 5px;
+  width: 26px;
+  height: 26px;
+  border-radius: 0;
+}
+.showcase-provenance .react-flow__controls {
+  bottom: 8px;
+  left: 8px;
+}
+.showcase-provenance .showcase-legend {
+  max-width: 146px;
+}
+@container (max-width:360px) {
+  .showcase-provenance .showcase-legend {
+    position: static !important;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: none;
+    padding: 4px;
+    gap: 4px;
+    font-size: 9px;
+  }
+  .showcase-provenance .showcase-legend > div {
+    padding: 4px;
+    font-size: 9px;
+  }
+  .showcase-provenance .showcase-legend > div:nth-child(2) {
+    display: none;
+  }
+  .showcase-provenance > .react-flow {
+    height: calc(100% - 122px) !important;
+  }
+}
+@media (max-width: 900px) {
+  .env-board.env-board-defense {
+    display: flex;
+    flex-direction: column;
+  }
+  .env-board.env-board-defense > .env-range {
+    height: auto;
+  }
+  .env-board.env-board-defense > .env-proof {
+    height: 760px;
+  }
+  .env-blue-panels {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 220px;
+  }
+  .env-raw-panel {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* Raw telemetry stays tabular; overflow belongs to this region, not the page. */
+.env-raw-scroll {
+  width: 100%;
+  min-width: 0;
+  overscroll-behavior: contain;
+}
+.env-raw-scroll table {
+  width: max-content;
+  min-width: 100%;
+}
+.env-raw-scroll th,
+.env-raw-scroll td {
+  white-space: nowrap;
+  vertical-align: middle;
+  padding: 10px 8px;
+}
+.agt-demo-metrics {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.agt-tokens {
+  color: var(--agt-muted);
+}
+.showcase-edge-flow {
+  color: #aa6948;
+  stroke-dasharray: 0.13 0.87;
+  stroke-dashoffset: 1;
+  pointer-events: none;
+  animation: showcase-edge-flow 1.1s ease-out 2 forwards;
+}
+@keyframes showcase-edge-flow {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .showcase-edge-flow {
+    display: none;
+    animation: none;
+  }
+}
+
+/* Match the AgentTree surface: one panel frame, open content inside. */
+.env-proof .showcase-provenance .react-flow {
+  background: transparent;
+}
+.env-proof .showcase-legend > div {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.env-proof .showcase-legend > div:last-child {
+  display: none;
+}
+.env-proof .env-raw-panel > header {
+  padding: 12px 8px;
+}
+.env-proof .env-raw-scroll td {
+  border-bottom-color: #2828220a;
+}
+@media (max-width: 900px) {
+  .env-proof .env-raw-panel {
+    border-top: 0;
+  }
+  .env-blue-panels {
+    gap: 16px;
+  }
+}
+
+/* A single title per panel; one functional divider between graph and records. */
+.env-agent,
+.env-proof {
+  padding: 16px;
+  border-radius: 12px;
+}
+.env-col-head {
+  min-height: 32px;
+  align-items: center;
+  padding: 0 0 8px;
+  gap: 8px 16px;
+}
+.env-col-head h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.env-col-stats {
+  font-size: 11px;
+  line-height: 1.6;
+}
+.env-agent-tree-wrapper {
+  padding: 16px 4px 8px;
+}
+.env-proof .env-blue-panels {
+  gap: 0;
+}
+.env-proof .env-showcase-graph {
+  padding-right: 12px;
+}
+.env-proof .env-raw-panel {
+  border-left: 1px solid var(--line);
+  padding-left: 8px;
+}
+.env-proof .env-raw-panel > header {
+  min-height: 44px;
+  padding: 8px;
+  align-items: center;
+}
+.env-proof .env-raw-panel > header strong {
+  font-size: 12px;
+}
+.env-proof .env-raw-scroll th {
+  background: #efefe9;
+  color: #57574f;
+  font-size: 11px;
+}
+.env-proof .env-raw-scroll td {
+  padding: 10px 8px;
+}
+.env-proof .env-raw-scroll tbody tr:hover {
+  background: #efefe980;
+}
+.env-raw-scroll:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.env-agent .agt-card {
+  border-radius: 8px;
+}
+.env-agent .agt-time {
+  color: #58584f;
+}
+.env-agent .agt-demo-metrics {
+  gap: 8px;
+}
+@media (max-width: 900px) {
+  .env-agent,
+  .env-proof {
+    padding: 14px;
+  }
+  .env-col-head {
+    align-items: flex-start;
+  }
+  .env-proof .env-showcase-graph {
+    padding-right: 0;
+    padding-bottom: 12px;
+  }
+  .env-proof .env-raw-panel {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding-left: 0;
+    padding-top: 4px;
+  }
+}
+
+/* Tree and blue workspace share the same inner frame; graph and logs stay joined. */
+.env-agent .env-agent-tree-wrapper,
+.env-proof .env-blue-panels {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: 0 1px 2px #28282204;
+}
+.env-agent .env-agent-tree-wrapper {
+  padding: 16px 8px 12px;
+}
+.env-proof .env-blue-panels {
+  gap: 0;
+  overflow: hidden;
+}
+.env-proof .env-showcase-graph {
+  padding: 8px 4px;
+  overflow: hidden;
+}
+.env-proof .env-raw-panel {
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.env-proof .env-raw-panel > header {
+  padding: 10px 12px;
+  min-height: 44px;
+}
+.env-proof .env-raw-scroll th {
+  background: #f2f2ec;
+}
+@media (max-width: 900px) {
+  .env-agent .env-agent-tree-wrapper {
+    padding: 12px 8px;
+  }
+  .env-proof .env-blue-panels {
+    gap: 0;
+  }
+  .env-proof .env-showcase-graph {
+    padding: 8px 4px;
+  }
+  .env-proof .env-raw-panel {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 0;
+  }
+}
+
+/* ATT&CK labels describe evidence hypotheses; question marks retain uncertainty. */
+.env-showcase-graph {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.env-tactic-caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 8px 8px;
+  font-size: 11px;
+  color: var(--ink);
+}
+.env-tactic-caption span {
+  font-size: 10px;
+  color: var(--muted);
+}
+.env-showcase-graph > .showcase-provenance {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.provenance-tactic {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 9px;
+  color: #4f5e69;
+  white-space: nowrap;
+}
+.provenance-tactic > span:first-child {
+  font-family: monospace;
+  color: #5d6f7f;
+}
+
+/* A horizontal semantic key, outside the zooming canvas. */
+.env-proof .showcase-provenance {
+  display: flex;
+  flex-direction: column;
+}
+.env-proof .showcase-provenance > .react-flow {
+  flex: 1;
+  min-height: 0;
+  height: auto !important;
+}
+.provenance-node-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  flex: none;
+  padding: 10px 8px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.provenance-node-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.provenance-key {
+  width: 10px;
+  height: 10px;
+  border: 1px solid;
+  border-radius: 3px;
+}
+.provenance-key.target {
+  border-color: #c58148;
+  background: #ffead8;
+}
+.provenance-key.uncertain {
+  border-color: #8091a6;
+  background: #e8edf2;
+}
+.provenance-key.observed {
+  border-color: #5c9ebc;
+  background: #e5f0f5;
+}
+.env-legend .env-line.is-telemetry {
+  border-top-style: dotted;
+  opacity: 0.7;
+}
+
+/* The legend belongs to the scene, so it follows the scene when views switch. */
+.env-range > .env-legend {
+  justify-content: center;
+  padding: 4px 12px 0;
+  gap: 8px 16px;
+  flex-shrink: 0;
+}
+
+.env-range > .env-nav {
+  margin-top: 4px;
+}
+
+.env-play-toggle {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+/* A modest height reduction; retain room for the deepest AgentTree branch. */
+.env-toolbar {
+  padding-bottom: 8px;
+}
+.env-agent-tree-wrapper {
+  padding-top: 12px;
+}
+.env-map {
+  padding-top: 20px;
+}
+@media (min-width: 901px) {
+  .env-board.env-board-attack,
+  .env-board.env-board-defense {
+    grid-template-rows: 576px;
+  }
+  .env-board.env-board-attack > .env-col,
+  .env-board.env-board-defense > .env-col {
+    height: 576px;
+  }
+  .env-agent,
+  .env-proof {
+    padding: 12px;
+  }
+  .env-col-head {
+    min-height: 28px;
+    padding-bottom: 4px;
+  }
+  .env-agent .agt-depth-root > .agt-children {
+    padding-top: 24px;
   }
 }

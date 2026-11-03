@@ -9,7 +9,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Flag } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import topology from "./topology.svg?raw";
 import { AgentChain } from "./AgentChain";
 import { NodeNote, type NoteContent } from "./NodeNote";
@@ -125,6 +125,8 @@ export function EnvironmentFigure() {
   const [visible, setVisible] = useState(false);
   const [pageHidden, setPageHidden] = useState(false);
   const reduced = useReducedMotion();
+  const [paused, setPaused] = useState<boolean | null>(null);
+  const playbackPaused = paused ?? reduced;
   const figureRef = useRef<HTMLElement>(null);
   const mapRef = useRef<HTMLDivElement>(null);
 
@@ -274,7 +276,7 @@ export function EnvironmentFigure() {
   );
 
   useEffect(() => {
-    if (reduced || !visible || pageHidden || note) return;
+    if (playbackPaused || !visible || pageHidden || note) return;
     const list = view === "attack" ? attack : defense;
     const isSummary = view === "defense" && defense[steps.defense].summary;
     const dwell = isSummary ? SUMMARY_DWELL : DWELL;
@@ -294,7 +296,7 @@ export function EnvironmentFigure() {
       setNote(null);
     }, dwell);
     return () => window.clearTimeout(timer);
-  }, [reduced, visible, pageHidden, note, view, steps, go]);
+  }, [playbackPaused, visible, pageHidden, note, view, steps, go]);
 
   const openNote = useCallback((id: string) => {
     setSelected(id);
@@ -370,7 +372,7 @@ export function EnvironmentFigure() {
             aria-pressed={view === "attack"}
             onClick={() => switchView("attack")}
           >
-            攻击路径
+            攻击视角
           </button>
           <button
             type="button"
@@ -379,16 +381,19 @@ export function EnvironmentFigure() {
             aria-pressed={view === "defense"}
             onClick={() => switchView("defense")}
           >
-            防御溯源
+            防御视角
           </button>
         </div>
       </header>
-      <div className="env-board">
-        <AgentChain
-          current={steps.attack}
-          onSelect={(at) => go("attack", at)}
-          onHoverNode={setHovered}
-        />
+      <div className={"env-board env-board-" + view}>
+        {view === "attack" ? (
+          <AgentChain
+            current={steps.attack}
+            active={visible && !pageHidden && !note && !playbackPaused}
+            onSelect={(at) => go("attack", at)}
+            onHoverNode={setHovered}
+          />
+        ) : null}
         <section className="env-col env-range" aria-label="环境靶场">
           <div className="env-map">
             <div
@@ -509,7 +514,65 @@ export function EnvironmentFigure() {
               ) : null}
             </div>
           </div>
-          <div className="env-nav">
+          <p
+            className="env-legend"
+            aria-label={view === "attack" ? "红队图例" : "蓝队图例"}
+          >
+            {view === "attack" ? (
+              <>
+                <span>
+                  <svg
+                    className="env-legend-flag"
+                    width="14"
+                    height="18"
+                    viewBox="0 0 14 18"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M 2 17 V 2"
+                      fill="none"
+                      stroke="#4d4640"
+                      strokeWidth="1.1"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M 2 2.5 L 12 5.5 L 2 8.5 Z"
+                      fill="var(--red)"
+                      stroke="var(--red)"
+                      strokeWidth="0.8"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  靶标
+                </span>
+                <span>
+                  <i className="env-line" />
+                  行动路径
+                </span>
+              </>
+            ) : (
+              <>
+                <span>
+                  <i className="env-line is-telemetry" />
+                  遥测汇聚
+                </span>
+                <span>
+                  <i className="env-line" />
+                  直接关联
+                </span>
+                <span>
+                  <i className="env-line is-inferred" />
+                  待核实关联
+                </span>
+              </>
+            )}
+          </p>
+          <div
+            className="env-nav"
+            data-step={index + 1}
+            data-view={view}
+            aria-label="场景播放控制"
+          >
             <button
               type="button"
               className="env-nav-btn"
@@ -519,16 +582,19 @@ export function EnvironmentFigure() {
             >
               ‹
             </button>
-            <span className="env-step">
-              {view === "defense"
-                ? "步骤 " +
-                  pad(index + 1) +
-                  " / " +
-                  pad(stepsOf.length) +
-                  " · " +
-                  defense[index].time
-                : "步骤 " + pad(index + 1) + " / " + pad(stepsOf.length)}
-            </span>
+            <button
+              type="button"
+              className="env-nav-btn env-play-toggle"
+              aria-label={playbackPaused ? "继续演示" : "暂停演示"}
+              title={playbackPaused ? "继续演示" : "暂停演示"}
+              onClick={() => setPaused(!playbackPaused)}
+            >
+              {playbackPaused ? (
+                <Play size={14} aria-hidden="true" />
+              ) : (
+                <Pause size={14} aria-hidden="true" />
+              )}
+            </button>
             <button
               type="button"
               className="env-nav-btn"
@@ -540,37 +606,8 @@ export function EnvironmentFigure() {
             </button>
           </div>
         </section>
-        <ProvenanceTree
-          step={steps.defense}
-          onSelect={(at) => go("defense", at)}
-        />
+        {view === "defense" ? <ProvenanceTree step={steps.defense} /> : null}
       </div>
-      <p className="env-legend">
-        <span>
-          <i className="env-kind is-tool" />
-          工具调用
-        </span>
-        <span>
-          <i className="env-kind is-net" />
-          网络连接
-        </span>
-        <span>
-          <Flag size={10} aria-hidden="true" />
-          靶标
-        </span>
-        <span>
-          <i className="env-line" />
-          直接关联
-        </span>
-        <span>
-          <i className="env-line is-inferred" />
-          待核实关联
-        </span>
-        <span className="env-legend-note">
-          战术标签沿用 ATT&CK 战术名称，仅作分组示意；预设示意数据，不含真实
-          Agent 运行记录或实时比赛数据
-        </span>
-      </p>
       <p className="env-sr" aria-live="polite">
         {names[selected]}，{current.title}
       </p>

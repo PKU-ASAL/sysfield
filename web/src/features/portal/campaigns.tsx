@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { ArrowUpRight, Trophy } from "lucide-react";
+import { FeatureIcon } from "./feature-icon";
 import { useAuthSession } from "../auth/session";
 import { useResource } from "../../hooks/use-resource";
 import { api } from "../../lib/api";
@@ -12,6 +13,7 @@ import {
   EmptyHeader,
   EmptyTitle,
   EmptyDescription,
+  EmptyMedia,
 } from "../../components/ui/empty";
 
 interface Campaign {
@@ -42,20 +44,14 @@ export function CampaignList({ activeOnly = false }: { activeOnly?: boolean }) {
     return (
       <Empty className="portal-signin">
         <EmptyHeader>
+          <EmptyMedia>
+            <FeatureIcon icon={Trophy} tone="task" />
+          </EmptyMedia>
           <EmptyTitle>登录后查看活跃比赛</EmptyTitle>
           <EmptyDescription>
-            首次报名需要比赛码，已加入的比赛可直接进入。
+            使用主办方分配的账号登录，查看为你安排的比赛。
           </EmptyDescription>
         </EmptyHeader>
-        <Button
-          nativeButton={false}
-          role="link"
-          variant="outline"
-          render={<Link to="/auth/continue" />}
-        >
-          登录 / 报名
-          <ArrowUpRight data-icon="inline-end" />
-        </Button>
       </Empty>
     );
   if (auth.user.id.startsWith("team:"))
@@ -170,9 +166,7 @@ function AuthenticatedCampaigns({
           key={c.id}
           to={`/auth/continue?return_to=${encodeURIComponent(`/campaigns/${encodeURIComponent(c.id)}/challenges`)}`}
         >
-          <span className="portal-campaign-icon">
-            <Trophy size={18} />
-          </span>
+          <FeatureIcon icon={Trophy} tone="task" />
           <div>
             <strong>{c.name}</strong>
             <p>
