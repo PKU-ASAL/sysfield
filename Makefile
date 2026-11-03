@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := help
 
 PROJECT ?= cyberfield
+PNPM ?= pnpm
 ENV_FILE ?= .env
 SERVICE ?=
 APP_SERVICES := cyberfieldd cyberfield-gateway web
@@ -37,17 +38,17 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: build-api build-web ## 本地构建前后端（首次需 cd web && npm ci）
+build: build-api build-web ## 本地构建前后端（首次需 pnpm install --frozen-lockfile）
 build-api:
-	go build ./...
+	cd services/match && go build ./...
 build-web:
-	npm --prefix web run build
+	$(PNPM) -r --if-present build
 
 check: ## Go、前端与文档链接检查
-	go vet ./...
-	npm --prefix web run lint
-	npm --prefix web run format:check
-	npm --prefix web run check
+	cd services/match && go vet ./...
+	$(PNPM) -r --if-present lint
+	$(PNPM) --filter @sysfield/match format:check
+	$(PNPM) -r --if-present check
 	node scripts/check_docs_links.mjs
 
 SUITE ?=
@@ -102,10 +103,10 @@ endif
 
 test: $(TEST_TARGETS) ## 按 SUITE 选择测试；未指定时运行本地默认测试
 test-unit:
-	go test ./...
+	cd services/match && go test ./...
 test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository 集成测试
 	@test -n "$(CYBERFIELD_TEST_DATABASE_URL)" || { echo 'CYBERFIELD_TEST_DATABASE_URL 未设置；拒绝连接未知数据库' >&2; exit 2; }
-	CYBERFIELD_TEST_DATABASE_URL="$(CYBERFIELD_TEST_DATABASE_URL)" go test ./internal/adapter/postgres -count=1
+	cd services/match && CYBERFIELD_TEST_DATABASE_URL="$(CYBERFIELD_TEST_DATABASE_URL)" go test ./internal/adapter/postgres -count=1
 test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	@set -eu; \
 	test_project="$(PROJECT)-test-$$$$"; \
@@ -121,9 +122,9 @@ test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 test-module:
 	$(PYTHON) -m pytest tests/python tests/e2e/unit -q
 test-contract:
-	go test ./tests/contract/... -count=1
+	cd services/match && go test ./tests/contract/... -count=1
 test-browser: ## 构建前端并运行浏览器测试
-	npm --prefix web run test:browser
+	$(PNPM) --filter @sysfield/match test:browser
 
 e2e-flow: ## 核心主链路 E2E：管理员建赛→选手接入解题→计分→归档（需 Docker + Sysbox + WireGuard）
 	$(PYTHON) -m pytest tests/e2e/test_flow.py -v
@@ -156,8 +157,8 @@ e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标�
 	$(PYTHON) scripts/e2e_cleanup.py
 
 fmt: ## 格式化 Go 和前端源码
-	gofmt -w cmd internal tests
-	npm --prefix web run format
+	gofmt -w services/match/cmd services/match/internal services/match/tests tests
+	npm --prefix apps/match run format
 
 config-check: ## 校验 Compose 配置，不输出密钥
 	$(COMPOSE) config --quiet

@@ -10,7 +10,7 @@ def test_go_build_only_copies_source_inputs():
     text = next(p for p in candidates if p.exists()).read_text()
     assert 'COPY . .' not in text, 'whole context includes local credentials'
     for folder in ('cmd', 'internal', 'migrations'):
-        assert f'COPY {folder}/' in text
+        assert f'COPY services/match/{folder}/' in text
 
 
 def test_runtime_paths_are_explicit_and_outside_deploy():
