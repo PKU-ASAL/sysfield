@@ -165,7 +165,7 @@ def validate_database_targets(containers: list[dict]) -> None:
         return dict(item.split('=', 1) for item in container['Config'].get('Env', []) if '=' in item)
 
     for client, key, database in (
-        ('cyberfieldd', 'CYBERFIELD_DATABASE_URL', 'postgres'),
+        ('api', 'CYBERFIELD_DATABASE_URL', 'postgres'),
         ('sysbox-api', 'SYSBOX_STATE_BACKEND', 'sysbox-postgres'),
         ('sysbox-agent', 'SYSBOX_STATE_BACKEND', 'sysbox-postgres'),
     ):
@@ -206,7 +206,7 @@ def identity_paths(controller):
 
 
 def process_state_source(containers):
-    rows = [c for c in containers if c['Config']['Labels'].get('com.docker.compose.service') == 'cyberfield-process-exporter']
+    rows = [c for c in containers if c['Config']['Labels'].get('com.docker.compose.service') == 'process-exporter']
     if not rows:
         return None
     if len(rows) != 1:
@@ -230,7 +230,7 @@ def backup(instance, destination: Path) -> None:
     containers = deployed_containers(instance)
     validate_database_targets(containers)
     validate_home(instance, containers, instance.data_root / 'sysbox')
-    controllers = [c for c in containers if c['Config']['Labels'].get('com.docker.compose.service') == 'cyberfieldd']
+    controllers = [c for c in containers if c['Config']['Labels'].get('com.docker.compose.service') == 'api']
     if len(controllers) != 1:
         raise ValueError('required control-plane container/identity is missing')
     exporter_state = process_state_source(containers)

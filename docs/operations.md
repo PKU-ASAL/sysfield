@@ -4,6 +4,11 @@
 
 ## 配置与部署
 
+Makefile 与 CLI 使用同一实例解析器读取 `ENV_FILE`（默认 `.env`），不把 dotenv 文件作为 shell 或 Make 代码执行。`COMPOSE_PROJECT_NAME` 指定实例，`PROFILES=access observe` 默认启用接入与观测；`make PROJECT=... PROFILES=...` 仍可显式覆盖，实例身份冲突会被拒绝。`PROFILES=` 显式表示不启用可选层。
+
+`make config-check` 只验证 Compose 配置，不证明观测源已就绪。启用 observe 前，必须准备 `CYBERFIELD_TETRAGON_IMAGE` 指定的规范源镜像，并将专用文件系统挂载到 `$CYBERFIELD_DATA_DIR/campaigns`；卷标文件内容须与 `CYBERFIELD_OBS_VOLUME_ID` 一致。仅填写卷标变量不会创建磁盘或挂载，也不会绕过系统盘保护。
+
+
 从 `.env.example` 创建受保护的 `.env`，配置数据根、Compose project、主密钥、两个数据库、Sysbox、WireGuard、认证模式、Tetragon、Loki、Grafana 和 Prometheus。
 
 本地认证模式首次启动需要 `LOCAL_ADMIN_USERNAME` 和 `LOCAL_ADMIN_PASSWORD`。管理员写入数据库后，应从部署环境移除初始密码。
@@ -237,3 +242,9 @@ PR #109 的动态赛题迁移使用 `025_campaign_scenario_changes.sql`，避免
 执行中的重置与控制请求冲突；待审批重置会被拒绝并记录原因。回收中控制器重启后继续持久工作，不手工删除 journal、重置消费游标或用 Sysbox 404 充当资源释放证明。列表保留单环境归档行，暂停和归档环境从准备统计中排除。
 
 验证：`go test ./... -count=1`、真实临时 PostgreSQL 集成与 race 测试、Python 单元测试、`npm --prefix web run test:browser`。真实生命周期验收：在独立空闲 Docker/WireGuard 实例设置显式 `SYSBOX_IMAGE` 和 `E2E_RECONCILE_WORKERS=2`，运行 `python3 -m pytest tests/e2e/test_admin_environment_control.py -v`。禁止对生产 cfwg0 执行该隔离测试；可使用独立 VM 或独立 Docker-in-Docker 网络命名空间。
+
+### Compose 服务职责名
+
+比赛实例使用 `api`（控制面）、`gateway`（认证网关）、`access`（WireGuard）、`observation-consumer`（观测消费）、`archive-worker`（归档压缩）、`process-exporter`（进程指标）。例如 `make logs SERVICE=api`、`make restart SERVICE=gateway`。`access` 同时是可选 profile 和服务名称：profile 控制接入层整体，SERVICE 只选择一个容器服务。
+
+此次只调整 Compose 服务键和内部 DNS，镜像中的历史二进制名、环境变量、数据库、数据卷及持久身份保持不变。升级旧服务名时先停止旧控制器/网关/数据面，再创建新服务，禁止同时运行两套控制器或 WireGuard；不要使用 `down --volumes`。现有实例应显式使用自己的 project 与数据目录。

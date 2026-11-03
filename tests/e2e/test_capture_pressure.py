@@ -69,7 +69,7 @@ def workload_script(marker,total,rate):
 
 
 def capture_metrics(stack):
-    container=service_id(stack,'cyberfield-obs')
+    container=service_id(stack,'observation-consumer')
     source_names={'cyberfield_observation_capture_available','cyberfield_observation_committed_events_total','cyberfield_observation_last_commit_lag_seconds','cyberfield_observation_archive_bytes'}
     replay_names={'cyberfield_observation_replay_pending_files','cyberfield_observation_replay_pending_bytes','cyberfield_observation_replay_last_success_timestamp_seconds','cyberfield_observation_replay_errors_total'}
     values={}
@@ -87,7 +87,7 @@ def capture_metrics(stack):
 
 def loss_counters(stack):
     # Query the source directly to avoid waiting for Prometheus scrape cadence.
-    container=service_id(stack,'cyberfield-obs')
+    container=service_id(stack,'observation-consumer')
     text=docker('exec',container,'wget','-qO-','http://tetragon:2112/metrics').stdout
     names=('tetragon_notify_overflowed_events_total','tetragon_ringbuf_perf_event_lost_total','tetragon_ringbuf_queue_lost_total')
     values={name:0.0 for name in names};seen=set()

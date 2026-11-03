@@ -26,13 +26,13 @@ services:
     volumes: !override
       - type: tmpfs
         target: /var/lib/postgresql/data
-  cyberfieldd:
+  api:
     depends_on:
       mock-uaaa:
         condition: service_healthy
       sysbox-api:
         condition: service_started
-      cyberfield-wg:
+      access:
         condition: service_started
 
   loki:
@@ -48,6 +48,6 @@ services:
   grafana:
     ports: !override
       - "127.0.0.1:${GRAFANA_HOST_PORT:-0}:3000"
-  cyberfield-process-exporter:
+  process-exporter:
     ports: !override
       - "127.0.0.1:${PROCESS_EXPORTER_HOST_PORT:-0}:39891"

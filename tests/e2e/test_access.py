@@ -247,7 +247,7 @@ def test_widened_tunnel_reaches_only_its_own_environment(platform, request) -> N
         # A claims B's network, the data plane's own address on the tunnel, and
         # the management range the platform's containers live in — exactly as a
         # contestant editing its own config would.
-        control_address = stack.service_ip("cyberfieldd")
+        control_address = stack.service_ip("api")
         widen_allowed_ips(
             own.wg_conf,
             other_subnets + [DATA_PLANE_OVERLAY_ADDRESS + "/32", MANAGEMENT_RANGE],

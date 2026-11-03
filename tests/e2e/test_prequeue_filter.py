@@ -7,7 +7,7 @@ from tests.e2e.harness.observability import docker,service_id,emit_probe,find_fi
 
 
 def gate_metrics(stack):
-    consumer=service_id(stack,'cyberfield-obs')
+    consumer=service_id(stack,'observation-consumer')
     raw=docker('exec',consumer,'wget','-qO-','http://tetragon:2113/metrics').stdout
     selected={}
     for line in raw.splitlines():

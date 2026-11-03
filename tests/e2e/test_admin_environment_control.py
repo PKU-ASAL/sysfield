@@ -180,7 +180,7 @@ def test_admin_environment_controls(tmp_path, mode):
         with pytest.raises(APIError):
             contestant.post(f"/v1/contestant/assignments/{aid}/activate")
         # Restart only this isolated test's control plane; persistent admin lock survives.
-        stack._compose("restart", "cyberfieldd")
+        stack._compose("restart", "api")
 
         def paused():
             try:
