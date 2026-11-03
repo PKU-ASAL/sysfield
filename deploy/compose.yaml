@@ -534,7 +534,7 @@ services:
     logging: *bounded-logs
     build:
       context: ..
-      dockerfile: web/Dockerfile
+      dockerfile: deploy/images/web.Dockerfile
     depends_on:
       - cyberfieldd
       - cyberfield-gateway
