@@ -181,7 +181,7 @@ SysArmor 保持 Agent ↔ Manager 原生流程；是否向平台观测链路导�
 ## 配置依据
 
 - [Compose 总入口（唯一栈定义）](../../../deploy/compose.yaml)：全部 18 个服务集中在这一个文件，按层（控制面 / 环境编排 / 数据面 / 观测 / 前端 / 看板）分段；E2E 与生产共用它，只换参数文件与 Compose 项目名。
-- [Nginx 路由](../../../web/nginx.conf)
+- [Nginx 路由](../../../deploy/nginx.conf)
 - [Sysbox provider 配置](../../../deploy/config/sysbox/sysbox.yaml)
 - [Tetragon 采集策略](../../../deploy/config/tetragon/tracingpolicy.yaml)
 - [Prometheus 采集配置](../../../deploy/config/prometheus/prometheus.yml)

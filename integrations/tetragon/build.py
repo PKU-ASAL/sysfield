@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from prepare import canonical_sources
 
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
@@ -20,7 +21,7 @@ if upstream_parent.exists():
     raise SystemExit("output source directory already exists; use a fresh output")
 subprocess.run([sys.executable, str(root / "integrations/tetragon/prepare.py"), str(args.archive.resolve()), str(upstream_parent)], check=True)
 source = upstream_parent / "tetragon-1.0.0"
-inputs = sorted([*root.glob("internal/adapter/observationarchive/*.go"), *root.glob("internal/adapter/observationsource/*.go"), *root.glob("integrations/tetragon/*")])
+inputs = sorted([*canonical_sources(root, "observationarchive"), *canonical_sources(root, "observationsource"), *root.glob("integrations/tetragon/*")])
 hash_inputs = hashlib.sha256()
 for file in inputs:
     if file.is_file() and not file.name.endswith("_test.go"):

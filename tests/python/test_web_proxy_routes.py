@@ -14,8 +14,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NGINX = ROOT / "web" / "nginx.conf"
-VITE = ROOT / "web" / "vite.config.ts"
+NGINX = ROOT / "deploy" / "nginx.conf"
+VITE = ROOT / "apps" / "match" / "vite.config.ts"
 
 CYBERFIELDD_PORT = "39880"
 GATEWAY_PORT = "39882"

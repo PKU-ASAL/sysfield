@@ -1,6 +1,6 @@
 # API 身份与授权
 
-CyberField 自己保存用户 UUID、角色、比赛成员、定稿席位和凭据。UAAA OIDC 只证明外部身份；本地模式验证已持久化的管理员密码哈希。学号、邮箱和前端页面状态都不授予资源权限。正式路由与请求体见 [OpenAPI](../../../api/cyberfield.v1.yaml)。
+CyberField 自己保存用户 UUID、角色、比赛成员、定稿席位和凭据。UAAA OIDC 只证明外部身份；本地模式验证已持久化的管理员密码哈希。学号、邮箱和前端页面状态都不授予资源权限。正式路由与请求体见 [OpenAPI](../../../services/match/api/cyberfield.v1.yaml)。
 
 ## 请求边界
 
