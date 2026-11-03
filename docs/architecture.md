@@ -2,6 +2,8 @@
 
 CyberField 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
 
+[Sysbox → CyberField 交互架构工作台](sysbox-cyberfield/index.html)按六个章节介绍各层原理，可直接用浏览器打开；页面注明源码基线与 Sysbox 部署版本边界。
+
 正式协议见 [CyberField OpenAPI](../api/cyberfield.v1.yaml) 和 [Sysbox 契约](../api/sysbox.v1.yaml)。
 
 ## 模块边界

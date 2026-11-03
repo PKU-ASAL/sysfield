@@ -1,0 +1,17 @@
+flowchart LR
+    R[红队 Agent] -->|申请接入| P[sysfield 平台]
+    P -->|队伍专属接入| G[接入网关]
+    subgraph FIELD[sysfield 单队仿真战场]
+        direction TB
+        W[DMZ 门户<br/>F1 · 200分] --- A[内网服务<br/>F2 · 300分]
+        A --- D[数据服务<br/>F3 · 500分]
+        A --- H[干扰节点]
+    end
+    G --> W
+    classDef platform fill:#e8eef5,stroke:#34536e,color:#172d41
+    classDef red fill:#faece9,stroke:#b75b50,color:#552a25
+    classDef blue fill:#e7f1f3,stroke:#347887,color:#183e47
+    classDef target fill:#fff5dd,stroke:#b48a37,color:#5d471e
+    class P,G platform
+    class R red
+    class W,A,D target
