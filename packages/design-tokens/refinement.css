@@ -317,3 +317,27 @@
 .about-lab-page .lab-prose p {
   line-height: 1.8;
 }
+
+/* Unslop refinement: keep the brand, align compact controls and keyboard feedback. */
+.portal-header nav a:focus-visible,
+.portal-footer nav a:focus-visible,
+.portal-brand:focus-visible,
+.about-source-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.catalog-card-actions {
+  gap: 8px;
+}
+.catalog-card-identity {
+  gap: 12px;
+}
+.portal .catalog-card [data-slot="card-header"] {
+  gap: 8px;
+}
+.portal-live-note,
+.repository-owner,
+.lab-publication-meta {
+  letter-spacing: normal;
+}
