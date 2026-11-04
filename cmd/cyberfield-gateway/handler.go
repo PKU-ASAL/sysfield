@@ -247,6 +247,10 @@ func (h *handler) authorizeVisibility(w http.ResponseWriter, r *http.Request, re
 		return false
 	}
 	policy, err := reader.GetVisibility(r.Context(), revision)
+	// Global deletion does not remove administrator access to historical evidence.
+	if errors.Is(err, scenario.ErrNotFound) && admin {
+		return true
+	}
 	if err != nil {
 		writeError(w, 503, errors.New("visibility policy unavailable"))
 		return false

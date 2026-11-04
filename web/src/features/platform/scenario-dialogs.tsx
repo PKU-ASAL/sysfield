@@ -58,7 +58,7 @@ export function ScenarioRemoveDialog({
         <DialogHeader>
           <DialogTitle>移除 {scenarios.length} 个赛题？</DialogTitle>
           <DialogDescription>
-            将删除所选的具体版本。已被任何比赛使用的赛题无法删除；若其中一个无法删除，本次操作不会删除任何赛题。
+            将删除所选的具体版本。请确保所选赛题无比赛正在使用。
           </DialogDescription>
         </DialogHeader>
         <ul className="max-h-60 overflow-y-auto rounded-md border p-3 text-sm">
@@ -209,7 +209,7 @@ export function ScenarioImportDialog({
 }: Readonly<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onPublished: (revisionId: string) => Promise<void>;
+  onPublished: () => Promise<void>;
 }>) {
   const [bundle, setBundle] = useState<BundleSelection>();
   const [pending, setPending] = useState(false);
@@ -264,7 +264,7 @@ export function ScenarioImportDialog({
         files: Object.fromEntries(encoded),
       });
       setResult(published);
-      await onPublished(published.revision_id);
+      await onPublished();
       setRefreshed(true);
     } catch (e) {
       setError(e instanceof Error ? e : new Error(String(e)));
@@ -278,7 +278,7 @@ export function ScenarioImportDialog({
     setPending(true);
     setError(undefined);
     try {
-      await onPublished(result.revision_id);
+      await onPublished();
       setRefreshed(true);
     } catch (e) {
       setError(e instanceof Error ? e : new Error(String(e)));

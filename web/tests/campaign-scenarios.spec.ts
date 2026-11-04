@@ -249,13 +249,41 @@ test("unfinished cleanup prevents selecting a retired revision", async ({
     page.getByRole("dialog").getByRole("checkbox", { name: /订单服务/ }),
   ).toBeDisabled();
 });
-test("new campaign selects global revisions without global management actions", async ({
+test("new campaign returns to the catalog with the start action available", async ({
   page,
 }) => {
   await mock(page);
-  await page.goto("/admin/campaigns/new");
+  let created = false;
+  const newCampaign = { ...campaign, name: "新建测试比赛", state: "committed" };
+  await page.route("**/v1/campaigns", (route) => {
+    if (route.request().method() === "POST") {
+      created = true;
+      return route.fulfill({
+        status: 201,
+        json: { campaign_id: newCampaign.id },
+      });
+    }
+    return route.fulfill({
+      json: { campaigns: created ? [newCampaign] : [] },
+    });
+  });
+  await page.goto("/admin/campaigns");
+  await page.getByRole("link", { name: "新建比赛" }).click();
   await expect(page.getByLabel("名称", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "导入赛题" })).toHaveCount(0);
+  await page.getByLabel("名称", { exact: true }).fill(newCampaign.name);
+  await page.getByRole("checkbox").first().check();
+  await page.getByRole("button", { name: "建赛", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/campaigns$/);
+  await expect(
+    page.getByRole("link", { name: newCampaign.name, exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: `${newCampaign.name}的更多操作` })
+    .click();
+  await expect(
+    page.getByRole("menuitem", { name: "开赛", exact: true }),
+  ).toBeEnabled();
 });
 
 test("cleanup remains in the scenario table without a separate removed list", async ({

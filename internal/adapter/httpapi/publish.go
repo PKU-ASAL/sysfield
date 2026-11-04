@@ -258,6 +258,10 @@ func (s *Server) handleGetScenario(w http.ResponseWriter, r *http.Request) {
 	revisionID := r.PathValue("revision_id")
 
 	rev, flags, err := s.scenarios.GetScenario(r.Context(), revisionID)
+	if errors.Is(err, scenario.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

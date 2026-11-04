@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -136,7 +138,7 @@ func (s *Server) handleContestantScoreboardHistory(w http.ResponseWriter, r *htt
 // handleContestantActivate delegates the authenticated switch to its application use case.
 func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request) {
 	if s.activator == nil {
-		writeError(w, http.StatusServiceUnavailable, errors.New("activation unavailable"))
+		writeError(w, http.StatusServiceUnavailable, userError("切换赛题服务暂不可用，请稍后重试"))
 		return
 	}
 	assignmentID := r.PathValue("assignment_id")
@@ -145,12 +147,23 @@ func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request
 		switch {
 		case errors.Is(err, campaign.ErrNotFound):
 			status = http.StatusNotFound
+			err = userError("赛题环境不存在或已不可用，请刷新赛题列表")
 		case errors.Is(err, identity.ErrUnauthenticated):
 			status = http.StatusUnauthorized
 		case errors.Is(err, identity.ErrForbidden):
 			status = http.StatusForbidden
 		case errors.Is(err, activate.ErrUnavailable):
 			status = http.StatusConflict
+		case errors.Is(err, context.DeadlineExceeded):
+			status = http.StatusServiceUnavailable
+			log.Printf("activate assignment=%s timed out: %v", assignmentID, err)
+			err = userError("切换赛题请求超时，请刷新环境状态后重试")
+		case errors.Is(err, context.Canceled):
+			status = http.StatusServiceUnavailable
+			err = userError("切换赛题请求已中断，请刷新环境状态后重试")
+		default:
+			log.Printf("activate assignment=%s failed: %v", assignmentID, err)
+			err = userError("切换赛题服务异常，请刷新环境状态后重试；若持续失败请联系管理员")
 		}
 		writeError(w, status, err)
 		return

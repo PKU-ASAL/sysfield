@@ -10,9 +10,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"io"
+	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -154,6 +157,7 @@ func (c *Client) DeregisterPeer(ctx context.Context, publicKey string) error {
 // statusError builds a diagnosable error for an unexpected status, including a
 // bounded slice of the response body.
 func (c *Client) statusError(resp *http.Response, what string) error {
+	log.Printf("wireguard: %s failed status=%d", what, resp.StatusCode)
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	detail := strings.TrimSpace(string(body))
 	if detail == "" {
@@ -175,5 +179,30 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.controlToken)
-	return c.http.Do(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		// Even wrapped transport errors can contain URLs or response headers.
+		// Only log a bounded category; preserve the original error for callers.
+		log.Printf("wireguard: request failed method=%s host=%q error_kind=%s", req.Method, req.URL.Host, transportErrorKind(err))
+	}
+	return resp, err
+}
+
+func transportErrorKind(err error) string {
+	if errors.Is(err, context.Canceled) {
+		return "canceled"
+	}
+	var timeout net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()) {
+		return "timeout"
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return "dns"
+	}
+	var network *net.OpError
+	if errors.As(err, &network) {
+		return "network"
+	}
+	return "transport"
 }

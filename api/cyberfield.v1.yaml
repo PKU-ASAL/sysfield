@@ -942,13 +942,13 @@ paths:
         '429':
           description: Request budget exceeded
         '503':
-          description: Required service unavailable
+          description: Activation service unavailable or request interrupted; error provides retry guidance.
         '404':
           description: Assignment not found
         '409':
-          description: Competition window closed or assignment cannot be activated
+          description: Activation rejected; error provides the specific reason.
         '500':
-          description: Cannot commit activation
+          description: Cannot commit activation; error provides recovery guidance without internal diagnostics.
   /v1/contestant/scoreboard:
     get:
       summary: Read current campaign scoreboard
@@ -1226,7 +1226,7 @@ paths:
     delete:
       operationId: removeScenarios
       summary: 批量移除未被比赛使用的赛题 revision（管理员操作）
-      description: 所有目标必须存在且未被 campaign_scenarios 引用；整批操作具有原子性，不删除 Sysbox revision。
+      description: 所有目标必须存在且未被未归档比赛的当前赛题列表引用；整批操作具有原子性，不删除 Sysbox revision。
       requestBody:
         required: true
         content:
@@ -1242,7 +1242,7 @@ paths:
                 $ref: '#/components/schemas/RemoveScenariosResult'
         '400': {description: revision_ids 为空、重复或格式错误}
         '404': {description: 至少一个 revision 不存在，未删除任何内容}
-        '409': {description: 至少一个 revision 已被比赛使用，未删除任何内容}
+        '409': {description: 至少一个 revision 正被比赛使用，未删除任何内容}
     get:
       operationId: getScenarios
       summary: 列已发布赛题，或按 short 反查赛题及其 sla.yaml

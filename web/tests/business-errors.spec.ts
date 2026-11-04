@@ -1,7 +1,43 @@
 import { expect, test } from "@playwright/test";
 import { ApiError } from "../src/lib/api";
 import { errorMessage } from "../src/lib/errors";
-import { mock } from "./fixtures";
+import { assignments, mock } from "./fixtures";
+
+test("scenario switching displays the server rejection without translation", async ({
+  page,
+}) => {
+  const message = "来自服务端的具体切换失败原因";
+  await mock(page, "contestant");
+  await page.route("**/v1/contestant/me", (route) =>
+    route.fulfill({
+      json: {
+        campaign_id: "l1",
+        team_id: "team-a",
+        name: "第一队",
+        assignments: [
+          {
+            ...assignments[1],
+            seat_role: "red",
+            phase: "queued",
+            outcome: null,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/v1/contestant/assignments/a2/activate", (route) =>
+    route.fulfill({ status: 409, json: { error: message } }),
+  );
+  await page.goto("/campaigns/l1/challenges/a2");
+  await page.getByRole("button", { name: "切换到此题", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("button", { name: "确认", exact: true }).click();
+  await expect(dialog.getByText(message, { exact: true })).toBeVisible();
+  await expect(dialog.getByText("操作失败", { exact: true })).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", { name: "确认", exact: true }),
+  ).toBeEnabled();
+});
 
 const resetCases = [
   ["reset_suspending", "环境正在停止，暂时无法重置"],

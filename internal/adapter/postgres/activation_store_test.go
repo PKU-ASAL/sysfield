@@ -110,20 +110,74 @@ func TestActivationRejectsUnavailableCampaignAndDestroyedAssignment(t *testing.T
 	pool := testPool(t)
 	ctx := context.Background()
 	store := postgres.NewAssignmentRepository(pool)
-	for _, state := range []campaign.State{campaign.StateCommitted, campaign.StateClosed, campaign.StateArchived} {
-		f := seedFixture(t, ctx, pool, state, time.Now().Add(time.Minute))
+	for _, tc := range []struct {
+		state campaign.State
+		want  error
+	}{
+		{campaign.StateDraft, activate.ErrNotStarted},
+		{campaign.StateCommitted, activate.ErrNotStarted},
+		{campaign.StateClosed, activate.ErrClosed},
+		{campaign.StateArchived, activate.ErrArchived},
+	} {
+		f := seedFixture(t, ctx, pool, tc.state, time.Now().Add(time.Minute))
 		_, err := store.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, f.AssignmentID, time.Now().Add(time.Minute))
-		require.ErrorIs(t, err, activate.ErrUnavailable)
+		require.ErrorIs(t, err, tc.want)
 	}
 	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Minute))
 	_, err := pool.Exec(ctx, `UPDATE assignments SET active=false,outcome='destroyed' WHERE id=$1`, f.AssignmentID)
 	require.NoError(t, err)
 	_, err = store.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, f.AssignmentID, time.Now().Add(time.Minute))
-	require.ErrorIs(t, err, activate.ErrUnavailable)
+	require.ErrorIs(t, err, activate.ErrDestroyed)
 	_, err = pool.Exec(ctx, `UPDATE campaigns SET window_open_at=now()-interval '2 hours',window_close_at=now()-interval '1 hour' WHERE id=$1`, f.CampaignID)
 	require.NoError(t, err)
 	_, err = store.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, f.AssignmentID, time.Now().Add(time.Minute))
-	require.ErrorIs(t, err, activate.ErrUnavailable)
+	require.ErrorIs(t, err, activate.ErrExpired)
+}
+
+func TestActivationReportsPausedAndRetiredAtTransactionBoundary(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	store := postgres.NewAssignmentRepository(pool)
+	for _, retired := range []bool{false, true} {
+		f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Minute))
+		_, err := pool.Exec(ctx, `UPDATE assignments SET active=false,admin_paused=NOT $2,retired_at=CASE WHEN $2 THEN now() ELSE NULL END WHERE id=$1`, f.AssignmentID, retired)
+		require.NoError(t, err)
+		_, err = store.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, f.AssignmentID, time.Now().Add(time.Minute))
+		want := error(activate.ErrPaused)
+		if retired {
+			want = activate.ErrRetired
+		}
+		require.ErrorIs(t, err, want)
+		row, err := store.GetAssignment(ctx, f.AssignmentID)
+		require.NoError(t, err)
+		require.False(t, row.Assignment.Active)
+	}
+}
+
+func TestActivationReportsResetOnAnotherEnvironment(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	for _, status := range []string{"pending", "running", "rebuilding", "awaiting_approval"} {
+		t.Run(status, func(t *testing.T) {
+			f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(time.Minute))
+			target := randomID(t, "asg")
+			_, err := pool.Exec(ctx, `INSERT INTO assignments(id,campaign_id,team_id,revision_id,topology_name,inputs_digest,ready_deadline_at,active) VALUES($1,$2,$3,$4,$5,'digest',now(),false)`, target, f.CampaignID, f.TeamID, f.RevisionID, randomID(t, "cf"))
+			require.NoError(t, err)
+			seedMatch(t, ctx, pool, target, f.CampaignID, f.TeamID)
+			_, err = pool.Exec(ctx, `INSERT INTO reset_requests(id,assignment_id,idempotency_key,requester_kind,requester_subject,status,old_generation) VALUES($1,$2,'reset','team','test',$3,0)`, randomID(t, "reset"), f.AssignmentID, status)
+			require.NoError(t, err)
+			store := postgres.NewAssignmentRepository(pool)
+			_, err = store.ActivateAssignmentWithDeadline(ctx, f.CampaignID, f.TeamID, target, time.Now().Add(time.Minute))
+			if status == "awaiting_approval" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, activate.ErrResetting)
+				row, err := store.GetAssignment(ctx, target)
+				require.NoError(t, err)
+				require.False(t, row.Assignment.Active)
+			}
+		})
+	}
 }
 
 func TestActivationPreservesFailureAndCapsDeadline(t *testing.T) {

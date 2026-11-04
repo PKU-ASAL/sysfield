@@ -83,9 +83,13 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 	for _, sc := range commit.Scenarios {
 		revisionIDs = append(revisionIDs, sc.RevisionID)
 	}
-	if _, err := queryRevisionIDs(ctx, tx, `SELECT revision_id FROM scenarios
-		WHERE revision_id = ANY($1) ORDER BY revision_id FOR KEY SHARE`, revisionIDs); err != nil {
+	found, err := queryRevisionIDs(ctx, tx, `SELECT revision_id FROM scenarios
+		WHERE revision_id = ANY($1) ORDER BY revision_id FOR KEY SHARE`, revisionIDs)
+	if err != nil {
 		return fmt.Errorf("postgres: lock campaign scenarios: %w", err)
+	}
+	if len(found) != len(revisionIDs) {
+		return buildcampaign.ErrScenarioNotFound
 	}
 
 	for ordinal, sc := range commit.Scenarios {

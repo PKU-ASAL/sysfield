@@ -46,6 +46,14 @@ func TestScenarioCatalogPreservesVariantsAndHistoricalRevisions(t *testing.T) {
 	require.NotContains(t, byID["old-unknown"], "substrate")
 }
 
+func TestDeletedScenarioDetailReturnsNotFound(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/v1/scenarios/deleted", nil)
+	r.SetPathValue("revision_id", "deleted")
+	(&Server{scenarios: visibilityCatalog{err: scenario.ErrNotFound}}).handleGetScenario(w, r)
+	require.Equal(t, 404, w.Code)
+}
+
 func TestMetadataValidatesOptionalSubstrate(t *testing.T) {
 	for _, value := range []string{"docker", "firecracker", "mixed", "libvirt"} {
 		metadata, err := parseMetadata([]byte("task_low: task\nsubstrate: " + value + "\n"))

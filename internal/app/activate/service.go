@@ -46,11 +46,14 @@ func (s *Service) activate(ctx context.Context, p identity.Principal, id string)
 	if err != nil {
 		return err
 	}
-	if a.AdminPaused || a.Retired {
-		return ErrUnavailable
-	}
 	if a.RedTeamID != p.TeamID || a.CampaignID != p.CampaignID {
 		return identity.ErrForbidden
+	}
+	if a.Retired {
+		return ErrRetired
+	}
+	if a.AdminPaused {
+		return ErrPaused
 	}
 	suspended, err := s.store.ActivateAssignmentWithDeadline(ctx, p.CampaignID, p.TeamID, id, s.now().Add(s.ttl))
 	if err != nil {

@@ -424,7 +424,7 @@ function BuildRoute() {
   const navigate = useNavigate();
   return (
     <BuildView
-      onDone={(id) => navigate(campaignUrl(id))}
+      onDone={() => navigate("/admin/campaigns")}
       onBack={() => navigate("/admin")}
     />
   );
