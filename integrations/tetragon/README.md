@@ -1,7 +1,7 @@
 # Filtered durable Tetragon source
 
-The pinned sensor owns the existing CyberField observation archive. The
-`cyberfield-obs` process is a reader only; no second live-capture fallback ships.
+The pinned sensor owns the existing sysfield-match observation archive. The
+`observation-consumer` service (`cyberfield-obs` binary) is a reader only; no second live-capture fallback ships.
 `prepare.py` copies the repository's canonical archive/source packages into the
 pinned upstream build tree and changes only their module import prefix. The
 small startup adapter subscribes inside the sensor before external gRPC is
@@ -38,8 +38,8 @@ implies capture availability. Keep source archive and ownership metadata on the
 persistent instance data volume. Preserve independent downstream cursor state.
 
 A stopped sensor still means missing capture; only committed archive records are
-durable. See the source-delivery design for loss counters, attribution limits
-and the required real collector-stop acceptance test.
+durable. See the [observation contract](../../docs/architecture.md#观测归档) for loss counters
+and attribution limits; source downtime requires separate isolated acceptance.
 
 Storage safety requires `CYBERFIELD_OBS_HOST_PATH` (exact host mount point),
 `CYBERFIELD_OBS_MOUNTINFO` (host PID 1 mountinfo), and `CYBERFIELD_OBS_VOLUME_ID`
@@ -48,8 +48,8 @@ system-device, read-only, overlay and memory-backed mounts refuse capture.
 `CYBERFIELD_OBS_MIN_FREE_BYTES` defaults to 128 MiB as a warning threshold.
 Private `/health` returns source/storage readiness and immutable capacity
 snapshots; the monitor revalidates every five seconds outside queue callbacks.
-Rebuild this pinned integration before rollout. See the operations storage gate
-for provisioning and the sampling/retention limitations.
+Rebuild this pinned integration before rollout. See the [storage guide](../../docs/observation-storage.md)
+for provisioning and sampling/retention limitations.
 
 The source now runs a retired-segment sealing pass every minute while holding
 exclusive archive ownership. Open segments are skipped; hashes run outside the

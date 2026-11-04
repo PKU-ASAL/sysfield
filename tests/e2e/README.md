@@ -1,17 +1,15 @@
 # E2E 测试
 
-当前 `e2e-observability` 覆盖 12 项真实观测与恢复；`e2e-recovery` 验证离线双库恢复。历史验收记录见 [2026-10-02 观测补发与恢复](../../docs/archive/acceptance/2026-10-02-replay-recovery-acceptance.md)。
+本目录区分无需数据面的 `unit/` 与真实宿主验收。单元/浏览器预览通过不证明真实 Sysbox、WireGuard 或观测源已验收；历史结果按基线保存在[归档](../../docs/archive/README.md)。
 
-共享部署重构后的实机记录与复跑清单：[2026-09-30 完整流程验收](../../docs/archive/acceptance/2026-09-30-fullflow-acceptance.md)，4 项通过；不包含模型驱动选手、观测专项和恢复演练。
-
-部署复用 deploy/compose.yaml，差异在 tests/e2e/compose.override.yaml，参数在 tests/e2e/env/e2e.env。需要支持 !override 的 Compose（本次配置验证使用 v5.0.1）。测试忽略继承的生产配置，DSH 网络须归属本次 project；专用 runner 上串行运行数据面。
+部署复用 `deploy/compose.yaml`，测试 overlay 为 `tests/e2e/compose.override.yaml`，配置为 `tests/e2e/env/e2e.env`。需要支持 `!override` 的 Compose。测试只使用明确归属的隔离实例，不能继承生产状态或与另一组数据面并行运行。
 
 全流程端到端测试：部署隔离平台 → OAuth 管理员登录 → 发布赛题 → 建赛/组队 →
 开赛 → 选手接入 → 解题提交 → 计分/排行榜 → 归档 → 清理校验。
 
 `e2e-offensive-full` 验证 shared Match 的红队攻击记分、蓝队 G0/G1 观测与导出、自助 reset、归档清理。`e2e-adversarial` 验证必需红蓝席位与只读蓝权限。`e2e-flow` 验证 offensive 的每队独立多赛题切换；`e2e-access` 另含三条接入侧验收：
 
-- 数据面重启：只重启 cyberfield-wg，已签发的接入必须以同一份 wg0.conf 恢复（环境不重建，
+- 数据面重启：只重启 `access` 服务，已签发的接入必须以同一份 wg0.conf 恢复（环境不重建，
   flag 不变），已撤销的租约则不得恢复。
 - 隔离：先把 A 的配置按选手改配置的方式放宽（同时改 `AllowedIPs` 与配套 `ip rule` 行），
   声明 B 队网段和数据面自身地址 `100.64.0.1/32`；A 仍只能到达自己的环境。B 必须能到达
@@ -77,11 +75,11 @@ uv run --with pytest --with pyyaml python -m pytest tests/e2e/unit -q
 
 ## 约束
 
-- 唯一 mock 是 UAAA 上游；CyberField、PostgreSQL、Sysbox、Docker topology、
+- 唯一 mock 是 UAAA 上游；sysfield-match、PostgreSQL、Sysbox、Docker topology、
   WireGuard、赛题、team token、接入包、Agent token、提交、计分、排行榜、归档
   清理全部用真实实现。
 - 每次运行使用唯一 Compose project、动态端口、tmpfs 数据与唯一 campaign ID。
-- 每个隔离栈自动生成独立的 WireGuard 控制凭据，仅交给 cyberfieldd 和 cyberfield-wg。
+- 每个隔离栈自动生成独立的 WireGuard 控制凭据，仅交给 `api` 和 `access` 服务。
 - 成功默认清理；失败保留脱敏日志（team token、API token、WireGuard 私钥、flag
   原文不出现在日志或报告里）。
 - `e2e-dsh` 最多两次独立 Agent 尝试，每次新 workspace；不得回退到 reference

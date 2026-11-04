@@ -1,27 +1,31 @@
 # sysfield
 
-Agent 攻防竞赛与评测平台。仓库包含公开主站、公开 benchmark 和需要认证的比赛平台 sysfield-match。
+面向 Agent 的网络安全竞赛与评测平台。在多节点网络环境中组织比赛，管理环境、接入、目标计分和授权观测，并支持行为分析与历史取证。
 
-## 代码结构
+公开主站提供赛事、项目和评测入口；比赛平台 sysfield-match 使用 Go、PostgreSQL 与 React/Vite，依赖 Sysbox 编排环境、WireGuard 提供接入、Tetragon 采集规范观测。benchmark 已具备展示组件与离线发布工具，目前尚无公开评测结果。
 
-| 目录 | 职责 |
-| --- | --- |
-| `apps/website` | Astro 静态主站、赛事公告、中英文内容和首页演示 |
-| `apps/benchmark` | React/Vite 评测组件开发预览，不单独生产部署 |
-| `apps/match` | React/Vite 比赛与管理界面，挂载于 `/match/` |
-| `services/match` | Go 模块化单体、API 契约、数据库迁移 |
-| `packages/ui` | 基础组件、design tokens、公共站外壳 |
-| `packages/benchmark` | 评测展示组件及公开结果格式 |
-| `tools/benchmark-publisher` | 经审核的公开结果离线发布工具 |
-| `campaigns` | 比赛配置与不可变赛题 bundle |
-| `deploy`、`scripts` | 部署资产与运维 CLI |
-| `tests` | 跨应用浏览器测试、Python 与隔离环境验收 |
+## 快速开始
 
-主站负责所有公开页面，包括 `/benchmark/` 与 `/en/benchmark/`；评测工作区由 `packages/benchmark/view` 提供，`apps/benchmark` 仅保留独立开发预览。应用不互相导入源码，公共展示不依赖登录会话或私有比赛数据。当前 benchmark 展示待发布状态，尚未接入真实榜单。
+### 启动比赛平台
 
-## 本地开发
+准备 Linux 宿主、Docker/Compose、Python 3 和已验证的 Sysbox API/agent 镜像。默认启用接入与观测，还需可用的 WireGuard/TUN、Tetragon 镜像及[独立观测盘](docs/observation-storage.md#观测磁盘安全门槛)。具体要求见[部署指南](deploy/README.md)。
 
-需要 Node.js 22、pnpm 10.20.0；Go 版本以 `go.work` 和模块文件为准。
+在仓库根目录执行：
+
+```sh
+cp .env.example .env
+chmod 600 .env
+# 按下文填写 .env；示例中的空密钥和占位路径不能直接启动。
+make config-check
+make up
+make health
+```
+
+默认访问 `http://127.0.0.1:39888`：主站位于 `/`，评测位于 `/benchmark/`，比赛与管理入口位于 `/match/`。远程访问时应配置实际域名、HTTPS 和匹配的认证 origin。
+
+### 仅开发或预览主站
+
+需要 Node.js 22 和 pnpm 10.20.0，无需启动比赛后端：
 
 ```sh
 corepack enable
@@ -30,42 +34,63 @@ pnpm install --frozen-lockfile
 pnpm --filter @sysfield/website dev
 ```
 
-应用名称为 `@sysfield/website`、`@sysfield/benchmark`、`@sysfield/match`。构建后可运行 `node scripts/preview-sites.mjs`，在端口 4188 联合预览主站（含评测）与比赛 UI；该预览不代理后端。
+比赛 UI 和评测组件预览分别使用 `@sysfield/match`、`@sysfield/benchmark`。完整开发与测试要求见[贡献指南](CONTRIBUTING.md)。
 
-## 验证
+## 常见运行配置
+
+Makefile 默认读取根目录 `.env`。完整参数和注释见 [`.env.example`](.env.example)，常用项如下：
+
+| 配置 | 用途 |
+| --- | --- |
+| `COMPOSE_PROJECT_NAME` | 实例名，新实例示例为 `sysfield-match` |
+| `CYBERFIELD_DATA_DIR` | 实例持久数据的绝对路径 |
+| `CYBERFIELD_WEB_PORT` | Web 入口端口，默认 `39888` |
+| `CYBERFIELD_AUTH_MODE` | `local` 本地认证或 `oidc` 身份提供方登录 |
+| `CYBERFIELD_AUTH_ORIGIN` | 浏览器实际访问的完整来源，local 模式必填 |
+| `SYSBOX_IMAGE` | API/agent 共用的已验证镜像，部署时固定版本 |
+| `CYBERFIELD_WG_ENDPOINT` | 参赛者可达的 WireGuard 地址和端口 |
+| `PROFILES` | 可选服务组，默认 `access observe` |
+
+首次部署还必须填写主密钥、WireGuard 私钥及控制凭据、数据库和 Grafana 密码；这些不由表中的默认值代替。已有实例必须保留原 project、数据根与持久身份。
+
+**本地认证：**设置 `CYBERFIELD_AUTH_MODE=local`、匹配访问地址的 `CYBERFIELD_AUTH_ORIGIN`，填写 `LOCAL_ADMIN_USERNAME` 和至少 16 字节的强密码 `LOCAL_ADMIN_PASSWORD`，并清空 `OAUTH_CLIENT_ID`。管理员初始化后可从部署环境移除初始密码，重启不会重置数据库中的账号。
+
+**OIDC 登录：**保留 `CYBERFIELD_AUTH_MODE=oidc`，按实际身份提供方填写 `OAUTH_*`。client ID、issuer、回调地址和授权字段必须匹配部署，不能直接沿用示例域名。
+
+**服务组：**`access` 启用接入与本地执行 agent；`observe` 启用观测源及消费者；`archive` 额外启用本地压缩。压缩保留原始证据，不自动释放源配额。无观测的开发环境可设 `PROFILES=access`，显式空值只启用基础服务；减少配置不会自动停止已运行的其他服务组。
+
+修改配置后运行 `make config-check`。切换实例使用 `ENV_FILE=/absolute/path/to/instance.env`，不要仅改 project 名来迁移数据。保留 `CYBERFIELD_*` 和 `./cyberfield` 是兼容要求，详见[命名说明](docs/compatibility.md)。
+
+## 常用运维命令
+
+以下命令均在仓库根执行，作用于 `.env` 指定的实例：
+
+| 命令 | 作用 |
+| --- | --- |
+| `make help` | 查看全部命令 |
+| `make config-check` | 校验 Compose 配置，不输出密钥 |
+| `make up` | 构建并启动所选栈及依赖 |
+| `make status` | 查看服务状态，包括已停止服务 |
+| `make health` | 检查入口健康、会话接口与 readiness |
+| `make logs SERVICE=api TAIL=100` | 跟踪 API 日志；可换为 `gateway`、`web` 等 |
+| `make deploy` | 重建并更新 `api gateway web`，不重启数据库等依赖 |
+| `make deploy SERVICE=web` | 仅重建并更新前端 |
+| `make restart SERVICE=gateway` | 仅重启网关，不重新构建 |
+| `make down` | 停止服务并保留数据卷，不等于比赛归档 |
+| `make backup-db BACKUP_DIR=/private/backups` | 仅备份比赛数据库，不是完整实例备份 |
+
+例如，查看另一个已配置实例的状态：
 
 ```sh
-pnpm build
-pnpm check
-pnpm lint
-pnpm test:sites
-pnpm test:benchmark
-make test-unit
-python3 -m pytest tests/python tests/e2e/unit -q
+make status ENV_FILE=/absolute/path/to/instance.env
 ```
 
-`pnpm test:sites` 需要已构建的 website、match 及 Playwright Chromium。比赛 UI 的独立测试运行 `pnpm --filter @sysfield/match test:browser`。`make check` 另含 Go vet、比赛 UI 格式检查与文档链接检查；`make test-db` 使用一次性 PostgreSQL。普通单元测试不能替代真实数据库与隔离宿主验收。
+启用 `archive` profile 后，需显式执行 `make deploy SERVICE=archive-worker`；默认 deploy 不包含该服务。使用已有镜像发布、旧服务名升级及完整恢复流程见[运维指南](docs/operations.md)。
 
-## 部署
+关闭比赛会保留环境供取证，归档才触发资源清理。`make reset` 会归档**所选实例的全部比赛**并等待回收，不是普通重启命令；只有清理状态完成才能确认资源释放。
 
-从 `.env.example` 创建权限受保护的 `.env`，按[运维指南](docs/operations.md)配置实例身份、认证、数据库、接入与观测存储，然后执行：
+## 进一步阅读
 
-```sh
-make config-check
-make up
-make health
-```
+[部署与升级](deploy/README.md) · [比赛运行](docs/campaign.md) · [架构](docs/architecture.md) · [贡献与测试](CONTRIBUTING.md) · [完整文档](docs/README.md)
 
-Makefile 从 `.env` 读取默认实例和 profiles。公开页面、`/benchmark/` 与 `/match/` 由同一 nginx 入口托管，API 路由见 `deploy/nginx.conf`。
-
-`cyberfield` CLI、`CYBERFIELD_*` 配置、后端 Go 模块路径及既有持久身份仍保留兼容名称。仓库和品牌更名不代表数据库、实例卷或运行数据已经迁移；不要直接删除 `.cyberfield/`。
-
-## 文档
-
-- [文档导航](docs/README.md)：现行指南、规划与历史资料的边界。
-- [架构](docs/architecture.md)：应用边界、Match 授权与资源、观测契约。
-- [前端设计与开发](docs/frontend.md)：目录、样式、翻译、路由和测试。
-- [比赛模型](docs/competition.md)与[比赛运行](docs/campaign.md)：生命周期、席位及管理员流程。
-- [运维](docs/operations.md)与[部署](deploy/README.md)：配置、发布、备份与恢复。
-- [赛题贡献](docs/scenarios.md)、[API](services/match/api/cyberfield.v1.yaml)、[Sysbox 契约](services/match/api/sysbox.v1.yaml)。
-- [贡献约定](AGENTS.md)、[E2E 验收](tests/e2e/README.md)、[历史资料](docs/archive/README.md)。
+仓库以 `apps/`、`services/match/`、`packages/` 分隔应用、后端与共享代码，详细布局见架构指南。文档以所在分支为准；未来能力、历史资料和[许可状态](CONTRIBUTING.md#许可与来源)分别说明，不等同当前实现。

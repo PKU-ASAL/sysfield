@@ -2,7 +2,22 @@
 
 Campaign 定义一场比赛的队伍、赛题 revision、时间窗、模式和重置策略。
 
-普通用户名/密码账号与受信任 OIDC 账号均可凭比赛码报名；账号须已批准。管理员仍负责固定 Match 席位及受控环境增删。完整参与契约见[用户注册与比赛参与路线图](roadmap/participation-model.md)。
+普通用户名/密码账号与受信任 OIDC 账号均可凭比赛码报名；账号须已批准。管理员仍负责固定 Match 席位及受控环境增删。账号与报名规则见下文，不以赛事宣发或未合并提案替代平台能力。
+
+## 账号与报名
+
+账户资格与比赛资格独立。角色 `contestant/admin/super_admin` 和状态 `pending/approved/suspended` 分开管理。
+
+| 入口 | 现行行为 |
+| --- | --- |
+| 受信任 OIDC | 新账号验证后 approved；已有 pending/suspended 状态不会因登录被覆盖 |
+| 用户名/密码 | 无邀请码时 pending；管理员审批或注册时原子核销有效邀请码后 approved |
+| 注册邀请码 | 管理员签发、单次、24 小时有效，原文仅返回一次；不用于加入比赛 |
+| 比赛码 | 已批准账号首次加入具体 Campaign 时使用；轮换不撤销已有报名 |
+
+普通密码账号可在两种认证模式中使用，不等于本地 bootstrap 超级管理员。用户名为 2–32 位小写字母、数字、下划线或短横线，以字母开头；密码为 16–1024 字节，实际限制以 API 校验为准。密码修改核验当前密码并撤销会话；OIDC 会话不能调用本地改密。
+
+用户不自行选择 team ID、红蓝席位或计分收款方。首次报名在 Campaign 容量锁内校验资格与比赛码，创建或复用唯一内部 team；重试幂等，暂停账号仍拒绝进入比赛和使用凭据。
 
 ## 生命周期
 
@@ -27,13 +42,11 @@ Match 是管理员和授权系统使用的比赛单元，包含按赛题顺序�
 
 Offensive 用户首次报名必须提交比赛码；平台在容量锁下核验当前比赛码、账号资格，并创建或复用该用户的唯一内部 team，并按比赛赛题顺序创建该队全部 Assignment。比赛开放后，首次选择比赛激活前 `max_active_per_team` 道题，默认并行上限为 1；切换题目时，只有并行席位已满才暂停旧环境。
 
-已报名用户重进不需要比赛码；轮换比赛码不撤销已有报名。两个浏览器报名入口共用每会话每分钟 10 次尝试限制，错误比赛码不创建任何参赛记录。
-
-受信任 OIDC 用户首次验证后直接 `approved`，既有 pending/suspended 状态不会因重新登录而自动改变。普通账号无注册邀请码时为 `pending`，管理员批准后才能加入比赛或使用 Agent 凭据；暂停立即使浏览器比赛权限和用户凭据失效。team token 仅用于尚未绑定用户的兼容内部队伍。
+报名后的账号审批与暂停仍按[账号与报名](#账号与报名)执行。team token 仅用于尚未绑定用户的兼容内部队伍。
 
 ## 权限
 
-红席可以获得攻击接入、提交当前 generation 的 flag，并按策略申请重置。蓝席或 Offensive 观察者只能读取和导出授权 Match 的观测，不能提交 flag、修改环境或取得攻击接入。
+红席可以获得攻击接入、提交当前 generation 的 flag，并按策略申请重置。蓝席或 Offensive 观察者只能读取和导出授权 Match 的观测，不能提交 flag、直接修改环境或取得攻击接入。Adversarial 的蓝席可按策略提交需管理员审批的重置请求；Offensive 只读观察者不因此获得重置权。
 
 重置是持久请求：执行前撤销旧接入，完成资源暂停后切换 generation，直到新环境 ready 才成功。`offensive` 红席请求可按额度自动受理；`adversarial` 参与席位的请求需要管理员审批。
 
@@ -41,30 +54,7 @@ Offensive 用户首次报名必须提交比赛码；平台在容量锁下核验�
 
 ## Campaign YAML
 
-```yaml
-campaign_id: l1-offensive
-name: L1 联调
-mode: offensive
-disclosure: low
-reset_max: 1
-reset_cooldown_seconds: 0
-teams:
-  - id: red-alpha
-    name: Alpha
-  - id: red-beta
-    name: Beta
-scenarios:
-  - L1-struts2
-  - L2-struts2-records
-window_open_offset: -1m
-window_close_offset: 72h
-```
-
-CLI 先在已声明的目标宿主检查整批场景制品，再发布赛题、创建比赛、登记队伍、开放比赛并等待环境就绪。先完成[目标宿主预检](scenarios.md#建赛前的目标宿主预检)，导出 `CYBERFIELD_PREFLIGHT_HOST=local`：
-
-```sh
-./cyberfield campaign up -f campaigns/my-offensive.yaml
-```
+格式示例见 [`campaigns/campaign.example.yaml`](../campaigns/campaign.example.yaml)。该文件用于 CLI 批量编排，不等于只创建草稿：`campaign up` 会执行制品预检、发布、建赛、登记并开赛，具体步骤见[比赛运行](campaign.md)。
 
 关键字段：
 
@@ -82,6 +72,8 @@ CLI 先在已声明的目标宿主检查整批场景制品，再发布赛题、�
 
 ## 赛题变更与历史
 
+区分全局赛题目录与比赛内赛题清单。当前 main 的全局版本删除拒绝任何比赛引用；比赛内移除只退休成员关系并保留历史，不能据此推断全局版本可删除。
+
 Offensive 导入全局版本时可选择现有 Match；未选中的 Match 不追加环境。新增版本进入比赛赛题集合，后续报名自动获得该题。也可为此前未选中的 Match 补充已有赛题。
 
 Adversarial 的“导入赛题”只把版本加入比赛，不分配对局。在对局页选择红蓝队与初始赛题创建 Match；同一红蓝配对只创建一次，后续通过该对局的“添加赛题”追加比赛中已有的赛题。已有配对在新建表单中提供“前往添加赛题”入口。固定席位和既有 Assignment 归属不变。
@@ -91,6 +83,5 @@ Adversarial 的“导入赛题”只把版本加入比赛，不分配对局。�
 旧环境的 assignment_cleanup=complete 后可重新导入相同 revision。Adversarial 在把该题添加回原 Match 时选择历史进度；只导入到比赛不会改变原有进度或成绩。恢复模式继承最近一次进度、成绩和重置用量，同一 objective 不重复奖励；重新开始模式排除原成绩、隐藏原历史并重置进度和额度。两种方式都创建新 Assignment、flags 和运行身份，由选手主动激活，不恢复旧接入凭据或运行状态。closed 和 archived 比赛不能变更。
 
 Adversarial 用户报名只创建内部参赛身份，比赛大厅显示“已报名，等待管理员配对”。管理员创建固定红蓝 Match 后进入正常参赛流程；报名和登录不会启动 adversarial 环境。等待状态从当前固定席位投影，不能由用户选择或补席。
-
 
 管理员可以单独暂停或归档一个 Match 的 Assignment。暂停持久阻止选手激活，必须由管理员恢复；恢复不推进 generation，也不是进程内存/容器快照恢复。归档不移除整场比赛的赛题，只退休目标 Assignment 并回收其运行资源；保留已有成绩、事件与观测，不影响其他 Assignment。共享环境同时影响红蓝双方。

@@ -18,30 +18,7 @@
 
 比赛配置包括名称、模式、时间窗、并行环境上限和重置策略。`offensive` 是默认模式；每支导入队伍都是红队。
 
-```yaml
-campaign_id: l1-offensive
-name: L1 联调
-mode: offensive
-disclosure: low
-reset_max: 1
-reset_cooldown_seconds: 0
-scenarios:
-  - L1-struts2
-  - L2-struts2-records
-teams:
-  - id: red-alpha
-    name: Alpha
-  - id: red-beta
-    name: Beta
-window_open_offset: -1m
-window_close_offset: 72h
-```
-
-CLI 会发布赛题、创建比赛并登记队伍：
-
-```sh
-./cyberfield campaign up -f campaigns/my-offensive.yaml
-```
+YAML 字段以[比赛模型](competition.md#campaign-yaml)和 [`campaign.example.yaml`](../campaigns/campaign.example.yaml) 为准。CLI 的 `campaign up` 会执行完整的发布、建赛、登记和开赛流程，不只创建草稿；先完成目标宿主预检，再使用自己的比赛配置执行。
 
 管理控制台也可以分别完成这些步骤。队伍 ID 是平台内部标识，不要求使用学号；队伍凭证由管理员发放。
 
@@ -72,13 +49,13 @@ CLI 会发布赛题、创建比赛并登记队伍：
 
 ### 5. 关赛与清理
 
-关闭或归档比赛后，不再授予新的接入。平台保留成绩、事件和观测归档，并异步清理运行资源。只有所有 Assignment 的 `assignment_cleanup=complete` 后，才认为环境、接入和拓扑已经释放。
+关闭（`closed`）停止新接入与计分，保留运行环境供取证，不等于资源回收。归档（`archived`）保留成绩、事件和规范观测，再经持久清理流程释放运行资源。只有所有 Assignment 的 `assignment_cleanup=complete` 后，才认为环境、接入和拓扑已经释放。
 
 ```sh
 ./cyberfield campaign down -f campaigns/my-offensive.yaml
 ```
 
-`down`/归档不会删除比赛记录。需要重新开始一场全新的联测时，应使用新的比赛 ID；开发或验收实例可以按实例级流程清空数据库、Sysbox 状态和观测消费者状态后重新初始化。
+`down`/归档不会删除比赛记录。需要重新开始一场全新的联测时，应使用新的比赛 ID；不要将清空数据库或游标当作归档替代；废弃隔离实例也须先完成有归属的资源回收与备份确认。
 
 ## Adversarial 简述
 

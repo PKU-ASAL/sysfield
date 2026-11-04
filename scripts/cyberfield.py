@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CyberField：服务运维、赛题导入与比赛联测。"""
+"""sysfield-match：服务运维、赛题导入与比赛联测（兼容命令 cyberfield）。"""
 from __future__ import annotations
 
 import argparse
@@ -113,7 +113,7 @@ def main() -> None:
         operation = sub.add_parser(name, help=description)
         operation.add_argument('--profiles', nargs='*', default=None, help='选择服务层；空列表仅启动基础服务')
         if name != 'health':
-            operation.add_argument('--project', help='Compose 项目名（默认 cyberfield）')
+            operation.add_argument('--project', help='Compose 项目名（默认读取环境文件中的实例配置）')
             operation.add_argument('--env-file', help='环境配置路径（默认仓库 .env）')
         if name in {'up', 'deploy', 'down', 'status', 'logs', 'restart'}:
             operation.add_argument('--service', nargs='+', help='一个或多个 Compose 服务名')

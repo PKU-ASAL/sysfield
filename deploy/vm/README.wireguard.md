@@ -1,6 +1,6 @@
 # Optional VM WireGuard scope
 
-Combine `compose.cyberfield.vm.yml` with the normal CyberField stack only when
+Combine `compose.cyberfield.vm.yml` with the normal sysfield-match stack only when
 VM support is intended. Default Docker deployments do not enable peer scope.
 
 `CYBERFIELD_WG_PEER_SCOPE=true` enables server-side IPv4 source/destination
@@ -15,7 +15,7 @@ and Firecracker address pools; it is not a blanket firewall exception. The
 Compose default can be overridden per deployment and must match the VM pools
 configured in the Sysbox scenario definitions. The control
 plane sends `destination_cidrs` separately from WireGuard's source
-`allowed_ips`. `/v1/info` must advertise `peer_scope=true`; an old data plane
+`allowed_ips`. `/v2/info` must advertise `peer_scope=true`; an old data plane
 is refused rather than silently ignoring destination authorization.
 
 The scoped service allows each peer's exact tunnel /32 only to its authorized
@@ -31,7 +31,7 @@ host VPN routes must not steal environment routes. The scoped API rejects a
 tunnel address already owned by the host or another active peer. The legacy
 hash-derived /24 allocator is not a production-scale collision-free allocator;
 collisions fail closed and need a later allocation design, not broad firewall
-exceptions. Only one scoped CyberField WireGuard service may run on a host: the filter-chain names, overlay, and packet mark are currently shared. A custom interface name resolves host name conflicts but does not enable multiple service instances on one host.
+exceptions. Only one scoped sysfield-match WireGuard service may run on a host: the filter-chain names, overlay, and packet mark are currently shared. A custom interface name resolves host name conflicts but does not enable multiple service instances on one host.
 
 The VM Sysbox overlay now waits for `/v1/health` before agent registration;
 the selected runtime image must provide `curl` for this health check.

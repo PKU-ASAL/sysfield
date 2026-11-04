@@ -1,10 +1,10 @@
 # 架构设计
 
-sysfield 由静态主站、公开 benchmark 与比赛平台 sysfield-match 组成。sysfield-match（兼容名称 CyberField）是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
+sysfield 由静态主站、公开 benchmark 与比赛平台 sysfield-match 组成。sysfield-match 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
 
-[Sysbox → CyberField 交互架构工作台](sysbox-cyberfield/index.html)按六个章节介绍各层原理，可直接用浏览器打开；页面注明源码基线与 Sysbox 部署版本边界。
+[固定版本架构工作台](sysbox-cyberfield/README.md)用于辅助讲解，保留历史名称与代码基线，不是现行目录索引。
 
-正式协议见 [CyberField OpenAPI](../services/match/api/cyberfield.v1.yaml) 和 [Sysbox 契约](../services/match/api/sysbox.v1.yaml)。
+正式协议见 [sysfield-match OpenAPI](../services/match/api/cyberfield.v1.yaml) 和 [Sysbox 契约](../services/match/api/sysbox.v1.yaml)。
 
 ## 模块边界
 
@@ -24,11 +24,11 @@ sysfield 由静态主站、公开 benchmark 与比赛平台 sysfield-match 组�
 
 website 托管公开页面及 `/benchmark/`、`/en/benchmark/`，评测交互由 `packages/benchmark/view` 提供。match 仍独立挂载于 `/match/`。benchmark 组件不拥有导航、主题存储或路由；主站以 Astro React island 嵌入组件并传入语言，组件继承主站主题变量。主站赛事公告与比赛工作区有明确边界；公开演示不表示实时 Agent 状态。目录、主题、内容维护与跨应用测试见[前端指南](frontend.md)。
 
-兼容 CLI、`CYBERFIELD_*` 环境变量、后端模块路径、数据库及持久目录不随品牌更名自动变化。迁移必须按实例身份与恢复约束执行。
+兼容 CLI、环境变量和持久身份不随品牌变化，统一见[命名与兼容性](compatibility.md)。
 
 PostgreSQL 是比赛状态和持久资源操作的事实来源。生命周期状态、事件和资源簿记在同一事务中提交；CAS 失败不追加事件。
 
-[用户注册与比赛参与路线图](roadmap/participation-model.md)说明两种账号来源与统一比赛码报名的目标。当前 OIDC 用户状态与角色分离；已批准用户在一个 offensive Campaign 中只对应一条内部队伍，报名事务在 Campaign 容量锁下核验首次加入的比赛码摘要，再复用 Match 聚合并写入初始生命周期事件。已存在的用户报名在资格校验后幂等返回，不受比赛码轮换影响。
+账号、报名和席位规则统一见[比赛模型](competition.md#账号与报名)。
 
 ## 比赛与授权
 
@@ -40,13 +40,13 @@ Match 聚合有序 Assignment 环境：Offensive Match 属于一支红队，Adve
 
 队伍登录 token 只用于换取可撤销浏览器 session。Agent token 绑定 Assignment、scope、generation、成员关系和有效窗口，原文只显示一次。浏览器写请求使用 HttpOnly session、Origin 和 CSRF 校验。
 
-平台独立的“赛题列表”管理全局不可变 revision。committed 和 open 比赛可导入赛题并向指定 Match 追加环境。Offensive 导入时可分配到现有 Match；Adversarial 导入与分配分开，在对局页为固定配对添加比赛中已有的赛题。追加环境复用同一赛题变更用例，先保持休眠，固定席位和历史归属保持不变。移除前在比赛锁内确认所有关联环境均未活跃、重置或暂停中，然后保留历史关联并退休环境。后台 journal 完成清理，只有 assignment_cleanup=complete 才允许相同版本重导入。进度 lineage 连接恢复实例，fresh 实例使用新 lineage；计分对 lineage/objective 去重，保留或排除成绩通过显式可见性控制。变更、版本与幂等结果、flags 和事件在同一事务提交。陈旧请求及使用中移除返回 409。
+赛题版本不可变；比赛清单变更、退休和重导入通过持久事务与 journal 执行，不能重用旧运行身份或凭据。主线的全局目录删除仍拒绝任何比赛引用，不能把比赛内退休等同全局删除。具体规则见[赛题变更与历史](competition.md#赛题变更与历史)。
 
 ## 环境执行
 
 Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要、幂等 key 和 deadline；未知受理时重用原 key 和 payload。只有运行完成且权威库存为空时才释放资源所有权。
 
-控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。CyberField 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
+控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
 
 切换 Assignment 时，事务会更新活跃槽位、撤销旧 lease 并使旧接入包失效。数据面注销通过持久队列重试，确认前不复用地址。
 
@@ -72,10 +72,10 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 
 ## 账号注册与资格
 
-OIDC 信任边界为部署配置的 issuer、签名验证、audience、nonce/PKCE 及已验证 subject/student ID；只有通过现有认证适配器的新账号直接批准，后续登录不覆盖管理员暂停决定。普通密码账号使用 Argon2id；未提交平台注册邀请码时 pending，管理员签发的单次 24 小时邀请码在同一事务中核销并批准账号。邀请摘要、签发人、核销人及注册审计持久保存，不保存邀请码原文，也不与 Campaign 比赛码混用。用户名和 bootstrap 管理员共用唯一命名空间；不按姓名或邮箱合并 OIDC 身份。
+浏览器会话记录认证方式；OIDC 验证 issuer、签名、audience、nonce/PKCE 及受信任身份。普通密码采用 Argon2id，注册邀请码只保存摘要，核销与审批原子提交。凭据不按姓名或邮箱自动合并，暂停账号不能被再次登录自动批准。
 
-浏览器会话记录认证方式：`oidc`、bootstrap `local`、普通账号 `password`。普通密码账号在两种部署模式均可使用，bootstrap 本地会话不获得 OIDC 模式入口。普通账号和 bootstrap 的密码修改核验当前密码并撤销全部浏览器会话；OIDC 会话不能调用本地改密。所有账号报名共享比赛码、当前 approved 状态、容量锁与幂等事务。
+账号状态、注册/比赛码区分与报名事务见[比赛模型](competition.md#账号与报名)；API 字段和状态码以正式契约为准。
 
 ### 观测存储安全门槛
 
-Tetragon 仍为唯一 canonical writer。专用归档盘由宿主挂载表、实际设备号、持久文件系统类型和卷标识联合确认；生产源在订阅前预检，后台周期复核。容量以不可变原子快照发布，队列过滤不读取挂载表或磁盘。采样过期、存储错误和 perf reader 未就绪均不能报告 source ready。原 manifest、事件 ID、消费者 cursor 和导出 checkpoint 语义保持不变；本地自动回收尚未启用。见[运维指南](operations.md#观测磁盘安全门槛)。
+Tetragon 仍为唯一 canonical writer。专用归档盘由宿主挂载表、实际设备号、持久文件系统类型和卷标识联合确认；生产源在订阅前预检，后台周期复核。容量以不可变原子快照发布，队列过滤不读取挂载表或磁盘。采样过期、存储错误和 perf reader 未就绪均不能报告 source ready。原 manifest、事件 ID、消费者 cursor 和导出 checkpoint 语义保持不变；本地自动回收尚未启用。见[观测存储](observation-storage.md#观测磁盘安全门槛)。
