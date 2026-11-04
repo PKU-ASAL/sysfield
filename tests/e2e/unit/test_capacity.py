@@ -32,7 +32,7 @@ def test_unconfirmed_cleanup_keeps_ledger_and_stops_sampling(monkeypatch):
     from types import SimpleNamespace
     from tests.e2e import test_capacity as capacity
     calls = []
-    stack = SimpleNamespace(project='cyberfield-e2e-owned', capture_diagnostics=lambda: calls.append('diagnostics'),
+    stack = SimpleNamespace(project='sysfield-e2e-owned', capture_diagnostics=lambda: calls.append('diagnostics'),
                             stop=lambda: calls.append('down'))
     flow = SimpleNamespace(campaign_id='campaign', best_effort_cleanup=lambda: calls.append('cleanup'))
     monkeypatch.setattr(capacity.CleanupAssertions, 'for_stack', lambda _: SimpleNamespace(verify=lambda _: SimpleNamespace(clean=False)))

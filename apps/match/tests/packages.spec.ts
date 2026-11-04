@@ -21,8 +21,8 @@ for (const [label, filename] of [
   ["下载 WireGuard 配置", "wg0.conf"],
   ["下载 AGENTS.md", "AGENTS.md"],
   ["全部打包 · ZIP", "access-package.zip"],
-  ["下载 WireGuard skill", "cyberfield-wireguard-SKILL.md"],
-  ["下载 提交 flag skill", "cyberfield-submit-flag-SKILL.md"],
+  ["下载 WireGuard skill", "sysfield-wireguard-SKILL.md"],
+  ["下载 提交 flag skill", "sysfield-submit-flag-SKILL.md"],
 ]) {
   test(`download selects ${filename}`, async ({ page }) => {
     await mock(page, "contestant");

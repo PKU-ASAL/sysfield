@@ -27,8 +27,8 @@ VALID_ENTRIES = {
         "Endpoint = 127.0.0.1:51820\n"
     ),
     "AGENTS.md": "# AGENTS\n",
-    "skills/cyberfield-wireguard/SKILL.md": "# wg\n",
-    "skills/cyberfield-submit-flag/SKILL.md": "# submit\n",
+    "skills/sysfield-wireguard/SKILL.md": "# wg\n",
+    "skills/sysfield-submit-flag/SKILL.md": "# submit\n",
 }
 
 

@@ -2,8 +2,8 @@ package access
 
 import (
 	"context"
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
 	"sync/atomic"
 	"testing"
 	"time"

@@ -2,8 +2,8 @@ package postgres_test
 
 import (
 	"encoding/json"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
 	"github.com/stretchr/testify/require"
 	"sync"
 	"testing"

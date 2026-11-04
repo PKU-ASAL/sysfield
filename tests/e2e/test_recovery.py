@@ -37,7 +37,7 @@ def snapshot_env(stack):
  for line in E2E_ENV.read_text().splitlines():
   if line and not line.startswith('#') and '=' in line:
    key,value=line.split('=',1);values[key]=value
- values.update({k:v for k,v in stack.environment().items() if k.startswith(('CYBERFIELD_','SYSBOX_','OAUTH_','COMPOSE_','E2E_','GRAFANA_','LOKI_','PROMETHEUS_','PROCESS_EXPORTER_'))})
+ values.update({k:v for k,v in stack.environment().items() if k.startswith(('SYSFIELD_','SYSBOX_','OAUTH_','COMPOSE_','E2E_','GRAFANA_','LOKI_','PROMETHEUS_','PROCESS_EXPORTER_'))})
  path=stack.artifact_dir/'backup.env'
  with path.open('x') as stream:
   os.chmod(path,0o600)
@@ -63,7 +63,7 @@ def restored_tokens(stack,backup):
   for path in [staging,*staging.iterdir()]:
    os.chown(path,10001,10001)
    os.chmod(path,0o700 if path.is_dir() else 0o600)
-  subprocess.run(['docker','cp','-a',str(staging)+'/.',cid+':/var/lib/cyberfield/'+folder],check=True,capture_output=True)
+  subprocess.run(['docker','cp','-a',str(staging)+'/.',cid+':/var/lib/sysfield/'+folder],check=True,capture_output=True)
 
 
 def file_hash(path): return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -116,9 +116,9 @@ def test_offline_backup_restores_scores_identities_observations_and_new_competit
   def config_env(service):
    container=next(c for c in snapshot if c['Config']['Labels'].get('com.docker.compose.service')==service)
    return dict(v.split('=',1) for v in container['Config']['Env'] if '=' in v)
-  target.master_key=config_env('api')['CYBERFIELD_MASTER_KEY']
-  target.control_token=config_env('access')['CYBERFIELD_WG_CONTROL_TOKEN']
-  target.private_key=config_env('access')['CYBERFIELD_WG_PRIVATE_KEY']
+  target.master_key=config_env('api')['SYSFIELD_MASTER_KEY']
+  target.control_token=config_env('access')['SYSFIELD_WG_CONTROL_TOKEN']
+  target.private_key=config_env('access')['SYSFIELD_WG_PRIVATE_KEY']
   target.artifact_dir.mkdir(parents=True,mode=0o700)
   data=target.artifact_dir/'state'
   extract_state(backup/'sysbox.tar',data/'sysbox')
@@ -134,7 +134,7 @@ def test_offline_backup_restores_scores_identities_observations_and_new_competit
   cid=target._compose('ps','-q','api',capture_output=True).stdout.strip()
   for folder,file in [('service-tokens','sampler'),('observation-identity','token')]:
    restored=target.artifact_dir/('verified-'+file)
-   subprocess.run(['docker','cp',cid+':/var/lib/cyberfield/'+folder+'/'+file,str(restored)],check=True,capture_output=True)
+   subprocess.run(['docker','cp',cid+':/var/lib/sysfield/'+folder+'/'+file,str(restored)],check=True,capture_output=True)
    assert file_hash(restored)==file_hash(backup/folder/file)
    restored.unlink()
   # Cookie/session identity, archived scores, DB references and raw evidence survived.

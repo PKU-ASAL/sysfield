@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 )
 
 func TestGenerateValueIsUnguessableAndUnique(t *testing.T) {

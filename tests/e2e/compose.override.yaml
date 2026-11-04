@@ -7,8 +7,8 @@ services:
       dockerfile: tests/e2e/services/mock-uaaa/Dockerfile
     environment:
       MOCK_UAAA_ISSUER: http://127.0.0.1:${E2E_IDP_PORT}
-      MOCK_UAAA_CLIENT_ID: cyberfield-e2e
-      MOCK_UAAA_CLIENT_SECRET: cyberfield-e2e-secret
+      MOCK_UAAA_CLIENT_ID: sysfield-e2e
+      MOCK_UAAA_CLIENT_SECRET: sysfield-e2e-secret
     ports:
       - "127.0.0.1:${E2E_IDP_PORT}:8080"
     healthcheck:

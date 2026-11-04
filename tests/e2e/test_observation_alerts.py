@@ -42,26 +42,26 @@ def test_real_observation_alert_faults_and_recovery(observed):
         began=time.monotonic();wait_until(name,predicate,timeout=timeout,interval=5)
         report['transitions'].append({'name':name,'seconds':time.monotonic()-began});output.write_text(json.dumps(report,indent=2))
     try:
-        transition('expected profile metric',lambda:metric(stack,'cyberfield_observation_expected')==1,90)
-        transition('initial replay diagnostics',lambda:metric(stack,'cyberfield_observation_replay_diagnostics_available')==1,90)
+        transition('expected profile metric',lambda:metric(stack,'sysfield_observation_expected')==1,90)
+        transition('initial replay diagnostics',lambda:metric(stack,'sysfield_observation_replay_diagnostics_available')==1,90)
         stop('loki')
         marker,started=emit_probe(team.container)
         transition('source archive continues while Loki stopped',lambda:find_file_event(observed.files,team.topology,marker,'process_exec'),60)
-        transition('backlog measured',lambda:metric(stack,'cyberfield_observation_replay_pending_bytes')>0,90)
-        pending_since=metric(stack,'cyberfield_observation_replay_pending_since_timestamp_seconds');assert pending_since>0
-        transition('backlog fires at original duration',lambda:alert(stack,'CyberFieldObservationReplayBacklog'),700)
+        transition('backlog measured',lambda:metric(stack,'sysfield_observation_replay_pending_bytes')>0,90)
+        pending_since=metric(stack,'sysfield_observation_replay_pending_since_timestamp_seconds');assert pending_since>0
+        transition('backlog fires at original duration',lambda:alert(stack,'sysfieldObservationReplayBacklog'),700)
         report['backlog_age_at_firing_seconds']=time.time()-pending_since
         assert report['backlog_age_at_firing_seconds']>=600,'production hold duration bypassed'
         start('loki')
         transition('archive marker is queryable after recovery',lambda:has_loki_event(gateway_events(team.client,team.assignment,started),team.topology,marker,kind='process_exec'),120)
-        transition('backlog zero and alert resolved',lambda:metric(stack,'cyberfield_observation_replay_pending_bytes')==0 and not alert(stack,'CyberFieldObservationReplayBacklog'),120)
+        transition('backlog zero and alert resolved',lambda:metric(stack,'sysfield_observation_replay_pending_bytes')==0 and not alert(stack,'sysfieldObservationReplayBacklog'),120)
         # All observation processes offline: expected state must not depend on a
         # still-running consumer or process-exporter to report loss of capture.
         stop('tetragon','observation-consumer','process-exporter')
-        transition('capture unavailable fires with consumers stopped',lambda:alert(stack,'CyberFieldObservationCaptureUnavailable'),180)
-        transition('replay unavailable fires',lambda:alert(stack,'CyberFieldObservationReplayUnavailable'),90)
+        transition('capture unavailable fires with consumers stopped',lambda:alert(stack,'sysfieldObservationCaptureUnavailable'),180)
+        transition('replay unavailable fires',lambda:alert(stack,'sysfieldObservationReplayUnavailable'),90)
         start('tetragon','observation-consumer','process-exporter')
-        transition('capture and replay alerts resolve',lambda:not alert(stack,'CyberFieldObservationCaptureUnavailable') and not alert(stack,'CyberFieldObservationReplayUnavailable') and metric(stack,'cyberfield_observation_capture_available')==1 and metric(stack,'cyberfield_observation_replay_diagnostics_available')==1,150)
+        transition('capture and replay alerts resolve',lambda:not alert(stack,'sysfieldObservationCaptureUnavailable') and not alert(stack,'sysfieldObservationReplayUnavailable') and metric(stack,'sysfield_observation_capture_available')==1 and metric(stack,'sysfield_observation_replay_diagnostics_available')==1,150)
         report['complete']=True
     finally:
         for service in tuple(stopped):

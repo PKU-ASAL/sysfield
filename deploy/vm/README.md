@@ -3,7 +3,7 @@
 The base `deploy/compose.yaml` remains Docker-only unless a VM overlay is
 explicitly selected. `compose.vm.yml` enables the Sysbox Firecracker and
 libvirt/KVM providers while preserving the existing Firecracker path.
-`compose.cyberfield.vm.yml` enables sysfield-match VM inventory and scoped
+`compose.sysfield.vm.yml` enables sysfield-match VM inventory and scoped
 WireGuard routes.
 
 The optional L1 guest artifact builder and its manifest live in
@@ -70,8 +70,8 @@ as checking Sysbox readiness; the guest vsock probe alone cannot prove routing.
 
 ## sysfield-match administrator resource view
 
-Add `-f deploy/vm/compose.cyberfield.vm.yml` after the sysfield-match base Compose
-file when starting the `api` service, or explicitly set `CYBERFIELD_VM_ENABLED=true`
+Add `-f deploy/vm/compose.sysfield.vm.yml` after the sysfield-match base Compose
+file when starting the `api` service, or explicitly set `SYSFIELD_VM_ENABLED=true`
 for a native process. The default is disabled. This enables the administrator
 endpoint `GET /v1/assignments/{assignment_id}/resources` and its node resource
 table in the environment detail page. Disabling it does not affect the normal
@@ -116,10 +116,10 @@ docker compose \
   --env-file .env --env-file deploy/vm/.env.vm \
   --profile access --profile observe \
   -f deploy/compose.yaml -f deploy/vm/compose.vm.yml \
-  -f deploy/vm/compose.cyberfield.vm.yml config
+  -f deploy/vm/compose.sysfield.vm.yml config
 ```
 
 The default VM route pools include both `10.224.0.0/12` (Windows AD) and
 `10.240.0.0/12` (Firecracker). Reserve both ranges on the host before enabling
-scoped WireGuard; override `CYBERFIELD_WG_VM_CIDRS` if either overlaps an
+scoped WireGuard; override `SYSFIELD_WG_VM_CIDRS` if either overlaps an
 existing network.

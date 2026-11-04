@@ -168,7 +168,7 @@ export function LogsPage() {
     : '{topology=~".+"}';
   const explore =
     selected && id
-      ? `/grafana/explore?campaign_id=${encodeURIComponent(id)}&match_id=${encodeURIComponent(selected.id)}&left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "cyberfield-loki" }, queries: [{ refId: "A", expr: query }], range: wholeCampaign ? { from: String(Date.parse(campaign.window_open_at)), to: String(Math.min(Date.now(), Date.parse(campaign.window_close_at))) } : { from: "now-1h", to: "now" } }))}`
+      ? `/grafana/explore?campaign_id=${encodeURIComponent(id)}&match_id=${encodeURIComponent(selected.id)}&left=${encodeURIComponent(JSON.stringify({ datasource: { type: "loki", uid: "sysfield-loki" }, queries: [{ refId: "A", expr: query }], range: wholeCampaign ? { from: String(Date.parse(campaign.window_open_at)), to: String(Math.min(Date.now(), Date.parse(campaign.window_close_at))) } : { from: "now-1h", to: "now" } }))}`
       : "";
   return (
     <Page

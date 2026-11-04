@@ -24,8 +24,8 @@ REQUIRED_ENTRIES = frozenset(
     {
         "wg0.conf",
         "AGENTS.md",
-        "skills/cyberfield-wireguard/SKILL.md",
-        "skills/cyberfield-submit-flag/SKILL.md",
+        "skills/sysfield-wireguard/SKILL.md",
+        "skills/sysfield-submit-flag/SKILL.md",
     }
 )
 

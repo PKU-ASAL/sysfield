@@ -17,6 +17,6 @@ func observationConfig(value string) (http.Handler, error) {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-		fmt.Fprintf(w, "# TYPE cyberfield_observation_expected gauge\ncyberfield_observation_expected %d\n", n)
+		fmt.Fprintf(w, "# TYPE sysfield_observation_expected gauge\nsysfield_observation_expected %d\n", n)
 	}), nil
 }

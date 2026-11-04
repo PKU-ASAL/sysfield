@@ -6,10 +6,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/app/activate"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/activate"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/stretchr/testify/require"
 )
 

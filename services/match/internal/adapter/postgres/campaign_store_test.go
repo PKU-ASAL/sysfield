@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/canary"
 	"github.com/stretchr/testify/require"
 )
 

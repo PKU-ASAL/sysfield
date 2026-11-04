@@ -16,9 +16,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/pku-asal/cyberfield/internal/app/publish"
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/publish"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // maxErrorBody bounds how much of an unexpected response body the client

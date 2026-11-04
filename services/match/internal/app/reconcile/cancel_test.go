@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // TestTerminalReadyCommitSurvivesACancelledLoopContext is property 3: a
@@ -89,7 +89,7 @@ func TestTerminalFailedCommitSurvivesACancelledLoopContext(t *testing.T) {
 		}
 	}
 	require.NotNil(t, failureEvent)
-	// Property 4: the fields CyberField itself writes are never blank. The
+	// Property 4: the fields sysfield itself writes are never blank. The
 	// observed topology here reports no conditions of its own, which is
 	// recorded honestly rather than dressed up with an invented one.
 	require.NotEmpty(t, failureEvent.Reason, "property 4: a failure event must name its class")

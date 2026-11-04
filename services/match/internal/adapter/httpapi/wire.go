@@ -1,11 +1,11 @@
 package httpapi
 
 import (
-	"github.com/pku-asal/cyberfield/internal/app/provision"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/provision"
 	"time"
 )
 
-// The types in this file are the JSON wire shapes of api/cyberfield.v1.yaml's
+// The types in this file are the JSON wire shapes of api/sysfield.v1.yaml's
 // component schemas. Field names mirror the contract exactly (snake_case); the
 // three-valued ConditionStatus and the nullable outcome fields are the two
 // places a naive struct would silently collapse what the contract requires

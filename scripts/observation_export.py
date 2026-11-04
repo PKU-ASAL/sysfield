@@ -57,7 +57,7 @@ def download(base,assignment,token_file,output,generation=None):
         raise ValueError('base URL must be an HTTP(S) origin without credentials')
     if not re.fullmatch('[A-Za-z0-9_-]+',assignment):raise ValueError('invalid assignment')
     origin=base.rstrip('/');output=Path(output)
-    config={'origin':origin,'assignment':assignment,'format':'cyberfield-archive-chunks-v1'}
+    config={'origin':origin,'assignment':assignment,'format':'sysfield-archive-worker-chunks-v1'}
     if generation is not None:config['generation']=generation
     if output.is_symlink():raise ValueError('export directory must not be a symlink')
     if not output.exists():

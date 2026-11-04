@@ -2,13 +2,13 @@ package sysbox
 
 import (
 	"encoding/json"
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
 
@@ -367,7 +367,7 @@ func TestPublishSendsRawBytesAsUTF8TextAndReturnsRevision(t *testing.T) {
 			continue
 		}
 		// The JSON string's bytes must be the raw file bytes, so sysbox digests
-		// exactly what CyberField digested — not a base64 re-encoding of it.
+		// exactly what sysfield digested — not a base64 re-encoding of it.
 		if gotText != string(original) {
 			t.Errorf("files[%q] = %q, want %q", path, gotText, string(original))
 		}

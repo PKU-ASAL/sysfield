@@ -9,8 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/pku-asal/cyberfield/internal/app/query"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 func (s *AssignmentRepository) RegisterObservation(ctx context.Context, topology string) (string, error) {

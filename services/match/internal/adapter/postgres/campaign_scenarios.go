@@ -5,9 +5,9 @@ import (
 	"errors"
 	"slices"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 func (s *CampaignRepository) ReplaceScenarios(ctx context.Context, campaignID string, expected []string, scenarios []buildcampaign.ScenarioSnapshot) error {

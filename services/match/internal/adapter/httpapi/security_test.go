@@ -1,13 +1,14 @@
 package httpapi
 
 import (
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/app/authorization"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -141,12 +142,36 @@ func TestAmbiguousBrowserIdentityRequiresNewLogin(t *testing.T) {
 	r.AddCookie(&http.Cookie{Name: authentication.TeamCookie, Value: "team"})
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
-	if w.Code != 200 || len(w.Result().Cookies()) != 2 {
+	if w.Code != 200 || len(w.Result().Cookies()) != 5 {
 		t.Fatalf("ambiguous identity not cleared: %d %v", w.Code, w.Result().Cookies())
 	}
 	for _, c := range w.Result().Cookies() {
 		if c.MaxAge >= 0 {
 			t.Fatal("cookie not expired")
+		}
+	}
+}
+
+func TestLegacyCookiesRequireNewLoginAndAreExpired(t *testing.T) {
+	s := New(Dependencies{})
+	r := httptest.NewRequest("GET", "/auth/session", nil)
+	for _, name := range []string{"cyberfield_session", "cyberfield_team_session", "cyberfield_oauth_flow"} {
+		r.AddCookie(&http.Cookie{Name: name, Value: "old-private-token"})
+	}
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"user":null`) {
+		t.Fatalf("legacy identity accepted: %s", w.Body.String())
+	}
+	expired := map[string]bool{}
+	for _, c := range w.Result().Cookies() {
+		if c.MaxAge < 0 {
+			expired[c.Name] = true
+		}
+	}
+	for _, name := range []string{"cyberfield_session", "cyberfield_team_session", "cyberfield_oauth_flow"} {
+		if !expired[name] {
+			t.Fatalf("legacy cookie not expired: %s", name)
 		}
 	}
 }

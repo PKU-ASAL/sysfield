@@ -25,7 +25,7 @@ def matches(name, arguments):
 
 
 def test_unique_probes_are_observation_only_and_namespace_scoped():
-    assert POLICY["metadata"]["name"] == "cyberfield-security-sensitive-v1"
+    assert POLICY["metadata"]["name"] == "sysfield-security-sensitive-v1"
     assert len(PROBES) == len(POLICY["spec"]["kprobes"]) == 36
     for p in PROBES.values():
         assert len(p.get("args", [])) <= 5

@@ -20,14 +20,14 @@ func TestFinalTypedAttributionAndCanonicalNodeAgree(t *testing.T) {
 	source.router.rememberNode(ownershipRecord{ContainerID: id, Topology: "cf-own", Node: "portal"})
 	require.True(t, source.ShouldEncode(ProcessSubject{Subject: Subject{DockerID: id}}))
 	require.False(t, source.ShouldEncode(ProcessSubject{}))
-	raw := `{"process_exec":{"process":{"exec_id":"e","docker":"` + id + `","cyberfield_node":"forged"}}}`
+	raw := `{"process_exec":{"process":{"exec_id":"e","docker":"` + id + `","sysfield_node":"forged","cyberfield_node":"forged-old"}}}`
 	p := parseSubject(raw)
 	line, err := source.router.annotateNode(raw, p, "cf-own")
 	require.NoError(t, err)
 	var e struct {
 		ProcessExec struct {
 			Process struct {
-				Node string `json:"cyberfield_node"`
+				Node string `json:"sysfield_node"`
 			} `json:"process"`
 		} `json:"process_exec"`
 	}
@@ -35,6 +35,7 @@ func TestFinalTypedAttributionAndCanonicalNodeAgree(t *testing.T) {
 	require.Equal(t, "portal", e.ProcessExec.Process.Node)
 	line, err = source.router.annotateNode(raw, p, "cf-foreign")
 	require.NoError(t, err)
+	require.NotContains(t, line, "sysfield_node")
 	require.NotContains(t, line, "cyberfield_node")
 }
 func TestOwnershipNodeEnrichmentNeverChangesImmutableIdentity(t *testing.T) {

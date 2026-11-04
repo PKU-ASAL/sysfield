@@ -11,8 +11,8 @@ import (
 	"sort"
 	"sync"
 
+	archive "git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
 	"github.com/klauspost/compress/zstd"
-	archive "github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
 )
 
 type Reader struct {

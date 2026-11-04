@@ -8,7 +8,7 @@
 - 安装 Docker 与支持本仓库 Compose 配置的插件；真实环境还需匹配的 Sysbox API/agent 镜像。两者必须使用同一已验证版本。
 - `access` 需要 WireGuard/TUN 与所需网络权限。宿主已有 VPN 或相同接口时先检查冲突；不要在共享主机上运行真实 E2E。
 - 默认启用 `observe`，必须准备固定版本 Tetragon 镜像、内核采集能力及[独立观测盘](../docs/observation-storage.md#观测磁盘安全门槛)。普通目录不能替代专用文件系统。
-- 网络、Docker socket、宿主 PID 和特权挂载见 Compose 的 `x-cyberfield-host-access`；这些服务不是普通无特权 Web 容器。
+- 网络、Docker socket、宿主 PID 和特权挂载见 Compose 的 `x-sysfield-host-access`；这些服务不是普通无特权 Web 容器。
 
 ## 配置实例
 
@@ -24,14 +24,14 @@ chmod 600 .env
 | 设置 | 规则 |
 | --- | --- |
 | `COMPOSE_PROJECT_NAME` | 新实例示例为 `sysfield-match`；已有实例保留原值 |
-| `CYBERFIELD_DATA_DIR` | 归属明确的持久绝对路径，不能指向另一实例 |
+| `SYSFIELD_DATA_DIR` | 归属明确的持久绝对路径，不能指向另一实例 |
 | `PROFILES` | 空格分隔，默认 `access observe`；显式空值只启用基础服务 |
 | `access` | 接入数据面与本地 Sysbox agent |
 | `observe` | Tetragon、归档消费者及观测相关组件 |
 | `archive` | 可选本地压缩 worker，不上传或删除原始证据 |
 | `test` | 仅用于一次性数据库测试，不用于生产部署 |
 
-Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。旧拼写说明见[命名与兼容性](../docs/compatibility.md)。
+Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。旧实例转换与卷映射见[命名与兼容性](../docs/compatibility.md)。
 
 ## 检查并启动
 

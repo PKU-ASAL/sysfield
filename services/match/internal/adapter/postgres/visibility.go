@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"context"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenario"
 )
 
 func (s *AssignmentRepository) GetVisibility(ctx context.Context, revision string) (scenario.Visibility, error) {

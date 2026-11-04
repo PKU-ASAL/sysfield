@@ -14,14 +14,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/adapter/uaaa"
-	"github.com/pku-asal/cyberfield/internal/app/browserauth"
-	"github.com/pku-asal/cyberfield/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/uaaa"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 )
 
-const sessionCookie = "cyberfield_session"
-const flowCookie = "cyberfield_oauth_flow"
+const sessionCookie = "sysfield_session"
+const flowCookie = "sysfield_oauth_flow"
 
 type oauthProvider interface {
 	AuthorizationURL(string, string, string) string
@@ -38,7 +38,7 @@ type oauthRuntime struct {
 
 func (s *Server) WithOAuth(ctx context.Context, cfg uaaa.Config, store browserauth.OAuthStore) error {
 	if len(s.masterKey) < 32 {
-		return errors.New("OAuth requires CYBERFIELD_MASTER_KEY of at least 32 bytes")
+		return errors.New("OAuth requires SYSFIELD_MASTER_KEY of at least 32 bytes")
 	}
 	provider, err := uaaa.New(ctx, cfg)
 	if err != nil {
@@ -61,7 +61,14 @@ func randomOpaque() string {
 	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 func opaqueHash(v string) string { h := sha256.Sum256([]byte(v)); return hex.EncodeToString(h[:]) }
+func (s *Server) clearLegacyCookies(w http.ResponseWriter) {
+	for _, name := range []string{"cyberfield_session", "cyberfield_team_session", "cyberfield_oauth_flow"} {
+		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	}
+}
+
 func (s *Server) setAuthCookie(w http.ResponseWriter, name, value string, seconds int) {
+	s.clearLegacyCookies(w)
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode, MaxAge: seconds})
 }
 func (s *Server) sessionStore() browserauth.Sessions {
@@ -195,6 +202,7 @@ func (s *Server) validSessionWrite(r *http.Request, a browserauth.Session) bool 
 	return s.authOrigin() != "" && r.Header.Get("Origin") == s.authOrigin() && hmac.Equal([]byte(r.Header.Get("X-CSRF-Token")), []byte(s.csrfToken(a.TokenHash)))
 }
 func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
+	s.clearLegacyCookies(w)
 	if _, ue := r.Cookie(sessionCookie); ue == nil {
 		if _, te := r.Cookie(teamSessionCookie); te == nil {
 			for _, name := range []string{sessionCookie, teamSessionCookie} {

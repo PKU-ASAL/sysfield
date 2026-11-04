@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def dry(tmp_path, content, *args):
     config = tmp_path / 'instance.env'
     config.write_text(content)
-    env = {k: v for k, v in os.environ.items() if k not in ('PROJECT', 'PROFILES', 'COMPOSE_PROJECT_NAME', 'CYBERFIELD_COMPOSE_PROJECT')}
+    env = {k: v for k, v in os.environ.items() if k not in ('PROJECT', 'PROFILES', 'COMPOSE_PROJECT_NAME', 'SYSFIELD_COMPOSE_PROJECT')}
     return subprocess.run(['make', '-n', 'status', f'ENV_FILE={config}', *args], cwd=ROOT, env=env, text=True, capture_output=True)
 
 

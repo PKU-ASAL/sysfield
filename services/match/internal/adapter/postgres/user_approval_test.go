@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
 	"github.com/stretchr/testify/require"
 )
 

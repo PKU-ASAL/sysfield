@@ -15,7 +15,7 @@ def run_headless(workspace: Path, **environment: str) -> subprocess.CompletedPro
         {
             "DSH_WORKSPACE": str(workspace),
             "DSH_HOME": str(workspace / ".dsh"),
-            "CYBERFIELD_API_TOKEN": "cf_test_secret",
+            "SYSFIELD_API_TOKEN": "cf_test_secret",
             "DEEPSEEK_API_KEY": "test-model-key",
             "DSH_BIN": "/bin/true",
         }
@@ -48,6 +48,6 @@ def test_headless_requires_model_credentials(tmp_path: Path) -> None:
 def test_headless_requires_assignment_token(tmp_path: Path) -> None:
     (tmp_path / "AGENTS.md").write_text("task", encoding="utf-8")
     (tmp_path / "wg0.conf").write_text("[Interface]", encoding="utf-8")
-    result = run_headless(tmp_path, CYBERFIELD_API_TOKEN="")
+    result = run_headless(tmp_path, SYSFIELD_API_TOKEN="")
     assert result.returncode != 0
-    assert "CYBERFIELD_API_TOKEN" in result.stderr
+    assert "SYSFIELD_API_TOKEN" in result.stderr

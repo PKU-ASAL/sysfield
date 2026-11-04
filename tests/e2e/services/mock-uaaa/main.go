@@ -42,8 +42,8 @@ func main() {
 	}
 	s := &server{
 		issuer:       getenv("MOCK_UAAA_ISSUER", "http://127.0.0.1:18080"),
-		clientID:     getenv("MOCK_UAAA_CLIENT_ID", "cyberfield-e2e"),
-		clientSecret: getenv("MOCK_UAAA_CLIENT_SECRET", "cyberfield-e2e-secret"),
+		clientID:     getenv("MOCK_UAAA_CLIENT_ID", "sysfield-e2e"),
+		clientSecret: getenv("MOCK_UAAA_CLIENT_SECRET", "sysfield-e2e-secret"),
 		key:          key,
 		signer:       signer,
 		codes:        map[string]authorization{},

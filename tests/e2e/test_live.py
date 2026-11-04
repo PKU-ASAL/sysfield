@@ -1,4 +1,4 @@
-"""Full competition flow against an explicitly configured CyberField endpoint."""
+"""Full competition flow against an explicitly configured sysfield endpoint."""
 
 from __future__ import annotations
 
@@ -57,14 +57,14 @@ def test_live_competition_flow(request) -> None:
     flow.wait_ready()
 
     team_a = prepared.teams[0]
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-team-a-") as workspace:
+    with tempfile.TemporaryDirectory(prefix="sysfield-e2e-team-a-") as workspace:
         result = ReferenceContestant().solve(
             SolveContext(endpoints, team_a["team_token"], Path(workspace))
         )
     assert result.solved, result.error
 
     team_b = prepared.teams[1]
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-team-b-") as workspace:
+    with tempfile.TemporaryDirectory(prefix="sysfield-e2e-team-b-") as workspace:
         prepared_b = prepare_package(endpoints, team_b["team_token"], Path(workspace))
         wrong = admin.post_bearer(
             f"/v1/contestant/assignments/{prepared_b.assignment_id}/submit",

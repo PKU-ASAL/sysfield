@@ -78,16 +78,16 @@ def test_owned_integrity_under_unrelated_noise_ab(observed):
     variant=os.environ['E2E_PREQUEUE_VARIANT'];stack=observed.stack;team=observed.teams[0]
     sensor=service_id(stack,'tetragon');web=service_id(stack,'web')
     report={'variant':variant,'stages':[],'complete':False,'scope':'single private run; source CPU delta includes background, not a universal performance claim'}
-    output=stack.artifact_dir/'prequeue-ab.json';excluded='cyberfield_observation_prequeue_decisions_total{decision="excluded"}'
+    output=stack.artifact_dir/'prequeue-ab.json';excluded='sysfield_observation_prequeue_decisions_total{decision="excluded"}'
     try:
-        if variant=='after':wait_until('prequeue inventory ready',lambda:gate_metrics(stack).get('cyberfield_observation_prequeue_gate_available')==1,timeout=60)
+        if variant=='after':wait_until('prequeue inventory ready',lambda:gate_metrics(stack).get('sysfield_observation_prequeue_gate_available')==1,timeout=60)
         for mode in ('quiet','noisy'):
             stage={'mode':mode,'owned_expected':300,'noise_expected':10000 if mode=='noisy' else 0,'errors':[]};report['stages'].append(stage)
             marker='cfpressure-'+secrets.token_hex(8);noise='cfnoise-'+secrets.token_hex(8)
             jobs=[];samples=[];capture=[];gate_samples=[];started=time.time_ns();clock=time.monotonic();before_loss=loss_counters(stack);before_gate=gate_metrics(stack)
-            gate_samples.append({'elapsed':time.monotonic()-clock,'available':before_gate.get('cyberfield_observation_prequeue_gate_available'),'excluded':before_gate.get(excluded)})
+            gate_samples.append({'elapsed':time.monotonic()-clock,'available':before_gate.get('sysfield_observation_prequeue_gate_available'),'excluded':before_gate.get(excluded)})
             try:
-                if variant=='after':assert before_gate.get('cyberfield_observation_prequeue_gate_available')==1
+                if variant=='after':assert before_gate.get('sysfield_observation_prequeue_gate_available')==1
                 samples.append(sensor_stats(sensor))
                 commands=[(team.container,workload_script(marker,300,10),300)]
                 if mode=='noisy':commands.append((web,noise_script(noise),10000))
@@ -95,7 +95,7 @@ def test_owned_integrity_under_unrelated_noise_ab(observed):
                 while any(job.poll() is None for job,_ in jobs):
                     assert time.monotonic()-clock<90,'workload runtime exceeded'
                     capture.append({'elapsed':time.monotonic()-clock,**capture_metrics(stack)})
-                    current_gate=gate_metrics(stack);gate_samples.append({'elapsed':time.monotonic()-clock,'available':current_gate.get('cyberfield_observation_prequeue_gate_available'),'excluded':current_gate.get(excluded)})
+                    current_gate=gate_metrics(stack);gate_samples.append({'elapsed':time.monotonic()-clock,'available':current_gate.get('sysfield_observation_prequeue_gate_available'),'excluded':current_gate.get(excluded)})
                     samples.append(sensor_stats(sensor));time.sleep(5)
                 for job,count in jobs:
                     stdout,_=job.communicate(timeout=5);assert job.returncode==0 and stdout.strip()==str(count),'workload count unconfirmed'
@@ -115,8 +115,8 @@ def test_owned_integrity_under_unrelated_noise_ab(observed):
                     time.sleep(max(0,min(2,deadline-time.monotonic())))
                 after_loss=loss_counters(stack);deltas={name:after_loss[name]-before_loss[name] for name in before_loss};assert all(v>=0 for v in deltas.values()),'loss counter reset'
                 after_gate=gate_metrics(stack)
-                gate_samples.append({'elapsed':time.monotonic()-clock,'available':after_gate.get('cyberfield_observation_prequeue_gate_available'),'excluded':after_gate.get(excluded)})
-                stage.update(archived=len(archived),loki=len(loki) if loki is not None else None,gateway=len(gateway) if gateway is not None else None,loss_delta=deltas,query_errors=query_errors,gate_excluded_delta=after_gate[excluded]-before_gate[excluded] if excluded in before_gate and excluded in after_gate else None,gate_available=after_gate.get('cyberfield_observation_prequeue_gate_available'),capture_samples=capture)
+                gate_samples.append({'elapsed':time.monotonic()-clock,'available':after_gate.get('sysfield_observation_prequeue_gate_available'),'excluded':after_gate.get(excluded)})
+                stage.update(archived=len(archived),loki=len(loki) if loki is not None else None,gateway=len(gateway) if gateway is not None else None,loss_delta=deltas,query_errors=query_errors,gate_excluded_delta=after_gate[excluded]-before_gate[excluded] if excluded in before_gate and excluded in after_gate else None,gate_available=after_gate.get('sysfield_observation_prequeue_gate_available'),capture_samples=capture)
                 stage['verified']=len(archived)==300 and gateway==loki==archived and drained and not any(deltas.values()) and not query_errors
                 # Persist no unrelated event payloads; test only marker presence.
                 stage['unrelated_absent']=unrelated_absent(observed.files,noise)

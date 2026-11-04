@@ -2,7 +2,7 @@ name: l1-firecracker-web
 version: 1
 provider: firecracker
 source:
-  cyberfield_archive_sha256: 0efdfcc43eeeab11df1fa6afa35ab5abf0305618894b5415687865e23c6abb1e
+  sysfield_archive_sha256: 0efdfcc43eeeab11df1fa6afa35ab5abf0305618894b5415687865e23c6abb1e
   sysbox_archive_sha256: 381a4ccebc0dd7f8915dfe99a4d401afca384c616d4cb1094d2bd074b8475e0b
 guest:
   base_rootfs:

@@ -2,7 +2,7 @@
 # (agent identity/workspaces are root-owned and break the build sender).
 # `**/` matches the nested copies, e.g. deploy/sysbox/.sysbox/.
 **/.sysbox/
-**/.cyberfield/
+**/.sysfield/
 **/.tmp/
 
 # Secrets and local config
@@ -12,7 +12,7 @@
 **/.env.*
 !.env.example
 !.env.dsh.example
-.cyberfield-backups/
+.sysfield-backups/
 
 # VCS and local tooling state
 .git/
@@ -34,3 +34,7 @@ __pycache__/
 **/.astro/
 **/test-results/
 **/playwright-report/
+
+# Legacy private state remains excluded during migration.
+**/.cyberfield/
+**/.cyberfield-backups/

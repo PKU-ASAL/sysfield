@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
 	"net/http"
 	"time"
 )
@@ -105,11 +105,11 @@ func (s *Source) storageMetrics(w http.ResponseWriter) {
 	if reason == "" {
 		reason = "healthy"
 	}
-	fmt.Fprintf(w, "cyberfield_observation_storage_status{reason=%q} 1\n", reason)
+	fmt.Fprintf(w, "sysfield_observation_storage_status{reason=%q} 1\n", reason)
 	if c := health.Capacity; c != nil {
-		fmt.Fprintf(w, "cyberfield_observation_filesystem_bytes %d\ncyberfield_observation_filesystem_free_bytes %d\ncyberfield_observation_filesystem_available_bytes %d\ncyberfield_observation_capacity_checked_timestamp_seconds %d\ncyberfield_observation_archive_growth_bytes_per_second %g\n", c.TotalBytes, c.FreeBytes, c.AvailableBytes, c.CheckedAt.Unix(), c.GrowthBytesPerSecond)
+		fmt.Fprintf(w, "sysfield_observation_filesystem_bytes %d\nsysfield_observation_filesystem_free_bytes %d\nsysfield_observation_filesystem_available_bytes %d\nsysfield_observation_capacity_checked_timestamp_seconds %d\nsysfield_observation_archive_growth_bytes_per_second %g\n", c.TotalBytes, c.FreeBytes, c.AvailableBytes, c.CheckedAt.Unix(), c.GrowthBytesPerSecond)
 		if c.TimeToFullSeconds != nil {
-			fmt.Fprintf(w, "cyberfield_observation_time_to_full_seconds %g\n", *c.TimeToFullSeconds)
+			fmt.Fprintf(w, "sysfield_observation_time_to_full_seconds %g\n", *c.TimeToFullSeconds)
 		}
 	}
 }

@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@sysfield/ui/button";
 
-const STORAGE_KEY = "cyberfield_theme";
+import { saveMatchTheme } from "../lib/theme";
 
-// 主题切换：切换 <html> 上的 .dark 类，浅色 / 深色（cyberfield 深色科技风）。
+// 主题切换：切换 <html> 上的 .dark 类，浅色 / 深色（sysfield 深色科技风）。
 export function ThemeToggle() {
   const [dark, setDark] = useState(() =>
     document.documentElement.classList.contains("dark"),
@@ -12,7 +12,7 @@ export function ThemeToggle() {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
-    localStorage.setItem(STORAGE_KEY, dark ? "dark" : "light");
+    saveMatchTheme(dark ? "dark" : "light");
   }, [dark]);
 
   return (

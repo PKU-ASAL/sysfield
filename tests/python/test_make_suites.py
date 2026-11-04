@@ -72,7 +72,7 @@ def test_ci_e2e_entrypoint_is_a_valid_make_target() -> None:
 def test_database_compose_function_supplies_state_for_every_command():
     text = (ROOT/'Makefile').read_text()
     function = text.split('compose() {',1)[1].split('};',1)[0]
-    assert 'CYBERFIELD_DATA_DIR=' in function, 'port/down must resolve the same required variables as up'
+    assert 'SYSFIELD_DATA_DIR=' in function, 'port/down must resolve the same required variables as up'
 
 
 def test_observability_suite_has_an_explicit_entrypoint():

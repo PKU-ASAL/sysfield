@@ -82,23 +82,23 @@ def main() -> None:
     p_up = sub.add_parser("up", help="发布+建赛+开赛+等 ready")
     p_up.add_argument("name")
     p_up.add_argument("--campaign-id")
-    p_up.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
+    p_up.add_argument("--api-url", default=lib.SYSFIELD_API_URL)
     p_up.add_argument("--timeout", type=int, default=900)
 
     p_down = sub.add_parser("down", help="归档")
     p_down.add_argument("name")
     p_down.add_argument("--campaign-id")
-    p_down.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
+    p_down.add_argument("--api-url", default=lib.SYSFIELD_API_URL)
 
     p_status = sub.add_parser("status", help="查询就绪状态")
     p_status.add_argument("name")
     p_status.add_argument("--campaign-id")
-    p_status.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
+    p_status.add_argument("--api-url", default=lib.SYSFIELD_API_URL)
 
     p_clean = sub.add_parser("clean", help="归档并等待资源释放（保留成绩和记录）")
     p_clean.add_argument("name")
     p_clean.add_argument("--campaign-id")
-    p_clean.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
+    p_clean.add_argument("--api-url", default=lib.SYSFIELD_API_URL)
 
     args = parser.parse_args()
     {"up": cmd_up, "down": cmd_down, "status": cmd_status, "clean": cmd_clean}[args.cmd](args)

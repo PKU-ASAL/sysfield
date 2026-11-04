@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/app/announcements"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/announcements"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 )
 
 func TestAnnouncementWireNames(t *testing.T) {

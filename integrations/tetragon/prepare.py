@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a pinned Tetragon tree using canonical CyberField adapters (no fork copies)."""
+"""Prepare a pinned Tetragon tree using canonical sysfield adapters (no fork copies)."""
 import argparse
 import hashlib
 import json
@@ -28,37 +28,37 @@ def prepare(archive: Path, target: Path, root: Path) -> None:
         source.extractall(target, filter="data")
     upstream = target / "tetragon-1.0.0"
     for package in ("observationarchive", "observationsource"):
-        destination = upstream / "pkg/cyberfield" / package
+        destination = upstream / "pkg/sysfield" / package
         destination.mkdir(parents=True)
         for file in canonical_sources(root, package):
             if file.name.endswith("_test.go"):
                 continue
             text = file.read_text().replace(
-                "github.com/pku-asal/cyberfield/internal/adapter/",
-                "github.com/cilium/tetragon/pkg/cyberfield/",
+                "git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/",
+                "github.com/cilium/tetragon/pkg/sysfield/",
             )
             (destination / file.name).write_text(text)
-    shutil.copyfile(root / "integrations/tetragon/source.go.in", upstream / "cmd/tetragon/cyberfield_source.go")
-    shutil.copyfile(root / "integrations/tetragon/source_test.go.in", upstream / "cmd/tetragon/cyberfield_source_test.go")
+    shutil.copyfile(root / "integrations/tetragon/source.go.in", upstream / "cmd/tetragon/sysfield_source.go")
+    shutil.copyfile(root / "integrations/tetragon/source_test.go.in", upstream / "cmd/tetragon/sysfield_source_test.go")
     server = upstream / "pkg/server/server.go"
     server_text = server.read_text()
     patches = [
-        ("type getEventsListener struct {\n", "type getEventsListener struct {\n\tcyberfieldFilter func(*tetragon.GetEventsResponse) bool\n"),
-        ("func (l *getEventsListener) Notify(res *tetragon.GetEventsResponse) {\n", "func (l *getEventsListener) Notify(res *tetragon.GetEventsResponse) {\n\tif l.cyberfieldFilter != nil && !l.cyberfieldFilter(res) { return }\n"),
-        ("\tl := newListener()\n\ts.notifier.AddListener(l)", "\tl := newListener()\n\tif filter, ok := server.(interface { AllowBeforeQueue(*tetragon.GetEventsResponse) bool }); ok { l.cyberfieldFilter = filter.AllowBeforeQueue }\n\ts.notifier.AddListener(l)"),
+        ("type getEventsListener struct {\n", "type getEventsListener struct {\n\tsysfieldFilter func(*tetragon.GetEventsResponse) bool\n"),
+        ("func (l *getEventsListener) Notify(res *tetragon.GetEventsResponse) {\n", "func (l *getEventsListener) Notify(res *tetragon.GetEventsResponse) {\n\tif l.sysfieldFilter != nil && !l.sysfieldFilter(res) { return }\n"),
+        ("\tl := newListener()\n\ts.notifier.AddListener(l)", "\tl := newListener()\n\tif filter, ok := server.(interface { AllowBeforeQueue(*tetragon.GetEventsResponse) bool }); ok { l.sysfieldFilter = filter.AllowBeforeQueue }\n\ts.notifier.AddListener(l)"),
     ]
     for old, new in patches:
         if server_text.count(old) != 1:
             raise ValueError("pinned subscription queue hook changed")
         server_text = server_text.replace(old, new)
     server.write_text(server_text)
-    shutil.copyfile(root / "integrations/tetragon/queue_test.go.in", upstream / "pkg/server/cyberfield_queue_test.go")
+    shutil.copyfile(root / "integrations/tetragon/queue_test.go.in", upstream / "pkg/server/sysfield_queue_test.go")
     main = upstream / "cmd/tetragon/main.go"
     text = main.read_text()
     anchor = "\tif err = Serve(ctx, option.Config.ServerAddress, pm.Server); err != nil {"
     if text.count(anchor) != 1:
         raise ValueError("pinned startup hook changed")
-    text = text.replace(anchor, "\tif option.Config.ExportFilename != \"\" { return fmt.Errorf(\"unfiltered native file export is disabled\") }\n\tif err = startCyberfieldSource(ctx, cancel2, pm.Server); err != nil { return err }\n" + anchor)
+    text = text.replace(anchor, "\tif option.Config.ExportFilename != \"\" { return fmt.Errorf(\"unfiltered native file export is disabled\") }\n\tif err = startSysfieldSource(ctx, cancel2, pm.Server); err != nil { return err }\n" + anchor)
     main.write_text(text)
     observer = upstream / "pkg/observer/observer.go"
     observer_text = observer.read_text()
@@ -66,10 +66,10 @@ def prepare(archive: Path, target: Path, root: Path) -> None:
     ready_anchor = "\t// Inform caller that we're about to start processing events."
     if observer_text.count(function_anchor) != 1 or observer_text.count(ready_anchor) != 1:
         raise ValueError("pinned observer readiness boundary changed")
-    observer_text = observer_text.replace(function_anchor, function_anchor + "\n\tcyberfieldEventsReady.Store(false)\n\tdefer cyberfieldEventsReady.Store(false)")
-    observer_text = observer_text.replace(ready_anchor, "\tcyberfieldEventsReady.Store(true)\n" + ready_anchor)
+    observer_text = observer_text.replace(function_anchor, function_anchor + "\n\tsysfieldEventsReady.Store(false)\n\tdefer sysfieldEventsReady.Store(false)")
+    observer_text = observer_text.replace(ready_anchor, "\tsysfieldEventsReady.Store(true)\n" + ready_anchor)
     observer.write_text(observer_text)
-    (upstream / "pkg/observer/cyberfield_readiness.go").write_text("package observer\nimport \"sync/atomic\"\nvar cyberfieldEventsReady atomic.Bool\nfunc CyberfieldEventsReady()bool{return cyberfieldEventsReady.Load()}\n")
+    (upstream / "pkg/observer/sysfield_readiness.go").write_text("package observer\nimport \"sync/atomic\"\nvar sysfieldEventsReady atomic.Bool\nfunc SysfieldEventsReady()bool{return sysfieldEventsReady.Load()}\n")
 
     print(upstream)
 

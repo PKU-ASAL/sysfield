@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/canary"
 )
 
 // rotateFlagInstances runs inside the generation CAS transaction, after the

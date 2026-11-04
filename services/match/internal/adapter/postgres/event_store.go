@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 )
 
 // Append inserts one row into assignment_events. Nothing here ever updates a

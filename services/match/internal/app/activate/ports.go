@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 var ErrUnavailable = errors.New("activation requires an open campaign and a live assignment")

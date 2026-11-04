@@ -1,11 +1,11 @@
 package postgres_test
 
 import (
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/app/reset"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
 	"github.com/stretchr/testify/require"
 	"testing"
 	"time"

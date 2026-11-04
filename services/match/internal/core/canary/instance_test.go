@@ -1,7 +1,7 @@
 package canary_test
 
 import (
-	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 	"github.com/stretchr/testify/require"
 	"strings"
 	"testing"

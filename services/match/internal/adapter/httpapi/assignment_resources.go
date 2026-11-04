@@ -4,9 +4,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/pku-asal/cyberfield/internal/app/query"
-	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/resourceusage"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // Explicit projection: raw provider observations may contain host paths, PIDs

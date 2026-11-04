@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenario"
 )
 
 // Clock tells the use case the current time, so published_at is controllable

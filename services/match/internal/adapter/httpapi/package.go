@@ -10,11 +10,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
-	"github.com/pku-asal/cyberfield/internal/app/provision"
-	"github.com/pku-asal/cyberfield/internal/app/query"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	appaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/access"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/provision"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 var errPackageWindowClosed = userError("比赛不在接入时间内，无法下载接入包")
@@ -119,19 +119,19 @@ func refreshPackageDocuments(p packageResult, campaignID string) (packageResult,
 ## 文件与技能
 
 - wg0.conf：当前 assignment 的 WireGuard 配置
-- skills/cyberfield-wireguard/SKILL.md：连接、检查和断开隧道
-- skills/cyberfield-submit-flag/SKILL.md：提交 flag 和处理结果
+- skills/sysfield-wireguard/SKILL.md：连接、检查和断开隧道
+- skills/sysfield-submit-flag/SKILL.md：提交 flag 和处理结果
 
 ## 凭证安全
 
 不要把 wg0.conf、API token、flag 或本文件提交到代码仓库、日志或公开消息。切换赛题、比赛归档或任务结束后，立即断开隧道并删除临时副本。
 `, p.Task, campaignID, p.TeamID, p.AssignmentID, p.ScenarioRevisionID)
 	wireguardSkill := `---
-name: cyberfield-wireguard
-description: Connect to the current CyberField assignment with its downloaded WireGuard profile.
+name: sysfield-wireguard
+description: Connect to the current sysfield assignment with its downloaded WireGuard profile.
 ---
 
-# CyberField WireGuard 接入
+# sysfield WireGuard 接入
 
 1. 确认当前目录只有本 assignment 的 wg0.conf。
 2. 检查 AllowedIPs，只访问授权范围。
@@ -140,25 +140,25 @@ description: Connect to the current CyberField assignment with its downloaded Wi
 5. 结束：sudo wg-quick down ./wg0.conf
 `
 	flagSkill := `---
-name: cyberfield-submit-flag
-description: Submit a flag with a narrowly scoped CyberField API credential.
+name: sysfield-submit-flag
+description: Submit a flag with a narrowly scoped sysfield API credential.
 ---
 
-# CyberField Flag 提交
+# sysfield Flag 提交
 
 POST /v1/contestant/assignments/{assignment_id}/submit
 Content-Type: application/json
-Authorization: Bearer <CYBERFIELD_API_TOKEN>
+Authorization: Bearer <SYSFIELD_API_TOKEN>
 
 {"flag":"<当前 assignment 中发现的 flag>"}
 
-在赛题页面点击“创建凭据”，将一次性展示的值保存在运行 Agent 的本地环境变量 CYBERFIELD_API_TOKEN 中。不要使用浏览器 cookie，也不要把 token 放入赛题环境。
+在赛题页面点击“创建凭据”，将一次性展示的值保存在运行 Agent 的本地环境变量 SYSFIELD_API_TOKEN 中。不要使用浏览器 cookie，也不要把 token 放入赛题环境。
 
 结果：correct（成功计分）、incorrect（无效）、already_solved（不会重复计分）。HTTP 401 表示凭据无效或失效，403 表示越权，409 表示比赛未开始或已结束。遇到 401/403 停止重试，请选手检查凭据；环境重置后重新创建凭据。不要提交其他队伍的 flag。
 `
 	var archive bytes.Buffer
 	zw := zip.NewWriter(&archive)
-	for name, content := range map[string]string{"wg0.conf": p.WireGuardConfig, "AGENTS.md": agents, "skills/cyberfield-wireguard/SKILL.md": wireguardSkill, "skills/cyberfield-submit-flag/SKILL.md": flagSkill} {
+	for name, content := range map[string]string{"wg0.conf": p.WireGuardConfig, "AGENTS.md": agents, "skills/sysfield-wireguard/SKILL.md": wireguardSkill, "skills/sysfield-submit-flag/SKILL.md": flagSkill} {
 		file, err := zw.Create(name)
 		if err != nil {
 			return packageResult{}, err

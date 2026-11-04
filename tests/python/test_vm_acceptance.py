@@ -19,7 +19,7 @@ def base_env(tmp_path):
     artifacts.mkdir()
     (artifacts / "l1-firecracker-web.ext4").write_bytes(b"rootfs")
     return {
-        "CYBERFIELD_VM_ENABLED": "true",
+        "SYSFIELD_VM_ENABLED": "true",
         "SYSBOX_FIRECRACKER_BINARY": str(binary),
         "SYSBOX_VM_ARTIFACT_DIR": str(artifacts),
     }
@@ -33,10 +33,10 @@ def test_vm_env_file_is_loaded_by_launcher(tmp_path):
     env = base_env(tmp_path)
     config = tmp_path / ".env.vm"
     config.write_text("\n".join(f"{key}={value}" for key, value in env.items()))
-    assert MODULE.read_env_file(config)["CYBERFIELD_VM_ENABLED"] == "true"
+    assert MODULE.read_env_file(config)["SYSFIELD_VM_ENABLED"] == "true"
 
 
-@pytest.mark.parametrize("key", ["CYBERFIELD_VM_ENABLED", "SYSBOX_FIRECRACKER_BINARY", "SYSBOX_VM_ARTIFACT_DIR"])
+@pytest.mark.parametrize("key", ["SYSFIELD_VM_ENABLED", "SYSBOX_FIRECRACKER_BINARY", "SYSBOX_VM_ARTIFACT_DIR"])
 def test_vm_preflight_fails_closed_when_required_setting_missing(tmp_path, key):
     env = base_env(tmp_path)
     env.pop(key)

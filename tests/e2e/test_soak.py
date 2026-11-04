@@ -66,7 +66,7 @@ def sample(stack,started):
      'db_waiters',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'),
      'lock_waits',(SELECT count(*) FROM pg_locks WHERE NOT granted))"""
     pg=stack._compose('ps','-q','postgres',capture_output=True).stdout.strip()
-    result=json.loads(docker('exec',pg,'psql','-U','cyberfield','-d','cyberfield','-Atc',query))
+    result=json.loads(docker('exec',pg,'psql','-U','sysfield','-d','sysfield','-Atc',query))
     ids=stack._compose('ps','-q',capture_output=True).stdout.split()
     infos=json.loads(docker('inspect',*ids))
     result['services']={}

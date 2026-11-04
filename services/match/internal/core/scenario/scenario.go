@@ -27,7 +27,7 @@ type BundleFiles map[string][]byte
 
 // SysboxDirectoryPrefix is the one required part of a bundle. Everything
 // under it is a standard sysbox project that sysbox alone interprets;
-// CyberField checks for a nonempty root HCL file so assets or submodules alone
+// sysfield checks for a nonempty root HCL file so assets or submodules alone
 // cannot be mistaken for a deployable project.
 const SysboxDirectoryPrefix = "sysbox/"
 

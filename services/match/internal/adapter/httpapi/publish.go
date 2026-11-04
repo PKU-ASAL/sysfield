@@ -10,10 +10,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenario"
 	"gopkg.in/yaml.v3"
 )
 

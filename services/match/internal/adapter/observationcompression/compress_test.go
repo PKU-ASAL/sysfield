@@ -3,7 +3,7 @@ package observationcompression
 import (
 	"bytes"
 	"context"
-	archive "github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	archive "git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
 	"io"
 	"os"
 	"path/filepath"

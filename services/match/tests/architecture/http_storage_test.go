@@ -11,7 +11,7 @@ import (
 func TestHTTPDoesNotImportPostgres(t *testing.T) {
 	imports := packageImports(t, filepath.Join("internal", "adapter", "httpapi"))
 	require.NotEmpty(t, imports)
-	const postgres = "github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	const postgres = "git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
 	for path, dependencies := range imports {
 		for _, dependency := range dependencies {
 			require.Falsef(t, dependency == postgres || strings.HasPrefix(dependency, postgres+"/"), "%s imports %s; HTTP must consume application contracts, not PostgreSQL types", path, dependency)

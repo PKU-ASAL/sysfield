@@ -6,10 +6,10 @@ import (
 	"errors"
 	"time"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 func (s *CampaignRepository) ScenarioTargets(ctx context.Context, cid string, ids []string) ([]buildcampaign.ScenarioTarget, error) {

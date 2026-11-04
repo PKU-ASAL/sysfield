@@ -43,8 +43,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const resource = useResource("browser-session", async () => {
     const data = await api.get<AuthSession>("/auth/session");
     if (data.user) {
-      localStorage.removeItem("cyberfield_admin_token");
-      localStorage.removeItem("cyberfield_contestant_token");
+      localStorage.removeItem("sysfield_admin_token");
+      localStorage.removeItem("sysfield_contestant_token");
     }
     return data;
   });
@@ -66,10 +66,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshSession = resource.refresh;
   useEffect(() => {
     const refresh = () => refreshSession();
-    window.addEventListener("cyberfield:session-expired", refresh);
+    window.addEventListener("sysfield:session-expired", refresh);
     window.addEventListener("focus", refresh);
     return () => {
-      window.removeEventListener("cyberfield:session-expired", refresh);
+      window.removeEventListener("sysfield:session-expired", refresh);
       window.removeEventListener("focus", refresh);
     };
   }, [refreshSession]);

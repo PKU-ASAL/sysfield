@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
 )
 
 // PendingResetRevocations is a scoped, unbounded query for exactly one

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 )
 
 type fakeScopedDataplane struct {

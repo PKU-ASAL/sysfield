@@ -22,15 +22,15 @@ COMPOSE_FILE = ROOT / "deploy" / "compose.yaml"
 COMPOSE_FILES = (COMPOSE_FILE, ROOT / 'tests/e2e/compose.override.yaml')
 VM_COMPOSE_FILES = (
     ROOT / 'deploy/vm/compose.vm.yml',
-    ROOT / 'deploy/vm/compose.cyberfield.vm.yml',
+    ROOT / 'deploy/vm/compose.sysfield.vm.yml',
 )
 E2E_ENV = ROOT / 'tests/e2e/env/e2e.env'
 _CLAIMED_PORTS: set[int] = set()
 
 # The dsh contestant runs on a dedicated Docker network whose subnet matches the
-# cyberfield-wg dshCIDR (see cmd/cyberfield-wg/main.go), so the data plane's
+# sysfield-access dshCIDR (see cmd/sysfield-access/main.go), so the data plane's
 # source-IP isolation rules for the untrusted dsh container actually match.
-DSH_NETWORK = "cyberfield-dsh"
+DSH_NETWORK = "sysfield-dsh"
 DSH_SUBNET = "172.30.252.0/24"
 
 
@@ -101,7 +101,7 @@ class Stack:
             reconcile_workers=workers,
             observation_volume_id=secrets.token_hex(16) if "observe" in profiles else "",
             artifact_dir=artifact_dir.resolve(),
-            project=f"cyberfield-e2e-{secrets.token_hex(5)}",
+            project=f"sysfield-e2e-{secrets.token_hex(5)}",
             ports=ports,
             master_key=secrets.token_hex(32),
             control_token=secrets.token_hex(32),
@@ -111,32 +111,32 @@ class Stack:
 
     def environment(self) -> dict[str, str]:
         # Explicit deployment overrides must never inherit production secrets or paths.
-        prefixes = ('CYBERFIELD_', 'SYSBOX_', 'OAUTH_', 'LOCAL_ADMIN_', 'COMPOSE_', 'E2E_', 'GRAFANA_', 'LOKI_', 'PROMETHEUS_', 'PROCESS_EXPORTER_')
+        prefixes = ('SYSFIELD_', 'SYSBOX_', 'OAUTH_', 'LOCAL_ADMIN_', 'COMPOSE_', 'E2E_', 'GRAFANA_', 'LOKI_', 'PROMETHEUS_', 'PROCESS_EXPORTER_')
         env = {k: v for k, v in os.environ.items() if not k.startswith(prefixes) and k not in {'PROJECT', 'PROFILES', 'BACKUP_DIR'}}
         if os.environ.get('E2E_OBSERVATION_SOURCE_IMAGE'):
-            env['CYBERFIELD_TETRAGON_IMAGE'] = os.environ['E2E_OBSERVATION_SOURCE_IMAGE']
+            env['SYSFIELD_TETRAGON_IMAGE'] = os.environ['E2E_OBSERVATION_SOURCE_IMAGE']
         if os.environ.get('SYSBOX_IMAGE'):
             env['SYSBOX_IMAGE'] = os.environ['SYSBOX_IMAGE']
         env.update(
             {
                 "COMPOSE_PROJECT_NAME": self.project,
-                "CYBERFIELD_RECONCILE_WORKERS": str(self.reconcile_workers),
+                "SYSFIELD_RECONCILE_WORKERS": str(self.reconcile_workers),
                 "COMPOSE_PROFILES": ",".join(self.profiles),
-                "CYBERFIELD_DATA_DIR": str(self.artifact_dir / 'state'),
-                "CYBERFIELD_API_HOST_PORT": str(self.ports['api']),
-                "CYBERFIELD_GATEWAY_HOST_PORT": str(self.ports['gateway']),
-                "CYBERFIELD_WEB_PORT": str(self.ports['web']),
+                "SYSFIELD_DATA_DIR": str(self.artifact_dir / 'state'),
+                "SYSFIELD_API_HOST_PORT": str(self.ports['api']),
+                "SYSFIELD_GATEWAY_HOST_PORT": str(self.ports['gateway']),
+                "SYSFIELD_WEB_PORT": str(self.ports['web']),
                 "SYSBOX_API_HOST_PORT": str(self.ports['sysbox']),
                 "SYSBOX_API_HOST_ADDR": "127.0.0.1",
                 "SYSBOX_POSTGRES_HOST_PORT": str(self.ports['sysbox_postgres']),
                 "SYSBOX_AGENT_API": f"http://127.0.0.1:{self.ports['sysbox']}",
                 "SYSBOX_AGENT_ID": f"e2e-{self.project}",
                 "SYSBOX_AGENT_SUBSTRATES": "docker",
-                "CYBERFIELD_WG_ENDPOINT": f"127.0.0.1:{self.ports['wg_data']}",
-                "CYBERFIELD_WG_LISTEN_ADDR": f"0.0.0.0:{self.ports['wg_control']}",
-                "CYBERFIELD_WG_URL": f"http://host.docker.internal:{self.ports['wg_control']}",
-                "CYBERFIELD_PUBLIC_URL": f"http://127.0.0.1:{self.ports['web']}",
-                "CYBERFIELD_AUTH_ORIGIN": f"http://127.0.0.1:{self.ports['web']}",
+                "SYSFIELD_WG_ENDPOINT": f"127.0.0.1:{self.ports['wg_data']}",
+                "SYSFIELD_WG_LISTEN_ADDR": f"0.0.0.0:{self.ports['wg_control']}",
+                "SYSFIELD_WG_URL": f"http://host.docker.internal:{self.ports['wg_control']}",
+                "SYSFIELD_PUBLIC_URL": f"http://127.0.0.1:{self.ports['web']}",
+                "SYSFIELD_AUTH_ORIGIN": f"http://127.0.0.1:{self.ports['web']}",
                 "OAUTH_ISSUER": f"http://127.0.0.1:{self.ports['idp']}",
                 "OAUTH_AUTHORIZE_URL": f"http://127.0.0.1:{self.ports['idp']}/oauth/authorize",
                 "OAUTH_TOKEN_URL": "http://mock-uaaa:8080/oauth/token",
@@ -150,27 +150,27 @@ class Stack:
                 "E2E_WG_CONTROL_PORT": str(self.ports["wg_control"]),
                 "E2E_WG_DATA_PORT": str(self.ports["wg_data"]),
                 "E2E_POSTGRES_PORT": str(self.ports["postgres"]),
-                "CYBERFIELD_MASTER_KEY": self.master_key,
-                "CYBERFIELD_WG_CONTROL_TOKEN": self.control_token,
+                "SYSFIELD_MASTER_KEY": self.master_key,
+                "SYSFIELD_WG_CONTROL_TOKEN": self.control_token,
                 "OAUTH_SUPER_ADMIN_STUDENT_ID": "e2e-admin",
             }
         )
         if self.private_key is not None:
-            env['CYBERFIELD_WG_PRIVATE_KEY'] = self.private_key
+            env['SYSFIELD_WG_PRIVATE_KEY'] = self.private_key
         if 'observe' in self.profiles:
             env.update({
-                'CYBERFIELD_OBS_VOLUME_ID': self.observation_volume_id,
-                'CYBERFIELD_OBS_MAX_BYTES': str(8 * 1024**3),
+                'SYSFIELD_OBS_VOLUME_ID': self.observation_volume_id,
+                'SYSFIELD_OBS_MAX_BYTES': str(8 * 1024**3),
                 'LOKI_HOST_PORT': str(self.ports['loki']),
                 'PROMETHEUS_HOST_PORT': str(self.ports['prometheus']),
                 'GRAFANA_HOST_PORT': str(self.ports['grafana']),
                 'PROCESS_EXPORTER_HOST_PORT': str(self.ports['process_exporter']),
                 'E2E_BLACKBOX_PORT': str(self.ports['blackbox']),
                 'E2E_PROMETHEUS_CONFIG': str(self.artifact_dir / 'prometheus.yml'),
-                'CYBERFIELD_TETRAGON_RUN_DIR': str(self.artifact_dir / 'state/tetragon-run'),
+                'SYSFIELD_TETRAGON_RUN_DIR': str(self.artifact_dir / 'state/tetragon-run'),
             })
         if self.vm:
-            env['CYBERFIELD_VM_ENABLED'] = 'true'
+            env['SYSFIELD_VM_ENABLED'] = 'true'
             # The Firecracker overlay mounts these host paths; pass through only
             # operator-provided values (never inherited production paths).
             for key in ('SYSBOX_FIRECRACKER_BINARY', 'SYSBOX_VM_ARTIFACT_DIR', 'SYSBOX_KVM_DEVICE', 'SYSBOX_VM_AGENT_ID'):
@@ -206,12 +206,12 @@ class Stack:
             if not any(message in result.stderr.lower() for message in ('not found', 'no such network')):
                 raise RuntimeError('cannot determine dsh network ownership')
             subprocess.run(['docker', 'network', 'create', '--subnet', DSH_SUBNET,
-                            '--label', 'cyberfield.e2e.project=' + self.project, DSH_NETWORK],
+                            '--label', 'sysfield.e2e.project=' + self.project, DSH_NETWORK],
                            check=True, capture_output=True, text=True)
         else:
             try:
                 network = json.loads(result.stdout)[0]
-                owner = (network.get('Labels') or {}).get('cyberfield.e2e.project')
+                owner = (network.get('Labels') or {}).get('sysfield.e2e.project')
                 subnets = {entry['Subnet'] for entry in network['IPAM']['Config']}
             except (ValueError, KeyError, IndexError, TypeError):
                 raise RuntimeError('cannot verify dsh network ownership') from None
@@ -225,7 +225,7 @@ class Stack:
         result = subprocess.run(['docker', 'network', 'inspect', DSH_NETWORK],
                                 check=True, capture_output=True, text=True)
         network = json.loads(result.stdout)[0]
-        if (network.get('Labels') or {}).get('cyberfield.e2e.project') != self.project:
+        if (network.get('Labels') or {}).get('sysfield.e2e.project') != self.project:
             raise RuntimeError('dsh network ownership changed; refusing removal')
         subprocess.run(['docker', 'network', 'rm', DSH_NETWORK], check=True, capture_output=True, text=True)
         self.owns_dsh_network = False
@@ -250,7 +250,7 @@ class Stack:
             raise RuntimeError('observation test storage must not use the system filesystem')
         source = root / self.project
         source.mkdir(mode=0o700)  # Existing paths are not run-owned.
-        (source / '.cyberfield-observation-volume').write_text(self.observation_volume_id + '\n')
+        (source / '.sysfield-observation-volume').write_text(self.observation_volume_id + '\n')
         target = self.artifact_dir / 'state/campaigns'
         target.mkdir(parents=True, mode=0o700)
         if target.is_mount() or any(target.iterdir()):
@@ -305,7 +305,7 @@ class Stack:
         The data plane keeps its peers in memory, so the restart drops every
         handed-out access while the control plane's leases survive: exactly the
         state recovery has to repair. The E2E compose pins
-        CYBERFIELD_WG_PRIVATE_KEY, so the server identity — and therefore every
+        SYSFIELD_WG_PRIVATE_KEY, so the server identity — and therefore every
         config already given to a team — stays valid across the restart.
         """
         self._compose("restart", "access")

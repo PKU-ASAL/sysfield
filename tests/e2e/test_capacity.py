@@ -42,7 +42,7 @@ def runtime_metrics(stack):
     address = stack.service_ip('resource-exporter')
     with urllib.request.urlopen(f'http://{address}:39892/runtime-metrics', timeout=10) as response:
         data = response.read(1024 * 1024).decode()
-    assert 'cyberfield_runtime_' in data, 'journal metrics missing'
+    assert 'sysfield_runtime_' in data, 'journal metrics missing'
     return data
 
 

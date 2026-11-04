@@ -163,7 +163,7 @@ def test_firecracker_l1_full_flow(vm_platform, request) -> None:
     # assert cross-team destination denial along the way.
     packages: dict[str, object] = {}
     flags: dict[str, str] = {}
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-vm-") as raw:
+    with tempfile.TemporaryDirectory(prefix="sysfield-e2e-vm-") as raw:
         workspace = Path(raw)
         for team in prepared.teams:
             entry = by_team[team["team_id"]]
@@ -214,7 +214,7 @@ def test_firecracker_l1_full_flow(vm_platform, request) -> None:
     assert new_entry["address"] != a_entry["address"], "reset reused the VM address"
     assert new_entry["external_id"] != a_entry["external_id"], "reset reused the VM instance"
 
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-vm-reset-") as raw:
+    with tempfile.TemporaryDirectory(prefix="sysfield-e2e-vm-reset-") as raw:
         re_prepared = prepare_package(
             endpoints, team_a["team_token"], Path(raw),
             assignment_id=a_entry["assignment_id"], client=clients[team_a["team_id"]],

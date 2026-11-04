@@ -4,7 +4,7 @@ sysfield 由静态主站、公开 benchmark 与比赛平台 sysfield-match 组�
 
 [固定版本架构工作台](sysbox-cyberfield/README.md)用于辅助讲解，保留历史名称与代码基线，不是现行目录索引。
 
-正式协议见 [sysfield-match OpenAPI](../services/match/api/cyberfield.v1.yaml) 和 [Sysbox 契约](../services/match/api/sysbox.v1.yaml)。
+正式协议见 [sysfield-match OpenAPI](../services/match/api/sysfield.v1.yaml) 和 [Sysbox 契约](../services/match/api/sysbox.v1.yaml)。
 
 ## 模块边界
 

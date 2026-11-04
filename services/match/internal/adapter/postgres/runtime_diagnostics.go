@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 )
 
 // RuntimeDiagnostics reads only unresolved ownership, matching the unfinished

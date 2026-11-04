@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"context"
-	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
 	"net/http"
 	"net/http/httptest"
 	"strings"

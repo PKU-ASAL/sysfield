@@ -175,20 +175,20 @@ def main() -> None:
 
     p_up = sub.add_parser("up", help="读 yaml 部署比赛")
     p_up.add_argument("file", type=Path)
-    p_up.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
+    p_up.add_argument("--api-url", default=lib.SYSFIELD_API_URL)
     p_up.add_argument("--timeout", type=int, default=900)
 
     p_down = sub.add_parser("down", help="归档")
     p_down.add_argument("file", type=Path)
-    p_down.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
+    p_down.add_argument("--api-url", default=lib.SYSFIELD_API_URL)
 
     p_status = sub.add_parser("status", help="查询就绪状态")
     p_status.add_argument("file", type=Path)
-    p_status.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
+    p_status.add_argument("--api-url", default=lib.SYSFIELD_API_URL)
 
     p_clean = sub.add_parser("clean", help="归档并等待资源释放（保留成绩和记录）")
     p_clean.add_argument("file", type=Path)
-    p_clean.add_argument("--api-url", default=lib.CYBERFIELD_API_URL)
+    p_clean.add_argument("--api-url", default=lib.SYSFIELD_API_URL)
 
     args = parser.parse_args()
     {"up": cmd_up, "down": cmd_down, "status": cmd_status, "clean": cmd_clean}[args.cmd](args)

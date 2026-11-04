@@ -24,10 +24,10 @@ def test_stack_environment_uses_test_owned_paths(tmp_path: Path) -> None:
     environment = stack.environment()
     assert environment["COMPOSE_PROJECT_NAME"] == stack.project
     assert environment["E2E_ARTIFACT_DIR"] == str((tmp_path / "run").resolve())
-    assert environment["CYBERFIELD_MASTER_KEY"]
-    assert len(environment["CYBERFIELD_WG_CONTROL_TOKEN"]) >= 32
-    assert environment["CYBERFIELD_WG_CONTROL_TOKEN"] != environment["CYBERFIELD_MASTER_KEY"]
-    assert stack.environment()["CYBERFIELD_WG_CONTROL_TOKEN"] == environment["CYBERFIELD_WG_CONTROL_TOKEN"]
+    assert environment["SYSFIELD_MASTER_KEY"]
+    assert len(environment["SYSFIELD_WG_CONTROL_TOKEN"]) >= 32
+    assert environment["SYSFIELD_WG_CONTROL_TOKEN"] != environment["SYSFIELD_MASTER_KEY"]
+    assert stack.environment()["SYSFIELD_WG_CONTROL_TOKEN"] == environment["SYSFIELD_WG_CONTROL_TOKEN"]
     assert environment["OAUTH_SUPER_ADMIN_STUDENT_ID"] == "e2e-admin"
 
 
@@ -77,13 +77,13 @@ def test_ensure_dsh_network_creates_when_missing(monkeypatch, tmp_path: Path) ->
     stack = Stack.create(tmp_path / "run")
     stack._ensure_dsh_network()
     assert ["docker", "network", "inspect", stack_module.DSH_NETWORK] in calls
-    assert ["docker", "network", "create", "--subnet", stack_module.DSH_SUBNET, "--label", "cyberfield.e2e.project=" + stack.project, stack_module.DSH_NETWORK] in calls
+    assert ["docker", "network", "create", "--subnet", stack_module.DSH_SUBNET, "--label", "sysfield.e2e.project=" + stack.project, stack_module.DSH_NETWORK] in calls
 
 
 def test_ensure_dsh_network_reuses_only_owned_network(monkeypatch, tmp_path: Path) -> None:
     stack=Stack.create(tmp_path / 'run')
     calls=[]
-    network={'Labels':{'cyberfield.e2e.project':stack.project},'IPAM':{'Config':[{'Subnet':stack_module.DSH_SUBNET}]}}
+    network={'Labels':{'sysfield.e2e.project':stack.project},'IPAM':{'Config':[{'Subnet':stack_module.DSH_SUBNET}]}}
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
         return subprocess.CompletedProcess(cmd,0,json.dumps([network]),'')
@@ -177,23 +177,23 @@ def test_service_ip_refuses_when_the_service_is_absent(monkeypatch, tmp_path: Pa
 def test_existing_dsh_network_without_ownership_is_rejected(monkeypatch,tmp_path):
     monkeypatch.setattr(stack_module.subprocess,'run',lambda cmd,**kw:subprocess.CompletedProcess(cmd,0,'[{"Labels":{},"IPAM":{"Config":[{"Subnet":"172.30.252.0/24"}]}}]',''))
     with pytest.raises(RuntimeError,match='ownership'):
-        Stack(tmp_path/'run', 'cyberfield-e2e-0123456789', {}, 'key', 'token')._ensure_dsh_network()
+        Stack(tmp_path/'run', 'sysfield-e2e-0123456789', {}, 'key', 'token')._ensure_dsh_network()
 
 
 def test_failed_preflight_does_not_remove_a_shared_network(monkeypatch,tmp_path):
     calls=[]
     monkeypatch.setattr(stack_module.subprocess,'run',lambda cmd,**kw:calls.append(cmd) or subprocess.CompletedProcess(cmd,0,'',''))
-    Stack(tmp_path/'run', 'cyberfield-e2e-0123456789', {}, 'key', 'token')._remove_dsh_network()
+    Stack(tmp_path/'run', 'sysfield-e2e-0123456789', {}, 'key', 'token')._remove_dsh_network()
     assert calls==[]
 
 
 def test_worker_setting_does_not_inherit_production(tmp_path, monkeypatch):
-    monkeypatch.setenv('CYBERFIELD_RESOURCE_EXECUTION', 'legacy')
-    monkeypatch.setenv('CYBERFIELD_RECONCILE_WORKERS', '64')
+    monkeypatch.setenv('SYSFIELD_RESOURCE_EXECUTION', 'legacy')
+    monkeypatch.setenv('SYSFIELD_RECONCILE_WORKERS', '64')
     monkeypatch.delenv('E2E_RECONCILE_WORKERS', raising=False)
     env = Stack.create(tmp_path).environment()
-    assert 'CYBERFIELD_RESOURCE_EXECUTION' not in env
-    assert env['CYBERFIELD_RECONCILE_WORKERS'] == '1'
+    assert 'SYSFIELD_RESOURCE_EXECUTION' not in env
+    assert env['SYSFIELD_RECONCILE_WORKERS'] == '1'
 
 
 def test_fixture_requires_verified_image_before_any_host_mutation(tmp_path, monkeypatch):
@@ -214,8 +214,8 @@ def test_fixture_passes_explicit_runtime_and_workers(tmp_path, monkeypatch):
     monkeypatch.setenv('E2E_RECONCILE_WORKERS', '4')
     monkeypatch.setenv('SYSBOX_IMAGE', 'sysbox:verified-fixture')
     env = Stack.create(tmp_path).environment()
-    assert 'CYBERFIELD_RESOURCE_EXECUTION' not in env
-    assert env['CYBERFIELD_RECONCILE_WORKERS'] == '4'
+    assert 'SYSFIELD_RESOURCE_EXECUTION' not in env
+    assert env['SYSFIELD_RECONCILE_WORKERS'] == '4'
     assert env['SYSBOX_IMAGE'] == 'sysbox:verified-fixture'
 
 
@@ -239,7 +239,7 @@ def test_observation_fixture_isolates_blackbox_from_production(tmp_path):
 def test_observation_storage_requires_explicit_dedicated_disk(monkeypatch, tmp_path):
     monkeypatch.delenv('E2E_OBSERVATION_STORAGE_ROOT', raising=False)
     stack = Stack.create(tmp_path / 'artifacts', profiles=('access', 'observe'))
-    assert stack.environment()['CYBERFIELD_OBS_VOLUME_ID'] == stack.observation_volume_id
+    assert stack.environment()['SYSFIELD_OBS_VOLUME_ID'] == stack.observation_volume_id
     assert stack.observation_volume_id
     with pytest.raises(RuntimeError, match='E2E_OBSERVATION_STORAGE_ROOT'):
         stack.prepare_observation_storage()

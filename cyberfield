@@ -1,4 +1,0 @@
-#!/bin/sh
-# cyberfield CLI 入口（薄 wrapper，实际逻辑在 scripts/cyberfield.py）。
-# 用法：./cyberfield campaign up -f campaigns/l1.yaml  等价于  make campaign F=...
-exec python3 "$(dirname "$0")/scripts/cyberfield.py" "$@"

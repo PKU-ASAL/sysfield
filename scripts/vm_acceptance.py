@@ -28,8 +28,8 @@ def read_env_file(path: Path) -> dict[str, str]:
 
 def preflight(env: dict[str, str] | None = None) -> list[str]:
     env = os.environ if env is None else env
-    if env.get("CYBERFIELD_VM_ENABLED") != "true":
-        raise ValueError("CYBERFIELD_VM_ENABLED=true is required for VM E2E")
+    if env.get("SYSFIELD_VM_ENABLED") != "true":
+        raise ValueError("SYSFIELD_VM_ENABLED=true is required for VM E2E")
     for key in ("SYSBOX_FIRECRACKER_BINARY", "SYSBOX_VM_ARTIFACT_DIR"):
         if not env.get(key):
             raise ValueError(f"{key} is required for VM E2E")

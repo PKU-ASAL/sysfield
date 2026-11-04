@@ -3,7 +3,7 @@ package authentication
 import (
 	"context"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"net/http"
 	"net/http/httptest"
 	"testing"

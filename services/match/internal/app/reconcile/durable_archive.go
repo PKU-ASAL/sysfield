@@ -3,7 +3,7 @@ package reconcile
 import (
 	"context"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // ErrApplyAdmissionUnconfirmed refuses mutation without durable admission evidence.

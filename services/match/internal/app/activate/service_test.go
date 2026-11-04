@@ -3,13 +3,13 @@ package activate_test
 import (
 	"context"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/activate"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/activate"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/stretchr/testify/require"
 )
 

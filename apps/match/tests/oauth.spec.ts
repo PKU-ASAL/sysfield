@@ -314,7 +314,7 @@ test("OAuth administrator enters dashboard without legacy token", async ({
     page.getByRole("heading", { name: "平台概况", exact: true }),
   ).toBeVisible();
   expect(
-    await page.evaluate(() => localStorage.getItem("cyberfield_admin_token")),
+    await page.evaluate(() => localStorage.getItem("sysfield_admin_token")),
   ).toBeNull();
 });
 

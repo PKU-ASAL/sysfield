@@ -140,7 +140,7 @@ def test_provider_rejects_credential_or_non_origin_urls(url):
 def test_database_commands_are_scoped_and_readonly(monkeypatch, tmp_path):
     import instance
     env = tmp_path / '.env'
-    env.write_text('CYBERFIELD_DATA_DIR=' + str(tmp_path / 'state'))
+    env.write_text('SYSFIELD_DATA_DIR=' + str(tmp_path / 'state'))
     context = instance.resolve_instance(project='diagnostic-test', env_file=env, caller_cwd=tmp_path, environ={})
     def command(argv, *, env):
         assert argv[:5] == ['docker', 'compose', '--project-name', 'diagnostic-test', '--env-file']
@@ -157,7 +157,7 @@ def test_database_commands_are_scoped_and_readonly(monkeypatch, tmp_path):
 def test_bad_database_result_never_reports_zero(monkeypatch, tmp_path, bad):
     import instance
     env = tmp_path / '.env'
-    env.write_text('CYBERFIELD_DATA_DIR=' + str(tmp_path / 'state'))
+    env.write_text('SYSFIELD_DATA_DIR=' + str(tmp_path / 'state'))
     context = instance.resolve_instance(project='diagnostic-test', env_file=env, caller_cwd=tmp_path, environ={})
     monkeypatch.setattr(recovery, 'bounded_command', lambda *args, **kwargs: bad)
     with pytest.raises(recovery.Unknown):
@@ -228,7 +228,7 @@ def test_cli_error_does_not_expose_exception_payload(monkeypatch, capsys):
 def test_incomplete_first_page_is_not_success(monkeypatch, tmp_path, total, rows):
     import instance
     env = tmp_path / '.env'
-    env.write_text('CYBERFIELD_DATA_DIR=' + str(tmp_path / 'state'))
+    env.write_text('SYSFIELD_DATA_DIR=' + str(tmp_path / 'state'))
     context = instance.resolve_instance(project='diagnostic-test', env_file=env, caller_cwd=tmp_path, environ={})
     monkeypatch.setattr(recovery, 'bounded_command', lambda *args, **kwargs: json.dumps({'total': total, 'operations': rows}))
     with pytest.raises(recovery.Unknown):

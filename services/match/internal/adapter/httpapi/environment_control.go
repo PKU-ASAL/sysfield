@@ -7,9 +7,9 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	ec "github.com/pku-asal/cyberfield/internal/app/environmentcontrol"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	ec "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/environmentcontrol"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 )
 
 type environmentController interface {

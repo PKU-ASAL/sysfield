@@ -1,8 +1,8 @@
 package postgres_test
 
 import (
+	"git.pku.edu.cn/oslab/sysfield/services/match/migrations"
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/migrations"
 	"github.com/stretchr/testify/require"
 	"testing"
 	"time"

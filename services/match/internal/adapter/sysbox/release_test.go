@@ -1,7 +1,7 @@
 package sysbox
 
 import (
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 	"github.com/stretchr/testify/require"
 	"net/http"
 	"testing"

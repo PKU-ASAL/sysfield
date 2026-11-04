@@ -2,7 +2,7 @@ package wireguard
 
 import (
 	"encoding/json"
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// dataplaneHandler is a scripted stand-in for the cyberfield-wg HTTP API. Each
+// dataplaneHandler is a scripted stand-in for the sysfield-access HTTP API. Each
 // field controls one endpoint's behaviour, and it records the last request each
 // endpoint saw so tests can assert the client's wire shape and path escaping.
 type dataplaneHandler struct {

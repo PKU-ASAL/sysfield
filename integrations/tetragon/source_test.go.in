@@ -4,7 +4,7 @@ import(
  "io"
  "testing"
  "github.com/cilium/tetragon/api/v1/tetragon"
- "github.com/cilium/tetragon/pkg/cyberfield/observationsource"
+ "github.com/cilium/tetragon/pkg/sysfield/observationsource"
 )
 func TestDurableSourcePropagatesCaptureFailure(t *testing.T){
  reader,writer:=io.Pipe()
@@ -12,7 +12,7 @@ func TestDurableSourcePropagatesCaptureFailure(t *testing.T){
  sink:=&archiveStream{ctx:context.Background(),writer:writer}
  if err:=sink.Send(&tetragon.GetEventsResponse{});err==nil{t.Fatal("source failure silently accepted event")}
 }
-func TestCyberfieldSubjectUsesEventProcessNotParent(t *testing.T){
+func TestSysfieldSubjectUsesEventProcessNotParent(t *testing.T){
  subject:=&tetragon.Process{Docker:"subject"}
  parent:=&tetragon.Process{Docker:"parent"}
  e:=&tetragon.GetEventsResponse{Event:&tetragon.GetEventsResponse_ProcessExec{ProcessExec:&tetragon.ProcessExec{Process:subject,Parent:parent}}}
@@ -23,7 +23,7 @@ func TestCyberfieldSubjectUsesEventProcessNotParent(t *testing.T){
 type testArchiveSource struct{own bool}
 func(s testArchiveSource)AllowBeforeQueue(observationsource.Subject)bool{return true}
 func(s testArchiveSource)ShouldEncode(observationsource.ProcessSubject)bool{return s.own}
-func TestCyberfieldFinalAttributionPrecedesEncodingWithoutSuppressingOwnedSinkFailure(t *testing.T){
+func TestSysfieldFinalAttributionPrecedesEncodingWithoutSuppressingOwnedSinkFailure(t *testing.T){
  reader,writer:=io.Pipe();_ = reader.CloseWithError(io.ErrClosedPipe)
  event:=&tetragon.GetEventsResponse{Event:&tetragon.GetEventsResponse_ProcessExec{ProcessExec:&tetragon.ProcessExec{Process:&tetragon.Process{Docker:"host",Binary:string([]byte{0xff})}}}}
  sink:=&archiveStream{ctx:context.Background(),writer:writer,source:testArchiveSource{false}}

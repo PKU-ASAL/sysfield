@@ -1,0 +1,10 @@
+# Optional UI/API resource inventory. Combine with the sysfield base Compose.
+services:
+  access:
+    environment:
+      SYSFIELD_WG_TUN_NAME: "${SYSFIELD_WG_TUN_NAME:-cfwg0}"
+      SYSFIELD_WG_PEER_SCOPE: "true"
+      SYSFIELD_WG_VM_CIDRS: "${SYSFIELD_WG_VM_CIDRS:-10.224.0.0/12,10.240.0.0/12}"
+  api:
+    environment:
+      SYSFIELD_VM_ENABLED: "true"

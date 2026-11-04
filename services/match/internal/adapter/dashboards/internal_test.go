@@ -4,7 +4,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
 )
 
 // TestInternalScoreboardBuildStandingsIsRaceFree 是并发写 map 崩溃的回归测试。

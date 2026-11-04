@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/browserauth"
-	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 )
 
 func (s *Server) joinBrowserCampaign(r *http.Request, session browserauth.Session, campaignID, codeHash string) (buildcampaign.AddTeamResult, error) {

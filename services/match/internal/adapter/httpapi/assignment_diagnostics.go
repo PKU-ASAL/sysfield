@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
 )
 
 // The optional inventory dependency is enabled by the VM feature flag.

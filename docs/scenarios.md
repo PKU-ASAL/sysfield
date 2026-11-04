@@ -47,15 +47,15 @@ contestant_observation: assignment
 以 [L1 示例](../campaigns/scenarios/test-L1-struts2-rce/metadata.yaml) 为起点，先本地校验，再发布 revision：
 
 ```sh
-./cyberfield scenario templates
-./cyberfield scenario import --dir ./my-scenario --dry-run
-./cyberfield scenario import --dir ./my-scenario
+./sysfield scenario templates
+./sysfield scenario import --dir ./my-scenario --dry-run
+./sysfield scenario import --dir ./my-scenario
 ```
 
 `--dry-run` 只检查本地目录读取、符号链接和非空 `sysbox/` 子目录并预览文件数，不调用 API；不验证 metadata、HCL 语义或镜像可运行性。批量导入：
 
 ```sh
-./cyberfield scenario import --all --dry-run
+./sysfield scenario import --all --dry-run
 ```
 
 相同内容重复导入是幂等的。管理员也可以在赛题页面上传 bundle。
@@ -101,9 +101,9 @@ contestant_observation: assignment
 `scenario up` 和 `campaign up` 在发布前执行只读制品检查；多题必须全部通过才开始发布。运行这些命令前，在 **Sysbox 实际执行宿主** 的 shell 中显式声明：
 
 ```sh
-export CYBERFIELD_PREFLIGHT_HOST=local
-./cyberfield scenario preflight --dir campaigns/scenarios/test-L1-struts2-rce
-./cyberfield campaign up -f campaigns/campaign.example.yaml
+export SYSFIELD_PREFLIGHT_HOST=local
+./sysfield scenario preflight --dir campaigns/scenarios/test-L1-struts2-rce
+./sysfield campaign up -f campaigns/campaign.example.yaml
 ```
 
 该声明意味着操作者已确认 CLI 的本地 Docker daemon、文件路径命名空间与目标 Sysbox 一致；系统无法根据平台 API URL 自动验证这一关联。远程 Docker context 被拒绝。变量须在 shell 中导出，不能仅写入部署 `.env` 后假设自动传递。

@@ -45,7 +45,7 @@ func TestLoadSLAUsesCache(t *testing.T) {
 	want := slaConfig{External: []externalService{{Service: "web-http", Node: "web"}}}
 	cache.Store("deadbeef", want)
 
-	// 命中缓存：即使 cyberfieldURL 是无效地址，也不该触发 fetch。
+	// 命中缓存：即使 sysfieldURL 是无效地址，也不该触发 fetch。
 	got, ok := loadSLA("http://127.0.0.1:1", "deadbeef", cache)
 	require.True(t, ok)
 	require.Equal(t, want, got)

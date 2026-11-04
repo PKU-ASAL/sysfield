@@ -2,8 +2,8 @@ package observationcompression
 
 import (
 	"context"
-	archive "github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
-	obs "github.com/pku-asal/cyberfield/internal/app/observationarchive"
+	archive "git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
+	obs "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/observationarchive"
 	"os"
 	"path/filepath"
 	"testing"

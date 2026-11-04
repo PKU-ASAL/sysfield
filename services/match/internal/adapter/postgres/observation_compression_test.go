@@ -2,10 +2,10 @@ package postgres_test
 
 import (
 	"fmt"
-	archive "github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationcompression"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	obs "github.com/pku-asal/cyberfield/internal/app/observationarchive"
+	archive "git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationcompression"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	obs "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/observationarchive"
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"

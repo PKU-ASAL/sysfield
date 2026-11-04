@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // ActorReconciler is the only actor this package ever writes to the event
@@ -22,7 +22,7 @@ const ActorReconciler = "reconciler"
 // ErrUninformativeFailure guards the lesson docs/architecture.md 学费清单
 // names explicitly: a past incident left a competition stuck for ten hours
 // with failure_class and failure_message both NULL and zero worker log lines,
-// so nobody could say why. Those two fields are the ones CyberField itself
+// so nobody could say why. Those two fields are the ones sysfield itself
 // writes, so they are the ones it can actually guarantee. NewFailureEvent is
 // the only way to produce a failure Event and it refuses to build one without
 // both.
@@ -31,7 +31,7 @@ var ErrUninformativeFailure = errors.New("reconcile: failure event requires both
 // ErrFabricatedConditions rejects the opposite mistake: claiming no topology
 // was observed while supplying conditions anyway. Conditions are owned by
 // sysbox and copied verbatim; the ledger is append-only, so a row that mixed
-// sysbox's report with CyberField's invention could never be disentangled.
+// sysbox's report with sysfield's invention could never be disentangled.
 var ErrFabricatedConditions = errors.New("reconcile: conditions supplied for an unobserved topology")
 
 // Event is one append-only row of the assignment_events ledger described in
@@ -49,7 +49,7 @@ type Event struct {
 	Message      string
 
 	// Conditions is sysbox's own reported state, copied verbatim, and may be
-	// empty when sysbox reported none. CyberField never writes a condition of
+	// empty when sysbox reported none. sysfield never writes a condition of
 	// its own invention here: conditions are owned by sysbox, and a fabricated
 	// entry would make the ledger unable to distinguish "sysbox reported this"
 	// from "we made it up" — permanently, since the table is append-only.
@@ -66,7 +66,7 @@ type Event struct {
 //
 // class and message must both be present: their absence is precisely the
 // defect docs/architecture.md's 学费清单 warns about, and unlike sysbox's
-// conditions they are fields CyberField itself controls. conditions may be
+// conditions they are fields sysfield itself controls. conditions may be
 // empty — sysbox does not always have any to report — but supplying them
 // while claiming nothing was observed is a contradiction and is rejected.
 func NewFailureEvent(

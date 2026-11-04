@@ -2,8 +2,8 @@ package observationread
 
 import (
 	"bytes"
-	archive "github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationcompression"
+	archive "git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationcompression"
 	"io"
 	"os"
 	"path/filepath"

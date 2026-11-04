@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/browserauth"
-	"github.com/pku-asal/cyberfield/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 )
 
 // WithLocal uses the same browser-session and CSRF machinery as OIDC.
@@ -137,7 +137,7 @@ func (s *Server) handleLocalPasswordChange(w http.ResponseWriter, r *http.Reques
 func ValidLocalOrigin(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
-		return errors.New("CYBERFIELD_AUTH_ORIGIN must be an HTTPS origin or loopback HTTP origin")
+		return errors.New("SYSFIELD_AUTH_ORIGIN must be an HTTPS origin or loopback HTTP origin")
 	}
 	return nil
 }

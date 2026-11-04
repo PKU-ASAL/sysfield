@@ -3,7 +3,7 @@ package scoring
 import (
 	"context"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 )
 
 var ErrForbidden = identity.ErrForbidden

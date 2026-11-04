@@ -5,7 +5,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* CyberField 主题：默认浅色，`.dark` 为深色科技风（深蓝灰底 + 蓝主色 + 语义状态色）。
+/* sysfield 主题：默认浅色，`.dark` 为深色科技风（深蓝灰底 + 蓝主色 + 语义状态色）。
    shadcn 语义 token 结构不变，只换配色，契合「靶场编排 / 安全对抗」定位。 */
 :root {
   --background: #f6f8fa;

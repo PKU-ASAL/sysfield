@@ -1,7 +1,7 @@
 package authorization
 
 import (
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"testing"
 )
 

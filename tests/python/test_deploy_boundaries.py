@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_go_build_only_copies_source_inputs():
-    candidates = [ROOT / 'deploy/images/cyberfield.Dockerfile', ROOT / 'deploy/images/cyberfield.Dockerfile']
+    candidates = [ROOT / 'deploy/images/sysfield.Dockerfile', ROOT / 'deploy/images/sysfield.Dockerfile']
     text = next(p for p in candidates if p.exists()).read_text()
     assert 'COPY . .' not in text, 'whole context includes local credentials'
     for folder in ('cmd', 'internal', 'migrations'):
@@ -18,12 +18,12 @@ def test_runtime_paths_are_explicit_and_outside_deploy():
     for name in ('sysbox-api', 'sysbox-agent'):
         mounts = data['services'][name]['volumes']
         assert not any('./sysbox/.sysbox' in v for v in mounts)
-        assert any('CYBERFIELD_DATA_DIR' in v and '/var/lib/sysbox' in v for v in mounts)
+        assert any('SYSFIELD_DATA_DIR' in v and '/var/lib/sysbox' in v for v in mounts)
 
 
 def test_socket_access_is_declared_as_host_capability():
     data = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())
-    assert 'sysbox-api' in data.get('x-cyberfield-host-access', {}).get('docker-socket', [])
+    assert 'sysbox-api' in data.get('x-sysfield-host-access', {}).get('docker-socket', [])
 
 
 def test_web_healthchecks_control_plane_readiness():

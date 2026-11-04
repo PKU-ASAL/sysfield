@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 	"errors"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 // SecurityStore resolves current authority, never roles snapshotted in a credential.

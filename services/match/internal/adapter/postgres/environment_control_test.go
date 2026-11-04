@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/app/activate"
-	ec "github.com/pku-asal/cyberfield/internal/app/environmentcontrol"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/activate"
+	ec "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/environmentcontrol"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/stretchr/testify/require"
 )
 

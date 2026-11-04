@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 
-	"github.com/pku-asal/cyberfield/internal/app/accesscode"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/accesscode"
 )
 
 func (r *CampaignRepository) ReadAccessCode(ctx context.Context, id string) (accesscode.Code, error) {

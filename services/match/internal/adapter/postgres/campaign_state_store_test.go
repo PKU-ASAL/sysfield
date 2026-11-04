@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
 

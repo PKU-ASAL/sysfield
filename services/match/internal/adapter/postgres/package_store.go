@@ -8,9 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/provision"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/app/provision"
 )
 
 // PackageStore encrypts private WireGuard material before persistence.
@@ -20,6 +20,7 @@ type PackageStore struct {
 }
 
 func NewPackageStore(pool *pgxpool.Pool, key []byte) *PackageStore {
+	// Persisted cryptographic domain: branding changes must not change existing values.
 	derived := sha256.Sum256(append([]byte("cyberfield:package:v1:"), key...))
 	block, _ := aes.NewCipher(derived[:])
 	aead, _ := cipher.NewGCM(block)

@@ -103,7 +103,7 @@ func operationDifference(left, right map[string]bool) []string {
 }
 
 func TestHTTPRouteContractParity(t *testing.T) {
-	// loadCyberFieldContract resolves paths from the test source location too.
+	// loadsysfieldContract resolves paths from the test source location too.
 	directory := filepath.Join("..", "..", "internal", "adapter", "httpapi")
 	entries, err := os.ReadDir(directory)
 	require.NoError(t, err)
@@ -118,13 +118,13 @@ func TestHTTPRouteContractParity(t *testing.T) {
 			registered[operation] = true
 		}
 	}
-	gateway, err := routeOperations(filepath.Join("..", "..", "cmd", "cyberfield-gateway", "handler.go"), nil)
+	gateway, err := routeOperations(filepath.Join("..", "..", "cmd", "sysfield-gateway", "handler.go"), nil)
 	require.NoError(t, err)
 	for operation := range gateway {
 		registered[operation] = true
 	}
 	require.NotEmpty(t, registered)
-	paths := loadCyberFieldContract(t)["paths"].(map[string]any)
+	paths := loadsysfieldContract(t)["paths"].(map[string]any)
 	declared := map[string]bool{}
 	for path, raw := range paths {
 		if !strings.HasPrefix(path, "/v1/") {
@@ -148,7 +148,7 @@ func TestHTTPRouteDifferencesAreBidirectional(t *testing.T) {
 }
 
 func TestResourceAndAnnouncementContractsPreserveWireFields(t *testing.T) {
-	document := loadCyberFieldContract(t)
+	document := loadsysfieldContract(t)
 	for schemaName, fields := range map[string][]string{
 		"AssignmentResources": {"assignment_id", "topology_name", "nodes"},
 		"AssignmentResource":  {"resource", "name", "provider", "external_id", "status", "health", "addresses"},
@@ -156,12 +156,12 @@ func TestResourceAndAnnouncementContractsPreserveWireFields(t *testing.T) {
 		"ImportTeamsResult":   {"campaign_id", "imported", "total", "failures", "team_tokens"},
 		"UsageHistory":        {"step_seconds", "points", "contributors"},
 	} {
-		properties := cyberfieldSchema(t, document, schemaName)["properties"].(map[string]any)
+		properties := sysfieldSchema(t, document, schemaName)["properties"].(map[string]any)
 		for _, field := range fields {
 			require.Contains(t, properties, field, schemaName)
 		}
 	}
-	point := cyberfieldSchema(t, document, "UsagePoint")["properties"].(map[string]any)
+	point := sysfieldSchema(t, document, "UsagePoint")["properties"].(map[string]any)
 	for _, name := range []string{"cpu", "memory", "nodes", "environments", "coverage"} {
 		require.Equal(t, true, point[name].(map[string]any)["nullable"], "missing samples must not become zero")
 	}

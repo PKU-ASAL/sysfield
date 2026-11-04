@@ -7,10 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/app/browserauth"
-	"github.com/pku-asal/cyberfield/internal/app/query"
 	"time"
 )
 

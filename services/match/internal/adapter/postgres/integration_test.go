@@ -1,5 +1,5 @@
 // integration_test.go exercises Store against a real PostgreSQL, gated on
-// CYBERFIELD_TEST_DATABASE_URL. docs/architecture.md 第八节 names the exact
+// SYSFIELD_TEST_DATABASE_URL. docs/architecture.md 第八节 names the exact
 // failure this gate exists to prevent: the previous system's store tests
 // were gated on the same idea of an env var, but CI never set it, so the
 // persistence layer had zero coverage — that is how a hardcoded 2×2 matrix
@@ -19,16 +19,16 @@ import (
 	"testing"
 	"time"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
 
-const testDatabaseURLEnv = "CYBERFIELD_TEST_DATABASE_URL"
+const testDatabaseURLEnv = "SYSFIELD_TEST_DATABASE_URL"
 
-// testPool connects to CYBERFIELD_TEST_DATABASE_URL and runs every pending
+// testPool connects to SYSFIELD_TEST_DATABASE_URL and runs every pending
 // migration, or skips the test when the variable is absent — the local
 // default, since not every developer machine has a PostgreSQL reachable.
 func testPool(t *testing.T) *pgxpool.Pool {

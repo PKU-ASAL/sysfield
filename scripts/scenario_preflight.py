@@ -42,8 +42,8 @@ def docker_json(*args: str):
 
 
 def check_host() -> None:
-    if os.environ.get('CYBERFIELD_PREFLIGHT_HOST') != 'local':
-        raise ValueError('set CYBERFIELD_PREFLIGHT_HOST=local only on the target Sysbox runtime host and artifact namespace')
+    if os.environ.get('SYSFIELD_PREFLIGHT_HOST') != 'local':
+        raise ValueError('set SYSFIELD_PREFLIGHT_HOST=local only on the target Sysbox runtime host and artifact namespace')
     endpoint = os.environ.get('DOCKER_HOST', '')
     if os.environ.get('DOCKER_CONTEXT') or not endpoint:
         contexts = docker_json('context', 'inspect')

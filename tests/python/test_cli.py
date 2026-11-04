@@ -16,12 +16,12 @@ import lib
 
 
 def cli(*args):
-    return subprocess.run([sys.executable, str(ROOT / "scripts/cyberfield.py"), *args], capture_output=True, text=True)
+    return subprocess.run([sys.executable, str(ROOT / "scripts/sysfield.py"), *args], capture_output=True, text=True)
 
 
 @pytest.fixture
 def api(monkeypatch):
-    monkeypatch.setenv("CYBERFIELD_API_TOKEN", "cf_test_service_credential")
+    monkeypatch.setenv("SYSFIELD_API_TOKEN", "cf_test_service_credential")
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -107,18 +107,18 @@ def test_import_requires_exactly_one_source():
 
 
 def test_ops_dispatch_reuses_make(monkeypatch):
-    spec = importlib.util.spec_from_file_location('cyberfield_cli', ROOT / 'scripts/cyberfield.py')
+    spec = importlib.util.spec_from_file_location('sysfield_cli', ROOT / 'scripts/sysfield.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     calls = []
     monkeypatch.setattr(module, '_run', lambda command: calls.append(command))
-    monkeypatch.setattr(sys, 'argv', ['cyberfield', 'logs', '--service', 'web', 'api', '--tail', '20'])
+    monkeypatch.setattr(sys, 'argv', ['sysfield', 'logs', '--service', 'web', 'api', '--tail', '20'])
     module.main()
     assert calls == [['make', '--no-print-directory', '-C', str(ROOT), 'logs', 'SERVICE=web api', 'TAIL=20']]
 
 
 def test_create_e2e_service_writes_restricted_token_file(monkeypatch, tmp_path, capsys):
-    spec = importlib.util.spec_from_file_location('cyberfield_cli', ROOT / 'scripts/cyberfield.py')
+    spec = importlib.util.spec_from_file_location('sysfield_cli', ROOT / 'scripts/sysfield.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     captured = {}
@@ -130,7 +130,7 @@ def test_create_e2e_service_writes_restricted_token_file(monkeypatch, tmp_path, 
     monkeypatch.setattr(module.lib, 'http_json', fake_http_json)
     output = tmp_path / 'e2e-token'
     monkeypatch.setattr(sys, 'argv', [
-        'cyberfield', 'auth', 'create-service', '--api-url', 'https://example.test',
+        'sysfield', 'auth', 'create-service', '--api-url', 'https://example.test',
         '--output', str(output),
     ])
     module.main()
@@ -144,14 +144,14 @@ def test_create_e2e_service_writes_restricted_token_file(monkeypatch, tmp_path, 
 
 
 def test_create_service_refuses_overwrite(monkeypatch, tmp_path):
-    spec = importlib.util.spec_from_file_location('cyberfield_cli', ROOT / 'scripts/cyberfield.py')
+    spec = importlib.util.spec_from_file_location('sysfield_cli', ROOT / 'scripts/sysfield.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     output = tmp_path / 'e2e-token'
     output.write_text('existing\n')
     monkeypatch.setattr(module.lib, 'http_json', lambda *args, **kwargs: {"token": "cf_" + "A" * 43})
     monkeypatch.setattr(sys, 'argv', [
-        'cyberfield', 'auth', 'create-service', '--output', str(output),
+        'sysfield', 'auth', 'create-service', '--output', str(output),
     ])
     with pytest.raises(SystemExit):
         module.main()
@@ -191,7 +191,7 @@ def test_missing_template_is_validated_before_batch_publish(monkeypatch, tmp_pat
 
 
 def test_cli_can_list_templates_from_other_directory(tmp_path):
-    result = subprocess.run([sys.executable, str(ROOT / 'scripts/cyberfield.py'), 'scenario', 'templates'], cwd=tmp_path, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(ROOT / 'scripts/sysfield.py'), 'scenario', 'templates'], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert 'L1-struts2' in result.stdout
 
@@ -267,14 +267,14 @@ def test_explicit_archive_directory_import_warns_but_preserves_bundle(api):
 
 
 def test_campaign_dispatch_passes_instance_paths_and_public_endpoint(monkeypatch,tmp_path):
-    spec=importlib.util.spec_from_file_location('cyberfield_cli',ROOT/'scripts/cyberfield.py')
+    spec=importlib.util.spec_from_file_location('sysfield_cli',ROOT/'scripts/sysfield.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-    env=tmp_path/'instance.env';env.write_text(f'CYBERFIELD_DATA_DIR={tmp_path}/state\nCYBERFIELD_AUTH_ORIGIN=https://review.example\n')
+    env=tmp_path/'instance.env';env.write_text(f'SYSFIELD_DATA_DIR={tmp_path}/state\nSYSFIELD_AUTH_ORIGIN=https://review.example\n')
     calls=[]
     monkeypatch.setattr(module.subprocess,'run',lambda argv,**kw:calls.append((argv,kw)))
-    monkeypatch.setattr(sys,'argv',['cyberfield','campaign','status','-f','campaigns/campaign.example.yaml','--project','review','--env-file',str(env)])
+    monkeypatch.setattr(sys,'argv',['sysfield','campaign','status','-f','campaigns/campaign.example.yaml','--project','review','--env-file',str(env)])
     module.main()
     argv,options=calls[0]
     assert argv[-2:]==['--api-url','https://review.example']
-    assert options['env']['CYBERFIELD_DATA_DIR']==str(tmp_path/'state')
-    assert options['env']['CYBERFIELD_COMPOSE_PROJECT']=='review'
+    assert options['env']['SYSFIELD_DATA_DIR']==str(tmp_path/'state')
+    assert options['env']['SYSFIELD_COMPOSE_PROJECT']=='review'

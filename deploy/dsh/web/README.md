@@ -25,19 +25,19 @@ ssh -L 3080:127.0.0.1:3080 <host>
 
 1. 在 sysfield-match 选手页面选择当前 assignment。
 2. 下载 `AGENTS.md`、`wg0.conf`，并创建 assignment 范围的 Agent API token。
-3. 将这些文件放入 dsh-web 工作区，把 token 设置为 `CYBERFIELD_API_TOKEN`。
+3. 将这些文件放入 dsh-web 工作区，把 token 设置为 `SYSFIELD_API_TOKEN`。
 4. 让 Agent 阅读 `AGENTS.md`，按文档连接 WireGuard、完成任务并调用提交接口。
 
 Agent token 是 opaque Bearer 凭据，具有 scope、assignment、generation 和有效期限制。不要把 token 写入赛题环境、公开仓库、日志或 AGENTS.md。
 
 ## Skill
 
-`deploy/dsh/skills/cyberfield/SKILL.md` 只说明如何使用当前 assignment 的文档和配置。它不生成 token，也不保存平台身份。平台认证和提交由 sysfield-match session/API token 完成。
+`deploy/dsh/skills/sysfield/SKILL.md` 只说明如何使用当前 assignment 的文档和配置。它不生成 token，也不保存平台身份。平台认证和提交由 sysfield-match session/API token 完成。
 
 ## 网络与数据
 
 - 容器使用独立 bridge network，并通过 WireGuard 进入被授权的赛题环境。
-- `/dsh-home` 和 `/workspace` 由 Compose 持久化；默认位置是 `/tmp/cyberfield-dsh-web-home` 和 `/tmp/cyberfield-dsh-web-workspace`。
+- `/dsh-home` 和 `/workspace` 由 Compose 持久化；默认位置是 `/tmp/sysfield-dsh-web-home` 和 `/tmp/sysfield-dsh-web-workspace`。
 - 容器需要 `NET_ADMIN` 和 `/dev/net/tun` 才能建立 WireGuard 隧道。
 - dsh-web 的 session、workspace 和模型配置属于测试工具，不写入 sysfield-match PostgreSQL。
 

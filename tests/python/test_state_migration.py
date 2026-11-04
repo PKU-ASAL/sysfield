@@ -84,7 +84,7 @@ def test_stale_marker_without_destination_is_rejected(tmp_path,monkeypatch):
     root=tmp_path/'repo';source=root/'deploy/sysbox/.sysbox/api';source.mkdir(parents=True)
     monkeypatch.setattr(compose,'ROOT',root)
     data=tmp_path/'data';data.mkdir()
-    env=tmp_path/'new.env';env.write_text(f'CYBERFIELD_DATA_DIR={data}\n')
+    env=tmp_path/'new.env';env.write_text(f'SYSFIELD_DATA_DIR={data}\n')
     (data/'migration.json').write_text(json.dumps({'source':str(source.resolve()),'destination':str(data/'sysbox'),'status':'copied'}))
     ctx=instance.resolve_instance(project='review',env_file=env,caller_cwd=tmp_path,environ={},profiles=())
     with pytest.raises(ValueError,match='migration'):
@@ -121,7 +121,7 @@ def database_fixture():
         return {'Config':{'Labels':{'com.docker.compose.service':name},'Env':[f'{k}={v}' for k,v in values.items()]}}
     rows=[item('postgres',{'POSTGRES_USER':'cf','POSTGRES_PASSWORD':'fixture','POSTGRES_DB':'cf'}),
           item('sysbox-postgres',{'POSTGRES_USER':'sb','POSTGRES_PASSWORD':'fixture','POSTGRES_DB':'sb'}),
-          item('api',{'CYBERFIELD_DATABASE_URL':'postgres://cf:fixture@postgres:5432/cf'}),
+          item('api',{'SYSFIELD_DATABASE_URL':'postgres://cf:fixture@postgres:5432/cf'}),
           item('sysbox-api',{'SYSBOX_STATE_BACKEND':'postgres://sb:fixture@sysbox-postgres:5432/sb?topology={topology}'}),
           item('sysbox-agent',{'SYSBOX_STATE_BACKEND':'postgres://sb:fixture@127.0.0.1:35432/sb?topology={topology}'})]
     rows[1]['NetworkSettings']={'Ports':{'5432/tcp':[{'HostIp':'127.0.0.1','HostPort':'35432'}]}}
@@ -159,9 +159,9 @@ def test_control_plane_only_database_backup_does_not_require_an_agent():
 def test_legacy_controller_does_not_require_a_new_observation_identity():
     s=state()
     assert hasattr(s,'identity_paths')
-    old={'Config':{'Env':['CYBERFIELD_SERVICE_IDENTITY_PATH=/var/lib/cyberfield/service-tokens/sampler']}}
+    old={'Config':{'Env':['SYSFIELD_SERVICE_IDENTITY_PATH=/var/lib/sysfield/service-tokens/sampler']}}
     assert s.identity_paths(old)==[('service-tokens','sampler')]
-    old['Config']['Env'].append('CYBERFIELD_OBSERVATION_IDENTITY_PATH=/var/lib/cyberfield/observation-identity/token')
+    old['Config']['Env'].append('SYSFIELD_OBSERVATION_IDENTITY_PATH=/var/lib/sysfield/observation-identity/token')
     assert s.identity_paths(old)==[('service-tokens','sampler'),('observation-identity','token')]
 
 
@@ -172,13 +172,13 @@ def test_exporter_snapshot_backup_is_optional_for_old_release():
 
 
 def test_exporter_snapshot_uses_verified_container_volume():
-    row={'Id':'exporter','Config':{'Labels':{'com.docker.compose.service':'process-exporter'},'Env':['CYBERFIELD_PROCESS_STATE=/var/lib/process-exporter/state.json']},'Mounts':[{'Type':'volume','Destination':'/var/lib/process-exporter','Name':'fixture-state'}]}
+    row={'Id':'exporter','Config':{'Labels':{'com.docker.compose.service':'process-exporter'},'Env':['SYSFIELD_PROCESS_STATE=/var/lib/process-exporter/state.json']},'Mounts':[{'Type':'volume','Destination':'/var/lib/process-exporter','Name':'fixture-state'}]}
     assert state().process_state_source([row])==('exporter','/var/lib/process-exporter')
     row['Mounts']=[]
     with pytest.raises(ValueError,match='state volume'):state().process_state_source([row])
 
 
-@pytest.mark.parametrize('controller', ['api', 'cyberfieldd'])
+@pytest.mark.parametrize('controller', ['api', 'sysfield-match', 'cyberfieldd'])
 def test_backup_accepts_current_and_legacy_controller_labels(controller):
     rows = database_fixture()
     rows[2]['Config']['Labels']['com.docker.compose.service'] = controller

@@ -77,7 +77,7 @@ def test_journal_query_is_read_only_and_scoped():
 
 
 def test_ownership_checks_reject_foreign_services_and_nodes():
-    stack = SimpleNamespace(project='cyberfield-e2e-0123456789')
+    stack = SimpleNamespace(project='sysfield-e2e-0123456789')
     own = {'Config': {'Labels': {'com.docker.compose.project': stack.project,
                                 'com.docker.compose.service': 'api'}}}
     resource.require_service_owner(own, stack, 'api')

@@ -9,10 +9,10 @@
 管理员先导入包含 `sysbox/` 子目录的赛题 bundle。发布后，赛题 revision 不可变；比赛只引用已发布的 revision，不直接引用本地目录。
 
 ```sh
-./cyberfield scenario import --dir ./my-scenario
+./sysfield scenario import --dir ./my-scenario
 ```
 
-创建运行资源前，须在目标 Sysbox 宿主完成[制品预检](scenarios.md#建赛前的目标宿主预检)，并导出 `CYBERFIELD_PREFLIGHT_HOST=local`。CLI 不会自动拉取或构建缺失镜像。
+创建运行资源前，须在目标 Sysbox 宿主完成[制品预检](scenarios.md#建赛前的目标宿主预检)，并导出 `SYSFIELD_PREFLIGHT_HOST=local`。CLI 不会自动拉取或构建缺失镜像。
 
 ### 2. 创建比赛
 
@@ -52,7 +52,7 @@ YAML 字段以[比赛模型](competition.md#campaign-yaml)和 [`campaign.example
 关闭（`closed`）停止新接入与计分，保留运行环境供取证，不等于资源回收。归档（`archived`）保留成绩、事件和规范观测，再经持久清理流程释放运行资源。只有所有 Assignment 的 `assignment_cleanup=complete` 后，才认为环境、接入和拓扑已经释放。
 
 ```sh
-./cyberfield campaign down -f campaigns/my-offensive.yaml
+./sysfield campaign down -f campaigns/my-offensive.yaml
 ```
 
 `down`/归档不会删除比赛记录。需要重新开始一场全新的联测时，应使用新的比赛 ID；不要将清空数据库或游标当作归档替代；废弃隔离实例也须先完成有归属的资源回收与备份确认。

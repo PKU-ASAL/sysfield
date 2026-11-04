@@ -1,9 +1,9 @@
 package observationexportarchive
 
 import (
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationcompression"
-	"github.com/pku-asal/cyberfield/internal/app/observationexport"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationcompression"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/observationexport"
 	"github.com/stretchr/testify/require"
 	"io"
 	"os"

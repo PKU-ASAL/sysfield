@@ -35,7 +35,7 @@ providers:
     workdir: /var/lib/sysbox/firecracker
   libvirt:
     enabled: true
-    workdir: /var/lib/cyberfield-libvirt/workdir
+    workdir: /var/lib/sysfield-libvirt/workdir
 artifacts:
   roots:
     - /var/cache/sysbox

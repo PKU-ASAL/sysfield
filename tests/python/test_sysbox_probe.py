@@ -81,7 +81,7 @@ def test_explicit_empty_agent_registry_is_accepted(probe):
 
 def valid_container():
     return {
-        "Config": {"Labels": {"cyberfield.r1": "true"}, "Env": []},
+        "Config": {"Labels": {"sysfield.r1": "true"}, "Env": []},
         "State": {"Running": True},
         "NetworkSettings": {
             "Ports": {"5432/tcp": [{"HostPort": "32888", "HostIp": "127.0.0.1"}]}
@@ -113,7 +113,7 @@ def test_unsafe_fault_fixture_rejected_without_stop_or_start(probe, monkeypatch,
     if case == "missing-label":
         info["Config"]["Labels"] = None
     elif case == "wrong-label":
-        info["Config"]["Labels"]["cyberfield.r1"] = "false"
+        info["Config"]["Labels"]["sysfield.r1"] = "false"
     elif case == "stopped":
         info["State"]["Running"] = False
     elif case == "port-mismatch":

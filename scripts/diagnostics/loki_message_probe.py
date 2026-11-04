@@ -24,7 +24,7 @@ def probe(image, fixed, gateway_source=None, same_timestamp=False, mixed_timesta
     if fixed:
         flags += ['-server.grpc-max-recv-msg-size-bytes=33554432', '-server.grpc-max-send-msg-size-bytes=33554432']
     try:
-        docker('run','-d','--name',name,'--label','cyberfield.loki-message-probe='+name,
+        docker('run','-d','--name',name,'--label','sysfield.loki-message-probe='+name,
                '--cpus=2','--memory=1g','--pids-limit=512','--log-opt','max-size=2m','--log-opt','max-file=1',
                '--publish','127.0.0.1::3100',image,*flags)
         port=json.loads(docker('inspect',name))[0]['NetworkSettings']['Ports']['3100/tcp'][0]['HostPort']
@@ -68,7 +68,7 @@ def probe(image, fixed, gateway_source=None, same_timestamp=False, mixed_timesta
             assert result['outcome']=='timeout' and result['message_size_errors']>0
         if fixed and gateway_source:
             env=dict(os.environ, CF_TEST_LOKI_URL=base, CF_TEST_LOKI_START=str(start), CF_TEST_LOKI_END=str(start+1_500_000), GOMAXPROCS='2')
-            run=subprocess.run(['go','test','-p','2','./cmd/cyberfield-gateway','-run','^TestRealLokiGatewayPagination$','-count=1','-v'],cwd=gateway_source,env=env,capture_output=True,text=True,timeout=120)
+            run=subprocess.run(['go','test','-p','2','./cmd/sysfield-gateway','-run','^TestRealLokiGatewayPagination$','-count=1','-v'],cwd=gateway_source,env=env,capture_output=True,text=True,timeout=120)
             result['gateway_test_output']=run.stdout+run.stderr
             assert run.returncode==0, result['gateway_test_output']
         return result
@@ -76,7 +76,7 @@ def probe(image, fixed, gateway_source=None, same_timestamp=False, mixed_timesta
         found=docker('ps','-aq','--filter','name=^/'+name+'$')
         if found:
             row=json.loads(docker('inspect',name))[0]
-            assert row['Config']['Labels'].get('cyberfield.loki-message-probe')==name
+            assert row['Config']['Labels'].get('sysfield.loki-message-probe')==name
             docker('rm','-f','-v',name)
 
 

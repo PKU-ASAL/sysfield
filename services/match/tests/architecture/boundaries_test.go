@@ -94,11 +94,11 @@ func TestAppImportsOnlyCoreAndTheStandardLibrary(t *testing.T) {
 	packages := packageImports(t, filepath.Join("internal", "app"))
 	require.NotEmpty(t, packages, "internal/app must contain Go files with imports")
 
-	const coreModulePrefix = "github.com/pku-asal/cyberfield/internal/core"
+	const coreModulePrefix = "git.pku.edu.cn/oslab/sysfield/services/match/internal/core"
 	for path, imports := range packages {
 		for _, imported := range imports {
 			// The shared pure authorization policy is the sole allowed application dependency.
-			if imported == "github.com/pku-asal/cyberfield/internal/app/authorization" || imported == "github.com/pku-asal/cyberfield/internal/app/coordination" || imported == coreModulePrefix || strings.HasPrefix(imported, coreModulePrefix+"/") {
+			if imported == "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization" || imported == "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination" || imported == coreModulePrefix || strings.HasPrefix(imported, coreModulePrefix+"/") {
 				continue
 			}
 			// Standard library import paths never contain a dot in their first
@@ -142,7 +142,7 @@ func TestProductionGoFilesStayBelowHardLimit(t *testing.T) {
 			// are not production Go code; skip them so root-owned session files
 			// (which a container writes and later chowns) cannot break the walk.
 			switch entry.Name() {
-			case ".git", ".cyberfield", ".sysbox", ".tmp", ".claude", ".superpowers", "node_modules", "__pycache__":
+			case ".git", ".sysfield", ".sysbox", ".tmp", ".claude", ".superpowers", "node_modules", "__pycache__":
 				return filepath.SkipDir
 			}
 			return nil
@@ -190,7 +190,7 @@ func TestCoreAndAppDoNotImportAdapter(t *testing.T) {
 	_, err := os.Stat(filepath.Join(root, "internal", "adapter"))
 	require.NoError(t, err, "internal/adapter must exist")
 
-	const adapterModulePrefix = "github.com/pku-asal/cyberfield/internal/adapter"
+	const adapterModulePrefix = "git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter"
 	for _, relative := range []string{filepath.Join("internal", "core"), filepath.Join("internal", "app")} {
 		packages := packageImports(t, relative)
 		require.NotEmptyf(t, packages, "%s must contain Go files with imports", relative)
@@ -205,15 +205,15 @@ func TestCoreAndAppDoNotImportAdapter(t *testing.T) {
 
 // TestWireGuardDataplaneHasNoCompetitionVocabulary guards the data plane's
 // "does not know about competition" boundary (docs/design/access-dataplane.md):
-// cyberfield-wg answers only key/peer/info and must never mention campaign,
+// sysfield-access answers only key/peer/info and must never mention campaign,
 // assignment, team, scenario, canary, or any competition vocabulary. A stray
 // word would mean the privileged data plane started knowing about the
 // competition domain — exactly the coupling the architecture forbids.
 func TestWireGuardDataplaneHasNoCompetitionVocabulary(t *testing.T) {
 	root := repositoryRoot(t)
-	base := filepath.Join(root, "cmd", "cyberfield-wg")
+	base := filepath.Join(root, "cmd", "sysfield-access")
 	_, err := os.Stat(base)
-	require.NoError(t, err, "cmd/cyberfield-wg must exist")
+	require.NoError(t, err, "cmd/sysfield-access must exist")
 
 	forbidden := []string{"campaign", "assignment", "team", "scenario", "canary", "比赛", "队伍", "赛题", "参赛"}
 	err = filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
@@ -227,7 +227,7 @@ func TestWireGuardDataplaneHasNoCompetitionVocabulary(t *testing.T) {
 		lower := strings.ToLower(string(raw))
 		for _, word := range forbidden {
 			require.NotContainsf(t, lower, word,
-				"%s contains %q; cyberfield-wg must not know about the competition domain", path, word)
+				"%s contains %q; sysfield-access must not know about the competition domain", path, word)
 		}
 		return nil
 	})

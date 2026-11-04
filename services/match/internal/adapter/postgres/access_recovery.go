@@ -3,8 +3,8 @@ package postgres
 import (
 	"context"
 	"errors"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
 	"github.com/jackc/pgx/v5"
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"time"
 )
 

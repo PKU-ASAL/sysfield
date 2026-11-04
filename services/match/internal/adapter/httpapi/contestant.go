@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
-	"github.com/pku-asal/cyberfield/internal/app/activate"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/dashboards"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/activate"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 )
 
 // handleContestantMe returns the logged-in team's identity plus its assignments

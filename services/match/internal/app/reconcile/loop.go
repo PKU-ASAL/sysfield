@@ -10,8 +10,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // Loop is the convergence loop described in docs/architecture.md 第三节.

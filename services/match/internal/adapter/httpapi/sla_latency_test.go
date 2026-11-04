@@ -1,7 +1,7 @@
 package httpapi
 
 import (
-	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/dashboards"
 	"testing"
 	"time"
 )

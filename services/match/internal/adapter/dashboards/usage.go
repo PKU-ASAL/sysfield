@@ -33,7 +33,7 @@ func (c *Prometheus) Usage(ctx context.Context, campaignID string) ([]ResourceUs
 	selector += "}"
 	rows := map[string]*ResourceUsage{}
 	for _, metric := range []string{"sample_success", "cpu_seconds_total", "memory_bytes", "memory_limit_bytes"} {
-		query := "cyberfield_resource_" + metric + selector
+		query := "sysfield_resource_" + metric + selector
 		if metric == "cpu_seconds_total" {
 			query = "rate(" + query + "[5m])"
 		}

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 NGINX = ROOT / "deploy" / "nginx.conf"
 VITE = ROOT / "apps" / "match" / "vite.config.ts"
 
-CYBERFIELDD_PORT = "39880"
+SYSFIELDD_PORT = "39880"
 GATEWAY_PORT = "39882"
 
 # location ~ ^<pattern>$ { ... proxy_pass http://<upstream>; ... }
@@ -78,15 +78,15 @@ def _route_for(routes: list[tuple[str, str]], needle: str) -> list[str]:
 def test_the_observations_stream_goes_to_the_gateway_in_both_environments() -> None:
     # Production sends this path to the capability gateway, which owns the
     # ownership check and the Loki reverse proxy. Development has to match, or the
-    # path is either unroutable locally (cyberfieldd has no such route) or skips
+    # path is either unroutable locally (sysfield-match has no such route) or skips
     # the gateway's authorization.
     assert _route_for(nginx_routes(), "observations/stream") == [GATEWAY_PORT]
     assert _route_for(vite_routes(), "observations/stream") == [GATEWAY_PORT]
 
 
-def test_the_rest_of_the_api_still_goes_to_cyberfieldd_in_both_environments() -> None:
-    assert CYBERFIELDD_PORT in _route_for(nginx_routes(), "/v1/")
-    assert CYBERFIELDD_PORT in _route_for(vite_routes(), "/v1")
+def test_the_rest_of_the_api_still_goes_to_sysfield_match_in_both_environments() -> None:
+    assert SYSFIELDD_PORT in _route_for(nginx_routes(), "/v1/")
+    assert SYSFIELDD_PORT in _route_for(vite_routes(), "/v1")
 
 
 def test_the_specific_vite_rule_precedes_the_api_prefix() -> None:
@@ -109,7 +109,7 @@ def test_archive_export_routes_to_gateway_before_api_prefix():
     for routes in (nginx_routes(), vite_routes()):
         assert _route_for(routes, 'observations/export') == [GATEWAY_PORT]
         exported=next(i for i,(pattern,_) in enumerate(routes) if 'observations/export' in pattern)
-        prefix=next(i for i,(pattern,port) in enumerate(routes) if port==CYBERFIELDD_PORT and pattern in ('/v1/', '/v1'))
+        prefix=next(i for i,(pattern,port) in enumerate(routes) if port==SYSFIELDD_PORT and pattern in ('/v1/', '/v1'))
         assert exported<prefix
     text=NGINX.read_text();block=next(m.group('body') for m in _NGINX_LOCATION.finditer(text) if 'observations/export' in m.group('pattern'))
     assert 'proxy_buffering off;' in block
@@ -140,7 +140,7 @@ def test_scenario_upload_has_dedicated_limit_and_api_headers():
     text = NGINX.read_text()
     block = re.search(r'location\s*=\s*/v1/scenarios\s*\{(.*?)\n\s*\}', text, re.S).group(1)
     assert 'client_max_body_size 64m;' in block
-    assert 'proxy_pass http://$cyberfield_api:39880;' in block
+    assert 'proxy_pass http://$sysfield_api:39880;' in block
     for header in ('Host', 'X-Real-IP', 'X-Forwarded-For', 'X-Forwarded-Proto'):
         assert f'proxy_set_header {header} ' in block
     general = re.search(r'location /v1/\s*\{(.*?)\n\s*\}', text, re.S).group(1)

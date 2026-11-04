@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/admins"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/app/admins"
 )
 
 type AdminStore struct {

@@ -17,7 +17,7 @@ import (
 // the team in the data plane.
 var ErrRandomSourceFailed = errors.New("access: crypto/rand failed")
 
-// Profile is the structured credential CyberField hands a team. It carries the
+// Profile is the structured credential sysfield hands a team. It carries the
 // peer's X25519 keys (base64, the exact curve WireGuard uses), the environment
 // network the peer is allowed to reach, and the team's own tunnel address. It
 // is deliberately NOT a wg-quick config string: serializing a config and
@@ -49,7 +49,7 @@ func NewProfile(tunnelIP string, allowedIPs []string) (Profile, error) {
 }
 
 // DeriveAllowedIPs derives the environment's network from the topology's node
-// addresses. The assumption is that a CyberField environment is one IPv4 /24:
+// addresses. The assumption is that a sysfield environment is one IPv4 /24:
 // each node address is masked to its /24 and the distinct resulting networks
 // are returned, sorted, so a single-subnet environment yields exactly one CIDR
 // and a multi-subnet one yields one per subnet. Addresses that are not valid

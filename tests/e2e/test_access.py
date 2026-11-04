@@ -35,17 +35,17 @@ SCENARIO_ROOT = ROOT / "campaigns" / "scenarios"
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "campaign.yaml"
 
 # The data plane's own address on the tunnel (overlayGatewayCIDR in
-# cmd/cyberfield-wg/main.go). It runs the control API, so a peer that can reach
+# cmd/sysfield-access/main.go). It runs the control API, so a peer that can reach
 # it from inside the tunnel has reached the host.
 DATA_PLANE_OVERLAY_ADDRESS = "100.64.0.1"
 
 # The platform's own containers live in this range (the data plane declares
-# 172.16.0.0/12 as management), and cyberfieldd listens on this port inside it.
+# 172.16.0.0/12 as management), and sysfield-match listens on this port inside it.
 MANAGEMENT_RANGE = "172.16.0.0/12"
 CONTROL_PLANE_PORT = 39880
 
 # The E2E control plane replays live leases every 2s
-# (CYBERFIELD_ACCESS_RECOVERY_INTERVAL in tests/e2e/compose.override.yaml), so this window
+# (SYSFIELD_ACCESS_RECOVERY_INTERVAL in tests/e2e/compose.override.yaml), so this window
 # is several rounds: long enough that a revoked lease would have been restored if
 # the eligibility check were wrong, short enough not to slow the suite.
 RECOVERY_WINDOW_SECONDS = 10.0
@@ -88,7 +88,7 @@ def test_handed_out_access_survives_a_data_plane_restart(platform, request) -> N
     # fail quickly so the retry loop below stays the thing that bounds the wait.
     contestant = ReferenceContestant(wg_timeout=10.0)
     team_a = prepared.teams[0]
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-recovery-") as workspace:
+    with tempfile.TemporaryDirectory(prefix="sysfield-e2e-recovery-") as workspace:
         access = contestant.connect(
             SolveContext(endpoints, team_a["team_token"], Path(workspace))
         )
@@ -227,7 +227,7 @@ def test_widened_tunnel_reaches_only_its_own_environment(platform, request) -> N
     flow.wait_ready()
 
     contestant = ReferenceContestant()
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-isolation-") as raw:
+    with tempfile.TemporaryDirectory(prefix="sysfield-e2e-isolation-") as raw:
         workspace = Path(raw)
         team_a, team_b = prepared.teams[0], prepared.teams[1]
         own = contestant.connect(SolveContext(endpoints, team_a["team_token"], workspace / "a"))

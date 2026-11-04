@@ -1,13 +1,13 @@
 package postgres
 
 import (
-	"github.com/pku-asal/cyberfield/internal/app/accesscode"
-	"github.com/pku-asal/cyberfield/internal/app/admins"
-	"github.com/pku-asal/cyberfield/internal/app/announcements"
-	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
-	"github.com/pku-asal/cyberfield/internal/app/browserauth"
-	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
-	"github.com/pku-asal/cyberfield/internal/app/enrollment"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/accesscode"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/admins"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/announcements"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/assignmentquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/campaignquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
 )
 
 // Persistence implements application-owned contracts. HTTP depends only on

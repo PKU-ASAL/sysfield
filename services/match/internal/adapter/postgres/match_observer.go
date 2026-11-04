@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
 // SetObserver changes the current read-only Match grant. Fixed Match seats

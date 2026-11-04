@@ -3,7 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/app/browserauth"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
 	"mime"
 	"net/http"
 	"time"

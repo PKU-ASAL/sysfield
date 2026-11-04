@@ -3,7 +3,7 @@ package observationsource
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
 	"os"
 	"time"
 )

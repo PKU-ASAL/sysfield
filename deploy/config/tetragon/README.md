@@ -1,8 +1,8 @@
 # Tetragon 敏感行为策略
 
 tracingpolicy.yaml 面向项目固定的 Tetragon v1.0.0 定制镜像。
-策略名 cyberfield-security-sensitive-v1；Compose 文件挂载目标保持不变。
-不要同时长期开启旧 cyberfield-provenance，否则部分探针重叠。
+策略名 sysfield-security-sensitive-v1；Compose 文件挂载目标保持不变。
+不要同时长期开启旧 sysfield-provenance，否则部分探针重叠。
 
 ## 范围与控量
 

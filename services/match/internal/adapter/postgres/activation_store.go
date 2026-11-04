@@ -7,9 +7,9 @@ import (
 	"sort"
 	"time"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/activate"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/app/activate"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 // ActivateAssignment is retained for non-HTTP callers; all activation paths

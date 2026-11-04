@@ -5,8 +5,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 )
 
 // Assignment is the read model. TopologyName is derived by consumers from the

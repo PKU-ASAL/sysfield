@@ -1,16 +1,16 @@
 # Optional VM WireGuard scope
 
-Combine `compose.cyberfield.vm.yml` with the normal sysfield-match stack only when
+Combine `compose.sysfield.vm.yml` with the normal sysfield-match stack only when
 VM support is intended. Default Docker deployments do not enable peer scope.
 
-`CYBERFIELD_WG_PEER_SCOPE=true` enables server-side IPv4 source/destination
-authorization. `CYBERFIELD_WG_TUN_NAME` selects the Linux TUN interface for
+`SYSFIELD_WG_PEER_SCOPE=true` enables server-side IPv4 source/destination
+authorization. `SYSFIELD_WG_TUN_NAME` selects the Linux TUN interface for
 this deployment and defaults to `cfwg0`; the process fails closed if that name
 is already in use. Set a different free name in the deployment environment when
 a host already owns `cfwg0`. The configured name is used by WireGuard and its
 firewall rules.
 
-`CYBERFIELD_WG_VM_CIDRS=10.224.0.0/12,10.240.0.0/12` declares the Windows AD
+`SYSFIELD_WG_VM_CIDRS=10.224.0.0/12,10.240.0.0/12` declares the Windows AD
 and Firecracker address pools; it is not a blanket firewall exception. The
 Compose default can be overridden per deployment and must match the VM pools
 configured in the Sysbox scenario definitions. The control

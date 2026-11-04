@@ -7,9 +7,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"strings"
 
-	"github.com/pku-asal/cyberfield/internal/app/query"
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // loadActiveQuery is deliberately not filtered by outcome. Per

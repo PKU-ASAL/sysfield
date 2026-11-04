@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/internal/app/browserauth"
-	"github.com/pku-asal/cyberfield/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 )
 
 type localTestStore struct {

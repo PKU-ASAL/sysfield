@@ -1,0 +1,4 @@
+#!/bin/sh
+# sysfield CLI 入口（薄 wrapper，实际逻辑在 scripts/sysfield.py）。
+# 用法：./sysfield campaign up -f campaigns/l1.yaml  等价于  make campaign F=...
+exec python3 "$(dirname "$0")/scripts/sysfield.py" "$@"

@@ -3,7 +3,7 @@ package reconcile
 import (
 	"context"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
 	"sync"
 	"time"
 )

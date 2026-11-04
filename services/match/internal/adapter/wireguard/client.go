@@ -1,4 +1,4 @@
-// Package wireguard is the HTTP adapter for the cyberfield-wg data plane. It
+// Package wireguard is the HTTP adapter for the sysfield-access data plane. It
 // satisfies app/access.Dataplane over net/http: ask the data plane for its own
 // public key and endpoint, register a peer, and deregister a peer again. It
 // knows nothing about the control plane's competition domain — only peer
@@ -11,14 +11,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
-	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
+	appaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/access"
 )
 
 // maxErrorBody bounds how much of an unexpected response body the client
@@ -26,7 +26,7 @@ import (
 // unbounded read.
 const maxErrorBody = 512
 
-// Client speaks the cyberfield-wg HTTP contract. It holds no mutable state
+// Client speaks the sysfield-access HTTP contract. It holds no mutable state
 // after construction, so a single instance may be shared across goroutines.
 type Client struct {
 	controlToken string
@@ -165,7 +165,7 @@ func (c *Client) statusError(resp *http.Response, what string) error {
 // ValidateControlToken rejects unconfigured credentials without disclosing them.
 func ValidateControlToken(token string) error {
 	if len(token) < 32 || strings.ContainsAny(token, " \t\r\n") {
-		return fmt.Errorf("CYBERFIELD_WG_CONTROL_TOKEN must contain at least 32 characters without whitespace")
+		return fmt.Errorf("SYSFIELD_WG_CONTROL_TOKEN must contain at least 32 characters without whitespace")
 	}
 	return nil
 }

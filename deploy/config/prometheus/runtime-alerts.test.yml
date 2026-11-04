@@ -7,19 +7,19 @@ tests:
     input_series:
       - series: 'up{job="runtime-operations",instance="resource-exporter:39892"}'
         values: '1+0x30'
-      - series: 'cyberfield_runtime_operations{intent="apply",status="blocked"}'
+      - series: 'sysfield_runtime_operations{intent="apply",status="blocked"}'
         values: '0+0x30'
-      - series: 'cyberfield_runtime_oldest_age_seconds{intent="apply",status="running"}'
+      - series: 'sysfield_runtime_oldest_age_seconds{intent="apply",status="running"}'
         values: '0+0x30'
     alert_rule_test:
       - eval_time: 30m
-        alertname: CyberFieldRuntimeDiagnosticsUnavailable
+        alertname: sysfieldRuntimeDiagnosticsUnavailable
         exp_alerts: []
       - eval_time: 30m
-        alertname: CyberFieldRuntimeOperationBlocked
+        alertname: sysfieldRuntimeOperationBlocked
         exp_alerts: []
       - eval_time: 30m
-        alertname: CyberFieldRuntimeOperationStalled
+        alertname: sysfieldRuntimeOperationStalled
         exp_alerts: []
   - name: failed scrape is not empty
     interval: 1m
@@ -28,7 +28,7 @@ tests:
         values: '0+0x5'
     alert_rule_test:
       - eval_time: 2m
-        alertname: CyberFieldRuntimeDiagnosticsUnavailable
+        alertname: sysfieldRuntimeDiagnosticsUnavailable
         exp_alerts:
           - exp_labels:
               job: runtime-operations
@@ -37,13 +37,13 @@ tests:
             exp_annotations:
               summary: "Runtime operation diagnostics are unavailable"
               description: "Cannot infer an empty journal. Check resource-exporter, PostgreSQL and schema readiness."
-              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
   - name: missing scrape job
     interval: 1m
     input_series: []
     alert_rule_test:
       - eval_time: 2m
-        alertname: CyberFieldRuntimeDiagnosticsUnavailable
+        alertname: sysfieldRuntimeDiagnosticsUnavailable
         exp_alerts:
           - exp_labels:
               job: runtime-operations
@@ -51,19 +51,19 @@ tests:
             exp_annotations:
               summary: "Runtime operation diagnostics are unavailable"
               description: "Cannot infer an empty journal. Check resource-exporter, PostgreSQL and schema readiness."
-              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
   - name: retained blocked ownership and long running operation
     interval: 1m
     input_series:
       - series: 'up{job="runtime-operations",instance="resource-exporter:39892"}'
         values: '1+0x20'
-      - series: 'cyberfield_runtime_operations{intent="apply",status="blocked"}'
+      - series: 'sysfield_runtime_operations{intent="apply",status="blocked"}'
         values: '1+0x20'
-      - series: 'cyberfield_runtime_oldest_age_seconds{intent="suspend",status="deleting"}'
+      - series: 'sysfield_runtime_oldest_age_seconds{intent="suspend",status="deleting"}'
         values: '1200+0x20'
     alert_rule_test:
       - eval_time: 5m
-        alertname: CyberFieldRuntimeOperationBlocked
+        alertname: sysfieldRuntimeOperationBlocked
         exp_alerts:
           - exp_labels:
               intent: apply
@@ -72,9 +72,9 @@ tests:
             exp_annotations:
               summary: "Runtime operation retains ownership after failure"
               description: "Inspect the durable journal and provider evidence before resetting or retrying. Never delete journal rows to clear this alert."
-              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
       - eval_time: 10m
-        alertname: CyberFieldRuntimeOperationStalled
+        alertname: sysfieldRuntimeOperationStalled
         exp_alerts:
           - exp_labels:
               intent: suspend
@@ -83,7 +83,7 @@ tests:
             exp_annotations:
               summary: "Runtime operation ownership has remained unresolved"
               description: "An operation is older than 15 minutes for 10 minutes. Check controller progress, provider connectivity and the operation deadline. Tune this threshold to the scenario readiness budget."
-              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
 
   - name: new sensor loss tetragon_notify_overflowed_events_total
     interval: 1m
@@ -92,7 +92,7 @@ tests:
       values: 0 1 1+0x8
     alert_rule_test:
     - eval_time: 2m
-      alertname: CyberFieldSensorSubscriberEventsLost
+      alertname: sysfieldSensorSubscriberEventsLost
       exp_alerts:
       - exp_labels:
           job: tetragon
@@ -102,9 +102,9 @@ tests:
           summary: Tetragon subscriber events were dropped
           description: A listener queue overflowed in the last five minutes. Kernel lost=0 does not prove complete delivery. Check consumer backpressure and compare
             a fresh controlled marker at the sensor and archive.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
     - eval_time: 10m
-      alertname: CyberFieldSensorSubscriberEventsLost
+      alertname: sysfieldSensorSubscriberEventsLost
       exp_alerts: []
   - name: new sensor loss tetragon_ringbuf_perf_event_lost_total
     interval: 1m
@@ -113,7 +113,7 @@ tests:
       values: 0 1 1+0x8
     alert_rule_test:
     - eval_time: 2m
-      alertname: CyberFieldSensorKernelEventsLost
+      alertname: sysfieldSensorKernelEventsLost
       exp_alerts:
       - exp_labels:
           job: tetragon
@@ -122,9 +122,9 @@ tests:
         exp_annotations:
           summary: Tetragon kernel perf events were dropped
           description: The perf buffer reported new loss in the last five minutes. Check host event bursts and sensor consumption; archived observations may be incomplete.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
     - eval_time: 10m
-      alertname: CyberFieldSensorKernelEventsLost
+      alertname: sysfieldSensorKernelEventsLost
       exp_alerts: []
   - name: new sensor loss tetragon_ringbuf_queue_lost_total
     interval: 1m
@@ -133,7 +133,7 @@ tests:
       values: 0 1 1+0x8
     alert_rule_test:
     - eval_time: 2m
-      alertname: CyberFieldSensorRingQueueEventsLost
+      alertname: sysfieldSensorRingQueueEventsLost
       exp_alerts:
       - exp_labels:
           job: tetragon
@@ -143,9 +143,9 @@ tests:
           summary: Tetragon ring reader queue events were dropped
           description: The ring-reader-to-handler queue reported new loss in the last five minutes. Inspect sensor processing pressure separately from subscriber and
             kernel loss.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
     - eval_time: 10m
-      alertname: CyberFieldSensorRingQueueEventsLost
+      alertname: sysfieldSensorRingQueueEventsLost
       exp_alerts: []
   - name: old loss is not new loss
     interval: 1m
@@ -158,13 +158,13 @@ tests:
       values: 32459+0x10
     alert_rule_test:
     - eval_time: 4m
-      alertname: CyberFieldSensorSubscriberEventsLost
+      alertname: sysfieldSensorSubscriberEventsLost
       exp_alerts: []
     - eval_time: 4m
-      alertname: CyberFieldSensorKernelEventsLost
+      alertname: sysfieldSensorKernelEventsLost
       exp_alerts: []
     - eval_time: 4m
-      alertname: CyberFieldSensorRingQueueEventsLost
+      alertname: sysfieldSensorRingQueueEventsLost
       exp_alerts: []
   - name: counter reset is not loss
     interval: 1m
@@ -177,48 +177,48 @@ tests:
       values: 10 10 0 0 0
     alert_rule_test:
     - eval_time: 4m
-      alertname: CyberFieldSensorSubscriberEventsLost
+      alertname: sysfieldSensorSubscriberEventsLost
       exp_alerts: []
     - eval_time: 4m
-      alertname: CyberFieldSensorKernelEventsLost
+      alertname: sysfieldSensorKernelEventsLost
       exp_alerts: []
     - eval_time: 4m
-      alertname: CyberFieldSensorRingQueueEventsLost
+      alertname: sysfieldSensorRingQueueEventsLost
       exp_alerts: []
   - name: observe profile disabled does not raise loss alerts
     interval: 1m
     input_series: []
     alert_rule_test:
     - eval_time: 10m
-      alertname: CyberFieldSensorSubscriberEventsLost
+      alertname: sysfieldSensorSubscriberEventsLost
       exp_alerts: []
     - eval_time: 10m
-      alertname: CyberFieldSensorKernelEventsLost
+      alertname: sysfieldSensorKernelEventsLost
       exp_alerts: []
     - eval_time: 10m
-      alertname: CyberFieldSensorRingQueueEventsLost
+      alertname: sysfieldSensorRingQueueEventsLost
       exp_alerts: []
   - name: stopped capture cannot hide behind live exporter
     interval: 1m
     input_series:
-      - series: 'cyberfield_observation_expected{job="observation-config"}'
+      - series: 'sysfield_observation_expected{job="observation-config"}'
         values: '1+0x5'
-      - series: 'up{job="observation-capture",instance="cyberfield-obs:39893"}'
+      - series: 'up{job="observation-capture",instance="sysfield-observation-consumer:39893"}'
         values: '0+0x5'
-      - series: 'up{job="process-exporter",instance="cyberfield-process-exporter:39891"}'
+      - series: 'up{job="process-exporter",instance="sysfield-process-exporter:39891"}'
         values: '1+0x5'
     alert_rule_test:
       - eval_time: 3m
-        alertname: CyberFieldObservationCaptureUnavailable
+        alertname: sysfieldObservationCaptureUnavailable
         exp_alerts:
           - exp_labels:
               job: observation-capture
-              instance: cyberfield-obs:39893
+              instance: sysfield-observation-consumer:39893
               severity: warning
             exp_annotations:
               summary: Expected observation capture is unavailable
               description: Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit.
-              runbook_url: "https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md"
+              runbook_url: "https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md"
   - name: observation profile absent does not page capture
     interval: 1m
     input_series:
@@ -228,12 +228,12 @@ tests:
         values: '0+0x5'
     alert_rule_test:
       - eval_time: 3m
-        alertname: CyberFieldObservationCaptureUnavailable
+        alertname: sysfieldObservationCaptureUnavailable
         exp_alerts: []
   - name: both consumers stopped while observation expected
     interval: 1m
     input_series:
-      - series: 'cyberfield_observation_expected{job="observation-config"}'
+      - series: 'sysfield_observation_expected{job="observation-config"}'
         values: '1+0x5'
       - series: 'up{job="observation-capture"}'
         values: '0+0x5'
@@ -243,62 +243,62 @@ tests:
         values: '0+0x5'
     alert_rule_test:
       - eval_time: 3m
-        alertname: CyberFieldObservationCaptureUnavailable
+        alertname: sysfieldObservationCaptureUnavailable
         exp_alerts:
           - exp_labels: {job: observation-capture, severity: warning}
             exp_annotations:
               summary: Expected observation capture is unavailable
               description: Consumer liveness may be stale. Check collector source EOF, archive quota and disk errors; replay cannot recover events before first commit.
-              runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
+              runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
       - eval_time: 3m
-        alertname: CyberFieldObservationReplayUnavailable
+        alertname: sysfieldObservationReplayUnavailable
         exp_alerts:
           - exp_labels: {job: observation-replay, severity: warning}
             exp_annotations:
               summary: Expected observation replay diagnostics are unavailable
               description: Check consumer process, committed manifests and cursor storage; retained gauges are unknown, not an empty backlog.
-              runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
+              runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
   - name: advancing replay does not erase continuous backlog age
     interval: 1m
     input_series:
-      - series: 'cyberfield_observation_replay_pending_bytes{job="observation-replay"}'
+      - series: 'sysfield_observation_replay_pending_bytes{job="observation-replay"}'
         values: '10+0x20'
-      - series: 'cyberfield_observation_replay_pending_since_timestamp_seconds{job="observation-replay"}'
+      - series: 'sysfield_observation_replay_pending_since_timestamp_seconds{job="observation-replay"}'
         values: '1+0x20'
-      - series: 'cyberfield_observation_replay_last_success_timestamp_seconds{job="observation-replay"}'
+      - series: 'sysfield_observation_replay_last_success_timestamp_seconds{job="observation-replay"}'
         values: '0+60x20'
-      - series: 'cyberfield_observation_replay_diagnostics_available{job="observation-replay"}'
+      - series: 'sysfield_observation_replay_diagnostics_available{job="observation-replay"}'
         values: '1+0x20'
     alert_rule_test:
       - eval_time: 12m
-        alertname: CyberFieldObservationReplayBacklog
+        alertname: sysfieldObservationReplayBacklog
         exp_alerts:
           - exp_labels: {job: observation-replay, severity: warning}
             exp_annotations:
               summary: Observation replay backlog persists
               description: Committed observations remain continuously pending for Loki for more than five minutes; progress alone does not clear this alert. Check Loki availability, rate limits and the consumer cursor volume; do not delete checkpoints.
-              runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
+              runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
   - name: idle previous commit delay is not current lag
     interval: 1m
     input_series:
-      - series: 'cyberfield_observation_last_commit_lag_seconds{job="observation-capture"}'
+      - series: 'sysfield_observation_last_commit_lag_seconds{job="observation-capture"}'
         values: '100+0x5'
-      - series: 'cyberfield_observation_committed_events_total{job="observation-capture"}'
+      - series: 'sysfield_observation_committed_events_total{job="observation-capture"}'
         values: '100+0x5'
     alert_rule_test:
       - eval_time: 4m
-        alertname: CyberFieldObservationCommitLagHigh
+        alertname: sysfieldObservationCommitLagHigh
         exp_alerts: []
   - name: quota fires then recovers
     interval: 1m
     input_series:
-    - series: cyberfield_observation_archive_bytes{job="observation-capture"}
+    - series: sysfield_observation_archive_bytes{job="observation-capture"}
       values: 95+0x3 70+0x5
-    - series: cyberfield_observation_archive_quota_bytes{job="observation-capture"}
+    - series: sysfield_observation_archive_quota_bytes{job="observation-capture"}
       values: 100+0x9
     alert_rule_test:
     - eval_time: 3m
-      alertname: CyberFieldObservationArchiveNearQuota
+      alertname: sysfieldObservationArchiveNearQuota
       exp_alerts:
       - exp_labels:
           severity: warning
@@ -307,20 +307,20 @@ tests:
           summary: Observation JSONL archive is near its retention budget
           description: Expand storage or migrate evidence through the retention procedure.
             Capture will stop at the quota; no automatic evidence deletion occurs.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
     - eval_time: 6m
-      alertname: CyberFieldObservationArchiveNearQuota
+      alertname: sysfieldObservationArchiveNearQuota
       exp_alerts: []
   - name: active commit lag fires then recovers
     interval: 1m
     input_series:
-    - series: cyberfield_observation_last_commit_lag_seconds{job="observation-capture"}
+    - series: sysfield_observation_last_commit_lag_seconds{job="observation-capture"}
       values: 100+0x5 0+0x5
-    - series: cyberfield_observation_committed_events_total{job="observation-capture"}
+    - series: sysfield_observation_committed_events_total{job="observation-capture"}
       values: 0+10x12
     alert_rule_test:
     - eval_time: 4m
-      alertname: CyberFieldObservationCommitLagHigh
+      alertname: sysfieldObservationCommitLagHigh
       exp_alerts:
       - exp_labels:
           severity: warning
@@ -330,22 +330,22 @@ tests:
           description: The sensor is still running but committed observations are more
             than 30 seconds behind their event timestamps. Check source pressure, disk
             latency and loss counters.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
     - eval_time: 8m
-      alertname: CyberFieldObservationCommitLagHigh
+      alertname: sysfieldObservationCommitLagHigh
       exp_alerts: []
   - name: continuous backlog resolves after empty
     interval: 1m
     input_series:
-    - series: cyberfield_observation_replay_pending_bytes{job="observation-replay"}
+    - series: sysfield_observation_replay_pending_bytes{job="observation-replay"}
       values: 100+0x13 0+0x5
-    - series: cyberfield_observation_replay_pending_since_timestamp_seconds{job="observation-replay"}
+    - series: sysfield_observation_replay_pending_since_timestamp_seconds{job="observation-replay"}
       values: 1+0x13 0+0x5
-    - series: cyberfield_observation_replay_diagnostics_available{job="observation-replay"}
+    - series: sysfield_observation_replay_diagnostics_available{job="observation-replay"}
       values: 1+0x20
     alert_rule_test:
     - eval_time: 12m
-      alertname: CyberFieldObservationReplayBacklog
+      alertname: sysfieldObservationReplayBacklog
       exp_alerts:
       - exp_labels:
           severity: warning
@@ -356,20 +356,20 @@ tests:
             more than five minutes; progress alone does not clear this alert. Check
             Loki availability, rate limits and the consumer cursor volume; do not delete
             checkpoints.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
     - eval_time: 16m
-      alertname: CyberFieldObservationReplayBacklog
+      alertname: sysfieldObservationReplayBacklog
       exp_alerts: []
   - name: expectation endpoint fails then recovers
     interval: 1m
     input_series:
     - series: up{job="observation-config"}
       values: 0+0x3 1+0x5
-    - series: cyberfield_observation_expected{job="observation-config"}
+    - series: sysfield_observation_expected{job="observation-config"}
       values: 1+0x9
     alert_rule_test:
     - eval_time: 3m
-      alertname: CyberFieldObservationExpectationUnavailable
+      alertname: sysfieldObservationExpectationUnavailable
       exp_alerts:
       - exp_labels:
           severity: warning
@@ -378,14 +378,14 @@ tests:
           summary: Observation expectation diagnostics are unavailable
           description: Cannot infer whether observation is intentionally disabled. Restore
             resource-exporter configuration diagnostics.
-          runbook_url: https://git.pku.edu.cn/oslab/cyberfield/src/branch/main/docs/operations.md
+          runbook_url: https://git.pku.edu.cn/oslab/sysfield/src/branch/main/docs/operations.md
     - eval_time: 6m
-      alertname: CyberFieldObservationExpectationUnavailable
+      alertname: sysfieldObservationExpectationUnavailable
       exp_alerts: []
-  - name: disabled observation does not alert CyberFieldObservationCaptureUnavailable
+  - name: disabled observation does not alert sysfieldObservationCaptureUnavailable
     interval: 1m
     input_series:
-    - series: cyberfield_observation_expected{job="observation-config"}
+    - series: sysfield_observation_expected{job="observation-config"}
       values: 0+0x8
     - series: up{job="observation-capture"}
       values: 0+0x8
@@ -395,12 +395,12 @@ tests:
       values: 0+0x8
     alert_rule_test:
     - eval_time: 6m
-      alertname: CyberFieldObservationCaptureUnavailable
+      alertname: sysfieldObservationCaptureUnavailable
       exp_alerts: []
-  - name: disabled observation does not alert CyberFieldObservationReplayUnavailable
+  - name: disabled observation does not alert sysfieldObservationReplayUnavailable
     interval: 1m
     input_series:
-    - series: cyberfield_observation_expected{job="observation-config"}
+    - series: sysfield_observation_expected{job="observation-config"}
       values: 0+0x8
     - series: up{job="observation-capture"}
       values: 0+0x8
@@ -410,5 +410,5 @@ tests:
       values: 0+0x8
     alert_rule_test:
     - eval_time: 6m
-      alertname: CyberFieldObservationReplayUnavailable
+      alertname: sysfieldObservationReplayUnavailable
       exp_alerts: []

@@ -1,4 +1,4 @@
-// This file checks the documented Sysbox wire surface consumed by CyberField.
+// This file checks the documented Sysbox wire surface consumed by sysfield.
 // Protocol declarations are not proof of behavior in a deployed Sysbox image.
 package contract_test
 
@@ -126,8 +126,8 @@ func TestSysboxContractDeclaresSensitiveApplyInputs(t *testing.T) {
 	// may not reach the state backend, topology outputs, run logs or audit
 	// records. Asserting only that "inputs" exists would leave the contract
 	// green after someone deletes the marker.
-	require.Equal(t, true, inputs["x-cyberfield-sensitive"],
-		"ApplyRequest.inputs must be marked x-cyberfield-sensitive")
+	require.Equal(t, true, inputs["x-sysfield-sensitive"],
+		"ApplyRequest.inputs must be marked x-sysfield-sensitive")
 }
 
 func contractEnum(t *testing.T, document map[string]any, schemaName string) []string {
@@ -193,7 +193,7 @@ func TestSysboxContractDocumentsReceiptsAndActualReadModels(t *testing.T) {
 	require.Equal(t, "#/components/schemas/TopologySummary", items["$ref"], "the server returns objects, not names")
 	require.NotContains(t, paths, "/v1/topologies/{topology}/reset", "not consumed by this adapter")
 	destroy := paths["/v1/topologies/{topology}/destroy"].(map[string]any)["post"].(map[string]any)
-	require.NotContains(t, destroy, "x-cyberfield-compatibility", "untracked compatibility execution is removed")
+	require.NotContains(t, destroy, "x-sysfield-compatibility", "untracked compatibility execution is removed")
 	require.Contains(t, document["info"].(map[string]any), "x-source-baseline")
 }
 

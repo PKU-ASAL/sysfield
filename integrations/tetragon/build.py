@@ -28,10 +28,10 @@ for file in inputs:
         hash_inputs.update(str(file.relative_to(root)).encode() + b"\0" + file.read_bytes() + b"\0")
 tree = hash_inputs.hexdigest()
 env = dict(os.environ, GOMAXPROCS="2", CGO_ENABLED="0")
-subprocess.run(["go", "build", "-p", "2", "-buildvcs=false", "-trimpath", "-mod=vendor", "-ldflags", "-s -w -X github.com/cilium/tetragon/pkg/version.Version=v1.0.0-cyberfield-source-" + tree[:12], "-o", str((args.output / "tetragon-source").resolve()), "./cmd/tetragon"], cwd=source, env=env, check=True)
-subprocess.run(["go", "test", "-p", "2", "-buildvcs=false", "-mod=vendor", "./cmd/tetragon", "./pkg/server", "-run", "TestDurableSource|TestCyberfield", "-count=1"], cwd=source, env=env, check=True)
+subprocess.run(["go", "build", "-p", "2", "-buildvcs=false", "-trimpath", "-mod=vendor", "-ldflags", "-s -w -X github.com/cilium/tetragon/pkg/version.Version=v1.0.0-sysfield-source-" + tree[:12], "-o", str((args.output / "tetragon-source").resolve()), "./cmd/tetragon"], cwd=source, env=env, check=True)
+subprocess.run(["go", "test", "-p", "2", "-buildvcs=false", "-mod=vendor", "./cmd/tetragon", "./pkg/server", "-run", "TestDurableSource|TestSysfield", "-count=1"], cwd=source, env=env, check=True)
 pin = json.loads((root / "integrations/tetragon/upstream.json").read_text())
-manifest = {"protocol": "cyberfield-observation-source-v1", "upstream": pin, "source_tree_sha256": tree, "binary_sha256": hashlib.sha256((args.output / "tetragon-source").read_bytes()).hexdigest()}
+manifest = {"protocol": "sysfield-observation-source-v1", "upstream": pin, "source_tree_sha256": tree, "binary_sha256": hashlib.sha256((args.output / "tetragon-source").read_bytes()).hexdigest()}
 (args.output / "source-build.json").write_text(json.dumps(manifest, indent=2) + "\n")
 shutil.copyfile(root / "integrations/tetragon/Dockerfile", args.output / "Dockerfile")
 (args.output / ".dockerignore").write_text("source\n")

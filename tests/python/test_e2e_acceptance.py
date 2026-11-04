@@ -43,10 +43,10 @@ def test_target_url_cannot_embed_credentials(url):
 
 
 def test_live_rejects_cookie_authentication(tmp_path):
-    with pytest.raises(ValueError, match="CYBERFIELD_COOKIE_FILE"):
+    with pytest.raises(ValueError, match="SYSFIELD_COOKIE_FILE"):
         launcher().settings("live", {
             "E2E_BASE_URL": "https://platform.example",
-            "CYBERFIELD_COOKIE_FILE": str(tmp_path / "admin.cookies"),
+            "SYSFIELD_COOKIE_FILE": str(tmp_path / "admin.cookies"),
         })
 
 

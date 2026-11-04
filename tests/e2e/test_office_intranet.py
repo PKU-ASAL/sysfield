@@ -55,7 +55,7 @@ def test_office_intranet_full_walkthrough(platform, request) -> None:
     flow.wait_ready()
 
     team = prepared.teams[0]
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-office-") as workspace:
+    with tempfile.TemporaryDirectory(prefix="sysfield-e2e-office-") as workspace:
         result = OfficeIntranetContestant().solve(
             SolveContext(endpoints, team["team_token"], Path(workspace))
         )

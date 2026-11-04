@@ -17,7 +17,7 @@ import time
 
 def runner_args(name, source, artifacts, image):
     if not re.fullmatch(r'cf-soak-[0-9a-f]{10}',name):raise ValueError('invalid runner identity')
-    return ['docker','run','-d','--name',name,'--label','cyberfield.soak.runner='+name,
+    return ['docker','run','-d','--name',name,'--label','sysfield.soak.runner='+name,
             '--privileged','--cpus=4','--memory=12g','--memory-swap=12g','--pids-limit=16384',
             '--log-driver=json-file','--log-opt','max-size=10m','--log-opt','max-file=3',
             '--env','DOCKER_TLS_CERTDIR=',
@@ -44,7 +44,7 @@ def main():
     parser.add_argument('--source',type=Path,required=True)
     parser.add_argument('--artifacts',type=Path,required=True)
     parser.add_argument('--sensor-image', help='Verified in-process observation source image')
-    parser.add_argument('--runner-image',default='cyberfield-soak-runner:local')
+    parser.add_argument('--runner-image',default='sysfield-soak-runner:local')
     parser.add_argument('--sysbox-image',required=True)
     parser.add_argument('--platform-image',required=True)
     parser.add_argument('--web-image',required=True)

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const VolumeMarker = ".cyberfield-observation-volume"
+const VolumeMarker = ".sysfield-observation-volume"
 const (
 	MountMissing       = "archive_mount_missing"
 	StorageUnavailable = "archive_storage_unavailable"
@@ -150,6 +150,10 @@ func (c StorageConfig) Validate() error {
 		return err
 	}
 	marker, err := boundedFile(filepath.Join(c.Base, VolumeMarker), 257)
+	if errors.Is(err, os.ErrNotExist) {
+		// A verified legacy mount marker does not change archive identity.
+		marker, err = boundedFile(filepath.Join(c.Base, ".cyberfield-observation-volume"), 257)
+	}
 	if err != nil || strings.TrimSpace(string(marker)) != c.VolumeID {
 		return storageError("archive_marker_invalid")
 	}

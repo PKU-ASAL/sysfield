@@ -1,7 +1,7 @@
 package observationsource
 
 import (
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
 	"io"
 	"os"
 	"path/filepath"
@@ -159,7 +159,7 @@ func TestSubjectIgnoresParentAndRandomContainerOrPID(t *testing.T) {
 
 func TestPIDFallbackRequiresSubjectNamespaceIdentity(t *testing.T) {
 	proc := t.TempDir()
-	t.Setenv("CYBERFIELD_HOST_PROC", proc)
+	t.Setenv("SYSFIELD_HOST_PROC", proc)
 	require.NoError(t, os.MkdirAll(filepath.Join(proc, "42", "ns"), 0700))
 	require.NoError(t, os.Symlink("pid:[98765]", filepath.Join(proc, "42", "ns", "pid")))
 	id := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

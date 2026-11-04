@@ -77,6 +77,6 @@ def test_instance_reset_requires_matching_admin_identity():
 
 def test_same_project_on_another_host_is_not_the_selected_container():
     assert hasattr(cleanup, 'verify_instance')
-    def request(url, **kwargs):return {'instance_id':'cyberfield','runtime_id':'other-host'}
+    def request(url, **kwargs):return {'instance_id':'sysfield','runtime_id':'other-host'}
     with pytest.raises(ValueError,match='instance'):
-        cleanup.verify_instance('https://wrong.example','cyberfield',runtime_id='local-host',request=request)
+        cleanup.verify_instance('https://wrong.example','sysfield',runtime_id='local-host',request=request)

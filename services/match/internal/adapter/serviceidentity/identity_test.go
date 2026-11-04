@@ -2,8 +2,8 @@ package serviceidentity
 
 import (
 	"context"
-	"github.com/pku-asal/cyberfield/internal/app/authorization"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"os"
 	"path/filepath"
 	"testing"

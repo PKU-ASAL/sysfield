@@ -14,8 +14,8 @@ import (
 	"sort"
 	"strings"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/migrations"
 )
 
 // migrationChecksums pins the sha256 of every migration file that has ever

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
-	"github.com/pku-asal/cyberfield/internal/app/query"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/campaignquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 func (r *CampaignRepository) ListCampaigns(ctx context.Context) ([]campaignquery.Summary, error) {

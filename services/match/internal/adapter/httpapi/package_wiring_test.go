@@ -8,16 +8,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/app/access"
-	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
-	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
-	"github.com/pku-asal/cyberfield/internal/app/provision"
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/access"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/assignmentquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/campaignquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/provision"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenario"
 )
 
 type packageAssignments struct {

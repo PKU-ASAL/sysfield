@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 )
 
 var ErrInvalid = errors.New("invalid environment control request")

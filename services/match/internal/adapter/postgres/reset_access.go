@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
 )
 
 // PendingDeregistrationForAssignment is the optional reset barrier query. Do

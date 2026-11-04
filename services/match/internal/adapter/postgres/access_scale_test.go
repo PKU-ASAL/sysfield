@@ -10,10 +10,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	appaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/access"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // blockingPlane answers deregistrations for a fixed set of peers only when their
@@ -85,7 +85,7 @@ func TestRevocationSweepMakesProgressPastStuckItems(t *testing.T) {
 	plane := &blockingPlane{blocked: stuck}
 	useCase := appaccess.New(nil, nil, nil, nil, store, plane, appaccess.ClockFunc(time.Now))
 
-	// Two rounds, each with the budget cmd/cyberfieldd gives a sweep. The stuck
+	// Two rounds, each with the budget cmd/sysfield-match gives a sweep. The stuck
 	// items eat the first round's whole slice.
 	for round := 0; round < 2; round++ {
 		bounded, cancel := context.WithTimeout(ctx, 3*time.Second)

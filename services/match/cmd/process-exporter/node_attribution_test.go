@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
 	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
@@ -18,14 +18,14 @@ func TestProcessSLASeparatesSameBinaryNodesAndRetainsOverlappingServices(t *test
 	}}
 	live := newLiveness()
 	var p procInfo
-	require.NoError(t, json.Unmarshal([]byte(`{"exec_id":"exec-a","binary":"/usr/sbin/mysqld","cyberfield_node":"a"}`), &p))
+	require.NoError(t, json.Unmarshal([]byte(`{"exec_id":"exec-a","binary":"/usr/sbin/mysqld","sysfield_node":"a"}`), &p))
 	live.observe("cf-test", cfg, true, p)
 	w := httptest.NewRecorder()
 	live.metrics(w, &http.Request{})
 	require.Contains(t, w.Body.String(), `node="a",service="db-a"} 1`)
 	require.Contains(t, w.Body.String(), `node="a",service="db-a-alias"} 1`)
 	require.Contains(t, w.Body.String(), `node="b",service="db-b"} 0`)
-	require.NoError(t, json.Unmarshal([]byte(`{"exec_id":"exec-b","binary":"mysqld","cyberfield_node":"b"}`), &p))
+	require.NoError(t, json.Unmarshal([]byte(`{"exec_id":"exec-b","binary":"mysqld","sysfield_node":"b"}`), &p))
 	live.observe("cf-test", cfg, true, p)
 	// Exit may lack the original arguments: exec identity, not a new match,
 	// removes all associations for exactly this process and topology.
@@ -55,7 +55,7 @@ func TestProcessSnapshotRestoresAllServicesOfOneExecAndConsumesExit(t *testing.T
 		{Service: "db-alias", Node: "db", Process: process{Binary: "mysqld"}},
 	}}
 	configuration := func(string) (slaConfig, error) { return cfg, nil }
-	require.NoError(t, writer.Append(top, `{"process_exec":{"process":{"exec_id":"db-exec","binary":"/usr/sbin/mysqld","cyberfield_node":"db"}}}`))
+	require.NoError(t, writer.Append(top, `{"process_exec":{"process":{"exec_id":"db-exec","binary":"/usr/sbin/mysqld","sysfield_node":"db"}}}`))
 	path := filepath.Join(base, "state.json")
 	consumer, err := newArchiveConsumer(base, path, newLiveness(), configuration)
 	require.NoError(t, err)
@@ -94,9 +94,9 @@ func TestDaemonForkActivityAndTerminalIdentitySurviveExporterRestart(t *testing.
 		return slaConfig{Internal: []internalService{{Service: "php-fpm", Node: "portal", Process: process{Binary: "php-fpm"}}}}, nil
 	}
 	for _, line := range []string{
-		`{"process_exec":{"process":{"exec_id":"launcher","binary":"/usr/local/sbin/php-fpm","cyberfield_node":"portal","arguments":"-D"}}}`,
+		`{"process_exec":{"process":{"exec_id":"launcher","binary":"/usr/local/sbin/php-fpm","sysfield_node":"portal","arguments":"-D"}}}`,
 		`{"process_exit":{"process":{"exec_id":"launcher"}}}`,
-		`{"process_kprobe":{"process":{"exec_id":"daemon-child","binary":"/usr/local/sbin/php-fpm","cyberfield_node":"portal"},"parent":{"exec_id":"launcher"},"function_name":"security_file_open"}}`,
+		`{"process_kprobe":{"process":{"exec_id":"daemon-child","binary":"/usr/local/sbin/php-fpm","sysfield_node":"portal"},"parent":{"exec_id":"launcher"},"function_name":"security_file_open"}}`,
 	} {
 		require.NoError(t, w.Append(top, line))
 	}
@@ -111,7 +111,7 @@ func TestDaemonForkActivityAndTerminalIdentitySurviveExporterRestart(t *testing.
 	require.NoError(t, c.pass())
 	require.Empty(t, c.live.alive)
 	// Delayed kernel activity after the terminal record cannot revive that exec ID.
-	require.NoError(t, w.Append(top, `{"process_kprobe":{"process":{"exec_id":"daemon-child","binary":"php-fpm","cyberfield_node":"portal"}}}`))
+	require.NoError(t, w.Append(top, `{"process_kprobe":{"process":{"exec_id":"daemon-child","binary":"php-fpm","sysfield_node":"portal"}}}`))
 	require.NoError(t, c.pass())
 	require.Empty(t, c.live.alive)
 	c, err = newArchiveConsumer(base, path, newLiveness(), configuration)
@@ -189,4 +189,14 @@ func TestProcessImageCapacityFailsWithoutEvictingEpochEvidence(t *testing.T) {
 	require.Len(t, l.images, 1)
 	require.Contains(t, l.alive, processIdentity{"cf-test", "first"})
 	require.NotContains(t, l.alive, processIdentity{"cf-test", "second"})
+}
+
+func TestReadLegacyNodeAttributionWithoutRewritingEvidence(t *testing.T) {
+	for _, raw := range []string{`{"exec_id":"x","cyberfield_node":"db"}`, `{"exec_id":"x","sysfield_node":"db"}`, `{"exec_id":"x","sysfield_node":"db","cyberfield_node":"db"}`} {
+		var p procInfo
+		require.NoError(t, json.Unmarshal([]byte(raw), &p))
+		require.Equal(t, "db", p.Node)
+	}
+	var p procInfo
+	require.Error(t, json.Unmarshal([]byte(`{"sysfield_node":"db","cyberfield_node":"other"}`), &p))
 }

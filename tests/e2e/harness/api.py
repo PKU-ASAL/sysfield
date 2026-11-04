@@ -1,6 +1,6 @@
 """Stdlib-only HTTP client with an injectable transport.
 
-The E2E harness talks to CyberField over plain ``http.client``/``urllib``; no
+The E2E harness talks to sysfield over plain ``http.client``/``urllib``; no
 third-party HTTP dependency is introduced. ``APIClient`` holds a ``Transport``
 port so unit tests can substitute a fake and assert on the exact request
 sequence without spinning up a server. ``HTTPTransport`` is the real
@@ -60,7 +60,7 @@ def cookie_opener() -> urllib.request.OpenerDirector:
 
 
 class APIClient:
-    """A session-aware client for CyberField's JSON API.
+    """A session-aware client for sysfield's JSON API.
 
     Authenticated POSTs carry ``Origin`` and ``X-CSRF-Token``; the session
     cookie rides in the shared transport's jar. ``csrf_token`` is filled after

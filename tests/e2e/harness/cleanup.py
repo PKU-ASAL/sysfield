@@ -146,7 +146,7 @@ def _count_rows(project: str, kind: str, campaign_id: str) -> int:
     proc = subprocess.run(
         [
             "docker", "exec", _postgres_container(project),
-            "psql", "-U", "cyberfield", "-d", "cyberfield", "-tAc", sql,
+            "psql", "-U", "sysfield", "-d", "sysfield", "-tAc", sql,
         ],
         capture_output=True,
         text=True,

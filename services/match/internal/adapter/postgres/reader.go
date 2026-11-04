@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/assignmentquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/matches"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
-	"github.com/pku-asal/cyberfield/internal/app/matches"
-	"github.com/pku-asal/cyberfield/internal/app/query"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/canary"
 )
 
 // ListMatches exposes the Match aggregate to the capability gateway. Keeping

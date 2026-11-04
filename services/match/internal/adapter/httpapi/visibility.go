@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenario"
 	"net/http"
 )
 

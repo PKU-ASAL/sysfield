@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
 

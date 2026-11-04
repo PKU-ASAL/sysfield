@@ -7,11 +7,11 @@ import (
  "github.com/cilium/tetragon/api/v1/tetragon"
 )
 
-func TestCyberfieldFilterRejectsBeforeQueue(t *testing.T) {
+func TestSysfieldFilterRejectsBeforeQueue(t *testing.T) {
  l:=&getEventsListener{events:make(chan *tetragon.GetEventsResponse,1)}
  accepted:=&tetragon.GetEventsResponse{}
  rejected:=&tetragon.GetEventsResponse{}
- l.cyberfieldFilter=func(e *tetragon.GetEventsResponse)bool{return e==accepted}
+ l.sysfieldFilter=func(e *tetragon.GetEventsResponse)bool{return e==accepted}
  before:=&dto.Metric{}; if err:=eventmetrics.NotifyOverflowedEvents.Write(before);err!=nil{t.Fatal(err)}
  for i:=0;i<10000;i++ { l.Notify(rejected) }
  after:=&dto.Metric{};if err:=eventmetrics.NotifyOverflowedEvents.Write(after);err!=nil{t.Fatal(err)}
@@ -21,7 +21,7 @@ func TestCyberfieldFilterRejectsBeforeQueue(t *testing.T) {
  if len(l.events)!=1 {t.Fatal("owned event could not enter queue after unrelated flood")}
  if <-l.events!=accepted {t.Fatal("unexpected event")}
 }
-func TestCyberfieldFilterIsListenerLocal(t *testing.T) {
+func TestSysfieldFilterIsListenerLocal(t *testing.T) {
  l:=&getEventsListener{events:make(chan *tetragon.GetEventsResponse,1)}
  e:=&tetragon.GetEventsResponse{}
  l.Notify(e)

@@ -5,10 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/sysbox"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/resourceusage"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	"github.com/pku-asal/cyberfield/internal/adapter/sysbox"
-	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
 	"io"
 	"log"
 	"net"
@@ -55,8 +56,9 @@ func env(k, d string) string {
 	return d
 }
 func main() {
+	configenv.MustUseCurrent()
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, os.Getenv("CYBERFIELD_DATABASE_URL"))
+	pool, err := pgxpool.New(ctx, os.Getenv("SYSFIELD_DATABASE_URL"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -74,7 +76,7 @@ func main() {
 		log.Fatalf("Docker host identity unavailable: %v", err)
 	}
 	store := postgres.NewAssignmentRepository(pool)
-	expectation, err := observationConfig(env("CYBERFIELD_OBSERVATION_EXPECTED", "false"))
+	expectation, err := observationConfig(env("SYSFIELD_OBSERVATION_EXPECTED", "false"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -110,22 +112,22 @@ func main() {
 				err = get(ctx, docker, "http://docker/containers/"+url.PathEscape(owner.Resource.ExternalID)+"/stats?stream=false&one-shot=true", &s)
 				if err != nil {
 					errors++
-					fmt.Fprintf(&out, "cyberfield_resource_sample_success{%s} 0\n", labels)
+					fmt.Fprintf(&out, "sysfield_resource_sample_success{%s} 0\n", labels)
 					continue
 				}
-				fmt.Fprintf(&out, "cyberfield_resource_sample_success{%s} 1\n", labels)
-				fmt.Fprintf(&out, "cyberfield_resource_cpu_seconds_total{%s} %g\n", labels, float64(s.CPU.Usage.Total)/1e9)
-				fmt.Fprintf(&out, "cyberfield_resource_memory_bytes{%s} %d\n", labels, workingSet(s))
-				fmt.Fprintf(&out, "cyberfield_resource_memory_limit_bytes{%s} %d\n", labels, s.Memory.Limit)
+				fmt.Fprintf(&out, "sysfield_resource_sample_success{%s} 1\n", labels)
+				fmt.Fprintf(&out, "sysfield_resource_cpu_seconds_total{%s} %g\n", labels, float64(s.CPU.Usage.Total)/1e9)
+				fmt.Fprintf(&out, "sysfield_resource_memory_bytes{%s} %d\n", labels, workingSet(s))
+				fmt.Fprintf(&out, "sysfield_resource_memory_limit_bytes{%s} %d\n", labels, s.Memory.Limit)
 				var rx, tx uint64
 				for _, n := range s.Networks {
 					rx += n.RX
 					tx += n.TX
 				}
-				fmt.Fprintf(&out, "cyberfield_resource_network_receive_bytes_total{%s} %d\ncyberfield_resource_network_transmit_bytes_total{%s} %d\n", labels, rx, labels, tx)
+				fmt.Fprintf(&out, "sysfield_resource_network_receive_bytes_total{%s} %d\nsysfield_resource_network_transmit_bytes_total{%s} %d\n", labels, rx, labels, tx)
 			}
 		}
-		fmt.Fprintf(&out, "cyberfield_resource_scrape_errors %d\n", errors)
+		fmt.Fprintf(&out, "sysfield_resource_scrape_errors %d\n", errors)
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		io.WriteString(w, out.String())
 	})

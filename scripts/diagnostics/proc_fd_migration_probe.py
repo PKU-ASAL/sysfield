@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fresh proc FD reads across migration in an owned private-cgroup container.
 
-Uses the local cyberfield-soak-runner image; no source or production mounts.
+Uses the local sysfield-soak-runner image; no source or production mounts.
 Requires a Docker host with cgroup v2 and explicit private cgroup namespaces.
 """
 import json,secrets,subprocess
@@ -24,9 +24,9 @@ finally:
  p.terminate();p.wait(timeout=5);target.rmdir()
 '''
 try:
- subprocess.run(['docker','run','--name',name,'--label','cyberfield.proc-fd-probe='+name,'--privileged','--cgroupns=private','--network','none','--cpus=.5','--memory=128m','--pids-limit=32','--entrypoint','python3','cyberfield-soak-runner:local','-c',code],check=True,timeout=45)
+ subprocess.run(['docker','run','--name',name,'--label','sysfield.proc-fd-probe='+name,'--privileged','--cgroupns=private','--network','none','--cpus=.5','--memory=128m','--pids-limit=32','--entrypoint','python3','sysfield-soak-runner:local','-c',code],check=True,timeout=45)
 finally:
  p=subprocess.run(['docker','inspect',name],capture_output=True,text=True,timeout=10)
  if p.returncode==0:
-  r=json.loads(p.stdout)[0];assert r['Config']['Labels']['cyberfield.proc-fd-probe']==name
+  r=json.loads(p.stdout)[0];assert r['Config']['Labels']['sysfield.proc-fd-probe']==name
   subprocess.run(['docker','rm','-f',name],check=True,stdout=subprocess.DEVNULL,timeout=15)

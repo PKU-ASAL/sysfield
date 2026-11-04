@@ -3,7 +3,7 @@
 Every E2E step wraps its work in a named stage; the report records duration and
 a sanitized error so team tokens, agent credentials, flags and WireGuard keys
 never reach a log or a human-readable summary. Redaction is pattern-based over
-the token formats CyberField actually issues (see internal/app/credentials and
+the token formats sysfield actually issues (see internal/app/credentials and
 internal/adapter/httpapi/oauth.go), so a leaked secret is masked regardless of
 which layer wrote it.
 """

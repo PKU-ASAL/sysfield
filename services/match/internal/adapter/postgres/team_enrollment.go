@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/app/enrollment"
-	"github.com/pku-asal/cyberfield/internal/app/query"
 )
 
 type TeamEnrollmentStore struct{ pool *pgxpool.Pool }

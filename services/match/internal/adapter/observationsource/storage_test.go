@@ -1,7 +1,7 @@
 package observationsource
 
 import (
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -88,7 +88,7 @@ func TestIdleRestartMetricsIncludeRetainedBytes(t *testing.T) {
 	s.initialUsed = 3500
 	w := httptest.NewRecorder()
 	s.Metrics(w, httptest.NewRequest("GET", "/metrics", nil))
-	if !strings.Contains(w.Body.String(), "cyberfield_observation_archive_bytes 3500\n") {
+	if !strings.Contains(w.Body.String(), "sysfield_observation_archive_bytes 3500\n") {
 		t.Fatal(w.Body.String())
 	}
 }

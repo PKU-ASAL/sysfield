@@ -54,6 +54,7 @@ func GenerateValue() (Value, error) {
 // never the latest assignment generation. Callers must reject negative generations.
 func DeriveValue(masterKey []byte, assignmentID string, generation int, flagName string) Value {
 	mac := hmac.New(sha256.New, masterKey)
+	// Persisted cryptographic domain: branding changes must not change existing values.
 	mac.Write([]byte("cyberfield:flag:generation-v1\x00"))
 	for _, field := range []string{assignmentID, flagName} {
 		var length [8]byte

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pku-asal/cyberfield/migrations"
+	"git.pku.edu.cn/oslab/sysfield/services/match/migrations"
 	"github.com/stretchr/testify/require"
 )
 

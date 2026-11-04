@@ -12,11 +12,11 @@
 | 组织比赛 | [比赛模型](competition.md) → [比赛运行](campaign.md) |
 | 制作赛题 | [赛题贡献](scenarios.md) → 具体 bundle 的说明 |
 | 发布公开评测 | [组件说明](../packages/benchmark/view/README.md) → [离线发布工具](../tools/benchmark-publisher/README.md) |
-| 升级或排障 | [命名兼容](compatibility.md) → [运维](operations.md) → [API 契约](../services/match/api/cyberfield.v1.yaml) |
+| 升级或排障 | [命名兼容](compatibility.md) → [运维](operations.md) → [API 契约](../services/match/api/sysfield.v1.yaml) |
 
 ## 契约与专项指南
 
-- [比赛 API](../services/match/api/cyberfield.v1.yaml)、[Sysbox 契约](../services/match/api/sysbox.v1.yaml)：请求、响应及错误边界。
+- [比赛 API](../services/match/api/sysfield.v1.yaml)、[Sysbox 契约](../services/match/api/sysbox.v1.yaml)：请求、响应及错误边界。
 - [共享包](../packages/README.md)：目录与依赖方向。
 - [观测源集成](../integrations/tetragon/README.md)、[采集策略](../deploy/config/tetragon/README.md)：固定版本源与覆盖范围。
 - [VM 部署](../deploy/vm/README.md)、[WireGuard VM 范围](../deploy/vm/README.wireguard.md)：可选部署，不能用默认镜像标签推断能力。

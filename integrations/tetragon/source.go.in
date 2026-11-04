@@ -13,8 +13,8 @@ import (
  "time"
 
  "github.com/cilium/tetragon/api/v1/tetragon"
- "github.com/cilium/tetragon/pkg/cyberfield/observationsource"
- "github.com/cilium/tetragon/pkg/cyberfield/observationarchive"
+ "github.com/cilium/tetragon/pkg/sysfield/observationsource"
+ "github.com/cilium/tetragon/pkg/sysfield/observationarchive"
  "github.com/cilium/tetragon/pkg/server"
  "github.com/cilium/tetragon/pkg/observer"
  "google.golang.org/grpc"
@@ -51,22 +51,22 @@ func(s *archiveStream) Send(event *tetragon.GetEventsResponse)error{
  return err
 }
 
-func startCyberfieldSource(ctx context.Context,cancel context.CancelFunc,srv *server.Server)error{
- base:=os.Getenv("CYBERFIELD_OBS_DIR")
- if base=="" {return fmt.Errorf("CYBERFIELD_OBS_DIR required: this sensor only supports filtered durable export")}
+func startSysfieldSource(ctx context.Context,cancel context.CancelFunc,srv *server.Server)error{
+ base:=os.Getenv("SYSFIELD_OBS_DIR")
+ if base=="" {return fmt.Errorf("SYSFIELD_OBS_DIR required: this sensor only supports filtered durable export")}
  limit:=int64(8<<30)
- if value:=os.Getenv("CYBERFIELD_OBS_MAX_BYTES");value!="" {var err error;limit,err=strconv.ParseInt(value,10,64);if err!=nil || limit<=0{return fmt.Errorf("invalid source quota")}}
+ if value:=os.Getenv("SYSFIELD_OBS_MAX_BYTES");value!="" {var err error;limit,err=strconv.ParseInt(value,10,64);if err!=nil || limit<=0{return fmt.Errorf("invalid source quota")}}
  minFree:=int64(128<<20)
- if value:=os.Getenv("CYBERFIELD_OBS_MIN_FREE_BYTES");value!="" {var err error;minFree,err=strconv.ParseInt(value,10,64);if err!=nil||minFree<0{return fmt.Errorf("invalid archive free-space threshold")}}
- storage:=&observationarchive.StorageConfig{Base:base,HostPath:os.Getenv("CYBERFIELD_OBS_HOST_PATH"),MountInfo:os.Getenv("CYBERFIELD_OBS_MOUNTINFO"),VolumeID:os.Getenv("CYBERFIELD_OBS_VOLUME_ID"),MinFreeBytes:minFree}
- source,err:=observationsource.New(observationsource.Config{SealInterval:time.Minute,Storage:storage,Base:base,SegmentBytes:64<<20,TotalBytes:limit,MaxOpen:64,ObserverReady:observer.CyberfieldEventsReady})
+ if value:=os.Getenv("SYSFIELD_OBS_MIN_FREE_BYTES");value!="" {var err error;minFree,err=strconv.ParseInt(value,10,64);if err!=nil||minFree<0{return fmt.Errorf("invalid archive free-space threshold")}}
+ storage:=&observationarchive.StorageConfig{Base:base,HostPath:os.Getenv("SYSFIELD_OBS_HOST_PATH"),MountInfo:os.Getenv("SYSFIELD_OBS_MOUNTINFO"),VolumeID:os.Getenv("SYSFIELD_OBS_VOLUME_ID"),MinFreeBytes:minFree}
+ source,err:=observationsource.New(observationsource.Config{SealInterval:time.Minute,Storage:storage,Base:base,SegmentBytes:64<<20,TotalBytes:limit,MaxOpen:64,ObserverReady:observer.SysfieldEventsReady})
  if err!=nil{return err}
  source.StartIdentityRefresh(ctx)
  listener,err:=net.Listen("tcp",":2113");if err!=nil{return err}
  mux:=http.NewServeMux()
  mux.HandleFunc("/metrics",source.Metrics)
  mux.HandleFunc("/health",source.Health)
- mux.HandleFunc("/capabilities",func(w http.ResponseWriter,r *http.Request){w.Header().Set("Content-Type","application/json");_,_=io.WriteString(w,`{"protocol":"cyberfield-observation-source-v1","canonical_archive":true,"filtered_before_storage":true,"prequeue_filter":true}`)})
+ mux.HandleFunc("/capabilities",func(w http.ResponseWriter,r *http.Request){w.Header().Set("Content-Type","application/json");_,_=io.WriteString(w,`{"protocol":"sysfield-observation-source-v1","canonical_archive":true,"filtered_before_storage":true,"prequeue_filter":true}`)})
  mux.HandleFunc("/ready",func(w http.ResponseWriter,r *http.Request){if source.Ready(r.Context())!=nil {http.Error(w,source.HealthSnapshot().Reason,503);return};w.WriteHeader(200)})
  health:=&http.Server{Handler:mux,ReadHeaderTimeout:5*time.Second}
  reader,writer:=io.Pipe()

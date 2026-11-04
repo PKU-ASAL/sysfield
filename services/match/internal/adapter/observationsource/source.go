@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
 	"io"
 	"os"
 	"path/filepath"
@@ -379,7 +379,7 @@ func (r *router) topologyForProcessPID(p *eventProcess) string {
 	return r.topologyFor(cid)
 }
 func hostProc() string {
-	if p := os.Getenv("CYBERFIELD_HOST_PROC"); p != "" {
+	if p := os.Getenv("SYSFIELD_HOST_PROC"); p != "" {
 		return p
 	}
 	return "/proc"

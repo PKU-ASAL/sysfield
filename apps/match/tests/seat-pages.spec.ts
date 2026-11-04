@@ -219,7 +219,7 @@ test("blue seat selects G0 and downloads a complete checkpointed export", async 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出 G0" }).click();
   const file = await download;
-  expect(file.suggestedFilename()).toBe("cyberfield-a1-g0.ndjson");
+  expect(file.suggestedFilename()).toBe("sysfield-a1-g0.ndjson");
   const frames = (await readFile(await file.path(), "utf8"))
     .trim()
     .split("\n")

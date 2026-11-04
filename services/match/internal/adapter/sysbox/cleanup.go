@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 )
 
 // InspectResources requires authoritative backend inspection. A cached 404,

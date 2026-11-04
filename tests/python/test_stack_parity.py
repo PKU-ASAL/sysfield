@@ -52,13 +52,13 @@ def env_keys(path: pathlib.Path) -> set[str]:
 
 
 def test_the_stack_declares_its_tiers_and_the_makefile_agrees() -> None:
-    tiers = stack()["x-cyberfield-tiers"]
+    tiers = stack()["x-sysfield-tiers"]
     declared = re.search(r"(?m)^PROFILES=(.*)$", ENV_EXAMPLE.read_text(encoding="utf-8")).group(1).split()
-    assert declared == tiers, "Makefile 的 PROFILES 与 x-cyberfield-tiers 必须一致，否则一边启动的层与另一边不同"
+    assert declared == tiers, "Makefile 的 PROFILES 与 x-sysfield-tiers 必须一致，否则一边启动的层与另一边不同"
 
 
 def test_every_profile_a_service_uses_is_declared() -> None:
-    tiers = set(stack()["x-cyberfield-tiers"]) | set(stack().get("x-cyberfield-optional-tiers", [])) | {"test"}
+    tiers = set(stack()["x-sysfield-tiers"]) | set(stack().get("x-sysfield-optional-tiers", [])) | {"test"}
     for name, service in stack()["services"].items():
         for profile in service.get("profiles", []):
             assert profile in tiers, f"{name} 用了未声明的 profile {profile}"
@@ -96,7 +96,7 @@ def test_every_required_parameter_is_documented_for_production() -> None:
 def test_the_e2e_parameter_file_supplies_what_it_must() -> None:
     required = set(REQUIRED_VAR.findall(COMPOSE.read_text(encoding="utf-8")))
     # harness 每次运行生成这两个（随机凭据），所以它们必须不在参数文件里。
-    generated = {"CYBERFIELD_MASTER_KEY", "CYBERFIELD_WG_CONTROL_TOKEN", "CYBERFIELD_DATA_DIR"}
+    generated = {"SYSFIELD_MASTER_KEY", "SYSFIELD_WG_CONTROL_TOKEN", "SYSFIELD_DATA_DIR"}
     supplied = env_keys(E2E_ENV)
     assert required - generated <= supplied, (
         f"这些必填参数既不在 tests/e2e/env/e2e.env 里，也不是 harness 生成的: "
@@ -146,7 +146,7 @@ def test_gateway_creates_exports_in_download_service_group() -> None:
 def test_archive_worker_is_opt_in_and_canonical_mount_is_read_only() -> None:
     service = stack()["services"]["archive-worker"]
     assert service["profiles"] == ["archive"]
-    assert "archive" not in stack()["x-cyberfield-tiers"]
+    assert "archive" not in stack()["x-sysfield-tiers"]
     assert any(v.endswith(":/data/campaigns:ro") for v in service["volumes"])
     assert any("/observation-consumers/archive:/data/archive" in v for v in service["volumes"])
     assert "ports" not in service

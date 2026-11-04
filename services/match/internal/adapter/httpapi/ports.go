@@ -4,14 +4,14 @@ import (
 	"context"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/dashboards"
-	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
-	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	appreset "github.com/pku-asal/cyberfield/internal/app/reset"
-	"github.com/pku-asal/cyberfield/internal/app/scoring"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/dashboards"
+	appaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/access"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
+	appreset "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/scoring"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenario"
 )
 
 type observer interface {

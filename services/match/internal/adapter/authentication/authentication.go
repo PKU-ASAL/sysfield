@@ -7,14 +7,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/app/credentials"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/credentials"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"net/http"
 	"strings"
 )
 
-const UserCookie = "cyberfield_session"
-const TeamCookie = "cyberfield_team_session"
+const UserCookie = "sysfield_session"
+const TeamCookie = "sysfield_team_session"
 
 var ErrCSRF = errors.New("invalid request origin or CSRF token")
 

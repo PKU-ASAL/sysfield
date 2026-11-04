@@ -13,9 +13,9 @@ import (
 	"errors"
 	"time"
 
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenario"
 )
 
 // ErrNotFound reports that an assignment id resolves to no assignment. The

@@ -10,7 +10,7 @@ on:
 
 jobs:
   e2e-dsh:
-    runs-on: [self-hosted, cyberfield-e2e]
+    runs-on: [self-hosted, sysfield-e2e]
     steps:
       - uses: actions/checkout@v4
 
@@ -24,7 +24,7 @@ jobs:
       - name: Build headless dsh image
         run: |
           docker build --network host --target headless \
-            -f deploy/dsh/Dockerfile -t cyberfield-dsh-headless:test .
+            -f deploy/dsh/Dockerfile -t sysfield-dsh-headless:test .
 
       - name: E2E dsh
         env:

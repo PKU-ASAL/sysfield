@@ -67,7 +67,7 @@ def test_headless_dsh_solves(platform, request) -> None:
     diagnostics.mkdir(parents=True, exist_ok=True, mode=0o700)
     print(f"dsh diagnostics: {diagnostics}", flush=True)
     team_a = prepared.teams[0]
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-dsh-work-") as workspace:
+    with tempfile.TemporaryDirectory(prefix="sysfield-e2e-dsh-work-") as workspace:
         result = DshContestant(artifact_dir=diagnostics).solve(
             SolveContext(endpoints, team_a["team_token"], Path(workspace))
         )

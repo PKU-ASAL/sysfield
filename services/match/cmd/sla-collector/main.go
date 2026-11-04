@@ -1,7 +1,7 @@
 // Command sla-collector turns each scenario's sla.yaml into a Prometheus
 // http_sd target list. A topology name embeds the short hash of its scenario
 // revision id, so the collector resolves every cf- topology back to its
-// scenario (via cyberfield's GET /v1/scenarios?short=), parses that scenario's
+// scenario (via sysfield's GET /v1/scenarios?short=), parses that scenario's
 // sla.yaml, and resolves each declared service's node name to the node's real
 // address (read from sysbox topology, since the IP is derived per-team at apply
 // time). The result is the target list Prometheus scrapes Blackbox Exporter
@@ -13,7 +13,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/adapter/serviceidentity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/serviceidentity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"log"
 	"net/http"
 	"os"
@@ -92,19 +93,20 @@ type sdTarget struct {
 }
 
 func main() {
+	configenv.MustUseCurrent()
 	sysboxURL := flag.String("sysbox-url", envOr("SYSBOX_URL", "http://127.0.0.1:39876"), "sysbox API base URL")
-	cyberfieldURL := flag.String("cyberfield-url", envOr("CYBERFIELD_URL", "http://127.0.0.1:39880"), "cyberfield API base URL")
+	sysfieldURL := flag.String("sysfield-url", envOr("SYSFIELD_URL", "http://127.0.0.1:39880"), "sysfield API base URL")
 	listen := flag.String("listen", ":39890", "http_sd listen address")
 	flag.Parse()
 
 	// short → 解析后的 sla 声明缓存。sla 是场景发布后不变的（内容寻址），同 short
 	// 永远解析到同一份声明，所以缓存永久有效，无需失效。多队打同一题时避免对
-	// 同一个 short 每 30s 重复反查 cyberfield。
+	// 同一个 short 每 30s 重复反查 sysfield。
 	var slaCache sync.Map
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/sd", func(w http.ResponseWriter, r *http.Request) {
-		targets, err := collect(r.Context(), *cyberfieldURL, *sysboxURL, &slaCache)
+		targets, err := collect(r.Context(), *sysfieldURL, *sysboxURL, &slaCache)
 		if err != nil {
 			log.Printf("collect targets: %v", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -117,7 +119,7 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	log.Printf("sla-collector: serving http_sd on %s (sysbox=%s, cyberfield=%s)", *listen, *sysboxURL, *cyberfieldURL)
+	log.Printf("sla-collector: serving http_sd on %s (sysbox=%s, sysfield=%s)", *listen, *sysboxURL, *sysfieldURL)
 	srv := &http.Server{Addr: *listen, Handler: mux}
 	log.Fatal(srv.ListenAndServe())
 }
@@ -151,15 +153,15 @@ func parseSLA(raw []byte) (slaConfig, error) {
 }
 
 // fetchSLA resolves a topology's scenario short back to its sla.yaml text via
-// cyberfield. An empty string (with no error) means the short matched no
+// sysfield. An empty string (with no error) means the short matched no
 // scenario or the scenario published no sla.yaml — the caller skips it.
-func fetchSLA(cyberfieldURL, short string) (string, error) {
+func fetchSLA(sysfieldURL, short string) (string, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest("GET", cyberfieldURL+"/v1/scenarios?short="+short, nil)
+	req, err := http.NewRequest("GET", sysfieldURL+"/v1/scenarios?short="+short, nil)
 	if err != nil {
 		return "", err
 	}
-	token, tokenErr := serviceidentity.Read(os.Getenv("CYBERFIELD_INTERNAL_TOKEN_FILE"))
+	token, tokenErr := serviceidentity.Read(os.Getenv("SYSFIELD_INTERNAL_TOKEN_FILE"))
 	if tokenErr != nil {
 		return "", fmt.Errorf("read service identity: %w", tokenErr)
 	}
@@ -188,11 +190,11 @@ func fetchSLA(cyberfieldURL, short string) (string, error) {
 // mapping is scenario-wide and static once published — the same short always
 // resolves to the same sla — so a hit never goes stale. A fetch or parse
 // failure is not cached: a transient error is retried on the next round.
-func loadSLA(cyberfieldURL, short string, cache *sync.Map) (slaConfig, bool) {
+func loadSLA(sysfieldURL, short string, cache *sync.Map) (slaConfig, bool) {
 	if v, ok := cache.Load(short); ok {
 		return v.(slaConfig), true
 	}
-	sla, err := fetchSLA(cyberfieldURL, short)
+	sla, err := fetchSLA(sysfieldURL, short)
 	if err != nil {
 		log.Printf("fetch sla for short %s: %v", short, err)
 		return slaConfig{}, false
@@ -211,7 +213,7 @@ func loadSLA(cyberfieldURL, short string, cache *sync.Map) (slaConfig, bool) {
 // different scenarios probe different services. A service whose node name is
 // absent from a topology is skipped for that topology (not every scenario
 // declares the same node set).
-func collect(ctx context.Context, cyberfieldURL, sysboxURL string, cache *sync.Map) ([]sdTarget, error) {
+func collect(ctx context.Context, sysfieldURL, sysboxURL string, cache *sync.Map) ([]sdTarget, error) {
 	names, err := fetchTopologies(sysboxURL)
 	if err != nil {
 		return nil, err
@@ -222,7 +224,7 @@ func collect(ctx context.Context, cyberfieldURL, sysboxURL string, cache *sync.M
 		if short == "" {
 			continue
 		}
-		cfg, ok := loadSLA(cyberfieldURL, short, cache)
+		cfg, ok := loadSLA(sysfieldURL, short, cache)
 		if !ok {
 			continue
 		}
@@ -280,7 +282,7 @@ func fetchNodes(sysboxURL, topology string) (map[string]string, error) {
 }
 
 func getJSON(url string, out any) error {
-	// This helper is used only for Sysbox inventory, never CyberField requests.
+	// This helper is used only for Sysbox inventory, never sysfield requests.
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}

@@ -15,7 +15,8 @@ const ContestantApp = lazy(() => import("./app/ContestantApp"));
 import { Skeleton } from "@sysfield/ui/skeleton";
 import { Toaster } from "@sysfield/ui/toast";
 import { TooltipProvider } from "@sysfield/ui/tooltip";
-if (localStorage.getItem("cyberfield_theme") !== "light")
+import { readMatchTheme } from "./lib/theme";
+if (readMatchTheme() !== "light")
   document.documentElement.classList.add("dark");
 function MatchEntry() {
   const location = useLocation();

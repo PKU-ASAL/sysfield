@@ -100,8 +100,8 @@ def validate_operation(raw):
 
 def read_journal(instance, limit, after):
     command = compose_argv(instance, args=('exec', '-T', 'postgres', 'psql', '-X', '-qAt',
-                                           '-v', 'ON_ERROR_STOP=1', '-U', 'cyberfield', '-d',
-                                           'cyberfield', '-c', journal_query(limit, after)))
+                                           '-v', 'ON_ERROR_STOP=1', '-U', 'sysfield', '-d',
+                                           'sysfield', '-c', journal_query(limit, after)))
     try:
         raw = json.loads(bounded_command(command, env=instance.environment()))
         if (not isinstance(raw, dict) or type(raw.get('total')) is not int or raw['total'] < 0

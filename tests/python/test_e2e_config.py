@@ -11,7 +11,7 @@ from tests.e2e.harness.stack import Stack
 
 
 def stack(tmp_path):
-    return Stack(tmp_path, 'cyberfield-e2e-0123456789', {
+    return Stack(tmp_path, 'sysfield-e2e-0123456789', {
         'web': 42100, 'idp': 42101, 'sysbox': 42102, 'wg_control': 42103,
         'wg_data': 42104, 'postgres': 42105, 'sysbox_postgres': 42106,
         'api': 42107, 'gateway': 42108,
@@ -31,12 +31,12 @@ def test_harness_uses_shared_base_and_override(tmp_path, monkeypatch):
 
 
 def test_e2e_does_not_inherit_production_selectors(tmp_path, monkeypatch):
-    monkeypatch.setenv('CYBERFIELD_DATA_DIR', '/production')
+    monkeypatch.setenv('SYSFIELD_DATA_DIR', '/production')
     monkeypatch.setenv('SYSBOX_HOST_HOME_DIR', '/production/sysbox')
     monkeypatch.setenv('OAUTH_CLIENT_SECRET', 'production-secret')
     monkeypatch.setenv('COMPOSE_PROFILES', 'observe')
     env=stack(tmp_path).environment()
-    assert env.get('CYBERFIELD_DATA_DIR')==str(tmp_path/'state')
+    assert env.get('SYSFIELD_DATA_DIR')==str(tmp_path/'state')
     assert env.get('SYSBOX_HOST_HOME_DIR') is None
     assert env.get('OAUTH_CLIENT_SECRET') != 'production-secret'
     assert env.get('COMPOSE_PROFILES') == 'access'
@@ -58,7 +58,7 @@ def test_resolved_e2e_mounts_and_ports_are_test_owned(tmp_path):
     assert services['web']['ports'][0]['published']=='42100'
     assert len(services['sysbox-api']['ports'])==1
     assert services['sysbox-api']['ports'][0]['published']=='42102'
-    assert services['api']['environment']['OAUTH_CLIENT_SECRET']=='cyberfield-e2e-secret'
+    assert services['api']['environment']['OAUTH_CLIENT_SECRET']=='sysfield-e2e-secret'
     for name in ('postgres','sysbox-postgres'):
         assert any(v['type']=='tmpfs' and v['target']=='/var/lib/postgresql/data' for v in services[name]['volumes'])
         assert not any(v['type']=='volume' and v['target']=='/var/lib/postgresql/data' for v in services[name]['volumes'])
@@ -76,7 +76,7 @@ def test_observability_stack_enables_real_consumers_and_private_runtime(tmp_path
     for name in ('loki','prometheus','grafana','process-exporter'):
         assert len(services[name]['ports'])==1
         assert services[name]['ports'][0]['host_ip']=='127.0.0.1'
-    assert services['tetragon']['image']=='cyberfield-tetragon-source:local'
+    assert services['tetragon']['image']=='sysfield-tetragon-source:local'
 
 
 def test_observation_writer_identity_is_not_mounted_by_samplers(tmp_path):

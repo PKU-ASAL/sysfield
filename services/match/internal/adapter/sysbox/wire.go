@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // topologyWire is the JSON body of GET /v1/topologies/{name}: a Topology
@@ -73,7 +73,7 @@ type applyRequestWire struct {
 // publishRevisionRequestWire is the JSON body of POST /v1/revisions
 // (components/schemas/PublishRevisionRequest). Files is a path → UTF-8 content
 // map: the JSON string's bytes are the raw file bytes, so sysbox's digest over
-// them matches CyberField's digest over the same bytes.
+// them matches sysfield's digest over the same bytes.
 type publishRevisionRequestWire struct {
 	Files map[string]string `json:"files"`
 }

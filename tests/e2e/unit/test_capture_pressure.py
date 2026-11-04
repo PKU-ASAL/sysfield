@@ -96,8 +96,8 @@ def test_capture_diagnostics_read_source_and_replay_endpoints(monkeypatch):
     from types import SimpleNamespace
     from tests.e2e import test_capture_pressure as pressure
     calls=[]
-    source={'cyberfield_observation_capture_available':1,'cyberfield_observation_committed_events_total':10,'cyberfield_observation_last_commit_lag_seconds':.2,'cyberfield_observation_archive_bytes':200}
-    replay={'cyberfield_observation_replay_pending_files':1,'cyberfield_observation_replay_pending_bytes':20,'cyberfield_observation_replay_last_success_timestamp_seconds':100,'cyberfield_observation_replay_errors_total':0}
+    source={'sysfield_observation_capture_available':1,'sysfield_observation_committed_events_total':10,'sysfield_observation_last_commit_lag_seconds':.2,'sysfield_observation_archive_bytes':200}
+    replay={'sysfield_observation_replay_pending_files':1,'sysfield_observation_replay_pending_bytes':20,'sysfield_observation_replay_last_success_timestamp_seconds':100,'sysfield_observation_replay_errors_total':0}
     monkeypatch.setattr(pressure,'service_id',lambda *args:'owned-observer')
     def docker(*args):
         calls.append(args[-1]);values=replay if args[-1].endswith('/replay-metrics') else source

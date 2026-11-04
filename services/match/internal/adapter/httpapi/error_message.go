@@ -4,11 +4,11 @@ import (
 	"errors"
 	"net/http"
 
-	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
-	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/app/provision"
-	"github.com/pku-asal/cyberfield/internal/app/reset"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
+	appaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/access"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/provision"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenario"
 )
 
 // userError marks text authored for an API consumer, rather than diagnostics.

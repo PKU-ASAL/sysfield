@@ -12,8 +12,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/pku-asal/cyberfield/internal/app/accesscode"
-	"github.com/pku-asal/cyberfield/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/accesscode"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 )
 
 // accessCodeWords is the word list access codes draw from. Codes look like
@@ -56,6 +56,7 @@ func accessCodeHash(code string) string {
 }
 
 func (s *Server) codeCipher() (cipher.AEAD, error) {
+	// Persisted cryptographic domain: branding changes must not change existing values.
 	key := sha256.Sum256(append([]byte("cyberfield:access-code:v1:"), s.masterKey...))
 	block, err := aes.NewCipher(key[:])
 	if err != nil {

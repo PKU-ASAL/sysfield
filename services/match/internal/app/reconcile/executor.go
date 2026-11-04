@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 )
 
 // executor derives inputs and commits terminal lifecycle decisions. External
@@ -104,7 +104,7 @@ func phaseOf(observed *campaign.TopologyStatus) string {
 //
 // Nothing is invented in either case. Conditions are owned by sysbox, and a
 // fabricated entry would leave the append-only ledger unable to distinguish
-// what sysbox said from what CyberField made up. When no topology was observed
+// what sysbox said from what sysfield made up. When no topology was observed
 // the absence is itself the diagnosis, recorded as Observed=false with
 // FromPhase "gone"; when one was observed but reported no conditions, that is
 // simply what sysbox had to say.

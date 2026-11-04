@@ -1,3 +1,3 @@
-module github.com/pku-asal/sysfield-workspace
+module git.pku.edu.cn/oslab/sysfield
 
 go 1.26.1

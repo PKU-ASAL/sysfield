@@ -114,7 +114,7 @@ for (const width of [375, 768, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       await mock(page);
       await page.addInitScript(
-        (theme) => localStorage.setItem("cyberfield_theme", theme),
+        (theme) => localStorage.setItem("sysfield_match_theme", theme),
         theme,
       );
       const series = ["蓝队", "红队", "青队"].map((name, index) => ({

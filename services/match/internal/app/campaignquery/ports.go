@@ -5,7 +5,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 type Team struct {

@@ -133,7 +133,7 @@ def wait_sensor(stack):
     def ready():
         status=docker('exec',cid,'tetra','status',check=False)
         policy=docker('exec',cid,'tetra','tracingpolicy','list',check=False)
-        return status.returncode==0 and policy.returncode==0 and 'cyberfield-provenance' in policy.stdout and 'enabled' in policy.stdout.lower()
+        return status.returncode==0 and policy.returncode==0 and 'sysfield-provenance' in policy.stdout and 'enabled' in policy.stdout.lower()
     wait_until('Tetragon health and enabled tracing policy',ready)
     wait_until('Loki ready',lambda:'ready' in get_text(f"http://127.0.0.1:{stack.ports['loki']}/ready"))
     wait_until('Prometheus ready',lambda:bool(get_text(f"http://127.0.0.1:{stack.ports['prometheus']}/-/ready")))

@@ -47,9 +47,9 @@ services:
       # 持久化 dsh session/settings + agent 工作区。容器以 root 跑（wg 拨号需要），
       # 落盘是 root-owned，所以默认放 /tmp 不污染仓库；可用 DSH_WEB_HOME /
       # DSH_WEB_WORKSPACE 覆盖到绝对路径。
-      - ${DSH_WEB_HOME:-/tmp/cyberfield-dsh-web-home}:/dsh-home
-      - ${DSH_WEB_WORKSPACE:-/tmp/cyberfield-dsh-web-workspace}:/workspace
+      - ${DSH_WEB_HOME:-/tmp/sysfield-dsh-web-home}:/dsh-home
+      - ${DSH_WEB_WORKSPACE:-/tmp/sysfield-dsh-web-workspace}:/workspace
       # 平台接入 skill：挂进 $DSH_HOME/skills（dsh 的 skill-filesystem 扫描该目录）。
-      # 默认挂本目录的 skills/ 示例（cyberfield 接入），换成自己的 skill 目录即可。
+      # 默认挂本目录的 skills/ 示例（sysfield 接入），换成自己的 skill 目录即可。
       - ${DSH_WEB_SKILLS:-../skills}:/dsh-home/skills
     restart: "no"

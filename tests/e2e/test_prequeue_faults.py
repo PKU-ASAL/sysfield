@@ -17,7 +17,7 @@ def source_url(stack):
 
 def gate_value(url):
     with urllib.request.urlopen(url,timeout=2) as response:body=response.read(1<<20).decode()
-    return next(float(x.split()[1]) for x in body.splitlines() if x.startswith('cyberfield_observation_prequeue_gate_available '))
+    return next(float(x.split()[1]) for x in body.splitlines() if x.startswith('sysfield_observation_prequeue_gate_available '))
 
 
 def exact_probe_event(root,topology,marker,kind):
@@ -99,12 +99,12 @@ def test_new_and_deleted_container_events_remain_attributable(observed):
     # existing authorized test topology; no daemon/network outside this fixture.
     team=observed.teams[0];name='cf-churn-'+secrets.token_hex(5);marker=name+'-event';started=time.time_ns()
     image=docker('inspect',team.container,'--format','{{.Config.Image}}').stdout.strip()
-    cid=docker('create','--name',name,'--network','none','--label','cyberfield.prequeue.churn='+name,'--label','sysbox.topology='+team.topology,'--entrypoint','sh',image,'-c','/bin/true '+marker+'; sleep 3').stdout.strip()
+    cid=docker('create','--name',name,'--network','none','--label','sysfield.prequeue.churn='+name,'--label','sysbox.topology='+team.topology,'--entrypoint','sh',image,'-c','/bin/true '+marker+'; sleep 3').stdout.strip()
     try:
         docker('start',cid)
         wait_until('new container first exec committed',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exec'),timeout=60)
         wait_until('new container exit committed',lambda:exact_probe_event(observed.files,team.topology,marker,'process_exit'),timeout=60)
-        row=json.loads(docker('inspect',cid).stdout)[0];assert row['Config']['Labels']['cyberfield.prequeue.churn']==name
+        row=json.loads(docker('inspect',cid).stdout)[0];assert row['Config']['Labels']['sysfield.prequeue.churn']==name
         docker('rm','-f',cid);cid=None
         wait_until('deleted container event remains queryable',lambda:exact_gateway_event(team.client,team.assignment,team.topology,started,marker),timeout=60)
         (observed.stack.artifact_dir/'prequeue-churn.json').write_text(json.dumps({'complete':True,'new_exec':True,'new_exit':True,'query_after_deletion':True,'scope':'dedicated Docker capture fixture with authorized existing test topology; not a new Sysbox lifecycle acceptance'},indent=2))

@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
-	obs "github.com/pku-asal/cyberfield/internal/app/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
+	obs "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/observationarchive"
 	"github.com/stretchr/testify/require"
 	"sync"
 	"testing"

@@ -156,8 +156,8 @@ def validate_home(instance, containers: list[dict], source: Path) -> None:
 def service_containers(containers, name):
     # Existing deployments retain Compose labels from before the service rename.
     names = {
-        'api': ('api', 'cyberfieldd'),
-        'process-exporter': ('process-exporter', 'cyberfield-process-exporter'),
+        'api': ('api', 'sysfield-match', 'cyberfieldd'),
+        'process-exporter': ('process-exporter', 'sysfield-process-exporter', 'cyberfield-process-exporter'),
     }.get(name, (name,))
     return [container for container in containers
             if (container.get('Config', {}).get('Labels', {}) or {}).get('com.docker.compose.service') in names]
@@ -175,7 +175,7 @@ def validate_database_targets(containers: list[dict]) -> None:
         return dict(item.split('=', 1) for item in container['Config'].get('Env', []) if '=' in item)
 
     for client, key, database in (
-        ('api', 'CYBERFIELD_DATABASE_URL', 'postgres'),
+        ('api', 'SYSFIELD_DATABASE_URL', 'postgres'),
         ('sysbox-api', 'SYSBOX_STATE_BACKEND', 'sysbox-postgres'),
         ('sysbox-agent', 'SYSBOX_STATE_BACKEND', 'sysbox-postgres'),
     ):
@@ -183,7 +183,8 @@ def validate_database_targets(containers: list[dict]) -> None:
             continue  # Valid control-plane-only deployment; no local agent to validate.
         db = service(database)
         expected = environment(db)
-        raw = environment(service(client)).get(key, '')
+        settings = environment(service(client))
+        raw = settings.get(key, settings.get(key.replace('SYSFIELD_', 'CYBERFIELD_'), ''))
         try:
             url = urlsplit(raw)
             if client == 'sysbox-agent':
@@ -207,9 +208,9 @@ def validate_database_targets(containers: list[dict]) -> None:
 def identity_paths(controller):
     env = dict(v.split('=', 1) for v in controller['Config'].get('Env', []) if '=' in v)
     paths = [('service-tokens', 'sampler')]
-    configured = env.get('CYBERFIELD_OBSERVATION_IDENTITY_PATH')
+    configured = env.get('SYSFIELD_OBSERVATION_IDENTITY_PATH', env.get('CYBERFIELD_OBSERVATION_IDENTITY_PATH'))
     if configured:
-        if configured != '/var/lib/cyberfield/observation-identity/token':
+        if configured not in ('/var/lib/sysfield/observation-identity/token', '/var/lib/cyberfield/observation-identity/token'):
             raise ValueError('unsupported custom observation identity path')
         paths.append(('observation-identity', 'token'))
     return paths
@@ -223,7 +224,7 @@ def process_state_source(containers):
         raise ValueError('ambiguous process-exporter state container')
     row = rows[0]
     env = dict(v.split('=', 1) for v in row['Config'].get('Env', []) if '=' in v)
-    configured = env.get('CYBERFIELD_PROCESS_STATE')
+    configured = env.get('SYSFIELD_PROCESS_STATE', env.get('CYBERFIELD_PROCESS_STATE'))
     if not configured:
         return None  # Older release used no persistent consumer state.
     if configured != '/var/lib/process-exporter/state.json':
@@ -268,9 +269,14 @@ def backup(instance, destination: Path) -> None:
     shutil.copyfile(instance.env_file, destination / 'instance.env')
     os.chmod(destination / 'instance.env', 0o600)
     private_json(destination / 'containers.private.json', {'containers': containers})
+    controller_env = dict(item.split('=', 1) for item in controllers[0]['Config'].get('Env', []) if '=' in item)
+    identity_path = controller_env.get('SYSFIELD_SERVICE_IDENTITY_PATH', controller_env.get('CYBERFIELD_SERVICE_IDENTITY_PATH', ''))
+    if identity_path not in ('/var/lib/sysfield/service-tokens/sampler', '/var/lib/cyberfield/service-tokens/sampler'):
+        raise ValueError('unsupported service identity path')
+    identity_root = identity_path.removesuffix('/service-tokens/sampler')
     for folder, required in identity_paths(controllers[0]):
         target = destination / folder
-        subprocess.run(['docker', 'cp', controllers[0]['Id'] + ':/var/lib/cyberfield/' + folder, str(target)], check=True)
+        subprocess.run(['docker', 'cp', controllers[0]['Id'] + ':' + identity_root + '/' + folder, str(target)], check=True)
         if not (target / required).is_file():
             raise ValueError('required service identity is missing from backup')
         for path in [target, *entries(target)]:

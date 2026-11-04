@@ -1,5 +1,5 @@
 // Package httpapi serves the consumer contract declared in
-// api/cyberfield.v1.yaml: the readiness overview, the per-assignment detail
+// api/sysfield.v1.yaml: the readiness overview, the per-assignment detail
 // with its event timeline, and verify-flag. It is an adapter — it speaks HTTP
 // and JSON over the standard library, consuming application query contracts
 // and an observer port without depending on the persistence implementation.
@@ -11,23 +11,23 @@ package httpapi
 
 import (
 	"context"
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
 	"net/http"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	"github.com/pku-asal/cyberfield/internal/app/accesscode"
-	"github.com/pku-asal/cyberfield/internal/app/admins"
-	"github.com/pku-asal/cyberfield/internal/app/announcements"
-	"github.com/pku-asal/cyberfield/internal/app/assignmentquery"
-	"github.com/pku-asal/cyberfield/internal/app/authorization"
-	"github.com/pku-asal/cyberfield/internal/app/browserauth"
-	"github.com/pku-asal/cyberfield/internal/app/campaignquery"
-	"github.com/pku-asal/cyberfield/internal/app/credentials"
-	"github.com/pku-asal/cyberfield/internal/app/enrollment"
-	"github.com/pku-asal/cyberfield/internal/app/generationquery"
-	"github.com/pku-asal/cyberfield/internal/app/matches"
-	"github.com/pku-asal/cyberfield/internal/app/provision"
-	"github.com/pku-asal/cyberfield/internal/app/resourceusage"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/accesscode"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/admins"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/announcements"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/assignmentquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/browserauth"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/campaignquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/credentials"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/generationquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/matches"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/provision"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/resourceusage"
 )
 
 // Middleware adds transport instrumentation around the registered route policies.

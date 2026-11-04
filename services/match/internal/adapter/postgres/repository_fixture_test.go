@@ -1,8 +1,8 @@
 package postgres_test
 
 import (
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
 )
 
 type readFixture struct {

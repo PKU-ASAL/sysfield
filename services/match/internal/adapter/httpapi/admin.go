@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
-	"github.com/pku-asal/cyberfield/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
 )
 
 // addTeamReadyTTL is the grace period a newly added team gets to converge its

@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	obs "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/observationarchive"
 	"github.com/jackc/pgx/v5"
-	obs "github.com/pku-asal/cyberfield/internal/app/observationarchive"
 	"time"
 )
 

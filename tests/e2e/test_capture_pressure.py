@@ -70,8 +70,8 @@ def workload_script(marker,total,rate):
 
 def capture_metrics(stack):
     container=service_id(stack,'observation-consumer')
-    source_names={'cyberfield_observation_capture_available','cyberfield_observation_committed_events_total','cyberfield_observation_last_commit_lag_seconds','cyberfield_observation_archive_bytes'}
-    replay_names={'cyberfield_observation_replay_pending_files','cyberfield_observation_replay_pending_bytes','cyberfield_observation_replay_last_success_timestamp_seconds','cyberfield_observation_replay_errors_total'}
+    source_names={'sysfield_observation_capture_available','sysfield_observation_committed_events_total','sysfield_observation_last_commit_lag_seconds','sysfield_observation_archive_bytes'}
+    replay_names={'sysfield_observation_replay_pending_files','sysfield_observation_replay_pending_bytes','sysfield_observation_replay_last_success_timestamp_seconds','sysfield_observation_replay_errors_total'}
     values={}
     for endpoint,names in [('metrics',source_names),('replay-metrics',replay_names)]:
         text=docker('exec',container,'wget','-qO-',f'http://127.0.0.1:39893/{endpoint}').stdout
@@ -81,7 +81,7 @@ def capture_metrics(stack):
             if len(parts)==2 and parts[0] in names:observed[parts[0]]=float(parts[1])
         assert names<=observed.keys(),f'{endpoint} diagnostics unavailable'
         values.update(observed)
-    assert values['cyberfield_observation_capture_available']==1
+    assert values['sysfield_observation_capture_available']==1
     return values
 
 
@@ -221,7 +221,7 @@ def test_capture_pressure_staircase_and_burst(observed):
             stage.update(gateway_delivered=len(gateway) if gateway is not None else None,gateway_pages=gateway_pages,gateway_query_errors=gateway_errors,gateway_page_summary=summarize(gateway_pages))
             after=loss_counters(stack);deltas={key:after[key]-before[key] for key in before}
             assert all(v>=0 for v in deltas.values()),'sensor loss counters reset; evidence inconclusive'
-            stage.update(archived=len(archived),loki_delivered=len(delivered) if delivered is not None else None,loki_query_errors=query_errors,loki_authoritative_read=delivered is not None,loki_read_within_deadline=timely,drain_seconds=time.monotonic()-emitted,sensor_loss_delta=deltas,committed_delta=capture_metrics(stack)['cyberfield_observation_committed_events_total']-initial['cyberfield_observation_committed_events_total'])
+            stage.update(archived=len(archived),loki_delivered=len(delivered) if delivered is not None else None,loki_query_errors=query_errors,loki_authoritative_read=delivered is not None,loki_read_within_deadline=timely,drain_seconds=time.monotonic()-emitted,sensor_loss_delta=deltas,committed_delta=capture_metrics(stack)['sysfield_observation_committed_events_total']-initial['sysfield_observation_committed_events_total'])
             stage['concurrent_gateway_verified']=all(entry['traversals']>0 and not entry['failures'] for entry in stage['concurrent_gateway_readers'])
             stage['verified']=classify_stage(total,len(archived),sum(deltas.values()),drained) and all(v>=0 for v in deltas.values()) and stage['concurrent_gateway_verified']
             report['highest_verified_actual_execs_per_second']=max((s['actual_execs_per_second'] for s in report['stages'] if s.get('verified') and s['requested_execs_per_second']>0 and not s.get('recovery',False)),default=None)

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/archivedexport"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationcompression"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/archivedexport"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationcompression"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
 

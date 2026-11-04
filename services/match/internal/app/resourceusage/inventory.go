@@ -5,7 +5,7 @@ package resourceusage
 import (
 	"context"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // Resource describes identity, not utilization. An absent ExternalID means the

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // SubnetIndexCapacity is the number of /24 networks scenario HCL may allocate

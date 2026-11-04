@@ -1,7 +1,7 @@
 apiVersion: 1
 datasources:
-  - name: CyberField Loki
-    uid: cyberfield-loki
+  - name: sysfield Loki
+    uid: sysfield-loki
     type: loki
     access: proxy
     url: http://loki:3100

@@ -1,7 +1,7 @@
 """Admin OAuth login.
 
-CyberField keeps the real OAuth boundary: ``/auth/oauth/login`` issues a PKCE
-flow through the (mocked) UAAA and lands back with a ``cyberfield_session``
+sysfield keeps the real OAuth boundary: ``/auth/oauth/login`` issues a PKCE
+flow through the (mocked) UAAA and lands back with a ``sysfield_session``
 cookie. The opener follows the cross-host redirect chain and its cookie jar
 captures both the flow and session cookies, so ``login`` only has to kick the
 chain off and then read ``/auth/session`` for the CSRF token.
@@ -30,7 +30,7 @@ class AdminSession:
 def team_session(endpoints, team_token: str) -> APIClient:
     """Redeem a one-time team token and return a contestant client.
 
-    ``/auth/team/join`` sets the ``cyberfield_team_session`` cookie; the
+    ``/auth/team/join`` sets the ``sysfield_team_session`` cookie; the
     returned CSRF token from ``/auth/session`` then authorizes team writes.
     """
     transport = HTTPTransport(cookie_opener())

@@ -41,11 +41,11 @@ func (c *Prometheus) UsageHistory(ctx context.Context, campaign, team, assignmen
 		}
 	}
 	selector += "}"
-	success := "cyberfield_resource_sample_success" + selector
+	success := "sysfield_resource_sample_success" + selector
 	healthy := "(" + success + " == 1)"
 	queries := map[string]string{
-		"cpu":          "sum(rate(cyberfield_resource_cpu_seconds_total" + selector + "[1m]) and " + healthy + ")",
-		"memory":       "sum(cyberfield_resource_memory_bytes" + selector + " and " + healthy + ") / 1073741824",
+		"cpu":          "sum(rate(sysfield_resource_cpu_seconds_total" + selector + "[1m]) and " + healthy + ")",
+		"memory":       "sum(sysfield_resource_memory_bytes" + selector + " and " + healthy + ") / 1073741824",
 		"nodes":        "count(" + healthy + ")",
 		"environments": "count(count by (campaign_id, assignment_id, generation) (" + healthy + "))",
 		"coverage":     "100 * sum(" + success + ") / count(" + success + ")",
@@ -121,7 +121,7 @@ func (c *Prometheus) UsageHistory(ctx context.Context, campaign, team, assignmen
 	}
 	out.Contributors = []PeakContributor{}
 	if peak != nil {
-		q := "topk(10, rate(cyberfield_resource_cpu_seconds_total" + selector + "[1m]) and " + healthy + ")"
+		q := "topk(10, rate(sysfield_resource_cpu_seconds_total" + selector + "[1m]) and " + healthy + ")"
 		params := url.Values{"query": {q}, "time": {strconv.FormatInt(peak.Timestamp, 10)}}
 		req, err := http.NewRequestWithContext(ctx, "GET", c.baseURL+"/api/v1/query?"+params.Encode(), nil)
 		if err != nil {

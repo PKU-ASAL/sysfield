@@ -2,10 +2,10 @@ package httpapi
 
 import (
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
 	"net/http"
 
-	appaccess "github.com/pku-asal/cyberfield/internal/app/access"
+	appaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/access"
 )
 
 // accessCredential is components/schemas/AccessCredential: the full credential

@@ -6,7 +6,7 @@ package observationsource
 import (
 	"context"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
 	"io"
 	"net/http"
 	"sync/atomic"
@@ -120,9 +120,9 @@ func (s *Source) Metrics(w http.ResponseWriter, r *http.Request) {
 	if s.sealFailed.Load() {
 		failed = 1
 	}
-	fmt.Fprintf(w, "cyberfield_observation_seal_failed %d\n", failed)
+	fmt.Fprintf(w, "sysfield_observation_seal_failed %d\n", failed)
 	s.gate.metrics(w)
-	fmt.Fprintf(w, "cyberfield_observation_preencode_decisions_total{decision=\"owned\"} %d\ncyberfield_observation_preencode_decisions_total{decision=\"unowned_or_unresolved\"} %d\n", s.preencoded.Load(), s.encodeExcluded.Load())
+	fmt.Fprintf(w, "sysfield_observation_preencode_decisions_total{decision=\"owned\"} %d\nsysfield_observation_preencode_decisions_total{decision=\"unowned_or_unresolved\"} %d\n", s.preencoded.Load(), s.encodeExcluded.Load())
 }
 func (s *Source) Ready(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {

@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 
-PROJECT = re.compile(r"cyberfield-e2e-[0-9a-f]{10}\Z")
+PROJECT = re.compile(r"sysfield-e2e-[0-9a-f]{10}\Z")
 
 
 def output(*args: str) -> str:

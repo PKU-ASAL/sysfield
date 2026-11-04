@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 )
 
 // Served only on the existing internal exporter listener, independently of the
@@ -40,18 +40,18 @@ func runtimeMetrics(store reconcile.RuntimeDiagnosticsReader) http.Handler {
 			values[key] = record
 		}
 		var out strings.Builder
-		out.WriteString("# HELP cyberfield_runtime_operations Unresolved journal operations retaining topology ownership.\n# TYPE cyberfield_runtime_operations gauge\n")
-		out.WriteString("# HELP cyberfield_runtime_oldest_age_seconds Age since creation of oldest unresolved operation; zero when empty.\n# TYPE cyberfield_runtime_oldest_age_seconds gauge\n")
-		out.WriteString("# HELP cyberfield_runtime_error_operations Unresolved operations with a recorded diagnostic; includes provider pending.\n# TYPE cyberfield_runtime_error_operations gauge\n")
-		out.WriteString("# HELP cyberfield_runtime_backoff_operations Unresolved operations waiting for retry deadline.\n# TYPE cyberfield_runtime_backoff_operations gauge\n")
+		out.WriteString("# HELP sysfield_runtime_operations Unresolved journal operations retaining topology ownership.\n# TYPE sysfield_runtime_operations gauge\n")
+		out.WriteString("# HELP sysfield_runtime_oldest_age_seconds Age since creation of oldest unresolved operation; zero when empty.\n# TYPE sysfield_runtime_oldest_age_seconds gauge\n")
+		out.WriteString("# HELP sysfield_runtime_error_operations Unresolved operations with a recorded diagnostic; includes provider pending.\n# TYPE sysfield_runtime_error_operations gauge\n")
+		out.WriteString("# HELP sysfield_runtime_backoff_operations Unresolved operations waiting for retry deadline.\n# TYPE sysfield_runtime_backoff_operations gauge\n")
 		for _, intent := range intents {
 			for _, status := range statuses {
 				value := values[group{intent, status}]
 				labels := fmt.Sprintf("intent=%q,status=%q", intent, status)
-				fmt.Fprintf(&out, "cyberfield_runtime_operations{%s} %d\n", labels, value.Operations)
-				fmt.Fprintf(&out, "cyberfield_runtime_oldest_age_seconds{%s} %g\n", labels, value.OldestAgeSeconds)
-				fmt.Fprintf(&out, "cyberfield_runtime_error_operations{%s} %d\n", labels, value.ErrorOperations)
-				fmt.Fprintf(&out, "cyberfield_runtime_backoff_operations{%s} %d\n", labels, value.BackoffOperations)
+				fmt.Fprintf(&out, "sysfield_runtime_operations{%s} %d\n", labels, value.Operations)
+				fmt.Fprintf(&out, "sysfield_runtime_oldest_age_seconds{%s} %g\n", labels, value.OldestAgeSeconds)
+				fmt.Fprintf(&out, "sysfield_runtime_error_operations{%s} %d\n", labels, value.ErrorOperations)
+				fmt.Fprintf(&out, "sysfield_runtime_backoff_operations{%s} %d\n", labels, value.BackoffOperations)
 			}
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")

@@ -3,10 +3,10 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/authorization"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/scoring"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/app/authorization"
-	"github.com/pku-asal/cyberfield/internal/app/scoring"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
 )
 
 func (s *ScoringStore) Progress(ctx context.Context, p identity.Principal, id string) (scoring.Progress, error) {

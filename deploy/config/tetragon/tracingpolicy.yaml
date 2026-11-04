@@ -1,6 +1,6 @@
 # Low-noise security observability for the pinned Tetragon v1.0.0 source.
 # Default process_exec/process_exit remain enabled; no enforcement actions.
-# All additional probes exclude the host PID namespace. CyberField's existing
+# All additional probes exclude the host PID namespace. sysfield's existing
 # source gate further admits only verified scenario identities to the archive.
 # Paths/operation arguments are filtered in BPF; no bulk IO, payloads, stack
 # traces, blanket commit_creds, or silent rateLimit sampling.
@@ -9,7 +9,7 @@
 apiVersion: cilium.io/v1alpha1
 kind: TracingPolicy
 metadata:
-  name: cyberfield-security-sensitive-v1
+  name: sysfield-security-sensitive-v1
 spec:
   kprobes:
   # Sensitive opens only; normal libraries, passwd/NSS, app data and health-check paths are not collected.

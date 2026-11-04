@@ -20,4 +20,4 @@ Run `make test SUITE=e2e-vm` only in an authorized isolated Linux test environme
 
 ## Security boundary
 
-The challenge is confined to the guest application under `/opt/cyberfield`; flags are injected per assignment and generation and are not stored in this repository. The derived rootfs disables guest SSH access. The Firecracker provider's direct mode is suitable only for trusted isolated validation and is not a multi-tenant security boundary. Enable VM deployment only through the explicit overlays in `deploy/vm`; the default Docker deployment remains unchanged.
+The challenge is confined to the guest application under `/opt/sysfield`; flags are injected per assignment and generation and are not stored in this repository. The derived rootfs disables guest SSH access. The Firecracker provider's direct mode is suitable only for trusted isolated validation and is not a multi-tenant security boundary. Enable VM deployment only through the explicit overlays in `deploy/vm`; the default Docker deployment remains unchanged.

@@ -25,7 +25,7 @@ deploy/vm/.env.vm
 
 # Local build cache and runtime data
 .tmp/
-.cyberfield/
+.sysfield/
 # 本地开发辅助：dsh 源码引用 symlink（指向 .tmp）
 references/
 .sysbox/
@@ -40,7 +40,7 @@ campaigns/scenarios/*/images/
 .claude/
 
 # Instance backup artifacts
-.cyberfield-backups/
+.sysfield-backups/
 
 # Authored build inputs for the self-contained manufacturing scenario
 !campaigns/scenarios/L3-manufacturing-prod/build/
@@ -53,3 +53,7 @@ node_modules/
 
 # Astro generated type declarations and cache
 **/.astro/
+
+# Legacy private state remains excluded during migration.
+**/.cyberfield/
+**/.cyberfield-backups/

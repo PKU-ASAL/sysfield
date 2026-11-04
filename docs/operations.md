@@ -4,7 +4,7 @@
 
 ## 配置与部署
 
-从 `.env` 读取实例身份，服务名见[兼容说明](compatibility.md#当前-compose-服务名)。默认 profiles 为 `access observe`；启用观测前必须完成[独立磁盘准备](observation-storage.md#观测磁盘安全门槛)。
+从 `.env` 读取实例身份，服务名见[兼容说明](compatibility.md#当前名称)。默认 profiles 为 `access observe`；启用观测前必须完成[独立磁盘准备](observation-storage.md#观测磁盘安全门槛)。
 
 ```sh
 make config-check
@@ -25,7 +25,7 @@ make logs SERVICE=api TAIL=100
 make deploy SERVICE=web
 ```
 
-使用**已有镜像**发布时先在受保护的 `.env` 中配置已验证的 `CYBERFIELD_WEB_IMAGE`，通过统一 Compose 入口避免重新构建：
+使用**已有镜像**发布时先在受保护的 `.env` 中配置已验证的 `SYSFIELD_WEB_IMAGE`，通过统一 Compose 入口避免重新构建：
 
 ```sh
 python3 scripts/compose.py --env-file .env -- up -d --no-deps --no-build web
@@ -36,7 +36,7 @@ make health
 
 ## 升级与回滚
 
-发布前记录源码提交、镜像 digest、数据库迁移状态、活动实例身份与未完成 journal。旧服务名升级先执行[服务名过渡要求](compatibility.md#旧服务名升级)，不能直接用默认 deploy 启动第二套控制器。只有兼容当前 schema 和持久状态的镜像才能回滚；禁止删除迁移行、重置游标或清空 journal 来运行旧二进制。
+发布前记录源码提交、镜像 digest、数据库迁移状态、活动实例身份与未完成 journal。旧服务名升级先执行[服务名过渡要求](compatibility.md#旧实例升级)，不能直接用默认 deploy 启动第二套控制器。只有兼容当前 schema 和持久状态的镜像才能回滚；禁止删除迁移行、重置游标或清空 journal 来运行旧二进制。
 
 - `019_match_aggregate.sql` 不导入迁移前的比赛历史；含旧 Campaign 的实例需保留兼容版本或先完成离线备份与迁移规划。已升级实例按后续迁移正常升级。
 - `022_local_registration.sql` 引入密码账号和会话类型；不要回退到不能识别它们的程序。
@@ -94,7 +94,7 @@ python3 scripts/observation_export.py \
   --output /private/path/to/export
 ```
 
-凭据须由当前环境的授权页面生成，不能使用队伍登录 token。重置后重新申请凭据，保留已经校验的下载内容用于续传。接口详情见 [OpenAPI](../services/match/api/cyberfield.v1.yaml)。
+凭据须由当前环境的授权页面生成，不能使用队伍登录 token。重置后重新申请凭据，保留已经校验的下载内容用于续传。接口详情见 [OpenAPI](../services/match/api/sysfield.v1.yaml)。
 
 ### 已归档比赛取证包
 
@@ -117,8 +117,8 @@ python3 scripts/archive_export.py \
 完整离线备份须覆盖比赛与 Sysbox 两个数据库、Sysbox home、规范归档及 ownership、消费者游标/状态、取证 ZIP、服务身份与配置。先停止**所选实例**的非数据库写入者，再执行：
 
 ```sh
-./cyberfield state backup --env-file /absolute/path/to/instance.env --destination /absolute/private/new-backup
-./cyberfield state verify --source /absolute/private/new-backup
+./sysfield state backup --env-file /absolute/path/to/instance.env --destination /absolute/private/new-backup
+./sysfield state verify --source /absolute/private/new-backup
 ```
 
 备份工具兼容旧控制器/exporter 标签，同一角色出现多个候选时拒绝继续。`make backup-db` 只导出比赛数据库，不是完整恢复包；备份中的凭据应与其他私有状态同等保护。

@@ -15,9 +15,9 @@
 
 ## 观测磁盘安全门槛
 
-默认启用 observe 前，必须将专用持久文件系统直接挂载到 `${CYBERFIELD_DATA_DIR}/campaigns`，且在宿主 mountinfo 中表现为精确挂载点。设备须不同于系统根设备、可写，并且不是 tmpfs、ramfs 或 overlay。普通目录、同系统盘 bind mount 和容器内挂载本身都不能证明独立存储。
+默认启用 observe 前，必须将专用持久文件系统直接挂载到 `${SYSFIELD_DATA_DIR}/campaigns`，且在宿主 mountinfo 中表现为精确挂载点。设备须不同于系统根设备、可写，并且不是 tmpfs、ramfs 或 overlay。普通目录、同系统盘 bind mount 和容器内挂载本身都不能证明独立存储。
 
-运维确认实例归属与挂载后，在挂载根创建 `.cyberfield-observation-volume`，内容与 `CYBERFIELD_OBS_VOLUME_ID` 一致。卷标不是密码，传感器不会自动创建它。已有证据的路径必须先停止写入、备份、迁移并校验，不能直接用空挂载覆盖。
+运维确认实例归属与挂载后，在挂载根创建 `.sysfield-observation-volume`，内容与 `SYSFIELD_OBS_VOLUME_ID` 一致。卷标不是密码，传感器不会自动创建它。已有证据的路径必须先停止写入、备份、迁移并校验，不能直接用空挂载覆盖。
 
 源启动时核验挂载、设备、可写性和卷标。后台容量快照每 5 秒复核，超过 15 秒失去新证据则 readiness 失败；队列回调不做磁盘 I/O。采样存在检测窗口，不是跨系统原子保证。
 
@@ -27,10 +27,10 @@
 
 | 配置 | 当前默认值 | 含义 |
 | --- | --- | --- |
-| `CYBERFIELD_OBS_MAX_BYTES` | 8 GiB | 累计 JSONL 配额，不是磁盘大小 |
-| `CYBERFIELD_OBS_MIN_FREE_BYTES` | 128 MiB | 剩余空间/配额告警阈值，不触发自动删除 |
-| `CYBERFIELD_ARCHIVE_WORK_MAX_BYTES` | 8 GiB | 压缩维护目录预算，包含已发布副本及 staging |
-| `CYBERFIELD_OBS_COMPRESSED_ROOT` | 空 | 默认从原始 JSONL 读取 |
+| `SYSFIELD_OBS_MAX_BYTES` | 8 GiB | 累计 JSONL 配额，不是磁盘大小 |
+| `SYSFIELD_OBS_MIN_FREE_BYTES` | 128 MiB | 剩余空间/配额告警阈值，不触发自动删除 |
+| `SYSFIELD_ARCHIVE_WORK_MAX_BYTES` | 8 GiB | 压缩维护目录预算，包含已发布副本及 staging |
+| `SYSFIELD_OBS_COMPRESSED_ROOT` | 空 | 默认从原始 JSONL 读取 |
 
 低于阈值但仍可写时报告 `archive_near_capacity`；挂载失效、只读、配额/空间耗尽时停止源并保留证据。大盘不自动放宽 JSONL 配额；压缩增加副本，也不会释放源配额。
 
@@ -46,7 +46,7 @@
 
 ## 本地压缩维护进程
 
-Compose 服务名为 `archive-worker`，兼容程序入口为 `cyberfield-archive`。`archive` profile 默认关闭；开启前核对数据库迁移、后端镜像和包含规范源集成的 Tetragon 镜像。在同一实例的 `.env` 中设置 `PROFILES=access observe archive` 后，明确启动/更新压缩服务：
+Compose 服务名为 `archive-worker`，兼容程序入口为 `sysfield-archive-worker`。`archive` profile 默认关闭；开启前核对数据库迁移、后端镜像和包含规范源集成的 Tetragon 镜像。在同一实例的 `.env` 中设置 `PROFILES=access observe archive` 后，明确启动/更新压缩服务：
 
 ```sh
 make config-check
@@ -63,7 +63,7 @@ worker 只读访问 `campaigns`，在 `observation-consumers/archive/<topology>`
 
 ## 启用已验证压缩读取
 
-确认维护目录中的有效副本后，可设置 `CYBERFIELD_OBS_COMPRESSED_ROOT=/data/archive`，更新 `gateway`、`observation-consumer` 和 `process-exporter`；这些消费者只读挂载维护目录。Tetragon 不加载压缩依赖。
+确认维护目录中的有效副本后，可设置 `SYSFIELD_OBS_COMPRESSED_ROOT=/data/archive`，更新 `gateway`、`observation-consumer` 和 `process-exporter`；这些消费者只读挂载维护目录。Tetragon 不加载压缩依赖。
 
 - 索引尚未发布时，继续从 canonical JSONL 读取。
 - 索引已发布而数据缺失、截断或摘要不匹配时，显式报错，不静默降级成成功或空数据。

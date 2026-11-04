@@ -21,7 +21,7 @@ NODE
 
 ENV DSH_HOME=/dsh-home
 WORKDIR /workspace
-COPY deploy/dsh/skills /opt/cyberfield-skills
+COPY deploy/dsh/skills /opt/sysfield-skills
 
 FROM base AS web
 COPY deploy/dsh/patch-web.mjs /tmp/patch-web.mjs

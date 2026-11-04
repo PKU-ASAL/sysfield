@@ -15,14 +15,14 @@ export function ArchiveCLI({
   generation: number;
   disabled: boolean;
 }) {
-  const token = `cyberfield-export-${assignmentId}.token`;
+  const token = `sysfield-export-${assignmentId}.token`;
   const output = `archive-${assignmentId}-G${generation}`;
   const command = [
     "# 在自己的电脑执行（macOS / Linux / WSL，需 Python 3）。",
     "# 先将下方下载的工具和凭据文件放入同一个目录，再在该目录打开终端。",
     "umask 077",
     `chmod 600 ${shellQuote(token)}`,
-    "python3 ./cyberfield-observation-export.py \\",
+    "python3 ./sysfield-observation-export.py \\",
     `  --base-url ${shellQuote(window.location.origin)} \\`,
     `  --assignment ${shellQuote(assignmentId)} \\`,
     `  --generation ${generation} \\`,
@@ -48,7 +48,7 @@ export function ArchiveCLI({
             );
             const link = document.createElement("a");
             link.href = url;
-            link.download = "cyberfield-observation-export.py";
+            link.download = "sysfield-observation-export.py";
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
           }}

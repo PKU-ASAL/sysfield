@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/adapter/archivedexport"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/archivedexport"
 )
 
 type archivedExportStore interface {
@@ -97,7 +97,7 @@ func (s *Server) handleDownloadArchivedExport(w http.ResponseWriter, r *http.Req
 	defer f.Close()
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("ETag", `"`+*job.ArtifactSHA256+`"`)
-	w.Header().Set("Content-Disposition", `attachment; filename="cyberfield-`+job.CampaignID+`-`+job.ID+`.zip"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="sysfield-`+job.CampaignID+`-`+job.ID+`.zip"`)
 	w.Header().Set("Content-Type", "application/zip")
 	http.ServeContent(w, r, "", job.CreatedAt, f)
 }

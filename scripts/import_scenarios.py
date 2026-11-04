@@ -23,7 +23,7 @@ def add_import_arguments(parser: argparse.ArgumentParser) -> None:
     source.add_argument('-s', '--template', type=active_template, help='当前仓库模板短名（scenario templates 查看）')
     source.add_argument('--dir', type=Path, help='赛题 bundle 文件夹（包含 sysbox/）')
     source.add_argument('--all', action='store_true', help='导入全部当前内置模板，不含 archive 目录')
-    parser.add_argument('--api-url', default=lib.CYBERFIELD_API_URL, help='平台 API 地址（默认读取 CYBERFIELD_API_URL）')
+    parser.add_argument('--api-url', default=lib.SYSFIELD_API_URL, help='平台 API 地址（默认读取 SYSFIELD_API_URL）')
     parser.add_argument('--dry-run', action='store_true', help='仅检查文件并预览，不调用 API')
 
 

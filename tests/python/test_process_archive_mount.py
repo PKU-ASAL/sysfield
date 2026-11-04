@@ -10,4 +10,4 @@ def test_process_archive_does_not_hide_compression_mount_under_readonly_parent()
     assert any(parts[-2:] == ['/data/campaigns', 'ro'] for parts in mounts)
     assert any(parts[-2:] == ['/data/archive', 'ro'] for parts in mounts)
     assert not any(parts[-2:] == ['/data', 'ro'] for parts in mounts)
-    assert service['environment']['CYBERFIELD_OBS_DIR'] == '/data/campaigns'
+    assert service['environment']['SYSFIELD_OBS_DIR'] == '/data/campaigns'

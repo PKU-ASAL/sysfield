@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
 )
 
 var ErrNotPrepared = errors.New("接入包尚未生成或已失效，需要重新生成")

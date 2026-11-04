@@ -169,5 +169,5 @@ func (g *identityGate) metrics(w io.Writer) {
 	if snapshot := g.snapshot.Load(); snapshot != nil && time.Now().Before(snapshot.expires) {
 		available = 1
 	}
-	fmt.Fprintf(w, "cyberfield_observation_prequeue_gate_available %d\ncyberfield_observation_prequeue_decisions_total{decision=\"allowed\"} %d\ncyberfield_observation_prequeue_decisions_total{decision=\"excluded\"} %d\n", available, g.allowed.Load(), g.excluded.Load())
+	fmt.Fprintf(w, "sysfield_observation_prequeue_gate_available %d\nsysfield_observation_prequeue_decisions_total{decision=\"allowed\"} %d\nsysfield_observation_prequeue_decisions_total{decision=\"excluded\"} %d\n", available, g.allowed.Load(), g.excluded.Load())
 }

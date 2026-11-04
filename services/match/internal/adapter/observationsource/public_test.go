@@ -1,7 +1,7 @@
 package observationsource
 
 import (
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
 	"github.com/stretchr/testify/require"
 	"io"
 	"net/http/httptest"

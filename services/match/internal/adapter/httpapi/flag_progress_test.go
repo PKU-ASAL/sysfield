@@ -2,8 +2,8 @@ package httpapi
 
 import (
 	"context"
-	"github.com/pku-asal/cyberfield/internal/app/scoring"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/scoring"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"net/http/httptest"
 	"testing"
 )

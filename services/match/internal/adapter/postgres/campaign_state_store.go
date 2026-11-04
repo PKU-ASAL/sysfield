@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/jackc/pgx/v5"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
 )
 
 // CampaignRepository is the read/state-write half of the archive use case. It

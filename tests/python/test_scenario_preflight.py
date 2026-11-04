@@ -34,14 +34,14 @@ def test_changed_topology_cannot_reuse_verified_requirements(tmp_path, monkeypat
 
 
 def test_unknown_target_never_probes_docker(monkeypatch):
-    monkeypatch.delenv('CYBERFIELD_PREFLIGHT_HOST', raising=False)
+    monkeypatch.delenv('SYSFIELD_PREFLIGHT_HOST', raising=False)
     monkeypatch.setattr(preflight, 'docker_json', lambda *args: pytest.fail('must not probe unidentified host'))
-    with pytest.raises(ValueError, match='CYBERFIELD_PREFLIGHT_HOST'):
+    with pytest.raises(ValueError, match='SYSFIELD_PREFLIGHT_HOST'):
         preflight.check_host()
 
 
 def test_remote_docker_daemon_is_rejected(monkeypatch):
-    monkeypatch.setenv('CYBERFIELD_PREFLIGHT_HOST', 'local')
+    monkeypatch.setenv('SYSFIELD_PREFLIGHT_HOST', 'local')
     monkeypatch.setenv('DOCKER_HOST', 'ssh://other')
     with pytest.raises(ValueError, match='Docker'):
         preflight.check_host()
@@ -86,7 +86,7 @@ def test_campaign_checks_all_before_first_publication(tmp_path, monkeypatch):
 
 
 def test_remote_context_overrides_local_docker_host(monkeypatch):
-    monkeypatch.setenv('CYBERFIELD_PREFLIGHT_HOST', 'local')
+    monkeypatch.setenv('SYSFIELD_PREFLIGHT_HOST', 'local')
     monkeypatch.setenv('DOCKER_HOST', 'unix:///var/run/docker.sock')
     monkeypatch.setenv('DOCKER_CONTEXT', 'remote')
     monkeypatch.setattr(preflight, 'docker_json', lambda *args: [{'Endpoints': {'docker': {'Host': 'tcp://remote:2376'}}}])
@@ -159,7 +159,7 @@ def test_https_artifact_has_hard_process_deadline(monkeypatch):
 
 
 def test_local_context_checks_linux_daemon(monkeypatch):
-    monkeypatch.setenv('CYBERFIELD_PREFLIGHT_HOST', 'local')
+    monkeypatch.setenv('SYSFIELD_PREFLIGHT_HOST', 'local')
     monkeypatch.delenv('DOCKER_HOST', raising=False)
     monkeypatch.delenv('DOCKER_CONTEXT', raising=False)
     calls = []

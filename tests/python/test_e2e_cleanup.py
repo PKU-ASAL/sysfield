@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECT = "cyberfield-e2e-0123456789"
+PROJECT = "sysfield-e2e-0123456789"
 
 
 def run_cleanup(tmp_path, projects, fail_query=False):
@@ -27,7 +27,7 @@ if args[:2] == ["compose", "ls"]:
     else:
         print("\n".join(projects))
 elif args[0] == "ps" or args[:2] in (["network", "ls"], ["volume", "ls"]):
-    owned = "label=com.docker.compose.project=cyberfield-e2e-0123456789" in args
+    owned = "label=com.docker.compose.project=sysfield-e2e-0123456789" in args
     kind = "container" if args[0] == "ps" else args[0]
     if os.environ["TEST_FAIL_QUERY"] == "2" and kind == "network": sys.exit(1)
     print(("test-" if owned else "ordinary-") + kind)
@@ -43,13 +43,13 @@ def deletes(calls):
 
 
 def test_no_test_project_never_deletes_ordinary_resources(tmp_path):
-    result, calls = run_cleanup(tmp_path, ["cyberfield", "ordinary-campaign"])
+    result, calls = run_cleanup(tmp_path, ["sysfield", "ordinary-campaign"])
     assert result.returncode == 0, result.stderr
     assert not deletes(calls)
 
 
 def test_cleanup_selects_only_exact_test_project_labels(tmp_path):
-    result, calls = run_cleanup(tmp_path, ["cyberfield", PROJECT, "cyberfield-e2e-production"])
+    result, calls = run_cleanup(tmp_path, ["sysfield", PROJECT, "sysfield-e2e-production"])
     assert result.returncode == 0, result.stderr
     removed = deletes(calls)
     assert removed

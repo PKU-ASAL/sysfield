@@ -2,13 +2,13 @@ package dashboards
 
 import (
 	"context"
-	"github.com/pku-asal/cyberfield/internal/adapter/postgres"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/postgres"
 	"hash/fnv"
 	"strings"
 	"sync"
 )
 
-// InternalScoreboard adapts CyberField's immutable score ledger to the existing
+// InternalScoreboard adapts sysfield's immutable score ledger to the existing
 type InternalScoreboard struct {
 	store    *postgres.ScoringStore
 	campaign string

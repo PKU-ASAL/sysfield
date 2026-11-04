@@ -2,8 +2,8 @@ package postgres
 
 import (
 	"context"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
 )
 
 // AssignmentRepository implements both reconcile.AssignmentStore and reconcile.EventAppender

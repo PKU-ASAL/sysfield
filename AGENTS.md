@@ -2,7 +2,7 @@
 
 sysfield contains a static Astro website with an embedded public benchmark, and
 sysfield-match: a Go modular-monolith competition control plane with PostgreSQL
-and a React/Vite frontend. CyberField names remain in compatibility interfaces. Sysbox converges environments; WireGuard controls
+and a React/Vite frontend. Legacy identifiers remain only at documented persisted-data and external-protocol boundaries. Sysbox converges environments; WireGuard controls
 access; Tetragon owns the canonical observation archive. Read the current
 [architecture](docs/architecture.md), [competition model](docs/competition.md)
 and [operations](docs/operations.md) before changing their contracts.

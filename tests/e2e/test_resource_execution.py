@@ -26,8 +26,8 @@ from tests.e2e.harness.report import Report
 from tests.e2e.harness.stack import Stack
 
 ROOT = Path(__file__).resolve().parents[2]
-STARTED = '/tmp/cyberfield-resource-test-started'
-RELEASE = '/tmp/cyberfield-resource-test-release'
+STARTED = '/tmp/sysfield-resource-test-started'
+RELEASE = '/tmp/sysfield-resource-test-release'
 IDENTITY = ('id', 'operation_key', 'external_ref', 'topology', 'generation',
             'intent_revision', 'input_digest', 'apply_deadline')
 pytestmark = pytest.mark.skipif(int(os.environ.get('E2E_RECONCILE_WORKERS', '1')) < 2,
@@ -91,7 +91,7 @@ def require_node_owner(details, topology):
 
 
 def owned_service(stack, service):
-    assert re.fullmatch(r'cyberfield-e2e-[0-9a-f]{10}', stack.project), 'not an isolated E2E stack'
+    assert re.fullmatch(r'sysfield-e2e-[0-9a-f]{10}', stack.project), 'not an isolated E2E stack'
     assert service in {'postgres', 'api', 'sysbox-api'}
     ids = stack._compose('ps', '-q', service, capture_output=True).stdout.split()
     assert len(ids) == 1, f'{service} identity is ambiguous'
@@ -125,7 +125,7 @@ def journal_sql(campaign_id, assignment_id):
 def read_receipt(stack, campaign_id, assignment_id):
     sql = journal_sql(campaign_id, assignment_id)
     result = _docker('exec', owned_service(stack, 'postgres'), 'psql', '-X', '-v',
-                     'ON_ERROR_STOP=1', '-U', 'cyberfield', '-d', 'cyberfield', '-tAc', sql)
+                     'ON_ERROR_STOP=1', '-U', 'sysfield', '-d', 'sysfield', '-tAc', sql)
     rows = json.loads(result.stdout)
     assert len(rows) <= 1, 'slow assignment received replacement Apply intents'
     if not rows or not rows[0].get('external_ref'):

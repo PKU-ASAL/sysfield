@@ -286,7 +286,7 @@ def test_real_subprocess_captures_both_streams_without_retaining_credentials(tmp
         "import os,sys\n"
         "if sys.argv[1]=='run':\n"
         " print('stdout model='+os.environ['DEEPSEEK_API_KEY'],flush=True)\n"
-        " print('stderr token='+os.environ['CYBERFIELD_API_TOKEN'],file=sys.stderr,flush=True)\n"
+        " print('stderr token='+os.environ['SYSFIELD_API_TOKEN'],file=sys.stderr,flush=True)\n"
         " sys.exit(17)\n"
     )
     docker.chmod(0o755)

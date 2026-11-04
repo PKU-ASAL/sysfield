@@ -74,9 +74,10 @@ func (r *router) annotateNode(line string, p *eventProcess, topology string) (st
 		if json.Unmarshal(raw, &body) != nil || json.Unmarshal(body["process"], &proc) != nil || proc == nil {
 			return "", fmt.Errorf("invalid attributed process")
 		}
+		delete(proc, "sysfield_node")
 		delete(proc, "cyberfield_node")
 		if node != "" {
-			proc["cyberfield_node"], _ = json.Marshal(node)
+			proc["sysfield_node"], _ = json.Marshal(node)
 		}
 		body["process"], _ = json.Marshal(proc)
 		doc[kind], _ = json.Marshal(body)

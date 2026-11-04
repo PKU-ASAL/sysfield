@@ -97,3 +97,28 @@ func TestPreflightMarkerAndCapacity(t *testing.T) {
 		t.Fatal("wrong marker accepted")
 	}
 }
+
+func TestLegacyMarkerIsAcceptedOnlyWhenNewMarkerAbsent(t *testing.T) {
+	base := t.TempDir()
+	info := filepath.Join(t.TempDir(), "mountinfo")
+	st, _ := os.Stat(base)
+	dev := uint64(st.Sys().(*syscall.Stat_t).Dev)
+	major := ((dev >> 8) & 0xfff) | ((dev >> 32) & 0xfffff000)
+	minor := (dev & 0xff) | ((dev >> 12) & 0xffffff00)
+	requireWrite := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requireWrite(info, fmt.Sprintf("1 0 999:999 / / rw - ext4 /dev/root rw\n2 1 %d:%d / /archive rw - ext4 archive rw\n", major, minor))
+	requireWrite(filepath.Join(base, ".cyberfield-observation-volume"), "legacy-volume")
+	c := StorageConfig{Base: base, HostPath: "/archive", MountInfo: info, VolumeID: "legacy-volume"}
+	if _, err := c.Preflight(); err != nil {
+		t.Fatal(err)
+	}
+	requireWrite(filepath.Join(base, VolumeMarker), "wrong-new-volume")
+	if _, err := c.Preflight(); err == nil {
+		t.Fatal("conflicting new marker accepted")
+	}
+}

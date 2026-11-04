@@ -36,8 +36,8 @@ func (c *Client) CheckRuntimeCapabilities(ctx context.Context) error {
 	if err = decodeOperation(resp.Body, &caps); err != nil {
 		return fmt.Errorf("invalid runtime capability response")
 	}
-	if caps.Protocol != "cyberfield-runtime-v1" || !caps.Apply || !caps.Destroy || !caps.Cleanup || !caps.SingleAPI || !caps.ClaimReplay {
-		return fmt.Errorf("sysbox does not support required cyberfield-runtime-v1 capabilities")
+	if (caps.Protocol != "sysfield-runtime-v1" && caps.Protocol != "cyberfield-runtime-v1") || !caps.Apply || !caps.Destroy || !caps.Cleanup || !caps.SingleAPI || !caps.ClaimReplay {
+		return fmt.Errorf("sysbox does not support required sysfield runtime capabilities")
 	}
 	return nil
 }

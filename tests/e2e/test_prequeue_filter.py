@@ -12,14 +12,14 @@ def gate_metrics(stack):
     selected={}
     for line in raw.splitlines():
         parts=line.split()
-        if len(parts)==2 and parts[0].startswith('cyberfield_observation_prequeue_'):selected[parts[0]]=float(parts[1])
+        if len(parts)==2 and parts[0].startswith('sysfield_observation_prequeue_'):selected[parts[0]]=float(parts[1])
     return selected
 
 
 def test_known_unrelated_flood_excluded_before_archive_queue(observed):
     team=observed.teams[0];stack=observed.stack
-    wait_until('verified prequeue inventory',lambda:gate_metrics(stack).get('cyberfield_observation_prequeue_gate_available')==1,timeout=60)
-    before=gate_metrics(stack);excluded='cyberfield_observation_prequeue_decisions_total{decision="excluded"}'
+    wait_until('verified prequeue inventory',lambda:gate_metrics(stack).get('sysfield_observation_prequeue_gate_available')==1,timeout=60)
+    before=gate_metrics(stack);excluded='sysfield_observation_prequeue_decisions_total{decision="excluded"}'
     assert excluded in before
     # The web container is owned by this isolated test stack, but has no scenario
     # topology label. Polling settles before generating its unrelated load.
@@ -32,4 +32,4 @@ def test_known_unrelated_flood_excluded_before_archive_queue(observed):
     for directory in observed.files.iterdir():
         if directory.is_dir():assert find_file_event(observed.files,directory.name,marker,'process_exec') is None
     after=gate_metrics(stack)
-    (stack.artifact_dir/'prequeue-proof.json').write_text(json.dumps({'complete':True,'unrelated_execs':1000,'excluded_delta':after[excluded]-before[excluded],'gate_available':after['cyberfield_observation_prequeue_gate_available'],'owned_marker_archived_and_queryable':True,'unrelated_marker_not_archived':True,'limits':'excluded counter also includes background unrelated events; not attributed solely to 1000 marker execs'},indent=2))
+    (stack.artifact_dir/'prequeue-proof.json').write_text(json.dumps({'complete':True,'unrelated_execs':1000,'excluded_delta':after[excluded]-before[excluded],'gate_available':after['sysfield_observation_prequeue_gate_available'],'owned_marker_archived_and_queryable':True,'unrelated_marker_not_archived':True,'limits':'excluded counter also includes background unrelated events; not attributed solely to 1000 marker execs'},indent=2))

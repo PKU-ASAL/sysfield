@@ -33,7 +33,7 @@ def read_config(path: Path) -> dict[str, str]:
                 raise ValueError(f"unterminated value on line {number}")
             value = value[1:-1]
         values[key.strip()] = value
-    for key in ("E2E_TOKEN_FILE", "CYBERFIELD_COOKIE_FILE"):
+    for key in ("E2E_TOKEN_FILE", "SYSFIELD_COOKIE_FILE"):
         if values.get(key):
             path_value = Path(values[key])
             values[key] = str((path.parent / path_value).resolve() if not path_value.is_absolute() else path_value)
@@ -53,8 +53,8 @@ def settings(suite: str, values: dict[str, str]) -> dict[str, str]:
             raise ValueError("模型网关密钥未设置：DEEPSEEK_API_KEY or LLM_API_KEY")
         return values
     values["E2E_BASE_URL"] = validate_url(values.get("E2E_BASE_URL", ""))
-    if values.get("CYBERFIELD_COOKIE_FILE"):
-        raise ValueError("CYBERFIELD_COOKIE_FILE is not supported; use E2E_TOKEN_FILE")
+    if values.get("SYSFIELD_COOKIE_FILE"):
+        raise ValueError("SYSFIELD_COOKIE_FILE is not supported; use E2E_TOKEN_FILE")
     token_file = values.get("E2E_TOKEN_FILE")
     if not token_file:
         raise ValueError("E2E_TOKEN_FILE is required")
@@ -66,7 +66,7 @@ def test_environment(config: dict[str, str], token_file: str | None = None) -> d
     env.update(config)
     if token_file:
         env["E2E_TOKEN_FILE"] = token_file
-    env.pop("CYBERFIELD_COOKIE_FILE", None)
+    env.pop("SYSFIELD_COOKIE_FILE", None)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
 
@@ -118,12 +118,12 @@ def preflight_live(config: dict[str, str]) -> dict[str, str]:
 
 def run_suite(suite: str, config: dict[str, str]) -> int:
     config = preflight_live(config) if suite == "live" else settings(suite, dict(config))
-    work_dir = Path(tempfile.mkdtemp(prefix=f"cyberfield-e2e-{suite}-"))
+    work_dir = Path(tempfile.mkdtemp(prefix=f"sysfield-e2e-{suite}-"))
     report = work_dir / "results.xml"
     print(f"report directory: {work_dir}", flush=True)
     if suite == "dsh":
         config["E2E_DSH_ARTIFACT_DIR"] = str(work_dir / "dsh")
-        subprocess.run(["docker", "build", "--network", "host", "--target", "headless", "-f", "deploy/dsh/Dockerfile", "-t", "cyberfield-dsh-headless:test", "."], cwd=ROOT, env=test_environment(config), check=True)
+        subprocess.run(["docker", "build", "--network", "host", "--target", "headless", "-f", "deploy/dsh/Dockerfile", "-t", "sysfield-dsh-headless:test", "."], cwd=ROOT, env=test_environment(config), check=True)
         result = subprocess.run([sys.executable, "-m", "pytest", "tests/e2e/test_dsh.py", "-v", "--junitxml", str(report)], cwd=ROOT, env=test_environment(config), check=False)
     else:
         result = subprocess.run([sys.executable, "-m", "pytest", "tests/e2e/test_live.py", "-v", "--junitxml", str(report)], cwd=ROOT, env=test_environment(config), check=False)

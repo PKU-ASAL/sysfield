@@ -136,7 +136,7 @@ export function AgentCredentials({
             <DialogDescription>
               {exporting
                 ? "仅显示一次。下载凭据文件供命令行使用；不是队伍登录 Token。不要分享、提交到仓库或放入赛题环境。导出完成后可在本页撤销。"
-                : "仅显示一次。配置到运行 Agent 的本地环境变量 CYBERFIELD_API_TOKEN，不要放入赛题环境、日志或代码仓库。"}
+                : "仅显示一次。配置到运行 Agent 的本地环境变量 SYSFIELD_API_TOKEN，不要放入赛题环境、日志或代码仓库。"}
             </DialogDescription>
           </DialogHeader>
           {exporting && (
@@ -147,7 +147,7 @@ export function AgentCredentials({
                 );
                 const link = document.createElement("a");
                 link.href = url;
-                link.download = `cyberfield-export-${assignmentId}.token`;
+                link.download = `sysfield-export-${assignmentId}.token`;
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
               }}

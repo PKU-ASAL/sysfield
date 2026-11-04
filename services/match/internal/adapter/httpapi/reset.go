@@ -3,9 +3,9 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/adapter/authentication"
-	appreset "github.com/pku-asal/cyberfield/internal/app/reset"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/authentication"
+	appreset "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reset"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 	"net/http"
 )
 

@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationread"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationread"
 	"io"
 	"log"
 	"os"
@@ -44,7 +44,7 @@ type archiveConsumer struct {
 }
 
 func newArchiveConsumer(base, path string, live *liveness, config func(string) (slaConfig, error)) (*archiveConsumer, error) {
-	c := &archiveConsumer{compressedRoot: os.Getenv("CYBERFIELD_OBS_COMPRESSED_ROOT"), base: base, path: path, live: live, config: config, state: processSnapshot{Version: 4, Offsets: map[string]int64{}}}
+	c := &archiveConsumer{compressedRoot: os.Getenv("SYSFIELD_OBS_COMPRESSED_ROOT"), base: base, path: path, live: live, config: config, state: processSnapshot{Version: 4, Offsets: map[string]int64{}}}
 	b, e := readSnapshot(path)
 	if e != nil && !os.IsNotExist(e) {
 		return nil, e

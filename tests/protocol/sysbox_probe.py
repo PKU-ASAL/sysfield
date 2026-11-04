@@ -161,7 +161,7 @@ class Probe:
     def storage_fault(self, container):
         info = json.loads(subprocess.check_output(["docker", "inspect", container]))[0]
         labels = info["Config"].get("Labels") or {}
-        if labels.get("cyberfield.r1") != "true" or not info["State"]["Running"]:
+        if labels.get("sysfield.r1") != "true" or not info["State"]["Running"]:
             raise RuntimeError(
                 "fault injection requires a running labelled R1 container"
             )
@@ -195,7 +195,7 @@ class Probe:
             raise RuntimeError(
                 "database data must use persistent fixture storage, not tmpfs"
             )
-        other_dir = Path(tempfile.mkdtemp(prefix="cyberfield-r1-sysbox-other-"))
+        other_dir = Path(tempfile.mkdtemp(prefix="sysfield-r1-sysbox-other-"))
         other = Probe(self.binary, self.database, other_dir)
         stopped = False
         external_run = None
@@ -414,7 +414,7 @@ def main():
     p.add_argument("--output", required=True)
     p.add_argument(
         "--fault-database-container",
-        help="Optional disposable PostgreSQL container labelled cyberfield.r1=true; stopped/restarted for fault injection",
+        help="Optional disposable PostgreSQL container labelled sysfield.r1=true; stopped/restarted for fault injection",
     )
     args = p.parse_args()
     database = os.environ[args.disposable_database_env]
@@ -428,7 +428,7 @@ def main():
         raise RuntimeError(
             "unsupported database URL options; endpoint overrides are forbidden"
         )
-    directory = Path(tempfile.mkdtemp(prefix="cyberfield-r1-sysbox-"))
+    directory = Path(tempfile.mkdtemp(prefix="sysfield-r1-sysbox-"))
     probe = Probe(str(Path(args.binary).resolve()), database, directory)
     try:
         probe.run()

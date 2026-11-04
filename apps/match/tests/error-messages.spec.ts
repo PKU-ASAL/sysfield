@@ -93,7 +93,7 @@ test("wrong current password keeps the dialog and session", async ({
   await page.evaluate(() => {
     (window as unknown as { expired: number }).expired = 0;
     window.addEventListener(
-      "cyberfield:session-expired",
+      "sysfield:session-expired",
       () => (window as unknown as { expired: number }).expired++,
     );
   });
@@ -143,8 +143,8 @@ test("expired session still triggers session refresh for normal and download req
       "用户名或密码无效",
     );
     expect(events).toEqual([
-      "cyberfield:session-expired",
-      "cyberfield:session-expired",
+      "sysfield:session-expired",
+      "sysfield:session-expired",
     ]);
   } finally {
     globalThis.fetch = originalFetch;

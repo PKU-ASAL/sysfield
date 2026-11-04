@@ -8,11 +8,11 @@ import (
 	"sort"
 	"strings"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/publish"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenario"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/app/publish"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
 )
 
 // ScenarioStore is the scenario write/read half of the publish use case. It is

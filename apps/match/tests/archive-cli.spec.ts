@@ -91,7 +91,7 @@ test("blue archive CLI downloads canonical tool and minimal scoped token, suppor
   const toolPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "下载命令行导出工具" }).click();
   const tool = await toolPromise;
-  expect(tool.suggestedFilename()).toBe("cyberfield-observation-export.py");
+  expect(tool.suggestedFilename()).toBe("sysfield-observation-export.py");
   expect(await readFile((await tool.path())!, "utf8")).toBe(
     await readFile("../../scripts/observation_export.py", "utf8"),
   );
@@ -104,7 +104,7 @@ test("blue archive CLI downloads canonical tool and minimal scoped token, suppor
   const secretPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "下载凭据文件" }).click();
   const secret = await secretPromise;
-  expect(secret.suggestedFilename()).toBe("cyberfield-export-a1.token");
+  expect(secret.suggestedFilename()).toBe("sysfield-export-a1.token");
   expect(await readFile((await secret.path())!, "utf8")).toBe(
     "export-fixture-only\n",
   );

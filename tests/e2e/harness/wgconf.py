@@ -1,7 +1,7 @@
 """WireGuard config rewriting for the E2E contestant drivers.
 
 The provisioned ``wg0.conf`` advertises the data plane endpoint as
-``127.0.0.1:<port>`` (``CYBERFIELD_WG_ENDPOINT`` in the E2E compose file). That
+``127.0.0.1:<port>`` (``SYSFIELD_WG_ENDPOINT`` in the E2E compose file). That
 address only resolves on the host's own loopback; a contestant running in a
 private namespace (reference) or a Docker bridge (dsh) must reach the host by
 another address. ``rewrite_endpoint`` rewrites only the host part of the

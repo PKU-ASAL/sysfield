@@ -68,7 +68,7 @@ def main():
         parser.error('timeout must be positive')
     try:
         ctx = resolve_instance(project=args.project, env_file=args.env_file, caller_cwd=Path.cwd(), environ=os.environ)
-        api_url = args.api_url or ctx.settings.get('WEB_URL') or ctx.settings.get('CYBERFIELD_AUTH_ORIGIN') or ctx.settings.get('CYBERFIELD_PUBLIC_URL') or f"http://127.0.0.1:{ctx.settings.get('CYBERFIELD_WEB_PORT') or '39888'}"
+        api_url = args.api_url or ctx.settings.get('WEB_URL') or ctx.settings.get('SYSFIELD_AUTH_ORIGIN') or ctx.settings.get('SYSFIELD_PUBLIC_URL') or f"http://127.0.0.1:{ctx.settings.get('SYSFIELD_WEB_PORT') or '39888'}"
         containers = run(ctx, 'ps', '-q', 'api', capture_output=True).stdout.split()
         if len(containers) != 1 or not re.fullmatch(r'[0-9a-f]{64}', containers[0]):
             raise ValueError('selected instance must have exactly one running control-plane container')

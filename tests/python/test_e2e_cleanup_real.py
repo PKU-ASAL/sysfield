@@ -21,7 +21,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = uuid.uuid4().hex[:10]
-PROJECT = "cyberfield-e2e-" + RUN
+PROJECT = "sysfield-e2e-" + RUN
 DECOY_CONTAINER = "sysbox-lab-cf-decoy-" + RUN
 DECOY_NETWORK = "sysbox-nat-lab-cf-decoy-" + RUN
 FIXTURE_IMAGE = "alpine:3.20"
@@ -43,8 +43,8 @@ def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 def _enabled() -> None:
-    if os.environ.get("CYBERFIELD_E2E_CLEANUP_REAL") != "1":
-        pytest.skip("set CYBERFIELD_E2E_CLEANUP_REAL=1 to run the destructive cleanup against a real daemon")
+    if os.environ.get("SYSFIELD_E2E_CLEANUP_REAL") != "1":
+        pytest.skip("set SYSFIELD_E2E_CLEANUP_REAL=1 to run the destructive cleanup against a real daemon")
     if shutil.which("docker") is None or docker("info", check=False).returncode != 0:
         pytest.skip("docker daemon unavailable")
 

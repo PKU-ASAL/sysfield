@@ -10,12 +10,12 @@ import (
 	"sort"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/enrollment"
-	"github.com/pku-asal/cyberfield/internal/app/query"
-	"github.com/pku-asal/cyberfield/internal/core/identity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/enrollment"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/query"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/identity"
 )
 
-const teamSessionCookie = "cyberfield_team_session"
+const teamSessionCookie = "sysfield_team_session"
 
 func (s *Server) handleTeamJoin(w http.ResponseWriter, r *http.Request) {
 	if s.authOrigin() == "" || r.Header.Get("Origin") != s.authOrigin() {

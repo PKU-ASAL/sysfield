@@ -2,8 +2,8 @@ package main
 
 import (
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationcompression"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationcompression"
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"

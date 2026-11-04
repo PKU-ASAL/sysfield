@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"context"
-	"github.com/pku-asal/cyberfield/internal/app/generationquery"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/generationquery"
 )
 
 func (s *AssignmentRepository) List(ctx context.Context, id string) ([]generationquery.Generation, error) {

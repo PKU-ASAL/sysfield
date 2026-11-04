@@ -21,13 +21,13 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: cyberfield
-          POSTGRES_PASSWORD: cyberfield
-          POSTGRES_DB: cyberfield_test
+          POSTGRES_USER: sysfield
+          POSTGRES_PASSWORD: sysfield
+          POSTGRES_DB: sysfield_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U cyberfield -d cyberfield_test"
+          --health-cmd "pg_isready -U sysfield -d sysfield_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -60,7 +60,7 @@ jobs:
           # internal/adapter/postgres. Without it they skip, which is
           # exactly how the previous store layer's zero test coverage
           # reached production — see docs/architecture.md 第八节.
-          CYBERFIELD_TEST_DATABASE_URL: postgres://cyberfield:cyberfield@localhost:5432/cyberfield_test?sslmode=disable
+          SYSFIELD_TEST_DATABASE_URL: postgres://sysfield:sysfield@localhost:5432/sysfield_test?sslmode=disable
         run: make test-integration
 
   scenario-scripts:
@@ -97,10 +97,10 @@ jobs:
       - run: pnpm --filter @sysfield/benchmark-schema test
 
   e2e-platform:
-    # 确定性全流程 E2E，PR 阻断。需自托管 runner 标签 `cyberfield-e2e`：
+    # 确定性全流程 E2E，PR 阻断。需自托管 runner 标签 `sysfield-e2e`：
     # Docker + Sysbox（sysbox:archive-cleanup 镜像已构建，可用 SYSBOX_IMAGE
     # 覆盖）+ WireGuard tun。无模型密钥。
-    runs-on: [self-hosted, cyberfield-e2e]
+    runs-on: [self-hosted, sysfield-e2e]
     needs: [test, scenario-scripts]
     steps:
       - uses: actions/checkout@v4

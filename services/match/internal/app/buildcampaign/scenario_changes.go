@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/canary"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/canary"
 )
 
 type ScenarioChange struct {

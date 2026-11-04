@@ -62,7 +62,7 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
     flow.wait_ready()
 
     team_a = prepared.teams[0]
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-team-a-") as workspace:
+    with tempfile.TemporaryDirectory(prefix="sysfield-e2e-team-a-") as workspace:
         result = ReferenceContestant().solve(
             SolveContext(endpoints, team_a["team_token"], Path(workspace))
         )
@@ -85,7 +85,7 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
 
     # Wrong-flag rejection: the non-solving team submits a bogus flag.
     team_b = prepared.teams[1]
-    with tempfile.TemporaryDirectory(prefix="cyberfield-e2e-team-b-") as workspace:
+    with tempfile.TemporaryDirectory(prefix="sysfield-e2e-team-b-") as workspace:
         prepared_b = prepare_package(endpoints, team_b["team_token"], Path(workspace))
         submit = APIClient(endpoints.web, HTTPTransport(cookie_opener()))
         wrong = submit.post_bearer(

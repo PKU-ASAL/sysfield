@@ -31,7 +31,7 @@ export async function downloadArchive(
   generation: number,
   progress: (value: ExportProgress) => void,
 ): Promise<boolean> {
-  const filename = `cyberfield-${id}-g${generation}.ndjson`;
+  const filename = `sysfield-${id}-g${generation}.ndjson`;
   const picker = (window as PickerWindow).showSaveFilePicker;
   let writer: DiskWriter | undefined;
   if (picker) {

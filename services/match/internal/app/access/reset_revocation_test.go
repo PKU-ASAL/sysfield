@@ -3,10 +3,10 @@ package access
 import (
 	"context"
 	"errors"
-	"github.com/pku-asal/cyberfield/internal/app/coordination"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/coordination"
 	"testing"
 
-	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
+	coreaccess "git.pku.edu.cn/oslab/sysfield/services/match/internal/core/access"
 )
 
 type resetLeaseStore struct {

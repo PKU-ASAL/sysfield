@@ -15,14 +15,14 @@ func TestCaptureMetricsUnavailableBeforeStartAndAfterEOF(t *testing.T) {
 		r.metrics(w, httptest.NewRequest("GET", "/metrics", nil))
 		return w.Body.String()
 	}
-	require.Contains(t, read(), "cyberfield_observation_capture_available 0")
+	require.Contains(t, read(), "sysfield_observation_capture_available 0")
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() { done <- r.run(pr) }()
-	require.Eventually(t, func() bool { return strings.Contains(read(), "cyberfield_observation_capture_available 1") }, 1000000000, 1000000)
+	require.Eventually(t, func() bool { return strings.Contains(read(), "sysfield_observation_capture_available 1") }, 1000000000, 1000000)
 	require.NoError(t, pw.Close())
 	require.NoError(t, <-done)
-	require.Contains(t, read(), "cyberfield_observation_capture_available 0")
+	require.Contains(t, read(), "sysfield_observation_capture_available 0")
 }
 
 func TestCommittedDiagnosticsCountOnlyPublishedEvents(t *testing.T) {

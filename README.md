@@ -43,23 +43,23 @@ Makefile 默认读取根目录 `.env`。完整参数和注释见 [`.env.example`
 | 配置 | 用途 |
 | --- | --- |
 | `COMPOSE_PROJECT_NAME` | 实例名，新实例示例为 `sysfield-match` |
-| `CYBERFIELD_DATA_DIR` | 实例持久数据的绝对路径 |
-| `CYBERFIELD_WEB_PORT` | Web 入口端口，默认 `39888` |
-| `CYBERFIELD_AUTH_MODE` | `local` 本地认证或 `oidc` 身份提供方登录 |
-| `CYBERFIELD_AUTH_ORIGIN` | 浏览器实际访问的完整来源，local 模式必填 |
+| `SYSFIELD_DATA_DIR` | 实例持久数据的绝对路径 |
+| `SYSFIELD_WEB_PORT` | Web 入口端口，默认 `39888` |
+| `SYSFIELD_AUTH_MODE` | `local` 本地认证或 `oidc` 身份提供方登录 |
+| `SYSFIELD_AUTH_ORIGIN` | 浏览器实际访问的完整来源，local 模式必填 |
 | `SYSBOX_IMAGE` | API/agent 共用的已验证镜像，部署时固定版本 |
-| `CYBERFIELD_WG_ENDPOINT` | 参赛者可达的 WireGuard 地址和端口 |
+| `SYSFIELD_WG_ENDPOINT` | 参赛者可达的 WireGuard 地址和端口 |
 | `PROFILES` | 可选服务组，默认 `access observe` |
 
 首次部署还必须填写主密钥、WireGuard 私钥及控制凭据、数据库和 Grafana 密码；这些不由表中的默认值代替。已有实例必须保留原 project、数据根与持久身份。
 
-**本地认证：**设置 `CYBERFIELD_AUTH_MODE=local`、匹配访问地址的 `CYBERFIELD_AUTH_ORIGIN`，填写 `LOCAL_ADMIN_USERNAME` 和至少 16 字节的强密码 `LOCAL_ADMIN_PASSWORD`，并清空 `OAUTH_CLIENT_ID`。管理员初始化后可从部署环境移除初始密码，重启不会重置数据库中的账号。
+**本地认证：**设置 `SYSFIELD_AUTH_MODE=local`、匹配访问地址的 `SYSFIELD_AUTH_ORIGIN`，填写 `LOCAL_ADMIN_USERNAME` 和至少 16 字节的强密码 `LOCAL_ADMIN_PASSWORD`，并清空 `OAUTH_CLIENT_ID`。管理员初始化后可从部署环境移除初始密码，重启不会重置数据库中的账号。
 
-**OIDC 登录：**保留 `CYBERFIELD_AUTH_MODE=oidc`，按实际身份提供方填写 `OAUTH_*`。client ID、issuer、回调地址和授权字段必须匹配部署，不能直接沿用示例域名。
+**OIDC 登录：**保留 `SYSFIELD_AUTH_MODE=oidc`，按实际身份提供方填写 `OAUTH_*`。client ID、issuer、回调地址和授权字段必须匹配部署，不能直接沿用示例域名。
 
 **服务组：**`access` 启用接入与本地执行 agent；`observe` 启用观测源及消费者；`archive` 额外启用本地压缩。压缩保留原始证据，不自动释放源配额。无观测的开发环境可设 `PROFILES=access`，显式空值只启用基础服务；减少配置不会自动停止已运行的其他服务组。
 
-修改配置后运行 `make config-check`。切换实例使用 `ENV_FILE=/absolute/path/to/instance.env`，不要仅改 project 名来迁移数据。保留 `CYBERFIELD_*` 和 `./cyberfield` 是兼容要求，详见[命名说明](docs/compatibility.md)。
+修改配置后运行 `make config-check`。切换实例使用 `ENV_FILE=/absolute/path/to/instance.env`，不要仅改 project 名来迁移数据。新安装使用 `SYSFIELD_*` 和 `./sysfield`；旧实例必须先按[迁移说明](docs/compatibility.md)转换配置并核对持久卷映射。
 
 ## 常用运维命令
 

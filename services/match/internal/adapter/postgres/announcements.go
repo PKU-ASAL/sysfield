@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/announcements"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/app/announcements"
 )
 
 type AnnouncementStore struct{ pool *pgxpool.Pool }

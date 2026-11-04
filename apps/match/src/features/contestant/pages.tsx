@@ -296,9 +296,9 @@ function Task({
           : kind === "agents"
             ? "AGENTS.md"
             : kind === "wireguard-skill"
-              ? "cyberfield-wireguard-SKILL.md"
+              ? "sysfield-wireguard-SKILL.md"
               : kind === "flag-skill"
-                ? "cyberfield-submit-flag-SKILL.md"
+                ? "sysfield-submit-flag-SKILL.md"
                 : "wg0.conf";
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);

@@ -1,4 +1,4 @@
-// Package access holds the zero-IO access kernel: the lease record CyberField
+// Package access holds the zero-IO access kernel: the lease record sysfield
 // keeps when it grants a team access to its environment, and the structured
 // credential (an X25519 keypair plus the environment's network) that lets the
 // team reach it. It imports the standard library only, and deliberately has no
@@ -18,7 +18,7 @@ const (
 	LeaseRevoked LeaseState = "revoked"
 )
 
-// AccessLease is the record CyberField keeps for one grant. PeerID is the
+// AccessLease is the record sysfield keeps for one grant. PeerID is the
 // team's identity in the data plane — the X25519 public key the data plane
 // uses to route to this peer. RevokedAt is the zero time while the lease is
 // active; State mirrors that projection for callers that do not want to test

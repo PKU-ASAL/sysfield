@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/buildcampaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/buildcampaign"
 	"github.com/stretchr/testify/require"
 )
 

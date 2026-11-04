@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pku-asal/cyberfield/internal/app/publish"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
-	"github.com/pku-asal/cyberfield/internal/core/scenario"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/publish"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/scenario"
 	"github.com/stretchr/testify/require"
 )
 

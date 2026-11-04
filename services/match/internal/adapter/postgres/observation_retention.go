@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
+	obs "git.pku.edu.cn/oslab/sysfield/services/match/internal/app/observationarchive"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	obs "github.com/pku-asal/cyberfield/internal/app/observationarchive"
 )
 
 // ObservationRetentionStore coordinates maintenance only; it never writes the

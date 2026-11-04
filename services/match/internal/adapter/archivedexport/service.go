@@ -16,12 +16,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationexportarchive"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/observationread"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/observationexport"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationarchive"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationexportarchive"
-	"github.com/pku-asal/cyberfield/internal/adapter/observationread"
-	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 )
 
 var ErrUnavailable = errors.New("archived export unavailable")

@@ -1,4 +1,4 @@
-"""cyberfield 运维脚本共享库：API 客户端 + sysbox HTTP + DB 直连辅助。
+"""sysfield 运维脚本共享库：API 客户端 + sysbox HTTP + DB 直连辅助。
 
 被 scripts/scenario.py、scripts/deploy_campaign.py、scripts/cleanup.py 复用，
 避免每份脚本各写一份 http_json / publish / wait_ready。只依赖 Python 标准库
@@ -48,21 +48,21 @@ ARCHIVED_SCENARIOS = {
     "L3-tree-alpha": "archive-test-L3-tree-alpha",
 }
 
-CYBERFIELD_API_URL = os.environ.get("CYBERFIELD_API_URL", "http://127.0.0.1:39880")
+SYSFIELD_API_URL = os.environ.get("SYSFIELD_API_URL", "http://127.0.0.1:39880")
 SYSBOX_URL = os.environ.get("SYSBOX_URL", "http://127.0.0.1:39876")
 
 # 运行时数据根：观测事件和比赛日志都落到这里，整个目录可直接挂载持久卷。
-CYBERFIELD_DATA_DIR = os.environ.get("CYBERFIELD_DATA_DIR", str(REPO_ROOT / ".cyberfield"))
+SYSFIELD_DATA_DIR = os.environ.get("SYSFIELD_DATA_DIR", str(REPO_ROOT / ".sysfield"))
 
 
 def data_dir() -> Path:
     """运行时数据根目录。"""
-    return Path(CYBERFIELD_DATA_DIR)
+    return Path(SYSFIELD_DATA_DIR)
 
 
 def campaign_dir(campaign_id: str) -> Path:
     """一场比赛的数据目录（logs/ 等比赛级文件）。观测原始事件按 topology 落盘，
-    不在本目录下——见 cmd/cyberfield-obs 的包注释。"""
+    不在本目录下——见 cmd/sysfield-observation-consumer 的包注释。"""
     return data_dir() / "campaigns" / campaign_id
 
 
@@ -116,12 +116,12 @@ def campaign_id_for(name: str) -> str:
 def http_json(url: str, method: str = "GET", body: dict | None = None, authenticated: bool = False) -> dict:
     headers = {"Content-Type": "application/json"}
     opener = urllib.request.build_opener()
-    if authenticated and os.environ.get("CYBERFIELD_API_TOKEN"):
-        headers["Authorization"] = "Bearer " + os.environ["CYBERFIELD_API_TOKEN"]
+    if authenticated and os.environ.get("SYSFIELD_API_TOKEN"):
+        headers["Authorization"] = "Bearer " + os.environ["SYSFIELD_API_TOKEN"]
     elif authenticated:
-        cookie_file = os.environ.get("CYBERFIELD_COOKIE_FILE")
+        cookie_file = os.environ.get("SYSFIELD_COOKIE_FILE")
         if not cookie_file:
-            raise SystemExit("OAuth session required: set CYBERFIELD_COOKIE_FILE to a protected Netscape cookie file")
+            raise SystemExit("OAuth session required: set SYSFIELD_COOKIE_FILE to a protected Netscape cookie file")
         jar = http.cookiejar.MozillaCookieJar(cookie_file)
         jar.load(ignore_discard=True)
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
@@ -222,7 +222,7 @@ def add_team(api_url: str, campaign_id: str, team_id: str, name: str) -> dict:
 def login_team(api_url: str, token: str) -> None:
     """联测脚本以独立会话触发红队首次环境激活。"""
     parsed = urllib.parse.urlsplit(api_url)
-    origin = os.environ.get("CYBERFIELD_AUTH_ORIGIN") or f"{parsed.scheme}://{parsed.netloc}"
+    origin = os.environ.get("SYSFIELD_AUTH_ORIGIN") or f"{parsed.scheme}://{parsed.netloc}"
     req = urllib.request.Request(f"{api_url.rstrip('/')}/auth/team/join",
         data=json.dumps({"token": token}).encode(), method="POST",
         headers={"Content-Type": "application/json", "Origin": origin})
@@ -308,13 +308,13 @@ def postgres_container() -> str:
     """解析控制面 Postgres 容器。
 
     默认按 compose 标签查，不再依赖容器名：栈已不再钉 `container_name`，而且同一份
-    栈会在不同项目名下运行（生产 cyberfield、E2E cyberfield-e2e-<10hex>）。
-    显式覆盖：CYBERFIELD_POSTGRES_CONTAINER；项目名：CYBERFIELD_COMPOSE_PROJECT。
+    栈会在不同项目名下运行（生产 sysfield、E2E sysfield-e2e-<10hex>）。
+    显式覆盖：SYSFIELD_POSTGRES_CONTAINER；项目名：SYSFIELD_COMPOSE_PROJECT。
     """
-    explicit = os.environ.get("CYBERFIELD_POSTGRES_CONTAINER")
+    explicit = os.environ.get("SYSFIELD_POSTGRES_CONTAINER")
     if explicit:
         return explicit
-    project = os.environ.get("CYBERFIELD_COMPOSE_PROJECT", "cyberfield")
+    project = os.environ.get("SYSFIELD_COMPOSE_PROJECT", "sysfield")
     proc = subprocess.run(
         ["docker", "ps", "-q",
          "--filter", f"label=com.docker.compose.project={project}",
@@ -325,7 +325,7 @@ def postgres_container() -> str:
     if not ids:
         raise RuntimeError(
             f"找不到 compose 项目 {project} 的 postgres 容器；"
-            "用 CYBERFIELD_POSTGRES_CONTAINER 指定容器，或用 CYBERFIELD_COMPOSE_PROJECT 指定项目名"
+            "用 SYSFIELD_POSTGRES_CONTAINER 指定容器，或用 SYSFIELD_COMPOSE_PROJECT 指定项目名"
         )
     return ids[0]
 
@@ -333,7 +333,7 @@ def postgres_container() -> str:
 def db_exec(sql: str) -> str:
     proc = subprocess.run(
         ["docker", "exec", postgres_container(), "psql",
-         "-U", "cyberfield", "-d", "cyberfield", "-tAc", sql],
+         "-U", "sysfield", "-d", "sysfield", "-tAc", sql],
         check=True, capture_output=True, text=True,
     )
     return proc.stdout.strip()

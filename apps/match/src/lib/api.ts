@@ -115,7 +115,7 @@ function rejectResponse(
     !path.includes("/auth/admin/login") &&
     !path.includes("/auth/local/login")
   )
-    window.dispatchEvent(new Event("cyberfield:session-expired"));
+    window.dispatchEvent(new Event("sysfield:session-expired"));
   const raw =
     data &&
     typeof data === "object" &&

@@ -14,7 +14,7 @@ import (
 
 func TestVerifiedAliasCachesOnlySameSubjectNamespace(t *testing.T) {
 	proc := t.TempDir()
-	t.Setenv("CYBERFIELD_HOST_PROC", proc)
+	t.Setenv("SYSFIELD_HOST_PROC", proc)
 	for _, pid := range []string{"42", "77"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(proc, pid, "ns"), 0700))
 		require.NoError(t, os.Symlink("pid:[123]", filepath.Join(proc, pid, "ns", "pid")))
@@ -52,7 +52,7 @@ func TestRealTetragonNamespaceFieldIsRequiredForAlias(t *testing.T) {
 
 func TestTransientLookupNeverCachesAndAliasExpiryAndCapacityAreBounded(t *testing.T) {
 	proc := t.TempDir()
-	t.Setenv("CYBERFIELD_HOST_PROC", proc)
+	t.Setenv("SYSFIELD_HOST_PROC", proc)
 	require.NoError(t, os.MkdirAll(filepath.Join(proc, "42", "ns"), 0700))
 	require.NoError(t, os.Symlink("pid:[123]", filepath.Join(proc, "42", "ns", "pid")))
 	id := strings.Repeat("c", 64)

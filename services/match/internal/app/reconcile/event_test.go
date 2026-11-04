@@ -6,15 +6,15 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/pku-asal/cyberfield/internal/app/reconcile"
-	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/app/reconcile"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
 // TestNewFailureEventRejectsAnUninformativeFailure is the structural guard
 // behind property 4. The previous system's worst incident was ten hours of a
 // stuck competition with failure_class and failure_message both NULL and zero
 // worker log lines — nobody could say why. Those two fields are the ones
-// CyberField itself writes, so they are the ones it can actually guarantee.
+// sysfield itself writes, so they are the ones it can actually guarantee.
 func TestNewFailureEventRejectsAnUninformativeFailure(t *testing.T) {
 	_, err := reconcile.NewFailureEvent("assign-1", time.Now(), "converging",
 		"", "did not reach ready before deadline", false, nil)

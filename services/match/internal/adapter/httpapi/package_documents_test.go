@@ -28,7 +28,7 @@ func TestCachedPackageGetsSkillsWithoutChangingProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := map[string]string{"wg0.conf": old.WireGuardConfig, "AGENTS.md": got.AgentsMarkdown, "skills/cyberfield-wireguard/SKILL.md": got.WireGuardSkill, "skills/cyberfield-submit-flag/SKILL.md": got.FlagSkill}
+	expected := map[string]string{"wg0.conf": old.WireGuardConfig, "AGENTS.md": got.AgentsMarkdown, "skills/sysfield-wireguard/SKILL.md": got.WireGuardSkill, "skills/sysfield-submit-flag/SKILL.md": got.FlagSkill}
 	for _, f := range z.File {
 		r, e := f.Open()
 		if e != nil {

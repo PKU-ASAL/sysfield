@@ -5,7 +5,7 @@
 // observation — the internal, node-side complement to Blackbox reachability
 // (external, contestant-side), which the sla-collector serves.
 //
-// It consumes committed Tetragon JSONL segments written by cyberfield-obs,
+// It consumes committed Tetragon JSONL segments written by sysfield-observation-consumer,
 // resolving each archive topology's scenario through the control plane. It
 // persists liveness with the consumer cursor in one atomic snapshot. Matching
 // uses the
@@ -19,7 +19,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/pku-asal/cyberfield/internal/adapter/serviceidentity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/adapter/serviceidentity"
+	"git.pku.edu.cn/oslab/sysfield/services/match/internal/configenv"
 	"log"
 	"net/http"
 	"os"
@@ -78,7 +79,7 @@ type procEvent struct {
 
 type procInfo struct {
 	ExecID    string `json:"exec_id"`
-	Node      string `json:"cyberfield_node"`
+	Node      string `json:"sysfield_node"`
 	Binary    string `json:"binary"`
 	Arguments string `json:"arguments"`
 	Docker    string `json:"docker"`
@@ -86,7 +87,27 @@ type procInfo struct {
 	StartTime string `json:"start_time"`
 }
 
-// ── container id → topology (same discipline as cyberfield-obs) ──────────────
+// UnmarshalJSON reads archived legacy records without rewriting their evidence bytes.
+func (p *procInfo) UnmarshalJSON(raw []byte) error {
+	type plain procInfo
+	var record struct {
+		plain
+		LegacyNode string `json:"cyberfield_node"`
+	}
+	if err := json.Unmarshal(raw, &record); err != nil {
+		return err
+	}
+	if record.Node != "" && record.LegacyNode != "" && record.Node != record.LegacyNode {
+		return fmt.Errorf("conflicting observation node identities")
+	}
+	*p = procInfo(record.plain)
+	if p.Node == "" {
+		p.Node = record.LegacyNode
+	}
+	return nil
+}
+
+// ── container id → topology (same discipline as sysfield-observation-consumer) ──────────────
 
 // ── topology short → sla (same discipline as sla-collector) ──────────────────
 
@@ -104,7 +125,7 @@ func topologyShort(name string) string {
 // short (the mapping is scenario-wide, shared by every team's topology of that
 // scenario). An empty internal list is not an error — the scenario just
 // declares no key processes.
-func slaForTopology(cyberfieldURL, topology string, cache *sync.Map) slaConfig {
+func slaForTopology(sysfieldURL, topology string, cache *sync.Map) slaConfig {
 	short := topologyShort(topology)
 	if short == "" {
 		return slaConfig{}
@@ -112,24 +133,24 @@ func slaForTopology(cyberfieldURL, topology string, cache *sync.Map) slaConfig {
 	if v, ok := cache.Load(short); ok {
 		return v.(slaConfig)
 	}
-	cfg, ok := fetchConfiguration(cyberfieldURL, short)
+	cfg, ok := fetchConfiguration(sysfieldURL, short)
 	if ok {
 		cache.Store(short, cfg)
 	}
 	return cfg
 }
 
-func fetchAndParse(cyberfieldURL, short string) slaConfig {
-	cfg, _ := fetchConfiguration(cyberfieldURL, short)
+func fetchAndParse(sysfieldURL, short string) slaConfig {
+	cfg, _ := fetchConfiguration(sysfieldURL, short)
 	return cfg
 }
-func fetchConfiguration(cyberfieldURL, short string) (slaConfig, bool) {
+func fetchConfiguration(sysfieldURL, short string) (slaConfig, bool) {
 	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest("GET", cyberfieldURL+"/v1/scenarios?short="+short, nil)
+	req, err := http.NewRequest("GET", sysfieldURL+"/v1/scenarios?short="+short, nil)
 	if err != nil {
 		return slaConfig{}, false
 	}
-	token, tokenErr := serviceidentity.Read(os.Getenv("CYBERFIELD_INTERNAL_TOKEN_FILE"))
+	token, tokenErr := serviceidentity.Read(os.Getenv("SYSFIELD_INTERNAL_TOKEN_FILE"))
 	if tokenErr != nil {
 		log.Printf("service identity unavailable: %v", tokenErr)
 		return slaConfig{}, false
@@ -337,10 +358,11 @@ func (l *liveness) metrics(w http.ResponseWriter, _ *http.Request) {
 // ── main ─────────────────────────────────────────────────────────────────────
 
 func main() {
-	cyberfieldURL := flag.String("cyberfield-url", envOr("CYBERFIELD_URL", "http://127.0.0.1:39880"), "cyberfield API base URL")
+	configenv.MustUseCurrent()
+	sysfieldURL := flag.String("sysfield-url", envOr("SYSFIELD_URL", "http://127.0.0.1:39880"), "sysfield API base URL")
 	listen := flag.String("listen", ":39891", "metrics listen address")
-	archive := flag.String("observations-dir", envOr("CYBERFIELD_OBS_DIR", "/data/campaigns"), "committed observation archive root")
-	state := flag.String("state", envOr("CYBERFIELD_PROCESS_STATE", "/var/lib/process-exporter/state.json"), "atomic liveness and cursor snapshot")
+	archive := flag.String("observations-dir", envOr("SYSFIELD_OBS_DIR", "/data/campaigns"), "committed observation archive root")
+	state := flag.String("state", envOr("SYSFIELD_PROCESS_STATE", "/var/lib/process-exporter/state.json"), "atomic liveness and cursor snapshot")
 	flag.Parse()
 	live := newLiveness()
 	var cache sync.Map
@@ -352,7 +374,7 @@ func main() {
 		if v, ok := cache.Load(short); ok {
 			return v.(slaConfig), nil
 		}
-		cfg, ok := fetchConfiguration(*cyberfieldURL, short)
+		cfg, ok := fetchConfiguration(*sysfieldURL, short)
 		if !ok {
 			return slaConfig{}, fmt.Errorf("scenario configuration unavailable")
 		}

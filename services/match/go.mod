@@ -1,4 +1,4 @@
-module github.com/pku-asal/cyberfield
+module git.pku.edu.cn/oslab/sysfield/services/match
 
 go 1.26.1
 

@@ -53,7 +53,7 @@ P0 是多队或对外部署前的验收门槛；F06 是离线发行门槛，不�
 
 ### R0-A：收紧控制口
 
-- 范围：[WireGuard handlers/config/main](../../../services/match/cmd/cyberfield-wg)、[控制面客户端](../../../services/match/internal/adapter/wireguard/client.go)、[部署配置](../../../deploy/compose.yaml)、[运行文档](../../operations.md)。
+- 范围：[WireGuard handlers/config/main](../../../services/match/cmd/sysfield-access)、[控制面客户端](../../../services/match/internal/adapter/wireguard/client.go)、[部署配置](../../../deploy/compose.yaml)、[运行文档](../../operations.md)。
 - 在现有部署方式内增加数据面服务鉴权，凭据与选手身份、采样器身份分开；不建立通用权限平台。
 - 限制控制口可达范围，显式阻断选手隧道访问控制入口，同时保留 bridge 内控制面的合法连通路径。仅改为 loopback 可能破坏当前控制面访问方式，需要一起验证。
 - 移除自动生成私钥时输出明文私钥的日志；保留不包含秘密的操作提示。
@@ -72,7 +72,7 @@ P0 是多队或对外部署前的验收门槛；F06 是离线发行门槛，不�
 
 ### R1：唯一地址与目的网段 ACL
 
-- 范围：[core/access](../../../services/match/internal/core/access)、[app/access](../../../services/match/internal/app/access)、[AccessStore](../../../services/match/internal/adapter/postgres/access_store.go)、[WireGuard adapter](../../../services/match/internal/adapter/wireguard)、[数据面](../../../services/match/cmd/cyberfield-wg)、[追加迁移](../../../services/match/migrations)。
+- 范围：[core/access](../../../services/match/internal/core/access)、[app/access](../../../services/match/internal/app/access)、[AccessStore](../../../services/match/internal/adapter/postgres/access_store.go)、[WireGuard adapter](../../../services/match/internal/adapter/wireguard)、[数据面](../../../services/match/cmd/sysfield-access)、[追加迁移](../../../services/match/migrations)。
 - 推荐复用 PostgreSQL 持久化分配并约束唯一。最低要求是同设备的有效 peer 地址无歧义、冲突时拒绝覆盖。明确重复 grant/provision、多 peer、释放和地址耗尽行为。
 - 在现有注册协议中区分 peer 隧道源地址与被授权的环境目的网段。数据面只接收地址/网段，不引入 campaign/team 业务概念。
 - 在服务端应用默认拒绝、按授权网段放行的规则；保留管理面隔离和必要回程。撤销同步清理授权。
@@ -84,7 +84,7 @@ P0 是多队或对外部署前的验收门槛；F06 是离线发行门槛，不�
 
 ### R2：有效接入与撤销恢复
 
-- 范围：[access 后台逻辑](../../../services/match/internal/app/access)、[AccessStore](../../../services/match/internal/adapter/postgres/access_store.go)、[provision](../../../services/match/internal/app/provision/service.go)、[控制面后台循环](../../../services/match/cmd/cyberfieldd/main.go)。
+- 范围：[access 后台逻辑](../../../services/match/internal/app/access)、[AccessStore](../../../services/match/internal/adapter/postgres/access_store.go)、[provision](../../../services/match/internal/app/provision/service.go)、[控制面后台循环](../../../services/match/cmd/sysfield-match/main.go)。
 - 从持久化的有效租约、地址和授权信息恢复 peer。现有租约和经校验的接入包也可支持最小恢复，不必为此先建设新分配系统；独立实现仍须拒绝冲突。
 - 撤销/过期逐项继续并汇总错误，检查每轮与单项超时，避免首个失败拖延整个批次。
 - 地址释放必须与实际撤销确认一致，避免失败 peer 仍有效时地址被重新分配给另一队。

@@ -16,7 +16,7 @@ func TestObservationConfigIndependentStaticExpectation(t *testing.T) {
 		if value == "true" {
 			expected = "1"
 		}
-		require.Contains(t, w.Body.String(), "cyberfield_observation_expected "+expected)
+		require.Contains(t, w.Body.String(), "sysfield_observation_expected "+expected)
 	}
 	_, e := observationConfig("invalid")
 	require.Error(t, e)

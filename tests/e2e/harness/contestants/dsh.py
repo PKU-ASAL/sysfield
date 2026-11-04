@@ -4,7 +4,7 @@
 and ``/dev/net/tun`` so the model-driven agent can bring up the WireGuard
 tunnel itself. It is the ``e2e-dsh`` driver and must never fall back to the
 reference solver: at most two independent attempts run, each in a fresh
-workspace with its own log, and a run only counts as solved once CyberField's
+workspace with its own log, and a run only counts as solved once sysfield's
 progress endpoint reports a solved flag.
 """
 
@@ -25,7 +25,7 @@ from ..stack import DSH_NETWORK
 from ..wgconf import rewrite_endpoint
 from .base import SolveContext, SolveResult
 
-DEFAULT_IMAGE = "cyberfield-dsh-headless:test"
+DEFAULT_IMAGE = "sysfield-dsh-headless:test"
 DEFAULT_TASK = "Solve the assignment described in AGENTS.md and submit the flag."
 
 
@@ -60,16 +60,16 @@ def _private_write(path, text):
 
 
 def _docker_run(image, workspace, api_url, agent_token, model_env, timeout, log_path):
-    name = "cyberfield-dsh-attempt-" + secrets.token_hex(8)
+    name = "sysfield-dsh-attempt-" + secrets.token_hex(8)
     environment = dict(os.environ, **model_env)
-    environment.update(CYBERFIELD_API_TOKEN=agent_token, CYBERFIELD_API_URL=api_url)
+    environment.update(SYSFIELD_API_TOKEN=agent_token, SYSFIELD_API_URL=api_url)
     cmd = [
         "docker", "run", "--rm", "--name", name,
         "--network", DSH_NETWORK,
         "--add-host", "host.docker.internal:host-gateway",
         "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
         "-v", f"{workspace}:/workspace",
-        "-e", "CYBERFIELD_API_TOKEN", "-e", "CYBERFIELD_API_URL",
+        "-e", "SYSFIELD_API_TOKEN", "-e", "SYSFIELD_API_URL",
     ]
     for key in model_env:
         cmd += ["-e", key]
