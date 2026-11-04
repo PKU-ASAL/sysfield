@@ -1615,7 +1615,7 @@ button.env-card {
     grid-column: auto;
   }
 }
-/* Actual docs/agent-tree integration. Keep its measured SVG connections and layout. */
+/* Maintained AgentTree integration. Preserve measured SVG connections and layout. */
 .env-agent-tree-wrapper {
   flex: 1;
   min-height: 0;
@@ -2189,10 +2189,6 @@ button.env-card {
   padding: 4px 8px 8px;
   font-size: 11px;
   color: var(--ink);
-}
-.env-tactic-caption span {
-  font-size: 10px;
-  color: var(--muted);
 }
 .env-showcase-graph > .showcase-provenance {
   flex: 1;

@@ -1,7 +1,8 @@
 # sysfield contributor guide
 
-CyberField is a Go modular-monolith competition control plane with PostgreSQL
-and a React/Vite frontend. Sysbox converges environments; WireGuard controls
+sysfield contains a static Astro website, a public React/Vite benchmark, and
+sysfield-match: a Go modular-monolith competition control plane with PostgreSQL
+and a React/Vite frontend. CyberField names remain in compatibility interfaces. Sysbox converges environments; WireGuard controls
 access; Tetragon owns the canonical observation archive. Read the current
 [architecture](docs/architecture.md), [competition model](docs/competition.md)
 and [operations](docs/operations.md) before changing their contracts.
@@ -149,3 +150,15 @@ API change. Do not hide new routes behind nonliteral registration.
 - `apps/match`: authenticated competition and administration UI, mounted at `/match/`.
 - `packages/ui`, `packages/design-tokens`, `packages/site-shell`: shared presentation only. Never import another app's source.
 - `services/match`: existing single Go module. Root Go module holds scenario build inputs and test helpers; `go.work` connects them.
+
+## Public-site presentation
+
+- `packages/design-tokens/site.css` owns public brand variables; `packages/site-shell/src/site.css`
+  owns shared layout. Website-specific rules live in `apps/website/src/styles`.
+- Reuse `@sysfield/site-shell/feature-icon`; do not copy shared presentation into each app.
+- Website event content lives in `src/data/competitions`; English translations use `src/i18n/en.json`.
+- The maintained AgentTree lives in `apps/website/src/components/agent-tree`; its original demo
+  was removed. Keep component provenance and asset credits.
+- Cross-application browser tests use root `playwright.sites.config.ts` and `pnpm test:sites`
+  after `pnpm build`. Do not move these tests into one application's ownership.
+- Current documentation starts at `docs/README.md`; historical reports retain their original baseline.

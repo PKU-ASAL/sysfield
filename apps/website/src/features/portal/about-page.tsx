@@ -38,7 +38,7 @@ function AboutPageContent() {
           rel="noopener noreferrer"
           aria-label={t("查看详情：北京大学计算机学院研究报道（新窗口）")}
         >
-          {t("学院报道")}
+          {t("相关报道")}
           <ArrowUpRight size={14} aria-hidden="true" />
         </a>
       </section>

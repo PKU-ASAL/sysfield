@@ -2,7 +2,7 @@ import { useTranslation } from "../../i18n/locale";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardHeader, CardContent } from "@sysfield/ui/card";
-import { FeatureIcon, type FeatureTone } from "./feature-icon";
+import { FeatureIcon, type FeatureTone } from "@sysfield/site-shell/feature-icon";
 
 /** Shared identity, content and inset actions for projects and publications. */
 export function CatalogCard({

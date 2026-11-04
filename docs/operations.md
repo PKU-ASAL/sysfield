@@ -2,6 +2,14 @@
 
 本文覆盖单实例部署、比赛运行、环境诊断、观测导出和恢复。
 
+## 应用入口与发布范围
+
+主站 `apps/website`、公开评测 `apps/benchmark` 和比赛 UI `apps/match` 独立构建，统一由 `deploy/images/web.Dockerfile` 打包。nginx 分别托管 `/`、`/benchmark/`、`/match/`，API 代理见 `deploy/nginx.conf`。主站是静态站，benchmark 当前未接入真实结果；两者无需会话。
+
+前端发布前运行 `pnpm build`、`pnpm test:sites`，仅更新前端时使用已构建的 `CYBERFIELD_WEB_IMAGE` 并选择 `SERVICE=web`，无需重启数据库与控制器。保留上一镜像标识以便回滚。跨应用测试与内容维护见[前端指南](frontend.md)。
+
+CLI 入口仍为 `./cyberfield`，保留旧环境变量和持久身份是兼容措施。下列命令默认使用 `.env` 中的实例；操作其他实例须显式提供对应环境文件，不能仅修改 project 名。
+
 ## 配置与部署
 
 Makefile 与 CLI 使用同一实例解析器读取 `ENV_FILE`（默认 `.env`），不把 dotenv 文件作为 shell 或 Make 代码执行。`COMPOSE_PROJECT_NAME` 指定实例，`PROFILES=access observe` 默认启用接入与观测；`make PROJECT=... PROFILES=...` 仍可显式覆盖，实例身份冲突会被拒绝。`PROFILES=` 显式表示不启用可选层。
@@ -16,16 +24,16 @@ Makefile 与 CLI 使用同一实例解析器读取 `ENV_FILE`（默认 `.env`）
 `POST /auth/local/password` 修改本地密码账号（含 bootstrap 管理员）的密码。当前密码错误返回 400，保留当前会话；会话无效返回 401。修改成功返回 204，并清除原会话。
 
 ```sh
-./cyberfield config-check --project cyberfield --env-file .env
-./cyberfield up --project cyberfield --env-file .env
+./cyberfield config-check --env-file .env
+./cyberfield up --env-file .env
 ./cyberfield health
-./cyberfield status --project cyberfield --env-file .env
+./cyberfield status --env-file .env
 ```
 
 更新应用服务：
 
 ```sh
-./cyberfield deploy --project cyberfield --env-file .env
+./cyberfield deploy --env-file .env
 ```
 
 发布前确认源码提交、镜像 digest、迁移状态和未完成资源 journal。控制器和 Sysbox API 各运行一个实例。
@@ -130,10 +138,10 @@ python3 scripts/archive_export.py \
 ```sh
 make build
 make check
-go test ./... -count=1
+(cd services/match && go test ./... -count=1)
 make test-db
 python3 -m pytest tests/python tests/e2e/unit -q
-npm --prefix web run test:browser
+pnpm --filter @sysfield/match test:browser
 ```
 
 真实 Docker、Sysbox、WireGuard 和 Tetragon E2E 在隔离且空闲的专用主机上串行运行。
@@ -212,7 +220,7 @@ NDJSON 导出和管理员 ZIP 可从有效压缩副本重建原始字节，ZIP �
 
 ### 远端保全接口（暂不启用）
 
-按当前实施范围，远端保全仅定义 `internal/app/observationarchive.RemoteEvidenceStore`，没有 S3 适配器、SDK、端点、凭据配置或网络请求。现有 worker 不调用远端接口，catalog 不会因此进入 `uploaded_verified`，也不允许删除本地证据。
+按当前实施范围，远端保全仅定义 `services/match/internal/app/observationarchive.RemoteEvidenceStore`，没有 S3 适配器、SDK、端点、凭据配置或网络请求。现有 worker 不调用远端接口，catalog 不会因此进入 `uploaded_verified`，也不允许删除本地证据。
 
 接口分为 `PutVerified`（幂等上传并验证远端内容）、`Verify`（重新验证完整长度和 SHA-256）、`OpenRange`（绑定已验证版本读取物理字节范围）。未来实现须验证实际远端字节或对象存储权威 SHA-256；HTTP 成功、HEAD 元数据、上传者自填 checksum 和 ETag 均不能单独证明完整性。流中断、短读、对象缺失和版本改变必须报错，只有完整收到所请求字节后才能确认读取；单个范围不能代替全对象校验。
 
@@ -241,7 +249,7 @@ PR #109 的动态赛题迁移使用 `025_campaign_scenario_changes.sql`，避免
 
 执行中的重置与控制请求冲突；待审批重置会被拒绝并记录原因。回收中控制器重启后继续持久工作，不手工删除 journal、重置消费游标或用 Sysbox 404 充当资源释放证明。列表保留单环境归档行，暂停和归档环境从准备统计中排除。
 
-验证：`go test ./... -count=1`、真实临时 PostgreSQL 集成与 race 测试、Python 单元测试、`npm --prefix web run test:browser`。真实生命周期验收：在独立空闲 Docker/WireGuard 实例设置显式 `SYSBOX_IMAGE` 和 `E2E_RECONCILE_WORKERS=2`，运行 `python3 -m pytest tests/e2e/test_admin_environment_control.py -v`。禁止对生产 cfwg0 执行该隔离测试；可使用独立 VM 或独立 Docker-in-Docker 网络命名空间。
+验证：`(cd services/match && go test ./... -count=1)`、真实临时 PostgreSQL 集成与 race 测试、Python 单元测试、`pnpm --filter @sysfield/match test:browser`。真实生命周期验收：在独立空闲 Docker/WireGuard 实例设置显式 `SYSBOX_IMAGE` 和 `E2E_RECONCILE_WORKERS=2`，运行 `python3 -m pytest tests/e2e/test_admin_environment_control.py -v`。禁止对生产 cfwg0 执行该隔离测试；可使用独立 VM 或独立 Docker-in-Docker 网络命名空间。
 
 ### Compose 服务职责名
 

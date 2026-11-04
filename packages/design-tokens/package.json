@@ -4,8 +4,7 @@
   "private": true,
   "exports": {
     "./base.css": "./base.css",
-    "./portal.css": "./portal.css",
-    "./refinement.css": "./refinement.css"
+    "./site.css": "./site.css"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",

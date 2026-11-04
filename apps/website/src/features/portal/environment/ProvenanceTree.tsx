@@ -84,7 +84,6 @@ export function ProvenanceTree({ step }: { step: number }) {
         <div className="env-showcase-graph">
           <div className="env-tactic-caption">
             {t("ATT&amp;CK 战术映射")}
-            <span>{t("预设示意 · ? 待核实")}</span>
           </div>
           <ProvenanceGraph
             graphData={graph}

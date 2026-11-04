@@ -1,6 +1,6 @@
 # 架构设计
 
-CyberField 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
+sysfield 由静态主站、公开 benchmark 与比赛平台 sysfield-match 组成。sysfield-match（兼容名称 CyberField）是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
 
 [Sysbox → CyberField 交互架构工作台](sysbox-cyberfield/index.html)按六个章节介绍各层原理，可直接用浏览器打开；页面注明源码基线与 Sysbox 部署版本边界。
 
@@ -8,12 +8,23 @@ CyberField 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命�
 
 ## 模块边界
 
-- `internal/core`：纯业务决策。
-- `internal/app`：用例编排和端口定义。
-- `internal/adapter`：HTTP、PostgreSQL 和外部协议实现。
-- `cmd`：配置和依赖装配。
-- `web/src/app`：路由、认证门禁和布局。
-- `web/src/features`：业务页面和请求。
+- `apps/website`：Astro 静态内容、中英文赛事页和首页交互演示，不依赖会话。
+- `apps/benchmark`：独立 React/Vite 公开评测展示，当前没有已发布结果或私有数据依赖。
+- `apps/match/src/app`：比赛 UI 路由、认证门禁和布局，挂载于 `/match/`。
+- `apps/match/src/features`：业务页面与请求。
+- `services/match/internal/core`：纯业务决策。
+- `services/match/internal/app`：用例编排和端口定义。
+- `services/match/internal/adapter`：HTTP、PostgreSQL 和外部协议实现。
+- `services/match/cmd`：配置和依赖装配。
+- `services/match/api`、`services/match/migrations`：API 契约与追加式数据库迁移。
+- `packages/ui`、`packages/design-tokens`、`packages/site-shell`：共享展示，不承载业务或跨应用源码依赖。
+- `packages/benchmark-schema`、`tools/benchmark-publisher`：公开评测格式与离线发布，不直接查询比赛数据库。
+
+根 Go 模块保存赛题构建输入与测试辅助；`go.work` 将其与比赛服务模块连接。测试后端须进入 `services/match` 或使用 Makefile，根目录 `go test ./...` 不覆盖比赛服务模块。
+
+三个前端由 nginx 分别托管在 `/`、`/benchmark/`、`/match/`。主站赛事公告与比赛工作区有明确边界；公开演示不表示实时 Agent 状态。目录、主题、内容维护与跨应用测试见[前端指南](frontend.md)。
+
+兼容 CLI、`CYBERFIELD_*` 环境变量、后端模块路径、数据库及持久目录不随品牌更名自动变化。迁移必须按实例身份与恢复约束执行。
 
 PostgreSQL 是比赛状态和持久资源操作的事实来源。生命周期状态、事件和资源簿记在同一事务中提交；CAS 失败不追加事件。
 

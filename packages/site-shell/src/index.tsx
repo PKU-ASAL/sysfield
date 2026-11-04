@@ -9,8 +9,8 @@ const competitions = [
 ];
 const links = [
   { href: "/", label: "比赛" },
-  { href: "/project", label: "项目" },
   { href: "/benchmark/", label: "评测" },
+  { href: "/project", label: "项目" },
   { href: "/about", label: "关于" },
 ];
 export function SiteShell({

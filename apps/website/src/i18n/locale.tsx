@@ -27,7 +27,13 @@ export function LocaleProvider({
 }
 export function useTranslation() {
   const locale = useContext(LocaleContext);
-  const t = useCallback((text: string) => translate(text, locale), [locale]);
+  const t = useCallback(
+    (text: string, context?: string) =>
+      locale === "en" && context && messages[context]
+        ? messages[context]
+        : translate(text, locale),
+    [locale],
+  );
   const text = (value: ReactNode): ReactNode =>
     typeof value === "string" ? t(value) : value;
   return { t, text, locale };

@@ -27,7 +27,7 @@ import {
 } from "@sysfield/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@sysfield/ui/toggle-group";
 import { Input } from "@sysfield/ui/input";
-import { FeatureIcon, type FeatureTone } from "./feature-icon";
+import { FeatureIcon, type FeatureTone } from "@sysfield/site-shell/feature-icon";
 import "./benchmark.css";
 
 const categories = [

@@ -4,13 +4,14 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.tsx"
+    ".": "./src/index.tsx",
+    "./site.css": "./src/site.css",
+    "./feature-icon": "./src/feature-icon.tsx"
   },
   "peerDependencies": {
     "react": "^18.3.1"
   },
   "dependencies": {
-    "@sysfield/ui": "workspace:*",
     "lucide-react": "1.45.0"
   },
   "devDependencies": {

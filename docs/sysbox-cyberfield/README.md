@@ -1,5 +1,7 @@
 # Sysbox → CyberField 架构工作台
 
+本工作台保留 CyberField 兼容名称及当时的源码基线；当前 sysfield monorepo 的应用组织见[架构](../architecture.md)。
+
 直接用浏览器打开 [index.html](index.html)。页面内嵌 SVG、样式、讲解数据和交互脚本，离线可用，无需启动控制面。支持六个章节、键盘方向键、自动导览、浅深主题及减少动态效果偏好。
 
 重新生成（Node.js 20.10+）：

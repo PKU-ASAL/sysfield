@@ -2,7 +2,7 @@ import { Button } from "@sysfield/ui/button";
 import { LocaleProvider, type Locale } from "../../i18n/locale";
 import { useTranslation } from "../../i18n/locale";
 import { Trophy, Network, ShieldCheck, ArrowUpRight } from "lucide-react";
-import { FeatureIcon } from "./feature-icon";
+import { FeatureIcon } from "@sysfield/site-shell/feature-icon";
 import { PublicCampaigns } from "./public-campaigns";
 import type { ReactNode } from "react";
 function HomePageContent({ children }: { children: ReactNode }) {
