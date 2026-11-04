@@ -262,8 +262,7 @@
   flex-direction: column;
   gap: 8px;
 }
-.evaluation-table [data-slot="skeleton"],
-.pareto-placeholder [data-slot="skeleton"] {
+.evaluation-table [data-slot="skeleton"] {
   animation: none;
   background: color-mix(in srgb, var(--muted-foreground) 12%, var(--card));
   border-radius: 4px;
@@ -304,19 +303,6 @@
     var(--border) 60px,
     transparent 61px
   );
-}
-.pareto-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 16px;
-  background: var(--card);
-}
-.pareto-placeholder p {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted-foreground);
 }
 .evaluation-pareto figcaption > span {
   display: block;
@@ -366,8 +352,8 @@
   }
 }
 
-/* Unpublished results: one shared, static frosted state for both views.
-   Overlay stays above sticky table headers; pointer events preserve scrolling. */
+/* Unpublished results belong to the result canvas, not a floating dialog.
+   Headers and axes remain readable; static skeletons quietly fade behind the status. */
 .evaluation-toolbar {
   margin-bottom: 16px;
 }
@@ -375,7 +361,6 @@
   position: relative;
   isolation: isolate;
   min-width: 0;
-  border-radius: 8px;
   overflow: hidden;
 }
 .benchmark-pending-overlay {
@@ -385,34 +370,36 @@
   display: grid;
   place-items: center;
   pointer-events: none;
-  background: color-mix(in srgb, var(--card) 48%, transparent);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
+  background: radial-gradient(
+    ellipse at center,
+    var(--card) 0%,
+    color-mix(in srgb, var(--card) 96%, transparent) 24%,
+    color-mix(in srgb, var(--card) 56%, transparent) 65%,
+    color-mix(in srgb, var(--card) 12%, transparent) 100%
+  );
+}
+.benchmark-results > .benchmark-pending > .benchmark-pending-overlay {
+  inset: 49px 1px 1px;
 }
 .benchmark-pending-message {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  max-width: calc(100% - 32px);
-  padding: 18px 24px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--card) 94%, transparent);
-  color: var(--foreground);
-  box-shadow: 0 2px 8px #292a2208;
+  gap: 12px;
+  max-width: calc(100% - 48px);
+  color: var(--secondary-foreground);
   font-size: 14px;
   font-weight: 500;
   text-align: center;
   overflow-wrap: anywhere;
 }
-.benchmark-pending-message svg,
-.benchmark-pending-message small {
+.benchmark-pending-message svg {
   color: var(--muted-foreground);
 }
 .benchmark-pending-message small {
   font-size: 12px;
   font-weight: 400;
+  color: var(--muted-foreground);
 }
 .evaluation-pareto .benchmark-pending {
   flex: 1;
@@ -426,16 +413,6 @@
 @media (prefers-reduced-transparency: reduce) {
   .benchmark-pending-overlay {
     background: var(--card);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-  .benchmark-pending-message {
-    background: var(--card);
-  }
-}
-@supports not (backdrop-filter: blur(3px)) {
-  .benchmark-pending-overlay {
-    background: color-mix(in srgb, var(--card) 92%, transparent);
   }
 }
 

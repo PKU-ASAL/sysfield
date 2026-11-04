@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   output: "static",
+  redirects: { "/product": "/project", "/en/product": "/en/project" },
   trailingSlash: "never",
   build: { format: "file" },
   integrations: [react()],

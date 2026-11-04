@@ -19,8 +19,11 @@ http
       res.writeHead(302, { Location: to });
       res.end();
     };
+    if (url.pathname === "/en") return redirect("/en/" + url.search);
     if (url.pathname === "/match" || url.pathname === "/benchmark")
       return redirect(url.pathname + "/" + url.search);
+    if (url.pathname === "/product" || url.pathname === "/product/")
+      return redirect("/project" + url.search);
     if (url.pathname === "/competitions") return redirect("/" + url.search);
     if (url.pathname === "/evaluation")
       return redirect("/benchmark/" + url.search);
@@ -40,6 +43,7 @@ http
     let relative = decodeURIComponent(
       app === "website" ? url.pathname : url.pathname.slice(app.length + 1),
     );
+    if (app === "website" && relative === "/en/") relative = "/en";
     let file = path.resolve(base, "." + relative);
     if (!file.startsWith(base + path.sep) && file !== base) {
       res.writeHead(400);

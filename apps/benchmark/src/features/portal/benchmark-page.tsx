@@ -224,7 +224,7 @@ function PendingResults({
       {children}
       <div className="benchmark-pending-overlay">
         <div className="benchmark-pending-message" role="status">
-          <Database size={20} aria-hidden="true" />
+          <Database size={20} strokeWidth={1.5} aria-hidden="true" />
           <span>待更新评测结果</span>
           {search && <small>暂无“{search}”的评测记录</small>}
         </div>
@@ -336,12 +336,7 @@ export function BenchmarkPage() {
                   </ToggleGroup>
                 </div>
                 <PendingResults search={search}>
-                  <div className="pareto-plot">
-                    <div className="pareto-placeholder" aria-hidden="true">
-                      <Skeleton className="h-3 w-32" />
-                      <Skeleton className="h-2 w-44" />
-                    </div>
-                  </div>
+                  <div className="pareto-plot" aria-hidden="true" />
                 </PendingResults>
                 <figcaption>
                   <span>{axis === "time" ? "耗时" : "成本"} →</span>

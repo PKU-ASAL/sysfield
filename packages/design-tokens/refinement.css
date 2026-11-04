@@ -341,3 +341,91 @@
 .lab-publication-meta {
   letter-spacing: normal;
 }
+
+.portal-header nav {
+  min-width: 0;
+}
+.portal-competition-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+.portal-competition-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+.portal-competition-menu summary::-webkit-details-marker {
+  display: none;
+}
+.portal-competition-menu summary svg {
+  transition: transform 0.15s;
+}
+.portal-competition-menu[open] summary svg {
+  transform: rotate(180deg);
+}
+.portal-competition-menu[open] summary,
+.portal-competition-menu.is-active summary {
+  color: var(--primary);
+  background: var(--secondary);
+}
+.portal-competition-menu summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.portal-competition-menu:not([open]) > .portal-competition-popover {
+  display: none;
+}
+.portal-competition-popover {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(288px, calc(100vw - 40px));
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  box-shadow: 0 8px 24px #00000012;
+}
+.portal-header nav .portal-competition-popover a {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 5px;
+  white-space: normal;
+  color: var(--foreground);
+  background: transparent;
+  line-height: 1.5;
+  text-decoration: none;
+  font-size: 13px;
+}
+.portal-header nav .portal-competition-popover a:hover,
+.portal-header nav .portal-competition-popover a:focus-visible {
+  background: var(--secondary);
+}
+.portal-competition-popover strong {
+  font-size: 13px;
+  font-weight: 550;
+}
+.portal-competition-popover small {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+@media (max-width: 600px) {
+  .portal-competition-menu summary {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+}

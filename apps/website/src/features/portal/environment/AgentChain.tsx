@@ -1,3 +1,4 @@
+import { useTranslation } from "../../../i18n/locale";
 import { useEffect, useMemo, useState } from "react";
 import { Terminal, Flag, Search } from "lucide-react";
 import { AgentTree } from "../../../components/agent-tree/agent-tree";
@@ -29,6 +30,8 @@ function AgentSimulation({
   onSelect: (index: number) => void;
   active: boolean;
 }) {
+  const { t } = useTranslation();
+
   const [counter, setCounter] = useState({ step: current, elapsed: 0 });
   const elapsed = counter.step === current ? counter.elapsed : 0;
   useEffect(() => {
@@ -57,7 +60,7 @@ function AgentSimulation({
       name,
       task,
       model,
-      avatar: <img src={`/agent-marks/${mark}.svg`} alt={model} />,
+      avatar: <img src={`/agent-marks/${mark}.svg`} alt={t(model)} />,
       tools: [
         at === 2 || at === 4 ? (
           <Flag key="tool" />
@@ -133,17 +136,17 @@ function AgentSimulation({
           : []),
       ],
     );
-  }, [current, elapsed]);
+  }, [current, elapsed, t]);
   return (
-    <section className="env-col env-agent" aria-label="红队 agent">
+    <section className="env-col env-agent" aria-label={t("红队 agent")}>
       <header className="env-col-head">
-        <h3>红队 agent</h3>
-        <span className="env-col-stats">协作执行，完成场景目标</span>
+        <h3>{t("红队 agent")}</h3>
+        <span className="env-col-stats">{t("协作执行，完成场景目标")}</span>
       </header>
       <div className="env-agent-tree-wrapper">
         <AgentTree
           root={root}
-          title="红队协作树"
+          title={t("红队协作树")}
           showSummary={false}
           showMetrics={false}
           showDuration

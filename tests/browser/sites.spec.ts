@@ -6,25 +6,30 @@ test("public sites do not request auth and share cross-application navigation", 
   page.on("request", (r) => {
     if (/\/(auth|v1)\//.test(r.url())) requests.push(r.url());
   });
-  for (const url of ["/", "/product", "/about", "/benchmark/"]) {
+  for (const url of ["/", "/project", "/about", "/benchmark/"]) {
     await page.goto(url);
     await expect(page.locator("h1")).toBeVisible();
-    await expect(page.locator('a[href^="/match/"]')).toHaveCount(1);
-    await expect(page.locator('.portal-header a[href^="/match/"]')).toHaveText(
-      "参加比赛",
+    await expect(page.locator('a[href^="/match/"]')).toHaveCount(
+      url === "/" ? 1 : 0,
     );
+    await expect(page.locator('.portal-header a[href^="/match/"]')).toHaveCount(
+      0,
+    );
+    if (url === "/")
+      await expect(page.locator('.portal-live a[href^="/match/"]')).toHaveText(
+        "参加比赛",
+      );
   }
   expect(requests).toEqual([]);
   await page
     .getByRole("navigation", { name: "网站导航" })
-    .getByRole("link", { name: "比赛", exact: true })
+    .locator("summary")
     .click();
+  await page.getByRole("link", { name: "比赛概览", exact: true }).click();
   await expect(page).toHaveURL("/");
-  await expect(
-    page
-      .getByRole("navigation", { name: "网站导航" })
-      .getByRole("link", { name: "比赛", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".portal-competition-menu")).toHaveClass(
+    /is-active/,
+  );
 });
 test("benchmark controls and unavailable results survive independent deployment", async ({
   page,
@@ -66,12 +71,13 @@ test("agent brand SVGs load as images", async ({ page }) => {
 test("every public tab returns to the landing page through competition navigation", async ({
   page,
 }) => {
-  for (const path of ["/product", "/about", "/benchmark/"]) {
+  for (const path of ["/project", "/about", "/benchmark/"]) {
     await page.goto(path);
     await page
       .getByRole("navigation", { name: "网站导航" })
-      .getByRole("link", { name: "比赛", exact: true })
+      .locator("summary")
       .click();
+    await page.getByRole("link", { name: "比赛概览", exact: true }).click();
     await expect(page).toHaveURL("/");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "Agent 原生的攻防竞赛与评测平台",
@@ -85,7 +91,7 @@ test("Astro public pages contain content without JavaScript and unknown routes r
 }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
-  for (const path of ["/", "/product", "/about"]) {
+  for (const path of ["/", "/project", "/about"]) {
     await page.goto("http://127.0.0.1:4188" + path);
     await expect(page.locator("h1")).toBeVisible();
     await expect(

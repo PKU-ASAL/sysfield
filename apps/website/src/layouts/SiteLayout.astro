@@ -1,17 +1,60 @@
 ---
 import { SiteShell } from "@sysfield/site-shell";
+import type { Locale } from "../i18n/locale";
 import "../index.css";
-interface Props { active: string; }
-const { active } = Astro.props;
+import "../styles/appearance.css";
+import "../styles/competition.css";
+interface Props { active: string; locale?: Locale; }
+const { active, locale = "zh" } = Astro.props;
+const enPath = active === "/" ? "/en/" : "/en" + active;
 ---
 <!doctype html>
-<html lang="zh-CN">
+<html lang={locale === "en" ? "en" : "zh-CN"} data-website>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="alternate" hreflang="zh-CN" href={active} />
+    <link rel="alternate" hreflang="en" href={enPath} />
+    <link rel="alternate" hreflang="x-default" href={active} />
     <title>sysfield</title>
+    <script is:inline>
+      (() => {
+        let preference = "system";
+        try { const stored = localStorage.getItem("sysfield-website-theme"); if (["light", "dark", "system"].includes(stored)) preference = stored; } catch {}
+        const dark = preference === "dark" || (preference === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.documentElement.dataset.themePreference = preference;
+      })();
+    </script>
   </head>
   <body>
-    <SiteShell active={active}><slot /></SiteShell>
+    <SiteShell active={active} locale={locale} preferences><slot /></SiteShell>
+    <script>
+      const root = document.documentElement;
+      const media = matchMedia("(prefers-color-scheme: dark)");
+      const choices = document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]");
+      function apply(preference: string) {
+        root.dataset.themePreference = preference;
+        root.dataset.theme = preference === "dark" || (preference === "system" && media.matches) ? "dark" : "light";
+        choices.forEach(choice => {
+          choice.dataset.preference = preference;
+          const en = root.lang === "en";
+          const labels: Record<string, string> = en ? {system:"System",light:"Light",dark:"Dark"} : {system:"跟随系统",light:"亮色",dark:"暗色"};
+          choice.title = `${en ? "Color theme" : "颜色主题"}: ${labels[preference]}`;
+        });
+      }
+      apply(root.dataset.themePreference || "system");
+      choices.forEach(choice => choice.addEventListener("click", () => {
+        const modes = ["system", "light", "dark"];
+        const next = modes[(modes.indexOf(root.dataset.themePreference || "system") + 1) % modes.length];
+        apply(next);
+        try { localStorage.setItem("sysfield-website-theme", next); } catch {}
+      }));
+      media.addEventListener("change", () => { if (root.dataset.themePreference === "system") apply("system"); });
+      window.addEventListener("storage", event => {
+        if (event.key === "sysfield-website-theme") apply(["light", "dark"].includes(event.newValue || "") ? event.newValue! : "system");
+      });
+    </script>
   </body>
 </html>

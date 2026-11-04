@@ -1,4 +1,4 @@
-"use client";
+import { useTranslation } from "../../i18n/locale";
 import {
   useEffect,
   useId,
@@ -95,6 +95,8 @@ function GrowingCard({
   delay: number;
   exitDelay: number;
 }) {
+  const { text: i18nText } = useTranslation();
+
   const present = useIsPresent();
   const reduced = useReducedMotion();
   return (
@@ -120,7 +122,7 @@ function GrowingCard({
       onClick={onClick}
       onKeyDown={onKeyDown}
     >
-      {children}
+      {i18nText(children)}
     </motion.div>
   );
 }
@@ -140,6 +142,8 @@ export function AgentTree({
   style = "clean",
   className = "",
 }: AgentTreeProps) {
+  const { t, text: i18nText } = useTranslation();
+
   const [localCollapsed, setLocalCollapsed] = useState(defaultCollapsed);
   const folded = collapsed ?? localCollapsed;
   const [clock, setClock] = useState(Date.now);
@@ -269,7 +273,7 @@ export function AgentTree({
         key={agent.id}
         layout="position"
         role="treeitem"
-        aria-label={`${agent.name}: ${labels[agent.status]}`}
+        aria-label={t(`${agent.name}: ${labels[agent.status]}`)}
         aria-expanded={hasChildren ? !isFolded : undefined}
         data-agent-id={agent.id}
         className={`agt-node agt-depth-${depth === 0 ? "root" : depth === 1 ? "first" : "deep"}`}
@@ -296,133 +300,163 @@ export function AgentTree({
         >
           <div className="agt-card-top">
             <span className="agt-avatar">
-              {typeof agent.avatar === "string" ? (
-                <img src={agent.avatar} alt="" />
-              ) : (
-                (agent.avatar ?? <StarIcon />)
+              {i18nText(
+                typeof agent.avatar === "string" ? (
+                  <img src={agent.avatar} alt="" />
+                ) : (
+                  (agent.avatar ?? <StarIcon />)
+                ),
               )}
             </span>
             <div className="agt-identity">
-              <strong>{agent.name}</strong>
-              {agent.model && <small>{agent.model}</small>}
+              <strong>{i18nText(agent.name)}</strong>
+              {i18nText(agent.model && <small>{i18nText(agent.model)}</small>)}
             </div>
-            {agent.status === "waiting" || agent.status === "failed" ? (
-              <button
-                className={`agt-status agt-status-${agent.status}`}
-                aria-haspopup="dialog"
-                aria-expanded={activeId === agent.id}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openAgent(agent.id);
-                }}
-              >
-                <StatusIcon status={agent.status} />
-                {labels[agent.status]}
-              </button>
-            ) : (
-              <span className={`agt-status agt-status-${agent.status}`}>
-                <StatusIcon status={agent.status} />
-                {labels[agent.status]}
-              </span>
+            {i18nText(
+              agent.status === "waiting" || agent.status === "failed" ? (
+                <button
+                  className={`agt-status agt-status-${agent.status}`}
+                  aria-haspopup="dialog"
+                  aria-expanded={activeId === agent.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openAgent(agent.id);
+                  }}
+                >
+                  <StatusIcon status={agent.status} />
+                  {i18nText(labels[agent.status])}
+                </button>
+              ) : (
+                <span className={`agt-status agt-status-${agent.status}`}>
+                  <StatusIcon status={agent.status} />
+                  {i18nText(labels[agent.status])}
+                </span>
+              ),
             )}
           </div>
           <div className="agt-task">
-            {agent.tools?.length ? (
-              <span className="agt-tools">
-                {agent.tools.map((tool, i) => (
-                  <span key={i}>{tool}</span>
-                ))}
-              </span>
-            ) : null}
-            <span title={agent.task}>{agent.task}</span>
+            {i18nText(
+              agent.tools?.length ? (
+                <span className="agt-tools">
+                  {i18nText(
+                    agent.tools.map((tool, i) => (
+                      <span key={i}>{i18nText(tool)}</span>
+                    )),
+                  )}
+                </span>
+              ) : null,
+            )}
+            <span title={t(agent.task)}>{i18nText(agent.task)}</span>
           </div>
           <div className="agt-card-bottom">
-            {showMetrics && (
-              <span
-                title={
-                  hasChildren
-                    ? "This branch, with its sub-agents"
-                    : "This agent"
-                }
-              >
-                <span className={branch.running ? "agt-shimmer" : ""}>
-                  {formatCost(branch.cost)}
-                </span>
-                <span className="agt-time">
-                  {" "}
-                  · {duration(agent, now ?? clock)}
-                </span>
-              </span>
-            )}
-            {!showMetrics && showDuration && agent.started !== undefined && (
-              <span
-                className="agt-demo-metrics"
-                title="演示模拟计数：耗时与 token"
-              >
-                <span className="agt-time">
-                  {duration(agent, now ?? clock)}
-                </span>
-                {agent.simulatedTokens !== undefined && (
-                  <span
-                    className="agt-tokens"
-                    data-tokens={agent.simulatedTokens}
-                  >
-                    {agent.simulatedTokens.toLocaleString("en-US")} tok
+            {i18nText(
+              showMetrics && (
+                <span
+                  title={t(
+                    hasChildren
+                      ? "This branch, with its sub-agents"
+                      : "This agent",
+                  )}
+                >
+                  <span className={branch.running ? "agt-shimmer" : ""}>
+                    {i18nText(formatCost(branch.cost))}
                   </span>
-                )}
-              </span>
+                  <span className="agt-time">
+                    {i18nText(" ")}· {i18nText(duration(agent, now ?? clock))}
+                  </span>
+                </span>
+              ),
             )}
-            {hasChildren && (
-              <button
-                className="agt-fold"
-                aria-expanded={!isFolded}
-                aria-label={
-                  isFolded
-                    ? `Show ${branch.count - 1} sub-agents of ${agent.name}`
-                    : `Fold the sub-agents of ${agent.name}`
-                }
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggle(agent.id);
-                }}
-              >
-                {isFolded
-                  ? `+${agent.children!.length}`
-                  : agent.children!.length}
-                <ChevronDownIcon
-                  style={{ transform: isFolded ? "rotate(-90deg)" : undefined }}
-                />
-              </button>
+            {i18nText(
+              !showMetrics && showDuration && agent.started !== undefined && (
+                <span
+                  className="agt-demo-metrics"
+                  title={t("演示模拟计数：耗时与 token")}
+                >
+                  <span className="agt-time">
+                    {i18nText(duration(agent, now ?? clock))}
+                  </span>
+                  {i18nText(
+                    agent.simulatedTokens !== undefined && (
+                      <span
+                        className="agt-tokens"
+                        data-tokens={agent.simulatedTokens}
+                      >
+                        {i18nText(
+                          agent.simulatedTokens.toLocaleString("en-US"),
+                        )}{" "}
+                        tok
+                      </span>
+                    ),
+                  )}
+                </span>
+              ),
+            )}
+            {i18nText(
+              hasChildren && (
+                <button
+                  className="agt-fold"
+                  aria-expanded={!isFolded}
+                  aria-label={t(
+                    isFolded
+                      ? `Show ${branch.count - 1} sub-agents of ${agent.name}`
+                      : `Fold the sub-agents of ${agent.name}`,
+                  )}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggle(agent.id);
+                  }}
+                >
+                  {i18nText(
+                    isFolded
+                      ? `+${agent.children!.length}`
+                      : agent.children!.length,
+                  )}
+                  <ChevronDownIcon
+                    style={{
+                      transform: isFolded ? "rotate(-90deg)" : undefined,
+                    }}
+                  />
+                </button>
+              ),
             )}
           </div>
-          {hasChildren && !isFolded && (
-            <span className="agt-port" aria-hidden />
+          {i18nText(
+            hasChildren && !isFolded && (
+              <span className="agt-port" aria-hidden />
+            ),
           )}
         </GrowingCard>
         <AnimatePresence propagate>
-          {hasChildren && !isFolded && (
-            <motion.div
-              key="children"
-              role="group"
-              className="agt-children"
-              layout="position"
-              exit={{
-                opacity: 1,
-                transition: {
-                  duration: reduced ? 0 : 0.28 + branch.count * 0.06,
-                },
-              }}
-              transition={{
-                layout: {
-                  duration: reduced ? 0 : 0.48,
-                  ease: [0.32, 0.72, 0.24, 1],
-                },
-              }}
-            >
-              <AnimatePresence propagate>
-                {agent.children!.map((child) => renderNode(child, depth + 1))}
-              </AnimatePresence>
-            </motion.div>
+          {i18nText(
+            hasChildren && !isFolded && (
+              <motion.div
+                key="children"
+                role="group"
+                className="agt-children"
+                layout="position"
+                exit={{
+                  opacity: 1,
+                  transition: {
+                    duration: reduced ? 0 : 0.28 + branch.count * 0.06,
+                  },
+                }}
+                transition={{
+                  layout: {
+                    duration: reduced ? 0 : 0.48,
+                    ease: [0.32, 0.72, 0.24, 1],
+                  },
+                }}
+              >
+                <AnimatePresence propagate>
+                  {i18nText(
+                    agent.children!.map((child) =>
+                      renderNode(child, depth + 1),
+                    ),
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            ),
           )}
         </AnimatePresence>
       </motion.div>
@@ -440,85 +474,102 @@ export function AgentTree({
           } as CSSProperties
         }
       >
-        {showSummary && (
-          <header className="agt-summary" aria-live="polite" aria-atomic="true">
-            <span className="agt-title">
-              <img src={sparkUrl} width="16" height="14" alt="" />
-              {title}
-            </span>
-            <span className="agt-totals">
-              <span>
-                {total.count} {total.count === 1 ? "agent" : "agents"}
+        {i18nText(
+          showSummary && (
+            <header
+              className="agt-summary"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              <span className="agt-title">
+                <img src={sparkUrl} width="16" height="14" alt="" />
+                {i18nText(title)}
               </span>
-              {total.running > 0 && (
-                <span className="agt-summary-running">
-                  {total.running} running
+              <span className="agt-totals">
+                <span>
+                  {i18nText(total.count)}{" "}
+                  {i18nText(total.count === 1 ? "agent" : "agents")}
                 </span>
-              )}
-              {total.waiting > 0 && (
-                <button
-                  onClick={() =>
-                    openAgent(nodes.find((a) => a.status === "waiting")!.id)
-                  }
-                >
-                  {total.waiting} needs you <ChevronDownIcon />
-                </button>
-              )}
-              {total.failed > 0 && (
-                <button
-                  className="agt-summary-failed"
-                  onClick={() =>
-                    openAgent(nodes.find((a) => a.status === "failed")!.id)
-                  }
-                >
-                  {total.failed} failed <ChevronDownIcon />
-                </button>
-              )}
-              {showMetrics && <b>{formatCost(total.cost)}</b>}
-            </span>
-          </header>
+                {i18nText(
+                  total.running > 0 && (
+                    <span className="agt-summary-running">
+                      {i18nText(total.running)} running
+                    </span>
+                  ),
+                )}
+                {i18nText(
+                  total.waiting > 0 && (
+                    <button
+                      onClick={() =>
+                        openAgent(nodes.find((a) => a.status === "waiting")!.id)
+                      }
+                    >
+                      {i18nText(total.waiting)} needs you <ChevronDownIcon />
+                    </button>
+                  ),
+                )}
+                {i18nText(
+                  total.failed > 0 && (
+                    <button
+                      className="agt-summary-failed"
+                      onClick={() =>
+                        openAgent(nodes.find((a) => a.status === "failed")!.id)
+                      }
+                    >
+                      {i18nText(total.failed)} failed <ChevronDownIcon />
+                    </button>
+                  ),
+                )}
+                {i18nText(
+                  showMetrics && <b>{i18nText(formatCost(total.cost))}</b>,
+                )}
+              </span>
+            </header>
+          ),
         )}
         <div className="agt-canvas" ref={canvas}>
           <svg className="agt-links" ref={svg} aria-hidden>
             <AnimatePresence>
-              {visible
-                .filter((n) => n.parent)
-                .map(({ agent, parent }) => (
-                  <motion.path
-                    key={agent.id}
-                    data-child={agent.id}
-                    data-parent={parent}
-                    className={
-                      agent.status === "queued" || agent.status === "stopped"
-                        ? "agt-link-muted"
-                        : ""
-                    }
-                    initial={{ pathLength: reduced ? 1 : 0, opacity: 0 }}
-                    animate={{ pathLength: 1, opacity: 1 }}
-                    exit={{
-                      pathLength: 0,
-                      opacity: 0,
-                      transition: {
-                        duration: reduced ? 0 : 0.28,
-                        delay: reduced ? 0 : 0.14,
-                      },
-                    }}
-                    transition={{
-                      duration: reduced ? 0 : 0.38,
-                      delay: reduced
-                        ? 0
-                        : Math.max(
-                            0,
-                            (entrances.delays[agent.id] ?? 0.16) - 0.16,
-                          ),
-                      ease: [0.32, 0.72, 0.24, 1],
-                    }}
-                  />
-                ))}
+              {i18nText(
+                visible
+                  .filter((n) => n.parent)
+                  .map(({ agent, parent }) => (
+                    <motion.path
+                      key={agent.id}
+                      data-child={agent.id}
+                      data-parent={parent}
+                      className={
+                        agent.status === "queued" || agent.status === "stopped"
+                          ? "agt-link-muted"
+                          : ""
+                      }
+                      initial={{ pathLength: reduced ? 1 : 0, opacity: 0 }}
+                      animate={{ pathLength: 1, opacity: 1 }}
+                      exit={{
+                        pathLength: 0,
+                        opacity: 0,
+                        transition: {
+                          duration: reduced ? 0 : 0.28,
+                          delay: reduced ? 0 : 0.14,
+                        },
+                      }}
+                      transition={{
+                        duration: reduced ? 0 : 0.38,
+                        delay: reduced
+                          ? 0
+                          : Math.max(
+                              0,
+                              (entrances.delays[agent.id] ?? 0.16) - 0.16,
+                            ),
+                        ease: [0.32, 0.72, 0.24, 1],
+                      }}
+                    />
+                  )),
+              )}
             </AnimatePresence>
           </svg>
-          <div role="tree" aria-label={title}>
-            {renderNode(root)}
+          <div role="tree" aria-label={t(title)}>
+            {i18nText(renderNode(root))}
           </div>
         </div>
         <Popover.Root
@@ -543,11 +594,11 @@ export function AgentTree({
                   document.getElementById(descriptionId + "-primary")?.focus(),
                 );
               }}
-              aria-label={
+              aria-label={t(
                 active?.status === "failed"
                   ? "Agents that failed"
-                  : "Agents that need you"
-              }
+                  : "Agents that need you",
+              )}
               className="agt-dialog"
               aria-describedby={descriptionId}
               onCloseAutoFocus={(event) => {
@@ -559,36 +610,41 @@ export function AgentTree({
                 <span className={`agt-status agt-status-${active?.status}`}>
                   <StatusIcon status={active?.status ?? "waiting"} />
                 </span>
-                <strong>{active?.name}</strong>
-                <span>{active?.task}</span>
+                <strong>{i18nText(active?.name)}</strong>
+                <span>{i18nText(active?.task)}</span>
               </div>
               <p id={descriptionId}>
-                {active?.status === "failed"
-                  ? (active.error ?? "This agent could not complete its task.")
-                  : (active?.ask ??
-                    "This agent needs your approval to continue.")}
+                {i18nText(
+                  active?.status === "failed"
+                    ? (active.error ??
+                        "This agent could not complete its task.")
+                    : (active?.ask ??
+                        "This agent needs your approval to continue."),
+                )}
               </p>
               <div className="agt-dialog-actions">
-                {(active?.status === "failed"
-                  ? (["dismiss", "retry"] as const)
-                  : (["reject", "approve"] as const)
-                ).map((action) => (
-                  <button
-                    key={action}
-                    id={
-                      action === "retry" || action === "approve"
-                        ? descriptionId + "-primary"
-                        : undefined
-                    }
-                    disabled={!onResolve}
-                    onClick={() => {
-                      if (active) onResolve?.(active, action);
-                      setActiveId(null);
-                    }}
-                  >
-                    {action}
-                  </button>
-                ))}
+                {i18nText(
+                  (active?.status === "failed"
+                    ? (["dismiss", "retry"] as const)
+                    : (["reject", "approve"] as const)
+                  ).map((action) => (
+                    <button
+                      key={action}
+                      id={
+                        action === "retry" || action === "approve"
+                          ? descriptionId + "-primary"
+                          : undefined
+                      }
+                      disabled={!onResolve}
+                      onClick={() => {
+                        if (active) onResolve?.(active, action);
+                        setActiveId(null);
+                      }}
+                    >
+                      {i18nText(action)}
+                    </button>
+                  )),
+                )}
               </div>
             </Popover.Content>
           </Popover.Portal>

@@ -1,4 +1,4 @@
-"use client";
+import { useTranslation } from "../../i18n/locale";
 
 import { useMemo, useState, useCallback, useRef, useEffect } from "react";
 import {
@@ -109,6 +109,8 @@ interface ProvNodeData {
 }
 
 function ProvenanceNode({ data }: { data: ProvNodeData }) {
+  const { t, text: i18nText } = useTranslation();
+
   const variant = (data.nodeVariant ??
     "propagated") as keyof typeof VARIANT_CONFIG;
   const vc = VARIANT_CONFIG[variant] ?? VARIANT_CONFIG.propagated;
@@ -136,50 +138,58 @@ function ProvenanceNode({ data }: { data: ProvNodeData }) {
 
       <div className="flex items-center gap-1.5 mb-1">
         <span className={cn("shrink-0 text-[13px]", vc.labelColor)}>
-          {icon}
+          {i18nText(icon)}
         </span>
         <span className={cn("font-mono font-semibold truncate", vc.labelColor)}>
-          {data.label}
+          {i18nText(data.label)}
         </span>
-        {sc && (
-          <span
-            className={cn(
-              "ml-auto shrink-0 text-[9px] px-1 rounded font-medium border",
-              sc.color,
-              sc.bg,
-              sc.border,
-            )}
-          >
-            {stage}
-          </span>
+        {i18nText(
+          sc && (
+            <span
+              className={cn(
+                "ml-auto shrink-0 text-[9px] px-1 rounded font-medium border",
+                sc.color,
+                sc.bg,
+                sc.border,
+              )}
+            >
+              {i18nText(stage)}
+            </span>
+          ),
         )}
       </div>
 
       <div className="text-[9px] text-muted-foreground/80 truncate">
-        {data.nodeDesc}
+        {i18nText(data.nodeDesc)}
       </div>
 
-      {data.tacticId && (
-        <div
-          className="provenance-tactic"
-          title={`${data.tacticId} ${data.tacticLabel}：预设战术映射${data.tacticUncertain ? "，待核实" : ""}`}
-        >
-          <span>{data.tacticId}</span>
-          <span>
-            {data.tacticLabel}
-            {data.tacticUncertain ? " ?" : ""}
-          </span>
-        </div>
+      {i18nText(
+        data.tacticId && (
+          <div
+            className="provenance-tactic"
+            title={t(
+              `${data.tacticId} ${data.tacticLabel}：预设战术映射${data.tacticUncertain ? "，待核实" : ""}`,
+            )}
+          >
+            <span>{i18nText(data.tacticId)}</span>
+            <span>
+              {i18nText(data.tacticLabel)}
+              {i18nText(data.tacticUncertain ? " ?" : "")}
+            </span>
+          </div>
+        ),
       )}
-      {data.nodeScore >= 70 && (
-        <div
-          className={cn(
-            "text-[9px] mt-0.5 font-mono",
-            variant === "tp" ? "text-orange-400" : "text-muted-foreground/60",
-          )}
-        >
-          risk:{data.nodeScore}
-        </div>
+      {i18nText(
+        data.nodeScore >= 70 && (
+          <div
+            className={cn(
+              "text-[9px] mt-0.5 font-mono",
+              variant === "tp" ? "text-orange-400" : "text-muted-foreground/60",
+            )}
+          >
+            risk:{i18nText(data.nodeScore)}
+          </div>
+        ),
       )}
 
       <Handle
@@ -222,6 +232,8 @@ function TechniqueEdge({
   targetY,
   data,
 }: EdgeProps & { data?: ProvEdgeData }) {
+  const { text: i18nText } = useTranslation();
+
   const [edgePath, labelX, labelY] = getStraightPath({
     sourceX,
     sourceY,
@@ -245,36 +257,40 @@ function TechniqueEdge({
           strokeDasharray: data?.inferred ? "5 4" : undefined,
         }}
       />
-      {data?.isNew && (
-        <path
-          className="showcase-edge-flow"
-          d={edgePath}
-          pathLength={1}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-          aria-hidden="true"
-        />
+      {i18nText(
+        data?.isNew && (
+          <path
+            className="showcase-edge-flow"
+            d={edgePath}
+            pathLength={1}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+        ),
       )}
-      {technique && (
-        <EdgeLabelRenderer>
-          <div
-            style={{
-              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
-              pointerEvents: "none",
-            }}
-            className="absolute nodrag nopan"
-          >
-            <span
-              className={cn(
-                "text-[8px] font-mono px-1 py-0.5 rounded bg-background/80 border border-border/40",
-                color,
-              )}
+      {i18nText(
+        technique && (
+          <EdgeLabelRenderer>
+            <div
+              style={{
+                transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
+                pointerEvents: "none",
+              }}
+              className="absolute nodrag nopan"
             >
-              {technique}
-            </span>
-          </div>
-        </EdgeLabelRenderer>
+              <span
+                className={cn(
+                  "text-[8px] font-mono px-1 py-0.5 rounded bg-background/80 border border-border/40",
+                  color,
+                )}
+              >
+                {i18nText(technique)}
+              </span>
+            </div>
+          </EdgeLabelRenderer>
+        ),
       )}
     </>
   );
@@ -303,19 +319,21 @@ function layoutGraph(nodes: Node[], edges: Edge[]) {
 // ── Legend ────────────────────────────────────────────────────────────────────
 
 function GraphLegend() {
+  const { t } = useTranslation();
+
   return (
-    <div className="provenance-node-legend" aria-label="节点类型">
+    <div className="provenance-node-legend" aria-label={t("节点类型")}>
       <span>
         <i className="provenance-key target" />
-        已确认目标
+        {t("已确认目标")}
       </span>
       <span>
         <i className="provenance-key uncertain" />
-        关联待核实
+        {t("关联待核实")}
       </span>
       <span>
         <i className="provenance-key observed" />
-        已观察上下文
+        {t("已观察上下文")}
       </span>
     </div>
   );
@@ -335,6 +353,8 @@ export function ProvenanceGraph({
   graphData: threatGraph,
   currentTime,
 }: ProvenanceGraphProps) {
+  const { t } = useTranslation();
+
   const [instance, setInstance] = useState<ReactFlowInstance | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const selectedNodeIdRef = useRef(selectedNodeId);
@@ -447,7 +467,7 @@ export function ProvenanceGraph({
   if (!threatGraph) {
     return (
       <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
-        等待溯源图数据加载...
+        {t("等待溯源图数据加载...")}
       </div>
     );
   }

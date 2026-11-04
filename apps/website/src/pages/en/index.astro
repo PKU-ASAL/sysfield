@@ -1,0 +1,6 @@
+---
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import { HomePage } from "../../features/portal/home-page";
+import EnvironmentIsland from "../../features/portal/environment/EnvironmentIsland";
+---
+<SiteLayout active="/" locale="en"><HomePage locale="en"><EnvironmentIsland locale="en" client:load /></HomePage></SiteLayout>
