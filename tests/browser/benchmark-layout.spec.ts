@@ -86,3 +86,50 @@ test("benchmark content is static HTML and unknown benchmark paths are not a sec
   await context.close();
   expect((await request.get("/benchmark/not-a-page")).status()).toBe(404);
 });
+
+test("results fill the workspace while preserving the same viewport for both views", async ({
+  page,
+}) => {
+  for (const [width, height] of [
+    [1440, 1100],
+    [1366, 768],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/benchmark/");
+    for (const collapsed of [false, true]) {
+      if (collapsed)
+        await page
+          .getByRole("button", { name: "隐藏筛选", exact: true })
+          .click();
+      const sizes = [];
+      for (const view of ["Rank", "Pareto"]) {
+        await page.getByRole("button", { name: view, exact: true }).click();
+        const geometry = await page.evaluate(() => {
+          const main = document.querySelector(".evaluation-main")!;
+          const results = document.querySelector(".benchmark-results")!;
+          const surface = results.firstElementChild!;
+          const mainRect = main.getBoundingClientRect();
+          const resultRect = results.getBoundingClientRect();
+          const surfaceRect = surface.getBoundingClientRect();
+          return {
+            bottomGap:
+              mainRect.bottom -
+              parseFloat(getComputedStyle(main).paddingBottom) -
+              resultRect.bottom,
+            height: resultRect.height,
+            surfaceHeight: surfaceRect.height,
+            pageOverflow: document.documentElement.scrollWidth > innerWidth,
+          };
+        });
+        expect(Math.abs(geometry.bottomGap)).toBeLessThan(1);
+        expect(Math.abs(geometry.surfaceHeight - geometry.height)).toBeLessThan(
+          1,
+        );
+        expect(geometry.pageOverflow).toBe(false);
+        sizes.push(geometry.height);
+      }
+      expect(Math.abs(sizes[0] - sizes[1])).toBeLessThan(1);
+    }
+  }
+});

@@ -406,11 +406,12 @@
   }
 }
 
-/* One stable result viewport for both representations; content scrolls within it. */
+/* Both views share the remaining workspace height; rows scroll within the surface. */
 .benchmark-results {
   height: 404px;
+  min-height: 404px;
   min-width: 0;
-  flex-shrink: 0;
+  flex: 1 0 404px;
 }
 .benchmark-results > .benchmark-pending,
 .benchmark-results > .evaluation-pareto {
@@ -430,5 +431,7 @@
 @media (max-width: 767px) {
   .benchmark-results {
     height: 424px;
+    min-height: 424px;
+    flex-basis: 424px;
   }
 }
