@@ -153,10 +153,20 @@ def validate_home(instance, containers: list[dict], source: Path) -> None:
         raise ValueError('configured source does not match the deployed Sysbox home mount')
 
 
+def service_containers(containers, name):
+    # Existing deployments retain Compose labels from before the service rename.
+    names = {
+        'api': ('api', 'cyberfieldd'),
+        'process-exporter': ('process-exporter', 'cyberfield-process-exporter'),
+    }.get(name, (name,))
+    return [container for container in containers
+            if (container.get('Config', {}).get('Labels', {}) or {}).get('com.docker.compose.service') in names]
+
+
 def validate_database_targets(containers: list[dict]) -> None:
     """Only dedicated local databases are supported by this offline backup."""
     def service(name):
-        matches = [c for c in containers if (c.get('Config', {}).get('Labels', {}) or {}).get('com.docker.compose.service') == name]
+        matches = service_containers(containers, name)
         if len(matches) != 1:
             raise ValueError('backup requires one local ' + name + ' container')
         return matches[0]
@@ -206,7 +216,7 @@ def identity_paths(controller):
 
 
 def process_state_source(containers):
-    rows = [c for c in containers if c['Config']['Labels'].get('com.docker.compose.service') == 'process-exporter']
+    rows = service_containers(containers, 'process-exporter')
     if not rows:
         return None
     if len(rows) != 1:
@@ -230,7 +240,7 @@ def backup(instance, destination: Path) -> None:
     containers = deployed_containers(instance)
     validate_database_targets(containers)
     validate_home(instance, containers, instance.data_root / 'sysbox')
-    controllers = [c for c in containers if c['Config']['Labels'].get('com.docker.compose.service') == 'api']
+    controllers = service_containers(containers, 'api')
     if len(controllers) != 1:
         raise ValueError('required control-plane container/identity is missing')
     exporter_state = process_state_source(containers)

@@ -46,3 +46,17 @@ def test_default_profiles_include_observation(tmp_path):
     result = dry(tmp_path, 'COMPOSE_PROJECT_NAME=sysfield-custom\n')
     assert result.returncode == 0, result.stderr
     assert '--profiles access observe --' in result.stdout
+
+
+def test_disposable_db_project_does_not_require_deployment_env(tmp_path):
+    # Replace the recipe: verify expansion without ever starting Docker.
+    probe = tmp_path / 'probe.mk'
+    probe.write_text(f'include {ROOT / "Makefile"}\n'
+                     'test-db:\n\t@printf "%s\\n" "$(TEST_PROJECT_PREFIX)"\n')
+    result = subprocess.run(['make', '-f', str(probe), 'test-db',
+                             f'ENV_FILE={tmp_path / "missing.env"}'],
+                            cwd=ROOT, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == 'sysfield-test'
+    recipe = (ROOT / 'Makefile').read_text().split('test-db:')[1].split('test-module:')[0]
+    assert '$(PROJECT)' not in recipe

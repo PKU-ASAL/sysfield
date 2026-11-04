@@ -176,3 +176,31 @@ def test_exporter_snapshot_uses_verified_container_volume():
     assert state().process_state_source([row])==('exporter','/var/lib/process-exporter')
     row['Mounts']=[]
     with pytest.raises(ValueError,match='state volume'):state().process_state_source([row])
+
+
+@pytest.mark.parametrize('controller', ['api', 'cyberfieldd'])
+def test_backup_accepts_current_and_legacy_controller_labels(controller):
+    rows = database_fixture()
+    rows[2]['Config']['Labels']['com.docker.compose.service'] = controller
+    state().validate_database_targets(rows)
+
+
+def test_backup_rejects_ambiguous_controller_generations():
+    import copy
+    rows = database_fixture()
+    legacy = copy.deepcopy(rows[2])
+    legacy['Config']['Labels']['com.docker.compose.service'] = 'cyberfieldd'
+    with pytest.raises(ValueError, match='one local'):
+        state().validate_database_targets(rows + [legacy])
+
+
+def test_exporter_backup_keeps_legacy_snapshot_and_rejects_duplicates():
+    import copy
+    row = {'Id': 'legacy', 'Config': {'Labels': {'com.docker.compose.service': 'cyberfield-process-exporter'},
+            'Env': ['CYBERFIELD_PROCESS_STATE=/var/lib/process-exporter/state.json']},
+           'Mounts': [{'Type': 'volume', 'Destination': '/var/lib/process-exporter', 'Name': 'fixture-state'}]}
+    assert state().process_state_source([row]) == ('legacy', '/var/lib/process-exporter')
+    current = copy.deepcopy(row)
+    current['Config']['Labels']['com.docker.compose.service'] = 'process-exporter'
+    with pytest.raises(ValueError, match='ambiguous'):
+        state().process_state_source([row, current])

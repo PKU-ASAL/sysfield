@@ -122,6 +122,8 @@ python3 scripts/archive_export.py \
 
 ## 备份与恢复
 
+离线备份兼容更名前后的控制器与 process-exporter 服务标签；同一角色出现两个容器时拒绝继续，避免遗漏状态或选择错误实例。一次性数据库测试使用独立的 `TEST_PROJECT_PREFIX`，不要求生产 `.env`。
+
 完整离线备份同时包含 CyberField 和 Sysbox PostgreSQL、`campaigns/` 观测归档与 ownership、`observation-consumers/` 状态、`exports/` 已完成取证包、Sysbox home、服务身份和配置。先停止所选实例所有非数据库写入服务，再对明确归属的实例运行：
 
 ```sh

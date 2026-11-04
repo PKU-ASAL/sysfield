@@ -19,6 +19,8 @@ VM_CONFIG ?= deploy/vm/.env.vm
 # --profile 是全局 flag，必须位于子命令之前。
 COMPOSE = python3 scripts/compose.py --project "$(PROJECT)" --env-file "$(ENV_FILE)" --profiles $(PROFILES) --
 TEST_DATABASE_PORT ?= 0
+# Disposable tests must not depend on a deployed instance or its .env.
+TEST_PROJECT_PREFIX ?= sysfield-test
 E2E_RESOURCE_WORKERS ?= 4
 TAIL ?= 100
 WEB_URL ?= $(call instance_setting,web_url)
@@ -112,7 +114,7 @@ test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository �
 	cd services/match && CYBERFIELD_TEST_DATABASE_URL="$(CYBERFIELD_TEST_DATABASE_URL)" go test ./internal/adapter/postgres -count=1
 test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	@set -eu; \
-	test_project="$(PROJECT)-test-$$$$"; \
+	test_project="$(TEST_PROJECT_PREFIX)-$$$$"; \
 	compose() { CYBERFIELD_DATA_DIR="/tmp/$$test_project-state" CYBERFIELD_MASTER_KEY="test-only-master-key-0123456789abcdef" CYBERFIELD_WG_CONTROL_TOKEN="test-only-control-token-0123456789" COMPOSE_PROFILES=test COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
 		--env-file tests/e2e/env/e2e.env --profile test -f deploy/compose.yaml "$$@"; }; \
 	cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || true; }; \
