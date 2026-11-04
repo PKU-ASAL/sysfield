@@ -101,6 +101,15 @@ func (s *AssignmentRepository) ControlEnvironment(ctx context.Context, in ec.Req
 		if pending {
 			return conflict("资源或接入清理尚未完成，不能恢复")
 		}
+		// A reset fences Apply by marking its environment inactive, but keeps
+		// the red team's slot reserved until it finishes. Match player activation.
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reset_requests rr JOIN assignment_match_scope m ON m.assignment_id=rr.assignment_id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE red.campaign_id=$1 AND red.team_id IN (SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id AND s.role='red' WHERE m.assignment_id=$2) AND rr.status IN ('pending','running','rebuilding'))`, cid, in.AssignmentID).Scan(&resetting)
+		if err != nil {
+			return ec.Result{}, err
+		}
+		if resetting {
+			return conflict("该队伍有环境正在重置，请等待重置结束后再恢复")
+		}
 		var count int
 		err = tx.QueryRow(ctx, `SELECT count(DISTINCT a.id) FROM assignments a JOIN assignment_match_scope m ON m.assignment_id=a.id JOIN match_seats red ON red.match_id=m.id AND red.role='red' WHERE a.campaign_id=$1 AND a.active AND a.retired_at IS NULL AND red.team_id IN (SELECT s.team_id FROM assignment_match_scope m JOIN match_seats s ON s.match_id=m.id AND s.role='red' WHERE m.assignment_id=$2)`, cid, in.AssignmentID).Scan(&count)
 		if err != nil {
