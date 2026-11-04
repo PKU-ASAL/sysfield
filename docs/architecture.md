@@ -17,12 +17,12 @@ sysfield 由静态主站、公开 benchmark 与比赛平台 sysfield-match 组�
 - `services/match/internal/adapter`：HTTP、PostgreSQL 和外部协议实现。
 - `services/match/cmd`：配置和依赖装配。
 - `services/match/api`、`services/match/migrations`：API 契约与追加式数据库迁移。
-- `packages/ui`、`packages/design-tokens`、`packages/site-shell`：共享展示，不承载业务或跨应用源码依赖。
-- `packages/benchmark-schema`、`tools/benchmark-publisher`：公开评测格式与离线发布，不直接查询比赛数据库。
+- `packages/ui/components`、`packages/ui/design-tokens`、`packages/ui/site-shell`：共享展示，不承载业务或跨应用源码依赖。
+- `packages/benchmark/schema`、`tools/benchmark-publisher`：公开评测格式与离线发布，不直接查询比赛数据库。
 
 根 Go 模块保存赛题构建输入与测试辅助；`go.work` 将其与比赛服务模块连接。测试后端须进入 `services/match` 或使用 Makefile，根目录 `go test ./...` 不覆盖比赛服务模块。
 
-website 托管公开页面及 `/benchmark/`、`/en/benchmark/`，评测交互由 `packages/benchmark-view` 提供。match 仍独立挂载于 `/match/`。benchmark 组件不拥有导航、主题存储或路由；主站以 Astro React island 嵌入组件并传入语言，组件继承主站主题变量。主站赛事公告与比赛工作区有明确边界；公开演示不表示实时 Agent 状态。目录、主题、内容维护与跨应用测试见[前端指南](frontend.md)。
+website 托管公开页面及 `/benchmark/`、`/en/benchmark/`，评测交互由 `packages/benchmark/view` 提供。match 仍独立挂载于 `/match/`。benchmark 组件不拥有导航、主题存储或路由；主站以 Astro React island 嵌入组件并传入语言，组件继承主站主题变量。主站赛事公告与比赛工作区有明确边界；公开演示不表示实时 Agent 状态。目录、主题、内容维护与跨应用测试见[前端指南](frontend.md)。
 
 兼容 CLI、`CYBERFIELD_*` 环境变量、后端模块路径、数据库及持久目录不随品牌更名自动变化。迁移必须按实例身份与恢复约束执行。
 

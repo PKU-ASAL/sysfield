@@ -10,13 +10,14 @@ Agent 攻防竞赛与评测平台。仓库包含公开主站、公开 benchmark 
 | `apps/benchmark` | React/Vite 评测组件开发预览，不单独生产部署 |
 | `apps/match` | React/Vite 比赛与管理界面，挂载于 `/match/` |
 | `services/match` | Go 模块化单体、API 契约、数据库迁移 |
-| `packages` | UI 原语、design tokens、公共站外壳、benchmark 展示组件及发布格式 |
+| `packages/ui` | 基础组件、design tokens、公共站外壳 |
+| `packages/benchmark` | 评测展示组件及公开结果格式 |
 | `tools/benchmark-publisher` | 经审核的公开结果离线发布工具 |
 | `campaigns` | 比赛配置与不可变赛题 bundle |
 | `deploy`、`scripts` | 部署资产与运维 CLI |
 | `tests` | 跨应用浏览器测试、Python 与隔离环境验收 |
 
-主站负责所有公开页面，包括 `/benchmark/` 与 `/en/benchmark/`；评测工作区由 `packages/benchmark-view` 提供，`apps/benchmark` 仅保留独立开发预览。应用不互相导入源码，公共展示不依赖登录会话或私有比赛数据。当前 benchmark 展示待发布状态，尚未接入真实榜单。
+主站负责所有公开页面，包括 `/benchmark/` 与 `/en/benchmark/`；评测工作区由 `packages/benchmark/view` 提供，`apps/benchmark` 仅保留独立开发预览。应用不互相导入源码，公共展示不依赖登录会话或私有比赛数据。当前 benchmark 展示待发布状态，尚未接入真实榜单。
 
 ## 本地开发
 

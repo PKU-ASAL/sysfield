@@ -15,4 +15,4 @@ import "@sysfield/benchmark-view/styles.css";
 - `apps/benchmark`：组件开发预览，不独立生产部署。
 - `tests/browser/benchmark-layout.spec.ts`：主站导航、语言、主题、SSR 与视图高度回归。
 
-本包不请求认证、私有数据或实时比赛结果，不展示虚构成绩。`packages/benchmark-schema` 与离线发布工具仍独立，后续数据接入只扩展本组件及公开发布契约。
+本包不请求认证、私有数据或实时比赛结果，不展示虚构成绩。`packages/benchmark/schema` 与离线发布工具仍独立，后续数据接入只扩展本组件及公开发布契约。

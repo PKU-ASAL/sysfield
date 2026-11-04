@@ -18,33 +18,39 @@ Astro 生成静态 HTML，React 内容组件在构建时渲染，首页环境演
 apps/website/src/
   pages/                 Astro 路由，包括 en/ 和 competitions/
   layouts/               HTML 文档、主题初始化、公共外壳
-  data/competitions/  赛事公开文案与信息
+  data/competitions/     赛事公开文案与信息
   features/portal/       首页、项目、关于、赛事及环境演示
   components/            AgentTree、provenance graph 等局部组件
   i18n/                  中文文案映射与英文翻译
   styles/                主站页面、主题偏好和赛事样式
 apps/benchmark/src/     独立组件开发预览，无生产导航与页脚
 packages/
-  ui/                    shadcn UI 原语，保持现有 API
-  design-tokens/         基础主题、公共站品牌变量
-  site-shell/            公共导航、页脚、页面标题与分类图标
-  benchmark-view/        排名、Pareto、筛选及空状态组件
-  benchmark-schema/      独立公开结果格式
+  ui/
+    components/          shadcn UI 原语，包名 @sysfield/ui
+    design-tokens/       基础主题与品牌变量
+    site-shell/          导航、页脚与分类图标
+  benchmark/
+    view/                Rank、Pareto、筛选与空状态
+    schema/              公开结果格式
 ```
 
-应用不得互相导入源码。仅复用展示组件时优先放入 `site-shell`，低层 UI 原语放入 `ui`；业务、认证和比赛请求留在 match。不要为了一个页面引入新的通用包。
+应用不得互相导入源码。仅复用展示组件时优先放入 `site-shell`，低层 UI 原语放入 `ui/components`；业务、认证和比赛请求留在 match。不要为了一个页面引入新的通用包。
 
 ## 样式与设计
 
 公共站采用米白底色、北大红强调色和 Geist 字体。主站亮暗主题以 CSS 变量切换，偏好保存在 `sysfield-website-theme`；首屏在 head 初始化以避免闪白。benchmark 同样使用主站的中英文路由和亮暗主题，组件通过 `locale` 接收语言，不读取全局存储；match 的主题与身份状态独立维护。
 
-- `design-tokens/base.css`：Tailwind、字体、UI 语义变量与基础规则。
-- `design-tokens/site.css`：公共站品牌及分类色变量。
-- `site-shell/src/site.css`：公共站布局、导航、页脚与共享展示规则。
-- `website/src/styles/pages.css`：首页、项目、关于等页面规则。
+- `packages/ui/design-tokens/base.css`：Tailwind、字体、UI 语义变量与基础规则。
+- `packages/ui/design-tokens/site.css`：公共站品牌及分类色变量。
+- `packages/ui/site-shell/src/site.css`：公共站布局、导航、页脚与共享展示规则。
+- `website/src/styles/pages.css`：页面样式入口，按序导入 `pages/home.css`、`project.css`、`shared.css`、`about.css`。
 - `website/src/styles/appearance.css`：主站主题切换、偏好控件及演示主题适配。
 - `website/src/styles/competition.css`：静态赛事公告的窄栏排版。
-- `packages/benchmark-view/src/benchmark.css`：评测工作区与结果空状态。
+- `packages/benchmark/view/src/benchmark.css`：评测工作区与结果空状态。
+
+首页演示的 `environment.css` 只负责按序导入 `styles/layout.css`、`scene.css`、`agent.css`、`provenance.css`；组件断点与样式在对应文件维护。
+
+包按 `ui` 与 `benchmark` 分组，包名及 `@sysfield/*` 导入保持稳定。新增包须放入对应分组并满足 `pnpm-workspace.yaml` 的匹配范围。
 
 在所属规则中修改样式，避免在文件尾部不断追加覆盖。公共站样式不能影响 match。Rank 与 Pareto 共用固定结果视口，内容在内部滚动，切换不能移动页脚；骨架仅表达尚无已发布结果，不展示虚构成绩。
 

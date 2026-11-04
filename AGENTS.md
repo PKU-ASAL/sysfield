@@ -16,7 +16,7 @@ Historical proposals live only in [docs/archive](docs/archive/README.md).
   not business policy.
 - `apps/match/src/app`: routing, auth gates and layout. `apps/match/src/features`: business
   pages and requests; platform administration belongs in `features/platform`.
-  Preserve `packages/ui/src` primitive APIs.
+  Preserve `packages/ui/components/src` primitive APIs.
 - `services/match/api`: consumer contracts. Every `/v1` route and OpenAPI operation must match
   both ways. `services/match/migrations`: append-only published SQL and checksums.
 - `campaigns/scenarios`: immutable scenario bundles, not control-plane code.
@@ -147,14 +147,14 @@ API change. Do not hide new routes behind nonliteral registration.
 
 - `apps/website`: static public content and illustrative environment demos, no session dependency.
 - `apps/benchmark`: development preview for the benchmark component; no production shell.
-- `packages/benchmark-view`: embeddable Rank/Pareto workspace, locale from the host and inherited theme tokens. Website owns `/benchmark/` and `/en/benchmark/`; no private competition data dependency.
+- `packages/benchmark/view`: embeddable Rank/Pareto workspace, locale from the host and inherited theme tokens. Website owns `/benchmark/` and `/en/benchmark/`; no private competition data dependency.
 - `apps/match`: authenticated competition and administration UI, mounted at `/match/`.
-- `packages/ui`, `packages/design-tokens`, `packages/site-shell`: shared presentation only. Never import another app's source.
+- `packages/ui/components`, `packages/ui/design-tokens`, `packages/ui/site-shell`: shared presentation only. Never import another app's source.
 - `services/match`: existing single Go module. Root Go module holds scenario build inputs and test helpers; `go.work` connects them.
 
 ## Public-site presentation
 
-- `packages/design-tokens/site.css` owns public brand variables; `packages/site-shell/src/site.css`
+- `packages/ui/design-tokens/site.css` owns public brand variables; `packages/ui/site-shell/src/site.css`
   owns shared layout. Website-specific rules live in `apps/website/src/styles`.
 - Reuse `@sysfield/site-shell/feature-icon`; do not copy shared presentation into each app.
 - Website event content lives in `src/data/competitions`; English translations use `src/i18n/en.json`.
