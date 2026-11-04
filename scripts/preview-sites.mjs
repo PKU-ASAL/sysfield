@@ -20,7 +20,11 @@ http
       res.end();
     };
     if (url.pathname === "/en") return redirect("/en/" + url.search);
-    if (url.pathname === "/match" || url.pathname === "/benchmark")
+    if (
+      url.pathname === "/match" ||
+      url.pathname === "/benchmark" ||
+      url.pathname === "/en/benchmark"
+    )
       return redirect(url.pathname + "/" + url.search);
     if (url.pathname === "/product" || url.pathname === "/product/")
       return redirect("/project" + url.search);
@@ -34,16 +38,16 @@ http
       return redirect("/match" + url.pathname + url.search);
     if (url.pathname === "/" && url.searchParams.has("campaign"))
       return redirect("/match/" + url.search);
-    const app = url.pathname.startsWith("/match/")
-      ? "match"
-      : url.pathname.startsWith("/benchmark/")
-        ? "benchmark"
-        : "website";
+    const app = url.pathname.startsWith("/match/") ? "match" : "website";
     const base = path.join(root, "apps", app, "dist");
     let relative = decodeURIComponent(
       app === "website" ? url.pathname : url.pathname.slice(app.length + 1),
     );
-    if (app === "website" && relative === "/en/") relative = "/en";
+    if (
+      app === "website" &&
+      ["/en/", "/benchmark/", "/en/benchmark/"].includes(relative)
+    )
+      relative = relative.slice(0, -1);
     let file = path.resolve(base, "." + relative);
     if (!file.startsWith(base + path.sep) && file !== base) {
       res.writeHead(400);

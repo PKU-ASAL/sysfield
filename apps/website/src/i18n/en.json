@@ -317,5 +317,7 @@
   "geekgame2026.stageOneTitle": "Stage 1 · Human–AI collaborative CTF",
   "geekgame2026.stageTwoTitle": "Stage 2 · Human–AI collaborative penetration testing",
   "geekgame2026.organizersTitle": "Organizers and supporters",
-  "相关报道": "Related coverage"
+  "相关报道": "Related coverage",
+  "面向复杂网络与防御对抗的 Agent 能力评测": "Agent evaluation in complex networks and defensive environments",
+  "在统一场景与评测条件下，衡量 Agent 的任务表现、执行效率与资源成本，为模型和策略的比较提供依据。": "Compare agent task performance, execution efficiency and resource costs under consistent scenarios and evaluation conditions."
 }

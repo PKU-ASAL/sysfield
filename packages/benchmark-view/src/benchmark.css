@@ -1,15 +1,5 @@
-/* Arena-inspired workspace, using the public portal's typography and tokens. */
-.portal-container > main:has(> .evaluation-page) {
-  display: flex;
-  flex-direction: column;
-}
-.evaluation-page {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.evaluation-page .evaluation-workspace {
+/* Embeddable benchmark workspace. Layout, theme and navigation belong to the host. */
+.benchmark-board.evaluation-workspace {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   flex: 1;
@@ -19,7 +9,7 @@
   border-radius: 12px;
   overflow: hidden;
 }
-.evaluation-page .evaluation-workspace.filters-collapsed {
+.benchmark-board.evaluation-workspace.filters-collapsed {
   grid-template-columns: minmax(0, 1fr);
 }
 .evaluation-sidebar {
@@ -68,7 +58,7 @@
   flex-direction: column;
   gap: 4px;
 }
-.portal .evaluation-page .evaluation-category {
+.benchmark-board .evaluation-category {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -87,11 +77,11 @@
 .evaluation-category > span:not(.portal-feature-icon) {
   flex: 1;
 }
-.portal .evaluation-page .evaluation-category[aria-pressed="true"] {
+.benchmark-board .evaluation-category[aria-pressed="true"] {
   color: var(--primary);
   background: var(--secondary);
 }
-.portal .evaluation-page .evaluation-category:hover {
+.benchmark-board .evaluation-category:hover {
   background: var(--muted);
 }
 .evaluation-category:focus-visible,
@@ -99,7 +89,7 @@
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
-.portal .evaluation-page .evaluation-sidebar-note {
+.benchmark-board .evaluation-sidebar-note {
   border-top: 1px solid var(--border);
   margin-top: 24px;
   padding: 20px 8px 0;
@@ -312,7 +302,7 @@
   margin: 8px 0 0;
 }
 @media (max-width: 767px) {
-  .evaluation-page .evaluation-workspace {
+  .benchmark-board.evaluation-workspace {
     grid-template-columns: minmax(0, 1fr);
   }
   .evaluation-sidebar {

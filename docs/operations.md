@@ -4,7 +4,7 @@
 
 ## 应用入口与发布范围
 
-主站 `apps/website`、公开评测 `apps/benchmark` 和比赛 UI `apps/match` 独立构建，统一由 `deploy/images/web.Dockerfile` 打包。nginx 分别托管 `/`、`/benchmark/`、`/match/`，API 代理见 `deploy/nginx.conf`。主站是静态站，benchmark 当前未接入真实结果；两者无需会话。
+`deploy/images/web.Dockerfile` 打包 Astro 主站与比赛 UI。`/benchmark/` 和 `/en/benchmark/` 是主站静态页面，嵌入 `packages/benchmark-view`；`apps/benchmark` 只作开发预览，不复制进生产镜像。比赛 UI 仍挂载于 `/match/`，API 代理见 `deploy/nginx.conf`。主站是静态站，benchmark 当前未接入真实结果；两者无需会话。
 
 前端发布前运行 `pnpm build`、`pnpm test:sites`，仅更新前端时使用已构建的 `CYBERFIELD_WEB_IMAGE` 并选择 `SERVICE=web`，无需重启数据库与控制器。保留上一镜像标识以便回滚。跨应用测试与内容维护见[前端指南](frontend.md)。
 

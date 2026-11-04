@@ -31,7 +31,7 @@ test("public sites do not request auth and share cross-application navigation", 
     /is-active/,
   );
 });
-test("benchmark controls and unavailable results survive independent deployment", async ({
+test("benchmark controls and unavailable results work inside the website", async ({
   page,
 }) => {
   await page.goto("/benchmark");

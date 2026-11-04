@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useId } from "react";
 import {
   Database,
   Trophy,
@@ -27,8 +27,11 @@ import {
 } from "@sysfield/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@sysfield/ui/toggle-group";
 import { Input } from "@sysfield/ui/input";
-import { FeatureIcon, type FeatureTone } from "@sysfield/site-shell/feature-icon";
-import "./benchmark.css";
+import {
+  FeatureIcon,
+  type FeatureTone,
+} from "@sysfield/site-shell/feature-icon";
+import { useBenchmarkTranslation } from "./i18n";
 
 const categories = [
   {
@@ -78,10 +81,11 @@ function BenchmarkViewSwitch({
   view: string;
   onChange: (view: string) => void;
 }) {
+  const t = useBenchmarkTranslation();
   return (
     <ToggleGroup
       className="benchmark-view-switch"
-      aria-label="榜单视图"
+      aria-label={t("榜单视图")}
       value={[view]}
       onValueChange={(values) => {
         if (values[0]) onChange(values[0]);
@@ -114,14 +118,15 @@ function BenchmarkSidebar({
   onCategoryChange: (value: string) => void;
   onCollapse: () => void;
 }) {
+  const t = useBenchmarkTranslation();
   return (
-    <aside className="evaluation-sidebar" aria-label="评测筛选">
+    <aside className="evaluation-sidebar" aria-label={t("评测筛选")}>
       <div className="evaluation-sidebar-top">
-        <span>查看方式</span>
+        <span>{t("查看方式")}</span>
         <Button
           variant="ghost"
           size="icon"
-          aria-label="收起筛选"
+          aria-label={t("收起筛选")}
           onClick={onCollapse}
         >
           <PanelLeftClose />
@@ -130,10 +135,10 @@ function BenchmarkSidebar({
 
       <BenchmarkViewSwitch view={view} onChange={onViewChange} />
       <div className="evaluation-filter-heading">
-        <span>评测维度</span>
+        <span>{t("评测维度")}</span>
         <span>{categories.length}</span>
       </div>
-      <nav aria-label="评测维度">
+      <nav aria-label={t("评测维度")}>
         {categories.map(({ id, label, icon: CategoryIcon }) => (
           <button
             key={id}
@@ -143,7 +148,7 @@ function BenchmarkSidebar({
             onClick={() => onCategoryChange(id)}
           >
             <FeatureIcon icon={CategoryIcon} tone={categoryTones[id]} compact />
-            <span>{label}</span>
+            <span>{t(label)}</span>
             {category === id && <Check size={15} />}
           </button>
         ))}
@@ -153,14 +158,15 @@ function BenchmarkSidebar({
 }
 
 function BenchmarkRanking({ label }: { label: string }) {
+  const t = useBenchmarkTranslation();
   return (
     <div
       className="evaluation-table"
       role="region"
-      aria-label="评测排名表格，可滚动"
+      aria-label={t("评测排名表格，可滚动")}
       tabIndex={0}
     >
-      <Table aria-label={`${label}评测结果占位`}>
+      <Table aria-label={t("{label}评测结果占位", { label: t(label) })}>
         <colgroup>
           <col className="rank-column" />
           <col className="agent-column" />
@@ -173,7 +179,7 @@ function BenchmarkRanking({ label }: { label: string }) {
             {columns.map((name, i) => (
               <TableHead key={name} scope="col">
                 <span>
-                  {name}
+                  {t(name)}
                   {i === 3 ? (
                     <ArrowDown size={13} aria-hidden="true" />
                   ) : (
@@ -219,21 +225,24 @@ function PendingResults({
   children: ReactNode;
   search: string;
 }) {
+  const t = useBenchmarkTranslation();
   return (
     <div className="benchmark-pending">
       {children}
       <div className="benchmark-pending-overlay">
         <div className="benchmark-pending-message" role="status">
           <Database size={20} strokeWidth={1.5} aria-hidden="true" />
-          <span>待更新评测结果</span>
-          {search && <small>暂无“{search}”的评测记录</small>}
+          <span>{t("待更新评测结果")}</span>
+          {search && <small>{t("暂无“{search}”的评测记录", { search })}</small>}
         </div>
       </div>
     </div>
   );
 }
 
-export function BenchmarkPage() {
+export function BenchmarkContent() {
+  const t = useBenchmarkTranslation();
+  const searchId = useId();
   const [axis, setAxis] = useState("time");
   const [view, setView] = useState("rank");
   const [category, setCategory] = useState("overall");
@@ -242,114 +251,104 @@ export function BenchmarkPage() {
   const selected = categories.find((c) => c.id === category)!;
   const Icon = selected.icon;
   return (
-    <div className="evaluation-page">
-      <header className="portal-page-heading">
-        <h1 tabIndex={-1}>面向复杂网络与防御对抗的 Agent 能力评测</h1>
-        <p>
-          在统一场景与评测条件下，衡量 Agent
-          的任务表现、执行效率与资源成本，为模型和策略的比较提供依据。
-        </p>
-      </header>
-      <section
-        className={`evaluation-workspace${filters ? "" : " filters-collapsed"}`}
-        aria-label="Agent 评测榜单"
-      >
-        {filters && (
-          <BenchmarkSidebar
-            view={view}
-            category={category}
-            onViewChange={setView}
-            onCategoryChange={setCategory}
-            onCollapse={() => setFilters(false)}
-          />
-        )}
-        <div className="evaluation-main">
-          <header className="benchmark-card-heading">
-            <div className="benchmark-heading-row">
-              <h2>sysfield benchmark</h2>
-              <span className="benchmark-scope">
-                <FeatureIcon
-                  icon={Icon}
-                  tone={categoryTones[category]}
-                  compact
-                />
-                {selected.label}
-              </span>
-            </div>
-            <p>{selected.description}</p>
-          </header>
-          <div className="evaluation-toolbar">
-            {!filters && <BenchmarkViewSwitch view={view} onChange={setView} />}
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={filters}
-              onClick={() => setFilters(!filters)}
-            >
-              {filters ? (
-                <SlidersHorizontal data-icon="inline-start" />
-              ) : (
-                <PanelLeftOpen data-icon="inline-start" />
-              )}
-              {filters ? "隐藏筛选" : "显示筛选"}
-            </Button>
-            <div className="evaluation-search">
-              <label htmlFor="evaluation-search" className="sr-only">
-                搜索 Agent 或模型
-              </label>
-              <Search size={15} aria-hidden="true" />
-              <Input
-                id="evaluation-search"
-                placeholder="搜索"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
+    <section
+      className={`benchmark-board evaluation-workspace${filters ? "" : " filters-collapsed"}`}
+      aria-label={t("Agent 评测榜单")}
+    >
+      {filters && (
+        <BenchmarkSidebar
+          view={view}
+          category={category}
+          onViewChange={setView}
+          onCategoryChange={setCategory}
+          onCollapse={() => setFilters(false)}
+        />
+      )}
+      <div className="evaluation-main">
+        <header className="benchmark-card-heading">
+          <div className="benchmark-heading-row">
+            <h2>sysfield benchmark</h2>
+            <span className="benchmark-scope">
+              <FeatureIcon icon={Icon} tone={categoryTones[category]} compact />
+              {t(selected.label)}
+            </span>
           </div>
-          <div className="benchmark-results">
-            {view === "rank" ? (
-              <PendingResults search={search}>
-                <BenchmarkRanking label={selected.label} />
-              </PendingResults>
+          <p>{t(selected.description)}</p>
+        </header>
+        <div className="evaluation-toolbar">
+          {!filters && <BenchmarkViewSwitch view={view} onChange={setView} />}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={filters}
+            onClick={() => setFilters(!filters)}
+          >
+            {filters ? (
+              <SlidersHorizontal data-icon="inline-start" />
             ) : (
-              <figure
-                className="evaluation-pareto"
-                aria-label={`${selected.label} Pareto 结果占位`}
-              >
-                <div className="pareto-controls">
-                  <span className="pareto-y-label">任务完成率 ↑</span>
-                  <ToggleGroup
-                    aria-label="Pareto 横轴"
-                    value={[axis]}
-                    onValueChange={(values) => {
-                      if (values[0]) setAxis(values[0]);
-                    }}
-                    variant="outline"
-                    size="sm"
-                  >
-                    <ToggleGroupItem value="time" aria-label="横轴：耗时">
-                      耗时
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="cost" aria-label="横轴：成本">
-                      成本
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                </div>
-                <PendingResults search={search}>
-                  <div className="pareto-plot" aria-hidden="true" />
-                </PendingResults>
-                <figcaption>
-                  <span>{axis === "time" ? "耗时" : "成本"} →</span>
-                  <p>
-                    对比任务完成率与{axis === "time" ? "耗时" : "成本"}
-                    ，越靠左上越优。
-                  </p>
-                </figcaption>
-              </figure>
+              <PanelLeftOpen data-icon="inline-start" />
             )}
+            {t(filters ? "隐藏筛选" : "显示筛选")}
+          </Button>
+          <div className="evaluation-search">
+            <label htmlFor={searchId} className="sr-only">
+              {t("搜索 Agent 或模型")}
+            </label>
+            <Search size={15} aria-hidden="true" />
+            <Input
+              id={searchId}
+              placeholder={t("搜索")}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
           </div>
         </div>
-      </section>
-    </div>
+        <div className="benchmark-results">
+          {view === "rank" ? (
+            <PendingResults search={search}>
+              <BenchmarkRanking label={t(selected.label)} />
+            </PendingResults>
+          ) : (
+            <figure
+              className="evaluation-pareto"
+              aria-label={t("{label} Pareto 结果占位", {
+                label: t(selected.label),
+              })}
+            >
+              <div className="pareto-controls">
+                <span className="pareto-y-label">{t("任务完成率")} ↑</span>
+                <ToggleGroup
+                  aria-label={t("Pareto 横轴")}
+                  value={[axis]}
+                  onValueChange={(values) => {
+                    if (values[0]) setAxis(values[0]);
+                  }}
+                  variant="outline"
+                  size="sm"
+                >
+                  <ToggleGroupItem value="time" aria-label={t("横轴：耗时")}>
+                    {t("耗时")}
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="cost" aria-label={t("横轴：成本")}>
+                    {t("成本")}
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+              <PendingResults search={search}>
+                <div className="pareto-plot" aria-hidden="true" />
+              </PendingResults>
+              <figcaption>
+                <span>{t(axis === "time" ? "耗时" : "成本")} →</span>
+                <p>
+                  {t("对比任务完成率与{axis}，越靠左上越优。", {
+                    axis: t(axis === "time" ? "耗时" : "成本"),
+                  })}
+                </p>
+              </figcaption>
+            </figure>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }

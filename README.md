@@ -7,16 +7,16 @@ Agent 攻防竞赛与评测平台。仓库包含公开主站、公开 benchmark 
 | 目录 | 职责 |
 | --- | --- |
 | `apps/website` | Astro 静态主站、赛事公告、中英文内容和首页演示 |
-| `apps/benchmark` | React/Vite 公开评测展示，挂载于 `/benchmark/` |
+| `apps/benchmark` | React/Vite 评测组件开发预览，不单独生产部署 |
 | `apps/match` | React/Vite 比赛与管理界面，挂载于 `/match/` |
 | `services/match` | Go 模块化单体、API 契约、数据库迁移 |
-| `packages` | UI 原语、design tokens、公共站外壳、benchmark 发布格式 |
+| `packages` | UI 原语、design tokens、公共站外壳、benchmark 展示组件及发布格式 |
 | `tools/benchmark-publisher` | 经审核的公开结果离线发布工具 |
 | `campaigns` | 比赛配置与不可变赛题 bundle |
 | `deploy`、`scripts` | 部署资产与运维 CLI |
 | `tests` | 跨应用浏览器测试、Python 与隔离环境验收 |
 
-三个前端独立构建，不互相导入源码。主站和 benchmark 不依赖登录会话或私有比赛数据。当前 benchmark 展示待发布状态，尚未接入真实榜单。
+主站负责所有公开页面，包括 `/benchmark/` 与 `/en/benchmark/`；评测工作区由 `packages/benchmark-view` 提供，`apps/benchmark` 仅保留独立开发预览。应用不互相导入源码，公共展示不依赖登录会话或私有比赛数据。当前 benchmark 展示待发布状态，尚未接入真实榜单。
 
 ## 本地开发
 
@@ -29,7 +29,7 @@ pnpm install --frozen-lockfile
 pnpm --filter @sysfield/website dev
 ```
 
-应用名称为 `@sysfield/website`、`@sysfield/benchmark`、`@sysfield/match`。构建后可运行 `node scripts/preview-sites.mjs`，在端口 4188 联合预览三个静态应用；该预览不代理后端。
+应用名称为 `@sysfield/website`、`@sysfield/benchmark`、`@sysfield/match`。构建后可运行 `node scripts/preview-sites.mjs`，在端口 4188 联合预览主站（含评测）与比赛 UI；该预览不代理后端。
 
 ## 验证
 
@@ -43,7 +43,7 @@ make test-unit
 python3 -m pytest tests/python tests/e2e/unit -q
 ```
 
-`pnpm test:sites` 需要已构建的三个前端及 Playwright Chromium。比赛 UI 的独立测试运行 `pnpm --filter @sysfield/match test:browser`。`make check` 另含 Go vet、比赛 UI 格式检查与文档链接检查；`make test-db` 使用一次性 PostgreSQL。普通单元测试不能替代真实数据库与隔离宿主验收。
+`pnpm test:sites` 需要已构建的 website、match 及 Playwright Chromium。比赛 UI 的独立测试运行 `pnpm --filter @sysfield/match test:browser`。`make check` 另含 Go vet、比赛 UI 格式检查与文档链接检查；`make test-db` 使用一次性 PostgreSQL。普通单元测试不能替代真实数据库与隔离宿主验收。
 
 ## 部署
 

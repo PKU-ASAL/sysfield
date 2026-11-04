@@ -14,18 +14,15 @@ importers:
 
   apps/benchmark:
     dependencies:
+      '@sysfield/benchmark-view':
+        specifier: workspace:*
+        version: link:../../packages/benchmark-view
       '@sysfield/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
       '@sysfield/site-shell':
         specifier: workspace:*
         version: link:../../packages/site-shell
-      '@sysfield/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
-      lucide-react:
-        specifier: 1.45.0
-        version: 1.45.0(react@18.3.1)
       react:
         specifier: 18.3.1
         version: 18.3.1
@@ -199,6 +196,9 @@ importers:
       '@radix-ui/react-popover':
         specifier: 1.3.1
         version: 1.3.1(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@sysfield/benchmark-view':
+        specifier: workspace:*
+        version: link:../../packages/benchmark-view
       '@sysfield/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
@@ -271,6 +271,49 @@ importers:
         version: 8.71.1(eslint@10.12.0(jiti@2.7.0))(typescript@5.6.3)
 
   packages/benchmark-schema: {}
+
+  packages/benchmark-view:
+    dependencies:
+      '@sysfield/site-shell':
+        specifier: workspace:*
+        version: link:../site-shell
+      '@sysfield/ui':
+        specifier: workspace:*
+        version: link:../ui
+      lucide-react:
+        specifier: 1.45.0
+        version: 1.45.0(react@18.3.1)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+    devDependencies:
+      '@eslint/js':
+        specifier: 10.0.1
+        version: 10.0.1(eslint@10.12.0(jiti@2.7.0))
+      '@types/react':
+        specifier: 18.3.31
+        version: 18.3.31
+      '@types/react-dom':
+        specifier: 18.3.7
+        version: 18.3.7(@types/react@18.3.31)
+      eslint:
+        specifier: 10.12.0
+        version: 10.12.0(jiti@2.7.0)
+      eslint-plugin-react-hooks:
+        specifier: 7.1.1
+        version: 7.1.1(eslint@10.12.0(jiti@2.7.0))
+      globals:
+        specifier: 16.5.0
+        version: 16.5.0
+      typescript:
+        specifier: 5.6.3
+        version: 5.6.3
+      typescript-eslint:
+        specifier: 8.71.1
+        version: 8.71.1(eslint@10.12.0(jiti@2.7.0))(typescript@5.6.3)
 
   packages/design-tokens:
     dependencies:

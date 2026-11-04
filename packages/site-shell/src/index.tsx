@@ -26,11 +26,7 @@ export function SiteShell({
 }) {
   const english = locale === "en";
   const localized = (href: string) =>
-    english && href !== "/benchmark/"
-      ? href === "/"
-        ? "/en/"
-        : "/en" + href
-      : href;
+    english ? (href === "/" ? "/en/" : "/en" + href) : href;
   const titles: Record<string, string> = {
     比赛: "Competition",
     项目: "Projects",

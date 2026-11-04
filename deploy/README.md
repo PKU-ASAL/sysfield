@@ -17,7 +17,7 @@ cp .env.example .env
 
 ## 前端发布
 
-`deploy/images/web.Dockerfile` 构建三个独立应用：Astro 主站在根路径、benchmark 在 `/benchmark/`、比赛 UI 在 `/match/`。共享 nginx 配置负责静态路由与 API 代理。使用不可变镜像标签或 digest 更新 `CYBERFIELD_WEB_IMAGE`；只更新页面时选择 `SERVICE=web`。
+`deploy/images/web.Dockerfile` 构建 Astro 主站和比赛 UI。主站同时生成 `/benchmark/` 与 `/en/benchmark/`，评测工作区作为 React island 嵌入；`apps/benchmark` 的独立开发预览不部署。比赛 UI 保持在 `/match/`。共享 nginx 配置负责静态路由与 API 代理。使用不可变镜像标签或 digest 更新 `CYBERFIELD_WEB_IMAGE`；只更新页面时选择 `SERVICE=web`。
 
 发布前运行 `pnpm build && pnpm test:sites`。主站多语言与主题属于静态内容，不需要后端会话；benchmark 当前为未发布结果展示。开发与样式边界见[前端指南](../docs/frontend.md)。
 

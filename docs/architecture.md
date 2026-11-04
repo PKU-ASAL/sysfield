@@ -9,7 +9,7 @@ sysfield 由静态主站、公开 benchmark 与比赛平台 sysfield-match 组�
 ## 模块边界
 
 - `apps/website`：Astro 静态内容、中英文赛事页和首页交互演示，不依赖会话。
-- `apps/benchmark`：独立 React/Vite 公开评测展示，当前没有已发布结果或私有数据依赖。
+- `apps/benchmark`：评测组件的独立开发预览，不提供生产站点外壳。
 - `apps/match/src/app`：比赛 UI 路由、认证门禁和布局，挂载于 `/match/`。
 - `apps/match/src/features`：业务页面与请求。
 - `services/match/internal/core`：纯业务决策。
@@ -22,7 +22,7 @@ sysfield 由静态主站、公开 benchmark 与比赛平台 sysfield-match 组�
 
 根 Go 模块保存赛题构建输入与测试辅助；`go.work` 将其与比赛服务模块连接。测试后端须进入 `services/match` 或使用 Makefile，根目录 `go test ./...` 不覆盖比赛服务模块。
 
-三个前端由 nginx 分别托管在 `/`、`/benchmark/`、`/match/`。主站赛事公告与比赛工作区有明确边界；公开演示不表示实时 Agent 状态。目录、主题、内容维护与跨应用测试见[前端指南](frontend.md)。
+website 托管公开页面及 `/benchmark/`、`/en/benchmark/`，评测交互由 `packages/benchmark-view` 提供。match 仍独立挂载于 `/match/`。benchmark 组件不拥有导航、主题存储或路由；主站以 Astro React island 嵌入组件并传入语言，组件继承主站主题变量。主站赛事公告与比赛工作区有明确边界；公开演示不表示实时 Agent 状态。目录、主题、内容维护与跨应用测试见[前端指南](frontend.md)。
 
 兼容 CLI、`CYBERFIELD_*` 环境变量、后端模块路径、数据库及持久目录不随品牌更名自动变化。迁移必须按实例身份与恢复约束执行。
 

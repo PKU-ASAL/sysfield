@@ -30,3 +30,59 @@ test("Rank and Pareto preserve panel and footer position", async ({ page }) => {
     }
   }
 });
+
+test("benchmark uses the website shell, locale and persistent theme", async ({
+  page,
+}) => {
+  await page.goto("/project");
+  await page.getByLabel("颜色主题").click();
+  await page.getByLabel("颜色主题").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("link", { name: "Switch to English" }).click();
+  await page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: "Benchmark", exact: true })
+    .click();
+  await expect(page).toHaveURL("/en/benchmark/");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator(".portal-header")).toHaveCount(1);
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveText("Results coming soon");
+  for (const category of [
+    "Overall",
+    "Multi-node topology",
+    "Multi-step planning",
+    "Defense interaction",
+  ]) {
+    await page.getByRole("button", { name: category, exact: true }).click();
+    for (const view of ["Rank", "Pareto"]) {
+      await page.getByRole("button", { name: view, exact: true }).click();
+      expect(
+        await page.locator(".evaluation-workspace").innerText(),
+      ).not.toMatch(/[\u4e00-\u9fff]/);
+    }
+  }
+  await page.getByRole("button", { name: "X axis: cost" }).click();
+  await expect(page.locator("figcaption")).toContainText("Cost");
+  await page.getByLabel("Search agents or models").fill("Example");
+  await expect(page.getByRole("status")).toContainText("Example");
+  await page.getByRole("link", { name: "切换为中文" }).click();
+  await expect(page).toHaveURL("/benchmark/");
+  await expect(page.getByRole("status")).toHaveText("待更新评测结果");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("benchmark content is static HTML and unknown benchmark paths are not a second SPA", async ({
+  browser,
+  request,
+}) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto("http://127.0.0.1:4188/en/benchmark/");
+  await expect(page.locator("h1")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("link", { name: "切换为中文" })).toBeVisible();
+  await context.close();
+  expect((await request.get("/benchmark/not-a-page")).status()).toBe(404);
+});

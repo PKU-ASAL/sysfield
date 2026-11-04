@@ -3,3 +3,4 @@
 @import "@sysfield/site-shell/site.css";
 @source "../../../packages/ui/src";
 @import "./styles/pages.css";
+@source "../../../packages/benchmark-view/src";

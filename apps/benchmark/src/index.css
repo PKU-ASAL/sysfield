@@ -2,3 +2,7 @@
 @import "@sysfield/design-tokens/site.css";
 @import "@sysfield/site-shell/site.css";
 @source "../../../packages/ui/src";
+@source "../../../packages/benchmark-view/src";
+@import "@sysfield/benchmark-view/styles.css";
+
+.benchmark-preview { padding: 24px; min-height: 100dvh; }
