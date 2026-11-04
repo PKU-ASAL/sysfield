@@ -204,3 +204,17 @@ def test_exporter_backup_keeps_legacy_snapshot_and_rejects_duplicates():
     current['Config']['Labels']['com.docker.compose.service'] = 'process-exporter'
     with pytest.raises(ValueError, match='ambiguous'):
         state().process_state_source([row, current])
+
+
+def test_signed_host_backup_checks_private_config_database(tmp_path):
+    rows = database_fixture()
+    rows[-1]['Config']['Env'] = ['SYSBOX_CONFIG=/etc/sysbox-worker/agent.yaml']
+    config = tmp_path / 'host'
+    config.mkdir()
+    (config / 'sysbox.yaml').write_text('state:\n  backend: postgres://sb:fixture@127.0.0.1:35432/sb?topology={topology}\n')
+    rows.append({'Config': {'Labels': {'com.docker.compose.service': 'sysbox-host'}, 'Env': []},
+                 'Mounts': [{'Destination': '/etc/sysbox-host', 'Type': 'bind', 'Source': str(config)}]})
+    state().validate_database_targets(rows)
+    (config / 'sysbox.yaml').write_text('state:\n  backend: postgres://sb:fixture@external:5432/sb\n')
+    with pytest.raises(ValueError, match='external'):
+        state().validate_database_targets(rows)

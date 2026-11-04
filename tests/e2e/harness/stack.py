@@ -132,6 +132,7 @@ class Stack:
                 "SYSBOX_AGENT_API": f"http://127.0.0.1:{self.ports['sysbox']}",
                 "SYSBOX_AGENT_ID": f"e2e-{self.project}",
                 "SYSBOX_AGENT_SUBSTRATES": "docker",
+                "SYSBOX_API_TOKEN": "",  # Dedicated local E2E API; never inherit production token.
                 "SYSFIELD_WG_ENDPOINT": f"127.0.0.1:{self.ports['wg_data']}",
                 "SYSFIELD_WG_LISTEN_ADDR": f"0.0.0.0:{self.ports['wg_control']}",
                 "SYSFIELD_WG_URL": f"http://host.docker.internal:{self.ports['wg_control']}",
@@ -271,6 +272,10 @@ class Stack:
         if "observe" in self.profiles:
             self.prepare_observation_storage()
             self.prepare_prometheus_config()
+        setup = [sys.executable, str(ROOT / 'scripts/sysbox_setup.py')]
+        subprocess.run(setup + ['prepare', '--env-file', str(E2E_ENV)], cwd=ROOT, env=self.environment(), check=True)
+        self._compose("up", "-d", "--wait", "--wait-timeout", "60", "sysbox-api")
+        subprocess.run(setup + ['enroll', '--env-file', str(E2E_ENV)], cwd=ROOT, env=self.environment(), check=True)
         self._compose("up", "-d", "--build", "--wait", "--wait-timeout", "180")
         return self.endpoints()
 

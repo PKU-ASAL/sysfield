@@ -1,12 +1,12 @@
 openapi: 3.0.3
 info:
   title: Sysbox API — sysfield-match consumer contract
-  version: 1.2.0
+  version: 1.3.0
   description: sysfield-match 当前 HTTP adapter 消费的 Sysbox wire surface，依据本仓库 adapter 与相邻 Sysbox 源码核对。部署镜像必须另行验证；源码证据不等于部署保证。这里只列实际消费的操作，未消费的
     reset 不属于本契约。Apply 和 Destroy 均需持久 key 与 run_id；每轮有界观察 run，确认完成并检查空清单后另行删除 metadata。受理、执行完成和 metadata 删除是不同阶段。
   x-source-baseline:
     sysfield: services/match/internal/adapter/sysbox/{client,operations,apply_operations,cleanup,capabilities}.go
-    required_protocol: sysfield-runtime-v1 (legacy cyberfield-runtime-v1 accepted) with durable claim replay
+    required_protocol: sysbox-runtime-v1 (legacy sysfield-runtime-v1 and cyberfield-runtime-v1 accepted) with durable claim replay
     verification: source inspection and isolated deployed-binary/PostgreSQL probes; see docs/archive/acceptance/resource-execution-baseline.md
 servers:
 - url: http://127.0.0.1:8080
@@ -17,7 +17,7 @@ paths:
       summary: Required runtime startup compatibility gate
       responses:
         '200':
-          description: All flags must be true and protocol must equal sysfield-runtime-v1 or the compatible cyberfield-runtime-v1 before database connection or migration.
+          description: All flags must be true and protocol must equal sysbox-runtime-v1 or a compatible legacy sysfield-runtime-v1/cyberfield-runtime-v1 before database connection or migration.
           content:
             application/json:
               schema:
@@ -26,7 +26,7 @@ paths:
                 properties:
                   protocol:
                     type: string
-                    enum: [sysfield-runtime-v1, cyberfield-runtime-v1]
+                    enum: [sysbox-runtime-v1, sysfield-runtime-v1, cyberfield-runtime-v1]
                   durable_apply:
                     type: boolean
                   keyed_destroy:

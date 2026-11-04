@@ -262,3 +262,20 @@ def test_observation_storage_does_not_reuse_existing_run_path(monkeypatch, tmp_p
                 stack.prepare_observation_storage()
         finally:
             owned.rmdir()
+
+
+def test_signed_host_setup_precedes_stack_start(tmp_path, monkeypatch):
+    stack = Stack.create(tmp_path)
+    monkeypatch.setenv('SYSBOX_IMAGE', 'sysbox:verified-fixture')
+    monkeypatch.setattr(stack_module, 'check_wireguard_prerequisites', lambda: None)
+    monkeypatch.setattr(stack, '_ensure_dsh_network', lambda: None)
+    calls = []
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1 if cmd[:3] == ['ip', 'link', 'show'] else 0, '', '')
+    monkeypatch.setattr(stack_module.subprocess, 'run', fake_run)
+    stack.start()
+    prepare = next(i for i, c in enumerate(calls) if 'prepare' in c)
+    enroll = next(i for i, c in enumerate(calls) if 'enroll' in c)
+    assert prepare < enroll < len(calls) - 1
+    assert stack.environment()['SYSBOX_API_TOKEN'] == ''

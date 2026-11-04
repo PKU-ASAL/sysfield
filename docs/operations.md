@@ -114,7 +114,7 @@ python3 scripts/archive_export.py \
 
 ## 备份与恢复
 
-完整离线备份须覆盖比赛与 Sysbox 两个数据库、Sysbox home、规范归档及 ownership、消费者游标/状态、取证 ZIP、服务身份与配置。先停止**所选实例**的非数据库写入者，再执行：
+完整离线备份须覆盖比赛与 Sysbox 两个数据库、Sysbox home、`sysbox-security` 签名密钥及私有配置、`sysbox-agent` 身份/session、`sysbox-host` journal、规范归档及 ownership、消费者游标/状态、取证 ZIP、服务身份与配置。宿主 socket 是运行态，不归档；恢复时重建 root:32000、0750 的 `sysbox-socket` 目录，由 supervisor 重新创建 socket。先停止**所选实例**的非数据库写入者，再执行：
 
 ```sh
 ./sysfield state backup --env-file /absolute/path/to/instance.env --destination /absolute/private/new-backup

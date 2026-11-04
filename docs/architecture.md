@@ -46,7 +46,9 @@ Match 聚合有序 Assignment 环境：Offensive Match 属于一支红队，Adve
 
 Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要、幂等 key 和 deadline；未知受理时重用原 key 和 payload。只有运行完成且权威库存为空时才释放资源所有权。
 
-控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
+控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。接受 `sysbox-runtime-v1`，兼容既有 `sysfield-runtime-v1`/`cyberfield-runtime-v1`；协议名称不会代替必需能力检查。
+
+新版部署将执行交给独立 host-supervisor；非 root agent 只持通信凭据、session 和公钥，不持数据库凭据、provider socket 或签名私钥。API、host-supervisor、agent 使用同一镜像。首次初始化见[部署指南](../deploy/README.md#新版-sysbox-首次初始化)。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
 
 切换 Assignment 时，事务会更新活跃槽位、撤销旧 lease 并使旧接入包失效。数据面注销通过持久队列重试，确认前不复用地址。
 

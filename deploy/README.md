@@ -5,7 +5,7 @@
 ## 部署前提
 
 - 明确目标 Linux 宿主、Compose project、绝对数据目录、数据库卷及服务身份。已有实例不能只改 project 名来“迁移”。
-- 安装 Docker 与支持本仓库 Compose 配置的插件；真实环境还需匹配的 Sysbox API/agent 镜像。两者必须使用同一已验证版本。
+- 安装 Docker 与支持本仓库 Compose 配置的插件；真实环境还需匹配的 Sysbox API/host-supervisor/agent 镜像。两者必须使用同一已验证版本。
 - `access` 需要 WireGuard/TUN 与所需网络权限。宿主已有 VPN 或相同接口时先检查冲突；不要在共享主机上运行真实 E2E。
 - 默认启用 `observe`，必须准备固定版本 Tetragon 镜像、内核采集能力及[独立观测盘](../docs/observation-storage.md#观测磁盘安全门槛)。普通目录不能替代专用文件系统。
 - 网络、Docker socket、宿主 PID 和特权挂载见 Compose 的 `x-sysfield-host-access`；这些服务不是普通无特权 Web 容器。
@@ -32,6 +32,34 @@ chmod 600 .env
 | `test` | 仅用于一次性数据库测试，不用于生产部署 |
 
 Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。旧实例转换与卷映射见[命名与兼容性](../docs/compatibility.md)。
+
+## 新版 Sysbox 首次初始化
+
+`sysbox-runtime-v1` 部署包含同版本 API、host-supervisor 和非 root agent。
+仅 host-supervisor 持有 Docker socket、宿主网络权限、host 私钥与 canonical 数据库访问；
+agent 使用 UID/GID 32000、只读根文件系统、清空 capabilities 和 no-new-privileges。
+API 保留 issuer 私钥，agent 仅持自己的通信身份、session、公钥与宿主 socket。
+
+新实例填写 `.env` 后执行（Python 需要 PyYAML，所选 Sysbox 镜像需已存在本地）：
+
+```sh
+python3 scripts/sysbox_setup.py prepare
+python3 scripts/compose.py -- up -d --pull never sysbox-api
+# 等待 API 可达后注册；管理员 token 通过 stdin 传给短生命周期注册容器。
+python3 scripts/sysbox_setup.py enroll
+make up
+make health
+```
+
+初始化在实例数据根创建 `sysbox-security`、`sysbox-agent`、`sysbox-host` 和
+`sysbox-socket`；配置和 key 保留 root 属主。`prepare` 不覆盖已经初始化的密钥或配置；
+`enroll` 不覆盖已安装身份。中断注册保留 enrollment 文件，重复执行使用原身份。
+已有明确属于本实例的新协议注册文件，可显式传入 `enroll --identity /private/identity.json`。
+不得用此步骤替换仍持有资源的旧 agent：先按原版本完成资源清理、离线备份并核对身份，
+再安排迁移。初始化后修改数据库、Agent ID 或 provider 配置需同步私有配置，不能仅修改 `.env`。
+
+这次默认初始化只启用 Docker。VM overlay 不代表已验证 Firecracker/libvirt 新宿主协议；
+启用前另行准备宿主 provider 配置、签名 guest helper、制品与隔离宿主验收。
 
 ## 检查并启动
 
