@@ -1,4 +1,6 @@
 @import "@sysfield/design-tokens/base.css";
-@import "@sysfield/design-tokens/portal.css";
-@import "@sysfield/design-tokens/refinement.css";
-@source "../../../packages/ui/src";
+@import "@sysfield/design-tokens/site.css";
+@import "@sysfield/site-shell/site.css";
+@source "../../../packages/ui/components/src";
+@import "./styles/pages.css";
+@source "../../../packages/benchmark/view/src";

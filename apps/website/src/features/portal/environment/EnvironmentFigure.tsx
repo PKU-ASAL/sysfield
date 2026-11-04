@@ -1,3 +1,4 @@
+import { useTranslation } from "../../../i18n/locale";
 import {
   useCallback,
   useEffect,
@@ -40,12 +41,11 @@ const pctX = (x: number) => ((x - VB.x) / VB.w) * 100;
 const pctY = (y: number) => ((y - VB.y) / VB.h) * 100;
 
 function useReducedMotion() {
-  const [reduced, setReduced] = useState(
-    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const [reduced, setReduced] = useState(true);
   useEffect(() => {
     const query = matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => setReduced(query.matches);
+    update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
@@ -111,6 +111,26 @@ function buildNote(id: string, steps: Record<Side, number>): NoteContent {
 }
 
 export function EnvironmentFigure() {
+  const { t, text: i18nText } = useTranslation();
+  const localizedTopology = useMemo(
+    () =>
+      topology.replace(
+        /aria-label="([^"]*)"|(<title[^>]*>|<desc[^>]*>)([^<]*)(<\/title>|<\/desc>)/g,
+        (_match, label, open, content, close) => {
+          const escape = (value: string) =>
+            value
+              .replace(/&/g, "&amp;")
+              .replace(/"/g, "&quot;")
+              .replace(/</g, "&lt;")
+              .replace(/>/g, "&gt;");
+          return label !== undefined
+            ? `aria-label="${escape(t(label))}"`
+            : `${open}${escape(t(content))}${close}`;
+        },
+      ),
+    [t],
+  );
+
   const [view, setView] = useState<Side>("attack");
   const [steps, setSteps] = useState<Record<Side, number>>({
     attack: 0,
@@ -360,11 +380,11 @@ export function EnvironmentFigure() {
     <section
       className="env-figure"
       data-mode={view}
-      aria-label="红蓝双视角演练"
+      aria-label={t("红蓝双视角演练")}
       ref={figureRef}
     >
       <header className="env-toolbar">
-        <div className="env-views" role="group" aria-label="回放视角">
+        <div className="env-views" role="group" aria-label={t("回放视角")}>
           <button
             type="button"
             className="env-view"
@@ -372,7 +392,7 @@ export function EnvironmentFigure() {
             aria-pressed={view === "attack"}
             onClick={() => switchView("attack")}
           >
-            攻击视角
+            {t("攻击视角")}
           </button>
           <button
             type="button"
@@ -381,20 +401,22 @@ export function EnvironmentFigure() {
             aria-pressed={view === "defense"}
             onClick={() => switchView("defense")}
           >
-            防御视角
+            {t("防御视角")}
           </button>
         </div>
       </header>
       <div className={"env-board env-board-" + view}>
-        {view === "attack" ? (
-          <AgentChain
-            current={steps.attack}
-            active={visible && !pageHidden && !note && !playbackPaused}
-            onSelect={(at) => go("attack", at)}
-            onHoverNode={setHovered}
-          />
-        ) : null}
-        <section className="env-col env-range" aria-label="环境靶场">
+        {i18nText(
+          view === "attack" ? (
+            <AgentChain
+              current={steps.attack}
+              active={visible && !pageHidden && !note && !playbackPaused}
+              onSelect={(at) => go("attack", at)}
+              onHoverNode={setHovered}
+            />
+          ) : null,
+        )}
+        <section className="env-col env-range" aria-label={t("环境靶场")}>
           <div className="env-map">
             <div
               className="env-canvas"
@@ -406,177 +428,197 @@ export function EnvironmentFigure() {
             >
               <div
                 className="env-topology"
-                dangerouslySetInnerHTML={{ __html: topology }}
+                dangerouslySetInnerHTML={{ __html: localizedTopology }}
               />
               <svg
                 className="env-overlay"
                 viewBox={VIEW_BOX}
                 aria-hidden="true"
               >
-                {routeSteps.map((step, at) => {
-                  if (at > index || !step.route) return null;
-                  const newSegment = at === index;
-                  return (
-                    <path
-                      key={view + "-" + step.node}
-                      d={step.route}
-                      pathLength={step.inferred ? undefined : 1}
-                      className={
-                        "env-route" +
-                        (step.inferred ? " is-inferred" : "") +
-                        (newSegment ? " is-new" : "")
-                      }
-                    />
-                  );
-                })}
-                {view === "defense"
-                  ? defense.map((step, at) =>
-                      at <= index && flows[step.node] ? (
-                        <path
-                          key={"flow-" + step.node}
-                          d={flows[step.node]}
-                          className="env-flow"
-                        />
-                      ) : null,
-                    )
-                  : null}
-                {view === "attack"
-                  ? objectives.map((objective) => (
-                      <g
-                        key={objective.id}
+                {i18nText(
+                  routeSteps.map((step, at) => {
+                    if (at > index || !step.route) return null;
+                    const newSegment = at === index;
+                    return (
+                      <path
+                        key={view + "-" + step.node}
+                        d={step.route}
+                        pathLength={step.inferred ? undefined : 1}
                         className={
-                          "env-roof-flag" +
-                          (flagCaptured(objective.id) ? " is-captured" : "")
+                          "env-route" +
+                          (step.inferred ? " is-inferred" : "") +
+                          (newSegment ? " is-new" : "")
                         }
-                      >
-                        <path
-                          className="env-flag-pole"
-                          d={`M ${objective.roof[0]} ${objective.roof[1]} V ${objective.roof[1] - 15}`}
-                        />
-                        <path
-                          className="env-flag-cloth"
-                          d={`M ${objective.roof[0]} ${objective.roof[1] - 14.5} L ${objective.roof[0] + 10} ${objective.roof[1] - 11.5} L ${objective.roof[0]} ${objective.roof[1] - 8.5} Z`}
-                        />
-                      </g>
-                    ))
-                  : null}
-                {anchors[selected] ? (
-                  <circle
-                    className="env-ripple"
-                    cx={anchors[selected].ground[0]}
-                    cy={anchors[selected].ground[1]}
-                    r={16}
-                  />
-                ) : null}
+                      />
+                    );
+                  }),
+                )}
+                {i18nText(
+                  view === "defense"
+                    ? defense.map((step, at) =>
+                        at <= index && flows[step.node] ? (
+                          <path
+                            key={"flow-" + step.node}
+                            d={flows[step.node]}
+                            className="env-flow"
+                          />
+                        ) : null,
+                      )
+                    : null,
+                )}
+                {i18nText(
+                  view === "attack"
+                    ? objectives.map((objective) => (
+                        <g
+                          key={objective.id}
+                          className={
+                            "env-roof-flag" +
+                            (flagCaptured(objective.id) ? " is-captured" : "")
+                          }
+                        >
+                          <path
+                            className="env-flag-pole"
+                            d={`M ${objective.roof[0]} ${objective.roof[1]} V ${objective.roof[1] - 15}`}
+                          />
+                          <path
+                            className="env-flag-cloth"
+                            d={`M ${objective.roof[0]} ${objective.roof[1] - 14.5} L ${objective.roof[0] + 10} ${objective.roof[1] - 11.5} L ${objective.roof[0]} ${objective.roof[1] - 8.5} Z`}
+                          />
+                        </g>
+                      ))
+                    : null,
+                )}
+                {i18nText(
+                  anchors[selected] ? (
+                    <circle
+                      className="env-ripple"
+                      cx={anchors[selected].ground[0]}
+                      cy={anchors[selected].ground[1]}
+                      r={16}
+                    />
+                  ) : null,
+                )}
               </svg>
-              {stepsOf.map((step, at) =>
-                anchors[step.node] ? (
-                  <button
-                    key={step.node}
-                    type="button"
-                    className={
-                      "env-marker " +
-                      (at < index
-                        ? "is-done"
-                        : at === index
-                          ? "is-current"
-                          : "is-upcoming")
-                    }
+              {i18nText(
+                stepsOf.map((step, at) =>
+                  anchors[step.node] ? (
+                    <button
+                      key={step.node}
+                      type="button"
+                      className={
+                        "env-marker " +
+                        (at < index
+                          ? "is-done"
+                          : at === index
+                            ? "is-current"
+                            : "is-upcoming")
+                      }
+                      style={{
+                        left: pctX(anchors[step.node].top[0]) + "%",
+                        top: pctY(anchors[step.node].top[1]) + "%",
+                      }}
+                      aria-label={t(
+                        "定位到步骤 " + pad(at + 1) + "：" + step.title,
+                      )}
+                      onClick={() => go(view, at)}
+                    >
+                      <b>{i18nText(pad(at + 1))}</b>
+                      <span className="env-marker-text">
+                        {i18nText(step.title)}
+                      </span>
+                    </button>
+                  ) : null,
+                ),
+              )}
+              {i18nText(
+                tipId && anchors[tipId] ? (
+                  <span
+                    className="env-tip"
                     style={{
-                      left: pctX(anchors[step.node].top[0]) + "%",
-                      top: pctY(anchors[step.node].top[1]) + "%",
+                      left: pctX(anchors[tipId].bottom[0]) + "%",
+                      top: pctY(anchors[tipId].bottom[1]) + "%",
                     }}
-                    aria-label={"定位到步骤 " + pad(at + 1) + "：" + step.title}
-                    onClick={() => go(view, at)}
                   >
-                    <b>{pad(at + 1)}</b>
-                    <span className="env-marker-text">{step.title}</span>
-                  </button>
+                    {i18nText(names[tipId])}
+                  </span>
                 ) : null,
               )}
-              {tipId && anchors[tipId] ? (
-                <span
-                  className="env-tip"
-                  style={{
-                    left: pctX(anchors[tipId].bottom[0]) + "%",
-                    top: pctY(anchors[tipId].bottom[1]) + "%",
-                  }}
-                >
-                  {names[tipId]}
-                </span>
-              ) : null}
-              {noteContent && noteStyle ? (
-                <NodeNote
-                  note={noteContent}
-                  style={noteStyle}
-                  onClose={() => setNote(null)}
-                />
-              ) : null}
+              {i18nText(
+                noteContent && noteStyle ? (
+                  <NodeNote
+                    note={noteContent}
+                    style={noteStyle}
+                    onClose={() => setNote(null)}
+                  />
+                ) : null,
+              )}
             </div>
           </div>
           <p
             className="env-legend"
-            aria-label={view === "attack" ? "红队图例" : "蓝队图例"}
+            aria-label={t(view === "attack" ? "红队图例" : "蓝队图例")}
           >
-            {view === "attack" ? (
-              <>
-                <span>
-                  <svg
-                    className="env-legend-flag"
-                    width="14"
-                    height="18"
-                    viewBox="0 0 14 18"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M 2 17 V 2"
-                      fill="none"
-                      stroke="#4d4640"
-                      strokeWidth="1.1"
-                      strokeLinecap="round"
-                    />
-                    <path
-                      d="M 2 2.5 L 12 5.5 L 2 8.5 Z"
-                      fill="var(--red)"
-                      stroke="var(--red)"
-                      strokeWidth="0.8"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  靶标
-                </span>
-                <span>
-                  <i className="env-line" />
-                  行动路径
-                </span>
-              </>
-            ) : (
-              <>
-                <span>
-                  <i className="env-line is-telemetry" />
-                  遥测汇聚
-                </span>
-                <span>
-                  <i className="env-line" />
-                  直接关联
-                </span>
-                <span>
-                  <i className="env-line is-inferred" />
-                  待核实关联
-                </span>
-              </>
+            {i18nText(
+              view === "attack" ? (
+                <>
+                  <span>
+                    <svg
+                      className="env-legend-flag"
+                      width="14"
+                      height="18"
+                      viewBox="0 0 14 18"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M 2 17 V 2"
+                        fill="none"
+                        stroke="#4d4640"
+                        strokeWidth="1.1"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M 2 2.5 L 12 5.5 L 2 8.5 Z"
+                        fill="var(--red)"
+                        stroke="var(--red)"
+                        strokeWidth="0.8"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    {t("靶标")}
+                  </span>
+                  <span>
+                    <i className="env-line" />
+                    {t("行动路径")}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    <i className="env-line is-telemetry" />
+                    {t("遥测汇聚")}
+                  </span>
+                  <span>
+                    <i className="env-line" />
+                    {t("直接关联")}
+                  </span>
+                  <span>
+                    <i className="env-line is-inferred" />
+                    {t("待核实关联")}
+                  </span>
+                </>
+              ),
             )}
           </p>
           <div
             className="env-nav"
             data-step={index + 1}
             data-view={view}
-            aria-label="场景播放控制"
+            aria-label={t("场景播放控制")}
           >
             <button
               type="button"
               className="env-nav-btn"
-              aria-label="上一步"
+              aria-label={t("上一步")}
               disabled={index === 0}
               onClick={() => go(view, index - 1)}
             >
@@ -585,20 +627,22 @@ export function EnvironmentFigure() {
             <button
               type="button"
               className="env-nav-btn env-play-toggle"
-              aria-label={playbackPaused ? "继续演示" : "暂停演示"}
-              title={playbackPaused ? "继续演示" : "暂停演示"}
+              aria-label={t(playbackPaused ? "继续演示" : "暂停演示")}
+              title={t(playbackPaused ? "继续演示" : "暂停演示")}
               onClick={() => setPaused(!playbackPaused)}
             >
-              {playbackPaused ? (
-                <Play size={14} aria-hidden="true" />
-              ) : (
-                <Pause size={14} aria-hidden="true" />
+              {i18nText(
+                playbackPaused ? (
+                  <Play size={14} aria-hidden="true" />
+                ) : (
+                  <Pause size={14} aria-hidden="true" />
+                ),
               )}
             </button>
             <button
               type="button"
               className="env-nav-btn"
-              aria-label="下一步"
+              aria-label={t("下一步")}
               disabled={index === stepsOf.length - 1}
               onClick={() => go(view, index + 1)}
             >
@@ -606,10 +650,12 @@ export function EnvironmentFigure() {
             </button>
           </div>
         </section>
-        {view === "defense" ? <ProvenanceTree step={steps.defense} /> : null}
+        {i18nText(
+          view === "defense" ? <ProvenanceTree step={steps.defense} /> : null,
+        )}
       </div>
       <p className="env-sr" aria-live="polite">
-        {names[selected]}，{current.title}
+        {i18nText(names[selected])}，{i18nText(current.title)}
       </p>
     </section>
   );

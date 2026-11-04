@@ -55,8 +55,8 @@ def pg_restore(stack,service,path):
 
 
 def restored_tokens(stack,backup):
- stack._compose('up','--no-start','--no-deps','--build','cyberfieldd')
- cid=stack._compose('ps','-a','-q','cyberfieldd',capture_output=True).stdout.strip()
+ stack._compose('up','--no-start','--no-deps','--build','api')
+ cid=stack._compose('ps','-a','-q','api',capture_output=True).stdout.strip()
  for folder in ('service-tokens','observation-identity'):
   staging=stack.artifact_dir/('restore-'+folder)
   shutil.copytree(backup/folder,staging)
@@ -116,9 +116,9 @@ def test_offline_backup_restores_scores_identities_observations_and_new_competit
   def config_env(service):
    container=next(c for c in snapshot if c['Config']['Labels'].get('com.docker.compose.service')==service)
    return dict(v.split('=',1) for v in container['Config']['Env'] if '=' in v)
-  target.master_key=config_env('cyberfieldd')['CYBERFIELD_MASTER_KEY']
-  target.control_token=config_env('cyberfield-wg')['CYBERFIELD_WG_CONTROL_TOKEN']
-  target.private_key=config_env('cyberfield-wg')['CYBERFIELD_WG_PRIVATE_KEY']
+  target.master_key=config_env('api')['CYBERFIELD_MASTER_KEY']
+  target.control_token=config_env('access')['CYBERFIELD_WG_CONTROL_TOKEN']
+  target.private_key=config_env('access')['CYBERFIELD_WG_PRIVATE_KEY']
   target.artifact_dir.mkdir(parents=True,mode=0o700)
   data=target.artifact_dir/'state'
   extract_state(backup/'sysbox.tar',data/'sysbox')
@@ -131,7 +131,7 @@ def test_offline_backup_restores_scores_identities_observations_and_new_competit
   pg_restore(target,'sysbox-postgres',backup/'sysbox-postgres.dump')
   restored_tokens(target,backup)
   target.start();wait_sensor(target)
-  cid=target._compose('ps','-q','cyberfieldd',capture_output=True).stdout.strip()
+  cid=target._compose('ps','-q','api',capture_output=True).stdout.strip()
   for folder,file in [('service-tokens','sampler'),('observation-identity','token')]:
    restored=target.artifact_dir/('verified-'+file)
    subprocess.run(['docker','cp',cid+':/var/lib/cyberfield/'+folder+'/'+file,str(restored)],check=True,capture_output=True)

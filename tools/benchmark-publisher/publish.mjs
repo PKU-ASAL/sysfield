@@ -2,7 +2,7 @@
 import { readFile, mkdir, writeFile, rename, rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { validateRelease } from "../../packages/benchmark-schema/src/index.mjs";
+import { validateRelease } from "../../packages/benchmark/schema/src/index.mjs";
 const [input, output] = process.argv.slice(2);
 if (!input || !output)
   throw new Error(

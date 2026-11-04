@@ -109,7 +109,7 @@ def test_restart_data_plane_restarts_only_the_data_plane(monkeypatch, tmp_path: 
 
     stack.restart_data_plane()
 
-    assert calls == [["restart", "cyberfield-wg"]], "only the data plane may be restarted"
+    assert calls == [["restart", "access"]], "only the data plane may be restarted"
     assert waited == ["waited"], "recovery must not be measured before the data plane answers again"
 
 
@@ -161,7 +161,7 @@ def test_service_ip_returns_the_first_network_address(monkeypatch, tmp_path: Pat
         return subprocess.CompletedProcess(cmd, 0, "172.18.0.7\n172.19.0.3\n", "")
 
     monkeypatch.setattr(stack_module.subprocess, "run", fake_run)
-    assert stack.service_ip("cyberfieldd") == "172.18.0.7"
+    assert stack.service_ip("api") == "172.18.0.7"
 
 
 def test_service_ip_refuses_when_the_service_is_absent(monkeypatch, tmp_path: Path) -> None:
@@ -171,7 +171,7 @@ def test_service_ip_refuses_when_the_service_is_absent(monkeypatch, tmp_path: Pa
         lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, "", ""),
     )
     with pytest.raises(RuntimeError, match="no container"):
-        stack.service_ip("cyberfieldd")
+        stack.service_ip("api")
 
 
 def test_existing_dsh_network_without_ownership_is_rejected(monkeypatch,tmp_path):

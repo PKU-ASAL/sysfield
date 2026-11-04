@@ -1,7 +1,8 @@
+import { useTranslation } from "../../i18n/locale";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardHeader, CardContent } from "@sysfield/ui/card";
-import { FeatureIcon, type FeatureTone } from "./feature-icon";
+import { FeatureIcon, type FeatureTone } from "@sysfield/site-shell/feature-icon";
 
 /** Shared identity, content and inset actions for projects and publications. */
 export function CatalogCard({
@@ -23,20 +24,28 @@ export function CatalogCard({
   actions?: ReactNode;
   className?: string;
 }) {
+  const { text: i18nText } = useTranslation();
+
   return (
     <Card className={`catalog-card ${className}`}>
       <CardHeader>
         <div className="catalog-card-identity">
           <FeatureIcon icon={icon} tone={tone} />
-          {meta && <div className="catalog-card-meta">{meta}</div>}
+          {i18nText(
+            meta && <div className="catalog-card-meta">{i18nText(meta)}</div>,
+          )}
         </div>
-        {heading}
+        {i18nText(heading)}
       </CardHeader>
       <CardContent>
-        <p>{description}</p>
-        {children}
+        <p>{i18nText(description)}</p>
+        {i18nText(children)}
       </CardContent>
-      {actions && <div className="catalog-card-actions">{actions}</div>}
+      {i18nText(
+        actions && (
+          <div className="catalog-card-actions">{i18nText(actions)}</div>
+        ),
+      )}
     </Card>
   );
 }

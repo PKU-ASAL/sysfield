@@ -31,7 +31,7 @@ test("product catalogue links public repos and keeps sysfield unpublished", asyn
   await page.route("**/auth/session", (r) =>
     r.fulfill({ json: { enabled: true, user: null } }),
   );
-  await page.goto("/product");
+  await page.goto("/project");
   await expect(
     page.getByRole("heading", { name: "sysbox", exact: true }),
   ).toBeVisible();
@@ -54,8 +54,8 @@ test("product catalogue links public repos and keeps sysfield unpublished", asyn
   await expect(
     page
       .locator(".repository-grid .catalog-card-actions")
-      .getByRole("link", { name: "参加比赛", exact: true }),
-  ).toHaveAttribute("href", "/match/auth/continue?choose=1");
+      .getByRole("link", { name: "比赛介绍", exact: true }),
+  ).toHaveAttribute("href", "/");
   await expect(
     page.locator('a[href="https://github.com/PKU-ASAL/sysbox"]'),
   ).toHaveCount(1);
@@ -93,7 +93,7 @@ test("footer follows long content without overlapping on mobile", async ({
   await page.route("**/auth/session", (r) =>
     r.fulfill({ json: { enabled: true, user: null } }),
   );
-  for (const route of ["/product", "/benchmark", "/about", "/"]) {
+  for (const route of ["/project", "/benchmark", "/about", "/"]) {
     await page.goto(route);
     await expect(page.locator("h1")).toBeVisible();
     const layout = await page.evaluate(() => ({

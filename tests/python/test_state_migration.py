@@ -94,7 +94,7 @@ def test_stale_marker_without_destination_is_rejected(tmp_path,monkeypatch):
 def test_restart_loop_is_not_an_offline_maintenance_window(monkeypatch):
     import subprocess
     s=state()
-    monkeypatch.setattr(s,'run',lambda *a,**kw:subprocess.CompletedProcess([],0,json.dumps([{'Service':'cyberfieldd','State':'restarting'}]),''))
+    monkeypatch.setattr(s,'run',lambda *a,**kw:subprocess.CompletedProcess([],0,json.dumps([{'Service':'api','State':'restarting'}]),''))
     with pytest.raises(ValueError,match='maintenance'):
         s.require_stopped(object())
 
@@ -102,7 +102,7 @@ def test_restart_loop_is_not_an_offline_maintenance_window(monkeypatch):
 def test_stopped_writers_and_running_databases_are_acceptable(monkeypatch):
     import subprocess
     s=state()
-    rows=[{'Service':'cyberfieldd','State':'exited'},{'Service':'postgres','State':'running'}]
+    rows=[{'Service':'api','State':'exited'},{'Service':'postgres','State':'running'}]
     monkeypatch.setattr(s,'run',lambda *a,**kw:subprocess.CompletedProcess([],0,json.dumps(rows),''))
     s.require_stopped(object())
 
@@ -121,7 +121,7 @@ def database_fixture():
         return {'Config':{'Labels':{'com.docker.compose.service':name},'Env':[f'{k}={v}' for k,v in values.items()]}}
     rows=[item('postgres',{'POSTGRES_USER':'cf','POSTGRES_PASSWORD':'fixture','POSTGRES_DB':'cf'}),
           item('sysbox-postgres',{'POSTGRES_USER':'sb','POSTGRES_PASSWORD':'fixture','POSTGRES_DB':'sb'}),
-          item('cyberfieldd',{'CYBERFIELD_DATABASE_URL':'postgres://cf:fixture@postgres:5432/cf'}),
+          item('api',{'CYBERFIELD_DATABASE_URL':'postgres://cf:fixture@postgres:5432/cf'}),
           item('sysbox-api',{'SYSBOX_STATE_BACKEND':'postgres://sb:fixture@sysbox-postgres:5432/sb?topology={topology}'}),
           item('sysbox-agent',{'SYSBOX_STATE_BACKEND':'postgres://sb:fixture@127.0.0.1:35432/sb?topology={topology}'})]
     rows[1]['NetworkSettings']={'Ports':{'5432/tcp':[{'HostIp':'127.0.0.1','HostPort':'35432'}]}}
@@ -167,12 +167,40 @@ def test_legacy_controller_does_not_require_a_new_observation_identity():
 
 def test_exporter_snapshot_backup_is_optional_for_old_release():
     assert state().process_state_source([]) is None
-    old={'Id':'exporter','Config':{'Labels':{'com.docker.compose.service':'cyberfield-process-exporter'},'Env':[]}}
+    old={'Id':'exporter','Config':{'Labels':{'com.docker.compose.service':'process-exporter'},'Env':[]}}
     assert state().process_state_source([old]) is None
 
 
 def test_exporter_snapshot_uses_verified_container_volume():
-    row={'Id':'exporter','Config':{'Labels':{'com.docker.compose.service':'cyberfield-process-exporter'},'Env':['CYBERFIELD_PROCESS_STATE=/var/lib/process-exporter/state.json']},'Mounts':[{'Type':'volume','Destination':'/var/lib/process-exporter','Name':'fixture-state'}]}
+    row={'Id':'exporter','Config':{'Labels':{'com.docker.compose.service':'process-exporter'},'Env':['CYBERFIELD_PROCESS_STATE=/var/lib/process-exporter/state.json']},'Mounts':[{'Type':'volume','Destination':'/var/lib/process-exporter','Name':'fixture-state'}]}
     assert state().process_state_source([row])==('exporter','/var/lib/process-exporter')
     row['Mounts']=[]
     with pytest.raises(ValueError,match='state volume'):state().process_state_source([row])
+
+
+@pytest.mark.parametrize('controller', ['api', 'cyberfieldd'])
+def test_backup_accepts_current_and_legacy_controller_labels(controller):
+    rows = database_fixture()
+    rows[2]['Config']['Labels']['com.docker.compose.service'] = controller
+    state().validate_database_targets(rows)
+
+
+def test_backup_rejects_ambiguous_controller_generations():
+    import copy
+    rows = database_fixture()
+    legacy = copy.deepcopy(rows[2])
+    legacy['Config']['Labels']['com.docker.compose.service'] = 'cyberfieldd'
+    with pytest.raises(ValueError, match='one local'):
+        state().validate_database_targets(rows + [legacy])
+
+
+def test_exporter_backup_keeps_legacy_snapshot_and_rejects_duplicates():
+    import copy
+    row = {'Id': 'legacy', 'Config': {'Labels': {'com.docker.compose.service': 'cyberfield-process-exporter'},
+            'Env': ['CYBERFIELD_PROCESS_STATE=/var/lib/process-exporter/state.json']},
+           'Mounts': [{'Type': 'volume', 'Destination': '/var/lib/process-exporter', 'Name': 'fixture-state'}]}
+    assert state().process_state_source([row]) == ('legacy', '/var/lib/process-exporter')
+    current = copy.deepcopy(row)
+    current['Config']['Labels']['com.docker.compose.service'] = 'process-exporter'
+    with pytest.raises(ValueError, match='ambiguous'):
+        state().process_state_source([row, current])

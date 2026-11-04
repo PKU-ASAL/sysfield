@@ -308,7 +308,7 @@ class Stack:
         CYBERFIELD_WG_PRIVATE_KEY, so the server identity — and therefore every
         config already given to a team — stays valid across the restart.
         """
-        self._compose("restart", "cyberfield-wg")
+        self._compose("restart", "access")
         self._wait_for_data_plane()
 
     def _wait_for_data_plane(self, *, timeout: float = 60.0) -> None:

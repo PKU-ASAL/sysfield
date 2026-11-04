@@ -1,0 +1,20 @@
+---
+import { BenchmarkBoard } from "@sysfield/benchmark-view";
+import { translate, type Locale } from "../../i18n/locale";
+import "@sysfield/benchmark-view/styles.css";
+interface Props { locale?: Locale; }
+const { locale = "zh" } = Astro.props;
+const t = (text: string) => translate(text, locale);
+---
+<div class="benchmark-page">
+  <header class="portal-page-heading">
+    <h1 tabindex="-1">{t("面向复杂网络与防御对抗的 Agent 能力评测")}</h1>
+    <p>{t("在统一场景与评测条件下，衡量 Agent 的任务表现、执行效率与资源成本，为模型和策略的比较提供依据。")}</p>
+  </header>
+  <BenchmarkBoard locale={locale} client:load />
+</div>
+<style is:global>
+  .portal-container > main:has(> .benchmark-page) { display: flex; flex-direction: column; }
+  .benchmark-page { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .benchmark-page > astro-island { flex: 1; display: flex; min-width: 0; }
+</style>

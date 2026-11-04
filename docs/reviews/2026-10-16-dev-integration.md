@@ -1,5 +1,6 @@
 # Dev integration review and acceptance
 
+> 历史审查记录：路径、命令与验收结论对应文档日期，不作为当前操作指南。现行文档见[文档导航](../README.md)。
 Baseline: origin/dev 30c88a8; reviewed implementation head c5ee79a (11 commits).
 
 Scope: explicit scenario visibility; account registration, invitations, suspension and coded enrollment; source storage preflight; immutable seals; durable compression queue; local worker and verified readers; remote interfaces only.

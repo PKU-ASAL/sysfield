@@ -1,5 +1,6 @@
 # Native query, source delivery and tunnel compatibility
 
+> 历史审查记录：路径、命令与验收结论对应文档日期，不作为当前操作指南。现行文档见[文档导航](README.md)。
 The Grafana gateway permits native read-only JSON POSTs to exactly
 `/grafana/api/ds/query` and `/grafana/api/frontend-metrics`. It requires the
 configured exact browser Origin, JSON media type, and same-origin (or absent)

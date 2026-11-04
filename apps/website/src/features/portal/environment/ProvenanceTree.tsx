@@ -1,3 +1,4 @@
+import { useTranslation } from "../../../i18n/locale";
 import { useState } from "react";
 import {
   ProvenanceGraph,
@@ -50,6 +51,8 @@ const graph: ThreatGraphData = {
 };
 
 export function ProvenanceTree({ step }: { step: number }) {
+  const { t, text: i18nText } = useTranslation();
+
   const [selection, setSelection] = useState<{ id: string; at: number } | null>(
     null,
   );
@@ -74,13 +77,13 @@ export function ProvenanceTree({ step }: { step: number }) {
   return (
     <section className="env-col env-proof" aria-labelledby="env-proof-title">
       <header className="env-col-head">
-        <h3 id="env-proof-title">蓝队 agent</h3>
-        <span className="env-col-stats">关联遥测，还原事件链</span>
+        <h3 id="env-proof-title">{t("蓝队 agent")}</h3>
+        <span className="env-col-stats">{t("关联遥测，还原事件链")}</span>
       </header>
       <div className="env-blue-panels">
         <div className="env-showcase-graph">
           <div className="env-tactic-caption">
-            ATT&amp;CK 战术映射 <span>预设示意 · ? 待核实</span>
+            {t("ATT&amp;CK 战术映射")}
           </div>
           <ProvenanceGraph
             graphData={graph}
@@ -88,47 +91,53 @@ export function ProvenanceTree({ step }: { step: number }) {
             onNodeClick={select}
           />
         </div>
-        <section className="env-raw-panel" aria-label="原始事件日志">
+        <section className="env-raw-panel" aria-label={t("原始事件日志")}>
           <header>
-            <strong>原始事件日志</strong>
+            <strong>{t("原始事件日志")}</strong>
             <span>
-              {records.length} 条{selected ? " · 已筛选" : ""}
+              {i18nText(records.length)}
+              {t("条")}
+              {i18nText(selected ? " · 已筛选" : "")}
             </span>
-            {selected && (
-              <button type="button" onClick={() => setSelection(null)}>
-                查看全部
-              </button>
+            {i18nText(
+              selected && (
+                <button type="button" onClick={() => setSelection(null)}>
+                  {t("查看全部")}
+                </button>
+              ),
             )}
           </header>
           <div
             className="env-raw-scroll"
             tabIndex={0}
             role="region"
-            aria-label="可横向滚动的事件表"
+            aria-label={t("可横向滚动的事件表")}
           >
             <table>
               <thead>
                 <tr>
-                  <th>时间</th>
-                  <th>节点</th>
-                  <th>类型</th>
-                  <th>记录</th>
+                  <th>{t("时间")}</th>
+                  <th>{t("节点")}</th>
+                  <th>{t("类型")}</th>
+                  <th>{t("记录")}</th>
                 </tr>
               </thead>
               <tbody>
-                {records.map((r, i) => (
-                  <tr key={r.time + i}>
-                    <td>{r.time}</td>
-                    <td>{r.host}</td>
-                    <td>{r.kind}</td>
-                    <td>
-                      <span>{r.text}</span>
-                    </td>
-                  </tr>
-                ))}
+                {i18nText(
+                  records.map((r, i) => (
+                    <tr key={r.time + i}>
+                      <td>{i18nText(r.time)}</td>
+                      <td>{i18nText(r.host)}</td>
+                      <td>{i18nText(r.kind)}</td>
+                      <td>
+                        <span>{i18nText(r.text)}</span>
+                      </td>
+                    </tr>
+                  )),
+                )}
               </tbody>
             </table>
-            {!records.length && <p>当前节点暂无原始记录</p>}
+            {i18nText(!records.length && <p>{t("当前节点暂无原始记录")}</p>)}
           </div>
         </section>
       </div>

@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[2]
 
 def test_sensor_is_only_capture_writer_and_consumer_has_separate_state():
     services=yaml.safe_load((ROOT/'deploy/compose.yaml').read_text())['services']
-    consumer=services['cyberfield-obs'];sensor=services['tetragon']
+    consumer=services['observation-consumer'];sensor=services['tetragon']
     assert consumer['entrypoint']==['cyberfield-obs']
     assert consumer['environment']['CYBERFIELD_OBSERVATION_SOURCE_URL']=='http://tetragon:2113'
     assert any(v.endswith(':/data/campaigns:ro') for v in consumer['volumes'])
@@ -40,7 +40,7 @@ def test_sensor_requires_host_mount_identity_before_capture():
 
 def test_compressed_readers_have_only_read_only_representation_mounts():
     services = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())['services']
-    for name in ('cyberfield-gateway', 'cyberfield-obs', 'cyberfield-process-exporter'):
+    for name in ('gateway', 'observation-consumer', 'process-exporter'):
         service = services[name]
         assert service['environment']['CYBERFIELD_OBS_COMPRESSED_ROOT'] == '${CYBERFIELD_OBS_COMPRESSED_ROOT:-}'
         assert any(v.endswith('/observation-consumers/archive:/data/archive:ro') for v in service['volumes'])

@@ -33,7 +33,7 @@ def alert(stack,name):
 def test_real_observation_alert_faults_and_recovery(observed):
     stack=observed.stack;team=observed.teams[0];stopped=set();report={'complete':False,'transitions':[],'duration_policy':'unmodified production expressions and for durations; actual wall clock'}
     output=stack.artifact_dir/'observation-alert-faults.json'
-    ids={s:service_id(stack,s) for s in ('loki','tetragon','cyberfield-obs','cyberfield-process-exporter')}
+    ids={s:service_id(stack,s) for s in ('loki','tetragon','observation-consumer','process-exporter')}
     def stop(*services):
         for s in services:docker('stop','--time','5',ids[s]);stopped.add(s)
     def start(*services):
@@ -57,10 +57,10 @@ def test_real_observation_alert_faults_and_recovery(observed):
         transition('backlog zero and alert resolved',lambda:metric(stack,'cyberfield_observation_replay_pending_bytes')==0 and not alert(stack,'CyberFieldObservationReplayBacklog'),120)
         # All observation processes offline: expected state must not depend on a
         # still-running consumer or process-exporter to report loss of capture.
-        stop('tetragon','cyberfield-obs','cyberfield-process-exporter')
+        stop('tetragon','observation-consumer','process-exporter')
         transition('capture unavailable fires with consumers stopped',lambda:alert(stack,'CyberFieldObservationCaptureUnavailable'),180)
         transition('replay unavailable fires',lambda:alert(stack,'CyberFieldObservationReplayUnavailable'),90)
-        start('tetragon','cyberfield-obs','cyberfield-process-exporter')
+        start('tetragon','observation-consumer','process-exporter')
         transition('capture and replay alerts resolve',lambda:not alert(stack,'CyberFieldObservationCaptureUnavailable') and not alert(stack,'CyberFieldObservationReplayUnavailable') and metric(stack,'cyberfield_observation_capture_available')==1 and metric(stack,'cyberfield_observation_replay_diagnostics_available')==1,150)
         report['complete']=True
     finally:

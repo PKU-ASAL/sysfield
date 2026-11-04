@@ -1,14 +1,17 @@
 .DEFAULT_GOAL := help
 
-PROJECT ?= cyberfield
 PNPM ?= pnpm
 ENV_FILE ?= .env
+# Read only validated selector fields; never source secrets as Make or shell code.
+shell_quote = '$(subst ','"'"',$(1))'
+instance_setting = $(if $(filter __INSTANCE_ERROR__,$(shell python3 scripts/instance_setting.py --env-file $(call shell_quote,$(ENV_FILE)) $(1) || echo __INSTANCE_ERROR__)),$(error Cannot resolve instance settings from $(ENV_FILE)),$(shell python3 scripts/instance_setting.py --env-file $(call shell_quote,$(ENV_FILE)) $(1)))
+PROJECT ?= $(call instance_setting,project)
 SERVICE ?=
-APP_SERVICES := cyberfieldd cyberfield-gateway web
+APP_SERVICES := api gateway web
 TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
 # 分层：与 deploy/compose.yaml 的 x-cyberfield-tiers 必须一致
 # （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
-PROFILES ?= access observe
+PROFILES ?= $(call instance_setting,profiles)
 LIVE_CONFIG ?= tests/e2e/env/.env.live
 VM_CONFIG ?= deploy/vm/.env.vm
 # COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
@@ -16,10 +19,12 @@ VM_CONFIG ?= deploy/vm/.env.vm
 # --profile 是全局 flag，必须位于子命令之前。
 COMPOSE = python3 scripts/compose.py --project "$(PROJECT)" --env-file "$(ENV_FILE)" --profiles $(PROFILES) --
 TEST_DATABASE_PORT ?= 0
+# Disposable tests must not depend on a deployed instance or its .env.
+TEST_PROJECT_PREFIX ?= sysfield-test
 E2E_RESOURCE_WORKERS ?= 4
 TAIL ?= 100
-WEB_URL ?= http://127.0.0.1:39888
-BACKUP_DIR ?= .cyberfield-backups/$(PROJECT)
+WEB_URL ?= $(call instance_setting,web_url)
+BACKUP_DIR ?= $(call instance_setting,backup_root)
 ACTION ?= up
 S ?= L1-struts2
 F ?= campaigns/campaign.example.yaml
@@ -109,7 +114,7 @@ test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository �
 	cd services/match && CYBERFIELD_TEST_DATABASE_URL="$(CYBERFIELD_TEST_DATABASE_URL)" go test ./internal/adapter/postgres -count=1
 test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	@set -eu; \
-	test_project="$(PROJECT)-test-$$$$"; \
+	test_project="$(TEST_PROJECT_PREFIX)-$$$$"; \
 	compose() { CYBERFIELD_DATA_DIR="/tmp/$$test_project-state" CYBERFIELD_MASTER_KEY="test-only-master-key-0123456789abcdef" CYBERFIELD_WG_CONTROL_TOKEN="test-only-control-token-0123456789" COMPOSE_PROFILES=test COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
 		--env-file tests/e2e/env/e2e.env --profile test -f deploy/compose.yaml "$$@"; }; \
 	cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || true; }; \
@@ -169,7 +174,7 @@ up: config-check ## 首次启动全栈；SERVICE 可缩小范围（包含依赖�
 deploy: config-check ## 重建并更新前后端、认证网关；不重启依赖
 	$(COMPOSE) build $(TARGET_SERVICES)
 	$(COMPOSE) up -d --no-deps --wait --wait-timeout 120 $(TARGET_SERVICES)
-	$(if $(filter cyberfieldd,$(TARGET_SERVICES)),$(COMPOSE) restart --no-deps web)
+	$(if $(filter api,$(TARGET_SERVICES)),$(COMPOSE) restart --no-deps web)
 	$(MAKE) health
 
 down: ## 停止全栈并保留数据卷；SERVICE 指定时只停止服务
