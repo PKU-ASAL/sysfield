@@ -1,3 +1,4 @@
+import { validateNewPassword } from "./password-validation";
 import { matchLocation } from "../../lib/match-location";
 import { useState } from "react";
 import { api } from "../../lib/api";
@@ -24,6 +25,7 @@ export function PasswordAccountForm() {
         setMessage("");
         try {
           if (register) {
+            validateNewPassword(password);
             const result = await api.post<{ status: string }>(
               "/auth/local/register",
               { username, password, invitation },
@@ -87,8 +89,7 @@ export function PasswordAccountForm() {
           onChange={(event) => setPassword(event.target.value)}
           required
           disabled={pending}
-          minLength={register ? 16 : undefined}
-          maxLength={1024}
+          maxLength={register ? undefined : 1024}
         />
       </Field>
       {register && (

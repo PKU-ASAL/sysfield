@@ -1,3 +1,4 @@
+import { validateNewPassword } from "./password-validation";
 import { useState, type FormEvent } from "react";
 import { KeyRound } from "lucide-react";
 import { api } from "../../lib/api";
@@ -24,6 +25,7 @@ export function LocalPasswordDialog() {
     setPending(true);
     setError(undefined);
     try {
+      validateNewPassword(newPassword);
       await api.post("/auth/local/password", {
         current_password: currentPassword,
         new_password: newPassword,
@@ -64,12 +66,17 @@ export function LocalPasswordDialog() {
             </Field>
             <Field>
               <FieldLabel htmlFor="local-new-password">新密码</FieldLabel>
+              <p
+                id="new-password-hint"
+                className="text-xs text-muted-foreground"
+              >
+                密码为 16–1024 字节。
+              </p>
               <Input
                 id="local-new-password"
+                aria-describedby="new-password-hint"
                 type="password"
                 autoComplete="new-password"
-                minLength={16}
-                maxLength={1024}
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
                 required
