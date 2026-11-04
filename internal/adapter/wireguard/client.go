@@ -10,10 +10,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -179,12 +181,28 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 	req.Header.Set("Authorization", "Bearer "+c.controlToken)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		cause := err
-		// URL errors include the complete URL; log only the underlying cause.
-		if requestErr, ok := err.(*url.Error); ok {
-			cause = requestErr.Err
-		}
-		log.Printf("wireguard: request failed method=%s host=%q error=%q", req.Method, req.URL.Host, cause)
+		// Even wrapped transport errors can contain URLs or response headers.
+		// Only log a bounded category; preserve the original error for callers.
+		log.Printf("wireguard: request failed method=%s host=%q error_kind=%s", req.Method, req.URL.Host, transportErrorKind(err))
 	}
 	return resp, err
+}
+
+func transportErrorKind(err error) string {
+	if errors.Is(err, context.Canceled) {
+		return "canceled"
+	}
+	var timeout net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()) {
+		return "timeout"
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return "dns"
+	}
+	var network *net.OpError
+	if errors.As(err, &network) {
+		return "network"
+	}
+	return "transport"
 }

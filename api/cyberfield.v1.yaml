@@ -1226,7 +1226,7 @@ paths:
     delete:
       operationId: removeScenarios
       summary: 批量移除未被比赛使用的赛题 revision（管理员操作）
-      description: 所有目标必须存在且未被尚未结束的比赛引用；整批操作具有原子性，不删除 Sysbox revision。
+      description: 所有目标必须存在且未被未归档比赛的当前赛题列表引用；整批操作具有原子性，不删除 Sysbox revision。
       requestBody:
         required: true
         content:
