@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
 import { Languages, Sun, Moon, Monitor, ChevronDown } from "lucide-react";
+export const siteDescriptions = {
+  zh: "网络安全竞赛与评测平台",
+  en: "Cybersecurity competition and evaluation platform",
+} as const;
+
 const competitions = [
   {
     href: "/competitions/geekgame-2026",
@@ -121,11 +126,7 @@ export function SiteShell({
           <a href={localized("/")} className="portal-brand">
             sysfield
           </a>
-          <span>
-            {english
-              ? "Security competitions and observation"
-              : "网络安全竞赛与观测平台"}
-          </span>
+          <span>{siteDescriptions[locale]}</span>
           <nav aria-label={english ? "Footer navigation" : "页脚导航"}>
             {links.map((l) => (
               <a href={localized(l.href)} key={l.href}>

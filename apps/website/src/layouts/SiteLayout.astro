@@ -1,5 +1,5 @@
 ---
-import { SiteShell } from "@sysfield/site-shell";
+import { SiteShell, siteDescriptions } from "@sysfield/site-shell";
 import type { Locale } from "../i18n/locale";
 import "../index.css";
 import "../styles/appearance.css";
@@ -14,6 +14,7 @@ const enPath = active === "/" ? "/en/" : "/en" + active;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="description" content={`sysfield · ${siteDescriptions[locale]}`} />
     <link rel="alternate" hreflang="zh-CN" href={active} />
     <link rel="alternate" hreflang="en" href={enPath} />
     <link rel="alternate" hreflang="x-default" href={active} />
