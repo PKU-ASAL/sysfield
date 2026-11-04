@@ -334,15 +334,14 @@ function BlueObservationPage({
       {campaign.error && (
         <Failure error={campaign.error} retry={campaign.refresh} />
       )}
-      {campaign.data?.mode === "adversarial" &&
-        campaign.data.reset_max > 0 &&
-        assignment.active && (
-          <ResetRequests
-            key={`reset:${assignment.assignment_id}`}
-            assignmentId={assignment.assignment_id}
-            canApprove={false}
-          />
-        )}
+      {campaign.data?.mode === "adversarial" && campaign.data.reset_max > 0 && (
+        <ResetRequests
+          key={`reset:${assignment.assignment_id}`}
+          assignmentId={assignment.assignment_id}
+          canApprove={false}
+          readOnly={!assignment.active}
+        />
+      )}
     </Page>
   );
 }

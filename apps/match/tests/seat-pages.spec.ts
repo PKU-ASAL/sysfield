@@ -541,3 +541,56 @@ test("history preserves fractional boundaries and automatically advances empty m
   expect(queries[2].get("cursor")).toBe("minute-2");
   expect(queries[2].has("end")).toBe(false);
 });
+
+test("blue reset history remains visible while its environment is inactive", async ({
+  page,
+}) => {
+  await mock(page, "contestant");
+  let active = true;
+  let status = "pending";
+  await page.route("**/v1/campaigns/l1", (route) =>
+    route.fulfill({ json: { ...campaign, mode: "adversarial", reset_max: 1 } }),
+  );
+  await page.route("**/v1/contestant/me", (route) =>
+    route.fulfill({
+      json: {
+        campaign_id: "l1",
+        team_id: "team-a",
+        name: "第一队",
+        assignments: [
+          { ...assignments[0], seat_role: "blue", generation: 1, active },
+        ],
+      },
+    }),
+  );
+  await page.route("**/v1/assignments/a1/observations/generations", (route) =>
+    route.fulfill({ json: { generations: [] } }),
+  );
+  await page.route("**/v1/assignments/a1/reset-requests", (route) =>
+    route.fulfill({
+      json: {
+        requests: [
+          {
+            id: "reset-blue",
+            status,
+            reason: "服务状态异常",
+            old_generation: 1,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/match/campaigns/l1/observations/a1");
+  await expect(page.getByText("待执行", { exact: true })).toBeVisible();
+  active = false;
+  status = "running";
+  await page.reload();
+  await expect(page.getByRole("button", { name: "提交重置申请" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("撤销与清理中", { exact: true })).toBeVisible();
+  status = "failed";
+  await expect(page.getByText("失败", { exact: true })).toBeVisible();
+  await expect(page.getByText("服务状态异常", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "批准重置" })).toHaveCount(0);
+});
