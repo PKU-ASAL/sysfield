@@ -1,11 +1,11 @@
 openapi: 3.0.3
 info:
-  title: CyberField API — consumer contract
+  title: sysfield-match API — consumer contract
   version: 1.0.0
   description: >-
-    CyberField competition API. Browser clients use HttpOnly sessions and CSRF
+    sysfield-match competition API. Browser clients use HttpOnly sessions and CSRF
     protection. Agents use scoped, revocable opaque Bearer credentials. Resource
-    ownership and current competition state are checked by CyberField.
+    ownership and current competition state are checked by sysfield-match.
     Error responses carry a user-facing Chinese error string for direct display.
     Internal diagnostics are omitted from error responses.
 security:
@@ -1273,7 +1273,7 @@ paths:
       summary: 按 revision id 查赛题详情（题面 + flag 列表）
       description: 返回一个赛题的完整元数据、题面披露档位和 canary flag 计分点，供
 
-        CyberField 管理端、选手门户和导入工具使用。不读取运行时 YAML 文件。
+        sysfield-match 管理端、选手门户和导入工具使用。不读取运行时 YAML 文件。
       parameters:
       - name: revision_id
         in: path
@@ -1369,7 +1369,7 @@ paths:
       summary: 一次活动的就绪总览（投影，非存储字段）
       description: '返回每个 assignment 的当前就绪状态。就绪度是对 sysbox conditions
 
-        的实时投影，不是 CyberField 持久化的可写字段——不存在「就绪」这个
+        的实时投影，不是 sysfield-match 持久化的可写字段——不存在「就绪」这个
 
         存储状态，只有查询时刻的投影。
 
@@ -1808,7 +1808,7 @@ paths:
     post:
       operationId: grantAccess
       summary: 为队伍开通到其环境的访问
-      description: '访问是 CyberField 核心领域：校验就绪与窗口后，派生环境网段、生成
+      description: '访问是 sysfield-match 核心领域：校验就绪与窗口后，派生环境网段、生成
 
         X25519 keypair、向数据面注册 peer 并落租约，返回完整访问凭据
 
@@ -2203,8 +2203,8 @@ paths:
   /v1/scoreboard:
     get:
       operationId: getScoreboard
-      summary: CyberField 计分榜
-      description: 管理控制台的比赛计分榜，由 CyberField scoring 模块读取 score_awards
+      summary: sysfield-match 计分榜
+      description: 管理控制台的比赛计分榜，由 sysfield-match scoring 模块读取 score_awards
 
         聚合生成。成绩按 team_id 汇总，不依赖外部计分平台。
       responses:
@@ -2215,12 +2215,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ScoreboardList'
         '503':
-          description: CyberField 计分数据暂不可用
+          description: sysfield-match 计分数据暂不可用
   /v1/scoreboard/history:
     get:
       operationId: getScoreboardHistory
       summary: 各队累计得分随时间的变化（趋势图）
-      description: 从 CyberField score_awards 按时间重建每支队伍的累计得分序列。
+      description: 从 sysfield-match score_awards 按时间重建每支队伍的累计得分序列。
 
         分数取提交时确定的 awarded_score，不会因为当前规则变化而回溯历史。
       responses:
@@ -2231,7 +2231,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ScoreboardHistory'
         '503':
-          description: CyberField 计分数据暂不可用
+          description: sysfield-match 计分数据暂不可用
   /v1/sla:
     get:
       operationId: getSla
@@ -3628,7 +3628,7 @@ components:
                 type: string
               external_ref:
                 type: string
-                description: 指向观测系统的引用，CyberField 不存原始事件
+                description: 控制面数据库中的观测引用；原始事件由规范观测归档保存
               occurred_at:
                 type: string
                 format: date-time

@@ -6,7 +6,9 @@ and a React/Vite frontend. CyberField names remain in compatibility interfaces. 
 access; Tetragon owns the canonical observation archive. Read the current
 [architecture](docs/architecture.md), [competition model](docs/competition.md)
 and [operations](docs/operations.md) before changing their contracts.
-Historical proposals live only in [docs/archive](docs/archive/README.md).
+Current contributor workflow is documented in [CONTRIBUTING.md](CONTRIBUTING.md).
+Historical material is indexed in [docs/archive](docs/archive/README.md); preserved
+legacy paths are not current operating instructions.
 
 ## Ownership
 
@@ -86,7 +88,7 @@ trusted assignment/master-key/subnet state. Unknown acceptance reuses the same
 key and payload. A verified failed Apply retains ownership until a newer intent
 atomically hands it to cleanup. Never infer release from a standalone 404:
 require confirmed run completion and authoritative empty inventory. Worker
-count 1–64 changes parallelism only. Keep one CyberField controller and one
+count 1–64 changes parallelism only. Keep one sysfield-match controller and one
 agent-connected Sysbox API; API/agent use the same verified image. Claim replay
 returns the original live lease to the same agent/claim without extension.
 

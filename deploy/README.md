@@ -1,56 +1,63 @@
-# 部署与实例边界
+# 部署 sysfield-match
 
-`deploy/compose.yaml` 是平台服务的唯一 Compose 定义，`deploy/config/` 保存静态配置。`deploy/dsh/` 是独立选手工具，不属于控制面实例。数据根、Compose project、数据库卷、Sysbox home、WireGuard 身份和服务凭据共同标识一个实例；只改 project 名不会迁移旧数据。
+本指南负责准备实例和启动服务；发布、排障、备份与恢复见[运维指南](../docs/operations.md)。配置默认值以 [`.env.example`](../.env.example) 与 [`compose.yaml`](compose.yaml) 为准。
 
-## 启动
+## 部署前提
+
+- 明确目标 Linux 宿主、Compose project、绝对数据目录、数据库卷及服务身份。已有实例不能只改 project 名来“迁移”。
+- 安装 Docker 与支持本仓库 Compose 配置的插件；真实环境还需匹配的 Sysbox API/agent 镜像。两者必须使用同一已验证版本。
+- `access` 需要 WireGuard/TUN 与所需网络权限。宿主已有 VPN 或相同接口时先检查冲突；不要在共享主机上运行真实 E2E。
+- 默认启用 `observe`，必须准备固定版本 Tetragon 镜像、内核采集能力及[独立观测盘](../docs/observation-storage.md#观测磁盘安全门槛)。普通目录不能替代专用文件系统。
+- 网络、Docker socket、宿主 PID 和特权挂载见 Compose 的 `x-cyberfield-host-access`；这些服务不是普通无特权 Web 容器。
+
+## 配置实例
+
+在仓库根执行：
 
 ```sh
 cp .env.example .env
-./cyberfield config-check --env-file .env
-./cyberfield up --env-file .env
-./cyberfield health
+chmod 600 .env
 ```
 
-生产显式设置绝对 `CYBERFIELD_DATA_DIR`，保留固定 `CYBERFIELD_MASTER_KEY`、`CYBERFIELD_WG_PRIVATE_KEY` 和两端一致的 WireGuard 控制凭据。命令入口经 `scripts/instance.py` 核验实例选择；直接调用 Compose 时必须显式传环境文件和 project。旧路径或卷迁移先按[状态与恢复](../docs/operations.md)清点与备份，不复制到正在使用的目录。
+编辑 `.env`，至少核对：实例身份与数据根、HMAC 主密钥、两个数据库、Sysbox 地址及镜像、WireGuard 身份/控制凭据/公开端点、认证模式和管理员初始化参数、观测盘卷标及可观测服务密码。不要将填写后的文件提交到仓库。
 
-`sysbox-api`、agent 和 CyberField 控制面按同一已验收协议版本部署；Sysbox API/agent 使用相同镜像。平台 API、Sysbox API 都只运行一个实例。宿主 Docker socket、网络设备和观测特权的实际挂载见 Compose 的 `x-cyberfield-host-access`；不要用普通容器网络隔离推断这些接口不可达。
+| 设置 | 规则 |
+| --- | --- |
+| `COMPOSE_PROJECT_NAME` | 新实例示例为 `sysfield-match`；已有实例保留原值 |
+| `CYBERFIELD_DATA_DIR` | 归属明确的持久绝对路径，不能指向另一实例 |
+| `PROFILES` | 空格分隔，默认 `access observe`；显式空值只启用基础服务 |
+| `access` | 接入数据面与本地 Sysbox agent |
+| `observe` | Tetragon、归档消费者及观测相关组件 |
+| `archive` | 可选本地压缩 worker，不上传或删除原始证据 |
+| `test` | 仅用于一次性数据库测试，不用于生产部署 |
 
-## 前端发布
+Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。旧拼写说明见[命名与兼容性](../docs/compatibility.md)。
 
-`deploy/images/web.Dockerfile` 构建 Astro 主站和比赛 UI。主站同时生成 `/benchmark/` 与 `/en/benchmark/`，评测工作区作为 React island 嵌入；`apps/benchmark` 的独立开发预览不部署。比赛 UI 保持在 `/match/`。共享 nginx 配置负责静态路由与 API 代理。使用不可变镜像标签或 digest 更新 `CYBERFIELD_WEB_IMAGE`；只更新页面时选择 `SERVICE=web`。
+## 检查并启动
 
-发布前运行 `pnpm build && pnpm test:sites`。主站多语言与主题属于静态内容，不需要后端会话；benchmark 当前为未发布结果展示。开发与样式边界见[前端指南](../docs/frontend.md)。
+完成上述准备后：
 
-## 数据与备份
+```sh
+make config-check
+make up
+make status
+make health
+```
 
-- `<data_root>/sysbox` 与 `campaigns/` 是持久状态；cache 中若有唯一制品副本也不能当临时垃圾删掉。
-- 数据库、服务身份、Loki/Prometheus/Grafana 与 process-exporter 状态使用实例卷。project 更名会改变默认卷名。
-- 离线备份必须同时核对两个数据库、Sysbox home、规范观测归档及 ownership、消费者游标、进程状态和配置的服务身份。`make backup-db` 只覆盖平台数据库，不等于完整恢复包。
-- 备份包含密钥，使用受保护的独立存储和权限。恢复演练使用新实例，不能把克隆租约连向生产数据面。
+`config-check` 只证明配置可解析；`health` 检查站点健康、会话入口和 readiness，不能代替每个观测源的实际 ready 状态。到管理端核对数据库、Sysbox、接入和观测状态，再组织比赛。
 
-详见[离线备份与恢复](../docs/operations.md)。
+`make up` 会构建并启动所选栈及依赖。默认只运行一个比赛 API/控制器和一个与 agent 配套的 Sysbox API；worker 数量改变并行度，不代表可启动多个控制器。
 
-## 更新与清理
+## 生产入口与可选组件
 
-`./cyberfield deploy` 只重建所选服务，不自动代替数据库、Sysbox 或 WireGuard 的协调升级。运行镜像应使用已验收 digest；切换前核对能力、备份和未完成 journal，切换后验证 ready、provision、观测、归档及权威清理。见[镜像发布](../docs/operations.md)。
+`images/web.Dockerfile` 构建 Astro website 与比赛 UI，nginx 托管 `/`、`/benchmark/`、`/en/benchmark/` 和 `/match/`，并代理 API。`apps/benchmark` 只用于开发预览，不额外部署一套站点。公网入口应使用可信反向代理/TLS 与实际外部 origin；不要将内部观测端口当作公开服务。
 
-`campaign down`、`scenario down` 和实例 `reset` 是认证后的归档/清理工作流，不直接删数据库或强制删除 Sysbox 元数据。只在清理状态完成后认定运行资源释放。不要对未识别实例执行 reset，不以手工改 journal、lease 或迁移行替代恢复。
+- VM 支持默认关闭，启用前阅读 [VM overlay](vm/README.md)，逐项验证匹配的 provider、镜像和制品。
+- 观测压缩由 `archive` profile 显式启用，先阅读[存储维护](../docs/observation-storage.md#本地压缩维护进程)。
+- `deploy/dsh` 是[独立工具](dsh/web/README.md)，其模型配置与主平台分开。
 
-## 验证
+## 升级约束
 
-`make test-db` 创建自动删除的一次性 PostgreSQL。真实 WireGuard、Sysbox、Tetragon 与 Firecracker 测试使用隔离实例和空闲专用宿主；本机 `cfwg0` 已存在时 E2E 会拒绝启动。Compose overlay 与参数位于 `tests/e2e/`，操作见 [E2E 指南](../tests/e2e/README.md)。
+数据库迁移追加且固定校验和。迁移 `019_match_aggregate.sql` 对迁移前数据库有空 Campaign 要求；含旧比赛的实例应保留兼容版本并按[升级指南](../docs/operations.md#升级与回滚)审计路径，不能删除业务行来强行通过。已完成该迁移的实例不因本次品牌或目录整理而重新建库。
 
-Prometheus/Loki/Grafana 只作为受限的内部观测服务；Web 的 `/grafana/` 由 nginx 代理。公开部署还需按实际主机网络验证管理端口和数据面隔离。历史发布与验收结果在[归档](../docs/archive/README.md)，不代表新实例已自动通过。
-
-Observe deployments now require a dedicated persistent filesystem mounted at
-`CYBERFIELD_DATA_DIR/campaigns`, with a matching volume marker and
-`CYBERFIELD_OBS_VOLUME_ID`. An ordinary directory or system-disk bind mount
-refuses sensor startup. Follow the [storage safety gate](../docs/operations.md#观测磁盘安全门槛)
-before updating the pinned Tetragon image; never mount over unbacked evidence.
-
-Optional `archive` profile runs one `cyberfield-archive` compressor with canonical
-read-only mounts and a bounded `observation-consumers/archive` output directory.
-Use `--profiles access observe archive` only after migration 024 and the updated
-sensor image are installed. The default profiles do not start compression. This
-stage retains all source JSONL and does not reclaim disk space; see the
-[maintenance runbook](../docs/operations.md#本地压缩维护进程).
+备份必须覆盖两个数据库、Sysbox home、规范观测归档及 ownership、消费者状态、取证包和服务身份。完整操作统一见[备份与恢复](../docs/operations.md#备份与恢复)。

@@ -1,7 +1,11 @@
-# Roadmap
+# 后续工作
 
-此目录记录计划中的用户流程和尚未实现的契约。当前已上线行为以[比赛模型](../competition.md)、[架构](../architecture.md)和 [OpenAPI](../../services/match/api/cyberfield.v1.yaml) 为准。
+这里记录尚未完成的能力，不是使用手册或发布日期承诺。当前行为以[文档导航](../README.md)、源码及 API 契约为准；合入 dev 的功能仍需进入 main 后才属于主线。
 
-- [用户注册与比赛参与模型](participation-model.md)：账户注册、凭比赛码加入、参与比赛和管理员收尾。
+- [观测存储](storage-model.md)：远端保全、回收、历史迁移及完整负载验收。
+- 公开 benchmark：结果格式与离线发布工具已具备，尚需审核后的实际数据、评测版本/指标约定和 UI 数据接入；现有页面仍为待发布状态。
+- Windows guest 观测：离线 ETW 采集不等于规范归档或蓝队工作区已接入，能力与验收边界见[VM 指南](../../deploy/vm/README.md#windows-ad-and-offline-etw)。
 
-- [观测存储与保留模型](storage-model.md)：已完成独立文件系统安全门槛；已完成本地安全门槛、seal、压缩、读取、队列和健康卡片；远端对象存储、历史迁移、回收和真实隔离验收仍延后。
+用户注册与比赛参与流程已交付，现行规则见[比赛模型](../competition.md#账号与报名)；[原路线图入口](participation-model.md)保留作跳转。
+
+新增规划应说明当前缺口、依赖与验收条件。完成后把实际行为写入对应现行指南，将过程记录归档，不长期维护一份与源码平行的任务清单。

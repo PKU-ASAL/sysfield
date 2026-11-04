@@ -1,6 +1,6 @@
 # 赛题编写与导入
 
-赛题 bundle 是一个目录。`sysbox/` 描述可部署拓扑，根目录文件描述题面、flag 目标和健康检查。CyberField 发布不可变 revision；修改题目时重新导入并生成新 revision。
+赛题 bundle 是一个目录。`sysbox/` 描述可部署拓扑，根目录文件描述题面、flag 目标和健康检查。sysfield-match 发布不可变 revision；修改题目时重新导入并生成新 revision。
 
 ## Bundle 结构
 

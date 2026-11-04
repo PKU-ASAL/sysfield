@@ -1,11 +1,11 @@
 openapi: 3.0.3
 info:
-  title: Sysbox API — CyberField consumer contract
+  title: Sysbox API — sysfield-match consumer contract
   version: 1.2.0
-  description: CyberField 当前 HTTP adapter 消费的 Sysbox wire surface，依据本仓库 adapter 与相邻 Sysbox 源码核对。部署镜像必须另行验证；源码证据不等于部署保证。这里只列实际消费的操作，未消费的
+  description: sysfield-match 当前 HTTP adapter 消费的 Sysbox wire surface，依据本仓库 adapter 与相邻 Sysbox 源码核对。部署镜像必须另行验证；源码证据不等于部署保证。这里只列实际消费的操作，未消费的
     reset 不属于本契约。Apply 和 Destroy 均需持久 key 与 run_id；每轮有界观察 run，确认完成并检查空清单后另行删除 metadata。受理、执行完成和 metadata 删除是不同阶段。
   x-source-baseline:
-    cyberfield: internal/adapter/sysbox/{client,operations,apply_operations,cleanup,capabilities}.go
+    cyberfield: services/match/internal/adapter/sysbox/{client,operations,apply_operations,cleanup,capabilities}.go
     required_protocol: cyberfield-runtime-v1 with durable claim replay
     verification: source inspection and isolated deployed-binary/PostgreSQL probes; see docs/archive/acceptance/resource-execution-baseline.md
 servers:
@@ -76,7 +76,7 @@ paths:
         required: false
         schema:
           type: string
-        description: 按名字前缀过滤。CyberField 用 "cf-" 找出自己管理的 topology。
+        description: 按名字前缀过滤。sysfield-match 用 "cf-" 找出自己管理的 topology。
       responses:
         '200':
           description: topology 名列表
@@ -288,7 +288,7 @@ components:
 
             root HCL + modules/ 子目录 + files/ 装配文件。JSON string 的字节
 
-            即原始文件字节，sysbox 对它们做内容寻址，与 CyberField 对同一份
+            即原始文件字节，sysbox 对它们做内容寻址，与 sysfield-match 对同一份
 
             字节的 digest 逐字节一致。
 
@@ -348,7 +348,7 @@ components:
           type: string
           description: '人类可读原因。Asserted=False 时，此处是赛题作者在 assert 块里写的
 
-            error_message 原文——CyberField 原样存进 assignment_events。
+            error_message 原文——sysfield-match 原样存进 assignment_events。
 
             '
         failed_checks:
@@ -400,7 +400,7 @@ components:
       required:
       - name
       - address
-      description: 'CyberField 只为运维视图消费 Node（展示某队伍环境里有哪些节点、地址是什么）。
+      description: 'sysfield-match 只为运维视图消费 Node（展示某队伍环境里有哪些节点、地址是什么）。
 
         访问开通不走这里，走 topology outputs 与 gateway。
 
@@ -416,7 +416,7 @@ components:
           type: string
           description: 'provider 报告的节点运行状态原文。故意不枚举——它随 provider
 
-            （docker / firecracker / libvirt）而异，CyberField 只原样展示，
+            （docker / firecracker / libvirt）而异，sysfield-match 只原样展示，
 
             不据此做任何判断。判断一律走 conditions。
 
