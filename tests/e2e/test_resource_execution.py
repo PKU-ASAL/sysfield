@@ -92,7 +92,7 @@ def require_node_owner(details, topology):
 
 def owned_service(stack, service):
     assert re.fullmatch(r'cyberfield-e2e-[0-9a-f]{10}', stack.project), 'not an isolated E2E stack'
-    assert service in {'postgres', 'cyberfieldd', 'sysbox-api'}
+    assert service in {'postgres', 'api', 'sysbox-api'}
     ids = stack._compose('ps', '-q', service, capture_output=True).stdout.split()
     assert len(ids) == 1, f'{service} identity is ambiguous'
     require_service_owner(_inspect(ids[0]), stack, service)
@@ -101,13 +101,13 @@ def owned_service(stack, service):
 
 @contextmanager
 def paused_control_plane(stack):
-    owner = owned_service(stack, 'cyberfieldd')
-    stack._compose('pause', 'cyberfieldd')
+    owner = owned_service(stack, 'api')
+    stack._compose('pause', 'api')
     try:
         yield
     finally:
-        assert owned_service(stack, 'cyberfieldd') == owner, 'paused service identity changed'
-        stack._compose('unpause', 'cyberfieldd')
+        assert owned_service(stack, 'api') == owner, 'paused service identity changed'
+        stack._compose('unpause', 'api')
 
 
 def journal_sql(campaign_id, assignment_id):
@@ -196,7 +196,7 @@ def test_other_team_progress_and_same_receipt_after_api_restart(platform, reques
                               [Team('team-a', 'Team A'), Team('team-b', 'Team B')], ['fast', 'slow'])
     admin = AdminSession().login(endpoints)
     provider = APIClient(endpoints.sysbox, HTTPTransport(cookie_opener()))
-    flow = CompetitionFlow(admin, Report(), fixture, scenario_root=bundle_root)
+    flow = CompetitionFlow(admin, Report(), fixture, scenario_root=bundle_root, absence_probe=CleanupAssertions.for_stack(stack).verify)
     request.addfinalizer(flow.best_effort_cleanup)
     prepared = flow.prepare()
     flow.open()
@@ -218,7 +218,7 @@ def test_other_team_progress_and_same_receipt_after_api_restart(platform, reques
         assert reset_request['status'] in {'pending','running'}
         # Restart the controller after durable admission. The recovery loop must
         # resume this exact request and commit generation only once.
-        stack._compose('restart', 'cyberfieldd')
+        stack._compose('restart', 'api')
         reset = admin.wait_reset(reset_request, timeout=300)
         assert reset['new_generation'] > 0
         wait_for('other team reset readiness', lambda: ready_assignment(admin, b_fast))

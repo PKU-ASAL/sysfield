@@ -3,9 +3,19 @@ import path from "node:path";
 
 function walk(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    if (entry.name.startsWith(".") || entry.name === "node_modules") return [];
+    if (
+      entry.name.startsWith(".") ||
+      ["node_modules", "dist", "test-results", "playwright-report"].includes(
+        entry.name,
+      )
+    )
+      return [];
     const file = path.join(directory, entry.name);
-    return entry.isDirectory() ? walk(file) : file.endsWith(".md") ? [file] : [];
+    return entry.isDirectory()
+      ? walk(file)
+      : file.endsWith(".md")
+        ? [file]
+        : [];
   });
 }
 
@@ -16,6 +26,9 @@ const files = [
   ...walk("deploy").filter((file) => !file.includes("/.")),
   ...walk("tests/e2e"),
   ...walk("integrations"),
+  ...walk("apps"),
+  ...walk("packages"),
+  ...walk("tools"),
 ];
 const missing = [];
 for (const file of files) {
@@ -33,10 +46,13 @@ for (const file of files) {
       const target = raw.split("#", 1)[0];
       if (!target) continue;
       const resolved = path.normalize(path.join(path.dirname(file), target));
-      if (!fs.existsSync(resolved)) missing.push(`${file}:${index + 1}: ${raw}`);
+      if (!fs.existsSync(resolved))
+        missing.push(`${file}:${index + 1}: ${raw}`);
     }
   }
 }
 for (const item of missing) console.log(item);
-console.log(`${files.length} Markdown files checked; ${missing.length} missing local links`);
+console.log(
+  `${files.length} Markdown files checked; ${missing.length} missing local links`,
+);
 if (missing.length) process.exitCode = 1;

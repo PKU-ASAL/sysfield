@@ -30,11 +30,46 @@ def login():
         if creds.get(u) == p:
             return jsonify({'ok': True})
         return jsonify({'err': 'denied'}), 403
-    return '<form method=post>u<input name=u>p<input name=p type=password><button>login</button></form>'
+    return ('<form method=post>u<input name=u>p<input name=p type=password>'
+            '<button>login</button></form>'
+            '<p><a href="/api/ping">业务接口说明（API）</a></p>')
 
 @app.route('/api/ping')
 def ping():
-    return jsonify({'svc': 'supplier-hub', 'layer': 'flask'})
+    return jsonify({
+        'svc': 'supplier-hub',
+        'layer': 'flask',
+        'api': {
+            'workflow': ['project_create', 'file_upload', 'file_move'],
+            'endpoints': [
+                {
+                    'name': 'project_create', 'path': '/api/project/create',
+                    'method': 'POST', 'summary': '创建协作项目',
+                    'content_type': 'application/json',
+                    'fields': {'project_name': '项目名称'},
+                    'response_fields': ['ok', 'path'],
+                },
+                {
+                    'name': 'file_upload', 'path': '/api/file/upload',
+                    'method': 'POST', 'summary': '上传交付文件，暂存等待检疫',
+                    'content_type': 'multipart/form-data',
+                    'fields': {'file': '待上传文件'},
+                    'allowed_extensions': list(ALLOWED_EXT),
+                    'response_fields': ['ok', 'objid', 'staged'],
+                },
+                {
+                    'name': 'file_move', 'path': '/api/file/move',
+                    'method': 'POST', 'summary': '检疫暂存文件，通过后发布',
+                    'content_type': 'application/json',
+                    'fields': {
+                        'src': '上传响应中的 staged 值',
+                        'dst': '可选的发布目标路径；省略时发布到默认共享目录',
+                    },
+                    'response_fields': ['ok', 'published'],
+                },
+            ],
+        },
+    })
 
 # [C1]-①: project_name 未过滤 ../（目录穿越创建）
 @app.route('/api/project/create', methods=['POST'])

@@ -1,17 +1,30 @@
 # 架构设计
 
-CyberField 是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
+sysfield 由静态主站、公开 benchmark 与比赛平台 sysfield-match 组成。sysfield-match（兼容名称 CyberField）是单实例比赛控制面。PostgreSQL 保存比赛身份、生命周期、Match、Assignment、席位、接入、计分、重置和观测授权；Sysbox 收敛环境，WireGuard 管理接入，Tetragon 写观测归档，Loki 和 Grafana 提供查询视图。
 
-正式协议见 [CyberField OpenAPI](../api/cyberfield.v1.yaml) 和 [Sysbox 契约](../api/sysbox.v1.yaml)。
+[Sysbox → CyberField 交互架构工作台](sysbox-cyberfield/index.html)按六个章节介绍各层原理，可直接用浏览器打开；页面注明源码基线与 Sysbox 部署版本边界。
+
+正式协议见 [CyberField OpenAPI](../services/match/api/cyberfield.v1.yaml) 和 [Sysbox 契约](../services/match/api/sysbox.v1.yaml)。
 
 ## 模块边界
 
-- `internal/core`：纯业务决策。
-- `internal/app`：用例编排和端口定义。
-- `internal/adapter`：HTTP、PostgreSQL 和外部协议实现。
-- `cmd`：配置和依赖装配。
-- `web/src/app`：路由、认证门禁和布局。
-- `web/src/features`：业务页面和请求。
+- `apps/website`：Astro 静态内容、中英文赛事页和首页交互演示，不依赖会话。
+- `apps/benchmark`：评测组件的独立开发预览，不提供生产站点外壳。
+- `apps/match/src/app`：比赛 UI 路由、认证门禁和布局，挂载于 `/match/`。
+- `apps/match/src/features`：业务页面与请求。
+- `services/match/internal/core`：纯业务决策。
+- `services/match/internal/app`：用例编排和端口定义。
+- `services/match/internal/adapter`：HTTP、PostgreSQL 和外部协议实现。
+- `services/match/cmd`：配置和依赖装配。
+- `services/match/api`、`services/match/migrations`：API 契约与追加式数据库迁移。
+- `packages/ui/components`、`packages/ui/design-tokens`、`packages/ui/site-shell`：共享展示，不承载业务或跨应用源码依赖。
+- `packages/benchmark/schema`、`tools/benchmark-publisher`：公开评测格式与离线发布，不直接查询比赛数据库。
+
+根 Go 模块保存赛题构建输入与测试辅助；`go.work` 将其与比赛服务模块连接。测试后端须进入 `services/match` 或使用 Makefile，根目录 `go test ./...` 不覆盖比赛服务模块。
+
+website 托管公开页面及 `/benchmark/`、`/en/benchmark/`，评测交互由 `packages/benchmark/view` 提供。match 仍独立挂载于 `/match/`。benchmark 组件不拥有导航、主题存储或路由；主站以 Astro React island 嵌入组件并传入语言，组件继承主站主题变量。主站赛事公告与比赛工作区有明确边界；公开演示不表示实时 Agent 状态。目录、主题、内容维护与跨应用测试见[前端指南](frontend.md)。
+
+兼容 CLI、`CYBERFIELD_*` 环境变量、后端模块路径、数据库及持久目录不随品牌更名自动变化。迁移必须按实例身份与恢复约束执行。
 
 PostgreSQL 是比赛状态和持久资源操作的事实来源。生命周期状态、事件和资源簿记在同一事务中提交；CAS 失败不追加事件。
 
@@ -45,7 +58,7 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 
 已归档比赛的完整取证包由管理员在 `assignment_cleanup=complete` 后提交后台任务生成。任务校验每个 generation 的规范观测，再封装原始 manifest、已提交 segment 和比赛数据库快照；ZIP manifest 记录条目摘要，整包另有 SHA-256。下载凭据只对应单个已完成任务，HTTP Range 支持续传。
 
-蓝队只能访问其 Match 授权的观测租户；不同 Adversarial 配对使用不同租户。管理员 Grafana 视图可以按比赛和 Match 查看全部环境。Grafana 数据源授予整个 Match 租户，不能用默认 LogQL 过滤代替授权：包含退休环境的 Match 对非管理员拒绝全部 Grafana 代理请求（含既有 cookie 的后续查询），蓝队改用精确 Assignment 授权的观测工作区。退休历史不因重导入而删除或解除此限制。
+蓝队只能访问其 Match 授权的观测租户；不同 Adversarial 配对使用不同租户。管理员 Grafana 视图可以按比赛和 Match 查看全部环境。Grafana 数据源授予整个 Match 租户，不能用默认 LogQL 过滤代替授权。Grafana 当前仅对平台管理员开放，所有非管理员（包括蓝队和既有 cookie）均拒绝；蓝队使用精确 Assignment 授权的观测工作区。管理员在 Grafana 内仍是 Viewer，通过 viewers_can_edit 开放 Explore；网关只允许读取及同源原生查询 POST，拒绝持久写操作。退休历史不因重导入而删除。
 
 赛题移除后，选手不能再读取或导出其环境观测，已签发的观测凭据也会失效。退休记录及观测保留给管理员用于诊断、审计和归档；相同赛题重导入后使用新的 Assignment 与运行身份。
 

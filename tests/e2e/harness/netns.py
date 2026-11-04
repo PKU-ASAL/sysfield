@@ -10,24 +10,36 @@ Every command inside the namespace runs through ``ip netns exec``.
 
 from __future__ import annotations
 
+import ipaddress
 import secrets
 import subprocess
 
-# Link-local /30 the veth pair uses. The host owns .1, the namespace .2. A fixed
-# /30 is enough because E2E runs are serial (Stack.start refuses to run next to
-# an existing cfwg0).
+# Link-local /30 the veth pair uses. The host owns .1, the namespace .2. The
+# index-0 /30 is the default because E2E runs are serial (Stack.start refuses to
+# run next to an existing cfwg0); concurrent contestants within one run must
+# each pass a distinct ``link_index`` so the host can route replies back into
+# the right namespace.
 HOST_IP = "169.254.240.1"
 NS_IP = "169.254.240.2"
 
+_LINK_BASE = int(ipaddress.IPv4Address("169.254.240.0"))
+_LINK_INDEX_MAX = 63  # 169.254.240.0/24 holds 64 non-overlapping /30s
+
+
+def _link_ips(link_index: int) -> tuple[str, str]:
+    if not 0 <= link_index <= _LINK_INDEX_MAX:
+        raise ValueError(f"link_index must be 0..{_LINK_INDEX_MAX}")
+    base = _LINK_BASE + 4 * link_index
+    return str(ipaddress.IPv4Address(base + 1)), str(ipaddress.IPv4Address(base + 2))
+
 
 class NetworkNamespace:
-    def __init__(self, *, runner=subprocess.run) -> None:
+    def __init__(self, *, link_index: int = 0, runner=subprocess.run) -> None:
         token = secrets.token_hex(4)
         self.name = f"cfns-{token}"            # short, unique, netns-scoped name
         self.host_if = f"cfh{secrets.token_hex(2)}"
         self.ns_if = f"cfp{secrets.token_hex(2)}"
-        self.host_ip = HOST_IP
-        self.ns_ip = NS_IP
+        self.host_ip, self.ns_ip = _link_ips(link_index)
         self._runner = runner
 
     def _sh(self, command, *, check: bool = True) -> subprocess.CompletedProcess:

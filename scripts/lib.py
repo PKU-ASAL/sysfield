@@ -40,6 +40,7 @@ SCENARIOS = {
     "L3-manufacturing-prod": "L3-manufacturing-prod",
     "L2-windows-ad-pivot": "vm-test-L2-windows-ad-member-pivot",
     "L3-windows-ad-chain": "vm-test-L3-windows-ad-deploy-chain",
+    "L3-office-intranet": "test-L3-office-intranet",
 }
 
 ARCHIVED_SCENARIOS = {

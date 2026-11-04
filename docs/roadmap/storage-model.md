@@ -55,7 +55,7 @@
 - `cmd/cyberfield-archive/`: compression, upload, verification, retry and reclamation worker.
 - `migrations/`: archive object/task/catalog tables and health bookkeeping.
 - `cmd/cyberfield-gateway/`, `internal/adapter/observationexportarchive/`: unified local/compressed/remote reads while preserving logical cursors.
-- `web/src/features/platform/` and `web/src/features/dashboards/`: operator health, retention backlog, gaps and historical restore status.
+- `apps/match/src/features/platform/` and `apps/match/src/features/dashboards/`: operator health, retention backlog, gaps and historical restore status.
 - `tests/` and `docs/operations.md`: focused tests, failure drills and operational runbooks.
 
 ## Phase 0: Baseline and Safety Gates
@@ -246,8 +246,8 @@
 
 **Files:**
 
-- Modify: `web/src/features/platform/overview-page.tsx`, `web/src/features/dashboards/pages.tsx`
-- Test: `tests/e2e/test_platform.py` and the existing browser fixture files used by `npm --prefix web run test:browser`
+- Modify: `apps/match/src/features/platform/overview-page.tsx`, `apps/match/src/features/dashboards/pages.tsx`
+- Test: `tests/e2e/test_platform.py` and the existing browser fixture files used by `pnpm --filter @sysfield/match test:browser`
 
 **Interfaces:**
 
@@ -294,7 +294,7 @@
 - `go test ./... -count=1`
 - `go test -race ./...`
 - `python3 -m pytest tests/python tests/e2e/unit -q`
-- `npm --prefix web run test:browser`
+- `pnpm --filter @sysfield/match test:browser`
 - Isolated real Tetragon → canonical archive → Loki → gateway test with an independent archive disk and at least one object-store outage/recovery cycle.
 
 

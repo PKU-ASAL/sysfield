@@ -39,8 +39,8 @@
 ### F01 · P0：WireGuard 控制 API 缺少服务鉴权和完整访问隔离
 
 - 状态：VERIFIED（2026-09-29 实机）。证据：基线 handler 行为已复现；隔离栈上选手从隧道内到不了数据面控制口 `100.64.0.1:<控制口>`，同一轮运行控制面正常签发并打通 3 个赛题。
-- [handlers.go](../../../cmd/cyberfield-wg/handlers.go) 直接暴露注册和删除 peer；[Compose](../../../deploy/compose.yaml) 使用 host network、默认监听 `:39881`。
-- [main.go](../../../cmd/cyberfield-wg/main.go) 的 INPUT 规则阻止环境网段和 overlay 到管理网段，但没有显式阻止隧道客户端访问 overlay 网关 `100.64.0.1` 的控制口。
+- [handlers.go](../../../services/match/cmd/cyberfield-wg/handlers.go) 直接暴露注册和删除 peer；[Compose](../../../deploy/compose.yaml) 使用 host network、默认监听 `:39881`。
+- [main.go](../../../services/match/cmd/cyberfield-wg/main.go) 的 INPUT 规则阻止环境网段和 overlay 到管理网段，但没有显式阻止隧道客户端访问 overlay 网关 `100.64.0.1` 的控制口。
 - 隔离 httptest：不带身份凭据的 POST 返回 202，并修改了 fake WireGuard device。宿主机 INPUT 默认允许且无其他防护时，隧道用户具备触达控制 API 的路径；本轮没有进行网络攻击测试。
 - 最小处理：控制 API 增加服务鉴权；限制监听/网络可达范围并显式拒绝选手访问控制口。无需建立新的通用权限框架。
 - 同批处理：生成服务器私钥时不应把明文私钥打印到日志（main.go 的 generated 分支）。
@@ -49,8 +49,8 @@
 ### F02 · P0：缺少服务端按 peer 限制环境目的网段的规则
 
 - 状态：VERIFIED（2026-09-29 实机）。证据：静态确定的 ACL 缺口已复现；隔离栈上放宽 A 队客户端路由（AllowedIPs + 配套 ip rule 同时改）去声明 B 队网段后，A 仍到不了 B 队环境，也到不了数据面控制口，而 B 能到达自己的环境。2026-09-30 共享部署复验已补管理网段 172.16.0.0/12 的真实报文用例并通过，见文首验收记录。
-- [grant.go](../../../internal/app/access/grant.go) 注册 peer 时仅传入隧道源 `/32`，授权环境网段只放在客户端下载的配置里。
-- [WireGuard main.go](../../../cmd/cyberfield-wg/main.go) 放行整个 overlay 源段的转发；其隔离规则没有把一个 peer 限制到自己的环境目的网段。
+- [grant.go](../../../services/match/internal/app/access/grant.go) 注册 peer 时仅传入隧道源 `/32`，授权环境网段只放在客户端下载的配置里。
+- [WireGuard main.go](../../../services/match/cmd/cyberfield-wg/main.go) 放行整个 overlay 源段的转发；其隔离规则没有把一个 peer 限制到自己的环境目的网段。
 - 用户可改变客户端路由；因此客户端配置不能作为服务端队伍隔离的依据。其他环境是否最终可达还取决于宿主机路由和场景自身规则。
 - 最小处理：给数据面传递被授权的环境网段，并在服务端按隧道源地址和目的网段放行，其他目标拒绝；撤销时同步删除规则。
 - 验收：A 队可达自己的环境，修改客户端路由后仍不可达 B 队环境；同时验证旧 generation 和管理面不可绕过。
@@ -58,7 +58,7 @@
 ### F03 · P1：隧道地址哈希分配会碰撞并覆盖 peer 路由
 
 - 状态：VERIFIED（2026-09-29；数据库证据）。证据：碰撞样例已复现；真实 PostgreSQL 上 32 并发分配无重复、撤销未确认不释放、池耗尽显式报错。地址唯一性的实机表现随 R1 的跨队验收一并确认（两队分到不同网段）。
-- [profile.go](../../../internal/core/access/profile.go) 仅使用 SHA-256 首字节取模 253，且没有唯一性检查。
+- [profile.go](../../../services/match/internal/core/access/profile.go) 仅使用 SHA-256 首字节取模 253，且没有唯一性检查。
 - 使用生产 `DeriveAssignmentID` 为 campaign=review、revision=rev-review、team-000 起生成合法 assignment；第 14 个样本中，team-009 与 team-013 同为 `100.64.0.15`。
 - 使用项目实际 wireguard-go 依赖的 AllowedIPs 表插入相同 `/32`，后注册 peer 覆盖前一个 peer 的路由归属。无需等待地址池耗尽才发生。
 - 最小处理：推荐持久化唯一地址分配；最低要求是同设备有效地址唯一、冲突拒绝覆盖。明确同一 assignment 是否允许多个活跃 peer。仅增加 hash 位数不能消除地址池碰撞。
@@ -67,9 +67,9 @@
 ### F04 · P1：WireGuard 重启丢失 peer，接入包缓存不会自动修复
 
 - 状态：VERIFIED（2026-09-29 实机）。证据：隔离栈上只重启 cyberfield-wg，同一份 wg0.conf 恢复读到同一个 flag（环境未重建）、全程未重新 provision；撤销该租约后再重启并等过恢复周期，同一配置读不到 flag。过期/归档/旧 generation 分支为真实 PostgreSQL 证据。
-- [WireGuard main.go](../../../cmd/cyberfield-wg/main.go) 启动时重建设备和内存 peerStore；没有持久恢复路径。
-- [provision/service.go](../../../internal/app/provision/service.go) 的 Ensure 对有效缓存直接返回；[validatePackage](../../../internal/adapter/httpapi/package.go) 只检查 assignment 与比赛窗口，没有验证 peer 是否存在。
-- [控制面后台循环](../../../cmd/cyberfieldd/main.go) 原先仅处理过期和撤销，没有恢复有效租约的 peer。即使固定服务器私钥，这一缺口仍存在。
+- [WireGuard main.go](../../../services/match/cmd/cyberfield-wg/main.go) 启动时重建设备和内存 peerStore；没有持久恢复路径。
+- [provision/service.go](../../../services/match/internal/app/provision/service.go) 的 Ensure 对有效缓存直接返回；[validatePackage](../../../services/match/internal/adapter/httpapi/package.go) 只检查 assignment 与比赛窗口，没有验证 peer 是否存在。
+- [控制面后台循环](../../../services/match/cmd/cyberfieldd/main.go) 原先仅处理过期和撤销，没有恢复有效租约的 peer。即使固定服务器私钥，这一缺口仍存在。
 - 已实施：控制面按轮重放仍有效的持久化租约，按原公钥/地址/授权网段/到期注册；查询层拒绝已撤销、已过期、已归档、旧 generation 和窗口外租约，注册前后各校验一次以覆盖恢复中被撤销和响应丢失；数据面把未变更的重放视为空操作，避免每轮重放造成周期性丢包或授权空窗。接入包与数据面状态因此保持一致，反复下载失效缓存不再被当作恢复方式。
 - 已实施：回撤路径只在数据面确认删除后才释放地址（否则地址会被让给下一队、被数据面以冲突拒绝，且已标记 deregistered 的行不再进入待注销扫描）；`CYBERFIELD_WG_PRIVATE_KEY` 留空改为启动错误，否则默认部署会静默使用临时身份，本项修复完全失效。
 - 验收：只重启 WireGuard 服务，已有有效接入能够恢复；已撤销和已过期 peer 不复活。单元与数据库用例已覆盖，实机验收未执行。
@@ -102,11 +102,11 @@
 
 | 编号 | 问题与证据 | 最小处理 |
 |---|---|---|
-| F07 · P2 | [eventType](../../../cmd/cyberfield-obs/main.go) 从 JSON map 取第一个非 time 键；同一含 node_name 的事件重复处理 1000 次得到两种类型。**已实施**：显式列出 Tetragon 信封字段（time/node_name/cluster_name），事件类型是剩下的唯一键；出现两个候选时报 "unknown" 而不是随机挑一个——新信封字段会显式暴露，不会静默错标。回归覆盖 1000 次一致性与 6 个边界 | 明确识别事件字段并补测试，不需要 OTel |
-| F08 · P2 | [campaignDir](../../../cmd/cyberfield-obs/main.go) 依赖 `-team-` 分隔符，而 `DeriveTopologyName` 产出 `cf-<campaign>-<team>-<short>-g<N>`——**该分隔符根本不存在**，只在 team id 恰好以 `team-` 开头时命中；磁盘上已留下 `<base>/cf-test-kickoff-1-2401112011-…-g0/observations/<同名>/` 这类错误归档。**已实施**：删除该推导，原始记录按完整 topology 落盘（`<base>/observations/<topology>/`），Loki 标签去掉无法得知的 `campaign`（宁缺勿错）。campaign 归属留给能读数据库的消费者，与包注释声明的「竞赛盲」一致。无活引用被破坏：`observations` 表没有写入方（已知缺口），`external_ref` 尚无生产者，文档已改指 topology 路径 | 原始记录按完整 topology 定位；不要继续扩大字符串解析规则 |
-| F09 · P2 | [ReconcileExpired / ReconcileRevocations](../../../internal/app/access/revoke.go) 首项错误会结束本轮剩余处理；外层周期会重试，因此不是所有失败都永久卡死。**已实施并补真实规模验收**（R1 逐项继续并聚合错误；每项 2s 限时；两个清理循环各自独立轮预算）。真实库上补做的规模用例又暴露一个同类缺陷并已修：两个清理循环此前每轮都从同一队首开始，少数「永远吃掉自己那一份预算」的项会让**待注销集合永不排空**——实测两轮受限预算下 40 个待注销项零释放。现改为轮转游标 + 到点即停（到点即停是游标有意义的前提：在已过期 ctx 上继续遍历会把游标推到列表末尾，正好抵消轮转），修后同样两轮释放其余 38 项 | 逐项继续、聚合错误；同批检查超时预算，无需新建队列服务 |
-| F10 · P2 | [Vite proxy](../../../web/vite.config.ts) 全部 /v1 发往 cyberfieldd，而生产 [Nginx](../../../web/nginx.conf) 将 observations/stream 发往 gateway——开发侧该路径要么 404，要么绕过网关鉴权。**已实施**：Vite 增加同一条 stream 规则指向网关（本机 39882）并排在 `/v1` 前缀之前；新增 `tests/python/test_web_proxy_routes.py` 把两份配置当数据比对（谁服务 stream、谁服务其余 API、规则顺序、匹配方式），三种分叉注入均使对应断言失败 | 对齐开发与生产路由，补 smoke test |
-| F11 · P3 | [scoring Submit](../../../internal/adapter/postgres/scoring_store.go) 的 prior 查询结果未使用。**已实施**：删除该 count 查询（它算的是动态计分所需的 prior solves，而规则从未接入）；事务、唯一约束与计分行为不变，真实 PostgreSQL 用例通过 | 删除无效查询；保留事务和唯一约束，不改变计分规则 |
+| F07 · P2 | [eventType](../../../services/match/cmd/cyberfield-obs/main.go) 从 JSON map 取第一个非 time 键；同一含 node_name 的事件重复处理 1000 次得到两种类型。**已实施**：显式列出 Tetragon 信封字段（time/node_name/cluster_name），事件类型是剩下的唯一键；出现两个候选时报 "unknown" 而不是随机挑一个——新信封字段会显式暴露，不会静默错标。回归覆盖 1000 次一致性与 6 个边界 | 明确识别事件字段并补测试，不需要 OTel |
+| F08 · P2 | [campaignDir](../../../services/match/cmd/cyberfield-obs/main.go) 依赖 `-team-` 分隔符，而 `DeriveTopologyName` 产出 `cf-<campaign>-<team>-<short>-g<N>`——**该分隔符根本不存在**，只在 team id 恰好以 `team-` 开头时命中；磁盘上已留下 `<base>/cf-test-kickoff-1-2401112011-…-g0/observations/<同名>/` 这类错误归档。**已实施**：删除该推导，原始记录按完整 topology 落盘（`<base>/observations/<topology>/`），Loki 标签去掉无法得知的 `campaign`（宁缺勿错）。campaign 归属留给能读数据库的消费者，与包注释声明的「竞赛盲」一致。无活引用被破坏：`observations` 表没有写入方（已知缺口），`external_ref` 尚无生产者，文档已改指 topology 路径 | 原始记录按完整 topology 定位；不要继续扩大字符串解析规则 |
+| F09 · P2 | [ReconcileExpired / ReconcileRevocations](../../../services/match/internal/app/access/revoke.go) 首项错误会结束本轮剩余处理；外层周期会重试，因此不是所有失败都永久卡死。**已实施并补真实规模验收**（R1 逐项继续并聚合错误；每项 2s 限时；两个清理循环各自独立轮预算）。真实库上补做的规模用例又暴露一个同类缺陷并已修：两个清理循环此前每轮都从同一队首开始，少数「永远吃掉自己那一份预算」的项会让**待注销集合永不排空**——实测两轮受限预算下 40 个待注销项零释放。现改为轮转游标 + 到点即停（到点即停是游标有意义的前提：在已过期 ctx 上继续遍历会把游标推到列表末尾，正好抵消轮转），修后同样两轮释放其余 38 项 | 逐项继续、聚合错误；同批检查超时预算，无需新建队列服务 |
+| F10 · P2 | [Vite proxy](../../../apps/match/vite.config.ts) 全部 /v1 发往 cyberfieldd，而生产 [Nginx](../../../deploy/nginx.conf) 将 observations/stream 发往 gateway——开发侧该路径要么 404，要么绕过网关鉴权。**已实施**：Vite 增加同一条 stream 规则指向网关（本机 39882）并排在 `/v1` 前缀之前；新增 `tests/python/test_web_proxy_routes.py` 把两份配置当数据比对（谁服务 stream、谁服务其余 API、规则顺序、匹配方式），三种分叉注入均使对应断言失败 | 对齐开发与生产路由，补 smoke test |
+| F11 · P3 | [scoring Submit](../../../services/match/internal/adapter/postgres/scoring_store.go) 的 prior 查询结果未使用。**已实施**：删除该 count 查询（它算的是动态计分所需的 prior solves，而规则从未接入）；事务、唯一约束与计分行为不变，真实 PostgreSQL 用例通过 | 删除无效查询；保留事务和唯一约束，不改变计分规则 |
 | F12 · P3 | internal/core/scoring 的 `Event`/`Award`/`Rule`/`LockedDynamic`/`Fixed`/`ErrInvalidEvent` **全部零包外引用**，只被自身单测覆盖；生产提交在 store 里内联套用固定分。**核对结论：不删，保状态标注**——它是已执行计划 `docs/archive/plans/2026-09-14-internal-scoring-migration.md` Task 1 的交付项（"初期实现固定分和解题时锁定的衰减分"），删掉会抹掉该计分语义的唯一书面表达。已在包注释写明「规则词汇，不是活路径」与实践落差；若要删，重新立项即可（git 可回滚） | 核对后决定是否删；不为使用抽象而重写当前计分链 |
 | F13 · P2 | make test-module 仅执行 tests/python，遗漏本轮已运行的 67 个 tests/e2e/unit 用例。**已实施**（R0-B 批次）：默认模块测试纳入 `tests/e2e/unit`，CI 改用有效的 `e2e-allinone` 入口并显式指定 Python | 纳入默认模块测试入口 |
 

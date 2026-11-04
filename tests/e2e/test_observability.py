@@ -66,7 +66,7 @@ def observed(tmp_path_factory):
                         teams=[Team('red-a','Red A'),Team('blue-a','Blue A'),Team('red-b','Red B'),Team('blue-b','Blue B')],
                         pairings=(('red-a','blue-a'),('red-b','blue-b')))
         admin=AdminSession().login(endpoints)
-        flow=CompetitionFlow(admin,Report(),fixture,scenario_root=scenarios)
+        flow=CompetitionFlow(admin,Report(),fixture,scenario_root=scenarios, absence_probe=CleanupAssertions.for_stack(stack).verify)
         prepared=flow.prepare();flow.open();rows=flow.wait_ready()
         teams=[]
         tokens={team['team_id']:team['team_token'] for team in prepared.teams}
@@ -190,7 +190,7 @@ def test_process_exec_exit_updates_exporter_and_prometheus(observed):
     assert_process_lifecycle(observed,check_prometheus=True)
 
 
-@pytest.mark.parametrize('service',['tetragon','cyberfield-obs','cyberfield-process-exporter'])
+@pytest.mark.parametrize('service',['tetragon','observation-consumer','process-exporter'])
 def test_fresh_events_resume_after_component_restart(observed,service):
     team=observed.teams[0]
     before,started=emit_probe(team.container);assert_query(team,before,started)
@@ -204,7 +204,7 @@ def test_fresh_events_resume_after_component_restart(observed,service):
         return (find_file_event(observed.files,team.topology,marker,'process_exec') and
                 has_loki_event(gateway_events(team.client,team.assignment,started),team.topology,marker))
     wait_until('new events after '+service+' restart',recovered)
-    if service in ('tetragon','cyberfield-process-exporter'):
+    if service in ('tetragon','process-exporter'):
         assert_process_lifecycle(observed,check_prometheus=False)
 
 
@@ -216,7 +216,7 @@ def test_loki_outage_keeps_files_and_new_queries_recover(observed):
         wait_until('file survives Loki outage',lambda:find_file_event(observed.files,team.topology,marker,'process_exec'))
         outage_start=started
         # Restart the producer while Loki is absent: recovery must use disk, not memory.
-        observed.stack._compose('restart','cyberfield-obs')
+        observed.stack._compose('restart','observation-consumer')
         with pytest.raises(APIError) as unavailable:gateway_events(team.client,team.assignment,started)
         assert unavailable.value.status==502
     finally:
@@ -250,7 +250,7 @@ def test_durable_exporter_recovers_same_exec_and_offline_exit(observed):
     pidfile = '/tmp/cfobs-durable-' + secrets.token_hex(8)
     pid = None
     stopped = False
-    exporter = 'cyberfield-process-exporter'
+    exporter = 'process-exporter'
 
     def metric():
         return process_metric(get_text(f"http://127.0.0.1:{observed.stack.ports['process_exporter']}/metrics"), team.topology)
@@ -308,7 +308,7 @@ def test_sensor_archive_survives_loki_consumer_stopped_30_seconds(observed):
     team=observed.teams[0];stack=observed.stack
     marker='cfobs-source-'+secrets.token_hex(8)
     pidfile='/tmp/'+marker+'.pid'
-    consumers=['cyberfield-obs']
+    consumers=['observation-consumer']
     pid=None;stopped=False;started=time.time_ns()
 
     def source_ready():

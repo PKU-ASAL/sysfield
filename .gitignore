@@ -6,8 +6,7 @@
 /coverage.out
 /data/
 
-# 编译产物：Go 二进制在 docker 多阶段构建里生成，前端 build 产物统一在 web/dist，
-# 本地不留编译产物（build 后即删、git 忽略）。
+# 构建产物：Go 二进制及各 apps/*/dist 不纳入版本控制。
 dist/
 build/
 
@@ -40,10 +39,6 @@ campaigns/scenarios/*/images/
 # Claude Code local state and artifacts
 .claude/
 
-# Browser test output
-web/test-results/
-web/playwright-report/
-
 # Instance backup artifacts
 .cyberfield-backups/
 
@@ -51,3 +46,10 @@ web/playwright-report/
 !campaigns/scenarios/L3-manufacturing-prod/build/
 campaigns/scenarios/L3-manufacturing-prod/build/.prepare.lock
 campaigns/scenarios/L3-manufacturing-prod/build/**/*.class
+# JavaScript workspace dependencies and test output
+node_modules/
+**/test-results/
+**/playwright-report/
+
+# Astro generated type declarations and cache
+**/.astro/

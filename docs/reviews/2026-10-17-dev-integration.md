@@ -1,5 +1,6 @@
 # Dev 分支整体集成审查与赛题退役计划
 
+> 历史审查记录：路径、命令与验收结论对应文档日期，不作为当前操作指南。现行文档见[文档导航](../README.md)。
 审查日期：2026-10-17。基线：`dev` / `origin/dev` 的 `5c455bc97ba9f1ea5ec77f2441bd02902dd5daf8`，包含 PR #109。本文前六节保留该基线的审查发现与计划；第一、二批、第三批 CLI 及第四批 U01–U03 实施进展见文末执行记录，其他批次仍待实施。
 
 ## 范围与总体判断
@@ -41,7 +42,7 @@
 
 ### R03 · P1 · 同名 Docker / VM 变体在管理列表中被折叠（已确认）
 
-位置：[latestScenarioSummaries](../../internal/adapter/httpapi/publish.go)。`test-*` 和 `vm-test-*` 多组使用相同 `metadata.name`，API 按名称只保留最新发布 revision；同时发布后，管理员无法从列表明确选择另一运行变体。
+位置：[latestScenarioSummaries](../../services/match/internal/adapter/httpapi/publish.go)。`test-*` 和 `vm-test-*` 多组使用相同 `metadata.name`，API 按名称只保留最新发布 revision；同时发布后，管理员无法从列表明确选择另一运行变体。
 
 处理：区分稳定的题目身份、variant / substrate 和 revision；列表显示运行后端及交付状态。避免仅靠改显示名称维持长期版本语义。同步 API、前端类型和 consumer 测试。
 
@@ -49,7 +50,7 @@
 
 ### R04 · P2 · Bundle 路径边界需要加固（待验证风险）
 
-位置：[HTTP 发布](../../internal/adapter/httpapi/publish.go)、[sysboxSubtree](../../internal/app/publish/publish.go)。当前文件 map 的路径缺少统一规范校验，子树提取依赖前缀裁剪。
+位置：[HTTP 发布](../../services/match/internal/adapter/httpapi/publish.go)、[sysboxSubtree](../../services/match/internal/app/publish/publish.go)。当前文件 map 的路径缺少统一规范校验，子树提取依赖前缀裁剪。
 
 处理：拒绝绝对路径、`.` / `..` 路径段、反斜杠及规范化后冲突的路径；检查下游 Sysbox 的路径防御。该入口需要发布权限，目前未证明可以越界写入，不标为已确认路径穿越漏洞。
 
@@ -66,7 +67,7 @@
 
 ### R06 · P2 · 动态赛题事务补充核验（待验证，不是已确认 bug）
 
-位置：[用例](../../internal/app/buildcampaign/scenario_changes.go)、[事务实现](../../internal/adapter/postgres/scenario_changes.go)、[迁移 025](../../migrations/025_campaign_scenario_changes.sql)。已有 campaign 锁、版本 CAS、幂等摘要、事务和历史 lineage；未发现必须推翻的设计问题。
+位置：[用例](../../services/match/internal/app/buildcampaign/scenario_changes.go)、[事务实现](../../services/match/internal/adapter/postgres/scenario_changes.go)、[迁移 025](../../services/match/migrations/025_campaign_scenario_changes.sql)。已有 campaign 锁、版本 CAS、幂等摘要、事务和历史 lineage；未发现必须推翻的设计问题。
 
 核验现有测试覆盖，再补缺口：
 
@@ -85,17 +86,17 @@
 
 | 编号 | 优先级 / 状态 | 问题与位置 | 处理及验收目标 |
 | --- | --- | --- | --- |
-| U01 | P1 / 已确认 | [比赛列表](../../web/src/features/campaigns/pages.tsx) 的归档菜单直接执行，与概览页确认流程不同 | 统一确认；说明历史保留和异步清理；请求期间禁用重复提交 |
-| U02 | P1 / 已确认 | [队伍页面](../../web/src/features/participants/pages.tsx) 的 token 重生、撤销全部 session 缺少确认 | 显示影响对象、旧凭据失效或用户退出的后果；确认后执行并刷新 |
+| U01 | P1 / 已确认 | [比赛列表](../../apps/match/src/features/campaigns/pages.tsx) 的归档菜单直接执行，与概览页确认流程不同 | 统一确认；说明历史保留和异步清理；请求期间禁用重复提交 |
+| U02 | P1 / 已确认 | [队伍页面](../../apps/match/src/features/participants/pages.tsx) 的 token 重生、撤销全部 session 缺少确认 | 显示影响对象、旧凭据失效或用户退出的后果；确认后执行并刷新 |
 | U03 | P2 / 已确认 | 队伍添加入口未充分按 closed / archived 和时间窗限制 | 按实际 API 准入规则禁用并解释原因；后端继续作为授权依据 |
-| U04 | P2 / 体验改进 | [赛题退休](../../web/src/features/campaigns/scenario-retire-dialog.tsx) 与导入涉及多个 Match | 展示影响数量、成绩策略、清理状态及 blocker 的可操作入口；已有全局移除说明保留 |
-| U05 | P2 / 体验改进 | [Adversarial 导入](../../web/src/features/campaigns/adversarial-scenario-dialog.tsx) 分比赛 roster 与 Match 两步 | 保留现有说明，强化成功后的下一步；空 Match 选择不暗示已分配环境 |
-| U06 | P2 / 已确认 | [重置请求](../../web/src/features/environments/reset-requests.tsx) 缺少明确空态，长 reason 使用单行输入 | 增加“暂无申请”；改多行输入，长原因可展开且不截丢原文 |
-| U07 | P2 / 体验改进 | [平台账号管理](../../web/src/features/platform/admin-management-page.tsx) 邀请码缺少复制入口，暂停操作影响较大 | 增加复制、一次性展示及有效期说明；暂停确认明确当前和目标状态 |
-| U08 | P2 / 体验改进 | [观测健康](../../web/src/features/platform/overview-page.tsx) 缺少显式更新时间和刷新入口 | 展示最后检查时间、刷新、耗尽时间（有可靠值时）及失败任务定位入口 |
-| U09 | P2 / 体验改进 | [选手观测](../../web/src/features/contestant/observations.tsx) generation 空态只有泛化提示 | 根据服务端可知信息区分尚未采集、不可用等状态；不可推断权限原因；不可导出时禁用并解释 |
-| U10 | P3 / 体验改进 | [比赛码入口](../../web/src/features/auth/pages.tsx) 密码式输入、比赛多时重复表单拥挤 | 增加显示切换、输入辅助；考虑统一加入对话框 |
-| U11 | P2 / 待复现，原结论修正 | [DataTable](../../web/src/components/data-table.tsx) 曾被报告筛选后页码不复位 | 当前未禁用 TanStack 默认 autoResetPageIndex；库的过滤、排序模型会触发复位，因此不能仅凭组件未显式 setPageIndex 判为 bug。先复现高页码筛选、排序和数据缩减，仅在失败时修复 |
+| U04 | P2 / 体验改进 | [赛题退休](../../apps/match/src/features/campaigns/scenario-retire-dialog.tsx) 与导入涉及多个 Match | 展示影响数量、成绩策略、清理状态及 blocker 的可操作入口；已有全局移除说明保留 |
+| U05 | P2 / 体验改进 | [Adversarial 导入](../../apps/match/src/features/campaigns/adversarial-scenario-dialog.tsx) 分比赛 roster 与 Match 两步 | 保留现有说明，强化成功后的下一步；空 Match 选择不暗示已分配环境 |
+| U06 | P2 / 已确认 | [重置请求](../../apps/match/src/features/environments/reset-requests.tsx) 缺少明确空态，长 reason 使用单行输入 | 增加“暂无申请”；改多行输入，长原因可展开且不截丢原文 |
+| U07 | P2 / 体验改进 | [平台账号管理](../../apps/match/src/features/platform/admin-management-page.tsx) 邀请码缺少复制入口，暂停操作影响较大 | 增加复制、一次性展示及有效期说明；暂停确认明确当前和目标状态 |
+| U08 | P2 / 体验改进 | [观测健康](../../apps/match/src/features/platform/overview-page.tsx) 缺少显式更新时间和刷新入口 | 展示最后检查时间、刷新、耗尽时间（有可靠值时）及失败任务定位入口 |
+| U09 | P2 / 体验改进 | [选手观测](../../apps/match/src/features/contestant/observations.tsx) generation 空态只有泛化提示 | 根据服务端可知信息区分尚未采集、不可用等状态；不可推断权限原因；不可导出时禁用并解释 |
+| U10 | P3 / 体验改进 | [比赛码入口](../../apps/match/src/features/auth/pages.tsx) 密码式输入、比赛多时重复表单拥挤 | 增加显示切换、输入辅助；考虑统一加入对话框 |
+| U11 | P2 / 待复现，原结论修正 | [DataTable](../../apps/match/src/components/data-table.tsx) 曾被报告筛选后页码不复位 | 当前未禁用 TanStack 默认 autoResetPageIndex；库的过滤、排序模型会触发复位，因此不能仅凭组件未显式 setPageIndex 判为 bug。先复现高页码筛选、排序和数据缩减，仅在失败时修复 |
 
 现有正向基础：`ResourceState` 区分加载与失败；身份切换和陈旧响应有保护；已有 skip-link / 导航焦点处理及观测导出校验。优化应沿用现有组件，不另建一套请求或权限状态。
 

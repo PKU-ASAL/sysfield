@@ -78,7 +78,7 @@ def test_fixed_cohort_capacity(workers, tmp_path):
         fixture = CampaignFixture('e2e-capacity', 'Isolated runtime capacity sample',
                                   [Team(f'team-{i}', f'Team {i}') for i in range(teams)],
                                   ['test-L1-struts2-rce'])
-        flow = CompetitionFlow(admin, Report(), fixture, scenario_root=ROOT / 'campaigns/scenarios')
+        flow = CompetitionFlow(admin, Report(), fixture, scenario_root=ROOT / 'campaigns/scenarios', absence_probe=CleanupAssertions.for_stack(stack).verify)
         flow.prepare()
         start = time.monotonic()
         flow.open()

@@ -1,0 +1,4 @@
+# Preserve migration checksums and Linux script execution across checkouts.
+migrations/*.sql text eol=lf
+cyberfield text eol=lf
+*.sh text eol=lf

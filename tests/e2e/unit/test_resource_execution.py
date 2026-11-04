@@ -79,8 +79,8 @@ def test_journal_query_is_read_only_and_scoped():
 def test_ownership_checks_reject_foreign_services_and_nodes():
     stack = SimpleNamespace(project='cyberfield-e2e-0123456789')
     own = {'Config': {'Labels': {'com.docker.compose.project': stack.project,
-                                'com.docker.compose.service': 'cyberfieldd'}}}
-    resource.require_service_owner(own, stack, 'cyberfieldd')
+                                'com.docker.compose.service': 'api'}}}
+    resource.require_service_owner(own, stack, 'api')
     with pytest.raises(AssertionError, match='ownership'):
         resource.require_service_owner(own, stack, 'sysbox-api')
     with pytest.raises(AssertionError, match='ownership'):
@@ -94,7 +94,7 @@ def test_pause_is_always_reversed_after_failed_proof(monkeypatch):
     with pytest.raises(RuntimeError, match='probe failed'):
         with resource.paused_control_plane(stack):
             raise RuntimeError('probe failed')
-    assert calls == [('pause', 'cyberfieldd'), ('unpause', 'cyberfieldd')]
+    assert calls == [('pause', 'api'), ('unpause', 'api')]
 
 
 def test_gate_probe_never_executes_in_foreign_resource(monkeypatch):
@@ -111,7 +111,7 @@ def test_gate_probe_never_executes_in_foreign_resource(monkeypatch):
 def test_service_mutation_refuses_non_test_project():
     stack = SimpleNamespace(project='production')
     with pytest.raises(AssertionError, match='isolated'):
-        resource.owned_service(stack, 'cyberfieldd')
+        resource.owned_service(stack, 'api')
 
 
 def test_platform_stops_even_when_diagnostics_fail(monkeypatch, tmp_path):

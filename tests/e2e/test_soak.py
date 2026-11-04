@@ -93,7 +93,7 @@ def sample(stack,started):
 
 def prepare_images(stack):
     platform=os.environ['E2E_SOAK_PLATFORM_IMAGE'];web=os.environ['E2E_SOAK_WEB_IMAGE'];mock=os.environ['E2E_SOAK_MOCK_IMAGE']
-    services={name:platform for name in ['cyberfieldd','cyberfield-wg','cyberfield-gateway','cyberfield-obs','cyberfield-process-exporter','resource-exporter','sla-collector']}
+    services={name:platform for name in ['api','access','gateway','observation-consumer','process-exporter','resource-exporter','sla-collector']}
     services.update(web=web,**{'mock-uaaa':mock})
     path=stack.artifact_dir/'images.yaml';path.parent.mkdir(parents=True,exist_ok=True)
     path.write_text('services:\n'+''.join(f'  {name}:\n    image: {json.dumps(image)}\n    build: !reset null\n' for name,image in services.items()))
@@ -116,7 +116,7 @@ def test_runtime_stability(tmp_path):
         hcl.write_text(hcl.read_text()+'\n# Distinct immutable revision for switch workload.\n')
         make_bundles(ROOT/'campaigns/scenarios/test-L1-struts2-rce',copies)
         fixture=CampaignFixture('e2e-soak','Runtime stability soak',[Team(f'team-{i}',f'Team {i}') for i in range(teams)],['first','second','slow'])
-        flow=CompetitionFlow(admin,Report(),fixture,scenario_root=copies,ready_timeout=600,cleanup_timeout=300)
+        flow=CompetitionFlow(admin,Report(),fixture,scenario_root=copies,ready_timeout=600,cleanup_timeout=300, absence_probe=CleanupAssertions.for_stack(stack).verify)
         prepared=flow.prepare();started=time.monotonic();flow.open();flow.wait_ready()
         clients=[team_session(endpoints,t['team_token']) for t in prepared.teams]
         def collect():
@@ -179,7 +179,7 @@ def test_runtime_stability(tmp_path):
                 stream.write(json.dumps({'cycle':cycles,'switch_and_provision_seconds':switch_seconds,'reset_seconds':time.monotonic()-reset_started})+'\n')
             cycles+=1
             assert not errors,errors
-            if cycles==1:stack._compose('restart','cyberfieldd')
+            if cycles==1:stack._compose('restart','api')
             if cycles==2:stack.restart_sysbox_api()
             remaining=duration-(time.monotonic()-workload_started)
             if remaining>0:stopping.wait(min(30,remaining))

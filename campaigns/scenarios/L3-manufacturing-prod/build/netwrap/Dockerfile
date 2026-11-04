@@ -1,8 +1,10 @@
 ARG BASE_IMAGE
+FROM ws-runtime-tools:v1 AS runtime
 FROM ws-nettools:v1 AS nettools
 FROM ${BASE_IMAGE}
 ARG BASE_IMAGE
 USER root
+COPY --from=runtime /runtime /opt/ws-runtime/runtime
 COPY --from=nettools /out/ /opt/ws-net/
 COPY common/hardened /opt/hardened/run
 # 只注入运行所需脚本；Dockerfile 自身不入镜像（暴露构建上下文与内部镜像名）

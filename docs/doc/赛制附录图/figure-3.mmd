@@ -1,0 +1,20 @@
+flowchart LR
+    subgraph OBS[蓝队防御]
+        direction TB
+        A[sysfield 观测] --> B[蓝队 Agent 检测]
+        B --> C[报告与证据]
+    end
+    subgraph JUDGE[裁判核验]
+        direction TB
+        D[红队行动轨迹] --> E[比对与复核]
+        E --> F[命中去重与扣分]
+    end
+    subgraph SCORE[成绩处理]
+        direction TB
+        G[sysfield 成绩汇总] --> H[告知与申诉]
+    end
+    OBS --> JUDGE --> SCORE
+    classDef platform fill:#e8eef5,stroke:#34536e,color:#172d41
+    classDef blue fill:#e7f1f3,stroke:#347887,color:#183e47
+    class A,D,E,F,G,H platform
+    class B,C blue

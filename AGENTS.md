@@ -1,7 +1,8 @@
-# CyberField contributor guide
+# sysfield contributor guide
 
-CyberField is a Go modular-monolith competition control plane with PostgreSQL
-and a React/Vite frontend. Sysbox converges environments; WireGuard controls
+sysfield contains a static Astro website with an embedded public benchmark, and
+sysfield-match: a Go modular-monolith competition control plane with PostgreSQL
+and a React/Vite frontend. CyberField names remain in compatibility interfaces. Sysbox converges environments; WireGuard controls
 access; Tetragon owns the canonical observation archive. Read the current
 [architecture](docs/architecture.md), [competition model](docs/competition.md)
 and [operations](docs/operations.md) before changing their contracts.
@@ -9,15 +10,15 @@ Historical proposals live only in [docs/archive](docs/archive/README.md).
 
 ## Ownership
 
-- `internal/core`: pure domain decisions, no I/O. `internal/app`: use cases and
-  narrow ports, no adapter or database-driver imports. `internal/adapter`:
-  HTTP, PostgreSQL and external protocols. `cmd`: configuration and assembly,
+- `services/match/internal/core`: pure domain decisions, no I/O. `services/match/internal/app`: use cases and
+  narrow ports, no adapter or database-driver imports. `services/match/internal/adapter`:
+  HTTP, PostgreSQL and external protocols. `services/match/cmd`: configuration and assembly,
   not business policy.
-- `web/src/app`: routing, auth gates and layout. `web/src/features`: business
+- `apps/match/src/app`: routing, auth gates and layout. `apps/match/src/features`: business
   pages and requests; platform administration belongs in `features/platform`.
-  Preserve `web/src/components/ui` primitive APIs.
-- `api`: consumer contracts. Every `/v1` route and OpenAPI operation must match
-  both ways. `migrations`: append-only published SQL and checksums.
+  Preserve `packages/ui/components/src` primitive APIs.
+- `services/match/api`: consumer contracts. Every `/v1` route and OpenAPI operation must match
+  both ways. `services/match/migrations`: append-only published SQL and checksums.
 - `campaigns/scenarios`: immutable scenario bundles, not control-plane code.
   `deploy` owns Compose assets; `scripts` owns operational CLIs.
 
@@ -127,10 +128,10 @@ API change. Do not hide new routes behind nonliteral registration.
 
 - Run focused tests before affected suites; demonstrate a bug before fixing it.
   New concurrent code needs `go test -race`.
-- `make build`, `make check`, `go test ./... -count=1` and
+- `make build`, `make check`, `make test-unit` and
   `python3 -m pytest tests/python tests/e2e/unit -q` cover distinct layers.
   `make test-db` uses disposable PostgreSQL; skipped integration tests are not
-  successful database verification. `npm --prefix web run test:browser` uses a
+  successful database verification. `pnpm --filter @sysfield/match test:browser` uses a
   production preview, not real Sysbox or Firecracker.
 - Real Docker/Sysbox/WireGuard/Tetragon E2E suites must run serially on an idle
   isolated host with a verified `SYSBOX_IMAGE`; resource execution requires at
@@ -141,3 +142,24 @@ API change. Do not hide new routes behind nonliteral registration.
 - This repository uses Gitea/Forgejo and `.gitea/workflows`. Do not bypass
   branch protection or required checks. Describe the problem, final behavior,
   validation and material limits in each PR.
+
+## Monorepo applications
+
+- `apps/website`: static public content and illustrative environment demos, no session dependency.
+- `apps/benchmark`: development preview for the benchmark component; no production shell.
+- `packages/benchmark/view`: embeddable Rank/Pareto workspace, locale from the host and inherited theme tokens. Website owns `/benchmark/` and `/en/benchmark/`; no private competition data dependency.
+- `apps/match`: authenticated competition and administration UI, mounted at `/match/`.
+- `packages/ui/components`, `packages/ui/design-tokens`, `packages/ui/site-shell`: shared presentation only. Never import another app's source.
+- `services/match`: existing single Go module. Root Go module holds scenario build inputs and test helpers; `go.work` connects them.
+
+## Public-site presentation
+
+- `packages/ui/design-tokens/site.css` owns public brand variables; `packages/ui/site-shell/src/site.css`
+  owns shared layout. Website-specific rules live in `apps/website/src/styles`.
+- Reuse `@sysfield/site-shell/feature-icon`; do not copy shared presentation into each app.
+- Website event content lives in `src/data/competitions`; English translations use `src/i18n/en.json`.
+- The maintained AgentTree lives in `apps/website/src/components/agent-tree`; its original demo
+  was removed. Keep component provenance and asset credits.
+- Cross-application browser tests use root `playwright.sites.config.ts` and `pnpm test:sites`
+  after `pnpm build`. Do not move these tests into one application's ownership.
+- Current documentation starts at `docs/README.md`; historical reports retain their original baseline.

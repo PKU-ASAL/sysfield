@@ -65,7 +65,7 @@ def assignments_payload(phase: str, outcome: str | None) -> dict:
 
 
 def lifecycle_handler(ready_after: int | None = 1, cleanup_after: int | None = 0):
-    """Answers the full admin lifecycle; GET /assignments returns 'gone' once
+    """Answers the full admin lifecycle; GET /assignments returns inactive 'queued' once
     (pre-open) then poll values. ready_after=None keeps converging forever."""
 
     state = {"assignments": 0, "campaigns": 0, "cid": None, "teams": []}
@@ -105,7 +105,10 @@ def lifecycle_handler(ready_after: int | None = 1, cleanup_after: int | None = 0
         if method == "GET" and url.endswith("/assignments"):
             state["assignments"] += 1
             if state["assignments"] == 1:
-                return json_response(200, assignments_payload("gone", None))
+                preopen = assignments_payload("queued", None)
+                for row in preopen["assignments"]:
+                    row["active"] = False
+                return json_response(200, preopen)
             if ready_after is None or state["assignments"] - 1 < ready_after:
                 return json_response(200, assignments_payload("converging", None))
             return json_response(200, assignments_payload("ready", "ready"))
@@ -288,3 +291,36 @@ def test_load_fixture_parses_offsets(tmp_path: Path) -> None:
     assert f.teams[0].team_id == "team-a"
     assert f.window_open_offset_s == -60
     assert f.window_close_offset_s == 21600
+
+
+def test_queued_preopen_projection_still_checks_authoritative_inventory(tmp_path):
+    from types import SimpleNamespace
+    make_scenario(tmp_path)
+    transport=FakeTransport();transport.handler=lifecycle_handler()
+    client=APIClient("http://e2e",transport);seen=[]
+    def probe(cid):
+        seen.append(cid)
+        return SimpleNamespace(clean=True,residual=lambda:[])
+    flow=CompetitionFlow(client,Report(),fixture(),scenario_root=tmp_path,absence_probe=probe)
+    flow.prepare();assert seen==[flow.campaign_id]
+    transport.handler = lifecycle_handler()
+    flow.absence_probe=lambda cid:SimpleNamespace(clean=False,residual=lambda:["unexpected Docker container"])
+    with pytest.raises(RuntimeError,match="owns resources"):
+        flow._assert_no_topology()
+
+
+def test_preopen_active_selection_is_not_resource_liveness(tmp_path):
+    from types import SimpleNamespace
+    make_scenario(tmp_path)
+    transport = FakeTransport()
+    payload = assignments_payload("gone", None)  # Selected slots may be active before open.
+    transport.handler = lambda *args: json_response(200, payload)
+    seen = []
+    flow = CompetitionFlow(APIClient("http://e2e", transport), Report(), fixture(),
+                           scenario_root=tmp_path, absence_probe=lambda cid: (seen.append(cid) or SimpleNamespace(clean=True)))
+    flow.campaign_id = "test-preopen"
+    flow._assert_no_topology()
+    assert seen == ["test-preopen"]
+    payload["assignments"][0]["outcome"] = "ready"
+    with pytest.raises(RuntimeError, match="must not own a topology"):
+        flow._assert_no_topology()

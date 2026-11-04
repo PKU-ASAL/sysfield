@@ -6,14 +6,20 @@
 
 ```sh
 cp .env.example .env
-./cyberfield config-check --project cyberfield --env-file .env
-./cyberfield up --project cyberfield --env-file .env
+./cyberfield config-check --env-file .env
+./cyberfield up --env-file .env
 ./cyberfield health
 ```
 
 生产显式设置绝对 `CYBERFIELD_DATA_DIR`，保留固定 `CYBERFIELD_MASTER_KEY`、`CYBERFIELD_WG_PRIVATE_KEY` 和两端一致的 WireGuard 控制凭据。命令入口经 `scripts/instance.py` 核验实例选择；直接调用 Compose 时必须显式传环境文件和 project。旧路径或卷迁移先按[状态与恢复](../docs/operations.md)清点与备份，不复制到正在使用的目录。
 
 `sysbox-api`、agent 和 CyberField 控制面按同一已验收协议版本部署；Sysbox API/agent 使用相同镜像。平台 API、Sysbox API 都只运行一个实例。宿主 Docker socket、网络设备和观测特权的实际挂载见 Compose 的 `x-cyberfield-host-access`；不要用普通容器网络隔离推断这些接口不可达。
+
+## 前端发布
+
+`deploy/images/web.Dockerfile` 构建 Astro 主站和比赛 UI。主站同时生成 `/benchmark/` 与 `/en/benchmark/`，评测工作区作为 React island 嵌入；`apps/benchmark` 的独立开发预览不部署。比赛 UI 保持在 `/match/`。共享 nginx 配置负责静态路由与 API 代理。使用不可变镜像标签或 digest 更新 `CYBERFIELD_WEB_IMAGE`；只更新页面时选择 `SERVICE=web`。
+
+发布前运行 `pnpm build && pnpm test:sites`。主站多语言与主题属于静态内容，不需要后端会话；benchmark 当前为未发布结果展示。开发与样式边界见[前端指南](../docs/frontend.md)。
 
 ## 数据与备份
 

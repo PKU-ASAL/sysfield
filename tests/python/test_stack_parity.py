@@ -28,8 +28,8 @@ MAKEFILE = ROOT / "Makefile"
 # 改动这个集合应当是有意的：新增项要么真的无特权，要么进某个 profile。
 UNPROFILED_SERVICES = {
     "postgres",
-    "cyberfieldd",
-    "cyberfield-gateway",
+    "api",
+    "gateway",
     "web",
     "sysbox-postgres",
     "sysbox-api",
@@ -53,7 +53,7 @@ def env_keys(path: pathlib.Path) -> set[str]:
 
 def test_the_stack_declares_its_tiers_and_the_makefile_agrees() -> None:
     tiers = stack()["x-cyberfield-tiers"]
-    declared = re.search(r"(?m)^PROFILES \?= (.*)$", MAKEFILE.read_text(encoding="utf-8")).group(1).split()
+    declared = re.search(r"(?m)^PROFILES=(.*)$", ENV_EXAMPLE.read_text(encoding="utf-8")).group(1).split()
     assert declared == tiers, "Makefile 的 PROFILES 与 x-cyberfield-tiers 必须一致，否则一边启动的层与另一边不同"
 
 
@@ -129,20 +129,22 @@ def test_tetragon_ring_buffer_has_an_explicit_bounded_capacity():
 def test_tetragon_subscriber_queue_and_internal_loss_metrics_are_bounded():
     config = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())
     sensor = config['services']['tetragon']
-    assert '--event-queue-size=65536' in sensor['command']
+    assert '--event-queue-size=262144' in sensor['command']
+    assert sensor['environment']['GOGC'] == '200'
+    assert sensor['environment']['GOMEMLIMIT'] == '4GiB'
     assert '--metrics-server=:2112' in sensor['command']
     assert 'ports' not in sensor
 
 
 def test_gateway_creates_exports_in_download_service_group() -> None:
-    gateway = stack()["services"]["cyberfield-gateway"]
+    gateway = stack()["services"]["gateway"]
     assert gateway["user"] == "0:10001"
     assert gateway["cap_drop"] == ["ALL"]
     assert "cap_add" not in gateway
 
 
 def test_archive_worker_is_opt_in_and_canonical_mount_is_read_only() -> None:
-    service = stack()["services"]["cyberfield-archive"]
+    service = stack()["services"]["archive-worker"]
     assert service["profiles"] == ["archive"]
     assert "archive" not in stack()["x-cyberfield-tiers"]
     assert any(v.endswith(":/data/campaigns:ro") for v in service["volumes"])

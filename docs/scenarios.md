@@ -110,7 +110,7 @@ export CYBERFIELD_PREFLIGHT_HOST=local
 
 检查使用 `scripts/scenario-requirements.json` 中审阅过的依赖清单，逐一核对全部 HCL 文件 SHA-256。新增或修改 HCL 必须同时复核镜像、kernel/rootfs 依赖并更新清单；未登记的自定义场景不能通过此 CLI 建赛预检。单纯 `scenario import` 仍只发布 bundle，不做宿主检查。
 
-Docker 镜像须预先存在于目标 daemon：核验架构，固定 digest 的引用还须匹配 `RepoDigests`；HCL 独立声明的 OCI `sha256` 则按 Sysbox 语义匹配 Docker image ID。tag-only 缓存允许通过，但报告明确标为不可复现；本批不自动将 tag 转为 digest。缺失镜像应先由运维显式准备；Manufacturing 可在核对目标 daemon 后运行 `python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod`。`up` 不再隐式 build/pull/create，源码构建仍须显式选择 source manifest。
+Docker 镜像须预先存在于目标 daemon：核验架构，固定 digest 的引用还须匹配 `RepoDigests`；HCL 独立声明的 OCI `sha256` 则按 Sysbox #49 的兼容语义匹配 Docker image ID 或 RepoDigests 中的摘要（Docker 20.10 / 29）。使用 manifest 摘要的场景要求运行已包含该修复的 Sysbox API/agent 同版镜像。tag-only 缓存允许通过，但报告明确标为不可复现；本批不自动将 tag 转为 digest。缺失镜像应先由运维显式准备；Manufacturing 可在核对目标 daemon 后运行 `python3 scripts/scenario_images.py campaigns/scenarios/L3-manufacturing-prod`。`up` 不再隐式 build/pull/create，源码构建仍须显式选择 source manifest。
 
 VM / mixed 场景还要求 kernel/rootfs 声明的架构与宿主匹配、可读写的 `/dev/kvm` 字符设备和 `SYSBOX_FIRECRACKER_BINARY` 指定的可执行文件。rootfs / kernel 本地文件流式校验 SHA-256；HTTPS kernel 来源会实际读取内容并验证摘要（HTTPS 校验子进程硬超时 120 秒，网络读取超时 15 秒），不把 HTTP 200 当作内容正确。若宿主、CLI 和容器内路径不同，先提供一致的受控命名空间，不能通过设置 local 绕过事实核对。
 
@@ -122,3 +122,7 @@ VM / mixed 场景还要求 kernel/rootfs 声明的架构与宿主匹配、可读
 新增短名 `L2-windows-ad`、`L2-windows-ad-pivot`、`L3-windows-ad-chain` 可发布源码；运行依赖 [Sysbox Windows PR #48](https://git.pku.edu.cn/oslab/sysbox/pulls/48) 对应且经验证的 API/agent 同版镜像，不能直接认为默认 `sysbox:runtime-release` 已具备能力。当前只完成静态集成和单元验证，Windows 真机验收未完成。
 
 libvirt 场景的本地预检检查 KVM、宿主架构、qcow2 摘要及 `virsh --connect qemu:///system capabilities`，要求 `virsh` / `qemu-img`；不要求 Firecracker binary。组合 VM Compose overlay 本身仍同时启用 Firecracker，因此使用该 overlay 时仍须按其配置提供 binary 挂载。ETW 安装包和 guest 初始化能力需在支持的 Sysbox 镜像上另行验证；ETW 目前仅 guest 离线收集，蓝队规范观测工作区尚未接入这些 Windows 数据。
+
+## 赛题上传大小
+
+`POST /v1/scenarios` 默认接受最多 64 MiB（67,108,864 字节）的完整 JSON 请求体，包含 Base64 编码和空白，超限返回 413。Base64 通常增加约三分之一体积，因此原始文件总量应小于约 48 MiB，并为 JSON 元数据预留空间。Web Nginx 对该精确路径使用 `64m`；其他 API 路径保持原有上限。更新限制需要同时发布 Web 与后端镜像，仅重启旧镜像不会改变限制。

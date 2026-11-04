@@ -1,3 +1,4 @@
+FROM ws-runtime-tools:v1 AS runtime
 FROM docker.1ms.run/clamav/clamav:latest
 USER root
 RUN apk add --no-cache python3 --repository http://mirrors.aliyun.com/alpine/v3.21/main --allow-untrusted  && mkdir -p /run/clamav /var/lib/ws-fmon /srv/fmon  && chown -R clamav:clamav /run/clamav /var/lib/ws-fmon
@@ -10,4 +11,5 @@ RUN chmod 755 /opt/hardened/run /opt/bootstrap.sh /srv/fmon/fmon.py && chown -R 
 USER root
 EXPOSE 3311
 
-HEALTHCHECK --interval=20s --timeout=5s --start-period=180s --retries=5 CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3311/PING', timeout=3)"
+COPY --from=runtime /runtime /opt/ws-runtime/runtime
+HEALTHCHECK --interval=20s --timeout=5s --start-period=180s --retries=5 CMD ["/opt/ws-runtime/runtime", "http-check", "3311", "/PING"]

@@ -2,7 +2,20 @@
 
 本文覆盖单实例部署、比赛运行、环境诊断、观测导出和恢复。
 
+## 应用入口与发布范围
+
+`deploy/images/web.Dockerfile` 打包 Astro 主站与比赛 UI。`/benchmark/` 和 `/en/benchmark/` 是主站静态页面，嵌入 `packages/benchmark/view`；`apps/benchmark` 只作开发预览，不复制进生产镜像。比赛 UI 仍挂载于 `/match/`，API 代理见 `deploy/nginx.conf`。主站是静态站，benchmark 当前未接入真实结果；两者无需会话。
+
+前端发布前运行 `pnpm build`、`pnpm test:sites`，仅更新前端时使用已构建的 `CYBERFIELD_WEB_IMAGE` 并选择 `SERVICE=web`，无需重启数据库与控制器。保留上一镜像标识以便回滚。跨应用测试与内容维护见[前端指南](frontend.md)。
+
+CLI 入口仍为 `./cyberfield`，保留旧环境变量和持久身份是兼容措施。下列命令默认使用 `.env` 中的实例；操作其他实例须显式提供对应环境文件，不能仅修改 project 名。
+
 ## 配置与部署
+
+Makefile 与 CLI 使用同一实例解析器读取 `ENV_FILE`（默认 `.env`），不把 dotenv 文件作为 shell 或 Make 代码执行。`COMPOSE_PROJECT_NAME` 指定实例，`PROFILES=access observe` 默认启用接入与观测；`make PROJECT=... PROFILES=...` 仍可显式覆盖，实例身份冲突会被拒绝。`PROFILES=` 显式表示不启用可选层。
+
+`make config-check` 只验证 Compose 配置，不证明观测源已就绪。启用 observe 前，必须准备 `CYBERFIELD_TETRAGON_IMAGE` 指定的规范源镜像，并将专用文件系统挂载到 `$CYBERFIELD_DATA_DIR/campaigns`；卷标文件内容须与 `CYBERFIELD_OBS_VOLUME_ID` 一致。仅填写卷标变量不会创建磁盘或挂载，也不会绕过系统盘保护。
+
 
 从 `.env.example` 创建受保护的 `.env`，配置数据根、Compose project、主密钥、两个数据库、Sysbox、WireGuard、认证模式、Tetragon、Loki、Grafana 和 Prometheus。
 
@@ -11,16 +24,16 @@
 `POST /auth/local/password` 修改本地密码账号（含 bootstrap 管理员）的密码。当前密码错误返回 400，保留当前会话；会话无效返回 401。修改成功返回 204，并清除原会话。
 
 ```sh
-./cyberfield config-check --project cyberfield --env-file .env
-./cyberfield up --project cyberfield --env-file .env
+./cyberfield config-check --env-file .env
+./cyberfield up --env-file .env
 ./cyberfield health
-./cyberfield status --project cyberfield --env-file .env
+./cyberfield status --env-file .env
 ```
 
 更新应用服务：
 
 ```sh
-./cyberfield deploy --project cyberfield --env-file .env
+./cyberfield deploy --env-file .env
 ```
 
 发布前确认源码提交、镜像 digest、迁移状态和未完成资源 journal。控制器和 Sysbox API 各运行一个实例。
@@ -47,6 +60,8 @@ Adversarial 在对局页选择固定红蓝席位和初始赛题。每组红蓝�
 归档保留成绩、事件和观测。`assignment_cleanup=complete` 表示对应环境、接入和拓扑已释放。
 
 ## 资源执行与诊断
+
+Web Nginx 通过 Docker 内置 DNS `127.0.0.11` 在请求时解析 API 和能力网关，上游容器更换地址后，后续请求自动重新解析。
 
 资源执行使用持久 journal。Apply 固定 revision、输入摘要、key 和 deadline；未知受理复用原 payload。Destroy 只有在运行完成且权威库存为空时才结束。
 
@@ -87,7 +102,7 @@ python3 scripts/observation_export.py \
   --output /private/path/to/export
 ```
 
-管理员通过 Grafana 查看所有 Match；蓝队只能查看当前绑定 Match 的租户。
+管理员从日志分析选择 Match 打开 Grafana Explore；Grafana 仅对平台管理员开放，帐号仍为 Viewer，网关阻止写入和非管理员访问。禁用 Grafana 查询历史自动保存以避免只读网关的 405 提示；不影响 Loki 日志、规范归档或采集。蓝队通过观测工作区查询当前授权的 Assignment。归档导出下展开“命令行导出”，下载工具和只读 API 凭据，再执行页面按站点、Assignment 和 Generation 生成的完整命令。工具逐块校验及断点续传，不使用队伍登录 Token；环境重置后需要重新创建凭据。
 
 ### 已归档比赛取证包
 
@@ -107,6 +122,8 @@ python3 scripts/archive_export.py \
 
 ## 备份与恢复
 
+离线备份兼容更名前后的控制器与 process-exporter 服务标签；同一角色出现两个容器时拒绝继续，避免遗漏状态或选择错误实例。一次性数据库测试使用独立的 `TEST_PROJECT_PREFIX`，不要求生产 `.env`。
+
 完整离线备份同时包含 CyberField 和 Sysbox PostgreSQL、`campaigns/` 观测归档与 ownership、`observation-consumers/` 状态、`exports/` 已完成取证包、Sysbox home、服务身份和配置。先停止所选实例所有非数据库写入服务，再对明确归属的实例运行：
 
 ```sh
@@ -123,10 +140,10 @@ python3 scripts/archive_export.py \
 ```sh
 make build
 make check
-go test ./... -count=1
+(cd services/match && go test ./... -count=1)
 make test-db
 python3 -m pytest tests/python tests/e2e/unit -q
-npm --prefix web run test:browser
+pnpm --filter @sysfield/match test:browser
 ```
 
 真实 Docker、Sysbox、WireGuard 和 Tetragon E2E 在隔离且空闲的专用主机上串行运行。
@@ -205,7 +222,7 @@ NDJSON 导出和管理员 ZIP 可从有效压缩副本重建原始字节，ZIP �
 
 ### 远端保全接口（暂不启用）
 
-按当前实施范围，远端保全仅定义 `internal/app/observationarchive.RemoteEvidenceStore`，没有 S3 适配器、SDK、端点、凭据配置或网络请求。现有 worker 不调用远端接口，catalog 不会因此进入 `uploaded_verified`，也不允许删除本地证据。
+按当前实施范围，远端保全仅定义 `services/match/internal/app/observationarchive.RemoteEvidenceStore`，没有 S3 适配器、SDK、端点、凭据配置或网络请求。现有 worker 不调用远端接口，catalog 不会因此进入 `uploaded_verified`，也不允许删除本地证据。
 
 接口分为 `PutVerified`（幂等上传并验证远端内容）、`Verify`（重新验证完整长度和 SHA-256）、`OpenRange`（绑定已验证版本读取物理字节范围）。未来实现须验证实际远端字节或对象存储权威 SHA-256；HTTP 成功、HEAD 元数据、上传者自填 checksum 和 ETag 均不能单独证明完整性。流中断、短读、对象缺失和版本改变必须报错，只有完整收到所请求字节后才能确认读取；单个范围不能代替全对象校验。
 
@@ -220,3 +237,24 @@ NDJSON 导出和管理员 ZIP 可从有效压缩副本重建原始字节，ZIP �
 当前主机不能做真实验收：存在 `cyberfield-demo`、多组运行中的 Sysbox assignment、WireGuard 数据面和其他容器；没有提供独立空闲主机或 verified `SYSBOX_IMAGE`。按照贡献指南，未停止、清理或复用这些实例。真实账号→报名→配对→环境、Tetragon→seal→压缩→读取及重启/磁盘故障演练必须在另一台空闲隔离主机串行执行，并记录实例归属、镜像 digest、实际 loss counters、capacity 和恢复结果。remote store 仍是接口，local reclamation 仍关闭。
 
 PR #109 的动态赛题迁移使用 `025_campaign_scenario_changes.sql`，避免与已发布 022–024 冲突。通过已验证的升级链迁移，禁止改写旧迁移校验和；开发分支曾单独应用原 022 场景迁移的实例需另行审计升级路径，不删除迁移记录强行升级。
+
+
+### 管理员单环境暂停、恢复与归档
+
+环境管理每行的更多操作支持“暂停环境”“恢复环境”和“归档并回收环境”。目标为唯一 Assignment，不改变比赛赛题目录、队伍账号或其他环境。红蓝共享 Assignment 时对双方同时生效。所有操作要求管理员浏览器会话、CSRF、操作原因、幂等键和确认时的 generation/control_version。响应 202 只表示持久受理。
+
+暂停设置持久管理员锁、撤销该环境接入与已签发 API 凭据，并通过既有 suspend journal 回收运行资源；选手切题、重新登录和直接调用激活接口都不能解除此锁。暂停不是内存快照，不保证容器临时文件保留。suspend_pending=false 后才显示暂停完成。
+
+恢复仅允许比赛进行中、暂停清理及 peer 注销确认完成时执行；按原 generation 重新准备环境，不停掉其他环境来腾席位。席位已满返回 409。原本 failed 的环境保留失败结果，解除管理员锁后仍需显式重置。恢复不会恢复旧凭据。
+
+单环境归档永久退休该 Assignment，撤销接入，并清理所有 generation 的受管资源；只有 assignment_cleanup=complete 才能显示已回收。保留成绩、事件、重置历史、规范观测、压缩副本和 Loki 日志，不删除共享镜像，不自动创建容器快照或取证 ZIP。归档后选手观测权限遵循现有退休规则，管理员保留诊断与取证访问。
+
+执行中的重置与控制请求冲突；待审批重置会被拒绝并记录原因。回收中控制器重启后继续持久工作，不手工删除 journal、重置消费游标或用 Sysbox 404 充当资源释放证明。列表保留单环境归档行，暂停和归档环境从准备统计中排除。
+
+验证：`(cd services/match && go test ./... -count=1)`、真实临时 PostgreSQL 集成与 race 测试、Python 单元测试、`pnpm --filter @sysfield/match test:browser`。真实生命周期验收：在独立空闲 Docker/WireGuard 实例设置显式 `SYSBOX_IMAGE` 和 `E2E_RECONCILE_WORKERS=2`，运行 `python3 -m pytest tests/e2e/test_admin_environment_control.py -v`。禁止对生产 cfwg0 执行该隔离测试；可使用独立 VM 或独立 Docker-in-Docker 网络命名空间。
+
+### Compose 服务职责名
+
+比赛实例使用 `api`（控制面）、`gateway`（认证网关）、`access`（WireGuard）、`observation-consumer`（观测消费）、`archive-worker`（归档压缩）、`process-exporter`（进程指标）。例如 `make logs SERVICE=api`、`make restart SERVICE=gateway`。`access` 同时是可选 profile 和服务名称：profile 控制接入层整体，SERVICE 只选择一个容器服务。
+
+此次只调整 Compose 服务键和内部 DNS，镜像中的历史二进制名、环境变量、数据库、数据卷及持久身份保持不变。升级旧服务名时先停止旧控制器/网关/数据面，再创建新服务，禁止同时运行两套控制器或 WireGuard；不要使用 `down --volumes`。现有实例应显式使用自己的 project 与数据目录。

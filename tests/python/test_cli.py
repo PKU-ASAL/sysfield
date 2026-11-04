@@ -112,9 +112,9 @@ def test_ops_dispatch_reuses_make(monkeypatch):
     spec.loader.exec_module(module)
     calls = []
     monkeypatch.setattr(module, '_run', lambda command: calls.append(command))
-    monkeypatch.setattr(sys, 'argv', ['cyberfield', 'logs', '--service', 'web', 'cyberfieldd', '--tail', '20'])
+    monkeypatch.setattr(sys, 'argv', ['cyberfield', 'logs', '--service', 'web', 'api', '--tail', '20'])
     module.main()
-    assert calls == [['make', '--no-print-directory', '-C', str(ROOT), 'logs', 'SERVICE=web cyberfieldd', 'TAIL=20']]
+    assert calls == [['make', '--no-print-directory', '-C', str(ROOT), 'logs', 'SERVICE=web api', 'TAIL=20']]
 
 
 def test_create_e2e_service_writes_restricted_token_file(monkeypatch, tmp_path, capsys):

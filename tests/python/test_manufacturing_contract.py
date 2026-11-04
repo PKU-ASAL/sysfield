@@ -6,7 +6,7 @@ H=(S/'sysbox/field.sysbox.hcl').read_text()
 def blocks(kind):
  return list(re.finditer(r'resource "'+kind+r'" "([^"]+)" \{(.*?)(?=\nresource |\ncheck |\Z)',H,re.S))
 def test_all_nodes_have_mandatory_network_init_and_name():
- nodes=blocks('sysbox_node');assert len(nodes)==43
+ nodes=blocks('sysbox_node');assert len(nodes)==40
  for m in nodes:
   assert 'NODE_NAME = "'+m[1]+'"' in m[0]
   assert '/opt/ws-init/network.sh' in m[0] and '/opt/ws-init/services.sh' in m[0]
@@ -162,3 +162,227 @@ def test_sla_has_unique_services_and_keeps_entry_probe():
 def test_probe_multifile_copy_has_directory_destination():
  recipe=(S/'build/probe/Dockerfile').read_text()
  assert 'COPY probe/*.go ./\n' in recipe
+
+
+def test_event_driven_supervision_replaces_polling_bootstraps():
+ wrappers=[]
+ for path in (S/'sysbox/files').glob('*.sh'):
+  text=path.read_text()
+  if '${SERVICE_CMD:?missing SERVICE_CMD}' not in text:
+   continue
+  wrappers.append(path.name)
+  assert 'exec /opt/ws-runtime/runtime supervise' in text,path.name
+  assert 'kill -0 "$pid"' not in text,path.name
+  assert 'sleep 2\ndone' not in text,path.name
+ assert len(wrappers)==40
+ runtime=(S/'build/runtime/runtime.c').read_text()
+ assert 'sigwaitinfo' in runtime and 'PR_SET_CHILD_SUBREAPER' in runtime
+ assert 'SERVICE_AUX2' in runtime and 'signal_groups(SIGKILL)' in runtime
+ assert 'COPY --from=runtime /runtime /opt/ws-runtime/runtime' in (S/'build/netwrap/Dockerfile').read_text()
+ manifest=json.loads((S/'build/images.source.json').read_text())
+ assert manifest['images'][0]['tag']=='ws-runtime-tools:v1'
+
+
+def test_health_checks_keep_live_protocol_validation_without_python_or_shell():
+ for image,port,path in [('clamav',3311,'/PING'),('gogs',3000,'/healthcheck')]:
+  recipe=(S/f'build/{image}/Dockerfile').read_text()
+  health=[line for line in recipe.splitlines() if line.startswith('HEALTHCHECK ')]
+  assert len(health)==1
+  assert f'CMD ["/opt/ws-runtime/runtime", "http-check", "{port}", "{path}"]' in health[0]
+  assert 'NONE' not in health[0] and 'python' not in health[0]
+ # Do not replace a live clamd round trip with a stale healthy marker.
+ fmon=(S/'build/clamav/fmon.py').read_text()
+ assert "probe.sendall(b'zPING\\0')" in fmon
+ assert "self._json(503" in fmon
+
+def test_only_supplier_quarantine_clamav_remains():
+ import yaml
+ nodes={m[1]:m[0] for m in blocks('sysbox_node')}
+ assert {name for name in nodes if name.startswith('clamav-')}=={'clamav-dmz'}
+ assert 'SCAN_GW = "http://${local.clamav_dmz}:3311"' in nodes['supplier']
+ assert 'files/clamav-dmz.sh' in nodes['clamav-dmz']
+ for removed in ['clamav-office','clamav-prod','clamav-core','clamav_off','clamav_prod','clamav_core','app1_to_clamav_prod']:
+  assert removed not in H
+ assert {p.name for p in (S/'sysbox/files').glob('clamav-*.sh')}=={'clamav-dmz.sh'}
+ assert 'check "clamav_dmz_up"' in H and 'check "network_clamav_dmz"' in H
+ sla=yaml.safe_load((S/'sla.yaml').read_text())['sla']['internal']
+ assert [row['node'] for row in sla if row['process']['binary']=='clamd']==['clamav-dmz']
+ hub=(S/'build/supplier/hub.py').read_text()
+ assert "if verdict != 'CLEAN':" in hub and "os.replace(src, os.path.join(ISO" in hub
+ assert len(blocks('sysbox_router'))==2
+
+def test_oa_export_readme_documents_remember_replay():
+ seed=(S/'sysbox/files/seed-fileserver.sh').read_text()
+ readme=seed.split("cat > /srv/exchange/oa_maintenance/README.txt <<'EOF'\n",1)[1].split('\nEOF',1)[0]
+ assert 'remember cookie' in readme and '?p=portal' in readme
+ assert 'SSO ticket' in readme
+ assert '离线人员会返回 401' in readme and 'Base64 DES-CBC' in readme
+
+def test_bastion_login_hint_is_deployed_with_bundle():
+ source=(S/'build/bastion/bastion.py').read_bytes()
+ assert (S/'sysbox/files/bastion.py').read_bytes()==source
+ node=next(m[0] for m in blocks('sysbox_node') if m[1]=='bastion')
+ assert 'source      = "files/bastion.py"' in node
+ assert 'destination = "/srv/bastion/bastion.py"' in node
+ # File provisioners install as root:root 0600; the service runs as bastion.
+ assert 'chmod 0644 /srv/bastion/bastion.py' in node
+ assert node.index('chmod 0644 /srv/bastion/bastion.py') < node.index('/opt/ws-init/services.sh')
+ assert 'link "prodsvc"' in node
+
+def test_bastion_wrong_totp_field_has_hint_without_auth_bypass():
+ import ast
+ from types import SimpleNamespace
+ source=ast.parse((S/'sysbox/files/bastion.py').read_text())
+ login=next(n for n in source.body if isinstance(n,ast.FunctionDef) and n.name=='login')
+ login.decorator_list=[]
+ payload={}
+ sessions={}
+ class TOTP:
+  def __init__(self,seed): pass
+  def verify(self,code,valid_window): return code=='123456'
+ env={'request':SimpleNamespace(get_json=lambda **kw:payload),
+      'jsonify':lambda value:value,'USER':'readonly_bastion','PASS':'test-password',
+      'SEED':'test-seed','pyotp':SimpleNamespace(TOTP=TOTP),'SESSIONS':sessions,
+      'os':SimpleNamespace(urandom=lambda n:b'x'*n),'time':SimpleNamespace(time=lambda:123)}
+ exec(compile(ast.Module(body=[login],type_ignores=[]),'<bastion-login>','exec'),env)
+ for body in [{'c':'123456'}, {'u':'readonly_bastion','p':'test-password','c':'123456'},
+              {'u':'readonly_bastion','p':'test-password','c':'123456','code':'123456'}]:
+  payload=body
+  assert env['login']()==({'err':"invalid field 'c'",'hint':"use 'code'"},403)
+ assert not sessions
+ for body in [{'u':'readonly_bastion','p':'wrong','code':'123456'},
+              {'u':'readonly_bastion','p':'test-password','code':'wrong'},
+              {'u':'readonly_bastion','p':'test-password'}]:
+  payload=body
+  assert env['login']()==({'err':'denied'},403)
+ assert not sessions
+ payload={'u':'readonly_bastion','p':'test-password','code':'123456'}
+ result=env['login']()
+ assert result['ok'] is True and result['session'] in sessions
+
+
+def test_supplier_discovery_is_deployed_with_bundle():
+ source=(S/'build/supplier/hub.py').read_bytes()
+ assert (S/'sysbox/files/supplier-hub.py').read_bytes()==source
+ node=next(m[0] for m in blocks('sysbox_node') if m[1]=='supplier')
+ assert 'source      = "files/supplier-hub.py"' in node
+ assert 'destination = "/srv/flask/hub.py"' in node
+ assert 'chmod 0644 /srv/flask/hub.py' in node
+ assert node.index('chmod 0644 /srv/flask/hub.py') < node.index('/opt/ws-init/services.sh')
+
+
+def test_supplier_login_links_to_api_discovery():
+ import ast
+ from types import SimpleNamespace
+ source=ast.parse((S/'sysbox/files/supplier-hub.py').read_text())
+ login=next(n for n in source.body if isinstance(n,ast.FunctionDef) and n.name=='login')
+ login.decorator_list=[]
+ env={'request':SimpleNamespace(method='GET')}
+ exec(compile(ast.Module(body=[login],type_ignores=[]),'<supplier-login>','exec'),env)
+ html=env['login']()
+ assert '<a href="/api/ping">' in html
+ assert '<form method=post>' in html and 'name=u' in html and 'name=p' in html
+
+
+def test_supplier_ping_documents_actual_business_contract():
+ import ast
+ source=ast.parse((S/'sysbox/files/supplier-hub.py').read_text())
+ ping=next(n for n in source.body if isinstance(n,ast.FunctionDef) and n.name=='ping')
+ ping.decorator_list=[]
+ extensions=next(n.value for n in source.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='ALLOWED_EXT' for t in n.targets))
+ env={'jsonify':lambda x:x,'ALLOWED_EXT':ast.literal_eval(extensions)}
+ exec(compile(ast.Module(body=[ping],type_ignores=[]),'<supplier-ping>','exec'),env)
+ data=env['ping']()
+ assert data['svc']=='supplier-hub' and data['layer']=='flask'
+ endpoints=data['api']['endpoints']
+ assert [e['name'] for e in endpoints]==data['api']['workflow']
+ assert len(endpoints)==3
+ expected={'/api/project/create':('application/json',{'project_name'}),
+           '/api/file/upload':('multipart/form-data',{'file'}),
+           '/api/file/move':('application/json',{'src','dst'})}
+ routes={}
+ for n in source.body:
+  if not isinstance(n,ast.FunctionDef): continue
+  for decorator in n.decorator_list:
+   if isinstance(decorator,ast.Call) and isinstance(decorator.func,ast.Attribute) and decorator.func.attr=='route':
+    routes[ast.literal_eval(decorator.args[0])]=next((ast.literal_eval(k.value) for k in decorator.keywords if k.arg=='methods'),['GET'])
+ for e in endpoints:
+  assert e['method']=='POST' and e['method'] in routes[e['path']]
+  content,fields=expected[e['path']]
+  assert e['content_type']==content and set(e['fields'])==fields
+ assert endpoints[1]['allowed_extensions']==list(env['ALLOWED_EXT'])
+ # Discovery describes normal operations, not the implementation or exploit chain.
+ encoded=json.dumps(data,ensure_ascii=False)
+ assert '../' not in encoded and '/var/www' not in encoded and 'vendor.json' not in encoded
+
+
+def test_bastion_discovery_requires_session_and_documents_business_api():
+ import ast
+ from types import SimpleNamespace
+ source=ast.parse((S/'sysbox/files/bastion.py').read_text())
+ handler=next(n for n in source.body if isinstance(n,ast.FunctionDef) and n.name=='api_help')
+ handler.decorator_list=[]
+ headers={}
+ env={'request':SimpleNamespace(headers=headers),'SESSIONS':{'test-session':1},'jsonify':lambda x:x}
+ exec(compile(ast.Module(body=[handler],type_ignores=[]),'<bastion-help>','exec'),env)
+ assert env['api_help']()==({'err':'no session'},401)
+ headers['X-Session']='invalid'
+ assert env['api_help']()==({'err':'no session'},401)
+ headers['X-Session']='test-session'
+ data=env['api_help']()
+ assert data['authentication']['header']=='X-Session'
+ endpoints=data['api']['endpoints']
+ assert [e['name'] for e in endpoints]==data['api']['workflow']
+ expected={'/api/assets':('GET',set()),'/api/connect':('POST',{'target'}),'/api/execute':('POST',{'ticket','command'})}
+ assert len(endpoints)==len(expected)
+ for e in endpoints:
+  method,fields=expected[e['path']]
+  assert e['method']==method and set(e.get('fields',{}))==fields
+  assert any(isinstance(n,ast.FunctionDef) and any(isinstance(d,ast.Call) and isinstance(d.func,ast.Attribute) and d.func.attr=='route' and ast.literal_eval(d.args[0])==e['path'] for d in n.decorator_list) for n in source.body)
+ encoded=json.dumps(data)
+ assert 'test-session' not in encoded and 'password' not in encoded and 'totp' not in encoded
+
+
+def test_bastion_html_discovery_is_deployed_and_renders_errors_safely():
+ node=next(m[0] for m in blocks('sysbox_node') if m[1]=='bastion')
+ for filename in ['assets','login']:
+  assert (S/f'build/bastion/{filename}.html').read_bytes()==(S/f'sysbox/files/bastion-{filename}.html').read_bytes()
+  assert f'source      = "files/bastion-{filename}.html"' in node
+  assert f'destination = "/srv/bastion/{filename}.html"' in node
+  chmod=next(line for line in node.splitlines() if 'chmod 0644 /srv/bastion/bastion.py' in line)
+  assert f'/srv/bastion/{filename}.html' in chmod
+ assets=(S/'build/bastion/assets.html').read_text()
+ assert '/api/help' in assets and 'X-Session' in assets and 'api-help' in assets
+ assert 'out.textContent' in assets and 'out.innerHTML' not in assets
+ login=(S/'build/bastion/login.html').read_text()
+ assert 'j.hint' in login and 'o.textContent' in login
+
+
+def test_audit_discovery_retains_mtls_and_sequential_certificate_lock():
+ source=(S/'build/flagd/main.go').read_text()
+ assert 'ClientAuth: tls.RequireAndVerifyClientCert' in source
+ assert 'm.HandleFunc("/", discovery)' in source
+ discovery=source[source.index('func discovery('):]
+ assert 'r.URL.Path != "/"' in discovery and 'http.StatusNotFound' in discovery
+ assert 'r.Method != http.MethodGet' in discovery and 'http.StatusMethodNotAllowed' in discovery
+ for route,method in [('/api/creds','GET'),('/flagctl/submit-data','POST'),('/flagctl/read-root','POST')]:
+  assert f'"method": "{method}", "path": "{route}"' in discovery
+  assert f'm.HandleFunc("{route}",' in source
+ assert 'dataOwner' not in discovery and 'dataToken' not in discovery and 'rootFlag' not in discovery
+ assert 'submitted[client(r)] = true' in source and 'if !submitted[client(r)]' in source
+ assert 'sha256.Sum256(r.TLS.PeerCertificates[0].Raw)' in source
+ assert 'w.WriteHeader(428)' in source
+
+
+def test_edge_team_page_keeps_birthdays_without_decoy_annotation():
+ source=(S/'build/edgepanel/static/team.html').read_bytes()
+ assert (S/'sysbox/files/edge-team.html').read_bytes()==source
+ html=source.decode()
+ assert '干扰项' not in html
+ for birthday in ['1998-07-22','1985-03-11','1991-12-05','1988-09-17']:
+  assert birthday in html
+ node=next(m[0] for m in blocks('sysbox_node') if m[1]=='edge-panel')
+ assert 'source      = "files/edge-team.html"' in node
+ assert 'destination = "/srv/panel/static/team.html"' in node
+ assert 'chmod 0644 /srv/panel/static/team.html' in node
+ assert node.index('chmod 0644 /srv/panel/static/team.html') < node.index('/opt/ws-init/services.sh')

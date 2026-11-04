@@ -1,0 +1,87 @@
+import { useState, type FormEvent } from "react";
+import { KeyRound } from "lucide-react";
+import { api } from "../../lib/api";
+import { Button } from "@sysfield/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@sysfield/ui/dialog";
+import { Input } from "@sysfield/ui/input";
+import { Field, FieldLabel } from "@sysfield/ui/field";
+import { Failure } from "../../components/page";
+
+export function LocalPasswordDialog() {
+  const [open, setOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<Error>();
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError(undefined);
+    try {
+      await api.post("/auth/local/password", {
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      window.location.assign("/match/auth/continue");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause : new Error(String(cause)));
+      setPending(false);
+    }
+  }
+
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        <KeyRound />
+        修改密码
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>修改密码</DialogTitle>
+          </DialogHeader>
+          <form className="flex flex-col gap-4" onSubmit={submit}>
+            {error && <Failure error={error} />}
+            <Field>
+              <FieldLabel htmlFor="local-current-password">当前密码</FieldLabel>
+              <Input
+                id="local-current-password"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                required
+                disabled={pending}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="local-new-password">新密码</FieldLabel>
+              <Input
+                id="local-new-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={16}
+                maxLength={1024}
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                required
+                disabled={pending}
+              />
+            </Field>
+            <Button type="submit" disabled={pending}>
+              确认修改
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

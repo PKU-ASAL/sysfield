@@ -1,0 +1,324 @@
+/* agent: scoped presentation. Preserve responsive rules beside their components. */
+
+.env-toolbar {
+  display: flex;
+  justify-content: center;
+  padding: 0 0 12px;
+}
+.env-agent {
+  padding: 12px 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  transition:
+    opacity 220ms ease,
+    border-color 220ms ease;
+  --side: var(--red);
+  --side-soft: #f6ebe7;
+  --side-line: #dcbcb4;
+}
+[data-mode="attack"] .env-agent {
+  border-color: var(--side-line);
+}
+[data-mode="defense"] .env-agent {
+  opacity: 1;
+}
+.env-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--soft);
+  font-size: 10.5px;
+}
+@media (max-width: 900px) {
+  .env-agent {
+    order: 2;
+  }
+  [data-mode="defense"] .env-agent {
+    display: none;
+  }
+  [data-mode="attack"] .env-agent {
+    opacity: 1;
+  }
+}
+.env-agent {
+  padding: 16px;
+  background: #fafaf6;
+}
+@media (min-width: 901px) and (max-width: 1150px) {
+  .env-agent {
+    grid-row: 2;
+  }
+}
+@media (max-width: 900px) {
+  .env-agent {
+    padding: 14px;
+  }
+}
+.env-agent {
+  padding: 14px;
+}
+@media (min-width: 901px) and (max-width: 1150px) {
+  .env-agent {
+    grid-row: 2;
+  }
+}
+@media (max-width: 900px) {
+  .env-board > .env-agent {
+    height: 624px;
+  }
+}
+@media (min-width: 901px) {
+  .env-board-attack > .env-agent {
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+.env-agent-tree-wrapper {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 4px;
+}
+.env-agent .agt {
+  --agt-bg: #fdfdfa;
+  --agt-text: #282822;
+  --agt-muted: #73736b;
+  --agt-task-color: #62625b;
+  --agt-border: #e3e2d9;
+  --agt-shadow: 0 0 0 0.5px #28282215, 0 1px 3px #28282208;
+  --ui-agtc-link: #b37d72;
+  --agt-blue: #8c0000;
+  --agt-blue-bg: #f6ebe7;
+  font-family: inherit;
+}
+.env-agent .agt-canvas {
+  --agt-card-width: min(
+    192px,
+    calc(
+      (100cqw - (var(--agt-columns) - 1) * 8px) / var(--agt-columns) -
+        var(--agt-hang-depth) * 12px
+    )
+  );
+  --agt-column-width: calc(
+    var(--agt-card-width) + var(--agt-hang-depth) * 12px
+  );
+}
+.env-agent .agt-children {
+  padding-left: 12px;
+}
+.env-agent .agt-depth-root > .agt-card {
+  left: calc(var(--agt-hang-depth) * -6px);
+}
+.env-agent .agt-depth-root > .agt-children {
+  padding: 32px 0 0;
+}
+.env-agent .agt-card {
+  padding: 10px 8px 8px;
+}
+.env-agent .agt-identity strong {
+  font-size: 12px;
+}
+.env-agent .agt-card-top {
+  height: auto;
+  min-height: 32px;
+  flex-wrap: wrap;
+}
+.env-agent .agt-status {
+  min-height: 18px;
+  padding: 0 4px;
+  border: 0;
+}
+.env-agent .agt-fold {
+  min-height: 20px;
+  padding: 0 4px;
+  border: 0;
+}
+.env-agent .agt-card-bottom {
+  justify-content: flex-end;
+}
+.env-agent .agt-task {
+  min-height: 38px;
+  max-height: none;
+}
+.env-agent .agt-summary {
+  height: auto;
+  min-height: 24px;
+}
+.env-agent .agt-totals {
+  gap: 4px;
+}
+.env-agent .agt-shimmer {
+  background: none;
+  color: var(--agt-text) !important;
+  animation: none;
+}
+@container (max-width:459px) {
+  .env-agent .agt-canvas {
+    --agt-card-width: calc(100cqw - var(--agt-depth) * 20px);
+  }
+  .env-agent .agt-depth-root > .agt-card {
+    left: 0;
+  }
+  .env-agent .agt-depth-root > .agt-children {
+    padding: 12px 0 0 20px;
+  }
+  .env-agent .agt-children {
+    padding: 12px 0 0 20px;
+  }
+}
+.env-agent .agt-card {
+  height: 104px;
+  padding: 8px;
+  gap: 4px;
+}
+.env-agent .agt-card-top {
+  flex-wrap: nowrap;
+  gap: 6px;
+  height: 30px;
+  min-height: 30px;
+}
+.env-agent .agt-identity {
+  flex: 1;
+  min-width: 0;
+}
+.env-agent .agt-identity strong {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.env-agent .agt-identity small {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.env-agent .agt-avatar {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.env-agent .agt-status {
+  font-size: 10px !important;
+  padding: 0 3px;
+  gap: 2px;
+}
+.env-agent .agt-task {
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  font-size: 11px;
+  line-height: 14px;
+}
+.env-agent .agt-card-bottom {
+  height: 18px;
+  line-height: 18px;
+}
+.env-agent .agt-fold {
+  min-height: 18px;
+  height: 18px;
+}
+.env-agent .agt-card-bottom {
+  justify-content: space-between;
+}
+.env-agent .agt-card {
+  height: 100px;
+}
+.env-agent .agt-children {
+  padding-left: 30px;
+}
+.env-agent .agt-canvas {
+  --agt-card-width: min(
+    192px,
+    calc(
+      (100cqw - (var(--agt-columns) - 1) * 10px) / var(--agt-columns) -
+        var(--agt-hang-depth) * 30px
+    )
+  );
+  --agt-column-width: calc(
+    var(--agt-card-width) + var(--agt-hang-depth) * 30px
+  );
+}
+.env-agent .agt-depth-root > .agt-card {
+  left: calc(var(--agt-hang-depth) * -15px);
+}
+.env-agent .agt-depth-root > .agt-children {
+  padding: 32px 0 0;
+  gap: 10px;
+}
+.env-agent .agt-identity strong {
+  font-size: 11px;
+}
+@container (max-width:459px) {
+  .env-agent .agt-canvas {
+    --agt-card-width: calc(100cqw - var(--agt-depth) * 30px);
+  }
+  .env-agent .agt-depth-root > .agt-card {
+    left: 0;
+  }
+  .env-agent .agt-depth-root > .agt-children {
+    padding: 12px 0 0 30px;
+  }
+  .env-agent .agt-children {
+    padding: 12px 0 0 30px;
+  }
+}
+.agt-demo-metrics {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.agt-tokens {
+  color: var(--agt-muted);
+}
+.env-agent {
+  padding: 16px;
+  border-radius: 12px;
+}
+.env-agent-tree-wrapper {
+  padding: 16px 4px 8px;
+}
+.env-agent .agt-card {
+  border-radius: 8px;
+}
+.env-agent .agt-time {
+  color: #58584f;
+}
+.env-agent .agt-demo-metrics {
+  gap: 8px;
+}
+@media (max-width: 900px) {
+  .env-agent {
+    padding: 14px;
+  }
+}
+.env-agent .env-agent-tree-wrapper {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: 0 1px 2px #28282204;
+  padding: 16px 8px 12px;
+}
+@media (max-width: 900px) {
+  .env-agent .env-agent-tree-wrapper {
+    padding: 12px 8px;
+  }
+}
+.env-toolbar {
+  padding-bottom: 8px;
+}
+.env-agent-tree-wrapper {
+  padding-top: 12px;
+}
+@media (min-width: 901px) {
+  .env-agent {
+    padding: 12px;
+  }
+  .env-agent .agt-depth-root > .agt-children {
+    padding-top: 24px;
+  }
+}

@@ -58,7 +58,7 @@ def test_agent_kill_fences_old_run_and_releases_resources(tmp_path):
         endpoints=stack.start();admin=AdminSession().login(endpoints)
         provider=APIClient(endpoints.sysbox,HTTPTransport(cookie_opener()))
         make_bundles(ROOT/'campaigns/scenarios/test-L1-struts2-rce',tmp_path/'bundles')
-        flow=CompetitionFlow(admin,Report(),CampaignFixture('e2e-agent-crash','Agent crash recovery',[Team('team','Team')],['fast','slow']),scenario_root=tmp_path/'bundles')
+        flow=CompetitionFlow(admin,Report(),CampaignFixture('e2e-agent-crash','Agent crash recovery',[Team('team','Team')],['fast','slow']),scenario_root=tmp_path/'bundles', absence_probe=CleanupAssertions.for_stack(stack).verify)
         prepared=flow.prepare();flow.open();rows=flow.wait_ready()
         target=next(row for row in rows if row['scenario_revision_id']==prepared.revision_ids['slow'])
         client=team_session(endpoints,prepared.teams[0]['team_token'])

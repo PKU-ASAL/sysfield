@@ -48,7 +48,7 @@ def test_resolved_e2e_mounts_and_ports_are_test_owned(tmp_path):
     result=s._compose('config','--format','json',capture_output=True)
     config=json.loads(result.stdout)
     services=config['services']
-    assert {'cyberfieldd','web','sysbox-agent','mock-uaaa'} <= set(services)
+    assert {'api','web','sysbox-agent','mock-uaaa'} <= set(services)
     assert 'tetragon' not in services
     for service in services.values():
         for mount in service.get('volumes',[]):
@@ -58,7 +58,7 @@ def test_resolved_e2e_mounts_and_ports_are_test_owned(tmp_path):
     assert services['web']['ports'][0]['published']=='42100'
     assert len(services['sysbox-api']['ports'])==1
     assert services['sysbox-api']['ports'][0]['published']=='42102'
-    assert services['cyberfieldd']['environment']['OAUTH_CLIENT_SECRET']=='cyberfield-e2e-secret'
+    assert services['api']['environment']['OAUTH_CLIENT_SECRET']=='cyberfield-e2e-secret'
     for name in ('postgres','sysbox-postgres'):
         assert any(v['type']=='tmpfs' and v['target']=='/var/lib/postgresql/data' for v in services[name]['volumes'])
         assert not any(v['type']=='volume' and v['target']=='/var/lib/postgresql/data' for v in services[name]['volumes'])
@@ -70,10 +70,10 @@ def test_observability_stack_enables_real_consumers_and_private_runtime(tmp_path
     s.ports.update(loki=42109,prometheus=42110,grafana=42111,process_exporter=42112,blackbox=42113)
     config=json.loads(s._compose('config','--format','json',capture_output=True).stdout)
     services=config['services']
-    assert {'tetragon','cyberfield-obs','cyberfield-process-exporter','loki','prometheus'}<=set(services)
+    assert {'tetragon','observation-consumer','process-exporter','loki','prometheus'}<=set(services)
     mount=next(v for v in services['tetragon']['volumes'] if v['target']=='/var/run/cilium/tetragon')
     assert Path(mount['source']).is_relative_to(tmp_path)
-    for name in ('loki','prometheus','grafana','cyberfield-process-exporter'):
+    for name in ('loki','prometheus','grafana','process-exporter'):
         assert len(services[name]['ports'])==1
         assert services[name]['ports'][0]['host_ip']=='127.0.0.1'
     assert services['tetragon']['image']=='cyberfield-tetragon-source:local'
@@ -84,7 +84,7 @@ def test_observation_writer_identity_is_not_mounted_by_samplers(tmp_path):
     s.ports.update(loki=42109,prometheus=42110,grafana=42111,process_exporter=42112,blackbox=42113)
     services=json.loads(s._compose('config','--format','json',capture_output=True).stdout)['services']
     def mounts(name):return {m.get('source') for m in services[name].get('volumes',[]) if m['type']=='volume'}
-    writer=next(m['source'] for m in services['cyberfield-obs']['volumes'] if m['target']=='/run/observation-identity')
-    assert writer in mounts('cyberfieldd')
-    assert writer not in mounts('cyberfield-process-exporter')
+    writer=next(m['source'] for m in services['observation-consumer']['volumes'] if m['target']=='/run/observation-identity')
+    assert writer in mounts('api')
+    assert writer not in mounts('process-exporter')
     assert writer not in mounts('sla-collector')

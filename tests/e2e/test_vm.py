@@ -10,6 +10,7 @@ binary, and the L1 rootfs artifact; it runs in an isolated environment
 """
 
 from __future__ import annotations
+from tests.e2e.harness.cleanup import CleanupAssertions
 
 import os
 import re
@@ -133,7 +134,7 @@ def test_firecracker_l1_full_flow(vm_platform, request) -> None:
     stack, endpoints = vm_platform
     report = Report()
     admin = AdminSession().login(endpoints)
-    flow = CompetitionFlow(admin, report, VM_FIXTURE, scenario_root=SCENARIO_ROOT)
+    flow = CompetitionFlow(admin, report, VM_FIXTURE, scenario_root=SCENARIO_ROOT, absence_probe=CleanupAssertions.for_stack(stack).verify)
     request.addfinalizer(flow.best_effort_cleanup)
 
     prepared = flow.prepare()

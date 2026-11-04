@@ -85,6 +85,8 @@ class Stack:
     vm: bool = False
     compose_files: tuple[Path, ...] = COMPOSE_FILES
     reconcile_workers: int = 1
+    observation_volume_id: str = ""
+    observation_mounted: bool = False
 
     @classmethod
     def create(cls, artifact_dir: Path, *, profiles: tuple[str, ...] = ("access",), vm: bool = False) -> "Stack":
@@ -97,6 +99,7 @@ class Stack:
         return cls(
             profiles=profiles,
             reconcile_workers=workers,
+            observation_volume_id=secrets.token_hex(16) if "observe" in profiles else "",
             artifact_dir=artifact_dir.resolve(),
             project=f"cyberfield-e2e-{secrets.token_hex(5)}",
             ports=ports,
@@ -156,6 +159,8 @@ class Stack:
             env['CYBERFIELD_WG_PRIVATE_KEY'] = self.private_key
         if 'observe' in self.profiles:
             env.update({
+                'CYBERFIELD_OBS_VOLUME_ID': self.observation_volume_id,
+                'CYBERFIELD_OBS_MAX_BYTES': str(8 * 1024**3),
                 'LOKI_HOST_PORT': str(self.ports['loki']),
                 'PROMETHEUS_HOST_PORT': str(self.ports['prometheus']),
                 'GRAFANA_HOST_PORT': str(self.ports['grafana']),
@@ -233,6 +238,26 @@ class Stack:
                           f"host.docker.internal:{self.ports['blackbox']}"))
         return target
 
+    def prepare_observation_storage(self) -> None:
+        """Provision real, run-owned dedicated storage; never bypass the gate."""
+        root_text = os.environ.get('E2E_OBSERVATION_STORAGE_ROOT', '')
+        if not root_text:
+            raise RuntimeError('observe E2E requires E2E_OBSERVATION_STORAGE_ROOT on a dedicated disk')
+        root = Path(root_text)
+        if not root.is_absolute() or not root.is_dir() or root.is_symlink():
+            raise RuntimeError('observation test storage root must be an existing absolute directory')
+        if root.stat().st_dev == Path('/').stat().st_dev:
+            raise RuntimeError('observation test storage must not use the system filesystem')
+        source = root / self.project
+        source.mkdir(mode=0o700)  # Existing paths are not run-owned.
+        (source / '.cyberfield-observation-volume').write_text(self.observation_volume_id + '\n')
+        target = self.artifact_dir / 'state/campaigns'
+        target.mkdir(parents=True, mode=0o700)
+        if target.is_mount() or any(target.iterdir()):
+            raise RuntimeError('refusing to hide existing observation test state')
+        subprocess.run(['mount', '--bind', str(source), str(target)], check=True, capture_output=True, text=True)
+        self.observation_mounted = True
+
     def start(self) -> Endpoints:
         if not os.environ.get("SYSBOX_IMAGE"):
             raise ValueError("E2E requires an explicit verified SYSBOX_IMAGE for API and agent")
@@ -244,6 +269,7 @@ class Stack:
         self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._ensure_dsh_network()
         if "observe" in self.profiles:
+            self.prepare_observation_storage()
             self.prepare_prometheus_config()
         self._compose("up", "-d", "--build", "--wait", "--wait-timeout", "180")
         return self.endpoints()
@@ -282,7 +308,7 @@ class Stack:
         CYBERFIELD_WG_PRIVATE_KEY, so the server identity — and therefore every
         config already given to a team — stays valid across the restart.
         """
-        self._compose("restart", "cyberfield-wg")
+        self._compose("restart", "access")
         self._wait_for_data_plane()
 
     def _wait_for_data_plane(self, *, timeout: float = 60.0) -> None:
@@ -349,5 +375,8 @@ class Stack:
             print(f"E2E_KEEP_STACK=1: retaining Compose project {self.project} for diagnostics", flush=True)
             print(f"  docker compose -p {self.project} -f {COMPOSE_FILE} ps", flush=True)
             return
-        self._compose("down", "--volumes", "--remove-orphans", check=False)
+        result = self._compose("down", "--volumes", "--remove-orphans", check=False)
+        if self.observation_mounted and result.returncode == 0:
+            subprocess.run(["umount", str(self.artifact_dir / "state/campaigns")], check=True)
+            self.observation_mounted = False
         self._remove_dsh_network()

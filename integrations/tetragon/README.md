@@ -56,3 +56,35 @@ exclusive archive ownership. Open segments are skipped; hashes run outside the
 append mutex. Shutdown joins this maintenance loop before releasing ownership.
 Sealing errors are retried and reported by `cyberfield_observation_seal_failed`;
 PostgreSQL and compression are never part of the source callback.
+
+Final attribution is also performed on typed, dequeued events before protobuf
+JSON encoding. This is the same authoritative ownership/PID resolver used by
+capture, not a new pre-queue filter: unknown/shared subjects still enter the
+queue and the queue callback remains IO-free. The capture loop checks ownership
+again and remains the sole durable writer. The pre-encoding decision counters
+are diagnostic only; upstream queue and perf-buffer loss counters remain the
+capture-loss evidence. Record before/after deltas under load, not just counters
+reset by restarting a sensor.
+
+Owned process records carry `process.cyberfield_node` only when Docker's
+`sysbox.resource_type=sysbox_node` and `sysbox.resource_name` labels establish
+it. The field is reserved, overwritten from verified ownership and omitted when
+unknown; neither container-name guesses nor event-supplied values are trusted.
+Persisted ownership records permit additive node enrichment for old full IDs,
+without changing a known topology/node. Process SLA consumers require this node
+identity and retain every matching service per exec ID, including overlapping
+service declarations; exit removes that exec ID's associations only.
+
+A real 45-node cold start also exposed durable-writer backpressure on the
+independent data disk. Capture now groups up to 2048 records / 8 MiB per commit,
+retaining data fsync → manifest fsync → directory fsync publication. The 100 ms
+flush timer starts with a nonempty batch and is disarmed after a flush: a tick
+that expires during slow disk IO must not immediately force another tiny
+commit. No record, checkpoint or integrity check is skipped.
+
+The bounded subscriber queue is 262144 entries. Its Go runtime uses GOGC=200
+and a 4 GiB soft memory budget to limit repeated scanning of queued protobufs.
+These absorb bursts, not substitute for throughput: acceptance must recreate
+all 45 nodes and compare loss counters within the same sensor process. Failed
+load-run metrics and committed logs must be retained separately, not erased by
+a restart or presented as a successful acceptance run.

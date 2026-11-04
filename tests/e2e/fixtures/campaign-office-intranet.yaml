@@ -1,0 +1,14 @@
+# E2E 比赛定义：杉数科技办公内网（L3，13 节点 6 flag）单题 × 1 队。
+campaign_id: e2e-office-intranet
+name: 办公内网渗透 E2E
+reset_max: 1
+reset_cooldown_seconds: 0
+teams:
+  - id: team-red
+    name: Red Team
+scenarios:
+  - test-L3-office-intranet
+disclosure: high
+window_open_offset: -1m
+window_close_offset: 6h
+ready_deadline_offset: 30m

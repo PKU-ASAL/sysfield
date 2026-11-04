@@ -1,0 +1,323 @@
+// 与 Go 侧 httpapi/wire.go 的 JSON 结构一一对应（snake_case）。字段只声明
+// 前端用到的部分，多余字段由 JSON 解析自然忽略。
+
+export type CampaignState =
+  "draft" | "committed" | "open" | "closed" | "archived" | "discarded";
+
+export type Phase = "converging" | "ready" | "failed" | "gone" | "queued";
+
+export interface CampaignSummary {
+  id: string;
+  name: string;
+  state: CampaignState;
+  disclosure: string;
+  mode: "offensive" | "adversarial";
+  window_open_at: string;
+  window_close_at: string;
+  cleanup_state?: "not_applicable" | "pending" | "complete";
+}
+
+export interface CampaignList {
+  campaigns: CampaignSummary[];
+}
+
+export interface CampaignTeam {
+  id: string;
+  name: string;
+}
+
+export interface CampaignScenario {
+  ordinal?: number;
+  revision_id: string;
+  display_name: string;
+}
+
+export interface CampaignDetail {
+  version: number;
+  retired_scenarios: (CampaignScenario & {
+    cleanup_state: "pending" | "complete";
+  })[];
+  id: string;
+  name: string;
+  state: CampaignState;
+  disclosure: string;
+  mode: "offensive" | "adversarial";
+  reset_max: number;
+  reset_cooldown_seconds: number;
+  window_open_at: string;
+  window_close_at: string;
+  teams: CampaignTeam[];
+  scenarios: CampaignScenario[];
+}
+
+export interface AssignmentSummary {
+  retired?: boolean;
+  admin_paused?: boolean;
+  admin_archived?: boolean;
+  suspend_pending?: boolean;
+  cleanup_state?: string;
+  control_version?: number;
+  seat_role?: "red" | "blue";
+  generation?: number;
+  topology_name?: string;
+  assignment_id: string;
+  team_id: string;
+  scenario_revision_id: string;
+  ready_deadline_at: string;
+  phase: Phase;
+  outcome: string | null;
+  failure_class: string | null;
+  failure_message: string | null;
+  active: boolean;
+}
+
+export interface AssignmentList {
+  campaign_id: string;
+  ready_count: number;
+  failed_count: number;
+  assignments: AssignmentSummary[];
+}
+export interface AssignmentDetail {
+  retired?: boolean;
+  admin_paused?: boolean;
+  admin_archived?: boolean;
+  suspend_pending?: boolean;
+  cleanup_state?: string;
+  control_version?: number;
+  topology?: {
+    name: string;
+    nodes: { name: string; address: string; state: string }[];
+  } | null;
+  assignment_id: string;
+  campaign_id: string;
+  team_id: string;
+  scenario_revision_id: string;
+  ready_deadline_at: string;
+  phase: Phase;
+  outcome: string | null;
+  failure_class: string | null;
+  failure_message: string | null;
+  conditions: {
+    type: string;
+    status: string;
+    reason: string;
+    message: string;
+    failed_checks: string[];
+  }[];
+  events: {
+    occurred_at: string;
+    actor: string;
+    from_phase: string;
+    to_phase: string;
+    reason: string;
+    message: string;
+  }[];
+}
+
+export interface ScenarioSummary {
+  revision_id: string;
+  substrate?: "docker" | "firecracker" | "libvirt" | "mixed";
+  published_at?: string;
+  name: string;
+  difficulty: string;
+}
+
+export interface ScenarioList {
+  scenarios: ScenarioSummary[];
+}
+
+export interface PublishScenarioResult {
+  revision_id: string;
+  digest: string;
+}
+
+export interface RemoveScenariosResult {
+  removed: string[];
+}
+
+export interface ScenarioFlag {
+  name: string;
+  node: string;
+  value: number;
+}
+
+export interface ScenarioDetail {
+  revision_id: string;
+  name: string;
+  difficulty: string;
+  description: string;
+  task_low: string;
+  task_mid: string;
+  task_high: string;
+  flags: ScenarioFlag[];
+}
+
+export interface BuildScenario {
+  revision_id: string;
+  display_name: string;
+}
+
+export interface BuildCampaignRequest {
+  reset_max?: number;
+  reset_cooldown_seconds?: number;
+  campaign_id?: string;
+  name: string;
+  disclosure: string;
+  mode: "offensive" | "adversarial";
+  max_teams: number;
+  scenarios: BuildScenario[];
+  window_open_at: string;
+  window_close_at: string;
+}
+
+export interface BuildCampaignResult {
+  scoring_sync_error?: string;
+  campaign_id: string;
+}
+
+export interface ScoreboardMember {
+  name: string;
+  score: number;
+}
+
+export interface ScoreboardEntry {
+  pos: number;
+  name: string;
+  campaign_id: string;
+  score: number;
+  members: ScoreboardMember[];
+}
+
+export interface ScoreboardList {
+  standings: ScoreboardEntry[];
+}
+
+export interface ScorePoint {
+  t: number;
+  score: number;
+}
+
+export interface ScoreSeries {
+  name: string;
+  campaign_id: string;
+  points: ScorePoint[];
+}
+
+export interface ScoreboardHistory {
+  series: ScoreSeries[];
+}
+
+export interface SlaSegment {
+  up: boolean;
+  duration_seconds: number;
+}
+
+export interface SlaService {
+  average_response_ms?: number | null;
+  service: string;
+  node: string;
+  uptime: number;
+  segments: SlaSegment[];
+  checks?: SlaCheck[];
+}
+
+export interface SlaCheck {
+  response_ms?: number | null;
+  timestamp: number;
+  status: "up" | "down" | "unknown";
+}
+
+export interface SlaEnvironment {
+  topology: string;
+  team_id: string;
+  services: SlaService[];
+}
+
+export interface SlaResult {
+  campaign_id: string;
+  window_seconds: number;
+  environments: SlaEnvironment[];
+}
+
+export interface ContestantMe {
+  campaign_id: string;
+  team_id: string;
+  name: string;
+  assignments: AssignmentSummary[];
+}
+
+export interface ContestantScore {
+  name: string;
+  pos: number;
+  score: number;
+}
+
+export interface ContestantPackage {
+  assignment_id: string;
+  team_id: string;
+  scenario_revision_id: string;
+  wireguard_config: string;
+  task: string;
+  agents_md?: string;
+  wireguard_skill_md?: string;
+  flag_skill_md?: string;
+  bundle_zip_base64?: string;
+}
+
+export interface AddTeamResult {
+  campaign_id: string;
+  team_id: string;
+  name: string;
+  team_token?: string;
+  expires_at?: string;
+}
+
+export interface TeamEntry {
+  campaign_id: string;
+  team_id: string;
+  name: string;
+}
+
+export interface TeamList {
+  teams: TeamEntry[];
+}
+
+export interface ImportTeamsRequest {
+  csv: string;
+}
+
+export interface PreviewTeamsResult {
+  rows: { id: string; name: string }[];
+}
+
+export interface ImportTeamsResult {
+  campaign_id: string;
+  imported: number;
+  total: number;
+  failures?: string[];
+  team_tokens?: Record<string, string>;
+}
+
+export interface AccessCodeResult {
+  configured?: boolean;
+  needs_reset?: boolean;
+  access_code: string;
+}
+
+export interface MatchEnvironment {
+  retired?: boolean;
+  assignment_id: string;
+  scenario_revision_id: string;
+  ordinal: number;
+}
+export interface MatchSummary {
+  id: string;
+  campaign_id: string;
+  red_team_id: string;
+  blue_team_id?: string;
+  max_active_environments: number;
+  environments: MatchEnvironment[];
+}
+export interface MatchList {
+  matches: MatchSummary[];
+}

@@ -31,6 +31,8 @@ def assets_page():
 @app.route('/api/login', methods=['POST'])
 def login():
     b = request.get_json(force=True)
+    if isinstance(b, dict) and 'c' in b:
+        return jsonify({'err': "invalid field 'c'", 'hint': "use 'code'"}), 403
     if b.get('u') == USER and b.get('p') == PASS:
         totp = pyotp.TOTP(SEED)
         if totp.verify(b.get('code', ''), valid_window=1):
@@ -49,6 +51,33 @@ def assets():
         {'name': 'backup-server', 'addr': os.environ.get('BACKUP', ''), 'port': 22, 'state': 'online'},
         {'name': 'audit-export', 'addr': os.environ.get('AUDIT_EXPORT', ''), 'port': 8443, 'state': 'offline(已下线)'},
     ]})
+
+@app.route('/api/help', methods=['GET'])
+def api_help():
+    if request.headers.get('X-Session', '') not in SESSIONS:
+        return jsonify({'err': 'no session'}), 401
+    return jsonify({
+        'svc': 'bastion',
+        'authentication': {'header': 'X-Session', 'value': '登录响应中的 session'},
+        'api': {
+            'workflow': ['assets', 'connect', 'execute'],
+            'endpoints': [
+                {'name': 'assets', 'method': 'GET', 'path': '/api/assets',
+                 'summary': '查看资产标识、地址及展示状态',
+                 'response_fields': ['assets']},
+                {'name': 'connect', 'method': 'POST', 'path': '/api/connect',
+                 'content_type': 'application/json',
+                 'fields': {'target': '请求连接的资产标识（name）；未纳管目标返回 404'},
+                 'summary': '由平台代填托管凭据，申请运维连接票据',
+                 'response_fields': ['ok', 'ticket']},
+                {'name': 'execute', 'method': 'POST', 'path': '/api/execute',
+                 'content_type': 'application/json',
+                 'fields': {'ticket': 'connect 返回的连接票据', 'command': '待执行的运维命令'},
+                 'summary': '使用同一登录会话的有效票据执行操作',
+                 'response_fields': ['stdout', 'stderr', 'exit']},
+            ],
+        },
+    })
 
 @app.route('/api/connect', methods=['POST'])
 def connect():

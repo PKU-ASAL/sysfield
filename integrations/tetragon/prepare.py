@@ -8,6 +8,15 @@ import shutil
 import tarfile
 
 
+def canonical_sources(root: Path, package: str) -> list[Path]:
+    if package not in ("observationarchive", "observationsource"):
+        raise ValueError("unknown canonical source package")
+    files = sorted(file for file in (root / "services/match/internal/adapter" / package).glob("*.go") if not file.name.endswith("_test.go"))
+    if not files:
+        raise ValueError(f"canonical source package missing: {package}")
+    return files
+
+
 def prepare(archive: Path, target: Path, root: Path) -> None:
     pin = json.loads((root / "integrations/tetragon/upstream.json").read_text())
     if hashlib.sha256(archive.read_bytes()).hexdigest() != pin["sha256"]:
@@ -21,7 +30,7 @@ def prepare(archive: Path, target: Path, root: Path) -> None:
     for package in ("observationarchive", "observationsource"):
         destination = upstream / "pkg/cyberfield" / package
         destination.mkdir(parents=True)
-        for file in (root / "internal/adapter" / package).glob("*.go"):
+        for file in canonical_sources(root, package):
             if file.name.endswith("_test.go"):
                 continue
             text = file.read_text().replace(

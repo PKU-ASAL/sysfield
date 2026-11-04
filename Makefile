@@ -1,13 +1,17 @@
 .DEFAULT_GOAL := help
 
-PROJECT ?= cyberfield
+PNPM ?= pnpm
 ENV_FILE ?= .env
+# Read only validated selector fields; never source secrets as Make or shell code.
+shell_quote = '$(subst ','"'"',$(1))'
+instance_setting = $(if $(filter __INSTANCE_ERROR__,$(shell python3 scripts/instance_setting.py --env-file $(call shell_quote,$(ENV_FILE)) $(1) || echo __INSTANCE_ERROR__)),$(error Cannot resolve instance settings from $(ENV_FILE)),$(shell python3 scripts/instance_setting.py --env-file $(call shell_quote,$(ENV_FILE)) $(1)))
+PROJECT ?= $(call instance_setting,project)
 SERVICE ?=
-APP_SERVICES := cyberfieldd cyberfield-gateway web
+APP_SERVICES := api gateway web
 TARGET_SERVICES = $(if $(strip $(SERVICE)),$(SERVICE),$(APP_SERVICES))
 # 分层：与 deploy/compose.yaml 的 x-cyberfield-tiers 必须一致
 # （tests/python/test_stack_parity.py 断言二者不漂移）。无 profile 的服务永远启动。
-PROFILES ?= access observe
+PROFILES ?= $(call instance_setting,profiles)
 LIVE_CONFIG ?= tests/e2e/env/.env.live
 VM_CONFIG ?= deploy/vm/.env.vm
 # COMPOSE_PROJECT_NAME 与 --project-name 必须是同一个值：观测链路的取流脚本
@@ -15,10 +19,12 @@ VM_CONFIG ?= deploy/vm/.env.vm
 # --profile 是全局 flag，必须位于子命令之前。
 COMPOSE = python3 scripts/compose.py --project "$(PROJECT)" --env-file "$(ENV_FILE)" --profiles $(PROFILES) --
 TEST_DATABASE_PORT ?= 0
+# Disposable tests must not depend on a deployed instance or its .env.
+TEST_PROJECT_PREFIX ?= sysfield-test
 E2E_RESOURCE_WORKERS ?= 4
 TAIL ?= 100
-WEB_URL ?= http://127.0.0.1:39888
-BACKUP_DIR ?= .cyberfield-backups/$(PROJECT)
+WEB_URL ?= $(call instance_setting,web_url)
+BACKUP_DIR ?= $(call instance_setting,backup_root)
 ACTION ?= up
 S ?= L1-struts2
 F ?= campaigns/campaign.example.yaml
@@ -32,22 +38,22 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-flow e2e-access e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-resource-execution e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean
+	e2e-flow e2e-access e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "CyberField — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: build-api build-web ## 本地构建前后端（首次需 cd web && npm ci）
+build: build-api build-web ## 本地构建前后端（首次需 pnpm install --frozen-lockfile）
 build-api:
-	go build ./...
+	cd services/match && go build ./...
 build-web:
-	npm --prefix web run build
+	$(PNPM) -r --if-present build
 
 check: ## Go、前端与文档链接检查
-	go vet ./...
-	npm --prefix web run lint
-	npm --prefix web run format:check
-	npm --prefix web run check
+	cd services/match && go vet ./...
+	$(PNPM) -r --if-present lint
+	$(PNPM) --filter @sysfield/match format:check
+	$(PNPM) -r --if-present check
 	node scripts/check_docs_links.mjs
 
 SUITE ?=
@@ -81,6 +87,12 @@ else ifeq ($(SUITE),e2e-adversarial)
 TEST_TARGETS := e2e-adversarial
 else ifeq ($(SUITE),e2e-offensive-full)
 TEST_TARGETS := e2e-offensive-full
+else ifeq ($(SUITE),e2e-office-intranet)
+TEST_TARGETS := e2e-office-intranet
+else ifeq ($(SUITE),e2e-office-intranet-multi)
+TEST_TARGETS := e2e-office-intranet-multi
+else ifeq ($(SUITE),e2e-office-intranet-reset)
+TEST_TARGETS := e2e-office-intranet-reset
 else ifeq ($(SUITE),e2e-resource-execution)
 TEST_TARGETS := e2e-resource-execution
 else ifeq ($(SUITE),e2e-vm)
@@ -88,7 +100,7 @@ TEST_TARGETS := e2e-vm
 else ifeq ($(SUITE),all)
 TEST_TARGETS := test-unit test-db test-module test-browser e2e-flow e2e-access e2e-observability e2e-recovery
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-access, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, e2e-capacity, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-access, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-office-intranet, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, e2e-capacity, or all)
 endif
 
 # A host has only one WireGuard data plane; aggregate suites must be serial.
@@ -96,13 +108,13 @@ endif
 
 test: $(TEST_TARGETS) ## 按 SUITE 选择测试；未指定时运行本地默认测试
 test-unit:
-	go test ./...
+	cd services/match && go test ./...
 test-integration: ## 对显式指定的一次性 PostgreSQL 运行 repository 集成测试
 	@test -n "$(CYBERFIELD_TEST_DATABASE_URL)" || { echo 'CYBERFIELD_TEST_DATABASE_URL 未设置；拒绝连接未知数据库' >&2; exit 2; }
-	CYBERFIELD_TEST_DATABASE_URL="$(CYBERFIELD_TEST_DATABASE_URL)" go test ./internal/adapter/postgres -count=1
+	cd services/match && CYBERFIELD_TEST_DATABASE_URL="$(CYBERFIELD_TEST_DATABASE_URL)" go test ./internal/adapter/postgres -count=1
 test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 	@set -eu; \
-	test_project="$(PROJECT)-test-$$$$"; \
+	test_project="$(TEST_PROJECT_PREFIX)-$$$$"; \
 	compose() { CYBERFIELD_DATA_DIR="/tmp/$$test_project-state" CYBERFIELD_MASTER_KEY="test-only-master-key-0123456789abcdef" CYBERFIELD_WG_CONTROL_TOKEN="test-only-control-token-0123456789" COMPOSE_PROFILES=test COMPOSE_PROJECT_NAME="$$test_project" docker compose --project-name "$$test_project" \
 		--env-file tests/e2e/env/e2e.env --profile test -f deploy/compose.yaml "$$@"; }; \
 	cleanup() { compose down --volumes --remove-orphans >/dev/null 2>&1 || true; }; \
@@ -115,9 +127,9 @@ test-db: ## 启动 tmpfs PostgreSQL、运行集成测试并自动删除容器
 test-module:
 	$(PYTHON) -m pytest tests/python tests/e2e/unit -q
 test-contract:
-	go test ./tests/contract/... -count=1
+	cd services/match && go test ./tests/contract/... -count=1
 test-browser: ## 构建前端并运行浏览器测试
-	npm --prefix web run test:browser
+	$(PNPM) --filter @sysfield/match test:browser
 
 e2e-flow: ## 核心主链路 E2E：管理员建赛→选手接入解题→计分→归档（需 Docker + Sysbox + WireGuard）
 	$(PYTHON) -m pytest tests/e2e/test_flow.py -v
@@ -150,8 +162,8 @@ e2e-clean: ## 只清理明确归属 E2E Compose 项目的资源；保留未标�
 	$(PYTHON) scripts/e2e_cleanup.py
 
 fmt: ## 格式化 Go 和前端源码
-	gofmt -w cmd internal tests
-	npm --prefix web run format
+	gofmt -w services/match/cmd services/match/internal services/match/tests tests
+	npm --prefix apps/match run format
 
 config-check: ## 校验 Compose 配置，不输出密钥
 	$(COMPOSE) config --quiet
@@ -162,7 +174,7 @@ up: config-check ## 首次启动全栈；SERVICE 可缩小范围（包含依赖�
 deploy: config-check ## 重建并更新前后端、认证网关；不重启依赖
 	$(COMPOSE) build $(TARGET_SERVICES)
 	$(COMPOSE) up -d --no-deps --wait --wait-timeout 120 $(TARGET_SERVICES)
-	$(if $(filter cyberfieldd,$(TARGET_SERVICES)),$(COMPOSE) restart --no-deps web)
+	$(if $(filter api,$(TARGET_SERVICES)),$(COMPOSE) restart --no-deps web)
 	$(MAKE) health
 
 down: ## 停止全栈并保留数据卷；SERVICE 指定时只停止服务
@@ -216,6 +228,18 @@ e2e-adversarial: ## 真实红蓝共享 Match Docker/Sysbox/WireGuard 验收，�
 e2e-offensive-full: ## 仿真 offensive 比赛全流程：攻击、记分、自助重置、蓝队遥测与清理
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_offensive_full.py -v
+
+e2e-office-intranet: ## L3 办公内网赛题验收：全链 walkthrough、六 flag 记分、蜜罐假 flag 拒绝
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_office_intranet.py -v
+
+e2e-office-intranet-multi: ## L3 办公内网三队并发验收：同时建环境、独立 /24、互不串扰、各自判分
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_multi.py -v
+
+e2e-office-intranet-reset: ## L3 办公内网 reset 换代验收：gen0 解题 → 自助 reset → gen1 重建、旧 flag 判错、不重复计分
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_office_intranet_reset.py -v
 
 release-rehearsal: ## 使用显式旧/新镜像和隔离命令执行发布、备份、升级、回退演练
 	@test -n "$(RELEASE_OLD_IMAGE)" -a -n "$(RELEASE_NEW_IMAGE)" -a -n "$(RELEASE_PROJECT)" -a -n "$(RELEASE_ENV_FILE)" -a -n "$(RELEASE_BACKUP)" || { echo 'Set RELEASE_OLD_IMAGE, RELEASE_NEW_IMAGE, RELEASE_PROJECT, RELEASE_ENV_FILE and RELEASE_BACKUP' >&2; exit 2; }

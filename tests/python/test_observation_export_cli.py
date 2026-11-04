@@ -58,3 +58,38 @@ def test_cli_retains_only_completed_chunks_and_resumes(tmp_path):
 
 def test_empty_incomplete_checkpoint_is_not_progress():
     with pytest.raises(ValueError,match='progress'):copy_chunk(encode(dict(CHECK,count=0)),io.BytesIO())
+
+
+def test_cli_generation_is_bound_to_every_request_and_resume_metadata(tmp_path):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from urllib.parse import urlsplit, parse_qs
+    from scripts.observation_export import download
+    requests = []
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            query = parse_qs(urlsplit(self.path).query)
+            requests.append(query)
+            assert query['generation'] == ['0']
+            assert self.headers['Authorization'] == 'Bearer fixture'
+            frames = (EVENT, CHECK) if not query.get('cursor') else (dict(EVENT, offset=50), dict(CHECK, complete=True, next_cursor=''))
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/x-ndjson')
+            self.end_headers()
+            self.wfile.write(encode(*frames).read())
+        def log_message(self, *args): pass
+    server = HTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=server.serve_forever); thread.start()
+    token = tmp_path/'token'; token.write_text('fixture')
+    output = tmp_path/'export'; origin = f'http://127.0.0.1:{server.server_port}'
+    try:
+        assert download(origin, 'assign-a', token, output, 0) == {'complete': True, 'chunks': 2, 'records': 2}
+        assert requests == [{'generation': ['0']}, {'generation': ['0'], 'cursor': ['next']}]
+        assert download(origin, 'assign-a', token, output, 0)['complete']
+        assert len(requests) == 2
+        with pytest.raises(ValueError, match='different request'):
+            download(origin, 'assign-a', token, output, 1)
+        with pytest.raises(ValueError, match='invalid generation'):
+            download(origin, 'assign-a', token, output, -1)
+    finally:
+        server.shutdown(); thread.join(); server.server_close()
