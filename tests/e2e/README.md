@@ -24,6 +24,7 @@
 |------|--------|------|------|
 | `e2e-flow` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | Docker + Sysbox + WireGuard，无模型密钥 |
 | `e2e-closed-loop` | 真实 CLI 导入 + `ReferenceContestant` + 蓝队观察席 | 隔离完整栈（含观测层） | Docker + Sysbox + WireGuard + Tetragon；`SYSBOX_IMAGE` + `E2E_OBSERVATION_STORAGE_ROOT` |
+| `e2e-boundaries` | 可见性/窗口/失败所有权探针 | 隔离栈 | Docker + Sysbox + WireGuard；`SYSBOX_IMAGE` |
 | `e2e-access` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | 同上；重启数据面、跨队隔离、放宽配置 |
 | `e2e-offensive-full` | 真实攻击与观测 | 独立红蓝共享 Match | Sysbox + WireGuard + Tetragon；G0/G1 导出、reset 与清理 |
 | `e2e-adversarial` | 红蓝权限探针 | 红蓝共享 Match | 必需蓝席、红队观测拒绝、蓝队 flag 拒绝 |
@@ -41,6 +42,7 @@
 ```sh
 make test SUITE=e2e-flow    # 核心主链路全流程
 make test SUITE=e2e-closed-loop # 单套件闭环：CLI 导入→三题切换→解题→蓝队观测/导出→归档清理
+make test SUITE=e2e-boundaries  # entry-only/admin-only、窗口拒绝、失败 Apply 保留所有权
 make test SUITE=e2e-access  # 接入隔离与恢复
 make test SUITE=e2e-observability # Tetragon/文件/Loki/鉴权/进程指标与恢复
 make test SUITE=e2e-recovery # 离线备份→新项目恢复→历史查询→新比赛
@@ -112,6 +114,7 @@ tests/e2e/
   unit/                 纯逻辑单测（fake transport，无需容器）
   test_flow.py          e2e-flow 核心主链路
   test_closed_loop.py   e2e-closed-loop 单套件闭环（导入/切换/观测/导出/清理）
+  test_boundaries.py    e2e-boundaries 可见性、窗口与失败 Apply 所有权
   test_access.py        e2e-access 接入隔离与恢复
   test_live.py          e2e-live 全流程
   test_dsh.py           e2e-dsh 全流程
