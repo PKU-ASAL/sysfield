@@ -47,7 +47,12 @@ func TestObserveOperationMapsKnownAndUnknownStates(t *testing.T) {
 		t.Run(tc.status, func(t *testing.T) {
 			client := protocolClient(t, func(r *http.Request) (*http.Response, error) {
 				require.Equal(t, "/v1/runs/run-1", r.URL.Path)
-				return protocolResponse(http.StatusOK, `{"id":"run-1","topology":"cf-a","operation_key":"k","op":"destroy","status":"`+tc.status+`","error":"boom"}`), nil
+				wire := validDestroyRun()
+				wire["status"] = tc.status
+				if tc.status != "done" {
+					wire["error"] = "boom"
+				}
+				return protocolResponse(http.StatusOK, jsonBody(t, wire)), nil
 			})
 			got, err := client.ObserveOperation(context.Background(), "run-1", "cf-a", "k")
 			require.NoError(t, err)
@@ -86,7 +91,7 @@ func TestCleanupRuntimeSeparatesInspectionAndMetadataDeletion(t *testing.T) {
 	client := protocolClient(t, func(r *http.Request) (*http.Response, error) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/topologies/cf-a/cleanup-inspection":
-			return protocolResponse(http.StatusOK, `{"resources":[],"active_operations":[],"state_exists":true,"metadata_exists":true}`), nil
+			return protocolResponse(http.StatusOK, jsonBody(t, validCleanupInspection())), nil
 		case r.Method == http.MethodDelete && r.URL.Path == "/v1/topologies/cf-a":
 			require.NotEqual(t, "true", r.URL.Query().Get("force"))
 			return protocolResponse(http.StatusOK, `{}`), nil

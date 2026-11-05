@@ -94,14 +94,23 @@ func (c *Client) observeOperation(ctx context.Context, externalRef, expectedTopo
 		return reconcile.OperationObservation{}, c.statusError(resp, fmt.Sprintf("observe operation %s", externalRef))
 	}
 	var wire struct {
-		ID             string `json:"id"`
-		InputsRequired bool   `json:"inputs_required"`
-		Op             string `json:"op"`
-		Operation      string `json:"operation"`
-		Topology       string `json:"topology"`
-		OperationKey   string `json:"operation_key"`
-		Status         string `json:"status"`
-		Error          string `json:"error"`
+		ID             string          `json:"id"`
+		InputsRequired bool            `json:"inputs_required"`
+		Op             string          `json:"op"`
+		Operation      string          `json:"operation"`
+		Topology       string          `json:"topology"`
+		OperationKey   string          `json:"operation_key"`
+		Status         string          `json:"status"`
+		Error          string          `json:"error"`
+		ErrorCode      string          `json:"error_code"`
+		AgentID        string          `json:"agent_id"`
+		QueuedAt       time.Time       `json:"queued_at"`
+		StartedAt      time.Time       `json:"started_at"`
+		Revision       string          `json:"revision"`
+		Attempt        int             `json:"attempt"`
+		LeaseOwner     string          `json:"lease_owner"`
+		Target         string          `json:"target"`
+		Cleanup        *cleanupReceipt `json:"cleanup"`
 	}
 	if err := decodeOperation(resp.Body, &wire); err != nil {
 		return reconcile.OperationObservation{}, fmt.Errorf("sysbox: observe operation %s: decode: %w", externalRef, err)
@@ -119,13 +128,19 @@ func (c *Client) observeOperation(ctx context.Context, externalRef, expectedTopo
 	case "running":
 		state = reconcile.OperationStateRunning
 	case "done":
+		if kind == "destroy" {
+			receipt := wire.Cleanup
+			if wire.Error != "" || wire.ErrorCode != "" || wire.StartedAt.IsZero() || wire.StartedAt.Before(wire.QueuedAt) || wire.Target != "" || !receipt.valid(expectedTopology) || receipt.RunID != wire.ID || receipt.AgentID != wire.AgentID || !receipt.QueuedAt.Equal(wire.QueuedAt) || receipt.Revision != wire.Revision || receipt.Attempt != wire.Attempt || receipt.LeaseOwner != wire.LeaseOwner || receipt.ObservedAt.Before(wire.StartedAt) {
+				return reconcile.OperationObservation{}, fmt.Errorf("sysbox: destroy completion lacks matching cleanup receipt")
+			}
+		}
 		state = reconcile.OperationStateSucceeded
 	case "failed":
 		state = reconcile.OperationStateFailed
 	case "cancelled":
 		state = reconcile.OperationStateCancelled
 	}
-	return reconcile.OperationObservation{InputsRequired: wire.InputsRequired, ExternalRef: wire.ID, Topology: wire.Topology, OperationKey: wire.OperationKey, State: state, Error: wire.Error, ErrorCode: wire.Status}, nil
+	return reconcile.OperationObservation{InputsRequired: wire.InputsRequired, ExternalRef: wire.ID, Topology: wire.Topology, OperationKey: wire.OperationKey, State: state, Error: wire.Error, ErrorCode: wire.ErrorCode}, nil
 }
 
 var _ reconcile.DestroyRuntime = (*Client)(nil)

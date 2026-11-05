@@ -100,7 +100,7 @@ func (e *ApplyOperationExecutor) Step(ctx context.Context, id string) (stepErr e
 		case OperationStateSucceeded:
 			return e.store.Transition(ctx, op, RuntimeStatusSucceeded, op.ExternalRef, "")
 		case OperationStateFailed, OperationStateCancelled:
-			return e.store.Transition(ctx, op, RuntimeStatusApplyFailed, op.ExternalRef, "provider operation failed")
+			return e.store.Transition(ctx, op, RuntimeStatusApplyFailed, op.ExternalRef, runtimeFailureCode(observed))
 		case OperationStateSubmitted, OperationStateRunning:
 			if observed.InputsRequired {
 				return e.store.Transition(ctx, op, RuntimeStatusResupply, op.ExternalRef, "")

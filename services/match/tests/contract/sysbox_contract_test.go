@@ -248,3 +248,15 @@ func TestSysboxContractReferencesResolve(t *testing.T) {
 	}
 	visit(document)
 }
+
+func TestSysboxContractRequiresCleanupEvidence(t *testing.T) {
+	doc := loadContract(t)
+	receipt := contractSchema(t, doc, "CleanupReceipt")
+	for _, field := range []string{"run_id", "queued_at", "revision", "attempt", "lease_owner", "topology_uid", "state_serial", "empty"} {
+		require.Contains(t, receipt["required"], field)
+	}
+	run := contractSchema(t, doc, "Run")["properties"].(map[string]any)
+	for _, field := range []string{"cleanup", "error_code", "queued_at", "started_at", "lease_owner", "attempt", "revision"} {
+		require.Contains(t, run, field)
+	}
+}
