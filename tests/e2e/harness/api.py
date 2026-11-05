@@ -45,6 +45,18 @@ class HTTPTransport:
     def __init__(self, opener: urllib.request.OpenerDirector) -> None:
         self._opener = opener
 
+    def cookie_jar(self) -> http.cookiejar.CookieJar:
+        """The jar shared by this transport's opener.
+
+        The CLI acceptance needs to replay an established browser session in a
+        separate process; exposing the jar keeps that file (not a token) the
+        only credential crossing the process boundary.
+        """
+        for handler in self._opener.handlers:
+            if isinstance(handler, urllib.request.HTTPCookieProcessor):
+                return handler.cookiejar
+        raise RuntimeError("transport has no cookie jar")
+
     def request(self, method: str, url: str, headers: Mapping[str, str], body: bytes | None) -> Response:
         req = urllib.request.Request(url, data=body, method=method, headers=dict(headers))
         try:

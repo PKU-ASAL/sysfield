@@ -130,3 +130,19 @@ def test_resource_execution_suite_configures_workers_without_mode():
     default = make_dry_run('SUITE=all', '-o', 'test-db')
     assert default.returncode == 0
     assert 'E2E_RESOURCE_EXECUTION' not in default.stdout
+
+
+def test_closed_loop_suite_selects_its_module_and_requires_an_image():
+    result = make_dry_run('SUITE=e2e-closed-loop', 'SYSBOX_IMAGE=sysbox:verified')
+    assert result.returncode == 0, result.stderr
+    assert 'tests/e2e/test_closed_loop.py' in result.stdout
+    assert 'E2E_RECONCILE_WORKERS="4"' in result.stdout
+    assert 'SYSBOX_IMAGE' in result.stdout
+
+
+def test_boundaries_suite_selects_its_module_and_requires_an_image():
+    result = make_dry_run('SUITE=e2e-boundaries', 'SYSBOX_IMAGE=sysbox:verified')
+    assert result.returncode == 0, result.stderr
+    assert 'tests/e2e/test_boundaries.py' in result.stdout
+    assert 'E2E_RECONCILE_WORKERS="4"' in result.stdout
+    assert 'SYSBOX_IMAGE' in result.stdout

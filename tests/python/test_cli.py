@@ -1,7 +1,9 @@
 """CLI tests run against a local fake API; no Docker or live platform changes."""
 import base64
+import http.cookiejar
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -13,6 +15,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import lib
+
+from tests.e2e.harness.scenario_cli import write_netscape_cookie_file
 
 
 def cli(*args):
@@ -62,6 +66,74 @@ def test_directory_import_only_publishes_bundle(tmp_path, api):
     assert path == '/v1/scenarios'
     assert base64.b64decode(body['files']['sysbox/asset']) == content
     assert 'metadata.yaml' in body['files']
+
+
+def test_directory_import_via_admin_cookie_file(tmp_path):
+    """The E2E import path: a session cookie file, no service token."""
+    bundle = tmp_path / 'bundle'
+    (bundle / 'sysbox').mkdir(parents=True)
+    (bundle / 'sysbox' / 'field.sysbox.hcl').write_text('topology {}')
+    jar = http.cookiejar.CookieJar()
+    jar.set_cookie(http.cookiejar.Cookie(
+        version=0, name='sysfield_session', value='sess-1', port=None,
+        port_specified=False, domain='127.0.0.1', domain_specified=False,
+        domain_initial_dot=False, path='/', path_specified=True, secure=False,
+        expires=None, discard=True, comment=None, comment_url=None, rest={},
+        rfc2109=False,
+    ))
+    cookie_file = write_netscape_cookie_file(jar, tmp_path / 'cookies.txt')
+    seen = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != '/auth/session':
+                self.send_response(404)
+                self.end_headers()
+                return
+            seen['get_cookie'] = self.headers.get('Cookie', '')
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(b'{"user":{"id":"admin"},"csrf_token":"csrf-1"}')
+
+        def do_POST(self):
+            seen['post_path'] = self.path
+            seen['origin'] = self.headers.get('Origin')
+            seen['csrf'] = self.headers.get('X-CSRF-Token')
+            seen['post_cookie'] = self.headers.get('Cookie', '')
+            self.rfile.read(int(self.headers.get('Content-Length', '0')))
+            self.send_response(201)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(b'{"revision_id":"sha256:test"}')
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f'http://127.0.0.1:{server.server_port}'
+    environment = {key: value for key, value in os.environ.items()
+                   if key != 'SYSFIELD_API_TOKEN'}
+    environment['SYSFIELD_COOKIE_FILE'] = str(cookie_file)
+    try:
+        result = subprocess.run(
+            [sys.executable, str(ROOT / 'scripts/sysfield.py'), 'scenario', 'import',
+             '--dir', str(bundle), '--api-url', url],
+            capture_output=True, text=True, env=environment,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+    assert result.returncode == 0, result.stderr
+    assert 'sha256:test' in result.stdout
+    assert 'sysfield_session=sess-1' in seen['get_cookie']
+    assert seen['post_path'] == '/v1/scenarios'
+    assert seen['origin'] == url, 'CSRF origin must be the api-url origin'
+    assert seen['csrf'] == 'csrf-1'
+    assert 'sysfield_session=sess-1' in seen['post_cookie']
 
 
 def test_templates_and_all_import(api):
