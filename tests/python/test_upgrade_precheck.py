@@ -361,8 +361,9 @@ def test_report_binds_instance_target_and_snapshot(tmp_path):
     assert precheck.validate_evidence(report, now=NOW + timedelta(seconds=299)) == {'valid': True, 'reason': None}
     assert precheck.validate_evidence(report, now=NOW + timedelta(seconds=301)) == {
         'valid': False, 'reason': 'stale_snapshot'}
-    assert precheck.validate_evidence(report, project='other')['reason'] == 'instance_mismatch'
-    assert precheck.validate_evidence(report, target_declaration_sha256='0' * 64)['reason'] == 'target_mismatch'
+    assert precheck.validate_evidence(report, now=NOW, project='other')['reason'] == 'instance_mismatch'
+    assert precheck.validate_evidence(
+        report, now=NOW, target_declaration_sha256='0' * 64)['reason'] == 'target_mismatch'
 
 
 @pytest.mark.parametrize('verdict,reason', [
