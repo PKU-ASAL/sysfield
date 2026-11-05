@@ -291,10 +291,12 @@ def test_entry_only_hides_non_entry_nodes_and_grants_only_entry_slash32(
         endpoints, team["team_token"], workspace, assignment_id=assignment_id, client=client
     )
     cidrs = allowed_subnets(package.wg_conf.read_text(encoding="utf-8"))
-    assert cidrs == [admin_nodes["web"] + "/32"], (
+    web_address = admin_nodes["web"].split("/", 1)[0]
+    records_address = admin_nodes["records"].split("/", 1)[0]
+    assert cidrs == [web_address + "/32"], (
         f"entry-only must grant exactly the entry /32, got {cidrs}"
     )
-    assert admin_nodes["records"] not in cidrs
+    assert records_address not in cidrs
     assert not any(cidr.endswith("/24") for cidr in cidrs)
 
     flow.archive()
