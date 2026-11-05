@@ -7,17 +7,27 @@ import (
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 )
 
-// topologyWire is the JSON body of GET /v1/topologies/{name}: a Topology
+// topologyWire is the JSON body of GET /v1/topologies/{name}: a workspace.Info
 // object wrapping its status (api/sysbox.v1.yaml components/schemas/Topology).
+//
+// HasHCL only reports whether the mutable workspace pointer exists. A keyed
+// Apply materializes an immutable revision without publishing that pointer, so
+// has_hcl=false is normal for a live topology. The durable evidence a keyed
+// Apply leaves behind is has_state, an in-flight run (active_run_id/
+// active_revision) or a placement (placement_agent_id); together with phase
+// they determine whether the topology exists at all.
 //
 // Nodes and outputs are surfaced into the core type's operational view: nodes
 // feed access derivation, outputs are the scenario's declared values (e.g.
 // output "web_ip") that form part of the contestant's environment overview.
 type topologyWire struct {
-	Name     string             `json:"name"`
-	HasHCL   bool               `json:"has_hcl"`
-	HasState bool               `json:"has_state"`
-	Status   topologyStatusWire `json:"status"`
+	Name             string             `json:"name"`
+	HasHCL           bool               `json:"has_hcl"`
+	HasState         bool               `json:"has_state"`
+	ActiveRunID      string             `json:"active_run_id"`
+	ActiveRevision   string             `json:"active_revision"`
+	PlacementAgentID string             `json:"placement_agent_id"`
+	Status           topologyStatusWire `json:"status"`
 }
 
 // topologyStatusWire is components/schemas/TopologyStatus. deadline_at is a
@@ -115,12 +125,22 @@ func (t topologyWire) toCore() (*campaign.TopologyStatus, error) {
 		})
 	}
 
+	// ArtifactKnown is not a constant: it records whether this response is
+	// evidence that a topology exists at all. has_hcl alone is insufficient
+	// because keyed Apply never publishes the mutable pointer, so absence must
+	// be established from all durable facts together (the caller also treats
+	// phase=gone as absence).
+	artifactKnown := t.HasHCL || t.HasState || t.ActiveRunID != "" || t.PlacementAgentID != ""
+
 	return &campaign.TopologyStatus{
 		Name:             t.Name,
 		HasHCL:           t.HasHCL,
 		HasState:         t.HasState,
-		ArtifactKnown:    true,
+		ArtifactKnown:    artifactKnown,
 		ObservedRevision: t.Status.ObservedRevision,
+		ActiveRunID:      t.ActiveRunID,
+		ActiveRevision:   t.ActiveRevision,
+		PlacementAgentID: t.PlacementAgentID,
 		Phase:            campaign.Phase(t.Status.Phase),
 		DeadlineAt:       deadline,
 		Conditions:       conditions,
