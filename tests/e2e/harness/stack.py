@@ -9,6 +9,7 @@ import subprocess
 import time
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,28 @@ from instance import resolve_instance
 from compose import compose_argv
 COMPOSE_FILE = ROOT / "deploy" / "compose.yaml"
 COMPOSE_FILES = (COMPOSE_FILE, ROOT / 'tests/e2e/compose.override.yaml')
+
+# Read-only snapshots written only from capture_diagnostics. They answer "why
+# did the assignment never become ready" after the stack and its volumes are
+# gone; psql executes each statement and prints every result.
+PLATFORM_DIAGNOSTIC_SQL = (
+    "SELECT id, state FROM campaigns; "
+    "SELECT id, team_id, active, outcome, generation, failure_class, failure_message "
+    "FROM assignments ORDER BY id; "
+    "SELECT assignment_id, intent, status, attempts, last_error "
+    "FROM assignment_runtime_operations ORDER BY created_at; "
+    "SELECT assignment_id, state FROM assignment_cleanup; "
+    "SELECT assignment_id, occurred_at, from_phase, to_phase, reason, message "
+    "FROM assignment_events ORDER BY occurred_at DESC LIMIT 40;"
+)
+SYSBOX_DIAGNOSTIC_SQL = (
+    "SELECT topology, data->>'serial' AS serial, data->'state'->>'topology_uid' AS topology_uid "
+    "FROM sysbox_lifecycle_aggregates; "
+    "SELECT topology, id, data->>'op' AS op, status, agent_id, attempt, data->>'error' AS error "
+    "FROM sysbox_runs ORDER BY updated_at DESC LIMIT 20; "
+    "SELECT topology, agent_id, protocol, bound_at FROM sysbox_topology_placements; "
+    "SELECT * FROM sysbox_agents;"
+)
 VM_COMPOSE_FILES = (
     ROOT / 'deploy/vm/compose.vm.yml',
     ROOT / 'deploy/vm/compose.sysfield.vm.yml',
@@ -280,9 +303,51 @@ class Stack:
         return self.endpoints()
 
     def capture_diagnostics(self) -> None:
+        """Persist compose logs, both databases and topology conditions.
+
+        This runs from a fixture teardown, so it must never raise: a failed
+        capture would mask the assertion that actually failed the test. Every
+        section is written independently and keeps its own error.
+        """
         self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        result = self._compose("logs", "--no-color", check=False, capture_output=True)
-        (self.artifact_dir / "compose.log").write_text(result.stdout + result.stderr, encoding="utf-8")
+        diagnostics = self.artifact_dir / "diagnostics"
+        diagnostics.mkdir(exist_ok=True, mode=0o700)
+        try:
+            result = self._compose("logs", "--no-color", check=False, capture_output=True)
+            (self.artifact_dir / "compose.log").write_text(result.stdout + result.stderr, encoding="utf-8")
+        except Exception as error:  # noqa: BLE001 - diagnostics must not mask the failure
+            (diagnostics / "compose-log-error.txt").write_text(str(error), encoding="utf-8")
+        self._capture_sql(diagnostics / "platform-postgres.sql", "postgres", "sysfield", PLATFORM_DIAGNOSTIC_SQL)
+        self._capture_sql(diagnostics / "sysbox-postgres.sql", "sysbox-postgres", "sysbox", SYSBOX_DIAGNOSTIC_SQL)
+        self._capture_topologies(diagnostics / "topologies.jsonl")
+
+    def _capture_sql(self, target: Path, service: str, user: str, sql: str) -> None:
+        try:
+            result = self._compose(
+                "exec", "-T", service, "psql", "-U", user, "-d", user,
+                "-P", "pager=off", "-A", "-F", " | ", "-c", sql,
+                check=False, capture_output=True,
+            )
+            target.write_text(result.stdout + result.stderr, encoding="utf-8")
+        except Exception as error:  # noqa: BLE001 - see capture_diagnostics
+            target.write_text(f"diagnostic capture failed: {error}\n", encoding="utf-8")
+
+    def _capture_topologies(self, target: Path) -> None:
+        """Ask the sysbox API what it observed, not what the platform recalls."""
+        runs = self.artifact_dir / "state/sysbox/runs"
+        names = sorted(p.name for p in runs.iterdir() if p.is_dir() and not p.name.startswith(".")) if runs.is_dir() else []
+        lines: list[str] = []
+        for name in names:
+            url = f"{self.endpoints().sysbox.rstrip('/')}/v1/topologies/{urllib.parse.quote(name)}"
+            try:
+                with urllib.request.urlopen(url, timeout=10) as response:
+                    lines.append(json.dumps(json.load(response), ensure_ascii=False, indent=2))
+            except Exception as error:  # noqa: BLE001 - see capture_diagnostics
+                lines.append(json.dumps({"topology": name, "error": str(error)}, ensure_ascii=False))
+        try:
+            target.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+        except OSError:
+            pass
 
     def service_ip(self, service: str) -> str:
         """One compose service's address on the project network.
