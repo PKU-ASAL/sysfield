@@ -397,11 +397,19 @@ components:
             type: string
     Phase:
       type: string
+      description: 'topology 的粗粒度相位。gone 是权威缺席（无 workspace 指针、无已提交
+
+        state、无在途 Run、无 placement）；destroyed 表示 destroy 已完成、资源已释放，
+
+        但 workspace 与生命周期元数据仍保留，二者不可互换。
+
+        '
       enum:
       - converging
       - ready
       - failed
       - destroying
+      - destroyed
       - gone
     TopologyStatus:
       type: object
@@ -426,7 +434,11 @@ components:
           type: array
           description: 'sysbox 的只读观测投影。Applied 不包含已完成的 destroy；Asserted 仅在
 
-            场景声明 check/assert 块时有定义；Ready 是 Applied ∧ Provisioned ∧ Asserted。
+            场景声明 check/assert 块时有定义，apply/repair 与 reset 完成后都会重新求值；
+
+            Ready 是 Applied ∧ Provisioned ∧ Asserted。已完成的 destroy 投影为
+
+            phase=destroyed，而不是 converging。
 
             '
           items:

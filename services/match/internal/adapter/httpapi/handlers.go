@@ -416,7 +416,9 @@ func (s *Server) observeAssignment(ctx context.Context, a campaign.Assignment) (
 // consumer contract exposes (converging / ready / failed / gone). An absent
 // topology is "gone"; a destroying topology is still in transition and reads
 // as "converging" to a consumer, because the contract has no destroying
-// bucket and "converging" is the only non-terminal state that is truthful.
+// bucket and "converging" is the only non-terminal state that is truthful. A
+// destroyed topology (resources released, metadata retained) also reads as
+// "gone" to a consumer: the environment no longer exists.
 func projectPhase(status *campaign.TopologyStatus) string {
 	if status == nil {
 		return string(campaign.PhaseGone)
@@ -426,7 +428,7 @@ func projectPhase(status *campaign.TopologyStatus) string {
 		return string(campaign.PhaseReady)
 	case campaign.PhaseFailed:
 		return string(campaign.PhaseFailed)
-	case campaign.PhaseGone:
+	case campaign.PhaseGone, campaign.PhaseDestroyed:
 		return string(campaign.PhaseGone)
 	default:
 		return string(campaign.PhaseConverging)

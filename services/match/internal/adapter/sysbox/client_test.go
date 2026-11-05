@@ -144,6 +144,27 @@ func TestObserveReturnsNilWhenPhaseGone(t *testing.T) {
 	}
 }
 
+func TestObserveReturnsStatusForDestroyedTopology(t *testing.T) {
+	// A completed destroy keeps the workspace and lifecycle metadata: it is not
+	// absent, so Observe must return the status with phase=destroyed rather than
+	// treating the topology as never-created.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{"name": "cf-released", "has_hcl": true, "has_state": true, "status": {"phase": "destroyed", "conditions": []}}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-released")
+	if err != nil {
+		t.Fatalf("Observe returned an error for phase=destroyed: %v", err)
+	}
+	if status == nil {
+		t.Fatal("Observe returned nil for phase=destroyed, want a released status")
+	}
+	if status.Phase != campaign.PhaseDestroyed {
+		t.Fatalf("phase = %q, want %q", status.Phase, campaign.PhaseDestroyed)
+	}
+}
+
 func TestObserveReturnsStatusForKeyedTopologyWithoutHCL(t *testing.T) {
 	// This is the deployed keyed-Apply shape: the immutable revision is
 	// materialized under runs/, the mutable workspace pointer is deliberately

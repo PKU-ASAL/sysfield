@@ -94,9 +94,18 @@ func Decide(in DecisionInput) Action {
 		return Action{Kind: ActionWait}
 	}
 
-	if in.Observed.Phase == PhaseFailed {
+	// A released topology is damaged in the same way a failed convergence is:
+	// the assignment still expects resources. Rebuild while budget remains.
+	if in.Observed.Phase == PhaseFailed || in.Observed.Phase == PhaseDestroyed {
 		if in.Assignment.Generation < in.RebuildBudget {
 			return Action{Kind: ActionRebuild, NextGeneration: in.Assignment.Generation + 1}
+		}
+		if in.Observed.Phase == PhaseDestroyed {
+			return Action{
+				Kind:           ActionCommitFailed,
+				FailureClass:   FailureRebuildExhausted,
+				FailureMessage: "topology was destroyed and rebuild budget is exhausted",
+			}
 		}
 		return Action{
 			Kind:           ActionCommitFailed,
@@ -113,7 +122,7 @@ func Decide(in DecisionInput) Action {
 // terminal outcome and releases no subnet slot, so reactivation re-applies the
 // same generation.
 func decideSuspended(in DecisionInput) Action {
-	if in.Observed != nil && in.Observed.Phase != PhaseGone {
+	if in.Observed != nil && in.Observed.Phase != PhaseGone && in.Observed.Phase != PhaseDestroyed {
 		return Action{Kind: ActionSuspend}
 	}
 	return Action{Kind: ActionWait}
@@ -138,7 +147,7 @@ func decideArchived(in DecisionInput) Action {
 		// so without it the reconciler would destroy the same topology forever.
 		return Action{Kind: ActionWait}
 	}
-	if in.Observed != nil && in.Observed.Phase != PhaseGone {
+	if in.Observed != nil && in.Observed.Phase != PhaseGone && in.Observed.Phase != PhaseDestroyed {
 		return Action{Kind: ActionDestroy}
 	}
 	if in.Assignment.Generation > 0 {
@@ -147,9 +156,10 @@ func decideArchived(in DecisionInput) Action {
 		// the executor can remove those retained generations.
 		return Action{Kind: ActionDestroy}
 	}
-	if in.Observed != nil && in.Observed.Phase == PhaseGone {
-		// A gone status may still represent a sysbox workspace. Route it through
-		// destroy so the executor can delete metadata before releasing the slot.
+	if in.Observed != nil && (in.Observed.Phase == PhaseGone || in.Observed.Phase == PhaseDestroyed) {
+		// A gone status may still represent a sysbox workspace, and a destroyed
+		// one still has metadata; route both through destroy so the executor can
+		// delete metadata before releasing the slot.
 		return Action{Kind: ActionDestroy}
 	}
 	if !in.Assignment.IsTerminal() {

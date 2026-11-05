@@ -347,6 +347,11 @@ func TestDecideArchivedCampaign(t *testing.T) {
 			observed:   statusWith(campaign.PhaseGone),
 			expected:   campaign.Action{Kind: campaign.ActionDestroy},
 		},
+		"pending assignment with a destroyed topology is cleaned": {
+			assignment: pendingAssignment(),
+			observed:   statusWith(campaign.PhaseDestroyed),
+			expected:   campaign.Action{Kind: campaign.ActionDestroy},
+		},
 		"terminal assignment with a live topology is destroyed": {
 			assignment: func() campaign.Assignment {
 				a := pendingAssignment()
@@ -363,6 +368,15 @@ func TestDecideArchivedCampaign(t *testing.T) {
 				return a
 			}(),
 			observed: statusWith(campaign.PhaseGone),
+			expected: campaign.Action{Kind: campaign.ActionDestroy},
+		},
+		"terminal assignment already destroyed is cleaned": {
+			assignment: func() campaign.Assignment {
+				a := pendingAssignment()
+				a.Outcome = &readyOutcome
+				return a
+			}(),
+			observed: statusWith(campaign.PhaseDestroyed),
 			expected: campaign.Action{Kind: campaign.ActionDestroy},
 		},
 		"destroyed assignment is left alone even with a live topology": {
@@ -475,4 +489,41 @@ func TestDecideSuspendsInactiveAssignment(t *testing.T) {
 		Now:           reconcileNow,
 	})
 	require.Equal(t, campaign.ActionWait, released.Kind)
+
+	destroyed := campaign.Decide(campaign.DecisionInput{
+		Assignment:    assignment,
+		Observed:      statusWith(campaign.PhaseDestroyed),
+		CampaignState: campaign.StateOpen,
+		Now:           reconcileNow,
+	})
+	require.Equal(t, campaign.ActionWait, destroyed.Kind, "a completed destroy must not be destroyed again")
+}
+
+// TestDecideRebuildsDestroyedTopology: a live assignment whose topology was
+// released (destroy completed, metadata retained) still expects resources.
+// Rebuild while budget remains; report exhaustion with the specific reason.
+func TestDecideRebuildsDestroyedTopology(t *testing.T) {
+	assignment := pendingAssignment()
+
+	rebuild := campaign.Decide(campaign.DecisionInput{
+		Assignment:    assignment,
+		Observed:      statusWith(campaign.PhaseDestroyed),
+		CampaignState: campaign.StateOpen,
+		RebuildBudget: 3,
+		Now:           reconcileNow,
+	})
+	require.Equal(t, campaign.ActionRebuild, rebuild.Kind)
+	require.Equal(t, 1, rebuild.NextGeneration)
+
+	assignment.Generation = 3
+	exhausted := campaign.Decide(campaign.DecisionInput{
+		Assignment:    assignment,
+		Observed:      statusWith(campaign.PhaseDestroyed),
+		CampaignState: campaign.StateOpen,
+		RebuildBudget: 3,
+		Now:           reconcileNow,
+	})
+	require.Equal(t, campaign.ActionCommitFailed, exhausted.Kind)
+	require.Equal(t, campaign.FailureRebuildExhausted, exhausted.FailureClass)
+	require.Contains(t, exhausted.FailureMessage, "destroyed")
 }

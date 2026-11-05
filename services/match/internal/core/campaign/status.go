@@ -41,7 +41,13 @@ const (
 	PhaseReady      Phase = "ready"
 	PhaseFailed     Phase = "failed"
 	PhaseDestroying Phase = "destroying"
-	PhaseGone       Phase = "gone"
+	// PhaseDestroyed means the destroy completed: resources were released, but
+	// sysbox keeps the workspace and lifecycle metadata for audit and cleanup.
+	// It is not ready, not converging, and not absent.
+	PhaseDestroyed Phase = "destroyed"
+	// PhaseGone is authoritative absence: sysbox has no workspace pointer, no
+	// committed state, no in-flight run and no placement.
+	PhaseGone Phase = "gone"
 )
 
 // Node is one running node in an observed topology, for the operational view
