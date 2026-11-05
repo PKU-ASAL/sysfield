@@ -121,3 +121,35 @@ tests/e2e/
   test_observability.py Tetragon 观测专项（12 个用例，含持久补发与引用登记）
   test_recovery.py      双库、原文、身份与恢复后业务操作验收
 ```
+
+## 真 UI 冒烟（设计，未实现、未在真实栈上运行）
+
+这一层不属于上面的 pytest 套件，也**不是**把 `apps/match/tests` 的 mock 页面搬到真实后端。
+目标是用真实浏览器打真实 web 端口，只保留 3–5 条关键路径：
+
+1. 管理员经 mock UAAA 登录（`/auth/oauth/login` 的 PKCE 回跳链）。
+2. 管理员建赛并选择已导入赛题。
+3. 红队用队伍 token 登录并提交 flag。
+4. 蓝队观察席查看观测并在 UI 触发导出。
+5. 管理员归档并看到清理完成。
+
+建议实现方式（未验证）：
+
+- 新配置 `tests/e2e/ui/playwright.real.config.ts`，`baseURL` 只从
+  `E2E_UI_BASE_URL` 读取，`webServer.reuseExistingServer: false`，禁止
+  mock `page.route`，不依赖 `apps/match/tests/fixtures.ts`。
+- 由 `scripts/e2e_ui_smoke.py`（或新的 make 目标 `e2e-ui-smoke`）在 Python 侧
+  `Stack.create/start`，把 web 端口、管理员 cookie/队伍 token 通过临时文件和
+  环境变量交给 Playwright，`finally` 中归档并 `Stack.stop`；浏览器进程不得继承
+  `SYSBOX_IMAGE` 之外的生产凭据。
+- 登录复用 `tests/e2e/harness/auth.py` 已证明可行的 OAuth + cookie 链；红队席位
+  需要确认 UI 是否提供 team token 入口，否则用 `/auth/team/join` 建立会话后再导航。
+
+未决问题：
+
+- UI 是否暴露赛题导入；若没有，导入仍走 CLI，UI 用例只从“已导入的 revision”开始。
+- 蓝队导出在 UI 上是否已有入口；若只有 API，则该路径会退化为设置 cookie 后调用 API，
+  不再是纯 UI 冒烟。
+- 真实栈启动 2–4 分钟、每条路径 10–30 秒；是否值得进 PR 阻断需要单独的 runner 预算。
+- Playwright 与 pytest 的栈生命周期归属：两个进程都要 root/Docker，必须串行且不能
+  和上述套件共用宿主。
