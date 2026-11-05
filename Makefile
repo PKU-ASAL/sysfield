@@ -38,7 +38,7 @@ PYTHON ?= uv run --with pytest --with pyyaml python
 
 .PHONY: help build build-api build-web test test-unit test-integration test-db test-module test-browser test-contract check fmt \
 	config-check up deploy down status logs restart health backup-db scenario campaign reset clean scenario-import scenario-templates \
-	e2e-flow e2e-access e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean
+	e2e-flow e2e-closed-loop e2e-access e2e-observability e2e-recovery e2e-adversarial e2e-offensive-full e2e-office-intranet e2e-office-intranet-multi e2e-office-intranet-reset e2e-resource-execution e2e-capacity e2e-live-preflight e2e-live e2e-dsh e2e-vm-preflight e2e-vm e2e-clean
 
 help: ## 显示命令；SERVICE 可指定一个或多个 Compose 服务
 	@awk 'BEGIN {FS = ":.*## "; print "sysfield-match — make <command> [SERVICE=web]\n"} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -71,6 +71,8 @@ else ifeq ($(SUITE),browser)
 TEST_TARGETS := test-browser
 else ifeq ($(SUITE),e2e-flow)
 TEST_TARGETS := e2e-flow
+else ifeq ($(SUITE),e2e-closed-loop)
+TEST_TARGETS := e2e-closed-loop
 else ifeq ($(SUITE),e2e-access)
 TEST_TARGETS := e2e-access
 else ifeq ($(SUITE),e2e-observability)
@@ -100,7 +102,7 @@ TEST_TARGETS := e2e-vm
 else ifeq ($(SUITE),all)
 TEST_TARGETS := test-unit test-db test-module test-browser e2e-flow e2e-access e2e-observability e2e-recovery
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-access, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-office-intranet, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, e2e-capacity, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-access, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-office-intranet, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, e2e-capacity, or all)
 endif
 
 # A host has only one WireGuard data plane; aggregate suites must be serial.
@@ -133,6 +135,10 @@ test-browser: ## 构建前端并运行浏览器测试
 
 e2e-flow: ## 核心主链路 E2E：管理员建赛→选手接入解题→计分→归档（需 Docker + Sysbox + WireGuard）
 	$(PYTHON) -m pytest tests/e2e/test_flow.py -v
+
+e2e-closed-loop: ## 单套件闭环 E2E：CLI 导入→三题切换→解题→蓝队观测/导出→归档清理（需 Sysbox/Tetragon）
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_closed_loop.py -v
 
 e2e-access: ## 接入隔离与恢复 E2E：数据面重启恢复、跨队隔离、放宽配置仍隔离
 	$(PYTHON) -m pytest tests/e2e/test_access.py -v

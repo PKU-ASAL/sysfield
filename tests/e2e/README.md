@@ -23,6 +23,7 @@
 | 套件 | driver | 触发 | 依赖 |
 |------|--------|------|------|
 | `e2e-flow` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | Docker + Sysbox + WireGuard，无模型密钥 |
+| `e2e-closed-loop` | 真实 CLI 导入 + `ReferenceContestant` + 蓝队观察席 | 隔离完整栈（含观测层） | Docker + Sysbox + WireGuard + Tetragon；`SYSBOX_IMAGE` + `E2E_OBSERVATION_STORAGE_ROOT` |
 | `e2e-access` | `ReferenceContestant`（固定攻击步骤） | 隔离完整栈 | 同上；重启数据面、跨队隔离、放宽配置 |
 | `e2e-offensive-full` | 真实攻击与观测 | 独立红蓝共享 Match | Sysbox + WireGuard + Tetragon；G0/G1 导出、reset 与清理 |
 | `e2e-adversarial` | 红蓝权限探针 | 红蓝共享 Match | 必需蓝席、红队观测拒绝、蓝队 flag 拒绝 |
@@ -35,10 +36,11 @@
 
 ## 运行
 
-以下套件需要 root、空闲 `cfwg0`、显式已验证 `SYSBOX_IMAGE`，并且必须在同一宿主串行运行。观测套件还需 `E2E_OBSERVATION_SOURCE_IMAGE` 指向已构建的 sensor 镜像。`PYTHON` 可指向已安装 pytest 的解释器。
+以下套件需要 root、空闲 `cfwg0`、显式已验证 `SYSBOX_IMAGE`，并且必须在同一宿主串行运行。观测套件还需 `E2E_OBSERVATION_SOURCE_IMAGE` 指向已构建的 sensor 镜像；`e2e-closed-loop`、`e2e-offensive-full` 等 `observe` profile 套件另需 `E2E_OBSERVATION_STORAGE_ROOT` 指向专用磁盘目录。`PYTHON` 可指向已安装 pytest 的解释器。
 
 ```sh
 make test SUITE=e2e-flow    # 核心主链路全流程
+make test SUITE=e2e-closed-loop # 单套件闭环：CLI 导入→三题切换→解题→蓝队观测/导出→归档清理
 make test SUITE=e2e-access  # 接入隔离与恢复
 make test SUITE=e2e-observability # Tetragon/文件/Loki/鉴权/进程指标与恢复
 make test SUITE=e2e-recovery # 离线备份→新项目恢复→历史查询→新比赛
@@ -102,11 +104,14 @@ tests/e2e/
   compose.override.yaml 测试差异和 mock-uaaa（复用平台基础定义）
   env/e2e.env           测试静态参数
   fixtures/campaign.yaml 比赛 fixture
+  fixtures/campaign-closed-loop.yaml 闭环 fixture（三题切换 + 蓝队观察席）
   harness/              编排与断言（api/auth/campaign/package/cleanup/report/stack）
+  harness/scenario_cli.py 真实 `./sysfield scenario import` 凭据与会话文件
   harness/contestants/  ContestantDriver 实现（reference、dsh）
   services/mock-uaaa/   Mock UAAA（authorize/token/userinfo/jwks）
   unit/                 纯逻辑单测（fake transport，无需容器）
   test_flow.py          e2e-flow 核心主链路
+  test_closed_loop.py   e2e-closed-loop 单套件闭环（导入/切换/观测/导出/清理）
   test_access.py        e2e-access 接入隔离与恢复
   test_live.py          e2e-live 全流程
   test_dsh.py           e2e-dsh 全流程
