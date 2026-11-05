@@ -106,21 +106,152 @@ func TestObserveNotFoundReturnsNil(t *testing.T) {
 	}
 }
 
-func TestObserveReturnsNilWhenHasHCLFalse(t *testing.T) {
-	// sysbox returns 200 with has_hcl=false for a topology that was never
-	// applied. That must read as "does not exist" so the reconciler creates it,
-	// not as a live converging topology that would wait forever.
+func TestObserveReturnsNilWhenNoTopologyEvidence(t *testing.T) {
+	// A 200 carrying neither HCL, state, an in-flight run nor a placement is a
+	// bare workspace skeleton for a topology that was never applied. That is
+	// the only 200 shape that reads as "does not exist" so the reconciler
+	// creates it. has_hcl=false alone is not absence: keyed Apply always
+	// reports it false even for a live, ready topology.
 	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		ioWrite(t, w, `{"name": "cf-never-applied", "has_hcl": false, "status": {"phase": "converging"}}`)
+		ioWrite(t, w, `{"name": "cf-never-applied", "has_hcl": false, "has_state": false, "status": {"phase": "converging"}}`)
 	}), time.Minute)
 
 	status, err := client.Observe(t.Context(), "cf-never-applied")
 	if err != nil {
-		t.Fatalf("Observe returned an error for has_hcl=false: %v", err)
+		t.Fatalf("Observe returned an error for a topology with no evidence: %v", err)
 	}
 	if status != nil {
-		t.Fatalf("Observe returned %+v for has_hcl=false, want nil", status)
+		t.Fatalf("Observe returned %+v for a topology with no evidence, want nil", status)
+	}
+}
+
+func TestObserveReturnsNilWhenPhaseGone(t *testing.T) {
+	// phase=gone is authoritative absence even when has_hcl is true: sysbox
+	// deletes metadata only after a confirmed destroy, and a completed destroy
+	// is not an Applied verdict.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{"name": "cf-destroyed", "has_hcl": true, "has_state": false, "status": {"phase": "gone"}}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-destroyed")
+	if err != nil {
+		t.Fatalf("Observe returned an error for phase=gone: %v", err)
+	}
+	if status != nil {
+		t.Fatalf("Observe returned %+v for phase=gone, want nil", status)
+	}
+}
+
+func TestObserveReturnsStatusForKeyedTopologyWithoutHCL(t *testing.T) {
+	// This is the deployed keyed-Apply shape: the immutable revision is
+	// materialized under runs/, the mutable workspace pointer is deliberately
+	// never published, so has_hcl=false while committed state and a ready
+	// topology exist. Returning nil here made the platform create a duplicate
+	// topology and never observe readiness.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{
+			"name": "cf-keyed-team-g0",
+			"has_hcl": false,
+			"has_state": true,
+			"active_revision": "sha256:rev-1",
+			"status": {
+				"observed_revision": "sha256:rev-1",
+				"phase": "ready",
+				"conditions": [
+					{"type": "Applied", "status": "True"},
+					{"type": "Provisioned", "status": "True"},
+					{"type": "Asserted", "status": "True"},
+					{"type": "Ready", "status": "True"}
+				]
+			}
+		}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-keyed-team-g0")
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if status == nil {
+		t.Fatal("Observe returned nil for a keyed topology with committed state")
+	}
+	if status.HasHCL {
+		t.Errorf("HasHCL = true, want false for keyed Apply")
+	}
+	if !status.HasState {
+		t.Error("HasState = false, want true")
+	}
+	if !status.ArtifactKnown {
+		t.Error("ArtifactKnown = false, want true for an observed topology")
+	}
+	if status.Phase != campaign.PhaseReady {
+		t.Errorf("Phase = %q, want ready", status.Phase)
+	}
+	if !status.IsReady() {
+		t.Error("IsReady() = false, want true")
+	}
+}
+
+func TestObserveReturnsStatusWhileKeyedApplyIsInFlight(t *testing.T) {
+	// Before the first state is committed, the in-flight run is the only
+	// durable evidence that the topology exists. The reconciler must observe
+	// it and wait, not treat it as absent and create a second generation.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{
+			"name": "cf-keyed-team-g0",
+			"has_hcl": false,
+			"has_state": false,
+			"active_run_id": "run-1",
+			"active_revision": "sha256:rev-1",
+			"status": {"phase": "converging"}
+		}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-keyed-team-g0")
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if status == nil {
+		t.Fatal("Observe returned nil while a keyed apply run was in flight")
+	}
+	if status.ActiveRunID != "run-1" {
+		t.Errorf("ActiveRunID = %q, want run-1", status.ActiveRunID)
+	}
+	if status.ActiveRevision != "sha256:rev-1" {
+		t.Errorf("ActiveRevision = %q, want sha256:rev-1", status.ActiveRevision)
+	}
+	if status.Phase != campaign.PhaseConverging {
+		t.Errorf("Phase = %q, want converging", status.Phase)
+	}
+}
+
+func TestObserveReturnsStatusForPlacedTopologyWithoutLocalEvidence(t *testing.T) {
+	// A remote placement is durable existence evidence by itself. sysbox
+	// reports phase=unknown (owning agent not observed) rather than gone in
+	// this shape, and the platform must not read it as absent.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{
+			"name": "cf-remote-team-g0",
+			"has_hcl": false,
+			"has_state": false,
+			"placement_agent_id": "agent-a",
+			"status": {"phase": "unknown"}
+		}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-remote-team-g0")
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if status == nil {
+		t.Fatal("Observe returned nil for a topology with a durable placement")
+	}
+	if status.PlacementAgentID != "agent-a" {
+		t.Errorf("PlacementAgentID = %q, want agent-a", status.PlacementAgentID)
 	}
 }
 

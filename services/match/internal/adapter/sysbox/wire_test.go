@@ -1,12 +1,68 @@
 package sysbox
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
+
+// TestTopologyWireParsesKeyedDurableEvidence checks the top-level fields that
+// make a keyed topology observable. sysbox's workspace.Info carries
+// active_run_id, active_revision and placement_agent_id beside has_hcl and
+// has_state; these three are the existence evidence a keyed Apply leaves
+// behind when it deliberately does not publish a mutable workspace pointer.
+func TestTopologyWireParsesKeyedDurableEvidence(t *testing.T) {
+	raw := `{
+		"name": "cf-keyed-team-g0",
+		"has_hcl": false,
+		"has_state": true,
+		"active_run_id": "run-1",
+		"active_revision": "sha256:rev-1",
+		"placement_agent_id": "agent-a",
+		"status": {"phase": "ready", "conditions": [{"type": "Ready", "status": "True"}]}
+	}`
+
+	var wire topologyWire
+	require.NoError(t, json.Unmarshal([]byte(raw), &wire))
+
+	status, err := wire.toCore()
+	require.NoError(t, err)
+	require.Equal(t, "run-1", status.ActiveRunID)
+	require.Equal(t, "sha256:rev-1", status.ActiveRevision)
+	require.Equal(t, "agent-a", status.PlacementAgentID)
+	require.False(t, status.HasHCL)
+	require.True(t, status.HasState)
+	require.True(t, status.ArtifactKnown, "committed state is observed evidence")
+	require.True(t, status.IsReady())
+}
+
+// TestTopologyWireArtifactKnownRequiresEvidence checks that ArtifactKnown is a
+// fact about the observation, not a constant. A wire object with no HCL, no
+// state, no in-flight run and no placement is a bare workspace skeleton, not
+// an observed topology. Keeping this false is what lets the client distinguish
+// "never created" from "keyed topology without a workspace pointer".
+func TestTopologyWireArtifactKnownRequiresEvidence(t *testing.T) {
+	empty := topologyWire{Name: "cf-never-applied", Status: topologyStatusWire{Phase: "converging"}}
+	status, err := empty.toCore()
+	require.NoError(t, err)
+	require.False(t, status.ArtifactKnown)
+
+	for name, wire := range map[string]topologyWire{
+		"hcl":       {HasHCL: true},
+		"state":     {HasState: true},
+		"active":    {ActiveRunID: "run-1"},
+		"placement": {PlacementAgentID: "agent-a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			status, err := wire.toCore()
+			require.NoError(t, err)
+			require.True(t, status.ArtifactKnown)
+		})
+	}
+}
 
 // TestTopologyWirePreservesUnknownVersusFalse is the load-bearing mapping
 // property: the contract's three-valued ConditionStatus must survive a

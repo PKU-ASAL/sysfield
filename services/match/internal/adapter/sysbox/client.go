@@ -92,9 +92,20 @@ var (
 	_ publish.TopologyPublisher  = (*Client)(nil)
 )
 
-// Observe reads one topology's convergence status. A 404 is absence — returned
-// as (nil, nil), exactly the shape campaign.DecisionInput.Observed expects —
-// and never as an error. Any other unexpected status is an error.
+// Observe reads one topology's convergence status. Absence is returned as
+// (nil, nil), exactly the shape campaign.DecisionInput.Observed expects, and
+// never as an error. A topology is absent only when:
+//
+//   - GET returns 404, or
+//   - the response's phase is "gone", or
+//   - a 200 carries no durability evidence at all: no HCL pointer, no
+//     committed state, no in-flight run and no placement.
+//
+// has_hcl=false is deliberately NOT absence. A keyed Apply materializes an
+// immutable revision without publishing the mutable workspace pointer, so a
+// live, ready keyed topology reports has_hcl=false. Treating that as absence
+// made the reconciler create a duplicate topology every round and never
+// observe readiness. Any other unexpected status is an error.
 func (c *Client) Observe(ctx context.Context, topologyName string) (*campaign.TopologyStatus, error) {
 	req, err := c.request(ctx, http.MethodGet, &url.URL{Path: "/v1/topologies/" + topologyName}, nil)
 	if err != nil {
@@ -113,11 +124,10 @@ func (c *Client) Observe(ctx context.Context, topologyName string) (*campaign.To
 		if err := json.NewDecoder(resp.Body).Decode(&wire); err != nil {
 			return nil, fmt.Errorf("sysbox: observe %s: decode body: %w", topologyName, err)
 		}
-		// sysbox returns 200 with has_hcl=false for a topology that has never
-		// been applied (its workspace exists but carries no HCL). That is
-		// "does not exist" for the reconciler — it must trigger a create, not
-		// be read as a live converging topology.
-		if !wire.HasHCL {
+		if wire.Status.Phase == string(campaign.PhaseGone) {
+			return nil, nil
+		}
+		if !wire.HasHCL && !wire.HasState && wire.ActiveRunID == "" && wire.PlacementAgentID == "" {
 			return nil, nil
 		}
 		status, err := wire.toCore()

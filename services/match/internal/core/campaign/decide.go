@@ -48,9 +48,30 @@ func Decide(in DecisionInput) Action {
 		return Action{Kind: ActionCommitFailed, FailureClass: FailureTimeout, FailureMessage: "assignment did not reach ready before its deadline"}
 	}
 
-	// A persisted workspace without its HCL or state is corrupt, not a healthy
-	// converging topology. Rebuild it while the assignment still has budget.
-	if in.Observed != nil && in.Observed.ArtifactKnown && (!in.Observed.HasHCL || !in.Observed.HasState) {
+	// A never-created topology and an explicitly gone one are both created.
+	// The deadline still wins over creation: past it the assignment must fail,
+	// not start new work (this preserves the timeout ordering for absence).
+	absent := in.Observed == nil || in.Observed.Phase == PhaseGone
+	if absent && !in.Now.Before(in.Assignment.ReadyDeadlineAt) {
+		return Action{
+			Kind:           ActionCommitFailed,
+			FailureClass:   FailureTimeout,
+			FailureMessage: "assignment did not reach ready before its deadline",
+		}
+	}
+	if absent {
+		return Action{Kind: ActionCreate}
+	}
+
+	// A durable placement without committed state and without a run in flight
+	// is corrupt: the topology is bound to an agent, yet nothing was ever
+	// committed for it. Rebuild it while the assignment still has budget.
+	//
+	// HasHCL is deliberately not part of this test. Keyed Apply never publishes
+	// the mutable workspace pointer, so !HasHCL is the normal state of a live,
+	// healthy keyed topology; using it here made the reconciler rebuild every
+	// keyed environment instead of committing it ready.
+	if in.Observed.PlacementAgentID != "" && !in.Observed.HasState && in.Observed.ActiveRunID == "" {
 		if in.Assignment.Generation < in.RebuildBudget {
 			return Action{Kind: ActionRebuild, NextGeneration: in.Assignment.Generation + 1}
 		}
@@ -65,8 +86,12 @@ func Decide(in DecisionInput) Action {
 		}
 	}
 
-	if in.Observed == nil || in.Observed.Phase == PhaseGone {
-		return Action{Kind: ActionCreate}
+	// An in-flight run is existence evidence and an ownership claim. Never
+	// create or rebuild underneath it; its own completion or failure is the
+	// next thing to observe. This sits after the deadline so timeout semantics
+	// remain unchanged.
+	if in.Observed.ActiveRunID != "" {
+		return Action{Kind: ActionWait}
 	}
 
 	if in.Observed.Phase == PhaseFailed {

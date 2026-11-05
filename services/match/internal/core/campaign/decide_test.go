@@ -181,6 +181,131 @@ func TestDecideActionTable(t *testing.T) {
 	}
 }
 
+// TestDecideKeyedTopologyInvariants pins the existence and damage rules for a
+// keyed Apply, which deliberately never publishes a mutable workspace pointer.
+// has_hcl=false is therefore the normal value for a live topology and must not
+// drive creation or rebuilding. Durable evidence is committed state, an
+// in-flight run or a placement; corruption is a placement with no state and no
+// run in flight.
+func TestDecideKeyedTopologyInvariants(t *testing.T) {
+	readyCondition := []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}}
+
+	for name, testCase := range map[string]struct {
+		observed   *campaign.TopologyStatus
+		now        time.Time
+		generation int
+		expected   campaign.Action
+	}{
+		"absent observation creates": {
+			observed: nil,
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionCreate},
+		},
+		"absent observation past deadline still times out": {
+			observed: nil,
+			now:      afterNow,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureTimeout,
+				FailureMessage: "assignment did not reach ready before its deadline",
+			},
+		},
+		"gone phase creates": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseGone},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionCreate},
+		},
+		"gone phase wins over stale placement metadata": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseGone, PlacementAgentID: "agent-a"},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionCreate},
+		},
+		"in-flight keyed run waits instead of creating": {
+			observed: &campaign.TopologyStatus{
+				HasHCL: false, HasState: false, ActiveRunID: "run-1",
+				ActiveRevision: "sha256:rev-1", Phase: campaign.PhaseConverging,
+			},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+		"in-flight run with a placement but no state waits instead of rebuilding": {
+			observed: &campaign.TopologyStatus{
+				HasHCL: false, HasState: false, ActiveRunID: "run-1",
+				PlacementAgentID: "agent-a", Phase: campaign.PhaseConverging,
+			},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+		"ready keyed topology without hcl commits ready": {
+			observed: &campaign.TopologyStatus{
+				HasHCL: false, HasState: true, Phase: campaign.PhaseReady,
+				Conditions: readyCondition,
+			},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionCommitReady},
+		},
+		"keyed topology with committed state is not rebuilt": {
+			observed: &campaign.TopologyStatus{
+				HasHCL: false, HasState: true, Phase: campaign.PhaseConverging,
+			},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+		"converging keyed topology past deadline still times out": {
+			observed: &campaign.TopologyStatus{
+				HasHCL: false, HasState: true, Phase: campaign.PhaseConverging,
+			},
+			now: afterNow,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureTimeout,
+				FailureMessage: "assignment did not reach ready before its deadline",
+			},
+		},
+		"placement without state and without an in-flight run rebuilds": {
+			observed: &campaign.TopologyStatus{
+				HasHCL: false, HasState: false, PlacementAgentID: "agent-a",
+				Phase: campaign.PhaseConverging,
+			},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionRebuild, NextGeneration: 1},
+		},
+		"placement without state at the rebuild budget commits a failure": {
+			observed: &campaign.TopologyStatus{
+				HasHCL: false, HasState: false, PlacementAgentID: "agent-a",
+				Phase: campaign.PhaseConverging,
+			},
+			now:        reconcileNow,
+			generation: 2,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureRebuildExhausted,
+				FailureMessage: "topology artifact or state is missing and rebuild budget is exhausted",
+			},
+		},
+		"no placement and no state is in progress rather than corrupt": {
+			observed: &campaign.TopologyStatus{
+				HasHCL: false, HasState: false, Phase: campaign.PhaseConverging,
+			},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assignment := pendingAssignment()
+			assignment.Generation = testCase.generation
+			actual := campaign.Decide(campaign.DecisionInput{
+				Assignment:    assignment,
+				Observed:      testCase.observed,
+				CampaignState: campaign.StateCommitted,
+				RebuildBudget: 2,
+				Now:           testCase.now,
+			})
+			require.Equal(t, testCase.expected, actual)
+		})
+	}
+}
+
 // TestDecideArchivedCampaign covers the cleanup semantics an archived campaign
 // imposes on its assignments — terminal or not. Convergence has stopped, so
 // what remains is: destroy any live topology, abandon anything that never

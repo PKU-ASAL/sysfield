@@ -57,11 +57,26 @@ type Node struct {
 // TopologyStatus is the observed half of the reconciler's input. Sysbox owns
 // every field here; sysfield never writes one.
 type TopologyStatus struct {
-	Name             string
-	HasHCL           bool
-	HasState         bool
+	Name string
+	// HasHCL only reports whether a mutable workspace pointer exists. A keyed
+	// Apply deliberately never publishes that pointer, so false is the normal
+	// value for a live keyed topology and must never be read as absence.
+	HasHCL   bool
+	HasState bool
+	// ArtifactKnown records that sysbox actually observed a topology, as
+	// opposed to returning a bare workspace skeleton for a name that has never
+	// been applied. Existence evidence is HasHCL, HasState, an in-flight run or
+	// a placement; HasHCL alone is not evidence of absence when false.
 	ArtifactKnown    bool
 	ObservedRevision string
+	// ActiveRunID and ActiveRevision identify the run currently converging the
+	// topology. A non-empty ActiveRunID means the topology is in flight and the
+	// reconciler must wait rather than create or rebuild it.
+	ActiveRunID    string
+	ActiveRevision string
+	// PlacementAgentID is the agent the topology is durably placed on. It is
+	// existence evidence by itself and proves the topology is not gone.
+	PlacementAgentID string
 	Phase            Phase
 	DeadlineAt       time.Time
 	Conditions       []Condition
