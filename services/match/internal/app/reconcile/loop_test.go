@@ -499,7 +499,7 @@ func TestArchivedGenerationZeroAbandonmentReleasesSubnet(t *testing.T) {
 	require.Equal(t, campaign.FailureAbandoned, record.Assignment.FailureClass)
 	require.Equal(t, "campaign archived before the assignment converged", record.Assignment.FailureMessage)
 	require.False(t, store.hasSubnet(assignment.ID, assignment.Generation))
-	require.Len(t, sysbox.destroyCalls, 1, "release requires provider evidence even for absent topology")
+	require.Empty(t, sysbox.destroyCalls, "an authoritative absence needs no destroy request")
 }
 
 func TestRemovedScenarioCleanupKeepsCampaignOpenAndRecordsRemoval(t *testing.T) {
@@ -517,7 +517,7 @@ func TestRemovedScenarioCleanupKeepsCampaignOpenAndRecordsRemoval(t *testing.T) 
 	require.True(t, r.CleanupComplete)
 	require.False(t, store.hasSubnet(a.ID, 0))
 	require.Equal(t, "scenario removed before assignment completed", r.Assignment.FailureMessage)
-	require.Len(t, sysbox.destroyCalls, 1)
+	require.Empty(t, sysbox.destroyCalls, "an absent topology is released without a destroy request")
 }
 
 func TestArchivedCampaignDestroysRetainedResetGenerations(t *testing.T) {

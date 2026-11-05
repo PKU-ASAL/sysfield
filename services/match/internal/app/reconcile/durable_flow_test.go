@@ -194,7 +194,7 @@ func TestFailedApplyAdvancesGenerationBeforeHandoffAndResumesAfterRestart(t *tes
 		t.Fatal("new generation applied before old cleanup admission")
 	}
 }
-func TestArchiveAfterCompletedSuspendUsesAuthoritativeNoOpReceipt(t *testing.T) {
+func TestArchiveAfterCompletedSuspendDoesNotRedestroyAbsentTopology(t *testing.T) {
 	store, _, runtime, loop, a := newDurableFlow(t)
 	store.mu.Lock()
 	r := store.records[a.ID]
@@ -220,11 +220,13 @@ func TestArchiveAfterCompletedSuspendUsesAuthoritativeNoOpReceipt(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	if len(runtime.destroyKeys) != 2 || runtime.destroyKeys[0] == runtime.destroyKeys[1] {
+	// The suspend destroy already deleted the metadata, so sysbox reports the
+	// topology as absent; archive must not ask it to destroy nothing again.
+	if len(runtime.destroyKeys) != 1 {
 		t.Fatalf("destroy receipts=%v", runtime.destroyKeys)
 	}
 	if !store.get(a.ID).CleanupComplete {
-		t.Fatal("archive never completed after no-op destroy receipt")
+		t.Fatal("archive never completed after the absent topology was skipped")
 	}
 }
 

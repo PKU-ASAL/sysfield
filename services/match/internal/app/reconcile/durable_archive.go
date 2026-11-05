@@ -27,6 +27,21 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 		if err != nil {
 			return err
 		}
+		if old == nil && l.observer != nil {
+			// Sysbox's catalog is the authoritative inventory: it enumerates
+			// workspace pointers, committed lifecycles, in-flight runs and
+			// placements. A nil status therefore proves there is nothing to
+			// release for this generation. Submitting a destroy anyway only asks
+			// sysbox to certify the absence it just reported, and sysbox cannot
+			// issue a cleanup receipt for a lifecycle that never committed state.
+			status, err := l.observer.Observe(ctx, name)
+			if err != nil {
+				return err
+			}
+			if status == nil {
+				continue
+			}
+		}
 		if old != nil {
 			if old.Intent == RuntimeIntentApply && old.Status == RuntimeStatusApplyFailed {
 				if l.applyStore == nil {
