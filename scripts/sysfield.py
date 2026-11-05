@@ -171,6 +171,10 @@ def main() -> None:
     state.add_argument('state_args', nargs=argparse.REMAINDER)
     state.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/state_migration.py'), *args.state_args]))
 
+    precheck = sub.add_parser('upgrade-precheck', help='只读升级兼容预检；不写数据库、不改变运行资源')
+    precheck.add_argument('precheck_args', nargs=argparse.REMAINDER)
+    precheck.set_defaults(func=lambda args: _run([sys.executable, str(REPO_ROOT / 'scripts/upgrade_precheck.py'), *args.precheck_args]))
+
     auth = sub.add_parser('auth', help='创建受限 API service credential')
     auth_actions = auth.add_subparsers(dest='action', required=True)
     service = auth_actions.add_parser('create-service', help='创建一次性显示的 service token')

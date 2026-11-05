@@ -46,9 +46,11 @@ Match 聚合有序 Assignment 环境：Offensive Match 属于一支红队，Adve
 
 Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要、幂等 key 和 deadline；未知受理时重用原 key 和 payload。只有运行完成且权威库存为空时才释放资源所有权。
 
-控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。接受 `sysbox-runtime-v1`，兼容既有 `sysfield-runtime-v1`/`cyberfield-runtime-v1`；协议名称不会代替必需能力检查。同时要求 `cleanup_receipt_protocol=1` 和 `run_error_protocol=1`；必须先升级 Sysbox，再升级此消费者。
+控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。接受 `sysbox-runtime-v1`，兼容既有 `sysfield-runtime-v1`/`cyberfield-runtime-v1`；协议名称不会代替必需能力检查。同时要求 `cleanup_receipt_protocol=1` 和 `run_error_protocol=1`；必须先升级 Sysbox，再升级此消费者。必需能力与协议以 `services/match/api/sysbox-runtime-compat.v1.json` 为结构化、版本化清单，Go 准入契约测试与只读升级预检共同消费它，避免脚本、Go 常量与文档各自维护。
 
-新版部署将执行交给独立 host-supervisor；非 root agent 只持通信凭据、session 和公钥，不持数据库凭据、provider socket 或签名私钥。API、host-supervisor、agent 使用同一镜像。首次初始化见[部署指南](../deploy/README.md#新版-sysbox-首次初始化)。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
+发布前的只读升级预检复用实例解析和既有 journal 诊断，不建立第二套 journal，只执行只读 SQL 与 GET。它分别记录当前端点实际能力和目标版本随发布提供的能力声明，不能用旧端点结果证明目标能力；报告绑定实例、目标声明和观测快照，目标证据缺失或不完整时为 `unknown`，只有全部必需检查通过才是 `compatible`。预检不替代启动准入，也不是长期升级许可。
+
+新版部署将执行交给独立 host-supervisor；非 root agent 只持通信凭据、session 和公钥，不持数据库凭据、provider socket 或签名私钥。API、host-supervisor、agent 使用同一镜像。首次初始化见[部署指南](../deploy/README.md#新版-sysbox-首次初始化)。初始化检查只读，写入在同一实例锁内重新检查并原子发布，完成标记最后发布；注册 intent 与 enrollment 文件用于区分“尚未注册”和“可能已受理”，无法证明身份一致时阻断而不是重新注册。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
 
 切换 Assignment 时，事务会更新活跃槽位、撤销旧 lease 并使旧接入包失效。数据面注销通过持久队列重试，确认前不复用地址。
 

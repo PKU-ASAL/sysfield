@@ -2,6 +2,7 @@ openapi: 3.0.3
 info:
   title: Sysbox API — sysfield-match consumer contract
   version: 1.3.0
+  x-runtime-compat-rules: sysbox-runtime-compat.v1.json
   description: sysfield-match 当前 HTTP adapter 消费的 Sysbox wire surface，依据本仓库 adapter 与相邻 Sysbox 源码核对。部署镜像必须另行验证；源码证据不等于部署保证。这里只列实际消费的操作，未消费的
     reset 不属于本契约。Apply 和 Destroy 均需持久 key 与 run_id；每轮有界观察 run，确认完成并检查空清单后另行删除 metadata。受理、执行完成和 metadata 删除是不同阶段。
   x-source-baseline:

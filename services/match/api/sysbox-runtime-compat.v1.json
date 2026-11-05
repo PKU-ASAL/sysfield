@@ -1,0 +1,29 @@
+{
+  "format_version": 1,
+  "name": "sysfield.sysbox-runtime-compat",
+  "description": "Single versioned declaration of the Sysbox runtime capabilities this controller requires. Go startup admission, the read-only upgrade precheck and the OpenAPI capability schema are all constrained by this file.",
+  "protocols": [
+    "sysbox-runtime-v1",
+    "sysfield-runtime-v1",
+    "cyberfield-runtime-v1"
+  ],
+  "required_capabilities": {
+    "durable_apply": true,
+    "keyed_destroy": true,
+    "cleanup_inspection": true,
+    "single_api_execution": true,
+    "claim_replay": true,
+    "cleanup_receipt_protocol": 1,
+    "run_error_protocol": 1
+  },
+  "target_declaration_schema": "sysfield.sysbox-target-declaration.v1",
+  "blocking_checks": [
+    "instance_identity",
+    "execution_images",
+    "protocol",
+    "database_schema",
+    "unfinished_operations",
+    "legacy_cleanup_receipts",
+    "recovery_preparation"
+  ]
+}
