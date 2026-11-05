@@ -46,7 +46,7 @@ Match 聚合有序 Assignment 环境：Offensive Match 属于一支红队，Adve
 
 Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要、幂等 key 和 deadline；未知受理时重用原 key 和 payload。只有运行完成且权威库存为空时才释放资源所有权。
 
-控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
+控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。 同时要求 `cleanup_receipt_protocol=1` 和 `run_error_protocol=1`；必须先升级 Sysbox，再升级此消费者。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
 
 切换 Assignment 时，事务会更新活跃槽位、撤销旧 lease 并使旧接入包失效。数据面注销通过持久队列重试，确认前不复用地址。
 
@@ -79,3 +79,11 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 ### 观测存储安全门槛
 
 Tetragon 仍为唯一 canonical writer。专用归档盘由宿主挂载表、实际设备号、持久文件系统类型和卷标识联合确认；生产源在订阅前预检，后台周期复核。容量以不可变原子快照发布，队列过滤不读取挂载表或磁盘。采样过期、存储错误和 perf reader 未就绪均不能报告 source ready。原 manifest、事件 ID、消费者 cursor 和导出 checkpoint 语义保持不变；本地自动回收尚未启用。见[观测存储](observation-storage.md#观测磁盘安全门槛)。
+
+### 资源回收证据
+
+Destroy 的 `done` 只有携带匹配 Run 身份、排队时间、revision 和租约的 cleanup 回执才进入回收完成阶段。
+后续检查必须提供空的 `unfinished_actions`，以及与当前 topology UID/state serial 一致的 `current_recorded` 清理回执。
+缺失状态、未知回执、活动操作和未完成动作都会阻止元数据删除；消费者不请求 force 删除。
+元数据删除仍由 Sysbox 在服务端重新核验归属与最新操作，空资源列表本身不是外部资源不存在的证明。
+失败记录保留稳定错误分类，不保存原始 provider 错误到生命周期 journal；错误码不授权释放，也不触发新 key 的自动重试。

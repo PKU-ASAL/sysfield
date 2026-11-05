@@ -12,7 +12,7 @@ func TestCleanupInspectionRequiresAuthoritativeCompleteShape(t *testing.T) {
 		name, body string
 		ok         bool
 	}{
-		{"absent", `{"resources":[],"active_operations":[],"state_exists":false,"metadata_exists":false}`, true},
+		{"absent", `{"resources":[],"active_operations":[],"state_exists":false,"metadata_exists":false}`, false},
 		{"missing", `{}`, false},
 		{"active", `{"resources":[],"active_operations":[{"id":"run"}],"state_exists":false,"metadata_exists":true}`, false},
 		{"null", `{"resources":null,"active_operations":[],"state_exists":false,"metadata_exists":false}`, false},

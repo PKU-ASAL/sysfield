@@ -125,7 +125,7 @@ func (e *RuntimeOperationExecutor) Step(ctx context.Context, id string) (stepErr
 		case OperationStateSucceeded:
 			return e.store.Transition(ctx, op, RuntimeStatusDestroyed, op.ExternalRef, "")
 		case OperationStateFailed, OperationStateCancelled:
-			return e.store.Transition(ctx, op, RuntimeStatusFailed, op.ExternalRef, "provider operation failed")
+			return e.store.Transition(ctx, op, RuntimeStatusFailed, op.ExternalRef, runtimeFailureCode(observed))
 		default:
 			return errors.New("unknown runtime observation")
 		}

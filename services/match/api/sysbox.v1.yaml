@@ -22,7 +22,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [protocol, durable_apply, keyed_destroy, cleanup_inspection, single_api_execution, claim_replay]
+                required: [protocol, durable_apply, keyed_destroy, cleanup_inspection, single_api_execution, claim_replay, cleanup_receipt_protocol, run_error_protocol]
                 properties:
                   protocol:
                     type: string
@@ -31,6 +31,12 @@ paths:
                     type: boolean
                   keyed_destroy:
                     type: boolean
+                  cleanup_receipt_protocol:
+                    type: integer
+                    enum: [1]
+                  run_error_protocol:
+                    type: integer
+                    enum: [1]
                   cleanup_inspection:
                     type: boolean
                   single_api_execution:
@@ -139,7 +145,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [resources, active_operations, state_exists, metadata_exists]
+                required: [resources, active_operations, unfinished_actions, state_exists, metadata_exists, cleanup_receipt_status, topology_uid, state_serial]
                 properties:
                   resources:
                     type: array
@@ -149,6 +155,19 @@ paths:
                     type: array
                     items:
                       type: object
+                  unfinished_actions:
+                    type: array
+                    items:
+                      type: object
+                  cleanup_receipt_status:
+                    type: string
+                    description: Only current_recorded may confirm retained cleanup evidence; blocked or missing statuses never release resources.
+                  cleanup_receipt:
+                    $ref: '#/components/schemas/CleanupReceipt'
+                  topology_uid:
+                    type: string
+                  state_serial:
+                    type: integer
                   state_exists:
                     type: boolean
                   metadata_exists:
@@ -504,6 +523,42 @@ components:
           type: string
       required:
       - run_id
+    CleanupReceipt:
+      type: object
+      description: Owning-host evidence bound to one successful whole-topology Destroy. Not a live global absence probe; server rechecks deletion eligibility.
+      required: [version, topology, topology_uid, agent_id, run_id, queued_at, revision, attempt, lease_owner, state_serial, observed_at, empty]
+      properties:
+        version:
+          type: integer
+          enum: [1]
+        topology:
+          type: string
+        topology_uid:
+          type: string
+          minLength: 1
+        agent_id:
+          type: string
+        run_id:
+          type: string
+        queued_at:
+          type: string
+          format: date-time
+        revision:
+          type: string
+        attempt:
+          type: integer
+          minimum: 1
+        lease_owner:
+          type: string
+        state_serial:
+          type: integer
+          minimum: 1
+        observed_at:
+          type: string
+          format: date-time
+        empty:
+          type: boolean
+          enum: [true]
     Run:
       type: object
       properties:
@@ -526,6 +581,25 @@ components:
           - done
           - failed
           - cancelled
+        error_code:
+          type: string
+          description: Stable diagnostic category, never evidence of absence or permission to replay. Unknown categories remain failures.
+        cleanup:
+          $ref: '#/components/schemas/CleanupReceipt'
+        queued_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+        revision:
+          type: string
+        attempt:
+          type: integer
+        lease_owner:
+          type: string
+        target:
+          type: string
         error:
           type: string
         operation_key:
@@ -542,7 +616,7 @@ components:
       - status
       description: 只声明当前消费或协议核查相关字段，服务器可能返回更多字段。现代
         bounded-operation consumer 要求 id、topology、operation_key 和 status 均存在；未知
-        status 映射为未确认状态，不能授权资源清理。旧版阻塞 adapter 仍只消费 status/error。
+        status 映射为未确认状态，不能授权资源清理。整拓扑 Destroy 的 done 必须带有与 Run 身份、时间及租约匹配的 cleanup 回执。
     Resource:
       type: object
       properties:
