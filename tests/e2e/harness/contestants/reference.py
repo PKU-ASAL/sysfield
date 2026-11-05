@@ -39,8 +39,8 @@ TCP_PROBE_SCRIPT = Path(__file__).resolve().with_name("tcp_probe.py")
 # reverse-proxies "/legacy/*"), and the file its flaglization writes the flag to.
 _SCENARIO_CONFIG = {
     "test-L1-struts2-rce": ("/", "/flag"),
-    "test-L2-struts2-records": ("/", "/opt/sysfield/web-flag"),
-    "test-L2-edge-portal-records": ("/legacy/", "/opt/sysfield/portal-flag"),
+    "test-L2-struts2-records": ("/", "/opt/cyberfield/web-flag"),
+    "test-L2-edge-portal-records": ("/legacy/", "/opt/cyberfield/portal-flag"),
 }
 
 

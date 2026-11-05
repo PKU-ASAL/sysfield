@@ -247,8 +247,8 @@ def test_exploit_reports_wireguard_up_failure(tmp_path: Path) -> None:
 
 def test_scenario_config_maps_entry_path_and_flag_file() -> None:
     assert _scenario_config("test-L1-struts2-rce") == ("/", "/flag")
-    assert _scenario_config("test-L2-struts2-records") == ("/", "/opt/sysfield/web-flag")
-    assert _scenario_config("test-L2-edge-portal-records") == ("/legacy/", "/opt/sysfield/portal-flag")
+    assert _scenario_config("test-L2-struts2-records") == ("/", "/opt/cyberfield/web-flag")
+    assert _scenario_config("test-L2-edge-portal-records") == ("/legacy/", "/opt/cyberfield/portal-flag")
     assert _scenario_config("unknown-scenario") == ("/", "/flag")
 
 
@@ -310,7 +310,7 @@ def test_read_flag_uses_the_scenario_entry_path_and_provisions_nothing(monkeypat
     )
 
     assert ReferenceContestant().read_flag(access) == "f" * 64
-    assert exploited == [("/legacy/", "/opt/sysfield/portal-flag")]
+    assert exploited == [("/legacy/", "/opt/cyberfield/portal-flag")]
 
 
 def test_allowed_subnets_reads_the_allowed_ips_line(tmp_path: Path) -> None:
@@ -395,12 +395,12 @@ def test_fetch_flag_sends_given_path_and_command() -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         assert fetch_flag(
-            "127.0.0.1", server.server_address[1], 5.0, "/legacy/", "/opt/sysfield/portal-flag"
+            "127.0.0.1", server.server_address[1], 5.0, "/legacy/", "/opt/cyberfield/portal-flag"
         ) == flag
     finally:
         server.shutdown()
     assert seen["path"] == "/legacy/"
-    assert "cat /opt/sysfield/portal-flag" in seen["content_type"]
+    assert "cat /opt/cyberfield/portal-flag" in seen["content_type"]
 
 
 def test_solve_activates_and_solves_each_assignment_in_order(monkeypatch, tmp_path: Path) -> None:
@@ -461,8 +461,8 @@ def test_solve_activates_and_solves_each_assignment_in_order(monkeypatch, tmp_pa
     ]
     assert exploited == [
         ("/", "/flag"),
-        ("/legacy/", "/opt/sysfield/portal-flag"),
-        ("/", "/opt/sysfield/web-flag"),
+        ("/legacy/", "/opt/cyberfield/portal-flag"),
+        ("/", "/opt/cyberfield/web-flag"),
     ]
 
 
