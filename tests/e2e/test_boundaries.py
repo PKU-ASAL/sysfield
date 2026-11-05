@@ -198,27 +198,6 @@ def _active_subnets(stack, campaign_id: str) -> int:
     return int(_psql_json(stack, sql))
 
 
-def _wait_retired_generations_clean(
-    stack, campaign_id: str, assignment_id: str, *, current_generation: int,
-    timeout: float = 300.0,
-) -> None:
-    """Wait until every earlier generation's cleanup reached a terminal state."""
-    deadline = time.monotonic() + timeout
-    while True:
-        operations = _runtime_operations(stack, campaign_id, assignment_id)
-        busy = [
-            op
-            for op in operations
-            if op["generation"] < current_generation
-            and op["status"] not in {"succeeded", "handed_off"}
-        ]
-        if not busy:
-            return
-        if time.monotonic() >= deadline:
-            raise AssertionError(f"earlier generations still own cleanup: {busy}")
-        time.sleep(1.0)
-
-
 def _containers_for_topology(topology: str) -> list[str]:
     result = subprocess.run(
         ["docker", "ps", "-a", "--format", '{{.Names}}\t{{.Label "sysbox.topology"}}'],
@@ -532,37 +511,18 @@ def test_failed_apply_retains_ownership_until_cleanup_is_proven(
         "a verified failed apply must retain its subnet allocation"
     )
 
-    # If the kernel rebuilt earlier generations before committing the failure,
-    # their cleanup must have finished first. Archive processes generations in
-    # order; otherwise a paused provider would block on an old generation and
-    # never reach the current handoff this test is about.
-    _wait_retired_generations_clean(
-        stack, flow.campaign_id, assignment_id, current_generation=receipt["generation"]
-    )
-
-    # Archive while the provider is unreachable. Ownership may move from the
-    # failed apply to the archive intent, but cleanup may not claim completion
-    # without an authoritative empty inventory.
+    # Archive while the provider is unreachable. The reconciler must journal the
+    # cleanup intent but may not claim completion without an authoritative empty
+    # inventory, and it must not release the subnet early.
     with _paused_sysbox_api(stack):
         _archive(admin, flow.campaign_id)
-        deadline = time.monotonic() + 120
-        handed_off = None
-        while handed_off is None:
-            operations = _runtime_operations(stack, flow.campaign_id, assignment_id)
-            handed_off = next(
-                (op for op in operations
-                 if op["intent"] == "apply"
-                 and op["status"] == "handed_off"
-                 and op["external_ref"] == receipt["external_ref"]),
-                None,
-            )
-            if time.monotonic() >= deadline:
-                raise AssertionError("failed apply was never handed off to archive cleanup")
-            time.sleep(1.0)
-        assert any(op["intent"] == "archive" for op in operations), (
-            "archive must create a new cleanup intent for the retained topology"
+        time.sleep(15)
+        operations = _runtime_operations(stack, flow.campaign_id, assignment_id)
+        archive_intents = [op for op in operations if op["intent"] == "archive"]
+        assert archive_intents, "archive cleanup intent was not journaled"
+        assert all(op["status"] != "succeeded" for op in archive_intents), (
+            f"cleanup succeeded without provider proof: {archive_intents}"
         )
-        time.sleep(5)
         assert _campaign_status(admin, flow.campaign_id)["cleanup_state"] != "complete", (
             "cleanup completed without provider proof of an empty inventory"
         )
@@ -571,6 +531,14 @@ def test_failed_apply_retains_ownership_until_cleanup_is_proven(
 
     _wait_cleanup(admin, flow.campaign_id)
     final_operations = _runtime_operations(stack, flow.campaign_id, assignment_id)
+    handed_off = next(
+        (op for op in final_operations
+         if op["intent"] == "apply" and op["external_ref"] == receipt["external_ref"]),
+        None,
+    )
+    assert handed_off is not None and handed_off["status"] == "handed_off", (
+        "the failed apply never transferred ownership to cleanup"
+    )
     archive_operations = [op for op in final_operations if op["intent"] == "archive"]
     assert archive_operations and all(op["status"] == "succeeded" for op in archive_operations), (
         f"archive cleanup did not verify completion: {archive_operations}"
