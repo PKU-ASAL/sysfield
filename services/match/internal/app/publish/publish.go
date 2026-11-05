@@ -69,6 +69,12 @@ func (u *UseCase) Publish(ctx context.Context, files scenario.BundleFiles, metad
 	if _, err := scenario.ParseVisibility(metadata); err != nil {
 		return scenario.Revision{}, err
 	}
+	// A topology with no check block can never satisfy Asserted, so Ready stays
+	// Unknown and every assignment times out. Reject it at publish instead of
+	// letting authors discover it at runtime.
+	if err := scenario.RequireChecks(files); err != nil {
+		return scenario.Revision{}, err
+	}
 
 	subtree := sysboxSubtree(files)
 	if len(subtree) == 0 {

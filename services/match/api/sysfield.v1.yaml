@@ -1195,7 +1195,11 @@ paths:
 
         发布返回同一 revision_id。digest 覆盖整个 bundle（含比赛侧元数据），
 
-        路径是 digest 的一部分。sysbox/ 根目录必须包含至少一个非空的 .hcl 文件。
+        路径是 digest 的一部分。sysbox/ 根目录必须包含至少一个非空的 .hcl 文件，
+
+        且根 HCL 至少声明一个 check "<name>" 块；没有 check 的拓扑永远无法满足
+
+        Asserted 条件，因此发布阶段直接拒绝（400）。
 
         metadata.yaml 必须声明显式可见性策略，并须为单个 YAML 对象；
 
@@ -1222,7 +1226,7 @@ paths:
         '413':
           description: 请求体超过 64 MiB
         '400':
-          description: 路径或编码无效、重复文件键、缺少非空根拓扑文件，或 canary.yaml/metadata.yaml 格式或字段错误
+          description: 路径或编码无效、重复文件键、缺少非空根拓扑文件、根 HCL 未声明 check 块，或 canary.yaml/metadata.yaml 格式或字段错误
     delete:
       operationId: removeScenarios
       summary: 批量移除未被比赛使用的赛题 revision（管理员操作）
