@@ -50,7 +50,7 @@ resource "sysbox_node" "vm" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "set -eu; mkdir -p /opt/cyberfield; printf 'ok\\n' > /opt/cyberfield/healthz"]
+    args    = ["-c", "set -eu; mkdir -p /opt/sysfield; printf 'ok\\n' > /opt/sysfield/healthz"]
     shell = "none"
   }
 
@@ -58,7 +58,7 @@ resource "sysbox_node" "vm" {
   # under the foreground vsock request and may be reaped when that request ends.
   provisioner "exec" {
     program    = "python3"
-    args       = ["-m", "http.server", "8080", "--bind", "0.0.0.0", "--directory", "/opt/cyberfield"]
+    args       = ["-m", "http.server", "8080", "--bind", "0.0.0.0", "--directory", "/opt/sysfield"]
     shell      = "none"
     background = true
   }

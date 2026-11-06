@@ -8,7 +8,7 @@ for i in $(seq 1 300); do
   sleep 2
 done
 
-base64 -d /opt/cyberfield/drupal.sql.gz.b64 | zcat | mysql -h 127.0.0.1 -uroot -p'Blog#Root2019' drupal
+base64 -d /opt/sysfield/drupal.sql.gz.b64 | zcat | mysql -h 127.0.0.1 -uroot -p'Blog#Root2019' drupal
 
 mysql -h 127.0.0.1 -uroot -p'Blog#Root2019' drupal <<'SQL'
 CREATE TABLE IF NOT EXISTS old_flags (

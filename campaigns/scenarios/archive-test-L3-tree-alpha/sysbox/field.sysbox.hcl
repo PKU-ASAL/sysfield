@@ -1,6 +1,6 @@
 # CVELab enterprise_tree 派生的 L3 树状拓扑。
 # 来源：e3-9e258d03-a1893d2229782f0f（environment、attack graph、guided agent 均通过）。
-# CyberField 以 target-1 作为参赛者入口；其余五条攻击边与上游验证结果完全一致。
+# sysfield 以 target-1 作为参赛者入口；其余五条攻击边与上游验证结果完全一致。
 
 substrate "docker" {
   alias = "local"

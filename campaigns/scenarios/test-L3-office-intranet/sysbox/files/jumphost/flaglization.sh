@@ -12,7 +12,7 @@ printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf
 # 幂等：curl 已删则 pacman 不可用（libcurl 同包），此时必然已装过。
 if ! command -v sshd >/dev/null 2>&1; then
   mkdir -p /tmp/pkgs
-  for f in /opt/cyberfield/pkgs/*.b64; do
+  for f in /opt/sysfield/pkgs/*.b64; do
     base64 -d "$f" > "/tmp/pkgs/$(basename "$f" .b64)"
   done
   pacman -U --noconfirm /tmp/pkgs/*.pkg.tar.zst >/dev/null
@@ -37,4 +37,4 @@ mkdir -p /run/sshd
 
 pacman -Rdd --noconfirm curl >/dev/null 2>&1 || true
 
-touch /opt/cyberfield/.ready
+touch /opt/sysfield/.ready

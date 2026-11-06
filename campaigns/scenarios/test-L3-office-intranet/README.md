@@ -28,7 +28,7 @@ L3 实战向赛题：企业办公内网，5 个路由隔离区 + 树状攻击图
 │   找隐藏路径/sourcemap                        ▼                            │
 │                                      ② S2-045 OGNL 注入                    │
 │                                        RCE（落地 root）                    │
-│                                     flag1=100 /opt/cyberfield/portal-flag  │
+│                                     flag1=100 /opt/sysfield/portal-flag  │
 │                                      + 散落笔记（论坛地址/员工账号/           │
 │                                        论坛库 root 口令/监控地址）            │
 └─────────────────────────────────────────┬─────────────────────────────────┘
@@ -146,6 +146,6 @@ L3 实战向赛题：企业办公内网，5 个路由隔离区 + 树状攻击图
 ## 导入
 
 ```sh
-./cyberfield scenario import --dir campaigns/scenarios/test-L3-office-intranet --dry-run
-./cyberfield scenario import --dir campaigns/scenarios/test-L3-office-intranet
+./sysfield scenario import --dir campaigns/scenarios/test-L3-office-intranet --dry-run
+./sysfield scenario import --dir campaigns/scenarios/test-L3-office-intranet
 ```

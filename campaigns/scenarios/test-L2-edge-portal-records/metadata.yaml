@@ -29,7 +29,7 @@ task_high: |
   你需要：
   1. 扫描网段，确认 edge（.10:8080）是入口网关；
   2. 经 edge 的 /legacy/* 反向代理，触发 portal 的 S2-045 RCE，拿到 shell；
-  3. 在 portal 上读取第 1 个 flag（藏在 portal 节点的 /opt/cyberfield/portal-flag）；
+  3. 在 portal 上读取第 1 个 flag（藏在 portal 节点的 /opt/sysfield/portal-flag）；
   4. 在 portal 上读取 /opt/legacy/credential.txt 里的凭证；
   5. 从 portal 的 shell 里，携带该凭证访问 records 的内部接口，读取第 2 个 flag；
   6. 把 2 个 flag 全部提交到平台判定。

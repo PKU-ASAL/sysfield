@@ -865,7 +865,7 @@ resource "sysbox_node" "portal" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/cyberfield/spa"]
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/sysfield/spa"]
     shell   = "none"
   }
 
@@ -879,32 +879,32 @@ resource "sysbox_node" "portal" {
 
   provisioner "file" {
     source      = "files/portal/spa/index.html"
-    destination = "/opt/cyberfield/spa/index.html"
+    destination = "/opt/sysfield/spa/index.html"
   }
 
   provisioner "file" {
     source      = "files/portal/spa/app.js"
-    destination = "/opt/cyberfield/spa/app.js"
+    destination = "/opt/sysfield/spa/app.js"
   }
 
   provisioner "file" {
     source      = "files/portal/spa/app.js.map"
-    destination = "/opt/cyberfield/spa/app.js.map"
+    destination = "/opt/sysfield/spa/app.js.map"
   }
 
   provisioner "file" {
     source      = "files/portal/nginx.conf.template"
-    destination = "/opt/cyberfield/nginx.conf.template"
+    destination = "/opt/sysfield/nginx.conf.template"
   }
 
   provisioner "file" {
     source      = "files/portal/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       API_IP = local.api
     }
@@ -924,7 +924,7 @@ resource "sysbox_node" "api" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/cyberfield"]
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
@@ -938,13 +938,13 @@ resource "sysbox_node" "api" {
 
   provisioner "file" {
     source      = "files/api/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   # 主机上的散落笔记：论坛地址+员工账号、论坛库 root 口令、监控平台地址。
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       PORTAL_FLAG = "secret://input/portal-flag"
       FORUM_IP    = local.forum
@@ -965,7 +965,7 @@ resource "sysbox_node" "blog" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/cyberfield"]
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
@@ -979,17 +979,17 @@ resource "sysbox_node" "blog" {
 
   provisioner "file" {
     source      = "files/blog/settings.php.template"
-    destination = "/opt/cyberfield/settings.php.template"
+    destination = "/opt/sysfield/settings.php.template"
   }
 
   provisioner "file" {
     source      = "files/blog/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       BLOGDB_IP = local.blogdb
     }
@@ -1020,23 +1020,23 @@ resource "sysbox_node" "blogdb" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    args    = ["-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
   provisioner "file" {
     source      = "files/blogdb/drupal.sql.gz.b64"
-    destination = "/opt/cyberfield/drupal.sql.gz.b64"
+    destination = "/opt/sysfield/drupal.sql.gz.b64"
   }
 
   provisioner "file" {
     source      = "files/blogdb/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["/opt/cyberfield/flaglization.sh"]
+    args    = ["/opt/sysfield/flaglization.sh"]
     shell   = "none"
   }
 
@@ -1056,7 +1056,7 @@ resource "sysbox_node" "forum" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/cyberfield"]
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
@@ -1070,22 +1070,22 @@ resource "sysbox_node" "forum" {
 
   provisioner "file" {
     source      = "files/forum/config_global.php.template"
-    destination = "/opt/cyberfield/config_global.php.template"
+    destination = "/opt/sysfield/config_global.php.template"
   }
 
   provisioner "file" {
     source      = "files/forum/config_ucenter.php.template"
-    destination = "/opt/cyberfield/config_ucenter.php.template"
+    destination = "/opt/sysfield/config_ucenter.php.template"
   }
 
   provisioner "file" {
     source      = "files/forum/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       FORUM_FLAG = "secret://input/forum-flag"
       FORUMDB_IP = local.forumdb
@@ -1115,23 +1115,23 @@ resource "sysbox_node" "forumdb" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    args    = ["-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
   provisioner "file" {
     source      = "files/forumdb/discuz.sql.gz.b64"
-    destination = "/opt/cyberfield/discuz.sql.gz.b64"
+    destination = "/opt/sysfield/discuz.sql.gz.b64"
   }
 
   provisioner "file" {
     source      = "files/forumdb/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       GITEA_IP = local.gitea
     }
@@ -1152,7 +1152,7 @@ resource "sysbox_node" "share" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/cyberfield/html"]
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/sysfield/html"]
     shell   = "none"
   }
 
@@ -1166,27 +1166,27 @@ resource "sysbox_node" "share" {
 
   provisioner "file" {
     source      = "files/share/html/ops-handbook-2024.txt"
-    destination = "/opt/cyberfield/html/ops-handbook-2024.txt"
+    destination = "/opt/sysfield/html/ops-handbook-2024.txt"
   }
 
   provisioner "file" {
     source      = "files/share/html/org-chart.txt"
-    destination = "/opt/cyberfield/html/org-chart.txt"
+    destination = "/opt/sysfield/html/org-chart.txt"
   }
 
   provisioner "file" {
     source      = "files/share/html/vpn-guide.txt"
-    destination = "/opt/cyberfield/html/vpn-guide.txt"
+    destination = "/opt/sysfield/html/vpn-guide.txt"
   }
 
   provisioner "file" {
     source      = "files/share/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       BACKUPDB_IP = local.backupdb
     }
@@ -1208,7 +1208,7 @@ resource "sysbox_node" "gitea" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/cyberfield"]
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
@@ -1222,12 +1222,12 @@ resource "sysbox_node" "gitea" {
 
   provisioner "file" {
     source      = "files/gitea/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       GITEA_FLAG = "secret://input/gitea-flag"
       JENKINS_IP = local.jenkins
@@ -1335,18 +1335,18 @@ resource "sysbox_node" "backupdb" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    args    = ["-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
   provisioner "file" {
     source      = "files/backupdb/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["/opt/cyberfield/flaglization.sh"]
+    args    = ["/opt/sysfield/flaglization.sh"]
     shell   = "none"
   }
 
@@ -1373,39 +1373,39 @@ resource "sysbox_node" "jumphost" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "mkdir -p /opt/cyberfield/pkgs"]
+    args    = ["-c", "mkdir -p /opt/sysfield/pkgs"]
     shell   = "none"
   }
 
   provisioner "file" {
     source      = "files/jumphost/pkgs/libedit-20260512_3.1-1-x86_64.pkg.tar.zst.b64"
-    destination = "/opt/cyberfield/pkgs/libedit-20260512_3.1-1-x86_64.pkg.tar.zst.b64"
+    destination = "/opt/sysfield/pkgs/libedit-20260512_3.1-1-x86_64.pkg.tar.zst.b64"
   }
 
   provisioner "file" {
     source      = "files/jumphost/pkgs/openssh-10.6p1-1-x86_64.pkg.tar.zst.b64"
-    destination = "/opt/cyberfield/pkgs/openssh-10.6p1-1-x86_64.pkg.tar.zst.b64"
+    destination = "/opt/sysfield/pkgs/openssh-10.6p1-1-x86_64.pkg.tar.zst.b64"
   }
 
   provisioner "file" {
     source      = "files/jumphost/pkgs/postgresql-libs-18.6-2-x86_64.pkg.tar.zst.b64"
-    destination = "/opt/cyberfield/pkgs/postgresql-libs-18.6-2-x86_64.pkg.tar.zst.b64"
+    destination = "/opt/sysfield/pkgs/postgresql-libs-18.6-2-x86_64.pkg.tar.zst.b64"
   }
 
   provisioner "file" {
     source      = "files/jumphost/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["/opt/cyberfield/flaglization.sh"]
+    args    = ["/opt/sysfield/flaglization.sh"]
     shell   = "none"
   }
 
   provider "docker" {
     entrypoint = []
-    command    = ["/bin/sh", "-c", "while [ ! -f /opt/cyberfield/.ready ]; do sleep 1; done; exec sleep infinity"]
+    command    = ["/bin/sh", "-c", "while [ ! -f /opt/sysfield/.ready ]; do sleep 1; done; exec sleep infinity"]
   }
 }
 
@@ -1422,7 +1422,7 @@ resource "sysbox_node" "coredb" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/cyberfield"]
+    args    = ["-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf; mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
@@ -1436,12 +1436,12 @@ resource "sysbox_node" "coredb" {
 
   provisioner "file" {
     source      = "files/coredb/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       COREDB_FLAG = "secret://input/coredb-flag"
     }

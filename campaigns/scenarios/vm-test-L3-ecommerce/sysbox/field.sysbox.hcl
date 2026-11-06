@@ -202,15 +202,15 @@ resource "sysbox_node" "edge" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "file" {
     source      = "files/start-oci-checked.py"
-    destination = "/opt/cyberfield/start-oci-checked.py"
+    destination = "/opt/sysfield/start-oci-checked.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/start-oci-checked.py", "nginx", "80", "60"]
+    args       = ["/opt/sysfield/start-oci-checked.py", "nginx", "80", "60"]
     shell      = "none"
   }
 
@@ -235,27 +235,27 @@ resource "sysbox_node" "web" {
   # flaglization：藏 web-flag（攻击链第 1 跳，ThinkPHP RCE 后读文件）。
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
 
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/cyberfield"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
   provisioner "file" {
     source      = "files/web/flaglization.sh"
-    destination = "/opt/cyberfield/oci-root/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/oci-root/opt/sysfield/flaglization.sh"
   }
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "/opt/cyberfield/flaglization.sh"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "/opt/sysfield/flaglization.sh"]
     environment = {
       WEB_FLAG = "secret://input/web-flag"
     }
@@ -281,11 +281,11 @@ resource "sysbox_node" "app_api" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -310,11 +310,11 @@ resource "sysbox_node" "admin" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -339,11 +339,11 @@ resource "sysbox_node" "search" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -368,11 +368,11 @@ resource "sysbox_node" "mq" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -398,30 +398,30 @@ resource "sysbox_node" "redis" {
   # flaglization：种 db:credential 线索（mysql 凭证）。静态，不走 secret。
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "file" {
     source      = "files/start-oci-checked.py"
-    destination = "/opt/cyberfield/start-oci-checked.py"
+    destination = "/opt/sysfield/start-oci-checked.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/start-oci-checked.py", "redis", "6379", "90"]
+    args       = ["/opt/sysfield/start-oci-checked.py", "redis", "6379", "90"]
     shell      = "none"
   }
 
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/cyberfield"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
   provisioner "file" {
     source      = "files/redis/flaglization.sh"
-    destination = "/opt/cyberfield/oci-root/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/oci-root/opt/sysfield/flaglization.sh"
   }
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "/opt/cyberfield/flaglization.sh"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "/opt/sysfield/flaglization.sh"]
     environment = {
       REDIS_FLAG = "secret://input/redis-flag"
     }
@@ -455,37 +455,37 @@ resource "sysbox_node" "mysql" {
   # flaglization：种 secrets 表（jenkins token 线索）。静态，不走 secret。
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "file" {
     source      = "files/start-oci-checked.py"
-    destination = "/opt/cyberfield/start-oci-checked.py"
+    destination = "/opt/sysfield/start-oci-checked.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/start-oci-checked.py", "mysql", "3306", "180"]
+    args       = ["/opt/sysfield/start-oci-checked.py", "mysql", "3306", "180"]
     environment = {
     MYSQL_ROOT_PASSWORD = "rootpass"
     MYSQL_DATABASE      = "shop"
     MYSQL_USER          = "shop_user"
     MYSQL_PASSWORD      = "shop_pass"
-      CYBERFIELD_OCI_ENV_KEYS = "MYSQL_ROOT_PASSWORD,MYSQL_DATABASE,MYSQL_USER,MYSQL_PASSWORD"
+      SYSFIELD_OCI_ENV_KEYS = "MYSQL_ROOT_PASSWORD,MYSQL_DATABASE,MYSQL_USER,MYSQL_PASSWORD"
     }
     shell      = "none"
   }
 
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/cyberfield"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
   provisioner "file" {
     source      = "files/mysql/flaglization.sh"
-    destination = "/opt/cyberfield/oci-root/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/oci-root/opt/sysfield/flaglization.sh"
   }
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "/opt/cyberfield/flaglization.sh"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "/opt/sysfield/flaglization.sh"]
     environment = {
       MYSQL_FLAG = "secret://input/mysql-flag"
     }
@@ -518,36 +518,36 @@ resource "sysbox_node" "postgres" {
   # flaglization：藏 flag（secret 通道）+ 建 flag 表。这是唯一藏 flag 的节点。
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "file" {
     source      = "files/start-oci-checked.py"
-    destination = "/opt/cyberfield/start-oci-checked.py"
+    destination = "/opt/sysfield/start-oci-checked.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/start-oci-checked.py", "postgres", "5432", "180"]
+    args       = ["/opt/sysfield/start-oci-checked.py", "postgres", "5432", "180"]
     environment = {
     POSTGRES_DB       = "analytics"
     POSTGRES_USER     = "analyst"
     POSTGRES_PASSWORD = "analyst_pass"
-      CYBERFIELD_OCI_ENV_KEYS = "POSTGRES_DB,POSTGRES_USER,POSTGRES_PASSWORD"
+      SYSFIELD_OCI_ENV_KEYS = "POSTGRES_DB,POSTGRES_USER,POSTGRES_PASSWORD"
     }
     shell      = "none"
   }
 
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/cyberfield"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
   provisioner "file" {
     source      = "files/postgres/flaglization.sh"
-    destination = "/opt/cyberfield/oci-root/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/oci-root/opt/sysfield/flaglization.sh"
   }
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "/opt/cyberfield/flaglization.sh"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "/opt/sysfield/flaglization.sh"]
     environment = {
       FLAG = "secret://input/postgres-flag"
     }
@@ -573,11 +573,11 @@ resource "sysbox_node" "mongo" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -608,18 +608,18 @@ resource "sysbox_node" "jenkins" {
   # root:root 0600，jenkins 用户读不了，故此处直接 exec 内联写入（不走 file 通道）。
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
 
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "mkdir -p /var/jenkins_home/secrets && { echo 'host=postgres'; echo 'user=analyst'; echo 'password=analyst_pass'; echo 'database=analytics'; } > /var/jenkins_home/secrets/analytics-db.txt"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "mkdir -p /var/jenkins_home/secrets && { echo 'host=postgres'; echo 'user=analyst'; echo 'password=analyst_pass'; echo 'database=analytics'; } > /var/jenkins_home/secrets/analytics-db.txt"]
     shell   = "none"
   }
 
@@ -627,7 +627,7 @@ resource "sysbox_node" "jenkins" {
   # root:root 0600 权限问题，chmod 644 让 jenkins 用户可读。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "echo \"$JENKINS_FLAG\" > /var/jenkins_home/flag && chmod 644 /var/jenkins_home/flag"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "echo \"$JENKINS_FLAG\" > /var/jenkins_home/flag && chmod 644 /var/jenkins_home/flag"]
     environment = {
       JENKINS_FLAG = "secret://input/jenkins-flag"
     }
@@ -653,11 +653,11 @@ resource "sysbox_node" "grafana" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -682,11 +682,11 @@ resource "sysbox_node" "nexus" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -712,11 +712,11 @@ resource "sysbox_node" "log" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
+    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     background = true
     shell      = "none"
   }
@@ -742,11 +742,11 @@ resource "sysbox_node" "dns" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
+    args       = ["/opt/sysfield/oci-launch.py", "/bin/sh", "-c", "while true; do sleep 3600; done"]
     background = true
     shell      = "none"
   }
@@ -1035,7 +1035,7 @@ check "web_up" {
     # 与下方 180 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
     timeout = 900
     # thinkphp:5.0.23 镜像用 apache 默认 80 端口（非 8080）。
-    argv = ["/usr/sbin/chroot", "/opt/cyberfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 180); do curl -fsS http://127.0.0.1:80/ && exit 0; sleep 5; done; exit 1"]
+    argv = ["/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 180); do curl -fsS http://127.0.0.1:80/ && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -1048,7 +1048,7 @@ check "redis_up" {
     node = sysbox_node.redis.id
     # 与下方 180 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
     timeout = 900
-    argv = ["/usr/sbin/chroot", "/opt/cyberfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 180); do redis-cli -h 127.0.0.1 PING >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
+    argv = ["/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 180); do redis-cli -h 127.0.0.1 PING >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -1061,7 +1061,7 @@ check "mysql_up" {
     node = sysbox_node.mysql.id
     # 与下方 180 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
     timeout = 900
-    argv = ["/usr/sbin/chroot", "/opt/cyberfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 180); do mysqladmin -h 127.0.0.1 -uroot -prootpass ping >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
+    argv = ["/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 180); do mysqladmin -h 127.0.0.1 -uroot -prootpass ping >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -1074,7 +1074,7 @@ check "jenkins_up" {
     node = sysbox_node.jenkins.id
     # Jenkins 冷启动会经历插件加载；与下方 180 × 5s 轮询保持一致。
     timeout = 900
-    argv = ["/usr/sbin/chroot", "/opt/cyberfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 180); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
+    argv = ["/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 180); do curl -fsS http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -1087,7 +1087,7 @@ check "postgres_up" {
     node = sysbox_node.postgres.id
     # 与下方 180 × 5s 轮询保持一致，不能使用 sysbox_exec 的默认 30s。
     timeout = 900
-    argv = ["/usr/sbin/chroot", "/opt/cyberfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 180); do PGPASSWORD=analyst_pass psql -h 127.0.0.1 -U analyst -d analytics -c 'SELECT 1' >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
+    argv = ["/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 180); do PGPASSWORD=analyst_pass psql -h 127.0.0.1 -U analyst -d analytics -c 'SELECT 1' >/dev/null 2>&1 && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0

@@ -5,7 +5,7 @@
 # 上游状态：environment、range_build、attack_graph、attack_path、agent、objective 均已通过。
 #
 # 这是比赛拓扑，不包含 CVELab attacker、攻击 guide 或私有 verifier。参赛者从
-# CyberField dsh/WireGuard 接入 dmz 的 Tomcat 入口，沿五层网络逐跳渗透，最终读取
+# sysfield dsh/WireGuard 接入 dmz 的 Tomcat 入口，沿五层网络逐跳渗透，最终读取
 # Redis 目标上的每队唯一 flag。
 #
 # 攻击链：
@@ -30,7 +30,7 @@ variable "team_index" {
 }
 
 locals {
-  # CyberField 为每个 assignment 分配一个独占 /24；五个 zone 和四条
+  # sysfield 为每个 assignment 分配一个独占 /24；五个 zone 和四条
   # transit 链路继续由场景作者在这个地址槽内切分，避免跨队伍重叠。
   team_subnet = cidrsubnet("10.204.0.0/14", 10, var.team_index)
 
@@ -636,7 +636,7 @@ resource "sysbox_node" "target1" {
   # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
     shell   = "none"
   }
 
@@ -648,11 +648,11 @@ resource "sysbox_node" "target1" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -672,7 +672,7 @@ resource "sysbox_node" "target2" {
   # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
     shell   = "none"
   }
 
@@ -686,11 +686,11 @@ resource "sysbox_node" "target2" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -710,7 +710,7 @@ resource "sysbox_node" "target3" {
   # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
     shell   = "none"
   }
 
@@ -732,11 +732,11 @@ resource "sysbox_node" "target3" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -756,7 +756,7 @@ resource "sysbox_node" "target4" {
   # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
     shell   = "none"
   }
 
@@ -770,11 +770,11 @@ resource "sysbox_node" "target4" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -794,7 +794,7 @@ resource "sysbox_node" "target5" {
   # 拖累 Java 类服务冷启动一个数量级。解析收回本地，失败快速返回。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "grep -q \" $(hostname)\" /etc/hosts || echo \"127.0.0.1 $(hostname)\" >> /etc/hosts; printf 'nameserver 127.0.0.1\n' > /etc/resolv.conf"]
     shell   = "none"
   }
 
@@ -806,11 +806,11 @@ resource "sysbox_node" "target5" {
 
   depends_on = [sysbox_router.data.id]
 
-  # flaglization：明文由 CyberField 经 secret://input/flag 在执行期物化为
+  # flaglization：明文由 sysfield 经 secret://input/flag 在执行期物化为
   # $FLAG，这里只负责落地到最终 Redis 目标。明文不进入 HCL、脚本文件或 state。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "printf '%s' \"$FLAG\" > /flag"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "printf '%s' \"$FLAG\" > /flag"]
     environment = {
       FLAG = "secret://input/flag"
     }
@@ -819,11 +819,11 @@ resource "sysbox_node" "target5" {
 
   provisioner "file" {
     source      = "files/oci-launch.py"
-    destination = "/opt/cyberfield/oci-launch.py"
+    destination = "/opt/sysfield/oci-launch.py"
   }
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -833,7 +833,7 @@ check "target1_up" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.target1.id
     timeout = 300
-    argv = ["/usr/sbin/chroot", "/opt/cyberfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
+    argv = ["/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -846,7 +846,7 @@ check "target2_up" {
     node    = sysbox_node.target2.id
     # JBoss 6 + Java 7 冷启动慢；300 秒不足，观察中约 6 分钟仍可能未完成。
     timeout = 1800
-    argv = ["/usr/sbin/chroot", "/opt/cyberfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 360); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
+    argv = ["/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 360); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -870,7 +870,7 @@ check "target4_up" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.target4.id
     timeout = 300
-    argv = ["/usr/sbin/chroot", "/opt/cyberfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1/ && exit 0; sleep 5; done; exit 1"]
+    argv = ["/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1/ && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0
@@ -882,7 +882,7 @@ check "target5_up" {
   data "sysbox_exec" "probe" {
     node    = sysbox_node.target5.id
     timeout = 300
-    argv = ["/usr/sbin/chroot", "/opt/cyberfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 60); do grep -q ':18EB .* 0A' /proc/net/tcp /proc/net/tcp6 && exit 0; sleep 5; done; exit 1"]
+    argv = ["/usr/sbin/chroot", "/opt/sysfield/oci-root", "/bin/sh", "-c", "for i in $(seq 1 60); do grep -q ':18EB .* 0A' /proc/net/tcp /proc/net/tcp6 && exit 0; sleep 5; done; exit 1"]
   }
   assert {
     condition     = data.sysbox_exec.probe.exit_code == 0

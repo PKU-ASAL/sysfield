@@ -47,12 +47,12 @@ resource "sysbox_node" "web" {
 
   provisioner "file" {
     source      = "files/web/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       FLAG = "secret://input/flag"
     }
@@ -61,7 +61,7 @@ resource "sysbox_node" "web" {
 
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }

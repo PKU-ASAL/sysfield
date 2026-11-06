@@ -8,11 +8,11 @@ import subprocess
 import time
 
 
-ROOT = Path("/opt/cyberfield/oci-root")
+ROOT = Path("/opt/sysfield/oci-root")
 if not (ROOT / "srv/records/health").is_file():
     raise SystemExit("records health file was not provisioned")
 
-log = Path("/opt/cyberfield/records-service.log")
+log = Path("/opt/sysfield/records-service.log")
 with open(os.devnull, "rb") as stdin, log.open("ab") as output:
     child = subprocess.Popen(
         [

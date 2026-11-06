@@ -49,40 +49,40 @@ resource "sysbox_node" "web" {
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "set -eu; install -d -m 0755 /opt/cyberfield/public"]
+    args    = ["-c", "set -eu; install -d -m 0755 /opt/sysfield/public"]
     shell   = "none"
   }
 
   provisioner "file" {
     source      = "files/webapp.py"
-    destination = "/opt/cyberfield/webapp.py"
+    destination = "/opt/sysfield/webapp.py"
   }
 
   provisioner "file" {
     source      = "files/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "file" {
     source      = "files/guest-hardening.sh"
-    destination = "/opt/cyberfield/guest-hardening.sh"
+    destination = "/opt/sysfield/guest-hardening.sh"
   }
 
   provisioner "file" {
     source      = "files/public/readme.txt"
-    destination = "/opt/cyberfield/public/readme.txt"
+    destination = "/opt/sysfield/public/readme.txt"
   }
 
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "set -eu; chmod 0755 /opt/cyberfield /opt/cyberfield/public; chmod 0644 /opt/cyberfield/webapp.py /opt/cyberfield/public/readme.txt"]
+    args    = ["-c", "set -eu; chmod 0755 /opt/sysfield /opt/sysfield/public; chmod 0644 /opt/sysfield/webapp.py /opt/sysfield/public/readme.txt"]
     shell   = "none"
   }
 
   # Sysbox-init/vsock remains available; contestant SSH must not bypass L1.
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["/opt/cyberfield/guest-hardening.sh"]
+    args    = ["/opt/sysfield/guest-hardening.sh"]
     shell   = "none"
   }
 
@@ -90,7 +90,7 @@ resource "sysbox_node" "web" {
   # the image, HCL state, outputs, repository, or participant-facing metadata.
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       FLAG = "secret://input/flag"
     }
@@ -100,7 +100,7 @@ resource "sysbox_node" "web" {
   # Managed background exec survives the provisioner request's vsock lifetime.
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/webapp.py"]
+    args       = ["/opt/sysfield/webapp.py"]
     shell      = "none"
     background = true
   }

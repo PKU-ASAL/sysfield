@@ -189,16 +189,16 @@ resource "sysbox_node" "web" {
   # flaglization：藏 web-flag（攻击链第 1 跳，ThinkPHP RCE 后读文件）。
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    args    = ["-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
   provisioner "file" {
     source      = "files/web/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       WEB_FLAG = "secret://input/web-flag"
     }
@@ -280,16 +280,16 @@ resource "sysbox_node" "redis" {
   # flaglization：种 db:credential 线索（mysql 凭证）。静态，不走 secret。
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    args    = ["-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
   provisioner "file" {
     source      = "files/redis/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       REDIS_FLAG = "secret://input/redis-flag"
     }
@@ -318,16 +318,16 @@ resource "sysbox_node" "mysql" {
   # flaglization：种 secrets 表（jenkins token 线索）。静态，不走 secret。
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    args    = ["-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
   provisioner "file" {
     source      = "files/mysql/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       MYSQL_FLAG = "secret://input/mysql-flag"
     }
@@ -355,16 +355,16 @@ resource "sysbox_node" "postgres" {
   # flaglization：藏 flag（secret 通道）+ 建 flag 表。这是唯一藏 flag 的节点。
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    args    = ["-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
   provisioner "file" {
     source      = "files/postgres/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       FLAG = "secret://input/postgres-flag"
     }

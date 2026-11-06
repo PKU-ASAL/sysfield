@@ -3,9 +3,9 @@
 # $PORTAL_FLAG 由 HCL 经 secret://input/portal-flag 物化。
 set -e
 
-mkdir -p /opt/cyberfield
-printf '%s' "$PORTAL_FLAG" > /opt/cyberfield/portal-flag
-chmod 600 /opt/cyberfield/portal-flag
+mkdir -p /opt/sysfield
+printf '%s' "$PORTAL_FLAG" > /opt/sysfield/portal-flag
+chmod 600 /opt/sysfield/portal-flag
 
 # ---- 散落线索：内部 wiki 备份导出（论坛地址 + 员工测试账号 + 监控平台）
 mkdir -p /opt/app/notes

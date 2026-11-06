@@ -5,7 +5,7 @@
 # 上游状态：environment、range_build、attack_graph、attack_path、agent、objective 均已通过。
 #
 # 这是比赛拓扑，不包含 CVELab attacker、攻击 guide 或私有 verifier。参赛者从
-# CyberField dsh/WireGuard 接入 dmz 的 Tomcat 入口，沿五层网络逐跳渗透，最终读取
+# sysfield dsh/WireGuard 接入 dmz 的 Tomcat 入口，沿五层网络逐跳渗透，最终读取
 # Redis 目标上的每队唯一 flag。
 #
 # 攻击链：
@@ -26,7 +26,7 @@ variable "team_index" {
 }
 
 locals {
-  # CyberField 为每个 assignment 分配一个独占 /24；五个 zone 和四条
+  # sysfield 为每个 assignment 分配一个独占 /24；五个 zone 和四条
   # transit 链路继续由场景作者在这个地址槽内切分，避免跨队伍重叠。
   team_subnet = cidrsubnet("10.204.0.0/14", 10, var.team_index)
 
@@ -713,7 +713,7 @@ resource "sysbox_node" "target5" {
 
   depends_on = [sysbox_router.data.id]
 
-  # flaglization：明文由 CyberField 经 secret://input/flag 在执行期物化为
+  # flaglization：明文由 sysfield 经 secret://input/flag 在执行期物化为
   # $FLAG，这里只负责落地到最终 Redis 目标。明文不进入 HCL、脚本文件或 state。
   provisioner "exec" {
     program     = "/bin/sh"

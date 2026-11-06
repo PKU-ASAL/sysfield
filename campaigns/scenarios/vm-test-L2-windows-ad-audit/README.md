@@ -19,7 +19,7 @@ Use licensed Windows Server media and confirm licensing terms before publishing 
 
 ## Runtime
 
-The CyberField VM compose overlay enables libvirt and mounts `/var/run/libvirt`, the baseline artifact directory, and a host-visible libvirt workdir into the Sysbox agent. `SYSBOX_LIBVIRT_HOST_DIR` must be a persistent host directory. Put the verified baseline at the HCL `source` path and pin its SHA-256 in the image resource.
+The sysfield VM compose overlay enables libvirt and mounts `/var/run/libvirt`, the baseline artifact directory, and a host-visible libvirt workdir into the Sysbox agent. `SYSBOX_LIBVIRT_HOST_DIR` must be a persistent host directory. Put the verified baseline at the HCL `source` path and pin its SHA-256 in the image resource.
 
 At boot, Sysbox waits for QEMU Guest Agent, sets the Windows NIC's assignment IP by matching its MAC, and adds the default route to the team's bridge gateway. QGA executes the flag provisioner and the readiness check. Reset recreates the qcow2 overlay and runs the provisioner again with the new assignment flag.
 

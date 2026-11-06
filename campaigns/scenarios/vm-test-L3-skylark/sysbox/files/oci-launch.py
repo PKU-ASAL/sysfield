@@ -11,8 +11,8 @@ import subprocess
 import sys
 
 
-ROOT = Path("/opt/cyberfield/oci-root")
-CONFIG = Path("/opt/cyberfield/oci-config.json")
+ROOT = Path("/opt/sysfield/oci-root")
+CONFIG = Path("/opt/sysfield/oci-config.json")
 
 
 def mount_bind(source: str, target: str) -> None:
@@ -63,7 +63,7 @@ def main() -> None:
     # Node-level Docker env is explicitly repeated on this provisioner. Only
     # named keys are inherited, so the guest OS's HOME/PATH cannot override the
     # original image environment accidentally.
-    extra = os.environ.get("CYBERFIELD_OCI_ENV_KEYS", "")
+    extra = os.environ.get("SYSFIELD_OCI_ENV_KEYS", "")
     for key in filter(None, extra.split(",")):
         if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key) or key not in os.environ:
             raise SystemExit("invalid or missing explicit OCI environment key")

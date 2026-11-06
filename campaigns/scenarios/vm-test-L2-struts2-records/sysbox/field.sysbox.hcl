@@ -4,7 +4,7 @@
 # records 上。参赛者必须先在 web 上拿 shell，再横向访问 records —— 这是 L1 单节点
 # 「读 /flag」之外新引入的一层：flag 不在被攻破的节点上。
 #
-# 每个 topology generation 的独立网段：team_index 由 cyberfield 持久分配
+# 每个 topology generation 的独立网段：team_index 由 sysfield 持久分配
 # （0..1023），赛题作者用 cidrsubnet/cidrhost 把它放进 base CIDR，类型化派生每队
 # 的 /24 与节点 IP，避免字符串拼接。
 
@@ -69,16 +69,16 @@ resource "sysbox_node" "web" {
   # flaglization：藏 web-flag（攻击链第 1 跳，struts2 RCE 后读文件）。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/cyberfield"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
   provisioner "file" {
     source      = "files/web/flaglization.sh"
-    destination = "/opt/cyberfield/oci-root/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/oci-root/opt/sysfield/flaglization.sh"
   }
   provisioner "exec" {
     program     = "/usr/sbin/chroot"
-    args        = ["/opt/cyberfield/oci-root", "/bin/sh", "/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/oci-root", "/bin/sh", "/opt/sysfield/flaglization.sh"]
     environment = {
       WEB_FLAG = "secret://input/web-flag"
     }
@@ -87,7 +87,7 @@ resource "sysbox_node" "web" {
 
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -113,18 +113,18 @@ resource "sysbox_node" "records" {
   # HCL 只保留「物化 secret → 调脚本」的注入通道。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/cyberfield"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
   provisioner "file" {
     source      = "files/records/flaglization.sh"
-    destination = "/opt/cyberfield/oci-root/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/oci-root/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/usr/sbin/chroot"
-    args        = ["/opt/cyberfield/oci-root", "/bin/sh", "/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/oci-root", "/bin/sh", "/opt/sysfield/flaglization.sh"]
     environment = {
       FLAG = "secret://input/records-flag"
     }
@@ -134,11 +134,11 @@ resource "sysbox_node" "records" {
   # 内部 flag 服务必须脱离 vsock provisioner 会话，否则 exec 返回后会立即退出。
   provisioner "file" {
     source      = "files/records/start-records.py"
-    destination = "/opt/cyberfield/start-records.py"
+    destination = "/opt/sysfield/start-records.py"
   }
   provisioner "exec" {
     program = "python3"
-    args    = ["/opt/cyberfield/start-records.py"]
+    args    = ["/opt/sysfield/start-records.py"]
     shell   = "none"
   }
 }

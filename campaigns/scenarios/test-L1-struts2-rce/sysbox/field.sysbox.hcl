@@ -2,7 +2,7 @@ substrate "docker" {
   alias = "local"
 }
 
-# 每个 topology generation 的独立网段：team_index 由 cyberfield 持久分配
+# 每个 topology generation 的独立网段：team_index 由 sysfield 持久分配
 # （0..1023），赛题作者用 cidrsubnet/cidrhost 把它放进 base CIDR，类型化派生每队
 # 的 /24 与节点 IP，避免字符串拼接。非敏感 input，明文直传，不走 secret。
 variable "team_index" {
@@ -48,18 +48,18 @@ resource "sysbox_node" "web" {
   # $FLAG（不进命令行、不进脚本文件本身）。
   provisioner "exec" {
     program = "/bin/sh"
-    args    = ["-c", "mkdir -p /opt/cyberfield"]
+    args    = ["-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
   provisioner "file" {
     source      = "files/web/flaglization.sh"
-    destination = "/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/bin/sh"
-    args        = ["/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/flaglization.sh"]
     environment = {
       FLAG = "secret://input/flag"
     }

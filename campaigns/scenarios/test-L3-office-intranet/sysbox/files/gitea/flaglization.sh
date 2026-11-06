@@ -77,6 +77,6 @@ git push -q "http://ops-bot:OpsBot%232026@127.0.0.1:3000/ops-bot/ops-runbook.git
 
 cd / && rm -rf /tmp/deploy-scripts /tmp/ops-runbook
 
-mkdir -p /opt/cyberfield
-printf '%s' "$GITEA_FLAG" > /opt/cyberfield/gitea-flag
-chmod 644 /opt/cyberfield/gitea-flag
+mkdir -p /opt/sysfield
+printf '%s' "$GITEA_FLAG" > /opt/sysfield/gitea-flag
+chmod 644 /opt/sysfield/gitea-flag
