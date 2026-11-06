@@ -381,16 +381,20 @@ def test_campaign_past_its_window_cannot_open(platform, request, tmp_path) -> No
     bundle_root.mkdir()
     name = "expired-l1"
     _copy_scenario(SCENARIO_ROOT / "test-L1-struts2-rce", bundle_root / name)
+    # Enrollment itself is gated on the window, so the team must be added while
+    # the window is still open; the campaign then expires before it can be
+    # opened.
     fixture = _fixture(
         "e2e-expired",
         [name],
         [Team("team-a", "Team A")],
         window_open_offset_s=-120,
-        window_close_offset_s=-60,
+        window_close_offset_s=15,
     )
     flow = _flow(admin, stack, fixture, bundle_root)
     request.addfinalizer(flow.best_effort_cleanup)
     flow.prepare()
+    time.sleep(17)
 
     with pytest.raises(APIError) as open_denied:
         admin.post(f"/v1/campaigns/{flow.campaign_id}/open")
@@ -485,10 +489,9 @@ def test_failed_apply_retains_ownership_until_cleanup_is_proven(
     rows = _assignment_rows(admin, flow.campaign_id)
     assignment_id = rows[0]["assignment_id"]
     failed = _wait_outcome(admin, flow.campaign_id, assignment_id, "failed", timeout=600)
-    # The provider may surface the HCL assertion verbatim or, if its status
-    # omits the condition, the kernel's rebuild policy may try later
-    # generations before committing the failure. Both mean the current Apply is
-    # verified failed; ownership semantics below are identical.
+    # A failing check does not fail the Apply run: the environment exists, the
+    # assignment fails through Asserted=False, and the current generation keeps
+    # its topology and subnet until cleanup is verified.
     assert failed["failure_class"] in {"assertion_failed", "rebuild_exhausted"}, failed
     if failed["failure_class"] == "assertion_failed":
         assert "intentional E2E apply failure" in (failed.get("failure_message") or "")
@@ -497,12 +500,12 @@ def test_failed_apply_retains_ownership_until_cleanup_is_proven(
     applies = [op for op in operations if op["intent"] == "apply"]
     assert applies, "a verified failure must leave its Apply journal behind"
     receipt = applies[-1]
-    assert receipt["status"] == "apply_failed" and receipt["external_ref"], receipt
-    # Retries reuse the same keyed row; distinct rows can only be the kernel's
-    # explicit rebuild generations. Either way the current generation is the
-    # one that still owns resources, and no row may be silently succeeded.
+    # Checks are post-apply assertions: the Apply itself ran and committed its
+    # state, and the failing check is projected as Asserted=False, which is
+    # what fails the assignment. Only a run-level failure becomes apply_failed.
+    assert receipt["status"] == "succeeded" and receipt["external_ref"], receipt
     assert len({op["generation"] for op in applies}) == len(applies), "duplicate apply intent"
-    assert all(op["status"] in {"apply_failed", "handed_off"} for op in applies), applies
+    assert all(op["status"] == "succeeded" for op in applies), applies
     topology = receipt["topology"]
     assert topology and _containers_for_topology(topology), (
         "the verified failure already lost its topology"
@@ -531,13 +534,13 @@ def test_failed_apply_retains_ownership_until_cleanup_is_proven(
 
     _wait_cleanup(admin, flow.campaign_id)
     final_operations = _runtime_operations(stack, flow.campaign_id, assignment_id)
-    handed_off = next(
+    applied = next(
         (op for op in final_operations
          if op["intent"] == "apply" and op["external_ref"] == receipt["external_ref"]),
         None,
     )
-    assert handed_off is not None and handed_off["status"] == "handed_off", (
-        "the failed apply never transferred ownership to cleanup"
+    assert applied is not None and applied["status"] == "succeeded", (
+        "a check failure must not rewrite the recorded apply outcome"
     )
     archive_operations = [op for op in final_operations if op["intent"] == "archive"]
     assert archive_operations and all(op["status"] == "succeeded" for op in archive_operations), (
