@@ -132,6 +132,15 @@ func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r Ass
 		if op == nil {
 			continue
 		}
+		if op.Intent != RuntimeIntentApply && op.Intent != RuntimeIntentRebuild {
+			resolved, err := l.resolveAbsentRelease(ctx, *op)
+			if err != nil {
+				return true, name, err
+			}
+			if resolved {
+				continue
+			}
+		}
 		if op.Intent == RuntimeIntentApply && op.Status == RuntimeStatusApplyFailed {
 			if l.applyStore == nil {
 				return true, name, ErrApplyAdmissionUnconfirmed
@@ -187,12 +196,25 @@ func (l *Loop) suspendDurable(ctx context.Context, r AssignmentRecord, name stri
 	if revision < 1 {
 		revision = r.Assignment.IntentRevision
 	}
+	// Journal the suspension before any external observation or request. A
+	// rapid A→B→A switch can leave a suspension pending for an assignment whose
+	// environment was never created; sysbox then reports the topology absent and
+	// the still-unadmitted intent is closed by CAS without provider work. A
+	// provider outage leaves the intent journaled for the next round.
 	op, err := l.runtimeStore.Ensure(ctx, r.Assignment.ID, r.Assignment.Generation, RuntimeIntentSuspend, name, revision)
 	if err != nil {
 		return err
 	}
-	if err = l.stepRuntime(ctx, op); err != nil {
-		return err
+	if op.Status != RuntimeStatusSucceeded {
+		resolved, err := l.resolveAbsentRelease(ctx, op)
+		if err != nil {
+			return err
+		}
+		if !resolved {
+			if err = l.stepRuntime(ctx, op); err != nil {
+				return err
+			}
+		}
 	}
 	latest, err := l.runtimeStore.Load(ctx, op.ID)
 	if err != nil {

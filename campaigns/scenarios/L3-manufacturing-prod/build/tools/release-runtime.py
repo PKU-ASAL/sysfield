@@ -27,7 +27,7 @@ def main():
   base=row['reference'];assert re.fullmatch(re.escape(repo)+r'@sha256:[0-9a-f]{64}',base)
   # Retain each original image under a backup tag; never prune or rewrite old release tags.
   info=json.loads(run('docker','image','inspect',base))[0]
-  run('docker','tag',info['Id'],'cyberfield-backup/l3:'+resource+'-'+a.release)
+  run('docker','tag',info['Id'],'sysfield-backup/l3:'+resource+'-'+a.release)
   recipe='ARG BASE_IMAGE\nFROM ws-runtime-tools:v1 AS runtime\nFROM ${BASE_IMAGE}\nCOPY --from=runtime /runtime /opt/ws-runtime/runtime\n'
   if resource=='clamav':recipe+='HEALTHCHECK --interval=20s --timeout=5s --start-period=180s --retries=5 CMD ["/opt/ws-runtime/runtime", "http-check", "3311", "/PING"]\n'
   if resource=='gogs':recipe+='HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["/opt/ws-runtime/runtime", "http-check", "3000", "/healthcheck"]\n'

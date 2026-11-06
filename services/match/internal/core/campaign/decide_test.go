@@ -181,6 +181,130 @@ func TestDecideActionTable(t *testing.T) {
 	}
 }
 
+// TestDecideKeyedTopologyInvariants pins the existence and damage rules for a
+// keyed Apply, which deliberately never publishes a mutable workspace pointer.
+// has_hcl=false is therefore the normal value for a live topology and must not
+// drive creation or rebuilding. Durable evidence is committed state, an
+// in-flight run or a placement; corruption is a placement with no state and no
+// run in flight.
+func TestDecideTrustsPhaseAndConditionsOnly(t *testing.T) {
+	readyCondition := []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}}
+	failedAssertion := []campaign.Condition{{Type: campaign.ConditionAsserted, Status: campaign.ConditionFalse, Message: "check failed"}}
+
+	for name, testCase := range map[string]struct {
+		observed   *campaign.TopologyStatus
+		now        time.Time
+		generation int
+		expected   campaign.Action
+	}{
+		"absent observation creates": {
+			observed: nil,
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionCreate},
+		},
+		"absent observation past deadline still times out": {
+			observed: nil,
+			now:      afterNow,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureTimeout,
+				FailureMessage: "assignment did not reach ready before its deadline",
+			},
+		},
+		"gone phase creates": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseGone},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionCreate},
+		},
+		"converging waits": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseConverging},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+		"converging past deadline times out": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseConverging},
+			now:      afterNow,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureTimeout,
+				FailureMessage: "assignment did not reach ready before its deadline",
+			},
+		},
+		"destroying waits": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseDestroying},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+		"unknown phase waits instead of creating or rebuilding": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseUnknown},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+		"ready phase with ready condition commits": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseReady, Conditions: readyCondition},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionCommitReady},
+		},
+		"ready phase without a ready condition waits for a verdict": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseReady},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+		"failed assertion commits its message": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseFailed, Conditions: failedAssertion},
+			now:      reconcileNow,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureAssertionFailed,
+				FailureMessage: "check failed",
+			},
+		},
+		"failed phase rebuilds": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseFailed},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionRebuild, NextGeneration: 1},
+		},
+		"destroyed phase rebuilds": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseDestroyed},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionRebuild, NextGeneration: 1},
+		},
+		"failed phase at the rebuild budget commits a failure": {
+			observed:   &campaign.TopologyStatus{Phase: campaign.PhaseFailed},
+			now:        reconcileNow,
+			generation: 2,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureRebuildExhausted,
+				FailureMessage: "topology converge failed and the rebuild budget is exhausted",
+			},
+		},
+		"destroyed phase at the rebuild budget commits a failure": {
+			observed:   &campaign.TopologyStatus{Phase: campaign.PhaseDestroyed},
+			now:        reconcileNow,
+			generation: 2,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureRebuildExhausted,
+				FailureMessage: "topology was destroyed and rebuild budget is exhausted",
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assignment := pendingAssignment()
+			assignment.Generation = testCase.generation
+			actual := campaign.Decide(campaign.DecisionInput{
+				Assignment:    assignment,
+				Observed:      testCase.observed,
+				CampaignState: campaign.StateCommitted,
+				RebuildBudget: 2,
+				Now:           testCase.now,
+			})
+			require.Equal(t, testCase.expected, actual)
+		})
+	}
+}
+
 // TestDecideArchivedCampaign covers the cleanup semantics an archived campaign
 // imposes on its assignments — terminal or not. Convergence has stopped, so
 // what remains is: destroy any live topology, abandon anything that never
@@ -222,6 +346,11 @@ func TestDecideArchivedCampaign(t *testing.T) {
 			observed:   statusWith(campaign.PhaseGone),
 			expected:   campaign.Action{Kind: campaign.ActionDestroy},
 		},
+		"pending assignment with a destroyed topology is cleaned": {
+			assignment: pendingAssignment(),
+			observed:   statusWith(campaign.PhaseDestroyed),
+			expected:   campaign.Action{Kind: campaign.ActionDestroy},
+		},
 		"terminal assignment with a live topology is destroyed": {
 			assignment: func() campaign.Assignment {
 				a := pendingAssignment()
@@ -238,6 +367,15 @@ func TestDecideArchivedCampaign(t *testing.T) {
 				return a
 			}(),
 			observed: statusWith(campaign.PhaseGone),
+			expected: campaign.Action{Kind: campaign.ActionDestroy},
+		},
+		"terminal assignment already destroyed is cleaned": {
+			assignment: func() campaign.Assignment {
+				a := pendingAssignment()
+				a.Outcome = &readyOutcome
+				return a
+			}(),
+			observed: statusWith(campaign.PhaseDestroyed),
 			expected: campaign.Action{Kind: campaign.ActionDestroy},
 		},
 		"destroyed assignment is left alone even with a live topology": {
@@ -350,4 +488,41 @@ func TestDecideSuspendsInactiveAssignment(t *testing.T) {
 		Now:           reconcileNow,
 	})
 	require.Equal(t, campaign.ActionWait, released.Kind)
+
+	destroyed := campaign.Decide(campaign.DecisionInput{
+		Assignment:    assignment,
+		Observed:      statusWith(campaign.PhaseDestroyed),
+		CampaignState: campaign.StateOpen,
+		Now:           reconcileNow,
+	})
+	require.Equal(t, campaign.ActionWait, destroyed.Kind, "a completed destroy must not be destroyed again")
+}
+
+// TestDecideRebuildsDestroyedTopology: a live assignment whose topology was
+// released (destroy completed, metadata retained) still expects resources.
+// Rebuild while budget remains; report exhaustion with the specific reason.
+func TestDecideRebuildsDestroyedTopology(t *testing.T) {
+	assignment := pendingAssignment()
+
+	rebuild := campaign.Decide(campaign.DecisionInput{
+		Assignment:    assignment,
+		Observed:      statusWith(campaign.PhaseDestroyed),
+		CampaignState: campaign.StateOpen,
+		RebuildBudget: 3,
+		Now:           reconcileNow,
+	})
+	require.Equal(t, campaign.ActionRebuild, rebuild.Kind)
+	require.Equal(t, 1, rebuild.NextGeneration)
+
+	assignment.Generation = 3
+	exhausted := campaign.Decide(campaign.DecisionInput{
+		Assignment:    assignment,
+		Observed:      statusWith(campaign.PhaseDestroyed),
+		CampaignState: campaign.StateOpen,
+		RebuildBudget: 3,
+		Now:           reconcileNow,
+	})
+	require.Equal(t, campaign.ActionCommitFailed, exhausted.Kind)
+	require.Equal(t, campaign.FailureRebuildExhausted, exhausted.FailureClass)
+	require.Contains(t, exhausted.FailureMessage, "destroyed")
 }

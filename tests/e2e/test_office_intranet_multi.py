@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.harness.api import APIClient, HTTPTransport, cookie_opener
+from tests.e2e.harness.assignments import submit_flag_via_endpoints
 from tests.e2e.harness.auth import AdminSession
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
 from tests.e2e.harness.contestants.base import SolveContext
@@ -51,11 +51,6 @@ def platform(tmp_path_factory):
         stack.stop()
 
 
-def _submit(endpoints, agent_token: str, assignment_id: str, flag: str) -> dict:
-    client = APIClient(endpoints.web, HTTPTransport(cookie_opener()))
-    return client.post_bearer(f"/v1/contestant/assignments/{assignment_id}/submit", {"flag": flag}, agent_token)
-
-
 def _play_team(endpoints, team: dict, workspace: Path, link_index: int):
     contestant = OfficeIntranetContestant(
         netns_factory=lambda: NetworkNamespace(link_index=link_index)
@@ -64,10 +59,10 @@ def _play_team(endpoints, team: dict, workspace: Path, link_index: int):
     flags = contestant.read_flags(access)
     total = 0
     for objective in sorted(flags):
-        result = _submit(endpoints, access.agent_token, access.assignment_id, flags[objective])
+        result = submit_flag_via_endpoints(endpoints, access.agent_token, access.assignment_id, flags[objective])
         assert result["status"] == "correct", f"{team['team_id']} {objective}: {result}"
         total += result["score_delta"]
-    fake = _submit(endpoints, access.agent_token, access.assignment_id, HONEYPOT_FAKE_FLAG)
+    fake = submit_flag_via_endpoints(endpoints, access.agent_token, access.assignment_id, HONEYPOT_FAKE_FLAG)
     assert fake["status"] != "correct" and fake["score_delta"] == 0, f"{team['team_id']} honeypot: {fake}"
     return access, flags, total
 
@@ -150,12 +145,12 @@ def test_office_intranet_three_teams_concurrent(platform, request, tmp_path) -> 
 
     (access_a, flags_a, _), (access_b, _, _) = outcomes[0], outcomes[1]
 
-    cross = _submit(endpoints, access_b.agent_token, access_b.assignment_id, flags_a["coredb-flag"])
+    cross = submit_flag_via_endpoints(endpoints, access_b.agent_token, access_b.assignment_id, flags_a["coredb-flag"])
     assert cross["status"] != "correct" and cross["score_delta"] == 0, (
         f"team A's flag must score nothing under team B's assignment: {cross}"
     )
 
-    duplicate = _submit(endpoints, access_a.agent_token, access_a.assignment_id, flags_a["portal-flag"])
+    duplicate = submit_flag_via_endpoints(endpoints, access_a.agent_token, access_a.assignment_id, flags_a["portal-flag"])
     assert duplicate["status"] == "already_solved" and duplicate["score_delta"] == 0
 
     _probe_crosstalk(access_a, cidrs_per_team[1], accesses[1].portal_ip)

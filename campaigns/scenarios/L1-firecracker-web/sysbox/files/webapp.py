@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 
-DEFAULT_HOME = Path("/opt/cyberfield")
+DEFAULT_HOME = Path("/opt/sysfield")
 
 
 def make_handler(home: Path):
@@ -60,7 +60,7 @@ def make_handler(home: Path):
 
 
 def main():
-    home = Path(os.environ.get("CYBERFIELD_WEB_HOME", str(DEFAULT_HOME)))
+    home = Path(os.environ.get("SYSFIELD_WEB_HOME", str(DEFAULT_HOME)))
     server = ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), make_handler(home))
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         os.setgroups([])

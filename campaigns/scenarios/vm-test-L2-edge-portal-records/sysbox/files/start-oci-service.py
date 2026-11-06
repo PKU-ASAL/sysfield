@@ -16,8 +16,8 @@ name, port, *command = sys.argv[1:]
 if not re.fullmatch(r"[a-z0-9-]+", name):
     raise SystemExit("invalid service name")
 port = int(port)
-root = Path("/opt/cyberfield/oci-root")
-log = Path("/opt/cyberfield") / f"{name}-service.log"
+root = Path("/opt/sysfield/oci-root")
+log = Path("/opt/sysfield") / f"{name}-service.log"
 with open(os.devnull, "rb") as stdin, log.open("ab") as output:
     child = subprocess.Popen(
         ["/usr/sbin/chroot", str(root), *command],

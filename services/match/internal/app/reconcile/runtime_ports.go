@@ -86,3 +86,14 @@ type ApplyRuntime interface {
 	SubmitApply(context.Context, ApplyRequest) (OperationReceipt, error)
 	ObserveApply(context.Context, string, string, string) (OperationObservation, error)
 }
+
+// Error codes explain a failure; none authorizes release or automatic replay.
+// Persist only this small vocabulary, never provider error text or unknown data.
+func runtimeFailureCode(observed OperationObservation) string {
+	switch observed.ErrorCode {
+	case "observation_unknown", "action_uncertain", "plan_stale", "state_missing", "state_conflict", "unsupported", "deadline_exceeded", "lease_expired", "cancelled", "operation_failed":
+		return observed.ErrorCode
+	default:
+		return "operation_failed"
+	}
+}

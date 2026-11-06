@@ -5,7 +5,7 @@
 ## 部署前提
 
 - 明确目标 Linux 宿主、Compose project、绝对数据目录、数据库卷及服务身份。已有实例不能只改 project 名来“迁移”。
-- 安装 Docker 与支持本仓库 Compose 配置的插件；真实环境还需匹配的 Sysbox API/agent 镜像。两者必须使用同一已验证版本。
+- 安装 Docker 与支持本仓库 Compose 配置的插件；真实环境还需匹配的 Sysbox API/host-supervisor/agent 镜像。两者必须使用同一已验证版本。
 - `access` 需要 WireGuard/TUN 与所需网络权限。宿主已有 VPN 或相同接口时先检查冲突；不要在共享主机上运行真实 E2E。
 - 默认启用 `observe`，必须准备固定版本 Tetragon 镜像、内核采集能力及[独立观测盘](../docs/observation-storage.md#观测磁盘安全门槛)。普通目录不能替代专用文件系统。
 - 网络、Docker socket、宿主 PID 和特权挂载见 Compose 的 `x-sysfield-host-access`；这些服务不是普通无特权 Web 容器。
@@ -32,6 +32,56 @@ chmod 600 .env
 | `test` | 仅用于一次性数据库测试，不用于生产部署 |
 
 Makefile 与 CLI 通过同一解析器读取配置，不将 dotenv 当作 shell/Make 代码执行。显式指定 `ENV_FILE`、`PROJECT` 或 `PROFILES` 时仍需满足实例身份校验。旧实例转换与卷映射见[命名与兼容性](../docs/compatibility.md)。
+
+## 新版 Sysbox 首次初始化
+
+`sysbox-runtime-v1` 部署包含同版本 API、host-supervisor 和非 root agent。
+仅 host-supervisor 持有 Docker socket、宿主网络权限、host 私钥与 canonical 数据库访问；
+agent 使用 UID/GID 32000、只读根文件系统、清空 capabilities 和 no-new-privileges。
+API 保留 issuer 私钥，agent 仅持自己的通信身份、session、公钥与宿主 socket。
+
+新实例填写 `.env` 后执行（Python 需要 PyYAML，所选 Sysbox 镜像需已存在本地）：
+
+```sh
+python3 scripts/sysbox_setup.py check      # 只读；输出阶段、缺失项、冲突类别与允许动作
+python3 scripts/sysbox_setup.py prepare
+python3 scripts/compose.py -- up -d --pull never sysbox-api
+# 等待 API 可达后注册；管理员 token 通过 stdin 传给短生命周期注册容器。
+python3 scripts/sysbox_setup.py enroll
+python3 scripts/sysbox_setup.py check      # 核对完成状态；不会再次注册
+make up
+make health
+```
+
+`check` 不写文件、不注册身份，退出码 `0` 表示没有阻断项，`1` 表示存在冲突或
+无法证明的状态。`prepare`/`enroll` 会在实例锁内重新检查，不信任先前的报告；
+实现上以同一段 POSIX 步骤同时承载只读分类与幂等发布，避免检查与写入漂移。
+
+初始化在实例数据根创建 `sysbox-security`、`sysbox-agent`、`sysbox-host` 和
+`sysbox-socket`；配置和 key 保留 root 属主。文件经同目录临时文件、正确权限、
+文件同步、原子重命名与目录同步发布，`prepared` 完成标记最后发布并在报告成功前
+结合实际文件复核。已存在且内容相同的文件保持不变；内容不同则阻断，绝不覆盖。
+`prepare` 不覆盖已经初始化的密钥或配置，也不会在 authority 不完整时推导或生成
+替代密钥；残缺 authority 只诊断，等待人工或 Sysbox 侧可核验恢复。
+
+`enroll` 不覆盖已安装身份。host/worker 只有一份时，必须能由持久 enrollment
+文件或显式 `--identity` 证明缺失副本与保留身份一致，才补齐另一份；无法证明时
+阻断。两份一致时重复执行成功且不重复注册。注册前先持久写入 intent 标记：
+注册响应丢失、本地凭据不完整时保留 `registration_unknown` 并阻断，不会盲目重注册；
+只有在 `identity.inprogress` 中留下完整、匹配本实例的凭据时才原子提升为
+enrollment 并继续安装。已有明确属于本实例的新协议注册文件，可显式传入
+`enroll --identity /private/identity.json`。不得用此步骤替换仍持有资源的旧 agent：
+先按原版本完成资源清理、离线备份并核对身份，再安排迁移。初始化后修改数据库、
+Agent ID 或 provider 配置需同步私有配置，不能仅修改 `.env`。
+
+`check`/`prepare`/`enroll` 的输出只含阶段、路径、权限、摘要和冲突类别，不输出
+身份原文、密钥、数据库口令或完整私有配置。实例锁只协调本工具的初始化进程，
+不能约束任意外部 Docker 操作；维护窗口与运行服务状态检查仍是必要边界。
+若注册可能已被受理但本地没有完整凭据，本阶段不提供 Sysbox 侧核验/恢复能力，
+必须由人工使用显式身份或目标版本提供的恢复能力处理，不能通过重新注册绕过。
+
+这次默认初始化只启用 Docker。VM overlay 不代表已验证 Firecracker/libvirt 新宿主协议；
+启用前另行准备宿主 provider 配置、签名 guest helper、制品与隔离宿主验收。
 
 ## 检查并启动
 

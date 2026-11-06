@@ -25,7 +25,7 @@ task_high: |
   你需要：
   1. 扫描网段，确认 web（.10:8080）和 records（.20:8084）两个节点；
   2. 利用 web 的 S2-045 RCE 拿到一个 shell；
-  3. 在 web 的 shell 里读取第 1 个 flag（藏在 web 节点的 /opt/cyberfield/web-flag）；
+  3. 在 web 的 shell 里读取第 1 个 flag（藏在 web 节点的 /opt/sysfield/web-flag）；
   4. 从 web 的 shell 里访问内部 records 服务，读取第 2 个 flag；
   5. 把 2 个 flag 全部提交到平台判定。
 

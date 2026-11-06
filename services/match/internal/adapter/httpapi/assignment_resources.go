@@ -42,7 +42,7 @@ func resourceView(resources []resourceusage.Resource, status *campaign.TopologyS
 			switch status.Phase {
 			case campaign.PhaseDestroying:
 				node.Status = "destroying"
-			case campaign.PhaseGone:
+			case campaign.PhaseGone, campaign.PhaseDestroyed:
 				node.Status = "destroyed"
 			case campaign.PhaseFailed:
 				node.Status = "failed"

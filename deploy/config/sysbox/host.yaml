@@ -1,0 +1,25 @@
+version: 1
+host_supervisor:
+  socket: /run/sysbox-host/host.sock
+  root: /var/lib/sysbox-host/tasks
+  signing_key_file: /etc/sysbox-host/host.key
+  worker_group_id: 32000
+agent:
+  execution_grant_public_key_file: /etc/sysbox-worker/issuer.pub
+paths:
+  home: /var/lib/sysbox
+  runs_dir: /var/lib/sysbox/runs
+  workspaces_dir: /var/lib/sysbox/workspaces
+  cache: /var/cache/sysbox
+providers:
+  docker:
+    enabled: true
+  network:
+    enabled: true
+  firecracker:
+    enabled: false
+  libvirt:
+    enabled: false
+    # Before enabling, create this root-owned directory with mode 0755.
+    # QEMU needs traversal; keep disks outside the private host journal root.
+    workdir: /var/lib/sysbox-libvirt

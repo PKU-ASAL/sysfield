@@ -16,10 +16,10 @@ name, port_arg, timeout_arg = sys.argv[1:]
 if not re.fullmatch(r"[a-z0-9-]+", name):
     raise SystemExit("invalid service name")
 port, timeout = int(port_arg), int(timeout_arg)
-log = Path("/opt/cyberfield") / f"oci-{name}.log"
+log = Path("/opt/sysfield") / f"oci-{name}.log"
 with open(os.devnull, "rb") as stdin, log.open("ab") as output:
     child = subprocess.Popen(
-        ["python3", "/opt/cyberfield/oci-launch.py"],
+        ["python3", "/opt/sysfield/oci-launch.py"],
         stdin=stdin, stdout=output, stderr=output,
         env=os.environ.copy(), start_new_session=True, close_fds=True,
     )

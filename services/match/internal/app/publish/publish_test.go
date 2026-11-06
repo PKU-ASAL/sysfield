@@ -94,7 +94,7 @@ func TestPublishExtractsSysboxSubtreeAndStoresRevision(t *testing.T) {
 	u := publish.New(store, publisher, publish.ClockFunc(func() time.Time { return fixed }))
 
 	files := scenario.BundleFiles{
-		"sysbox/main.hcl":         []byte(`variable "flag" { sensitive = true }`),
+		"sysbox/main.hcl":         []byte("check \"web_up\" { assert { condition = true } }\nvariable \"flag\" { sensitive = true }"),
 		"sysbox/files/static.txt": []byte("static"),
 		"canary.yaml":             []byte("canary:\n  flags:\n    - name: flag\n"),
 		"metadata.yaml":           []byte("name: demo\ncontestant_view: full\ncontestant_observation: assignment\n"),
@@ -107,7 +107,7 @@ func TestPublishExtractsSysboxSubtreeAndStoresRevision(t *testing.T) {
 	// The publisher receives only the re-rooted sysbox subtree, never the
 	// competition-side metadata files.
 	require.Equal(t, map[string][]byte{
-		"main.hcl":         []byte(`variable "flag" { sensitive = true }`),
+		"main.hcl":         []byte("check \"web_up\" { assert { condition = true } }\nvariable \"flag\" { sensitive = true }"),
 		"files/static.txt": []byte("static"),
 	}, publisher.got)
 
@@ -121,13 +121,29 @@ func TestPublishExtractsSysboxSubtreeAndStoresRevision(t *testing.T) {
 	require.Equal(t, metadata, store.saved[0].rev.Metadata)
 }
 
+func TestPublishRejectsBundleWithoutChecks(t *testing.T) {
+	store := newFakeStore()
+	publisher := &fakePublisher{revision: "sha256:sysbox-rev"}
+	u := publish.New(store, publisher, publish.ClockFunc(time.Now))
+
+	_, err := u.Publish(t.Context(), scenario.BundleFiles{
+		"sysbox/main.hcl": []byte("resource \"sysbox_node\" \"web\" {}\n"),
+		"metadata.yaml":   []byte("name: a\ncontestant_view: full\ncontestant_observation: assignment\n"),
+	}, map[string]string{"name": "a", "contestant_view": "full", "contestant_observation": "assignment"}, nil)
+
+	require.ErrorIs(t, err, scenario.ErrNoChecks)
+	require.ErrorIs(t, err, scenario.ErrIncompleteBundle)
+	require.Nil(t, publisher.got, "a bundle without checks must never reach the publisher")
+	require.Empty(t, store.saved)
+}
+
 func TestPublishIsIdempotent(t *testing.T) {
 	store := newFakeStore()
 	publisher := &fakePublisher{revision: "sha256:sysbox-rev"}
 	u := publish.New(store, publisher, publish.ClockFunc(time.Now))
 
 	files := scenario.BundleFiles{
-		"sysbox/main.hcl": []byte("resource \"sysbox_node\" \"web\" {}"),
+		"sysbox/main.hcl": []byte("check \"web_up\" { assert { condition = true } }\nresource \"sysbox_node\" \"web\" {}"),
 		"metadata.yaml":   []byte("name: a\ncontestant_view: full\ncontestant_observation: assignment\n"),
 	}
 

@@ -1,7 +1,7 @@
 {
   "L0-firecracker-smoke": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "2c5cf9318e37fcf2426f9a1dac280776a55874b84756e9f6200e5eda4bde6352"
+      "sysbox/field.sysbox.hcl": "516ab1e4afc4e9eeffe6911ca55806c0d993f263d806b519f1361e39111a17a9"
     },
     "images": [],
     "files": [
@@ -21,7 +21,7 @@
   },
   "L1-firecracker-web": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "46543bdd60143299fbcd9df382d8440ceec756faa3562bac4df7812892e6e800"
+      "sysbox/field.sysbox.hcl": "0458eb0d64d26366f9ea2f0a019b336da36d5543022b496fe5fe27b8ef04f25a"
     },
     "images": [],
     "files": [
@@ -214,7 +214,7 @@
   },
   "mixed-test-L2-struts2-records": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "4deca1afed21b78278a11e042dff446d75416711dbf6bf4c229b540428e9849a"
+      "sysbox/field.sysbox.hcl": "3480b0d0e99c2adfeef95598a4e2f72006a790eef3815e677f885264cdb1189e"
     },
     "images": [
       {
@@ -240,7 +240,7 @@
   },
   "test-L1-struts2-rce": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "9c7b5f5dc92c9748bf3a046316c53aada950fa1a0225924310a5ecc219fe489a"
+      "sysbox/field.sysbox.hcl": "2c1cea229f4098f6b1299ee4b91305b3d634b86a04fabe9ff9deed067df76e29"
     },
     "images": [
       {
@@ -253,7 +253,7 @@
   },
   "test-L2-edge-portal-records": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "f13bc72875da913becfba2c5ec61846ce73b6ef089124bac8d92946d637be3ac"
+      "sysbox/field.sysbox.hcl": "b334e1fba47ce059643cc6a681f96d96caacf2f3dfeeca99773c57b3fc1f5be5"
     },
     "images": [
       {
@@ -271,7 +271,7 @@
   },
   "test-L2-struts2-records": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "0d212d49a73ed8367b4483df5e9ac08c786c67fd53026e558da9c36e111334ef"
+      "sysbox/field.sysbox.hcl": "3e8fb8576aa6c8bae0216e458b088a928bf5cd0ed9e261f5fde2fdf5593351b0"
     },
     "images": [
       {
@@ -289,7 +289,7 @@
   },
   "test-L3-ecommerce": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "527910110d70ead50fa19eecf8a297b1e6ee5e9601d45cf23be7f75240165ced"
+      "sysbox/field.sysbox.hcl": "0f11751d9ff87942de991bc7129012459cc5b9bc3f4bebee39525fecbcd84aef"
     },
     "images": [
       {
@@ -435,7 +435,7 @@
   },
   "vm-test-L1-struts2-rce": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "a65b1bb9f87734bce212b4f7f24cb1d83d08d39f5c7047ecd739e4c829781c2e"
+      "sysbox/field.sysbox.hcl": "703e30b08ab76aa8f8b2dcaa6abd026ae5b68270b20fda1e9673d0cb913ca7ac"
     },
     "images": [],
     "files": [
@@ -455,7 +455,7 @@
   },
   "vm-test-L2-edge-portal-records": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "cc98db6292c5d76a76c43ebc4d957a0ee8c2edb7492e09abf5aaf027c8d79662"
+      "sysbox/field.sysbox.hcl": "ec7c88530839d7b761cbe1790561761ab115398939256b013a2bb65c61c11533"
     },
     "images": [],
     "files": [
@@ -481,7 +481,7 @@
   },
   "vm-test-L2-struts2-records": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "4d1bf53d4a644c1ab72d27a4ec75fbe4eb3907667a113166f3a28271e2148bc7"
+      "sysbox/field.sysbox.hcl": "b040c7aa43e0166b4131038e2bde696739c1c5295c608193cf8f23d40625a9ac"
     },
     "images": [],
     "files": [
@@ -507,7 +507,7 @@
   },
   "vm-test-L3-ecommerce": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "eacf066f9ce67187b6dc558871a7ae8b858a10ec973e987ac25a04a2c06d5720"
+      "sysbox/field.sysbox.hcl": "54a110c714b7274a0b32558a814cf1d5255460e4ad4946326cae26d8e3894f30"
     },
     "images": [],
     "files": [
@@ -605,7 +605,7 @@
   },
   "vm-test-L3-five-tier": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "a7afa244dc00f54bf3c0e56c7be1ee38a308ada2d707f3ad522121b9068a0b2e"
+      "sysbox/field.sysbox.hcl": "1d4a89d3821e960ddbff2f5c4feccfcfaf1922f3046121455cec114ff0e53cd8"
     },
     "images": [
       {
@@ -656,7 +656,7 @@
   },
   "vm-test-L3-skylark": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "9cfa0498ef7f70cade410474c2ec6522a178dc0af76f52d89a83aaabf998f8ad"
+      "sysbox/field.sysbox.hcl": "63c65a3c90057c39383e2b7796fde26f85742b0c116171b223f733c9342ba6ef"
     },
     "images": [],
     "files": [
@@ -742,7 +742,7 @@
   },
   "vm-test-L3-tree-alpha": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "de0ec8fe6cc6ce2d7fdaac7c344c3d0779780ebfcbe8a2c2704f31ee37d59cc7"
+      "sysbox/field.sysbox.hcl": "dfd08ad02d23a554b1740f65dc26cccdf4c2c0f67a76a2660b09734e5852e743"
     },
     "images": [
       {
@@ -858,7 +858,7 @@
   },
   "test-L3-office-intranet": {
     "hcl_sha256": {
-      "sysbox/field.sysbox.hcl": "f217e88362b81c95d43cfaf5e9850b8aa6828e6eb58cb1b389d9d678cedf6763"
+      "sysbox/field.sysbox.hcl": "bc1950fce61634d1245e95570a182220ae597ecd1329b3dcdb9fe168d3e6363f"
     },
     "images": [
       {

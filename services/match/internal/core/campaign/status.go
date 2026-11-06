@@ -41,7 +41,17 @@ const (
 	PhaseReady      Phase = "ready"
 	PhaseFailed     Phase = "failed"
 	PhaseDestroying Phase = "destroying"
-	PhaseGone       Phase = "gone"
+	// PhaseDestroyed means the destroy completed: resources were released, but
+	// sysbox keeps the workspace and lifecycle metadata for audit and cleanup.
+	// It is not ready, not converging, and not absent.
+	PhaseDestroyed Phase = "destroyed"
+	// PhaseGone is authoritative absence: sysbox has no workspace pointer, no
+	// committed state, no in-flight run and no placement.
+	PhaseGone Phase = "gone"
+	// PhaseUnknown means sysbox knows about the topology (for example a durable
+	// placement) but has no local resource evidence for it. It is not absence
+	// and not a verdict: the reconciler waits for the deadline.
+	PhaseUnknown Phase = "unknown"
 )
 
 // Node is one running node in an observed topology, for the operational view
@@ -55,17 +65,17 @@ type Node struct {
 }
 
 // TopologyStatus is the observed half of the reconciler's input. Sysbox owns
-// every field here; sysfield never writes one.
+// every field; sysfield never writes one. Existence is expressed only by
+// Phase — PhaseGone is authoritative absence and every other phase means the
+// topology exists — and readiness only by Conditions. The raw workspace
+// booleans are deliberately not carried into the decision: keyed and unkeyed
+// applies differ in which mutable files they publish, and that difference must
+// not change convergence.
 type TopologyStatus struct {
-	Name             string
-	HasHCL           bool
-	HasState         bool
-	ArtifactKnown    bool
-	ObservedRevision string
-	Phase            Phase
-	DeadlineAt       time.Time
-	Conditions       []Condition
-	Nodes            []Node
+	Name       string
+	Phase      Phase
+	Conditions []Condition
+	Nodes      []Node
 	// Outputs is the scenario's declared outputs (e.g. output "web_ip"), part of
 	// the "environment overview" handed to contestants alongside the credential.
 	Outputs map[string]string

@@ -26,17 +26,19 @@ func (c *Client) CheckRuntimeCapabilities(ctx context.Context) error {
 		return fmt.Errorf("runtime capabilities unavailable: HTTP %d", resp.StatusCode)
 	}
 	var caps struct {
-		Protocol    string `json:"protocol"`
-		Apply       bool   `json:"durable_apply"`
-		Destroy     bool   `json:"keyed_destroy"`
-		Cleanup     bool   `json:"cleanup_inspection"`
-		ClaimReplay bool   `json:"claim_replay"`
-		SingleAPI   bool   `json:"single_api_execution"`
+		Protocol               string `json:"protocol"`
+		Apply                  bool   `json:"durable_apply"`
+		Destroy                bool   `json:"keyed_destroy"`
+		Cleanup                bool   `json:"cleanup_inspection"`
+		ClaimReplay            bool   `json:"claim_replay"`
+		SingleAPI              bool   `json:"single_api_execution"`
+		CleanupReceiptProtocol int    `json:"cleanup_receipt_protocol"`
+		RunErrorProtocol       int    `json:"run_error_protocol"`
 	}
 	if err = decodeOperation(resp.Body, &caps); err != nil {
 		return fmt.Errorf("invalid runtime capability response")
 	}
-	if (caps.Protocol != "sysfield-runtime-v1" && caps.Protocol != "cyberfield-runtime-v1") || !caps.Apply || !caps.Destroy || !caps.Cleanup || !caps.SingleAPI || !caps.ClaimReplay {
+	if (caps.Protocol != "sysbox-runtime-v1" && caps.Protocol != "sysfield-runtime-v1" && caps.Protocol != "cyberfield-runtime-v1") || !caps.Apply || !caps.Destroy || !caps.Cleanup || !caps.SingleAPI || !caps.ClaimReplay || caps.CleanupReceiptProtocol != 1 || caps.RunErrorProtocol != 1 {
 		return fmt.Errorf("sysbox does not support required sysfield runtime capabilities")
 	}
 	return nil

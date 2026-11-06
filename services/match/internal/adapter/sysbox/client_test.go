@@ -62,9 +62,6 @@ func TestObserveReturnsMappedStatus(t *testing.T) {
 	if status.Name != "cf-campaign-team-deadbeef-g0" {
 		t.Errorf("Name = %q", status.Name)
 	}
-	if status.ObservedRevision != "rev-1" {
-		t.Errorf("ObservedRevision = %q, want rev-1", status.ObservedRevision)
-	}
 	if status.Phase != campaign.PhaseConverging {
 		t.Errorf("Phase = %q, want converging", status.Phase)
 	}
@@ -106,21 +103,163 @@ func TestObserveNotFoundReturnsNil(t *testing.T) {
 	}
 }
 
-func TestObserveReturnsNilWhenHasHCLFalse(t *testing.T) {
-	// sysbox returns 200 with has_hcl=false for a topology that was never
-	// applied. That must read as "does not exist" so the reconciler creates it,
-	// not as a live converging topology that would wait forever.
+func TestObserveKeepsBareStatusWithoutWorkspaceEvidence(t *testing.T) {
+	// The adapter must not re-derive absence from the raw workspace booleans:
+	// phase is sysbox's authoritative projection and only phase=gone (or 404)
+	// means absent. A 200 with a non-gone phase is a live observation even when
+	// has_hcl/has_state are both false.
 	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		ioWrite(t, w, `{"name": "cf-never-applied", "has_hcl": false, "status": {"phase": "converging"}}`)
+		ioWrite(t, w, `{"name": "cf-never-applied", "has_hcl": false, "has_state": false, "status": {"phase": "converging"}}`)
 	}), time.Minute)
 
 	status, err := client.Observe(t.Context(), "cf-never-applied")
 	if err != nil {
-		t.Fatalf("Observe returned an error for has_hcl=false: %v", err)
+		t.Fatalf("Observe returned an error for a topology with no evidence: %v", err)
+	}
+	if status == nil {
+		t.Fatal("Observe must not treat a non-gone phase as absence")
+	}
+	if status.Phase != campaign.PhaseConverging {
+		t.Fatalf("Phase = %q, want converging", status.Phase)
+	}
+}
+
+func TestObserveReturnsNilWhenPhaseGone(t *testing.T) {
+	// phase=gone is authoritative absence even when has_hcl is true: sysbox
+	// deletes metadata only after a confirmed destroy, and a completed destroy
+	// is not an Applied verdict.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{"name": "cf-destroyed", "has_hcl": true, "has_state": false, "status": {"phase": "gone"}}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-destroyed")
+	if err != nil {
+		t.Fatalf("Observe returned an error for phase=gone: %v", err)
 	}
 	if status != nil {
-		t.Fatalf("Observe returned %+v for has_hcl=false, want nil", status)
+		t.Fatalf("Observe returned %+v for phase=gone, want nil", status)
+	}
+}
+
+func TestObserveReturnsStatusForDestroyedTopology(t *testing.T) {
+	// A completed destroy keeps the workspace and lifecycle metadata: it is not
+	// absent, so Observe must return the status with phase=destroyed rather than
+	// treating the topology as never-created.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{"name": "cf-released", "has_hcl": true, "has_state": true, "status": {"phase": "destroyed", "conditions": []}}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-released")
+	if err != nil {
+		t.Fatalf("Observe returned an error for phase=destroyed: %v", err)
+	}
+	if status == nil {
+		t.Fatal("Observe returned nil for phase=destroyed, want a released status")
+	}
+	if status.Phase != campaign.PhaseDestroyed {
+		t.Fatalf("phase = %q, want %q", status.Phase, campaign.PhaseDestroyed)
+	}
+}
+
+func TestObserveReturnsStatusForKeyedTopologyWithoutHCL(t *testing.T) {
+	// This is the deployed keyed-Apply shape: the immutable revision is
+	// materialized under runs/, the mutable workspace pointer is deliberately
+	// never published, so has_hcl=false while committed state and a ready
+	// topology exist. Returning nil here made the platform create a duplicate
+	// topology and never observe readiness.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{
+			"name": "cf-keyed-team-g0",
+			"has_hcl": false,
+			"has_state": true,
+			"active_revision": "sha256:rev-1",
+			"status": {
+				"observed_revision": "sha256:rev-1",
+				"phase": "ready",
+				"conditions": [
+					{"type": "Applied", "status": "True"},
+					{"type": "Provisioned", "status": "True"},
+					{"type": "Asserted", "status": "True"},
+					{"type": "Ready", "status": "True"}
+				]
+			}
+		}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-keyed-team-g0")
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if status == nil {
+		t.Fatal("Observe returned nil for a keyed topology with committed state")
+	}
+	if status.Name != "cf-keyed-team-g0" {
+		t.Errorf("Name = %q", status.Name)
+	}
+	if status.Phase != campaign.PhaseReady {
+		t.Errorf("Phase = %q, want ready", status.Phase)
+	}
+	if !status.IsReady() {
+		t.Error("IsReady() = false, want true")
+	}
+}
+
+func TestObserveReturnsStatusWhileKeyedApplyIsInFlight(t *testing.T) {
+	// Before the first state is committed, the in-flight run is the only
+	// durable evidence that the topology exists. The reconciler must observe
+	// it and wait, not treat it as absent and create a second generation.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{
+			"name": "cf-keyed-team-g0",
+			"has_hcl": false,
+			"has_state": false,
+			"active_run_id": "run-1",
+			"active_revision": "sha256:rev-1",
+			"status": {"phase": "converging"}
+		}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-keyed-team-g0")
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if status == nil {
+		t.Fatal("Observe returned nil while a keyed apply run was in flight")
+	}
+	if status.Phase != campaign.PhaseConverging {
+		t.Errorf("Phase = %q, want converging", status.Phase)
+	}
+}
+
+func TestObserveReturnsStatusForPlacedTopologyWithoutLocalEvidence(t *testing.T) {
+	// A remote placement is durable existence evidence by itself. sysbox
+	// reports phase=unknown (owning agent not observed) rather than gone in
+	// this shape, and the platform must not read it as absent.
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ioWrite(t, w, `{
+			"name": "cf-remote-team-g0",
+			"has_hcl": false,
+			"has_state": false,
+			"placement_agent_id": "agent-a",
+			"status": {"phase": "unknown"}
+		}`)
+	}), time.Minute)
+
+	status, err := client.Observe(t.Context(), "cf-remote-team-g0")
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if status == nil {
+		t.Fatal("Observe returned nil for a topology with a durable placement")
+	}
+	if status.Phase != campaign.PhaseUnknown {
+		t.Errorf("Phase = %q, want unknown", status.Phase)
 	}
 }
 

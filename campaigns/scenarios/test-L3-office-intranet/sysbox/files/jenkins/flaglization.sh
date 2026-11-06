@@ -3,9 +3,9 @@
 # （root 600，通往下两跳）。$JENKINS_FLAG 由 HCL 经 secret://input/jenkins-flag 物化。
 set -e
 
-mkdir -p /opt/cyberfield
-printf '%s' "$JENKINS_FLAG" > /opt/cyberfield/jenkins-flag
-chmod 600 /opt/cyberfield/jenkins-flag
+mkdir -p /opt/sysfield
+printf '%s' "$JENKINS_FLAG" > /opt/sysfield/jenkins-flag
+chmod 600 /opt/sysfield/jenkins-flag
 
 # 提权考点：SUID find（jenkins 用户落地后 find -perm -4000 可发现）。
 chmod u+s /usr/bin/find

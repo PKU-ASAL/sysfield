@@ -262,3 +262,80 @@ def test_observation_storage_does_not_reuse_existing_run_path(monkeypatch, tmp_p
                 stack.prepare_observation_storage()
         finally:
             owned.rmdir()
+
+
+def test_signed_host_setup_precedes_stack_start(tmp_path, monkeypatch):
+    stack = Stack.create(tmp_path)
+    monkeypatch.setenv('SYSBOX_IMAGE', 'sysbox:verified-fixture')
+    monkeypatch.setattr(stack_module, 'check_wireguard_prerequisites', lambda: None)
+    monkeypatch.setattr(stack, '_ensure_dsh_network', lambda: None)
+    calls = []
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1 if cmd[:3] == ['ip', 'link', 'show'] else 0, '', '')
+    monkeypatch.setattr(stack_module.subprocess, 'run', fake_run)
+    stack.start()
+    prepare = next(i for i, c in enumerate(calls) if 'prepare' in c)
+    enroll = next(i for i, c in enumerate(calls) if 'enroll' in c)
+    assert prepare < enroll < len(calls) - 1
+    assert stack.environment()['SYSBOX_API_TOKEN'] == ''
+
+
+def test_capture_diagnostics_never_raises_when_the_stack_is_gone(tmp_path: Path, monkeypatch) -> None:
+    stack = Stack.create(tmp_path / "artifacts")
+
+    def gone(*_args, **_kwargs):
+        raise RuntimeError("compose is gone")
+
+    monkeypatch.setattr(stack, "_compose", gone)
+
+    stack.capture_diagnostics()
+
+    diagnostics = stack.artifact_dir / "diagnostics"
+    assert "compose is gone" in (diagnostics / "platform-postgres.sql").read_text()
+    assert "compose is gone" in (diagnostics / "sysbox-postgres.sql").read_text()
+    assert (diagnostics / "topologies.jsonl").read_text() == ""
+    assert "compose is gone" in (diagnostics / "compose-log-error.txt").read_text()
+
+
+def test_capture_diagnostics_snapshots_databases_and_observed_topologies(tmp_path: Path, monkeypatch) -> None:
+    stack = Stack.create(tmp_path / "artifacts")
+    calls: list[tuple[str, ...]] = []
+
+    def compose(*args, check=True, capture_output=False):
+        calls.append(args)
+        if args[:1] == ("logs",):
+            return subprocess.CompletedProcess(args, 0, "compose log", "")
+        return subprocess.CompletedProcess(args, 0, "row|value", "")
+
+    monkeypatch.setattr(stack, "_compose", compose)
+    (stack.artifact_dir / "state/sysbox/runs/cf-e2e-team-a-g0").mkdir(parents=True)
+
+    observed: list[str] = []
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def read(self):
+            return b'{"name": "cf-e2e-team-a-g0", "status": {"phase": "ready"}}'
+
+    def fake_urlopen(url, timeout=0):
+        observed.append(url)
+        return FakeResponse()
+
+    monkeypatch.setattr(stack_module.urllib.request, "urlopen", fake_urlopen)
+
+    stack.capture_diagnostics()
+
+    diagnostics = stack.artifact_dir / "diagnostics"
+    assert "compose log" in (stack.artifact_dir / "compose.log").read_text()
+    assert "row|value" in (diagnostics / "platform-postgres.sql").read_text()
+    assert "row|value" in (diagnostics / "sysbox-postgres.sql").read_text()
+    assert observed == [f"http://127.0.0.1:{stack.ports['sysbox']}/v1/topologies/cf-e2e-team-a-g0"]
+    assert json.loads((diagnostics / "topologies.jsonl").read_text())["status"]["phase"] == "ready"
+    assert any(args[:3] == ("exec", "-T", "postgres") for args in calls)
+    assert any(args[:3] == ("exec", "-T", "sysbox-postgres") for args in calls)

@@ -1,12 +1,36 @@
 package sysbox
 
 import (
+	"encoding/json"
 	"testing"
-	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
+
+// TestTopologyWireMapsPhaseAndConditions checks that the adapter consumes only
+// the readiness projection: the raw workspace booleans in the same object are
+// ignored, so keyed and unkeyed applies converge identically.
+func TestTopologyWireMapsPhaseAndConditions(t *testing.T) {
+	raw := `{
+		"name": "cf-keyed-team-g0",
+		"has_hcl": false,
+		"has_state": true,
+		"active_run_id": "run-1",
+		"active_revision": "sha256:rev-1",
+		"placement_agent_id": "agent-a",
+		"status": {"phase": "ready", "conditions": [{"type": "Ready", "status": "True"}]}
+	}`
+
+	var wire topologyWire
+	require.NoError(t, json.Unmarshal([]byte(raw), &wire))
+
+	status, err := wire.toCore()
+	require.NoError(t, err)
+	require.Equal(t, "cf-keyed-team-g0", status.Name)
+	require.Equal(t, campaign.PhaseReady, status.Phase)
+	require.True(t, status.IsReady())
+}
 
 // TestTopologyWirePreservesUnknownVersusFalse is the load-bearing mapping
 // property: the contract's three-valued ConditionStatus must survive a
@@ -17,8 +41,7 @@ func TestTopologyWirePreservesUnknownVersusFalse(t *testing.T) {
 	wire := topologyWire{
 		Name: "cf-campaign-team-deadbeef-g0",
 		Status: topologyStatusWire{
-			ObservedRevision: "rev-1",
-			Phase:            "converging",
+			Phase: "converging",
 			Conditions: []conditionWire{
 				{Type: "Applied", Status: "True"},
 				{Type: "Provisioned", Status: "True"},
@@ -112,51 +135,6 @@ func TestTopologyWireDoesNotInventMissingStatus(t *testing.T) {
 	}
 	if cond.Status != "" {
 		t.Errorf("omitted status must map to the empty ConditionStatus, got %q", cond.Status)
-	}
-}
-
-// TestTopologyWireDeadlineAt checks both deadline_at shapes: present parses to
-// the exact instant, absent maps to the zero time.Time.
-func TestTopologyWireDeadlineAt(t *testing.T) {
-	present := "2026-09-04T10:00:00Z"
-	wire := topologyWire{
-		Name:   "cf-campaign-team-deadbeef-g0",
-		Status: topologyStatusWire{Phase: "ready", DeadlineAt: &present},
-	}
-
-	status, err := wire.toCore()
-	if err != nil {
-		t.Fatalf("toCore: %v", err)
-	}
-	want := time.Date(2026, 9, 4, 10, 0, 0, 0, time.UTC)
-	if !status.DeadlineAt.Equal(want) {
-		t.Errorf("deadline_at = %v, want %v", status.DeadlineAt, want)
-	}
-
-	absent := topologyWire{
-		Name:   "cf-campaign-team-deadbeef-g0",
-		Status: topologyStatusWire{Phase: "ready"},
-	}
-	status, err = absent.toCore()
-	if err != nil {
-		t.Fatalf("toCore: %v", err)
-	}
-	if !status.DeadlineAt.IsZero() {
-		t.Errorf("absent deadline_at must map to the zero time, got %v", status.DeadlineAt)
-	}
-}
-
-// TestTopologyWireRejectsMalformedDeadline checks that a present-but-
-// unparseable date-time is a wire error rather than silently dropped.
-func TestTopologyWireRejectsMalformedDeadline(t *testing.T) {
-	bad := "not-a-time"
-	wire := topologyWire{
-		Name:   "cf-campaign-team-deadbeef-g0",
-		Status: topologyStatusWire{Phase: "ready", DeadlineAt: &bad},
-	}
-
-	if _, err := wire.toCore(); err == nil {
-		t.Fatal("expected an error for a malformed deadline_at")
 	}
 }
 

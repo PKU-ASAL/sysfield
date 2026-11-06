@@ -60,7 +60,7 @@ contestant_observation: assignment
 
 相同内容重复导入是幂等的。管理员也可以在赛题页面上传 bundle。
 
-导入要求 `sysbox/` 根目录至少有一个非空的 `.hcl` 拓扑文件；仅有资源文件或子模块不能作为完整拓扑。HCL 语法和拓扑语义由 Sysbox 校验。
+导入要求 `sysbox/` 根目录至少有一个非空的 `.hcl` 拓扑文件；仅有资源文件或子模块不能作为完整拓扑。发布还要求根 HCL 至少声明一个 `check "<name>"` 块（块内用 `assert` 验证拓扑可用）：Sysbox 只有在 check 求值后才会把 `Asserted` 置为 True，没有 check 的拓扑永远无法达到 `Ready`，发布阶段直接拒绝。`--dry-run` 只做本地读取检查，不执行这条发布校验。HCL 语法和拓扑语义由 Sysbox 校验。
 `metadata.yaml` 必需，须为单个 YAML 对象，包含非空文本 `task_low` 及上述两个显式可见性字段；`entry-only` 还必须提供 `contestant_entry_nodes`。题面字段须为文本，`name` 和 `difficulty` 如填写不得为空。
 
 发布 revision 不创建比赛环境。Campaign YAML 使用仓库模板短名，CLI 发布对应 bundle 后使用返回的 revision 建赛；管理员创建 Offensive 队伍或 Adversarial Match 后，平台才创建对应的 Assignment 环境。

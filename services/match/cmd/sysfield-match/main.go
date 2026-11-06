@@ -158,9 +158,6 @@ func run() error {
 	accessUseCase := access.New(accessStore, accessStore, scenarioStore, sysboxClient, accessStore, dataplane, access.ClockFunc(time.Now))
 	loop.WithAccessReleaser(accessUseCase)
 	activator := activate.New(accessStore, store, accessUseCase, time.Now, cfg.readyTTL)
-	if vmEnabled {
-		loop.WithVMStartupStateWait()
-	}
 	serviceTokenPath := os.Getenv("SYSFIELD_SERVICE_IDENTITY_PATH")
 	observationTokenPath := os.Getenv("SYSFIELD_OBSERVATION_IDENTITY_PATH")
 	if observationTokenPath != "" {

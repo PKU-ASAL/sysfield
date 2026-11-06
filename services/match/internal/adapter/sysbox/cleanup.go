@@ -32,19 +32,30 @@ func (c *Client) InspectResources(ctx context.Context, topology string) ([]recon
 		return nil, c.statusError(resp, "inspect cleanup resources")
 	}
 	var wire struct {
-		Resources []json.RawMessage `json:"resources"`
-		Active    []json.RawMessage `json:"active_operations"`
-		State     *bool             `json:"state_exists"`
-		Metadata  *bool             `json:"metadata_exists"`
+		Resources     []json.RawMessage `json:"resources"`
+		Active        []json.RawMessage `json:"active_operations"`
+		State         *bool             `json:"state_exists"`
+		Metadata      *bool             `json:"metadata_exists"`
+		Unfinished    []json.RawMessage `json:"unfinished_actions"`
+		ReceiptStatus string            `json:"cleanup_receipt_status"`
+		Receipt       *cleanupReceipt   `json:"cleanup_receipt"`
+		TopologyUID   string            `json:"topology_uid"`
+		StateSerial   int64             `json:"state_serial"`
 	}
 	if err = decodeOperation(resp.Body, &wire); err != nil {
 		return nil, err
 	}
-	if wire.Resources == nil || wire.Active == nil || wire.State == nil || wire.Metadata == nil {
+	if wire.Resources == nil || wire.Active == nil || wire.State == nil || wire.Metadata == nil || wire.Unfinished == nil {
 		return nil, fmt.Errorf("incomplete cleanup inspection")
 	}
 	if len(wire.Active) > 0 {
 		return nil, fmt.Errorf("cleanup has active operations")
+	}
+	if len(wire.Unfinished) > 0 {
+		return nil, fmt.Errorf("cleanup has unfinished actions")
+	}
+	if !*wire.State || wire.ReceiptStatus != "current_recorded" || !wire.Receipt.valid(topology) || wire.Receipt.TopologyUID != wire.TopologyUID || wire.Receipt.StateSerial != wire.StateSerial {
+		return nil, fmt.Errorf("cleanup lacks current recorded receipt")
 	}
 	// Cleanup needs only the number of retained resource records. Do not make
 	// inventory identity optionality an excuse to discard nonempty resources.

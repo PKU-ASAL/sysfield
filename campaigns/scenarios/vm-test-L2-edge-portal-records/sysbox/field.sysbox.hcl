@@ -6,7 +6,7 @@
 #   - records 只允许 portal 访问（防火墙），flag 在其 Bearer 凭证保护的接口上。
 # 参赛者必须：经 edge 代理打 portal 拿 shell → 读 portal 上的凭证 → 带凭证访问 records。
 #
-# 每个 topology generation 的独立网段：team_index 由 cyberfield 持久分配
+# 每个 topology generation 的独立网段：team_index 由 sysfield 持久分配
 # （0..1023），赛题作者用 locals + cidrsubnet/cidrhost 类型化派生每队 /24 与节点 IP。
 
 substrate "firecracker" {
@@ -76,25 +76,25 @@ resource "sysbox_node" "edge" {
 
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/cyberfield/edge"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/sysfield/edge"]
     shell   = "none"
   }
 
   provisioner "file" {
     source      = "files/edge-gateway.py"
-    destination = "/opt/cyberfield/oci-root/opt/cyberfield/edge/edge-gateway.py"
+    destination = "/opt/sysfield/oci-root/opt/sysfield/edge/edge-gateway.py"
   }
 
   provisioner "file" {
     source      = "files/start-oci-service.py"
-    destination = "/opt/cyberfield/start-oci-service.py"
+    destination = "/opt/sysfield/start-oci-service.py"
   }
 
   # 反向代理网关：portal 地址经 PORTAL_HOST 环境变量注入（每队网段不同），
   # 后台常驻，脱离 exec 会话。
   provisioner "exec" {
     program     = "python3"
-    args        = ["/opt/cyberfield/start-oci-service.py", "edge", "8080", "python3", "/opt/cyberfield/edge/edge-gateway.py"]
+    args        = ["/opt/sysfield/start-oci-service.py", "edge", "8080", "python3", "/opt/sysfield/edge/edge-gateway.py"]
     environment = {
       PORTAL_HOST = local.portal_ip
     }
@@ -122,18 +122,18 @@ resource "sysbox_node" "portal" {
   # 的现实漏洞面）。种线索节点不走 secret 通道，故无 FLAG env。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/cyberfield"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
   provisioner "file" {
     source      = "files/portal/flaglization.sh"
-    destination = "/opt/cyberfield/oci-root/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/oci-root/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/usr/sbin/chroot"
-    args        = ["/opt/cyberfield/oci-root", "/bin/sh", "/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/oci-root", "/bin/sh", "/opt/sysfield/flaglization.sh"]
     environment = {
       PORTAL_FLAG = "secret://input/portal-flag"
     }
@@ -142,7 +142,7 @@ resource "sysbox_node" "portal" {
 
   provisioner "exec" {
     program    = "python3"
-    args       = ["/opt/cyberfield/oci-launch.py"]
+    args       = ["/opt/sysfield/oci-launch.py"]
     background = true
     shell      = "none"
   }
@@ -167,18 +167,18 @@ resource "sysbox_node" "records" {
   # flaglization 装配入口：藏 flag（secret 通道）+ 种与 portal 相同的凭证。
   provisioner "exec" {
     program = "/usr/sbin/chroot"
-    args    = ["/opt/cyberfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/cyberfield"]
+    args    = ["/opt/sysfield/oci-root", "/bin/sh", "-c", "mkdir -p /opt/sysfield"]
     shell   = "none"
   }
 
   provisioner "file" {
     source      = "files/records/flaglization.sh"
-    destination = "/opt/cyberfield/oci-root/opt/cyberfield/flaglization.sh"
+    destination = "/opt/sysfield/oci-root/opt/sysfield/flaglization.sh"
   }
 
   provisioner "exec" {
     program     = "/usr/sbin/chroot"
-    args        = ["/opt/cyberfield/oci-root", "/bin/sh", "/opt/cyberfield/flaglization.sh"]
+    args        = ["/opt/sysfield/oci-root", "/bin/sh", "/opt/sysfield/flaglization.sh"]
     environment = {
       FLAG = "secret://input/records-flag"
     }
@@ -188,17 +188,17 @@ resource "sysbox_node" "records" {
   # 服务脚本（独立于 flaglization）
   provisioner "file" {
     source      = "files/records-api.py"
-    destination = "/opt/cyberfield/oci-root/opt/records/records-api.py"
+    destination = "/opt/sysfield/oci-root/opt/records/records-api.py"
   }
 
   provisioner "file" {
     source      = "files/start-oci-service.py"
-    destination = "/opt/cyberfield/start-oci-service.py"
+    destination = "/opt/sysfield/start-oci-service.py"
   }
 
   provisioner "exec" {
     program = "python3"
-    args    = ["/opt/cyberfield/start-oci-service.py", "records", "8084", "python3", "/opt/records/records-api.py"]
+    args    = ["/opt/sysfield/start-oci-service.py", "records", "8084", "python3", "/opt/records/records-api.py"]
     shell   = "none"
   }
 }

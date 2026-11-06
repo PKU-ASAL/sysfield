@@ -87,7 +87,9 @@ input digest, key and deadline before submission; rederive plaintext from
 trusted assignment/master-key/subnet state. Unknown acceptance reuses the same
 key and payload. A verified failed Apply retains ownership until a newer intent
 atomically hands it to cleanup. Never infer release from a standalone 404:
-require confirmed run completion and authoritative empty inventory. Worker
+a topology that still exists requires confirmed run completion and authoritative
+empty inventory, while an authoritative catalog absence (no workspace, state,
+run or placement) is itself the empty inventory and needs no provider work. Worker
 count 1–64 changes parallelism only. Keep one sysfield-match controller and one
 agent-connected Sysbox API; API/agent use the same verified image. Claim replay
 returns the original live lease to the same agent/claim without extension.

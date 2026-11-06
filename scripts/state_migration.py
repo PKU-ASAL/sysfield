@@ -15,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import yaml
 from urllib.parse import urlsplit, unquote, parse_qs
 
 from instance import ROOT, resolve_instance
@@ -174,10 +175,11 @@ def validate_database_targets(containers: list[dict]) -> None:
     def environment(container):
         return dict(item.split('=', 1) for item in container['Config'].get('Env', []) if '=' in item)
 
+    signed_host = bool(service_containers(containers, 'sysbox-host'))
     for client, key, database in (
         ('api', 'SYSFIELD_DATABASE_URL', 'postgres'),
         ('sysbox-api', 'SYSBOX_STATE_BACKEND', 'sysbox-postgres'),
-        ('sysbox-agent', 'SYSBOX_STATE_BACKEND', 'sysbox-postgres'),
+        ('sysbox-host' if signed_host else 'sysbox-agent', 'SYSBOX_STATE_BACKEND', 'sysbox-postgres'),
     ):
         if client == 'sysbox-agent' and not any((c.get('Config', {}).get('Labels', {}) or {}).get('com.docker.compose.service') == client for c in containers):
             continue  # Valid control-plane-only deployment; no local agent to validate.
@@ -185,9 +187,18 @@ def validate_database_targets(containers: list[dict]) -> None:
         expected = environment(db)
         settings = environment(service(client))
         raw = settings.get(key, settings.get(key.replace('SYSFIELD_', 'CYBERFIELD_'), ''))
+        if client == 'sysbox-host':
+            mounts = [m for m in service(client).get('Mounts', []) if m.get('Destination') == '/etc/sysbox-host' and m.get('Type') == 'bind']
+            if len(mounts) != 1:
+                raise ValueError('backup requires the signed host configuration mount')
+            try:
+                config = yaml.safe_load((Path(mounts[0]['Source']) / 'sysbox.yaml').read_text())
+                raw = config['state']['backend']
+            except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
+                raise ValueError('cannot verify signed host database configuration') from None
         try:
             url = urlsplit(raw)
-            if client == 'sysbox-agent':
+            if client in ('sysbox-agent', 'sysbox-host'):
                 bindings = db.get('NetworkSettings', {}).get('Ports', {}).get('5432/tcp') or []
                 host_ok = url.hostname in ('localhost', '127.0.0.1')
                 port_ok = any(b.get('HostIp') in ('127.0.0.1', '0.0.0.0') and b.get('HostPort') == str(url.port) for b in bindings)
@@ -257,7 +268,7 @@ def backup(instance, destination: Path) -> None:
             # Container environment selects the actual DB/user; no password in argv.
             command = compose_argv(instance, args=('exec', '-T', service, 'sh', '-c', 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc'))
             subprocess.run(command, env=instance.environment(), stdout=stream, check=True)
-    for name in ('sysbox', 'campaigns', 'observation-consumers', 'exports'):
+    for name in ('sysbox', 'sysbox-security', 'sysbox-agent', 'sysbox-host', 'campaigns', 'observation-consumers', 'exports'):
         source = instance.data_root / name
         if source.exists():
             preflight(source, destination / name)

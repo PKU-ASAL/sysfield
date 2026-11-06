@@ -391,7 +391,7 @@ func TestSubnetAllocationsStayUniqueAcrossGenerationsAndRecycleOnArchive(t *test
 	require.NotEqual(t, firstG0, firstG1, "a retained generation needs a distinct subnet")
 	require.NotEqual(t, secondG0, firstG1)
 
-	ok, err = store.CommitDestroyed(ctx, first.AssignmentID, 2, reconcile.NewDestroyedEvent(first.AssignmentID, time.Now(), "ready"))
+	ok, err = store.CommitDestroyed(ctx, first.AssignmentID, 2, reconcile.NewDestroyedEvent(first.AssignmentID, time.Now(), "ready", false))
 	require.NoError(t, err)
 	require.True(t, ok)
 
@@ -592,4 +592,42 @@ func TestModernResetGuardIncludesSuspensionAndOlderGenerationWork(t *testing.T) 
 	pending, err = store.HasPendingRuntime(ctx, f.AssignmentID)
 	require.NoError(t, err)
 	require.True(t, pending, "old generation operation must block reset")
+}
+
+// ResolveAbsentRelease is the only path that closes a failed release intent
+// without a provider run: it must be CAS-guarded and must never accept an
+// operation that admitted an external run.
+func TestResolveAbsentReleaseIsCASGuardedAndRefusesAdmittedRuns(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	store := postgres.NewAssignmentRepository(pool, 1)
+	f := seedFixture(t, ctx, pool, campaign.StateOpen, time.Now().Add(30*time.Minute))
+	name := "cf-absent-release-" + f.AssignmentID
+
+	op, err := store.Ensure(ctx, f.AssignmentID, 0, reconcile.RuntimeIntentArchive, name, 1)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status='failed', last_error='state_conflict' WHERE id=$1`, op.ID)
+	require.NoError(t, err)
+
+	latest, err := store.FindLatest(ctx, name)
+	require.NoError(t, err)
+	require.NotNil(t, latest)
+	require.Equal(t, reconcile.RuntimeStatusFailed, latest.Status)
+
+	failed, err := store.Load(ctx, op.ID)
+	require.NoError(t, err)
+	require.NoError(t, store.ResolveAbsentRelease(ctx, failed))
+	resolved, err := store.Load(ctx, op.ID)
+	require.NoError(t, err)
+	require.Equal(t, reconcile.RuntimeStatusSucceeded, resolved.Status)
+	require.Empty(t, resolved.ExternalRef)
+	require.ErrorIs(t, store.ResolveAbsentRelease(ctx, failed), reconcile.ErrRuntimeOperationConflict, "a stale version must not resolve twice")
+
+	admitted, err := store.Ensure(ctx, f.AssignmentID, 0, reconcile.RuntimeIntentDestroy, name+"-admitted", 1)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status='failed', external_ref='run-1', last_error='operation_failed' WHERE id=$1`, admitted.ID)
+	require.NoError(t, err)
+	admitted, err = store.Load(ctx, admitted.ID)
+	require.NoError(t, err)
+	require.ErrorIs(t, store.ResolveAbsentRelease(ctx, admitted), reconcile.ErrRuntimeOperationConflict)
 }

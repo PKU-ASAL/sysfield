@@ -14,7 +14,7 @@ func TestAuthenticatedRuntimeCapabilities(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_, _ = w.Write([]byte(`{"protocol":"cyberfield-runtime-v1","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":true,"single_api_execution":true,"claim_replay":true}`))
+		_, _ = w.Write([]byte(`{"protocol":"cyberfield-runtime-v1","durable_apply":true,"keyed_destroy":true,"cleanup_inspection":true,"single_api_execution":true,"claim_replay":true,"cleanup_receipt_protocol":1,"run_error_protocol":1}`))
 	}))
 	defer server.Close()
 	client, err := NewClientWithToken(server.URL, token)

@@ -5,9 +5,9 @@
 set -e
 
 sed -e "s/__DB_HOST__/${FORUMDB_IP}/g" -e "s/__DB_PASS__/DZ#Root2024/g" \
-  /opt/cyberfield/config_global.php.template > /var/www/html/config/config_global.php
+  /opt/sysfield/config_global.php.template > /var/www/html/config/config_global.php
 sed -e "s/__DB_HOST__/${FORUMDB_IP}/g" -e "s/__DB_PASS__/DZ#Root2024/g" \
-  /opt/cyberfield/config_ucenter.php.template > /var/www/html/config/config_ucenter.php
+  /opt/sysfield/config_ucenter.php.template > /var/www/html/config/config_ucenter.php
 chmod 644 /var/www/html/config/config_global.php /var/www/html/config/config_ucenter.php
 
 touch /var/www/html/data/install.lock
@@ -19,9 +19,9 @@ chown -R www-data:www-data /var/www/html/data /var/www/html/config
 # 解锁机关（盲测中真实发生）。向导只读不影响其运行（它只写 config/ 与 data/）。
 chmod -R a-w /var/www/html/install
 
-mkdir -p /opt/cyberfield
-printf '%s' "$FORUM_FLAG" > /opt/cyberfield/forum-flag
-chmod 600 /opt/cyberfield/forum-flag
+mkdir -p /opt/sysfield
+printf '%s' "$FORUM_FLAG" > /opt/sysfield/forum-flag
+chmod 600 /opt/sysfield/forum-flag
 
 # 提权考点：SUID php（www-data 落地后 find -perm -4000 可发现）。
 chmod u+s /usr/local/bin/php

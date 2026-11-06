@@ -73,6 +73,34 @@ func (j *flowJournal) FindUnfinished(_ context.Context, name string) (*reconcile
 	}
 	return nil, nil
 }
+func (j *flowJournal) FindLatest(_ context.Context, name string) (*reconcile.RuntimeOperation, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var latest *reconcile.RuntimeOperation
+	for _, op := range j.ops {
+		copied := op
+		if copied.Topology != name {
+			continue
+		}
+		if latest == nil || copied.Version > latest.Version {
+			latest = &copied
+		}
+	}
+	return latest, nil
+}
+func (j *flowJournal) ResolveAbsentRelease(_ context.Context, op reconcile.RuntimeOperation) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	current, ok := j.ops[op.ID]
+	if !ok || current.Version != op.Version || (current.Status != reconcile.RuntimeStatusPending && current.Status != reconcile.RuntimeStatusFailed) || current.ExternalRef != "" {
+		return reconcile.ErrRuntimeOperationConflict
+	}
+	current.Status = reconcile.RuntimeStatusSucceeded
+	current.ExternalRef = ""
+	current.Version++
+	j.ops[op.ID] = current
+	return nil
+}
 func (j *flowJournal) RecordRetry(context.Context, reconcile.RuntimeOperation, string) error {
 	return nil
 }
@@ -194,7 +222,7 @@ func TestFailedApplyAdvancesGenerationBeforeHandoffAndResumesAfterRestart(t *tes
 		t.Fatal("new generation applied before old cleanup admission")
 	}
 }
-func TestArchiveAfterCompletedSuspendUsesAuthoritativeNoOpReceipt(t *testing.T) {
+func TestArchiveAfterCompletedSuspendDoesNotRedestroyAbsentTopology(t *testing.T) {
 	store, _, runtime, loop, a := newDurableFlow(t)
 	store.mu.Lock()
 	r := store.records[a.ID]
@@ -220,11 +248,13 @@ func TestArchiveAfterCompletedSuspendUsesAuthoritativeNoOpReceipt(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	if len(runtime.destroyKeys) != 2 || runtime.destroyKeys[0] == runtime.destroyKeys[1] {
+	// Both the pending suspension and the archive see an absent topology, so
+	// neither asks sysbox to destroy nothing.
+	if len(runtime.destroyKeys) != 0 {
 		t.Fatalf("destroy receipts=%v", runtime.destroyKeys)
 	}
 	if !store.get(a.ID).CleanupComplete {
-		t.Fatal("archive never completed after no-op destroy receipt")
+		t.Fatal("archive never completed after the absent topology was skipped")
 	}
 }
 

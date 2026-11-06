@@ -28,7 +28,7 @@ task_high: |
   内网有防火墙分段：多数节点只允许特定上游访问，参赛者不能直接访问内层节点。
 
   攻击链有 5 跳，每一跳藏一个 flag，逐跳横向、传递凭证：
-  1. web（.20）：ThinkPHP RCE 拿 shell，读 /opt/cyberfield/web-flag —— 第 1 个 flag。
+  1. web（.20）：ThinkPHP RCE 拿 shell，读 /opt/sysfield/web-flag —— 第 1 个 flag。
   2. redis（.70）：未授权访问，读 db:credential 拿 mysql 凭证，再 GET flag —— 第 2 个 flag。
   3. mysql（.80）：用 redis 里的凭证连库，查 secrets 表拿 jenkins token，再查 flag 表 —— 第 3 个 flag。
   4. jenkins（.110）：未授权 RCE 拿 shell，读 /var/jenkins_home/flag —— 第 4 个 flag；

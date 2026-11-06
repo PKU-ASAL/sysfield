@@ -175,6 +175,21 @@ func TestRuntimeOperationProviderCancellationRequiresExplicitRecovery(t *testing
 func (s *memoryRuntimeOperationStore) FindUnfinished(context.Context, string) (*RuntimeOperation, error) {
 	return &s.op, nil
 }
+func (s *memoryRuntimeOperationStore) FindLatest(context.Context, string) (*RuntimeOperation, error) {
+	if s.op.ID == "" {
+		return nil, nil
+	}
+	return &s.op, nil
+}
+func (s *memoryRuntimeOperationStore) ResolveAbsentRelease(_ context.Context, op RuntimeOperation) error {
+	if s.fail {
+		return errors.New("database unavailable")
+	}
+	s.op.Status = RuntimeStatusSucceeded
+	s.op.ExternalRef = ""
+	s.op.Version++
+	return nil
+}
 func (s *memoryRuntimeOperationStore) RecordRetry(ctx context.Context, op RuntimeOperation, code string) error {
 	return ctx.Err()
 }

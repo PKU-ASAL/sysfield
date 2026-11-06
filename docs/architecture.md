@@ -46,7 +46,11 @@ Match 聚合有序 Assignment 环境：Offensive Match 属于一支红队，Adve
 
 Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要、幂等 key 和 deadline；未知受理时重用原 key 和 payload。只有运行完成且权威库存为空时才释放资源所有权。
 
-控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
+控制器启动前检查 Sysbox 的 durable Apply、keyed Destroy 和 claim replay 能力。接受 `sysbox-runtime-v1`，兼容既有 `sysfield-runtime-v1`/`cyberfield-runtime-v1`；协议名称不会代替必需能力检查。同时要求 `cleanup_receipt_protocol=1` 和 `run_error_protocol=1`；必须先升级 Sysbox，再升级此消费者。必需能力与协议以 `services/match/api/sysbox-runtime-compat.v1.json` 为结构化、版本化清单，Go 准入契约测试与只读升级预检共同消费它，避免脚本、Go 常量与文档各自维护。
+
+发布前的只读升级预检复用实例解析和既有 journal 诊断，不建立第二套 journal，只执行只读 SQL 与 GET。它分别记录当前端点实际能力和目标版本随发布提供的能力声明，不能用旧端点结果证明目标能力；报告绑定实例、目标声明和观测快照，目标证据缺失或不完整时为 `unknown`，只有全部必需检查通过才是 `compatible`。预检不替代启动准入，也不是长期升级许可。
+
+新版部署将执行交给独立 host-supervisor；非 root agent 只持通信凭据、session 和公钥，不持数据库凭据、provider socket 或签名私钥。API、host-supervisor、agent 使用同一镜像。首次初始化见[部署指南](../deploy/README.md#新版-sysbox-首次初始化)。初始化检查只读，写入在同一实例锁内重新检查并原子发布，完成标记最后发布；注册 intent 与 enrollment 文件用于区分“尚未注册”和“可能已受理”，无法证明身份一致时阻断而不是重新注册。sysfield-match 控制器与 Sysbox API 各运行一个实例；worker 数量只改变并行度。
 
 切换 Assignment 时，事务会更新活跃槽位、撤销旧 lease 并使旧接入包失效。数据面注销通过持久队列重试，确认前不复用地址。
 
@@ -79,3 +83,17 @@ Apply 和 Destroy 先写入持久 journal。Apply 固定 revision、输入摘要
 ### 观测存储安全门槛
 
 Tetragon 仍为唯一 canonical writer。专用归档盘由宿主挂载表、实际设备号、持久文件系统类型和卷标识联合确认；生产源在订阅前预检，后台周期复核。容量以不可变原子快照发布，队列过滤不读取挂载表或磁盘。采样过期、存储错误和 perf reader 未就绪均不能报告 source ready。原 manifest、事件 ID、消费者 cursor 和导出 checkpoint 语义保持不变；本地自动回收尚未启用。见[观测存储](observation-storage.md#观测磁盘安全门槛)。
+
+### 资源回收证据
+
+Destroy 的 `done` 只有携带匹配 Run 身份、排队时间、revision 和租约的 cleanup 回执才进入回收完成阶段。
+后续检查必须提供空的 `unfinished_actions`，以及与当前 topology UID/state serial 一致的 `current_recorded` 清理回执。
+缺失状态、未知回执、活动操作和未完成动作都会阻止元数据删除；消费者不请求 force 删除。
+元数据删除仍由 Sysbox 在服务端重新核验归属与最新操作，空资源列表本身不是外部资源不存在的证明。
+失败记录保留稳定错误分类，不保存原始 provider 错误到生命周期 journal；错误码不授权释放，也不触发新 key 的自动重试。
+
+释放证据分两类：仍存在的拓扑必须由已确认的 destroy run、cleanup 回执和空库存证明；Sysbox catalog 权威报告
+拓扑不存在（无 workspace、已提交 state、在途 Run、placement）时，该缺失本身就是空库存，平台直接完成释放，
+不要求 provider 为不存在的生命周期生成证据。终态事件用 `archive_cleanup_absent` 标记依赖了权威缺失的清理，
+与 `archive_cleanup` 的 provider 确认释放区分；已经受理过 provider Run 的失败操作仍保留错误分类并等待 operator recovery。
+释放意图先写入 `assignment_runtime_operations`，再观察或调用 provider；provider 不可达时意图保留并在后续轮次重试，外部 I/O 失败不得丢失意图。

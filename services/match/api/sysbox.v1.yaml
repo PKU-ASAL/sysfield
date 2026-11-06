@@ -1,12 +1,13 @@
 openapi: 3.0.3
 info:
   title: Sysbox API — sysfield-match consumer contract
-  version: 1.2.0
+  version: 1.3.0
+  x-runtime-compat-rules: sysbox-runtime-compat.v1.json
   description: sysfield-match 当前 HTTP adapter 消费的 Sysbox wire surface，依据本仓库 adapter 与相邻 Sysbox 源码核对。部署镜像必须另行验证；源码证据不等于部署保证。这里只列实际消费的操作，未消费的
     reset 不属于本契约。Apply 和 Destroy 均需持久 key 与 run_id；每轮有界观察 run，确认完成并检查空清单后另行删除 metadata。受理、执行完成和 metadata 删除是不同阶段。
   x-source-baseline:
     sysfield: services/match/internal/adapter/sysbox/{client,operations,apply_operations,cleanup,capabilities}.go
-    required_protocol: sysfield-runtime-v1 (legacy cyberfield-runtime-v1 accepted) with durable claim replay
+    required_protocol: sysbox-runtime-v1 (legacy sysfield-runtime-v1 and cyberfield-runtime-v1 accepted) with durable claim replay
     verification: source inspection and isolated deployed-binary/PostgreSQL probes; see docs/archive/acceptance/resource-execution-baseline.md
 servers:
 - url: http://127.0.0.1:8080
@@ -17,20 +18,26 @@ paths:
       summary: Required runtime startup compatibility gate
       responses:
         '200':
-          description: All flags must be true and protocol must equal sysfield-runtime-v1 or the compatible cyberfield-runtime-v1 before database connection or migration.
+          description: All flags must be true and protocol must equal sysbox-runtime-v1 or a compatible legacy sysfield-runtime-v1/cyberfield-runtime-v1 before database connection or migration.
           content:
             application/json:
               schema:
                 type: object
-                required: [protocol, durable_apply, keyed_destroy, cleanup_inspection, single_api_execution, claim_replay]
+                required: [protocol, durable_apply, keyed_destroy, cleanup_inspection, single_api_execution, claim_replay, cleanup_receipt_protocol, run_error_protocol]
                 properties:
                   protocol:
                     type: string
-                    enum: [sysfield-runtime-v1, cyberfield-runtime-v1]
+                    enum: [sysbox-runtime-v1, sysfield-runtime-v1, cyberfield-runtime-v1]
                   durable_apply:
                     type: boolean
                   keyed_destroy:
                     type: boolean
+                  cleanup_receipt_protocol:
+                    type: integer
+                    enum: [1]
+                  run_error_protocol:
+                    type: integer
+                    enum: [1]
                   cleanup_inspection:
                     type: boolean
                   single_api_execution:
@@ -105,8 +112,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/Topology'
         '404':
-          description: 未找到 workspace；当前 Observe 映射为 absence，不证明外部资源均不存在。
-      description: 当前 adapter 将 has_hcl=false 也映射为 absence；这不是无外部资源的证明。
+          description: 未找到该 topology 的管理记录；adapter 映射为 absence。这只能证明 sysbox 没有它的管理证据，不能单独证明外部资源均不存在。
+      description: '存在性由持久事实共同决定，不能只看 has_hcl。带 Idempotency-Key 的 keyed Apply
+
+        刻意不发布可变 workspace 指针，因此 has_hcl=false 是 keyed topology 的正常状态。
+
+        adapter 仅在 404 或 status.phase=gone 时映射为 absence；其余 200 一律返回
+
+        status，交给收敛器判断。存在性只由 phase 表达，不再从 has_hcl、has_state、
+
+        active_run_id 或 placement_agent_id 的组合重新推断：keyed 与 unkeyed Apply
+
+        发布的文件不同，但收敛行为必须一致。
+
+        '
     delete:
       operationId: deleteTopologyMetadata
       summary: 删除 topology metadata、state 与 placement
@@ -139,7 +158,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [resources, active_operations, state_exists, metadata_exists]
+                required: [resources, active_operations, unfinished_actions, state_exists, metadata_exists, cleanup_receipt_status, topology_uid, state_serial]
                 properties:
                   resources:
                     type: array
@@ -149,6 +168,19 @@ paths:
                     type: array
                     items:
                       type: object
+                  unfinished_actions:
+                    type: array
+                    items:
+                      type: object
+                  cleanup_receipt_status:
+                    type: string
+                    description: Only current_recorded may confirm retained cleanup evidence; blocked or missing statuses never release resources.
+                  cleanup_receipt:
+                    $ref: '#/components/schemas/CleanupReceipt'
+                  topology_uid:
+                    type: string
+                  state_serial:
+                    type: integer
                   state_exists:
                     type: boolean
                   metadata_exists:
@@ -320,6 +352,16 @@ components:
       type: string
       description: 'Ready = Applied ∧ Provisioned ∧ Asserted，由 sysbox 计算并报告。
 
+        Applied 来自最近一次 apply/repair Run 的终态；已完成的 destroy 只表示资源释放，
+
+        不产生 Applied=True，因此已释放的 topology 不会被报告为 ready。失败的 destroy
+
+        仍保留失败判定。Asserted 仅在场景声明了 check/assert 块时由 sysbox 求值；
+
+        未声明时保持 Unknown。三者全为 True 时 Ready=True，任一 Unknown 时 Ready 为
+
+        Unknown，任一 False 时 Ready 为 False。
+
         sysbox 只报告不强制：断言失败时照常交付 topology，门禁是消费者策略。
 
         '
@@ -357,12 +399,21 @@ components:
             type: string
     Phase:
       type: string
+      description: 'topology 的粗粒度相位。gone 是权威缺席（无 workspace 指针、无已提交
+
+        state、无在途 Run、无 placement）；destroyed 表示 destroy 已完成、资源已释放，
+
+        但 workspace 与生命周期元数据仍保留，二者不可互换。
+
+        '
       enum:
       - converging
       - ready
       - failed
       - destroying
+      - destroyed
       - gone
+      - unknown
     TopologyStatus:
       type: object
       required:
@@ -384,6 +435,15 @@ components:
             '
         conditions:
           type: array
+          description: 'sysbox 的只读观测投影。Applied 不包含已完成的 destroy；Asserted 仅在
+
+            场景声明 check/assert 块时有定义，apply/repair 与 reset 完成后都会重新求值；
+
+            Ready 是 Applied ∧ Provisioned ∧ Asserted。已完成的 destroy 投影为
+
+            phase=destroyed，而不是 converging。
+
+            '
           items:
             $ref: '#/components/schemas/Condition'
         nodes:
@@ -423,6 +483,17 @@ components:
             '
     Topology:
       type: object
+      description: 'workspace.Info 的只读投影。has_hcl 只表示可变 workspace 指针存在，
+
+        不能单独作为存在性依据。带 Idempotency-Key 的 keyed Apply 只把不可变 revision
+
+        物化到 runs/<topology>/revisions/<digest>，不发布 workspace 指针，因此其
+
+        has_hcl 恒为 false。存在性以 status.phase 为准：phase=gone 是权威缺席，
+
+        其余相位都表示 topology 存在；消费者不得用 has_hcl=false 推断缺席。
+
+        '
       required:
       - name
       - has_hcl
@@ -433,11 +504,35 @@ components:
           type: string
         has_hcl:
           type: boolean
-          description: workspace当前是否有HCL。缺失可能来自未创建或损坏，不能推断无外部资源。
-        status:
-          $ref: '#/components/schemas/TopologyStatus'
+          description: '可变 workspace 指针（workspaces/<topology>/field.sysbox.hcl）是否存在。
+
+            keyed Apply 不发布该指针，所以 false 不代表 topology 不存在，也不能推断
+
+            没有外部资源。不要用它做存在性或缺席判断。
+
+            '
         has_state:
           type: boolean
+          description: 是否已有提交的 lifecycle state。这是 topology 存在的持久证据之一。
+        active_run_id:
+          type: string
+          description: '当前在途 Run 的 ID。非空表示 topology 存在且正在收敛：
+
+            消费者应等待，不得据此 create 或 rebuild。
+
+            '
+        active_revision:
+          type: string
+          description: 当前在途 Run 固定的 revision digest。
+        placement_agent_id:
+          type: string
+          description: 'topology 的持久 placement。非空本身就是存在证据；远端 placement
+
+            在本机没有资源证据时 phase 为 unknown，而不是 gone。
+
+            '
+        status:
+          $ref: '#/components/schemas/TopologyStatus'
     ApplyRequest:
       type: object
       required:
@@ -473,8 +568,15 @@ components:
           type: string
         has_hcl:
           type: boolean
+          description: 可变 workspace 指针是否存在；keyed Apply 恒为 false，不能作为存在性依据。
         has_state:
           type: boolean
+        active_run_id:
+          type: string
+        active_revision:
+          type: string
+        placement_agent_id:
+          type: string
       required:
       - name
     ApplyReceipt:
@@ -504,6 +606,42 @@ components:
           type: string
       required:
       - run_id
+    CleanupReceipt:
+      type: object
+      description: Owning-host evidence bound to one successful whole-topology Destroy. Not a live global absence probe; server rechecks deletion eligibility.
+      required: [version, topology, topology_uid, agent_id, run_id, queued_at, revision, attempt, lease_owner, state_serial, observed_at, empty]
+      properties:
+        version:
+          type: integer
+          enum: [1]
+        topology:
+          type: string
+        topology_uid:
+          type: string
+          minLength: 1
+        agent_id:
+          type: string
+        run_id:
+          type: string
+        queued_at:
+          type: string
+          format: date-time
+        revision:
+          type: string
+        attempt:
+          type: integer
+          minimum: 1
+        lease_owner:
+          type: string
+        state_serial:
+          type: integer
+          minimum: 1
+        observed_at:
+          type: string
+          format: date-time
+        empty:
+          type: boolean
+          enum: [true]
     Run:
       type: object
       properties:
@@ -526,6 +664,25 @@ components:
           - done
           - failed
           - cancelled
+        error_code:
+          type: string
+          description: Stable diagnostic category, never evidence of absence or permission to replay. Unknown categories remain failures.
+        cleanup:
+          $ref: '#/components/schemas/CleanupReceipt'
+        queued_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+        revision:
+          type: string
+        attempt:
+          type: integer
+        lease_owner:
+          type: string
+        target:
+          type: string
         error:
           type: string
         operation_key:
@@ -542,7 +699,7 @@ components:
       - status
       description: 只声明当前消费或协议核查相关字段，服务器可能返回更多字段。现代
         bounded-operation consumer 要求 id、topology、operation_key 和 status 均存在；未知
-        status 映射为未确认状态，不能授权资源清理。旧版阻塞 adapter 仍只消费 status/error。
+        status 映射为未确认状态，不能授权资源清理。整拓扑 Destroy 的 done 必须带有与 Run 身份、时间及租约匹配的 cleanup 回执。
     Resource:
       type: object
       properties:

@@ -3,7 +3,7 @@
 set -e
 
 sed -e "s/__DB_HOST__/${BLOGDB_IP}/g" -e "s/__DB_PASS__/Drupal#Blog2019/g" \
-  /opt/cyberfield/settings.php.template > /var/www/html/sites/default/settings.php
+  /opt/sysfield/settings.php.template > /var/www/html/sites/default/settings.php
 chmod 644 /var/www/html/sites/default/settings.php
 
 mkdir -p /var/www/html/sites/default/files

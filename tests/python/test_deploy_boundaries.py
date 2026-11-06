@@ -15,7 +15,7 @@ def test_go_build_only_copies_source_inputs():
 
 def test_runtime_paths_are_explicit_and_outside_deploy():
     data = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())
-    for name in ('sysbox-api', 'sysbox-agent'):
+    for name in ('sysbox-api', 'sysbox-host'):
         mounts = data['services'][name]['volumes']
         assert not any('./sysbox/.sysbox' in v for v in mounts)
         assert any('SYSFIELD_DATA_DIR' in v and '/var/lib/sysbox' in v for v in mounts)
@@ -23,7 +23,7 @@ def test_runtime_paths_are_explicit_and_outside_deploy():
 
 def test_socket_access_is_declared_as_host_capability():
     data = yaml.safe_load((ROOT / 'deploy/compose.yaml').read_text())
-    assert 'sysbox-api' in data.get('x-sysfield-host-access', {}).get('docker-socket', [])
+    assert 'sysbox-host' in data.get('x-sysfield-host-access', {}).get('docker-socket', [])
 
 
 def test_web_healthchecks_control_plane_readiness():

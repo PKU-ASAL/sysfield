@@ -43,6 +43,85 @@ make health
 - 动态赛题使用 `025_campaign_scenario_changes.sql`。曾独立应用其他编号草案的实例须单独审计，不能修改已发布校验和。
 - 现行目录删除规则以所在分支实现为准；不要把尚在 dev 的行为或迁移提前应用到 main。
 
+### 只读升级兼容预检
+
+维护窗口内先运行只读预检，再决定是否替换镜像。它复用实例解析、只读 journal
+诊断和迁移校验，不建立第二套 journal，不写数据库，也不启动、停止或修改运行资源：
+
+```sh
+python3 scripts/upgrade_precheck.py \
+  --project YOUR_INSTANCE_PROJECT \
+  --env-file /absolute/path/to/instance.env \
+  --sysbox-url http://127.0.0.1:39876 \
+  --target-declaration /absolute/private/sysbox-target-declaration.json \
+  --backup /absolute/private/new-offline-backup \
+  --evidence /absolute/private/upgrade-precheck.json
+```
+
+退出码 `0` 仅表示结论为 `compatible`，`1` 表示 `blocked`，`2` 表示 `unknown`
+或工具错误。报告至少包含当前版本身份、目标不可变镜像身份、当前/目标协议与能力、
+schema 与迁移校验状态、未完成操作摘要、证据采集时间和阻断原因。`compatible`
+要求全部必需检查通过；任一未知即 `unknown`，不能当作升级许可。
+
+兼容证据分两类：当前端点实际返回的 `/v1/capabilities`，以及目标版本随发布提供、
+经契约测试验证的能力声明。旧端点结果不能证明目标版本支持某能力；目标声明缺失、
+无法解析或镜像身份不可验证时报告 `unknown`。当前只有一个 Sysbox 镜像时，
+`SYSBOX_IMAGE` 若是 tag，可用 `--observed-images` 提供只读的
+`docker image inspect` 摘要（`api`、`host_supervisor`、`agent`）；三者必须指向
+同一不可变镜像。结构化规则在
+[`services/match/api/sysbox-runtime-compat.v1.json`](../services/match/api/sysbox-runtime-compat.v1.json)，
+Go 启动准入测试、OpenAPI 能力 schema 与预检脚本共同受其约束。目标版本随发布提供
+的声明至少包含以下字段，其中镜像必须写成不可变 digest：
+
+```json
+{
+  "declaration_version": "sysfield.sysbox-target-declaration.v1",
+  "release": "<target release id>",
+  "protocol": "sysbox-runtime-v1",
+  "capabilities": {
+    "durable_apply": true, "keyed_destroy": true, "cleanup_inspection": true,
+    "single_api_execution": true, "claim_replay": true,
+    "cleanup_receipt_protocol": 1, "run_error_protocol": 1
+  },
+  "images": {
+    "api": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "host_supervisor": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "agent": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "unfinished_operations": {
+    "in_progress": true, "uncertain_admission": true,
+    "inputs_required": true, "cleanup_confirmation": true
+  },
+  "legacy_cleanup_receipts": {"compatible": true, "plan": "<verified compatibility handling>"},
+  "recovery": {"backup_restore_compatible": true}
+}
+```
+
+`unfinished_operations` 的四个核心键必须显式给出。可选的 `expired_unconfirmed`、
+`confirmed_failed` 只有在目标版本具备经验证的继续处理方案时才设为 `true`；
+`blocked` 与 `unknown` 永不视为可自动继续，始终阻断。
+
+阻断项包括：实例/数据根/数据库归属不一致、执行组件镜像不一致或不可验证、
+目标协议或必需能力不满足、已发布迁移校验和不一致或目标不认识当前 schema、
+未完成操作无法由目标版本明确继续、旧 Destroy 缺少目标所需回执且没有经验证的
+兼容方案、恢复准备证据不完整。`--backup` 会用现有 manifest 校验器只读核验；
+没有备份或目标未声明恢复兼容性时报告 `unknown`。
+
+报告绑定实例、目标声明摘要和一次观测快照，并带 `collected_at`、`valid_until`
+与默认 300 秒的 `max_age_seconds`。`--verify-evidence` 可在之后重新校验：
+
+```sh
+python3 scripts/upgrade_precheck.py --project YOUR_INSTANCE_PROJECT \
+  --env-file /absolute/path/to/instance.env --sysbox-url http://127.0.0.1:39876 \
+  --verify-evidence /absolute/private/upgrade-precheck.json
+```
+
+过期、快照不一致、实例或目标不匹配、或结论非 `compatible` 都返回无效。
+第一期只支持维护窗口内升级：发现未知操作或旧回执缺口时阻断，不自动销毁资源、
+不修改 journal、不伪造回执，也不能删除迁移或 journal 行来兼容旧二进制。
+本预检不替代控制器启动时的能力准入，也不是长期升级许可；混合版本运行、
+零停机、主备切换与自动数据修复不在本阶段承诺范围内。
+
 ### 显式可见性升级
 
 赛题必须声明 `contestant_view` 与 `contestant_observation`。仓库文件更新只生成新 revision，不修改已发布记录。缺少字段的旧 revision 会在接入和读取时被拒绝；保持旧实例在兼容版本完成比赛，再发布显式策略 bundle。不能原地改写历史 revision、digest、Assignment 或 journal。
@@ -114,7 +193,7 @@ python3 scripts/archive_export.py \
 
 ## 备份与恢复
 
-完整离线备份须覆盖比赛与 Sysbox 两个数据库、Sysbox home、规范归档及 ownership、消费者游标/状态、取证 ZIP、服务身份与配置。先停止**所选实例**的非数据库写入者，再执行：
+完整离线备份须覆盖比赛与 Sysbox 两个数据库、Sysbox home、`sysbox-security` 签名密钥及私有配置、`sysbox-agent` 身份/session、`sysbox-host` journal、规范归档及 ownership、消费者游标/状态、取证 ZIP、服务身份与配置。宿主 socket 是运行态，不归档；恢复时重建 root:32000、0750 的 `sysbox-socket` 目录，由 supervisor 重新创建 socket。先停止**所选实例**的非数据库写入者，再执行：
 
 ```sh
 ./sysfield state backup --env-file /absolute/path/to/instance.env --destination /absolute/private/new-backup

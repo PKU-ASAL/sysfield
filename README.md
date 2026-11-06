@@ -17,6 +17,9 @@ cp .env.example .env
 chmod 600 .env
 # 按下文填写 .env；示例中的空密钥和占位路径不能直接启动。
 make config-check
+python3 scripts/sysbox_setup.py prepare
+python3 scripts/compose.py -- up -d --pull never sysbox-api
+python3 scripts/sysbox_setup.py enroll
 make up
 make health
 ```

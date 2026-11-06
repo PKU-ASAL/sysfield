@@ -8,7 +8,7 @@ for i in $(seq 1 300); do
   sleep 2
 done
 
-base64 -d /opt/cyberfield/discuz.sql.gz.b64 | zcat | mysql -h 127.0.0.1 -uroot -p'DZ#Root2024' discuz
+base64 -d /opt/sysfield/discuz.sql.gz.b64 | zcat | mysql -h 127.0.0.1 -uroot -p'DZ#Root2024' discuz
 
 # 关闭登录验证码并清空烘焙期遗留的失败登录记录（否则脚本化登录被验证码拦截）。
 mysql -h 127.0.0.1 -uroot -p'DZ#Root2024' discuz <<'SQL'

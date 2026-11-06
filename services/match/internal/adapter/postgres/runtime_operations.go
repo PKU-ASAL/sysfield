@@ -87,6 +87,37 @@ func (r *AssignmentRepository) FindUnfinished(ctx context.Context, topology stri
 	}
 	return &op, nil
 }
+
+// FindLatest returns the newest operation for a topology regardless of its
+// status. Terminal cleanup uses it to distinguish a provider-confirmed release
+// from a generation that never had a runtime intent at all.
+func (r *AssignmentRepository) FindLatest(ctx context.Context, topology string) (*reconcile.RuntimeOperation, error) {
+	op, err := scanRuntimeOperation(r.pool.QueryRow(ctx, `SELECT `+runtimeOperationColumns+` FROM assignment_runtime_operations WHERE topology=$1 ORDER BY updated_at DESC, id DESC LIMIT 1`, topology))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &op, nil
+}
+
+// ResolveAbsentRelease closes a failed release intent that never admitted a
+// provider run. The caller has already verified, through the topology
+// observer, that the topology is authoritatively absent. Failed operations
+// with an external reference may have produced effects and are never resolved
+// here; they still require an operator.
+func (r *AssignmentRepository) ResolveAbsentRelease(ctx context.Context, op reconcile.RuntimeOperation) error {
+	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status='succeeded',external_ref=NULL,last_error=NULL,version=version+1,attempts=attempts+1,next_attempt_at=now(),updated_at=now() WHERE id=$1 AND version=$2 AND status IN ('pending','failed') AND COALESCE(external_ref,'')='' AND intent IN ('archive','suspend','destroy')`, op.ID, op.Version)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return reconcile.ErrRuntimeOperationConflict
+	}
+	return nil
+}
+
 func (r *AssignmentRepository) RecordRetry(ctx context.Context, op reconcile.RuntimeOperation, code string) error {
 	switch code {
 	case "provider_pending", "request_interrupted", "step_pending_unconfirmed", "step_submitted_unconfirmed", "step_running_unconfirmed", "step_destroyed_unconfirmed", "step_deleting_unconfirmed":

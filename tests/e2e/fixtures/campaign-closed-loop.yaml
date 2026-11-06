@@ -1,0 +1,23 @@
+# Closed-loop E2E: one red team works three scenarios in ordinal order while a
+# blue observer follows the shared Match. The blue seat is the only way to
+# observe/export without an administrator session, so this fixture uses
+# offensive `shared_match` instead of the fixed adversarial pairing: the fixed
+# pairing owns exactly one environment and cannot exercise a three-scenario
+# switch. The third scenario is the single-node L1 bundle so the observation
+# probe has one container serving :8080.
+campaign_id: e2e-closed-loop
+name: 闭环 E2E：导入→建赛→切换→解题→观测→导出→归档
+mode: offensive
+shared_match: true
+teams:
+  - id: team-red
+    name: Red Team
+  - id: team-blue
+    name: Blue Observer
+scenarios:
+  - test-L2-struts2-records
+  - test-L2-edge-portal-records
+  - test-L1-struts2-rce
+disclosure: high
+window_open_offset: -1m
+window_close_offset: 6h

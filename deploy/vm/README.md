@@ -1,3 +1,8 @@
+> 新版签名宿主部署：provider 挂载仅授予 `sysbox-host`。先完成基础部署的
+> `sysbox_setup.py prepare/enroll`，再由运维审查私有 host 配置、VM provider 路径、
+> jailer/guest 签名 helper 和注册能力。默认初始化仅启用 Docker，本文历史 VM
+> 启动步骤不能直接证明 `sysbox:dev-4650962` 已具备真实 VM 验收。
+
 # VM overlays (opt-in)
 
 The base `deploy/compose.yaml` remains Docker-only unless a VM overlay is

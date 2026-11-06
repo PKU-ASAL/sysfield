@@ -7,7 +7,6 @@ from dataclasses import replace
 from pathlib import Path
 import json
 import subprocess
-import time
 import uuid
 
 import pytest
@@ -23,19 +22,21 @@ from tests.e2e.harness.contestants.reference import (
     derive_target,
 )
 from tests.e2e.harness.stack import Stack
+from tests.e2e.harness.wait import wait_until
 from tests.e2e.test_resource_execution import owned_service
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def wait(check, timeout=300):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        value = check()
-        if value:
-            return value
-        time.sleep(0.5)
-    raise AssertionError("environment control did not converge")
+    # Administrator controls are verdicts: a rejected transition must fail the
+    # test immediately, not be retried like a starting service.
+    return wait_until(
+        "environment control did not converge",
+        check,
+        timeout=timeout,
+        retry_errors=(),
+    )
 
 
 def containers(topology):

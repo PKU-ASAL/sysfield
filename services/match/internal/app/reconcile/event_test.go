@@ -115,7 +115,15 @@ func TestNewRebuildEventDescribesTheGenerationChange(t *testing.T) {
 }
 
 func TestNewDestroyedEventMarksArchivalCleanup(t *testing.T) {
-	event := reconcile.NewDestroyedEvent("assign-1", time.Now(), "ready")
+	event := reconcile.NewDestroyedEvent("assign-1", time.Now(), "ready", false)
 	require.Equal(t, "archived", event.ToPhase)
 	require.Equal(t, "ready", event.FromPhase)
+	require.Equal(t, "archive_cleanup", event.Reason)
+}
+
+// Cleanup that relied on an authoritative absence must not read like a
+// provider-confirmed release in the audit ledger.
+func TestNewDestroyedEventMarksAbsentRelease(t *testing.T) {
+	event := reconcile.NewDestroyedEvent("assign-1", time.Now(), "gone", true)
+	require.Equal(t, "archive_cleanup_absent", event.Reason)
 }

@@ -5,6 +5,10 @@ package campaign
 // and mutates nothing, so two reconciler instances deciding concurrently is
 // harmless and no leader election is needed.
 //
+// The decision trusts only sysbox's phase and conditions. Raw workspace facts
+// (has_hcl/has_state/placement) are not inputs: keyed and unkeyed applies
+// publish different mutable files, and convergence must not depend on that.
+//
 // Ordering matters and is deliberate:
 //
 //  1. An archived campaign means cleanup: stop converging, destroy any
@@ -15,7 +19,9 @@ package campaign
 //     that converged in time must not be failed by a late scan.
 //  4. An evaluated assertion failure wins over the deadline, because it carries
 //     the scenario author's own message while a timeout carries nothing.
-//  5. Only then does the deadline apply.
+//  5. Absence is authoritative: phase=gone (or no observation at all) means
+//     sysbox has no workspace, state, run or placement for this topology.
+//  6. Only then does the deadline apply.
 func Decide(in DecisionInput) Action {
 	if in.CampaignState == StateArchived || in.Assignment.Retired {
 		return decideArchived(in)
@@ -41,20 +47,19 @@ func Decide(in DecisionInput) Action {
 		}
 	}
 
-	if in.WaitForStateDuringConverging && in.Observed != nil && in.Observed.Phase == PhaseConverging && !in.Observed.HasState {
-		if in.Now.Before(in.Assignment.ReadyDeadlineAt) {
-			return Action{Kind: ActionWait}
+	// PhaseGone is sysbox's authoritative absence; a nil observation (404) is
+	// the same fact. The deadline still wins over creation: past it the
+	// assignment must fail, not start new work.
+	absent := in.Observed == nil || in.Observed.Phase == PhaseGone
+	if absent {
+		if !in.Now.Before(in.Assignment.ReadyDeadlineAt) {
+			return Action{
+				Kind:           ActionCommitFailed,
+				FailureClass:   FailureTimeout,
+				FailureMessage: "assignment did not reach ready before its deadline",
+			}
 		}
-		return Action{Kind: ActionCommitFailed, FailureClass: FailureTimeout, FailureMessage: "assignment did not reach ready before its deadline"}
-	}
-
-	// A persisted workspace without its HCL or state is corrupt, not a healthy
-	// converging topology. Rebuild it while the assignment still has budget.
-	if in.Observed != nil && in.Observed.ArtifactKnown && (!in.Observed.HasHCL || !in.Observed.HasState) {
-		if in.Assignment.Generation < in.RebuildBudget {
-			return Action{Kind: ActionRebuild, NextGeneration: in.Assignment.Generation + 1}
-		}
-		return Action{Kind: ActionCommitFailed, FailureClass: FailureRebuildExhausted, FailureMessage: "topology artifact or state is missing and rebuild budget is exhausted"}
+		return Action{Kind: ActionCreate}
 	}
 
 	if !in.Now.Before(in.Assignment.ReadyDeadlineAt) {
@@ -65,13 +70,19 @@ func Decide(in DecisionInput) Action {
 		}
 	}
 
-	if in.Observed == nil || in.Observed.Phase == PhaseGone {
-		return Action{Kind: ActionCreate}
-	}
-
-	if in.Observed.Phase == PhaseFailed {
+	// A failed convergence and a released topology both leave an assignment
+	// that still expects resources. Rebuild while budget remains.
+	switch in.Observed.Phase {
+	case PhaseFailed, PhaseDestroyed:
 		if in.Assignment.Generation < in.RebuildBudget {
 			return Action{Kind: ActionRebuild, NextGeneration: in.Assignment.Generation + 1}
+		}
+		if in.Observed.Phase == PhaseDestroyed {
+			return Action{
+				Kind:           ActionCommitFailed,
+				FailureClass:   FailureRebuildExhausted,
+				FailureMessage: "topology was destroyed and rebuild budget is exhausted",
+			}
 		}
 		return Action{
 			Kind:           ActionCommitFailed,
@@ -80,6 +91,8 @@ func Decide(in DecisionInput) Action {
 		}
 	}
 
+	// converging, destroying, unknown, or a ready phase whose conditions were
+	// not the source of the first check: no terminal verdict yet, so wait.
 	return Action{Kind: ActionWait}
 }
 
@@ -88,7 +101,7 @@ func Decide(in DecisionInput) Action {
 // terminal outcome and releases no subnet slot, so reactivation re-applies the
 // same generation.
 func decideSuspended(in DecisionInput) Action {
-	if in.Observed != nil && in.Observed.Phase != PhaseGone {
+	if in.Observed != nil && in.Observed.Phase != PhaseGone && in.Observed.Phase != PhaseDestroyed {
 		return Action{Kind: ActionSuspend}
 	}
 	return Action{Kind: ActionWait}
@@ -108,12 +121,12 @@ func decideArchived(in DecisionInput) Action {
 	if in.Assignment.Outcome != nil && *in.Assignment.Outcome == OutcomeDestroyed && (!in.CleanupTracked || in.CleanupComplete) {
 		// The topology was already released and the assignment marked
 		// destroyed; there is nothing left to do. This check must come before
-		// the "live topology → destroy" test, because sysbox's destroy keeps
-		// the workspace (has_hcl/has_state stay true, phase stays non-gone),
-		// so without it the reconciler would destroy the same topology forever.
+		// the "live topology → destroy" test: a completed destroy keeps the
+		// workspace metadata and reports a non-gone phase until deletion, so
+		// without it the reconciler would destroy the same topology forever.
 		return Action{Kind: ActionWait}
 	}
-	if in.Observed != nil && in.Observed.Phase != PhaseGone {
+	if in.Observed != nil && in.Observed.Phase != PhaseGone && in.Observed.Phase != PhaseDestroyed {
 		return Action{Kind: ActionDestroy}
 	}
 	if in.Assignment.Generation > 0 {
@@ -122,9 +135,10 @@ func decideArchived(in DecisionInput) Action {
 		// the executor can remove those retained generations.
 		return Action{Kind: ActionDestroy}
 	}
-	if in.Observed != nil && in.Observed.Phase == PhaseGone {
-		// A gone status may still represent a sysbox workspace. Route it through
-		// destroy so the executor can delete metadata before releasing the slot.
+	if in.Observed != nil && (in.Observed.Phase == PhaseGone || in.Observed.Phase == PhaseDestroyed) {
+		// A gone status may still represent a sysbox workspace, and a destroyed
+		// one still has metadata; route both through destroy so the executor can
+		// delete metadata before releasing the slot.
 		return Action{Kind: ActionDestroy}
 	}
 	if !in.Assignment.IsTerminal() {

@@ -1,6 +1,10 @@
 version: 1
 
 api:
+  execution_grant:
+    signing_key_file: /etc/sysbox-api/issuer.key
+    host_public_key_files:
+      local-docker: /etc/sysbox-api/host.pub
   listen: ":9876"
   console:
     default_timeout: 1h
