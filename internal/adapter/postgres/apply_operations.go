@@ -21,6 +21,12 @@ func (r *AssignmentRepository) EnsureApply(ctx context.Context, a string, g int,
 		return reconcile.RuntimeOperation{}, err
 	}
 	defer tx.Rollback(ctx)
+	if err = lockAssignmentLifecycle(ctx, tx, a); err != nil {
+		return reconcile.RuntimeOperation{}, err
+	}
+	if err = requireRelease(ctx, tx, a); err != nil {
+		return reconcile.RuntimeOperation{}, err
+	}
 	key := reconcile.RuntimeOperationKey(a, g, reconcile.RuntimeIntentApply, intentRevision)
 	_, err = tx.Exec(ctx, `INSERT INTO assignment_runtime_operations(assignment_id,generation,intent,topology,operation_key,intent_revision,apply_revision,input_digest,apply_deadline) VALUES($1,$2,'apply',$3,$4,$5,$6,$7,$8) ON CONFLICT(assignment_id,generation,intent,intent_revision) DO NOTHING`, a, g, topology, key, intentRevision, revision, digest, deadline)
 	if err != nil {

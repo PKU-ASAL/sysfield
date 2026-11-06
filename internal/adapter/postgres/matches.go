@@ -83,7 +83,7 @@ func (s *CampaignRepository) CreatePairing(ctx context.Context, in buildcampaign
 	}
 	result := buildcampaign.PairingResult{MatchID: matchID, AssignmentIDs: make([]string, 0, len(assignments))}
 	seen := make(map[string]bool, len(assignments))
-	for index, ac := range assignments {
+	for _, ac := range assignments {
 		a := ac.Assignment
 		if a.CampaignID != in.CampaignID || a.TeamID != in.RedTeamID || a.RedTeamID != in.RedTeamID || a.BlueTeamID != in.BlueTeamID || a.ScenarioRevisionID == "" || seen[a.ScenarioRevisionID] {
 			return buildcampaign.PairingResult{}, buildcampaign.ErrInvalidCampaign
@@ -93,7 +93,7 @@ func (s *CampaignRepository) CreatePairing(ctx context.Context, in buildcampaign
 		if err := tx.QueryRow(ctx, `SELECT ordinal FROM campaign_scenarios WHERE campaign_id=$1 AND revision_id=$2 AND retired_at IS NULL`, in.CampaignID, a.ScenarioRevisionID).Scan(&ordinal); err != nil {
 			return buildcampaign.PairingResult{}, err
 		}
-		a.Active = index < maxActive-occupied
+		a.Active = false
 		flagsJSON, err := marshalFlags(a.CanaryFlags)
 		if err != nil {
 			return buildcampaign.PairingResult{}, err
@@ -119,6 +119,21 @@ func (s *CampaignRepository) CreatePairing(ctx context.Context, in buildcampaign
 			return buildcampaign.PairingResult{}, err
 		}
 		result.AssignmentIDs = append(result.AssignmentIDs, a.ID)
+	}
+	if err := validateReleaseMembership(ctx, tx, in.CampaignID); err != nil {
+		return result, err
+	}
+	decisions, err := readReleases(ctx, tx, result.AssignmentIDs)
+	if err != nil {
+		return result, err
+	}
+	for _, id := range result.AssignmentIDs {
+		if decisions[id].Available && occupied < maxActive {
+			if _, err = tx.Exec(ctx, `UPDATE assignments SET active=true WHERE id=$1`, id); err != nil {
+				return result, err
+			}
+			occupied++
+		}
 	}
 	return result, tx.Commit(ctx)
 }

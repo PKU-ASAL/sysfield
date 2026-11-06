@@ -13,6 +13,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/matches"
 	"github.com/pku-asal/cyberfield/internal/app/observationexport"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
+	release "github.com/pku-asal/cyberfield/internal/core/scenariorelease"
 	"github.com/stretchr/testify/require"
 	"io"
 	"net/http"
@@ -32,7 +33,7 @@ type exportMutableAssignment struct {
 func (r *exportMutableAssignment) GetAssignment(context.Context, string) (assignmentquery.Assignment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return assignmentquery.Assignment{Assignment: campaign.Assignment{ID: "asg-1", CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9", Generation: r.generation}}, nil
+	return assignmentquery.Assignment{Release: release.Evaluate(release.Auto, true, nil), Assignment: campaign.Assignment{ID: "asg-1", CampaignID: "campaign-1", TeamID: "team-a", BlueTeamID: "team-a", RedTeamID: "red-team", ScenarioRevisionID: "rev-9", Generation: r.generation}}, nil
 }
 
 func (*exportMutableAssignment) ListMatches(context.Context, string) ([]matches.Match, error) {

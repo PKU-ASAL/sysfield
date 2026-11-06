@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/jackc/pgx/v5"
 	coreaccess "github.com/pku-asal/cyberfield/internal/core/access"
+	release "github.com/pku-asal/cyberfield/internal/core/scenariorelease"
 	"time"
 )
 
@@ -61,6 +62,13 @@ func (s *AccessStore) RecoverableLease(ctx context.Context, key string, now time
 		return l, false, nil
 	}
 	if err != nil {
+		return l, false, err
+	}
+	if err = requireRelease(ctx, s.pool, l.AssignmentID); err != nil {
+		var locked *release.Locked
+		if errors.As(err, &locked) {
+			return l, false, nil
+		}
 		return l, false, err
 	}
 	l.State = coreaccess.LeaseGranted

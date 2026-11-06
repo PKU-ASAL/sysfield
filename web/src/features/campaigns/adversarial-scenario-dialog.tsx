@@ -1,3 +1,5 @@
+import { ImportReleaseRules } from "./import-release-rules";
+import type { ReleaseRule } from "../../types";
 import { Link } from "react-router-dom";
 import { ScenarioRevision } from "../../components/scenario-revision";
 import { useState } from "react";
@@ -114,6 +116,9 @@ function ScenarioChangeDialog({
   const { campaign, refresh } = useCampaign();
   const change = useScenarioChange(campaign.id, campaign.version);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [releaseRules, setReleaseRules] = useState<Record<string, ReleaseRule>>(
+    {},
+  );
   const [policy, setPolicy] = useState("restore");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
@@ -143,6 +148,9 @@ function ScenarioChangeDialog({
         scenarios: chosen.map(({ revision_id, display_name }) => ({
           revision_id,
           display_name,
+          ...(releaseRules[revision_id]
+            ? { release: releaseRules[revision_id] }
+            : {}),
         })),
         match_ids: match ? [match.id] : [],
         policy: hasHistory ? policy : "restore",
@@ -295,6 +303,13 @@ function ScenarioChangeDialog({
             <AlertDescription>{errorMessage(error)}</AlertDescription>
           </Alert>
         )}
+        <ImportReleaseRules
+          selected={chosen}
+          existing={campaign.scenarios}
+          rules={releaseRules}
+          onChange={setReleaseRules}
+          disabled={pending}
+        />
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>
             取消

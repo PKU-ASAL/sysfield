@@ -89,6 +89,9 @@ func (s *ScoringStore) Submit(ctx context.Context, key []byte, p identity.Princi
 			return scoring.Result{}, identity.ErrUnauthenticated
 		}
 	}
+	if err = requireRelease(ctx, tx, assignmentID); err != nil {
+		return scoring.Result{}, err
+	}
 	now := time.Now()
 	if state != "open" || now.Before(openAt) || !now.Before(closeAt) {
 		return scoring.Result{}, scoring.ErrClosed

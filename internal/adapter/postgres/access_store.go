@@ -71,6 +71,9 @@ func (s *AccessStore) ReserveLease(ctx context.Context, lease coreaccess.AccessL
 	if err = lockAssignmentLifecycle(ctx, tx, lease.AssignmentID); err != nil {
 		return lease, err
 	}
+	if err = requireRelease(ctx, tx, lease.AssignmentID); err != nil {
+		return lease, err
+	}
 	var allowed bool
 	if err = tx.QueryRow(ctx, `
 		SELECT EXISTS (

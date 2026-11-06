@@ -55,7 +55,9 @@ func (s *Server) handleListAssignments(w http.ResponseWriter, r *http.Request) {
 				failedCount++
 			}
 		}
-		summaries = append(summaries, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
+		summary := summarize(row.Assignment, phase, row.DisplayName, row.Ordinal)
+		summary.Release = row.Release
+		summaries = append(summaries, summary)
 	}
 
 	writeJSON(w, http.StatusOK, assignmentList{
@@ -96,7 +98,9 @@ func (s *Server) handleListAssignmentsForTeam(w http.ResponseWriter, r *http.Req
 				failedCount++
 			}
 		}
-		summaries = append(summaries, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
+		summary := summarize(row.Assignment, phase, row.DisplayName, row.Ordinal)
+		summary.Release = row.Release
+		summaries = append(summaries, summary)
 	}
 
 	writeJSON(w, http.StatusOK, assignmentList{
@@ -131,7 +135,9 @@ func (s *Server) handleGetAssignmentByTriple(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, summarize(row.Assignment, phase, row.DisplayName, row.Ordinal))
+	summary := summarize(row.Assignment, phase, row.DisplayName, row.Ordinal)
+	summary.Release = row.Release
+	writeJSON(w, http.StatusOK, summary)
 }
 
 // handleListCampaigns returns every campaign as a flat list, ordered by id,
@@ -202,7 +208,7 @@ func (s *Server) handleGetCampaign(w http.ResponseWriter, r *http.Request) {
 		out.RetiredScenarios = append(out.RetiredScenarios, retiredScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, CleanupState: sc.CleanupState, Ordinal: sc.Ordinal})
 	}
 	for _, sc := range detail.Scenarios {
-		out.Scenarios = append(out.Scenarios, campaignScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, Ordinal: sc.Ordinal})
+		out.Scenarios = append(out.Scenarios, campaignScenario{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, Ordinal: sc.Ordinal, Release: sc.Release})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

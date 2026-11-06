@@ -500,7 +500,9 @@ test("adversarial import is keyboard accessible and fits a narrow dialog", async
   await page.goto("/admin/campaigns/l1/challenges");
   await page.getByRole("button", { name: "导入赛题" }).click();
   const dialog = page.getByRole("dialog", { name: "导入赛题" });
-  const checkbox = dialog.getByRole("checkbox", { name: new RegExp(longName) });
+  const checkbox = dialog.getByRole("checkbox", {
+    name: new RegExp(`^${longName} 后端未声明`),
+  });
   await checkbox.focus();
   await page.keyboard.press("Space");
   await expect(checkbox).toBeChecked();

@@ -58,3 +58,5 @@ npm --prefix web run test:browser
 - [赛题贡献](docs/scenarios.md)：bundle 结构、制品依赖和导入。
 
 正式接口见 [CyberField OpenAPI](api/cyberfield.v1.yaml) 和 [Sysbox 契约](api/sysbox.v1.yaml)；实机测试见 [E2E 指南](tests/e2e/README.md)。历史方案与证据在 [docs/archive](docs/archive/README.md)，贡献规则在 [AGENTS.md](AGENTS.md)。
+
+赛题发布顺序、前置题 AND 解锁与赛中统一开放/关闭见[赛题发布与解锁](docs/scenario-release.md)。

@@ -43,6 +43,18 @@ def load_def(path: Path) -> dict:
     mode = data.get("mode", "offensive")
     if mode not in ("offensive", "adversarial"):
         raise SystemExit(f"{path} 的 mode 无效")
+    release_rules = data.get("release_rules", {})
+    if not isinstance(release_rules, dict):
+        raise SystemExit(f"{path} 的 release_rules 必须是映射")
+    for name, rule in release_rules.items():
+        if name not in data["scenarios"] or not isinstance(rule, dict):
+            raise SystemExit(f"{path} 的发布规则引用未知赛题")
+        prerequisites = rule.get("prerequisites", [])
+        if (rule.get("mode", "auto") not in ("auto", "force_open", "force_closed")
+                or not isinstance(prerequisites, list)
+                or any(not isinstance(p, str) or p not in data["scenarios"] or p == name for p in prerequisites)
+                or len(set(prerequisites)) != len(prerequisites)):
+            raise SystemExit(f"{path} 的发布模式或前置赛题无效")
     matches = data.get("matches")
     if mode == "adversarial" and not matches:
         raise SystemExit(f"{path} 的 adversarial 比赛必须显式配置 matches")
@@ -110,6 +122,7 @@ def cmd_up(args: argparse.Namespace) -> None:
         reset_cooldown_seconds=defn.get("reset_cooldown_seconds", 0),
         window_open_offset_s=parse_offset(defn.get("window_open_offset", "-1m")),
         window_close_offset_s=parse_offset(defn.get("window_close_offset", "6h")),
+        **({"release_rules": defn["release_rules"]} if "release_rules" in defn else {}),
     )
     print(f"[up] campaign={cid}", flush=True)
     # Teams are registered first; Matches own their scenario environments.
@@ -140,7 +153,10 @@ def cmd_up(args: argparse.Namespace) -> None:
 
     print("[up] 等待就绪…", flush=True)
     assignments = lib.wait_ready(api, cid, args.timeout)
-    print(f"[up] {cid} ready ✓", flush=True)
+    if lib.waiting_for_release(assignments):
+        print(f"[up] {cid} 已开赛，等待管理员发布赛题", flush=True)
+    else:
+        print(f"[up] {cid} ready ✓", flush=True)
     for a in assignments:
         print(f"  assignment={a['assignment_id']} team={a['team_id']}", flush=True)
 
@@ -159,7 +175,7 @@ def cmd_status(args: argparse.Namespace) -> None:
     assignments = lib.list_assignments(args.api_url, cid)
     print(f"[status] {cid}", flush=True)
     for a in assignments:
-        print(f"  {a['assignment_id']}  team={a['team_id']}  phase={a.get('phase')}  outcome={a.get('outcome')}", flush=True)
+        print(f"  {a['assignment_id']}  team={a['team_id']}  phase={a.get('phase')}  outcome={a.get('outcome')}  release={a.get('release', {}).get('reason', 'auto')}", flush=True)
 
 
 def cmd_clean(args: argparse.Namespace) -> None:

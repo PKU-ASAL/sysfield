@@ -3,6 +3,7 @@ package assignmentquery
 
 import (
 	"context"
+	release "github.com/pku-asal/cyberfield/internal/core/scenariorelease"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -12,6 +13,7 @@ import (
 // Assignment is the read model. TopologyName is derived by consumers from the
 // campaign/team/revision/generation, matching the reconciler.
 type Assignment struct {
+	Release    release.Decision
 	Assignment campaign.Assignment
 	Version    int64
 	// DisplayName and Ordinal are the assignment's scenario identity within its

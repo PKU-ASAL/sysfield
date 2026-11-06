@@ -8,6 +8,7 @@ import (
 	"github.com/pku-asal/cyberfield/internal/app/reset"
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
 	"github.com/pku-asal/cyberfield/internal/core/identity"
+	release "github.com/pku-asal/cyberfield/internal/core/scenariorelease"
 	"time"
 )
 
@@ -81,6 +82,13 @@ func (s *AssignmentRepository) AdvanceRequest(ctx context.Context, id string, de
 			return finish("failed", "比赛已结束，重置未完成")
 		}
 		return windowErr
+	}
+	if err = requireRelease(ctx, tx, aid); err != nil {
+		var locked *release.Locked
+		if errors.As(err, &locked) {
+			return finish("rejected", "赛题发布策略已关闭访问")
+		}
+		return err
 	}
 	if r.Status == "awaiting_approval" {
 		return nil

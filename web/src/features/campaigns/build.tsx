@@ -1,3 +1,5 @@
+import { ReleaseRules, defaultRelease } from "./release-rules";
+import type { ReleaseRule } from "../../types";
 import { ScenarioRevision } from "../../components/scenario-revision";
 import { errorMessage } from "../../lib/errors";
 import {
@@ -58,6 +60,19 @@ export default function BuildView({
 }) {
   const [scenarios, setScenarios] = useState<ScenarioList["scenarios"]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [rules, setRules] = useState<Record<string, ReleaseRule>>({});
+  const chosen = [...selected].flatMap((id) => {
+    const s = scenarios.find((s) => s.revision_id === id);
+    return s
+      ? [
+          {
+            revision_id: id,
+            display_name: s.name || id,
+            release: rules[id] ?? defaultRelease(),
+          },
+        ]
+      : [];
+  });
   const [name, setName] = useState("");
   const [disclosure, setDisclosure] = useState("low");
   const [mode, setMode] = useState<"offensive" | "adversarial">("offensive");
@@ -131,12 +146,6 @@ export default function BuildView({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const chosen = scenarios
-      .filter((s) => selected.has(s.revision_id))
-      .map((s) => ({
-        revision_id: s.revision_id,
-        display_name: s.name || s.revision_id,
-      }));
 
     if (chosen.length === 0) {
       notify("请至少勾选一个赛题", "error");
@@ -379,6 +388,23 @@ export default function BuildView({
             </div>
           </Field>
 
+          {chosen.length > 0 && (
+            <ReleaseRules
+              scenarios={chosen}
+              disabled={submitting}
+              onChange={(next) => {
+                setSelected(new Set(next.map((s) => s.revision_id)));
+                setRules(
+                  Object.fromEntries(
+                    next.map((s) => [
+                      s.revision_id,
+                      s.release ?? defaultRelease(),
+                    ]),
+                  ),
+                );
+              }}
+            />
+          )}
           <Button type="submit" disabled={submitting} className="w-fit">
             {submitting ? "提交中…" : "建赛"}
           </Button>

@@ -48,6 +48,9 @@ func (s *Server) controlEnvironment(w http.ResponseWriter, r *http.Request, op s
 	}
 	in := ec.Request{AssignmentID: r.PathValue("assignment_id"), Key: r.Header.Get("Idempotency-Key"), Operation: op, Reason: body.Reason, Generation: *body.Generation, Version: *body.Version}
 	result, err := s.environmentControl.Control(r.Context(), in, authentication.Principal(r.Context()))
+	if err != nil && releaseError(w, err) {
+		return
+	}
 	var conflict *ec.Conflict
 	switch {
 	case err == nil:

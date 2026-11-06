@@ -41,8 +41,10 @@ const labels = {
 export function FlagSubmission({
   assignmentId,
   unavailable,
+  onSubmitted,
 }: {
   assignmentId: string;
+  onSubmitted?: () => void;
   unavailable: string | null;
 }) {
   const path = `/v1/contestant/assignments/${encodeURIComponent(assignmentId)}`;
@@ -116,6 +118,7 @@ export function FlagSubmission({
       if (mounted.current) {
         setBusy(false);
         progress.refresh();
+        onSubmitted?.();
       }
     }
   }

@@ -50,6 +50,26 @@ func (s *CampaignRepository) ReplaceScenarios(ctx context.Context, campaignID st
 	if len(found) != len(ids) {
 		return buildcampaign.ErrScenarioNotFound
 	}
+	oldRules, err := loadReleaseRules(ctx, tx, campaignID)
+	if err != nil {
+		return err
+	}
+	// Preserve the caller's immutable snapshot when inheriting omitted rules.
+	scenarios = slices.Clone(scenarios)
+	for i := range scenarios {
+		if scenarios[i].Release == nil {
+			for _, old := range oldRules {
+				if old.RevisionID == scenarios[i].RevisionID {
+					rule := old.Rule
+					scenarios[i].Release = &rule
+					break
+				}
+			}
+		}
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM campaign_scenario_dependencies WHERE campaign_id=$1`, campaignID); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(ctx, `DELETE FROM campaign_scenarios WHERE campaign_id=$1`, campaignID); err != nil {
 		return err
 	}
@@ -57,6 +77,16 @@ func (s *CampaignRepository) ReplaceScenarios(ctx context.Context, campaignID st
 		if _, err = tx.Exec(ctx, `INSERT INTO campaign_scenarios(campaign_id,revision_id,display_name,ordinal) VALUES($1,$2,$3,$4)`, campaignID, sc.RevisionID, sc.DisplayName, i); err != nil {
 			return err
 		}
+	}
+	for _, sc := range scenarios {
+		if sc.Release != nil {
+			if err = saveReleaseRule(ctx, tx, campaignID, sc.RevisionID, *sc.Release); err != nil {
+				return err
+			}
+		}
+	}
+	if err = validateReleaseGraph(ctx, tx, campaignID); err != nil {
+		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE campaigns SET version=version+1 WHERE id=$1`, campaignID); err != nil {
 		return err

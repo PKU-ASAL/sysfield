@@ -235,3 +235,7 @@ PR #109 的动态赛题迁移使用 `025_campaign_scenario_changes.sql`，避免
 执行中的重置与控制请求冲突；待审批重置会被拒绝并记录原因。回收中控制器重启后继续持久工作，不手工删除 journal、重置消费游标或用 Sysbox 404 充当资源释放证明。列表保留单环境归档行，暂停和归档环境从准备统计中排除。
 
 验证：`go test ./... -count=1`、真实临时 PostgreSQL 集成与 race 测试、Python 单元测试、`npm --prefix web run test:browser`。真实生命周期验收：在独立空闲 Docker/WireGuard 实例设置显式 `SYSBOX_IMAGE` 和 `E2E_RECONCILE_WORKERS=2`，运行 `python3 -m pytest tests/e2e/test_admin_environment_control.py -v`。禁止对生产 cfwg0 执行该隔离测试；可使用独立 VM 或独立 Docker-in-Docker 网络命名空间。
+
+## 赛题发布功能升级
+
+涉及 `028_scenario_release.sql` 的版本应在现有比赛结束后，先在隔离实例验证迁移和接入清理，再按正常发布流程更新。仅同步源代码不意味着功能已上线。升级前置检查、暂停映射修复和异步关闭语义见[赛题发布与解锁](scenario-release.md#比赛结束后的验证与上线检查)。

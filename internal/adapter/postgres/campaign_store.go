@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	release "github.com/pku-asal/cyberfield/internal/core/scenariorelease"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -102,6 +103,16 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 		}
 	}
 
+	for _, sc := range commit.Scenarios {
+		if sc.Release != nil {
+			if err := saveReleaseRule(ctx, tx, c.ID, sc.RevisionID, *sc.Release); err != nil {
+				return err
+			}
+		}
+	}
+	if err := validateReleaseGraph(ctx, tx, c.ID); err != nil {
+		return err
+	}
 	for _, ac := range commit.Assignments {
 		a := ac.Assignment
 		flagsJSON, err := marshalFlags(a.CanaryFlags)
@@ -150,6 +161,20 @@ func (s *CampaignRepository) CommitCampaign(ctx context.Context, commit buildcam
 		}
 	}
 
+	if err := validateReleaseMembership(ctx, tx, c.ID); err != nil {
+		return err
+	}
+	for _, ac := range commit.Assignments {
+		if err := requireRelease(ctx, tx, ac.Assignment.ID); err != nil {
+			var locked *release.Locked
+			if !errors.As(err, &locked) {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE assignments SET active=false WHERE id=$1`, ac.Assignment.ID); err != nil {
+				return err
+			}
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("postgres: commit campaign %s: %w", c.ID, err)
 	}

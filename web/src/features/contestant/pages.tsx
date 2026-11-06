@@ -1,5 +1,6 @@
 import { UserError } from "../../lib/errors";
 import { ResetRequests } from "../environments/reset-requests";
+import { LockedChallenge, releaseMessage } from "./release-status";
 import { FlagSubmission } from "./flag-submission";
 import { AgentCredentials } from "./agent-credentials";
 import { useState } from "react";
@@ -64,7 +65,9 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
     ),
   );
   const assignments = me.assignments.filter((a) => !a.retired);
-  const active = assignments.filter((a) => a.active && a.seat_role === "red");
+  const active = assignments.filter(
+    (a) => a.active && a.release?.available !== false && a.seat_role === "red",
+  );
   const announcements = useResource(
     `contestant-announcements:${me.campaign_id}`,
     () =>
@@ -158,11 +161,13 @@ export function ContestantChallenges({ me }: { me: ContestantMe }) {
                   <span className="break-all">{name(a)}</span>
                 </CardTitle>
                 <CardDescription>
-                  {a.seat_role === "blue"
-                    ? "蓝队席位 · 只读观测"
-                    : a.active
-                      ? "红队席位 · 当前活跃赛题"
-                      : "红队席位 · 可切换环境"}
+                  {a.release?.available === false
+                    ? releaseMessage(a)
+                    : a.seat_role === "blue"
+                      ? "蓝队席位 · 只读观测"
+                      : a.active
+                        ? "红队席位 · 当前活跃赛题"
+                        : "红队席位 · 可切换环境"}
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex items-center justify-between gap-4">
@@ -206,9 +211,11 @@ export function ContestantTask({
       />
     );
   }
+  if (assignment.release?.available === false)
+    return <LockedChallenge assignment={assignment} me={me} />;
   return (
     <Task
-      key={assignmentId}
+      key={`${me.campaign_id}:${me.team_id}:${assignmentId}`}
       me={me}
       assignment={assignment}
       refresh={refresh}
@@ -225,10 +232,12 @@ function Task({
   assignment: AssignmentSummary;
   refresh: () => void;
 }) {
-  const detail = useResource(`task:${assignment.scenario_revision_id}`, () =>
-    api.get<ScenarioDetail>(
-      `/v1/scenarios/${encodeURIComponent(assignment.scenario_revision_id)}`,
-    ),
+  const detail = useResource(
+    `task:${me.campaign_id}:${me.team_id}:${assignment.assignment_id}`,
+    () =>
+      api.get<ScenarioDetail>(
+        `/v1/contestant/assignments/${encodeURIComponent(assignment.assignment_id)}/scenario`,
+      ),
   );
   const campaign = useResource(
     `task-campaign:${me.campaign_id}`,
@@ -413,20 +422,22 @@ function Task({
             {assignment.admin_paused && (
               <p role="status">环境已被管理员暂停，必须由管理员恢复。</p>
             )}
-            {!assignment.active && !assignment.admin_paused && (
-              <Confirm
-                label="切换到此题"
-                title="切换当前赛题？"
-                description="原赛题的接入将停止，新环境准备完成后可下载配置。"
-                action={async () => {
-                  await api.post(
-                    `/v1/contestant/assignments/${encodeURIComponent(assignment.assignment_id)}/activate`,
-                  );
-                  notify("切换已受理，正在更新环境状态");
-                  refresh();
-                }}
-              />
-            )}
+            {!assignment.active &&
+              !assignment.admin_paused &&
+              !assignment.suspend_pending && (
+                <Confirm
+                  label="切换到此题"
+                  title="切换当前赛题？"
+                  description="原赛题的接入将停止，新环境准备完成后可下载配置。"
+                  action={async () => {
+                    await api.post(
+                      `/v1/contestant/assignments/${encodeURIComponent(assignment.assignment_id)}/activate`,
+                    );
+                    notify("切换已受理，正在更新环境状态");
+                    refresh();
+                  }}
+                />
+              )}
             {accessUnavailable && (
               <p className="text-sm text-muted-foreground">
                 {accessUnavailable}
@@ -498,6 +509,7 @@ function Task({
         canApprove={false}
       />
       <FlagSubmission
+        onSubmitted={refresh}
         key={assignment.assignment_id}
         assignmentId={assignment.assignment_id}
         unavailable={accessUnavailable}

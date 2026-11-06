@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	release "github.com/pku-asal/cyberfield/internal/core/scenariorelease"
 	"strings"
 	"time"
 
@@ -82,8 +83,9 @@ type TeamSnapshot struct {
 // ScenarioSnapshot is one frozen scenario row: which published revision the
 // campaign committed to and the display name to present it under.
 type ScenarioSnapshot struct {
-	RevisionID  string `json:"revision_id"`
-	DisplayName string `json:"display_name"`
+	Release     *release.Rule `json:"release,omitempty"`
+	RevisionID  string        `json:"revision_id"`
+	DisplayName string        `json:"display_name"`
 }
 
 // AssignmentCommit pairs one assignment's expected state with its flag
@@ -133,8 +135,9 @@ type Input struct {
 // ScenarioInput is one scenario in the roster. RevisionID is the published
 // scenario revision; DisplayName is how it is presented in this campaign.
 type ScenarioInput struct {
-	RevisionID  string `json:"revision_id"`
-	DisplayName string `json:"display_name"`
+	Release     *release.Rule `json:"release,omitempty"`
+	RevisionID  string        `json:"revision_id"`
+	DisplayName string        `json:"display_name"`
 }
 
 // Result reports what Build committed.
@@ -196,6 +199,18 @@ func (u *UseCase) Build(ctx context.Context, masterKey []byte, input Input) (Res
 		input.Mode = campaign.ModeOffensive
 	}
 	if err := validate(input); err != nil {
+		return Result{}, err
+	}
+
+	rules := make([]release.Scenario, 0, len(input.Scenarios))
+	for _, sc := range input.Scenarios {
+		rule := release.Rule{}
+		if sc.Release != nil {
+			rule = *sc.Release
+		}
+		rules = append(rules, release.Scenario{RevisionID: sc.RevisionID, Rule: rule})
+	}
+	if err := release.Validate(rules); err != nil {
 		return Result{}, err
 	}
 
@@ -391,7 +406,7 @@ func (u *UseCase) resolveScenarios(ctx context.Context, inputs []ScenarioInput) 
 		if err != nil {
 			return nil, nil, fmt.Errorf("buildcampaign: resolve scenario %s: %w", sc.RevisionID, err)
 		}
-		snapshots = append(snapshots, ScenarioSnapshot{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName})
+		snapshots = append(snapshots, ScenarioSnapshot{RevisionID: sc.RevisionID, DisplayName: sc.DisplayName, Release: sc.Release})
 		resolved = append(resolved, resolvedScenario{snapshot: snapshots[len(snapshots)-1], revision: rev, flags: flags})
 	}
 	return snapshots, resolved, nil

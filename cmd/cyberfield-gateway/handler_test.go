@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	release "github.com/pku-asal/cyberfield/internal/core/scenariorelease"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,6 +60,9 @@ func (m matchReader) ListMatches(context.Context, string) ([]matches.Match, erro
 
 func (f fakeReader) GetAssignment(_ context.Context, id string) (assignmentquery.Assignment, error) {
 	row := f.assignment
+	if row.Release.Mode == "" {
+		row.Release = release.Evaluate(release.Auto, !row.Assignment.Retired, nil)
+	}
 	if row.Assignment.ID == "" {
 		row.Assignment.ID = id
 	}

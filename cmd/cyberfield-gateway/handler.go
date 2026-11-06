@@ -172,6 +172,12 @@ func (h *handler) authorizeAction(w http.ResponseWriter, r *http.Request, action
 		writeError(w, http.StatusForbidden, errors.New("gateway: assignment does not belong to this team"))
 		return assignmentquery.Assignment{}, "", false
 	}
+	if !p.IsAdmin() {
+		if err = row.Release.Check(); err != nil {
+			writeError(w, http.StatusForbidden, err)
+			return assignmentquery.Assignment{}, "", false
+		}
+	}
 	if !h.authorizeVisibility(w, r, row.Assignment.ScenarioRevisionID, p.IsAdmin()) {
 		return assignmentquery.Assignment{}, "", false
 	}

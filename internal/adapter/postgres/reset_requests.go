@@ -150,6 +150,9 @@ func (s *AssignmentRepository) Admit(ctx context.Context, id, key, reason string
 		}
 		return reset.Request{}, reset.ErrInactive
 	}
+	if err = requireRelease(ctx, tx, id); err != nil {
+		return reset.Request{}, err
+	}
 	if !admin {
 		if err = resetQuota(ctx, tx, id, max, cool); err != nil {
 			return reset.Request{}, err
@@ -230,6 +233,9 @@ func (s *AssignmentRepository) Decision(ctx context.Context, id string, p identi
 		return r, reset.ErrDecided
 	}
 	if approve {
+		if err = requireRelease(ctx, tx, aid); err != nil {
+			return r, err
+		}
 		_, max, cool, e := resetWindow(ctx, tx, aid)
 		if e != nil {
 			return r, e

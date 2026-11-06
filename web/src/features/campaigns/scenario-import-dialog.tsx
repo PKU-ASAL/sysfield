@@ -1,3 +1,5 @@
+import { ImportReleaseRules } from "./import-release-rules";
+import type { ReleaseRule } from "../../types";
 import { Link } from "react-router-dom";
 import { ScenarioRevision } from "../../components/scenario-revision";
 import { errorMessage } from "../../lib/errors";
@@ -52,6 +54,9 @@ function OffensiveScenarioImportDialog({
   );
   const [matchIDs, setMatchIDs] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [releaseRules, setReleaseRules] = useState<Record<string, ReleaseRule>>(
+    {},
+  );
   const [policy, setPolicy] = useState("restore");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
@@ -132,6 +137,9 @@ function OffensiveScenarioImportDialog({
         scenarios: chosen.map((s) => ({
           revision_id: s.revision_id,
           display_name: s.name || s.revision_id,
+          ...(releaseRules[s.revision_id]
+            ? { release: releaseRules[s.revision_id] }
+            : {}),
         })),
         match_ids: targets.map((m) => m.id),
         policy: hasHistory ? policy : "restore",
@@ -329,6 +337,16 @@ function OffensiveScenarioImportDialog({
             <AlertDescription>{errorMessage(error)}</AlertDescription>
           </Alert>
         )}
+        <ImportReleaseRules
+          selected={chosen.map((s) => ({
+            revision_id: s.revision_id,
+            display_name: s.name || s.revision_id,
+          }))}
+          existing={campaign.scenarios}
+          rules={releaseRules}
+          onChange={setReleaseRules}
+          disabled={pending}
+        />
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>
             取消

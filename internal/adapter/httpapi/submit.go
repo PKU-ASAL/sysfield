@@ -30,6 +30,9 @@ func (s *Server) handleContestantSubmit(w http.ResponseWriter, r *http.Request) 
 	}
 	result, err := s.scoring.Submit(r.Context(), authentication.Principal(r.Context()), r.PathValue("assignment_id"), req.Flag)
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, scoring.ErrClosed):
 			writeError(w, 409, err)

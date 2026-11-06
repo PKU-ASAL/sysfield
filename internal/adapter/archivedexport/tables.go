@@ -3,6 +3,7 @@ package archivedexport
 // Each query is fixed at build time so an export cannot select secrets or use
 // a caller-supplied table or path. JSONL keeps large event tables streamable.
 var exportTables = []struct{ name, query string }{
+	{"scenario_dependencies", `SELECT to_jsonb(d) FROM campaign_scenario_dependencies d WHERE campaign_id=$1 ORDER BY revision_id,prerequisite_revision_id`},
 	{"scenario_operations", `SELECT to_jsonb(o) FROM campaign_scenario_operations o WHERE campaign_id=$1 ORDER BY created_at,idempotency_key`},
 	{"current_environments", `SELECT to_jsonb(e) FROM match_current_environments e JOIN matches m ON m.id=e.match_id WHERE m.campaign_id=$1 ORDER BY e.match_id,e.scenario_revision_id`},
 	{"campaign", `SELECT to_jsonb(c)-'access_code_hash' FROM campaigns c WHERE c.id=$1`},

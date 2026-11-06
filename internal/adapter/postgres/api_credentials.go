@@ -116,6 +116,9 @@ func (s *SecurityStore) Create(ctx context.Context, issuer identity.Principal, t
 				return identity.ErrForbidden
 			}
 		}
+		if err = requireRelease(ctx, tx, b.AssignmentID); err != nil {
+			return err
+		}
 	}
 	subjectUserID, subjectExternalID := principalColumns(p)
 	issuerUserID, issuerExternalID := principalColumns(issuer)
@@ -144,6 +147,9 @@ func (s *SecurityStore) Authenticate(ctx context.Context, hash string) (identity
 			return identity.Principal{}, identity.ErrUnauthenticated
 		}
 		return p, nil
+	}
+	if err = requireRelease(ctx, s.pool, p.Bounds.AssignmentID); err != nil {
+		return identity.Principal{}, identity.ErrUnauthenticated
 	}
 	var member bool
 	userID, _ := principalColumns(p)

@@ -83,7 +83,19 @@ func (s *AssignmentRepository) ControlEnvironment(ctx context.Context, in ec.Req
 	if resetting {
 		return conflict("环境正在重置，请等待重置结束后再操作")
 	}
+	if in.Operation == "archive" {
+		var revision, match string
+		if err = tx.QueryRow(ctx, `SELECT a.revision_id,e.match_id FROM assignments a JOIN match_environments e ON e.assignment_id=a.id WHERE a.id=$1`, in.AssignmentID).Scan(&revision, &match); err != nil {
+			return ec.Result{}, err
+		}
+		if err = rejectDependentRemoval(ctx, tx, cid, revision, match); err != nil {
+			return ec.Result{}, err
+		}
+	}
 	if in.Operation == "resume" {
+		if err = requireRelease(ctx, tx, in.AssignmentID); err != nil {
+			return ec.Result{}, err
+		}
 		if !paused {
 			return conflict("环境未被管理员暂停")
 		}
@@ -130,12 +142,16 @@ func (s *AssignmentRepository) ControlEnvironment(ctx context.Context, in ec.Req
 			`UPDATE access_leases SET revoked_at=COALESCE(revoked_at,now()) WHERE assignment_id=$1 AND deregistered_at IS NULL`,
 			`DELETE FROM provisioned_packages WHERE assignment_id=$1`,
 			`UPDATE api_credentials SET revoked_at=COALESCE(revoked_at,now()) WHERE assignment_id=$1`,
-			`DELETE FROM match_current_environments WHERE assignment_id=$1`,
 			`UPDATE reset_requests SET status='rejected',failure='管理员已暂停或归档环境',updated_at=now() WHERE assignment_id=$1 AND status='awaiting_approval'`,
 		} {
 			if _, err = tx.Exec(ctx, sql, in.AssignmentID); err != nil {
 				return ec.Result{}, err
 			}
+		}
+	}
+	if in.Operation == "archive" {
+		if _, err = tx.Exec(ctx, `DELETE FROM match_current_environments WHERE assignment_id=$1`, in.AssignmentID); err != nil {
+			return ec.Result{}, err
 		}
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO assignment_admin_operations(assignment_id,idempotency_key,operation,reason,actor,expected_generation,expected_version) VALUES($1,$2,$3,$4,$5,$6,$7)`, in.AssignmentID, in.Key, in.Operation, in.Reason, p.SubjectID, in.Generation, in.Version); err != nil {

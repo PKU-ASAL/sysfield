@@ -40,6 +40,7 @@ import {
 } from "../../components/ui/dropdown-menu";
 import { campaignUrl, useCampaign } from "./context";
 import { notify } from "../../lib/notify";
+import { ReleaseControl } from "./release-control";
 import { ScenarioRetireDialog } from "./scenario-retire-dialog";
 import { CampaignScenarioImportDialog } from "./scenario-import-dialog";
 import { ArchiveExportDialog } from "./archive-export-dialog";
@@ -395,6 +396,7 @@ export function ChallengePage() {
         emptyTitle="暂无赛题"
         columns={columns}
       />
+      <ReleaseControl key={campaign.id} campaign={campaign} refresh={refresh} />
       {importOpen && (
         <CampaignScenarioImportDialog
           existing={campaign.scenarios}

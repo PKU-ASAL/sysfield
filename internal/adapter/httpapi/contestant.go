@@ -48,6 +48,7 @@ func (s *Server) handleContestantMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		summary := summarize(row.Assignment, phase, row.DisplayName, row.Ordinal)
+		summary.Release = row.Release
 		summary.SeatRole = role
 		summaries = append(summaries, summary)
 	}
@@ -143,6 +144,9 @@ func (s *Server) handleContestantActivate(w http.ResponseWriter, r *http.Request
 	}
 	assignmentID := r.PathValue("assignment_id")
 	if err := s.activator.Activate(r.Context(), authentication.Principal(r.Context()), assignmentID); err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		status := http.StatusInternalServerError
 		switch {
 		case errors.Is(err, campaign.ErrNotFound):

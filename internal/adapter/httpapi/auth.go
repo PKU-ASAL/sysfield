@@ -174,6 +174,12 @@ func (s *Server) requireAssignment(action string, next http.HandlerFunc) http.Ha
 			writeSecurityError(w, err)
 			return
 		}
+		if !authentication.Principal(r.Context()).IsAdmin() {
+			if err = row.Release.Check(); err != nil {
+				releaseError(w, err)
+				return
+			}
+		}
 		if action == authorization.ObservationsRead || action == authorization.ObservationsExport {
 			policy, err := s.assignmentVisibility(r, a.ScenarioRevisionID)
 			if err != nil {
@@ -238,9 +244,24 @@ func (s *Server) requireScenario(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		for _, sc := range c.Scenarios {
-			if sc.RevisionID == r.PathValue("revision_id") {
-				next(w, r)
+			if sc.RevisionID != r.PathValue("revision_id") {
+				continue
+			}
+			rows, err := s.assignments.ListAssignmentsForTeam(r.Context(), p.CampaignID, p.TeamID)
+			if err != nil {
+				writeError(w, 503, err)
 				return
+			}
+			for _, row := range rows {
+				if row.Assignment.ScenarioRevisionID == sc.RevisionID && row.Assignment.RedTeamID == p.TeamID && !row.Assignment.Retired {
+					if err = row.Release.Check(); err != nil {
+						releaseError(w, err)
+						return
+					}
+					w.Header().Set("Cache-Control", "no-store")
+					next(w, r)
+					return
+				}
 			}
 		}
 		writeSecurityError(w, identity.ErrForbidden)

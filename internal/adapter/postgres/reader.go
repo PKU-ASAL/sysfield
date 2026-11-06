@@ -98,6 +98,17 @@ func (r *AssignmentRepository) ListAssignments(ctx context.Context, campaignID s
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("postgres: iterate assignments: %w", err)
 	}
+	ids := make([]string, 0, len(out))
+	for _, row := range out {
+		ids = append(ids, row.Assignment.ID)
+	}
+	decisions, err := readReleases(ctx, r.pool, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Release = decisions[out[i].Assignment.ID]
+	}
 	return out, nil
 }
 
@@ -115,6 +126,11 @@ func (r *AssignmentRepository) GetAssignment(ctx context.Context, assignmentID s
 	if err != nil {
 		return assignmentquery.Assignment{}, fmt.Errorf("postgres: get assignment %s: %w", assignmentID, err)
 	}
+	decisions, err := readReleases(ctx, r.pool, []string{row.Assignment.ID})
+	if err != nil {
+		return assignmentquery.Assignment{}, err
+	}
+	row.Release = decisions[row.Assignment.ID]
 	return row, nil
 }
 
@@ -156,6 +172,17 @@ COALESCE((SELECT COALESCE(o.team_id,g.blue_team_id) FROM match_environments e JO
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("postgres: iterate assignments: %w", err)
 	}
+	ids := make([]string, 0, len(out))
+	for _, row := range out {
+		ids = append(ids, row.Assignment.ID)
+	}
+	decisions, err := readReleases(ctx, r.pool, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Release = decisions[out[i].Assignment.ID]
+	}
 	return out, nil
 }
 
@@ -175,6 +202,11 @@ func (r *AssignmentRepository) GetAssignmentByTriple(ctx context.Context, campai
 	if err != nil {
 		return assignmentquery.Assignment{}, fmt.Errorf("postgres: get assignment for team %s scenario %s: %w", teamID, revisionID, err)
 	}
+	decisions, err := readReleases(ctx, r.pool, []string{row.Assignment.ID})
+	if err != nil {
+		return assignmentquery.Assignment{}, err
+	}
+	row.Release = decisions[row.Assignment.ID]
 	return row, nil
 }
 

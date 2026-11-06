@@ -3,6 +3,7 @@ package campaignquery
 
 import (
 	"context"
+	release "github.com/pku-asal/cyberfield/internal/core/scenariorelease"
 	"time"
 
 	"github.com/pku-asal/cyberfield/internal/core/campaign"
@@ -14,6 +15,7 @@ type Team struct {
 }
 
 type Scenario struct {
+	Release      release.Rule
 	RevisionID   string
 	DisplayName  string
 	Retired      bool

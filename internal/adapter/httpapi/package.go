@@ -29,6 +29,9 @@ func (s *Server) handlePackage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, errPackageWindowClosed) || errors.Is(err, provision.ErrNotPrepared) || errors.Is(err, appaccess.ErrAddressExhausted) {
 			status = http.StatusConflict
@@ -52,11 +55,18 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	if row.Assignment.RedTeamID != id.TeamID || row.Assignment.CampaignID != id.CampaignID {
 		writeError(w, http.StatusForbidden, errors.New("httpapi: assignment does not belong to this team"))
+		return
+	}
+	if err = row.Release.Check(); err != nil {
+		releaseError(w, err)
 		return
 	}
 	if !row.Assignment.Active {
@@ -66,6 +76,9 @@ func (s *Server) handleContestantPackage(w http.ResponseWriter, r *http.Request)
 
 	result, err := s.packageOperation(r, assignmentID)
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, errPackageWindowClosed) || errors.Is(err, provision.ErrNotPrepared) || errors.Is(err, appaccess.ErrAddressExhausted) {
 			status = http.StatusConflict
@@ -193,6 +206,9 @@ func (s *Server) packageOperation(r *http.Request, id string) (packageResult, er
 	}
 	row, err := s.assignments.GetAssignment(r.Context(), id)
 	if err != nil {
+		return packageResult{}, err
+	}
+	if err = row.Release.Check(); err != nil {
 		return packageResult{}, err
 	}
 	p.AssignmentID = id

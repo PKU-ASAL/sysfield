@@ -38,6 +38,9 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 	} else {
 		row, err := s.assignments.GetAssignment(r.Context(), in.AssignmentID)
 		if err != nil {
+			if releaseError(w, err) {
+				return
+			}
 			writeError(w, 404, errors.New("assignment unavailable"))
 			return
 		}
@@ -49,6 +52,9 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 		teamID := p.TeamID
 		observer, err := s.matchObserverForAssignment(r.Context(), a)
 		if err != nil {
+			if releaseError(w, err) {
+				return
+			}
 			if errors.Is(err, identity.ErrForbidden) {
 				writeSecurityError(w, err)
 			} else {
@@ -74,6 +80,9 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 		if in.ExpiresAt.IsZero() {
 			c, err := s.campaigns.GetCampaignDetail(r.Context(), a.CampaignID)
 			if err != nil {
+				if releaseError(w, err) {
+					return
+				}
 				writeError(w, 503, err)
 				return
 			}
@@ -85,6 +94,9 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 	}
 	t, raw, err := s.credentials.Issue(r.Context(), p, credentials.Token{Name: in.Name, Principal: target, ExpiresAt: in.ExpiresAt})
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		if errors.Is(err, credentials.ErrInvalidRequest) {
 			writeError(w, 400, err)
 		} else {
@@ -102,6 +114,9 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	}
 	ts, err := s.credentials.List(r.Context(), authentication.Principal(r.Context()), r.URL.Query().Get("assignment_id"))
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		writeSecurityError(w, err)
 		return
 	}

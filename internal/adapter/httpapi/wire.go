@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"github.com/pku-asal/cyberfield/internal/app/provision"
+	release "github.com/pku-asal/cyberfield/internal/core/scenariorelease"
 	"time"
 )
 
@@ -15,11 +16,12 @@ import (
 // assignmentSummary is components/schemas/AssignmentSummary. phase is the
 // projected string, never a stored value.
 type assignmentSummary struct {
-	AdminPaused    bool   `json:"admin_paused,omitempty"`
-	AdminArchived  bool   `json:"admin_archived,omitempty"`
-	SuspendPending bool   `json:"suspend_pending,omitempty"`
-	CleanupState   string `json:"cleanup_state,omitempty"`
-	ControlVersion int64  `json:"control_version,omitempty"`
+	Release        release.Decision `json:"release"`
+	AdminPaused    bool             `json:"admin_paused,omitempty"`
+	AdminArchived  bool             `json:"admin_archived,omitempty"`
+	SuspendPending bool             `json:"suspend_pending,omitempty"`
+	CleanupState   string           `json:"cleanup_state,omitempty"`
+	ControlVersion int64            `json:"control_version,omitempty"`
 
 	Retired            bool      `json:"retired,omitempty"`
 	TopologyName       string    `json:"topology_name"`
@@ -219,9 +221,10 @@ type campaignTeam struct {
 
 // campaignScenario is one scenario in a campaign's roster.
 type campaignScenario struct {
-	Ordinal     int    `json:"ordinal"`
-	RevisionID  string `json:"revision_id"`
-	DisplayName string `json:"display_name"`
+	Release     release.Rule `json:"release"`
+	Ordinal     int          `json:"ordinal"`
+	RevisionID  string       `json:"revision_id"`
+	DisplayName string       `json:"display_name"`
 }
 
 // campaignDetail is the body of GET /v1/campaigns/{id}: the campaign row plus
@@ -273,8 +276,9 @@ type buildCampaignRequest struct {
 
 // buildCampaignScenario is one scenario in the roster.
 type buildCampaignScenario struct {
-	RevisionID  string `json:"revision_id"`
-	DisplayName string `json:"display_name"`
+	Release     *release.Rule `json:"release,omitempty"`
+	RevisionID  string        `json:"revision_id"`
+	DisplayName string        `json:"display_name"`
 }
 
 // buildCampaignResult is the body of POST /v1/campaigns' 201 response.

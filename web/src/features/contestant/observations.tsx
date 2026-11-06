@@ -1,3 +1,4 @@
+import { LockedChallenge } from "./release-status";
 import { ArchiveCLI } from "./archive-cli";
 import {
   downloadArchive,
@@ -160,6 +161,8 @@ export function BlueObservationRoute({ me }: { me: ContestantMe }) {
       />
     );
   }
+  if (assignment.release?.available === false)
+    return <LockedChallenge assignment={assignment} me={me} />;
   return (
     <BlueObservationPage
       key={assignmentId}

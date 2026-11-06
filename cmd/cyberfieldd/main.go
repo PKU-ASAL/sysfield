@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"github.com/pku-asal/cyberfield/internal/adapter/serviceidentity"
 	"github.com/pku-asal/cyberfield/internal/app/credentials"
+	scenariorelease "github.com/pku-asal/cyberfield/internal/app/scenariorelease"
 	"log"
 	"net/http"
 	"os"
@@ -181,6 +182,7 @@ func run() error {
 	exportService := archivedexport.New(pool, os.Getenv("CYBERFIELD_ARCHIVE_ROOT"), os.Getenv("CYBERFIELD_EXPORT_ROOT"))
 
 	api := httpapi.New(httpapi.Dependencies{
+		ScenarioRelease:       scenariorelease.New(campaignStore, assignmentCoordinator),
 		EnvironmentControl:    environmentcontrol.New(store, assignmentCoordinator, cfg.readyTTL),
 		Generations:           store,
 		Matches:               campaignStore,

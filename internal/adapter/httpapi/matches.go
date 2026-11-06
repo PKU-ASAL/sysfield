@@ -37,6 +37,9 @@ func (s *Server) handleCreatePairing(w http.ResponseWriter, r *http.Request) {
 		BlueTeamID: in.BlueTeamID, RevisionIDs: in.Revisions,
 	})
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		if errors.Is(err, buildcampaign.ErrInvalidCampaign) {
 			writeError(w, http.StatusBadRequest, err)
 		} else {
@@ -94,6 +97,9 @@ func (s *Server) handleListMatches(w http.ResponseWriter, r *http.Request) {
 	}
 	groups, err := s.matches.ListMatches(r.Context(), r.PathValue("campaign_id"))
 	if err != nil {
+		if releaseError(w, err) {
+			return
+		}
 		writeError(w, http.StatusServiceUnavailable, errors.New("Match inventory unavailable"))
 		return
 	}
