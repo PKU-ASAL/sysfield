@@ -192,48 +192,29 @@ func (l *Loop) suspendDurable(ctx context.Context, r AssignmentRecord, name stri
 	if l.runtimeStore == nil || l.runtimeExecutor == nil {
 		return errors.New("durable suspend not configured")
 	}
-	// A rapid A→B→A switch can leave a suspension pending for an assignment
-	// whose environment was never created. Sysbox's catalog is authoritative:
-	// a nil status means there is nothing to release, and asking sysbox to
-	// destroy nothing fails with state_conflict. Complete the suspension
-	// directly when no unfinished runtime operation owns the topology.
-	if l.observer != nil {
-		old, err := l.runtimeStore.FindUnfinished(ctx, name)
-		if err != nil {
-			return err
-		}
-		if old != nil {
-			resolved, err := l.resolveAbsentRelease(ctx, *old)
-			if err != nil {
-				return err
-			}
-			if resolved {
-				old = nil
-			}
-		}
-		if old == nil {
-			observed, err := l.observer.Observe(ctx, name)
-			if err != nil {
-				return fmt.Errorf("observe: %w", err)
-			}
-			if observed == nil {
-				if r.SuspendPending {
-					_, err = l.store.CompleteSuspend(ctx, r.Assignment.ID, r.Version)
-				}
-				return err
-			}
-		}
-	}
 	revision := r.Assignment.SuspendRevision
 	if revision < 1 {
 		revision = r.Assignment.IntentRevision
 	}
+	// Journal the suspension before any external observation or request. A
+	// rapid A→B→A switch can leave a suspension pending for an assignment whose
+	// environment was never created; sysbox then reports the topology absent and
+	// the still-unadmitted intent is closed by CAS without provider work. A
+	// provider outage leaves the intent journaled for the next round.
 	op, err := l.runtimeStore.Ensure(ctx, r.Assignment.ID, r.Assignment.Generation, RuntimeIntentSuspend, name, revision)
 	if err != nil {
 		return err
 	}
-	if err = l.stepRuntime(ctx, op); err != nil {
-		return err
+	if op.Status != RuntimeStatusSucceeded {
+		resolved, err := l.resolveAbsentRelease(ctx, op)
+		if err != nil {
+			return err
+		}
+		if !resolved {
+			if err = l.stepRuntime(ctx, op); err != nil {
+				return err
+			}
+		}
 	}
 	latest, err := l.runtimeStore.Load(ctx, op.ID)
 	if err != nil {

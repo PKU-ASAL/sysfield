@@ -12,7 +12,14 @@ import (
 // to release. A failed operation that did admit a run may have produced
 // effects and is deliberately left for an operator.
 func (l *Loop) resolveAbsentRelease(ctx context.Context, op RuntimeOperation) (bool, error) {
-	if l.observer == nil || op.Status != RuntimeStatusFailed || op.ExternalRef != "" {
+	if l.observer == nil || op.ExternalRef != "" {
+		return false, nil
+	}
+	switch op.Status {
+	case RuntimeStatusPending, RuntimeStatusFailed:
+	default:
+		// submitted/running carries a provider run that may have produced
+		// effects; succeeded/handed_off/blocked are not release intents to close.
 		return false, nil
 	}
 	switch op.Intent {

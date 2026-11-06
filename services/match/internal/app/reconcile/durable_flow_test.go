@@ -92,7 +92,7 @@ func (j *flowJournal) ResolveAbsentRelease(_ context.Context, op reconcile.Runti
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	current, ok := j.ops[op.ID]
-	if !ok || current.Version != op.Version || current.Status != reconcile.RuntimeStatusFailed || current.ExternalRef != "" {
+	if !ok || current.Version != op.Version || (current.Status != reconcile.RuntimeStatusPending && current.Status != reconcile.RuntimeStatusFailed) || current.ExternalRef != "" {
 		return reconcile.ErrRuntimeOperationConflict
 	}
 	current.Status = reconcile.RuntimeStatusSucceeded

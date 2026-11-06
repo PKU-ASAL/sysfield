@@ -96,3 +96,4 @@ Destroy 的 `done` 只有携带匹配 Run 身份、排队时间、revision 和�
 拓扑不存在（无 workspace、已提交 state、在途 Run、placement）时，该缺失本身就是空库存，平台直接完成释放，
 不要求 provider 为不存在的生命周期生成证据。终态事件用 `archive_cleanup_absent` 标记依赖了权威缺失的清理，
 与 `archive_cleanup` 的 provider 确认释放区分；已经受理过 provider Run 的失败操作仍保留错误分类并等待 operator recovery。
+释放意图先写入 `assignment_runtime_operations`，再观察或调用 provider；provider 不可达时意图保留并在后续轮次重试，外部 I/O 失败不得丢失意图。

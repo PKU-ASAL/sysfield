@@ -36,21 +36,6 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 				old = nil
 			}
 		}
-		if old == nil && l.observer != nil {
-			// Sysbox's catalog is the authoritative inventory: it enumerates
-			// workspace pointers, committed lifecycles, in-flight runs and
-			// placements. A nil status therefore proves there is nothing to
-			// release for this generation. Submitting a destroy anyway only asks
-			// sysbox to certify the absence it just reported, and sysbox cannot
-			// issue a cleanup receipt for a lifecycle that never committed state.
-			status, err := l.observer.Observe(ctx, name)
-			if err != nil {
-				return err
-			}
-			if status == nil {
-				continue
-			}
-		}
 		if old != nil {
 			if old.Intent == RuntimeIntentApply && old.Status == RuntimeStatusApplyFailed {
 				if l.applyStore == nil {
@@ -64,11 +49,25 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 			}
 			return l.stepRuntime(ctx, *old)
 		}
+		// Journal the release intent before any external observation or
+		// request, so a provider outage cannot lose the intent. Sysbox's catalog
+		// is authoritative: a nil status proves there is nothing to release for
+		// this generation, and the still-unadmitted intent is closed by CAS
+		// instead of asking sysbox for a cleanup receipt it cannot issue.
 		op, err := l.runtimeStore.Ensure(ctx, r.Assignment.ID, generation, RuntimeIntentArchive, name, r.Assignment.IntentRevision)
 		if err != nil {
 			return err
 		}
 		if op.Status != RuntimeStatusSucceeded {
+			resolved, err := l.resolveAbsentRelease(ctx, op)
+			if err != nil {
+				// The intent stays journaled and is retried once sysbox is
+				// reachable again.
+				return err
+			}
+			if resolved {
+				continue
+			}
 			return l.stepRuntime(ctx, op)
 		}
 	}

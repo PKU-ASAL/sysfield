@@ -87,6 +87,7 @@ func (r *AssignmentRepository) FindUnfinished(ctx context.Context, topology stri
 	}
 	return &op, nil
 }
+
 // FindLatest returns the newest operation for a topology regardless of its
 // status. Terminal cleanup uses it to distinguish a provider-confirmed release
 // from a generation that never had a runtime intent at all.
@@ -107,7 +108,7 @@ func (r *AssignmentRepository) FindLatest(ctx context.Context, topology string) 
 // with an external reference may have produced effects and are never resolved
 // here; they still require an operator.
 func (r *AssignmentRepository) ResolveAbsentRelease(ctx context.Context, op reconcile.RuntimeOperation) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status='succeeded',external_ref=NULL,last_error=NULL,version=version+1,attempts=attempts+1,next_attempt_at=now(),updated_at=now() WHERE id=$1 AND version=$2 AND status='failed' AND COALESCE(external_ref,'')='' AND intent IN ('archive','suspend','destroy')`, op.ID, op.Version)
+	tag, err := r.pool.Exec(ctx, `UPDATE assignment_runtime_operations SET status='succeeded',external_ref=NULL,last_error=NULL,version=version+1,attempts=attempts+1,next_attempt_at=now(),updated_at=now() WHERE id=$1 AND version=$2 AND status IN ('pending','failed') AND COALESCE(external_ref,'')='' AND intent IN ('archive','suspend','destroy')`, op.ID, op.Version)
 	if err != nil {
 		return err
 	}

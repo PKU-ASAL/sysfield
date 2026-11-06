@@ -2,6 +2,7 @@ package reconcile
 
 import (
 	"context"
+	"errors"
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"testing"
 )
@@ -56,7 +57,7 @@ func (s *archiveOps) FindLatest(_ context.Context, name string) (*RuntimeOperati
 }
 func (s *archiveOps) ResolveAbsentRelease(_ context.Context, op RuntimeOperation) error {
 	current, ok := s.ops[op.ID]
-	if !ok || current.Version != op.Version || current.Status != RuntimeStatusFailed || current.ExternalRef != "" {
+	if !ok || current.Version != op.Version || (current.Status != RuntimeStatusPending && current.Status != RuntimeStatusFailed) || current.ExternalRef != "" {
 		return ErrRuntimeOperationConflict
 	}
 	current.Status = RuntimeStatusSucceeded
@@ -155,5 +156,53 @@ func TestReleaseEvidenceDistinguishesProviderFromAbsence(t *testing.T) {
 	absent, err = (&Loop{runtimeStore: empty, observer: absentTopology{}}).releaseReliedOnAbsence(context.Background(), record)
 	if err != nil || !absent {
 		t.Fatalf("absent release reported absent=%v err=%v", absent, err)
+	}
+}
+
+// failingObserver simulates an unreachable sysbox: the intent must already be
+// journaled when the observation fails.
+type failingObserver struct{ err error }
+
+func (f failingObserver) Observe(context.Context, string) (*campaign.TopologyStatus, error) {
+	return nil, f.err
+}
+func (f failingObserver) ListManaged(context.Context, string) ([]string, error) {
+	return nil, f.err
+}
+
+func TestArchiveJournalsIntentBeforeObservingProvider(t *testing.T) {
+	a := campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t", ScenarioRevisionID: "r", Generation: 0}
+	name, _ := campaign.DeriveTopologyName("c", "t", "r", 0)
+	store := &archiveOps{ops: map[string]RuntimeOperation{}}
+	l := &Loop{runtimeStore: store, observer: failingObserver{err: errors.New("provider unavailable")}}
+	err := l.archiveDurable(context.Background(), nil, AssignmentRecord{Assignment: a, CampaignState: campaign.StateArchived})
+	if err == nil {
+		t.Fatal("provider error was ignored")
+	}
+	op, ok := store.ops[RuntimeOperationKey("a", 0, RuntimeIntentArchive, 0)]
+	if !ok || op.Topology != name {
+		t.Fatalf("archive intent was not journaled: %+v", store.ops)
+	}
+	if op.Status != RuntimeStatusPending {
+		t.Fatalf("intent must stay pending under provider outage, got %s", op.Status)
+	}
+}
+
+func TestSuspendJournalsIntentBeforeObservingProvider(t *testing.T) {
+	a := campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t", ScenarioRevisionID: "r", Generation: 0}
+	name, _ := campaign.DeriveTopologyName("c", "t", "r", 0)
+	journal := &archiveOps{ops: map[string]RuntimeOperation{}}
+	l := &Loop{runtimeStore: journal, runtimeExecutor: &RuntimeOperationExecutor{}, observer: failingObserver{err: errors.New("provider unavailable")}}
+	err := l.suspendDurable(context.Background(), AssignmentRecord{Assignment: a, SuspendPending: true, Version: 1}, name)
+	if err == nil {
+		t.Fatal("provider error was ignored")
+	}
+	if len(journal.ops) != 1 {
+		t.Fatalf("suspend intent was not journaled: %+v", journal.ops)
+	}
+	for _, op := range journal.ops {
+		if op.Status != RuntimeStatusPending {
+			t.Fatalf("intent must stay pending under provider outage, got %s", op.Status)
+		}
 	}
 }
