@@ -425,6 +425,7 @@ services:
       - ${SYSBOX_HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - ./config/sysbox/sysbox.yaml:/etc/sysbox/sysbox.yaml:ro
     environment:
+      DOCKER_API_VERSION: "1.44"
       SYSBOX_CONFIG: ${SYSBOX_CONFIG:-/etc/sysbox/sysbox.yaml}
       SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}
       SYSBOX_STATE_BACKEND: ${SYSBOX_STATE_BACKEND:-postgres://${SYSBOX_POSTGRES_USERNAME:-sysbox}:${SYSBOX_POSTGRES_PASSWORD:-change-me}@sysbox-postgres:5432/${SYSBOX_POSTGRES_DATABASE:-sysbox}?sslmode=disable&topology={topology}}
@@ -475,6 +476,7 @@ services:
       - ${SYSBOX_HOST_NETNS_DIR:-/var/run/netns}:/var/run/netns:rshared
       - ./config/sysbox/sysbox.yaml:/etc/sysbox/sysbox.yaml:ro
     environment:
+      DOCKER_API_VERSION: "1.44"
       SYSBOX_AGENT_API: ${SYSBOX_AGENT_API:-http://127.0.0.1:39876}
       SYSBOX_CONFIG: ${SYSBOX_CONFIG:-/etc/sysbox/sysbox.yaml}
       SYSBOX_API_TOKEN: ${SYSBOX_API_TOKEN:-}

@@ -35,7 +35,7 @@ test("archived export remains available after reopening the dialog", async ({
       json: { token: "one-job-token", expires_at: "2026-10-13T00:10:00Z" },
     }),
   );
-  await page.goto("/admin/campaigns");
+  await page.goto("/admin/campaigns?show_archived=1");
   await page
     .getByRole("button", { name: `${campaign.name}的更多操作` })
     .click();

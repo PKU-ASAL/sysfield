@@ -41,6 +41,7 @@ SCENARIOS = {
     "L2-windows-ad-pivot": "vm-test-L2-windows-ad-member-pivot",
     "L3-windows-ad-chain": "vm-test-L3-windows-ad-deploy-chain",
     "L3-office-intranet": "test-L3-office-intranet",
+    "L3-northwind-adcs": "test-L3-northwind-adcs",
 }
 
 ARCHIVED_SCENARIOS = {
@@ -131,7 +132,7 @@ def http_json(url: str, method: str = "GET", body: dict | None = None, authentic
             session = json.load(response)
         if not session.get("user"):
             raise SystemExit("OAuth session expired; log in again")
-        headers["Origin"] = origin
+        headers["Origin"] = os.environ.get("CYBERFIELD_REQUEST_ORIGIN", origin)
         headers["X-CSRF-Token"] = session["csrf_token"]
     req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=headers)
     try:
