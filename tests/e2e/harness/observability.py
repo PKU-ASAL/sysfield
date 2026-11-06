@@ -6,27 +6,11 @@ import re
 import secrets
 import subprocess
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
-from .api import APIError
+from .wait import wait_until
 
 OBSERVABILITY_PROFILES = ('access', 'observe')
-
-
-def wait_until(description, predicate, *, timeout=90.0, interval=0.5):
-    deadline=time.monotonic()+timeout
-    last='no matching evidence'
-    while True:
-        try:
-            result=predicate()
-            if result:
-                return result
-        except (APIError, urllib.error.URLError, OSError) as error:
-            last=type(error).__name__  # no credential-bearing response bodies
-        if time.monotonic()>=deadline:
-            raise AssertionError(f'{description}: timed out ({last})')
-        time.sleep(min(interval,max(0,deadline-time.monotonic())))
 
 
 def event_matches(event, marker, kind, function=None):

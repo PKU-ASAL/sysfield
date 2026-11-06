@@ -13,24 +13,13 @@ from tests.e2e.harness.contestants.reference import ReferenceContestant
 from tests.e2e.harness.live import live_client
 from tests.e2e.harness.package import prepare_package
 from tests.e2e.harness.report import Report
+from tests.e2e.harness.scoreboard import scoreboard_row
 from tests.e2e.harness.stack import Endpoints
 
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "campaign.yaml"
 SCENARIO_ROOT = ROOT / "campaigns" / "scenarios"
-
-
-def _scoreboard_row(admin, campaign_id: str, team_id: str) -> dict | None:
-    standings = admin.get(f"/v1/scoreboard?campaign_id={campaign_id}").get("standings", [])
-    return next(
-        (
-            entry
-            for entry in standings
-            if entry.get("campaign_id") == campaign_id and entry.get("name", "").endswith(team_id)
-        ),
-        None,
-    )
 
 
 def test_live_competition_flow(request) -> None:
@@ -73,8 +62,8 @@ def test_live_competition_flow(request) -> None:
         )
     assert wrong["status"] == "incorrect"
 
-    row_a = _scoreboard_row(admin, flow.campaign_id, "team-a")
-    row_b = _scoreboard_row(admin, flow.campaign_id, "team-b")
+    row_a = scoreboard_row(admin, flow.campaign_id, "team-a")
+    row_b = scoreboard_row(admin, flow.campaign_id, "team-b")
     assert row_a is not None and row_a["score"] > 0
     assert row_b is None or row_b["score"] < row_a["score"]
 

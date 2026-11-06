@@ -23,16 +23,23 @@ import json
 import os
 import subprocess
 import time
-import urllib.parse
 from pathlib import Path
 
 import pytest
 
 from tests.e2e.harness.api import APIClient, APIError, HTTPTransport, cookie_opener
+from tests.e2e.harness.assignments import wait_ready
 from tests.e2e.harness.auth import AdminSession, team_session
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
 from tests.e2e.harness.cleanup import CleanupAssertions
 from tests.e2e.harness.contestants.reference import ConnectedAccess, ReferenceContestant
+from tests.e2e.harness.export import (
+    drain_with_cursor,
+    export_path,
+    export_snapshot,
+    export_status,
+    read_chunk,
+)
 from tests.e2e.harness.observability import (
     emit_probe,
     gateway_events,
@@ -43,6 +50,7 @@ from tests.e2e.harness.observability import (
 from tests.e2e.harness.package import list_assignments, prepare_package
 from tests.e2e.harness.report import Report
 from tests.e2e.harness.scenario_cli import import_scenario_via_cli, write_netscape_cookie_file
+from tests.e2e.harness.scoreboard import scoreboard_score
 from tests.e2e.harness.stack import Stack
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,94 +80,6 @@ def platform(tmp_path_factory):
         stack.stop()
 
 
-def _wait_ready(client: APIClient, assignment_id: str, *, timeout: float = 1200.0) -> None:
-    deadline = time.monotonic() + timeout
-    while True:
-        for row in client.get("/v1/contestant/me").get("assignments", []):
-            if row.get("assignment_id") != assignment_id:
-                continue
-            if row.get("outcome") == "ready":
-                return
-            if row.get("outcome") == "failed":
-                raise AssertionError(
-                    f"assignment {assignment_id} failed: {row.get('failure_message') or ''}"
-                )
-            break
-        if time.monotonic() >= deadline:
-            raise AssertionError(f"timed out waiting for assignment {assignment_id} to become ready")
-        time.sleep(1.0)
-
-
-def _export_path(assignment_id: str, *, cursor: str = "", generation: int | None = None) -> str:
-    path = f"/v1/assignments/{urllib.parse.quote(assignment_id, safe='')}/observations/export"
-    query: dict[str, str] = {}
-    if cursor:
-        query["cursor"] = cursor
-    if generation is not None:
-        query["generation"] = str(generation)
-    return path + ("?" + urllib.parse.urlencode(query) if query else "")
-
-
-def _export_chunk(
-    client: APIClient, assignment_id: str, *, cursor: str = "", generation: int | None = None
-):
-    """Read one NDJSON chunk, or return ``None`` when capture is not committed yet."""
-    response = client.transport.request("GET", client.base_url + _export_path(
-        assignment_id, cursor=cursor, generation=generation), {}, None)
-    if response.status == 404:
-        return None
-    assert response.status == 200, response.body.decode(errors="replace")
-    assert response.headers.get("Content-Type", "").startswith("application/x-ndjson"), (
-        "export must be NDJSON"
-    )
-    events, checkpoint = [], None
-    for line in response.body.decode().splitlines():
-        frame = json.loads(line)
-        assert checkpoint is None, "export emitted data after its checkpoint"
-        if frame["type"] == "event":
-            events.append(frame)
-        elif frame["type"] == "checkpoint":
-            checkpoint = frame
-        else:
-            raise AssertionError("unknown export frame")
-    assert checkpoint is not None and checkpoint["count"] == len(events)
-    return events, checkpoint
-
-
-def _export_status(client: APIClient, assignment_id: str, cursor: str, generation: int = 0) -> int:
-    response = client.transport.request("GET", client.base_url + _export_path(
-        assignment_id, cursor=cursor, generation=generation), {}, None)
-    return response.status
-
-
-def _export_snapshot(client: APIClient, assignment_id: str, generation: int):
-    """Drain the bounded export protocol and return every committed event."""
-    cursor = ""
-    snapshot = None
-    events: list[dict] = []
-    positions: set[tuple[int, int]] = set()
-    for _ in range(4096):
-        chunk = _export_chunk(client, assignment_id, cursor=cursor, generation=generation)
-        assert chunk is not None, "committed export disappeared mid-protocol"
-        batch, checkpoint = chunk
-        if snapshot is None:
-            snapshot = checkpoint["snapshot"]
-        assert checkpoint["snapshot"] == snapshot, "export snapshot changed while following cursors"
-        for frame in batch:
-            position = (frame["sequence"], frame["offset"])
-            assert position not in positions, "export repeated an event position"
-            positions.add(position)
-        events.extend(batch)
-        if checkpoint["complete"]:
-            return events, checkpoint
-        next_cursor = checkpoint.get("next_cursor")
-        assert batch and next_cursor and next_cursor != cursor, (
-            "incomplete export made no progress"
-        )
-        cursor = next_cursor
-    raise AssertionError("export exceeded the bounded snapshot page budget")
-
-
 def _emit_process_burst(container: str, count: int) -> None:
     """Generate more than one export page's worth of real process events.
 
@@ -185,7 +105,9 @@ def _first_incomplete_chunk(
     """Wait for a committed archive large enough to require a continuation cursor."""
     for attempt in range(8):
         _emit_process_burst(container, 6000 if attempt == 0 else 4000)
-        chunk = _export_chunk(client, assignment_id, generation=generation)
+        chunk = read_chunk(
+            client, assignment_id, generation=generation, missing_ok=True
+        )
         if chunk is not None:
             _, checkpoint = chunk
             if not checkpoint["complete"]:
@@ -195,30 +117,6 @@ def _first_incomplete_chunk(
     raise AssertionError(
         "export never exceeded one chunk; the continuation assertions would be vacuous"
     )
-
-
-def _drain_with_cursor(
-    client: APIClient, assignment_id: str, cursor: str, *, snapshot: dict, generation: int
-) -> dict:
-    """Continue from a cursor, proving stable snapshot and forward-only positions."""
-    positions: set[tuple[int, int]] = set()
-    for _ in range(4096):
-        chunk = _export_chunk(client, assignment_id, cursor=cursor, generation=generation)
-        assert chunk is not None, "cursor continuation hit a missing archive"
-        batch, checkpoint = chunk
-        assert checkpoint["snapshot"] == snapshot, "cursor continuation changed the snapshot"
-        for frame in batch:
-            position = (frame["sequence"], frame["offset"])
-            assert position not in positions, "cursor continuation repeated an event position"
-            positions.add(position)
-        if checkpoint["complete"]:
-            return checkpoint
-        next_cursor = checkpoint.get("next_cursor")
-        assert batch and next_cursor and next_cursor != cursor, (
-            "cursor continuation made no progress"
-        )
-        cursor = next_cursor
-    raise AssertionError("cursor continuation exceeded the bounded page budget")
 
 
 def _wait_for_switching(
@@ -248,13 +146,6 @@ def _wait_for_switching(
                 f"assignments: {json.dumps(summary)}"
             )
         time.sleep(1.0)
-
-
-def _scoreboard_score(admin: APIClient, campaign_id: str, team_id: str) -> int:
-    for entry in admin.get("/v1/scoreboard").get("standings", []):
-        if entry.get("campaign_id") == campaign_id and entry.get("name", "").endswith(team_id):
-            return entry["score"]
-    raise AssertionError(f"team {team_id} is absent from the scoreboard")
 
 
 def test_closed_loop_import_solve_observe_export_archive_and_cleanup(
@@ -318,7 +209,7 @@ def test_closed_loop_import_solve_observe_export_archive_and_cleanup(
         for index, row in enumerate(rows):
             assignment_id = row["assignment_id"]
             red.post(f"/v1/contestant/assignments/{assignment_id}/activate")
-            _wait_ready(red, assignment_id)
+            wait_ready(red, assignment_id, timeout=1200)
             workspace = tmp_path / f"red-scenario-{index}"
             package = prepare_package(
                 endpoints,
@@ -349,7 +240,7 @@ def test_closed_loop_import_solve_observe_export_archive_and_cleanup(
     )
     active = next(row for row in rows_after if row.get("active"))
     assert active["assignment_id"] == rows[-1]["assignment_id"], "scenario order changed"
-    assert _scoreboard_score(admin, flow.campaign_id, red_team["team_id"]) == FULL_SOLVE_SCORE
+    assert scoreboard_score(admin, flow.campaign_id, red_team["team_id"]) == FULL_SOLVE_SCORE
 
     # 4. Blue observes the live environment. Red is a different team and must
     #    not hold observation authority even though it owns the environment.
@@ -378,13 +269,13 @@ def test_closed_loop_import_solve_observe_export_archive_and_cleanup(
         with pytest.raises(APIError) as denied:
             red.get(f"/v1/assignments/{assignment_id}/observations/generations")
         assert denied.value.status == 403
-        assert _export_status(red, assignment_id, "", generation=0) == 403
+        assert export_status(red, assignment_id, "", generation=0) == 403
 
     # 5. Full export protocol, then continuation binding. The first export
     #    drains the committed snapshot; the second proves that a cursor issued
     #    for one assignment cannot continue another (or a tampered) stream.
     with report.stage("export"):
-        exported, checkpoint = _export_snapshot(blue, assignment_id, generation=0)
+        exported, checkpoint = export_snapshot(blue, assignment_id, generation=0)
         assert checkpoint["complete"]
         assert any(marker in json.dumps(frame) for frame in exported), (
             "exported snapshot is missing the witnessed event"
@@ -403,18 +294,18 @@ def test_closed_loop_import_solve_observe_export_archive_and_cleanup(
         assert 0 in {entry["generation"] for entry in other_generations}
         probe = blue.transport.request(
             "GET",
-            blue.base_url + _export_path(other_assignment, generation=0),
+            blue.base_url + export_path(other_assignment, generation=0),
             {},
             None,
         )
         assert probe.status != 400, "generation selection must be valid before cursor binding"
-        assert _export_status(blue, other_assignment, cursor, generation=0) == 400, (
+        assert export_status(blue, other_assignment, cursor, generation=0) == 400, (
             "a cursor issued for one assignment must not continue another"
         )
-        assert _export_status(blue, assignment_id, cursor + "x", generation=0) == 400, (
+        assert export_status(blue, assignment_id, cursor + "x", generation=0) == 400, (
             "a tampered cursor must be rejected"
         )
-        final = _drain_with_cursor(
+        final = drain_with_cursor(
             blue,
             assignment_id,
             cursor,

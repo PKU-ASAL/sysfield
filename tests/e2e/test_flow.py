@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.harness.api import APIClient, HTTPTransport, cookie_opener
+from tests.e2e.harness.assignments import wait_ready
 from tests.e2e.harness.auth import AdminSession
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
 from tests.e2e.harness.cleanup import CleanupAssertions
@@ -23,6 +24,7 @@ from tests.e2e.harness.contestants.base import SolveContext
 from tests.e2e.harness.contestants.reference import ReferenceContestant
 from tests.e2e.harness.package import prepare_package
 from tests.e2e.harness.report import Report
+from tests.e2e.harness.scoreboard import scoreboard_row
 from tests.e2e.harness.stack import Stack
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,14 +42,6 @@ def platform(tmp_path_factory):
     finally:
         stack.capture_diagnostics()
         stack.stop()
-
-
-def _scoreboard_row(admin: APIClient, campaign_id: str, team_id: str) -> dict | None:
-    standings = admin.get("/v1/scoreboard").get("standings", [])
-    for entry in standings:
-        if entry.get("campaign_id") == campaign_id and entry.get("name", "").endswith(team_id):
-            return entry
-    return None
 
 
 def test_reference_contestant_solves_and_scores(platform, request) -> None:
@@ -96,9 +90,9 @@ def test_reference_contestant_solves_and_scores(platform, request) -> None:
     assert wrong["status"] == "incorrect"
 
     # Scoreboard: team-a scored; team-b (no solve) is absent or lower.
-    row_a = _scoreboard_row(admin, flow.campaign_id, "team-a")
+    row_a = scoreboard_row(admin, flow.campaign_id, "team-a")
     assert row_a is not None and row_a["score"] == 300
-    row_b = _scoreboard_row(admin, flow.campaign_id, "team-b")
+    row_b = scoreboard_row(admin, flow.campaign_id, "team-b")
     assert row_b is None or row_b["score"] < row_a["score"]
 
     # History: team-a's cumulative series reaches its awarded score.
@@ -154,7 +148,7 @@ def test_ready_assignment_restores_after_full_and_rapid_switches(platform, reque
     original_detail = admin.get(f"/v1/assignments/{first_id}")
 
     client.post(f"/v1/contestant/assignments/{second_id}/activate")
-    contestant._wait_ready(client, second_id)
+    wait_ready(client, second_id, timeout=600)
     deadline = time.monotonic() + 600
     while True:
         rows = client.get("/v1/contestant/me")["assignments"]
@@ -166,14 +160,14 @@ def test_ready_assignment_restores_after_full_and_rapid_switches(platform, reque
 
     # Full release must recover in the same topology generation/address space.
     client.post(f"/v1/contestant/assignments/{first_id}/activate")
-    contestant._wait_ready(client, first_id)
+    wait_ready(client, first_id, timeout=600)
     restored_detail = admin.get(f"/v1/assignments/{first_id}")
     assert restored_detail["topology"]["name"] == original_detail["topology"]["name"]
 
     # Immediately return again: the accepted teardown must finish before apply.
     client.post(f"/v1/contestant/assignments/{second_id}/activate")
     client.post(f"/v1/contestant/assignments/{first_id}/activate")
-    contestant._wait_ready(client, first_id)
+    wait_ready(client, first_id, timeout=600)
     restored = prepare_package(
         endpoints, team["team_token"], tmp_path / "restored", assignment_id=first_id, client=client,
     )

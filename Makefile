@@ -99,12 +99,16 @@ else ifeq ($(SUITE),e2e-office-intranet-reset)
 TEST_TARGETS := e2e-office-intranet-reset
 else ifeq ($(SUITE),e2e-resource-execution)
 TEST_TARGETS := e2e-resource-execution
+else ifeq ($(SUITE),e2e-admin-environment-control)
+TEST_TARGETS := e2e-admin-environment-control
+else ifeq ($(SUITE),e2e-observation-export)
+TEST_TARGETS := e2e-observation-export
 else ifeq ($(SUITE),e2e-vm)
 TEST_TARGETS := e2e-vm
 else ifeq ($(SUITE),all)
 TEST_TARGETS := test-unit test-db test-module test-browser e2e-flow e2e-access e2e-observability e2e-recovery
 else
-$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-access, e2e-boundaries, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-office-intranet, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, e2e-capacity, or all)
+$(error Unknown SUITE='$(SUITE)'; choose unit, db, module, contract, browser, e2e-flow, e2e-closed-loop, e2e-access, e2e-boundaries, e2e-observability, e2e-recovery, e2e-adversarial, e2e-offensive-full, e2e-office-intranet, e2e-office-intranet-multi, e2e-office-intranet-reset, e2e-admin-environment-control, e2e-observation-export, e2e-live, e2e-dsh, e2e-vm, e2e-resource-execution, e2e-capacity, or all)
 endif
 
 # A host has only one WireGuard data plane; aggregate suites must be serial.
@@ -232,7 +236,7 @@ clean:
 	@echo 'clean 已移除：停服务用 make down；从零清理用 make reset。'
 	@exit 1
 
-.PHONY: e2e-adversarial e2e-offensive-full e2e-resource-execution
+.PHONY: e2e-adversarial e2e-offensive-full e2e-resource-execution e2e-admin-environment-control e2e-observation-export
 e2e-adversarial: ## 真实红蓝共享 Match Docker/Sysbox/WireGuard 验收，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_adversarial_shared.py -v
@@ -260,6 +264,14 @@ release-rehearsal: ## 使用显式旧/新镜像和隔离命令执行发布、备
 e2e-resource-execution: ## 现代资源执行隔离与 API 重启验收，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
 	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_RECONCILE_WORKERS="$(E2E_RESOURCE_WORKERS)" $(PYTHON) -m pytest tests/e2e/test_resource_execution.py -v
+
+e2e-admin-environment-control: ## 管理员暂停/恢复/归档真实环境，含撤销接入与保留成绩
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_admin_environment_control.py -v
+
+e2e-observation-export: ## Loki 不可用时经鉴权代理读取并导出归档
+	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to a verified durable runtime API/agent image' >&2; exit 2; }
+	SYSBOX_IMAGE="$(SYSBOX_IMAGE)" E2E_OBSERVATION_SOURCE_IMAGE="$(E2E_OBSERVATION_SOURCE_IMAGE)" $(PYTHON) -m pytest tests/e2e/test_observation_export.py -v
 
 e2e-capacity: ## 同一真实队伍负载的 1/2/4 worker 采样，须显式 SYSBOX_IMAGE
 	@test -n "$(SYSBOX_IMAGE)" || { echo 'Set SYSBOX_IMAGE to the verified runtime image' >&2; exit 2; }

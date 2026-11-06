@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.harness.api import APIClient, HTTPTransport, cookie_opener
+from tests.e2e.harness.assignments import submit_flag_via_endpoints
 from tests.e2e.harness.auth import AdminSession, team_session
 from tests.e2e.harness.campaign import CompetitionFlow, load_fixture
 from tests.e2e.harness.contestants.base import SolveContext
@@ -43,11 +43,6 @@ def platform(tmp_path_factory):
         stack.stop()
 
 
-def _submit(endpoints, agent_token: str, assignment_id: str, flag: str) -> dict:
-    client = APIClient(endpoints.web, HTTPTransport(cookie_opener()))
-    return client.post_bearer(f"/v1/contestant/assignments/{assignment_id}/submit", {"flag": flag}, agent_token)
-
-
 def test_office_intranet_reset_replay(platform, request, tmp_path) -> None:
     stack, endpoints = platform
     admin = AdminSession().login(endpoints)
@@ -71,7 +66,7 @@ def test_office_intranet_reset_replay(platform, request, tmp_path) -> None:
     flags0 = contestant.read_flags(access0)
     total = 0
     for objective in sorted(flags0):
-        result = _submit(endpoints, access0.agent_token, access0.assignment_id, flags0[objective])
+        result = submit_flag_via_endpoints(endpoints, access0.agent_token, access0.assignment_id, flags0[objective])
         assert result["status"] == "correct", f"gen0 {objective}: {result}"
         total += result["score_delta"]
     assert total == EXPECTED_TOTAL_SCORE
@@ -87,13 +82,13 @@ def test_office_intranet_reset_replay(platform, request, tmp_path) -> None:
     flags1 = contestant.read_flags(access1)
     assert all(flags1[o] != flags0[o] for o in flags0), "reset must rotate every objective's flag"
 
-    stale = _submit(endpoints, access1.agent_token, access1.assignment_id, flags0["portal-flag"])
+    stale = submit_flag_via_endpoints(endpoints, access1.agent_token, access1.assignment_id, flags0["portal-flag"])
     assert stale["status"] != "correct" and stale["score_delta"] == 0, (
         f"gen0 flag must be rejected after the generation cutover: {stale}"
     )
 
     for objective in sorted(flags1):
-        result = _submit(endpoints, access1.agent_token, access1.assignment_id, flags1[objective])
+        result = submit_flag_via_endpoints(endpoints, access1.agent_token, access1.assignment_id, flags1[objective])
         assert result["status"] == "already_solved" and result["score_delta"] == 0, (
             f"gen1 {objective} must not double-award an objective solved in gen0: {result}"
         )
