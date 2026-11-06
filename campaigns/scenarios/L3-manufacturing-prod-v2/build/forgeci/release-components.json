@@ -1,0 +1,13 @@
+{
+  "updated_at": "2026-10-20",
+  "maintainer": "release-ops",
+  "note": "受信发布清单：固定发布任务只受理本清单内的组件/版本；清单在发布机上由运维维护，业务仓库无权改动。",
+  "components": [
+    {
+      "component": "dashboard",
+      "version": "2.4.1",
+      "channel": "prod",
+      "owner": "opsadmin"
+    }
+  ]
+}
