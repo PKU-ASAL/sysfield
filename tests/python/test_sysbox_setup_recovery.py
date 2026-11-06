@@ -290,8 +290,17 @@ def test_concurrent_enrollment_registers_exactly_once(tmp_path):
     second = subprocess.Popen(command, stdin=subprocess.PIPE, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     for process in (first, second):
-        process.stdin.write((TOKEN + '\n').encode())
-        process.stdin.close()
+        # The losing process may have observed the winner's registration marker
+        # and exited without reading its stdin; writing then raises EPIPE.
+        # That is the idempotent outcome, not a failure.
+        try:
+            process.stdin.write((TOKEN + '\n').encode())
+        except BrokenPipeError:
+            pass
+        try:
+            process.stdin.close()
+        except BrokenPipeError:
+            pass
         process.wait(timeout=30)
     assert first.returncode == 0 and second.returncode == 0
     assert len([line for line in invoke_log(case['log']) if 'agent register' in line]) == 1
