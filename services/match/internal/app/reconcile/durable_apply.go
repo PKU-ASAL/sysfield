@@ -183,6 +183,29 @@ func (l *Loop) suspendDurable(ctx context.Context, r AssignmentRecord, name stri
 	if l.runtimeStore == nil || l.runtimeExecutor == nil {
 		return errors.New("durable suspend not configured")
 	}
+	// A rapid A→B→A switch can leave a suspension pending for an assignment
+	// whose environment was never created. Sysbox's catalog is authoritative:
+	// a nil status means there is nothing to release, and asking sysbox to
+	// destroy nothing fails with state_conflict. Complete the suspension
+	// directly when no unfinished runtime operation owns the topology.
+	if l.observer != nil {
+		old, err := l.runtimeStore.FindUnfinished(ctx, name)
+		if err != nil {
+			return err
+		}
+		if old == nil {
+			observed, err := l.observer.Observe(ctx, name)
+			if err != nil {
+				return fmt.Errorf("observe: %w", err)
+			}
+			if observed == nil {
+				if r.SuspendPending {
+					_, err = l.store.CompleteSuspend(ctx, r.Assignment.ID, r.Version)
+				}
+				return err
+			}
+		}
+	}
 	revision := r.Assignment.SuspendRevision
 	if revision < 1 {
 		revision = r.Assignment.IntentRevision

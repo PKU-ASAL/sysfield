@@ -220,9 +220,9 @@ func TestArchiveAfterCompletedSuspendDoesNotRedestroyAbsentTopology(t *testing.T
 			t.Fatal(err)
 		}
 	}
-	// The suspend destroy already deleted the metadata, so sysbox reports the
-	// topology as absent; archive must not ask it to destroy nothing again.
-	if len(runtime.destroyKeys) != 1 {
+	// Both the pending suspension and the archive see an absent topology, so
+	// neither asks sysbox to destroy nothing.
+	if len(runtime.destroyKeys) != 0 {
 		t.Fatalf("destroy receipts=%v", runtime.destroyKeys)
 	}
 	if !store.get(a.ID).CleanupComplete {

@@ -112,5 +112,5 @@ func TestNeverCreatedSuspendedAssignmentCompletesWithoutApplying(t *testing.T) {
 	}
 	require.False(t, store.records[a.ID].SuspendPending)
 	require.Empty(t, sysbox.applyCalls)
-	require.Len(t, sysbox.destroyCalls, 1, "absent topology still needs durable provider receipt")
+	require.Empty(t, sysbox.destroyCalls, "an absent topology is released without a destroy request")
 }
