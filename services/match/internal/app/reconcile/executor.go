@@ -75,14 +75,14 @@ func (e *executor) commitFailed(ctx context.Context, record AssignmentRecord, ac
 	return nil
 }
 
-func (e *executor) commitDestroyed(ctx context.Context, record AssignmentRecord) error {
+func (e *executor) commitDestroyed(ctx context.Context, record AssignmentRecord, absentRelease bool) error {
 	detached, cancel := terminalContext(ctx)
 	defer cancel()
 	from := ""
 	if record.Assignment.Outcome != nil {
 		from = string(*record.Assignment.Outcome)
 	}
-	_, err := e.store.CommitDestroyed(detached, record.Assignment.ID, record.Version, NewDestroyedEvent(record.Assignment.ID, e.clock.Now(), from))
+	_, err := e.store.CommitDestroyed(detached, record.Assignment.ID, record.Version, NewDestroyedEvent(record.Assignment.ID, e.clock.Now(), from, absentRelease))
 	if err != nil {
 		return fmt.Errorf("commit destroyed: %w", err)
 	}

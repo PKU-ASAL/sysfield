@@ -56,8 +56,16 @@ type RuntimeOperationStore interface {
 	Ensure(context.Context, string, int, RuntimeOperationIntent, string, int64) (RuntimeOperation, error)
 	Load(context.Context, string) (RuntimeOperation, error)
 	FindUnfinished(context.Context, string) (*RuntimeOperation, error)
+	// FindLatest returns the newest operation for a topology, whatever its
+	// status, so terminal cleanup can tell a provider-confirmed release from a
+	// generation that never had any runtime intent.
+	FindLatest(context.Context, string) (*RuntimeOperation, error)
 	RecordRetry(context.Context, RuntimeOperation, string) error
 	Transition(context.Context, RuntimeOperation, RuntimeOperationStatus, string, string) error
+	// ResolveAbsentRelease closes a failed archive/suspend/destroy operation
+	// that never admitted a provider run after sysbox reported the topology
+	// absent. It is not a retry path and never applies to apply/rebuild.
+	ResolveAbsentRelease(context.Context, RuntimeOperation) error
 }
 type RuntimeOperationExecutor struct {
 	store   RuntimeOperationStore

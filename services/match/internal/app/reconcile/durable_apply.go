@@ -132,6 +132,15 @@ func (l *Loop) recoverPriorOperations(ctx context.Context, exec *executor, r Ass
 		if op == nil {
 			continue
 		}
+		if op.Intent != RuntimeIntentApply && op.Intent != RuntimeIntentRebuild {
+			resolved, err := l.resolveAbsentRelease(ctx, *op)
+			if err != nil {
+				return true, name, err
+			}
+			if resolved {
+				continue
+			}
+		}
 		if op.Intent == RuntimeIntentApply && op.Status == RuntimeStatusApplyFailed {
 			if l.applyStore == nil {
 				return true, name, ErrApplyAdmissionUnconfirmed
@@ -192,6 +201,15 @@ func (l *Loop) suspendDurable(ctx context.Context, r AssignmentRecord, name stri
 		old, err := l.runtimeStore.FindUnfinished(ctx, name)
 		if err != nil {
 			return err
+		}
+		if old != nil {
+			resolved, err := l.resolveAbsentRelease(ctx, *old)
+			if err != nil {
+				return err
+			}
+			if resolved {
+				old = nil
+			}
 		}
 		if old == nil {
 			observed, err := l.observer.Observe(ctx, name)

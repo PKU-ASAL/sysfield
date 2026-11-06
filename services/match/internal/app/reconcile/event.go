@@ -152,13 +152,21 @@ func NewRebuildEvent(assignmentID string, occurredAt time.Time, nextGeneration i
 // topology once its campaign archives. fromPhase names the outcome being
 // archived ("ready" or "failed") — a terminal assignment reaches this either
 // way, so the caller supplies it rather than the constructor guessing.
-func NewDestroyedEvent(assignmentID string, occurredAt time.Time, fromPhase string) Event {
+// NewDestroyedEvent records terminal cleanup. absentRelease marks a cleanup
+// that relied on an authoritative absence (no workspace, state, run or
+// placement) instead of a provider-confirmed destroy run, so the audit ledger
+// never conflates "never created" with "released".
+func NewDestroyedEvent(assignmentID string, occurredAt time.Time, fromPhase string, absentRelease bool) Event {
+	reason := "archive_cleanup"
+	if absentRelease {
+		reason = "archive_cleanup_absent"
+	}
 	return Event{
 		AssignmentID: assignmentID,
 		OccurredAt:   occurredAt,
 		Actor:        ActorReconciler,
 		FromPhase:    fromPhase,
 		ToPhase:      "archived",
-		Reason:       "archive_cleanup",
+		Reason:       reason,
 	}
 }

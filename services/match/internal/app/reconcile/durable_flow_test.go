@@ -73,6 +73,34 @@ func (j *flowJournal) FindUnfinished(_ context.Context, name string) (*reconcile
 	}
 	return nil, nil
 }
+func (j *flowJournal) FindLatest(_ context.Context, name string) (*reconcile.RuntimeOperation, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var latest *reconcile.RuntimeOperation
+	for _, op := range j.ops {
+		copied := op
+		if copied.Topology != name {
+			continue
+		}
+		if latest == nil || copied.Version > latest.Version {
+			latest = &copied
+		}
+	}
+	return latest, nil
+}
+func (j *flowJournal) ResolveAbsentRelease(_ context.Context, op reconcile.RuntimeOperation) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	current, ok := j.ops[op.ID]
+	if !ok || current.Version != op.Version || current.Status != reconcile.RuntimeStatusFailed || current.ExternalRef != "" {
+		return reconcile.ErrRuntimeOperationConflict
+	}
+	current.Status = reconcile.RuntimeStatusSucceeded
+	current.ExternalRef = ""
+	current.Version++
+	j.ops[op.ID] = current
+	return nil
+}
 func (j *flowJournal) RecordRetry(context.Context, reconcile.RuntimeOperation, string) error {
 	return nil
 }

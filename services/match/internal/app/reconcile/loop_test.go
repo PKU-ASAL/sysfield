@@ -543,6 +543,33 @@ func TestArchivedCampaignDestroysRetainedResetGenerations(t *testing.T) {
 	require.Equal(t, []string{previousName, currentName}, sysbox.destroyCalls)
 	require.Equal(t, []string{previousName, currentName}, sysbox.deleteCalls)
 	require.Equal(t, campaign.OutcomeDestroyed, *store.get(assignment.ID).Assignment.Outcome)
+	reasons := map[string]bool{}
+	for _, event := range store.events {
+		reasons[event.Reason] = true
+	}
+	require.True(t, reasons["archive_cleanup"], "a provider-confirmed release keeps the original reason")
+	require.False(t, reasons["archive_cleanup_absent"])
+}
+
+// An archived assignment whose generation never existed needs no provider work
+// and must record that the cleanup relied on an authoritative absence.
+func TestArchivedAbsentTopologyRecordsAbsenceCleanup(t *testing.T) {
+	ready := campaign.OutcomeReady
+	assignment := testAssignment("assign-1", 0, loopNow.Add(time.Hour))
+	assignment.Outcome = &ready
+	store := newFakeAssignmentStore(reconcile.AssignmentRecord{
+		Assignment: assignment, CampaignState: campaign.StateArchived, RebuildBudget: 2,
+	})
+	sysbox := newFakeSysbox()
+	loop := newTestLoop(store, sysbox, &fakeEventAppender{}, newFakeClock(loopNow), nil)
+	runRounds(t, loop, 3)
+	require.Equal(t, campaign.OutcomeDestroyed, *store.get(assignment.ID).Assignment.Outcome)
+	require.Empty(t, sysbox.destroyCalls, "an authoritative absence needs no destroy request")
+	reasons := map[string]bool{}
+	for _, event := range store.events {
+		reasons[event.Reason] = true
+	}
+	require.True(t, reasons["archive_cleanup_absent"])
 }
 
 // TestArchivedDeleteFailureDefersDestroyed proves the archive cleanup does not

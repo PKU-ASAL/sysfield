@@ -56,7 +56,7 @@ func TestLifecycleCommitsAreAtomic(t *testing.T) {
 				case "failed", "abandoned":
 					event = failureEvent(t, f.AssignmentID, campaign.FailureAbandoned, "test failure")
 				case "destroyed":
-					event = reconcile.NewDestroyedEvent(f.AssignmentID, time.Now(), "ready")
+					event = reconcile.NewDestroyedEvent(f.AssignmentID, time.Now(), "ready", false)
 				case "rebuild":
 					event = reconcile.NewRebuildEvent(f.AssignmentID, time.Now(), 1)
 				}

@@ -27,6 +27,15 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 		if err != nil {
 			return err
 		}
+		if old != nil {
+			resolved, err := l.resolveAbsentRelease(ctx, *old)
+			if err != nil {
+				return err
+			}
+			if resolved {
+				old = nil
+			}
+		}
 		if old == nil && l.observer != nil {
 			// Sysbox's catalog is the authoritative inventory: it enumerates
 			// workspace pointers, committed lifecycles, in-flight runs and
@@ -66,5 +75,9 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 	if r.Assignment.Outcome == nil {
 		return exec.commitFailed(ctx, r, campaign.Action{Kind: campaign.ActionCommitFailed, FailureClass: campaign.FailureAbandoned, FailureMessage: r.Assignment.AbandonmentMessage()}, nil)
 	}
-	return exec.commitDestroyed(ctx, r)
+	absent, err := l.releaseReliedOnAbsence(ctx, r)
+	if err != nil {
+		return err
+	}
+	return exec.commitDestroyed(ctx, r, absent)
 }
