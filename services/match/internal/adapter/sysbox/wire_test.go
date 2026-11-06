@@ -3,18 +3,15 @@ package sysbox
 import (
 	"encoding/json"
 	"testing"
-	"time"
 
 	"git.pku.edu.cn/oslab/sysfield/services/match/internal/core/campaign"
 	"github.com/stretchr/testify/require"
 )
 
-// TestTopologyWireParsesKeyedDurableEvidence checks the top-level fields that
-// make a keyed topology observable. sysbox's workspace.Info carries
-// active_run_id, active_revision and placement_agent_id beside has_hcl and
-// has_state; these three are the existence evidence a keyed Apply leaves
-// behind when it deliberately does not publish a mutable workspace pointer.
-func TestTopologyWireParsesKeyedDurableEvidence(t *testing.T) {
+// TestTopologyWireMapsPhaseAndConditions checks that the adapter consumes only
+// the readiness projection: the raw workspace booleans in the same object are
+// ignored, so keyed and unkeyed applies converge identically.
+func TestTopologyWireMapsPhaseAndConditions(t *testing.T) {
 	raw := `{
 		"name": "cf-keyed-team-g0",
 		"has_hcl": false,
@@ -30,38 +27,9 @@ func TestTopologyWireParsesKeyedDurableEvidence(t *testing.T) {
 
 	status, err := wire.toCore()
 	require.NoError(t, err)
-	require.Equal(t, "run-1", status.ActiveRunID)
-	require.Equal(t, "sha256:rev-1", status.ActiveRevision)
-	require.Equal(t, "agent-a", status.PlacementAgentID)
-	require.False(t, status.HasHCL)
-	require.True(t, status.HasState)
-	require.True(t, status.ArtifactKnown, "committed state is observed evidence")
+	require.Equal(t, "cf-keyed-team-g0", status.Name)
+	require.Equal(t, campaign.PhaseReady, status.Phase)
 	require.True(t, status.IsReady())
-}
-
-// TestTopologyWireArtifactKnownRequiresEvidence checks that ArtifactKnown is a
-// fact about the observation, not a constant. A wire object with no HCL, no
-// state, no in-flight run and no placement is a bare workspace skeleton, not
-// an observed topology. Keeping this false is what lets the client distinguish
-// "never created" from "keyed topology without a workspace pointer".
-func TestTopologyWireArtifactKnownRequiresEvidence(t *testing.T) {
-	empty := topologyWire{Name: "cf-never-applied", Status: topologyStatusWire{Phase: "converging"}}
-	status, err := empty.toCore()
-	require.NoError(t, err)
-	require.False(t, status.ArtifactKnown)
-
-	for name, wire := range map[string]topologyWire{
-		"hcl":       {HasHCL: true},
-		"state":     {HasState: true},
-		"active":    {ActiveRunID: "run-1"},
-		"placement": {PlacementAgentID: "agent-a"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			status, err := wire.toCore()
-			require.NoError(t, err)
-			require.True(t, status.ArtifactKnown)
-		})
-	}
 }
 
 // TestTopologyWirePreservesUnknownVersusFalse is the load-bearing mapping
@@ -73,8 +41,7 @@ func TestTopologyWirePreservesUnknownVersusFalse(t *testing.T) {
 	wire := topologyWire{
 		Name: "cf-campaign-team-deadbeef-g0",
 		Status: topologyStatusWire{
-			ObservedRevision: "rev-1",
-			Phase:            "converging",
+			Phase: "converging",
 			Conditions: []conditionWire{
 				{Type: "Applied", Status: "True"},
 				{Type: "Provisioned", Status: "True"},
@@ -168,51 +135,6 @@ func TestTopologyWireDoesNotInventMissingStatus(t *testing.T) {
 	}
 	if cond.Status != "" {
 		t.Errorf("omitted status must map to the empty ConditionStatus, got %q", cond.Status)
-	}
-}
-
-// TestTopologyWireDeadlineAt checks both deadline_at shapes: present parses to
-// the exact instant, absent maps to the zero time.Time.
-func TestTopologyWireDeadlineAt(t *testing.T) {
-	present := "2026-09-04T10:00:00Z"
-	wire := topologyWire{
-		Name:   "cf-campaign-team-deadbeef-g0",
-		Status: topologyStatusWire{Phase: "ready", DeadlineAt: &present},
-	}
-
-	status, err := wire.toCore()
-	if err != nil {
-		t.Fatalf("toCore: %v", err)
-	}
-	want := time.Date(2026, 9, 4, 10, 0, 0, 0, time.UTC)
-	if !status.DeadlineAt.Equal(want) {
-		t.Errorf("deadline_at = %v, want %v", status.DeadlineAt, want)
-	}
-
-	absent := topologyWire{
-		Name:   "cf-campaign-team-deadbeef-g0",
-		Status: topologyStatusWire{Phase: "ready"},
-	}
-	status, err = absent.toCore()
-	if err != nil {
-		t.Fatalf("toCore: %v", err)
-	}
-	if !status.DeadlineAt.IsZero() {
-		t.Errorf("absent deadline_at must map to the zero time, got %v", status.DeadlineAt)
-	}
-}
-
-// TestTopologyWireRejectsMalformedDeadline checks that a present-but-
-// unparseable date-time is a wire error rather than silently dropped.
-func TestTopologyWireRejectsMalformedDeadline(t *testing.T) {
-	bad := "not-a-time"
-	wire := topologyWire{
-		Name:   "cf-campaign-team-deadbeef-g0",
-		Status: topologyStatusWire{Phase: "ready", DeadlineAt: &bad},
-	}
-
-	if _, err := wire.toCore(); err == nil {
-		t.Fatal("expected an error for a malformed deadline_at")
 	}
 }
 

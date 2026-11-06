@@ -117,11 +117,13 @@ paths:
 
         刻意不发布可变 workspace 指针，因此 has_hcl=false 是 keyed topology 的正常状态。
 
-        adapter 仅在以下情况映射为 absence：(1) 404；(2) 200 且 status.phase=gone；
+        adapter 仅在 404 或 status.phase=gone 时映射为 absence；其余 200 一律返回
 
-        (3) 200 且完全没有任何持久证据——has_hcl、has_state、active_run_id 与
+        status，交给收敛器判断。存在性只由 phase 表达，不再从 has_hcl、has_state、
 
-        placement_agent_id 均为空。其余 200 一律返回 status，交给收敛器判断。
+        active_run_id 或 placement_agent_id 的组合重新推断：keyed 与 unkeyed Apply
+
+        发布的文件不同，但收敛行为必须一致。
 
         '
     delete:
@@ -411,6 +413,7 @@ components:
       - destroying
       - destroyed
       - gone
+      - unknown
     TopologyStatus:
       type: object
       required:
@@ -486,9 +489,9 @@ components:
 
         物化到 runs/<topology>/revisions/<digest>，不发布 workspace 指针，因此其
 
-        has_hcl 恒为 false。存在性证据是 has_state=true、active_run_id 非空或
+        has_hcl 恒为 false。存在性以 status.phase 为准：phase=gone 是权威缺席，
 
-        placement_agent_id 非空；phase=gone 才是权威缺席。
+        其余相位都表示 topology 存在；消费者不得用 has_hcl=false 推断缺席。
 
         '
       required:

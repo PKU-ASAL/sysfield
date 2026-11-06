@@ -20,20 +20,19 @@ import (
 // 从状态重新推导、不从队列 — a Loop is deliberately cheap to discard and
 // rebuild, because it carries no state of its own beyond its ports.
 type Loop struct {
-	store                        AssignmentStore
-	observer                     TopologyObserver
-	clock                        Clock
-	masterKey                    []byte
-	accessReleaser               AccessReleaser
-	waitForStateDuringConverging bool
-	resources                    coordination.ResourceCoordinator
-	stepTimeout                  time.Duration
-	workers                      int
-	runtimeStore                 RuntimeOperationStore
-	runtimeExecutor              *RuntimeOperationExecutor
-	applyTTL                     time.Duration
-	applyStore                   ApplyOperationStore
-	applyExecutor                *ApplyOperationExecutor
+	store           AssignmentStore
+	observer        TopologyObserver
+	clock           Clock
+	masterKey       []byte
+	accessReleaser  AccessReleaser
+	resources       coordination.ResourceCoordinator
+	stepTimeout     time.Duration
+	workers         int
+	runtimeStore    RuntimeOperationStore
+	runtimeExecutor *RuntimeOperationExecutor
+	applyTTL        time.Duration
+	applyStore      ApplyOperationStore
+	applyExecutor   *ApplyOperationExecutor
 }
 
 // NewLoop builds a Loop over the given ports. Every dependency is a port
@@ -73,13 +72,6 @@ func (l *Loop) WithWorkers(n int) *Loop {
 func (l *Loop) WithRuntimeOperations(store RuntimeOperationStore, runtime DestroyRuntime, cleanup CleanupRuntime) *Loop {
 	l.runtimeStore = store
 	l.runtimeExecutor = NewRuntimeOperationExecutor(store, runtime, cleanup)
-	return l
-}
-
-// WithVMStartupStateWait enables the provider-specific startup grace period
-// without changing Docker's rebuild semantics.
-func (l *Loop) WithVMStartupStateWait() *Loop {
-	l.waitForStateDuringConverging = true
 	return l
 }
 
@@ -199,14 +191,13 @@ func (l *Loop) processRecord(ctx context.Context, exec *executor, record Assignm
 	}
 
 	action := campaign.Decide(campaign.DecisionInput{
-		Assignment:                   record.Assignment,
-		Observed:                     observed,
-		CampaignState:                record.CampaignState,
-		RebuildBudget:                record.RebuildBudget,
-		Now:                          l.clock.Now(),
-		CleanupComplete:              record.CleanupComplete,
-		CleanupTracked:               record.CleanupTracked,
-		WaitForStateDuringConverging: l.waitForStateDuringConverging,
+		Assignment:      record.Assignment,
+		Observed:        observed,
+		CampaignState:   record.CampaignState,
+		RebuildBudget:   record.RebuildBudget,
+		Now:             l.clock.Now(),
+		CleanupComplete: record.CleanupComplete,
+		CleanupTracked:  record.CleanupTracked,
 	})
 
 	switch action.Kind {

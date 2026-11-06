@@ -97,15 +97,14 @@ var (
 // never as an error. A topology is absent only when:
 //
 //   - GET returns 404, or
-//   - the response's phase is "gone", or
-//   - a 200 carries no durability evidence at all: no HCL pointer, no
-//     committed state, no in-flight run and no placement.
+//   - the response's phase is "gone".
 //
-// has_hcl=false is deliberately NOT absence. A keyed Apply materializes an
-// immutable revision without publishing the mutable workspace pointer, so a
-// live, ready keyed topology reports has_hcl=false. Treating that as absence
-// made the reconciler create a duplicate topology every round and never
-// observe readiness. Any other unexpected status is an error.
+// Phase is the only existence signal: sysbox computes it from the union of
+// workspace pointers, committed lifecycles, in-flight runs and placements, so
+// a keyed Apply that never publishes the mutable pointer is still present. The
+// adapter deliberately does not re-derive absence from those raw booleans;
+// doing so once made every live keyed topology look absent. Any other
+// unexpected status is an error.
 func (c *Client) Observe(ctx context.Context, topologyName string) (*campaign.TopologyStatus, error) {
 	req, err := c.request(ctx, http.MethodGet, &url.URL{Path: "/v1/topologies/" + topologyName}, nil)
 	if err != nil {
@@ -125,9 +124,6 @@ func (c *Client) Observe(ctx context.Context, topologyName string) (*campaign.To
 			return nil, fmt.Errorf("sysbox: observe %s: decode body: %w", topologyName, err)
 		}
 		if wire.Status.Phase == string(campaign.PhaseGone) {
-			return nil, nil
-		}
-		if !wire.HasHCL && !wire.HasState && wire.ActiveRunID == "" && wire.PlacementAgentID == "" {
 			return nil, nil
 		}
 		status, err := wire.toCore()

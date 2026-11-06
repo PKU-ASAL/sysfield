@@ -81,7 +81,7 @@ func TestSysboxContractDeclaresTheConditionTypesReadyIsComposedOf(t *testing.T) 
 
 func TestSysboxContractDeclaresEveryPhaseTheReconcilerSwitchesOn(t *testing.T) {
 	require.ElementsMatch(t,
-		[]string{"converging", "ready", "failed", "destroying", "destroyed", "gone"},
+		[]string{"converging", "ready", "failed", "destroying", "destroyed", "gone", "unknown"},
 		contractEnum(t, loadContract(t), "Phase"))
 }
 

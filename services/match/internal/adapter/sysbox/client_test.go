@@ -62,9 +62,6 @@ func TestObserveReturnsMappedStatus(t *testing.T) {
 	if status.Name != "cf-campaign-team-deadbeef-g0" {
 		t.Errorf("Name = %q", status.Name)
 	}
-	if status.ObservedRevision != "rev-1" {
-		t.Errorf("ObservedRevision = %q, want rev-1", status.ObservedRevision)
-	}
 	if status.Phase != campaign.PhaseConverging {
 		t.Errorf("Phase = %q, want converging", status.Phase)
 	}
@@ -106,12 +103,11 @@ func TestObserveNotFoundReturnsNil(t *testing.T) {
 	}
 }
 
-func TestObserveReturnsNilWhenNoTopologyEvidence(t *testing.T) {
-	// A 200 carrying neither HCL, state, an in-flight run nor a placement is a
-	// bare workspace skeleton for a topology that was never applied. That is
-	// the only 200 shape that reads as "does not exist" so the reconciler
-	// creates it. has_hcl=false alone is not absence: keyed Apply always
-	// reports it false even for a live, ready topology.
+func TestObserveKeepsBareStatusWithoutWorkspaceEvidence(t *testing.T) {
+	// The adapter must not re-derive absence from the raw workspace booleans:
+	// phase is sysbox's authoritative projection and only phase=gone (or 404)
+	// means absent. A 200 with a non-gone phase is a live observation even when
+	// has_hcl/has_state are both false.
 	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		ioWrite(t, w, `{"name": "cf-never-applied", "has_hcl": false, "has_state": false, "status": {"phase": "converging"}}`)
@@ -121,8 +117,11 @@ func TestObserveReturnsNilWhenNoTopologyEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Observe returned an error for a topology with no evidence: %v", err)
 	}
-	if status != nil {
-		t.Fatalf("Observe returned %+v for a topology with no evidence, want nil", status)
+	if status == nil {
+		t.Fatal("Observe must not treat a non-gone phase as absence")
+	}
+	if status.Phase != campaign.PhaseConverging {
+		t.Fatalf("Phase = %q, want converging", status.Phase)
 	}
 }
 
@@ -198,14 +197,8 @@ func TestObserveReturnsStatusForKeyedTopologyWithoutHCL(t *testing.T) {
 	if status == nil {
 		t.Fatal("Observe returned nil for a keyed topology with committed state")
 	}
-	if status.HasHCL {
-		t.Errorf("HasHCL = true, want false for keyed Apply")
-	}
-	if !status.HasState {
-		t.Error("HasState = false, want true")
-	}
-	if !status.ArtifactKnown {
-		t.Error("ArtifactKnown = false, want true for an observed topology")
+	if status.Name != "cf-keyed-team-g0" {
+		t.Errorf("Name = %q", status.Name)
 	}
 	if status.Phase != campaign.PhaseReady {
 		t.Errorf("Phase = %q, want ready", status.Phase)
@@ -238,12 +231,6 @@ func TestObserveReturnsStatusWhileKeyedApplyIsInFlight(t *testing.T) {
 	if status == nil {
 		t.Fatal("Observe returned nil while a keyed apply run was in flight")
 	}
-	if status.ActiveRunID != "run-1" {
-		t.Errorf("ActiveRunID = %q, want run-1", status.ActiveRunID)
-	}
-	if status.ActiveRevision != "sha256:rev-1" {
-		t.Errorf("ActiveRevision = %q, want sha256:rev-1", status.ActiveRevision)
-	}
 	if status.Phase != campaign.PhaseConverging {
 		t.Errorf("Phase = %q, want converging", status.Phase)
 	}
@@ -271,8 +258,8 @@ func TestObserveReturnsStatusForPlacedTopologyWithoutLocalEvidence(t *testing.T)
 	if status == nil {
 		t.Fatal("Observe returned nil for a topology with a durable placement")
 	}
-	if status.PlacementAgentID != "agent-a" {
-		t.Errorf("PlacementAgentID = %q, want agent-a", status.PlacementAgentID)
+	if status.Phase != campaign.PhaseUnknown {
+		t.Errorf("Phase = %q, want unknown", status.Phase)
 	}
 }
 

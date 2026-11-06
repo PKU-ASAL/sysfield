@@ -10,36 +10,27 @@ import (
 // topologyWire is the JSON body of GET /v1/topologies/{name}: a workspace.Info
 // object wrapping its status (api/sysbox.v1.yaml components/schemas/Topology).
 //
-// HasHCL only reports whether the mutable workspace pointer exists. A keyed
-// Apply materializes an immutable revision without publishing that pointer, so
-// has_hcl=false is normal for a live topology. The durable evidence a keyed
-// Apply leaves behind is has_state, an in-flight run (active_run_id/
-// active_revision) or a placement (placement_agent_id); together with phase
-// they determine whether the topology exists at all.
+// The workspace booleans (has_hcl/has_state, active run, placement) are part of
+// sysbox's own contract but deliberately not carried into the decision:
+// existence is expressed by status.phase alone, and keyed and unkeyed applies
+// must not differ in convergence because they publish different mutable files.
 //
 // Nodes and outputs are surfaced into the core type's operational view: nodes
 // feed access derivation, outputs are the scenario's declared values (e.g.
 // output "web_ip") that form part of the contestant's environment overview.
 type topologyWire struct {
-	Name             string             `json:"name"`
-	HasHCL           bool               `json:"has_hcl"`
-	HasState         bool               `json:"has_state"`
-	ActiveRunID      string             `json:"active_run_id"`
-	ActiveRevision   string             `json:"active_revision"`
-	PlacementAgentID string             `json:"placement_agent_id"`
-	Status           topologyStatusWire `json:"status"`
+	Name   string             `json:"name"`
+	Status topologyStatusWire `json:"status"`
 }
 
-// topologyStatusWire is components/schemas/TopologyStatus. deadline_at is a
-// pointer so an absent field maps to time.Time's zero value rather than being
-// invented as a parsed value of "".
+// topologyStatusWire is components/schemas/TopologyStatus. Phase and conditions
+// are the only readiness facts the reconciler consumes; observed_revision and
+// deadline_at remain part of sysbox's contract but are not decision inputs.
 type topologyStatusWire struct {
-	ObservedRevision string            `json:"observed_revision"`
-	Phase            string            `json:"phase"`
-	DeadlineAt       *string           `json:"deadline_at"`
-	Conditions       []conditionWire   `json:"conditions"`
-	Nodes            []nodeWire        `json:"nodes"`
-	Outputs          map[string]string `json:"outputs"`
+	Phase      string            `json:"phase"`
+	Conditions []conditionWire   `json:"conditions"`
+	Nodes      []nodeWire        `json:"nodes"`
+	Outputs    map[string]string `json:"outputs"`
 }
 
 // nodeWire is components/schemas/Node. Its State is the provider's own status
@@ -102,11 +93,6 @@ type publishRevisionResponseWire struct {
 // tell "not evaluated yet" from "evaluated and failed". A field the wire omits
 // maps to the core type's zero value; nothing is invented.
 func (t topologyWire) toCore() (*campaign.TopologyStatus, error) {
-	deadline, err := parseOptionalTime(t.Status.DeadlineAt)
-	if err != nil {
-		return nil, err
-	}
-
 	conditions := make([]campaign.Condition, 0, len(t.Status.Conditions))
 	for _, c := range t.Status.Conditions {
 		cond, err := c.toCore()
@@ -125,27 +111,12 @@ func (t topologyWire) toCore() (*campaign.TopologyStatus, error) {
 		})
 	}
 
-	// ArtifactKnown is not a constant: it records whether this response is
-	// evidence that a topology exists at all. has_hcl alone is insufficient
-	// because keyed Apply never publishes the mutable pointer, so absence must
-	// be established from all durable facts together (the caller also treats
-	// phase=gone as absence).
-	artifactKnown := t.HasHCL || t.HasState || t.ActiveRunID != "" || t.PlacementAgentID != ""
-
 	return &campaign.TopologyStatus{
-		Name:             t.Name,
-		HasHCL:           t.HasHCL,
-		HasState:         t.HasState,
-		ArtifactKnown:    artifactKnown,
-		ObservedRevision: t.Status.ObservedRevision,
-		ActiveRunID:      t.ActiveRunID,
-		ActiveRevision:   t.ActiveRevision,
-		PlacementAgentID: t.PlacementAgentID,
-		Phase:            campaign.Phase(t.Status.Phase),
-		DeadlineAt:       deadline,
-		Conditions:       conditions,
-		Nodes:            nodes,
-		Outputs:          t.Status.Outputs,
+		Name:       t.Name,
+		Phase:      campaign.Phase(t.Status.Phase),
+		Conditions: conditions,
+		Nodes:      nodes,
+		Outputs:    t.Status.Outputs,
 	}, nil
 }
 

@@ -187,8 +187,9 @@ func TestDecideActionTable(t *testing.T) {
 // drive creation or rebuilding. Durable evidence is committed state, an
 // in-flight run or a placement; corruption is a placement with no state and no
 // run in flight.
-func TestDecideKeyedTopologyInvariants(t *testing.T) {
+func TestDecideTrustsPhaseAndConditionsOnly(t *testing.T) {
 	readyCondition := []campaign.Condition{{Type: campaign.ConditionReady, Status: campaign.ConditionTrue}}
+	failedAssertion := []campaign.Condition{{Type: campaign.ConditionAsserted, Status: campaign.ConditionFalse, Message: "check failed"}}
 
 	for name, testCase := range map[string]struct {
 		observed   *campaign.TopologyStatus
@@ -215,80 +216,78 @@ func TestDecideKeyedTopologyInvariants(t *testing.T) {
 			now:      reconcileNow,
 			expected: campaign.Action{Kind: campaign.ActionCreate},
 		},
-		"gone phase wins over stale placement metadata": {
-			observed: &campaign.TopologyStatus{Phase: campaign.PhaseGone, PlacementAgentID: "agent-a"},
-			now:      reconcileNow,
-			expected: campaign.Action{Kind: campaign.ActionCreate},
-		},
-		"in-flight keyed run waits instead of creating": {
-			observed: &campaign.TopologyStatus{
-				HasHCL: false, HasState: false, ActiveRunID: "run-1",
-				ActiveRevision: "sha256:rev-1", Phase: campaign.PhaseConverging,
-			},
+		"converging waits": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseConverging},
 			now:      reconcileNow,
 			expected: campaign.Action{Kind: campaign.ActionWait},
 		},
-		"in-flight run with a placement but no state waits instead of rebuilding": {
-			observed: &campaign.TopologyStatus{
-				HasHCL: false, HasState: false, ActiveRunID: "run-1",
-				PlacementAgentID: "agent-a", Phase: campaign.PhaseConverging,
-			},
-			now:      reconcileNow,
-			expected: campaign.Action{Kind: campaign.ActionWait},
-		},
-		"ready keyed topology without hcl commits ready": {
-			observed: &campaign.TopologyStatus{
-				HasHCL: false, HasState: true, Phase: campaign.PhaseReady,
-				Conditions: readyCondition,
-			},
-			now:      reconcileNow,
-			expected: campaign.Action{Kind: campaign.ActionCommitReady},
-		},
-		"keyed topology with committed state is not rebuilt": {
-			observed: &campaign.TopologyStatus{
-				HasHCL: false, HasState: true, Phase: campaign.PhaseConverging,
-			},
-			now:      reconcileNow,
-			expected: campaign.Action{Kind: campaign.ActionWait},
-		},
-		"converging keyed topology past deadline still times out": {
-			observed: &campaign.TopologyStatus{
-				HasHCL: false, HasState: true, Phase: campaign.PhaseConverging,
-			},
-			now: afterNow,
+		"converging past deadline times out": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseConverging},
+			now:      afterNow,
 			expected: campaign.Action{
 				Kind:           campaign.ActionCommitFailed,
 				FailureClass:   campaign.FailureTimeout,
 				FailureMessage: "assignment did not reach ready before its deadline",
 			},
 		},
-		"placement without state and without an in-flight run rebuilds": {
-			observed: &campaign.TopologyStatus{
-				HasHCL: false, HasState: false, PlacementAgentID: "agent-a",
-				Phase: campaign.PhaseConverging,
+		"destroying waits": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseDestroying},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+		"unknown phase waits instead of creating or rebuilding": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseUnknown},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+		"ready phase with ready condition commits": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseReady, Conditions: readyCondition},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionCommitReady},
+		},
+		"ready phase without a ready condition waits for a verdict": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseReady},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionWait},
+		},
+		"failed assertion commits its message": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseFailed, Conditions: failedAssertion},
+			now:      reconcileNow,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureAssertionFailed,
+				FailureMessage: "check failed",
 			},
+		},
+		"failed phase rebuilds": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseFailed},
 			now:      reconcileNow,
 			expected: campaign.Action{Kind: campaign.ActionRebuild, NextGeneration: 1},
 		},
-		"placement without state at the rebuild budget commits a failure": {
-			observed: &campaign.TopologyStatus{
-				HasHCL: false, HasState: false, PlacementAgentID: "agent-a",
-				Phase: campaign.PhaseConverging,
-			},
+		"destroyed phase rebuilds": {
+			observed: &campaign.TopologyStatus{Phase: campaign.PhaseDestroyed},
+			now:      reconcileNow,
+			expected: campaign.Action{Kind: campaign.ActionRebuild, NextGeneration: 1},
+		},
+		"failed phase at the rebuild budget commits a failure": {
+			observed:   &campaign.TopologyStatus{Phase: campaign.PhaseFailed},
 			now:        reconcileNow,
 			generation: 2,
 			expected: campaign.Action{
 				Kind:           campaign.ActionCommitFailed,
 				FailureClass:   campaign.FailureRebuildExhausted,
-				FailureMessage: "topology artifact or state is missing and rebuild budget is exhausted",
+				FailureMessage: "topology converge failed and the rebuild budget is exhausted",
 			},
 		},
-		"no placement and no state is in progress rather than corrupt": {
-			observed: &campaign.TopologyStatus{
-				HasHCL: false, HasState: false, Phase: campaign.PhaseConverging,
+		"destroyed phase at the rebuild budget commits a failure": {
+			observed:   &campaign.TopologyStatus{Phase: campaign.PhaseDestroyed},
+			now:        reconcileNow,
+			generation: 2,
+			expected: campaign.Action{
+				Kind:           campaign.ActionCommitFailed,
+				FailureClass:   campaign.FailureRebuildExhausted,
+				FailureMessage: "topology was destroyed and rebuild budget is exhausted",
 			},
-			now:      reconcileNow,
-			expected: campaign.Action{Kind: campaign.ActionWait},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
