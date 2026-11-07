@@ -37,7 +37,9 @@ pnpm install --frozen-lockfile
 pnpm --filter @sysfield/website dev
 ```
 
-比赛 UI 和评测组件预览分别使用 `@sysfield/match`、`@sysfield/benchmark`。完整开发与测试要求见[贡献指南](CONTRIBUTING.md)。
+独立开发可用 `make dev APPS="website benchmark match"`；生产可按应用组合部署，支持独立域名和统一域名分路径，见[应用部署](docs/app-deployment.md)。
+
+比赛 UI 和评测站分别使用 `@sysfield/match`、`@sysfield/benchmark`。完整开发与测试要求见[贡献指南](CONTRIBUTING.md)。
 
 ## 常见运行配置
 

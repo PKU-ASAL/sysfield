@@ -17,7 +17,7 @@ make logs SERVICE=api TAIL=100
 
 ## 应用入口与发布范围
 
-生产前端镜像包含 website 和 match；benchmark 组件随 website 发布。构建、浏览器测试和页面维护见[前端指南](frontend.md)。
+既有合并部署的生产前端镜像包含 website 和 match，benchmark 组件随 website 发布。独立部署使用三个应用镜像，可分布在不同服务器，发布范围与命令见[应用部署](app-deployment.md)。构建、浏览器测试和页面维护见[前端指南](frontend.md)。
 
 `make deploy` 先构建再更新 `api gateway web`，不重启其依赖。只修改前端时：
 

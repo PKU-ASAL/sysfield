@@ -3,6 +3,9 @@ import http from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 const root = path.resolve(import.meta.dirname, "..");
+const standaloneBenchmark =
+  process.env.SYSFIELD_PREVIEW_BENCHMARK === "standalone";
+const port = Number(process.env.SYSFIELD_PREVIEW_PORT || 4188);
 const mime = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -38,16 +41,30 @@ http
       return redirect("/match" + url.pathname + url.search);
     if (url.pathname === "/" && url.searchParams.has("campaign"))
       return redirect("/match/" + url.search);
-    const app = url.pathname.startsWith("/match/") ? "match" : "website";
+    const benchmarkPath = /^\/(en\/)?benchmark(?:\/|$)/.test(url.pathname);
+    const app =
+      standaloneBenchmark && benchmarkPath
+        ? "benchmark"
+        : url.pathname.startsWith("/match/")
+          ? "match"
+          : "website";
     const base = path.join(root, "apps", app, "dist");
     let relative = decodeURIComponent(
-      app === "website" ? url.pathname : url.pathname.slice(app.length + 1),
+      app === "match" ? url.pathname.slice(app.length + 1) : url.pathname,
     );
     if (
       app === "website" &&
       ["/en/", "/benchmark/", "/en/benchmark/"].includes(relative)
     )
       relative = relative.slice(0, -1);
+    if (app === "benchmark") {
+      if (["/benchmark/", "/en/benchmark/"].includes(relative))
+        relative = "/index.html";
+      else if (!relative.startsWith("/benchmark/assets/")) {
+        res.writeHead(404);
+        return res.end();
+      }
+    }
     let file = path.resolve(base, "." + relative);
     if (!file.startsWith(base + path.sep) && file !== base) {
       res.writeHead(400);
@@ -59,7 +76,7 @@ http
         if (!(await stat(file)).isFile()) throw new Error();
       }
     } catch {
-      if (path.extname(relative)) {
+      if (app === "benchmark" || path.extname(relative)) {
         res.writeHead(404);
         return res.end();
       }
@@ -87,4 +104,4 @@ http
       res.end();
     }
   })
-  .listen(4188, "127.0.0.1");
+  .listen(port, "127.0.0.1");

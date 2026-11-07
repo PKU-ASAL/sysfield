@@ -1,5 +1,6 @@
 ---
 import { SiteShell, siteDescriptions } from "@sysfield/site-shell";
+import { publicOrigins, siteLink } from "../lib/public-links";
 import type { Locale } from "../i18n/locale";
 import "../index.css";
 import "../styles/appearance.css";
@@ -15,9 +16,9 @@ const enPath = active === "/" ? "/en/" : "/en" + active;
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <meta name="description" content={`sysfield · ${siteDescriptions[locale]}`} />
-    <link rel="alternate" hreflang="zh-CN" href={active} />
-    <link rel="alternate" hreflang="en" href={enPath} />
-    <link rel="alternate" hreflang="x-default" href={active} />
+    <link rel="alternate" hreflang="zh-CN" href={siteLink(active)} />
+    <link rel="alternate" hreflang="en" href={siteLink(enPath)} />
+    <link rel="alternate" hreflang="x-default" href={siteLink(active)} />
     <title>sysfield</title>
     <script is:inline>
       (() => {
@@ -30,7 +31,7 @@ const enPath = active === "/" ? "/en/" : "/en" + active;
     </script>
   </head>
   <body>
-    <SiteShell active={active} locale={locale} preferences><slot /></SiteShell>
+    <SiteShell active={active} locale={locale} origins={publicOrigins} preferences><slot /></SiteShell>
     <script>
       const root = document.documentElement;
       const media = matchMedia("(prefers-color-scheme: dark)");

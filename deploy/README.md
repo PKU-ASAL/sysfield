@@ -100,7 +100,7 @@ make health
 
 ## 生产入口与可选组件
 
-`images/web.Dockerfile` 构建 Astro website 与比赛 UI，nginx 托管 `/`、`/benchmark/`、`/en/benchmark/` 和 `/match/`，并代理 API。`apps/benchmark` 只用于开发预览，不额外部署一套站点。公网入口应使用可信反向代理/TLS 与实际外部 origin；不要将内部观测端口当作公开服务。
+`images/web.Dockerfile` 构建 Astro website 与比赛 UI，nginx 托管 `/`、`/benchmark/`、`/en/benchmark/` 和 `/match/`，并代理 API。这是兼容的合并部署方式。也可分别部署 website、benchmark、match，公开站点不依赖比赛栈，详见[应用独立部署](../docs/app-deployment.md)。公网入口应使用可信反向代理/TLS 与实际外部 origin；不要将内部观测端口当作公开服务。
 
 - VM 支持默认关闭，启用前阅读 [VM overlay](vm/README.md)，逐项验证匹配的 provider、镜像和制品。
 - 观测压缩由 `archive` profile 显式启用，先阅读[存储维护](../docs/observation-storage.md#本地压缩维护进程)。

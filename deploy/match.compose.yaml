@@ -1,0 +1,8 @@
+# Overlay the existing instance, preserving its web service, port, dependencies and volumes.
+services:
+  web:
+    image: ${SYSFIELD_MATCH_WEB_IMAGE:-${COMPOSE_PROJECT_NAME:-sysfield}-match-web}
+    build:
+      context: ..
+      dockerfile: deploy/images/apps.Dockerfile
+      target: match

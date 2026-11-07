@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.tsx",
     "./site.css": "./src/site.css",
-    "./feature-icon": "./src/feature-icon.tsx"
+    "./feature-icon": "./src/feature-icon.tsx",
+    "./links": "./src/links.mjs"
   },
   "peerDependencies": {
     "react": "^18.3.1"
