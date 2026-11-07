@@ -312,6 +312,11 @@ func (s *fakeSysbox) Observe(_ context.Context, name string) (*campaign.Topology
 	return &copied, nil
 }
 
+func (s *fakeSysbox) ObserveReleaseAbsence(ctx context.Context, name string) (bool, error) {
+	status, err := s.Observe(ctx, name)
+	return status == nil, err
+}
+
 func (s *fakeSysbox) ListManaged(_ context.Context, prefix string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

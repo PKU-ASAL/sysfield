@@ -92,8 +92,12 @@ Destroy 的 `done` 只有携带匹配 Run 身份、排队时间、revision 和�
 元数据删除仍由 Sysbox 在服务端重新核验归属与最新操作，空资源列表本身不是外部资源不存在的证明。
 失败记录保留稳定错误分类，不保存原始 provider 错误到生命周期 journal；错误码不授权释放，也不触发新 key 的自动重试。
 
-释放证据分两类：仍存在的拓扑必须由已确认的 destroy run、cleanup 回执和空库存证明；Sysbox catalog 权威报告
-拓扑不存在（无 workspace、已提交 state、在途 Run、placement）时，该缺失本身就是空库存，平台直接完成释放，
-不要求 provider 为不存在的生命周期生成证据。终态事件用 `archive_cleanup_absent` 标记依赖了权威缺失的清理，
-与 `archive_cleanup` 的 provider 确认释放区分；已经受理过 provider Run 的失败操作仍保留错误分类并等待 operator recovery。
-释放意图先写入 `assignment_runtime_operations`，再观察或调用 provider；provider 不可达时意图保留并在后续轮次重试，外部 I/O 失败不得丢失意图。
+释放证据分两类：仍存在的拓扑必须由已确认的 destroy run、cleanup 回执和空库存证明；目录缺失必须来自受信任 Sysbox
+的成功响应，匹配所请求的 topology，并明确报告 `gone`、无 workspace/state、在途 Run 和 placement。
+普通查询的 nil、单独的 HTTP 404、字段缺失或身份矛盾不授权释放。缺失判据依赖实例配置正确和 Sysbox 持久状态完整，
+不等于控制面独立扫描了宿主。终态提交遇到相反证据必须阻断。
+
+释放意图先写入 `assignment_runtime_operations`，再观察或调用 provider；provider 不可达时意图保留并在后续轮次重试。
+确认无需新 Destroy 仍须完成本次业务意图，尤其暂停要保留 reset 所要求的精确 generation/revision 记录。
+空 `external_ref` 只表示本地未记录回执，不证明 provider 从未受理。已记录 Run 引用的失败操作保留错误分类并等待 operator recovery。
+`archive_cleanup_absent` 表示本次结清依赖目录缺失，`archive_cleanup` 表示使用 provider 确认的释放；两者不推断环境是否从未创建。

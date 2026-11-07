@@ -12,6 +12,7 @@ type archiveOps struct {
 	ops          map[string]RuntimeOperation
 	ensureCalls  int
 	lastRevision int64
+	created      map[string]int
 }
 
 func (s *archiveOps) FindUnfinished(_ context.Context, name string) (*RuntimeOperation, error) {
@@ -34,6 +35,10 @@ func (s *archiveOps) Ensure(_ context.Context, id string, g int, intent RuntimeO
 	}
 	op := RuntimeOperation{ID: key, AssignmentID: id, Generation: g, Topology: name, Intent: intent, IntentRevision: rev, OperationKey: key, Status: RuntimeStatusPending}
 	s.ops[key] = op
+	if s.created == nil {
+		s.created = map[string]int{}
+	}
+	s.created[key] = len(s.created) + 1
 	return op, nil
 }
 func (s *archiveOps) Transition(_ context.Context, op RuntimeOperation, to RuntimeOperationStatus, ref, msg string) error {
@@ -49,7 +54,7 @@ func (s *archiveOps) FindLatest(_ context.Context, name string) (*RuntimeOperati
 		if copied.Topology != name {
 			continue
 		}
-		if latest == nil || copied.Version > latest.Version {
+		if latest == nil || copied.IntentRevision > latest.IntentRevision || (copied.IntentRevision == latest.IntentRevision && (s.created[copied.ID] > s.created[latest.ID] || (s.created[copied.ID] == s.created[latest.ID] && copied.ID > latest.ID))) {
 			latest = &copied
 		}
 	}
@@ -89,7 +94,8 @@ func TestArchiveAdvancesOnlyFirstUnfinishedGeneration(t *testing.T) {
 	a := campaign.Assignment{ID: "a", CampaignID: "c", TeamID: "t", ScenarioRevisionID: "r", Generation: 3, IntentRevision: 9}
 	store := &archiveOps{ops: map[string]RuntimeOperation{}}
 	runtime := &runtimeProbeRecovery{}
-	l := (&Loop{}).WithRuntimeOperations(store, runtime, &cleanupRecovery{})
+	name, _ := a.TopologyForGeneration(0)
+	l := (&Loop{observer: releaseEvidenceObserver{present: map[string]bool{name: true}}}).WithRuntimeOperations(store, runtime, &cleanupRecovery{})
 	if err := l.archiveDurable(context.Background(), nil, AssignmentRecord{Assignment: a}); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +116,8 @@ type absentTopology struct{}
 func (absentTopology) Observe(context.Context, string) (*campaign.TopologyStatus, error) {
 	return nil, nil
 }
+
+func (absentTopology) ObserveReleaseAbsence(context.Context, string) (bool, error) { return true, nil }
 
 func (absentTopology) ListManaged(context.Context, string) ([]string, error) {
 	return nil, nil
@@ -146,13 +154,13 @@ func TestReleaseEvidenceDistinguishesProviderFromAbsence(t *testing.T) {
 	name, _ := campaign.DeriveTopologyName("c", "t", "r", 0)
 	record := AssignmentRecord{Assignment: a}
 
-	confirmed := &archiveOps{ops: map[string]RuntimeOperation{"op": {ID: "op", Topology: name, Status: RuntimeStatusSucceeded, ExternalRef: "run-1"}}}
+	confirmed := &archiveOps{ops: map[string]RuntimeOperation{"op": {ID: "op", Topology: name, Intent: RuntimeIntentArchive, Status: RuntimeStatusSucceeded, ExternalRef: "run-1"}}}
 	absent, err := (&Loop{runtimeStore: confirmed, observer: absentTopology{}}).releaseReliedOnAbsence(context.Background(), record)
 	if err != nil || absent {
 		t.Fatalf("provider-confirmed release reported absent=%v err=%v", absent, err)
 	}
 
-	empty := &archiveOps{ops: map[string]RuntimeOperation{}}
+	empty := &archiveOps{ops: map[string]RuntimeOperation{"release": {ID: "release", Topology: name, Intent: RuntimeIntentArchive, Status: RuntimeStatusSucceeded}}}
 	absent, err = (&Loop{runtimeStore: empty, observer: absentTopology{}}).releaseReliedOnAbsence(context.Background(), record)
 	if err != nil || !absent {
 		t.Fatalf("absent release reported absent=%v err=%v", absent, err)
@@ -165,6 +173,9 @@ type failingObserver struct{ err error }
 
 func (f failingObserver) Observe(context.Context, string) (*campaign.TopologyStatus, error) {
 	return nil, f.err
+}
+func (f failingObserver) ObserveReleaseAbsence(context.Context, string) (bool, error) {
+	return false, f.err
 }
 func (f failingObserver) ListManaged(context.Context, string) ([]string, error) {
 	return nil, f.err

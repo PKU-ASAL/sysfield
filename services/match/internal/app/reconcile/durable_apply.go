@@ -198,9 +198,9 @@ func (l *Loop) suspendDurable(ctx context.Context, r AssignmentRecord, name stri
 	}
 	// Journal the suspension before any external observation or request. A
 	// rapid A→B→A switch can leave a suspension pending for an assignment whose
-	// environment was never created; sysbox then reports the topology absent and
-	// the still-unadmitted intent is closed by CAS without provider work. A
-	// provider outage leaves the intent journaled for the next round.
+	// environment was never created. Explicit catalog absence can settle the
+	// intent without a recorded run through CAS. Provider errors leave the
+	// intent journaled for the next round.
 	op, err := l.runtimeStore.Ensure(ctx, r.Assignment.ID, r.Assignment.Generation, RuntimeIntentSuspend, name, revision)
 	if err != nil {
 		return err

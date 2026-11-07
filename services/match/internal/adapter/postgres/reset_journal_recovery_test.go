@@ -27,6 +27,9 @@ func (r *resetRuntime) Observe(_ context.Context, name string) (*campaign.Topolo
 	}
 	return nil, nil
 }
+func (r *resetRuntime) ObserveReleaseAbsence(_ context.Context, name string) (bool, error) {
+	return !r.ready[name], nil
+}
 func (r *resetRuntime) ListManaged(context.Context, string) ([]string, error) { return nil, nil }
 func (r *resetRuntime) SubmitDestroy(_ context.Context, d reconcile.DestroyRequest) (reconcile.OperationReceipt, error) {
 	delete(r.ready, d.Topology)

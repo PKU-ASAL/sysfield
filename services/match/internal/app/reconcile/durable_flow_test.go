@@ -15,6 +15,7 @@ type flowJournal struct {
 	mu       sync.Mutex
 	ops      map[string]reconcile.RuntimeOperation
 	handoffs int
+	created  map[string]int
 }
 
 func newFlowJournal() *flowJournal { return &flowJournal{ops: map[string]reconcile.RuntimeOperation{}} }
@@ -30,6 +31,10 @@ func (j *flowJournal) ensure(_ context.Context, a string, g int, intent reconcil
 	}
 	op := reconcile.RuntimeOperation{ID: key, OperationKey: key, AssignmentID: a, Generation: g, Intent: intent, Topology: name, IntentRevision: rev, Version: 1, Status: reconcile.RuntimeStatusPending}
 	j.ops[key] = op
+	if j.created == nil {
+		j.created = map[string]int{}
+	}
+	j.created[key] = len(j.created) + 1
 	return op, nil
 }
 func (j *flowJournal) EnsureApply(ctx context.Context, a string, g int, name string, rev int64, revision, digest string, deadline time.Time) (reconcile.RuntimeOperation, error) {
@@ -82,7 +87,7 @@ func (j *flowJournal) FindLatest(_ context.Context, name string) (*reconcile.Run
 		if copied.Topology != name {
 			continue
 		}
-		if latest == nil || copied.Version > latest.Version {
+		if latest == nil || copied.IntentRevision > latest.IntentRevision || (copied.IntentRevision == latest.IntentRevision && (j.created[copied.ID] > j.created[latest.ID] || (j.created[copied.ID] == j.created[latest.ID] && copied.ID > latest.ID))) {
 			latest = &copied
 		}
 	}

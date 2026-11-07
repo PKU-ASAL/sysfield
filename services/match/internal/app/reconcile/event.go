@@ -154,8 +154,8 @@ func NewRebuildEvent(assignmentID string, occurredAt time.Time, nextGeneration i
 // way, so the caller supplies it rather than the constructor guessing.
 // NewDestroyedEvent records terminal cleanup. absentRelease marks a cleanup
 // that relied on an authoritative absence (no workspace, state, run or
-// placement) instead of a provider-confirmed destroy run, so the audit ledger
-// never conflates "never created" with "released".
+// placement) instead of a provider-confirmed destroy run. It describes the
+// evidence used, not whether the environment was ever created.
 func NewDestroyedEvent(assignmentID string, occurredAt time.Time, fromPhase string, absentRelease bool) Event {
 	reason := "archive_cleanup"
 	if absentRelease {

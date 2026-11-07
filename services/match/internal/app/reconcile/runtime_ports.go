@@ -5,6 +5,13 @@ import (
 	"time"
 )
 
+// ReleaseAbsenceObserver verifies a successful, identity-bound catalog response.
+// A missing HTTP resource or an ordinary nil topology observation is not proof.
+// Implementations return an error when evidence is unavailable or contradictory.
+type ReleaseAbsenceObserver interface {
+	ObserveReleaseAbsence(context.Context, string) (bool, error)
+}
+
 // DestroyRequest is the complete identity of one destructive request. The
 // operation key is supplied by the caller and must remain stable when a
 // response is lost; callers must not generate a new key as a retry.
