@@ -2,17 +2,17 @@ package reconcile
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
-// resolveAbsentRelease closes a failed archive/suspend/destroy operation that
-// never admitted a provider run, once sysbox reports the topology absent. No
-// provider effect could have been admitted through an operation with an empty
-// external reference, and the authoritative catalog says there is nothing left
-// to release. A failed operation that did admit a run may have produced
-// effects and is deliberately left for an operator.
+var ErrReleaseEvidenceUnconfirmed = errors.New("release evidence is unconfirmed")
+
+// An empty reference means no receipt was recorded, not that submission never
+// happened. Only explicit catalog evidence may settle such a release intent;
+// an operation with a recorded run remains on the run-confirmation path.
 func (l *Loop) resolveAbsentRelease(ctx context.Context, op RuntimeOperation) (bool, error) {
-	if l.observer == nil || op.ExternalRef != "" {
+	if op.ExternalRef != "" {
 		return false, nil
 	}
 	switch op.Status {
@@ -27,11 +27,11 @@ func (l *Loop) resolveAbsentRelease(ctx context.Context, op RuntimeOperation) (b
 	default:
 		return false, nil
 	}
-	observed, err := l.observer.Observe(ctx, op.Topology)
+	absent, err := l.observeReleaseAbsence(ctx, op.Topology)
 	if err != nil {
-		return false, fmt.Errorf("observe: %w", err)
+		return false, err
 	}
-	if observed != nil {
+	if !absent {
 		return false, nil
 	}
 	if err := l.runtimeStore.ResolveAbsentRelease(ctx, op); err != nil {
@@ -40,15 +40,34 @@ func (l *Loop) resolveAbsentRelease(ctx context.Context, op RuntimeOperation) (b
 	return true, nil
 }
 
+func (l *Loop) observeReleaseAbsence(ctx context.Context, topology string) (bool, error) {
+	observer, ok := l.observer.(ReleaseAbsenceObserver)
+	if !ok {
+		return false, fmt.Errorf("%w: explicit catalog observer unavailable", ErrReleaseEvidenceUnconfirmed)
+	}
+	absent, err := observer.ObserveReleaseAbsence(ctx, topology)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", ErrReleaseEvidenceUnconfirmed, err)
+	}
+	return absent, nil
+}
+
+func isReleaseIntent(intent RuntimeOperationIntent) bool {
+	switch intent {
+	case RuntimeIntentArchive, RuntimeIntentSuspend, RuntimeIntentDestroy, RuntimeIntentRebuild:
+		return true
+	default:
+		return false
+	}
+}
+
 // releaseReliedOnAbsence reports whether terminal cleanup needed an
 // authoritative absence instead of a provider-confirmed release. A generation
-// counts as provider-confirmed only when its newest operation succeeded with a
-// real external reference; everything else must be explained by a current
-// observation of absence.
+// counts as provider-confirmed only when its newest release operation succeeded
+// with a real external reference. Absence-based releases are revalidated for
+// every generation; missing or contradictory evidence blocks terminal commits.
 func (l *Loop) releaseReliedOnAbsence(ctx context.Context, r AssignmentRecord) (bool, error) {
-	if l.observer == nil {
-		return false, nil
-	}
+	reliedOnAbsence := false
 	for generation := 0; generation <= r.Assignment.Generation; generation++ {
 		name, err := r.Assignment.TopologyForGeneration(generation)
 		if err != nil {
@@ -58,19 +77,20 @@ func (l *Loop) releaseReliedOnAbsence(ctx context.Context, r AssignmentRecord) (
 		if err != nil {
 			return false, err
 		}
-		if latest != nil && latest.Status == RuntimeStatusSucceeded && latest.ExternalRef != "" {
+		if latest == nil || latest.Status != RuntimeStatusSucceeded || !isReleaseIntent(latest.Intent) {
+			return false, fmt.Errorf("%w: generation %d has no completed release", ErrReleaseEvidenceUnconfirmed, generation)
+		}
+		if latest.ExternalRef != "" {
 			continue
 		}
-		observed, err := l.observer.Observe(ctx, name)
+		absent, err := l.observeReleaseAbsence(ctx, name)
 		if err != nil {
-			return false, fmt.Errorf("observe: %w", err)
+			return false, err
 		}
-		if observed != nil {
-			// The topology still exists; cleanup is not terminal and the caller
-			// must keep stepping its operation. Do not claim any evidence yet.
-			return false, nil
+		if !absent {
+			return false, fmt.Errorf("%w: generation %d topology is present", ErrReleaseEvidenceUnconfirmed, generation)
 		}
-		return true, nil
+		reliedOnAbsence = true
 	}
-	return false, nil
+	return reliedOnAbsence, nil
 }

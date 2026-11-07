@@ -112,7 +112,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Topology'
         '404':
-          description: 未找到该 topology 的管理记录；adapter 映射为 absence。这只能证明 sysbox 没有它的管理证据，不能单独证明外部资源均不存在。
+          description: 未找到该 topology 的管理记录；普通状态观察映射为 absence，释放证据观察返回未确认错误。404 不能单独授权清理完成。
       description: '存在性由持久事实共同决定，不能只看 has_hcl。带 Idempotency-Key 的 keyed Apply
 
         刻意不发布可变 workspace 指针，因此 has_hcl=false 是 keyed topology 的正常状态。
@@ -124,6 +124,14 @@ paths:
         active_run_id 或 placement_agent_id 的组合重新推断：keyed 与 unkeyed Apply
 
         发布的文件不同，但收敛行为必须一致。
+
+        释放使用独立的证据观察：仅接受 HTTP 200、name 与请求匹配、显式 phase=gone，
+
+        并要求 has_hcl/has_state 均存在且为 false，无 active_run_id 或 placement_agent_id。
+
+        缺失字段、未知相位、身份不匹配或与 gone 矛盾的证据均阻止释放。该结论依赖
+
+        正确配置且持久状态完整的 Sysbox 目录，不是宿主物理资源扫描或数据丢失恢复。
 
         '
     delete:

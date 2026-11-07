@@ -50,10 +50,9 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 			return l.stepRuntime(ctx, *old)
 		}
 		// Journal the release intent before any external observation or
-		// request, so a provider outage cannot lose the intent. Sysbox's catalog
-		// is authoritative: a nil status proves there is nothing to release for
-		// this generation, and the still-unadmitted intent is closed by CAS
-		// instead of asking sysbox for a cleanup receipt it cannot issue.
+		// request, so a provider outage cannot lose the intent. Explicit catalog
+		// absence can settle an intent without a recorded run through CAS; an
+		// ordinary missing-topology observation cannot authorize this path.
 		op, err := l.runtimeStore.Ensure(ctx, r.Assignment.ID, generation, RuntimeIntentArchive, name, r.Assignment.IntentRevision)
 		if err != nil {
 			return err
@@ -71,12 +70,12 @@ func (l *Loop) archiveDurable(ctx context.Context, exec *executor, r AssignmentR
 			return l.stepRuntime(ctx, op)
 		}
 	}
-	if r.Assignment.Outcome == nil {
-		return exec.commitFailed(ctx, r, campaign.Action{Kind: campaign.ActionCommitFailed, FailureClass: campaign.FailureAbandoned, FailureMessage: r.Assignment.AbandonmentMessage()}, nil)
-	}
 	absent, err := l.releaseReliedOnAbsence(ctx, r)
 	if err != nil {
 		return err
+	}
+	if r.Assignment.Outcome == nil {
+		return exec.commitFailed(ctx, r, campaign.Action{Kind: campaign.ActionCommitFailed, FailureClass: campaign.FailureAbandoned, FailureMessage: r.Assignment.AbandonmentMessage()}, nil)
 	}
 	return exec.commitDestroyed(ctx, r, absent)
 }
