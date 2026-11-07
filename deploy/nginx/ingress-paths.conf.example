@@ -1,0 +1,36 @@
+# Include in an nginx http context. Run the ingress on server A.
+# For TLS, add listen 443 ssl and your certificate configuration to this server.
+# Replace the match server address; keep app ports private to the ingress.
+upstream sysfield_website { server 127.0.0.1:8080; }
+upstream sysfield_benchmark { server 127.0.0.1:8081; }
+upstream sysfield_match { server SERVER_B_PRIVATE_ADDRESS:39888; }
+server {
+    listen 80;
+    absolute_redirect off;
+    server_name example.com;
+    client_max_body_size 64m;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    # Preserve paths and query strings; do not append / to proxy_pass.
+    location ~ ^/(en/)?benchmark(/|$) {
+        proxy_pass http://sysfield_benchmark;
+    }
+    # /benchmark/assets stays with benchmark; /_astro stays with website.
+    location ~ ^/(match|auth|v1|grafana|admin|campaigns)(/|$) {
+        proxy_pass http://sysfield_match;
+        proxy_buffering off;
+        proxy_read_timeout 35s;
+        # Auth endpoints must not place tokens or callback codes in access logs.
+        access_log off;
+        add_header Cache-Control "no-store" always;
+        add_header Referrer-Policy "no-referrer" always;
+    }
+    location = /health { proxy_pass http://sysfield_match; }
+    location = /ready { proxy_pass http://sysfield_match; }
+    location = / {
+        if ($arg_campaign != "") { return 302 /match/$is_args$args; }
+        proxy_pass http://sysfield_website;
+    }
+    location / { proxy_pass http://sysfield_website; }
+}

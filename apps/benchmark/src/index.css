@@ -5,4 +5,24 @@
 @source "../../../packages/benchmark/view/src";
 @import "@sysfield/benchmark-view/styles.css";
 
-.benchmark-preview { padding: 24px; min-height: 100dvh; }
+@source "../../../packages/ui/site-shell/src";
+
+.portal-container > main {
+  display: flex;
+  flex-direction: column;
+}
+.benchmark-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+@media (max-width: 767px) {
+  .portal-header {
+    flex-wrap: wrap;
+  }
+  .portal-header nav {
+    order: 3;
+    width: 100%;
+  }
+}

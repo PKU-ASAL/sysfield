@@ -30,3 +30,33 @@
   --portal-muted-ink: #686a62;
   --portal-card-shadow: 0 1px 2px #292a2205;
 }
+
+html[data-theme="dark"] .portal {
+  --background: #181a19;
+  --foreground: #e8e9e3;
+  --card: #202320;
+  --card-foreground: #e8e9e3;
+  --popover: #252925;
+  --popover-foreground: #e8e9e3;
+  --primary: #ef9494;
+  --primary-foreground: #291717;
+  --secondary: #2c302b;
+  --secondary-foreground: #cdd1c7;
+  --muted: #282c27;
+  --muted-foreground: #adb3a6;
+  --accent: #3b2929;
+  --accent-foreground: #f1aaaa;
+  --border: #3c4239;
+  --input: #454c41;
+  --ring: #ef9494;
+  --portal-muted-ink: #adb3a6;
+  --portal-network-ink: #a8c4e5;
+  --portal-network-surface: #293745;
+  --portal-task-ink: #ddc394;
+  --portal-task-surface: #3c3529;
+  --portal-observe-ink: #a0cabb;
+  --portal-observe-surface: #283b33;
+  --portal-research-ink: #c9b7df;
+  --portal-research-surface: #362e41;
+  color-scheme: dark;
+}

@@ -516,3 +516,100 @@
     font-size: 12px;
   }
 }
+
+/* Shared public-site preferences. */
+html[data-website] {
+  background: #f8f8f5;
+  color-scheme: light;
+}
+html[data-website][data-theme="dark"] {
+  background: #181a19;
+  color-scheme: dark;
+}
+.portal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+.portal-preferences {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.portal-theme-control,
+.portal-language-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.portal-theme-control select {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  max-width: 100px;
+  cursor: pointer;
+}
+.portal-theme-control select option {
+  background: var(--card);
+  color: var(--foreground);
+}
+.portal-language-control:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.portal-theme-control:focus-within,
+.portal-language-control:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.portal-preferences {
+  gap: 8px;
+}
+.portal-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.portal-icon-button:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.portal-icon-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.portal-icon-button > svg {
+  display: block;
+  flex-shrink: 0;
+}
+.portal-theme-control [data-theme-icon] {
+  display: none;
+}
+html[data-theme-preference="system"]
+  .portal-theme-control
+  [data-theme-icon="system"],
+html[data-theme-preference="light"]
+  .portal-theme-control
+  [data-theme-icon="light"],
+html[data-theme-preference="dark"]
+  .portal-theme-control
+  [data-theme-icon="dark"] {
+  display: block;
+}

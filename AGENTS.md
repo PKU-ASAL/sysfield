@@ -150,8 +150,8 @@ API change. Do not hide new routes behind nonliteral registration.
 ## Monorepo applications
 
 - `apps/website`: static public content and illustrative environment demos, no session dependency.
-- `apps/benchmark`: development preview for the benchmark component; no production shell.
-- `packages/benchmark/view`: embeddable Rank/Pareto workspace, locale from the host and inherited theme tokens. Website owns `/benchmark/` and `/en/benchmark/`; no private competition data dependency.
+- `apps/benchmark`: independently deployable public benchmark site using the shared shell and view.
+- `packages/benchmark/view`: embeddable Rank/Pareto workspace, locale from the host and inherited theme tokens. Website hosts `/benchmark/` and `/en/benchmark/` by default; standalone benchmark may own those paths through the deployment ingress. No private competition data dependency.
 - `apps/match`: authenticated competition and administration UI, mounted at `/match/`.
 - `packages/ui/components`, `packages/ui/design-tokens`, `packages/ui/site-shell`: shared presentation only. Never import another app's source.
 - `services/match`: existing single Go module. Root Go module holds scenario build inputs and test helpers; `go.work` connects them.

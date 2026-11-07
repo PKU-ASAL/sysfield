@@ -1,3 +1,4 @@
+import { siteLink } from "../../lib/public-links";
 import { Button } from "@sysfield/ui/button";
 import { LocaleProvider, type Locale } from "../../i18n/locale";
 import { useTranslation } from "../../i18n/locale";
@@ -37,7 +38,7 @@ function HomePageContent({ children }: { children: ReactNode }) {
               nativeButton={false}
               role="link"
               variant="outline"
-              render={<a href="/match/auth/continue?choose=1" />}
+              render={<a href={siteLink("/match/auth/continue?choose=1")} />}
             >
               {t("参加比赛")}
               <ArrowUpRight data-icon="inline-end" aria-hidden="true" />

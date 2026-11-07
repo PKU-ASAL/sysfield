@@ -8,6 +8,7 @@
 | --- | --- |
 | 了解项目 | [项目概览](../README.md) → [架构](architecture.md) → [比赛模型](competition.md) |
 | 开发或提交 PR | [贡献指南](../CONTRIBUTING.md) → [前端指南](frontend.md)或相关模块 README |
+| 拆分应用或跨服务器部署 | [应用部署](app-deployment.md) |
 | 部署服务 | [部署指南](../deploy/README.md) → [观测存储](observation-storage.md) → [运维](operations.md) |
 | 组织比赛 | [比赛模型](competition.md) → [比赛运行](campaign.md) |
 | 制作赛题 | [赛题贡献](scenarios.md) → 具体 bundle 的说明 |

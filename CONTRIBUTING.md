@@ -30,7 +30,9 @@ pnpm --filter @sysfield/match dev
 pnpm --filter @sysfield/benchmark dev
 ```
 
-以上命令分别启动主站、比赛 UI、评测组件预览。比赛 UI 仍需认证后端；组件预览不代表可参赛的完整服务。`pnpm build` 后可用 `node scripts/preview-sites.mjs` 在 `127.0.0.1:4188` 检查静态路由，它不代理 API。
+也可使用 `make dev APPS="website benchmark match"` 组合启动，或 `make dev-website`、`make dev-benchmark`、`make dev-match` 单独启动。`make build-apps APPS="website benchmark"` 只构建所选应用。
+
+以上命令分别启动主站、比赛 UI、独立评测站。比赛 UI 仍需认证后端；开发服务不代表可参赛的完整服务。生产拆分与两种域名模式见[应用部署](docs/app-deployment.md)。`pnpm build` 后可用 `node scripts/preview-sites.mjs` 在 `127.0.0.1:4188` 检查静态路由，它不代理 API。
 
 根 Go 模块保存赛题构建输入和测试辅助，服务模块位于 `services/match`。`go.work` 连接两个模块，但根目录 `go test ./...` 不会替代服务测试。
 

@@ -1,3 +1,4 @@
+import { siteLink } from "../../lib/public-links";
 import { ArrowUpRight } from "lucide-react";
 import { LocaleProvider, useTranslation, type Locale } from "../../i18n/locale";
 
@@ -31,7 +32,7 @@ function CompetitionContent() {
           </a>
           <a
             className="competition-secondary"
-            href="/match/auth/continue?choose=1"
+            href={siteLink("/match/auth/continue?choose=1")}
           >
             {t("第二阶段 · 受邀参赛")}
             <ArrowUpRight size={16} strokeWidth={1.5} aria-hidden="true" />

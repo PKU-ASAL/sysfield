@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { publicLink, type PublicOrigins } from "./links.mjs";
 import { Languages, Sun, Moon, Monitor, ChevronDown } from "lucide-react";
 export const siteDescriptions = {
   zh: "网络安全竞赛与评测平台",
@@ -23,15 +24,20 @@ export function SiteShell({
   active,
   locale = "zh",
   preferences = false,
+  origins = {},
 }: {
   children: ReactNode;
   active: string;
   locale?: "zh" | "en";
   preferences?: boolean;
+  origins?: PublicOrigins;
 }) {
   const english = locale === "en";
   const localized = (href: string) =>
-    english ? (href === "/" ? "/en/" : "/en" + href) : href;
+    publicLink(
+      english ? (href === "/" ? "/en/" : "/en" + href) : href,
+      origins,
+    );
   const titles: Record<string, string> = {
     比赛: "Competition",
     项目: "Projects",
@@ -108,9 +114,10 @@ export function SiteShell({
                 </button>
                 <a
                   className="portal-icon-button portal-language-control"
-                  href={
-                    english ? active : active === "/" ? "/en/" : "/en" + active
-                  }
+                  href={publicLink(
+                    english ? active : active === "/" ? "/en/" : "/en" + active,
+                    origins,
+                  )}
                   hrefLang={english ? "zh-CN" : "en"}
                   lang={english ? "zh-CN" : "en"}
                   aria-label={english ? "切换为中文" : "Switch to English"}
